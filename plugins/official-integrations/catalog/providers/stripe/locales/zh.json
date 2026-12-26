@@ -11,7 +11,7 @@
     "stripe.payment.list.description": "查看 Stripe 收款状态和实收金额，可按客户 ID 筛选。",
     "stripe.cli.note": "CLI 使用默认测试环境；正式支付账号可用 API Key 或 OAuth。",
     "stripe.connection.auth-help": "使用 Stripe 密钥。请为要查询的客户、账单或收款授予读取权限。不要把密钥提交到 Git。",
-    "stripe.connection.inbound": "Feed 读取支付事件",
+    "stripe.connection.inbound": "订阅读取支付事件",
     "stripe.connection.summary": "支付与客户。",
     "stripe.connection.token-label": "Stripe Secret Key",
     "stripe.connection.token-placeholder": "sk_live_… 或 sk_test_…",

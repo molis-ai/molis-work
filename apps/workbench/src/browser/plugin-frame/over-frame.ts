@@ -262,7 +262,8 @@ export function pageModal(scope: FrameScope, frame: HTMLIFrameElement, visible: 
     parents = nodes;
     for (const node of nodes) {
       for (const sibling of node.parentElement?.children ?? []) {
-        if (sibling !== node && sibling !== cover && sibling instanceof HTMLElement && !sibling.inert) {
+        // The shell's own cards stay in reach: one may be asking for the press this page's dialog is waiting on (`pageOutput`).
+        if (sibling !== node && sibling !== cover && sibling instanceof HTMLElement && !sibling.inert && !sibling.classList.contains("placement-toasts")) {
           sibling.inert = true; aside.push(sibling);
         }
       }

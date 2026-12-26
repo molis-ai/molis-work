@@ -1,4 +1,5 @@
 import type { HostAuthorizationAccess, HostPluginReach } from "./project-host-ports.js";
+import { spaceName } from "./personal-space.js";
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, requireSynchronous, BACKGROUND_TASK_DONE_STATES, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { STATE_RING_FAMILIES, type StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -266,7 +267,7 @@ export async function homeBackgroundTasks(source: HomeOverviewSource, partitions
 async function collectBackgroundTasks(host: MolisWorkLocalHost): Promise<CollectedBackgroundTasks> {
   const source = hostOverviewSource(host);
   if (!source) return { tasks: [], issues: [] };
-  const partitions = await host.partitions(), names = new Map(partitions.map(partition => [partition.project_id, partition.display_name]));
+  const partitions = await host.partitions(), names = new Map(partitions.map(partition => [partition.project_id, spaceName(partition)]));
   const opened = host.projects().filter(row => row.state !== "closing");
   const readable = new Set(host.overviewReadable(overviewPerson, opened.map(row => row.project_id)));
   const [overview, own] = await Promise.all([homeBackgroundTasks(source, partitions), Promise.all(opened.filter(row => readable.has(row.project_id)).map(async (reference): Promise<HomeBackgroundTasksReadResult> => {

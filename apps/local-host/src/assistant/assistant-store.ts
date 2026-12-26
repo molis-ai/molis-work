@@ -18,6 +18,7 @@ import { applySqliteBaseline, openHomeBlockDatabase, registerHomeTables, type Pa
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-ledger";
 import { AssistantRelations } from "./assistant-relations.js";
+import { AssistantSearchRecords } from "./assistant-search.js";
 import { AssistantUsageLedger } from "./assistant-usage-ledger.js";
 import type { AssistantCardChoice, AssistantRoundResult, AssistantCharacter, AssistantContextSnapshot, AssistantHandoffFact, AssistantHandoffPreview, AssistantUnsettledChange, AssistantExecutor, AssistantMaterial, AssistantSurfaceRef, AssistantWork, AssistantUndoable } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryConversationState } from "@molis-ai/molis-work-service-memory";
@@ -387,6 +388,8 @@ export class AssistantStore extends AssistantStoreEntries {
   readonly usage: AssistantUsageLedger;
   /** The person's timed rounds on their works (the follow-ups collaborator's table). */
   readonly followUps: AssistantFollowUpRecords;
+  /** The person's conversations as the system search lists them. */
+  readonly searched: AssistantSearchRecords;
   /** The state the Host last saw each work in. */
   readonly observed: AssistantObservedStates;
   /** What the person is told of these works: their notifications, over this same connection. */
@@ -399,6 +402,7 @@ export class AssistantStore extends AssistantStoreEntries {
     this.requests = new AssistantRequests(db, now);
     this.usage = new AssistantUsageLedger(db);
     this.followUps = new AssistantFollowUpRecords(db, workId => this.emitChange(workId));
+    this.searched = new AssistantSearchRecords(db);
     this.observed = new AssistantObservedStates(db, now);
     this.notices = new PersonNotices(db, now);
   }

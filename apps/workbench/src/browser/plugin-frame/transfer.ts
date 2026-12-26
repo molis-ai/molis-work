@@ -121,7 +121,7 @@ const boxOf = (element: Element) => {
   return { x: left, y: top, width, height };
 };
 
-/** A framed page's side of spatial transfer (`host.transfer`, specs/spatial-transfer §4.2). */
+/** A framed page's side of spatial transfer (`host.transfer`, specs/archive/spatial-transfer §4.2). */
 export function childTransfer(port: MessagePort, scope: FrameScope): UiPageTransfer<Element> {
   const send = (message: FrameUp, moved: ImageBitmap[] = []) => {
     try { port.postMessage(message, moved); } catch { moved.forEach((picture) => picture.close()); }

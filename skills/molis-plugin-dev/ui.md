@@ -172,6 +172,14 @@ Here `load` reads the list, calls `host.scope.assertCurrent(signal)` after each 
 
 For a write that changes the list, set `invalidates: ["view:checklist"]` on its action, adding any other affected topics. Update the originating page from the write result. Other listening views reread on `host.onRefresh`. For a single object, skip an event whose `target?.subjects` excludes its kind and ID. With no subject restriction, reread the affected view. Keep edits and focus in place. Never replay a write on refresh or remount.
 
+### Downloads and prints
+
+Await `host.download(blob, filename)`, `host.downloadAll(files)` and `host.printDocument(html)`, and say “exported” only when they answer `true`. `false` means the person let the file go; show nothing. A rejection carries words to show. Take as long as making the file takes: when the press has run out, the host asks for one more on its own card. Do not click a hidden `<a download>`, open a blob address or ask for a second press yourself. The frame may not download, and nothing is saved.
+
+### Reading a file the person picked
+
+Read text files with `fileText(new Uint8Array(await file.arrayBuffer()))` from `@molis-ai/molis-work-plugin-sdk/file-text`. It reads UTF-8, UTF-16 with a byte-order mark and the GBK text Chinese Windows and Excel save. `null` means the bytes are not text in one of these: say so and change nothing. `file.text()` and `response.text()` guess and return gibberish, which can then be saved over the original. Before a write that replaces everything someone has, keep what was there and offer Undo.
+
 ### Position and selection
 
 Read the current `host.placeKey` even when `host.mount` is null. Treat it as opaque. Two copies of an object have separate places. Moving the same tab to the right and back keeps its place, as does reloading that tab. Use a key such as `"pending:" + host.placeKey` for a filter. Keep project and object scope for drafts, adding the place when copies can differ. Store a handled flag by object ID. The place grants no access.

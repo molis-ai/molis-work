@@ -1,4 +1,5 @@
 import { SESSIONS_HISTORY_PERMISSION, SESSIONS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/sessions";
+import { spaceName } from "./personal-space.js";
 import { bindLocalWebProjectAiActions, LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
 import { projectGuidanceEntries } from "./project-guidance-actions.js";
 import { hostArrangement } from "./arrangement-host.js";
@@ -225,7 +226,7 @@ export function buildHostPlatformProviders(parts: {
             reference => localHost.withProject(reference, runtime => installedPluginManifest(runtime.store.db, installId)),
             projectId == null ? undefined : host.projects().find(project => project.project_id === projectId) ?? null),
           projectNames: async () => new Map(catalogRunner()
-            ? await catalogRunner()!({ homeDirectory: home }, catalog => catalog.listPartitions().map(project => [project.project_id, project.display_name] as const))
+            ? await catalogRunner()!({ homeDirectory: home }, catalog => catalog.listPartitions().map(project => [project.project_id, spaceName(project)] as const))
             : []),
         }, localHost.permissions?.service), home, plugins),
       hostArrangement(home, {

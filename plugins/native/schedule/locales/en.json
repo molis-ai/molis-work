@@ -5,7 +5,6 @@
   "messages": {
     "schedule.directory.name": "Schedule",
     "schedule.directory.summary": "Does one thing on time: the Assistant checks, sorts or reports, or a plugin runs on schedule. Once or repeating.",
-    "schedule.page.title": "Scheduled",
     "schedule.page.lede": "Does one thing on time. Each run opens a conversation you can continue. Your own events and reminders live in Calendar and To-dos.",
     "schedule.list.empty-title": "Nothing scheduled yet",
     "schedule.list.empty-body": "Write what you want done and pick a time. The Assistant does it then.",

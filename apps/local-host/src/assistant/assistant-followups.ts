@@ -35,6 +35,11 @@ type ScheduledRequest = Pick<AssistantFollowUp, "text" | "label">;
 
 type DatabaseSync = ReturnType<typeof openHomeSqliteDatabase>;
 
+/** Why a time that came has to wait, as the person is told. */
+const HELD_UP = {
+  busy: "workbench.assistant-followup.busy", "needs-check": "workbench.assistant-followup.needs-check", unreadable: "workbench.assistant-followup.unreadable",
+} as const;
+
 /** The rows of `assistant_followups`: one standing request each, read and written only here. */
 export class AssistantFollowUpRecords {
   constructor(private readonly db: DatabaseSync, private readonly changed: (workId: string) => void) {}
@@ -83,8 +88,8 @@ export interface AssistantFollowUpPorts<W extends FollowUpWork> {
   /** The work by id; throws when it no longer exists. */
   work(workId: string): W;
   holdWork?(work: W): Promise<{ assertCurrent(): void; release(): void } | undefined>;
-  /** Tells the person one time was missed, once. */
-  tellMissed(work: W, text: OwnedTextRef, key: string): void;
+  /** Tells the person what one time did not come to, once. */
+  tell(work: W, text: OwnedTextRef, key: string): void;
   setting(key: string): string | null;
   setSetting(key: string, value: string): void;
   host(): Promise<AgentHost>;
@@ -107,6 +112,8 @@ const nextOf = (followUp: AssistantFollowUp, after: number): string | undefined 
 export class AssistantFollowUps<W extends FollowUpWork> {
   /** A timed round whose work cannot be read when the Host starts, by the follow-up: written when it starts failing. */
   #unreadableWorks = repeatingFailure("assistant", "followup_work_unreadable");
+  /** Why a time that came has not begun yet, by the follow-up: the registry tries it again, and it is said if it has to be passed over. */
+  readonly #heldUp = new Map<string, AssistantSavedText>();
 
   constructor(private readonly ports: AssistantFollowUpPorts<W>) {}
 
@@ -218,9 +225,15 @@ export class AssistantFollowUps<W extends FollowUpWork> {
   }
 
   #miss(followUp: AssistantFollowUp, work: W, due: string): void {
-    const { ports } = this;
-    ports.tellMissed(work, assistantWords("workbench.assistant-notice.followup-missed", { label: followUp.label, at: dateArg(due, "datetime-with-seconds", { time_zone: followUp.time_zone }) }), `followup:${followUp.followup_id}:${due}:missed`);
-    this.#settle(followUp, due, "missed", assistantWords("workbench.assistant-followup.missed"));
+    const heldUp = this.#heldUp.get(followUp.followup_id);
+    this.#heldUp.delete(followUp.followup_id);
+    this.#tell(followUp, work, due, heldUp ? "held-up" : "missed");
+    this.#settle(followUp, due, heldUp ? "skipped" : "missed", heldUp ?? assistantWords("workbench.assistant-followup.missed"));
+  }
+
+  #tell(followUp: AssistantFollowUp, work: W, due: string, end: "missed" | "held-up" | "failed"): void {
+    const key = ({ missed: "workbench.assistant-notice.followup-missed", "held-up": "workbench.assistant-notice.followup-held-up", failed: "workbench.assistant-notice.followup-failed" } as const)[end];
+    this.ports.tell(work, assistantWords(key, { label: followUp.label, at: dateArg(due, "datetime-with-seconds", { time_zone: followUp.time_zone }) }), `followup:${followUp.followup_id}:${due}:missed`);
   }
 
   /** What became of one time, and when the next is. False when the follow-up was changed or removed meanwhile. */
@@ -243,12 +256,18 @@ export class AssistantFollowUps<W extends FollowUpWork> {
   }
 
   /**
-   * A time came: a work still busy is skipped; otherwise one round starts (its request id is the due time, so it cannot start twice). The
-   * standing request is read again across every await: deletion stops future work and its final write.
+   * A time came: one round starts (its request id is the due time, so it cannot start twice). While the work is busy, or its state cannot be
+   * read, the registry keeps the time and tries again for as long as it gives a late one (`RUN_MISSED_GRACE_MS`); passed over after that, or
+   * not to be started at all, the person is told. The standing request is read again across every await: deletion stops future work and its final write.
    */
   async #run(followUp: AssistantFollowUp, due: string): Promise<void> {
     const { ports } = this;
     if (!this.#isCurrent(followUp)) return;
+    const waits = (why: keyof typeof HELD_UP): never => {
+      const words = assistantWords(HELD_UP[why]);
+      this.#heldUp.set(followUp.followup_id, words);
+      throw assistantErrors.state("Follow-up waits for the conversation", { key: HELD_UP[why] });
+    };
     let outcome: NonNullable<AssistantFollowUp["last"]>["outcome"] = "started", detail: AssistantSavedText | undefined;
     // Gone is said so. A store that cannot be read writes nothing to the follow-up: it is written to the Host log (once, the same key as at
     // start) and thrown, so the registry keeps this time and tries it again within the grace.
@@ -273,25 +292,22 @@ export class AssistantFollowUps<W extends FollowUpWork> {
         const unreadable = assistantStateUnknown(state) && !await ports.executorGone(work);
         if (!current()) return;
         // A round under way, an interrupted round the person has not checked, or a state that could not be read: a new round would bury what they owe.
-        const skipped = assistantRoundOpen(state) ? "workbench.assistant-followup.busy"
-          : state === "needs-check" ? "workbench.assistant-followup.needs-check"
-            : unreadable ? "workbench.assistant-followup.unreadable" : null;
-        if (skipped) {
-          outcome = "skipped";
-          detail = assistantWords(skipped);
-        } else {
-          try { await ports.send(work, { label: followUp.label, text: followUp.text }, `fu-${followUp.followup_id}-${Date.parse(due)}`, current); }
-          catch (error) {
-            // A human Send may have won the race between the state read and the actual start.
-            const code = (error as { code?: string })?.code;
-            if (code === "assistant.busy" || code === "assistant.needs_check") {
-              outcome = "skipped";
-              detail = assistantWords(code === "assistant.busy" ? "workbench.assistant-followup.busy" : "workbench.assistant-followup.needs-check");
-            } else { outcome = "failed"; detail = savedFailure(error); }
-          }
+        if (assistantRoundOpen(state)) waits("busy");
+        if (state === "needs-check") waits("needs-check");
+        if (unreadable) waits("unreadable");
+        try { await ports.send(work, { label: followUp.label, text: followUp.text }, `fu-${followUp.followup_id}-${Date.parse(due)}`, current); }
+        catch (error) {
+          if (!current()) return;
+          // A human Send may have won the race between the state read and the actual start.
+          const code = (error as { code?: string })?.code;
+          if (code === "assistant.busy") waits("busy");
+          if (code === "assistant.needs_check") waits("needs-check");
+          outcome = "failed"; detail = savedFailure(error);
         }
       }
       if (!current()) return;
+      this.#heldUp.delete(followUp.followup_id);
+      if (work && outcome === "failed") this.#tell(followUp, work, due, "failed");
       this.#settle(followUp, due, outcome, detail, !work || work.archived);
     } finally { held?.release(); }
   }

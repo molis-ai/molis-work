@@ -69,7 +69,7 @@ export async function registerProjectCopy(host: MolisWorkLocalHost, home: string
     const storage = new LocalSqliteStorage(catalog.databasePath);
     try {
       const projects = new ProjectsModule({ db: storage.db, projects_directory: catalog.projectsDirectory, outputs_directory: join(dirname(catalog.projectsDirectory), "outputs"), plugins: BUILTIN_PLUGIN_REGISTRY });
-      const record = projects.lifecycle.prepareRecord({ project_id: projectId, display_name: displayName, data_class: "user" });
+      const record = projects.lifecycle.prepareRecord({ project_id: projectId, display_name: displayName });
       target = record.database_path;
       mkdirSync(dirname(target), { recursive: true }); copyFileSync(databasePath, target);
       projects.lifecycle.register(record, "project.created", "fixture-restore");

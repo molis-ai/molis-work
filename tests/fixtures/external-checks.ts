@@ -10,6 +10,7 @@ import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/servic
 import { LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, type ActionDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
+import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { readyWithin } from "./continuation-ready.js";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -108,6 +109,10 @@ const definition = (capability_id: string, operation: "query" | "command", kind:
 export const LOOKUPS = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel", "india", "juliet", "kilo", "lima", "mike", "november",
   "oscar", "papa", "quebec", "romeo", "sierra", "tango", "uniform", "victor", "whiskey", "xray", "yankee", "zulu"];
 
+/** A role beside Coding's own that names no find-tools (every one of Coding's does). */
+const PLAIN_ROLE: AgentManifest["roles"][number] = { role_id: "plain", name: "Plain", execution: "operate", prompts: ["coding-base", "coding-builder"],
+  host_tools: ["ask-user", "read-file", "list", "search", "write", "edit-file", "run-command", "board-read", "board-open", "board-report", "session-send"] };
+
 export async function externalChecks(t: TestContext, script: (turn: number, messages: string, tools: readonly OfferedTool[]) => ModelReply, live?: LiveModel,
   more: { readonly lookups?: number; readonly eagerToolSchemas?: number; readonly cancelEffect?: "external_send"; /** The status query reaches an outside service. */ readonly statusExternal?: true; readonly owned?: NonNullable<PrologueNodeAdapterOptions["checks"]>["owned"];
     /** The Home's Skill catalog for the Skills Coding's roles carry, as the product lists and reads them (the 127-3 eval). */
@@ -116,8 +121,6 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
     readonly surfaces?: PrologueNodeAdapterOptions["surfaces"] } = {}) {
   const root = await mkdtemp(join(tmpdir(), "molis-external-checks-"));
   await writeFile(join(root, "README.md"), "sandbox\n");
-  // A writers round needs one authorized directory per write subtask, apart from the main one.
-  const writer = await mkdtemp(join(tmpdir(), "molis-external-checks-writer-"));
   const requests: string[] = [], replies: ToolUse[][] = [], said: string[] = [];
   // What the provider reported spending, over every reply; `unreported` counts replies that said nothing (left unknown, not 0).
   const usage = { input_tokens: 0, cache_tokens: 0, output_tokens: 0, unreported: 0 };
@@ -171,8 +174,7 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
   // The round holds model:invoke, so only the checker's own rule keeps the model-backed query out.
   const caller = { actor_id: "agent:prologue", audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: project.project_id,
     permissions: ["model:invoke", ...(skills ? [SKILLS_READ_PERMISSION] : [])] };
-  // The round works in the output; its writer works in one of the Host's worktrees of it (plan A).
-  const authority: AgentStartAuthority = { manifest: codingAgentManifest, prompts: [...codingPrompts], authorizedDirectories: [root],
+  const authority: AgentStartAuthority = { manifest: { ...codingAgentManifest, roles: [...codingAgentManifest.roles, PLAIN_ROLE] }, prompts: [...codingPrompts], authorizedDirectories: [root],
     ...(skills ? { roleSkills: async (_consumer: string, refs: readonly SkillRef[]) => refs.flatMap(ref => {
       const found = skills.get(ref.skill_id);
       if (!found) return [];
@@ -185,7 +187,6 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
       };
       return [entry];
     }) } : {}),
-    worktrees: async () => [{ worktree_id: "writer-0", canonical_path: writer }],
     // The plugin instance that started the round: the real one throws this once the instance stops (apps/local-host/src/plugin-host-services.ts).
     beforeDispatch: async () => { calls.roundChecks++; if (!switches.pluginActive) throw new ActionError("actions.forbidden", "此插件实例已停止，请重新打开", { text_key: "" }); },
     actions: async (_runtime, { validate } = {}) => {
@@ -210,7 +211,7 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
       // A job a work follows (§6.0o) is looked at with that work's own action client, taken back with the same switch.
       workAuthority: async () => ({ actions: { client: await authority.actions!("prologue") } }) } });
   const adapter = await open();
-  t.after(async () => { await adapter.close(); await local.close(); await rm(root, { recursive: true, force: true }); await rm(writer, { recursive: true, force: true }); });
+  t.after(async () => { await adapter.close(); await local.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
   const home = await mkdtemp(join(tmpdir(), "molis-external-prompts-"));
   t.after(() => rm(home, { recursive: true, force: true }));
@@ -244,8 +245,7 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
     while (started.length < ready.length) started.push(await start(task, extra));
     return started;
   };
-  return { root, authority, prompts, requests, replies, said, usage, reviewed, switches, calls, adapter, session, start, wait, continuation, spent, wake, refs: { status: ref(status), cancel: ref(cancel), judge: ref(judge), summary: ref(summary), lookups: lookups.map(ref) }, reopen: open,
-    writerWorkspaces: [{ worktree_id: "writer-0", directory: { canonical_path: writer, realpath_verified: true } }] };
+  return { root, authority, prompts, requests, replies, said, usage, reviewed, switches, calls, adapter, session, start, wait, continuation, spent, wake, refs: { status: ref(status), cancel: ref(cancel), judge: ref(judge), summary: ref(summary), lookups: lookups.map(ref) }, reopen: open };
 }
 
 /**

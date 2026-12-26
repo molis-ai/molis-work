@@ -9,7 +9,7 @@ import { defaultAgentRuntime, resolveProjectRuntime, type AgentRuntimeDescriptor
 import { createProjectGuidance } from "@molis-ai/molis-work-module-projects";
 import { bindSettingsHandlers, canonicalJsonText, defineSettingsActions, type SettingsOwner, type SettingsOwnerScope, type SettingSnapshot } from "@molis-ai/molis-work-plugin-sdk";
 import { LocalSqliteJournal, readDatabaseSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
-import { hostErrors } from "@molis-ai/molis-work-host-base";
+import { hostErrors, hostLog } from "@molis-ai/molis-work-host-base";
 import { ProjectRuntimeSettings } from "./project-database-schema.js";
 
 /** What this project platform provider registers, reserved from the Host's start (`platformActions()`). */
@@ -58,11 +58,11 @@ export async function readProjectGuidance(client: ActionClient, reference: Local
 
 /**
  * The project's confirmed guidance, for the project layer of every round (`AgentProjectGuidance`): the Agent Host reads it for the
- * round's own project, whoever starts the round. A refusal leaves the round without the layer.
+ * round's own project, whoever starts the round. Null when it could not be read: the round goes on, and is told that it lacks them.
  */
-export async function projectGuidanceEntries(localHost: Pick<HostActionClients, "actionClient">, reference: LocalHostProjectReference): Promise<ProjectGuidanceEntryRecord[]> {
+export async function projectGuidanceEntries(localHost: Pick<HostActionClients, "actionClient">, reference: LocalHostProjectReference): Promise<ProjectGuidanceEntryRecord[] | null> {
   try { return (await readProjectGuidance(localHost.actionClient(reference), reference)).entries; }
-  catch { return []; }
+  catch (error) { hostLog.warn("projects", "guidance_unread", error, { project_id: reference.project_id }); return null; }
 }
 
 export const PROJECT_RUNTIME_KEY = "projects.runtime";

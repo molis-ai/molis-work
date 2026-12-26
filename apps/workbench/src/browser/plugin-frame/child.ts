@@ -4,11 +4,12 @@ import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/r
 import { UI_HOST_CLIENT_CODES, type UiPluginClientHost, type UiViewSelection } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SearchReferencesResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { createFailureToast, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { installAnchoredMenu } from "@molis-ai/molis-work-design-system/browser";
 import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/refresh";
 import { renderSettingsOverview, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createUiFailureView, createUiRequest } from "@molis-ai/molis-work-ui-host";
 import { mountSettingsForm } from "../settings/editor.js";
-import { frameAppearance, frameLanguage, type FrameStageWords } from "./appearance.js";
+import { frameAppearance, frameLanguage } from "./appearance.js";
 import { childComposer } from "./composer-child.js";
 import { childVoice } from "./voice.js";
 import { childNetwork } from "./agent-network.js";
@@ -291,7 +292,7 @@ function createChildHost(ctx: {
     readRefusal: (status: number, code: unknown) => status === 403 && String(code).startsWith("actions.") ? uiText.text(code === "actions.plugin_disabled" ? "common.child.project-has-turned-plugin-off-so-can-t" : "common.child.don-t-have-permission-read-so-can-t") : "",
     api: (path: string, method: "GET" | "POST", body: unknown, fallback = uiText.text("common.child.source-operation-failed")) => call(route(path), { method, body, fallback }),
     openItem: (...args: unknown[]) => intent("openItem", args), openBeside: (...args: unknown[]) => intent("openBeside", args), openPlugin: (...args: unknown[]) => intent("openPlugin", args),
-    setItemView: (view: string | undefined) => intent("setItemView", [view ?? null]), recordGone: (itemId: string) => intent("recordGone", [itemId]),
+    recordGone: (itemId: string) => intent("recordGone", [itemId]),
     recordSelected: (itemId: string, title: string) => intent("recordSelected", [itemId, title]), setTitle: (title: string) => intent("setTitle", [title]),
     navigateOwn: (path: string, options?: { readonly replace?: boolean }) => send({ type: "navigate-own", path, ...(options?.replace ? { replace: true } : {}) }),
     replaceOwnUrl: (path: string, options?: { readonly push?: boolean }) => {
@@ -340,8 +341,6 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   const ownRoots = config.mount ? [...document.querySelectorAll<HTMLElement>("[data-ui-client-root]")] : [];
   if (config.mount && ownRoots.length !== 1) throw new Error("View unavailable");
   const root = ownRoots[0] ?? document.querySelector<HTMLElement>("[data-work-surface]") ?? document.body;
-  const { title, description }: FrameStageWords = config.stage;
-  root.style.setProperty("--stage-title", title); root.style.setProperty("--stage-desc", description);
   root.hidden = false;
   Object.assign(document.body.dataset, { projectId: config.projectId, pluginId: config.pluginId, routePrefix: config.routePrefix, sideHelpAvailable: config.sideHelp ? "1" : "0" });
   const route = (path: string) => config.routePrefix + path;
@@ -420,6 +419,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   childPlacement(port, scope, path => config.routePrefix + path, credentials.take);
   childFrameAssets(port, scope, root);
   childNavigation(port, scope, config, () => itemTab);
+  installAnchoredMenu();
   mountDeclaredHelp(config.side || settingsSlot, root, scope);
   context(); syncCharacterRunTarget(); send({ type: "ready" });
 }
@@ -460,7 +460,7 @@ function mountDeclaredHelp(side: boolean, root: HTMLElement, scope: FrameScope):
         document.querySelectorAll('.mw-help-auto-host, [data-mw-help-auto="true"]').forEach(node => node.remove());
         floatingBtn = null; return;
       }
-      const slot = root.querySelector<HTMLElement>("[data-help-slot], .pc-app-actions, .mw-frame__actions, .plugin-stage-chrome");
+      const slot = root.querySelector<HTMLElement>("[data-help-slot], .pc-app-actions, .mw-frame__actions");
       const existing = document.querySelector<HTMLButtonElement>('[data-mw-help-auto="true"]');
       if (slot) {
         if (existing && existing.parentElement === slot) return;

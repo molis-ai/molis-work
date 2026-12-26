@@ -50,7 +50,7 @@ export interface ProjectPartitionPlugins {
  * Why one plugin of the project is not running, or null when it runs: the project refused its database, or the supervisor's own
  * state says why. Every plugin is read the same way; `reason` is null when nothing says why (the project does not run it at all).
  */
-export function projectPluginProblem(state: ProjectPluginState, _store: LocalProjectDatabase, pluginId: string): { readonly reason: string | null } | null {
+export function projectPluginProblem(state: ProjectPluginState, pluginId: string): { readonly reason: string | null } | null {
   const platform = projectPluginPlatform(state, pluginId), active = platform?.supervisor.state(pluginId);
   if (active?.status === "running") return null;
   // The platform's words for why it stopped (`pluginStopReason`), never the message its start threw.

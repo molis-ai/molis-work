@@ -196,7 +196,6 @@ test("an idle settings overview needs neither a plugin module nor a grant, then 
     const hints = await frame.evaluate<Record<string, string>>(`Object.fromEntries(Array.from(
       document.querySelectorAll('.mw-setting-row__copy'), row => [row.querySelector('strong').textContent, row.querySelector('span')?.textContent]))`);
     assert.equal(hints[words("coding.role.builder")], words("coding.settings.execution.command"));
-    assert.equal(hints[words("coding.role.writer")], words("coding.settings.execution.text-edit"));
     assert.equal(hints[words("coding.role.reader")], words("coding.settings.execution.read-only"));
     assert.equal(await frame.evaluate("!!document.querySelector('form, [data-coding-mcp-settings]')"), false);
     const grant = `document.querySelector('${surface}')?.dataset.pluginPage`;

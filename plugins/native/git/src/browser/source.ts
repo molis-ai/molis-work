@@ -90,7 +90,7 @@ export async function loadSource(page: GitPage, epoch: number): Promise<boolean>
     if (!active(page, epoch)) return false;
     page.summary = value.summary;
     if (!value.summary) { sayFailure(page, target => molisWorkRequest.show(target, value, uiText.text("git.error.status-unreadable"), { retry: () => void refresh(page) })); paintSource(page); return true; }
-    page.draft = value.draft || "";
+    page.draft = page.handedMessage || value.draft || "";
     if (!await loadForm(page, page.workspace, epoch)) return false;
     const prepared = page.lastPrepared, record = await loadOperations(page, epoch);
     if (!active(page, epoch)) return false;
@@ -360,7 +360,7 @@ export function settleFocus(page: GitPage): void {
   next.find(target => target?.checkVisibility() && !(target as HTMLButtonElement).disabled)?.focus({ preventScroll: true });
 }
 
-function useDraft(page: GitPage): void {
+export function useDraft(page: GitPage): void {
   page.message.value = page.draft;
   rememberForm(page);
   window.molisFit?.(page.message);
@@ -368,10 +368,11 @@ function useDraft(page: GitPage): void {
 }
 
 export function finish(page: GitPage, action: "commit" | "push" | "pr", words: string): void {
-  const { summary } = page, next = page.q("[data-git-good-next]"), main = summary?.branch === "main" || summary?.branch === "master";
+  if (action === "commit") page.handedMessage = "";
+  const { summary } = page, next = page.q("[data-git-good-next]");
   page.q("[data-git-good-title]").textContent = action === "commit" ? uiText.text("git.done.commit") : action === "push" ? uiText.text("git.done.push") : uiText.text("git.done.pr");
   page.q("[data-git-good-what]").replaceChildren(...linked(page, words));
-  page.nextStep = action === "commit" && standing(page).next === "push" ? "push" : action === "push" && summary?.branch && !main && summary.branches.length > 1 && !hasPull(page) ? "pr" : null;
+  page.nextStep = action === "commit" && standing(page).next === "push" ? "push" : action === "push" && summary?.main_branch && summary.branch && summary.branch !== summary.main_branch && !hasPull(page) ? "pr" : null;
   next.replaceChildren();
   if (page.nextStep) {
     const step = page.nextStep, button = document.createElement("button");

@@ -47,9 +47,9 @@ export function keyBelongsTo(key: string, { owner, prefix }: TextOwner): boolean
 /** Why `prefix` cannot start an owner's keys, or `null` when it can. */
 export function textPrefixProblem(prefix: unknown): string | null {
   if (typeof prefix !== "string" || !KEY_PREFIX.test(prefix)) {
-    return `text_prefix 要以小写字母或数字开头，只含小写字母、数字和连字符`;
+    return `text_prefix must start with a lowercase letter or digit and contain only lowercase letters, digits and hyphens`;
   }
-  return prefix === SHARED_OWNER ? `text_prefix 不能是 ${SHARED_OWNER}，它留给通用词` : null;
+  return prefix === SHARED_OWNER ? `text_prefix cannot be ${SHARED_OWNER}, which is kept for shared words` : null;
 }
 
 /**
@@ -57,8 +57,8 @@ export function textPrefixProblem(prefix: unknown): string | null {
  * not that it leaves room for the rest of it, so a language pack and a binding both say so here rather than refusing every key one by one.
  */
 export function keyOwnerProblem({ owner, prefix }: TextOwner): string | null {
-  if (prefix === SHARED_OWNER) return `主人 ${owner.slice(0, 80)} 的键前缀是 ${SHARED_OWNER}，而 ${SHARED_OWNER} 留给通用词；在 ui.locales.text_prefix 写另一个名字`;
-  if (!STABLE_KEY.test(`${prefix}.x`)) return `主人 ${owner.slice(0, 80)} 的键前缀 ${prefix.slice(0, 40)} 不能当键的第一段：要以小写字母或数字开头，只含小写字母、数字和连字符；在 ui.locales.text_prefix 写一个`;
+  if (prefix === SHARED_OWNER) return `The key prefix of owner ${owner.slice(0, 80)} is ${SHARED_OWNER}, but ${SHARED_OWNER} is kept for shared words; write another name in ui.locales.text_prefix`;
+  if (!STABLE_KEY.test(`${prefix}.x`)) return `The key prefix ${prefix.slice(0, 40)} of owner ${owner.slice(0, 80)} cannot be the first segment of a key: it must start with a lowercase letter or digit and contain only lowercase letters, digits and hyphens; write one in ui.locales.text_prefix`;
   return null;
 }
 
@@ -197,49 +197,49 @@ export function textArgs(args: TextArgs): TextArg[] {
 }
 
 function argValueProblem(arg: Record<string, unknown>, kind: keyof typeof ARG_VALUE_FIELDS, at: string): string | null {
-  if (kind === "text") return typeof arg.text === "string" ? null : `${at} 的 text 必须是字符串`;
-  if (kind === "list") return Array.isArray(arg.items) && arg.items.every((item) => typeof item === "string") ? null : `${at} 的 items 必须是字符串数组`;
+  if (kind === "text") return typeof arg.text === "string" ? null : `${at}: text must be a string`;
+  if (kind === "list") return Array.isArray(arg.items) && arg.items.every((item) => typeof item === "string") ? null : `${at}: items must be an array of strings`;
   if (kind === "number") {
-    if (typeof arg.number !== "number" || !Number.isFinite(arg.number)) return `${at} 的 number 必须是有限的数字`;
-    return arg.style === undefined || (TEXT_NUMBER_STYLES as readonly unknown[]).includes(arg.style) ? null : `${at} 是 number，style 必须是 ${TEXT_NUMBER_STYLES.join("、")} 之一`;
+    if (typeof arg.number !== "number" || !Number.isFinite(arg.number)) return `${at}: number must be a finite number`;
+    return arg.style === undefined || (TEXT_NUMBER_STYLES as readonly unknown[]).includes(arg.style) ? null : `${at} is a number, so style must be one of ${TEXT_NUMBER_STYLES.join(", ")}`;
   }
-  if (!isText(arg.at)) return `${at} 的 at 必须是非空日期`;
-  if (arg.time_zone !== undefined && !isTextTimeZone(arg.time_zone)) return `${at} 的 time_zone 必须是支持的时区`;
-  return (TEXT_DATE_STYLES as readonly unknown[]).includes(arg.style) ? null : `${at} 是 date，style 必须是 ${TEXT_DATE_STYLES.join("、")} 之一`;
+  if (!isText(arg.at)) return `${at}: at must be a non-empty date`;
+  if (arg.time_zone !== undefined && !isTextTimeZone(arg.time_zone)) return `${at}: time_zone must be a supported time zone`;
+  return (TEXT_DATE_STYLES as readonly unknown[]).includes(arg.style) ? null : `${at} is a date, so style must be one of ${TEXT_DATE_STYLES.join(", ")}`;
 }
 
 function argProblems(arg: unknown, at: string): string[] {
-  if (!isRecord(arg)) return [`${at} 必须是对象`];
+  if (!isRecord(arg)) return [`${at} must be an object`];
   const kind = arg.kind;
-  if (kind !== "text" && kind !== "number" && kind !== "date" && kind !== "list") return [`${at} 的 kind 必须是 text、number、date、list 之一`];
+  if (kind !== "text" && kind !== "number" && kind !== "date" && kind !== "list") return [`${at}: kind must be one of text, number, date, list`];
   const allowed = new Set<string>(["name", "kind", ...ARG_VALUE_FIELDS[kind]]);
-  const problems = Object.keys(arg).filter((field) => !allowed.has(field)).map((field) => `${at} 是 ${kind}，不能写 ${field.slice(0, 40)}`);
-  if (typeof arg.name !== "string" || !ARG_NAME.test(arg.name)) problems.push(`${at} 的 name 必须以英文字母或下划线开头`);
+  const problems = Object.keys(arg).filter((field) => !allowed.has(field)).map((field) => `${at} is ${kind} and cannot have ${field.slice(0, 40)}`);
+  if (typeof arg.name !== "string" || !ARG_NAME.test(arg.name)) problems.push(`${at}: name must start with an English letter or underscore`);
   const value = argValueProblem(arg, kind, at);
   return value === null ? problems : [...problems, value];
 }
 
 function argsProblems(args: unknown): string[] {
   if (args === undefined) return [];
-  if (!Array.isArray(args)) return ["args 必须是数组"];
+  if (!Array.isArray(args)) return ["args must be an array"];
   const names = args.map((arg: unknown) => (isRecord(arg) ? arg.name : undefined));
   const named = names.filter(name => name !== undefined);
   const repeated = new Set(named).size !== named.length;
-  return [...args.flatMap((arg: unknown, index) => argProblems(arg, `args[${index}]`)), ...(repeated ? ["args 里有重复的 name"] : [])];
+  return [...args.flatMap((arg: unknown, index) => argProblems(arg, `args[${index}]`)), ...(repeated ? ["args has a repeated name"] : [])];
 }
 
 function keyRefProblems(ref: Record<string, unknown>, owned: boolean): string[] {
   const problems: string[] = [];
-  if (typeof ref.key !== "string" || !STABLE_KEY.test(ref.key)) problems.push(`key 必须是 <主人>.<区域>.<名称>（小写，2～5 段）`);
-  if (ref.fallback !== undefined && !isText(ref.fallback)) problems.push(`fallback 必须是非空字符串`);
-  if (owned && !isText(ref.owner)) problems.push(`绑过主人的引用，owner 必须是非空字符串`);
+  if (typeof ref.key !== "string" || !STABLE_KEY.test(ref.key)) problems.push(`key must be <owner>.<area>.<name> (lowercase, 2-5 segments)`);
+  if (ref.fallback !== undefined && !isText(ref.fallback)) problems.push(`fallback must be a non-empty string`);
+  if (owned && !isText(ref.owner)) problems.push(`A reference bound to an owner must have a non-empty string owner`);
   return [...problems, ...argsProblems(ref.args)];
 }
 
 function literalRefProblems(ref: Record<string, unknown>): string[] {
-  const problems = isText(ref.literal) ? [] : [`literal 必须是非空字符串`];
+  const problems = isText(ref.literal) ? [] : [`literal must be a non-empty string`];
   const beside = ["args", "fallback", "owner"].filter((field) => ref[field] !== undefined);
-  return beside.length === 0 ? problems : [...problems, `literal 不翻译，不能同时写 ${beside.join("、")}`];
+  return beside.length === 0 ? problems : [...problems, `literal is not translated and cannot be given together with ${beside.join(", ")}`];
 }
 
 export interface TextRefCheck {
@@ -253,15 +253,15 @@ export interface TextRefCheck {
 
 /** What is wrong with a reference; empty when it is sound. The schema lets through `{}`, `{ key, literal }`, an argument without its value and a style of the wrong kind: all of them stop here. */
 export function textRefProblems(value: unknown, check: TextRefCheck = {}): readonly string[] {
-  if (!isRecord(value)) return ["文字引用必须是对象"];
+  if (!isRecord(value)) return ["A text reference must be an object"];
   const owned = check.owned === true;
   const stray = Object.keys(value).filter((field) => !REF_FIELDS.has(field) && !(owned && field === "owner"));
-  const problems = stray.map((field) => (field === "owner" ? "声明里不能写 owner：主人由平台从可信目录填" : `文字引用不认识 ${field.slice(0, 40)}`));
+  const problems = stray.map((field) => (field === "owner" ? "A declaration cannot write owner: the platform fills in the owner from the trusted directory" : `Unknown text reference field ${field.slice(0, 40)}`));
   const hasKey = value.key !== undefined;
   const hasLiteral = value.literal !== undefined;
-  if (hasKey === hasLiteral) return [...problems, hasKey ? "key 和 literal 只能写一个" : "key 和 literal 必须写一个"];
-  if (hasLiteral && check.literal === false) return [...problems, "这个位置不收 literal：写键，词放进语言文件"];
-  if (hasKey && check.key === false) return [...problems, "这个位置没有主人，不收键：写 literal"];
+  if (hasKey === hasLiteral) return [...problems, hasKey ? "Only one of key and literal can be written" : "One of key and literal must be written"];
+  if (hasLiteral && check.literal === false) return [...problems, "This position does not take literal: write a key and put the words in the locale files"];
+  if (hasKey && check.key === false) return [...problems, "This position has no owner and does not take a key: write literal"];
   return [...problems, ...(hasKey ? keyRefProblems(value, owned) : literalRefProblems(value))];
 }
 
@@ -272,7 +272,7 @@ function bindingProblems(ref: unknown, owner: TextOwner, where: string): readonl
   const ownerProblem = keyOwnerProblem(owner);
   if (ownerProblem !== null) return [ownerProblem];
   const prefix = String(ref.key).split(".")[0];
-  return prefix === SHARED_OWNER || prefix === owner.prefix ? [] : [`键 ${String(ref.key)} 必须以主人的名字 ${owner.prefix} 开头，通用词以 ${SHARED_OWNER} 开头`];
+  return prefix === SHARED_OWNER || prefix === owner.prefix ? [] : [`Key ${String(ref.key)} must start with the owner's name ${owner.prefix}, and shared words start with ${SHARED_OWNER}`];
 }
 
 function bound(ref: TextRef, { owner }: TextOwner): OwnedTextRef {

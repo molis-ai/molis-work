@@ -63,7 +63,7 @@ test("Characters is not among the plugins", () => {
   const opened = [...items.matchAll(/data-work-surface-open="([^"]+)"/gu)].map(match => match[1]);
   assert.deepEqual(opened.filter(id => [GOALS_PLUGIN_ID, INBOX_PLUGIN_ID, PAGES_PLUGIN_ID].includes(id!)), [GOALS_PLUGIN_ID, INBOX_PLUGIN_ID, PAGES_PLUGIN_ID]);
   // Every entry carries one line saying what the person gets there.
-  assert.match(items, new RegExp(String.raw`data-work-surface-open="${PAGES_PLUGIN_ID}"[^>]*>[\s\S]*?<span>Pages<\/span><small class="plugin-rail-hint">[^<]+<\/small>`));
+  assert.match(items, new RegExp(String.raw`data-work-surface-open="${PAGES_PLUGIN_ID}"[^>]*>[\s\S]*?<span>文档<\/span><small class="plugin-rail-hint">[^<]+<\/small>`));
   // 角色 is a settings page (Settings › 角色), not a plugin to switch to.
   assert.doesNotMatch(items, new RegExp(`data-plugin-id="(market|${BUILDER_PLUGIN_ID}|characters)"|data-work-surface-open="characters"|__SYSTEM_CAPABILITIES__`));
   // RAC-1821: the rail writes no island slot of its own; the island lives in the bar.

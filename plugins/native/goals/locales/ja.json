@@ -184,7 +184,6 @@
     "goals.error.proposal-item-depends-on-self": "{number} 番目の項目を自分自身に依存させることはできません。",
     "goals.error.proposal-item-dependency-missing": "{number} 番目の項目が前提とする項目がこの提案にありません。",
     "goals.error.proposal-confidence": "{number} 番目の項目の確信度は 0 から 1 の範囲で指定してください。",
-    "goals.error.proposal-confirmation-required": "{number} 番目の項目を適用するには、ご本人の確認が必要です。",
     "goals.error.proposal-confirmation-mixed": "提案全体を確認するか、項目ごとに判断するかを選んでください。",
     "goals.error.proposal-confirmation-ambiguous": "どの提案を確認するか特定できませんでした。提案を選ぶか、項目ごとに判断してください。",
     "goals.error.proposal-partly-applied": "この提案は一部が適用済みです。現在の目標ツリーに合わせて修正し、未適用の変更だけを提出してください。",

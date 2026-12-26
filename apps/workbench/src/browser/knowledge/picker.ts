@@ -1,3 +1,4 @@
+import { fileText } from "@molis-ai/molis-work-plugin-sdk/file-text";
 import { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
@@ -391,8 +392,9 @@ async function dropped(items: DataTransferItemList): Promise<PickedFile[]> {
 async function bodyOf(file: File): Promise<Record<string, unknown>> {
   const bytes = await file.arrayBuffer();
   if (textFile(file.name)) {
-    try { return { source: "file", filename: file.name, content: new TextDecoder("utf-8", { fatal: true }).decode(bytes) }; }
-    catch { throw new Error(globalThis.t.text("workbench.import.file-cannot-be-read-save-text-files-utf")); }
+    const content = fileText(new Uint8Array(bytes));
+    if (content === null) throw new Error(globalThis.t.text("workbench.import.file-cannot-be-read-save-text-files-utf"));
+    return { source: "file", filename: file.name, content };
   }
   const view = new Uint8Array(bytes);
   let binary = "";

@@ -25,6 +25,8 @@ export interface ScheduleItem extends ScheduleTiming {
   /** `review`: an operation's last run may or may not have taken effect, and it waits for the person. `ended`: no time is left. */
   state: "on" | "paused" | "review" | "ended"; updated_at: string;
   instructions: string | null; subject: { kind: string; id: string } | null;
+  /** The plugin that set the task for the person; null when the person or an AI did, and for an operation, which names its plugin itself. */
+  set_by: string | null;
   operation: { plugin_id: string; plugin_title: string; input: unknown; notify_done: boolean } | null;
   runs: ScheduleRunView[];
 }
@@ -33,7 +35,7 @@ const nullable = <S extends ActionSchema>(schema: S) => ({ anyOf: [schema, { typ
 const problem = nullable({ type: "object" });
 const run = object({ due_at: text, state: { enum: ["running", "waiting", "succeeded", "failed", "unknown", "skipped", "missed", "gone"] }, work_id: nullable(text), result: nullable(text), problem, reply: nullable(text) });
 const item = object({ kind: { enum: ["task", "operation"] }, id, title: text, run_at: nullable(text), repeat: nullable(timing.repeat), next_at: nullable(text), state: { enum: ["on", "paused", "review", "ended"] }, updated_at: text,
-  instructions: nullable(text), subject: nullable(object({ kind: id, id })), operation: nullable(object({ plugin_id: id, plugin_title: text, input: {}, notify_done: { type: "boolean" } })), runs: { type: "array", items: run } });
+  instructions: nullable(text), subject: nullable(object({ kind: id, id })), set_by: nullable(id), operation: nullable(object({ plugin_id: id, plugin_title: text, input: {}, notify_done: { type: "boolean" } })), runs: { type: "array", items: run } });
 
 const READ = ["schedule:read"], WRITE = ["schedule:write"];
 const upcoming = { invalidates: ["self", "search", "overview"], result_subject: { id: "item.id", revision: "item.updated_at" } } as const;
@@ -114,8 +116,8 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
       const { value } = entry, key = idOf(entry), next = runtime.next(key, value, unknown);
       const runs = [...(kept.get(key) ?? []).map(runView), ...(missed.get(key) ?? [])].sort((a, b) => b.due_at.localeCompare(a.due_at)).slice(0, options.runs);
       return { kind: entry.kind, id: key, title: value.title, run_at: value.run_at, repeat: value.repeat, next_at: next, state: unknown.has(key) ? "review" : next ? "on" : value.enabled ? "ended" : "paused", updated_at: value.updated_at, runs,
-        ...(entry.kind === "task" ? { instructions: entry.value.instructions, subject: entry.value.subject, operation: null }
-          : { instructions: null, subject: null, operation: { plugin_id: entry.value.plugin_id, plugin_title: entry.value.plugin_title, input: entry.value.input, notify_done: entry.value.notify_done } }) };
+        ...(entry.kind === "task" ? { instructions: entry.value.instructions, subject: entry.value.subject, set_by: entry.value.set_by, operation: null }
+          : { instructions: null, subject: null, set_by: null, operation: { plugin_id: entry.value.plugin_id, plugin_title: entry.value.plugin_title, input: entry.value.input, notify_done: entry.value.notify_done } }) };
     });
   }
   const find = (key: string): Listed => {
@@ -140,7 +142,7 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
       const timing = timingOf(input, runtime.clock());
       if (!timing) throw scheduleErrors.invalid("Say when it runs", { key: "schedule.error.timing-missing" });
       const task = await runtime.write(caller, (tx, touched) => {
-        const made = insertTask(tx, { title: input.title, instructions: input.instructions, subject: input.subject ?? null, ...timing }, nowIso());
+        const made = insertTask(tx, { title: input.title, instructions: input.instructions, subject: input.subject ?? null, set_by: caller.delegated_by ?? null, ...timing }, nowIso());
         touched("task", made.task_id);
         return made;
       });

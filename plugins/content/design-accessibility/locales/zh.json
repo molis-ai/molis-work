@@ -14,7 +14,7 @@
     "design-accessibility.skill.ux-copy.name": "界面文字",
     "design-accessibility.skill.ux-copy.argument-hint": "要写或要改的界面文字，或所在的界面",
     "design-accessibility.directory.name": "设计与无障碍",
-    "design-accessibility.directory.summary": "设计评审、无障碍审查（WCAG 2.1 AA）、设计交付、设计系统与界面文字五个技能，给个人助理、Coding 的界面任务和 Pages 用。",
+    "design-accessibility.directory.summary": "设计评审、无障碍审查（WCAG 2.1 AA）、设计交付、设计系统与界面文字五个技能，给个人助理、Coding 的界面任务和文档用。",
     "design-accessibility.skill.accessibility-review.description": "按 WCAG 2.1 AA 审查一个页面、组件、设计稿或一段界面代码的无障碍问题，逐条写出位置、对应的成功准则、影响到谁和怎么改。用户要做无障碍审查、问某个界面能不能只用键盘或读屏用、上线前做无障碍检查，或改了界面要确认没有引入新问题时使用。",
     "design-accessibility.skill.accessibility-review.when-to-use": "有具体的对象可看（页面、截图、设计稿、组件代码或能打开的地址），想知道它离 WCAG 2.1 AA 还差什么、先改哪几处。",
     "design-accessibility.skill.accessibility-review.when-not-to-use": "只想听整体设计好不好（用 design-critique）；要写或改界面文字（用 ux-copy）；要法律意见或正式的合规认证，这份审查代替不了。",

@@ -22,7 +22,7 @@ const workspaceEntries = [workspaceReadActions.file];
 // The project's inputs and output (specs/shared-sources-and-surfaces §3), answered from the Home catalog for every project;
 // the browsing folder is page state and has no action any more (SSC-05).
 const directoryEntries = Object.values(projectDirectoryActions);
-// Git's and the parallel writers' former Host side: actions of the Git plugin since batch 109-2, never typed entries nor the Host's.
+// Git's and the separate worktrees' former Host side: actions of the Git plugin since batch 109-2, never typed entries nor the Host's.
 const gitHostActions = [gitActions.prepareIndex, gitActions.prepareOperation, gitActions.prepareRemoteOperation, gitActions.operations, gitActions.results,
   gitActions.writersList, gitActions.writersPrepare, gitActions.integrationRead, gitActions.integrationPrepare];
 const keys = (entries: readonly HostCapabilityDescriptor[]) => entries.filter(entry => !entry.action)

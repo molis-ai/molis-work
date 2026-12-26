@@ -124,6 +124,9 @@ function panelFocusSelector(panel: HTMLElement): string | null {
   return key ? `[data-wr-key="${CSS.escape(key)}"] > summary` : null;
 }
 
+/** One change on this page: a switch of the recorder, or one of the two settings kept with a revision. */
+type WorkRecordsPatch = ObservationSettingsUpdateInput & { readonly retention_mode?: ObservationRetentionMode; readonly space_reminder_bytes?: number | null };
+
 interface WorkRecordsActions {
   readonly root: HTMLElement;
   readonly dlg: HTMLDialogElement | null;
@@ -134,7 +137,7 @@ interface WorkRecordsActions {
   loadAll(): Promise<void>;
   fetchCoverage(): Promise<boolean>;
   refreshPreview(): Promise<void>;
-  updateSettings(patch: ObservationSettingsUpdateInput, msg?: string): Promise<void>;
+  updateSettings(patch: WorkRecordsPatch, msg?: string): Promise<void>;
 }
 
 function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
@@ -351,7 +354,7 @@ export function mountWorkRecords(root: HTMLElement): () => void {
     } catch (err) { if (root.isConnected) showError(err); }
   };
 
-  const updateSettings = async (patch: ObservationSettingsUpdateInput, msg = "") => {
+  const updateSettings = async (patch: WorkRecordsPatch, msg = "") => {
     if (S.busy) return;
     S.busy = true; showError(null); render();
     try {

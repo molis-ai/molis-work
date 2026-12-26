@@ -27,8 +27,12 @@ export interface Outgoing {
   state: "sending" | "unsure" | "refused" | "confirmed";
   /** Asked again now. */
   asking?: boolean;
+  /** It will be, by itself: until then it is still on its way. */
+  soon?: boolean;
   /** Long enough on its way to be worth a line. */
   slow?: boolean;
+  /** The window it was sent from said that it was on its way, and nothing after that. */
+  left?: boolean;
   cause?: unknown;
   /** The page it was asked from still shows how it goes. */
   watched?(): boolean;
@@ -90,17 +94,21 @@ export function requestOf(ask: Ask): Record<string, unknown> {
   };
 }
 
+/** An answer that went missing is asked for again by itself this long after, under the same receipt; then it waits for the person. */
+const ASK_AGAIN_MS = [1_500, 6_000, 20_000];
 const SLOW_MS = 400,
-  ELSEWHERE_MS = 1_000,
+  /** While a window waits for an answer it says every so often that it still does; silent for longer than this, it was closed. */
+  STILL_MS = 1_000,
+  ELSEWHERE_MS = 3_000,
   CONFIRMED_MS = 4_000;
 
 function parse(raw: string | null): Outgoing | null {
   try {
     const { id, path, ask, state, at } = (JSON.parse(raw ?? "null") ?? {}) as Partial<Outgoing> & { at?: number };
     if (typeof id !== "string" || typeof path !== "string" || !isAsk(ask)) return null;
-    // Sent from another window a moment ago, it is on its way there. After that, the window closed before an answer came.
+    // On its way from another window for as long as that one says so. After that, the window closed before an answer came.
     const going = state === "sending" && Math.abs(Date.now() - (at ?? 0)) < ELSEWHERE_MS;
-    return { id, path, ask: ask!, state: state === "refused" ? "refused" : going ? "sending" : "unsure" };
+    return { id, path, ask: ask!, state: state === "refused" ? "refused" : going ? "sending" : "unsure", left: state === "sending" && !going };
   } catch {
     return null;
   }
@@ -137,6 +145,7 @@ export function createOutgoing(state: DiscussionState, changed: () => void) {
         }, ELSEWHERE_MS);
       if (known && kept?.id === known.id) {
         if (known.state !== kept.state) Object.assign(known, { state: kept.state, cause: undefined });
+        known.left = kept.left;
         return known;
       }
       if (kept) here.set(key, kept);
@@ -144,6 +153,10 @@ export function createOutgoing(state: DiscussionState, changed: () => void) {
       return kept;
     },
     put,
+    /** It is still on its way from here: said again for the other windows, unless what they share is about another one by now. */
+    still(key: string, entry: Outgoing) {
+      if (entry.state === "sending" && shared(key)?.id === entry.id) put(key, entry);
+    },
     /**
      * Still open after it was asked for. Settled in another window meanwhile, it neither comes back nor takes the place of the
      * next one; one that is only here stays so while another has that place.
@@ -206,23 +219,37 @@ export function createSender(
     }, CONFIRMED_MS);
   };
 
-  /** The box has gone back to the assistant and the right side is closed: it is said over the page, and the box is not taken back. */
-  const sayAway = (threadId: string, refused: boolean) => {
+  /** The discussion is closed: it is said over the page, with the way back. */
+  const sayAway = (threadId: string) => {
     const { t } = globalThis,
       topic = titleOf(state, threadId);
     window.molisToast?.(
-      refused ? t.text("workbench.discussion.elsewhere-not-sent", { topic }) : t.text("workbench.discussion.elsewhere-unconfirmed", { topic }),
+      t.text("workbench.discussion.elsewhere-not-sent", { topic }),
       {
         tone: "error",
         duration: "long",
         action: {
           label: t.text("workbench.discussion.elsewhere-open"),
-          onClick: () => document.dispatchEvent(new CustomEvent("molis:discussion-return-bottom", { detail: { threadId } })),
+          onClick: () => void globalThis.molisWorkDiscussion?.openThread(threadId),
         },
       },
     );
   };
 
+  const asked = new WeakMap<Outgoing, number>();
+  /** Nobody knows whether it arrived: it is asked again by itself a few times. False once it is the person's to decide. */
+  const askLater = (key: string, entry: Outgoing): boolean => {
+    const times = asked.get(entry) ?? 0;
+    if (entry.state !== "unsure" || entry.soon || times >= ASK_AGAIN_MS.length) return entry.soon === true;
+    entry.soon = true;
+    setTimeout(() => {
+      entry.soon = false;
+      asked.set(entry, times + 1);
+      if (outgoing.get(key) === entry && !entry.asking && key === keyOf(entry.ask.kind)) void settle.again(entry);
+      view.paintNotices();
+    }, ASK_AGAIN_MS[times]);
+    return true;
+  };
   /** Asks the service to take it under its receipt; what it has already taken is not written again. */
   const deliver = async (key: string, entry: Outgoing, asker: Asker = {}): Promise<SendResult> => {
     // Once an answer went missing, a later refusal says nothing about that first attempt.
@@ -239,6 +266,7 @@ export function createSender(
       entry.slow = true;
       view.paintNotices();
     }, SLOW_MS);
+    const still = setInterval(() => outgoing.still(key, entry), STILL_MS);
     view.paintNotices();
     let answer: Answer;
     try {
@@ -248,17 +276,19 @@ export function createSender(
       entry.state = isRefusal(error) && !open ? "refused" : "unsure";
       if (entry.state === "refused" && asker.refused?.(error)) outgoing.drop(key, entry);
       else outgoing.keep(key, entry);
+      const again = askLater(key, entry);
       if (shown()) {
         stopWaiting();
-        showMessages(state);
+        if (!again) showMessages();
       }
       // Another project's page says nothing of it: the words and the reason wait where they were written.
-      if (member === state.member?.id && project === projectId() && state.projectId === project && !inView()) sayAway(threadId, entry.state === "refused");
+      if (!again && member === state.member?.id && project === projectId() && state.projectId === project && !inView()) sayAway(threadId);
       // The refusal may be about this message alone. Reading the room says whether access itself has ended.
       if (shown() && accessEnded(error)) void room.reread();
       return failed(errorText(error));
     } finally {
       clearTimeout(slow);
+      clearInterval(still);
       entry.asking = entry.slow = false;
       view.paintNotices();
     }
@@ -286,12 +316,10 @@ export function createSender(
     last.slow = true;
     waitedFor = { key, state: last.state };
     view.paintNotices();
-    showMessages(state);
-    state.waiting = last.asking || last.state === "sending"
+    showMessages();
+    state.waiting = last.asking || last.soon || last.state === "sending"
       ? globalThis.t.text("workbench.discussion.wait-last")
-      : last.state === "refused"
-        ? globalThis.t.text("workbench.discussion.refused-first")
-        : globalThis.t.text("workbench.discussion.check-first");
+      : globalThis.t.text("workbench.discussion.refused-first");
     view.setError(state.waiting);
     return { state: "failed", message: state.waiting, feedback: "page" };
   };
@@ -329,7 +357,7 @@ export function createSender(
           view.paintAll();
           if (!state.locate) room.reloadAfterSend();
         }
-        return !open;
+        return !open || shown();
       },
     };
   };
@@ -416,7 +444,7 @@ export function createSender(
         if (outgoing.taken(key)) return offerBack(key, entry, globalThis.t.text("workbench.discussion.undo-later"), 30_000);
         outgoing.put(key, entry);
         view.paintNotices();
-        if (key === keyOf(entry.ask.kind) && inView()) focusBox(state);
+        if (key === keyOf(entry.ask.kind) && inView()) focusBox();
       },
     });
 
@@ -442,19 +470,19 @@ export function createSender(
         return outgoing.get(key) ?? (state.member && landed(key)) ?? [];
       }),
     /** Other conversations with something that did not go out, or may not have: nothing else says so to someone who is here. */
-    elsewhere: (): { threadId: string; refused: boolean }[] =>
+    elsewhere: (): string[] =>
       ["", ...state.threads.map(({ id }) => id)]
         .filter((threadId) => threadId !== state.target.threadId)
         .flatMap((threadId) => {
           const home = drafts.draftKey(threadId),
             open = (["message", "share", "conclusion"] as const)
               .map((kind) => outgoing.get(outgoing.keyOf(home, kind)))
-              .find((entry) => entry && !entry.asking && entry.state !== "sending"),
+              .find((entry) => entry && !entry.asking && !entry.soon && entry.state !== "sending"),
             // What was refused went back to where it is written: to the draft of a message or of a conclusion.
             returned = () =>
               Boolean(drafts.readDraft(home).sent) ||
               Object.values(drafts.readNotes(drafts.notesKey(threadId))).some(({ sent }) => sent);
-          return open || returned() ? [{ threadId, refused: open?.state !== "unsure" }] : [];
+          return open || returned() ? [threadId] : [];
         }),
     goTo: (threadId: string) => void room.selectTarget(threadId),
     again: async (entry: Outgoing) => {
@@ -500,15 +528,31 @@ export function createSender(
       if (!entry.asking) outgoing.drop(key, entry);
       stopWaiting();
       view.paintNotices();
-      if (entry.asking || entry.state === "confirmed") return;
+      if (entry.asking || entry.soon || entry.state === "confirmed") return;
       const { t } = globalThis;
-      offerBack(key, entry, entry.state === "refused" ? t.text("workbench.discussion.discarded") : t.text("workbench.discussion.stopped-checking"));
+      offerBack(key, entry, entry.state === "refused" ? t.text("workbench.discussion.discarded") : t.text("workbench.discussion.discarded-unsure"));
     },
   };
   /** Something may have become of one that another window sent, or that nobody has answered for. */
   const recheck = () => {
     if (state.waiting && outgoing.get(waitedFor.key)?.state !== waitedFor.state) stopWaiting();
     view.paintNotices();
+  };
+  const askOnce = (leftAlone = false) => {
+    for (const kind of kinds()) {
+      const entry = outgoing.get(keyOf(kind));
+      if (entry?.state !== "unsure" || entry.asking || entry.soon || (leftAlone && !entry.left)) continue;
+      asked.delete(entry);
+      void settle.again(entry);
+    }
+  };
+  /** What the window closed on, or the connection went away under, is asked for once more as soon as there is somebody to answer. */
+  const takeUp = () => askOnce();
+  window.addEventListener("online", takeUp);
+  /** Another window was sending it. One that has not said how that went closed first, so it is asked for from here; one that has sees to it itself. */
+  const unanswered = () => {
+    recheck();
+    askOnce(true);
   };
   let heard: ReturnType<typeof setTimeout> | undefined;
   // Another window writes the same drafts and sends from them: what is said here about either follows.
@@ -519,6 +563,6 @@ export function createSender(
       recheck();
     }, 50);
   });
-  return { sendMessage, submit, takeBack, settle, recheck };
+  return { sendMessage, submit, takeBack, settle, unanswered, takeUp };
 }
 export type Sender = ReturnType<typeof createSender>;

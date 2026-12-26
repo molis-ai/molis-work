@@ -4,7 +4,7 @@ import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ShelfDeviceSettings } from "../../contract.js";
 import { applyDeviceValues, batchFailure, bufferToBase64, deviceChange, post } from "./dom.js";
 import { batch, clipById, hasFile, itemById, renderBar, type Item, type SettingsPatch, type ShelfPage, type SnapshotAnswer } from "./model.js";
-import { download, expandShelfStage, flushEdit, showProblem } from "./preview.js";
+import { expandShelfStage, flushEdit, saveCopies, showProblem } from "./preview.js";
 import { applySnapshot } from "./rows.js";
 
 const uiText = globalThis.t;
@@ -131,8 +131,7 @@ export async function copyFiles(page: ShelfPage, picked: readonly Item[]): Promi
   const files = picked.map(item => itemById(page, item.item_id)).filter(hasFile);
   const native = page.host.nativeFiles?.copy(files.map((item) => item.relative_path));
   if (native) { await native; sayHint(page, uiText.text("shelf.clips.copied"), 2500); return; }
-  for (const item of files) download(page, item);
-  sayHint(page, uiText.text("shelf.clips.copy-downloaded-the-desktop-app"));
+  if (files.length && await saveCopies(page, files)) sayHint(page, uiText.text("shelf.clips.copy-downloaded-the-desktop-app"));
 }
 
 export async function copyShelfItem(page: ShelfPage, id: string): Promise<void> {

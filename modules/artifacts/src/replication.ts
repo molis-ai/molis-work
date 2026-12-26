@@ -43,8 +43,8 @@ export interface FixedVersionExtras {
 const fixedVersionErrors = defineErrorCodes("artifacts", { sync_invalid: "invalid" });
 function fail(message: string): never { throw fixedVersionErrors.sync_invalid(message, { key: "common.error.invalid" }); }
 const BUNDLE_FIELDS = ["format", "spaceId", "projectId", "identity", "versions"] as const;
-const IDENTITY_FIELDS = ["artifact_id", "owner_actor_id", "producer_plugin_id", "producer_binding_signature", "created_at"] as const;
-const VERSION_FIELDS = ["version_uuid", "artifact_id", "version", "artifact_type_id", "schema_version", "producer_plugin_id", "producer_binding_signature", "owner_actor_id", "content_kind", "payload", "content_ref", "content_digest", "size_bytes", "metadata", "scope", "availability", "unavailable_reason", "lifecycle_state", "supersedes_version", "created_by", "created_at", "archived_at", "archived_by"] as const;
+const IDENTITY_FIELDS = ["artifact_id", "owner_actor_id", "producer_plugin_id", "created_at"] as const;
+const VERSION_FIELDS = ["version_uuid", "artifact_id", "version", "artifact_type_id", "schema_version", "producer_plugin_id", "owner_actor_id", "content_kind", "payload", "content_ref", "content_digest", "size_bytes", "metadata", "scope", "availability", "unavailable_reason", "lifecycle_state", "supersedes_version", "created_by", "created_at", "archived_at", "archived_by"] as const;
 const LIBRARY_ONLY_VERSION_FIELDS = ["origin", "title", "media_type", "trace"] as const;
 const LIBRARY_VERSION_FIELDS = [...VERSION_FIELDS, ...LIBRARY_ONLY_VERSION_FIELDS] as const;
 const nonEmpty = <T extends Record<string, unknown>>(record: T): T | undefined => Object.keys(record).length > 0 ? record : undefined;
@@ -73,8 +73,8 @@ function fixedVersionRegistration(version: Omit<FixedVersionRecord, "project_id"
     project_id: projectId, version_uuid: version.version_uuid, artifact_id: version.artifact_id, version: version.version,
     actor_id: version.created_by, owner_actor_id: version.owner_actor_id,
     artifact_type_id: version.artifact_type_id, schema_version: version.schema_version,
-    producer: { plugin_id: version.producer_plugin_id, binding_signature: version.producer_binding_signature },
-    content, metadata: version.metadata, scope: "personal" as const, expected_digest: version.content_digest,
+    producer: { plugin_id: version.producer_plugin_id },
+    content, metadata: version.metadata, scope: version.scope, expected_digest: version.content_digest,
     supersedes_version: version.supersedes_version,
     ...(library ? { origin: presentation.origin, title: presentation.title, media_type: presentation.media_type, trace: presentation.trace } : {}),
   };
@@ -91,7 +91,7 @@ export function splitFixedVersionBundle<R extends FixedVersionRecord>(
   const { fields: identity, rest: identityRest } = requiredObject(row.identity, IDENTITY_FIELDS);
   for (const field of IDENTITY_FIELDS.filter(key => key !== "created_at")) text(identity[field]);
   timestamp(identity.created_at);
-  if (!Array.isArray(row.versions) || !row.versions.length || row.versions.length > 1000) fail("Invalid fixed version list");
+  if (!Array.isArray(row.versions) || !row.versions.length) fail("Invalid fixed version list");
   let previous = 0;
   const versions = new Set<number>(), normalizedVersions: Omit<R, "project_id">[] = [];
   const versionExtras: Record<string, Record<string, unknown>> = {};
@@ -99,7 +99,7 @@ export function splitFixedVersionBundle<R extends FixedVersionRecord>(
   for (const value of row.versions) {
     const { fields: record, rest: versionRest } = requiredObject(value, expectedVersionFields);
     if (!library && LIBRARY_ONLY_VERSION_FIELDS.some(field => Object.hasOwn(versionRest, field))) fail("Process item includes artifact-only fields");
-    for (const field of ["artifact_id", "owner_actor_id", "producer_plugin_id", "producer_binding_signature"] as const) {
+    for (const field of ["artifact_id", "owner_actor_id", "producer_plugin_id"] as const) {
       if (record[field] !== identity[field]) fail("Fixed version does not match its identity");
     }
     for (const field of ["artifact_type_id", "created_by"] as const) text(record[field]);
@@ -109,7 +109,7 @@ export function splitFixedVersionBundle<R extends FixedVersionRecord>(
     if (record.supersedes_version !== null && (typeof record.supersedes_version !== "number" || !versions.has(record.supersedes_version))) fail("Superseded version missing");
     previous = record.version;
     versions.add(record.version);
-    if (record.scope !== "personal") fail("Team versions cannot be synced");
+    if (record.scope !== "personal") fail("Only a personal version can be synced");
     if (library) {
       const keptByLibrary = typeof record.version_uuid === "string" && isLibraryKeptVersion({ ...(record as unknown as FixedVersionRecord), project_id: context.projectId });
       if (!keptByLibrary || record.payload !== null || !canonicalDigest(record.content_digest) || !Number.isSafeInteger(record.size_bytes) || Number(record.size_bytes) < 1) {
@@ -232,7 +232,7 @@ function createFixedVersionReplication<R extends FixedVersionRecord>(db: Artifac
       const allVersions = repository.listVersions(context.projectId, artifactId);
       const portable = tables.library ? portableLibraryVersions(allVersions) : allVersions;
       const versions = (portable.length > 0 ? portable : allVersions).map(({ project_id: _project, ...version }) => version);
-      const portableIdentity = homeOwner && versions.every(version => version.scope === "personal") ? { ...rawIdentity, owner_actor_id: homeOwner } : rawIdentity;
+      const portableIdentity = homeOwner ? { ...rawIdentity, owner_actor_id: homeOwner } : rawIdentity;
       const result = validate({ ...ARTIFACT_INLINE_ENCODING, spaceId: context.spaceId, projectId: context.projectId, identity: portableIdentity, versions });
       check();
       return result;

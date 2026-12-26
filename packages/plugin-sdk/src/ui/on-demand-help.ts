@@ -100,19 +100,19 @@ export interface MwHelpTopicData {
 function helpTextProblem(value: unknown, owner: TextOwner, field: string, hasLocales: boolean): string | null {
   // A plugin's own key needs its words declared first: without `ui.locales` it has no prefix of its own to be checked against.
   const key = typeof value === "object" && value !== null ? (value as { key?: unknown }).key : undefined;
-  if (typeof key === "string" && !key.startsWith("common.") && !hasLocales) return `${field} 引用本插件的词须声明 ui.locales`;
+  if (typeof key === "string" && !key.startsWith("common.") && !hasLocales) return `${field} refers to this plugin's words, so ui.locales must be declared`;
   const ref = tryOwnedTextRef(value, owner);
-  if (!ref) return `${field} 必须是有效的文字引用`;
-  if ("literal" in ref) return `${field} 须引用语言文件键，不能直接写原文`;
-  if ("key" in ref && ref.args !== undefined) return `${field} 不接收插值参数`;
+  if (!ref) return `${field} must be a valid text reference`;
+  if ("literal" in ref) return `${field} must refer to a locale file key, not literal text`;
+  if ("key" in ref && ref.args !== undefined) return `${field} takes no interpolation arguments`;
   return null;
 }
 
 function inspectHelpObject(help: unknown, owner: TextOwner, path: string, hasLocales: boolean): string[] {
-  if (!isRecord(help)) return [`${path} 必须是对象`];
+  if (!isRecord(help)) return [`${path} must be an object`];
   const problems: string[] = [];
   if (!Array.isArray(help.topics) || help.topics.length === 0) {
-    return [...problems, `${path}.topics 必须是 非空帮助主题数组`];
+    return [...problems, `${path}.topics must be a non-empty array of help topics`];
   }
   const checkText = (value: unknown, field: string) => {
     const problem = helpTextProblem(value, owner, field, hasLocales);
@@ -122,54 +122,54 @@ function inspectHelpObject(help: unknown, owner: TextOwner, path: string, hasLoc
   for (const [ti, rawTopic] of help.topics.entries()) {
     const tPath = `${path}.topics[${ti}]`;
     if (!isRecord(rawTopic)) {
-      problems.push(`${tPath} 必须是对象`);
+      problems.push(`${tPath} must be an object`);
       continue;
     }
     if (typeof rawTopic.id !== "string" || !HELP_ID.test(rawTopic.id)) {
-      problems.push(`${tPath}.id 必须是小写字母开头的标识`);
+      problems.push(`${tPath}.id must be an identifier starting with a lowercase letter`);
     } else if (topicIds.has(rawTopic.id)) {
-      problems.push(`${tPath}.id 重复：${rawTopic.id}`);
+      problems.push(`${tPath}.id is repeated: ${rawTopic.id}`);
     } else {
       topicIds.add(rawTopic.id);
     }
     checkText(rawTopic.title, `${tPath}.title`);
     if (rawTopic.first_visit_tip !== undefined) checkText(rawTopic.first_visit_tip, `${tPath}.first_visit_tip`);
     if (!Array.isArray(rawTopic.sections) || rawTopic.sections.length === 0) {
-      problems.push(`${tPath}.sections 必须是 非空章节数组`);
+      problems.push(`${tPath}.sections must be a non-empty array of sections`);
       continue;
     }
     const sectionIds = new Set<string>();
     for (const [si, rawSection] of rawTopic.sections.entries()) {
       const sPath = `${tPath}.sections[${si}]`;
       if (!isRecord(rawSection)) {
-        problems.push(`${sPath} 必须是对象`);
+        problems.push(`${sPath} must be an object`);
         continue;
       }
       if (typeof rawSection.id !== "string" || !HELP_ID.test(rawSection.id)) {
-        problems.push(`${sPath}.id 必须是小写字母开头的标识`);
+        problems.push(`${sPath}.id must be an identifier starting with a lowercase letter`);
       } else if (sectionIds.has(rawSection.id)) {
-        problems.push(`${sPath}.id 重复：${rawSection.id}`);
+        problems.push(`${sPath}.id is repeated: ${rawSection.id}`);
       } else {
         sectionIds.add(rawSection.id);
       }
       checkText(rawSection.heading, `${sPath}.heading`);
       const hasBody = rawSection.body !== undefined;
       const hasItems = rawSection.items !== undefined;
-      if (!hasBody && !hasItems) problems.push(`${sPath} 至少需要 body 或 items`);
+      if (!hasBody && !hasItems) problems.push(`${sPath} needs at least body or items`);
       if (hasBody) checkText(rawSection.body, `${sPath}.body`);
       if (hasItems) {
         if (!Array.isArray(rawSection.items) || rawSection.items.length === 0) {
-          problems.push(`${sPath}.items 必须是 非空文字引用数组`);
+          problems.push(`${sPath}.items must be a non-empty array of text references`);
         } else {
           for (const [ii, item] of rawSection.items.entries()) checkText(item, `${sPath}.items[${ii}]`);
         }
       }
-      if (rawSection.collapsible !== undefined && typeof rawSection.collapsible !== "boolean") problems.push(`${sPath}.collapsible 必须是布尔值`);
+      if (rawSection.collapsible !== undefined && typeof rawSection.collapsible !== "boolean") problems.push(`${sPath}.collapsible must be a boolean`);
       if (rawSection.summary !== undefined) checkText(rawSection.summary, `${sPath}.summary`);
     }
   }
   if (help.default_topic !== undefined && (typeof help.default_topic !== "string" || !topicIds.has(help.default_topic))) {
-    problems.push(`${path}.default_topic 必须指向 topics 里已声明的主题 id`);
+    problems.push(`${path}.default_topic must point to a topic id declared in topics`);
   }
   return problems;
 }

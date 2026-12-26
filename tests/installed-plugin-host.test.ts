@@ -163,8 +163,7 @@ async function cataloguedFixture(home: string, name: string, overview = false) {
   const project = await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: name, actor_id: 'test-user' }));
   const fixture = await publishedFixture(home, name, false, false, undefined, { databasePath: project.database_path, projectId: project.project_id }, undefined, overview);
   await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => {
-    catalog.setProjectPlugin(project.project_id, 'test-user', { plugin_id: fixture.release.pluginId, enabled: true,
-      expected_revision: catalog.projectPluginMembershipWithRevision(project.project_id).revision });
+    catalog.setPartitionPlugins(project.project_id, 'test-user', { changes: [{ plugin_id: fixture.release.pluginId, enabled: true }], expected_revision: catalog.projectPluginMembershipWithRevision(project.project_id).revision });
   });
   return fixture;
 }
@@ -355,8 +354,7 @@ async function hostWithProject(home: string, fixture: Awaited<ReturnType<typeof 
   /** The partition members the person switched off here (「停用」), as the catalog keeps them, read while this Host is open. */
   const switchedOff = () => catalog({ homeDirectory: home }, opened => opened.disabledPartitionPlugins(projectId));
   /** Writes the package's partition membership straight into the catalog this Host holds, as a membership `set` does before it refreshes. */
-  const member = (enabled: boolean, pluginId = fixture.release.pluginId) => catalog({ homeDirectory: home }, opened => opened.setProjectPlugin(projectId, 'test-user', { plugin_id: pluginId, enabled,
-    expected_revision: opened.projectPluginMembershipWithRevision(projectId).revision }));
+  const member = (enabled: boolean, pluginId = fixture.release.pluginId) => catalog({ homeDirectory: home }, opened => opened.setPartitionPlugins(projectId, 'test-user', { changes: [{ plugin_id: pluginId, enabled }], expected_revision: opened.projectPluginMembershipWithRevision(projectId).revision }));
   return { control, generated, switchOff, switchOn, switchedOff, member, caller: here, get host() { return host; }, reopen() { host = open(); return host; } };
 }
 

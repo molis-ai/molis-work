@@ -677,8 +677,8 @@ export function pluginPersonSettingsFor(home: string | undefined, manifest: Plug
       if (records.length) personSettingsChanged(home, owner.install_id);
       return records;
     }),
-    set: (key, value, options = {}) => useWrite((store, caller) => {
-      const record = store.set(caller, owner, declarations, key, value, options);
+    set: (key, value) => useWrite((store, caller) => {
+      const record = store.set(caller, owner, declarations, key, value);
       personSettingsChanged(home, owner.install_id);
       return record;
     }),

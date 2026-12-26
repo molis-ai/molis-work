@@ -354,9 +354,8 @@ export async function probeVcsVersion(core: VcsRuntimeCore, program: PluginVcsPr
 
 function sourceRunOf(value: unknown): PluginVcsSourceRun {
   const token = (item: unknown) => typeof item === "string" && /^[A-Za-z0-9_.:-]{1,200}$/u.test(item);
-  if (!plain(value) || !exactKeys(value, ["session_id", "run_id", "subagent_id"]) || !token(value.session_id) || !token(value.run_id)
-    || (value.subagent_id !== undefined && !token(value.subagent_id))) throw vcsErrors.directory_denied("Invalid source run reference", { key: "common.error.forbidden" });
-  return Object.freeze({ session_id: value.session_id as string, run_id: value.run_id as string, ...(value.subagent_id === undefined ? {} : { subagent_id: value.subagent_id as string }) });
+  if (!plain(value) || !exactKeys(value, ["session_id", "run_id"]) || !token(value.session_id) || !token(value.run_id)) throw vcsErrors.directory_denied("Invalid source run reference", { key: "common.error.forbidden" });
+  return Object.freeze({ session_id: value.session_id as string, run_id: value.run_id as string });
 }
 
 /** Resolves a directory form to a place, from the library and the files, every time it is used (design §2(a)「目录与父仓库」). */

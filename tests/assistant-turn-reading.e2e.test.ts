@@ -87,7 +87,6 @@ test("134-4 what a round made stays under its own answer, a refusal is no failur
   await shot(page, "maximized");
   await click("[data-assistant-library-key]");
   await waitFor("document.querySelector('.assistant-library[popover]').matches(':popover-open')");
-  await click(".assistant-library[popover] [data-library-settings]");
   await shot(page, "maximized-library");
   await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, sessionId);
   await click("[data-assistant-more]");

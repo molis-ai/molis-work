@@ -17,7 +17,7 @@ export interface PageReport { readonly url: string | null; readonly title: strin
 
 /** What the workbench hands the Issue page's client. */
 export type IssuesHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "root" | "route" | "pluginRoute" | "pluginId" | "drafts" | "confirmBox" | "readRefusal" | "onRefresh" | "showToast" | "returns"> & {
+  "root" | "side" | "route" | "pluginRoute" | "pluginId" | "drafts" | "confirmBox" | "readRefusal" | "onRefresh" | "showToast" | "returns"> & {
   mountPluginClient(root: HTMLElement): Scope | null;
   status?(state: string): void;
   page?(): unknown;

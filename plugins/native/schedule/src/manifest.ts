@@ -68,7 +68,7 @@ export const scheduleManifest: PluginManifest = {
     search_row: { selector: "[data-schedule-row]", id_dataset: "scheduleRow" },
     contributions: [SCHEDULE_UI_CONTRIBUTION_ID],
     views: [
-      { view_id: "directory", slot: "navigator", title: "Schedule", contribution_id: SCHEDULE_UI_CONTRIBUTION_ID, icon: "timer", order: 35, group: "advance", stage_data: { action: scheduleActions.list.capability_id, read_input: ["cursor"] }, refresh: { revalidate_on_visible: true } },
+      { view_id: "directory", slot: "navigator", title: "Schedule", title_text: { key: "schedule.directory.name" }, contribution_id: SCHEDULE_UI_CONTRIBUTION_ID, icon: "timer", order: 35, group: "advance", stage_data: { action: scheduleActions.list.capability_id, read_input: ["cursor"] }, refresh: { revalidate_on_visible: true } },
     ],
   },
 };

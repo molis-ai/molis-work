@@ -177,7 +177,7 @@ test("ignoring keeps the Inbox entries as the person saw them there: one they fi
   assert.deepEqual([status(finished), status(waiting)], ["dismissed", "open"], "the finished one stays closed; the waiting one waits again");
 });
 
-test("恢复到 Feed still brings an ignored message back to Feed, and undo leaves a message that is not ignored as it is", async () => {
+test("恢复到订阅 still brings an ignored message back to Feed, and undo leaves a message that is not ignored as it is", async () => {
   await withFeed(async (feed, undo) => {
     const item = ingest(feed, "restore");
     feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "saved");

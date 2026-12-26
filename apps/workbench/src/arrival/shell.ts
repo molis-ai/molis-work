@@ -322,7 +322,7 @@ export function renderPersonalAccountEntry(controlToken: string, message?: strin
         </div>
       </div></div></main>
     </div>${renderShellEnvironmentBadge(environmentName)}
-      <script>${ARRIVAL_MOTION_CLIENT_SCRIPT};${loginMark}(${installationLogin}, ${!!message});</script>
+      <script>${ARRIVAL_MOTION_CLIENT_SCRIPT};${loginMark}(${installationLogin});</script>
       <script>${UI_REQUEST_CLIENT_SCRIPT}${!message && installationLogin ? ACCOUNT_CLIENT_SCRIPT : `;${login}(${!!message});`}</script>`});
 }
 

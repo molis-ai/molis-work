@@ -147,7 +147,7 @@ export function hasProtectedWebAction(action: ActionUserAction | undefined): act
   return Boolean(action && action.source === "web" && webEntries.has(action));
 }
 
-/** The protected review entry also issues a request-local immutable action to the management transport. */
+/** A review entry's own request-local immutable action: the one a decision is made under, or the management entry's read. */
 export async function withProtectedHostAction<T>(action: ActionUserAction, invoke: () => Promise<T>): Promise<T> {
   if (webEntries.has(action)) return invoke();
   webEntries.add(action);

@@ -37,18 +37,18 @@ test("RAC-309 the Manifest's owner_files declare top-level entries that are sing
   assert.deepEqual(parsePluginManifest(manifest(FILES)).owner_files, FILES);
   assert.equal(parsePluginManifest(manifest(undefined)).owner_files, undefined);
   for (const [declared, mentions, permissions] of [
-    [[], /owner_files 必须为对象/u],
-    [{ ...FILES, quota: 1 }, /owner_files 不认这些字段：quota/u],
-    [{ ...FILES, entries: [] }, /至少要有一个顶层条目/u],
-    [{ ...FILES, entries: "documents" }, /至少要有一个顶层条目/u],
-    [{ ...FILES, entries: [{ name: "a/b", kind: "file" }] }, /单段名字/u],
-    [{ ...FILES, entries: [{ name: "..", kind: "directory" }] }, /单段名字/u],
-    [{ ...FILES, entries: [{ name: "same", kind: "file" }, { name: "same", kind: "directory" }] }, /互不相同/u],
-    [{ ...FILES, entries: [{ name: "socket", kind: "socket" }] }, /kind 只能是 file 或 directory/u],
-    [{ ...FILES, entries: [{ name: "x", kind: "file", mode: 0o777 }] }, /只能有 name 和 kind/u],
+    [[], /owner_files must be an object/u],
+    [{ ...FILES, quota: 1 }, /owner_files does not accept these fields: quota/u],
+    [{ ...FILES, entries: [] }, /must have at least one top-level entry/u],
+    [{ ...FILES, entries: "documents" }, /must have at least one top-level entry/u],
+    [{ ...FILES, entries: [{ name: "a/b", kind: "file" }] }, /single-segment names/u],
+    [{ ...FILES, entries: [{ name: "..", kind: "directory" }] }, /single-segment names/u],
+    [{ ...FILES, entries: [{ name: "same", kind: "file" }, { name: "same", kind: "directory" }] }, /must be distinct/u],
+    [{ ...FILES, entries: [{ name: "socket", kind: "socket" }] }, /can only be file or directory/u],
+    [{ ...FILES, entries: [{ name: "x", kind: "file", mode: 0o777 }] }, /can only have name and kind/u],
     [{ ...FILES, read_permission: "notes:elsewhere" }, /owner_files\.read_permission/u],
     [{ ...FILES, write_permission: undefined }, /owner_files\.write_permission/u],
-    [FILES, /需要这份 Manifest 在 permissions 里声明 storage:private/u, ["notes:read", "notes:write"]],
+    [FILES, /requires this Manifest to declare storage:private in permissions/u, ["notes:read", "notes:write"]],
   ] as const) assert.throws(() => parsePluginManifest(manifest(declared, permissions as string[] | undefined)), declarationRefusal(mentions, "plugin.manifest_invalid"), JSON.stringify(declared));
 });
 

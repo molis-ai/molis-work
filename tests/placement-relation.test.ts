@@ -161,6 +161,18 @@ test("RAC-632 a relation whose provider lacks a part, or has it refused, answers
   assert.deepEqual((await none.describe(NOTE)).associations.filter(item => item.type === "attached"), []);
 });
 
+test("R-28 an owner that cannot say now what the object is attached to is told apart from one with nothing to say", async t => {
+  const views = [...owner("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", FIVE), reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note"), reader("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", "话题")];
+  const whole = await serviceOver(t, directory(views, [], {})).describe(NOTE);
+  assert.deepEqual([whole.associations.length, whole.associations_partial], [1, undefined]);
+  const broken = directory(views, [], {}), invoke = broken.invoke.bind(broken);
+  const partly = await serviceOver(t, { ...broken, invoke: async (...call: Parameters<typeof invoke>) => {
+    if (call[1].capability_id.endsWith(".attached")) throw new Error("the owner is not answering");
+    return invoke(...call);
+  } } as ActionClient).describe(NOTE);
+  assert.deepEqual([partly.associations, partly.associations_partial], [[], true]);
+});
+
 test("RAC-633 a reader that leaves attached_to out is described as usual; one that gives them still shows the link it keeps itself", async t => {
   const views = [...owner("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", FIVE), reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note"), reader("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", "话题")];
   const without = await serviceOver(t, directory(views, [])).describe(NOTE);

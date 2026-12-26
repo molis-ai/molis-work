@@ -8,7 +8,7 @@ import { PERSONAL_CLIENT_PROMPT_KEY, capability, type PermissionGrantRecord } fr
 import type { AuthorizationEntry, AuthorizationList } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isRuntimeContextMcpTool, RUNTIME_MCP_TOOLS, type McpToolCallContext } from "@molis-ai/molis-work-app-mcp";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { createHostPermissions, hostEnabledPlugins, LocalMcpServer, MolisWorkLocalHost, onAttentionChange, type RuntimeWorkContext } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential, createHostPermissions, hostEnabledPlugins, LocalMcpServer, MolisWorkLocalHost, onAttentionChange, type RuntimeWorkContext } from "@molis-ai/molis-work-app-local-host";
 import { PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
 import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { assertMcpActionAuthority, clientSubjectKey, personalConfirmationNeeded, resolveMcpActionContext, settingsPerson } from "../apps/local-host/dist/mcp-action-client.js";
@@ -236,6 +236,7 @@ test("S-mcp-personal-binding resident and embedded binding validate the session 
     const runtime = { homeDirectory: h.home, webBaseUrl: h.origin, runtimeContext: { runtime_id: mode, stable_work_context_id: null,
       host_declares_stable: false, workspace: { canonical_path: h.home, realpath_verified: false } } };
     const client = "runtime:" + mode;
+    changeMcpClientCredential(h.home, client, "connect");
     const embedded = mode === "embedded" ? new LocalMcpServer(h.withCatalog, "runtime", null, runtime, h.host) : undefined;
     const bind = (projectId: string, scope: string, context: McpToolCallContext) => {
       const args = { project_id: projectId, binding_scope: scope };
@@ -273,6 +274,7 @@ test("S-mcp-personal-binding resident and embedded binding validate the session 
 test("S-mcp-personal-binding a missing permission service refuses an external binding before the catalog writes", async t => {
   const h = await openTestHome(t);
   const runtime = { homeDirectory: h.home, runtimeContext: { runtime_id: "codex", host_declares_stable: true, stable_work_context_id: "unavailable" } };
+  changeMcpClientCredential(h.home, "runtime:codex", "connect");
   const permissions = h.host.permissions!;
   const absent = t.mock.getter(h.host, "permissions", () => undefined);
   try {

@@ -1,4 +1,4 @@
-import { dateArg, escapeHtml as esc, icon, localDate, recurrenceTimingText, renderAlert, renderButton, renderEmpty, renderInput, renderSkeleton, renderStateRing, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg, escapeHtml as esc, icon, localDate, recurrenceTimingText, renderAlert, renderButton, renderEmpty, renderInput, renderPageHead, renderSkeleton, renderStateRing, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { RecurrenceDraft } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
 import type { ScheduleItem, ScheduleRunView } from "../actions.js";
 
@@ -55,10 +55,10 @@ function renderRow(item: ScheduleItem, state: ScheduleState): string {
   </button></li>`;
 }
 
-const addButton = (state: ScheduleState): string => renderButton({ label: uiText.text("schedule.action.new"), icon: "plus", variant: state.items.length ? "secondary" : "primary", attrs: { "data-schedule-act": "new" } });
-/** The title line. It stays while the table under it is drawn again, and the platform puts its Help beside it. */
-export const renderHead = (state: ScheduleState): string =>
-  `<h1>${uiText("schedule.page.title")}${state.items.length ? `<span>${state.next ? `${state.items.length}+` : state.items.length}</span>` : ""}</h1>${state.items.length ? addButton(state) : ""}`;
+const addButton = (): string => renderButton({ label: uiText.text("schedule.action.new"), icon: "plus", variant: "primary", attrs: { "data-schedule-act": "new" } });
+/** The page's head. It stays while the table under it is drawn again; with nothing yet, the empty page has the one button. */
+export const renderHead = (state: ScheduleState): string => renderPageHead({ title: uiText.text("schedule.directory.name"),
+  ...(state.items.length ? { count: state.next ? `${state.items.length}+` : String(state.items.length), actions: addButton() } : {}), more: { id: "schedule-page-more", help: true } });
 
 /** Above the table while no model is chosen: how many of the Assistant's cannot run, which comes first, and the one way on. */
 function renderNoModel(state: ScheduleState): string {
@@ -72,7 +72,7 @@ function renderNoModel(state: ScheduleState): string {
 export function renderList(state: ScheduleState): string {
   if (state.load === "loading") return renderSkeleton();
   if (state.load === "failed") return `<p class="mw-action-status" role="alert" data-schedule-load-error></p>`;
-  if (!state.items.length) return renderEmpty({ icon: "timer", title: uiText.text("schedule.list.empty-title"), body: uiText.text("schedule.list.empty-body"), action: addButton(state) });
+  if (!state.items.length) return renderEmpty({ icon: "timer", title: uiText.text("schedule.list.empty-title"), body: uiText.text("schedule.list.empty-body"), action: addButton() });
   return `<p class="sch-lede">${uiText("schedule.page.lede")}</p>${renderNoModel(state)}
     <ul class="sch-rows">${state.items.map(item => renderRow(item, state)).join("")}</ul>
     ${state.next ? `<div class="sch-more">${renderButton({ label: uiText.text("schedule.list.more"), variant: "ghost", attrs: { "data-schedule-act": "more" } })}</div>` : ""}`;

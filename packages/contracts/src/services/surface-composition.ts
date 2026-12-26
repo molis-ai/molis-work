@@ -120,8 +120,11 @@ export interface SurfaceGroup {
   kind: "attention" | "continue" | "plugin" | "slot" | "outline";
   /** Only in a `plugin` or `outline` group. */
   owner_plugin_id?: string;
-  /** `disabled` and `undeclared` only in a `plugin` group. */
-  state: "ok" | "unreadable" | "stale" | "disabled" | "undeclared";
+  /**
+   * `disabled` and `undeclared` only in a `plugin` group. `reading` only on the home a person has open: the owner has not answered yet, and
+   * the page takes the answer when it comes. `unreadable` says a read failed.
+   */
+  state: "ok" | "reading" | "unreadable" | "stale" | "disabled" | "undeclared";
   /** With `stale`. */
   read_at?: string;
   excluded?: SurfaceExclusion[];
@@ -264,7 +267,7 @@ const PLUGIN_CARD_SCHEMA = { type: "object", properties: {
     invite: { type: "object", required: ["text", "action"], properties: { text: OWNED_TEXT_REF_SCHEMA, action: OWNED_TEXT_REF_SCHEMA } } } },
 } };
 const GROUP_SCHEMA = { type: "object", required: ["kind", "state", "items"], properties: {
-  kind: { enum: ["attention", "continue", "plugin", "slot", "outline"] }, owner_plugin_id: text, state: { enum: ["ok", "unreadable", "stale", "disabled", "undeclared"] },
+  kind: { enum: ["attention", "continue", "plugin", "slot", "outline"] }, owner_plugin_id: text, state: { enum: ["ok", "reading", "unreadable", "stale", "disabled", "undeclared"] },
   read_at: { type: "string", format: "date-time" }, excluded: { type: "array", items: EXCLUSION_SCHEMA },
   hidden_above: { type: "object", required: ["count", "label"], properties: { count: { type: "integer", minimum: 1 }, label: OWNED_TEXT_REF_SCHEMA } },
   overflow: { type: "object", required: ["count"], properties: { count: { type: "integer", minimum: 1 }, label: OWNED_TEXT_REF_SCHEMA } },

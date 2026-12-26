@@ -38,7 +38,7 @@ import {
 import { OBSERVATION_SERVICE_PREFIXES } from "@molis-ai/molis-work-contracts/services/observation";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import { forgetHomeProject } from "@molis-ai/molis-work-storage";
-import { EVALUATION_BANK, EVALUATION_BANK_TITLES } from "./bank/index.js";
+import { EVALUATION_BANK, EVALUATION_BANK_EXPECTATION_TEXTS, EVALUATION_BANK_TITLES } from "./bank/index.js";
 import { compareEvaluationRuns, scoreExperiment, summarizeEvaluationMetrics } from "./comparison-and-metrics.js";
 import {
   assertEvaluationUse,
@@ -196,7 +196,7 @@ export class EvaluationService {
   constructor(private readonly options: EvaluationServiceOptions) {
     this.store = new EvaluationStore(options.home);
     this.rounds = new EvaluationRounds({
-      store: this.store, bank: EVALUATION_BANK, titles: EVALUATION_BANK_TITLES, bench: () => options.bench?.(),
+      store: this.store, bank: EVALUATION_BANK, titles: EVALUATION_BANK_TITLES, expectationTexts: EVALUATION_BANK_EXPECTATION_TEXTS, bench: () => options.bench?.(),
       nowIso: () => this.nowIso(), platformVersion: () => options.platformVersion ?? "unknown",
       doQuestion: async (input, signal) => {
         if (!options.person) throw evaluationErrors.bench_unavailable("No one to do a round for", { key: "workbench.evaluation.error.bench-unavailable" });

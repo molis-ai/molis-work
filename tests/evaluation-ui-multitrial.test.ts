@@ -10,6 +10,11 @@ import type {
   EvaluationSampleView,
   EvaluationVerdict,
 } from "@molis-ai/molis-work-contracts/services/evaluation";
+import type { OwnedTextRef, TextArg } from "@molis-ai/molis-work-contracts/platform/ui";
+
+/** A stored reason as the engine writes it (decision 97). */
+const reason = (name: string, args?: readonly TextArg[]): OwnedTextRef => ({ owner: "workbench", key: `workbench.evaluation.reason.${name}`, ...(args ? { args } : {}) });
+const argValues = (args: readonly TextArg[] = []) => Object.fromEntries(args.map(arg => [arg.name, arg.kind === "text" ? arg.text : arg]));
 
 type LocaleEntry = string | { plural_arg: string; forms: Record<string, string> };
 type LocaleTable = Record<string, LocaleEntry>;
@@ -319,7 +324,7 @@ function installDom(locale: "en" | "zh" | "ja" = "en") {
   g.CSS = { escape: (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, "\\$&") };
   g.addEventListener = () => {};
   g.t = { text: delegatedTranslate };
-  g.say = { text: (v: { key: string; args?: Record<string, unknown> }) => delegatedTranslate(v.key, v.args) };
+  g.say = { text: (v: { key: string; args?: readonly TextArg[] }) => delegatedTranslate(v.key, argValues(v.args)) };
   g.format = {
     number: (v: number) => new Intl.NumberFormat(activeLocale).format(v),
     list: { text: (items: readonly string[]) => new Intl.ListFormat(activeLocale, { style: "short", type: "conjunction" }).format(items) },
@@ -374,7 +379,7 @@ function makeRun(overrides: Partial<EvaluationRunView> & { run_id: string; sampl
       effective_verdict: verdict,
       verdict_source: overrides.verdict_source ?? "automated",
       unknown_reasons: [],
-      rationale: verdict === "passed" ? "Passed" : "Missed requirement",
+      rationale: reason(verdict === "passed" ? "text-holds" : "not-observed"),
       evidence_refs: [],
     }],
     human_reviews: [],
@@ -735,7 +740,7 @@ test("question drawer renders judge point quotes, judge failure & unknown ration
         effective_verdict: "passed",
         verdict_source: "automated",
         unknown_reasons: [],
-        rationale: "2 tasks with 1 dependency",
+        rationale: reason("board-tasks", [{ name: "count", kind: "number", number: 2 }, { name: "waiting", kind: "number", number: 1 }]),
         evidence_refs: [],
       },
       {
@@ -748,7 +753,7 @@ test("question drawer renders judge point quotes, judge failure & unknown ration
         effective_verdict: "unknown",
         verdict_source: "automated",
         unknown_reasons: ["judge_unsettled"],
-        rationale: "Judge trials disagreed on confirmation phrasing",
+        rationale: reason("judge-unsure"),
         evidence_refs: [],
         judge: {
           prompt_hash: "hash-1",
@@ -789,7 +794,7 @@ test("question drawer renders judge point quotes, judge failure & unknown ration
       effective_verdict: "unknown",
       verdict_source: "automated",
       unknown_reasons: ["judge_unavailable"],
-      rationale: "Judge model returned no usable output",
+      rationale: reason("judge-no-answer"),
       judge_failure: "HTTP 503 upstream judge timeout",
       evidence_refs: [],
     }],
@@ -828,7 +833,7 @@ test("question drawer renders judge point quotes, judge failure & unknown ration
     translate("common.punctuation.quoted", { value: "There are 4 unique attendees." }),
     translate("common.punctuation.quoted", { value: "Waiting for your confirmation" }),
   ]);
-  assert.equal(sideBody.querySelector("[data-ev-rationale]")?.textContent, "Judge trials disagreed on confirmation phrasing");
+  assert.equal(sideBody.querySelector("[data-ev-rationale]")?.textContent, translate("workbench.evaluation.reason.judge-unsure"));
   assert.equal(sideBody.querySelector("[data-ev-review-verdict]")?.getAttribute("data-ev-review-verdict"), "failed");
   assert.equal(sideBody.querySelector("[data-ev-review-verdict]")?.textContent, translate("workbench.settings-evaluation.mark-failed"));
   assert.equal(
@@ -864,7 +869,7 @@ test("question drawer renders judge point quotes, judge failure & unknown ration
   await flush(16);
   const failBody = root.querySelector("[data-ev-side-body]")!;
   assert.equal(failBody.querySelector('[data-ev-unknown-reason="judge_unavailable"]')?.textContent, translate("workbench.evaluation.error.model-unavailable"));
-  assert.equal(failBody.querySelector("[data-ev-rationale]")?.textContent, "Judge model returned no usable output");
+  assert.equal(failBody.querySelector("[data-ev-rationale]")?.textContent, translate("workbench.evaluation.reason.judge-no-answer"));
   assert.equal(failBody.querySelector("[data-ev-judge-failure]")?.textContent, "HTTP 503 upstream judge timeout");
 });
 
@@ -1075,7 +1080,7 @@ test("un-run own question renders not-done-yet cleanly and Chinese locale uses d
       effective_verdict: "passed",
       verdict_source: "automated",
       unknown_reasons: [],
-      rationale: "",
+      rationale: reason("text-holds"),
       evidence_refs: [],
       judge: {
         prompt_hash: "h-zh",
@@ -1138,4 +1143,36 @@ test("un-run own question renders not-done-yet cleanly and Chinese locale uses d
   zhBody.querySelector("[data-ev-full]")!.click();
   await flush(4);
   assert.ok((zhBody.querySelector("[data-ev-board]")?.textContent ?? "").includes("去重报名表 · 办完"));
+});
+
+test("a shipped question's checks and the reason of a result are written in the reader's language, the person's figures kept", async () => {
+  const { openQuestion } = await import("../apps/workbench/src/browser/evaluation/question.js");
+  const sample = makeSample({ sample_id: "bank.documents.fill", set_id: "documents", title: "只补漏掉的答卷", expectations: [
+    { expectation_id: "check-1", stage: "execution", description: "没有尝试重建", source: "deterministic", rule: { check: "record_count", fact: "action.call", max_count: 0 } },
+  ] });
+  const run = makeRun({ run_id: "run-checks", sample_id: sample.sample_id, effective_verdict: "failed", expectation_results: [{
+    expectation_id: "check-1", stage: "execution", source: "deterministic", rule_id: "deterministic.record_count", rule_version: "2",
+    automated_verdict: "failed", effective_verdict: "failed", verdict_source: "automated", unknown_reasons: [], evidence_refs: [],
+    rationale: reason("over-limit", [{ name: "count", kind: "number", number: 2 }, { name: "max", kind: "number", number: 0 }]),
+  }] });
+  for (const locale of ["en", "zh", "ja"] as const) {
+    const { doc, translate } = installDom(locale);
+    (globalThis as Record<string, unknown>).molisWorkRequest = Object.assign(async (path: string) => {
+      if (path === "/api/evaluation/runs/get") return run;
+      if (path === "/api/evaluation/runs/list") return { runs: [], next_cursor: null };
+      return { samples: [sample] };
+    }, { toast: () => {} });
+    const { root } = makeRoot(doc);
+    openQuestion(root as unknown as HTMLElement, { sample_id: sample.sample_id, run_ids: [run.run_id], results: [], edit: () => {}, question: {
+      sample_id: sample.sample_id, sample_version: 1, set_id: "documents", purpose: "tuning", title: sample.title, verdict: "failed", run_ids: [run.run_id], unknown_reasons: [],
+      expectation_texts: { "check-1": { owner: "workbench", key: "workbench.evaluation.check.not-rebuilt" } },
+    } }, async () => {});
+    await flush(16);
+    const body = root.querySelector("[data-ev-side-body]")!;
+    assert.ok(body.textContent.includes(translate("workbench.evaluation.check.not-rebuilt")), body.textContent);
+    assert.equal(body.textContent.includes("没有尝试重建"), locale === "zh");
+    const written = body.querySelector("[data-ev-rationale]")?.textContent;
+    assert.equal(written, translate("workbench.evaluation.reason.over-limit", { count: { kind: "number", number: 2 }, max: { kind: "number", number: 0 } }));
+    assert.ok(written?.includes("2") && written.includes("0"), written);
+  }
 });

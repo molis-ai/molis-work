@@ -58,34 +58,29 @@ test("S-plugin-context PCX-01 the items open to plugins are exactly these; openi
   assert.deepEqual([pluginTurnAction.action.audiences, pluginTurnAction.action.permissions], [["plugin"], []]);
 });
 
-test("S-plugin-context PCX-02 a plugin reads an item by default and nothing once it is off: for that item, that plugin, or every plugin", async t => {
+test("S-plugin-context PCX-02 a plugin reads an item by default and nothing once it is off: for that plugin, or every plugin", async t => {
   const { permissions, asPlugin } = context(t), reader = asPlugin(READER), other = asPlugin(OTHER);
   const selection = { text: "选中的这段话", truncated: false, unsaved: false };
   assert.deepEqual(await readPluginContext(reader, "selection"), selection);
   const refused = (client: typeof reader, item: "selection" | "page") => assert.rejects(client.invoke({ ...pluginContextActions[item] as ActionDefinition, provider_id: PLUGIN_CONTEXT_PROVIDER_ID }, {}), { code: "actions.plugin_permission" });
 
-  await switchPluginContext(permissions, plugins, { plugin_uuid: READER, item: "selection", enabled: false });
-  await refused(reader, "selection");
-  assert.equal(await readPluginContext(reader, "selection"), undefined, "the author's helper says it is kept from this plugin");
-  assert.equal((await readPluginContext(reader, "page"))?.title, "周报", "its other items stay");
-  assert.deepEqual(await readPluginContext(other, "selection"), selection, "another plugin is untouched");
-
   await switchPluginContext(permissions, plugins, { plugin_uuid: READER, enabled: false });
+  await refused(reader, "selection");
   await refused(reader, "page");
-  assert.deepEqual(await readPluginContext(other, "selection"), selection);
+  assert.equal(await readPluginContext(reader, "selection"), undefined, "the author's helper says it is kept from this plugin");
+  assert.deepEqual(await readPluginContext(other, "selection"), selection, "another plugin is untouched");
 
   await switchPluginContext(permissions, plugins, { enabled: false });
   await refused(other, "selection");
   await refused(other, "page");
   assert.deepEqual(await readPluginContextSettings(permissions, plugins), { enabled: false, plugins: [
-    { plugin_uuid: READER, title: "Reader", enabled: false, off: ["selection"] }, { plugin_uuid: OTHER, title: "Other", enabled: true, off: [] }] });
+    { plugin_uuid: READER, title: "Reader", enabled: false }, { plugin_uuid: OTHER, title: "Other", enabled: true }] });
 
-  // Turning the wider switches on again leaves the narrower choices as the person made them.
+  // Turning the wider switch on again leaves the narrower choice as the person made it.
   await switchPluginContext(permissions, plugins, { enabled: true });
-  await switchPluginContext(permissions, plugins, { plugin_uuid: READER, enabled: true });
   await refused(reader, "selection");
-  assert.equal((await readPluginContext(reader, "page"))?.title, "周报");
-  await switchPluginContext(permissions, plugins, { plugin_uuid: READER, item: "selection", enabled: true });
+  assert.deepEqual(await readPluginContext(other, "selection"), selection);
+  await switchPluginContext(permissions, plugins, { plugin_uuid: READER, enabled: true });
   assert.deepEqual(await readPluginContext(reader, "selection"), selection);
   assert.deepEqual(permissions.listGrantsSync({ capabilityPrefix: "service:context" }), [], "nothing is stored for what is on");
 });
@@ -95,13 +90,13 @@ test("S-plugin-context PCX-02 a switch turned off while an item is being read ke
   const slow = asPlugin(READER, { context_reader: { page: async () => { reading.resolve(); await page.promise; return { url: null, title: "周报", provenance: "client_reported" }; } } });
   const asked = readPluginContext(slow, "page");
   await reading.promise;
-  await switchPluginContext(permissions, plugins, { plugin_uuid: READER, item: "page", enabled: false });
+  await switchPluginContext(permissions, plugins, { plugin_uuid: READER, enabled: false });
   page.resolve();
   assert.equal(await asked, undefined);
 
   const listed = async () => (await readPluginContextSettings(permissions, plugins)).plugins.map(plugin => plugin.title);
   assert.deepEqual(await listed(), ["Reader", "Other"]);
-  await switchPluginContext(permissions, plugins, { plugin_uuid: UNUSED, item: "message", enabled: false });
+  await switchPluginContext(permissions, plugins, { plugin_uuid: UNUSED, enabled: false });
   assert.deepEqual(await listed(), ["Reader", "Other", "Unused"], "what the person turned off stays in sight");
 });
 
@@ -126,13 +121,13 @@ test("S-plugin-context PCX-04 outside a turn there is nothing to read, and no on
   }
 });
 
-test("S-plugin-context PCX-05 only the person's own switch is taken: a wrong item, an unknown plugin and a bad value change nothing", async t => {
+test("S-plugin-context PCX-05 only the person's own switch is taken: one narrower than a plugin, an unknown plugin and a bad value change nothing", async t => {
   const { permissions } = context(t);
-  await assert.rejects(switchPluginContext(permissions, plugins, { plugin_uuid: READER, item: "cookies", enabled: false }), { code: "actions.input_invalid" });
+  await assert.rejects(switchPluginContext(permissions, plugins, { plugin_uuid: READER, item: "page", enabled: false }), { code: "actions.input_invalid" });
   await assert.rejects(switchPluginContext(permissions, plugins, { item: "page", enabled: false }), { code: "actions.input_invalid" });
   await assert.rejects(switchPluginContext(permissions, plugins, { plugin_uuid: READER }), { code: "actions.input_invalid" });
   await assert.rejects(switchPluginContext(permissions, plugins, { plugin_uuid: "9a1f6c52-70de-4d0b-8f0a-31c2b7e4d5ff", enabled: false }), { code: "actions.missing" });
-  assert.deepEqual((await readPluginContextSettings(permissions, plugins)).plugins.map(plugin => [plugin.enabled, plugin.off]), [[true, []], [true, []]]);
+  assert.deepEqual((await readPluginContextSettings(permissions, plugins)).plugins.map(plugin => plugin.enabled), [true, true]);
 });
 
 /** Everything a Host puts on a call that no plugin may see, and one field nobody listed. */
@@ -232,15 +227,15 @@ test("S-plugin-context PCX-09 the settings entry is the person's alone, and what
   assert.equal((await call("POST", { enabled: false }, { "x-molis-plugin-page": "1" })).status, 403, "nor switch");
   const before = await (await call("GET")).json() as PluginContextSettings;
   assert.equal(before.enabled, true);
-  assert.ok(before.plugins.length > 0 && before.plugins.every(plugin => plugin.enabled && !plugin.off.length && plugin.title), "everything is on until the person turns it off");
+  assert.ok(before.plugins.length > 0 && before.plugins.every(plugin => plugin.enabled && plugin.title), "everything is on until the person turns it off");
   const { plugin_uuid } = before.plugins[0]!;
-  const after = await (await call("POST", { plugin_uuid, item: "conversation", enabled: false })).json() as PluginContextSettings;
-  assert.deepEqual(after.plugins.filter(plugin => plugin.off.length).map(plugin => [plugin.plugin_uuid, plugin.off]), [[plugin_uuid, ["conversation"]]]);
+  const after = await (await call("POST", { plugin_uuid, enabled: false })).json() as PluginContextSettings;
+  assert.deepEqual(after.plugins.filter(plugin => !plugin.enabled).map(plugin => plugin.plugin_uuid), [plugin_uuid]);
   assert.equal((await (await call("POST", { enabled: false })).json() as PluginContextSettings).enabled, false);
-  assert.equal((await call("POST", { plugin_uuid, item: "conversation" })).status, 400);
+  assert.equal((await call("POST", { plugin_uuid, item: "conversation", enabled: false })).status, 400);
 });
 
-test("S-plugin-context PCX-10 a running plugin reads the turn it works in, its background work reads nothing, and an item turned off ends no other call", { timeout: 60_000 }, async t => {
+test("S-plugin-context PCX-10 a running plugin reads the turn it works in, its background work reads nothing, and turning it off ends no other call", { timeout: 60_000 }, async t => {
   const probe = backgroundProbe("contextreader", "project"), { host, project: open } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } }), project = await open("Context");
   await grantPartitionFixture(host, project, probe.id, probe.permissions);
   const read = () => readPluginContext(probe.contexts.at(-1)!.services!.actions!, "page"), seen: unknown[] = [];
@@ -251,7 +246,7 @@ test("S-plugin-context PCX-10 a running plugin reads the turn it works in, its b
   await probe.handles[0]!.result;
   assert.deepEqual(seen.slice(), ["周报", null]);
   probe.behavior.beforeStart = async () => {
-    await switchPluginContext(host.permissions!.service, [{ plugin_uuid: probe.id }], { plugin_uuid: probe.id, item: "page", enabled: false });
+    await switchPluginContext(host.permissions!.service, [{ plugin_uuid: probe.id }], { plugin_uuid: probe.id, enabled: false });
     seen.push(await read());
   };
   assert.deepEqual(await run("second"), { id: "second", state: "running" }, "the call under way goes on without the item");

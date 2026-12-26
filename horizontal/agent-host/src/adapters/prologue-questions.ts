@@ -33,16 +33,17 @@ function questionUnavailable(pending: { state: string }, live: boolean) {
     : !live ? "offline" : undefined;
 }
 
-/** A malformed question or confirmation may be corrected once. Stop at the second consecutive invalid receipt,
- * before the next model call; a prompt alone cannot enforce this limit. The stop's category says which of the two was refused twice;
+/** A malformed question or confirmation may be corrected once. Stop at the second invalid receipt with no other tool done between them (work
+ * that goes on well is not ended for a card), before the next model call; a prompt alone cannot enforce this limit. The stop's category says which of the two was refused twice;
  * the page says it in the person's words, without the refusal's internal text. */
 export function withInteractionRepairLimit(stop: (category: "question-unreadable" | "suggestion-unreadable", reason: string) => void,
   listener: (event: ModelEvent) => void) {
   const invalidCalls = new Map<string, Set<string>>();
   return (event: ModelEvent) => {
     listener(event);
-    if (event.type !== "tool-result" || !["ask-user", "suggest-action"].includes(event.name)) return;
-    if (event.outcome === "returned" && !event.errorCode) invalidCalls.delete(event.name);
+    if (event.type !== "tool-result") return;
+    if (event.outcome === "returned" && !event.errorCode) invalidCalls.clear();
+    if (!["ask-user", "suggest-action"].includes(event.name)) return;
     if (event.errorCode !== "TOOL_ARGUMENTS_INVALID") return;
     const calls = invalidCalls.get(event.name) ?? new Set<string>();
     calls.add(event.callId); invalidCalls.set(event.name, calls);

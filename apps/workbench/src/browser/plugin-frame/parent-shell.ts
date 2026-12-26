@@ -386,7 +386,6 @@ export function frameUi(host: FrameHost, pack: FramePack, message: Extract<Frame
   if (slot && !["openItem", "recordGone", "showToast", "status"].includes(message.name)) return;
   const text = (value: unknown, limit = 1000): value is string => typeof value === "string" && value.length <= limit;
   const paneId = root.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane;
-  const sideTab = root.closest<HTMLElement>("[data-side-pane-tab]")?.dataset.sidePaneTab;
   if (message.name === "showToast") {
     if (!text(args[0], 4000)) return;
     const normalized = sanitizeFrameToastOptions(args[1]);
@@ -416,8 +415,6 @@ export function frameUi(host: FrameHost, pack: FramePack, message: Extract<Frame
       host.openItem?.(pack.id, args[1], args[2], view, { from: pack.id });
     } else if (message.name === "openItem") host.openItem?.(args[0], args[1], args[2], view, { from: pack.id });
     else host.openBeside?.(args[0], args[1], args[2]);
-  } else if (message.name === "setItemView") {
-    if (args.length <= 1 && (args[0] === undefined || args[0] === null || text(args[0], 100))) host.setItemView?.(pack.id, typeof args[0] === "string" ? args[0] : undefined, sideTab ?? paneId);
   } else if (message.name === "recordGone") {
     if (args.length === 1 && text(args[0], 1000) && args[0]) {
       if (slot) { slot.unavailable(args[0]); return; }

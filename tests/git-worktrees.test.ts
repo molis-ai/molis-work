@@ -52,7 +52,7 @@ test("准备独立工作树不执行 hooks、fsmonitor 或内容过滤器，批�
   } finally { await rm(repo.home, { recursive: true, force: true }); }
 });
 
-/** 对着真实 git 仓库验证——工作树是并行写入的地基。 */
+/** 对着真实 git 仓库验证——独立工作树靠它。 */
 
 async function repository() {
   const home = await mkdtemp(join(tmpdir(), "coding-worktrees-"));

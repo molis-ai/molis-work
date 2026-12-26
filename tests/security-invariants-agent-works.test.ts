@@ -73,7 +73,7 @@ function shop(conversation: AgentConversationDeclaration = {}, permissions = ["a
 }
 
 type Call = { name: string; input: object };
-type Reply = (said: string, body: ModelWire) => string | Call | Promise<string | Call>;
+type Reply = (said: string, body: ModelWire) => string | Call | Response | Promise<string | Call | Response>;
 const PLACES = ["own", "shop", "assistant"] as const;
 type Place = (typeof PLACES)[number];
 const ROLE: Record<Place, PluginAgentStartInput["role"]> = { own: "worker", shop: MAKER, assistant: undefined };
@@ -101,8 +101,9 @@ async function world(t: TestContext, script: Partial<Record<Place, Reply[]>> = {
     if (chosen) return cogniaScriptedResponse({ name: "submit_answer", input: chosen });
     const system = systemTextOf(body as never), who: Place = system.includes("You work at the desk.") ? "own" : system.includes("You make what is asked.") ? "shop" : "assistant", said = JSON.stringify(body.messages);
     seen[who].push(said);
-    let next: string | Call = "Done.";
+    let next: string | Call | Response = "Done.";
     try { next = await script[who]?.shift()?.(said, body) ?? "Done."; } catch (error) { problems.push(error); }
+    if (next instanceof Response) return next;
     return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
   });
   await mkdir(folder);
@@ -179,6 +180,15 @@ test("S-agent-works a piece of work is started, read and found again by its id, 
   assert.notEqual(await w.start("own", { request_id: "own-2" }), await w.start("own"));
   // Another project's, another plugin's and one nobody started are no more there than one that was deleted.
   assert.deepEqual(await w.read("nobody's"), { state: "gone", reply: null, open: null });
+});
+
+test("S-agent-works work that failed says why, in whichever of the three places it was done", { timeout: 180_000 }, async t => {
+  const refused = () => Response.json({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }, { status: 401 });
+  const w = await world(t, { own: [refused], shop: [refused], assistant: [refused] });
+  for (const where of PLACES) {
+    const { state, problem } = await w.over(await w.start(where));
+    assert.deepEqual([state, problem], ["failed", { owner: "workbench", key: "common.error.model-auth" }], where);
+  }
 });
 
 test("S-agent-works after a restart the id and the request still find the work, how it went and what it said; one that cannot go on by itself says so", { timeout: 180_000 }, async t => {
@@ -678,12 +688,12 @@ test("S-agent-works S-agent-handover C-08 a plugin that runs in a process of its
   // It offers Coding's ways of working for work with tools, and nothing else of Coding's; one saved before that is told in the step, before a run of it begins.
   const { roles } = await f.web.get<{ roles: Record<"work" | "write", PluginAgentRole[]> }>(`${path}/abilities?page_size=1`), of = (rows: PluginAgentRole[]) => rows.flatMap(({ role, plugin }) => role.kind === "plugin" && role.plugin_id === CODING ? [`${plugin}/${role.role_id}`] : []);
   assert.ok(["builder", "reviewer"].every(role => of(roles.work).includes(`Coding/${role}`)), JSON.stringify(of(roles.work)));
-  assert.ok(!of(roles.work).includes("Coding/coding-builder") && of(roles.write).includes("Coding/coding-builder"), "a way of working can still be lent to writing");
+  assert.ok(!of(roles.work).includes("Coding/coding-reviewer") && of(roles.write).includes("Coding/coding-reviewer"), "a way of working can still be lent to writing");
   const save = async (role_id: string, how = "work") => (await f.web.post<{ workflow: { workflow_id: string } }>(path, { title: "Figures", steps: [{ step_id: "step-check", type: "ai", how, instructions: "Check the figures.", uses: [], role: { ref: { kind: "plugin", plugin_id: CODING, role_id }, title: "Coding" } }] })).workflow;
-  const gaps = async ({ workflow_id }: { workflow_id: string }) => (await f.web.get<{ gaps: Record<string, string> }>(`${path}/${workflow_id}`)).gaps, old = await save("coding-builder");
+  const gaps = async ({ workflow_id }: { workflow_id: string }) => (await f.web.get<{ gaps: Record<string, string> }>(`${path}/${workflow_id}`)).gaps, old = await save("coding-reviewer");
   assert.match((await gaps(old))["step-check"]!, /Coding/u);
   await assert.rejects(f.web.post(`${path}/${old.workflow_id}/runs`, {}), { code: "workflows.not_ready" });
-  assert.deepEqual(await gaps(await save("coding-builder", "write")), {});
+  assert.deepEqual(await gaps(await save("coding-reviewer", "write")), {});
   const workflow = await save("builder");
   assert.deepEqual(await gaps(workflow), {});
   const { run: { run_id } } = await f.web.post<{ run: { run_id: string } }>(`${path}/${workflow.workflow_id}/runs`, {});
@@ -1122,7 +1132,8 @@ test("S-agent-works work that ends on a letter nobody knows was sent is over in 
     await again.read(id);
     await again.web.get(`/projects/${w.project.project_id}/api/assistant/works`);
     await new Promise(resolve => setTimeout(resolve, 500));
-    assert.deepEqual([about(again.told()), (await again.read(id)).state, mail.sent.length], [[told], "failed", 1], `${where}: their own word is no news to them`);
+    // What the Assistant tells stands as waiting for their word, and goes with it; a plugin's says how its work ended.
+    assert.deepEqual([about(again.told()), (await again.read(id)).state, mail.sent.length], [where === "assistant" ? [] : [told], "failed", 1], `${where}: their own word is no news to them`);
     await until(`${where}: nobody to be kept up after it`, () => !kept(again.home));
   }
 });

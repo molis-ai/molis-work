@@ -5,7 +5,6 @@
   "messages": {
     "schedule.directory.name": "Schedule",
     "schedule.directory.summary": "決まった時刻に 1 つの作業を行います。アシスタントの確認・整理・報告や、プラグインの定時実行に使えます。1 回だけでも繰り返しでも。",
-    "schedule.page.title": "スケジュール実行",
     "schedule.page.lede": "決まった時刻に 1 つの作業を行います。毎回新しい会話が開き、続けて話せます。予定とリマインダーはカレンダーと ToDo にあります。",
     "schedule.list.empty-title": "スケジュールはまだありません",
     "schedule.list.empty-body": "やってほしいことを書いて時刻を決めると、アシスタントがその時に行います。",

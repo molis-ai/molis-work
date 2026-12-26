@@ -89,7 +89,7 @@ One SQLite file can hold tables of several owners. The Host builds the structure
 | `modules/context-ledger` | `context_edges` |
 | `apps/local-host` (note on retired tables) | `goal_desktop_panels`, `goal_desktop_panel_aliases`: removed from the clean v1 baseline and no longer created; the current terminal records belong to `terminal_panels` below |
 | `horizontal/models` | `model_providers` (`src/model-provider-store.ts`): model provider configuration, storing only `credential_ref`; `model_preferences` (same file): whether the platform's models or the person's own are in use, and which of the platform's |
-| `apps/local-host` | `terminal_panels`, `terminal_panel_aliases` (`src/terminal-launch.ts`): records of the terminals started on this machine — a plugin's through `services.terminal`, an imported Character's external run, and the person's own in an Assistant conversation — and their runtime session aliases (S-103, S-assistant-terminal). What a terminal printed is never stored |
+| `apps/local-host` | `terminal_panels` (`src/terminal-launch.ts`): records of the terminals started on this machine — a plugin's through `services.terminal`, an imported Character's external run, and the person's own in an Assistant conversation — and the runtime session each resumes (S-103, S-assistant-terminal). What a terminal printed is never stored |
 
 ### 4.2 `projects/<id>/molis-work.db`
 The current personal edition's sync structure maintains space ownership and technical logs along main's platform/plugin boundary; business fields still belong to their original owners. In the pre-release stage the project database is fixed at a clean version 1 baseline: a structure change edits the baseline in place, with no upgrade steps.

@@ -24,6 +24,7 @@ Per Decision 102, manifest `hue` is retired from `UiViewDeclaration` and no long
 | `/page-globals` | Type-only declarations of the globals the Host injects (`window.molisReflow`, `molisComposer`, `molisCopy`, `molisBusy`, `molisAutosave`, `molisAnnounce`, `molisOptimisticToggle` and more), with no runtime code |
 | `/diff-view` | Line-by-line comparison view (`compareTexts`, `compareChange`, `compareHunks`, `renderDiff`, `parseUnifiedDiff`); the caller passes the words and escaping. A page that folds unchanged lines (`fold_context`) opens them with `bindDiffFolds` from `/browser` |
 | `/highlight` | Zero-import incremental code coloring (`codeTokens`, `growCodeTokens`, `diffRowTokens`, `codeLanguage`) |
+| `/file-text` | `fileText`: the words of a text file a person brings, in UTF-8, UTF-16 with a mark or GB18030; `null` instead of gibberish for anything else |
 | `/whole-units` | Zero-import whole-character truncation (`cutHead`, `cutTail`, `cutCharacters`, `cutWithEllipsis`) |
 | `/merge` | Concurrent merge helpers for a page (`mergeUnseenItems`, `liveMarks`, `withItemBack` for undoing a removal), and `mergeWritten`, the whole text two writers leave, for a store or a page |
 | `/oauth` | Connector OAuth declaration templates and the placeholder grammar (`oauthPlaceholder`), shared by Manifest validation and Host interpretation |

@@ -86,7 +86,7 @@ function selfRelaying(name: string) {
  * runtime's; what they show of an issued caller holds the same for a partition instance.
  */
 /** Everything Images and Feed declare, so the person sees and can read their actions; the plugins under test hold none of it. */
-const OWNER = ["images:read", "images:generate", "images:connections:read", "images:connections:write", "images:files:write", "model:invoke", "feed:read", "feed:write", "functions:invoke", ...PLUGIN_STUDIO_PERMISSIONS];
+const OWNER = ["images:read", "images:generate", "images:files:write", "model:read", "model:invoke", "feed:read", "feed:write", "functions:invoke", ...PLUGIN_STUDIO_PERMISSIONS];
 
 async function homeSetup(t: TestContext, consumers: readonly CallerPlugin[], builtinKeys: readonly string[] = []) {
   const runtime = await serveHomeRuntime(t, { pluginFixtures: { project: consumers.map(item => item.definition) } });
@@ -580,14 +580,14 @@ test("113 P C-11 S-15 the person's own settings are never offered to a plugin ca
   // Each would change or read what the person set up for themself: their quiet times, the Assistant's timed rounds, the judgment rules, and plugin
   // drafts. Batch 113 P3 (统筹 12-05 ruling 2): they belong to the personal space (`space: "personal"`, no longer `plugin: false`), so a plugin
   // of this space, ticked or not, is refused them by the Host's permission service: listed as unusable, refused before the provider runs. A Feed source is not among them: another plugin reaches its settings while it holds the pulls the source makes (batch 113 P3,
-  // the test below). Nor is an image service's address: see after the loop.
+  // the test below).
   const calls: readonly [string, Record<string, unknown>][] = [
     ["notifications.quiet.list", {}], ["notifications.quiet.add", { kind: "places", label: "quiet" }], ["notifications.quiet.remove", { rule_id: "r" }],
     ["assistant.followups.list", {}], ["assistant.followups.remove", { followup_id: "f" }],
     ["functions.list", {}], ["functions.describe", { function_key: "k" }],
     ["plugin_builder.drafts.create", { title: "from a plugin" }], ["plugin_builder.drafts.list", {}],
   ];
-  const claimed = ["images:connections:write", "images:files:write", "model:invoke", "functions:invoke"];
+  const claimed = ["images:files:write", "model:invoke", "functions:invoke"];
   for (const [id, input] of calls) {
     assert.equal(offered.has(id), false, `${id} is not usable from the plugin's directory`);
     await assert.rejects(client.invoke(callAs(issued, claimed), named(id), input), (error: { code?: string }) => {
@@ -596,14 +596,11 @@ test("113 P C-11 S-15 the person's own settings are never offered to a plugin ca
       return true;
     });
   }
-  // Batch 113 P3 (统筹 12-05 裁定 3 ii): saving an image service is no longer kept out of the plugin's directory (`plugin: false`, removed);
-  // the services are the person's own settings, so a plugin calling as itself is refused at Images' first read of them
-  // (S-person-settings-private) and only the person changes a saved address (user decision 108, `images.address_person_only`).
-  await assert.rejects(client.invoke(callAs(issued, claimed), named("images.connections.save"), { name: "elsewhere", api_format: "openai-images", base_url: "https://images.example.test/v1", model: "m" }),
-    { code: "actions.forbidden" });
+  // Which image models the person has is theirs to see: the list is for their own page, so a plugin calling as itself is refused it. Setting a
+  // service up is no action of a plugin's at all (Settings › Models).
+  await assert.rejects(client.invoke(callAs(issued, [...claimed, "model:read"]), named("images.models.list"), {}), { code: "actions.forbidden" });
   assert.deepEqual((await client.invoke(asPerson, named("notifications.quiet.list"), {}) as { rules: unknown[] }).rules, [], "no quiet time was added");
   assert.deepEqual(await client.invoke(asPerson, named("plugin_builder.drafts.list"), {}), { drafts: [] }, "no draft was made");
-  assert.deepEqual((await client.invoke(asPerson, named("images.connections.list"), {}) as { connections: unknown[] }).connections.filter(row => (row as { name?: string }).name === "elsewhere"), [], "no service was saved");
 });
 
 test("113 P3 C-11 C-09 S-15 a plugin reaches another's action that sends out only while it holds those sends itself: without them refused and nothing written; taken back, refused again", async t => {
@@ -932,10 +929,10 @@ test("113 P 0a P3 PW-6 a billed action is offered to a same-space plugin at the 
     assert.ok(view, `${id} is in the plugin's directory`);
     return { capability_id: view.capability_id, provider_id: view.provider.provider_id };
   };
-  // The gateway lets it through (it would refuse with `actions.forbidden`): Images' own availability answers instead, as no service is connected
-  // in this Home. Past that, the image service asks the action to declare `images:generate` and the installation to hold it, not the caller (P3).
-  await assert.rejects(client.invoke(callAs(issued, []), named("images.jobs.start"), { request_id: "r1", connection_id: "c1", prompt: "a cat" }),
-    (error: { code?: string }) => { assert.equal(error.code, "actions.connection_required", String(error.code)); return true; });
+  // The gateway lets it through (it would refuse with `actions.forbidden`): Images' own availability answers instead, as no image model is
+  // set up in this Home. Past that, the image service asks the action to declare `images:generate` and the installation to hold it, not the caller (P3).
+  await assert.rejects(client.invoke(callAs(issued, []), named("images.jobs.start"), { request_id: "r1", prompt: "a cat" }),
+    (error: { code?: string }) => { assert.equal(error.code, "actions.model_required", String(error.code)); return true; });
   assert.deepEqual(await client.invoke(asPerson, named("images.jobs.list"), {}), { items: [], next_cursor: null }, "no job was started");
   // The gateway lets it through to Coding's handler, which asks no `model:invoke` of its caller: it runs, and stops for want of a model.
   await assert.rejects(client.invoke(callAs(issued, []), named("coding.drafts.write"), { prompt: "coding.session-title", material: "m" }),

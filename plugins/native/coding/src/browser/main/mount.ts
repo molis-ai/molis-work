@@ -2,21 +2,22 @@ import { type CodingHost, controls, drawComposer, renderMethods, api, sessionPat
 import { mountBoard, followBoard, showRound, tellColumn } from "./board.js";
 import { readCurrent, loadEarlier } from "./read.js";
 import { mountRecords, drawRecords, openRecord, showRecord } from "./records.js";
-import { openCodingItem, select, renderRuns, drawRounds, surfaceChanged } from "./select.js";
+import { openCodingItem, sayName, select, renderRuns, drawRounds, surfaceChanged } from "./select.js";
 import { mountComposerParts, createPage, mountFoundations, mountForms } from "./mount-core.js";
 import { mountComposer, mountRefresh } from "./mount-submit.js";
-import { mountFilesFace, paintDiffs } from "./results-index.js";
+import { paintDiffs } from "./results-index.js";
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { part } from "../dom.js";
-import { renderGoalFace, renderGoalRows, renderArtifacts, returnFromChange } from "./goals.js";
-import { applyConfiguration, refreshState, rememberConfiguration, retitle } from "./configuration.js";
+import { renderGoalRows, returnFromChange } from "./goals.js";
+import { applyConfiguration, chooseIntent, refreshState, rememberConfiguration, retitle } from "./configuration.js";
+import { codingWayName } from "../../words.js";
 import { onClick } from "./click.js";
-import { mountCodingComposer, stopRound } from "./composer-mount.js";
+import { mountCodingComposer, sendBeside, stopRound } from "./composer-mount.js";
 import { bindSkillRedo, openMcp } from "./click-round.js";
 import { promptCommands } from "./prompt-commands.js";
 import { renderQuestions } from "./questions.js";
-import { renderDirectory, noteChangeTally } from "./workspace.js";
+import { noteChangeTally } from "./workspace.js";
+import { renderHome, showHome, showTalk } from "./home.js";
 import type { Page } from "./page.js";
 import type { SessionConfiguration } from "./shapes.js";
 import { createCitations, closeReport } from "./report.js";
@@ -26,7 +27,7 @@ import { changesetClient } from "../changeset.js";
 import { characterChoice } from "../composer-model.js";
 import { plansClient } from "../plans.js";
 import { followPull, mountPullStrip } from "./pull-strip.js";
-import { writerDirectories } from "../writers.js";
+import { worktrees } from "../worktrees.js";
 
 /**
  * Mounts Coding's page on the root the workbench made: the markup is found, the page's memory made, then its parts built in the
@@ -41,7 +42,6 @@ export function mountCoding(host: CodingHost): void {
     renderQuestions, stopRound, openMcp, promptCommands,
   };
   mountFoundations(page);
-  page.refs.filesFace = mountFilesFace(page);
   mountComposerParts(page);
   mountBoard(page);
   mountRecords(page);
@@ -58,24 +58,24 @@ export function mountCoding(host: CodingHost): void {
 /** What a CustomEvent carries; the page reads it by shape, since an event made in another window is not an `instanceof CustomEvent` here. */
 const detailOf = <Detail>(event: Event): Detail | undefined => (event as CustomEvent<Detail | null>).detail ?? undefined;
 
-interface SelectDetail { readonly itemId?: string | null }
+interface SelectDetail { readonly itemId?: string | null; readonly intent?: string }
 interface AssistantEffectDetail { readonly capability_id?: unknown; readonly session_id?: unknown }
 interface CharacterCodingDetail { readonly character_id: string; readonly title: string; readonly task?: string; readonly skill_ids?: string[]; readonly workspace_id?: string }
 
-/** A tab of Coding is chosen or closed: the page shows that session, or the directory again. */
+/** A tab of Coding is chosen or closed: the page shows that conversation, or the front page. */
 function listenSelect(page: Page) {
-  const { lifetime, refs, root, s } = page;
+  const { lifetime, root, s } = page;
   lifetime.listen(root, "molis-work:select-item", event => {
-    const detail = detailOf<SelectDetail>(event), itemId = detail?.itemId;
+    const { itemId, intent } = detailOf<SelectDetail>(event) ?? {};
     event.preventDefault();
+    // The workbench says again what its tab holds, at a press in the page for one: what the person has open beside the conversation stays.
+    if (intent === "restore" && itemId && itemId === s.current && s.sessionOnShow && !s.reportItem && !s.changeItem) { sayName(page, itemId); return; }
     // A press on a task still on its way does not bring the conversation back over what was chosen since.
     if (itemId !== s.current) s.taskPress?.abort();
-    root.dataset.codingDetail = String(Boolean(itemId));
-    s.sessionOnShow = Boolean(itemId);
+    if (!itemId) { showHome(page); return; }
+    showTalk(page, true);
     drawComposer(page);
-    if (itemId) { void openCodingItem(page, itemId).catch(error => status(page, { error })); return; }
-    renderGoalFace(page);
-    void refs.draft.flush().catch(error => status(page, { error }));
+    void openCodingItem(page, itemId).catch(error => status(page, { error }));
   });
 }
 
@@ -93,7 +93,7 @@ function listenAssistant(page: Page) {
       s.configurations.set(id, { ...s.configurations.get(id), ...data.configuration });
       applyConfiguration(page);
       controls(page);
-      if (before !== data.configuration.intent) status(page, readText("coding.intent.changed-by-assistant", { intent: s.intents.find(item => item.value === s.intent)?.label || data.configuration.intent }));
+      if (before !== data.configuration.intent) status(page, readText("coding.intent.changed-by-assistant", { intent: codingWayName(s.intent) }));
     }).catch(() => {
       // The saved choice could not be read: the full read below shows whatever the session holds.
     });
@@ -148,10 +148,10 @@ export function mountSessionEvents(page: Page) {
 
 /** The page's own controls: every click on it, the searches, the settings of the next round. */
 export function mountControlEvents(page: Page) {
-  const { directory, lifetime, q, root, s, turns } = page;
+  const { lifetime, q, root, s, turns } = page;
   lifetime.listen(root, "click", event => { void onClick(page, event as MouseEvent); });
   bindSkillRedo(page);
-  lifetime.listen(part(directory, "[data-coding-search]"), "input", () => renderDirectory(page));
+  lifetime.listen(q("[data-coding-search]"), "input", () => renderHome(page));
   // Late growth (a group opening) keeps a following reader at the newest line. For a review card the platform does that, where it gives it its room.
   lifetime.observe(new MutationObserver(() => { if (!s.reportRun) s.follow.pin(); }), turns, { childList: true, subtree: true, characterData: true });
   lifetime.listen(q("[data-coding-method-search]"), "input", () => renderMethods(page));
@@ -159,27 +159,12 @@ export function mountControlEvents(page: Page) {
 }
 
 // Merged from browser/main/mount-work.ts
-/** The split of a directory into worktrees: who works where, and which directory the next round uses. */
-function mountWriterDirectories(page: Page) {
-  const { readText, lifetime, q, refs, s } = page;
-  refs.writerDirectories = writerDirectories({
-    lifetime, translate: readText, q, api: s.ports.api, reviews: (box, parent) => { page.root.dataset.codingResults = "true"; return showReviews(page, box, [], null, parent); }, current: () => s.current, workspace: () => s.workspaceId,
+/** The separate worktrees of the session's directory, and which of them its next rounds run in. */
+function mountWorktrees(page: Page) {
+  const { lifetime, q, refs, s } = page;
+  refs.worktrees = worktrees({
+    lifetime, q, api: s.ports.api, reviews: (box, parent) => { page.root.dataset.codingResults = "true"; return showReviews(page, box, [], null, parent); }, current: () => s.current, workspace: () => s.workspaceId,
     workspaceLabel: () => s.state.workspaces.find(item => item.workspace_id === s.workspaceId)?.canonical_path || s.workspaceId, status: s.ports.status,
-    assignments: () => s.configurations.get(s.current)?.writer_assignments || [],
-    saveAssignments: async (owner, parent, assignments) => {
-      if (owner !== s.current || parent !== s.workspaceId) throw new Error(uiText.text("coding.error.split-changed"));
-      rememberConfiguration(page);
-      const previous = s.configurations.get(s.current);
-      s.configurations.set(s.current, { ...previous, writer_assignments: assignments });
-      try {
-        await refs.draft.flush();
-        status(page, uiText.text("coding.worktrees.split-saved"));
-      } catch (error) {
-        if (!lifetime.alive) return;
-        s.configurations.set(owner, previous);
-        throw error;
-      }
-    },
     // The session's next rounds run in the Host's worktree of its folder; the folder, and what the embedded Files and Git show, stay as they are.
     select: async (owner, parent, worktree) => {
       if (owner !== s.current || parent !== s.workspaceId) throw new Error(uiText.text("coding.error.worktree-changed"));
@@ -202,15 +187,13 @@ function mountWriterDirectories(page: Page) {
     removed: async (owner, parent, id) => {
       if (owner !== s.current || parent !== s.workspaceId) return;
       if (s.worktree?.worktree_id === id) s.worktree = null;
-      const previous = s.configurations.get(owner);
-      s.configurations.set(owner, { ...previous, writer_assignments: (previous?.writer_assignments ?? []).filter(row => row.worktree_id !== id) });
       rememberConfiguration(page);
       await refs.draft.flush();
       await refreshState(page);
     },
     chosen: () => s.worktree?.worktree_id,
     // Opened for the session it was asked on; the dialog reads where the session ran from the Host.
-    integrate: (owner, worktreeId) => { if (owner === s.current) void refs.integrations.openWorktree(owner, worktreeId); },
+    integrate: (owner, worktreeId) => { if (owner === s.current) void refs.integrations.open(owner, worktreeId); },
   });
 }
 
@@ -219,10 +202,8 @@ async function executePlan(page: Page, revision: number, versionUuid: string) {
   const { readText, refs, s } = page;
   if (!s.current || sessionSending(page, s.current) || s.recovery || s.checkpointBusy) throw new Error(readText("coding.error.busy"));
   const id = s.current, [provider_id, model_id] = JSON.parse(refs.composerModels.value() || "[]") as [string, string];
-  const intent = s.intent === "parallel" ? "parallel" : "execute";
   const request = {
-    plan_revision: revision, plan_version_uuid: versionUuid, intent, provider_id, model_id, ...refs.composerModels.effort(), workspace_id: s.workspaceId, ...(s.worktree ? { worktree_id: s.worktree.worktree_id } : {}),
-    ...(intent === "parallel" ? { writer_assignments: structuredClone(s.configurations.get(id)?.writer_assignments || []) } : {}),
+    plan_revision: revision, plan_version_uuid: versionUuid, intent: "execute", provider_id, model_id, ...refs.composerModels.effort(), workspace_id: s.workspaceId, ...(s.worktree ? { worktree_id: s.worktree.worktree_id } : {}),
     // The session's Skills, and the same list in the naming envelope: on Coding's own page, resending them is the person naming them (§2.3).
     skills: structuredClone(s.methodSelections.get(id) || []), named_skills: structuredClone(s.methodSelections.get(id) || []), materials: structuredClone(s.materialSelections.get(id) || []), character: structuredClone(s.characterSelections.get(id) ?? null),
     character_skill_ids: s.characterSkills.get(id), mcp_sources: structuredClone(s.mcpSourceSelections.get(id) || []),
@@ -232,6 +213,8 @@ async function executePlan(page: Page, revision: number, versionUuid: string) {
   try {
     await refs.draft.flush();
     await api(page, sessionPath(id) + "/runs", "POST", request);
+    // The plan is being carried out: what is said next goes on with that, not with planning.
+    if (id === s.current && s.intent === "plan") chooseIntent(page, "execute");
     await refreshState(page);
     if (id === s.current) await readCurrent(page);
   } finally {
@@ -242,20 +225,18 @@ async function executePlan(page: Page, revision: number, versionUuid: string) {
 
 /** The plan and the review of a round's changes: each opens in the results panel, and the review's remarks go to the draft. */
 function mountReview(page: Page) {
-  const { readText, input, lifetime, q, refs, root, s } = page;
+  const { readText, lifetime, q, refs, root, s } = page;
   refs.plans = plansClient({ ...s.ports, execute: (revision, uuid) => executePlan(page, revision, uuid), showRound: run => showRound(page, run).catch(error => status(page, { error })) });
   refs.changeReview = changesetClient({
     lifetime, translate: readText, root, q, api: s.ports.api, current: () => s.current, closeReport: () => closeReport(page), returnToTask: () => returnFromChange(page),
-    onRunOpen: () => { s.changeItem = ""; s.reportItem = ""; renderArtifacts(page); },
+    onRunOpen: () => { s.changeItem = ""; s.reportItem = ""; },
     // Reading a round's changes also tells how many lines it added and removed: its line in the conversation says so from then on.
     onRead: (runId, files, netGroups) => {
       // The reader reads again on every switch of file or layout: the conversation redraws only when the count changed.
       const run = noteChangeTally(page, s.current, runId, files, netGroups) && s.allRuns.find(item => item.ref.run_id === runId);
       if (run) renderRuns(page, [run], s.allRuns);
     },
-    appendDraft: task => refs.draft.append(s.current, text => text.endsWith(task) ? text : (text ? text + "\n\n" : "") + task,
-      uiText.text("coding.feedback.still-loading")),
-    focusDraft: () => { returnFromChange(page); input.focus(); status(page, uiText.text("coding.feedback.added")); },
+    send: (text, landed) => sendBeside(page, s.current, text, landed), failed: error => status(page, { error }),
   });
 }
 
@@ -287,7 +268,7 @@ function mountCodePaint(page: Page) {
 /** Makes the parts that act on the session's work: its directories, plan, review, choices and coloured code. */
 export function mountWork(page: Page) {
   page.refs.citations = createCitations(page);
-  mountWriterDirectories(page);
+  mountWorktrees(page);
   mountReview(page);
   mountChoices(page);
   mountCodePaint(page);

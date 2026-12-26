@@ -82,7 +82,7 @@ test("a page handover sends directly with stable keys without touching the perso
   const sent: Array<[string, { named: string; written_by: string }]> = [];
   const { delegate } = assistantModule("page-messages", { document: listener, window: listener, crypto, TextEncoder }).createPageMessages({
     session: { signal: new AbortController().signal }, tray: { files: [], materialRevision: 0 }, editorState: { sending: 0 }, choices: { ensureExecutors: async () => {} }, heading: { aboutObject: async () => {} },
-    composer: { toAssistant: noop, checkingReceipt: () => false, say: (...args: typeof sent[number]) => sent.push(args) }, materials: { paintMats: noop }, targeting: {},
+    composer: { checkingReceipt: () => false, say: (...args: typeof sent[number]) => sent.push(args) }, materials: { paintMats: noop }, targeting: {},
   });
   const text = "from the page", long = "page-message-".repeat(8);
   for (const message_id of ["handover", long + "a", long + "a", long + "b"]) {
@@ -107,7 +107,7 @@ test("a late handover cannot send or attach to the next draft, even on returning
   const { delegate } = assistantModule("page-messages", { document: listener, window: listener, crypto, TextEncoder }).createPageMessages({
     session: { signal: new AbortController().signal }, tray, editorState: { sending: 0 },
     choices: { ensureExecutors: async () => {} }, heading: { aboutObject: () => { tray.materialRevision++; return opened.promise; } },
-    composer: { toAssistant: noop, checkingReceipt: () => false, say: (text: string) => sent.push(text) }, materials: { paintMats: noop }, targeting: {},
+    composer: { checkingReceipt: () => false, say: (text: string) => sent.push(text) }, materials: { paintMats: noop }, targeting: {},
   });
   const first = delegate({ message_id:"handover", text:"from the page", materials:[{ title:"first", text:"original" }] });
   tray.materialRevision += 2; // Leave and reopen the original conversation.
@@ -117,16 +117,17 @@ test("a late handover cannot send or attach to the next draft, even on returning
   assert.deepEqual(tray.files, []);
 });
 
-test("a suggestion taken from the discussion waits for a draft that could not be read, and then joins it", async () => {
+test("a suggestion for another conversation waits for its draft when that could not be read, and then joins it", async () => {
   const notes: string[] = [], offers: Array<[{ message_id: string }, boolean]> = [], filled: string[] = [];
-  let discussing = true, reads = 0;
+  let reads = 0;
   const { take } = assistantModule("page-messages", { document: listener, window: listener, crypto, TextEncoder }).createPageMessages({
-    session: { signal: new AbortController().signal }, tray: { files: [], materialRevision: 0 }, editorState: { sending: 0 }, readText: t.text,
+    session: { signal: new AbortController().signal, works: [{ work_id: "work-2" }], curId: null }, tray: { files: [], materialRevision: 0 }, editorState: { sending: 0 }, readText: t.text,
     display: { stepRow: { offer: (...args: typeof offers[number]) => offers.push(args) } }, host: { showToast: (text: string) => notes.push(text) },
-    composer: { toAssistant: () => { const left = discussing; discussing = false; return left; }, checkingReceipt: () => false, unsent: async () => ++reads === 1 ? null : "my own words" },
+    listing: { loadWorks: async () => {} }, switchTo: async () => {}, heading: {},
+    composer: { askAssistant: noop, checkingReceipt: () => false, unsent: async () => ++reads === 1 ? null : "my own words" },
     materials: { paintMats: noop }, setPanel: noop, input: { value: "", focus: noop },
   });
-  const suggestion = { message_id: "suggested", text: "from the page", materials: [] };
+  const suggestion = { message_id: "suggested", work_id: "work-2", text: "from the page", materials: [] };
   await take(suggestion, (text: string) => filled.push(text), true);
   assert.deepEqual([filled, notes], [[], [t.text("workbench.assistant-send.draft-unread")]]);
   assert.deepEqual(offers, [[suggestion, true]], "it is offered again as it was");
@@ -361,9 +362,9 @@ test("slash catalogs follow the new work selection or saved work and discard rep
     choices, compose: listener, session, input: { value: "" }, readText: t.text, starters: { startersFor: () => [] },
   });
   const checkRequests = (partition: string) => {
-    const pair = pending.splice(0);
-    assert.deepEqual(pair.map(request => request.route), ["capabilities", "methods"].map(name => `/projects/${partition}/api/assistant/${name}`));
-    return () => { pair[0]!.resolve({ capabilities: [{ title: partition, enabled: true }] }); pair[1]!.resolve({ methods: [{ name: partition }] }); };
+    const asked = pending.splice(0);
+    assert.deepEqual(asked.map(request => request.route), [`/projects/${partition}/api/assistant/methods`]);
+    return () => asked[0]!.resolve({ methods: [{ name: partition }] });
   };
   const home = menu.readCatalog(); checkRequests("personal")(); await home;
   session.project = { id: "board" };
@@ -376,7 +377,7 @@ test("slash catalogs follow the new work selection or saved work and discard rep
   const saved = menu.readCatalog(); checkRequests("saved")(); await saved;
   finishBoard(); await board;
   const commands = menu.commands();
-  assert.equal(commands.length, 2);
+  assert.equal(commands.length, 1);
   assert.ok(commands.every((row: { label: string }) => row.label.includes("saved")));
 });
 
@@ -1341,7 +1342,7 @@ test("P1-14: Edge Wheel handoff and molis:assistant-open with files or materials
     __TAURI__: { core: { invoke: async () => ({}) }, window: { getCurrentWindow: () => ({ isFullscreen: async () => false, onResized: async () => noop }) } },
   };
   const composer = assistantModule("composer", globals).createComposer({
-    api: async () => ({}), permissions: { needsPermission: () => false, requirement: () => "" }, refreshDiscussion: noop,
+    api: async () => ({}), permissions: { needsPermission: () => false, requirement: () => "" },
     switchTo: async () => {}, scopeLabel: () => "", info: { paintSum: noop }, targeting: { nextScope: "personal", nextExec: "assistant", nextMode: "" },
     choices: { executorChoices: () => [], modeOffer: () => null, allowsCharacter: () => false, selectedPartition: () => "personal" },
     openSendTo: noop, newDraftKey: () => "new-draft", heading: { drawHead: noop, eventOf: () => null, startNew: async () => {} },
@@ -1353,7 +1354,7 @@ test("P1-14: Edge Wheel handoff and molis:assistant-open with files or materials
     compose: new MiniElement("div"), workNav: null, setWorks: noop, worksToggle: null,
     materials: { paintMats: noop, bindDraft: noop, pageToAdd: () => null, pageObject: () => null, includedSelection: () => null, sendMaterials: () => [], hasPicks: () => false, visible: () => false },
     attention: { pop: null, close: noop, trigger: null }, layout: { spacious: () => true, setSide: noop }, sideToggle: null,
-    panel: null, display: { discussionMode: false }, island: new MiniElement("div"), setPanel: (open: boolean) => { panelOpen = open; },
+    panel: null, display: {}, island: new MiniElement("div"), setPanel: (open: boolean) => { panelOpen = open; },
     input: Object.assign(new MiniElement("textarea"), { value: "", readOnly: false, placeholder: "" }),
   });
   assistantModule("page-messages", globals).createPageMessages({

@@ -36,7 +36,7 @@ function draftOf(item: ScheduleItem | null): Draft {
 export function scheduleClient(host: ScheduleHost): void {
   const { root, scope } = host;
   root.dataset.stageCustomLayout = "";
-  mountPluginStage(root, { dataset: "schedule", label: uiText.text("schedule.directory.name"), body: `<div class="sch" data-schedule-page><div class="sch-main" data-schedule-main><header class="sch-head"><div class="sch-title" data-schedule-head></div><span data-help-slot></span></header><div data-schedule-list></div></div><aside class="sch-side" data-schedule-side></aside></div>` });
+  mountPluginStage(root, { dataset: "schedule", label: uiText.text("schedule.directory.name"), body: `<div class="sch" data-schedule-page><div class="sch-main" data-schedule-main><div data-schedule-head></div><div data-schedule-list></div></div><aside class="sch-side" data-schedule-side></aside></div>` });
   const page = root.querySelector<HTMLElement>("[data-schedule-page]")!, main = page.querySelector<HTMLElement>("[data-schedule-main]")!, head = page.querySelector<HTMLElement>("[data-schedule-head]")!, list = page.querySelector<HTMLElement>("[data-schedule-list]")!, side = page.querySelector<HTMLElement>("[data-schedule-side]")!;
   const state: ScheduleState = { load: "loading", error: null, items: [], next: null, modelReady: true, open: null, detail: null, draft: null };
   const work = createPageWork(root), ime = createImeGuard(), toastFailure = createFailureToast(root, scope);

@@ -22,7 +22,7 @@ import type { feedPresentationRecords } from "./store/presentation.js";
 
 // --- Presentation ---
 const presentationValues = definePresentationValuesAction("feed.presentation.values", ["feed_item", "source"], "Feed 显示字段", ["feed:read"]);
-const presentationOverview = definePresentationOverviewAction("feed.presentation.overview", "Feed 首页概况", ["feed:read"]);
+const presentationOverview = definePresentationOverviewAction("feed.presentation.overview", "订阅首页概况", ["feed:read"]);
 export const feedPresentationActions = [presentationValues, presentationOverview];
 
 const PRESENTATION_FIELDS = [
@@ -136,7 +136,7 @@ export function feedPublicationHandlers(projectId: string, feed: FeedApplication
 export const missedPullRunId = (sourceId: string, plannedAt: string) => `pull:${sourceId}:${plannedAt}`;
 
 export const feedRunsActions = {
-  overview: defineRunsOverviewAction("feed.runs.overview", "Feed 来源的拉取概况", ["feed:read"], "project"),
+  overview: defineRunsOverviewAction("feed.runs.overview", "订阅来源的拉取概况", ["feed:read"], "project"),
 };
 
 export function feedRunsOverview(feed: FeedApplication, projectId: string, window: RunsWindow): RunsOverview {
@@ -146,7 +146,7 @@ export function feedRunsOverview(feed: FeedApplication, projectId: string, windo
     return due_at !== null && withinRunsWindow(due_at, window)
       ? [{ run_id: missedPullRunId(source.source_id, due_at), title: source.name || source.source_id, due_at, project_id: projectId, open: { surface: FEED_PLUGIN_ID, id: source.source_id }, needs: ["network" as const] }] : [];
   }).sort((a, b) => Date.parse(a.due_at) - Date.parse(b.due_at));
-  let title = "Feed 来源";
+  let title = "订阅来源";
   try { const word = uiText.text("feed.runs.source-title"); if (word !== "feed.runs.source-title") title = word; } catch { /* direct call has no text context */ }
   return { source: { surface: FEED_PLUGIN_ID, title }, upcoming, missed: [], expired: 0 };
 }

@@ -36,7 +36,7 @@ export * from "./plugin-attention.js";
 export * from "./plugin-judgments.js";
 export type { PluginOwnerFileInfo, PluginOwnerFileEntry, PluginOwnerFilesReader, PluginOwnerFilesWriter, PluginOwnerFilesClient, PluginOwnerFilesDeclaration } from "./plugin-capability-specs.js";
 export type { PluginModelAvailability, PluginModelChoice, PluginModelClient, PluginModelFailure, PluginModelFailureReason, PluginModelImage, PluginModelRequest, PluginModelResult, PluginModelRetry, PluginModelSchemaOutput, PluginModelSelection } from "./plugin-host-specs.js";
-export type { PluginImageTarget, PluginImageConnectionState, PluginImageGenerationRequest, PluginImageGenerationClient, PluginImageGenerationDeclaration } from "./plugin-host-specs.js";
+export type { PluginImageModelSelection, PluginImageModel, PluginImageModelState, PluginImageGenerationRequest, PluginImageGenerationClient, PluginImageGenerationDeclaration } from "./plugin-host-specs.js";
 export { PLUGIN_LOCAL_TOOLS_PERMISSION } from "./plugin-capability-specs.js";
 export type { PluginLocalToolsClient, PluginLocalToolsDeclaration } from "./plugin-capability-specs.js";
 export { PLUGIN_PROJECTS_EXIST_PERMISSION, PLUGIN_PROJECTS_EXIST_LIMITS } from "./plugin-core-specs.js";

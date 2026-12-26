@@ -80,11 +80,11 @@ function classifiedFields(declaration: ActionDelegationDeclaration, properties: 
 /** Shared by authoring, Manifest installation, registration and actual-input extraction. */
 export function actionDelegationDeclarationProblems(key: string, action: Record<string, unknown>): string[] {
   if (action.delegation === undefined || action.delegation === "confirmation-only") return [];
-  if (!declarationShape(action.delegation)) return [`能力 ${key} 的 delegation 需要不重复的有限目标、操作和控制字段`];
+  if (!declarationShape(action.delegation)) return [`Action ${key}: delegation needs finite targets, operations and control fields without duplicates`];
   const properties = inputProperties(action.input_schema);
-  if (!properties) return [`能力 ${key} 的 delegation 只接受封闭的顶层对象输入，不接受动态键或组合 schema`];
-  if (!action.delegation.targets.every(target => targetFieldValid(target, properties))) return [`能力 ${key} 的 delegation 目标必须指向直接的 string 输入字段`];
-  if (!classifiedFields(action.delegation, properties)) return [`能力 ${key} 的 delegation 必须覆盖全部输入字段，每个业务字段只归一个操作，控制字段不能选择目标`];
+  if (!properties) return [`Action ${key}: delegation only accepts a closed top-level object input, not dynamic keys or a composed schema`];
+  if (!action.delegation.targets.every(target => targetFieldValid(target, properties))) return [`Action ${key}: a delegation target must point to a direct string input field`];
+  if (!classifiedFields(action.delegation, properties)) return [`Action ${key}: delegation must cover every input field, each business field belongs to exactly one operation, and control fields cannot choose the target`];
   return [];
 }
 

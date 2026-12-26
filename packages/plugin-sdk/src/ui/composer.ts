@@ -182,13 +182,10 @@ function control(item: ComposerControl, shellDisabled: boolean): string {
   const hook = { "data-composer-control": item.id }, disabled = shellDisabled || item.disabled === true;
   if (item.kind === "select") {
     const options = item.options.map((option) => `<option value="${escapeHtml(option.value)}"${option.value === item.value ? " selected" : ""}${option.disabled ? " disabled" : ""}>${escapeHtml(option.label)}</option>`).join("");
-    const current = item.icon && item.options.find(option => option.value === item.value);
-    const title = current ? `${current.label} · ${item.label}` : item.label;
-    const select = renderSelect({ disabled, optionsHtml: options, attrs: { ...hook, "aria-label": item.label, title } });
-    return item.icon ? `<span class="mw-composer__choice">${select}${icon(item.icon)}</span>` : select;
+    return renderSelect({ disabled, optionsHtml: options, attrs: { ...hook, "aria-label": item.label, title: item.label } });
   }
   const title = item.kind === "button" && item.title ? { title: item.title } : {};
-  return renderButton({ label: item.label, variant: "ghost", size: "sm", disabled, ...(item.kind === "button" && item.icon ? { icon: item.icon } : {}),
+  return renderButton({ label: item.label, variant: "ghost", size: "sm", disabled, ...(item.icon ? { icon: item.icon } : {}),
     attrs: { ...hook, ...title, ...(item.kind === "toggle" ? { "aria-pressed": item.on ? "true" : "false" } : {}) } });
 }
 
@@ -311,29 +308,20 @@ export function renderAgentDot(options: { working?: boolean; label?: string; cla
   return `<i class="${cx("mw-agent-dot", options.className)}"${options.working ? ' data-working="true"' : ""}${said}></i>`;
 }
 
-/**
- * A page's head: its name is the largest words on the screen, with a quiet count beside it and the page's tools on the
- * same line. No sentence under it; a page that needs explaining says so once, on demand.
- */
-export function renderPageHead(options: {
-  title: string;
-  /** How many, as words: “8 件在办”. */
-  count?: string;
-  /** The page's tools as markup: icon buttons, then at most one primary button. */
-  actions?: string;
-  className?: string;
-  attrs?: Record<string, AttrValue>;
-}): string {
-  const count = options.count ? `<small class="mw-num">${escapeHtml(options.count)}</small>` : "";
-  const actions = options.actions ? `<div class="mw-page-head__actions">${options.actions}</div>` : "";
-  return `<header class="${cx("mw-page-head", options.className)}"${renderAttrs(options.attrs)}><h1>${escapeHtml(options.title)}${count}</h1>${actions}</header>`;
-}
-
 export type RailRow = {
-  state: StateRingState;
+  /** Left out where it says nothing: the name keeps its place. */
+  state?: StateRingState;
   name: string;
   /** One short fact, said only when it is not the default: “等对方回信”, “第 3 步，共 5 步”. */
   fact?: string;
+  /** The fact asks something of the person, or says it went wrong. */
+  fact_tone?: "waiting" | "failed";
+  /** The row opens something: these go on its name, a button over the whole row. */
+  open?: Record<string, AttrValue>;
+  /** What else can be done with the row, as markup: small ghost buttons after its last rail. */
+  actions?: string;
+  /** What the row is, where it has no state to tell. */
+  mark?: Parameters<typeof icon>[0];
   /** The Assistant holds this row; `working` while it is doing something now. */
   agent?: "holding" | "working";
   /** A known completed fraction, 0..1, drawn as a thin line after the fact. */
@@ -354,17 +342,17 @@ export type RailRow = {
 export type RailGroup = { label: string; count?: number; /** `waiting` colours the label amber: the group that waits on the person. */ tone?: "waiting"; rows: readonly RailRow[] };
 
 function renderRailRow(row: RailRow): string {
-  const ring = renderStateRing({ state: row.state });
+  const ring = row.state && !row.mark ? renderStateRing({ state: row.state }) : `<span class="mw-rails__mark" aria-hidden="true">${row.mark ? icon(row.mark) : ""}</span>`;
   const current = row.current ? ' aria-current="true"' : "";
   if (row.lead) {
-    return `<li class="mw-lead-row" data-state="${escapeHtml(row.state)}"${current}${renderAttrs({ tabindex: 0, ...row.attrs })}>${ring}<span><strong>${escapeHtml(row.name)}</strong><small>${escapeHtml(row.lead.note)}</small></span><span class="mw-lead-row__action">${row.lead.action}</span></li>`;
+    return `<li class="mw-lead-row" data-state="${escapeHtml(row.state ?? "")}"${current}${renderAttrs({ tabindex: 0, ...row.attrs })}>${ring}<span><strong>${escapeHtml(row.name)}</strong><small>${escapeHtml(row.lead.note)}</small></span><span class="mw-lead-row__action">${row.lead.action}</span></li>`;
   }
   const meter = row.progress === undefined ? "" : `<span class="mw-rails__meter" style="--at:${Math.round(Math.min(Math.max(row.progress, 0), 1) * 100)}%" aria-hidden="true"><i></i></span>`;
   const fact = row.fact || row.agent
-    ? `<span class="mw-rails__fact"${row.agent ? ` data-agent="${row.agent}"` : ""}>${row.agent ? renderAgentDot({ working: row.agent === "working" }) : ""}${row.fact ? `<span class="mw-rails__words">${escapeHtml(row.fact)}</span>` : ""}${meter}</span>`
+    ? `<span class="mw-rails__fact"${row.agent ? ` data-agent="${row.agent}"` : ""}${row.fact_tone ? ` data-tone="${row.fact_tone}"` : ""}>${row.agent ? renderAgentDot({ working: row.agent === "working" }) : ""}${row.fact ? `<span class="mw-rails__words">${escapeHtml(row.fact)}</span>` : ""}${meter}</span>`
     : "";
   const end = row.end ? `<span class="mw-rails__end mw-num"${row.soon ? ' data-soon="true"' : ""}>${escapeHtml(row.end)}</span>` : "";
-  return `<li class="mw-item" data-state="${escapeHtml(row.state)}"${current}${renderAttrs({ tabindex: 0, ...row.attrs })}>${ring}<span><strong>${escapeHtml(row.name)}</strong></span><span class="mw-item__end">${fact}${end}</span></li>`;
+  return `<li class="mw-item" data-state="${escapeHtml(row.state ?? "")}"${current}${renderAttrs(row.open ? row.attrs : { tabindex: 0, ...row.attrs })}>${ring}<span><strong>${row.open ? `<button type="button" class="mw-rails__open"${renderAttrs(row.open)}>${escapeHtml(row.name)}</button>` : escapeHtml(row.name)}</strong></span><span class="mw-item__end">${fact}${end}${row.actions ?? ""}</span></li>`;
 }
 
 /**

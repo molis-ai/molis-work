@@ -28,7 +28,7 @@ import { holdFolders } from "./directory-access.js";
 import { refusedPluginWorkspacePath, workspacePathForbidden } from "./workspace-path-permission.js";
 
 /** The Agent runtime's reads a `source_run` is resolved and checked with (the same ones the Host's own writer entries used). */
-export type PluginReviewSourceRuntime = Pick<AgentRuntimeAdapter, "readSession" | "read" | "subagents"> & { assertDirectoriesIdle(paths: readonly string[]): Promise<void> };
+export type PluginReviewSourceRuntime = Pick<AgentRuntimeAdapter, "readSession" | "read"> & { assertDirectoriesIdle(paths: readonly string[]): Promise<void> };
 
 /** What the review service needs from the Host, once the Agent runtime is up; the composition hands it (`AgentHostComposition.pluginReviews`). */
 export interface PluginReviewsHostPorts {
@@ -36,7 +36,7 @@ export interface PluginReviewsHostPorts {
   operations(): Promise<ProloguePluginOperationPort | undefined>;
   /** The Host's review queue. */
   queue(): Promise<AgentReviewQueue>;
-  /** The runtime's reads of sessions, runs and children, for a `source_run`. */
+  /** The runtime's reads of sessions and runs, for a `source_run`. */
   runtime(): Promise<PluginReviewSourceRuntime | undefined>;
   /** The project's folders from the directory library, verified. */
   workspaces(projectId: string): Promise<readonly ProjectWorkspaceRef[]>;
@@ -527,9 +527,8 @@ export function pluginNameText(manifest: PluginManifest): OwnedTextRef {
 
 function sourceRunOf(value: unknown): PluginVcsSourceRun {
   if (!plain(value) || typeof value.session_id !== "string" || !value.session_id || typeof value.run_id !== "string" || !value.run_id
-    || value.subagent_id !== undefined && (typeof value.subagent_id !== "string" || !value.subagent_id)
-    || Object.keys(value).some(name => !["session_id", "run_id", "subagent_id"].includes(name))) throw invalid("Invalid review source run reference");
-  return { session_id: value.session_id, run_id: value.run_id, ...(value.subagent_id === undefined ? {} : { subagent_id: value.subagent_id as string }) };
+    || Object.keys(value).some(name => !["session_id", "run_id"].includes(name))) throw invalid("Invalid review source run reference");
+  return { session_id: value.session_id, run_id: value.run_id };
 }
 
 /** A text on the card, bound to the plugin itself: a key of its own (or a shared `common.*` word), never a literal or another owner's. */
@@ -605,7 +604,7 @@ async function resolvePlace(ports: PluginReviewsHostPorts, projectId: string, wo
 /**
  * A finished agent run as an operation's source (design §2(b) B3), resolved and checked by the platform as the Host's own writer entries
  * did: the session is this project's and belongs to the plugin that called the action (plugin and installation together, from the call),
- * it awaits no reconciling, the run and the session's latest run have ended, no child still runs or awaits reconciling, and its frozen place
+ * it awaits no reconciling, the run and the session's latest run have ended, and its frozen place is a worktree that
  * still comes back to the project's default directory. Asked when the review is asked, at approval and
  * before execution.
  */
@@ -627,23 +626,11 @@ async function resolveSourceRun(ports: PluginReviewsHostPorts, projectId: string
   const run = await runtime.read(ref);
   if (!isTerminalAgentPhase(run.phase) || session.latest_run && !isTerminalAgentPhase(session.latest_run.phase)) throw vcsErrors.source_unsettled("Source run or a later run is not settled", { key: "workbench.plugin-reviews.error.run-pending" });
   if (!output.realpath_verified) throw new ActionError("actions.conflict", "Default workspace path is unverified", { text_key: "workbench.plugin-reviews.error.default-unverified" });
-  if (source.subagent_id === undefined) {
-    const place = run.frozen.directories?.execution, directory = run.frozen.directory;
-    if (place?.kind !== "worktree" || !directory?.realpath_verified) throw vcsErrors.source_missing("Source run has no verified worktree", { key: "workbench.plugin-reviews.error.no-separate-folder" }, { reason: "worktree" });
-    if (run.frozen.directories!.default !== output.workspace_id) throw new ActionError("actions.conflict", "Default workspace differs from the frozen run workspace", { text_key: "workbench.plugin-reviews.error.default-changed" });
-    await runtime.assertDirectoriesIdle([output.canonical_path, directory.canonical_path]);
-    return { directory: directory.canonical_path };
-  }
-  if (!runtime.subagents) throw new ActionError("actions.unavailable", "Subagent service is unavailable", { text_key: "common.error.unavailable" });
-  const children = await runtime.subagents.list(ref), child = children.find(item => item.subagent_id === source.subagent_id);
-  if (!child || !["completed", "failed", "cancelled"].includes(child.state) || children.some(item => ["running", "reconcile-required"].includes(item.state))) {
-    throw vcsErrors.source_unsettled("Source subagent is missing or a subagent has not settled", { key: "workbench.plugin-reviews.error.subtask-pending" });
-  }
-  if (run.frozen.directory?.canonical_path !== output.canonical_path) throw new ActionError("actions.conflict", "Run directory differs from the current default workspace", { text_key: "workbench.plugin-reviews.error.default-changed" });
-  const frozen = run.frozen.subagent_workspaces?.find(entry => entry.directory.canonical_path === child.workspace_path);
-  if (!frozen || !child.workspace_path) throw new ActionError("actions.conflict", "Subagent workspace does not match the frozen run", { text_key: "workbench.plugin-reviews.error.subtask-folder-changed" });
-  await runtime.assertDirectoriesIdle([output.canonical_path, child.workspace_path]);
-  return { directory: child.workspace_path };
+  const place = run.frozen.directories?.execution, directory = run.frozen.directory;
+  if (place?.kind !== "worktree" || !directory?.realpath_verified) throw vcsErrors.source_missing("Source run has no verified worktree", { key: "workbench.plugin-reviews.error.no-separate-folder" }, { reason: "worktree" });
+  if (run.frozen.directories!.default !== output.workspace_id) throw new ActionError("actions.conflict", "Default workspace differs from the frozen run workspace", { text_key: "workbench.plugin-reviews.error.default-changed" });
+  await runtime.assertDirectoriesIdle([output.canonical_path, directory.canonical_path]);
+  return { directory: directory.canonical_path };
 }
 
 /**

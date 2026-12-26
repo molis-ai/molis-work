@@ -151,8 +151,8 @@ export class ArtifactsService<
   }
 
   /** Reconciles a project's owner-kept version index with the owner's answer (batch 111), preserving local archive state across renumbering. */
-  reconcileOwnerVersions(projectId: string, owner: { plugin_id: string; binding_signature: string }, answer: KeptVersionsAnswer): KeptVersionsReconciled {
-    const indexed = this.#repository.listOwnerKept(projectId, owner.plugin_id), writes: (() => void)[] = [];
+  reconcileOwnerVersions(projectId: string, ownerPluginId: string, answer: KeptVersionsAnswer): KeptVersionsReconciled {
+    const indexed = this.#repository.listOwnerKept(projectId, ownerPluginId), writes: (() => void)[] = [];
     const availability = (row: R, available: boolean, reason: string | null) => writes.push(() => this.#repository.setAvailability(row.artifact_id, row.version, available, reason));
     const flush = (counts: KeptVersionsReconciled) => {
       if (writes.length) this.#repository.immediate(() => { for (const run of writes) run(); });
@@ -162,7 +162,7 @@ export class ArtifactsService<
       for (const row of indexed) if (row.availability !== "unavailable" || row.unavailable_reason !== answer.reason) availability(row, false, answer.reason);
       return flush({ added: 0, removed: 0, skipped: 0 });
     }
-    const wanted = planOwnerLines(this.#repository, projectId, owner.plugin_id, answer.versions);
+    const wanted = planOwnerLines(this.#repository, projectId, ownerPluginId, answer.versions);
     let added = 0, removed = 0, skipped = 0;
     const kept = new Set<string>(), before = new Map(indexed.map(row => [row.version_uuid, row] as const));
     for (const row of indexed) {
@@ -177,11 +177,11 @@ export class ArtifactsService<
     }
     for (const { version, rank } of [...wanted.values()].sort((a, b) => a.rank - b.rank)) {
       if (kept.has(version.version_uuid)) continue;
-      const registration = { ...ownerVersionRegistration({ project_id: projectId, owner_plugin_id: owner.plugin_id, owner_binding_signature: owner.binding_signature, version }), version: rank };
+      const registration = { ...ownerVersionRegistration({ project_id: projectId, owner_plugin_id: ownerPluginId, version }), version: rank };
       let normalized: Omit<R, "created_at">;
       try {
         normalized = normalizeRegistration<R>(registration as unknown as Parameters<FixedVersionCommandApi<R, I>["registerVersion"]>[0],
-          { library: this.#repository.tables.library, readOwner: (stored, scope) => this.#repository.readOwner(stored, scope) });
+          { library: this.#repository.tables.library, readOwner: stored => this.#repository.readOwner(stored) });
       } catch (error) {
         if (!(error instanceof ActionError)) throw error;
         skipped += 1;
@@ -191,7 +191,7 @@ export class ArtifactsService<
       writes.push(() => {
         if (!this.#repository.getIdentity(projectId, normalized.artifact_id)) {
           this.#repository.insertIdentity({ project_id: projectId, artifact_id: normalized.artifact_id, owner_actor_id: normalized.owner_actor_id,
-            producer_plugin_id: normalized.producer_plugin_id, producer_binding_signature: normalized.producer_binding_signature, created_at: version.fixed_at }, true);
+            producer_plugin_id: normalized.producer_plugin_id, created_at: version.fixed_at }, true);
         }
         this.#repository.insertVersion({ ...normalized, created_at: version.fixed_at,
           ...(was ? { lifecycle_state: was.lifecycle_state, archived_at: was.archived_at, archived_by: was.archived_by } : {}) } as R);
@@ -233,7 +233,7 @@ export class ArtifactsService<
 
   registerVersion(input: Parameters<FixedVersionCommandApi<R, I>["registerVersion"]>[0], options?: { beforeCommit?: () => void }): FixedVersionResult<R> {
     const normalized = declaredOnly(
-      normalizeRegistration<R>(input, { library: this.#repository.tables.library, readOwner: (owner, scope) => this.#repository.readOwner(owner, scope) }),
+      normalizeRegistration<R>(input, { library: this.#repository.tables.library, readOwner: owner => this.#repository.readOwner(owner) }),
       this.options.declared, this.kind,
     );
     return this.#repository.immediate(() => {
@@ -273,7 +273,7 @@ export class ArtifactsService<
       if (!identity) {
         identity = {
           project_id: normalized.project_id, artifact_id: normalized.artifact_id, owner_actor_id: normalized.owner_actor_id,
-          producer_plugin_id: normalized.producer_plugin_id, producer_binding_signature: normalized.producer_binding_signature, created_at: at,
+          producer_plugin_id: normalized.producer_plugin_id, created_at: at,
         };
         this.#repository.insertIdentity(identity, isOwnerKeptVersion(normalized));
       }
@@ -286,7 +286,7 @@ export class ArtifactsService<
         reason: latest ? STORE_EVENT_REASONS[this.kind].registered : STORE_EVENT_REASONS[this.kind].published,
         payload: {
           artifact_id: record.artifact_id, version: record.version, artifact_type_id: record.artifact_type_id,
-          schema_version: record.schema_version, scope: record.scope, content_digest: record.content_digest,
+          schema_version: record.schema_version, content_digest: record.content_digest,
         },
         at,
       });
@@ -339,14 +339,14 @@ export class ArtifactsService<
   }
 
   private assertIdentity(identity: ArtifactIdentityRecord, input: Omit<FixedVersionRecord, "created_at">): void {
-    const owner = this.#repository.readOwner(identity.owner_actor_id, input.scope);
+    const owner = this.#repository.readOwner(identity.owner_actor_id);
     if (owner !== input.owner_actor_id) {
       throw artifactErrors.not_owner("Only the artifact owner can register a version", { key: "workbench.artifacts.error.owner-required" }, {
         owner_actor_id: owner, actor_id: input.created_by, requested_owner_actor_id: input.owner_actor_id,
       });
     }
-    if (identity.producer_plugin_id !== input.producer_plugin_id || identity.producer_binding_signature !== input.producer_binding_signature) {
-      throw artifactErrors.producer_mismatch("Artifact producer binding changed", { key: "workbench.artifacts.error.producer-changed" });
+    if (identity.producer_plugin_id !== input.producer_plugin_id) {
+      throw artifactErrors.producer_mismatch("Artifact producer changed", { key: "workbench.artifacts.error.producer-changed" });
     }
   }
 

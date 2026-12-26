@@ -11,7 +11,7 @@ import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { kitHost } from "./fixtures/kit-host.js";
 import { packageAuthor } from "./fixtures/code-package.js";
 
-// S-kit-catalog (specs/capability-pack/contract-design.md §4.11): the AI kit is the person's own; owners' reports are checked and stamped
+// S-kit-catalog (specs/archive/capability-pack/contract-design.md §4.11): the AI kit is the person's own; owners' reports are checked and stamped
 // by the gatherer, never believed; listing it connects nothing; export and bringing prompt edits back are the person's, through guarded doors.
 
 const FAKE = defineKitReportAction("fake.kit.report", "假上报者", []);

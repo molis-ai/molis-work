@@ -195,12 +195,12 @@ test("X6-03 S-54 a plugin cannot publish a host event, and its services offer no
 test("X6-04 S-54 a Manifest subscribes to a host event by type and version only, and only to one the Host publishes", () => {
   const parse = (subscribes: unknown[]) => parsePluginManifest({ ...manifestFor(A, []), events: { publishes: [], subscribes } } as PluginManifest);
   assert.doesNotThrow(() => parse([SETTLED]));
-  assert.throws(() => parse([{ ...SETTLED, from_plugin_ids: [B] }]), declarationRefusal(/订阅宿主事件 host\.review\.settled 不写来源插件/));
-  assert.throws(() => parse([{ ...SETTLED, from_plugin_ids: [] }]), declarationRefusal(/不写来源插件/));
-  assert.throws(() => parse([{ event_type_id: "host.review.other", type_version: 1 }]), declarationRefusal(/宿主没有事件 host\.review\.other@1/));
-  assert.throws(() => parse([{ ...SETTLED, type_version: 2 }]), declarationRefusal(/宿主没有事件 host\.review\.settled@2/));
-  assert.throws(() => parse([{ event_type_id: "molis.anything", type_version: 1 }]), declarationRefusal(/宿主没有事件 molis\.anything@1/));
-  assert.throws(() => parse([{ event_type_id: `${B}.changed`, type_version: 1 }]), declarationRefusal(/必须显式限定来源插件/),
+  assert.throws(() => parse([{ ...SETTLED, from_plugin_ids: [B] }]), declarationRefusal(/Subscription to host event host\.review\.settled takes no source plugin/));
+  assert.throws(() => parse([{ ...SETTLED, from_plugin_ids: [] }]), declarationRefusal(/takes no source plugin/));
+  assert.throws(() => parse([{ event_type_id: "host.review.other", type_version: 1 }]), declarationRefusal(/The host has no event host\.review\.other@1/));
+  assert.throws(() => parse([{ ...SETTLED, type_version: 2 }]), declarationRefusal(/The host has no event host\.review\.settled@2/));
+  assert.throws(() => parse([{ event_type_id: "molis.anything", type_version: 1 }]), declarationRefusal(/The host has no event molis\.anything@1/));
+  assert.throws(() => parse([{ event_type_id: `${B}.changed`, type_version: 1 }]), declarationRefusal(/must name its source plugins explicitly/),
     "another plugin's event still names its source");
 });
 
@@ -596,7 +596,7 @@ test("X6-13 S-54 a Manifest that subscribes to a workspace change must declare w
     parsePluginManifest({ ...manifestFor(A, [], [], permissions), events: { publishes: [], subscribes } } as PluginManifest);
   assert.doesNotThrow(() => parse([CHANGED], [READ]));
   for (const permissions of [[], [{ ...READ, permission: "workspace:write" }]]) {
-    assert.throws(() => parse([CHANGED], permissions), declarationRefusal(/订阅宿主事件 host\.workspace\.changed@1 要声明权限 workspace:read/));
+    assert.throws(() => parse([CHANGED], permissions), declarationRefusal(/Subscribing to host event host\.workspace\.changed@1 requires declaring permission workspace:read/));
   }
   assert.doesNotThrow(() => parse([SETTLED], []), "an addressed host event asks for no permission of its own");
 });

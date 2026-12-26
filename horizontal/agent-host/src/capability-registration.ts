@@ -44,6 +44,9 @@ export interface AsideMaterial {
  * What the Agent Host's registration resolves for every call (capability-registration.ts), shared by the families of
  * actions it registers: who calls, in which project, with which start authority, and whether a session or round is the caller's.
  */
+/** How many sessions' standings are read beside each other. */
+const STATUS_BATCH = 100;
+
 export interface AgentCallPorts<C extends Call> {
   /** The calling plugin, held to this project and still active; absent for a call made without one. */
   pluginFor(call: C): (HostPluginCaller & { readonly project_id: string }) | undefined;
@@ -303,7 +306,11 @@ function registerRunActions<C extends Call>(register: Register<C>, ports: AgentC
       if (input.session.runtime_id !== runtimeId) throw agentErrors.session_unknown("Queue request and session runtimes differ", { key: "common.error.invalid" });
       const view = await readScopedSession(context, input.session), adapter = ports.agentHost(context).adapter(runtimeId);
       if (!adapter.projectBoard) throw agentErrors.capability_unavailable("Runtime cannot schedule waits", { key: "common.error.invalid" });
-      const words = typedFor(input.task, view.owner.install_id, (await ports.authority(context)).original_input);
+      const { startedBy, original_input } = await ports.authority(context);
+      // The round that starts from it stands as the person's own (`queuedByPerson`): it may use the side panel, and no stop holds it. So only
+      // the person queues one, never a job of the plugin or an Agent (S-surface-round).
+      if (startedBy !== "person") throw new ActionError("actions.forbidden", "Only the person queues a round behind another conversation", { text_key: "common.error.forbidden" });
+      const words = typedFor(input.task, view.owner.install_id, original_input);
       await context.invocation.beforeEffect(); context.invocation.assertAuthorityCurrent();
       return adapter.projectBoard.queue(ports.projectId(context), input, pluginFor(context)?.actor_id ?? view.owner.actor_id, words);
     }),
@@ -387,7 +394,7 @@ export function registerAgentHostCapabilities<Context>(
   type Call = { source: Context; invocation: HostCapabilityInvocation };
   const denied = () => agentErrors.session_unknown("Caller does not own the plugin or session", { key: "common.error.invalid" });
   // The Host-issued caller itself, never a copy: the Host knows its own issued callers by identity, so a round's reads as the plugin
-  // (`skills:read`, specs/capability-pack §3.1) carry the very one this call was admitted with.
+  // (`skills:read`, specs/archive/capability-pack §3.1) carry the very one this call was admitted with.
   const pluginFor = (call: Call): (HostPluginCaller & { readonly project_id: string }) | undefined => {
     const caller = call.invocation.plugin;
     if (call.invocation.consumer === "plugin" && !caller) throw denied();
@@ -521,9 +528,8 @@ export function registerAgentHostCapabilities<Context>(
     }),
 
     register(agentHostCapabilities.readSessionStatuses, async (context, [runtimeId, sessionIds]) => {
-      if (!Array.isArray(sessionIds) || sessionIds.length > 1000 || sessionIds.some(id => typeof id !== "string" || !id)) throw agentErrors.session_unknown("Invalid session list", { key: "common.error.invalid" });
       const adapter = ports.agentHost(context).adapter(runtimeId), board = ports.projectId(context), caller = pluginFor(context);
-      return Promise.all(sessionIds.map(async session_id => {
+      const one = async (session_id: string) => {
         const session = { runtime_id: runtimeId, session_id };
         try {
           if (adapter.readSessionStatus) {
@@ -542,7 +548,11 @@ export function registerAgentHostCapabilities<Context>(
           const args = error instanceof ActionError ? error.text_args : undefined;
           return { session_id, code, text_key, ...(args && { text_args: args }), error: tryUiText(text_key, args) ?? code };
         }
-      }));
+      };
+      // A directory may hold any number of sessions: they are read some at a time, never all at once.
+      const answered: Awaited<ReturnType<typeof one>>[] = [];
+      for (let at = 0; at < sessionIds.length; at += STATUS_BATCH) answered.push(...await Promise.all(sessionIds.slice(at, at + STATUS_BATCH).map(one)));
+      return answered;
     }),
 
     register(agentHostCapabilities.listSessions, async (context, [runtimeId]) => {

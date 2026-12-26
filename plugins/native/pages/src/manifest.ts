@@ -86,7 +86,7 @@ export const PERMISSION_REASONS = {
   "storage:private": { reason: "在这台电脑上保存当前项目的文档、文件夹与编辑记录", key: "pages.permission.storage-private.reason" },
   "artifact:write": { reason: "把文档保存为成果库里的固定版本", key: "pages.permission.artifact-write.reason" },
   "artifact:read": { reason: "读取已固定的文档版本，用于版本编号、恢复或对比改动", key: "pages.permission.artifact-read.reason" },
-  "goals:read": { reason: "项目启用 Goals 时，读取目标列表以选择文档所属的目标", key: "pages.permission.goals-read.reason" },
+  "goals:read": { reason: "项目启用「目标」时，读取目标列表以选择文档所属的目标", key: "pages.permission.goals-read.reason" },
 } as const;
 
 /** Everything Pages tells a model, as its Manifest declares it. Each body is `prompts/<prompt_id>.md`. */
@@ -226,7 +226,7 @@ export const pagesManifest: PluginManifest = {
     search_row: { selector: "button[data-page-id]", id_dataset: "pageId" },
     views: [
       { view_id: "comments", slot: "side", context_binding: "focused-object", title: "评论与备注", title_text: { key: "pages.directory.view-comments" }, contribution_id: PAGES_UI_CONTRIBUTION_ID, icon: PAGES_COMMENT_ICON, refresh: { revalidate_on_visible: true } },
-      { view_id: "directory", slot: "navigator", title: "Pages", contribution_id: PAGES_UI_CONTRIBUTION_ID, icon: "note", order: 54, group: "make", accepts_objects: true, refresh: { revalidate_on_visible: true, revalidate_on_focus: true } },
+      { view_id: "directory", slot: "navigator", title: "Pages", title_text: { key: "pages.directory.name" }, contribution_id: PAGES_UI_CONTRIBUTION_ID, icon: "note", order: 54, group: "make", accepts_objects: true, refresh: { revalidate_on_visible: true, revalidate_on_focus: true } },
     ],
   },
 };

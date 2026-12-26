@@ -80,6 +80,9 @@ interface StreamEvents {
   retry?(delay: number): void;
 }
 
+/** How long a page is out of sight before it lets a connection of its own go: looking into another tab for a moment costs nothing. */
+export const REST_AFTER_MS = 30_000;
+
 /** The SSE framing used by both bound plugin ports and Home appearance invalidation. */
 export async function readEventStream(body: ReadableStream<Uint8Array>, events: StreamEvents): Promise<void> {
   const reader = body.getReader(), decoder = new TextDecoder();

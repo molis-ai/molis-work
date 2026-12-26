@@ -37,6 +37,8 @@ export interface Ability {
   readonly description: string;
   /** The provider's name, and who owns the objects it acts on (`EntityRef.owner`). */
   readonly group: string;
+  /** The picture its provider goes by, where it has one. */
+  readonly icon?: string;
   readonly owner: string;
   readonly effect: EffectClass;
   readonly subject_kinds: readonly string[];
@@ -159,7 +161,7 @@ export function unavailableReason(view: ActionView): string | undefined {
 
 export function abilityOf(view: ActionView): Ability {
   const reason = unavailableReason(view), job = view.action.background_job;
-  return { action: reference(view), title: view.action.title, description: view.action.description, group: view.provider.title, owner: ownerOf(view), effect: view.action.effect,
+  return { action: reference(view), title: view.action.title, description: view.action.description, group: view.provider.title, ...(view.provider.icon ? { icon: view.provider.icon } : {}), owner: ownerOf(view), effect: view.action.effect,
     subject_kinds: view.action.subject_kinds, fields: fieldsOf(view), gives: job ? [] : handedOn(view.action.output_schema as Schema | undefined), lists: listsOf(view),
     from: view.action.account ? "service" : view.provider.kind === "system" ? "platform" : "plugin", ...(view.action.account ? { service: view.action.account.service_id } : {}),
     available: reason === undefined, ...(reason === undefined ? {} : { reason }) };

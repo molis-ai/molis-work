@@ -370,7 +370,7 @@ export function createRender(options: Options) {
     acts.sync();
     if (work) {
       const index = session.works.findIndex((row) => row.work_id === work.work_id);
-      if (index >= 0) session.works[index] = Object.assign({}, session.works[index], work, { draft: session.works[index].draft, draft_revision: session.works[index].draft_revision });
+      if (index >= 0) session.works[index] = Object.assign({}, work, { draft: session.works[index].draft, draft_revision: session.works[index].draft_revision });
       else session.works.unshift(work);
     }
     const memoryButton = island.querySelector<HTMLElement>("[data-assistant-memory]");

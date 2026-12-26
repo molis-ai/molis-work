@@ -1,9 +1,10 @@
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText, listArg, renderCodingRoundMaterials, type MwCodingRoundMaterialItem, renderResumePrompt } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { codingIntentOptions, noticeFields } from "../../words.js";
+import { CODING_WAYS, isCodingWay, noticeFields } from "../../words.js";
 import { el, sessionTitle } from "../dom.js";
-import { renderDirectory, clearWorkspaceSync, followWorkspace, isWorkspaceSynced, showWorkspace } from "./workspace.js";
-import { controls, api, status, sessionSending, openMaterials, sessionPath } from "./helpers.js";
+import { showWorkspace } from "./workspace.js";
+import { drawWelcome, placeResume, renderHome, settleHome } from "./home.js";
+import { controls, defaultWay, api, status, sessionSending, openMaterials, sessionPath } from "./helpers.js";
 import type { Page } from "./page.js";
 import { drawWelcomePrep, refreshRunPrep } from "./prep-fold.js";
 import type { SessionRecord, StateRead, ContinuationRead, RecoveryReport, RoundSelection, StartedRound } from "./shapes.js";
@@ -36,7 +37,7 @@ export function applyConfiguration(page: Page) {
     const last = s.allRuns.at(-1)?.frozen;
     const model = !unstarted && last?.provider_id ? last : s.state.starting_model;
     const defaultWorkspace = unstarted ? s.state.workspace?.workspace_id || (s.state.workspaces?.length === 1 ? s.state.workspaces[0]!.workspace_id : "") : "";
-    s.intent = config.intent || "discuss";
+    s.intent = isCodingWay(config.intent) ? config.intent : defaultWay(page);
     composerModels.choose(config.provider_id && config.model_id ? JSON.stringify([config.provider_id, config.model_id]) : model ? JSON.stringify([model.provider_id, model.model_id]) : "");
     s.workspaceId = config.workspace_id || defaultWorkspace;
     composerModels.apply(config);
@@ -53,9 +54,8 @@ export function rememberConfiguration(page: Page) {
   const { composerModels, draft } = page.refs, { s } = page;
   if (!draft.owns(s.current)) return;
   const [provider, model] = JSON.parse(composerModels.value() || "[]") as [string?, string?];
-  const writers = s.configurations.get(s.current)?.writer_assignments;
   s.configurations.set(s.current, {
-    intent: s.intent, provider_id: provider || "", model_id: model || "", ...composerModels.effort(), workspace_id: s.workspaceId, ...(writers ? { writer_assignments: writers } : {}),
+    intent: s.intent, provider_id: provider || "", model_id: model || "", ...composerModels.effort(), workspace_id: s.workspaceId,
     ...(s.worktree ? { worktree: s.worktree } : {}),
   });
 }
@@ -68,9 +68,9 @@ export function configurationChanged(page: Page) {
   void refs.draft.flush().then(() => page.refs.hooks.surfaceChanged(page, id)).catch(error => status(page, { error, context: readText("coding.configuration.unsaved") }));
 }
 
-/** The next round's way of working, chosen in the bar, by a command or by a suggestion on the welcome. */
+/** How the next round works: whether it only looks (the switch in the bar), a plan or a review (their commands), or what a suggestion is for. */
 export function chooseIntent(page: Page, value: string) {
-  if (page.s.intent === value) return;
+  if (page.s.intent === value || !isCodingWay(value)) return;
   page.s.intent = value;
   configurationChanged(page);
 }
@@ -80,23 +80,21 @@ export function chooseIntent(page: Page, value: string) {
  * and only its title changes). Whichever read sees the new name first does it.
  */
 export function retitle(page: Page, id: string, before: string | undefined | false, after: string | undefined | false) {
-  const { host, root } = page;
-  if (id && id === page.s.current && before && after && before !== after && root.getBoundingClientRect().width > 0) host.openItem(CODING_PLUGIN_ID, id, after);
+  const { host, root, s } = page;
+  // Behind the front page stands the conversation nobody has begun: it has no tab to rename, and naming it would open one.
+  if (id && id === s.current && s.sessionOnShow && before && after && before !== after && root.getBoundingClientRect().width > 0) host.openItem(CODING_PLUGIN_ID, id, after);
 }
 
-/** The runtime's roles decide which kinds of round the composer offers. */
-function drawIntents(page: Page, result: StateRead) {
-  const { readText, s } = page;
-  const runtime = result.sessions.find(session => session.session_id === s.current)?.runtime_id || result.project_runtime_id;
-  const roles = result.runtimes.find(item => item.runtime_id === runtime)?.roles || [];
-  const needs: Readonly<Record<string, string>> = { parallel: "writers", execute: "builder", edit: "writer" };
-  s.intents = codingIntentOptions(readText, intent => !needs[intent] || Boolean(roles.find(role => role.role_id === needs[intent])?.available));
+/** Whether a round can change files here: the runtime says which roles it has. */
+function readWrites(page: Page, result: StateRead) {
+  const { s } = page, runtime = result.sessions.find(session => session.session_id === s.current)?.runtime_id || result.project_runtime_id;
+  s.writes = result.runtimes.find(item => item.runtime_id === runtime)?.roles.find(role => role.role_id === CODING_WAYS.execute)?.available === true;
+  if (!s.writes && s.intent === "execute") s.intent = defaultWay(page);
 }
 
 /** The directories the person may run rounds in, as the composer's choice. */
 function drawWorkspaces(page: Page, result: StateRead) {
   const { q } = page, { s } = page;
-  const prevWorking = s.workspaceId || "";
   const selected = result.workspaces.find(item => item.workspace_id === s.workspaceId) || result.workspace || (result.workspaces.length === 1 ? result.workspaces[0] : null);
   const config = s.current ? s.configurations.get(s.current) : undefined;
   if (!config) s.workspaceId = selected?.workspace_id || "";
@@ -110,8 +108,7 @@ function drawWorkspaces(page: Page, result: StateRead) {
   }
   showWorkspace(page, selected?.canonical_path, uiText.text("coding.workspace.choose-first"));
   const choice = q<HTMLSelectElement>("[data-coding-workspace-choice]"), key = JSON.stringify(result.workspaces);
-  const workspacesChanged = choice.dataset.options !== key;
-  if (workspacesChanged) {
+  if (choice.dataset.options !== key) {
     choice.replaceChildren(...result.workspaces.map(item => {
       const option = el("option", item.canonical_path);
       option.value = item.workspace_id;
@@ -121,21 +118,13 @@ function drawWorkspaces(page: Page, result: StateRead) {
     choice.value = s.workspaceId;
   }
   if (!q<HTMLDialogElement>("[data-coding-workspace-dialog]").open) choice.value = s.workspaceId;
-  if (workspacesChanged || prevWorking !== s.workspaceId) {
-    // The session may have restored its folder before this first list of authorized directories arrived.
-    if (selected?.realpath_verified && config?.workspace_id === selected.workspace_id && s.workspaceId === selected.workspace_id) {
-      if (!isWorkspaceSynced(page, selected.workspace_id)) void followWorkspace(page);
-    } else {
-      if (prevWorking !== s.workspaceId) clearWorkspaceSync(page);
-      page.refs.filesFace?.follow(s.workspaceId);
-    }
-  }
 }
 
 /** The environment as it was just read: on the welcome of a session with no round yet, or in the newest round's fold. */
 export function drawEnvironmentReadiness(page: Page, readiness: StateRead["environment_readiness"], drawn?: ReadonlySet<string>) {
   const { s, turns } = page;
   if (turns.hasAttribute("data-coding-welcoming")) {
+    drawWelcome(page);
     drawWelcomePrep(page, readiness, Boolean(readiness) && !s.worktree && (!s.workspaceId || readiness?.workspace_id === s.workspaceId));
     return;
   }
@@ -165,11 +154,12 @@ async function readState(page: Page) {
     composerModels.choose(JSON.stringify([result.starting_model.provider_id, result.starting_model.model_id]));
   }
   drawWorkspaces(page, result);
-  drawIntents(page, result);
+  readWrites(page, result);
   applyConfiguration(page);
   drawEnvironmentReadiness(page, result.environment_readiness);
-  renderDirectory(page);
+  renderHome(page);
   controls(page);
+  void settleHome(page);
 }
 
 /** Reads the project's state (sessions, models, directories); a read asked for while one is under way follows it, once. */
@@ -196,7 +186,7 @@ export function refreshState(page: Page): Promise<void> {
 // Merged from browser/main/composer.ts
 /**
  * One pick that could not be read, as the Host names it (`agent.material_unreadable`, `AgentUnreadableMaterial`) when a round starts or
- * when it checks picks for a queued round, a delegation, a delivery or a supplement.
+ * when it checks picks for a queued round or a supplement.
  */
 interface FailedMaterialItem {
   readonly index?: number;
@@ -310,7 +300,7 @@ export async function startRound(page: Page, id: string, input: string | Materia
       // The naming envelope the Host takes off before Coding reads the request: resending the session's Skills names them (§2.3).
       named_skills: selection.skills,
       mcp_sources: selection.mcp_sources, materials: selection.materials, character: selection.character,
-      character_skill_ids: s.characterSkills.get(id), ...(intent === "parallel" ? { writer_assignments: selection.writer_assignments } : {}),
+      character_skill_ids: s.characterSkills.get(id),
       ...(selection.worktree_id ? { worktree_id: selection.worktree_id } : {}),
       ...(selection.images?.length ? { images: selection.images } : {}),
     });
@@ -329,7 +319,7 @@ export function currentSelection(page: Page, id: string): RoundSelection {
   return {
     workspace_id: s.workspaceId, ...(s.worktree ? { worktree_id: s.worktree.worktree_id } : {}), skills: structuredClone(s.methodSelections.get(id) || []),
     mcp_sources: structuredClone(s.mcpSourceSelections.get(id) || []), materials: structuredClone(s.materialSelections.get(id) || []),
-    character: structuredClone(s.characterSelections.get(id) ?? null), writer_assignments: [],
+    character: structuredClone(s.characterSelections.get(id) ?? null),
   };
 }
 
@@ -342,17 +332,11 @@ export async function continueRound(page: Page, runId: string | null, asks?: { r
   controls(page);
   try {
     if (!s.state.models.some(model => JSON.stringify([model.provider_id, model.model_id]) === modelValue)) throw new Error(readText("coding.model.choose-first"));
-    const chosen = s.intent;
-    const next: ContinuationRead = runId === null ? { intent: chosen } : await api<ContinuationRead>(page, sessionPath(id, runId) + "/continuation");
+    const next: ContinuationRead = runId === null ? { intent: s.intent } : await api<ContinuationRead>(page, sessionPath(id, runId) + "/continuation");
     if (s.current !== id) return;
     // A plan round continues on its own graph; everything else starts a fresh round that the Host gives its own record of where the
-    // earlier one stopped (`resume: "from-stop"`); its task stays that round's own, read by the server. The rest of a plan runs
-    // the way the person picks now: steps left after subtasks (such as running the tests) may need execution rather than another round of parallel writers.
-    const intent = next.continue_plan_of && ["execute", "parallel"].includes(chosen) ? chosen : next.intent;
-    // A parallel round goes on with the directories it was given; the saved split is what those subtasks used.
-    const selection = currentSelection(page, id);
-    if (intent === "parallel") selection.writer_assignments = structuredClone(s.configurations.get(id)?.writer_assignments || []);
-    await startRound(page, id, undefined, intent, modelValue, selection, { ...(next.continue_plan_of ? { plan_revision: next.plan_revision, plan_version_uuid: next.plan_version_uuid, continue_plan_of: next.continue_plan_of } : {}), ...(next.continued_from ? { continued_from: next.continued_from, resume: "from-stop", ...(next.line ? { continuation_line: next.line } : {}) } : {}), ...asks });
+    // earlier one stopped (`resume: "from-stop"`); its task stays that round's own, read by the server.
+    await startRound(page, id, undefined, next.intent, modelValue, currentSelection(page, id), { ...(next.continue_plan_of ? { plan_revision: next.plan_revision, plan_version_uuid: next.plan_version_uuid, continue_plan_of: next.continue_plan_of } : {}), ...(next.continued_from ? { continued_from: next.continued_from, resume: "from-stop", ...(next.line ? { continuation_line: next.line } : {}) } : {}), ...asks });
     if (!asks || "board_go_on" in asks) status(page, uiText.text("coding.run.continued"));
     s.follow.resume();
     await refreshState(page);
@@ -442,7 +426,7 @@ async function back(page: Page, outcome: UiReturnOutcome): Promise<void> {
   const holder = document.createElement("div");
   holder.dataset.codingResume = "";
   holder.innerHTML = renderResumePrompt({ title: uiText.text("coding.resume.model-ready"), body: uiText.text("coding.resume.kept"), resume: uiText.text("coding.resume.send"), dismiss: uiText.text("coding.resume.dismiss") });
-  q("[data-coding-composer]").prepend(holder);
+  placeResume(page, holder);
   holder.querySelector<HTMLElement>("[data-resume-prompt=resume]")?.focus({ preventScroll: true });
   holder.addEventListener("click", event => {
     const choice = (event.target as Element | null)?.closest<HTMLElement>("[data-resume-prompt]")?.dataset.resumePrompt;

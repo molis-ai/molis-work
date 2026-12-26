@@ -120,7 +120,7 @@ test("RCPT-370: a correction points back to its original, a notice is not listed
   const queue = groups(whole)["还差什么"]!;
   assert.match(queue, /排在队里：「顺便发给团队」<\/li>/, "the person's own: no mark");
   assert.match(queue, /排在队里：「Molis 补的一句」 · Molis 写的/);
-  assert.match(queue, /<li>排在队里：别的会话发来的更新<\/li>/);
+  assert.match(queue, /<li>排在队里：别的对话发来的更新<\/li>/);
 });
 
 test("RCPT-371: the results are the work's result edges only, in their place in the view, and openable by the test the round outcome uses", () => {

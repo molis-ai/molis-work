@@ -44,6 +44,30 @@ const minimalDocx = (externalImage = false): Buffer => zip({
   } : {}),
 });
 
+const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+/** A Word file with one PNG and one drawing of a kind no page shows, each in its own paragraph. */
+const picturedDocx = (): Buffer => {
+  const drawing = (id: number, alt: string) => `<w:p><w:r><w:drawing><wp:inline><wp:docPr id="${id}" name="图片" descr="${alt}"/>
+    <a:graphic><a:graphicData><pic:pic><pic:blipFill><a:blip r:embed="rId${id}"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+  const said = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
+  return zip({
+    "[Content_Types].xml": `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+      <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>
+      <Default Extension="png" ContentType="image/png"/><Default Extension="emf" ContentType="image/x-emf"/>
+      <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`,
+    "_rels/.rels": `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+      <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`,
+    "word/_rels/document.xml.rels": `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+      <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/>
+      <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image2.emf"/></Relationships>`,
+    "word/media/image1.png": PIXEL, "word/media/image2.emf": Buffer.from("not shown by a page"),
+    "word/document.xml": `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+      xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+      xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>
+      ${said("图在下面")}${drawing(1, "展位平面图")}${drawing(2, "矢量图")}${said("图在上面")}</w:body></w:document>`,
+  });
+};
+
 function centralOffset(buffer: Buffer): number {
   return buffer.readUInt32LE(buffer.length - 6);
 }
@@ -111,6 +135,21 @@ test("W5-01-PAGES-03 the Pages import reader on the project Runtime", async (t) 
     assert.ok(result.documents[0].warnings.some((warning) => warning.includes("1 张图片")));
     assert.ok(!result.documents[0].warnings.some((warning) => warning.includes("could not read external image")));
     assert.doesNotMatch(JSON.stringify(result.documents[0].body), /file:\/\/\//);
+  });
+
+  await t.test("R-56 a Word file's own pictures come in where they stood; a kind no page shows leaves its description", async () => {
+    const files = [upload("带图.docx", picturedDocx())];
+    const preview = await preparePagesImport(files);
+    assert.doesNotMatch(JSON.stringify(preview), /base64/, "a preview carries no picture");
+    assert.ok(preview.documents[0].warnings.some(warning => warning.includes("1 张图片")));
+    const { documents } = await pages.bound.invoke(pagesActions.import, { files, selected_keys: ["document-1"], request_id: crypto.randomUUID() });
+    const blocks = documents[0]!.body.content as Array<{ type: string; attrs?: { src?: string; alt?: string }; content?: Array<{ text?: string }> }>;
+    assert.deepEqual(blocks.map(block => [block.type, block.content?.map(({ text }) => text).join("") ?? block.attrs?.alt]),
+      [["paragraph", "图在下面"], ["image", "展位平面图"], ["paragraph", blocks[2]!.content!.map(({ text }) => text).join("")], ["paragraph", "图在上面"]]);
+    assert.match(blocks[2]!.content![0]!.text!, /矢量图/);
+    assert.match(blocks[1]!.attrs!.src!, /^picture:[0-9a-f]{64}$/, "kept once beside the text, as a pasted one is");
+    const kept = await pages.bound.invoke(pagesActions.picture, { src: blocks[1]!.attrs!.src! });
+    assert.deepEqual([kept.media_type, kept.base64], ["image/png", PIXEL.toString("base64")]);
   });
 
   await t.test("unsupported files warn while corrupt supported files reject the entire batch", async () => {
@@ -200,7 +239,7 @@ test("W5-01-PAGES-03 the Pages import reader on the project Runtime", async (t) 
 
   await t.test("invalid base64 and invalid text encoding reject before producing documents", async () => {
     await refusedFiles([{ name: "bad.md", data: "%%%=" }], { code: "material.invalid_document", text_key: "workbench.material.error.invalid-upload", text_args: { name: "bad.md" } });
-    await refusedFiles([upload("bad.md", new Uint8Array([0xc0, 0xaf]))], { code: "material.extraction_failed", text_key: "workbench.material.error.encoding" });
+    await refusedFiles([upload("bad.md", Buffer.from("82b182f182c982bf82cd", "hex"))], { code: "material.extraction_failed", text_key: "workbench.material.error.encoding" });
     await refusedFiles([upload("binary.txt", new Uint8Array([65, 0, 66]))], { code: "material.extraction_failed", text_key: "workbench.material.error.binary" });
   });
 });

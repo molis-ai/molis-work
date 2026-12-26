@@ -10,7 +10,7 @@ import { OVERVIEW_TABLE_SQL, type PartitionPluginDatabaseDeclaration } from "@mo
 const SCHEDULE_SCHEMA = `
   CREATE TABLE schedule_tasks (
     task_id TEXT PRIMARY KEY, title TEXT NOT NULL, instructions TEXT NOT NULL, run_at TEXT, repeat TEXT,
-    subject_kind TEXT, subject_id TEXT, enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    subject_kind TEXT, subject_id TEXT, set_by TEXT, enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
     CHECK ((run_at IS NULL) <> (repeat IS NULL))
   );
   CREATE INDEX schedule_tasks_subject ON schedule_tasks (subject_kind, subject_id);

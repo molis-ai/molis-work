@@ -1,32 +1,20 @@
-import { JUDGMENT_MODEL_SETTING, type JudgmentModelSetting } from "@molis-ai/molis-work-contracts/services/models";
+import { JUDGMENT_MODEL_SETTING } from "@molis-ai/molis-work-contracts/services/models";
+import { chooseModel as choose } from "./model-choice.js";
 
-interface Preference { key: string; revision: string; value: JudgmentModelSetting }
 interface TypeSafeSetup { provider_id: string; display_name: string; base_url: string; models: { model_id: string; enabled: boolean }[]; model_id: string; updated_at: string | null }
 
-const PREFERENCES = "/api/settings/model-preferences";
 const t = globalThis.t.text;
 
-/** Writes the choice and gives the one it replaced, for the undo. */
-async function choose(value: JudgmentModelSetting): Promise<JudgmentModelSetting> {
-  const { values } = await molisWorkRequest<{ values: Preference[] }>(PREFERENCES, { method: "GET" });
-  const saved = values.find((item) => item.key === JUDGMENT_MODEL_SETTING)!;
-  await molisWorkRequest(PREFERENCES, {
-    body: { key: JUDGMENT_MODEL_SETTING, layer: "personal", expected_revision: saved.revision, change: { set: value }, request_id: crypto.randomUUID() },
-  });
-  return saved.value ?? {};
-}
-
-/** The sentence that says which model judges. The page outlives the sentence, which is read again after every change. */
+/** The line that says which model judges. The page outlives the line, which is read again after every change. */
 export function bindJudgmentModel(box: HTMLElement, readPage: () => Promise<HTMLElement | null>) {
   const part = () => box.querySelector<HTMLElement>("[data-judgment-settings]");
-  if (!part()) return;
-  let picked = box.querySelector<HTMLSelectElement>("[data-judgment-pick]")?.value ?? "";
+  /** The one the page was drawn with. */
+  const picked = () => [...(part()?.querySelector<HTMLSelectElement>("[data-judgment-pick]")?.options ?? [])].find((option) => option.defaultSelected)?.value ?? "";
   const reread = async () => {
     const fresh = (await readPage())?.querySelector<HTMLElement>("[data-judgment-settings]"), old = part();
     if (!fresh || !old) return;
     const focused = old.contains(document.activeElement);
     old.replaceWith(fresh);
-    picked = fresh.querySelector<HTMLSelectElement>("[data-judgment-pick]")?.value ?? "";
     if (focused) fresh.querySelector<HTMLElement>("button, select, a")?.focus({ preventScroll: true });
   };
   const attempt = async (run: () => Promise<{ said: string; undo: () => Promise<unknown> }>) => {
@@ -42,24 +30,19 @@ export function bindJudgmentModel(box: HTMLElement, readPage: () => Promise<HTML
       error.hidden = false;
       molisWorkRequest.show(error, failure);
       const pick = root.querySelector<HTMLSelectElement>("[data-judgment-pick]");
-      if (pick) pick.value = picked;
+      if (pick) pick.value = picked();
     } finally {
       controls.forEach((control) => { control.disabled = false; });
     }
   };
-  const use = async (value: JudgmentModelSetting, said: string) => {
-    const before = await choose(value);
-    return { said, undo: () => choose(before) };
+  const use = async (value: Parameters<typeof choose>[1], said: string) => {
+    const before = await choose(JUDGMENT_MODEL_SETTING, value);
+    return { said, undo: () => choose(JUDGMENT_MODEL_SETTING, before) };
   };
   box.addEventListener("change", (event) => {
     const pick = (event.target as Element).closest<HTMLSelectElement>("[data-judgment-pick]");
     if (!pick) return;
     const form = part()!.querySelector<HTMLFormElement>("[data-judgment-key]"), state = pick.selectedOptions[0]!.dataset.state;
-    if (state === "connect") {
-      pick.value = picked;
-      location.assign("/settings/models");
-      return;
-    }
     // Judging stays with the model it has until this one has a key.
     if (form) form.hidden = state !== "not_connected";
     if (state === "not_connected") return form!.querySelector("input")!.focus();

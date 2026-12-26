@@ -339,15 +339,15 @@ test("a draft saves unfinished; starting it says which step lacks what", async (
 });
 
 test("a step says in this plugin's own words why it stands still, and trying work with tools again after it failed opens a new conversation", async () => {
-  const s = world(), works: string[] = [];
-  agentsOf(s.service, { start: async () => { works.push("work"); return { id: `work-${works.length}` }; }, read: async () => works.length === 1 ? { state: "failed", reply: null } : { state: "succeeded", reply: "办好了" } });
+  const s = world(), works: string[] = [], problem = { owner: "workbench", key: "common.error.model-auth" };
+  agentsOf(s.service, { start: async () => { works.push("work"); return { id: `work-${works.length}` }; }, read: async () => works.length === 1 ? { state: "failed", reply: null, problem } : { state: "succeeded", reply: "办好了" } });
   const { workflow } = await s.call(w.create, { title: "", steps: [{ step_id: "step-work1", type: "ai", how: "work", instructions: "核对名单", uses: [] }] }), { run } = await s.call(w.start, { id: workflow.workflow_id });
   await s.settled();
   const failed = (await s.call(w.run, { id: run.run_id })).run.steps[0]!;
-  assert.deepEqual([failed.state, failed.problem], ["failed", { owner: "738c293f-f4f6-4752-9526-2580d65c2ae4", key: "workflows.work.failed" }]);
+  assert.deepEqual([failed.state, failed.problem, failed.because], ["failed", { owner: "738c293f-f4f6-4752-9526-2580d65c2ae4", key: "workflows.work.failed" }, problem]);
   await s.call(w.answer, { id: run.run_id, step: "step-work1", answer: "again" });
   await s.settled();
-  assert.deepEqual([(await s.call(w.run, { id: run.run_id })).run.steps[0]!.output, works.length], [{ text: "办好了" }, 2]);
+  assert.deepEqual([(await s.call(w.run, { id: run.run_id })).run.steps[0]!.output, (await s.call(w.run, { id: run.run_id })).run.steps[0]!.because, works.length], [{ text: "办好了" }, undefined, 2]);
 });
 
 test("while a send is on its way another window is not asked about it and cannot send it again; an action that became a deletion does not run from the card", async () => {

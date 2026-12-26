@@ -155,15 +155,11 @@ test("plugin-context settings route writes UPS through ActionService, includes s
 
   const toggleRes = await request("POST", "/api/settings/plugin-context", {
     plugin_uuid: "system.shelf",
-    item: "selection",
     enabled: false,
   });
   assert.equal(toggleRes.status, 200);
   const after = await toggleRes.json() as PluginContextSettings;
-  assert.deepEqual(
-    after.plugins.find(row => row.plugin_uuid === "system.shelf")?.off,
-    ["selection"],
-  );
+  assert.equal(after.plugins.find(row => row.plugin_uuid === "system.shelf")?.enabled, false);
 
   const logged = host.callLog!.list(null).find(
     row => row.provider_id === PLUGIN_CONTEXT_SETTINGS_PROVIDER_ID

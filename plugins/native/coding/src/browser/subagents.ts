@@ -35,7 +35,6 @@ export interface Child {
   readonly error_code?: string;
   readonly stop_category?: FailureFacts["stop_category"];
   readonly model_failure?: FailureFacts["model_failure"];
-  readonly integration_available?: boolean;
   /** The run the subagent is executing (while it runs). */
   readonly child_run?: AgentSubagentView["child_run"];
   readonly retry_of?: string;
@@ -52,7 +51,6 @@ export interface SubagentPorts extends PagePorts {
   readonly openConversation: (session: string, run: string, child: string) => Promise<void>;
   /** Opens the conversation of a part another plugin does, on that plugin's own page. */
   readonly openThere: (works: NonNullable<Child["works_in"]>, title: string) => void;
-  readonly openIntegration: (id: string, runId: string, child: Child) => Promise<void> | void;
   readonly usageSummary: (usage: ChildUsage) => string;
   /** A failed subtask in plain words, from its structured facts (the timeline's reading); its `error` is for developers. */
   readonly explainFailure: (child: Child) => FailureExplanation | null;
@@ -182,7 +180,7 @@ const act = async (panel: Panel, id: string, group: SubagentGroup, child: Child,
       ? { action, extend_attempts: 3, request_id: crypto.randomUUID(), child_run: child.child_run }
       : action === "retry" || action === "stop"
         ? { action, request_id: crypto.randomUUID(), child_run: child.child_run }
-        : { action, notes, expected_revision: child.verdict?.revision ?? 0 };
+        : { action, notes };
     await api("/sessions/" + encodeURIComponent(id) + "/runs/" + encodeURIComponent(group.run_id) + "/subagents/" + encodeURIComponent(child.subagent_id), "POST", payload);
     if (action === "accepted" || action === "needs-work") {
       writeStoredText(draftKey(child.subagent_id), null, "session");
@@ -219,19 +217,13 @@ const feedback = (panel: Panel, child: Child) => {
 
 /** The buttons a subagent in its state is offered. */
 function offers(panel: Panel, row: HTMLElement, id: string, group: SubagentGroup, child: Child) {
-  const { ports, pending } = panel, busy = pending.has(child.subagent_id);
+  const { pending } = panel, busy = pending.has(child.subagent_id);
   if (child.state === "running" || child.queue_unconfirmed) row.append(button(panel, text("coding.sub.stop"), () => act(panel, id, group, child, "stop"), busy));
-  // Ended badly but wrote files in its own directory: the work may be whole or partial, so it is shown, never assumed.
   if (["failed", "cancelled"].includes(child.state)) {
-    if (child.integration_available && (child.activity || []).some(item => item.activity_kind === "file-change" && item.state === "completed")) {
-      row.append(el("p", text("coding.sub.partial")));
-      row.append(button(panel, text("coding.sub.look"), () => ports.openIntegration(id, group.run_id, child), busy));
-    }
     if (child.budget?.exhausted) row.append(button(panel, text("coding.card.extend-budget"), () => act(panel, id, group, child, "extend-budget"), busy));
     else if (child.budget) row.append(button(panel, text("coding.card.retry"), () => act(panel, id, group, child, "retry"), busy));
   }
   if (child.state !== "completed") return;
-  if (child.integration_available) row.append(button(panel, text("coding.sub.integrate"), () => ports.openIntegration(id, group.run_id, child), busy));
   const { label, input } = feedback(panel, child);
   row.append(label);
   row.append(button(panel, text("coding.sub.accept"), () => act(panel, id, group, child, "accepted", input.value), busy), button(panel, text("coding.sub.rework"), () => act(panel, id, group, child, "needs-work", input.value), busy));
@@ -341,9 +333,8 @@ export function subagentGroups(ports: SubagentPorts): SubagentGroups {
 /** What each role is called where the page names a round's or a subtask's role. */
 export function roleNames(): Record<string, string> {
   return {
-    planner: text("coding.role.planner"), reader: text("coding.role.reader"), reviewer: text("coding.role.reviewer"), writers: text("coding.role.writers"),
-    builder: text("coding.role.builder"), writer: text("coding.role.writer"), "coding-reviewer": text("coding.role.coding-reviewer"),
-    "coding-builder": text("coding.role.coding-builder"),
+    planner: text("coding.role.planner"), reader: text("coding.role.reader"), reviewer: text("coding.role.reviewer"),
+    builder: text("coding.role.builder"), "coding-reviewer": text("coding.role.coding-reviewer"),
   };
 }
 

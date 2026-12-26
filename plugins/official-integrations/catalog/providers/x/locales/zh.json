@@ -13,7 +13,7 @@
     "x.cli.app-client-id": "应用 Client ID",
     "x.cli.app-client-secret": "应用 Client Secret",
     "x.connection.auth-help": "不要贴开发者后台的 App-Only Bearer（/users/me 会 403）。需要 OAuth 2.0 User Access Token（PKCE）或用户上下文令牌，权限 tweet.read、users.read。开放接口按套餐计费，需要开发者账号具备相应 API 访问资格。",
-    "x.connection.inbound": "Feed 读取你发的帖子",
+    "x.connection.inbound": "订阅读取你发的帖子",
     "x.connection.summary": "帖子与账号。",
     "x.connection.token-label": "X Bearer / User Token",
     "x.guide.cli-link": "X xurl",

@@ -165,7 +165,7 @@ it("a management call that names no database fails instead of using a path under
       const named = path.join(directory, "named", "project.db");
       process.env.MOLIS_WORK_DATABASE = named;
       await assert.rejects(
-        () => management.callTool("molis_work_v1_review_decide", { project_id: "no-default" }),
+        () => management.callTool("molis_work_v1_review_request", { project_id: "no-default", request_id: "r" }),
         (error: unknown) => error instanceof ActionError && error.code === "mcp.not_found" && error.text_key === "workbench.mcp-access.project-gone",
       );
       assert.equal(fs.existsSync(named), false, "the named path was not created");
@@ -217,9 +217,9 @@ it("a management call that names no project_id runs as database:<path>, and a la
       };
       const before = facts();
       // The protected request must name the project it runs in.
-      await assert.rejects(() => management.callTool("molis_work_v1_review_decide", { database_path: project.database_path }),
+      await assert.rejects(() => management.callTool("molis_work_v1_review_request", { database_path: project.database_path, request_id: "r" }),
         { code: "actions.scope_mismatch" });
-      await assert.rejects(() => management.callTool("molis_work_v1_review_decide", { database_path: project.database_path, project_id: project.project_id }),
+      await assert.rejects(() => management.callTool("molis_work_v1_review_request", { database_path: project.database_path, project_id: project.project_id, request_id: "r" }),
         (error: unknown) => error instanceof ActionError && error.code === "host.project_identity_conflict" && error.text_key === "common.error.invalid"
           // The other raise site of this code is "Project already bound to another storage location": this one is the same storage key under another project.
           && error.message.includes("Storage key maps to different projects"));

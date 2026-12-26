@@ -3,7 +3,6 @@ import type {
   ArtifactConsumptionCompatibility,
   ArtifactOrigin,
   ArtifactReference,
-  ArtifactScope,
   ArtifactVersionRecord,
   FixedVersionCommandApi,
   FixedVersionRecord,
@@ -115,7 +114,7 @@ function libraryFields(value: unknown): Pick<ArtifactVersionRecord, "origin" | "
 /** What a registration is checked against: whether it is the 成果库 (which also records origin and title), and how an owner reads. */
 interface RegistrationContext {
   library: boolean;
-  readOwner(stored: string, scope: ArtifactScope): string;
+  readOwner(stored: string): string;
 }
 
 /** A registration checked and shaped into the version it will be written as; the store's own rules (identity, order) apply after. */
@@ -130,13 +129,9 @@ export function normalizeRegistration<R extends FixedVersionRecord>(
   const version = integerField(input.version, "version", 1, "positive");
   const schemaVersion = integerField(input.schema_version, "schema_version", 1, "positive");
   const pluginId = requiredText(input.producer?.plugin_id, "producer.plugin_id");
-  const bindingSignature = requiredText(input.producer?.binding_signature, "producer.binding_signature");
   const scope = input.scope ?? "personal";
-  if (scope !== "personal" && scope !== "team_project") throw artifactErrors.scope_invalid("Invalid artifact scope", { key: "common.error.invalid" });
-  if (scope === "team_project" && input.team_share_authorized !== true) {
-    throw artifactErrors.team_share_not_authorized("Team project sharing lacks explicit authorization", { key: "workbench.artifacts.error.team-permission-required" });
-  }
-  const ownerActorId = ownerOf(input, scope, actorId, readOwner);
+  if (scope !== "personal") throw artifactErrors.scope_invalid("Invalid artifact scope", { key: "common.error.invalid" });
+  const ownerActorId = ownerOf(input, actorId, readOwner);
   // A 成果 is a reference to its body (batch 111-3b); only a process item keeps its content in its row.
   if (library && input.content?.kind !== "reference") throw artifactErrors.content_invalid("Library version must reference its body", { key: "common.error.invalid" });
 
@@ -175,7 +170,7 @@ export function normalizeRegistration<R extends FixedVersionRecord>(
   const base: Omit<FixedVersionRecord, "created_at"> = {
     version_uuid: versionUuid, project_id: projectId, artifact_id: artifactId, version,
     artifact_type_id: artifactTypeId, schema_version: schemaVersion,
-    producer_plugin_id: pluginId, producer_binding_signature: bindingSignature, owner_actor_id: ownerActorId,
+    producer_plugin_id: pluginId, owner_actor_id: ownerActorId,
     content_kind: input.content.kind, payload, content_ref: contentRef, content_digest: digest, size_bytes: sizeBytes,
     metadata: normalizedMetadata(input.metadata), scope, availability, unavailable_reason: null, lifecycle_state: "active",
     supersedes_version: input.supersedes_version == null ? null : integerField(input.supersedes_version, "supersedes_version", 1, "positive"),
@@ -184,9 +179,9 @@ export function normalizeRegistration<R extends FixedVersionRecord>(
   return (library ? { ...base, ...libraryFields(input) } : base) as Omit<R, "created_at">;
 }
 
-function ownerOf(input: Pick<RecordFixedVersionInput, "owner_actor_id">, scope: ArtifactScope, actorId: string, readOwner: RegistrationContext["readOwner"]): string {
+function ownerOf(input: Pick<RecordFixedVersionInput, "owner_actor_id">, actorId: string, readOwner: RegistrationContext["readOwner"]): string {
   const named = input.owner_actor_id === undefined ? undefined : requiredText(input.owner_actor_id, "owner_actor_id");
-  const owner = readOwner(named ?? actorId, scope);
+  const owner = readOwner(named ?? actorId);
   if (named !== undefined && owner !== named) {
     throw artifactErrors.owner_invalid("Personal artifact owner does not match the local owner", { key: "common.error.invalid" }, { owner_actor_id: named, home_owner: owner });
   }
@@ -232,7 +227,6 @@ export function ownerLineId(owner: string, objectKind: string, objectId: string)
 export interface OwnerVersionIndexInput {
   readonly project_id: string;
   readonly owner_plugin_id: string;
-  readonly owner_binding_signature: string;
   readonly version: PluginFixedVersion;
 }
 
@@ -243,7 +237,7 @@ export function ownerVersionRegistration(input: OwnerVersionIndexInput): Registe
     project_id: input.project_id, actor_id: version.fixed_by, version_uuid: version.version_uuid,
     artifact_id: ownerLineId(input.owner_plugin_id, version.object_kind, version.object_id), version: version.ordinal,
     artifact_type_id: version.artifact_type_id, schema_version: version.schema_version,
-    producer: { plugin_id: input.owner_plugin_id, binding_signature: input.owner_binding_signature },
+    producer: { plugin_id: input.owner_plugin_id },
     content: { kind: "reference", content_ref: version.version_uuid, digest: `sha256:${version.sha256}`, size_bytes: version.size },
     origin: { kind: "pinned", subject: { kind: version.object_kind, id: version.object_id }, revision: version.source_revision ?? version.sha256 },
     // The 成果库 lists by title and refuses none; an owner that gave none is listed by its object.
@@ -255,7 +249,7 @@ export function ownerVersionRegistration(input: OwnerVersionIndexInput): Registe
 export function assertOwnerVersionListable(version: PluginFixedVersion, owner: string): void {
   if (version.size < 1) throw artifactErrors.content_invalid("No content to pin", { key: "workbench.artifacts.error.content-empty" });
   normalizeRegistration<ArtifactVersionRecord>(
-    ownerVersionRegistration({ project_id: "check", owner_plugin_id: owner, owner_binding_signature: owner, version }),
+    ownerVersionRegistration({ project_id: "check", owner_plugin_id: owner, version }),
     { library: true, readOwner: stored => stored },
   );
 }

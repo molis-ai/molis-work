@@ -14,21 +14,21 @@ const readAction = (over: Part = {}, id = "notes.goal-text") => ({ capability_id
   title: "读取", description: "读取对象的关联原文", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
   input_schema: { type: "object" }, output_schema: { type: "object" }, ...over } });
 const declaring = (subject_context: unknown, actions: unknown[] = [readAction()]) => declarationManifest({ actions, ui: { contributions: [], subject_context } });
-const NO_READ = "ui.subject_context 的 goal 指向 notes.goal-text，本 Manifest 没有这个只读、面向用户（audience user）的查询动作";
+const NO_READ = "ui.subject_context goal points to notes.goal-text, but this Manifest has no such read-only, user-facing (audience user) query action";
 
 const RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unknown>; expected: string }> = [
   { rule: "a Goal's text from a read of its own for the person", manifest: declaring([{ subject_kind: "goal", action: "notes.goal-text" }]), expected: "" },
   { rule: "any plugin's object kind in lowercase identifier shape (PEQ-17)", manifest: declaring([{ subject_kind: "sample_note", action: "notes.goal-text" }]), expected: "" },
-  { rule: "not a list", manifest: declaring({ subject_kind: "goal", action: "notes.goal-text" }), expected: "ui.subject_context 必须是非空数组" },
-  { rule: "an empty list", manifest: declaring([]), expected: "ui.subject_context 必须是非空数组" },
+  { rule: "not a list", manifest: declaring({ subject_kind: "goal", action: "notes.goal-text" }), expected: "ui.subject_context must be a non-empty array" },
+  { rule: "an empty list", manifest: declaring([]), expected: "ui.subject_context must be a non-empty array" },
   { rule: "an entry with another field", manifest: declaring([{ subject_kind: "goal", action: "notes.goal-text", input: ["goal_id"] }]),
-    expected: "ui.subject_context 的每一项只写 subject_kind 与 action" },
+    expected: "Each entry of ui.subject_context only takes subject_kind and action" },
   { rule: "an invalid kind identifier", manifest: declaring([{ subject_kind: "Bad Kind!", action: "notes.goal-text" }]),
-    expected: "ui.subject_context 的 subject_kind 必须是合法的小写标识（如 goal），不能是 Bad Kind!" },
+    expected: "subject_kind in ui.subject_context must be a valid lowercase identifier (such as goal), not Bad Kind!" },
   { rule: "the same kind twice", manifest: declaring([{ subject_kind: "goal", action: "notes.goal-text" }, { subject_kind: "goal", action: "notes.goal-text" }]),
-    expected: "ui.subject_context 重复声明了 goal" },
+    expected: "ui.subject_context declares goal twice" },
   { rule: "another plugin's action", manifest: declaring([{ subject_kind: "goal", action: "feed.goals.context" }]),
-    expected: "ui.subject_context 的 goal 指向 feed.goals.context，本 Manifest 没有这个只读、面向用户（audience user）的查询动作" },
+    expected: "ui.subject_context goal points to feed.goals.context, but this Manifest has no such read-only, user-facing (audience user) query action" },
   { rule: "a command", manifest: declaring([{ subject_kind: "goal", action: "notes.goal-text" }], [{ ...readAction(), operation: "command", action: { ...readAction().action, kind: "operation", effect: "local_write" } }]), expected: NO_READ },
   { rule: "a query that writes", manifest: declaring([{ subject_kind: "goal", action: "notes.goal-text" }], [readAction({ effect: "local_write" })]), expected: NO_READ },
   { rule: "a read that is not for the person", manifest: declaring([{ subject_kind: "goal", action: "notes.goal-text" }], [readAction({ audiences: ["agent", "workflow"] })]), expected: NO_READ },

@@ -424,9 +424,9 @@ test("UPP-34 the overview table: the SDK checks row format and retains every val
   const manifest = (fields: object): PartitionDeclarationFields => JSON.parse(JSON.stringify({ plugin_uuid: OVERVIEW_PLUGIN, ...fields }));
   assert.deepEqual(partitionDeclarationProblems(overviewManifest), []);
   assert.equal(partitionDeclarationProblems(manifest({ overview_projection: { kinds: ["task"] } })).length, 1, "the table lives in the plugin's own partition library");
-  assert.match(partitionDeclarationProblems(manifest({ databases: { partition: overviewDeclaration }, overview_projection: { kinds: ["task"], columns: { title: "name" } } }))[0]!, /不认/u,
+  assert.match(partitionDeclarationProblems(manifest({ databases: { partition: overviewDeclaration }, overview_projection: { kinds: ["task"], columns: { title: "name" } } }))[0]!, /does not accept/u,
     "no column mapping and no SQL");
-  assert.match(partitionDeclarationProblems(manifest({ databases: { partition: overviewDeclaration }, overview_projection: { kinds: ["habit"] } }))[0]!, /不是平台的总览种类/u);
+  assert.match(partitionDeclarationProblems(manifest({ databases: { partition: overviewDeclaration }, overview_projection: { kinds: ["habit"] } }))[0]!, /is not a platform overview kind/u);
   writeTasks(home, a, [{ id: "ok", title: "好的" }]);
   assert.throws(() => writeTasks(home, a, [{ id: "bad", title: "" }]), { code: "actions.input_invalid" });
   assert.throws(() => writeTasks(home, a, [{ id: "bad", title: "x", remind_at: "next tuesday" }]), { code: "actions.input_invalid" });
@@ -1004,9 +1004,7 @@ test("removing a sleeping partition member invalidates the due wake's pending ca
       if (pause) { pause = false; read.resolve(); await resume.promise; }
       return result;
     });
-    const member = (enabled: boolean) => catalog({ homeDirectory: home }, current => current.setProjectPlugin(a, "local-person", {
-      plugin_id: DATASET, enabled, expected_revision: current.projectPluginMembershipWithRevision(a).revision,
-    }));
+    const member = (enabled: boolean) => catalog({ homeDirectory: home }, current => current.setPartitionPlugins(a, "local-person", { changes: [{ plugin_id: DATASET, enabled }], expected_revision: current.projectPluginMembershipWithRevision(a).revision }));
     await member(true);
     const host = existingPartitionPluginHost(home)!;
     assert.equal(host.isPartitionOpen(a), false);

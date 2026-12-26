@@ -36,9 +36,8 @@ const material = { material_id: "plan", source_version_uuid: plan.source.version
 const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
 
 async function bench(t: { mock: { method: Function }; after(fn: () => unknown): void }, script: (side: "parent" | "child", body: any, turn: number) => Promise<Response> | Response) {
-  // Plans with subtasks run under the parallel-writers role: each subtask in its own directory.
-  const root = await mkdtemp(join(tmpdir(), "molis-step-claims-")), main = join(root, "main"), writer = join(root, "writer-0");
-  await mkdir(main); await mkdir(writer); await writeFile(join(writer, "b.ts"), "export const b = 1;\n");
+  const root = await mkdtemp(join(tmpdir(), "molis-step-claims-")), main = join(root, "main");
+  await mkdir(main); await writeFile(join(main, "b.ts"), "export const b = 1;\n");
   const turns = { parent: 0, child: 0 };
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = bodyOf(init), child = body.messages.some((message: any) => message.role === "user" && opening(message).startsWith("CHILD_TWO"));
@@ -52,9 +51,8 @@ async function bench(t: { mock: { method: Function }; after(fn: () => unknown): 
   const host = new AgentHost({ prompts, reviews: queue }); host.register(adapter);
   const directory = { canonical_path: main, realpath_verified: true };
   const session = await adapter.createSession({ ...owner, title: "Claims" });
-  const start = () => host.start("prologue", { ...owner, session, directory, role_id: "writers", task: "按计划执行。", execution_plan: plan, text_materials: [material],
-    subagent_workspaces: [{ worktree_id: "writer-0", directory: { canonical_path: writer, realpath_verified: true } }] } as never,
-    { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [main], worktrees: async () => [{ worktree_id: "writer-0", canonical_path: writer }] });
+  const start = () => host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "按计划执行。", execution_plan: plan, text_materials: [material] } as never,
+    { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [main] });
   const settle = async (ref: AgentRunRef, notice?: () => void): Promise<AgentRunView> => {
     const decided = new Set<string>();
     for (const deadline = Date.now() + 40_000; ;) {
@@ -67,7 +65,7 @@ async function bench(t: { mock: { method: Function }; after(fn: () => unknown): 
     }
   };
   const startPlain = (task: string) => host.start("prologue", { ...owner, session, directory, role_id: "builder", task } as never,
-    { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [main, writer] });
+    { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [main] });
   return { adapter, start, startPlain, settle, turns, prompts, close: async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); } };
 }
 
@@ -93,8 +91,8 @@ test("a coordinator hands a step to a subtask: only the subtask reports on it, t
     if (turn === 1) {
       system = JSON.stringify(body.system); opening = messages; ({ board, prefix } = placeIn(system));
       const character = system.match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)![0];
-      return response("", { name: "dispatch-subagent", input: { instruction: "CHILD_TWO 改 b.ts，完成条件：b 的测试通过。", tools: ["read", "search", "context-remaining", "write", "edit", "run-command"],
-        character, workspace: "writer-0", idempotencyKey: "two", background: true, node: `${prefix}.step-2` } });
+      return response("", { name: "dispatch-subagent", input: { instruction: "CHILD_TWO 改 b.ts，完成条件：b 的测试通过。", tools: ["read", "search"],
+        character, idempotencyKey: "two", background: true, node: `${prefix}.step-2` } });
     }
     // The coordinator handed step-2 away holding no step of its own; it takes up a step only once no subtask it sent runs.
     const open = (step: string) => response("", { name: "board-open", input: { node: `${prefix}.${step}` } });

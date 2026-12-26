@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { MolisWorkWebView, PreparedStageView } from "./document-shell.js";
-import { escapeHtml, renderHelpDeclarationScript, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderHelpDeclarationScript, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workbenchSurfaceHelpDeclaration } from "./settings-help-topics.js";
 import { renderMaterialsStage, pluginSideTab, renderSidePanel } from "./side-panel.js";
 import { renderUnavailablePluginStage, type UnavailablePluginStage } from "./unavailable-plugin-stage.js";
@@ -11,7 +11,7 @@ import type { UiRenderRequest, WorkbenchDocumentRenderRequest } from "@molis-ai/
 import type { PluginIconName as PageIcon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderDialog } from "@molis-ai/molis-work-design-system";
 import { renderDirectoryPane, renderImmersiveHeader, renderWorkbenchBar, renderPluginRail, renderProjectHome, renderPluginMarket, renderGlobalSearchOverlay } from "./immersive-shell.js";
-import { hostSurfaceDirectory, islandEntries, pluginDirectoryFor, pluginStageSummaries, pluginTabTitles, railEntries, sideEntries, sidePlaces } from "./plugin-catalog.js";
+import { hostSurfaceDirectory, islandEntries, pluginDirectoryFor, pluginTabTitles, railEntries, sideEntries, sidePlaces } from "./plugin-catalog.js";
 import { shownPagePlugins } from "./client-directory.js";
 import { renderPluginDirectoryData, renderPluginTabTitlesData, type PluginDirectory } from "./plugin-directory.js";
 import { renderDeclaredStages, type RenderedStagePage } from "./declared-stages.js";
@@ -50,12 +50,6 @@ function receiveStationText(packsFor: ProjectSettingsPagePorts["catalogTextPacks
   return renderInlinePageText([{ slot: "mainline:receive", producer: station.plugin_uuid, packs }]);
 }
 
-function describeSurfaces(directory: PluginDirectory) {
-  const summaries = pluginStageSummaries(directory);
-  return (html: string): string => html.replace(/^(\s*<[a-z][^>]*\bdata-work-surface="([^"]+)"[^>]*)(>)/u,
-    (tag, start: string, id: string, close: string) => Object.hasOwn(summaries, id) ? `${start} data-work-surface-description="${escapeHtml(summaries[id]!.summary)}"${close}` : tag);
-}
-
 /** The project a page is drawn for: what the shell's title bar and project switcher need. */
 export interface ShellProject {
   project_id: string;
@@ -75,6 +69,8 @@ export interface WorkbenchShellPageView extends Pick<MolisWorkWebView, "stage_re
   /** The Catalog observation used to draw the project's plugin picker. */
   project_plugin_revision?: string;
   can_manage_project_plugins?: boolean;
+  /** A team's space has no discussion on this computer: its page then offers none. */
+  discussion?: false;
   team_composer_drafts?: true;
   /** The personal space while the person's first run has not ended: its first card, with the round they left part-way when there is one. */
   first_run?: import("./project-home.js").FirstRunCard;
@@ -197,8 +193,7 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
   const settingsDirectory = `${renderSettingsDirectorySection(primitives, enabledPlugins, dynamicSettings)}${view.project ? renderProjectSettingsDirectorySection(primitives) : ""}`;
   const settingsSurfaces = `${renderSettingsWorkSurface(primitives, `${view.route_prefix || ""}/?settings=appearance`,
     appearance && owners.appearance ? { current: appearance, choices: owners.appearance.choices() } : undefined)}${view.project ? renderProjectSettingsWorkSurface({ ...primitives, projectDeletionLabels: owners.projectDeletionLabels }, view.project) : ""}`;
-  const describe = describeSurfaces(directory);
-  const sideTabs = projectSideTabs(enabledPlugins, view.route_prefix, directory);
+  const sideTabs = projectSideTabs(enabledPlugins, view.route_prefix, directory), sideViews = { discussion: view.discussion };
   return `
   ${renderIconSprite()}
   ${renderPluginDirectoryData([...directory, ...hostSurfaceDirectory().filter(surface => !directory.some(entry => entry.plugin_id === surface.plugin_id))], offered.map(entry => entry.surface), places)}
@@ -215,18 +210,18 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
           <div class="tab-workspace-exclusive" data-tab-exclusive hidden></div>
           <div class="tab-workspace-pool" data-surface-pool hidden>
             ${renderProjectHome(view.project?.display_name || title, primitives, view.project?.project_id, view.first_run)}
-            ${page?.html ? describe(page.html) : ""}
+            ${page?.html ?? ""}
             <section class="desktop-work-surface immersive-artifact-surface plugin-stage-shell" data-work-surface="artifacts" data-work-surface-label="${uiText("workbench.artifacts.navigation-name")}" data-artifact-stage-shell data-expanded="false" hidden><div class="plugin-stage-list mw-stage-tree" data-artifact-directory></div><div class="plugin-stage-workspace" data-artifact-stage-workspace hidden><div data-artifact-detail></div></div>${renderHelpDeclarationScript(workbenchSurfaceHelpDeclaration("artifacts"))}</section>
             ${view.project ? renderMaterialsStage() : ""}${renderSessionsStage(view.project?.project_id)}${renderMemoryStage()}
             <section class="desktop-work-surface immersive-market" data-work-surface="market" data-work-surface-label="${uiText("workbench.shell-page-renderer.plugin-market")}" hidden>${renderPluginMarket(primitives, directory)}</section>
             ${settingsSurfaces}
-            ${(view.unavailable_plugin_stages ?? []).map(stage => renderUnavailablePluginStage(stage, readText)).join("")}${(view.plugin_stages ?? []).map(describe).join("")}
-            ${declared.html.map(describe).join("")}
+            ${(view.unavailable_plugin_stages ?? []).map(stage => renderUnavailablePluginStage(stage, readText)).join("")}${(view.plugin_stages ?? []).join("")}
+            ${declared.html.join("")}
           </div>
         </div>
       </div>
-      ${renderSidePanel(primitives, sideTabs)}
-      ${renderWorkbenchBar(primitives, { sideTabs, nav: {
+      ${renderSidePanel(primitives, sideTabs, sideViews)}
+      ${renderWorkbenchBar(primitives, { sideTabs, sideViews, nav: {
         enabled: enabledPlugins, directory, hostSurfaces: true, personalSpace: view.project?.project_id === "personal",
         rail: renderPluginRail(primitives, enabledPlugins, directory, view.can_manage_project_plugins, view.pinned_plugins),
         projects: renderProjectPanel(view.project ?? null, projectOptions, "__PROJECT_INDEX__", !!view.first_run),

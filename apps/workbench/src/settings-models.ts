@@ -1,7 +1,9 @@
-import { type ModelPrice, type ModelApiFormat, type ModelProviderCheck, type ModelProviderHealth, type ModelProviderRecord, type ModelProviderStatus, type ModelPromptCacheMode, type ModelRecord, type ModelTemplateChoice, type ModelThinkingMode, TEXT_MODEL_API_FORMATS, ASSUMED_MODEL_WINDOW_TOKENS, COMPACT_AT_PERCENT, DEFAULT_PROMPT_CACHE_MODE, promptCacheIsClientControlled } from "@molis-ai/molis-work-contracts/services/models";
+import { type ModelChoice, type ModelPrice, type ModelApiFormat, type ModelProviderCheck, type ModelProviderHealth, type ModelProviderRecord, type ModelProviderStatus, type ModelPromptCacheMode, type ModelRecord, type ModelTemplateChoice, type ModelThinkingMode, TEXT_MODEL_API_FORMATS, ASSUMED_MODEL_WINDOW_TOKENS, COMPACT_AT_PERCENT, DEFAULT_PROMPT_CACHE_MODE, promptCacheIsClientControlled } from "@molis-ai/molis-work-contracts/services/models";
 import { escapeHtml, renderCollapsible as renderPriceCollapsible, t, format, listArg, t as uiText, renderButton, renderCard, renderChoice, renderSettingRow, renderSettingsSection, renderStatusMark, renderSwitch, type MwStatusTone, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderCollapsible, renderCombobox, renderDialog } from "@molis-ai/molis-work-design-system";
+import type { JudgmentModelOption } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
+import type { JudgmentSettingsView } from "./settings-view.js";
 import { renderConnectionProgress } from "./service-connection-parts.js";
 
 /** The same units and field names in the full model form and the usage page's short editor. */
@@ -77,7 +79,8 @@ const marks = /* @__PURE__ */ new Map<string, string>([
 export const modelMarkSprite = /* @__PURE__ */ (() => `<svg class="model-mark-sprite" aria-hidden="true" width="0" height="0"><defs>${[...marks.values()].join("")}</defs></svg>`)();
 
 export function providerMark(id: string | undefined, fallback: string) {
-  const mark = id && marks.has(id) ? `<svg data-brand="${id}" viewBox="0 0 24 24"><use href="#model-mark-${id}"></use></svg>` : fallback;
+  const brand = id?.replace(/-images$/u, ""); // A maker's image service carries the maker's mark.
+  const mark = brand && marks.has(brand) ? `<svg data-brand="${brand}" viewBox="0 0 24 24"><use href="#model-mark-${brand}"></use></svg>` : fallback;
   return `<span class="model-mark" aria-hidden="true">${mark}</span>`;
 }
 
@@ -131,6 +134,12 @@ export interface ModelSettingsManaged {
 
 export interface ModelSettingsModel {
   readonly managed?: ModelSettingsManaged;
+  /** The model the person picked for everything that names none; null takes their services in order. */
+  readonly default_model?: ModelChoice | null;
+  /** Which model makes pictures, what may be picked instead, and a pick that no longer holds. */
+  readonly image_model?: { readonly choices: readonly (ModelChoice & { readonly label: string })[]; readonly current: ModelChoice | null; readonly unavailable?: { readonly label: string } };
+  /** Which model judges, and what may be picked instead. */
+  readonly judgment?: JudgmentSettingsView;
   readonly providers: readonly ModelProviderRecord[];
   readonly provider_template_ids?: Readonly<Record<string, string | undefined>>;
   readonly health: readonly ModelProviderHealth[];
@@ -236,7 +245,7 @@ export function renderModelSettingsDocument(model: ModelSettingsModel): string {
       ${picking ? `<p data-model-selection${showChoices}>${uiText("workbench.settings-models.select-intro")}</p>` : ""}
     </header>
     <p role="status" aria-live="polite" data-model-status></p>
-    ${model.managed && !selected ? renderManagedTrack(model.managed, model.primitives) : ""}
+    ${selected || first ? "" : `<div data-model-main>${renderUses(model)}</div>`}
     <div data-model-released hidden><p></p><button class="mw-btn" type="button" data-model-released-remove>${uiText("workbench.settings-models.remove-old-key")}</button><button class="mw-btn mw-btn--ghost" type="button" data-model-released-keep>${uiText("workbench.settings-models.keep")}</button></div>
     ${model.managed && !selected ? `<h2 data-managed-space>${uiText(model.managed.space_kind === "team" ? "workbench.settings-models.managed-space-team" : model.managed.space_kind === "personal" ? "workbench.settings-models.managed-space-personal" : "workbench.settings-models.managed-space-local")}</h2>` : ""}
     ${picking ? `<div data-model-selection${showChoices}${first ? " data-model-detail-empty" : ""}>
@@ -245,7 +254,8 @@ export function renderModelSettingsDocument(model: ModelSettingsModel): string {
         label: draft ? uiText.text("workbench.settings-models.continue-editing") : uiText.text("workbench.settings-models.custom-providers"),
         attrs: { "data-model-resume": "" } })}
     </div>` : ""}
-    ${first ? "" : `<div data-model-main>${selected ? renderProviderDetail(selected, model, Boolean(draft)) : renderProviderList(model) + renderFallback(model) + renderVoiceService()}</div>`}
+    ${first ? "" : `<div data-model-main>${selected ? renderProviderDetail(selected, model, Boolean(draft)) : renderProviderList(model)}</div>`}
+    ${model.managed && !selected ? renderManagedTrack(model.managed, model.primitives) : ""}
   </section>`;
 }
 
@@ -310,11 +320,80 @@ function renderManagedTrack(managed: ModelSettingsManaged, p: ModelSettingsPrimi
     ` });
 }
 
-/** Usable text models in the order the Host takes its default from: the first is the default a call that names no model uses. */
+/** Usable text models in the order the Host takes its default from (`textModelCandidates`): the first is what a call that names no model uses. */
 function usableTextModels(model: ModelSettingsModel): Array<{ provider: ModelProviderRecord; model: ModelRecord }> {
   return model.providers.filter((provider) => provider.enabled && TEXT_MODEL_API_FORMATS.includes(provider.api_format)
     && model.health.find((entry) => entry.provider_id === provider.provider_id)?.status === "ready")
-    .flatMap((provider) => provider.models.filter((row) => row.enabled).map((row) => ({ provider, model: row })));
+    .flatMap((provider) => provider.models.filter((row) => row.enabled).map((row) => ({ provider, model: row })))
+    .sort((one, other) => Number(isDefault(model, other)) - Number(isDefault(model, one)));
+}
+type UsableModel = { provider: ModelProviderRecord; model: ModelRecord };
+const isDefault = ({ default_model: picked }: ModelSettingsModel, { provider, model }: UsableModel) => picked?.provider_id === provider.provider_id && picked.model_id === model.model_id;
+const modelName = ({ provider, model }: UsableModel) => `${provider.display_name} · ${model.display_name ?? model.model_id}`;
+const choiceOption = (value: readonly [string, string], label: string, selected: boolean) => `<option value="${escapeHtml(JSON.stringify(value))}"${selected ? " selected" : ""}>${escapeHtml(label)}</option>`;
+
+/** One line for each use: what answers it now stands at the right, and is changed there. */
+function renderUses(model: ModelSettingsModel): string {
+  return `<div class="model-uses" data-model-uses>${renderDefaultModel(model)}${renderFallback(model)}${renderJudgment(model.judgment)}${renderImageModel(model.image_model)}${renderVoiceService()}</div>`;
+}
+
+/** What writes and works wherever no model was picked. While the platform's models are in use, theirs does, and it is picked with them below. */
+function renderDefaultModel(model: ModelSettingsModel): string {
+  const { managed, default_model: picked } = model, choices = usableTextModels(model), [now] = choices;
+  const row = (control: string, hint = uiText.text("workbench.settings-models.use-default-about")) => `<div data-model-default>${renderSettingRow({ name: uiText.text("workbench.settings-models.use-default"), hint, control })}
+    <p class="settings-form-error" data-model-default-error role="alert" hidden></p></div>`;
+  if (managed?.active_track === "managed") {
+    const name = managed.models.find((one) => one.model_id === managed.selected_model_id)?.display_name ?? managed.selected_model_id;
+    return row(`<strong>${uiText("workbench.settings-models.use-default-credits", { model: name })}</strong>`);
+  }
+  if (!now) return row("", uiText.text("workbench.settings-models.use-default-none"));
+  const gone = picked && !isDefault(model, now) ? model.providers.find((one) => one.provider_id === picked.provider_id)?.models.find((one) => one.model_id === picked.model_id)?.display_name ?? picked.model_id : undefined;
+  return row(`<select class="mw-select" data-model-default-choice aria-label="${uiText("workbench.settings-models.use-default")}">${choices.map((one) => choiceOption([one.provider.provider_id, one.model.model_id], modelName(one), one === now)).join("")}</select>`,
+    gone === undefined ? undefined : uiText.text("workbench.settings-models.use-default-gone", { gone, model: modelName(now) }));
+}
+
+/** What makes a picture wherever no image model was picked. The platform's models make none, so the line stands while they are in use too. */
+function renderImageModel(view: ModelSettingsModel["image_model"]): string {
+  if (!view) return "";
+  const { choices, current, unavailable } = view, is = (one: ModelChoice) => one.provider_id === current?.provider_id && one.model_id === current.model_id;
+  const now = choices.find(is), name = uiText.text("workbench.settings-models.use-image");
+  return `<div data-model-image>${renderSettingRow({ name,
+    hint: !now ? uiText.text("workbench.settings-models.use-image-none") : unavailable ? uiText.text("workbench.settings-models.use-default-gone", { gone: unavailable.label, model: now.label }) : uiText.text("workbench.settings-models.use-image-about"),
+    control: now ? `<select class="mw-select" data-model-image-choice aria-label="${escapeHtml(name)}">${choices.map((one) => choiceOption([one.provider_id, one.model_id], one.label, one === now)).join("")}</select>`
+      : renderButton({ label: uiText.text("workbench.settings-models.use-image-add"), variant: "secondary", icon: "plus", attrs: { "data-model-choose": "image" } }) })}
+    <p class="settings-form-error" data-model-image-error role="alert" hidden></p></div>`;
+}
+
+/** A plugin's rule and one of the person's own with its name are asked about once; which of them is in use can be changed on the rule's own page. */
+const renderNamesake = ({ function_key, own_id, name }: JudgmentSettingsView["namesakes"][number]) => {
+  const answer = (own: boolean, label: string) => renderButton({ label, size: "sm", variant: own ? "secondary" : "ghost", attrs: { "data-judgment-namesake": function_key, "data-own": own_id, "data-use-own": String(own) } });
+  return renderSettingRow({ name: uiText.text("workbench.connection-lines.judgment-same-name", { name }),
+    control: answer(false, uiText.text("workbench.connection-lines.judgment-keep")) + answer(true, uiText.text("workbench.connection-lines.judgment-use-mine")) });
+};
+
+/**
+ * 判断 (124-3): sorting, suggestions and rules ask any connected text model, or TypeSafe, one of the services that only judge. One that is
+ * picked and gone gives way to the default model, and the line says so; with no model at all what waits is said instead.
+ */
+function renderJudgment(view: JudgmentSettingsView | undefined): string {
+  if (!view) return "";
+  const { status: { current, follows_default, default_label, unavailable }, options, typesafe } = view;
+  const label = (item: JudgmentModelOption) => item.probabilities ? uiText.text("workbench.connection-lines.judgment-with-odds", { model: item.label }) : item.label;
+  const option = (value: string, words: string, selected: boolean, state = "") => `<option value="${escapeHtml(value)}"${state ? ` data-state="${state}"` : ""}${selected ? " selected" : ""}>${escapeHtml(words)}</option>`;
+  // Nothing judges, but there is something to pick (platform credits are on and cannot be used, so nothing of the person's is taken by itself).
+  const choices = (current ? "" : `<option value="" disabled selected>${uiText("workbench.connection-lines.judgment-choose-model")}</option>`)
+    + (default_label === null ? "" : option("", uiText.text("workbench.settings-models.judgment-same"), follows_default))
+    + options.map((item) => option(JSON.stringify([item.provider_id, item.model_id]), label(item), current !== null && !follows_default && item.provider_id === current.provider_id && item.model_id === current.model_id)).join("")
+    + (typesafe ? option("typesafe", uiText.text("workbench.connection-lines.judgment-odds-unconnected", { model: typesafe.display_name }), false, "not_connected") : "");
+  const key = uiText("workbench.connection-lines.key-of", { name: typesafe?.display_name ?? "" });
+  return `<div data-judgment-settings>
+    ${renderSettingRow({ name: uiText.text("workbench.settings-models.judgment"),
+      hint: !current ? uiText.text("workbench.connection-lines.judgment-no-model") : unavailable ? uiText.text("workbench.connection-lines.judgment-gone", { gone: unavailable.label, model: current.label }) : uiText.text("workbench.settings-models.judgment-about"),
+      control: current || options.length || typesafe ? `<select class="mw-select" data-judgment-pick aria-label="${uiText("workbench.connection-lines.judgment-which")}">${choices}</select>` : "" })}
+    ${typesafe ? `<form class="model-judgment-key" data-judgment-key="${escapeHtml(JSON.stringify(typesafe))}" hidden><input class="mw-input" type="password" autocomplete="off" required placeholder="${key}" aria-label="${key}">${renderButton({ label: uiText.text("workbench.connection-lines.save-key"), type: "submit" })}</form>` : ""}
+    <p class="settings-form-error" data-judgment-error role="alert" hidden></p>
+    ${view.namesakes.filter((one) => one.choice === "undecided").map(renderNamesake).join("")}
+  </div>`;
 }
 
 /**
@@ -326,11 +405,10 @@ function renderFallback(model: ModelSettingsModel): string {
   const { primitives: p } = model;
   const [primary, ...others] = usableTextModels(model);
   if (model.managed?.active_track === "managed" || !primary || others.length === 0) return "";
-  const name = (choice: { provider: ModelProviderRecord; model: ModelRecord }) => `${choice.provider.display_name} · ${choice.model.display_name ?? choice.model.model_id}`;
   const options = others.map((choice) => `<option value="${p.escape(JSON.stringify([choice.provider.provider_id, choice.model.model_id]))}"
-    data-origin="${p.escape(new URL(choice.provider.base_url).origin)}" data-service="${p.escape(choice.provider.display_name)}">${p.escape(name(choice))}</option>`).join("");
+    data-origin="${p.escape(new URL(choice.provider.base_url).origin)}" data-service="${p.escape(choice.provider.display_name)}">${p.escape(modelName(choice))}</option>`).join("");
   const fact = (term: string, value: string) => `<div class="model-fallback-fact"><dt>${uiText(term)}</dt><dd>${value}</dd></div>`;
-  return renderSettingsSection({ className: "model-fallback", attrs: { "data-model-fallback": "" }, body: `
+  return `<div class="model-fallback" data-model-fallback>
     ${renderSettingRow({ name: uiText.text("workbench.settings-models.fallback"), hint: uiText.text("workbench.settings-models.fallback-effect"), label: true,
       detail: `<span class="model-fallback-note" data-model-fallback-note hidden></span>`,
       control: `<select class="mw-select" data-model-fallback-choice disabled><option value="">${uiText("workbench.settings-models.fallback-off")}</option>${options}</select>` })}
@@ -338,14 +416,14 @@ function renderFallback(model: ModelSettingsModel): string {
     ${renderDialog({ labelledBy: "model-fallback-confirm-title", title: uiText.text("workbench.settings-models.fallback-confirm-title"),
       attrs: { "data-model-fallback-confirm": "" },
       body: `<dl class="model-fallback-facts">
-        ${fact("workbench.settings-models.fallback-primary", p.escape(name(primary)))}
+        ${fact("workbench.settings-models.fallback-primary", p.escape(modelName(primary)))}
         ${fact("workbench.settings-models.fallback-backup", "<span data-model-fallback-backup-name></span>")}
         ${fact("workbench.settings-models.fallback-receiver", "<span data-model-fallback-receiver></span>")}
         ${fact("workbench.settings-models.fallback-sends", uiText("workbench.settings-models.fallback-sends-what"))}
         ${fact("workbench.settings-models.fallback-cost", uiText("workbench.settings-models.fallback-cost-who"))}
       </dl>`,
       footer: `${renderButton({ label: uiText.text("common.control.cancel"), variant: "ghost", type: "submit", attrs: { value: "cancel" } })}
-        ${renderButton({ label: uiText.text("workbench.settings-models.fallback-confirm"), variant: "primary", type: "submit", key: "↵", attrs: { value: "confirm" } })}` })}` });
+        ${renderButton({ label: uiText.text("workbench.settings-models.fallback-confirm"), variant: "primary", type: "submit", key: "↵", attrs: { value: "confirm" } })}` })}</div>`;
 }
 
 /**
@@ -353,7 +431,7 @@ function renderFallback(model: ModelSettingsModel): string {
  * their recordings go. Drawn hidden: the script reads the services and the choice, and shows the row when there is a service to choose.
  */
 function renderVoiceService(): string {
-  return renderSettingsSection({ className: "model-voice", attrs: { "data-model-voice": "", hidden: true }, body: `
+  return `<div class="model-voice" data-model-voice hidden>
     ${renderSettingRow({ name: uiText.text("workbench.settings-models.voice"), hint: uiText.text("workbench.settings-models.voice-effect"), label: true,
       detail: `<span class="model-fallback-note" data-model-voice-note hidden>${uiText("workbench.settings-models.voice-reconfirm")}</span>`,
       control: `<select class="mw-select" data-model-voice-choice disabled></select>` })}
@@ -361,7 +439,7 @@ function renderVoiceService(): string {
     ${renderDialog({ labelledBy: "model-voice-confirm-title", title: uiText.text("common.voice.service-title"), attrs: { "data-model-voice-confirm": "" },
       body: `<p data-model-voice-what></p>`,
       footer: `${renderButton({ label: uiText.text("common.control.cancel"), variant: "ghost", type: "submit", attrs: { value: "cancel" } })}
-        ${renderButton({ label: uiText.text("common.voice.use-service"), variant: "primary", type: "submit", key: "↵", attrs: { value: "confirm" } })}` })}` });
+        ${renderButton({ label: uiText.text("common.voice.use-service"), variant: "primary", type: "submit", key: "↵", attrs: { value: "confirm" } })}` })}</div>`;
 }
 
 function renderProviderStatus(health: ModelProviderHealth | undefined): string {
@@ -426,9 +504,10 @@ function renderTemplateChoices(model: ModelSettingsModel): string {
         </div>`;
       }).join("") }) : "";
   return `<div class="model-choices" role="group" aria-label="${uiText(model.draft_provider ? "workbench.settings-models.start-common-provider" : "workbench.settings-models.common-providers")}">
-    ${group("cloud", uiText.text("workbench.settings-models.cloud"), uiText.text("workbench.settings-models.key-required"), templates.filter(t => !t.no_key && t.fills_base_url))}
+    ${group("cloud", uiText.text("workbench.settings-models.cloud"), uiText.text("workbench.settings-models.key-required"), templates.filter(t => !t.no_key && !t.makes_images && t.fills_base_url))}
     ${group("local", uiText.text("workbench.settings-models.local"), uiText.text("workbench.settings-models.key-free"), templates.filter(t => t.no_key))}
-    ${group("custom", uiText.text("workbench.settings-models.compatible"), uiText.text("workbench.settings-models.custom-address"), templates.filter(t => !t.no_key && !t.fills_base_url))}
+    ${group("custom", uiText.text("workbench.settings-models.compatible"), uiText.text("workbench.settings-models.custom-address"), templates.filter(t => !t.no_key && !t.makes_images && !t.fills_base_url))}
+    ${group("image", uiText.text("workbench.settings-models.image-services"), uiText.text("workbench.settings-models.key-required"), templates.filter(t => t.makes_images))}
   </div>`;
 }
 
@@ -551,8 +630,8 @@ function reachability(health: ModelProviderHealth | undefined, _p: ModelSettings
 
 /**
  * A saved provider in four plain rows (§13.1): whose key it uses, whether it answers, what it can do, who uses it. The default
- * provider is the first one that can run, in the order listed, the order the Host resolves a run that names no model; while platform credits
- * are on none of them is, since the platform's model is used there.
+ * provider is the one a run that names no model goes to (`usableTextModels`); while platform credits are on none of them is, since the
+ * platform's model is used there.
  */
 function renderFacts(provider: ModelProviderRecord, health: ModelProviderHealth | undefined, model: ModelSettingsModel): string {
   const { primitives: p } = model;
@@ -566,7 +645,8 @@ function renderFacts(provider: ModelProviderRecord, health: ModelProviderHealth 
   const ready = (one: ModelProviderRecord) => model.health.find((entry) => entry.provider_id === one.provider_id)?.status === "ready";
   const sharing = model.providers.filter((one) => one.provider_id !== provider.provider_id && key && keys[one.provider_id] === key.connection_id).map((one) => one.display_name);
   const users = !ready(provider) ? uiText.text("workbench.settings-models.nothing-can-use-right-now")
-    : model.managed?.active_track !== "managed" && model.providers.find(ready)?.provider_id === provider.provider_id ? uiText.text("workbench.settings-models.default-used-wherever-no-model-chosen") : uiText.text("workbench.settings-models.used-only-where-chosen");
+    : model.managed?.active_track !== "managed" && usableTextModels(model)[0]?.provider === provider ? uiText.text("workbench.settings-models.default-used-wherever-no-model-chosen")
+    : model.image_model?.current?.provider_id === provider.provider_id ? uiText.text("workbench.settings-models.default-used-for-images") : uiText.text("workbench.settings-models.used-only-where-chosen");
   return renderCard({ className: "model-facts", body: [
     row(uiText.text("workbench.settings-models.key"), uiText.text("workbench.settings-models.encrypted-computer-neither-page-nor-assistant-sees"), `<strong>${provider.auth_mode === "none" ? uiText("workbench.settings-models.no-key-needed")
       : key ? p.escape(key.display_name) : uiText("workbench.settings-models.no-key-yet")}</strong>`),

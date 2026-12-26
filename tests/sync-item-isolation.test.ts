@@ -43,13 +43,17 @@ test('PCSYNC-14 temporary owner unavailability waits only this cycle; healthy it
  await f.client.run();assert.ok(f.events.some(e=>e.key==='healthy'));assert.equal(f.replica.counts().pending,1);assert.equal(f.client.status().collections[0]!.failures.length,0);assert.equal(f.client.status().error?.[0]?.code,'actions.plugin_unavailable');
  f.setUnavailable(false);await f.client.run();assert.ok(f.events.some(e=>e.key==='broken'));assert.equal(f.replica.counts().pending,0);assert.equal(f.client.status().error,null);
 });
-for (const count of [20, 21, 41]) test(`PCSYNC-14 waiting downloads rotate across restarts so item ${count} can land`, async t => {
-  const f = fixture(t);
+function queueWaiting(f: ReturnType<typeof fixture>, count: number) {
   for (let revision = 1; revision <= count; revision++) {
     const key = `key-${revision}`;
     f.waiting.add(key);
     f.events.push({ operationId: `move:${revision}`, key, revision, base: 0, value: `body ${revision}` });
   }
+}
+
+for (const count of [20, 21, 41]) test(`PCSYNC-14 waiting downloads rotate across restarts so item ${count} can land`, async t => {
+  const f = fixture(t);
+  queueWaiting(f, count);
   await f.client.run();
   assert.equal(f.client.status().collections[0]!.failures.length, count);
   // Reaching the end of the incoming pages already tries the first twenty again, in case a dependency just arrived.
@@ -72,6 +76,34 @@ for (const count of [20, 21, 41]) test(`PCSYNC-14 waiting downloads rotate acros
   for (let round = 0; round < Math.ceil(count / 20); round++) await f.client.run();
   assert.equal(stored("key-1"), "body 1");
   assert.equal(f.replica.next(), null);
+});
+
+test("PCSYNC-14 closing while the next retry is admitted leaves that item queued and commits nothing", { timeout: 30_000 }, async t => {
+  const ready = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  const f = fixture(t, async (scope, commit) => {
+    if (scope.kind === "receive" && scope.retry && scope.event.key === "key-21") {
+      ready.resolve();
+      await resume.promise;
+    }
+    return commit();
+  });
+  queueWaiting(f, 21);
+  await f.client.run();
+  f.waiting.delete("key-21");
+  const retry = f.client.run();
+  try {
+    await Promise.race([ready.promise, retry.then(() => assert.fail("the ready item was never admitted"))]);
+    f.client.close();
+  } finally { resume.resolve(); }
+  await retry;
+  assert.equal(f.db.prepare("SELECT count(*) AS n FROM items").get()!.n, 0);
+  f.restart();
+  assert.equal(f.client.status().collections[0]!.failures.length, 21);
+  f.prepared.length = 0;
+  await f.client.run();
+  assert.deepEqual(f.prepared[0], { key: "key-21", retry: true });
+  assert.equal(f.db.prepare("SELECT value FROM items WHERE key=?").get("key-21")?.value, "body 21");
+  assert.equal(f.client.status().collections[0]!.failures.length, 20);
 });
 
 test('PCSYNC-14 temporarily unavailable incoming items persist across restart and recover without blocking healthy downloads',async t=>{

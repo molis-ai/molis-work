@@ -18,7 +18,7 @@ export function createSyncItemFixture(t:TestContext,withMutation?:SyncRegistrati
  let rounds=0;
  let badRead=false,badDecode=true,unavailable=false,unavailableEncode=false,syntax=false,refusal=(_mutation:SyncMutation):string|undefined=>undefined;
  const replica=createSqliteReplica(db,{authorize(){},read(key){if(key==='broken'&&syntax)throw new SyntaxError('PRIVATE_DIAGNOSTIC_SENTINEL');if(key==='broken'&&unavailable)throw new ActionError('actions.plugin_unavailable','这项资产正在本机处理', { text_key: "" });if(key==='broken'&&badRead)throw new ActionError('actions.input_invalid','这项源内容损坏', { text_key: "" });return db.prepare('SELECT value FROM items WHERE key=?').get(key)?.value??null;},apply(key,value){if(key==='broken'&&syntax)throw new SyntaxError('PRIVATE_DIAGNOSTIC_SENTINEL');db.prepare('INSERT OR REPLACE INTO items VALUES (?,?)').run(key,value as string);},...(ownedLocally?{ownedLocally}:{})});
-  const waiting=new Set<string>();
+ const waiting=new Set<string>();
  const prepared:{key:string;retry:boolean}[]=[];
  const make=()=>new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',authority:{signal:new AbortController().signal,assertCurrent(){},async accessToken(){return 'test';}},registrations:[{selection,title:'Notes',withMutation,async refresh(){},async prepare(event,options){prepared.push({key:event.key,retry:options?.retry===true});
    if(waiting.has(event.key))throw new ActionError('actions.conflict','Waiting for a dependency',{text_key:'',details:{sync_waiting:true,reason:'sync.dependency_pending'}});

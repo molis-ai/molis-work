@@ -1,11 +1,11 @@
 {
-  "revision": "ed180121b162b8fadc667829ac790680c6e288f2",
-  "generatedAt": "2026-12-26T19:14:07Z",
+  "revision": "be77fb05e664df6655ef34c31f2485e8e3de1e46",
+  "generatedAt": "2026-12-26T19:17:30Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 4,
+    "active": 3,
     "next": 1,
-    "ready": 5,
+    "ready": 6,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -14,7 +14,6 @@
     "active": [
       "114-2",
       "115-3",
-      "124-7",
       "134-6"
     ],
     "next": [
@@ -25,7 +24,8 @@
       "116-4",
       "117-2",
       "121-3",
-      "122-3"
+      "122-3",
+      "124-7"
     ],
     "design": [],
     "check": [],
@@ -7503,19 +7503,17 @@
       "batch": "124",
       "title": "连接与资料整体验收",
       "kind": "验收运维",
-      "status": "待评审",
-      "progressText": "待评审",
-      "condition": "",
-      "group": "active",
+      "status": "部分合入",
+      "progressText": "部分合入",
+      "condition": "可继续",
+      "group": "ready",
       "prs": [
         "4092"
       ],
-      "openPrs": [
-        "4092"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#4092 lane/124-7-acceptance",
+      "who": "",
+      "note": "八题两轮、20 项页面、6 份旧 Office、发送中断核对及 Tavily 免密实搜已验证。待补 Google 登录与收信、Tavily 原生密钥连接、Brave 实搜、TypeSafe 有效凭据、厂商撤权恢复和本人签认。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8959,7 +8957,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/ed180121b162b8fadc667829ac790680c6e288f2/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/be77fb05e664df6655ef34c31f2485e8e3de1e46/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10086,10 +10084,6 @@
       "title": "fix: 修复 2026-12-21 日评复核确认的 P1/P2 缺陷与文档/Skill 收口"
     },
     {
-      "number": 4111,
-      "title": "评测实验表分开显示答错和无法判断的题数"
-    },
-    {
       "number": 4125,
       "title": "评测开始前不再把历史题数当成本次题数"
     },
@@ -10132,10 +10126,6 @@
     {
       "number": 4140,
       "title": "修复主链轮询与静态缓存缺陷，清理零调用死代码并统一 JSON 辅助"
-    },
-    {
-      "number": 4143,
-      "title": "124-7 · 历史评测对照打开决定旧判分的那次回答"
     },
     {
       "number": 4144,

@@ -43,6 +43,37 @@ test('PCSYNC-14 temporary owner unavailability waits only this cycle; healthy it
  await f.client.run();assert.ok(f.events.some(e=>e.key==='healthy'));assert.equal(f.replica.counts().pending,1);assert.equal(f.client.status().collections[0]!.failures.length,0);assert.equal(f.client.status().error?.[0]?.code,'actions.plugin_unavailable');
  f.setUnavailable(false);await f.client.run();assert.ok(f.events.some(e=>e.key==='broken'));assert.equal(f.replica.counts().pending,0);assert.equal(f.client.status().error,null);
 });
+for (const count of [20, 21, 41]) test(`PCSYNC-14 waiting downloads rotate across restarts so item ${count} can land`, async t => {
+  const f = fixture(t);
+  for (let revision = 1; revision <= count; revision++) {
+    const key = `key-${revision}`;
+    f.waiting.add(key);
+    f.events.push({ operationId: `move:${revision}`, key, revision, base: 0, value: `body ${revision}` });
+  }
+  await f.client.run();
+  assert.equal(f.client.status().collections[0]!.failures.length, count);
+  // Reaching the end of the incoming pages already tries the first twenty again, in case a dependency just arrived.
+  assert.deepEqual(f.prepared.filter(item => item.retry).map(item => item.key), f.events.slice(0, 20).map(event => event.key));
+  const last = `key-${count}`, stored = (key: string) => f.db.prepare("SELECT value FROM items WHERE key=?").get(key)?.value;
+  f.waiting.delete(last);
+  const starts = count === 20 ? [1] : count === 21 ? [21] : [21, 41];
+  for (const start of starts) {
+    f.restart();
+    f.prepared.length = 0;
+    await f.client.run();
+    assert.equal(f.prepared.length, 20);
+    assert.ok(f.prepared.every(item => item.retry));
+    assert.equal(f.prepared[0]!.key, `key-${start}`);
+    assert.equal(stored(last), start + 19 >= count ? `body ${count}` : undefined);
+  }
+  assert.equal(stored(last), `body ${count}`);
+  assert.equal(f.client.status().collections[0]!.failures.length, count - 1);
+  f.waiting.delete("key-1");
+  for (let round = 0; round < Math.ceil(count / 20); round++) await f.client.run();
+  assert.equal(stored("key-1"), "body 1");
+  assert.equal(f.replica.next(), null);
+});
+
 test('PCSYNC-14 temporarily unavailable incoming items persist across restart and recover without blocking healthy downloads',async t=>{
  t.mock.timers.enable({apis:['Date'],now:1_000});
  const f=fixture(t);f.repair();f.setUnavailable(true);f.events.push({operationId:'a:1',key:'broken',base:0,revision:1,value:'later'},{operationId:'a:2',key:'healthy',base:0,revision:2,value:'ready'});

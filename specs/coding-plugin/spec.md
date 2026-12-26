@@ -9,7 +9,7 @@
 成果以 Artifact 的形式回到项目里，副作用一律经宿主审批。
 
 这份是 Coding 的单一需求来源。**平台侧**的需求在
-[`../plugin-platform-v2/spec.md`](../plugin-platform-v2/spec.md)，本文不重复。
+[插件开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md)，本文不重复。
 
 
 > [!IMPORTANT]
@@ -25,7 +25,7 @@
 
 七块能力都要达到"优秀"：子代理、计划与 TaskBoard、中断与恢复、会话之间互相调用与查看、长任务与上下文、工具与工程流程、体验。"优秀"要用正式入口和真实模型完成真实任务来证明，不能靠外部代写，失败时用户看得懂、能恢复。
 
-- 动手前先写对照清单并给用户看过，见 [`benchmark.md`](benchmark.md)。清单包括每块的参照做法、FlyLeaf 可借用的能力、现状、差距、验收方式、价值排序和待拍板事项。
+- 动手前先写对照清单并给用户看过，见 [`benchmark.md`](../archive/coding-plugin/benchmark.md)。清单包括每块的参照做法、FlyLeaf 可借用的能力、现状、差距、验收方式、价值排序和待拍板事项。
 - 每完成一块，单独提交并推送到 `codex/molis-work-goal-continue`，并在本节如实记录。
 - 成本、权限、设计取舍和跨会话规则由用户拍板。
 - 完成标准：
@@ -36,33 +36,28 @@
 下一节"向参考产品水准推进"是本目标之前的体验轮，证据仍然有效。
 
 
-已定的具体取舍可以直接查[子代理轮次、命令审查、提交说明与思考设置](coding-trials.md#你拍板的四项2026-09-25试金石之后)、[协作任务与 SDK 的五项答复](coding-trials.md#你答复五项之后2026-09-26)和[左栏与任务图的位置](coordination-decisions.md#左栏各面回到左栏任务图成为主区域的视图2026-09-30你指出)。
+已定的具体取舍可以直接查[子代理轮次、命令审查、提交说明与思考设置](../archive/coding-plugin/coding-trials.md#你拍板的四项2026-09-25试金石之后)、[协作任务与 SDK 的五项答复](../archive/coding-plugin/coding-trials.md#你答复五项之后2026-09-26)和[左栏与任务图的位置](../archive/coding-plugin/coordination-decisions.md#左栏各面回到左栏任务图成为主区域的视图2026-09-30你指出)。
 
 
-- [Coding 七块能力的决定与验证](capability-decisions.md) — 覆盖恢复、TaskBoard、子代理、长任务、跨会话、体验与 Git。每块同时保留当时的选择和验证边界。
-- [Coding 自开发、预演与产品决定](coding-trials.md) — 两轮自开发、用户拍板、失败注入、协作与外壳取舍的原始记录。
-- [Coding 协作分期与工作台布局](coordination-decisions.md) — 五期协作从认领任务到等待与唤醒，以及左栏和主区域的最终布局决定。
-- [Coding 自开发与宿主审查记录](self-development-records.md) — 9 月 22–24 日的目标调整、真实任务、钥匙串、报告、Git 与 Goal 回流记录。
-- [Coding 会话与执行接入记录](runtime-records.md) — 9 月 20–22 日的基线、断点、模型设置、宿主审查、MCP、恢复与 Harness 对照。
+- [Coding 七块能力的决定与验证](../archive/coding-plugin/capability-decisions.md) — 覆盖恢复、TaskBoard、子代理、长任务、跨会话、体验与 Git。每块同时保留当时的选择和验证边界。
+- [Coding 自开发、预演与产品决定](../archive/coding-plugin/coding-trials.md) — 两轮自开发、用户拍板、失败注入、协作与外壳取舍的原始记录。
+- [Coding 协作分期与工作台布局](../archive/coding-plugin/coordination-decisions.md) — 五期协作从认领任务到等待与唤醒，以及左栏和主区域的最终布局决定。
+- [Coding 自开发与宿主审查记录](../archive/coding-plugin/self-development-records.md) — 9 月 22–24 日的目标调整、真实任务、钥匙串、报告、Git 与 Goal 回流记录。
+- [Coding 会话与执行接入记录](../archive/coding-plugin/runtime-records.md) — 9 月 20–22 日的基线、断点、模型设置、宿主审查、MCP、恢复与 Harness 对照。
 
-## 1. 三份文件怎么分工
+## 1. 现行规范与历史依据
 
 | 文件 | 回答什么 | 什么时候改 |
 | --- | --- | --- |
 | 本文 `spec.md` | 要做什么、做到什么算完成 | 范围或验收条件变了 |
-| [`design.md`](design.md) | 长什么样、怎么交互 | 界面或交互决策变了 |
-| [`implementation.md`](implementation.md) | 怎么落地、按什么顺序、代码放哪 | 实施路径变了 |
-| [`ui/`](ui/README.md) | 定稿的四张主屏（可直接打开） | 设计稿重画了 |
+| [设计规范](../../docs/design/DESIGN.md) | 平台交互与组件 | 共用设计规则变了 |
+| [Coding 开发说明](../../plugins/native/coding/README.md) | 当前实现与边界 | 实施路径变了 |
 
-三者冲突时：**范围以本文为准，界面以 `design.md` 为准，顺序以 `implementation.md` 为准。**
-发现某一份和另一份打架，先改文档再动代码——2026-09-19 就出过一次
-（UI 稿把终端和预览画进来了，而 `design.md` §12 还写着它们不在首版）。
+2026 年 9 月的[设计稿说明](../archive/coding-plugin/design.md)和[实施记录](../archive/coding-plugin/implementation.md)保留当时的取舍，供追溯。
 
 ## 2. 设计稿
 
-定稿快照：[`ui/`](ui/README.md)，四张 1440×900 的静态 HTML。
-可编辑的原始画布在 Artifact：`<redacted-private-artifact>`
-（私有，未分享的人打不开；仓库里的快照才是定稿依据）。
+2026 年 9 月的[四张主屏快照](../archive/coding-plugin/ui/README.md)为 1440×900 的静态 HTML。可编辑原稿在私有 Artifact（`<redacted-private-artifact>`），追溯当时的定稿以仓库快照为准。
 
 ## 3. 边界
 
@@ -253,7 +248,7 @@ Coding 跟住已经开始的一轮、接起等待结束的下一轮，原来靠�
 
 ## 5–6. 阶段与早期缺口
 
-[§5–6 阶段计划、验收与当时的缺口](early-stages.md)。
+[§5–6 阶段计划、验收与当时的缺口](../archive/coding-plugin/early-stages.md)。
 
 ## 7. 下一批：四处缺口与一个已确认的缺陷
 
@@ -510,4 +505,4 @@ Character 是「我习惯怎么干活」，跟着人走而不是跟着某一个�
 将来真出现按项目定制的需要，那是加一列作用域，不是现在先猜一个。
 
 
-C9 从 MCP 资料到执行报告的后续实操见[运行时验证记录](runtime-evidence.md)。
+C9 从 MCP 资料到执行报告的后续实操见[运行时验证记录](../archive/coding-plugin/runtime-evidence.md)。

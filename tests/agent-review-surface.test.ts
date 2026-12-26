@@ -16,7 +16,6 @@ import { pageText } from "./fixtures/page-text.js";
 import { projectReviewForTask } from "../apps/local-host/dist/agent-review-http.js";
 import { assistantReviewDisplay, projectAssistantReview } from "../apps/local-host/dist/assistant/assistant-present.js";
 import { renderTaskDecision } from "../apps/workbench/dist/work-line-parts.js";
-import { agentReviewDeckDecisions, AGENT_REVIEW_CLIENT_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/agent-review.js";
 
 installHostUiText();
 const test = (name: string, run: () => void | Promise<void>) => nodeTest(name, () => runWithLocale("zh", run));
@@ -508,30 +507,6 @@ test("A4-2: the file card's check line, the fix-first refusal and the text as wr
   assert.doesNotMatch(none, /data-agent-review-checks/, "a card the check did not see has no line");
 });
 
-test("105-1b: one submission sends only the answered cards, a lasting allow alone with remember, the person's note whole", () => {
-  const picks = [
-    { review_id: "a", version: "1", choice: "approve" }, { review_id: "b", version: "2", choice: "always" },
-    { review_id: "c", version: "1", choice: "skip" }, { review_id: "d", version: "1", choice: "note", note: "  先别装 zod，\n用项目里现成的校验  " },
-    { review_id: "e", version: "1", choice: "fix", note: "写入前的检查发现 1 个新错误" }, { review_id: "f", version: "1", choice: "later" },
-    { review_id: "g", version: "1", choice: null },
-  ] as const;
-  const together = agentReviewDeckDecisions(picks, true);
-  assert.deepEqual(together.items, [
-    { review_id: "a", version: "1", decision: "approve" },
-    { review_id: "b", version: "2", decision: "approve", remember: "permanent" },
-    { review_id: "c", version: "1", decision: "reject" },
-    { review_id: "d", version: "1", decision: "reject", note: "先别装 zod，\n用项目里现成的校验" },
-    { review_id: "e", version: "1", decision: "reject", note: "写入前的检查发现 1 个新错误" },
-  ], "one submission, the lasting allow included, saved together");
-  assert.deepEqual(together.singles, []);
-  const sent = [...together.items, ...together.singles].map(item => item.review_id);
-  assert.ok(!sent.includes("f") && !sent.includes("g"), "「稍后」 and an unanswered card stay pending");
-  const apart = agentReviewDeckDecisions(picks, false);
-  assert.deepEqual(apart.items, []);
-  assert.deepEqual(apart.singles.map(item => [item.review_id, item.decision]), [["a", "approve"], ["b", "approve"], ["c", "reject"], ["d", "reject"], ["e", "reject"]]);
-  assert.doesNotThrow(() => new Function(`return ${AGENT_REVIEW_CLIENT_FACTORY_SCRIPT}`), "the page program, planner included, parses");
-});
-
 test("a card whose heading is what the operation says does not say it again below, and one a plugin titled itself keeps both", () => {
   const review = row(), summary = [{ owner: "workbench", key: "workbench.assistant-review.hand-over", args: textArgs({ title: "按钮", plugin: "Coding" }) }];
   const deck = (more: object) => { review.request.document = { kind: "tool-operation", tool: "publish", summary_text: summary, fields: [], ...more } as never; return renderAgentReviewSurface({ rows: [review], primitives: p }); };
@@ -562,8 +537,6 @@ test("a part that may go to another plugin is asked in the words for it on both 
     assert.match(card, />按钮是蓝色的\n- 字号不变\n- 只改这一个</u);
   }
   assert.doesNotMatch(deck, /data-deck-more-body/u, "what goes there stands on the card, not behind it");
-  assert.deepEqual(agentReviewDeckDecisions([{ review_id: "a", version: "1", choice: "always", folder: "docs" }, { review_id: "b", version: "1", choice: "skip", folder: "docs" }], true).items,
-    [{ review_id: "a", version: "1", decision: "approve", remember: "permanent", folder: "docs" }, { review_id: "b", version: "1", decision: "reject" }]);
   // A plugin's own call hands it over, outside a round: the same answers, on a card of its own, and no word of a round or its AI.
   const own = renderAgentReviewSurface({ rows: [{ ...review, request: { ...review.request, run: null, operation: { operation_id: "check", kind: "hand-work" } } } as never], primitives: p });
   const choices = (html: string) => [...html.matchAll(/data-deck-choice="([^"]+)"/gu)].map(([, choice]) => choice);

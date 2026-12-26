@@ -155,6 +155,10 @@ test("120-3: a Goal lists the conversations that worked on it, how each stands, 
   await goals.evaluate("window.works[0].state = 'completed'"); moved();
   await goals.waitFor(`${first}.includes('已结束')`);
   assert.equal(await goals.evaluate("window.shownArticle.isConnected"), true);
+  // Read again with nothing new, the row a person may be pressing stays the same row.
+  const answered = await goals.evaluate<number>("(window.shownRow = document.querySelector(\"[data-goal-conversation='w1']\"), window.answers.length)"); moved();
+  await goals.waitFor(`window.answers.length > ${answered}`);
+  assert.equal(await goals.evaluate("window.shownRow.isConnected"), true);
   assert.equal(await goals.evaluate("[...document.querySelectorAll('[data-event-form=\"type\"] input[data-new-id]')].map(one => one.value.replace(/-[0-9a-f]{8}$/, '')).join()"), "type,field", "what a new record template would be called is given by the page, once");
   // A deliverable proposed since is new in the Goal itself: the page says it waits, and the closure form lists it when it opens again.
   const form = "document.querySelector('[data-event-form=\"closure\"]')", closure = "[data-event-form-open='closure']";

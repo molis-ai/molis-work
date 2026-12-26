@@ -544,10 +544,10 @@ function draw(c: Composer, controls: boolean, rest: boolean) {
 }
 
 /** The bar's start drawn again. What the page learns meanwhile does not close a menu the person has open there: ＋ and its menu stay, and what stands beside them is replaced. */
-function startAgain(c: Composer, next: HTMLElement) {
+export function startAgain(c: Composer, next: HTMLElement) {
   const start = c.shell.querySelector<HTMLElement>(".mw-composer__start")!, open = c.open;
   const kept = [...start.children].find((part) => open && part.contains(open)), place = [...next.children].find((part) => part.querySelector("[data-compose-menu]"));
-  if (!kept || !place || place.querySelector("[data-composer-add]:disabled")) { c.close(); start.replaceWith(next); return; }
+  if (!kept || !place || c.field.disabled || busy(c) || Boolean(c.held) || place.querySelector("[data-composer-add]:disabled")) { c.close(); start.replaceWith(next); return; }
   for (const part of [...start.children]) if (part !== kept) part.remove();
   const parts = [...next.children], at = parts.indexOf(place);
   kept.before(...parts.slice(0, at));

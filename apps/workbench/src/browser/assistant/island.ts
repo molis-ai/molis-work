@@ -352,18 +352,33 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const workItem = createWorkItem({ display, readText, compose, choices, targeting, store, scoped, showWork, session, editorState, heading, input });
   /** What is in the box goes along to another space: a new conversation's words do; a conversation's own draft, a discussion's, and a message whose fate is not known yet stay where they are. */
   const carries = () => !display.discussionMode && !session.curId && !drafts.draftFor(null).sending;
+  const toastUnread = () => {
+    const text = readText("workbench.assistant-send.draft-unread");
+    if (host.showToast) host.showToast(text, true);
+    else window.molisToast?.(text, { tone: "error" });
+  };
   /** Turns the input to another space (the project list); words that go along come after what was already written there. */
   const carryTo = async (id: string) => {
     if (!carries()) { host.moveTo?.(id); input.focus({ preventScroll: true }); return; }
     const words = await composer.unsent();
-    if (words === null) { host.showToast?.(readText("workbench.assistant-send.draft-unread"), true); return; }
+    if (words === null) { toastUnread(); return; }
     if (!words.trim()) { host.moveTo?.(id); input.focus({ preventScroll: true }); return; }
+    const origin = host.spaces?.().find(one => one.current)?.id;
     starters.setWords("");
     host.moveTo?.(id);
     await switchTo(null);
     const kept = await composer.unsent();
-    if (kept === null) host.showToast?.(readText("workbench.assistant-send.draft-unread"), true);
-    starters.setWords(kept?.trim() ? kept + "\n" + words : words);
+    if (kept === null) {
+      toastUnread();
+      if (origin) {
+        host.moveTo?.(origin);
+        await switchTo(null);
+        starters.setWords(words);
+      }
+      input.focus({ preventScroll: true });
+      return;
+    }
+    starters.setWords(kept.trim() ? kept + "\n" + words : words);
     input.focus({ preventScroll: true });
   };
   const recipients = createRecipients({ island, compose, host, choices, WORK_KIND, heading, switchTo, setPanel, editorState, display, session, readText, composer, materials, input, carries, carryTo: id => { void carryTo(id); } });

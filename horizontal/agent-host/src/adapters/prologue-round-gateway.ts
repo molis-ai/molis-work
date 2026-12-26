@@ -6,7 +6,7 @@ import { ActionError, actionInputSubject, exactBoundActionView, requireSynchrono
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { AgentActionClient, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { EffectOrigin } from "@prologue/sdk";
-import { GATEWAY_TOOLS } from "../gateway-prompts.js";
+import { GATEWAY_TOOLS, MEMORY_TOOLS } from "../gateway-prompts.js";
 import { childAnswerTool, gatewayProblem, isGatewayChange, prologueActionGateway, refusalOf, refusedFields } from "./prologue-action-gateway.js";
 import { accountPostQuery, offeredKey } from "./prologue-action-invocation.js";
 import { noteRefusalCode } from "./internal-ids.js";
@@ -193,6 +193,10 @@ export function roundGateway(
           if ((handed || changes || callIsHeld(context, trustedRead === true)) && await deps.heldByGroup(sessionId, runId, handed)) {
             await recordRefusal(context.origin, { reason: "unavailable", code: "EFFECT_PAUSED_FOR_RECONCILE" });
             return { kind: "deny" as const, why: feedback("heldByGroup") };
+          }
+          if (context.toolName === MEMORY_TOOLS.erase && client?.memory?.erase_unasked) {
+            await recordRefusal(context.origin, { reason: "not-authorized", code: "actions.forbidden" });
+            return { kind: "deny" as const, why: feedback("memoryEraseUnasked") };
           }
           const verdict = changes ? actionWorkVerdict(work, feedback) : workToolVerdict(work, context, feedback, trustedRead);
           if (verdict?.kind === "deny") return verdict;

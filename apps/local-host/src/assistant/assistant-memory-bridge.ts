@@ -125,7 +125,7 @@ export class AssistantMemoryBridge {
     if (remembering) this.keepRemembering(workId, remembering);
   }
 
-  /** The round's memory tools, or none when forming memories is off. `hostStarted`: a round the Host started itself, not on the person's words; it is given nothing that rests on their asking (erase). */
+  /** The round's memory tools, or none when forming memories is off. `hostStarted`: a round the Host started itself, not on the person's words; its erase tool only refuses, since that rests on their asking. */
   memoryTools(work: StoredWork, hostStarted = false): AgentMemoryTools | undefined {
     const memory = work.arrangement ? undefined : this.ports.memory?.();
     if (!memory) return undefined;
@@ -380,9 +380,9 @@ export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMem
       finally { invocation.dispose(); }
     } }),
     // The person asking is the consent (user decision 61, their answer of 2026-12-05 「助理直接抹」), so only a round their own input started
-    // has it: not a delegated work, and not one the Host started itself, whose words may be anyone's. The same erase as the directory's
+    // has it: a delegated work has none, and one the Host started itself, whose words may be anyone's, has the tool only refuse. The same erase as the directory's
     // memory.erase, and the same one permission check (`memoryEditCheck` for the Assistant's own call): only their own space, nothing else.
-    ...(lent || !mayRead || input.hostStarted ? {} : { erase: async (request: { memory_id: string; passage: string }, call: ToolControl) => {
+    ...(lent || !mayRead ? {} : input.hostStarted ? { erase_unasked: true as const } : { erase: async (request: { memory_id: string; passage: string }, call: ToolControl) => {
       const invocation = await memoryInvocation(input, call, false, undefined, false, true);
       try {
         const result = await invocation.memory.change({ ...invocation.caller, context_selection: true }, { memory_id: request.memory_id, action: "erase", passage: request.passage });

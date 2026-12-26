@@ -173,12 +173,13 @@ export function mountReadingIndex(scroll: HTMLElement, options: ReadingIndexOpti
     const end = scroll.scrollHeight - scroll.clientHeight;
     const bottom = scroll.scrollTop >= end - 1 && (end > 0 || turns);
     const line = bottom ? Infinity : scroll.scrollTop + scroll.clientHeight * .18;
-    let lo = 0, hi = !turns && scroll.scrollTop <= 0 ? 0 : positions.length;
+    // At the very top, even a first turn shorter than the reading line is the one in view.
+    let lo = 0, hi = scroll.scrollTop <= 0 && (!turns || end > 0) ? 0 : positions.length;
     while (lo < hi) {
       const mid = (lo + hi) >> 1;
       if (positions[mid]!.top <= line) lo = mid + 1; else hi = mid;
     }
-    // Two adjacent headings (especially near the end) can share one viewport. Honor a direct jump until the reader scrolls.
+    // Several short entries can share a viewport. Honor a direct jump until the reader scrolls.
     if (chosen && scroll.scrollTop !== chosen.scrollTop) chosen = undefined;
     const found = (chosen && positions.find(pos => pos.at === chosen?.at)) ?? positions[Math.max(0, lo - 1)];
     mark(chosen?.at ?? found?.at ?? -1);
@@ -258,10 +259,8 @@ export function mountReadingIndex(scroll: HTMLElement, options: ReadingIndexOpti
       close();
       if (options.go) options.go(at);
       else revealSection(scroll, item);
-      if (!turns) {
-        chosen = { at, scrollTop: scroll.scrollTop };
-        invalidate();
-      }
+      chosen = { at, scrollTop: scroll.scrollTop };
+      if (turns) schedule(); else invalidate();
     });
     choices.append(button);
   };

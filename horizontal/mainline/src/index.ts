@@ -84,6 +84,9 @@ type SourceTaskRow = Omit<BackgroundTaskRow, "decisions"> & Pick<BackgroundTask,
 
 /** The Host owns the queue and the protected person entry, while mainline owns the read of the task and its provider. */
 export interface TaskReviewPorts {
+  /** Which of the approvals a row says it waits for are open, by the row's id. */
+  open(caller: ActionCallContext, provider: ActionProvider, tasks: readonly SourceTaskRow[]): Promise<ReadonlyMap<string, readonly string[]>>;
+  /** What they propose: for the person at their page, and empty for anybody else. */
   read(caller: ActionCallContext, provider: ActionProvider, tasks: readonly SourceTaskRow[]): Promise<ReadonlyMap<string, BackgroundTaskHeldReview[]>>;
   decide(caller: ActionExecutionContext, provider: ActionProvider, review: { id: string; sessionId: string; version: string; role: "approve" | "reject" },
     source: { authority: RetainedActionAuthority; checkTask(): Promise<void> }): Promise<unknown>;
@@ -158,7 +161,7 @@ export async function readBackgroundTasks(caller: ActionCallContext, client: Act
       const { rows } = read, told: MainlineIssue[] = read.partly ? issue("actions.output_invalid").issues : [];
       let reviewIssue: MainlineIssue | undefined;
       const projected = reviews && rows.some(row => row.held_reviews)
-        ? await untilCancelled(caller.signal, signal => reviews.read({ ...reader, signal }, view.provider, rows)).catch(error => {
+        ? await untilCancelled(caller.signal, async signal => ({ open: await reviews.open({ ...reader, signal }, view.provider, rows), shown: await reviews.read({ ...reader, signal }, view.provider, rows) })).catch(error => {
             caller.signal?.throwIfAborted();
             reviewIssue = { source, title: view.action.title, code: codeOf(error) };
             return undefined;
@@ -167,8 +170,8 @@ export async function readBackgroundTasks(caller: ActionCallContext, client: Act
       caller.signal?.throwIfAborted();
       const tasks = rows.map(({ held_reviews, ...row }) => {
         if (!held_reviews) return row;
-        const held = new Set(held_reviews.ids);
-        return { ...row, decisions: [...row.decisions.filter(decision => !held.has(decision.id)), ...projected?.get(row.id) ?? []] };
+        const held = new Set(held_reviews.ids), asks = projected?.open.get(row.id);
+        return { ...row, decisions: [...row.decisions.filter(decision => !held.has(decision.id)), ...projected?.shown.get(row.id) ?? []], ...(asks?.length ? { asks: [...asks] } : {}) };
       });
       return { tasks, issues: reviewIssue ? [...told, reviewIssue] : told };
     } catch (error) {

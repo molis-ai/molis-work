@@ -32,6 +32,11 @@ export interface BackgroundTaskHeldReview extends Omit<BackgroundTaskDecision, "
 /** A task as a reader gets it, with its source and any reviews resolved by the Host. */
 export interface BackgroundTaskRow extends Omit<BackgroundTask, "decisions" | "held_reviews"> {
   decisions: Array<BackgroundTaskDecision | BackgroundTaskHeldReview>;
+  /**
+   * The approvals it waits for that are still open, by id, for whoever reads it: what they propose is in `decisions`, for the person at their page alone.
+   * Something put off is known again by them (`waitingMark`), wherever it is counted.
+   */
+  asks?: string[];
   /** The same for a provider's task across reads. */
   id: string;
   /** The provider that answered; each command's action is its own. */
@@ -267,7 +272,7 @@ const heldReview = { ...BACKGROUND_TASK_DECISION_SCHEMA, properties: { ...BACKGR
   answers: { type: "array", maxItems: 2, minItems: 1, items: { type: "object", properties: { role: { enum: ["approve", "reject"] } }, required: ["role"] } },
 }, required: [...BACKGROUND_TASK_DECISION_SCHEMA.required, "reference", "review_html"] };
 export const BACKGROUND_TASK_ROW_SCHEMA = { ...BACKGROUND_TASK_SCHEMA, properties: { ...taskRowProperties,
-  decisions: { type: "array", items: { anyOf: [BACKGROUND_TASK_DECISION_SCHEMA, heldReview] } },
+  decisions: { type: "array", items: { anyOf: [BACKGROUND_TASK_DECISION_SCHEMA, heldReview] } }, asks: { type: "array", items: id },
   id: { type: "string", minLength: 1, maxLength: 1000 }, source, origin: WORK_EVENT_SOURCE_SCHEMA },
   required: [...BACKGROUND_TASK_SCHEMA.required, "id", "source", "origin"] };
 const ISSUE_SCHEMA = { type: "object", properties: { source, title: { ...id, maxLength: 500 }, code: id }, required: ["source", "title", "code"] } as const;

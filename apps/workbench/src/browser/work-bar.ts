@@ -130,7 +130,7 @@ function bindScopeToggle(scopeGroup: HTMLElement | null, onSwitch: () => void): 
 
 function stateOf(event: WorkLineEvent): LineEventState {
   const ring = event.line_state;
-  if (event.tasks.waiting > 0 || ring && ASKS.has(ring)) return "wait";
+  if (ring && ASKS.has(ring)) return "wait";
   if (!ring) return event.tasks.running > 0 ? "running" : "";
   return FAILED.has(ring) ? "failed" : CHECK.has(ring) ? "verify" : STOPPED.has(ring) ? "stopped" : RUNNING.has(ring) ? "running" : QUEUED.has(ring) ? "queued" : DONE.has(ring) ? "done" : "";
 }

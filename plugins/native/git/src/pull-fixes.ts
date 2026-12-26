@@ -244,7 +244,8 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
         throw error;
       }
       const begun = await workOf(row);
-      return told(begun, [begun], workspaceId, await localOf(workspaceId, remote));
+      // It is begun: a folder that cannot be read again now is told as it was a moment ago.
+      return told(begun, [begun], workspaceId, await localOf(workspaceId, remote).catch(() => now));
     },
     async stop(id: string): Promise<{ stopped: true }> {
       const row = stores().read(store => store.find(id));

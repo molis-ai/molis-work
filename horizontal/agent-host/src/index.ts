@@ -1,3 +1,4 @@
+import { eachListener } from "@molis-ai/molis-work-host-base";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { ASSIGNMENT, COMPACTION, TASKBOARD_PROMPT } from "./run-prompts.js";
 import { ROLE_SKILLS_PROMPT, assembledSkills, roleSkillsMaterial } from "./run-prompts.js";
@@ -408,6 +409,8 @@ export class AgentHost implements AgentHostApi {
       .sort((left, right) => compareCodeUnits(left.runtime_id, right.runtime_id));
   }
 
+  /** Whether this runtime is up. */
+  runs(runtimeId: string): boolean { return this.#adapters.has(runtimeId); }
   adapter(runtimeId: string): AgentRuntimeAdapter {
     const adapter = this.#adapters.get(runtimeId);
     if (!adapter) {
@@ -832,7 +835,8 @@ export class AgentHost implements AgentHostApi {
     // Not kept, it is told once more: nothing is lost by it.
     await handing?.started().catch(() => undefined);
     this.dispatches(session.owner)?.began(handle);
-    for (const hear of this.#hearing) hear(handle.ref);
+    // It runs by now: whoever cannot take that in changes nothing about it.
+    eachListener("agent-host", "round_begun", this.#hearing, hear => hear(handle.ref));
     return handle;
     } catch (error) { kept?.release(); disposeDispatch(); throw error; }
   }

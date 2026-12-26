@@ -85,6 +85,11 @@ export function rankWorkLineEvents(events: WorkLineEvent[]): WorkLineEvent[] {
   return events.sort((a, b) => WINGS.indexOf(a.wing) - WINGS.indexOf(b.wing) || a.rank - b.rank);
 }
 
+/** What a task as it is read asks the person, as far as their putting it off goes. */
+export type WaitingTask = Pick<BackgroundTaskRow, "subject" | "updated_at" | "asks"> & { readonly decisions: readonly { readonly id: string }[] };
+/** Its questions and approvals, by id. Who may read what an approval proposes has it among the decisions, and everybody is told that it is open: here they are one. */
+export const waitingAsks = ({ decisions, asks = [] }: Pick<WaitingTask, "decisions" | "asks">): string[] => [...new Set([...decisions.map(one => one.id), ...asks])].sort();
+
 /** How the mark of what tasks ask begins. */
 export const WAITING_ASKED = "asked:";
 /**
@@ -92,9 +97,9 @@ export const WAITING_ASKED = "asked:";
  * whether it is shown as an event or as a task; for one that waits without naming a question, when it last moved. With no task behind it, it
  * is what its owner says of it (`said`).
  */
-export function waitingMark(behind: readonly (Pick<BackgroundTaskRow, "subject" | "updated_at"> & { readonly decisions: readonly { readonly id: string }[] })[], said: readonly string[] = []): string {
+export function waitingMark(behind: readonly WaitingTask[], said: readonly string[] = []): string {
   if (!behind.length) return JSON.stringify(said);
-  const stands = behind.map(({ subject: { id }, decisions, updated_at }) => [id, ...decisions.length ? decisions.map(one => one.id) : [updated_at ?? ""]]);
+  const stands = behind.map(task => { const asks = waitingAsks(task); return [task.subject.id, ...asks.length ? asks : [task.updated_at ?? ""]]; });
   return WAITING_ASKED + JSON.stringify(stands.sort(([a = ""], [b = ""]) => a < b ? -1 : 1));
 }
 /** The mark of an event nothing asks behind. */

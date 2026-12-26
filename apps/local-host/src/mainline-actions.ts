@@ -136,15 +136,22 @@ function reviewMatches(request: AgentReviewRequest | null | undefined, owner: No
 
 /** The same queue, review document and self-approval guard used in a session's review surface. */
 export function mainlineHeldReviews(queueFor: () => Promise<AgentReviewQueue | undefined>, _computerHolder?: () => ComputerRoundHolder | null): TaskReviewPorts {
+  const openOf = (queue: AgentReviewQueue, owner: NonNullable<ReturnType<typeof reviewOwnerOf>>, tasks: Parameters<TaskReviewPorts["open"]>[2]) => {
+    const hints = tasks.flatMap(task => task.held_reviews ? [{ task: task.id, ...task.held_reviews }] : []);
+    const pending = new Map(queue.pendingIds(owner, hints.map(hint => hint.session_id)).map(row => [row.session_id, new Set(row.ids)]));
+    return hints.map(hint => ({ ...hint, ids: hint.ids.filter(id => pending.get(hint.session_id)?.has(id)) }));
+  };
   return {
+    async open(caller, provider, tasks) {
+      const owner = reviewOwnerOf(caller, provider), queue = owner && await queueFor();
+      return new Map(owner && queue ? openOf(queue, owner, tasks).map(({ task, ids }) => [task, ids]) : []);
+    },
     async read(caller, provider, tasks) {
       const result = new Map<string, BackgroundTaskHeldReview[]>(), owner = reviewOwnerOf(caller, provider);
       if (!owner || !hasProtectedWebAction(caller.user_action)) return result;
       const queue = await queueFor();
       if (!queue) return result;
-      const hints = tasks.flatMap(task => task.held_reviews ? [{ task: task.id, ...task.held_reviews }] : []);
-      const pending = new Map(queue.pendingIds(owner, hints.map(hint => hint.session_id)).map(row => [row.session_id, new Set(row.ids)]));
-      const owned = new Set(hints.flatMap(hint => hint.ids.filter(id => pending.get(hint.session_id)?.has(id))));
+      const hints = openOf(queue, owner, tasks), owned = new Set(hints.flatMap(hint => hint.ids));
       const rows = new Map((await queue.readMany([...owned])).map(row => [row.request.review_id, row]));
       caller.signal?.throwIfAborted();
       for (const hint of hints) {

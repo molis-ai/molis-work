@@ -131,7 +131,7 @@ export class AgentWorks {
     // Whoever begins a round in a conversation that is at such work: the plugin hears of that one's end too.
     const offBegan = ports.agentHost.hearBegun(run => { const row = this.#rows("session_id = ?", run.session_id).find(begun); if (row) this.#hear(row, run); });
     // What no event tells of (a wait the person let go, a question answered that outlived a restart, a look that failed) is found by looking, here and for everyone.
-    const every = setInterval(() => { if (this.ports.hosted() === "running") for (const row of this.#rows("over IS NULL AND run_id IS NOT NULL")) this.#changed(row as Begun); }, LOOK_MS);
+    const every = setInterval(() => { try { this.#lookAll(); } catch (error) { this.#failures.failed("every", error); } }, LOOK_MS);
     every.unref();
     this.#off = () => { offRevoked(); offChanged(); offReviews(); offBegan(); clearInterval(every); };
   }
@@ -281,6 +281,11 @@ export class AgentWorks {
     }
   }
 
+  /** Not before the runtime is up: nothing of it goes on until then. */
+  #lookAll(): void {
+    if (this.ports.hosted() === "running" && this.ports.agentHost.runs(RUNTIME)) for (const row of this.#rows("over IS NULL AND run_id IS NOT NULL")) this.#changed(row as Begun);
+    this.#failures.worked("every");
+  }
   /** Something of what is open in this project changed: a wait, or what the person is asked. */
   changedIn(project_id: string): void { for (const row of this.#rows("project_id = ? AND over IS NULL AND run_id IS NOT NULL", project_id)) this.#changed(row as Begun); }
   /** Whoever had it done hears of it when it stands otherwise than before: in the call that waits, or woken for it (`services.due.watch`). */

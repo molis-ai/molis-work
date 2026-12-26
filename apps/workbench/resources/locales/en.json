@@ -79,6 +79,7 @@
     "common.pictures.more": "{n} more",
     "common.reading.made": "Made in this turn",
     "common.reading.results": "Checks and what did not finish in this turn",
+    "common.reading.original-reply": "View the original AI reply (see the execution record for actual results)",
     "common.reading.verb-created": "Created",
     "common.reading.verb-updated": "Updated",
     "common.reading.verb-touched": "Worked on",

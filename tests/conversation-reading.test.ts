@@ -80,6 +80,22 @@ const step = (id: string, outcome: ReadingStep["outcome"], extra: Partial<Readin
 const turn = (steps: ReadingStep[], extra: Partial<ReadingTurn> = {}): ReadingTurn => ({ id: "t", phase: "ended", steps, ...extra });
 const zh = <T>(run: () => T): T => withBoardText("zh", run);
 
+test("CUI-26: only outstanding execution failures take precedence over the model's reply", () => zh(() => {
+  const failed = step("remind", "failed", { matters: true, same: "a" });
+  const checked = (happened: boolean) => step("mail", "unknown", { matters: true, checked: { happened, text: "checked" } });
+  const folded = (given: ReadingTurn) => Boolean(renderTurn(readTurn(given)).originalReply);
+  assert.equal(folded(turn([failed, step("other", "done", { same: "b" })])), true);
+  assert.equal(folded(turn([checked(false)])), true);
+  assert.equal(folded(turn([], { checks: [{ name: "test", mark: "failed" }] })), true);
+  for (const given of [
+    turn([failed, step("retry", "done", { same: "a" })]), turn([failed], { phase: "live" }),
+    turn([step("read", "failed", { action: { label: "retry" } })]),
+    turn([step("no", "declined", { matters: true }), step("lost", "unknown", { matters: true }), checked(true)]),
+    turn([step("stop", "stopped", { matters: true })], { phase: "stopped" }),
+    turn([], { checks: [{ name: "old", mark: "stale", attention: true }, { name: "pending", mark: "verify" }] }),
+  ]) assert.equal(folded(given), false, JSON.stringify(given));
+}));
+
 test("CUI-26 each step is judged on its own, whatever order the results came back in and however often they are read again", () => zh(() => {
   const saved = step("改文档", "done", { matters: true, shown: true }), refused = step("建提醒", "declined", { matters: true }), lost = step("发邮件", "unknown", { matters: true }), broke = step("建日程", "failed", { matters: true, reason: "时间已经过了" });
   const orders = [[saved, refused, lost, broke], [broke, lost, refused, saved], [lost, saved, broke, refused]];

@@ -61,6 +61,7 @@
     "common.pictures.more": "再看 {n} 张",
     "common.reading.made": "这一轮做出来的",
     "common.reading.results": "这一轮的检查和没做成的",
+    "common.reading.original-reply": "查看 AI 原答（结果以执行记录为准）",
     "common.reading.verb-created": "已新建",
     "common.reading.verb-updated": "已更新",
     "common.reading.verb-touched": "动过",

@@ -67,7 +67,6 @@ import { modelRoundLocale, replyLanguage } from "./product-home.js";
 import {
   agentContinuationStarts,
   currentNamedSkills,
-  ownSkillSource,
   roundRoleSkills,
   roundSkillCatalog,
   workAuthorityCheck,
@@ -685,7 +684,7 @@ async function startAuthority(
   const roundPrincipal: CallPrincipal = caller ? { kind: "plugin", plugin_uuid: caller.plugin_id } : { kind: "system" };
   // A plugin's Agent declarations come only from its running activation (PG-051 RAC-195). A call without one (the Characters host
   // listing actions) gets none: it lists what it may call, and a run of a plugin role finds no role and is refused.
-  const declared = caller ? { manifest: caller.declaration.manifest.agent, prompts: pluginPrompts(caller.declaration), skills: caller.declaration.agent_skills } : undefined;
+  const declared = caller ? { manifest: caller.declaration.manifest.agent, prompts: pluginPrompts(caller.declaration) } : undefined;
   const manifest = caller?.declaration.manifest ?? shippedOwnerManifest(pluginId);
   // The Host's role resolver, for every plugin whose Agent runs here: for the role the person chose, which one the declaration keeps
   // (`own_role_only`) refuses where the round starts, and for a role its own round hands a part of the work to.
@@ -762,13 +761,12 @@ async function startAuthority(
       if (folder) await options.prepareDirectory!(runtime.project_id, folder.workspace_id, "write");
     } } : {}),
     prompts: declared?.prompts ?? [],
-    skills: declared?.skills ?? [],
     // A round reads the shared catalog as the plugin that starts it, with its own grants (§3.1); only the Skills the Host's own delegation
     // named are read as the person who named them. The named list is the one the Host bound to this call, never anything in its input.
-    ...(caller && record && asPlugin ? { skill_source: ownSkillSource(record), ...roundSkills({ client: localHost.actionClient(reference), plugin: asPlugin,
+    ...(caller && record && asPlugin ? roundSkills({ client: localHost.actionClient(reference), plugin: asPlugin,
       ...(named?.named.from === "host" ? { delegated: { refs: named.named.refs, person: { actor_id: named.person.actor_id,
         project_id: runtime.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [SKILLS_READ_PERMISSION], call_id: callId, locale } } } : {}),
-      named: named?.named.refs ?? [], consumer: skillConsumerOf(pluginId, runtime.project_id, homeDirectory) }) } : {}),
+      named: named?.named.refs ?? [], consumer: skillConsumerOf(pluginId, runtime.project_id, homeDirectory) }) : {}),
     // The person's picks for a round are read as the plugin itself would read them: the same two actions, with its own call and grants.
     ...(caller && asPlugin ? { materialReaders: pluginMaterialReaders(bindActionClient(localHost.actionClient(reference), () => ({ ...asPlugin, ...(readSignal ? { signal: readSignal } : {}) })), readSignal),
       sourceStands: pluginSourceStands(bindActionClient(localHost.actionClient(reference), () => ({ ...asPlugin, ...(caller.signal ? { signal: caller.signal } : {}) }))) } : {}),

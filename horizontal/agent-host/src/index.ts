@@ -46,11 +46,10 @@ import { importedCharacterInstructions } from "./run-prompts.js";
 import type {
   AgentManifest,
   AgentPromptText,
-  AgentSkillDefinition,
 } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ActionSkillRound } from "@molis-ai/molis-work-contracts/platform/actions";
-import { freezeRoundSkills, type AgentRoleSkillList, type AgentRoundSkillCatalog, type AgentSkillSource } from "./start-materials.js";
+import { freezeRoundSkills, type AgentRoleSkillList, type AgentRoundSkillCatalog } from "./start-materials.js";
 import type {
   AgentActionClient,
   AgentHostApi,
@@ -97,7 +96,7 @@ export { JUDGMENT_ANSWER, JUDGMENT_UNSURE, judgmentInput, judgmentResult, judgme
 export { PARKED_ANSWER, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, RUN_PROMPTS, SKILL_BINDINGS, UNMARKED_IMAGES, READ_MATERIALS, CONTINUATION_RESUME } from "./run-prompts.js";
 export { reviewText } from "./review-decisions.js";
 export { isSkillSource, pickedTextMaterial, readPickedMaterials, skillSource, skillStands, type AgentMaterialReaders, type AgentPickFailure, type AgentPickRead, type AgentPickText, type AgentSubjectReader } from "./start-materials.js";
-export type { AgentRoleSkillList, AgentRoundSkillCatalog, AgentSkillSource } from "./start-materials.js";
+export type { AgentRoleSkillList, AgentRoundSkillCatalog } from "./start-materials.js";
 export { roleWorksInFolder, type AgentHostWorktree } from "./run-start.js";
 export { agentActions, capabilityDirectory, ROUND_CATALOGUE, roundCapabilities, roundRoles, roundDirectory, roundMethods, spaceText, unreadDirectory, subjectReaderDirectory, type RoundDirectoryId, type SpacePlugin, type SpacePlugins } from "./rounds/catalogue.js";
 import { ROUND_CATALOGUE, roundCatalogue, type SpacePlugins } from "./rounds/catalogue.js";
@@ -291,11 +290,7 @@ export interface AgentStartAuthority {
   prompts?: readonly PromptDefinition[];
   /** A Host-owned settings snapshot for one declared internal base. Never taken from the package or the start request. */
   base_settings?: { readonly declaration: PromptDefinition; readonly body: string };
-  /** The Plugin's own `agent.skills` bodies, registered with its installation; a round reads them without any I/O. */
-  skills?: readonly AgentSkillDefinition[];
-  /** The Plugin's own installation as a `SkillSelection` names it: a reference with these parts and a declared `agent.skills` entry is its own. */
-  skill_source?: AgentSkillSource;
-  /** The shared Skill catalog for this round, bound by the Host (`system.skills`); absent, only the Plugin's own Skills can be frozen. */
+  /** The shared Skill catalog for this round, bound by the Host (`system.skills`); absent, a round that chooses a Skill does not start. */
   skillCatalog?: AgentRoundSkillCatalog;
   /** Lists the Skills the round's role works with, read as the round's own `system.skills` calls are; absent, the round lists none. */
   roleSkills?: AgentRoleSkillList;
@@ -661,8 +656,7 @@ export class AgentHost implements AgentHostApi {
     // receives exactly what it is allowed to run instead of resolving it itself.
     // The round's Skills, in one catalog read (§3.4); who reads them is the round's consumer, the starting plugin's scene (§2.3).
     const skillConsumer = authority.skillCatalog?.consumer ?? "agent";
-    const resolvedSkills = await freezeRoundSkills({ selected: request.skills ?? [], manifest: authority.manifest, own: authority.skills ?? [],
-      source: authority.skill_source, catalog: authority.skillCatalog, consumer: skillConsumer, hostTools: characterTools,
+    const resolvedSkills = await freezeRoundSkills({ selected: request.skills ?? [], catalog: authority.skillCatalog, consumer: skillConsumer,
       unsupported: adapter.descriptor.capabilities.skills === "unsupported" });
     const skills = resolvedSkills.map(({ connections: _connections, resources: _resources, ...skill }) => skill);
     const bindings = resolvedSkills.flatMap(({ ref, connections, resources }) => connections || resources ? [{ ref, connections, resources }] : []);

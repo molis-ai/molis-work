@@ -30,7 +30,7 @@ The assistant uses it for text attached in earlier rounds of the same conversati
 
 ## Skills in a round
 
-Skills come from two places: those a plugin's own Agent uses, declared in `agent.skills` with bodies in `agent_skills`; and those for other Agents, from the Host's Skill catalog (`system.skills`: Manifest `methods` and content packs). A round accepts only exact `SkillRef`s. The Agent Host keeps no Skill library of its own.
+Skills come from one place, the Host's Skill catalog (`system.skills`: Manifest `methods` and content packs), for a plugin's own Agent as for every other. A round accepts only exact `SkillRef`s. The Agent Host keeps no Skill library of its own.
 
 - **What is frozen.** The Host separates account bindings from the body in `AgentRoundSkill`. The frozen record keeps the reference, name, tools and selection source. A catalog update cannot silently replace the text the round already received. New reads must still pass the catalog's current checks.
 - **A selection sent later.** The Host ties the chosen references, account categories and internal prompt identities to the exact input key and payload digest in the session index. Only `steer-applied` activates them. Queueing a message, withdrawing it or receiving its acceptance receipt grants no access. The same check runs for a carried input after restart. JSON sent through an action cannot supply the Host marker.

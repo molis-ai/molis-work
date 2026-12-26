@@ -363,7 +363,7 @@ function hostPluginCaller(options: PluginHostExecutorOptions, definition: Plugin
     project_id: options.actions.project_id,
     declaration: {
       manifest: isFrozenRegisteredManifest(manifest) ? manifest : structuredClone(manifest),
-      ...structuredClone({ prompt_bodies: definition.prompt_bodies, agent_skills: definition.agent_skills }),
+      ...structuredClone({ prompt_bodies: definition.prompt_bodies }),
     },
     signal,
     assertActive: () => {

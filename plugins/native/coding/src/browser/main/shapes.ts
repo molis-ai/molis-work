@@ -138,7 +138,7 @@ export interface FrozenSetup {
   readonly directory?: { readonly canonical_path: string };
   /** Where the round ran, as the Host froze it: the project's output, or one of the Host's worktrees of it (by id). */
   readonly directories?: { readonly execution: { readonly kind: "folder"; readonly workspace_id: string } | { readonly kind: "worktree"; readonly worktree_id: string } };
-  readonly skills: readonly Pick<AgentFrozenSkill, "name" | "origin" | "ref">[];
+  readonly skills: readonly Pick<AgentFrozenSkill, "name" | "ref">[];
   readonly mcp_sources?: readonly { readonly server: string; readonly server_label?: string; readonly configuration_version: number }[];
   /** The round used what the space has on, through the platform. */
   readonly action_gateway?: true;

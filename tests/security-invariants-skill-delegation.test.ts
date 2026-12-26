@@ -85,7 +85,7 @@ test("S-skill-delegation 1, 2, 11: a delegated manual Skill starts only when the
   const named = await h.open("点了名");
   await h.invoke("run.start", { session_id: named, task: "整理纪要", skills: [h.skill] }, { ...h.person, named_skills: h.hostNamed([h.skill]), locale: "en" });
   const [run] = await h.runs(named);
-  assert.deepEqual(run!.frozen.skills.map(skill => [skill.ref, skill.origin, skill.named]), [[h.skill, "catalog", true]]);
+  assert.deepEqual(run!.frozen.skills.map(skill => [skill.ref, skill.named]), [[h.skill, true]]);
   assert.equal(run!.frozen.reply_locale, "en");
 });
 
@@ -150,5 +150,5 @@ test("S-skill-delegation 2, CPK-05: a Skill the person chose in the Assistant re
   assert.equal(sent.status, 200, JSON.stringify(sent.body));
   const session = (sent.body.work.executor as { session_id: string }).session_id;
   const [run] = await h.runs(session);
-  assert.deepEqual(run!.frozen.skills.map(skill => [skill.ref, skill.origin, skill.named]), [[h.skill, "catalog", true]], "frozen as the Assistant's round named it");
+  assert.deepEqual(run!.frozen.skills.map(skill => [skill.ref, skill.named]), [[h.skill, true]], "frozen as the Assistant's round named it");
 });

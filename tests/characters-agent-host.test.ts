@@ -98,15 +98,6 @@ test("a declaration keeps only its own roles from being replaced", () => {
   assert.match(manifestProblems(declarationManifest({ agent: f.authority.manifest, prompts: declarationsOf(f.authority.prompts!) })), /agent\.conversation\.own_role_only/);
 });
 
-test("a selected method cannot restore a tool removed by the Character", async () => {
-  const f = fixture(), method = { skill_id: "needs-search", version: 1, name: "Search method", summary: "Search the repository.", tools: ["search"] };
-  f.authority.manifest.skills = [method]; f.authority.skills = [{ ...method, body: "Search the repository." }];
-  const source = { source: { kind: "plugin" as const, plugin_id: "caller" }, install_id: "i" };
-  f.authority.skill_source = source; f.request.skills = [{ ...source, skill_id: method.skill_id }];
-  await assert.rejects(f.host.start("probe", f.request, f.authority), { code: "agent.role_execution_exceeded", text_key: "workbench.agent-host.error.skill-tools", text_args: { name: "Search method" } });
-  assert.equal(f.captured.length, 0);
-});
-
 test("imported Character rules and text Skill attachments reach the adapter as frozen scoped instructions", async () => {
   const f = fixture();
   f.character.import_snapshot = { runtime_id: "codex", config_root: "/tmp/config", project_root: "/tmp/ws", captured_at: "2026-09-23T00:00:00Z",

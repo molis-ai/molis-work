@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, permissionScopeKey, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { declaresOnly, PLUGIN_PACKAGE_FILES, type PluginContribution, type PluginDefinition, pluginErrors, type PluginEventType, type PluginManifest, type PluginRouteRequest, type PluginSource, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { AgentSkillDefinition, PluginMethodDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import type { PluginMethodDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { DocumentReader, RecentMailReader, SiteReader, WebSearchReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import { attachNonBlockingCall } from "@molis-ai/molis-work-kernel";
 import { assertCapturedPluginActionCurrent, assertContributionMatchesManifest, buildEventContract, currentPluginAction, definitionOrigin, inPluginInstance, outsidePluginAction, type PluginLocaleReader, pluginRefusalDoor } from "@molis-ai/molis-work-plugin-runtime";
@@ -22,20 +22,13 @@ import { hasHomePermissionStore, homePermissionServiceFor, onHomePermissionRevok
  * The methods and Agent prompts an installed package ships, with the bodies its kept files hold: what its definition offers before it
  * starts, as a built-in plugin's definition carries its own.
  */
-export function packageAgentBodies(release: Pick<InstalledRelease, "packaged">): Pick<PluginDefinition, "methods" | "prompt_bodies" | "agent_skills"> {
-  const packaged = release.packaged, bodies = packaged.agentBodies, ownBodies = packaged.agentSkillBodies;
+export function packageAgentBodies(release: Pick<InstalledRelease, "packaged">): Pick<PluginDefinition, "methods" | "prompt_bodies"> {
+  const packaged = release.packaged, bodies = packaged.agentBodies;
   return {
     ...(bodies ? {
       methods: packaged.manifest.methods?.map(({ body: _path, ...declared }) => ({
         ...declared, body: bodies.find(item => item.entry_id === declared.skill_id)?.body ?? "",
       })) ?? [],
-    } : {}),
-    ...(ownBodies?.length ? {
-      agent_skills: packaged.manifest.agent?.skills
-        ?.filter(declared => ownBodies.some(item => item.entry_id === declared.skill_id))
-        .map(({ body: _path, ...declared }) => ({
-          ...declared, body: ownBodies.find(item => item.entry_id === declared.skill_id)!.body,
-        })),
     } : {}),
     ...(packaged.promptBodies ? { prompt_bodies: packaged.promptBodies } : {}),
   };
@@ -116,7 +109,6 @@ interface ExtensionCodeSpec {
   readonly entry: string;
   readonly packageDigest?: string;
   readonly prompt_bodies?: Readonly<Record<string, string>>;
-  readonly agent_skills?: readonly AgentSkillDefinition[];
   readonly methods?: readonly PluginMethodDefinition[];
 }
 
@@ -182,7 +174,6 @@ interface ExtensionCodeState {
   readonly own: string;
   readonly instances: Map<string, Instance>;
   readonly held: WeakMap<Instance, (() => void) | undefined>;
-  latest: PluginDefinition | undefined;
   definition?: PartitionCodeDefinition;
   readonly passive: { readonly needed: boolean; readonly key: string; host?: ExtensionHost; loaded?: PluginDefinition; loading?: Promise<void> };
 }
@@ -207,9 +198,8 @@ async function startLoadedWorker(manifest: PluginManifest, loaded: PluginDefinit
   return { ...started, syncProjections: activeSyncProjections({ manifest, syncProjection: loaded.syncProjection }, context, started) };
 }
 
-function endExtensionWorker(state: ExtensionCodeState, instance: Instance): Promise<void> {
+function endExtensionWorker(instance: Instance): Promise<void> {
   return instance.ending ??= Promise.all([instance.revokeNetwork?.(), instance.host?.unload(instance.key)]).then(() => {
-    if (state.latest === instance.loaded) state.latest = [...state.instances.values()].find(other => other !== instance && isWorkerLive(other))?.loaded;
     instance.loaded = undefined;
     instance.contribution = undefined;
     instance.releaseAccess?.();
@@ -221,7 +211,7 @@ function endExtensionWorker(state: ExtensionCodeState, instance: Instance): Prom
 async function loadExtensionWorker(state: ExtensionCodeState, instance: Instance, onRevoked?: () => void): Promise<PluginDefinition> {
   const { manifest, entry, about, ports } = state;
   await instance.retiring;
-  if (instance.host || instance.ending) await endExtensionWorker(state, instance);
+  if (instance.host || instance.ending) await endExtensionWorker(instance);
   if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
   instance.ending = undefined;
   instance.host = undefined;
@@ -229,7 +219,7 @@ async function loadExtensionWorker(state: ExtensionCodeState, instance: Instance
   const access = ports.localAccess?.(manifest, instance.context.project_id, () => {
     revoked = true;
     onRevoked?.();
-    return endExtensionWorker(state, instance);
+    return endExtensionWorker(instance);
   });
   instance.releaseAccess = access?.release;
   const assertGranted = () => { if (revoked || instance.stopped) throw pluginStopped(manifest.plugin_uuid); };
@@ -264,7 +254,7 @@ function retireExtensionWorker(state: ExtensionCodeState, instance: Instance): P
     .catch((error: unknown) => {
       hostLog.warn("plugins", "plugin_idle_stop_failed", error, { plugin_id: state.manifest.plugin_uuid, install_id: instance.context.install_id });
     })
-    .then(() => endExtensionWorker(state, instance))
+    .then(() => endExtensionWorker(instance))
     .finally(() => { instance.retiring = undefined; });
 }
 
@@ -274,23 +264,18 @@ async function loadExtensionInstance(state: ExtensionCodeState, instance: Instan
     const loaded = await loadExtensionWorker(state, instance, () => { accessRevoked = true; });
     assertWorkerLive(state.manifest, instance);
     verifyEventTypes(state.manifest, loaded);
-    // Holding the declarations can publish this worker's skills before start succeeds.
     instance.loaded = loaded;
-    if (!state.held.has(instance)) {
-      state.latest = loaded;
-      state.held.set(instance, state.ports.hold?.(state.definition!, instance.context.install_id));
-    }
+    if (!state.held.has(instance)) state.held.set(instance, state.ports.hold?.(state.definition!, instance.context.install_id));
     const contribution = await startLoadedWorker(state.manifest, loaded, instance.context);
     const host = assertWorkerLive(state.manifest, instance);
     // The Runtime validates a routed contribution itself. For a deferred start it only saw the declarations.
     if (instance.deferred) assertContributionMatchesManifest(state.manifest, contribution);
     if (state.canDefer) host.unloadWhenIdle(instance.key, () => retireExtensionWorker(state, instance));
-    state.latest = loaded;
     instance.contribution = contribution;
     instance.firstLoadFailed = undefined;
   } catch (error) {
     const revokedByAccess = accessRevoked;
-    await endExtensionWorker(state, instance);
+    await endExtensionWorker(instance);
     // A local_access withdrawal recycles only the elevated worker so the next call degrades to the remaining grants (C-09).
     if (!instance.stopped && !revokedByAccess) await instance.firstLoadFailed?.(error);
     throw error;
@@ -490,7 +475,7 @@ async function startExtensionInstance(
   } catch (error) {
     if (state.instances.get(key) === instance) state.instances.delete(key);
     instance.stopped = true;
-    await endExtensionWorker(state, instance);
+    await endExtensionWorker(instance);
     state.held.get(instance)?.();
     throw error;
   }
@@ -507,7 +492,7 @@ async function stopExtensionInstance(state: ExtensionCodeState, context: PluginS
   catch (error) { if (!instance.ending || !(error instanceof ActionError) || error.code !== "extension_host.plugin_stopped") throw error; }
   finally {
     await instance.retiring;
-    await endExtensionWorker(state, instance);
+    await endExtensionWorker(instance);
     if (state.instances.size === 0) {
       // Cancel only this discovery: a closed partition can still request its own projection later.
       state.passive.loading = undefined;
@@ -527,7 +512,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
   const needsPassiveWorker = Boolean(manifest.sync?.collections.some(c => needsOwnerProjection(c) && servesSyncCollection(c, "passive")));
   const state: ExtensionCodeState = {
     manifest, entry, about: { plugin_uuid: manifest.plugin_uuid, name: manifest.name }, ports, canDefer, own,
-    instances: new Map(), held: new WeakMap(), latest: undefined,
+    instances: new Map(), held: new WeakMap(),
     passive: { needed: needsPassiveWorker, key: `${own}/partition-sync` },
   };
   const definition: PartitionCodeDefinition = {
@@ -539,7 +524,6 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
     // The supervisor retains this contract across restarts. A worker's validator expires when it stops.
     event_types: declaredEventTypeProxies(state),
     // An idle worker can go away without withdrawing its package declarations.
-    get agent_skills() { return canDefer ? spec.agent_skills : state.latest?.agent_skills ?? spec.agent_skills; },
     preparePartitionSync: () => preparePassiveSyncWorker(state),
     ...(needsPassiveWorker ? {
       syncProjection(id, context) {

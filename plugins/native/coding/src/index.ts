@@ -87,6 +87,5 @@ export { CODING_RUN_UPDATED_EVENT, codingEventTypes } from "./events.js";
 export { CODING_STYLES } from "./styles.js";
 export type { CodingCharacterChoice } from "./characters.js";
 
-export { codingSkills } from "./skills.js";
 
 export { CODING_DATABASE } from "./store.js";

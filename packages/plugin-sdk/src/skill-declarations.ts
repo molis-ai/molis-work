@@ -7,7 +7,7 @@ import { cutHead } from "./whole-units.js";
 /** Who a Skill is for, as an author reads it (BL-b44-coding-scene-enum): the platform names no plugin. */
 const APPLIES_TO_WORDS = "assistant, both, or a scene name a plugin declares in its Manifest (such as coding)";
 
-// The checks a Skill declaration gets (specs/skill-packs/contract-design.md §4.2), in Manifest `methods` and in `agent.skills`.
+// The checks a Skill declaration gets (specs/skill-packs/contract-design.md §4.2), in Manifest `methods`.
 // `parsePluginManifest` is the caller; every problem names the Skill and, when there is one, the package file, so an author and
 // the install preview see the whole list at once.
 
@@ -17,16 +17,11 @@ const MEDIA_TYPE = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/iu;
 
 const RESOURCE_ROLES = Object.keys(SKILL_RESOURCE_FOLDERS) as Array<keyof typeof SKILL_RESOURCE_FOLDERS>;
 
-/** Only a method offered to other Agents says who may pick it and how a person names it; the Plugin's own Agent picks its own. */
-const METHODS_ONLY = ["applies_to", "user_invocable", "argument_hint", "native_only_reason"] as const;
-
 /** Every key a method in Manifest `methods` may write; any other is refused by name, so a packaged method carries nothing unread (S-105). */
 const METHOD_KEYS: ReadonlySet<string> = new Set<keyof PluginMethodDeclaration>([
   "skill_id", "name", "summary", "tools", "description", "when_to_use", "when_not_to_use", "applies_to", "user_invocable",
   "argument_hint", "native_only_reason", "body", "resources", "connector_categories",
 ]);
-
-type Where = "methods" | "agent";
 
 function validSkillId(value: unknown): value is string {
   return validToken(value) && value.length <= SKILL_LIMITS.skillIdChars;
@@ -72,27 +67,18 @@ export function inspectSkillDeclarations(methods: unknown): PluginDeclarationPro
     for (const key of Object.keys(method)) if (!METHOD_KEYS.has(key)) problems.push({ skill_id, reason: `Skill ${skill_id} cannot declare ${quoted(key)}` });
     if (method.description === undefined) problems.push({ skill_id, reason: `Skill ${skill_id} needs description: when to use it` });
     if (method.applies_to === undefined) problems.push({ skill_id, reason: `Skill ${skill_id} needs applies_to: ${APPLIES_TO_WORDS}` });
-    problems.push(...skillFieldProblems(method, "methods"));
+    problems.push(...skillFieldProblems(method));
   }
   return problems;
 }
 
-/**
- * The fields a Skill declaration added for Skill packs, wherever it is declared; the caller has checked `skill_id`. `applies_to`,
- * `user_invocable` and `argument_hint` are refused in `agent.skills`.
- */
-export function skillFieldProblems(skill: AgentSkillDeclaration, where: Where): PluginDeclarationProblem[] {
-  const skill_id = skill.skill_id, label = where === "methods" ? `Skill ${skill_id}` : `Agent skill ${skill_id}`;
-  const problems: PluginDeclarationProblem[] = [];
-  const say = (reason: string, path?: string) => problems.push({ skill_id, ...(path === undefined ? {} : { path }), reason: `${label} ${reason}` });
-  if (where === "agent") {
-    for (const key of Object.keys(skill)) if (!METHOD_KEYS.has(key)) say(`cannot declare ${quoted(key)}`);
-    for (const key of METHODS_ONLY) if (skill[key] !== undefined) say(`cannot declare ${key}: only skills for other Agents (methods) take it`);
-  } else {
-    if (skill.applies_to !== undefined && !isSkillAppliesTo(skill.applies_to)) say(`applies_to can only be ${APPLIES_TO_WORDS}`);
-    if (skill.user_invocable !== undefined && typeof skill.user_invocable !== "boolean") say("user_invocable can only be a boolean");
-    if (skill.argument_hint !== undefined && (typeof skill.argument_hint !== "string" || !skill.argument_hint.trim())) say("argument_hint cannot be empty");
-  }
+/** The fields a Skill declaration added for Skill packs; the caller has checked `skill_id`. */
+function skillFieldProblems(skill: AgentSkillDeclaration): PluginDeclarationProblem[] {
+  const skill_id = skill.skill_id, problems: PluginDeclarationProblem[] = [];
+  const say = (reason: string, path?: string) => problems.push({ skill_id, ...(path === undefined ? {} : { path }), reason: `Skill ${skill_id} ${reason}` });
+  if (skill.applies_to !== undefined && !isSkillAppliesTo(skill.applies_to)) say(`applies_to can only be ${APPLIES_TO_WORDS}`);
+  if (skill.user_invocable !== undefined && typeof skill.user_invocable !== "boolean") say("user_invocable can only be a boolean");
+  if (skill.argument_hint !== undefined && (typeof skill.argument_hint !== "string" || !skill.argument_hint.trim())) say("argument_hint cannot be empty");
   if (skill.native_only_reason !== undefined && !boundedText(skill.native_only_reason, 512)) say("native_only_reason is limited to 1-512 characters");
   if (skill.description !== undefined && (typeof skill.description !== "string" || !skill.description.trim())) say("description cannot be empty");
   for (const key of ["when_to_use", "when_not_to_use"] as const) {

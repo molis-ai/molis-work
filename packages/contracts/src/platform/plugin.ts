@@ -6,7 +6,7 @@ import type { RawEventAdapter } from "./plugin-source-pull.js";
 import type { UiPageContribution } from "./ui.js";
 import type { PluginEventRecord, PluginEventDeliveryContext, PluginEventType } from "./plugin-events.js";
 import type { PluginInputDeliveryContext, PluginUpstreamReadyInputs, PluginUpstreamUnavailableReason } from "./plugin-wiring.js";
-import type { AgentSkillDefinition, PluginMethodDefinition } from "./plugin-agent.js";
+import type { PluginMethodDefinition } from "./plugin-agent.js";
 import type { PluginHostServices } from "./plugin-host-specs.js";
 import type { PluginDeployment, PluginManifest } from "./plugin-core-specs.js";
 import type { PluginRouteBinding } from "./plugin-capability-specs.js";
@@ -219,8 +219,6 @@ export interface PluginDefinition {
   event_types?: readonly PluginEventType[];
   /** The body of each of the Manifest's `prompts`, by prompt id: the package's `prompts/<prompt_id>.md`. */
   prompt_bodies?: Readonly<Record<string, string>>;
-  /** Skill bodies for the Agent block. */
-  agent_skills?: readonly AgentSkillDefinition[];
   /**
    * Bodies of the Manifest's `methods`, matched by id and version, for a plugin the catalog registers nothing for. An installed
    * package's are its own declarations with the bodies it ships, checked again at start: registered while it runs, as the catalog's are when the Host starts, and withdrawn when it stops (disabled,

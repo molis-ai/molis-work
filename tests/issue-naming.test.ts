@@ -5,7 +5,8 @@ import test, { type TestContext } from "node:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { hostCompleteText, textModelAvailability } from "@molis-ai/molis-work-service-models";
+import { textModelAvailability } from "@molis-ai/molis-work-service-models";
+import { hostCompleteText } from "@molis-ai/molis-work-service-models/testing";
 import { homeAgentDefinitions, LOCALE_COOKIE, installHostUiText, openPartitionPluginDatabase, partitionPluginScope, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
 import { captureHostLog, type HostLogEntry, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { IssueStore, IssueCaptures, ISSUES_PLUGIN_ID,

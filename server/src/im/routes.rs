@@ -45,7 +45,7 @@ pub(crate) async fn handle(
     let (id, action) = route.split_once('/').ok_or(Failure(404, "NOT_FOUND"))?;
     trace.enter("room.access");
     let capability = match (&method, action) {
-        (Method::Get, "bootstrap" | "changes" | "messages" | "search") => access::READ,
+        (Method::Get, "bootstrap" | "changes" | "messages" | "threads" | "search") => access::READ,
         (Method::Post, "messages" | "threads" | "read") => access::POST,
         (Method::Post, "archive" | "retract") => access::MANAGE,
         _ => return Err(Failure(404, "NOT_FOUND")),
@@ -66,6 +66,7 @@ pub(crate) async fn handle(
             return Ok(response);
         }
         (Method::Get, "messages") => messages::list(&db, id, &url).await?,
+        (Method::Get, "threads") => rooms::threads(&db, id, &url).await?,
         (Method::Get, "search") => rooms::search(&db, id, &url).await?,
         (Method::Post, "messages" | "threads") => {
             threads::send(&db, guards()?, id, &user, &input, action == "threads").await?

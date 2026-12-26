@@ -8,7 +8,7 @@ import {
   mergeFixedVersionExtras, splitFixedVersionBundle,
   type FixedVersionExtras, type LibraryBodyStore, type PortableProcessItem,
 } from "@molis-ai/molis-work-module-artifacts";
-import { attentionContentReplicationDefinition } from "./attention-dispositions.js";
+import { assertPortableDispositions, attentionContentReplicationDefinition } from "./attention-dispositions.js";
 import { FUNCTIONS_HOME_TABLES, judgmentConfigReplica } from "@molis-ai/molis-work-module-judgment-rules";
 import { PROJECT_GUIDANCE_JOURNAL, projectGuidanceReplica } from "@molis-ai/molis-work-module-projects";
 import { createProjectContentReplicaFactory, syncNamespace, validateProjectContentReplication, type SyncRegistration, type SyncSelection } from "@molis-ai/molis-work-module-sync-replication";
@@ -281,7 +281,7 @@ export function personalConfigRegistrations(context: {
           authorize();
           if (key !== JSON.stringify([projectId, ATTENTION_KIND, projectId])) throw new ActionError("actions.forbidden", "Attention item project mismatch", { text_key: "common.error.forbidden" });
           if (value === undefined || value === null) return;
-          assertPortableConfig(value, 512 * 1024);
+          assertPortableDispositions(value, assertPortableConfig);
           validateProjectContentReplication(value, [attentionDefinition], { spaceId: scope, projectId, authorize });
         };
         return forwardConflictPages(replica, {

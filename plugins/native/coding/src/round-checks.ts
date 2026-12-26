@@ -57,13 +57,16 @@ export interface RoundChecks {
   readonly rerun?: string;
   /** The after-write checks of each file's newest write; `unchecked` counts files only in a round that had such checks at all. */
   readonly writes: { readonly passed: number; readonly failed: number; readonly unknown: number; readonly unchecked: number };
-  /** Files changed, and nothing was run or checked since. Never said of a round whose after-write checks were not read. */
+  /** Files changed, and nothing was run or checked since. Never said of a round whose after-write checks were not read, nor of one with subtasks: what they ran is in their own records. */
   readonly none: boolean;
 }
 
 /** The files a round wrote, each once, in the order they were first written. */
 export const editedPaths = (run: { readonly activity: readonly Step[] }): string[] =>
   [...new Set(run.activity.flatMap(item => item.activity_kind === "file-change" && item.state === "completed" && item.target ? [item.target] : []))];
+
+/** The round handed part of its work to subtasks, whose commands are not among its own steps. */
+export const delegated = (run: { readonly activity: readonly Step[] }): boolean => run.activity.some(item => item.name === "subagent");
 
 /** Only a whole command line, file or folder names the same thing twice. */
 export const namesItsObject = (target: string): boolean => target !== "" && !target.endsWith("…");
@@ -78,7 +81,7 @@ export function roundChecks(run: { readonly activity: readonly Step[]; readonly 
   const failed = checks.filter(one => one.timed_out || typeof one.exit_code === "number" && one.exit_code !== 0).length, unknown = checks.filter(one => !one.timed_out && typeof one.exit_code !== "number").length;
   return { edited: editedPaths(run), failed: newest.filter(one => one.end !== 0).map(check), ...(passed ? { passed } : {}), ...(passed?.stale && latest === passed.call_id ? { rerun: latest } : {}),
     writes: { passed: checks.length - failed - unknown, failed, unknown, unchecked: all.length ? files.size - checks.length : 0 },
-    none: writes.length > 0 && run.write_checks?.length === 0 && !run.activity.some((item, at) => at > first && mayHaveRun(item)) };
+    none: writes.length > 0 && run.write_checks?.length === 0 && !delegated(run) && !run.activity.some((item, at) => at > first && mayHaveRun(item)) };
 }
 
 /** A finished command's end from its verified receipt: its exit code, or why it has none. */

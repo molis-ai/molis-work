@@ -43,8 +43,10 @@ const listControls: Command = async (page, button) => {
       await page.loadList(undefined, true);
       if (state.listCursor === previous) break;
     }
-    const row = el.rowsEl.querySelector<HTMLElement>(`[data-todo-row="${CSS.escape(target.id)}"]`);
-    row?.scrollIntoView({ block: "nearest" }); arrive(row);
+    page.settled(() => {
+      const row = el.rowsEl.querySelector<HTMLElement>(`[data-todo-row="${CSS.escape(target.id)}"]`);
+      row?.scrollIntoView({ block: "nearest" }); arrive(row);
+    });
     return true;
   }
   if (button.matches("[data-todo-undo]") && state.undo) {

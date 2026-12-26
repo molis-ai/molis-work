@@ -8,7 +8,7 @@
     "clickup.task.read": "ClickUp · タスクを読む",
     "clickup.task.read.help": "ClickUp のタスクとコメントを読みます。",
     "clickup.connection.auth-help": "ClickUp の「Settings › Apps」で作成した API token を入力してください。Authorization ヘッダーに Bearer なしで送信されます。",
-    "clickup.connection.inbound": "Feed でタスクとドキュメントを取得",
+    "clickup.connection.inbound": "Feed でタスクを取得",
     "clickup.connection.summary": "タスクとドキュメント。",
     "clickup.connection.token-label": "ClickUp API Token",
     "clickup.guide.mcp-connected-note": "ClickUp 公式 MCP はパブリックベータ版です。",

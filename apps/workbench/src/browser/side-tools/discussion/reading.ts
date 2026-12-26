@@ -321,18 +321,20 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     shown = stream;
     if (!found && !toEnd) remark(true);
     drawDivider(stream);
-    const row = found && rowOf(stream, found);
+    const row = found && rowOf(stream, found),
+      back = !row && !toEnd && here && put(stream, here) ? here : null;
     if (row) {
       owner(stream)?.release();
       row.scrollIntoView({ block: "center" });
-    } else if (!toEnd && here && put(stream, here)) owner(stream)?.release();
+    } else if (back) owner(stream)?.release();
     else if (toEnd || !landUnread(stream)) {
       owner(stream)?.resume();
       stream.scrollTop = stream.scrollHeight;
     }
     toEnd = false;
     set = stream.scrollTop;
-    here = following(stream) ? null : measure(stream);
+    // The end of a stretch of history can stop short of the place: the view is taller until the button to the latest is back under it.
+    here = back ?? (following(stream) ? null : measure(stream));
   };
 
   const isCovered = (row: HTMLElement, stream: HTMLElement, top: number) => {

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { openD1 } from '../../scripts/bench-personal-sync/d1.mjs';
-import { aiGateway, internalQuote, internalRun } from '../src/ai-gateway/router.mjs';
+import { aiGateway, internalQuote } from '../src/ai-gateway/router.mjs';
 import { AIBillingGuard } from '../src/ai-gateway/guard-do.mjs';
 import {
   allowedOutputForBalance,
@@ -443,6 +444,7 @@ function fixture(t, { guards = true } = {}) {
     settleError: null,
     periodExpired: false,
     now: null,
+    limited: [],
   };
   const auth = makeAuth(state);
   const billing = makeBilling(state);
@@ -486,6 +488,15 @@ function fixture(t, { guards = true } = {}) {
     DEEPSEEK_API_KEY: 'sk-test',
     AuthInternal: { fetch: auth.handle },
     BillingInternal: { fetch: billing.handle },
+    APPLICATION_ID: 'molis-work',
+    SYNC_RATE_LIMIT: { async limit({ key }) { state.limited.push(key); return { success: !state.limitedKeys?.(key) }; } },
+  };
+  // Stands in for `ai_access` of the Worker (server/src/sync/realtime.rs).
+  const teamAccess = { requests: [], answer: null };
+  const admit = async (request) => {
+    teamAccess.requests.push(request);
+    if (teamAccess.answer) return teamAccess.answer();
+    return Response.json({ userId: 'alice', teamId: request.headers.get('X-Molis-Team-Id'), proof: {} });
   };
   const guardObjects = new Map();
   const guardBinding = {
@@ -529,7 +540,7 @@ function fixture(t, { guards = true } = {}) {
       headers,
       ...(hasBody ? { body: JSON.stringify(opts.body) } : {}),
       ...(opts.signal ? { signal: opts.signal } : {}),
-    }), env, ctx);
+    }), env, ctx, admit);
   };
   const ledgerRows = () => sql.prepare(`SELECT
     request_id, attempt_id, billing_hold_id, upstream_request_id, env, owner_kind, owner_id,
@@ -596,7 +607,7 @@ function fixture(t, { guards = true } = {}) {
   };
   return {
     db, sql, env, ctx, waits, call, auth, billing, deepseek, state, ledgerRows, receiptRows,
-    reset, guardObjects, alarmGuard, alarmAll, guardBinding,
+    reset, guardObjects, alarmGuard, alarmAll, guardBinding, teamAccess,
   };
 }
 
@@ -2089,7 +2100,7 @@ test('15c. user input text stays byte-for-byte identical on normal and light-tas
   }
 });
 
-test('16. internalQuote and internalRun share pricing, light-task cap and metering', async (t) => {
+test('16. internalQuote shares pricing and the light-task cap', async (t) => {
   const f = fixture(t, { guards: false });
   const lightPayload = {
     prompt: 'hello', system: 'sys', maxOutputTokens: 12000,
@@ -2115,23 +2126,6 @@ test('16. internalQuote and internalRun share pricing, light-task cap and meteri
     internalQuote(f.env, { ...lightPayload, taskId: 'bad task!' }, 'ref_bad'),
     { code: 'INVALID_TEAM_AI_INPUT' },
   );
-
-  f.deepseek.handler = async () => Response.json({
-    id: 'ds-team-internal-1',
-    choices: [{ message: { role: 'assistant', content: 'answer' } }],
-    usage: { prompt_tokens: 1000, prompt_cache_hit_tokens: 0, prompt_cache_miss_tokens: 1000, completion_tokens: 100 },
-  });
-  const run = await internalRun(f.env, lightPayload, 'ref_run');
-  assert.equal(f.deepseek.requests.length, 1);
-  assert.equal(f.deepseek.requests[0].body.model, 'deepseek-flash');
-  assert.equal(f.deepseek.requests[0].body.max_tokens, 4096);
-  assert.equal(run.text, 'answer');
-  assert.equal(run.configuredModel, 'molis/deepseek-flash');
-  assert.equal(run.taskId, 'task_team_1');
-  assert.equal(run.promptId, 'assistant.work-title');
-  assert.equal(run.usageSource, 'OFFICIAL');
-  assert.equal(run.attribution, 'USER');
-  assert.deepEqual(run.segments.map((segment) => segment.amount), ['3220000']);
 });
 
 test('17. insufficient balance downgrades output with a re-quote, header and independent idempotency key, enforcing 512/2048 floors', async (t) => {
@@ -2324,10 +2318,9 @@ test('20. crash after credential commit recovers by replaying the identical CAP_
   const body = { model: 'molis/deepseek-flash', messages: [{ role: 'user', content: 'crash recovery' }], stream: false };
   f.state.loseOnce = 'settle';
   const response = await f.call('/v1/ai/local/chat/completions', { requestId: 'req_crash_settle', body });
-  assert.equal(response.status, 503);
-  const errorBody = await response.json();
-  assert.equal(errorBody.error.code, 'BILLING_UNAVAILABLE');
-  assert.equal(errorBody.retryable, false);
+  // The answer is metered and stored as a charge, so it reaches the person; the guard finishes the closing.
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).choices[0].message.content, usageSuccess().choices[0].message.content);
   assert.equal(f.deepseek.requests.length, 1);
   assert.equal(f.ledgerRows().length, 0, 'uncertain settlement does not write a terminal ledger');
   assert.equal(f.receiptRows().length, 1, 'body-free receipt is persisted before settlement');
@@ -2356,8 +2349,8 @@ test('21. crash after receipt commit before settlement, and after hold creation 
   f.deepseek.handler = async () => Response.json(usageSuccess());
   const body = { model: 'molis/deepseek-flash', messages: [{ role: 'user', content: 'credential only' }], stream: false };
   f.state.settleAbortOnce = true;
-  const failed = await f.call('/v1/ai/local/chat/completions', { requestId: 'req_receipt_only', body });
-  assert.equal(failed.status, 503);
+  const answered = await f.call('/v1/ai/local/chat/completions', { requestId: 'req_receipt_only', body });
+  assert.equal(answered.status, 200);
   assert.equal(f.deepseek.requests.length, 1);
   assert.equal(f.receiptRows().length, 1);
   assert.equal(f.ledgerRows().length, 0);
@@ -3146,4 +3139,81 @@ test('billing string contract accepts large decimal strings and rejects numeric 
   assert.equal(f.receiptRows().length, 1);
   assert.equal(f.receiptRows()[0].terminal_status, 'upstream_error');
   assert.equal(numericGuardObject.store.get('guard').phase, 'done');
+});
+
+test('team chat asks the same access check as /v1/team/ai before anything else is called', async (t) => {
+  const f = fixture(t);
+  f.deepseek.handler = async () => Response.json(usageSuccess());
+  const body = { model: 'molis/deepseek-flash', messages: [{ role: 'user', content: 'hi' }], stream: false };
+  const chat = () => f.call('/v1/ai/team/team-1/chat/completions', { body, headers: { 'CF-Connecting-IP': '192.0.2.9' } });
+  for (const [status, error, answered, code] of [
+    [403, 'TEAM_POLICY_DENIED', 403, 'TEAM_POLICY_DENIED'], [403, 'TEAM_AI_SEAT_REQUIRED', 403, 'TEAM_AI_SEAT_REQUIRED'],
+    [401, 'UNAUTHORIZED', 401, 'UNAUTHENTICATED'], [429, 'SYNC_RATE_LIMITED', 429, 'SYNC_RATE_LIMITED'],
+    [503, 'SYNC_READ_ONLY', 503, 'SYNC_READ_ONLY'],
+  ]) {
+    f.teamAccess.answer = () => Response.json({ error }, { status });
+    const refused = await chat();
+    assert.deepEqual([refused.status, (await refused.json()).error.code], [answered, code]);
+  }
+  f.teamAccess.answer = () => Response.json({ userId: 'someone-else', teamId: 'team-1' });
+  assert.equal((await chat()).status, 403);
+  assert.equal(f.deepseek.requests.length, 0);
+  assert.equal(f.billing.calls.length, 0);
+  f.teamAccess.answer = null;
+  assert.equal((await chat()).status, 200);
+  const asked = f.teamAccess.requests.at(-1);
+  assert.equal(new URL(asked.url).pathname, '/internal/team/ai/access');
+  assert.deepEqual([asked.method, asked.headers.get('X-Molis-Team-Id'), asked.headers.get('Authorization'), asked.headers.get('CF-Connecting-IP')],
+    ['POST', 'team-1', 'Bearer alice-token', '192.0.2.9']);
+  assert.deepEqual(f.state.limited, [], 'the access check limits a team call itself');
+});
+
+test('personal calls are limited by address, then by account, and a missing limiter refuses', async (t) => {
+  const f = fixture(t);
+  const body = { model: 'molis/deepseek-flash', messages: [{ role: 'user', content: 'hi' }], stream: false };
+  f.state.limitedKeys = (key) => key.startsWith('ip:');
+  const byAddress = await f.call('/v1/ai/local/chat/completions', { body });
+  assert.deepEqual([byAddress.status, (await byAddress.json()).retryable], [429, true]);
+  assert.equal(f.auth.calls.length, 0, 'refused before the account service is asked');
+  f.state.limitedKeys = (key) => key.startsWith('account:');
+  for (const path of ['/v1/ai/personal/chat/completions', '/v1/ai/models', '/v1/ai/status?spaceKind=local']) {
+    assert.equal((await f.call(path, path.endsWith('completions') ? { body } : {})).status, 429, path);
+  }
+  // The bucket is the account's own space, as `space_id` in server/src/auth.rs names it.
+  const space = createHash('sha256').update(JSON.stringify(['https://auth.test.molis.ai', 'molis-work', 'alice'])).digest('hex');
+  assert.equal(f.state.limited.at(-1), 'account:space_' + space);
+  delete f.env.SYNC_RATE_LIMIT;
+  assert.equal((await f.call('/v1/ai/models')).status, 503);
+  assert.equal(f.deepseek.requests.length, 0);
+});
+
+test('a chat body past the buffer is refused before it is read whole', async (t) => {
+  const f = fixture(t);
+  let sent = 0;
+  const chunk = new Uint8Array(1024 * 1024).fill(32);
+  const stream = new ReadableStream({ pull(controller) { sent++; controller.enqueue(chunk); if (sent >= 64) controller.close(); } });
+  const response = await aiGateway(new Request('https://work.test/v1/ai/local/chat/completions', {
+    method: 'POST', headers: { Authorization: 'Bearer alice-token' }, body: stream, duplex: 'half',
+  }), f.env, f.ctx);
+  assert.equal(response.status, 413);
+  assert.equal((await response.json()).error.code, 'INPUT_LIMIT_EXCEEDED');
+  assert.ok(sent < 24, `${sent} MiB were read`);
+});
+
+test('a finished stream keeps its answer clean when the closing is not confirmed', async (t) => {
+  const f = fixture(t);
+  f.deepseek.handler = async () => new Response(
+    'data: {"id":"s","choices":[{"delta":{"content":"done"}}]}\n\ndata: {"id":"s","choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"prompt_cache_hit_tokens":0,"prompt_cache_miss_tokens":10,"completion_tokens":2}}\n\ndata: [DONE]\n\n',
+    { headers: { 'Content-Type': 'text/event-stream' } });
+  f.state.loseOnce = 'settle';
+  const response = await f.call('/v1/ai/local/chat/completions', {
+    requestId: 'req_stream_settle', body: { model: 'molis/deepseek-flash', messages: [{ role: 'user', content: 'x' }], stream: true },
+  });
+  const text = await response.text();
+  await flushWaits(f);
+  assert.match(text, /done/);
+  assert.doesNotMatch(text, /event: error/);
+  assert.equal(f.ledgerRows().length, 0);
+  await f.alarmGuard(guardObjectName({ ownerKind: 'USER', ownerId: 'alice', actorUserId: 'alice', requestId: 'req_stream_settle' }));
+  assert.equal(f.ledgerRows()[0].status, 'succeeded');
 });

@@ -1,5 +1,5 @@
 import { writeFeedAttachments } from "./attachments.js";
-import { randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type {
   FeedItemRecord,
@@ -10,10 +10,18 @@ import { feedSourceUiKind } from "../helpers.js";
 import { mapFeedItem, mapFeedMaterial, type FeedAttentionPort, type Row } from "./items-model.js";
 import type { FeedRecords } from "./items-records.js";
 
+const sameMaterial = (kept: FeedMaterialRecord, read: FeedMaterialRecord): boolean => {
+  const said = ({ imported_at: _imported, updated_at: _updated, captured_at: _captured, content_ref, content_available, ...rest }: FeedMaterialRecord) => rest;
+  // An original that was kept stays when this reading brought none; a new one is a change.
+  return isDeepStrictEqual(said(kept), said(read)) && (!read.content_available || kept.content_available && kept.content_ref === read.content_ref);
+};
+
 export function upsertFeedMaterial(records: FeedRecords, material: FeedMaterialRecord): FeedMaterialRecord {
   records.get(material.project_id, material.item_id);
   const readMaterial = () => records.db.get<Row>("SELECT * FROM feed_materials WHERE material_id = ?", material.material_id);
-  const previous = records.db.changed && readMaterial();
+  const previous = readMaterial();
+  // Read again and found as it was: when it was read is no change of it, and writing that would send it to every other device again.
+  if (previous && sameMaterial(mapFeedMaterial(previous, material.project_id), material)) return mapFeedMaterial(previous, material.project_id);
   records.db.run(`
     INSERT INTO feed_materials (
       material_id, item_id, canonical_url, title, source_name,
@@ -90,7 +98,8 @@ export function ingestFeedItem(records: FeedRecords, attentionPort: FeedAttentio
     }
 
     const at = records.now().toISOString();
-    const itemId = `feeditem-${randomUUID()}`;
+    // The same message has the same id on every device that pulls it, as its signal does, so the two copies are one record.
+    const itemId = `feeditem-${createHash("sha256").update(`${input.project_id}\u0000${input.source_id}\u0000${input.external_id}`).digest("hex").slice(0, 32)}`;
     db.run(`
       INSERT INTO feed_items (
         item_id, source_id, signal_id, signal_revision,

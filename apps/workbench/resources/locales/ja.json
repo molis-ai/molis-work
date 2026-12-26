@@ -13887,7 +13887,6 @@
     "workbench.team-ai.prompt": "質問を入力",
     "workbench.team-ai.invoke": "送信",
     "workbench.team-ai.running": "生成中…",
-    "workbench.team-ai.error.text-only": "現在、チームのモデルに送れるのはテキストだけです。文章で質問してください。",
     "workbench.spaces.read-only": "同期は読み取り専用です。",
     "workbench.spaces.auth-console": "メンバー・招待・役割 ↗",
     "workbench.spaces.billing-console": "シート・更新・クレジット履歴 ↗",

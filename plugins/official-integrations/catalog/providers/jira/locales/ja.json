@@ -10,7 +10,7 @@
     "jira.task.create": "Jira · タスクを作成",
     "jira.task.create.help": "プロジェクト ID、課題タイプ ID、要約を指定して Jira タスクを作成します。",
     "jira.connection.auth-help": "Atlassian API token を サイト|メールアドレス|token の形式で入力してください。Cloud サイトに https:// は付けないでください。",
-    "jira.connection.inbound": "Feed で Issue とプロジェクトを取得",
+    "jira.connection.inbound": "Feed で自分が担当する Issue を取得",
     "jira.connection.summary": "Issue とプロジェクト。",
     "jira.connection.token-label": "Jira サイト・メールアドレス・API token",
     "jira.credential.site-domain": "サイトドメイン",
@@ -33,6 +33,6 @@
     "jira.task.comment.help": "キーまたは ID で指定した Jira 課題にコメントを投稿します。",
     "jira.does.things": "タスク",
     "jira.does.writes": "作成・変更・ステータス移動・コメント",
-    "jira.does.watches": "タスクの更新"
+    "jira.does.watches": "担当する Issue の更新"
   }
 }

@@ -10,7 +10,7 @@
     "zoom.meeting.create": "Zoom ミーティングを予約",
     "zoom.meeting.create.description": "UTC の開始日時と所要時間（分）を指定して Zoom ミーティングを予約します。",
     "zoom.connection.auth-help": "Zoom の OAuth ユーザーアクセストークンを入力してください。アカウント確認には /v2/users/me を使います。Server-to-Server トークンは /users/me にアクセスできず接続確認に失敗するため、ユーザーコンテキストのトークンを使ってください。",
-    "zoom.connection.inbound": "Feed でミーティングと録画を取得",
+    "zoom.connection.inbound": "Feed で予定されたミーティングを取得",
     "zoom.connection.summary": "ミーティングと録画。",
     "zoom.connection.token-label": "Zoom アクセストークン",
     "zoom.guide.mcp-link": "Zoom 公式 MCP を見る",
@@ -23,6 +23,6 @@
     "zoom.permission.secret.reason": "安全に保存された Zoom の接続資格情報を使用します",
     "zoom.does.things": "会議と録画",
     "zoom.does.writes": "会議の作成",
-    "zoom.does.watches": "会議と録画"
+    "zoom.does.watches": "予定された会議"
   }
 }

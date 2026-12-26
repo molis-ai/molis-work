@@ -63,6 +63,8 @@ export interface CloudThread {
 export interface Snapshot {
   room: CloudRoom;
   threads: CloudThread[];
+  /** Where the older topics start; null when these are all. */
+  nextThread: string | null;
   messages: CloudMessage[];
   reads: { target: string; sequence: number }[];
 }
@@ -150,16 +152,17 @@ export class CloudImCache {
     if (cursor !== undefined)
       this.db.prepare("UPDATE cloud_im_links SET cursor=MAX(cursor,?) WHERE room=? AND revoked=0").run(cursor, room);
   }
+  /** What waits, and what the server could not take as written (400). One the team's policy refused (403) was decided there and stays there. */
   private preserveRecoverable(where: string, param: string): void {
     this.db.prepare(`INSERT INTO cloud_im_recovery(tenant,project,remote,room,client,own_body)
       SELECT l.tenant,l.project,l.remote,l.room,q.client,q.own_body FROM cloud_im_links l
       JOIN cloud_im_outbox q ON q.room=l.room
-      WHERE ${where} AND q.held=0 AND q.own_body<>'' AND q.operation IN ('messages','threads')
+      WHERE ${where} AND q.held IN (0,400) AND q.own_body<>'' AND q.operation IN ('messages','threads')
         AND json_extract(q.payload,'$.clientId')=q.client AND json_extract(q.payload,'$.body')=q.own_body
       ON CONFLICT(tenant,room,client) DO NOTHING`).run(param);
   }
   revoke(room: string) {
-    // Save verified own pending drafts before clearing payload so a subsequent isolateTenant() never loses them (Decision 91 / D6).
+    // Save verified own drafts before clearing payload so a subsequent isolateTenant() never loses them (Decision 91 / D6).
     this.preserveRecoverable("l.room=?", room);
     this.db.prepare("DELETE FROM cloud_im_messages WHERE room=?").run(room);
     this.db.prepare("DELETE FROM cloud_im_threads WHERE room=?").run(room);
@@ -167,7 +170,7 @@ export class CloudImCache {
     this.db.prepare("UPDATE cloud_im_outbox SET held=1,payload='{}' WHERE room=?").run(room);
     this.db.prepare("UPDATE cloud_im_links SET title='',cursor=0,revoked=1 WHERE room=?").run(room);
   }
-  /** Called inside withImCache's transaction. Only pending text explicitly supplied by this account can leave the room. */
+  /** Called inside withImCache's transaction. Only unsent text explicitly supplied by this account can leave the room. */
   isolateTenant(tenant: string): void {
     this.preserveRecoverable("l.tenant=?", tenant);
     const rooms = this.db.prepare("SELECT DISTINCT room FROM cloud_im_links WHERE tenant=?").all(tenant);
@@ -423,11 +426,17 @@ export class CloudImClient {
       }, undefined, undefined, false, tenant))!.projectId;
     const room = (await this.request<CloudRoom>("/v1/im/rooms/ensure", { tenantId: tenant, projectId: shared }, undefined, undefined, false, tenant))!;
     const snapshot = (await this.request<Snapshot>("/v1/im/rooms/" + room.id + "/bootstrap", undefined, undefined, undefined, false, tenant))!;
+    const threads = [...snapshot.threads];
+    for (let next = snapshot.nextThread; next;) {
+      const page = (await this.request<Pick<Snapshot, "threads" | "nextThread">>("/v1/im/rooms/" + room.id + "/threads?" + new URLSearchParams({ before: next }), undefined, undefined, undefined, false, tenant))!;
+      threads.push(...page.threads);
+      next = page.nextThread;
+    }
     if (epoch !== this.tenantEpochs.get(tenant) || room.tenantId !== tenant || room.projectId !== shared || snapshot.room.id !== room.id)
       throw cloudImFailure(403);
     this.cache(c => {
       c.bind(project, room);
-      c.save(room.id, snapshot.messages, snapshot.threads, snapshot.room.lastSequence);
+      c.save(room.id, snapshot.messages, threads, snapshot.room.lastSequence);
       for (const row of snapshot.reads) c.read(room.id, row.target, row.sequence);
     });
     this.notifyChanged();

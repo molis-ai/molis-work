@@ -119,3 +119,20 @@ pub(super) fn prepare_insert(
     ])?;
     Ok(statement)
 }
+
+/// While a project is in the trash `change_page.sql` leaves its guidance out, and a device that
+/// reads on past it never comes back. Bringing the project back (`m.base` is its deletion) puts the
+/// guidance into the stream once more. Any other catalog write matches nothing here.
+pub(super) fn prepare_restored_guidance(
+    db: &D1Database,
+    space: &str,
+    m: &Mutation<'_>,
+) -> ApiResult<worker::D1PreparedStatement> {
+    Ok(db.prepare(include_str!("restored_guidance.sql")).bind(&[
+        space.into(),
+        super::team_assets::GUIDANCE.into(),
+        super::team_assets::CATALOG.into(),
+        m.key.into(),
+        JsValue::from_f64(m.base as f64),
+    ])?)
+}

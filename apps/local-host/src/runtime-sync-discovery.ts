@@ -101,6 +101,8 @@ export function scopeRuntimeReplica(source: SyncReplicaAdapter, scope: RuntimeSy
     receive: (event, options) => change(() => source.receive({ ...event, key: localKey(event.key), value: readRuntimeSyncValue(scope, event.value) }, options)),
     cursor: () => source.cursor(), counts: () => source.counts(), conflicts: () => source.conflicts().map(row => ({ ...row, key: wrapKey(row.key) })),
     resolve: (key, choice, revision, state) => change(() => source.resolve(localKey(key), choice, revision, state)),
+    ...(source.uploadMark ? { uploadMark: (key: string) => source.uploadMark!(localKey(key)) } : {}),
+    ...(source.renewUpload ? { renewUpload: (key: string, mark: number) => source.renewUpload!(localKey(key), mark) } : {}),
     ...(source.retryWaiting ? { retryWaiting() {
       const waiting = waitingCount();
       source.retryWaiting!();

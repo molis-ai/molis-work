@@ -196,6 +196,7 @@ test("IM-08 going back lands on the very line from anywhere in history, and read
   await page.click(back);
   await isBack("back from a hit three pages away");
 
+  const wholly = `(() => { const box = document.querySelector('${side}').getBoundingClientRect(), row = document.querySelector('${side} > [data-message="${asking}"]').getBoundingClientRect(); return row.top >= box.top - 1 && row.bottom <= box.bottom + 1; })()`;
   // From a hit on to what it quotes, and all the way back, each time to where the person was.
   await look("about that early", asking);
   await page.wait(`${highlighted(side)} === '${asking}'`);
@@ -205,10 +206,34 @@ test("IM-08 going back lands on the very line from anywhere in history, and read
   await page.wait(`document.querySelector('${side} > [data-message="${asking}"]') && document.activeElement?.dataset.discussionAct === 'open-quote'`);
   await pause(page, 200);
   await unbroken(page, all, "nothing is missing around the message come back to");
-  assert.ok(await page.evaluate(`(() => { const box = document.querySelector('${side}').getBoundingClientRect(), row = document.querySelector('${side} > [data-message="${asking}"]').getBoundingClientRect(); return row.top >= box.top - 1 && row.bottom <= box.bottom + 1; })()`));
+  assert.ok(await page.evaluate(wholly), "all of the message come back to is in view");
   await page.click(back);
   await page.click(back);
   await isBack("back past the quote and the hit");
+
+  // The same before the page below has joined: the message is the last one there then, and all of it is in view again.
+  await page.evaluate(`globalThis.pagesRead = new Set(); globalThis.held = []; globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+    if (path.includes('/messages?')) {
+      if (pagesRead.has(path)) await new Promise(resolve => held.push(resolve));
+      pagesRead.add(path);
+    }
+    return imRequest(path, options);
+  }, imRequest)`);
+  await look("about that early", asking);
+  await page.wait(`${highlighted(side)} === '${asking}' && held.length > 0`);
+  assert.equal(await page.evaluate(`[...document.querySelectorAll('${side} > [data-message]')].at(-1).dataset.message`), asking, "nothing has joined below it");
+  assert.ok(await page.evaluate(wholly), "all of it is in view as it is found");
+  await page.evaluate(`pagesRead.clear(); document.querySelector('${side} > [data-message="${asking}"] [data-discussion-act=open-quote]').click()`);
+  await page.wait(`${highlighted(side)} === '${early[19]}'`);
+  await page.evaluate("pagesRead.clear()");
+  await page.click(back);
+  await page.wait(`document.querySelector('${side} > [data-message="${asking}"]') && document.activeElement?.dataset.discussionAct === 'open-quote'`);
+  await pause(page, 200);
+  assert.ok(await page.evaluate(wholly), "all of it is in view again");
+  await page.evaluate("globalThis.molisWorkRequest = imRequest; for (const go of held) go()");
+  await page.click(back);
+  await page.click(back);
+  await isBack("back past the quote and the hit at the end of its page");
 
   // Gone to another hit and back again before it was read.
   await look("line 60", early[59]!);

@@ -73,14 +73,14 @@ const changedNote = (after: string) => globalThis.t.text(after === "passed" ? "w
 function scopesOf(state: State): readonly { readonly scope: EvaluationRoundScope; readonly label: string; readonly note?: string }[] {
   const readText = globalThis.t.text;
   const latest = state.latest, failed = latest?.questions.filter(question => question.verdict === "failed").length ?? 0;
-  const total = (set?: EvaluationSetId) => latest ? latest.questions.filter(question => !set || question.set_id === set).length : 0;
+  // Only a retry refers to the previous round. The live bank may have changed since then.
   return [
-    { scope: { kind: "all" }, label: latest ? readText("workbench.settings-evaluation.scope-all-count", { count: number(total()) }) : readText("workbench.settings-evaluation.scope-all") },
+    { scope: { kind: "all" }, label: readText("workbench.settings-evaluation.scope-all") },
     ...(latest && failed ? [{ scope: { kind: "failed", round_id: latest.round.round_id } as const, label: readText("workbench.settings-evaluation.scope-failed", { count: number(failed) }), note: readText("workbench.settings-evaluation.scope-failed-note") }] : []),
     ...(state.own.length ? [{ scope: { kind: "own" } as const, label: readText("workbench.settings-evaluation.scope-own"), note: readText("workbench.settings-evaluation.scope-own-note") }] : []),
     ...SETS.map(set_id => ({
       scope: { kind: "set", set_id } as const,
-      label: total(set_id) ? readText("workbench.settings-evaluation.scope-set-count", { set: readText(SET_NAMES[set_id].name), count: number(total(set_id)) }) : readText("workbench.settings-evaluation.scope-set", { set: readText(SET_NAMES[set_id].name) }),
+      label: readText("workbench.settings-evaluation.scope-set", { set: readText(SET_NAMES[set_id].name) }),
     })),
   ];
 }

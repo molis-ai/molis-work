@@ -11,7 +11,18 @@ import { relationWord } from "../relation-words.js";
 type VersionReference = ArtifactReference;
 interface RecordedDeliverable { readonly version: number | null; readonly reference: VersionReference; readonly title: string | null; readonly proposed?: boolean; readonly reason?: string }
 interface LibraryVersion { readonly reference: VersionReference; readonly title: string; readonly version?: number | null; readonly type_title?: string }
+/** A version or a material the person ticked or unticked in the closure form and has not handed in. */
+export interface Tick { readonly name: string; readonly value: string; readonly checked: boolean; readonly proposed: boolean }
 interface PinCandidate { readonly subject: unknown; readonly title: string }
+
+/** The ticks a closure form holds: what the person changed in its list, or, before the list was read, what their draft puts back in it. */
+export function editedTicks(form: ParentNode): Tick[] {
+  const box = form.querySelector<HTMLElement>("[data-closure-deliverables]");
+  if (box?.dataset.ticks) return JSON.parse(box.dataset.ticks) as Tick[];
+  return [...box?.querySelectorAll<HTMLInputElement>('input[name="deliverable"], input[name="deliverable-pin"]') ?? []]
+    .filter((input) => !input.disabled && input.checked !== (input.dataset.was === "true"))
+    .map((input) => ({ name: input.name, value: input.value, checked: input.checked, proposed: input.dataset.proposed !== undefined }));
+}
 
 /**
  * The closure form's deliverables (specs/artifact-positioning A5): versions in the 成果库, recorded before closing, and the
@@ -59,14 +70,14 @@ export function eventDeliverables(host: { readonly route: Route; readonly goalId
       const listed = new Set(recorded.map(item => key(item.reference)));
       const was = new Set(recorded.filter(item => !item.proposed).map(item => key(item.reference)));
       const chosen = new Set(was), pins = new Set<string>();
-      for (const input of list.querySelectorAll<HTMLInputElement>('input[name="deliverable"], input[name="deliverable-pin"]')) {
-        if (input.checked === (input.dataset.was === "true")) continue;
-        if (input.name === "deliverable-pin") { pins.add(input.value); continue; }
-        const version = key(JSON.parse(input.value) as VersionReference);
-        if (!input.checked) chosen.delete(version);
+      for (const tick of editedTicks(form)) {
+        if (tick.name === "deliverable-pin") { pins.add(tick.value); continue; }
+        const version = key(JSON.parse(tick.value) as VersionReference);
+        if (!tick.checked) chosen.delete(version);
         // A proposal that is gone was turned down: its tick goes with it.
-        else if (input.dataset.proposed === undefined || listed.has(version)) chosen.add(version);
+        else if (!tick.proposed || listed.has(version)) chosen.add(version);
       }
+      delete box.dataset.ticks;
       const named = (item: RecordedDeliverable) => item.title ?? globalThis.t.text("goals.inputs.version-can-t-be-found");
       // Proposals from the assistant, Coding or a workflow stay unticked: ticking one is the person's confirmation.
       const rows: LibraryVersion[] = [...recorded.filter(item => item.proposed).map(item => ({ reference: item.reference, version: item.version, title: named(item), type_title: item.reason ? globalThis.t.text("goals.event-document-deliverables.proposed-reason", { reason: item.reason }) : globalThis.t.text("goals.event-document-deliverables.proposed-assistant") })),
@@ -152,6 +163,12 @@ export function eventDeliverables(host: { readonly route: Route; readonly goalId
 
 type Host = Pick<UiPluginClientHost<HTMLElement>, "invokeAction" | "subjectKinds" | "surfaceFor" | "pluginTitle" | "view">;
 type Candidate = { kind: string; id: string; label: string };
+/** An object a concern cites, named as it was when the person picked it. */
+export type Cited = Candidate;
+const CITED = "[data-cited-selection]";
+/** The objects a concern form cites. */
+export const citedIn = (form: ParentNode): Cited[] => [...form.querySelectorAll<HTMLElement>(CITED)]
+  .map((row) => ({ kind: row.dataset.kind!, id: row.dataset.id!, label: row.firstElementChild?.textContent ?? "" }));
 
 /** References remain owner objects: the form keeps kind/id; the owner's presentation supplies the visible name. */
 export function mountConcernReferences(pane: HTMLElement, host: Host, signal: AbortSignal) {
@@ -178,6 +195,15 @@ export function mountConcernReferences(pane: HTMLElement, host: Host, signal: Ab
       picker.querySelector<HTMLButtonElement>("[data-reference-search]")!.disabled = !select.options.length;
     }
   }
+  function cite(picker: ParentNode, candidate: Candidate) {
+    const row = document.createElement("div"); row.className = "mw-item"; row.dataset.citedSelection = "";
+    row.dataset.kind = candidate.kind; row.dataset.id = candidate.id;
+    const label = document.createElement("span"); label.textContent = candidate.label;
+    const remove = document.createElement("button"); remove.type = "button"; remove.className = "mw-btn mw-btn--secondary mw-btn--sm";
+    remove.textContent = globalThis.t.text("goals.references.remove");
+    remove.addEventListener("click", () => { const from = row.closest<HTMLElement>("[data-concern-references]"); row.remove(); if (from) drawResults(from); }, { signal });
+    row.append(label, remove); picker.querySelector("[data-reference-selected]")?.append(row);
+  }
   function drawResults(picker: HTMLElement) {
     const candidates = latestCandidates.get(picker) ?? [];
     const results = picker.querySelector<HTMLElement>("[data-reference-results]")!;
@@ -188,13 +214,8 @@ export function mountConcernReferences(pane: HTMLElement, host: Host, signal: Ab
       const button = document.createElement("button"); button.type = "button"; button.className = "mw-btn mw-btn--secondary";
       button.textContent = candidate.label;
       button.addEventListener("click", () => {
-        const status = picker.querySelector<HTMLElement>("[data-reference-status]")!;
-        const row = document.createElement("div"); row.className = "mw-item"; row.dataset.citedSelection = "";
-        row.dataset.kind = candidate.kind; row.dataset.id = candidate.id;
-        const label = document.createElement("span"); label.textContent = candidate.label;
-        const remove = document.createElement("button"); remove.type = "button"; remove.className = "mw-btn mw-btn--secondary mw-btn--sm";
-        remove.textContent = globalThis.t.text("goals.references.remove"); remove.addEventListener("click", () => { row.remove(); drawResults(picker); }, { signal });
-        row.append(label, remove); selected.append(row); status.textContent = "";
+        cite(picker, candidate);
+        picker.querySelector<HTMLElement>("[data-reference-status]")!.textContent = "";
         drawResults(picker);
       }, { signal });
       results.append(button);
@@ -243,7 +264,7 @@ export function mountConcernReferences(pane: HTMLElement, host: Host, signal: Ab
     picker.querySelector("[data-reference-results]")!.replaceChildren();
     picker.querySelector("[data-reference-status]")!.textContent = "";
   }, { signal });
-  return { refresh, dispose() { for (const slot of slots.values()) slot.dispose(); slots.clear(); } };
+  return { refresh, cite, dispose() { for (const slot of slots.values()) slot.dispose(); slots.clear(); } };
 }
 
 /** One record of the timeline, as `/event-timeline` lists it. */
@@ -416,7 +437,7 @@ const concernPayload = (form: HTMLFormElement, text: (name: string) => string) =
   const action = text("action") || "open";
   const payload: Record<string, unknown> = { action, concern_id: text("concern_id") || undefined, title: text("title") || undefined, statement: text("statement") || undefined, reason: text("reason") || undefined, cited_decision_id: text("cited_decision_id") || undefined, blocks_closure: q<HTMLInputElement>(form, '[name="blocks_closure"]')?.checked === true };
   if (action === "open") {
-    payload.cited_subjects = [...form.querySelectorAll<HTMLElement>("[data-cited-selection]")].map(node => ({ kind: node.dataset.kind, id: node.dataset.id }));
+    payload.cited_subjects = [...form.querySelectorAll<HTMLElement>(CITED)].map(node => ({ kind: node.dataset.kind, id: node.dataset.id }));
     payload.scope = {
       requirement_ids: checkedValues(form, "requirement_ids"),
       event_ids: text("event_ids") ? words(text("event_ids")) : [],

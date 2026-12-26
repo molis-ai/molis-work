@@ -604,6 +604,22 @@ test("two candidates about the same existing todo become one: the one that says 
   assert.equal(batch.candidates.length, 2);
 });
 
+test("relative dates use the quoted message, and identical quotes on different days need confirmation", async t => {
+  t.after(inChinese());
+  const excerpt = "明天交报价", second = "[2026-09-29 09:40] 小李：明天交报价。";
+  const f = fixture(t, () => JSON.stringify({ reference_only: [], candidates: [{ ref: "price", kind: "commitment", title: "交报价",
+    owner: { who: "小李", stated: true }, due: { phrase: "明天", when: { kind: "days", offset: 1 }, date: "2026-10-01" },
+    evidence: [{ material: 1, excerpt }] }] }));
+  const extract = async (text: string) => (await f.me.invoke(organize.extract, { materials: [{ title: "群聊", text, received_at: null }] })).batch.candidates[0]!;
+  for (const text of [second, "[2026-09-27 11:20] 小王：明天发周报。\n" + second, second + "\n[2026-09-30 11:20] 小王：明天发周报。"]) {
+    const row = await extract(text);
+    assert.deepEqual([row.evidence[0]!.excerpt, row.due_date, row.uncertain], [excerpt, "2026-09-30", []]);
+  }
+  const repeated = await extract("[2026-09-27 09:40] 小李：明天交报价。\n" + second);
+  assert.deepEqual([repeated.evidence[0]!.excerpt, repeated.due_date, repeated.due_time], [excerpt, null, null]);
+  assert.ok(repeated.uncertain.length > 0);
+});
+
 test("the time a phrase was written comes from the material itself: the chat line's stamp, the mail header, the date at the top", async () => {
   const { phraseWrittenAt } = await import("@molis-ai/molis-work-plugin-todo");
   const received_at = "2026-10-05T10:00:00+08:00";

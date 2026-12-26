@@ -66,17 +66,28 @@ export function readDueWhen(phrase: string, when: TodoDateExpression, writtenAt:
 }
 
 
-/**
- * Use the material's timestamp when known. For undated imports, consult the chat line or mail header.
- */
-export function phraseWrittenAt(material: Pick<TodoOrganizeMaterial, "text" | "received_at">, phrase: string): string | null {
-  if (material.received_at) return material.received_at;
-  const at = material.text.indexOf(phrase);
-  if (at >= 0) {
-    const before = writtenStamps(material.text.slice(0, at)).at(-1);
-    if (before) return before.at;
+/** Count from the message containing the verified quote. Identical quotes may belong to different days. */
+function writtenTimes(material: Pick<TodoOrganizeMaterial, "text" | "received_at">, phrase: string, quotes: readonly string[]): (string | null)[] {
+  if (material.received_at) return [material.received_at];
+  const { text } = material, stamps = writtenStamps(text);
+  if (!stamps.length || !phrase) return [null];
+  const times = new Set<string | null>();
+  for (const quote of quotes.length ? new Set(quotes) : [phrase]) {
+    // The phrase can occur more than once even inside one multi-line quote.
+    let next = 0;
+    for (let start = text.indexOf(quote); start >= 0; start = text.indexOf(quote, start + quote.length)) {
+      for (let offset = quote.indexOf(phrase); offset >= 0; offset = quote.indexOf(phrase, offset + phrase.length)) {
+        while (next < stamps.length && stamps[next]!.index < start + offset) next++;
+        times.add(stamps[next - 1]?.at ?? null);
+      }
+    }
   }
-  return writtenStamps(material.text.slice(0, 400))[0]?.at ?? null;
+  return [...times];
+}
+
+export function phraseWrittenAt(material: Pick<TodoOrganizeMaterial, "text" | "received_at">, phrase: string): string | null {
+  const times = writtenTimes(material, phrase, []);
+  return times.length === 1 ? times[0]! : null;
 }
 
 /** One model call's share of a material: the whole material, or one piece of a long one. */
@@ -200,8 +211,8 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
     const due = value.due ?? {};
     const phrase = due.phrase?.trim() || null;
     const when = todoDateExpression(due.when ? { ...due.when, ambiguity: due.ambiguity } : null);
-    const sources = phrase ? [...new Set(evidence.map(entry => materials[entry.material - 1]!))]
-      .filter(material => material.text.includes(phrase)) : [];
+    const sources = phrase ? [...new Set(evidence.map(entry => entry.material))]
+      .filter(number => materials[number - 1]!.text.includes(phrase)) : [];
     let dueDate = isTodoDate(due.date) ? due.date : null;
     let dueTime = isTodoTime(due.time) ? due.time : null;
     // A date the material states and the model did give, in a form no day can be read from: the person is told, whatever becomes of the rest.
@@ -210,11 +221,14 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
     if (phrase && sources.length) {
       // The model's reading of the phrase decides the date, counted against the material it came from; the model's own arithmetic does not.
       // Every evidence material that uses the phrase reads it against its own time; if they disagree, it is ambiguous.
-      const readings = when ? sources.map(material => readDueWhen(phrase, when, phraseWrittenAt(material, phrase), today)).filter(Boolean) as NonNullable<ReturnType<typeof readDueWhen>>[] : [];
+      const readings = when ? sources.flatMap(number => {
+        const quotes = cited.filter(entry => entry.found && entry.material === number && entry.excerpt.includes(phrase)).map(entry => entry.excerpt);
+        return writtenTimes(materials[number - 1]!, phrase, quotes).map(time => readDueWhen(phrase, when, time, today));
+      }).filter(reading => reading !== null) : [];
       const dates = [...new Set(readings.map(entry => entry.date))];
       const reading = dates.length > 1
         ? { ...readings.at(-1)!, ambiguous: todoNote("todo.organize.dates-differ", { phrase, dates: listArg(dates) }) }
-        : readings[0] ?? null;
+        : readings.find(entry => entry.ambiguous) ?? readings[0] ?? null;
       if (reading?.ambiguous) {
         suggested = reading.date;
         dueDate = null;

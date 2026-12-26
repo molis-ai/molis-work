@@ -360,7 +360,8 @@ async function handleReceiveRoutes(request: IncomingMessage, response: ServerRes
       // The one list of where content can go. Shelf is not in it: it is the platform's own, keeps a copy and is there whatever plugins the space has.
       const places = async () => {
         const [views, projectReaders] = await Promise.all([bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS).discover(), projectActionLocaleReaders(host, project)]);
-        return convertTargets(views, resolveActionLibraryWords(views, { host, projectReaders }));
+        // Making something and putting this on it is not here: what others wrote to this event would become what that thing says of itself.
+        return convertTargets(views, resolveActionLibraryWords(views, { host, projectReaders })).filter(({ kind }) => kind !== "attach");
       };
       if (pathname.endsWith("/targets")) {
         const targets = (await places().catch(() => [])).map(({ kind, id, title, icon }) => ({ place: `${kind}:${id}`, title, icon: icon ?? "plus" }));

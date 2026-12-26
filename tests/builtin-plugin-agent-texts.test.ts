@@ -14,7 +14,7 @@ import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { BUILTIN_DEFINITIONS, SHIPPED_PARTS } from "./fixtures/builtin-definitions.js";
 
 /**
- * A Manifest names its prompts and methods; the plugin's definition ships their bodies beside it (`prompt_bodies`, `agent_skills`,
+ * A Manifest names its prompts and methods; the plugin's definition ships their bodies beside it (`prompt_bodies`, `methods`,
  * PG-051). A declared prompt without a body starts an Agent with an empty role, and nothing fails until someone reads the transcript.
  * The other way round is as quiet: a prompt file no Manifest declares is never registered, so it never reaches the person's settings.
  */

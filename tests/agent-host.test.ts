@@ -8,7 +8,8 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type {
   AgentMcpLibrary,
@@ -795,7 +796,8 @@ test("review replay preserves consumed approval and refuses changed content unde
   assert.equal(queue.get(request.review_id)?.project_id, request.project_id);
 });
 
-test("chosen Skills freeze as the catalog has them, whatever the request says of them, and reject missing, duplicate or ignored selections", async () => {
+test("chosen Skills freeze as the catalog has them, whatever the request says of them, and reject missing, duplicate or ignored selections", async t => {
+  t.after(installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en")] }));
   const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService({ cautious: [BOARD] }) });
   const chosen = { source: { kind: "plugin" as const, plugin_id: PLUGIN }, install_id: "install-1", skill_id: "read-method" }, kept = { body: "Use actual source evidence." };
   const skillCatalog = { named: [], consumer: "agent", list: async (_consumer: string, refs: (typeof chosen)[]) => refs.map(ref => ({ ref, tools: ["read-file"], resources: [] })),
@@ -813,7 +815,7 @@ test("chosen Skills freeze as the catalog has them, whatever the request says of
   assert.deepEqual(run.frozen.skills[0], { ref: chosen, name: "Read", tools: ["read-file"], named: false });
   kept.body = "changed after start";
   assert.equal(received?.role?.skills?.[0]?.body, "Use actual source evidence.");
-  await assert.rejects(runWithLocale("en", () => host.start("prologue", {...request,skills:[{...chosen,skill_id:"other-method"}]},granted)),{ code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.skills-refused" });
+  await assert.rejects(host.start("prologue", {...request,skills:[{...chosen,skill_id:"other-method"}]},granted),{ code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.skills-refused" });
   await assert.rejects(host.start("prologue", {...request,skills:[...request.skills,...request.skills]},granted),{ code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.skills-duplicate" });
   await assert.rejects(host.start("prologue",request,{...granted,skillCatalog:undefined}),{ code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.no-skill-catalog" });
   assert.equal(starts,1,"invalid methods never reach a runtime");

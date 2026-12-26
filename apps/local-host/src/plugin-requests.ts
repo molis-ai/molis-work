@@ -36,10 +36,13 @@ export function pluginRequests({ project_id, owner, reader, writer }: { readonly
           if (found.request_hash !== requestHash) throw reused?.() ?? new ActionError("actions.request_reused", `Request ${key} was already used for something else`, { text_key: "common.error.request-reused" });
           return { value: found.outcome as T, again: true };
         }
-        // A plugin that catches what `make` throws and carries on has nothing of it left either.
-        const value = savepoint(() => ({ keep: true, value: requireSynchronous(make(), "A request is done in the synchronous transaction it was asked in") as T }));
-        check();
-        writer.putIdempotency({ projectId: project_id, actorId: NOBODY, operation: named, key, requestHash, outcome: value, at: new Date().toISOString() });
+        // A plugin that catches what `make` throws and carries on has nothing of it left either; nor of what was made and could not be written down.
+        const value = savepoint(() => {
+          const made = requireSynchronous(make(), "A request is done in the synchronous transaction it was asked in") as T;
+          check();
+          writer.putIdempotency({ projectId: project_id, actorId: NOBODY, operation: named, key, requestHash, outcome: made, at: new Date().toISOString() });
+          return { keep: true, value: made };
+        });
         return { value, again: false };
       },
     }),

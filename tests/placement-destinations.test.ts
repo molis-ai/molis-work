@@ -52,7 +52,8 @@ test("a plugin that declares once that it takes text is a place in every list, t
   for (const kind of ["station:pages", "station:lingguang"]) assert.equal(targets.filter(target => `${target.kind}:${target.id}` === kind).length, 1);
   assert.ok(!targets.some(target => target.kind === "intake" && (target.title === "文档" || target.title === "灵光")), "a station and an entry for the same kind of object are one place");
   const { targets: places } = await home.web.post<{ targets: { place: string; title: string }[] }>(`${prefix}/mainline/receive/targets`, {});
-  assert.deepEqual(places.slice(1).map(({ place, title }) => [place, title]), targets.map(({ kind, id, title }) => [`${kind}:${id}`, title]), "the card of something done offers the same places, after the Shelf");
+  assert.deepEqual(places.slice(1).map(({ place, title }) => [place, title]), targets.filter(({ kind }) => kind !== "attach").map(({ kind, id, title }) => [`${kind}:${id}`, title]),
+    "the card of something done offers the same places, after the Shelf, but nothing whose own words it would become");
 
   const source = { kind: "lingguang_spark", id: spark.id, project_id };
   const convert = (to: PlacementConvertTargetView["to"], request_id: string) => home.web.post<PlacementConvertResponse>(`${prefix}/placement/convert`, { source, to, to_project_id: project_id, request_id });

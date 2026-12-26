@@ -530,10 +530,13 @@ export async function convertPlacement(ports: PlacementPorts, access: PlacementI
     if (!entry) throw new ActionError("placement.target_unavailable", "No receiver for this content at the target", { text_key: "workbench.index.no-plugin-here-can-receive-content" });
     // Where it came from is told only of a source its owner has verified (S-placement-conversion-source); else the words are the space's own.
     const verified = read.state === "ok" && read.context?.subject.kind === source.kind && read.context.subject.id === source.id;
+    const address = verified ? undefined : callersAddress(request);
     const whole = body.trim(), named = whole.split("\n", 1)[0]!.trim() === title;
     const input = await ports.entries!.input(entry, views, scope, { request_id: `placement:${request.request_id}`, fragment: {
       object: verified ? { kind: source.kind, id: source.id, title: sourceTitle, ...(read.context?.revision ? { version: read.context.revision } : {}) } : { kind: "project", id: request.to_project_id },
-      granularity: "range", targets: [...(named ? [] : [{ kind: "text_range" as const, role: "heading" as const, text: title }]), ...(whole ? [{ kind: "text_range" as const, text: body }] : [])] } });
+      granularity: "range", targets: [...(named ? [] : [{ kind: "text_range" as const, role: "heading" as const, text: title }]), ...(whole ? [{ kind: "text_range" as const, text: body }] : []),
+        // An address its owner did not verify is told as words, where the person can read it.
+        ...(address ? [{ kind: "text_range" as const, text: address }] : [])] } });
     if (input === undefined) throw new ActionError("placement.target_unavailable", "The entry makes nothing from this content", { text_key: "workbench.index.no-plugin-here-can-receive-content" });
     const made = actionResultSubject(entry.action, input, await scope.client.invoke(scope.caller, ref(entry), input))?.subject;
     if (!made) throw new ActionError("placement.result_mismatch", "The entry did not say what it made", { text_key: "workbench.placement.error.result-mismatch" });
@@ -543,14 +546,10 @@ export async function convertPlacement(ports: PlacementPorts, access: PlacementI
     // What a reader gives is text. Only a caller that hands over the content itself can have a table for a station that takes nothing else.
     const receive = views.find(view => view.action.workflow_content?.id === station && view.action.workflow_content.role === "receive" && (request.payload || receivesText(view.action.workflow_content)) && view.availability.available);
     if (!receive) throw new ActionError("placement.target_unavailable", "No receiver for this content at the target", { text_key: "workbench.index.no-plugin-here-can-receive-content" });
-    let url = request.payload?.url;
     // Only a source verified by its owner can supply a binding in the reserved namespace (S-placement-conversion-source).
-    if (read.state === "ok" && read.context?.subject.kind === source.kind && read.context.subject.id === source.id) {
-      url = "molis-source://" + encodeURIComponent(source.kind) + "/" + encodeURIComponent(source.id);
-    } else if (url?.trimStart().toLowerCase().startsWith("molis-source://")) {
-      url = undefined;
-    }
-    const item = await scope.client.invoke(scope.caller, ref(receive), { title, body, source: from, ...(url != null ? { url } : {}), request_id: `placement:${request.request_id}` }) as WorkflowItemRef;
+    const url = read.state === "ok" && read.context?.subject.kind === source.kind && read.context.subject.id === source.id
+      ? "molis-source://" + encodeURIComponent(source.kind) + "/" + encodeURIComponent(source.id) : callersAddress(request);
+    const item = await scope.client.invoke(scope.caller, ref(receive), { title, body, source: from, ...(url === undefined ? {} : { url }), request_id: `placement:${request.request_id}` }) as WorkflowItemRef;
     // The station's object is of the kind it declares (Jelly's is a note, not a calendar entry).
     if (!receive.action.subject_kinds.includes(item.subject.kind)) throw new ActionError("placement.result_mismatch", "Receiver returned an undeclared subject kind", { text_key: "workbench.placement.error.result-mismatch" });
     created = { kind: item.subject.kind, id: item.subject.id, project_id: request.to_project_id };
@@ -570,6 +569,10 @@ export async function convertPlacement(ports: PlacementPorts, access: PlacementI
   return { object: created, title: createdRead.context?.title ?? title, location: placementLocation(ports, created.project_id, spaces), open, ...(noun ? { noun } : {}),
     ...(request.payload?.body === undefined && read.context?.truncated ? { partial: true as const } : {}) };
 }
+
+/** The address a caller says its content is from, unless it claims the namespace that only a verified source is bound in. */
+const callersAddress = ({ payload }: Pick<PlacementConvertRequest, "payload">) =>
+  payload?.url && !payload.url.trimStart().toLowerCase().startsWith("molis-source://") ? payload.url : undefined;
 
 /** An entry that makes something new from text by itself: it fills in what it needs (`prepare`), and what it makes is there at once, not proposed. */
 const takesText = (entries: PlacementEntries | undefined, view: ActionView, views: readonly ActionView[]): boolean => {

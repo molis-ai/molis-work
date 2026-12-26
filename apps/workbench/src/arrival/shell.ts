@@ -1,14 +1,11 @@
 import { readFileSync } from "node:fs";
 import { FRAME_VISIBILITY_RELAY_SCRIPT, UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
-import { AUTOMATION_RECOMMENDATIONS_LOADER, CAPABILITY_ASSET_LOADER, RUNTIME_PANEL_CLIENT_SCRIPT, SESSION_CLIENT_SCRIPT } from "../scripts/control.js";
+import { SESSION_CLIENT_SCRIPT } from "../scripts/control.js";
 import { ACCOUNT_CLIENT_SCRIPT } from "../scripts/account.js";
 import { t as uiText, escapeHtml, icon, renderButton, renderEmpty, renderKbd, renderSpinner, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   ARRIVAL_MOTION_CLIENT_SCRIPT,
-  COMPOSER_LOADER_CLIENT_SCRIPT,
   DROP_ZONE_CLIENT_SCRIPT,
-  INPUT_RECEIPTS_CLIENT_SCRIPT,
-  INTERACTION_CLIENT_SCRIPT_TYPED_DATES,
   VISUAL_FOUNDATION_CLIENT_SCRIPT,
   renderBarCircles,
   renderCaption,
@@ -189,7 +186,7 @@ export function createArrivalShell(p: ArrivalShellPrimitives) {
     ${side}
   </div>
   ${options.after ?? ""}${renderAppearanceNotice(appearance)}${renderShellEnvironmentBadge(p.environmentName?.())}
-  <script>${options.scripts}${options.screen === "chooser" ? ACCOUNT_CLIENT_SCRIPT : ""}${sideTabs.length ? FRAME_VISIBILITY_RELAY_SCRIPT : ""}${hasSide ? SIDE_MEMORY_SCRIPT + SIDE_PANEL_SCRIPT : ""}</script>${appearanceClientTag(appearance)}
+  <script>${options.scripts}${sideTabs.length ? FRAME_VISIBILITY_RELAY_SCRIPT : ""}${hasSide ? SIDE_MEMORY_SCRIPT + SIDE_PANEL_SCRIPT : ""}</script>${appearanceClientTag(appearance)}
 </body>
 </html>`;
   }
@@ -265,16 +262,13 @@ export function createWorkbenchProjectChooserRenderer(p: ArrivalPrimitives) {
 
     const templates = `<template data-tpl="loading">${brief.renderProjectBriefLoading()}</template><template data-tpl="error">${brief.renderProjectBriefError()}</template><template data-account-menu-rows>${personalRows}</template>`;
     const data = JSON.stringify({ loadError: Boolean(arrival.load_error) });
-    const scripts = `${COMPOSER_LOADER_CLIENT_SCRIPT}
-${CHOOSER_CLIENT_SCRIPT}({ interaction: (${INTERACTION_CLIENT_SCRIPT_TYPED_DATES}), receipts: (${INPUT_RECEIPTS_CLIENT_SCRIPT}) });
-${RUNTIME_PANEL_CLIENT_SCRIPT}${CAPABILITY_ASSET_LOADER}${AUTOMATION_RECOMMENDATIONS_LOADER}`;
     return shell.document({
       title: uiText.text("workbench.chooser.choose-project-molis-work"), screen: "chooser", controlToken, eventCursor: arrival.eventCursor,
       directory: pluginDirectoryFor(arrival.plugin_directory),
       titlebar: { tools: find + create }, tasks: true, stage,
       bar: sideTools => shell.bar({ kind: "chooser", start: circles, center: renderAssistantDock({ readText, icon }), end: sideTools }),
       after: `${renderGlobalSearchOverlay({ icon }, { home: true })}${renderPluginDirectoryData(pluginDirectoryFor(arrival.plugin_directory))}${templates}<script type="application/json" id="arrival-data">${data}</script>${ARRIVAL_CLIENT_TAGS}`,
-      scripts,
+      scripts: CHOOSER_CLIENT_SCRIPT,
     });
   }
 

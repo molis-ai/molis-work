@@ -10,8 +10,8 @@ import { fileURLToPath } from "node:url";
 import { PLUGIN_FRAME_STYLE_FEATURES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PLATFORM_SURFACE_CLIENT_PATHS } from "@molis-ai/molis-work-ui-host/platform-client-paths";
 import { HOST_FRAMED_SURFACES, pluginFrameServedStylesheet, pluginWorkbenchPacks } from "@molis-ai/molis-work-app-workbench";
-import { assetBudgetProblems, parsePageAssetBudgets } from "../scripts/gates/page-assets-policy.mjs";
-import { buildBaseline, command, cachedMeasurement, reportMatches, trustedRun } from "../scripts/gates/page-assets-baseline.mjs";
+import { assetBudgetProblems, parsePageAssetBudgets, routeTotals } from "../scripts/gates/page-assets-policy.mjs";
+import { buildBaseline, command, cachedMeasurement, readBudgets, reportMatches, trustedRun } from "../scripts/gates/page-assets-baseline.mjs";
 const script = fileURLToPath(new URL("../scripts/gates/page-assets.mjs", import.meta.url));
 const measurer = fileURLToPath(new URL("../scripts/gates/page-assets-measure.mjs", import.meta.url));
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -232,6 +232,16 @@ test("CCR-06 actual repository build measures all served workbench, plugin and /
   // 82 KB since 91B-1: decision 63's scroll seam under a list page's bar is served to every plugin page (about 0.8 KB). 84 KB since 134-5: so are the styles of the tooltip whose client every frame runs (about 0.9 KB).
   assert.ok(report.measured["/assets/molis-work-plugin-base.css"] < 84_000, `102-1: plugin base stylesheet must stay <84 KB minified (got ${report.measured["/assets/molis-work-plugin-base.css"]} B)`);
   assert.ok(report.measured["/assets/molis-work-plugin-frame.js"] > 0);
+  // These are loaded after the page opens. Account for them on the same surfaces as their peers.
+  const budgets = readBudgets(repoRoot);
+  for (const [route, paths] of [["workbench", ["/assets/molis-work-setup-save.js"]], ["pluginPacks", Object.values(PLATFORM_SURFACE_CLIENT_PATHS)]] as const) {
+    for (const asset of paths) {
+      const bytes = report.measured[asset];
+      assert.ok(bytes > 0, asset);
+      const { totals } = routeTotals({ [asset]: bytes }, budgets);
+      assert.deepEqual(Object.entries(totals).filter(([, size]) => size !== 0), [[route, bytes]], asset);
+    }
+  }
   const probe = path.join(work, "installed.json");
   // An installation's page script and sheet are its package's, at their keyed addresses (`/plugins/<id>/client.mjs`, `client.css`): neither is a shared asset.
   writeFileSync(probe, JSON.stringify([`/assets/molis-work-plugins/${installed}.js`, `/assets/molis-work-plugins/${installed}.css`]));

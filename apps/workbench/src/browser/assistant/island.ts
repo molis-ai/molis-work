@@ -11,6 +11,7 @@ import { createCatalog, createStarters } from "./catalog.js";
 import { createChoosers } from "./choosers.js";
 import { createComposer } from "./composer.js";
 import { createConnection } from "./connection.js";
+import { mountTurnIndex } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { createConversation } from "./conversation.js";
 import { createConversationMaterials } from "./conversation-materials.js";
 import { createDrafts, type OpenWindows } from "./drafts.js";
@@ -323,9 +324,14 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
     // What the person is writing, and what waits with it, stays in the box.
     readAgain: (material, title) => { if (editorState.sending || composer.checkingReceipt()) host.showToast?.(readText("workbench.assistant-send.pending-request")); else void composer.say(globalThis.t.text("workbench.assistant-source.read-this-message", { title }), { written_by: "page", materials: [{ ...material, explicit: true }] }); },
     redoWithSkills: (...args) => sender.redoWithSkills(...args), when, getWork, host, receipts, thread, kit, session });
+  session.signal.addEventListener("abort", mountTurnIndex(thread, {
+    label: readText("common.conversation.index"), name: n => readText("common.conversation.index-turn", { n }),
+    round: ":scope > [data-round]", prompt: ":scope > :is(.assistant-msg--user,.assistant-msg--host)", reply: ":scope > .assistant-msg--assistant",
+    go(top) { const owner = conversation.scrollOwner(); if (owner) owner.restore(top); else thread.scrollTop = top; },
+  }), { once: true });
   const acts = createTurnActs({ thread, panel, session, api, host, readText, store, kit, showObject: conversation.showObject,
-    // The panel stands over the page: it goes, so that what is to be answered there is seen.
-    fold: () => setPanel(false),
+    // Only a panel over the page needs to make way for the opened document.
+    fold: () => { if (!panel.hasAttribute("data-paired")) setPanel(false); },
     openThere: (open, title, project) => { setPanel(false); if (host.openItem && session.project?.id === project) host.openItem(open.surface, open.id, title); else conversation.openOnItsPage(open, title, project); },
     adoptView, reload, render: () => renderer.render(), release: () => conversation.scrollOwner()?.release() });
   const library = createConversationMaterials({ island, thread, session, readText, when, kit, acts, conversation, beside: () => panel.dataset.side === "open", loadMore: () => renderer.moreObjects() });
@@ -424,8 +430,9 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
       const restored = editorState.draftRestoredMount && editorState.draftRestoredMount === editorState.mountedEditor;
       if (requested && place === tray.materialRevision && initial === session.curId && (!input.value || restored) && !session.curEvent) {
         setPanel(true); if (listing.problem()) { setWorks(true, false); return; }
-        if (!session.works.some(work => work.work_id === requested)) { void switchTo(null); showError(new Error(readText("workbench.assistant-stream.closed"))); return; }
-        composer.askAssistant(); if (initial !== requested) return switchTo(requested);
+        if (!session.works.some(work => work.work_id === requested.id)) { void switchTo(null); showError(new Error(readText("workbench.assistant-stream.closed"))); return; }
+        if (requested.alongside) layout.pairWithPage(true);
+        composer.askAssistant(); if (initial !== requested.id) return switchTo(requested.id);
       }
       if (session.curId) return reload().then(poll);
     }).finally(() => { effects.start(); });

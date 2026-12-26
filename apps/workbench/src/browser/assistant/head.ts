@@ -17,9 +17,9 @@ import { represented } from "./work-stream.js";
 // Only a work found in the receiving page's own authorized list may open.
 export function requestedWork() {
   if (!location.hash.startsWith(WORK_HASH)) return;
-  const id = new URLSearchParams(location.hash.slice(1)).get("assistant-work");
+  const params = new URLSearchParams(location.hash.slice(1)), id = params.get("assistant-work");
   history.replaceState(history.state, "", location.pathname + location.search);
-  return id;
+  return id ? { id, alongside: params.get("beside") === "page" } : undefined;
 }
 
 export function workLink(id: string, styles: string, pick: () => void) {

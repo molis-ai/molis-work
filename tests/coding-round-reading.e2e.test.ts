@@ -141,6 +141,17 @@ test("one round: what it did in a line, then its answer, its files, the commit, 
   await frame.waitFor(`document.querySelector('[data-run="${later.run_id}"]:not([data-live])')`, 60_000);
   assert.match(await frame.evaluate<string>(words(`[data-run="${later.run_id}"]`)), /不客气。/, "a previous failure never hides a later answer");
   assert.equal(await frame.evaluate(`document.querySelector('[data-run="${later.run_id}"] > [data-coding-after]').hidden`), true, "a round that made nothing says nothing of what an earlier one made (CUI-27)");
+  const outline = 'nav[aria-label="对话目录"]';
+  await frame.waitFor(`document.querySelector('${outline} button')?.checkVisibility()`, 30_000);
+  assert.equal(await frame.evaluate("getComputedStyle(document.querySelector('[data-coding-turns]')).scrollbarWidth"), "none");
+  await frame.evaluate(`document.querySelector('${outline} button:last-child').focus()`);
+  assert.match(await frame.evaluate<string>(words(outline)), /谢谢.*不客气。/);
+  await frame.evaluate(`document.querySelector('${outline} button:first-child').focus()`);
+  const first = await frame.evaluate<string>(words(outline));
+  assert.match(first, /修一下切换会话丢草稿的问题/);
+  assert.doesNotMatch(first, /全部检查都通过了/);
+  await frame.click(outline + " button:first-child", 1, "center", 30_000);
+  await frame.waitFor(`document.activeElement===document.querySelector('${at}')`, 30_000);
   await frame.click("[data-coding-results-open]", 1, "center", 30_000);
   const outcome = `[data-coding-outcome="${ref.run_id}"]`;
   await frame.waitFor(`document.querySelector('${outcome}')?.checkVisibility()`, 30_000);

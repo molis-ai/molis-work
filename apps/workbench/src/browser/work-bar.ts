@@ -193,7 +193,9 @@ function bindDialogDismissal(dialog: HTMLElement, host: WorkBarHost, onDialogTog
   const settled = afterPress(() => true);
   // What was pressed may be what opens it: then it stays.
   let asked = false;
-  const leave = () => { if (!asked) putAway(); };
+  // A page beside the conversation is meant to be worked on. Exclusive views still dismiss both layouts below.
+  const dismissFloat = () => { if (!dialog.hasAttribute("data-paired")) putAway(); };
+  const leave = () => { if (!asked) dismissFloat(); };
   document.addEventListener("molis:assistant-open", event => { asked ||= (event as CustomEvent<{ open?: boolean } | null>).detail?.open !== false; });
   document.addEventListener("pointerdown", event => {
     asked = false;
@@ -203,7 +205,7 @@ function bindDialogDismissal(dialog: HTMLElement, host: WorkBarHost, onDialogTog
     if (dialog.hidden || !target?.closest("[data-tab-workspace], .immersive-titlebar, [data-side-panel]") || target.closest("[data-work-line], [data-work-task-float], [popover], dialog, .mw-menu, .mw-ctx, .mw-ctx-menu")) return;
     settled(leave);
   });
-  window.addEventListener("molis:surface-interaction", putAway);
+  window.addEventListener("molis:surface-interaction", dismissFloat);
   const sheet = document.querySelector<HTMLElement>("[data-tab-workspace]");
   if (sheet) new MutationObserver(() => { if (sheet.dataset.exclusive) putAway(); }).observe(sheet, { attributes: true, attributeFilter: ["data-exclusive"] });
   new MutationObserver(onDialogToggle).observe(dialog, { attributes: true, attributeFilter: ["hidden"] });

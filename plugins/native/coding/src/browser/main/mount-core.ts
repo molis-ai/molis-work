@@ -1,4 +1,5 @@
 import { renderCodingContent } from "../../page/page-content.js";
+import { mountTurnIndex } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import type { CodingSessionEntry } from "../../projection.js";
 import { escapeHtml, format, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readStoredText, writeStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -75,6 +76,11 @@ function followConversation(page: Page) {
     }
   });
   lifetime.own(() => s.follow.dispose());
+  lifetime.own(mountTurnIndex(turns, {
+    label: uiText.text("common.conversation.index"), name: n => uiText.text("common.conversation.index-turn", { n }),
+    round: ":scope > [data-run]", prompt: ":scope > .coding-turn[data-kind=user] > p", reply: ":scope > .coding-turn[data-kind=assistant]",
+    go: top => s.follow.restore(top),
+  }));
 }
 
 /** Makes the page of a Coding view: its markup found, its memory empty. Null when the view is gone or already mounted. */

@@ -7,12 +7,52 @@ const PANEL = "[data-assistant-island] .assistant-panel", ROUND = `${PANEL} .ass
  * this conversation, and the list of what it has to do with, under the header or in the information column.
  */
 export const ASSISTANT_READING_STYLES = `${CONVERSATION_READING_STYLES}
+  ${PANEL} .assistant-head-title { font-size:14px; font-weight:620 }
+  ${ROUND} > .assistant-msg--user {
+    box-sizing:border-box; padding:10px 16px; border-radius:19px 19px 5px 19px;
+    background:var(--control-fill); line-height:1.65;
+  }
+  ${ROUND} > .assistant-attachments { gap:7px; margin-block:-1px 4px }
+  ${ROUND} .assistant-attachment { gap:6px; min-height:30px; padding-inline:9px; border:1px solid var(--line); border-radius:9px; background:var(--paper); font-size:12px }
+  ${ROUND} .mw-made__row > small { white-space:normal; overflow-wrap:anywhere; text-overflow:clip }
+  ${ROUND} .mw-made__changes { border:1px solid var(--line); border-radius:12px }
+  ${ROUND} .mw-made__verb { color:var(--muted) }
+  ${ROUND} .mw-made__row:has(> .mw-made__verb) { padding-inline-start:0 }
+  /* The icon belongs to the link. The action and the current revision read together under the name. */
+  @media (width > 760px) and (pointer:fine) {
+    @container (min-width:481px) {
+      ${ROUND} .mw-made__row:has(> .mw-made__verb + [data-made-open] > svg) {
+        display:grid; grid-template-columns:32px max-content minmax(0,1fr) auto; gap:1px 6px;
+        & > [data-made-open] { grid-column:1 / 4; grid-row:1; position:relative; padding-inline-start:38px; min-height:24px; justify-self:start; max-width:100%; box-sizing:border-box }
+        & > [data-made-open] > svg { position:absolute; left:0; top:4px }
+        & > .mw-made__verb { grid-column:2; grid-row:2 }
+        & > small { grid-column:3; grid-row:2; min-width:0 }
+        & > .mw-made__acts { grid-column:4; grid-row:1 / 3 }
+      }
+    }
+  }
+  ${ROUND} :is(.assistant-card[data-review],.mw-ix-card.mw-ix-question) {
+    min-width:0; gap:12px; padding:15px 16px; border-radius:16px; border:none; background:var(--paper);
+    box-shadow:0 0 0 1px var(--line),var(--lift-1);
+  }
+  ${ROUND} .assistant-card[data-review] .assistant-card-title { font-size:15px; line-height:1.5 }
+  ${ROUND} .assistant-card[data-review] .assistant-fields { font-size:13px; line-height:1.55; grid-template-columns:fit-content(34%) minmax(0,1fr); overflow-wrap:anywhere }
+  ${ROUND} .assistant-card[data-review] .assistant-card-kicker,
+  ${ROUND} .mw-ix-question .mw-ix-badge:not(:empty) { font-size:12px; color:var(--amber); background:none; padding:0 }
+  ${ROUND} .assistant-card[data-review] .assistant-state-ring { border-radius:50%; background:var(--amber-soft); width:26px; height:26px }
+  ${ROUND} .assistant-card-actions > .mw-btn, ${ROUND} .mw-ix-question .mw-btn--primary { min-height:34px; padding-inline:14px; border-radius:10px }
+  ${ROUND} .mw-ix-question .mw-ix-label { white-space:pre-line; line-height:1.6; color:var(--ink-soft) }
+  ${ROUND} .mw-ix-question .mw-ix-options { grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr)); margin-block:4px }
+  ${ROUND} .mw-ix-question .mw-ix-option { border-radius:11px }
+  @media(max-width:760px),(pointer:coarse) {
+    ${ROUND} :is(.assistant-attachment,button.mw-made__name,.assistant-card-actions > .mw-btn,.mw-ix-question .mw-btn--primary) { min-height:44px }
+  }
   ${ROUND} > .assistant-reading { min-width:0 }
   ${ROUND} > .assistant-reading[hidden] { display:none }
   ${ROUND} > [data-entry="after"] { display:grid; gap:6px }
   ${ROUND} .assistant-change-name { margin:6px 0 4px; color:var(--muted); font-size:12px }
   ${ROUND} .mw-process__detail :is(.assistant-memory,.assistant-memory-omitted) { margin:0 0 4px; font-size:12px; white-space:pre-wrap; overflow-wrap:anywhere }
-  ${ROUND} .assistant-round-time { justify-content:center; margin:20px 0 4px }
+  ${ROUND} .assistant-round-time { justify-content:center; margin:12px 0 4px }
   ${ROUND} .assistant-round-time::before,${ROUND} .assistant-round-time::after { content:none }
   /* Gone back to from the list: the words that were looked for are the ones seen. */
   ${ROUND}[data-found] > .assistant-msg--user { outline:2px solid var(--accent); outline-offset:3px; transition:outline-color var(--dur-hover) }

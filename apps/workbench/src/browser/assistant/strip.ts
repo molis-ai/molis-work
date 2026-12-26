@@ -32,6 +32,10 @@ const sideMost = (wide: boolean) => wide ? TERMINAL_WIDTH : SIDE_MAX;
  */
 export function createLayout({ wide, conversation, signal, changed, paintStrip, syncComposer, side, sideToggle, display, island, panel }: LayoutOptions) {
   const expandMenu = island.querySelector<HTMLElement>("[data-assistant-expand-menu]");
+  const pair = island.querySelector<HTMLButtonElement>("[data-assistant-pair]");
+  const workspace = document.querySelector<HTMLElement>(".immersive-workspace[data-workspace]");
+  const stage = workspace?.querySelector<HTMLElement>(".immersive-plugin-stage");
+  let pairRequested = false;
   let beside = false, fullWidth = false, maximized = false, previousDrawer = false;
   const spacious = () => beside;
   // Maximized, the column opens by itself only where the conversation came with tasks. What arrives while the person reads
@@ -63,13 +67,21 @@ export function createLayout({ wide, conversation, signal, changed, paintStrip, 
   };
   const paintLayout = () => {
     if (!panel) return;
-    const box = island.getBoundingClientRect(), phone = window.innerWidth <= 760;
+    const phone = window.innerWidth <= 760;
     const blocks = document.body.dataset.sideOpen === "true" && !phone ? document.getElementById("side-panel") : null;
     const end = (blocks?.getBoundingClientRect().left ?? window.innerWidth) - GAP;
     const was = beside, wasFull = fullWidth, wasMax = maximized;
     maximized = panel.hasAttribute("data-max");
+    // Give the live page the space normally used for the information column. Its contents remain in the drawer.
+    const canPair = Boolean(stage && pair && !maximized && !blocks && window.innerWidth >= 980
+      && workspace?.dataset.directory !== "open" && !stage.hasAttribute("data-split") && !document.body.classList.contains("arrival-page"));
+    const paired = pairRequested && canPair && !panel.hidden;
+    if (pair) { pair.hidden = !canPair; pair.setAttribute("aria-pressed", String(paired)); }
+    panel.toggleAttribute("data-paired", paired);
+    document.body.toggleAttribute("data-assistant-paired", paired);
+    const box = island.getBoundingClientRect();
     const room = maximized ? Math.min(sideMost(wide()), Math.round(window.innerWidth * (wide() ? .34 : .23)))
-      : blocks || phone ? 0 : Math.min(sideMost(wide()), Math.floor(end - box.right - GAP));
+      : paired || blocks || phone ? 0 : Math.min(sideMost(wide()), Math.floor(end - box.right - GAP));
     fullWidth = !maximized && room >= SIDE_MAX;
     beside = maximized ? window.innerWidth >= 940 : room >= SIDE_MIN;
     if (!wasMax && maximized) previousDrawer = display.drawerOpen;
@@ -100,6 +112,11 @@ export function createLayout({ wide, conversation, signal, changed, paintStrip, 
     (lists?.checkVisibility() ? lists : side?.querySelector<HTMLElement>("[role=tab][aria-selected=true], button"))?.focus();
   }, { signal });
   const refresh = () => { if (panel && !panel.hidden) paintLayout(); };
+  const pairWithPage = (enabled: boolean) => { pairRequested = enabled; refresh(); };
+  pair?.addEventListener("click", () => pairWithPage(!pairRequested), { signal });
+  const frameChanges = new MutationObserver(refresh);
+  if (workspace) frameChanges.observe(workspace, { attributes: true, attributeFilter: ["data-directory"] });
+  if (stage) frameChanges.observe(stage, { attributes: true, attributeFilter: ["data-split"] });
   window.addEventListener("resize", refresh, { passive: true, signal });
   document.addEventListener("molis:side-shown", refresh, { signal });
   const column = document.getElementById("side-panel");
@@ -108,6 +125,8 @@ export function createLayout({ wide, conversation, signal, changed, paintStrip, 
   if (column) sizeObserver.observe(column);
   signal.addEventListener("abort", () => {
     liftObserver.disconnect();
+    frameChanges.disconnect();
+    document.body.removeAttribute("data-assistant-paired");
     sizeObserver.disconnect();
   }, { once: true });
   island.addEventListener("click", (event) => {
@@ -116,7 +135,7 @@ export function createLayout({ wide, conversation, signal, changed, paintStrip, 
     display.drawerOpen = false;
     paintLayout();
   }, { capture: true, signal });
-  return { spacious, canRestoreList: () => fullWidth, paintLayout, paintSide, sideOpen, setSide };
+  return { spacious, canRestoreList: () => fullWidth, paintLayout, paintSide, sideOpen, setSide, pairWithPage };
 }
 
 interface Options {

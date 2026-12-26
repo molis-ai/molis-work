@@ -1,5 +1,32 @@
 /** Maximizing leaves the floating sheet and composer mounted. Only this state borrows the frame. */
 export const ASSISTANT_WORKSPACE_STYLES = `
+/* The open page keeps its own editors, popovers and scroll position. Only the space it gets changes. */
+html body.immersive-workbench[data-assistant-paired] {
+  --pair-span:min(round(51vw,1px),764px);
+  --pair-space:clamp(18px,2.3vw,38px);
+  & .immersive-workspace[data-workspace] > .immersive-plugin-stage {
+    --foot:12px; --out:12px; margin:6px 18px 20px var(--pair-span); border-radius:16px;
+    box-shadow:0 0 0 1px var(--line),var(--lift-1);
+  }
+  & .immersive-plugin-stage .tab-pane-body { border-radius:16px; overflow:clip }
+  & .workbench-bar[data-work-bar] .work-line-row { grid-template-columns:var(--pair-space) calc(var(--pair-span) - 2 * var(--pair-space)) minmax(0,1fr) }
+  & .workbench-bar[data-work-bar] .work-line-row .mw-bar-circles { min-width:0 }
+  & .workbench-bar [data-assistant-island] { --capsule-corner:20px }
+  & [data-assistant-island] .assistant-panel[data-paired] {
+    height:var(--assistant-room-y); max-height:var(--assistant-room-y); min-height:0; width:100%;
+    & .assistant-main { border-radius:0; background:none; box-shadow:none; overflow:visible }
+    & .assistant-head { height:48px; padding:0 }
+    & .assistant-head-title { font-size:16px }
+    & .assistant-head button[data-assistant-expand]:not([hidden]) { display:inline-grid }
+    & .assistant-thread { font-size:14px; line-height:1.75; gap:16px; margin-inline:-6px; padding:10px 6px 16px }
+    & .mw-turn-index { --index-left:calc(-1 * var(--pair-space) + 2px); --index-width:min(28px, var(--pair-space) - 4px) }
+    & .assistant-thread::before { margin:0 0 -16px }
+    & .assistant-round { gap:8px }
+    & .assistant-round-time { margin-block:0 2px }
+    & .assistant-msg--assistant { max-width:100% }
+    & .assistant-main > :is(.assistant-strip,.assistant-board,.assistant-placed) { margin-inline:0 }
+  }
+}
 html body.immersive-workbench[data-assistant-max] {
   --conversation-top:var(--workbench-titlebar-bottom,var(--desktop-titlebar-height,var(--arrival-titlebar-h,48px)));
   --conversation-width:clamp(190px,20vw,260px);
@@ -63,7 +90,7 @@ html body.immersive-workbench[data-assistant-max] {
   & .conversation-tools>:first-child { flex:1 }
   & .conversation-tools>button:last-child { margin-left:auto; color:var(--muted) }
   & .conversation-tools input { flex:1; min-width:0; height:32px; font:inherit; font-weight:400 }
-  & .conversation-list { overflow:auto; overscroll-behavior:contain; flex:1; padding-inline:2px; scrollbar-width:thin }
+  & .conversation-list { overflow:auto; overscroll-behavior:contain; flex:1; padding-inline:2px }
   & .conversation-list h3 { font-size:12px; color:var(--ink); margin:20px 10px 5px; line-height:22px; font-weight:600 }
   & .conversation-list h3:first-child { margin-top:10px }
   & .conversation-row { position:relative; display:flex; align-items:center; border-radius:8px; color:var(--muted) }
@@ -95,12 +122,12 @@ html body.immersive-workbench[data-assistant-max] {
     & .assistant-head-title { font-size:17px; line-height:24px }
     & .assistant-head-actions { margin-right:-7px }
     & .assistant-thread {
-      margin-inline:calc(-1 * var(--talk-l)) calc(-1 * var(--talk-r)); padding:22px var(--talk-r) 26px var(--talk-l); gap:27px; font-size:15px; line-height:1.82;
+      margin-inline:calc(-1 * var(--talk-l)) calc(-1 * var(--talk-r)); padding:22px var(--talk-r) 26px max(var(--talk-l),var(--index-inset,0px)); gap:27px; font-size:15px; line-height:1.82;
       &[data-overflow-fade][data-more] { --mw-fd:to bottom }
     }
     & .assistant-thread::before { margin:0 0 -27px }
     & .assistant-round { gap:10px 8px }
-    & .assistant-msg--user { max-width:86%; margin-bottom:12px; padding:10px 17px; border-radius:19px; line-height:1.68 }
+    & .assistant-msg--user { max-width:86%; margin-bottom:4px; padding:11px 16px; line-height:1.68 }
     & .assistant-msg--assistant { position:relative; max-width:100% }
     & .assistant-rich p { margin-bottom:12px }
     & .assistant-main > :is(.assistant-strip,.assistant-placed,.assistant-board) { margin-inline:0; border-radius:10px }
@@ -110,14 +137,14 @@ html body.immersive-workbench[data-assistant-max] {
     & .assistant-side [data-assistant-block=attention] .assistant-block-head { min-height:38px; padding:0 }
     & .assistant-side [data-assistant-block=attention] .assistant-block-title { font-size:13px }
     & .assistant-side { gap:22px; margin-bottom:calc(var(--dock-h) - var(--talk-foot)); padding:4px 24px 20px 18px; background:none; box-shadow:none; border-radius:0; animation:talk-side var(--dur-move) var(--ease-quint) }
-    & .assistant-side[data-info=info]:not([data-details]) { overflow:auto; scrollbar-width:thin; overscroll-behavior:contain }
+    & .assistant-side[data-info=info]:not([data-details]) { overflow:auto; overscroll-behavior:contain }
     & .assistant-side[data-info=info]:not([data-details]) .info-pane { flex:none; padding:0; margin:0; gap:22px; overflow:visible }
     /* Keep decisions first. Completed work and place summaries follow the conversation's sources and context. */
     & .info-pane > :is(.work-place-card,.assistant-event-card:has([data-card-ask][data-tone=done])) { order:1 }
     & .assistant-side:is([data-details],:not([data-info=info])) { overflow:hidden }
     & .info-tabs:not(:has([data-info-tab]:not([data-info-tab=info]):not([hidden]))), &[data-personal-thread] .info-tabs { display:none }
     & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) { flex:none; padding:0; background:none; box-shadow:none; border-radius:0 }
-    & .assistant-side .assistant-board { max-height:min(52dvh,520px); margin-inline:-8px; padding-inline:8px; overflow:hidden auto; scrollbar-width:thin }
+    & .assistant-side .assistant-board { max-height:min(52dvh,520px); margin-inline:-8px; padding-inline:8px; overflow:hidden auto }
     & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) .assistant-block-head { box-shadow:none; padding:0; min-height:38px; gap:8px; align-items:center; cursor:pointer }
     & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) .assistant-block-title { font-size:13px; font-weight:600 }
     & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) .assistant-block-chevron { margin-left:auto; order:1 }
@@ -333,6 +360,13 @@ export const ASSISTANT_BOARD_STYLES = /* @__PURE__ */ (() => {
   ${PANEL}:is([data-record=board],[data-record=child],[data-record=missing]) .assistant-thread,
   ${PANEL}[data-record]:not([data-record=""]) :is(.assistant-strip,.assistant-jump),
   ${PANEL} .assistant-thread[data-record-filter] > :not([data-record-item],.assistant-problem) { display:none }
+  ${PANEL} .assistant-thread[data-record-filter] ~ .mw-turn-index { display:none }
+  ${PANEL}:not([data-max],[data-paired]) .mw-turn-index { --index-width:18px }
+  ${PANEL}[data-max] .mw-turn-index { --index-left:clamp(0px, var(--talk-l) - 48px, 18px); --index-width:min(30px, var(--talk-l) - 4px) }
+  @media (max-width:760px),(pointer:coarse) {
+    ${PANEL} .assistant-thread:has(~ .mw-turn-index:not([hidden])) { --index-inset:48px; padding-left:max(var(--index-inset),var(--talk-l,0px)) }
+    ${PANEL}[data-max] .mw-turn-index { --index-left:0px }
+  }
   ${PANEL}[data-with-board] .assistant-strip .assistant-state,
   ${PANEL} .assistant-placed[hidden] { display:none }
   ${PANEL}[data-with-board] .assistant-strip { justify-content:flex-end }

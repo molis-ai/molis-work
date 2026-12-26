@@ -4,6 +4,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createContext, runInContext } from "node:vm";
 import { pageTextScript } from "./fixtures/page-text.js";
+import { assistantModule } from "./fixtures/assistant-browser-module.js";
 
 /**
  * Minimal event-target / element tree for testing `afterPress` with real `installStack` and `installLists`
@@ -384,7 +385,7 @@ test("what waits for a press waits for a finger's click too, which comes some tu
   assert.equal(drawn, 3, "a mouse's click has come by then");
 });
 
-test("conversation preserves unread when discussion state is unchanged", () => {
+function conversationBar() {
   const env = createWorkBarVm();
   const barEl = new FakeElement(env.doc, "[data-work-bar]");
   const line = new FakeElement(env.doc, "[data-work-line]");
@@ -416,16 +417,58 @@ test("conversation preserves unread when discussion state is unchanged", () => {
 
   const bar = env.installWorkBar({
     route: (p: string) => p,
+    dialog(open: boolean) { dialog.hidden = !open; },
     openEvent() {},
     toNow() {},
     openItem() {},
     openSurface() {},
   });
   assert.ok(bar);
+  return { env, bar, dialog, dot, column };
+}
+
+test("conversation preserves unread when discussion state is unchanged", () => {
+  const { bar, dot } = conversationBar();
   bar.conversation({ discussion: false });
   assert.equal(dot.hidden, true, "no unread while discussion has nothing new");
   bar.conversation({ discussion: false, unread: true });
   assert.equal(dot.hidden, true, "discussion dot stays off while bar is on discussion");
   bar.conversation({ discussion: null });
   assert.equal(dot.hidden, false, "unread flag was not dropped when discussion stayed unchanged");
+});
+
+test("working on a page leaves the paired answer in sight, but still dismisses a floating one", () => {
+  const { env, dialog, column } = conversationBar();
+  const workspace = new FakeElement(env.doc, ".immersive-workspace[data-workspace]");
+  const stage = new FakeElement(env.doc, ".immersive-plugin-stage"), toggle = new FakeElement(env.doc, "[data-assistant-pair]");
+  workspace.append(stage); env.doc.body.append(workspace); dialog.append(toggle);
+  const win = Object.assign(env.win, { innerWidth: 1280 });
+  const doc = Object.assign(env.doc, { getElementById: () => null });
+  const style = { setProperty() {}, removeProperty() {} };
+  Object.assign(doc.body, { style, classList: { contains: () => false } });
+  Object.assign(dialog, { style, getBoundingClientRect() { return { width: 600, left: 340, right: 940 }; } });
+  const observer = class { observe() {} disconnect() {} };
+  const { createLayout } = assistantModule("strip", { document: doc, window: win, MutationObserver: observer, ResizeObserver: observer });
+  const life = new AbortController(), noop = () => {};
+  dialog.hidden = false;
+  const layout = createLayout({ island: dialog, panel: dialog, side: column, display: { drawerOpen: false },
+    signal: life.signal, wide: () => false, conversation: () => ({ id: "a" }), changed: noop, paintStrip: noop, syncComposer: noop });
+  layout.paintLayout();
+  assert.equal(toggle.hidden, false);
+  toggle.dispatch("click");
+  env.win.dispatch("molis:surface-interaction");
+  assert.equal(dialog.hidden, false, "the editor can be used without losing the answer");
+  layout.setSide(true);
+  assert.equal(layout.sideOpen(), true, "references can still open in the drawer");
+  win.innerWidth = 600; win.dispatch("resize");
+  assert.equal(toggle.hidden, true);
+  win.dispatch("molis:surface-interaction");
+  assert.equal(dialog.hidden, true, "a small pane returns to the normal floating panel");
+  dialog.hidden = false; win.innerWidth = 1280; win.dispatch("resize");
+  win.dispatch("molis:surface-interaction");
+  assert.equal(dialog.hidden, false, "the person's layout comes back with the space");
+  toggle.dispatch("click");
+  win.dispatch("molis:surface-interaction");
+  assert.equal(dialog.hidden, true, "leaving the paired layout restores dismissal");
+  life.abort();
 });

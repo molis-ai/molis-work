@@ -13,11 +13,11 @@ import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { escapeHtml, format, t as uiText, pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTextOwnerOfPrefix } from "@molis-ai/molis-work-ui-host";
 import { PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, installHostUiText, installedPluginViews, pluginInstallActions, pluginInstallProvider } from "@molis-ai/molis-work-app-local-host";
-import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { PACKAGE_PLUGIN_ID, packageAuthor, packageManifest, codeBundle } from "./fixtures/code-package.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 
-import { renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
+import { catalogBoardText, renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 
 // ac-trust T7: what the install preview and the plugin's detail page tell the person. RAC-405 the platform says what a permission is
 // (BL-353); RAC-406 the detail page lists what each installed plugin asked for and why, the jobs it keeps (BL-362), its listed author and the
@@ -27,6 +27,10 @@ const AT = "2026-10-25T00:00:00.000Z";
 const record = (patch: Partial<PluginInstanceRecord>): PluginInstanceRecord => ({
   install_id: "install-1", installation_generation: "g1", plugin_id: PACKAGE_PLUGIN_ID, publisher_id: "example", manifest_digest: "digest", deployment: "local", selected_entrypoint: "./plugin.mjs", grants: [], execution: "sandbox", state: "running",
   recovery_count: 0, last_error_code: null, installed_at: AT, updated_at: AT, uninstalled_at: null, retain_private_data: false, ...patch });
+
+// Load the same on-demand dictionary as the component board HTTP route.
+const installSheetBoard = (lang: "zh" | "en" | "ja") => runWithLocale(lang, () => runWithRegisteredText(catalogBoardText,
+  () => renderMolisWorkPrimitiveCatalog(undefined, lang, "", undefined, undefined, { section: "install-sheet" })));
 
 test("UUID-10 a replacement sheet shows the named author change, inherited access and uninstall option", () => {
   installHostUiText();
@@ -38,7 +42,7 @@ test("UUID-10 a replacement sheet shows the named author change, inherited acces
     const words = workbenchText(lang);
     const uninstall = words["workbench.settings-plugins.uninstall-first"]!;
     assert.ok(uninstall.includes(words["workbench.settings-plugins.uninstall-delete-data"]!), lang + " points to the actual destructive action");
-    const board = runWithLocale(lang, () => renderMolisWorkPrimitiveCatalog(undefined, lang, "", undefined, undefined, { section: "install-sheet" }));
+    const board = installSheetBoard(lang);
     const reviews = board.split(/(?=<div class="mw-platform-area install-sheet" data-install-sheet-specimen=)/u)
       .filter(card => card.startsWith('<div class="mw-platform-area install-sheet" data-install-sheet-specimen="review"'));
     assert.ok(reviews.some(card => !card.includes('class="install-sheet__replacement"')), lang + " first install");
@@ -62,7 +66,7 @@ test("UUID-10 other content for an uninstalled UUID says it takes over the kept 
     const agreements = words["workbench.settings-plugins.takes-over-agreements"]!;
     const inherit = words["workbench.settings-plugins.inherit-predecessor-permissions"]!;
     assert.notEqual(inherit, agreements, lang + " opting into inherited permissions differs from a reinstall notice");
-    const board = runWithLocale(lang, () => renderMolisWorkPrimitiveCatalog(undefined, lang, "", undefined, undefined, { section: "install-sheet" }));
+    const board = installSheetBoard(lang);
     const reviews = board.split(/(?=<div class="mw-platform-area install-sheet" data-install-sheet-specimen=)/u)
       .filter(card => card.startsWith('<div class="mw-platform-area install-sheet" data-install-sheet-specimen="review"'));
     const left = reviews.flatMap(card => card.match(/<div class="install-sheet__replacement">([\s\S]*?)<\/div>/u)?.[1] ?? []).filter(text => text.includes(data));

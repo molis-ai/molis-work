@@ -4,7 +4,7 @@ import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { KeychainUnavailableError } from "@molis-ai/molis-work-storage";
 import { JUDGMENT_UNSURE, modelDispatch, type AgentJudgmentQuestion } from "@molis-ai/molis-work-service-agent-host";
 import {
-  hostTextGeneration, readJudgmentTargets, resolvePrologueInference, textModelRequired, typeSafeAccess, type JudgmentTarget,
+  hostTextGeneration, readJudgmentTargets, resolvePrologueInference, textModelRequired, typeSafeAccess, type HostTextObservationOrigin, type JudgmentTarget,
 } from "@molis-ai/molis-work-service-models";
 import { hostJudgment } from "./model-draft.js";
 
@@ -70,10 +70,10 @@ function typeSafeAnswer(question: JudgmentQuestion, value: unknown): JudgmentAns
 type AskInput = Parameters<JudgmentAsk>[0];
 type Asked = Awaited<ReturnType<JudgmentAsk>>;
 
-async function askText(home: string, target: JudgmentTarget, { questions, state, signal, recordUse, assertCurrent }: AskInput): Promise<Asked> {
+async function askText(home: string, target: JudgmentTarget, { questions, state, signal, recordUse, assertCurrent }: AskInput, origin?: HostTextObservationOrigin): Promise<Asked> {
   const generation = () => hostTextGeneration({ homeDirectory: home, ...(target.selection ? { selection: target.selection } : {}) });
   let model = target.option.model_id;
-  const result = await hostJudgment(home, generation)({ material: state, ...(signal ? { signal } : {}),
+  const result = await hostJudgment(home, generation, origin)({ material: state, ...(signal ? { signal } : {}),
     questions: Object.fromEntries(Object.entries(questions).map(([name, question]) => [name, textQuestion(question)])),
     beforeDispatch: modelDispatch(() => signal?.throwIfAborted(), () => recordUse?.()), ...(assertCurrent ? { assertDispatchCurrent: assertCurrent } : {}),
     onReceipt: receipt => { model = receipt.configuredModel; } });
@@ -114,11 +114,14 @@ async function askTypeSafe(home: string, target: JudgmentTarget, { questions, st
 const keychainWords = (error: unknown): unknown => error instanceof KeychainUnavailableError
   ? new ActionError("actions.configuration_unavailable", error.message, { text_key: "workbench.model-provider-setup.error.keychain-stopped", cause: error }) : error;
 
-/** Asks whichever model judges now. The choice is read once for a question, so one call never mixes two models. */
-export const askJudgment = (home: string, resolveInference = resolvePrologueInference): JudgmentAsk => async input => {
+/**
+ * Asks whichever model judges now. The choice is read once for a question, so one call never mixes two models. `origin` is whose work a
+ * question asked outside every action is on the usage record.
+ */
+export const askJudgment = (home: string, resolveInference = resolvePrologueInference, origin?: HostTextObservationOrigin): JudgmentAsk => async input => {
   input.signal?.throwIfAborted();
   const { target } = readJudgmentTargets(home);
   if (!target) throw textModelRequired();
-  try { return await (target.typesafe ? askTypeSafe(home, target, input, resolveInference) : askText(home, target, input)); }
+  try { return await (target.typesafe ? askTypeSafe(home, target, input, resolveInference) : askText(home, target, input, origin)); }
   catch (error) { throw keychainWords(error); }
 };

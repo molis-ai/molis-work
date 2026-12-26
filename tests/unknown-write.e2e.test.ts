@@ -212,8 +212,22 @@ test("a part's buttons stand clear of what its record says, wide and narrow, and
     await page.click(".assistant-board button.mw-task-line");
     await clear(3, true);
     await shot("answered-wide");
-    await page.viewport(360, 740);
+    await page.viewport(360, 844);
     await clear(3, false);
+    // With two rows of buttons over it the text still has most of a narrow record, all of it in view. What went up ends softly under them,
+    // by the one shared fade; with the keyboard on it the ring is whole.
+    const text = await page.evaluate<{ height: number; below: number; more: string; soft: string; ringed: boolean; focused: string }>(`(async () => {
+      const read = document.querySelector(".assistant-task-record [data-subtask-thread]"), frame = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+      read.scrollTop = 40; await frame();
+      const more = read.dataset.more, soft = getComputedStyle(read).maskImage;
+      read.focus({ focusVisible: true });
+      return { height: read.clientHeight, below: read.getBoundingClientRect().bottom - document.querySelector(".assistant-panel").getBoundingClientRect().bottom,
+        more, soft, ringed: read.matches(":focus-visible"), focused: getComputedStyle(read).maskImage };
+    })()`);
+    assert.ok(text.height >= 164 && text.below <= 0, JSON.stringify(text));
+    assert.equal(text.more, "start");
+    assert.match(text.soft, /^linear-gradient\(rgba\(0, 0, 0, 0\)/);
+    assert.deepEqual([text.ringed, text.focused], [true, "none"]);
     await shot("answered-narrow");
   } finally { await browser.close(); }
 });

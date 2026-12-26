@@ -1,7 +1,7 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { canonicalJsonText, createSyncConflictState, isRecord, mergeOwnFields, mergeRowExtras, splitFields, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
-import { createSqliteReplica, namespacedReplicaDatabase, readReplicaExtras, replicaMarkSql, replicaSchemaSql, writeReplicaExtras, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
+import { createSqliteReplica, namespacedReplicaDatabase, readReplicaExtras, replicaMarkSql, replicaSchemaSql, seedReplicaStateSql, writeReplicaExtras, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 
 // ── schema.ts ──
 
@@ -124,7 +124,7 @@ export const ACCEPTANCE_SCHEMA_SQL = `
   CREATE TABLE acceptance_sync_resolving (marker INTEGER PRIMARY KEY CHECK (marker = 1));
 ${LOGS.map(appendOnly).join("\n")}
 ${replicaSchemaSql(ACCEPTANCE_JOURNAL)}
-INSERT OR IGNORE INTO acceptance_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));
+${seedReplicaStateSql(ACCEPTANCE_JOURNAL)}
 ${LOGS.flatMap(table => [`CREATE TRIGGER acceptance_${table}_mark AFTER INSERT ON acceptance_${table} BEGIN ${mark("NEW")} END;`]).join("\n")}
 `;
 

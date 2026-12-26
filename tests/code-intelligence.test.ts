@@ -1,3 +1,4 @@
+import { codingWithChild } from "./fixtures/coding-child.js";
 import { offeredChild } from "./fixtures/agent-prompts.js";
 // Code intelligence on the Host side (specs/coding-plugin/next-requirements.md A4/A4-1，用户 2026-11-12 定宿主侧):
 // the executor behind the official coding pack's `coding.find-symbol`，按文件类型按需起语言服务器、会话结束关闭。
@@ -274,10 +275,7 @@ test("A4-1 Coding 全部 6 个主角色开放 find-symbol，目录模式子角�
     const role = codingAgentManifest.roles.find((entry) => entry.role_id === roleId);
     assert.ok(role?.host_tools?.includes("find-symbol"), `${roleId} declares find-symbol`);
   }
-  const childRoles = codingAgentManifest.subagents?.roles ?? [];
-  for (const childId of ["coding-reviewer", "coding-builder"]) {
-    assert.equal(childRoles.find((entry) => entry.role_id === childId)?.host_tools?.includes("find-symbol"), false, `${childId} stays within system tools`);
-  }
+  assert.deepEqual(codingAgentManifest.subagents!.roles.map(({ role_id, host_tools }) => [role_id, host_tools!.includes("find-symbol")]), [["coding-builder", false]], "its child stays within system tools");
 
   const home = workspace();
   const runtimeDir = mkdtempSync(join(tmpdir(), "molis-coding-child-symbol-"));
@@ -330,12 +328,12 @@ test("A4-1 Coding 全部 6 个主角色开放 find-symbol，目录模式子角�
     if (parentStep === 5) return callTool(symbolTool, { path: "src/a.ts", symbol: "greet" }, "parent-sym-1");
     if (parentStep === 6) {
       parentSymbolResult = JSON.stringify(body.messages);
-      const reviewer = offeredChild(body.system, tools => tools.includes("run-command"));
-      assert.ok(reviewer, "the reviewer's character ref is published in the system prompt");
+      const checker = offeredChild(body.system, tools => tools.includes("run-command"));
+      assert.ok(checker, "the child's character ref is published in the system prompt");
       return callTool("dispatch-subagent", {
         instruction: "CHILD_READ_CHECK: inspect src/a.ts.",
         tools: ["read"],
-        character: reviewer,
+        character: checker,
         idempotencyKey: "child-check",
         maxTurns: 2,
       }, "parent-dispatch-1");
@@ -360,7 +358,7 @@ test("A4-1 Coding 全部 6 个主角色开放 find-symbol，目录模式子角�
     const directory = { canonical_path: home.root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, title: "Parent symbol + child" });
     const handle = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Locate greet and dispatch a child." }, {
-      manifest: codingAgentManifest,
+      manifest: codingWithChild(),
       prompts: codingPrompts,
       authorizedDirectories: [home.root],
     });

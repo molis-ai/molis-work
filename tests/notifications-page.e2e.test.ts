@@ -1,10 +1,89 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { discussionPlace } from "@molis-ai/molis-work-contracts/services/im";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
+import { tellDiscussions } from "../apps/local-host/dist/notifications/platform-notices.js";
+import { bottom, bottomInput, browsers, colleague, discussion, highlighted, homes, numbered, railInput, returnToBottom, said, saveDrafts, view } from "./fixtures/discussion-page.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { openTestHome } from "./fixtures/test-home.js";
+
+test("IM-10 discussion notices go to the original words in the bottom, including from another project", { timeout: 150_000 }, async t => {
+  const page = await discussion(t), home = homes.get(page)!, kim = await colleague(t, page);
+  await page.viewport(1440, 900);
+  await page.command("Page.enable");
+  const project_id = await page.evaluate<string>("document.body.dataset.projectId");
+  const arrived = (project: string) => browsers.get(page)!.event("Page.frameNavigated", ({ frame }, session) => {
+    const main = frame as { parentId?: string; url: string };
+    return session === page.sessionId && !main.parentId && new URL(main.url).pathname === `/projects/${project}/`;
+  });
+  const topic = () => page.evaluate<string>("imRequest(roomPath + '/threads', {body:{client_id:crypto.randomUUID(),title:'Mobile',body:'Release?'}}).then(r => r.thread.id)");
+  const a = await topic(), b = await topic();
+  const owner_id = "system.discussions", body = "Tested";
+  withPersonNotices(home.home, true, ({ all }) => all.choose({ owner_id, channel_id: "message" }, "gentle"));
+  const incoming = (thread_id: string | null) => ({
+    project_id, thread_id, message_id: kim.say([body], thread_id)[0]!, body, author: "Kim", title: thread_id ? "Mobile" : "Discussion",
+  });
+  const current = () => withPersonNotices(home.home, false, ({ all }) => all.current().filter(row => row.content.open?.surface === "discussion"))!;
+  const open = async (thread_id: string | null, across = false, waiting?: ReturnType<typeof incoming>) => {
+    const latest = incoming(thread_id), { message_id } = latest, unread = waiting ? [waiting, latest] : [latest];
+    tellDiscussions(home.home, unread);
+    tellDiscussions(home.home, unread);
+    const rows = current();
+    assert.equal(rows.length, unread.length, "one notice per conversation after two deliveries");
+    const id = rows.find(row => row.content.open?.id === discussionPlace(thread_id, message_id))!.notification_id;
+    // More words arrive before the click. Leave two full pages after the target even if the viewport immediately asks for one more.
+    const latestId = kim.say([...numbered("more", 115), body], thread_id).at(-1)!;
+    const button = `[data-notice="${id}"] [data-notice-open]`;
+    await page.evaluate("document.dispatchEvent(new CustomEvent('molis-work:attention-refresh'))");
+    await page.click("[data-bar-you]");
+    await page.click("[data-bar-notices]");
+    await page.wait(`document.querySelector('${button}')?.checkVisibility()`);
+    if (waiting) assert.equal(current().filter(row => row.state === "new").length, 2);
+    await Promise.all([across && arrived(project_id), page.click(button)]);
+    await page.wait(`document.body?.dataset.projectId === '${project_id}' && ${highlighted(bottom)} === '${message_id}'`);
+    await page.wait(`(() => {
+      const row = ${said(bottom, message_id)}, stream = document.querySelector('${bottom}');
+      if (!row?.checkVisibility()) return false;
+      const box = row.getBoundingClientRect(), view = stream.getBoundingClientRect();
+      return box.top >= view.top - 1 && box.bottom <= view.bottom + 1;
+    })()`);
+    assert.equal(await page.evaluate("molisWorkDiscussion.target().threadId"), thread_id ?? "");
+    assert.equal(await page.evaluate("location.hash"), "");
+    assert.equal(await page.evaluate(`document.querySelector('${bottom} > [data-discussion-unread]') === null`), true,
+      "a historical page reached by notification must not report a partial unread total");
+    const showing = (id: string) => `molisWorkDiscussion.showingPlace(${JSON.stringify(discussionPlace(thread_id, id))})`;
+    assert.deepEqual(await page.evaluate(`[${showing(message_id)}, ${showing(latestId)}]`), [true, false]);
+    const position = () => kim.position(thread_id ?? ""), target = kim.sequence(message_id);
+    for (const until = Date.now() + 5_000; position() < target && Date.now() < until;) await new Promise(resolve => setTimeout(resolve, 40));
+    const last = kim.sequence((await view(page, bottom)).lastId);
+    assert.ok(position() >= target && position() <= last && last < kim.sequence(latestId), "read the message in view without skipping to the end");
+  };
+  await page.fill(railInput, "Main draft");
+  await saveDrafts(page);
+  // A refresh reached the folded panel. Revealing its old rows on the way to a topic must not mark them as seen.
+  await returnToBottom(page);
+  await page.click("[data-assistant-panel-close]");
+  const waiting = incoming(null);
+  await page.evaluate("molisWorkDiscussion.openInBottom().then(() => molisWorkDiscussion.leaveBottom())");
+  await page.wait(`${said(bottom, waiting.message_id)}?.checkVisibility() === false`);
+  await open(a, false, waiting);
+  assert.equal(current().find(row => row.content.open?.id === discussionPlace(null, waiting.message_id))?.state, "new");
+  assert.ok(kim.position() < kim.sequence(waiting.message_id));
+  await page.fill(bottomInput, "Topic draft");
+  await saveDrafts(page);
+  // The work bar hides the personal menu while the bottom conversation is expanded.
+  await page.click("[data-assistant-panel-close]");
+  assert.equal(await page.evaluate(`document.querySelector('${bottomInput}').value`), "Topic draft");
+  await open(null);
+  await page.wait(`document.querySelector('${bottomInput}').value === 'Main draft'`);
+  const other = await home.project("Discussion");
+  await Promise.all([arrived(other.project_id), page.command("Page.navigate", { url: `${home.origin}/projects/${other.project_id}/` })]);
+  await page.wait(`document.body?.dataset.projectId === '${other.project_id}' && globalThis.molisWorkDiscussion && document.readyState === 'complete'`);
+  await open(b, true);
+  assert.equal(await page.evaluate(`document.querySelector('${bottomInput}').value`), "", "same title, different draft");
+});
 
 test("125-3a: a level is picked by keyboard and goes back when it was not kept; the list and the stack put things off and bring them back", { timeout: 180_000 }, async t => {
   const TODO = builtinPluginUuid("todo"), home = await openTestHome(t), project = await home.createProject("River screening", [TODO]);

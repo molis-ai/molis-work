@@ -19,17 +19,17 @@ function rounds() {
   const kept = new Map<string, string>(), attempts: Attempt[] = [], index = { attempts } as unknown as SessionIndex;
   const runtime = { resources: {
     stage: () => { let text = ""; return { write: (bytes: Uint8Array) => { text = new TextDecoder().decode(bytes); }, discard() {}, publishDurable: async () => { const id = `r${kept.size}-${Math.random()}`; kept.set(id, text); return { ref: { kind: "resource", id, revision: 1 } }; } }; },
-    inspect: ({ id }: { id: string }) => kept.has(id) ? { mediaKind: "text", byteLength: Buffer.byteLength(kept.get(id)!) } : undefined,
+    inspect: (ref: { id: string }) => kept.has(ref.id) ? { ref, mediaKind: "text", byteLength: Buffer.byteLength(kept.get(ref.id)!) } : undefined,
     readChunk: async ({ id }: { id: string }, offset: number, length: number) => { const all = Buffer.from(kept.get(id)!), bytes = all.subarray(offset, offset + length); return { offset, bytes, done: offset + bytes.byteLength === all.byteLength }; },
     revoke: async ({ id }: { id: string }) => { kept.delete(id); } } } as never;
   let runs = 0;
   return { index, runtime, texts: () => [...kept.values()],
     /** What one start mounts, by name, and what is recorded of it. */
-    async start(texts: Array<{ name?: string; text: string; once?: true; quotes?: MaterialRef[]; unread?: string }>, { refused, gone = [], later = [], from }: { refused?: true; gone?: string[]; later?: Array<{ name: string; text: string }>; from?: string[] } = {}) {
+    async start(texts: Array<{ name?: string; text: string; once?: true; quotes?: MaterialRef[]; stands?: true; unread?: string; whole?: { id: string; header: number; text: string } }>, { refused, gone = [], later = [], from }: { refused?: true; gone?: string[]; later?: Array<{ name: string; text: string }>; from?: string[] } = {}) {
       const openings = roundOpenings(runtime, index), blocks = texts.map(one => ({ label: "t", ...one }));
       await openings.withdraw(blocks, async quotes => quotes.filter(one => gone.includes(one.subject.id)));
       const mounts = await openings.stage(blocks);
-      if (from) mounts.push(...await openings.again(from, ({ subject }) => subject.id === "way"));
+      if (from) mounts.push(...(await openings.again(from, ({ quotes }) => quotes?.some(({ subject }) => subject.id === "way"))).mounts);
       let ended = await openings.end(NONE);
       if (later.length) { mounts.push(...await openings.stage(later.map(one => ({ label: "t", ...one })))); ended = await openings.end(NONE); }
       for (const round of attempts) round.told = round.told?.filter(openings.needed);
@@ -61,6 +61,27 @@ test("a round that goes on from another is given again what that one went by, wh
   assert.deepEqual(await r.start([], { from: ["run-2", "run-4"] }), [["given:other", "OTHER"], WAY], "of every round it goes on from");
   assert.deepEqual(await r.start([], { from: ["run-1"], gone: ["way"] }), [], "taken back meanwhile, it is not said again");
   assert.deepEqual(r.texts().filter(text => ["WAY", "OTHER"].includes(text)), []);
+});
+
+test("what a round went by is not what an earlier one did, once its own went with its source", async () => {
+  const goal = (id: string) => ({ name: "given:goal", text: id, quotes: [source(id)], stands: true as const }), r = rounds();
+  await r.start([goal("ONE")]); await r.start([goal("TWO")]);
+  assert.deepEqual(await r.start([page("PAGE")], { gone: ["TWO"] }), [["given:page", "PAGE"], ["given:goal", NONE]]);
+  const from = (run: string, lost: string[] = []) => { const openings = roundOpenings(r.runtime, r.index); return openings.withdraw([], async quotes => quotes.filter(({ subject }) => lost.includes(subject.id)), { run, names: ["given:goal"], lost: name => new Error(name) }).then(async () => (await openings.again([run], ({ stands }) => stands)).mounts.length); };
+  await assert.rejects(from("run-2"), { message: "given:goal" }, "nor is one put in its place");
+  await assert.rejects(from("run-1", ["ONE"]), { message: "given:goal" });
+  assert.equal(await from("run-1"), 1, "refused, nothing was taken back: it can go on once its source is back");
+});
+
+test("what a round reads by range is kept with what points to it: given again whole, told anew once only the whole changed, and gone with its source", async () => {
+  const r = rounds(), points = (text: string) => ({ name: "given:way", text: "READ_IT", quotes: [source("way")], whole: { id: "way", header: 3, text } });
+  const wholes = async () => { const openings = roundOpenings(r.runtime, r.index), { wholes } = await openings.again(["run-1"], ({ whole }) => Boolean(whole)); await openings.discard(); return wholes; };
+  await r.start([points("ONE")]); await r.start([points("ONE")]);
+  assert.deepEqual([r.texts(), await wholes()], [["READ_IT", "ONE"], [{ id: "way", header: 3, text: "ONE" }]], "kept once");
+  assert.deepEqual(await r.start([points("TWO")]), [["given:way", "READ_IT"]]);
+  assert.deepEqual([r.texts(), await wholes()], [["READ_IT", "ONE", "READ_IT", "TWO"], [{ id: "way", header: 3, text: "ONE" }]], "as that round was given it");
+  await r.start([], { gone: ["way"] });
+  assert.deepEqual([r.texts(), await wholes()], [[], []]);
 });
 
 test("a text staged once the role is settled has not ended, whatever was found before that", async () => {

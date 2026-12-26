@@ -13,7 +13,8 @@ import { registerPluginText } from "@molis-ai/molis-work-ui-host";
 import { hostSurfaceByManifestId } from "./host-surfaces.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import { bindLocalWebActions, localWebActionContext } from "./local-web-actions.js";
-import type { PageActionRequest } from "./plugin-actions-client.js";
+import { isPluginPageUrl, pageContextReader, type PageActionRequest } from "./plugin-actions-client.js";
+import { projectWorkspaceContext } from "./mcp-authority.js";
 import { pageConnectionNeed, pageConnectionSlot } from "./plugin-connection-slots-http.js";
 import { pageLetter } from "./plugin-letter-http.js";
 import { pageGrantCard } from "./plugin-grant-card-http.js";
@@ -563,7 +564,20 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
       // The person is the one this authenticated request belongs to, in the project the page was opened in and no other.
       const person = (project?.project_id ?? null) === page.project_id
         ? () => pagePerson(context, project, page.signal) : undefined;
-      const control = { project_id: page.project_id, signal: page.signal, assertCurrent: page.assertCurrent, beforeEffect, beforeBackgroundEffect, ...(person ? { person } : {}) };
+      const context_reader = pageContextReader(request, url, {
+        titleOf: target => isPluginPageUrl(target, page.plugin_id) ? page.plugin_name : null,
+        fallbackPage: () => ({
+          url: page.project_id
+            ? `/projects/${encodeURIComponent(page.project_id)}/plugins/${encodeURIComponent(page.plugin_id)}`
+            : `/plugins/${encodeURIComponent(page.plugin_id)}`,
+          title: page.plugin_name,
+          provenance: "host_snapshot",
+        }),
+        ...(page.project_id ? {
+          workspace: () => projectWorkspaceContext(context.composition.withCatalog, serverOptions.homeDirectory, page.project_id),
+        } : {}),
+      });
+      const control = { project_id: page.project_id, signal: page.signal, assertCurrent: page.assertCurrent, beforeEffect, beforeBackgroundEffect, ...(person ? { person } : {}), ...(context_reader ? { context_reader } : {}) };
       const result = await page.invoke({ ...control, reference: body.reference as ActionReference, input: body.input, changedNothing: () => markSyncUnchanged(response), ...(availability ? { mode: "availability" } : {}) });
       if (availability) markSyncUnchanged(response);
       sendLocalWebJson(response, 200, result); return true;

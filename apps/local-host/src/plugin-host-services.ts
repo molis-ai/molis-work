@@ -39,7 +39,8 @@ import { heldPermissions, issuePluginCaller } from "./plugin-callers.js";
 import { isPluginRaised, outsidePluginAction, platformClient, platformRefusal, type PluginHostAnswers, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { openPartitionPluginDatabase, type OpenedPluginDatabase } from "./plugin-home-database-client.js";
 import { pluginAttentionFor, pluginContextLedgerFor } from "./plugin-attention-service.js";
-import { homePermissionServiceNow, pluginAgentRuntime } from "./home-side.js";
+import { homePermissionServiceNow, pluginAgentRuntime, pluginCatalogFor } from "./home-side.js";
+import { projectWorkspaceContext } from "./mcp-authority.js";
 import { pluginPredecessorFor } from "./plugin-predecessor.js";
 import { pluginReviewsFor, pluginSourceRunResolver } from "./plugin-reviews-service.js";
 import { pluginJudgmentsFor } from "./plugin-attention-service.js";
@@ -77,7 +78,7 @@ export interface HostSession {
   starting<T>(run: () => T): T;
   /** Runs what the platform gives the running plugin as a job of its activation. */
   runJob<T>(job: string, work: (control: PluginJobControl) => Promise<T>): Promise<T>;
-  /** The platform's own start of a session's next round, for a plugin that brings no `onContinue`; called in the job `runJob` runs. */
+  /** The platform's start of a session's next round; called in the job `runJob` runs. */
   goOn(session: PluginContinuation, control: PluginJobControl): Promise<AgentContinuationStartAnswer>;
   /** What the platform answers in this plugin's name (`plugin-work-answers.ts`); none for one that declares nothing of the kind. */
   answers(): PluginHostAnswers | undefined;
@@ -206,7 +207,8 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     withdrawPages = options.home ? pluginPagesFor(options.home.directory).connect({ manifest, provider_id: providerId, install_id: context.install_id, instance: context, project_id: options.project_id, actor_id: options.actor_id,
       ...(images ? { image_generation: images.declaration } : {}),
       release: record && definition.package_digest !== undefined ? installedPageRelease(record) : undefined,
-      invoke: pluginPageActions(manifest, context, { client: options.actions.client, actions: hosted.services?.actions, caller: pluginCaller, provider: providerId }),
+      invoke: pluginPageActions(manifest, context, { client: options.actions.client, actions: hosted.services?.actions, caller: pluginCaller, provider: providerId,
+        ...(options.home ? { workspace: projectId => projectWorkspaceContext(pluginCatalogFor(options.home!.directory), options.home!.directory, projectId) } : {}) }),
       // A page whose installation does not hold the permission it uses has lost its authority: the same 403 a Home instance's page answers.
       resolveFiles: ownerFiles && manifest.owner_files ? pluginPageFiles(ownerFiles.base, manifest.owner_files, authorizePage) : undefined,
       assertCurrent: authorizePage }) : undefined;
@@ -307,6 +309,10 @@ function buildSessionParts(input: {
  * The definition's words for the text tools while the session is open (specs/font-and-skin-system/a-section-contract.md §8.3): answers how to take them back.
  * A plugin without a code entrypoint does not enter `t`'s index; `say` still finds its words.
  */
+/** Ranking texts the plugin holds itself: it reads nothing and sends nothing. */
+export const pluginRetrieval = (assertActive: () => void) =>
+  platformClient({ rank(query: string, candidates: readonly string[]) { assertActive(); return rankTextCandidates(query, candidates); } });
+
 export function pluginTextFor(options: Pick<PluginHostExecutorOptions, "localePacks">, definition: PluginDefinition, activation: PluginInstance): (() => void) | undefined {
   const reader = options.localePacks?.(definition) ?? installedLocalePacks(definition);
   if (reader === null) return undefined;
@@ -677,6 +683,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
     ...(options.dependencyCheck ? { dependencyCheck: options.dependencyCheck } : {}) }));
   const home = options.home?.directory, projectId = options.project_id;
   const unattended = home && projectId ? pluginUnattendedFor(manifest, context, { home, client: options.actions.client, project_id: projectId, permissions: () => activePermissionService(home), assertActive,
+    workspace: () => projectWorkspaceContext(pluginCatalogFor(home), home, projectId),
     ...(options.partitionScope ? { declared: reference => declaredHere(home, options.partitionScope!.partition_id, reference), openForReading: (granted: Parameters<typeof openForReading>[2], offered: Parameters<typeof openForReading>[3]) => openForReading(home, options.partitionScope!.partition_id, granted, offered) } : {}),
     ...(options.partitionScope ? { startPeer: (pluginId: string) => outsidePluginAction(() => startPartitionPeer(home, options.partitionScope!.partition_id, pluginId)) } : {}) }) : undefined;
   const wiring = options.wiring;
@@ -714,7 +721,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
       ...(parts.fixedVersions === undefined ? {} : { fixedVersions: platformClient(parts.fixedVersions) }),
       ui: platformClient(ui.client),
       interaction: pluginInteraction,
-      retrieval: platformClient({ rank(query: string, candidates: readonly string[]) { assertActive(); return rankTextCandidates(query, candidates); } }),
+      retrieval: pluginRetrieval(assertActive),
       ...(parts.sync === undefined ? {} : { sync: platformClient(parts.sync) }),
       // `database` keeps object identity for `databaseWrites`/`joinPluginTransaction` WeakMaps and executes plugin `transaction` callbacks.
       ...(database === undefined ? {} : { database }),

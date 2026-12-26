@@ -4,8 +4,55 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { backTo, below, bottom, bottomInput, bottomNotice, colleague, connect, discussion, fold, highlighted, homes, loseAnswer, near, noticeButton, pause, pointOf, press, rail, railInput, railNotice, reload, returnToBottom, saveDrafts, side, stepSend, stepTitle, view, wheel } from "./fixtures/discussion-page.js";
+import { backTo, below, bottom, bottomInput, bottomNotice, browsers, colleague, connect, discussion, fold, highlighted, homes, loseAnswer, near, noticeButton, pause, pointOf, press, rail, railInput, railNotice, reload, returnToBottom, saveDrafts, side, stepSend, stepTitle, view, wheel } from "./fixtures/discussion-page.js";
 import { untilPasses } from "./fixtures/until-passes.js";
+
+test("IM-13 switching languages keeps the same discussion, words and unsent draft at three widths and both themes", { timeout: 150_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page);
+  const draft = "还没发出\nまだ送っていません", words = "移动端是否一起发？ / Mobile too? / モバイルも？";
+  const [id] = kim.say([words]);
+  await page.command("Page.enable");
+  await page.viewport(1440, 900);
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await page.fill(railInput, draft);
+  await saveDrafts(page);
+  const path = await page.evaluate<string>("location.pathname");
+  for (const [tag, send] of [["zh", "发送"], ["en", "Send"], ["ja", "送信"]] as const) {
+    await page.viewport(1440, 900);
+    if (await page.evaluate("document.documentElement.dataset.uiLanguageTag") !== tag) {
+      await page.evaluate("document.dispatchEvent(new CustomEvent('molis-work:open-settings-path', { detail: { href: location.origin + '/settings/appearance' } }))");
+      const pick = `[data-ui-language-options] a[data-ui-language=${tag}]`;
+      await page.wait(`document.querySelector('${pick}')?.checkVisibility()`);
+      await Promise.all([
+        browsers.get(page)!.event("Page.frameNavigated", ({ frame }, session) => session === page.sessionId && !(frame as { parentId?: string }).parentId),
+        page.click(pick),
+      ]);
+      await page.wait(`document.documentElement.dataset.uiLanguageTag === '${tag}' && globalThis.molisWorkDiscussion && document.readyState === 'complete'`);
+      if (await page.evaluate("document.querySelector('[data-cover-close]')?.checkVisibility()")) await page.click("[data-cover-close]");
+    }
+    assert.equal(await page.evaluate("location.pathname"), path);
+    for (const width of [1440, 1024, 390]) {
+      await page.viewport(width, 900);
+      await page.evaluate("molisWorkDiscussion.dockRight()");
+      await page.wait(`document.querySelector('${railInput}')?.value === ${JSON.stringify(draft)} && document.querySelector('${side} [data-message="${id}"]')?.checkVisibility()`);
+      for (const theme of ["light", "dark"]) {
+        await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }, { name: "prefers-reduced-motion", value: "reduce" }] });
+        await page.wait(`document.documentElement.dataset.resolvedTheme === '${theme}'`);
+        await Promise.all([pointOf(page, railInput), pointOf(page, "[data-discussion-dock-send]")]);
+        const result = await page.evaluate(`(() => {
+          const input = document.querySelector('${railInput}'), button = document.querySelector('[data-discussion-dock-send]');
+          const within = node => {
+            const box = node.getBoundingClientRect();
+            return box.width > 0 && box.height > 0 && box.left >= -1 && box.right <= innerWidth + 1 && box.top >= -1 && box.bottom <= innerHeight + 1;
+          };
+          const message = document.querySelector('${side} [data-message="${id}"] .mw-disc-msg-body');
+          return [button.textContent.trim(), message.textContent, input.value, within(input), within(button), message.scrollWidth <= message.clientWidth + 1];
+        })()`);
+        assert.deepEqual(result, [send, words, draft, true, true, true], `${tag} / ${width} / ${theme}`);
+      }
+    }
+  }
+});
 
 test("CUI-11: a file beside a folded discussion does not acknowledge messages the person could not see", { timeout: 90_000 }, async t => {
   const page = await discussion(t);

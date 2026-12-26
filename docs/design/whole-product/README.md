@@ -91,6 +91,7 @@
 | 119-1 情境与置物架（[已确认](../../../specs/post-anticorruption-roadmap/reference/batches/119.md#batch-119-review)，[做法](#context-shelf)） | 划选条照现行排法，最多 3 个推荐，判断回来只加重、不挪位置；一句话或一次几条建，先说缺什么，也能按原话建；插件页「加一条」里说一句就起草；轻的松手就放加撤销，重的先看样子，放不下就地说原因；置物架写清哪件没用上；轮盘的去处跟着插件变；从别的应用只收东西，不动 AI | `pick` `pick-key` `pick-date` `pick-more` `pick-nomodel` `make` `make-many` `make-page` `make-fail` `drag-light` `drag-no` `drag-heavy` `drag-key` `drop-input` `shelf` `shelf-empty` `shelf-run` `shelf-fail` `shelf-nomodel` `recipe` `recipe-new` `edge` `hotkey` `shelf-set` `service` `service-later` `shortcuts` |
 | 120-1 输入与回执（**已确认**，2026-12-21，[体检](../../../specs/post-anticorruption-roadmap/reference/batches/120.md#batch-120-review)） | 原稿中间开始听写，保留光标。转写时又动过稿子，结果单独等你插入。回执就在原话旁，点开追到上一轮或材料，读不到和到限分开处理。 | `mic-first` `voice-denied` `voice` `voice-wait` `voice-fail` `voice-empty` `receipt` `receipt-handoff` `steer` `arrive` `arrive-limit` `arrive-off` `receipt-else` |
 | 121-1 智能呈现（**已确认**，2026-12-21，[体检](../../../specs/post-anticorruption-roadmap/reference/batches/121.md#batch-121-review)） | 全宽和分屏都在输入框内推荐下一步。首页首次记录后可移动、隐藏、找回和撤销，智能整理先预览。项目只投影有工作在进行的对话。 | `next-in` `next-split` `choose` `choose-one` `workcard` `workcard-text` `home-empty` `home-personal` `home` `home-split` `home-first-split` `tidy` `tidy-error` `home-error` `home-off` `confirm` `worklist` `accept` |
+| 121-2 在办圆钮（**已确认**，用户 2026-12-25，[决定 125](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-125)；[怎么做](#circle-121)，[源码](b-circle-121.js)） | 输入框左边那个圆点一次就看懂：批准看清后果，别人的话看原话，在做的看成果，助理的建议看依据，四种内容四种样子。一层平铺，只展开一件，答完自动换下一件。对话里先说这段对话，再说别处的 | `circle` `circle-split` `circle-ask` `circle-say` `circle-run` `circle-two` `circle-conv` `circle-max` `circle-chat` `circle-later` `circle-know` `circle-off` `circle-gone` `circle-bare` `circle-none` |
 | 122-1 事项（2026-12-24 重做，**已确认**；[体检](../../../specs/post-anticorruption-roadmap/reference/batches/122.md#batch-122-review)） | 打开先是「顺着做」：一条线，办完的一段变实，眼前只有一件，用最大的字问，下面写明定下以后会带动什么。定下后先看见那几件动起来，再换下一件上来，回车就能一路走完，每件都能撤销。旗子是终点，写着「做到这里，就没你的事了」。旗子以后是虚线，列出到点会来找你的事，不用记。先后只看两件事：别的事在不在等它、日子近不近。理由写在旁边，点后面任意一件就能先做它，也能「先放一放」。中途来了新的排在后面，不打断眼前这件。日期和「顺着做 / 全部」固定在上面，只有线滚动，眼前这件一直停在同一个高度。去插件里写时，这条线平滑收到左边目录的位置陪着，写完点一下，下一件上来，右边也打开下一件的地方；要在原处定的就在右边定，线照样往下走。左边上方能换回目录，也能展开回整页。半屏和手机收成正文上面的一条。记一件事只要名字，页顶、项目菜单、跟助理说一句，三处都行；还没动的列在线的最后「还没开始的」，不催也不丢。空的事项点开后选去处：让助理看着办、写一篇文稿、建成待办、放进日历，建好的东西自动放进来。有东西的点开写明每样在哪个插件，点哪样去哪处理，只有一样就直接过去；事项只记着东西在哪，拿出去不动原件。「全部」是整理用的清单：分组、拖动、变成待办，名字旁的小图标就是它连着的插件。页名从「整理主线」改成「事项」，入口是项目菜单里的「全部事项」。跨项目和「撞上了」归 122-3 | `lines` `lines-go` `lines-ride` `lines-in` `lines-clear` `lines-new` `lines-start` `lines-where` `lines-all0` `lines-open` `lines-conv` `lines-group` `switch-matter` `lines-all` `finds` `lines-empty` `lines-load` `lines-error` `lines-off` |
 | [123-1 文稿与数据](../../../specs/post-anticorruption-roadmap/reference/batches/123.md#batch-123-review)（**已确认**，2026-12-21） | 用[报名表](index.html#data)并入加映，再刷新、定稿。问卷可断开后补齐。文稿用原工具栏比较固定版本，选一版预览 Word，评论与出处各自留在右栏。模拟项在页末，切换场景重置样例 | `data` `data-rows` `data-save` `data-retry` `data-form` `chart-old` `chart-frozen` `template` `versions` `word` `origin` `doc-split` `flow` |
 | [123-5 出处与反查](../../../specs/content-origins/spec.md)（**本期暂停，未确认**，2026-12-22） | 接着 123-1 的「出处」一屏细化，那一屏不改。改动：相连的几段共用一个标签；点左侧细线也能打开出处；出处栏分「依据」「起草前读过」「数据来自」「引自」。可以试改字、拆段、让助理改写再撤销、引用原话、刷新图表、删页再撤销。后三屏各有一处待定，两种做法可以来回切 | `origin-doc` `origin-side` `origin-slides` `origin-todo` `origin-appendix` `origin-excerpt` `origin-rewrite` |
@@ -110,6 +111,26 @@
 | SRV-3/6 共享和一起写 | 能改、只看、能管理三档；谁在哪一句看得见，AI 写的标明是谁让它写的；同时改一句两份都留；断线接着写；被改成只看时把没存上的还给你；多人点头只算真人；表里只问冲突的那一格 | `sh-in` `sh-live` `sh-merge` `sh-off` `sh-cut` `sh-vote` `sh-row` |
 | SRV-4 团队记忆和交接 | 给大家用之前说清谁用得到；随时能收回；说法不一样就并排留着等人定；交给人或 AI 是同一张单子 | `tm-share` `tm-split` `tm-back` `tm-give` |
 | SRV-8 备份和报错 | 定时加密存到云上；恢复前先存一份现在的；意外关掉后只说一句；报错默认不发，发什么逐项给你看 | `bk` `bk-re` `bk-after` `bk-send` |
+
+<a id="circle-121"></a>
+
+## 121-2 圆钮怎么做
+
+**已确认（用户 2026-12-25 看原型后定）。** 要求来自[「在办」圆钮](../../../specs/intelligent-surfaces/spec.md#workbench-status-circle)（2026-12-21 已定方向）。外壳、输入框和圆的位置都不动，只改点开以后的那一层，细化在 `b-circle-121.js`。
+
+| 改了什么 | 为什么 |
+| --- | --- |
+| 从「一次一张卡，叠着往后翻」改成一层平铺：每件一行字，只展开眼前这件 | 现在要翻完一叠才知道一共有什么；平铺一眼看全，也不用再开一层菜单 |
+| 四种内容各有样子：批准列「从哪发、为什么问、管多久」，讨论露出原话，生图露出已经画好的几张，撞期画在一条时间上 | 现在都套同一种卡，多半要点「打开」才知道是什么事 |
+| 答完那一件原处变成一行结果；下一件等你的自动展开。样稿里的「撤销」产品里先不给：批准和拒绝交出去就生效，现在没有收回的办法。关掉再开，办过的归到「办完」 | 不弹提示，也不用自己找下一件 |
+| 按 1、2、3 直接答，↑↓ 换一件，Esc 收起并回到圆上 | 和别处的待确认同一套按键 |
+| 对话打开、放大、或者这段对话没有任务时，圆都在；先写这段对话办到哪，下面另起「别处的」 | 现在进了对话圆就换成本对话的，别处等你的找不到。两处各数各的，圆上的数字只算等你的 |
+| 有人 @ 你算「等你」；助理的建议放「接下来」，不计数，圆不变橙 | 真人在等回话是真的在等；可选的建议不该催人 |
+| 点「回复」去原话题并带好引用，不代发；输入框里写了一半的话不动 | IUI-33、IUI-35 |
+| 「稍后」在原处选什么时候再提 | 不再从按钮上另弹一个菜单 |
+| 不知道成没成的只给「先去核对」，不给再来一次；断线时能看不能点，连上先对一遍 | 防止办两次。别处已经答过的，连上后直接写明 |
+| 插件停用，它的内容立刻撤下；只写了名字和状态的插件也有一行和「打开」 | IUI-02、IUI-34 |
+
 
 <a id="assistant-117"></a>
 

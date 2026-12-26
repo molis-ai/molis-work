@@ -186,9 +186,13 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     const target = state.target.threadId;
     return state.positions && (state.unread[target] ?? true) ? (state.positions[target] ?? 0) : null;
   };
+  // A visit can start in the middle of the unread stretch and end several pages before the newest
+  // message. Only a contiguous stretch from the read position to the end can say how many.
+  const coversUnread = (after: number) =>
+    atLatest() && (!state.older || (state.messages[0]?.sequence ?? Infinity) <= after);
   /** In the open conversation the messages themselves say how many are unread; elsewhere the service does. */
   const count = () => {
-    if (state.loaded && state.positions && atLatest())
+    if (state.loaded && state.positions && coversUnread(positions.position()))
       state.unread = { ...state.unread, [state.target.threadId]: unread().length };
   };
 
@@ -241,7 +245,7 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
 
   const drawDivider = (stream: HTMLElement) => {
     const old = stream.querySelector<HTMLElement>(":scope > [data-discussion-unread]");
-    const since = mark === null ? [] : unread(mark),
+    const since = mark === null || !coversUnread(mark) ? [] : unread(mark),
       row = since.length ? rowOf(stream, since[0]!.id) : null;
     if (!row) return old?.remove();
     const line = old ?? el("div", "mw-disc-unread-line"),
@@ -546,6 +550,16 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     },
     count,
     unreadFrom,
+    /** A notice about a message further down isn't in front of someone reading history. */
+    showing: (id?: string) => {
+      const stream = visible();
+      if (!stream || !state.loaded) return false;
+      if (!id) return true;
+      const row = rowOf(stream, id);
+      if (!row) return false;
+      const view = stream.getBoundingClientRect(), bottom = row.getBoundingClientRect().bottom;
+      return bottom > view.top && bottom <= view.bottom + 1 && !isCovered(row, stream, view.top);
+    },
     /** Something in the open conversation was new as the person came to it, read since or not. */
     news: () => mark !== null,
     refresh: async () => {
@@ -581,6 +595,8 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     },
     /** The messages were replaced: place the person again, at `id` when they were taken to one. */
     arrive: (id = "") => {
+      // A divider is a landmark for this read, not a fresh claim about a past search hit.
+      if (id && finished) mark = null;
       found = id;
       shown = null;
     },

@@ -1,0 +1,154 @@
+import { escapeHtml as esc, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { aiName, reviewFieldText, reviewWordsText, type SurfaceReview } from "./reviews.js";
+
+/** One answer the person can give: what the tool's own click handler reads back, and the words on it. */
+export interface ReviewAnswer {
+  readonly action: string;
+  readonly label: string;
+}
+
+/** What a side tool adds to the one approval card all of them show. */
+export interface ReviewCardTool {
+  readonly tab: "browser" | "computer";
+  readonly approval: HTMLElement;
+  readonly routePrefix: string;
+  /** The attribute the tool's click handler reads an answer from. */
+  readonly answerAttribute: `data-${string}`;
+  visible(): boolean;
+  /** Why nothing can be approved while the person holds the tool; empty while they do not. */
+  held(): string;
+  /** The reviews this tool shows, oldest first. `again`: ask the Host instead of using what was last read. */
+  read(again: boolean): Promise<readonly SurfaceReview[]>;
+  /** A field the tool says elsewhere. */
+  omits?(field: AgentToolReviewField): boolean;
+  /** Approving for longer than this once, when this step may offer it. */
+  lasting(row: SurfaceReview): ReviewAnswer | null;
+  /** Look again every two seconds while a card with an answer to give is in view: whoever waits on it can go without a word. */
+  readonly watches?: boolean;
+  drawn?(row: SurfaceReview, summary: string): void;
+  fail(error: unknown): void;
+}
+
+/** The answers every card has; a tool names its own lasting one. */
+export const REFUSE = "reject", APPROVE_ONCE = "approve-once";
+const WATCH_MS = 2000;
+
+function cardHtml(tool: ReviewCardTool, row: SurfaceReview, held: string, summary: string): string {
+  const { approve, reject } = row.decisions;
+  const note = held || (approve.available ? "" : globalThis.say.text(approve.reason));
+  const lasting = note ? null : tool.lasting(row);
+  const button = ({ action, label }: ReviewAnswer, variant: "ghost" | "secondary" | "primary") =>
+    renderButton({ label, variant, size: "sm", attrs: { [tool.answerAttribute]: action } });
+  const answers = [
+    reject.available ? button({ action: REFUSE, label: globalThis.t.text("workbench.side-panel-review.dont-allow") }, "ghost") : "",
+    note ? "" : button({ action: APPROVE_ONCE, label: globalThis.t.text("workbench.side-panel-review.allow-once") }, lasting ? "secondary" : "primary"),
+    lasting ? button(lasting, "primary") : "",
+  ];
+  const facts = (row.request.document.fields || []).filter((field) => !tool.omits?.(field))
+    .map((field) => `<dt>${esc(reviewWordsText(field.label_text))}</dt><dd>${esc(reviewFieldText(field))}</dd>`);
+  const title = `side-${tool.tab}-approval-title`;
+  return `<h2 id="${title}" tabindex="-1">${esc(globalThis.t.text("workbench.side-panel-review.asks-confirm", { who: aiName(row.request.plugin_id) }))}</h2>`
+    + `<div class="side-review-copy" role="group" aria-labelledby="${title}" tabindex="0">${note ? `<p class="side-review-note">${esc(note)}</p>` : ""}<p>${esc(summary)}</p><dl>${facts.join("")}</dl></div>`
+    + `<div class="side-review-answers">${answers.join("")}</div>`
+    // How long the lasting answer holds, and where it is taken back: said before it is given, as on every other approval card.
+    + (lasting ? `<p class="side-review-note">${esc(globalThis.t.text("workbench.side-panel-review.take-back", { place: globalThis.t.text("workbench.settings-sections.permissions-and-allowances") }))}</p>` : "");
+}
+
+/**
+ * The approval card of a side tool: whose AI asks, what it would do, and the answers the Host's row allows. It shows one review at a time and
+ * only sends the person's answer; the review queue decides (C-02, C-08). A read that fails keeps the card that is there.
+ */
+export function bindReviewCard(tool: ReviewCardTool) {
+  const { approval, tab, routePrefix } = tool;
+  const deciding = new Set<string>();
+  let shown: SurfaceReview | null = null, drawnAs = "", reads = 0, reading = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const idOf = (row: SurfaceReview | null) => row?.request.review_id ?? null;
+  const copy = () => approval.querySelector<HTMLElement>(".side-review-copy");
+  const paintBusy = () => {
+    const busy = shown && deciding.has(shown.request.review_id) ? "true" : null;
+    // Not `disabled`: the pressed button keeps the focus while its answer is on the way.
+    for (const answer of approval.querySelectorAll(`[${tool.answerAttribute}]`)) answer.ariaDisabled = busy;
+  };
+  const focusTab = () => {
+    if (tool.visible()) document.querySelector<HTMLElement>(`[data-side-block=${tab}] [data-side-fold]`)?.focus({ preventScroll: true });
+  };
+  const watch = () => {
+    clearTimeout(timer);
+    if (!tool.watches || reading || !tool.visible() || !shown) return;
+    if (shown.decisions.approve.available || shown.decisions.reject.available) timer = setTimeout(() => void refresh(true, true), WATCH_MS);
+  };
+  const draw = (row: SurfaceReview | null) => {
+    const focused = approval.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
+    if (!row) {
+      if (focused) focusTab();
+      approval.hidden = true;
+      approval.innerHTML = "";
+      shown = null;
+      return;
+    }
+    const held = tool.held(), as = JSON.stringify([held, row.decisions, row.request.reference.version]);
+    const same = idOf(shown) === idOf(row);
+    shown = row;
+    if (same && drawnAs === as) return;
+    drawnAs = as;
+    if (!same && focused) focusTab();
+    const scroll = same && (!held || focused) ? copy()?.scrollTop ?? 0 : 0, pressed = focused?.getAttribute(tool.answerAttribute);
+    const summary = reviewWordsText(row.request.document.summary_text);
+    approval.dataset.agentReviewItem = row.request.review_id;
+    approval.innerHTML = cardHtml(tool, row, held, summary);
+    approval.hidden = false;
+    if (!same) window.molisCraft?.ask(approval);
+    paintBusy();
+    if (scroll) copy()!.scrollTop = scroll;
+    if (same && focused) {
+      const text = copy(), next = pressed ? approval.querySelector<HTMLElement>(`[${tool.answerAttribute}="${pressed}"]`) : text;
+      (next?.getClientRects().length ? next : text?.getClientRects().length ? text : approval.querySelector("h2")!).focus({ preventScroll: true });
+    }
+    if (!tool.visible()) document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab } }));
+    tool.drawn?.(row, summary);
+  };
+  /** `again`: after an answer, or while a card is in view, when nothing has said that something changed. */
+  const refresh = async (again = false, onlyInView = false) => {
+    const read = ++reads;
+    clearTimeout(timer);
+    reading = true;
+    const rows = await tool.read(again).catch(() => undefined);
+    if (read !== reads) return;
+    reading = false;
+    if (rows && (!onlyInView || tool.visible())) draw(rows[0] ?? null);
+    watch();
+  };
+  /** `how` is what approving means beyond this answer; `before` has to succeed first, or nothing is approved. */
+  const decide = async (decision: "approve" | "reject", how: { lifespan: "once" } | { remember: "permanent" } | Record<string, never> = {}, before?: () => Promise<unknown>) => {
+    const id = idOf(shown), version = shown?.request.reference.version;
+    if (!id || deciding.has(id)) return;
+    deciding.add(id);
+    paintBusy();
+    try {
+      await before?.();
+      await molisWorkRequest(`${routePrefix}/api/agent/reviews/decide`, {
+        body: { review_id: id, version, decision, ...how },
+        fallback: globalThis.t.text("workbench.side-panel-review.answer-not-sent"),
+      });
+      if (idOf(shown) === id) draw(null);
+      void refresh(true);
+    } catch (error) {
+      tool.fail(error);
+    } finally {
+      deciding.delete(id);
+      if (idOf(shown) === id) paintBusy();
+    }
+  };
+  document.addEventListener("molis-work:attention", () => void refresh());
+  return {
+    refresh,
+    decide,
+    watch,
+    /** The person took the tool or gave it back: the card in view says what that changes. */
+    redraw: () => { if (shown) draw(shown); },
+    get everRead() { return reads > 0; },
+  };
+}

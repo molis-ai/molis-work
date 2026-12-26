@@ -39,6 +39,7 @@ export const NOTIFICATION_STYLES = `
 .notice-said:not(:empty)~small{display:none}
 .notice-foot small{font-size:12px}
 .notice-menu{position:fixed;inset:auto;box-sizing:border-box;width:max-content;min-width:230px;max-width:calc(100vw - 20px);margin:0;font-size:13px;text-align:start}
+.work-stack-body .notice-menu.mw-menu[data-in-place]{position:static;width:auto;max-width:none;padding:0;border:0;background:none;box-shadow:none;animation:none}
 .notice-menu .mw-menu__item{${CHOICE_ROW};min-height:36px}
 .notice-menu .mw-menu__item>small{flex:none;max-width:190px;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
 .notice-menu kbd{flex:none;min-width:18px;padding:0 4px;box-sizing:border-box;border-radius:5px;background:var(--control-fill);color:var(--muted);font:inherit;font-size:11px;line-height:18px;text-align:center}

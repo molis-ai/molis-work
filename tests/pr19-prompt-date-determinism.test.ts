@@ -196,7 +196,7 @@ test("P2-12: deterministic sorting, injected clocks, Japanese kana quotes, surro
     {
       subagents: { subscribe: () => () => {} },
       effects: { pendings: { subscribe: () => () => {} } },
-      waits: { list: () => [] },
+      waits: { subscribe: () => () => {}, list: () => [] },
       boards: {
         get: () => board,
         report: async (input: { atMs?: number }) => { reports.push(input); },

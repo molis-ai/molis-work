@@ -26,7 +26,7 @@ import {
 import type { SearchService } from "@molis-ai/molis-work-service-search";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { KNOWLEDGE_LOCATE, KNOWLEDGE_ORGANIZE } from "./agent-definitions/system-prompts.js";
-import { hostTextGeneration, hostTextOrigin, observeHostTextUsage, type HostTextGeneration, type HostTextObservationOrigin } from "@molis-ai/molis-work-service-models";
+import { hostTextGeneration, hostTextOrigin, type HostTextGeneration, type HostTextObservationOrigin } from "@molis-ai/molis-work-service-models";
 import { matchingActions, selectedActionClient, type HostActionClient } from "./local-host-project-line.js";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
 import { dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
@@ -50,7 +50,7 @@ export interface KnowledgeHostPorts {
   clientFor(caller: ActionCallContext): HostActionClient;
   ownerContext?(projectId: string): Promise<ActionCallContext>;
   backgroundReady?(projectId: string): boolean;
-  writer?(): KnowledgeWriter | null;
+  writer?: KnowledgeOrganizerOptions["writer"];
   locator?(): KnowledgeLocator | null;
   quota?: { pieces: number; chars: number };
   sameContent?: KnowledgeOrganizerOptions["sameContent"];
@@ -79,16 +79,15 @@ const CARD_SCHEMA = { type: "object", properties: { title: { type: "string" }, b
 const LOCATE_SCHEMA = { type: "object", properties: { sections: { type: "array", items: { type: "object",
   properties: { piece: { type: "integer" }, anchor: { type: "string" }, reason: { type: "string" } } } } }, required: ["sections"] } as const;
 
-export function knowledgeModelWriter(homeDirectory: string, generate: HostTextGeneration | undefined = hostTextGeneration({ homeDirectory })): KnowledgeWriter | null {
+export function knowledgeModelWriter(homeDirectory: string, projectId: string | null, generate: HostTextGeneration | undefined = hostTextGeneration({ homeDirectory })): KnowledgeWriter | null {
   if (!generate) return null;
   return async (input, signal, beforeDispatch, reader) => {
     const data = input.material ? { ...input, sections: input.sections.map(({ anchor, offset }) => ({ anchor, offset })) } : input;
     const prompt = preparePrompt(homeDirectory, { material_notice_offsets: [0], ...KNOWLEDGE_ORGANIZE, data: fencedMaterials(data, randomBytes(8).toString("hex")) });
-    const onReceipt = observeHostTextUsage(homeDirectory, hostTextOrigin(), KNOWLEDGE_ORGANIZE.prompt_id);
     const result = await generate(prompt.user, promptRequest(prompt, {
       structured: { name: "knowledge_card", schema: CARD_SCHEMA as never }, signal,
       ...(reader ? { readText: reader.read, assertDispatchCurrent: reader.assertCurrent } : {}),
-      ...(onReceipt ? { onReceipt } : {}),
+      origin: hostTextOrigin({ project_id: projectId }),
       beforeDispatch: async () => { beforeDispatch?.(); await reader?.prepare(); }, maxOutputTokens: "model-window" }));
     return keptCard(result);
   };
@@ -106,9 +105,8 @@ export function knowledgeModelLocator(homeDirectory: string, caller?: HostTextOb
   if (!generate) return null;
   return async (input, signal, beforeDispatch) => {
     const prompt = preparePrompt(homeDirectory, { material_notice_offsets: [0], ...KNOWLEDGE_LOCATE, data: knowledgeLocateData(input, randomBytes(8).toString("hex")) });
-    const onReceipt = observeHostTextUsage(homeDirectory, caller ?? hostTextOrigin(), KNOWLEDGE_LOCATE.prompt_id);
     const result = await generate(prompt.user, promptRequest(prompt, { structured: { name: "knowledge_sections", schema: LOCATE_SCHEMA as never },
-      maxOutputTokens: "model-window", ...(signal ? { signal } : {}), ...(beforeDispatch ? { beforeDispatch } : {}), ...(onReceipt ? { onReceipt } : {}) }));
+      maxOutputTokens: "model-window", ...(signal ? { signal } : {}), ...(beforeDispatch ? { beforeDispatch } : {}), ...(caller ? { origin: caller } : {}) }));
     const draft = result.structured as KnowledgeLocateDraft | undefined;
     if (!draft || typeof draft !== "object") throw knowledgeErrors.answer_invalid("Model returned an invalid section selection", { key: "common.error.upstream" });
     return draft;
@@ -277,7 +275,7 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
       const caller = await ports.ownerContext(projectId);
       return querySubjectState({ caller, client: ports.clientFor(caller) }, subject, source);
     },
-    writer: ports.writer ?? (() => knowledgeModelWriter(ports.homeDirectory)),
+    writer: ports.writer ?? (projectId => knowledgeModelWriter(ports.homeDirectory, projectId)),
     ...(ports.quota ? { quota: ports.quota } : {}), ...(ports.sameContent ? { sameContent: ports.sameContent } : {}),
     ...(ports.onError ? { onError: ports.onError } : {}),
   });

@@ -401,7 +401,7 @@
 |  | [`120-5` · 回执阶段 6：其余场景与增量插件平等收口](reference/batches/120.md#batch-120-item-5)（原 `89-B`） |
 |  | [`120-6` · 整项验收](reference/batches/120.md#batch-120-item-6) |
 | [121](reference/batches/121.md) | [`121-1` · 体检与定样（含动态下一步推荐按钮双方案高保真对照）](reference/batches/121.md#batch-121-item-1)（2026-11-30 新增智能呈现专项，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)） |
-|  | [`121-2` · 智能呈现第二片：各类卡片统一挂载、声明式 `ActionCardDeclaration`、独占 5→1 审批／3→1 恢复卡、对话交互控件与 `acceptance` 收口](reference/batches/121.md#batch-121-item-2)（含 [121-2c「在办」圆钮统一入口、插件与 AI 声明接入及第一层智能 UI](../intelligent-surfaces/spec.md#workbench-status-circle)，原 `53-2`＋`53-1` 交互控件，[决定 78](reference/decisions.md#decision-78)） |
+|  | [`121-2` · 智能呈现第二片：各类卡片统一挂载、独占 5→1 审批／3→1 恢复卡、对话交互控件与 `acceptance` 收口](reference/batches/121.md#batch-121-item-2)（含 [121-2c「在办」圆钮统一入口、插件与 AI 声明接入及第一层智能 UI](../intelligent-surfaces/spec.md#workbench-status-circle)，原 `53-2`＋`53-1` 交互控件，[决定 78](reference/decisions.md#decision-78)） |
 |  | [`121-3` · 智能组合第三片：跨插件动态拼面、自定义首页与按需「智能整理」](reference/batches/121.md#batch-121-item-3)（原 `64-2`） |
 |  | [`121-4` · 全站呈现声明补缺与旧项清账（原三语帮助与 `FSS-40` 总审计移交 `126-3`，[决定 84](reference/decisions.md#decision-84)）](reference/batches/121.md#batch-121-item-4)（原 `83-B`） |
 |  | [`121-5` · 整项验收](reference/batches/121.md#batch-121-item-5) |

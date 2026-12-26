@@ -6,8 +6,9 @@ import { type CodingActivation, priorityOf } from "./route-activation.js";
 import { codingActions, type CodingBeforeWrite } from "./route-entry.js";
 import type { CodingExecution } from "./routes.js";
 import type { CodingSessionRecord, CodingBeforeEffect, CodingSessionStore } from "./store.js";
-import { type CodingWaitView, heldForThem } from "./waits.js";
+import { type CodingWaitView, heldForThem, heldWhy, waitViewOf } from "./waits.js";
 import { sessionNotices } from "./notices.js";
+import { takeInRounds } from "./start-round.js";
 import { codingRefusalText } from "./words.js";
 import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentRunView, type AgentSessionRef, type AgentSessionStatus } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -59,6 +60,11 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
     // A parked session waits whatever its last round did — unless a round is under way right now.
     const wait = record.runtime_session_id ? parked.get(`${record.runtime_id}:${record.runtime_session_id}`) : undefined;
     const status = record.runtime_session_id ? statuses.get(`${record.runtime_id}:${record.runtime_session_id}`) : undefined;
+    // The rounds the platform started: Coding hears of them here. One that cannot be taken in now is looked at again the next time.
+    if (persist && status && !("error" in status) && status.goes_on_runs && !a.busy.has(record.session_id)) {
+      await takeInRounds(a, execution, record, status.goes_on_runs, beforeWrite).catch(rethrowIfCancelledOrDenied);
+      record = execution.sessions.get(projectId, record.session_id);
+    }
     const active = status && !("error" in status) && status.latest_phase && !isTerminalAgentPhase(status.latest_phase);
     if (wait && !active) {
       if (record.state !== "queued") {
@@ -67,7 +73,7 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
         if (persist) await tellMoved(a, execution, record, was, actions);
       }
       if (persist && !record.archived) await tellHeld(a, execution, record, wait);
-      return { ...record, background_unreadable, checkpoint_busy: false, ...(steps ? { steps } : {}), queued: a.waits.waitView(wait),
+      return { ...record, background_unreadable, checkpoint_busy: false, ...(steps ? { steps } : {}), queued: waitViewOf(wait),
         goal_title: record.goal_id ? execution.goalTitles.known(record.goal_id) ?? null : null };
     }
     // It was waiting, and whether it still does cannot be read now: that is not over.
@@ -103,7 +109,7 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
 /** What a session waited for is over, and only the person can have it go on: they are told, once for each wait. */
 async function tellHeld(a: CodingActivation, execution: CodingExecution, { session_id }: CodingSessionRecord, open: CodingWaitView): Promise<void> {
   if (!heldForThem(open) || a.heldTold.has(open.wait.wait_id)) return;
-  if (await sessionNotices(a.context, session_id, () => execution.sessions.get(a.projectId, session_id)).held(open, a.waits.heldWhy(open))) a.heldTold.add(open.wait.wait_id);
+  if (await sessionNotices(a.context, session_id, () => execution.sessions.get(a.projectId, session_id)).held(open, heldWhy(open))) a.heldTold.add(open.wait.wait_id);
 }
 
 /**

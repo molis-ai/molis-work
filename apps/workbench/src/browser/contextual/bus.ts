@@ -426,6 +426,8 @@ export function createBus(api: ContextApi, bar: Bar, landing: Landing, error: Sh
   return {
     report, dismiss,
     current: () => current,
+    /** What was in hand has been put somewhere: an answer still on its way does not bring the bar back. */
+    rest() { cancel(); bar.stepBack(false); },
     leave() { if (clearWhenLeft && !bar.interacting()) clear(); },
     flush() { pending?.flush(); },
     remember: candidates.remember,

@@ -111,7 +111,8 @@ function createBindings(
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
         const field = form.querySelector("input"),
-          name = String(field?.value || "").trim();
+          submitted = field?.value ?? "",
+          name = submitted.trim();
         if (naming) return;
         if (!name) {
           setError(globalThis.t.text("workbench.discussion.name-first"));
@@ -125,6 +126,8 @@ function createBindings(
           await ensureReady();
           if (state.booted && !state.member) {
             await imApi("/session", { display_name: name, client_id: crypto.randomUUID() });
+            // The hidden name field also counts as an unsaved edit on a language change.
+            if (field?.value === submitted) field.value = "";
             state.booted = false;
             await ensureReady();
           }
@@ -316,13 +319,14 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       syncPrimaryYield();
     },
     ensureReady,
-    openInBottom: async (threadId = "") => {
+    openInBottom: async (threadId = "", messageId = "") => {
       bindDom();
       state.bottomActive = true;
       state.dockedRight = false;
       // One conversation, one place to write in it.
       document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "discussion", close: true } }));
-      await selectTarget(threadId);
+      if (messageId) await trail.follow(threadId, messageId, { message: "", act: "" });
+      else await selectTarget(threadId);
     },
     leaveBottom: () => {
       state.bottomActive = false;
@@ -375,12 +379,19 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
     /** The open conversation as one line, for the bar it is written in. */
     address: () => [spaceName(), titleOf(shown(), shown().target.threadId)].filter(Boolean).join(" · "),
     writeHint: () => writeHint(shown()),
-    topics: () => sortTopics(shown().threads, state.unread),
+    topics: () => {
+      const room = shown();
+      return sortTopics(room.threads, state.unread).map(topic => ({ ...topic, label: titleOf(room, topic.id) }));
+    },
     unread: () => (held() ? state.unread : {}),
     totalUnread: totalUnreadCount,
     /** Spread over the page, the assistant's panel has a button of its own for the lists, which comes and goes with that. */
     markLists,
     target: () => state.target,
+    showingPlace: (place: string) => {
+      const { thread_id, message_id } = readDiscussionPlace(place);
+      return held() && state.target.threadId === thread_id && reading.showing(message_id);
+    },
     draftKey,
     draftAdapter,
     syncPrimaryYield,

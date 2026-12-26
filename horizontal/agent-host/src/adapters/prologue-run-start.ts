@@ -137,10 +137,10 @@ function startInput(request: AgentStartRequest, role: FrozenRole, persona: Retur
     ...(role.action_gateway ? { action_gateway: role.action_gateway } : {}),
     mode,
     ...(request.background_wait_id ? { background_wait_id: request.background_wait_id } : {}),
-    ...(request.takes_up_wait ? { takes_up_wait: true as const } : {}), ...(request.queued_wait_id ? { queued_wait_id: request.queued_wait_id } : {}), ...(request.queued ? { queued: request.queued } : {}), ...(request.resume_answer ? { answers: request.resume_answer.run_id } : {}),
+    ...(request.queued_wait_id ? { queued_wait_id: request.queued_wait_id } : {}), ...(request.queued ? { queued: request.queued } : {}), ...(request.resume_answer ? { answers: request.resume_answer.run_id } : {}),
     ...(request.session_title ? { session_title: request.session_title } : {}),
     ...(request.session_item ? { session_item: request.session_item } : {}),
-    ...(role.side_panel ? { side_panel: role.side_panel } : {}), ...(role.started_by ? { started_by: role.started_by } : {}),
+    ...(role.side_panel ? { side_panel: role.side_panel } : {}), ...(role.started_by ? { started_by: role.started_by } : {}), ...(execution?.saw_pick ? { saw_pick: execution.saw_pick } : {}),
   };
 }
 
@@ -191,7 +191,7 @@ export async function startPrologueRun(context: RunStartContext, asked: AgentSta
   const request = withPreferred(asked, role, model);
   const at = store.now().toISOString();
   const frozen = { ...freezeRunStart({ request, role, model, textMaterials, imageMaterials, defaultWindow: runtime.defaultContextWindowTokens, callId: execution?.call_id }),
-    ...(original ? { original_input: original.ref } : {}), ...(request.continued_from ? { continued_from: request.continued_from } : {}) };
+    ...(original ? { original_input: original.ref } : {}), ...(request.continued_from ? { continued_from: request.continued_from } : {}), ...(execution?.goes_on ? { goes_on: execution.goes_on } : {}) };
 
   // The pictures are taken in for this Run only and let go when it is over (or refused): their own copy is the caller's attachment.
   const { check, sent, select, materials: materialDispatch } = dispatchParts(execution?.beforeDispatch);

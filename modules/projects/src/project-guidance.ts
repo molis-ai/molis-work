@@ -9,7 +9,7 @@ import {
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectReplicaRow } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { canonicalJsonText, createSyncConflictState, isRecord, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
-import { createSqliteReplica, namespacedReplicaDatabase, readReplicaExtras, replicaMarkSql, replicaSchemaSql, writeReplicaExtras, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
+import { createSqliteReplica, namespacedReplicaDatabase, readReplicaExtras, replicaMarkSql, replicaSchemaSql, seedReplicaStateSql, writeReplicaExtras, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 
 import { nonEmpty, splitRequiredFields } from "./replication.js";
 import { booleanInt, numeric, text, withTransaction, type ProjectsSqliteDatabase, type Row } from "./sqlite.js";
@@ -78,7 +78,7 @@ CREATE TABLE guidance_proposals (
 );
 CREATE INDEX guidance_proposals_project_idx ON guidance_proposals(project_id, created_at, proposal_id);
 ${replicaSchemaSql(PROJECT_GUIDANCE_JOURNAL)}
-INSERT OR IGNORE INTO project_guidance_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));
+${seedReplicaStateSql(PROJECT_GUIDANCE_JOURNAL)}
 CREATE TRIGGER project_guidance_entries_insert AFTER INSERT ON guidance_entries BEGIN ${replicaMark("NEW")} END;
 CREATE TRIGGER project_guidance_entries_update AFTER UPDATE ON guidance_entries BEGIN ${replicaMark("NEW")} END;
 CREATE TRIGGER project_guidance_revisions_insert AFTER INSERT ON guidance_revisions BEGIN ${replicaMark("NEW")} END;

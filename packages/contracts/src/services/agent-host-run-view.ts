@@ -174,7 +174,7 @@ export type AgentRunControl =
 
 /**
  * What the caller of `agent.run.control` may ask beside: the answer it gave was kept, for the round that asked had ended with its question open. The
- * platform starts the next round with it, as the one that asked was started, or as the role chosen since. Nobody else starts anything.
+ * platform starts the next round with it, as the one that asked was started, or as the role the person picked since. Nobody else starts anything.
  */
 export type AgentKeptAnswerControl = { kind: "take-up"; pending_id: string };
 
@@ -396,6 +396,9 @@ export interface AgentTokenCount {
 /** Partial values are known subtotals; estimated values are not provider bills. */
 export type AgentUsageCoverage = "unknown" | "reported" | "estimated" | "partial" | "partial-estimated";
 
+export const AGENT_USAGE_COVERAGE_FIELDS = ["input", "output", "cached_input", "cache_creation", "cost_usd"] as const;
+export type AgentUsageCoverageField = typeof AGENT_USAGE_COVERAGE_FIELDS[number];
+
 /** R8 protocol catalog for missing or incomplete usage receipts. */
 export const AGENT_USAGE_UNAVAILABLE_CODES = ["unreported", "partial", "estimated", "interrupted"] as const;
 
@@ -407,7 +410,7 @@ export interface AgentRunUsage {
   /** Costs reported in CNY stay separate from USD and are never converted or combined. */
   cost_cny?: number;
   /** Per-field provenance; absent when the runtime reports none. Unknown numeric placeholders must not be displayed. */
-  coverage?: Record<"input" | "output" | "cached_input" | "cache_creation" | "cost_usd", AgentUsageCoverage>;
+  coverage?: Record<AgentUsageCoverageField, AgentUsageCoverage>;
   /** Missing, interrupted or estimated scope; known subtotals remain readable with this warning. */
   unavailable_reason?: typeof AGENT_USAGE_UNAVAILABLE_CODES[number];
   /**
@@ -415,6 +418,36 @@ export interface AgentRunUsage {
    * parts included). Absent until a call is recorded; compaction calls never count.
    */
   context?: { tokens: number; coverage: AgentUsageCoverage };
+}
+
+/**
+ * Provenance of one usage field as a round reported it. Missing, non-finite or negative numbers are always `"unknown"`.
+ * When per-field `coverage` is absent, a runtime that set `unavailable_reason` cannot separate placeholders from reported
+ * values, so the field stays `"unknown"`; otherwise a finite non-negative value was reported in full (`"reported"`).
+ */
+export function agentUsageFieldCoverage(
+  usage: Pick<AgentRunUsage, "tokens" | "cost_usd" | "coverage" | "unavailable_reason"> | undefined,
+  field: AgentUsageCoverageField,
+): AgentUsageCoverage {
+  if (!usage) return "unknown";
+  const value = field === "cost_usd" ? usage.cost_usd : usage.tokens[field];
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return "unknown";
+  return usage.coverage?.[field] ?? (usage.unavailable_reason !== undefined ? "unknown" : "reported");
+}
+
+/**
+ * Aggregate coverage of a sum from its contributing entries: all `"unknown"` (or empty) stays `"unknown"`, any gap turns
+ * known totals into `"partial"` or `"partial-estimated"`, and complete totals stay `"estimated"` or `"reported"`.
+ */
+export function combineAgentUsageCoverage(sources: Iterable<AgentUsageCoverage>): AgentUsageCoverage {
+  let known = false, missing = false, estimated = false;
+  for (const source of sources) {
+    if (source === "unknown") { missing = true; continue; }
+    known = true;
+    if (source === "partial" || source === "partial-estimated") missing = true;
+    if (source === "estimated" || source === "partial-estimated") estimated = true;
+  }
+  return !known ? "unknown" : missing ? (estimated ? "partial-estimated" : "partial") : estimated ? "estimated" : "reported";
 }
 
 export interface AgentCommandOutputRef {
@@ -679,6 +712,8 @@ export interface AgentSessionStatus {
   checkpoint_busy: boolean;
   /** Unfinished steps on the session's latest unfinished plan graph, by who holds them; absent when there are none. */
   steps?: { mine: number; subtasks: number; unowned: number };
+  /** The rounds the platform started (`AgentFrozenStart.goes_on`), oldest first: a plugin that keeps something of each round itself takes in here those it has not got, however late it looks. */
+  goes_on_runs?: string[];
 }
 
 /** One of a plugin's own conversations in the list of them. `state`: where the whole of it stands (`WORK_EXECUTOR_SESSION_STATES`), not only its latest round. */

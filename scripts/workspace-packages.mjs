@@ -102,9 +102,23 @@ function entriesUnder(root, parent) {
 }
 
 export const WORKSPACE_PACKAGES = [
-  entry("modules/sync-replication", "@molis-ai/molis-work-contracts/modules/sync-replication", { maturity: "slice", extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-runtime", "@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage", "@molis-ai/molis-work-sync-journal"] }),
+  entry("modules/sync-replication", "@molis-ai/molis-work-contracts/modules/sync-replication", {
+    maturity: "slice",
+    capabilities: [
+      "sync.replication.v1",
+      "sync.conflicts.v1",
+      "sync.history.v1",
+      "sync.status.v1"
+    ],
+    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-runtime", "@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage", "@molis-ai/molis-work-sync-journal"]
+  }),
   entry("modules/local-collab", "@molis-ai/molis-work-contracts/platform/app-host", {
     maturity: "production",
+    capabilities: [
+      "local-collab.discussion.v1",
+      "local-collab.continuity.v1",
+      "local-collab.identity.v1"
+    ],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-storage",
       "@molis-ai/molis-work-plugin-sdk"
@@ -128,7 +142,6 @@ export const WORKSPACE_PACKAGES = [
     capabilities: [
       "workbench.shell.v1",
       "workbench.ui-slots.v1",
-      "workbench.feed-composition.v1",
       "workbench.work-composition.v1"
     ],
     extraWorkspaceDependencies: [
@@ -212,7 +225,11 @@ export const WORKSPACE_PACKAGES = [
   }),
   entry("apps/mcp", "@molis-ai/molis-work-contracts/platform/app-host", {
     maturity: "production",
-    capabilities: [],
+    capabilities: [
+      "mcp.protocol.v1",
+      "mcp.action-tools.v1",
+      "mcp.runtime-context.v1"
+    ],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-plugin-sdk"
     ]
@@ -315,7 +332,10 @@ export const WORKSPACE_PACKAGES = [
       "project-identity",
       "project-catalog",
       "workspace-membership",
-      "project-deletion-receipts"
+      "project-deletion-receipts",
+      "projects.actions.v1",
+      "projects.guidance.v1",
+      "projects.recycle.v1"
     ]
   }),
   entry("modules/context-ledger", "@molis-ai/molis-work-contracts/modules/context-ledger", {
@@ -327,7 +347,11 @@ export const WORKSPACE_PACKAGES = [
   entry("modules/acceptance", "@molis-ai/molis-work-contracts/modules/acceptance", {
     maturity: "slice",
     capabilities: [
-      "acceptance.requirements.v1"
+      "acceptance.requirements.v1",
+      "acceptance.deliveries.v1",
+      "acceptance.reports.v1",
+      "acceptance.evidence.v1",
+      "acceptance.decisions.v1"
     ],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-plugin-sdk",
@@ -396,7 +420,13 @@ export const WORKSPACE_PACKAGES = [
   }),
   entry("horizontal/account", "@molis-ai/molis-work-contracts/services/account", {
     maturity: "slice",
-    capabilities: ["account.central-client.v1"],
+    capabilities: [
+      "account.central-client.v1",
+      "account.profile.v1",
+      "account.tenants.v1",
+      "account.members.v1",
+      "account.invitations.v1"
+    ],
     extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk"]
   }),
   entry("horizontal/agent-host", "@molis-ai/molis-work-contracts/services/agent-host", {
@@ -405,7 +435,13 @@ export const WORKSPACE_PACKAGES = [
       "agent.host.v1",
       "agent.review-queue.v1",
       "agent.runtimes",
-      "agent.run.start"
+      "agent.run.start",
+      "agent.sessions.v1",
+      "agent.conversations.v1",
+      "agent.subagents.v1",
+      "agent.collaboration.v1",
+      "agent.delegations.v1",
+      "agent.mcp.v1"
     ],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-host-base",
@@ -422,6 +458,12 @@ export const WORKSPACE_PACKAGES = [
   // what else the connections need of the Host is one port, handed over in apps/local-host/src/connector-host.ts.
   entry("horizontal/connectors", "@molis-ai/molis-work-contracts/services/connector-host", {
     maturity: "production",
+    capabilities: [
+      "connectors.connections.v1",
+      "connectors.oauth.v1",
+      "connectors.mcp.v1",
+      "connectors.web-search.v1"
+    ],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-host-base",
       "@molis-ai/molis-work-kernel",
@@ -445,6 +487,12 @@ export const WORKSPACE_PACKAGES = [
   // The models the person set up; what they need of the Host is one port, handed over in apps/local-host/src/model-host.ts.
   entry("horizontal/models", "@molis-ai/molis-work-contracts/services/models", {
     maturity: "production",
+    capabilities: [
+      "models.providers.v1",
+      "models.preferences.v1",
+      "models.status.v1",
+      "models.inference.v1"
+    ],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-host-base",
       "@molis-ai/molis-work-kernel",
@@ -459,6 +507,11 @@ export const WORKSPACE_PACKAGES = [
   // distribution packages; what they need of the Host is one port, handed over in apps/local-host/src/host-installer.ts.
   entry("horizontal/installer", "@molis-ai/molis-work-contracts/platform/app-host", {
     maturity: "production",
+    capabilities: [
+      "installer.home-lifecycle.v1",
+      "installer.runtime-integration.v1",
+      "installer.web-service.v1"
+    ],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-host-base",
       "@molis-ai/molis-work-plugin-sdk",
@@ -472,6 +525,11 @@ export const WORKSPACE_PACKAGES = [
   // Host's own entry vouches for and the installed site readers stay with the Host, the native helper in apps/local-host/native/materials.
   entry("horizontal/materials", "@molis-ai/molis-work-contracts/services/materials", {
     maturity: "production",
+    capabilities: [
+      "materials.read.v1",
+      "materials.extraction.v1",
+      "materials.origins.v1"
+    ],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-host-base",
       "@molis-ai/molis-work-plugin-runtime",
@@ -491,6 +549,11 @@ export const WORKSPACE_PACKAGES = [
   // apps/local-host/native/computer.
   entry("horizontal/computer", "@molis-ai/molis-work-contracts/services/computer", {
     maturity: "production",
+    capabilities: [
+      "computer.desk.v1",
+      "computer.records.v1",
+      "computer.settings.v1"
+    ],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-host-base",
       "@molis-ai/molis-work-plugin-sdk",
@@ -501,12 +564,22 @@ export const WORKSPACE_PACKAGES = [
   // person's chosen service stay with the Host, the native helper in apps/local-host/native/voice.
   entry("horizontal/voice", "@molis-ai/molis-work-contracts/services/voice", {
     maturity: "production",
+    capabilities: [
+      "voice.input.v1",
+      "voice.status.v1",
+      "voice.settings.v1"
+    ],
     extraWorkspaceDependencies: ["@molis-ai/molis-work-host-base"]
   }),
   // 62-4B-2e: the browser the Host drives (Chrome over the DevTools protocol, its pages and search engines, reading and operating a page);
   // its HTTP routes, socket and the person's site decisions stay with the Host.
   entry("horizontal/browser", "@molis-ai/molis-work-contracts/services/browser", {
     maturity: "production",
+    capabilities: [
+      "browser.host.v1",
+      "browser.surface-driver.v1",
+      "browser.settings.v1"
+    ],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-host-base",
       "@molis-ai/molis-work-plugin-sdk",
@@ -517,6 +590,10 @@ export const WORKSPACE_PACKAGES = [
   // Language servers for one folder. The Agent Host gives a round its lookups and write checks; the Host reads a file's symbols for the `@` picker.
   entry("horizontal/code-intelligence", "@molis-ai/molis-work-contracts/services/agent-host", {
     maturity: "production",
+    capabilities: [
+      "code-intelligence.lsp.v1",
+      "code-intelligence.symbols.v1"
+    ],
     extraWorkspaceDependencies: ["@molis-ai/molis-work-host-base", "@molis-ai/molis-work-plugin-sdk"]
   }),
   entry("horizontal/runtime-host", "@molis-ai/molis-work-contracts/services/runtime-host", {
@@ -542,6 +619,10 @@ export const WORKSPACE_PACKAGES = [
   // 125-3a: what the person is told, whoever says it; who says what and when, and the pages, stay with the Host and the workbench.
   entry("horizontal/notifications", "@molis-ai/molis-work-contracts/services/notifications", {
     maturity: "slice",
+    capabilities: [
+      "notifications.delivery.v1",
+      "notifications.quiet.v1"
+    ],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-plugin-sdk",
       "@molis-ai/molis-work-storage"
@@ -550,7 +631,11 @@ export const WORKSPACE_PACKAGES = [
   entry("horizontal/observation", "@molis-ai/molis-work-contracts/services/observation", {
     maturity: "slice",
     capabilities: [
-      "observation.report.v1"
+      "observation.report.v1",
+      "observation.records.v1",
+      "observation.evidence.v1",
+      "observation.coverage.v1",
+      "observation.cleanup.v1"
     ],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-plugin-sdk",
@@ -559,14 +644,28 @@ export const WORKSPACE_PACKAGES = [
   }),
   entry("horizontal/blueprints", "@molis-ai/molis-work-contracts/services/blueprints", {
     maturity: "slice",
+    capabilities: [
+      "blueprints.setups.v1",
+      "blueprints.adoption.v1",
+      "blueprints.arrangement.v1"
+    ],
     extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage", "@molis-ai/molis-work-sync-journal"],
   }),
   entry("horizontal/permissions", "@molis-ai/molis-work-contracts/services/project-approvals", {
     maturity: "slice",
+    capabilities: [
+      "permissions.service.v1",
+      "permissions.project-approvals.v1",
+      "permissions.plugin-context.v1"
+    ],
     extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage", "@molis-ai/molis-work-sync-journal"],
   }),
   entry("horizontal/prompts", "@molis-ai/molis-work-contracts/services/prompts", {
     maturity: "production",
+    capabilities: [
+      "prompts.catalog.v1",
+      "prompts.overrides.v1"
+    ],
     extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage", "@molis-ai/molis-work-sync-journal"],
   }),
   entry("horizontal/evaluation", "@molis-ai/molis-work-contracts/services/evaluation", {
@@ -575,7 +674,9 @@ export const WORKSPACE_PACKAGES = [
       "evaluation.samples.v1",
       "evaluation.runs.v1",
       "evaluation.reviews.v1",
-      "evaluation.metrics.v1"
+      "evaluation.metrics.v1",
+      "evaluation.rounds.v1",
+      "evaluation.experiments.v1"
     ],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-plugin-sdk",
@@ -593,7 +694,10 @@ export const WORKSPACE_PACKAGES = [
   entry("horizontal/knowledge", "@molis-ai/molis-work-contracts/services/knowledge", {
     maturity: "production",
     capabilities: [
-      "knowledge.recall.v1"
+      "knowledge.recall.v1",
+      "knowledge.cards.v1",
+      "knowledge.organize.v1",
+      "knowledge.receipts.v1"
     ],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-plugin-sdk",
@@ -633,7 +737,10 @@ export const WORKSPACE_PACKAGES = [
     maturity: "production",
     capabilities: [
       "placement.describe.v1",
-      "placement.links.v1"
+      "placement.links.v1",
+      "placement.publish.v1",
+      "placement.references.v1",
+      "placement.operations.v1"
     ],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-plugin-sdk"
@@ -641,19 +748,34 @@ export const WORKSPACE_PACKAGES = [
   }),
   entry("horizontal/surfaces", "@molis-ai/molis-work-contracts/services/surface-composition", {
     maturity: "slice",
-    capabilities: ["surfaces.candidates", "surfaces.compose", "surfaces.correct"],
+    capabilities: ["surfaces.candidates", "surfaces.compose", "surfaces.correct", "surfaces.home-layout.v1"],
     extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk"]
   }),
   // The plugin studio is a platform capability (47-1 C, user 2026-11-22): only the plugins it makes are plugins.
   entry("horizontal/plugin-studio", "@molis-ai/molis-work-contracts/platform/plugin-builder", {
     maturity: "slice",
-    capabilities: ["plugin-builder.ui.v1"],
+    capabilities: [
+      "plugin-builder.ui.v1",
+      "plugin-studio.drafts.v1",
+      "plugin-studio.build.v1",
+      "plugin-studio.sandbox.v1",
+      "plugin-studio.session.v1"
+    ],
     // The build bundles a draft as the plugin command line does, and checks its interface words with the same checker.
     extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-cli", "@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage", "@molis-ai/molis-work-translation-check"]
   }),
   entry("horizontal/sessions", "@molis-ai/molis-work-contracts/services/sessions", {
     maturity: "slice",
-    capabilities: ["sessions.list.v1", "sessions.history.v1", "sessions.scope.v1", "sessions.attribution.v1"],
+    capabilities: [
+      "sessions.list.v1",
+      "sessions.history.v1",
+      "sessions.scope.v1",
+      "sessions.attribution.v1",
+      "sessions.search.v1",
+      "sessions.control.v1",
+      "sessions.handoff.v1",
+      "sessions.follow.v1"
+    ],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-host-base",
       "@molis-ai/molis-work-plugin-sdk",

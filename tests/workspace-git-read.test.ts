@@ -124,7 +124,7 @@ test("Git counts what a branch gained since a commit of its own, in the folder a
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "git-read-commits-"))), tree = root + "-tree", folders = { w: root };
   const git = (cwd: string, ...args: string[]) => exec("git", args, { cwd }), at = async (cwd: string) => (await git(cwd, "rev-parse", "HEAD")).stdout.trim();
   const commit = async (cwd: string, subject: string) => { await writeFile(path.join(cwd, "a.txt"), subject); await git(cwd, "add", "."); await git(cwd, "commit", "-m", subject); return at(cwd); };
-  const read = async (more: { branch?: string; since?: string } = {}) => { const vcs = testVcs({ folders }); try { return await readCommits(testReadContext(vcs, folders), { workspace_id: "w", kind: "commits", ...more }); } finally { vcs.close(); } };
+  const read = async (more: { branch?: string; since?: string; as_of?: string } = {}) => { const vcs = testVcs({ folders }); try { return await readCommits(testReadContext(vcs, folders), { workspace_id: "w", kind: "commits", ...more }); } finally { vcs.close(); } };
   try {
     await git(root, "init", "-b", "main"); await git(root, "config", "user.name", "Fixture"); await git(root, "config", "user.email", "fixture@example.invalid");
     assert.deepEqual(await read(), { outcome: "commits", branch: "main", head_commit: null }, "a branch with no commit yet");
@@ -136,6 +136,15 @@ test("Git counts what a branch gained since a commit of its own, in the folder a
     assert.deepEqual(await read({ branch: "molis/tree", since: first }), { outcome: "commits", branch: "molis/tree", head_commit: second, gained: { count: 1, commits: [{ commit: second, subject: "第二轮" }] } });
     assert.deepEqual((await read({ branch: "molis/tree", since: base })).gained, { count: 2, commits: [{ commit: second, subject: "第二轮" }, { commit: first, subject: "第一轮: 修 <草稿>" }] });
     assert.equal((await read()).head_commit, base, "the folder itself did not move");
+    // As it stood at a moment, by when its commits were made: for a round looked at only after it had committed.
+    const made = async (when: string, ...args: string[]) => { await exec("git", args, { cwd: root, env: { ...process.env, GIT_COMMITTER_DATE: when } }); return at(root); };
+    await git(root, "checkout", "-b", "dated", base);
+    const early = await made("2031-01-01T10:00:00Z", "commit", "--allow-empty", "-m", "early");
+    const late = await made("2031-01-01T10:00:05Z", "commit", "--allow-empty", "-m", "late"), latest = await made("2031-01-01T10:00:09Z", "commit", "--allow-empty", "-m", "latest");
+    assert.deepEqual([(await read({ as_of: "2031-01-01T10:00:00.500Z" })).head_commit, (await read({ as_of: "2031-01-01T10:00:10Z" })).head_commit, (await read({ as_of: "2001-01-01T00:00:00Z" })).head_commit], [early, latest, null]);
+    // And what it had gained by then: nothing of what came after.
+    assert.deepEqual([(await read({ since: early, as_of: "2031-01-01T10:00:06Z" })).gained, (await read({ since: early, as_of: "2031-01-01T10:00:01Z" })).gained], [{ count: 1, commits: [{ commit: late, subject: "late" }] }, { count: 0, commits: [] }]);
+    await git(root, "checkout", "main");
     // More than are named: all are counted, the newest are told.
     for (let n = 0; n < 22; n++) await git(root, "commit", "--allow-empty", "-m", "n" + n);
     const many = (await read({ since: base })).gained!;

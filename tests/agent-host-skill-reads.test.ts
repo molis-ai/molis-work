@@ -1,3 +1,4 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { installTextForTest, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -13,7 +14,7 @@ import { roundSkillCatalog } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import type { AgentRunView, AgentRunHandle, AgentRuntimeAdapter, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { actionSource, type AgentRunView, type AgentRunHandle, type AgentRuntimeAdapter, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SKILLS_READ_PERMISSION, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -213,10 +214,25 @@ test("a Skill a conversation was told of is gone once it is off, uninstalled or 
   const page = { subject: { kind: "page", id: "1" }, pin: { mode: "current" as const, read_revision: "1" } }, asked: string[] = [];
   const caller = { manifest: { ...manifest, skills: [{ skill_id: "mine", name: "Mine", summary: "", tools: [] }] }, skill_source: { source: own.source, install_id: own.install_id },
     skillCatalog: { ...catalog, list: async () => now }, sourceStands: async (source: typeof page) => { asked.push(source.subject.kind); } };
-  const gone = async (skillCatalog = caller.skillCatalog) => (await goneSources({ ...caller, skillCatalog } as never, [own, ref(1), ref(2), ref(3), ref(4)].map(skillSource).concat(page as never), 1_000)).map(({ subject }) => JSON.parse(subject.id)[1]);
+  const gone = async (skillCatalog = caller.skillCatalog) => (await goneSources({ ...caller, skillCatalog } as never, [own, ref(1), ref(2), ref(3), ref(4)].map(skillSource).concat(page as never), 1_000, "prologue")).map(({ subject }) => JSON.parse(subject.id)[1]);
   assert.deepEqual(await gone(), ["skill-2", "skill-3", "skill-4"]);
   assert.deepEqual(asked, ["page"], "any other source is asked of its own reader");
   assert.deepEqual(await gone({ ...catalog, list: async () => { throw new Error("The catalog is closed"); } }), ["skill-1", "skill-2", "skill-3", "skill-4"]);
+});
+
+test("what an action listed stands while an Agent may call that action, and goes where nobody can say", async () => {
+  const list = { capability_id: "pages.list", provider_id: "pages" }, view = (available: boolean) => ({ capability_id: list.capability_id, provider: { provider_id: list.provider_id }, availability: { available } });
+  const stands = async (discover?: () => Promise<unknown[]>) => (await goneSources({ manifest, sourceStands: async () => {}, ...(discover ? { actions: async (runtime: string) => { assert.equal(runtime, "prologue"); return { discover }; } } : {}) } as never, [actionSource(list)], 1_000, "prologue")).length === 0;
+  assert.deepEqual([await stands(async () => [view(true)]), await stands(async () => [view(false)]), await stands(async () => [{ ...view(true), provider: { provider_id: "others" } }]), await stands(async () => { throw new Error("Closed"); }), await stands()], [true, false, false, false, false]);
+});
+
+test("a source its owner says changed while it was read is asked for again, and goes if it is refused then or never answers; any other refusal is an answer", async () => {
+  const page = { subject: { kind: "page", id: "1" }, pin: { mode: "current" as const, read_revision: "1" } }, refusal = (kind: "conflict" | "forbidden") => new ActionError("page.refused", "No", { kind, text_key: "common.error.unavailable" });
+  for (const [answers, stands, looks] of [[["conflict", null], true, 2], [["conflict", "forbidden"], false, 2], [["conflict", "conflict", "conflict", "conflict", null], true, 5], [["conflict", "conflict", "conflict", "conflict", "conflict", null], false, 5], [["forbidden", null], false, 1]] as const) {
+    let look = 0;
+    const gone = await goneSources({ manifest, sourceStands: async () => { const refused = answers[look++]; if (refused) throw refusal(refused); } } as never, [page], 1_000, "prologue");
+    assert.deepEqual([gone.length === 0, look], [stands, looks], answers.join());
+  }
 });
 
 test("the Skills chosen for a round are told in full while they fit their share of its window, and else read by range", () => {

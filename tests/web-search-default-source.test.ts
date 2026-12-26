@@ -702,7 +702,7 @@ test("C-04 D-19 default web search reports the SOCKS-only setting without sendin
   await withBuiltin(t, {}, async (seen, search) => {
     process.env.ALL_PROXY = "socks5h://proxy.example:1080";
     await assert.rejects(search.query({ query: "interview evidence" }), {
-      name: "ActionError", code: "material.source.unavailable", text_key: "common.error.socks-proxy",
+      name: "ActionError", code: "network.proxy.unavailable", text_key: "common.error.socks-proxy",
     });
     assert.equal(seen.connections, 0);
     assert.equal((await search.settings()).last_use, null);

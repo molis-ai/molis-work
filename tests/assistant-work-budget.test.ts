@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { AssistantService, AssistantStore } from "@molis-ai/molis-work-app-local-host";
-import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { combineAgentUsageCoverage, type AgentRunView, type AgentUsageCoverage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { stopInWords } from "../apps/local-host/dist/assistant/assistant-service.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { pageText } from "./fixtures/page-text.js";
@@ -112,4 +112,57 @@ test("usage keeps estimates, explicit zero and absent fields distinct after reop
   assert.equal(day.input + day.output, 100);
   assert.equal(day.unreported_rounds, 1);
   assert.deepEqual(day.coverage, { input: "partial-estimated", output: "partial-estimated", cached_input: "partial" });
+});
+
+test("usage ledger follows shared field provenance when coverage is omitted and matches combineAgentUsageCoverage on every pair", async t => {
+  const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
+  const actor = "web-user", ended_at = "2026-12-12T12:00:00.000Z";
+  const receipts = new Map<string, Pick<AgentRunView, "phase"> & Partial<Pick<AgentRunView, "usage" | "ended_at">>>();
+  const host = { adapter: () => ({ read: async ({ run_id }: { run_id: string }) => receipts.get(run_id) }) };
+  const service = new AssistantService(store, { personalSpace, host: async () => host as never,
+    authority: async () => { throw new Error("usage is a read"); }, timeZone: "UTC" }, actor, () => new Date(ended_at));
+  t.after(() => { service.continuations.close(); store.close(); });
+
+  const work = store.create({ actor_id: actor, title: "兼容运行时", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+  const active = store.update(actor, work.work_id, null, { session_id: "s-compat" });
+  const add = (run_id: string, usage: AgentRunView["usage"]) => {
+    store.addRound(active.work_id, { run_id, text: run_id, materials: [], context: null, started_at: ended_at });
+    receipts.set(run_id, { phase: "completed", ended_at, usage });
+  };
+  // Omitted coverage with no unavailable_reason is a reported total; omitted coverage with unavailable_reason stays unknown; non-finite/negative values stay unknown.
+  add("plain-reported", { tokens: { input: 191, output: 30 } });
+  add("unreported-placeholder", { tokens: { input: 0, output: 0 }, unavailable_reason: "unreported" });
+  add("corrupt-numbers", {
+    tokens: { input: Number.NaN, output: -5, cached_input: Number.POSITIVE_INFINITY },
+    coverage: { input: "reported", output: "reported", cached_input: "reported", cache_creation: "unknown", cost_usd: "unknown" },
+  });
+
+  const totals = await service.usage.forWork(active);
+  assert.deepEqual(totals, {
+    input: 191, output: 30, cached_input: 0, tokens: 221, rounds: 3, unreported_rounds: 2,
+    coverage: { input: "partial", output: "partial", cached_input: "unknown" },
+  });
+  const stored = (run: string) => ({ ...db.prepare("SELECT input, output, cached, input_source, output_source, cached_source FROM assistant_usage WHERE run_id=?").get(run) });
+  assert.deepEqual(stored("plain-reported"), { input: 191, output: 30, cached: null, input_source: "reported", output_source: "reported", cached_source: "unknown" });
+  assert.deepEqual(stored("unreported-placeholder"), { input: null, output: null, cached: null, input_source: "unknown", output_source: "unknown", cached_source: "unknown" });
+  assert.deepEqual(stored("corrupt-numbers"), { input: null, output: null, cached: null, input_source: "unknown", output_source: "unknown", cached_source: "unknown" });
+
+  // SQLite TOTALS CASE agrees 1:1 with combineAgentUsageCoverage across empty, singletons, and all pairs.
+  const states: readonly AgentUsageCoverage[] = ["unknown", "reported", "estimated", "partial", "partial-estimated"];
+  assert.equal(store.usage.of(actor, ["empty-work"]).coverage.input, combineAgentUsageCoverage([]));
+  let seq = 0;
+  for (const first of states) {
+    const singleId = `single-${seq++}`;
+    store.usage.record(actor, { work_id: singleId, run_id: singleId, ended_at, input: 10, output: 10, cached_input: 0,
+      coverage: { input: first, output: "reported", cached_input: "unknown" } });
+    assert.equal(store.usage.of(actor, [singleId]).coverage.input, combineAgentUsageCoverage([first]), first);
+    for (const second of states) {
+      const pairId = `pair-${seq++}`;
+      store.usage.record(actor, { work_id: pairId, run_id: `${pairId}-a`, ended_at, input: 10, output: 10, cached_input: 0,
+        coverage: { input: first, output: "reported", cached_input: "unknown" } });
+      store.usage.record(actor, { work_id: pairId, run_id: `${pairId}-b`, ended_at, input: 20, output: 20, cached_input: 0,
+        coverage: { input: second, output: "reported", cached_input: "unknown" } });
+      assert.equal(store.usage.of(actor, [pairId]).coverage.input, combineAgentUsageCoverage([first, second]), `${first}+${second}`);
+    }
+  }
 });

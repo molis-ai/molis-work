@@ -161,7 +161,8 @@ export function connectLanguageServer(child: ChildProcess, timeoutMs?: number): 
   });
   child.stderr?.resume();
   child.stdin!.on("error", () => poison("the language server closed its input"));
-  child.on("exit", () => { alive = false; failAll(new Error("The language server exited")); });
+  // What the server started (a TypeScript service's `tsserver`) goes with it, however it ended.
+  child.on("exit", () => { alive = false; signalProgram(child, "SIGKILL"); failAll(new Error("The language server exited")); });
   child.on("error", (error) => { alive = false; failAll(new Error("Language server could not start", { cause: error })); });
   const request = <T>(method: string, params: unknown, options?: number | LspRequestOptions): Promise<T> => new Promise<T>((resolve, reject) => {
     const resolved = typeof options === "number" ? { timeoutMs: options } : options;

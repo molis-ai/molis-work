@@ -344,6 +344,7 @@ async function deliverEnvelope(state: BusState, envelope: Envelope): Promise<voi
   if (!cursor || cursor.delivered_sequence >= record.sequence || cursor.state === "quarantined") return;
   if (cursor.state === "delivering") {
     saveCursorOutcome(state, envelope, { advance: false, state: "quarantined", code: "plugin.subscriber_outcome_unknown" });
+    emitFailure(state, "plugin.subscriber_outcome_unknown", pluginId, record, "Delivery was interrupted before its outcome was kept, unconfirmed event quarantined");
     return;
   }
   const [first] = state.repository.list(state.projectId, {

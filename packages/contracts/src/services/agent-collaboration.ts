@@ -50,7 +50,7 @@ export interface AgentCollaborationWait {
   deadline_at?: string;
   conditions: AgentCollaborationCondition[];
   state: AgentCollaborationWaitState;
-  /** The person went on before it was over: nothing it waited for is counted as done. */
+  /** The person had it go on before all it waited for was back; `conditions` says what was. Absent when it went on by itself for what was back or asks. */
   continued?: true;
   created_at: string;
   settled_at?: string;
@@ -140,7 +140,9 @@ export type AgentCollaborationControl =
   | { kind: "cancel-wait"; wait_id: string; note?: string }
   /**
    * The person goes on before it is over: the continuation is eligible at once and nothing waited for is counted as
-   * done. Whether the steps it waited on keep going was frozen when the wait was registered.
+   * done. Whether the steps it waited on keep going was frozen when the wait was registered. Pressed by the person themselves it is their
+   * round, begun at once and whatever holds the wait for them: it failed, the most rounds in a row were run, they had stopped the
+   * conversation, or a start came to nothing. Such a start that comes to nothing again is refused with why. Only they, or the plugin's open page, may ask.
    */
   | { kind: "continue-now"; wait_id: string; note?: string };
 
@@ -173,7 +175,7 @@ export interface AgentContinuationStartRequest {
  */
 export type AgentContinuationStartAnswer =
   | { run: AgentRunRef }
-  | { refused: { code: string } }
+  | { refused: { code: string; /** The dictionary's words for it. */ text_key?: string; text_args?: import("../platform/ui.js").TextArgs } }
   | { later: { code: string; again?: true } };
 /** The person stopped the conversation, or all it waited for. */
 export const STOPPED_BY_PERSON = { refused: { code: "agent.stopped_by_person" } } as const satisfies AgentContinuationStartAnswer;
@@ -203,7 +205,7 @@ export interface AgentCollaborationPort {
    */
   ownerRuns(owner: { project_id?: string; plugin_id: string; install_id: string }, session_id?: string): void;
   /** `actorId`: the person whose doing it is. None where the conversation that handed a part out has it wait no more. */
-  control(project: string, control: AgentCollaborationControl, actorId?: string): Promise<AgentCollaborationSessionView>;
+  control(project: string, control: AgentCollaborationControl, actorId?: string, /** With `continue-now`: the person's own round, started once the wait lets it. */ start?: () => Promise<unknown>): Promise<AgentCollaborationSessionView>;
   /** A person changes the steps of a conversation's board. It applies to the board as it is now; the step's own state guards it (decision 88 D6). */
   revise(sessionId: string, change: AgentBoardChange, actorId: string): Promise<AgentBoardChangeResult>;
   /** The Host's own works on their conversations' boards (an Assistant Work and the parts it hands out); absent where the runtime keeps none. */
@@ -345,12 +347,14 @@ export interface AgentHandoutSession {
   readonly handed_from?: AgentHandedFrom;
   /** How its next round starts, where its latest one does not say. */
   readonly next?: import("./agent-host-start.js").AgentSessionNext;
+  /** The role the person last picked for it: a round that was begun with that pick at hand says so (`rounds[].saw_pick`). */
+  readonly picked?: import("./agent-host-start.js").AgentChosenNow & { readonly id: string };
   /** What counts as done for the work it was opened for. */
   readonly done_when?: string;
   /** What its plugin's page knows it by, as its latest round said (`AgentStartInput.session_item`). */
   readonly item_id?: string;
   /** Its rounds, oldest first: the plugin's role each ran in, and the words it was started with (`person`: theirs). One it went on with by itself (`by_itself`) has none. `given_up`: when something the conversation waited for was given up, with that its latest round. */
-  readonly rounds: readonly { readonly run_id: string; readonly role_id: string; readonly by_itself?: true; readonly goes_on_from?: AgentRoundOrigin; readonly given_up?: string; readonly given?: { readonly text: string; readonly person: boolean };
+  readonly rounds: readonly { readonly run_id: string; readonly role_id: string; readonly by_itself?: true; readonly goes_on_from?: AgentRoundOrigin; readonly given_up?: string; readonly saw_pick?: string; readonly given?: { readonly text: string; readonly person: boolean };
     /** Whose work it is (`AgentStartExecution.pieces_of_work`). */ readonly pieces_of_work?: readonly import("../platform/actions.js").PieceOfWork[] }[];
 }
 
@@ -379,6 +383,8 @@ export interface AgentHandoutsPort {
   adopt(session_id: string, from: AgentHandedFrom): Promise<void>;
   /** Say how its next round starts, in place of what was said before. */
   expect(session_id: string, next: import("./agent-host-start.js").AgentSessionNext): Promise<void>;
+  /** Keep the role the person picked for it, in place of the one before. */
+  pick(session_id: string, chosen: import("./agent-host-start.js").AgentChosenNow): Promise<void>;
   /** This installation's conversations that handed something out, themselves and their parts loaded: what a restart takes up again. */
   parents(owner: import("./agent-host-start.js").AgentSessionOwner): Promise<string[]>;
   /** Every part another plugin took that is not over, by the two conversations, which are loaded, and its first step, whether or not either plugin runs. */
@@ -491,7 +497,7 @@ export const AGENT_BOARD_CHANGE_SCHEMA = { oneOf: [
     properties: { kind: { const: "progress" }, node: STEP, progress: { type: "number", minimum: 0, maximum: 1 }, basis: SAID } },
 ] } as const;
 
-/** Read and control the project's waits. A plugin is given a session that may go on through its `onContinue`. */
+/** Read and control the project's waits. */
 export const agentCollaborationActions = {
   read: {
     capability_id: "agent.collaboration.read", operation: "query",

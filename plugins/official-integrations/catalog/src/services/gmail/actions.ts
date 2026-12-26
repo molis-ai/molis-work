@@ -2,7 +2,7 @@ import { MATERIAL_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/pro
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { messageText } from "./provider-sync.js";
+import { readMessageBody } from "./provider-sync.js";
 import { accessFailures, cursor, definite_failures, idReceiptSchema as receipt, str, stringSchema as text } from "../action-helpers.js";
 
 const account = { service_id: "gmail", methods: ["oauth"] } as const;
@@ -34,11 +34,15 @@ const thread = serviceAction("gmail.thread.read", {
   if (!/^[a-zA-Z0-9_-]+$/u.test(threadId)) return refuse("invalid");
   const response = objectSchema({ messages: arraySchema(objectSchema({ id: str, payload })) });
   const { data } = await request(`/gmail/v1/users/me/threads/${threadId}?format=full`, { response });
-  return { messages: data.messages.map(({ id, payload }) => {
+  const messages = [];
+  const getPart = async (path: string) => (await request(path, { response: objectSchema({ data: text }) })).data;
+  for (const { id, payload } of data.messages) {
     const header = (name: string) => payload.headers.find(h => h.name.toLowerCase() === name)?.value ?? "";
     const message_id = header("message-id");
-    return { id, ...(message_id && { message_id }), from: header("from"), subject: header("subject"), date: header("date"), body: messageText(payload) };
-  }) };
+    const { body, reason } = await readMessageBody(id, payload, getPart);
+    messages.push({ id, ...(message_id && { message_id }), from: header("from"), subject: header("subject"), date: header("date"), body: reason ?? body });
+  }
+  return { messages };
 });
 
 const scopes = ["https://www.googleapis.com/auth/gmail.compose"];

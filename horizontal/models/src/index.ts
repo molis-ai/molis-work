@@ -15,7 +15,7 @@ export {
 } from "./configured-models.js";
 export {
   hostHasTextModel, hostTextForCommit, hostTextGeneration, hostTextOrigin, isModelCallFailureCode, mergeHostTextReceipts,
-  observeHostTextUsage, promptIdFromKey, textModelAvailability, textModelRequired, textModelUnavailable, type HostCompleteText,
+  observeHostTextUsage, promptIdFromKey, recordingModelUsage, textModelAvailability, textModelRequired, textModelUnavailable, type HostCompleteText,
   type HostTextCommitResult, type HostTextGeneration, type HostTextGenerationFailure, type HostTextGenerationResult,
   type HostTextObservationOrigin, type HostTextOptions, type HostTextReceipt, type HostTextRequestOptions,
 } from "./host-complete-text.js";
@@ -23,11 +23,12 @@ export {
   bindPrologueInference, CONVERSATION_ASIDE, resolvePrologueInference,
 } from "./prologue-inference-host.js";
 export {
-  MODEL_SETTINGS_HOME_TABLES, modelSettingActions, modelSettingOwner, modelSettingsProvider, savedModelIdleMinutes,
+  MODEL_SETTINGS_HOME_TABLES, modelSettingActions, modelSettingOwner, modelSettingsProvider, modelStatusReadAction, readModelStatus, savedModelIdleMinutes,
+  type ModelStatusSummary,
 } from "./model-settings.js";
 export {
   bindManagedAccount, isManagedModelId, MANAGED_CREDENTIAL_REF, MANAGED_PROVIDER_ID, managedAccountLease, managedModelRetryControl,
-  managedPreferences, managedSettingsView, markManagedRetryClient, readManagedPreferences, recordManagedRuntimeResponse,
+  managedPreferences, managedSettingsView, markManagedRetryClient, readManagedPreferences,
   runManagedWithRetry, saveManagedPreferences, type ManagedModelId, type ManagedTrack,
 } from "./managed-models.js";
 export {

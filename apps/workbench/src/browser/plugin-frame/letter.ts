@@ -6,6 +6,8 @@ import type { FrameScope, LetterDown, LetterUp, Translate } from "./types.js";
 
 const UNAVAILABLE = "Unavailable";
 const FIELDS = ["to", "subject", "text"] as const;
+interface Recent { readonly state: "sending" | "checking" | "sent"; readonly to: string; readonly subject: string; readonly pressed_at: string }
+const ALREADY = { sent: "workbench.letter-card.already-sent", sending: "workbench.letter-card.already-leaving", checking: "workbench.letter-card.already-unconfirmed" } as const;
 interface Mailbox { readonly capability_id: string; readonly provider_id: string; readonly service_id: string; readonly account: string; readonly label: string }
 
 /** Exactly these words of a letter, as text; anything else in the message makes it no letter. */
@@ -23,7 +25,7 @@ function maybeSent(error: unknown): boolean {
 
 interface Entry {
   readonly id: number; readonly area: FramedArea; readonly heights: { narrow: number; wide: number };
-  draft: UiLetterDraft; stage: LetterStage; note: string; failure?: unknown; accounts: readonly Mailbox[]; chosen: number;
+  draft: UiLetterDraft; stage: LetterStage; note: string; failure?: unknown; accounts: readonly Mailbox[]; recent: readonly Recent[]; chosen: number;
   services: readonly { service_id: string; title: string }[]; repair?: string; recipients: readonly string[]; written: boolean; undrawn: boolean; drawFrame?: number; changedAt: number; pressedAt: number;
 }
 
@@ -53,6 +55,11 @@ export function pageLetter(port: MessagePort, scope: FrameScope, areas: PageFram
     for (const name of FIELDS) { const input = field(own, name); if (input) input.readOnly = own.stage === "sending"; }
   };
   const say = (own: Entry, stage: LetterStage, note = "", failure?: unknown) => { Object.assign(own, { stage, note, failure }); if (stage !== "failed") own.repair = undefined; if (entry === own) foot(own); };
+  /** What the person last sent from this plugin to someone this letter goes to: said while it still does, so nobody is written to twice unawares. */
+  const already = (own: Entry) => {
+    const last = own.recent.find(({ to }) => letterRecipients(to).some(address => own.recipients.includes(address)));
+    return last ? t(ALREADY[last.state], { to: last.to, subject: last.subject, at: format.date(last.pressed_at, "datetime") }) : "";
+  };
   const close = (error?: string) => {
     if (!entry) return;
     const own = entry;
@@ -67,10 +74,10 @@ export function pageLetter(port: MessagePort, scope: FrameScope, areas: PageFram
   const read = async (own: Entry) => {
     say(own, "asking");
     try {
-      const { accounts, services } = await ask<{ accounts: Mailbox[]; services: Entry["services"] }>({ operation: "read" });
+      const { accounts, recent, services } = await ask<{ accounts: Mailbox[]; recent: Recent[]; services: Entry["services"] }>({ operation: "read" });
       if (entry !== own) return;
-      Object.assign(own, { accounts, services, chosen: Math.min(own.chosen, Math.max(0, accounts.length - 1)) });
-      say(own, accounts.length ? "ready" : "none");
+      Object.assign(own, { accounts, recent, services, chosen: Math.min(own.chosen, Math.max(0, accounts.length - 1)) });
+      say(own, accounts.length ? "ready" : "none", accounts.length ? already(own) : "");
       own.area.unread();
     } catch (error) { if (entry === own && (error as { name?: string }).name !== "AbortError") say(own, "failed", t("workbench.letter-card.mailboxes-unread"), error); }
   };
@@ -129,18 +136,18 @@ export function pageLetter(port: MessagePort, scope: FrameScope, areas: PageFram
         const name = (event.target as HTMLElement).dataset.letter as (typeof FIELDS)[number] | undefined;
         if (!name) return;
         own.draft = { ...own.draft, [name]: (event.target as HTMLInputElement).value };
-        const before = own.recipients.length;
+        const before = own.recipients.join();
         // An address the person corrects is not yet a letter of theirs: the draft may still come.
         if (name !== "to") own.written = Boolean(own.draft.subject || own.draft.text);
         else own.recipients = letterRecipients(own.draft.to);
-        if (own.stage !== "failed" && own.stage !== "unsure" && (own.note || before !== own.recipients.length)) say(own, own.stage);
+        if (own.stage !== "failed" && own.stage !== "unsure" && (own.note || before !== own.recipients.join())) say(own, own.stage, own.stage === "ready" ? already(own) : "");
         send("edit", own.id, { draft: own.draft, written: own.written });
       });
       surface.innerHTML = letterCardHtml(t, own);
       fill(own);
       foot(own);
     } });
-    const own: Entry = entry = { id: message.id, area, heights, draft, stage: "asking", note: "", accounts: [], chosen: 0, services: [], recipients: letterRecipients(draft.to), written: false, undrawn: false, changedAt: performance.now(), pressedAt: -Infinity };
+    const own: Entry = entry = { id: message.id, area, heights, draft, stage: "asking", note: "", accounts: [], recent: [], chosen: 0, services: [], recipients: letterRecipients(draft.to), written: false, undrawn: false, changedAt: performance.now(), pressedAt: -Infinity };
     send("shown", own.id);
     void read(own);
   };

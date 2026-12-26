@@ -127,8 +127,8 @@ export function projectReviewForSystemWrite(caller: ActionExecutionContext, proj
   requireSynchronous(caller.assert_authority_current?.());
   return {
     held,
-    submit: () => markTrustedDecisionSubmitted(caller),
-    rolledBack: () => markTrustedDecisionRolledBack(caller),
+    submit: () => { markTrustedDecisionSubmitted(caller); held.onSaved?.(true); },
+    rolledBack: () => { markTrustedDecisionRolledBack(caller); held.onSaved?.(false); },
   };
 }
 

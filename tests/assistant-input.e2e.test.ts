@@ -126,8 +126,8 @@ test("CUI-18: reloading during startup restores the draft without replaying Ente
     await key(browser, "Enter");
     const next = browser.reloadPage(), script = await barrier.next();
     await barrier.release(script); await next;
-    await browser.waitFor(`Boolean(window.molisComposerProgram) && ${field}?.hasAttribute("data-draft-kept")`);
-    assert.equal(await browser.evaluate(`${field}.value`), text);
+    // The box is marked as kept from its start; the words are read back a moment later.
+    await browser.waitFor(`Boolean(window.molisComposerProgram) && ${field}?.hasAttribute("data-draft-kept") && ${field}.value === ${JSON.stringify(text)}`);
     assert.equal(posts.length, 0);
   } finally { close(); await barrier.close(); }
 });

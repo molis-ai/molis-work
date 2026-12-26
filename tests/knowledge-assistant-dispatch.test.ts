@@ -425,6 +425,8 @@ test("A4-K an existing observation invalidated inside the next retained authorit
     assert.equal(acquired, 1, "this failed dispatch never acquires a replacement observation"); assert.equal(live, 0); assert.equal(released, acquired);
     // The final normal Run must release its own sources even with background learning enabled.
     await setLearningFromWork(f, true);
+    // Put away and back, it is read into the library again in the background: a call before that rightly goes without it.
+    await untilSetup(async () => JSON.stringify(await client.invoke(await f.host.localPersonContext(reference), knowledgeActions.list, {})).includes(title) || undefined, "the restored source is in the library again", 20_000);
     const positiveAt = f.requests.length, acquiredBeforeRestoreRun = acquired;
     const positive = await f.web.post<AssistantSendResult>(prefix + "/api/assistant/send", { text: "已明确恢复后的新调用", request_id: crypto.randomUUID() });
     await untilSetup(async () => { const value = await f.web.get<AssistantWorkView>(`${prefix}/api/assistant/works/${positive.work.work_id}`); return value.work.state === "completed" ? true : undefined; }, "a new call after explicit restore succeeds", 20_000);

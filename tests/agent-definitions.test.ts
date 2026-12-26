@@ -1,3 +1,4 @@
+import { codingWithChild } from "./fixtures/coding-child.js";
 import { inPluginChangeRound } from "../apps/local-host/dist/partition-plugin-scope.js";
 import { resolvePrologueInference, bindPrologueInference } from "@molis-ai/molis-work-service-models";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
@@ -89,6 +90,9 @@ test("every built-in Agent is registered: its prompts named for the roles that u
   assert.ok(coding.length >= 5, "Coding's base, role and compaction prompts");
   assert.ok(coding.some(prompt => prompt.prompt_id === "coding-base" && prompt.title === "基础约束"));
   assert.ok(coding.some(prompt => prompt.title === "上下文整理"));
+  // No built-in declares a child role, so this Coding is given one: what a plugin declares is listed with the rest.
+  const own = createCodingPlugin();
+  definitions.register(pluginAgentRegistration({ ...own, manifest: { ...own.manifest, agent: codingWithChild() } })!, "coding-install");
   const roles = definitions.roles();
   const delegated = roles.filter(role => role.owner_id === ASSISTANT_PLUGIN_ID && role.role_id === ASSISTANT_DELEGATED_ROLE_ID);
   assert.equal(delegated.length, 1, "SAI-01: what the Assistant hands to a conversation of its own has one role in Settings; the platform's helper is none of its roles");

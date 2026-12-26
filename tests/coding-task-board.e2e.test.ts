@@ -233,7 +233,9 @@ for (const narrow of [false, true]) test("a step whose reply the person stopped 
   }
   await side.click("[data-coding-tasks] [data-task=look]", 1, "center", 30_000);
   await side.waitFor("document.querySelector('[data-coding-tasks] [data-task=look]')?.getAttribute('aria-current') === 'true'", 30_000);
-  assert.deepEqual([await frame.evaluate(own), await side.evaluate("!!document.querySelector('[data-board-go-on]')")], [true, false]);
+  // The conversation is drawn again as it shows the step's round.
+  await frame.waitFor(own, 30_000);
+  assert.equal(await side.evaluate("!!document.querySelector('[data-board-go-on]')"), false);
   await side.click("[data-coding-tasks] button[data-task=guide][data-step-change]", 1, "center", 30_000);
   const field = "document.querySelector('[data-coding-tasks] .mw-step-change__words textarea')";
   await side.waitFor(field);

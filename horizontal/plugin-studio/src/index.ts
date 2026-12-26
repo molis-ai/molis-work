@@ -19,7 +19,8 @@ export {
 export { StudioQa, studioQaVerdict, type StudioQaFinding, type StudioQaResult, type StudioQaState, type StudioRequirement, type StudioRequirementState } from './qa.js';
 export { renderStudioSandboxPreviewSrcdoc, studioSandboxPreviewSources, type SandboxPreviewSrcdocOptions } from './preview-html.js';
 export {
-  PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, pluginStudioActions,
+  PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, PLUGIN_STUDIO_READ_PERMISSION, PLUGIN_STUDIO_RUN_PERMISSION, PLUGIN_STUDIO_WRITE_PERMISSION,
+  pluginStudioActionProvider, pluginStudioActions,
   type PluginStudioPorts, type SandboxDraftRef, type StudioQaBrowserPort, type StudioQaStep, type StudioSandboxCall, type StudioSandboxPort,
   type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxRef, type StudioSandboxReport, type StudioSettingsView,
 } from './actions.js';

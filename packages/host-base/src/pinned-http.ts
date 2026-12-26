@@ -3,7 +3,20 @@ import { Agent as HttpsAgent, type RequestOptions } from "node:https";
 import { isIP } from "node:net";
 import type { Duplex } from "node:stream";
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { materialSourceErrors } from "@molis-ai/molis-work-contracts/services/materials";
+import { proxyConfigurationErrors } from "@molis-ai/molis-work-contracts/platform/public-address";
+
+export {
+  resolveHostWithFakeIpFallback,
+  resolvePublicAddresses,
+  resolveSystemAddressRecords,
+  type FakeIpPolicy,
+  type HostFakeIpFallbackPorts,
+  type PublicAddressRejection,
+  type PublicAddressResolution,
+  type ResolvedHostAddress,
+  type ResolvePublicAddressesOptions,
+  type SystemAddressRecordOptions,
+} from "./address-records.js";
 
 /** Environment variables governing system proxy selection and custom CA trust for upstream HTTPS proxies. */
 export const SYSTEM_PROXY_ENV_NAMES = [
@@ -57,9 +70,9 @@ function systemProxy(url: URL, address: string): string | undefined {
   // Node ignores unsupported schemes. Report the setting before creating a request.
   const reason = { reason: "proxy_configuration" };
   if (choice.kind === "socks") {
-    throw materialSourceErrors.unavailable("Only a SOCKS proxy is configured", { key: "common.error.socks-proxy" }, reason);
+    throw proxyConfigurationErrors.unavailable("Only a SOCKS proxy is configured", { key: "common.error.socks-proxy" }, reason);
   }
-  throw materialSourceErrors.unavailable("The HTTP proxy setting is invalid", { key: "common.error.http-proxy-configuration" }, reason);
+  throw proxyConfigurationErrors.unavailable("The HTTP proxy setting is invalid", { key: "common.error.http-proxy-configuration" }, reason);
 }
 
 const agentThrough = (proxy: string, tls: boolean) => {

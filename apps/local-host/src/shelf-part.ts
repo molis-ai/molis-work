@@ -8,7 +8,8 @@ import {
 } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost, createPluginUiClient } from "@molis-ai/molis-work-ui-host";
 import { artifactProducerSources, copyOutTypes } from "./artifact-type-registry.js";
-import { pluginHomeFor } from "./home-side.js";
+import { pluginCatalogFor, pluginHomeFor } from "./home-side.js";
+import { projectWorkspaceContext } from "./mcp-authority.js";
 import { SHELF_SURFACE } from "./platform-sync-catalog.js";
 import { commandFromPluginPage, pluginHostActions } from "./plugin-actions-client.js";
 import { heldPermissions, issuePluginCaller } from "./plugin-callers.js";
@@ -202,7 +203,8 @@ export class ShelfPart {
         }) });
       releases.push(pluginPagesFor(homeDirectory).connect({ manifest, provider_id: context.provider_id, install_id: record.install_id, instance: context, project_id: null, actor_id: actorId,
         resolveFiles: ownerFiles && manifest.owner_files ? pluginPageFiles(ownerFiles.base, manifest.owner_files, authorize) : undefined,
-        invoke: pluginPageActions(manifest, authorized, { client: this.options.client, actions, caller, provider: context.provider_id }),
+        invoke: pluginPageActions(manifest, authorized, { client: this.options.client, actions, caller, provider: context.provider_id,
+          workspace: projectId => projectWorkspaceContext(pluginCatalogFor(homeDirectory), homeDirectory, projectId) }),
         assertCurrent: permission => permission ? authorize(permission) : assertActive() }));
       const given = servicesUntilStopped(hosted, () => stopped, this.stoppedCalls);
       const started = await runWithPluginText(context, () => definition.start(given));

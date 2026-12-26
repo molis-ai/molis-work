@@ -1,5 +1,5 @@
 import type { AgentConversationCompactions } from "@molis-ai/molis-work-contracts/services/agent-conversations";
-import type { AgentRunUsage, AgentRunView, AgentUsageCoverage } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentUsageFieldCoverage, combineAgentUsageCoverage, type AgentRunUsage, type AgentRunView, type AgentUsageCoverage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { submittedPlan } from "./active-steps.js";
 import { codingManifest } from "./manifest.js";
 import { roundTask, type CodingRunView } from "./rounds.js";
@@ -105,25 +105,24 @@ export interface CodingSessionUsage {
 
 export function codingSessionUsage(usages: readonly AgentRunUsage[], compactions?: AgentConversationCompactions): CodingSessionUsage {
   const candidates = (field: keyof CodingSessionUsage["coverage"]) => {
-    let sum = 0, known = false, missing = false, estimated = false;
+    let sum = 0;
+    const sources: AgentUsageCoverage[] = [];
     for (const usage of usages) {
-      const source = usage.coverage?.[field] ?? (usage.unavailable_reason ? "unknown" : "reported");
-      const value = usage.tokens[field];
-      if (source === "unknown" || value === undefined) { missing = true; continue; }
-      known = true;
-      sum += value;
-      if (source === "partial" || source === "partial-estimated") missing = true;
-      if (source === "estimated" || source === "partial-estimated") estimated = true;
+      const source = agentUsageFieldCoverage(usage, field);
+      sources.push(source);
+      if (source !== "unknown") sum += usage.tokens[field]!;
     }
-    if (compactions?.calls && field !== "cached_input") { sum += compactions.tokens[field]; known = true; }
-    const coverage: AgentUsageCoverage = !known ? "unknown" : missing ? estimated ? "partial-estimated" : "partial" : estimated ? "estimated" : "reported";
-    return { sum, coverage };
+    if (compactions?.calls && field !== "cached_input") {
+      sum += compactions.tokens[field];
+      sources.push("reported");
+    }
+    return { sum, coverage: combineAgentUsageCoverage(sources) };
   };
   const input = candidates("input"), output = candidates("output"), cached = candidates("cached_input");
   let cost: number | undefined, uncertain = 0;
   for (const usage of usages) {
-    if (usage.cost_usd !== undefined) cost = (cost ?? 0) + usage.cost_usd;
-    if (usage.unavailable_reason || (usage.coverage && (usage.coverage.input !== "reported" || usage.coverage.output !== "reported"))) uncertain++;
+    if (agentUsageFieldCoverage(usage, "cost_usd") !== "unknown") cost = (cost ?? 0) + usage.cost_usd!;
+    if (usage.unavailable_reason || agentUsageFieldCoverage(usage, "input") !== "reported" || agentUsageFieldCoverage(usage, "output") !== "reported") uncertain++;
   }
   return { rounds: usages.length, tokens: { input: input.sum, output: output.sum, ...(cached.coverage === "unknown" ? {} : { cached_input: cached.sum }) },
     coverage: { input: input.coverage, output: output.coverage, cached_input: cached.coverage },

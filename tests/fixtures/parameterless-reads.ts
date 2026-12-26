@@ -55,6 +55,11 @@ const protectedReads: Readonly<Record<string, (projectId: string) => { path: str
   "agent_network.read": projectId => ({ path: `/projects/${encodeURIComponent(projectId)}/api/agent/network`, method: "GET" }),
   "automation.recommendations.scan": projectId => ({ path: `/projects/${encodeURIComponent(projectId)}/api/automation/recommendations`, method: "GET" }),
   "automation.recommendations.offers.get": projectId => ({ path: `/projects/${encodeURIComponent(projectId)}/api/automation/recommendations/offers`, method: "GET" }),
+  "browser.settings.read": () => ({ path: "/api/browser/search-engine", method: "GET" }),
+  "computer.settings.read": () => ({ path: "/api/computer/settings", method: "GET" }),
+  "voice.settings.read": () => ({ path: "/api/voice/settings", method: "GET" }),
+  "navigation.pins.read": () => ({ path: "/api/settings/navigation-pins", method: "GET" }),
+  "projects.list": () => ({ path: "/api/settings/projects", method: "GET" }),
 };
 
 /** Put a project dump into a Home under its own id, through the catalog table's owner; neither data nor identity is rewritten. */

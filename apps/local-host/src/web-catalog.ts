@@ -129,7 +129,7 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
   { id: "connector-connections", handle: async ({ request, response, url, serverOptions, localHost, composition }) =>
     await handleConnectorConnectionsHttp(request, response, url, serverOptions.homeDirectory, localHost.connectorMcp?.remember,
       bindLocalWebActions(localHost, undefined, LOCAL_OWNER_PERMISSIONS, serverOptions.assertAccountCurrent ? { assertCurrent: serverOptions.assertAccountCurrent } : {}),
-      serverOptions.assertAccountCurrent)
+      serverOptions.assertAccountCurrent, localHost)
       || await handlePluginSlotsHttp(request, response, url, localHost, settingsProjectReference(composition.projectSettings, serverOptions.homeDirectory)) },
   { id: "web-search-settings", handle: ({ request, response, url, localHost, serverOptions }) => handleWebSearchSettingsHttp(request, response, url, localHost, serverOptions.assertAccountCurrent) },
   { id: "connector-methods", handle: ({ request, response, url, serverOptions, localHost }) => handleConnectorMethodsHttp(request, response, url, serverOptions.homeDirectory, localHost, serverOptions.assertAccountCurrent) },

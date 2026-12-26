@@ -189,8 +189,10 @@ test("Assistant and MCP tool definitions and access are language-independent, wi
         assert.equal(access.size, tools.length);
         assert.ok(registrations.size >= tools.length);
         for (const [name, entry] of registrations) assert.doesNotMatch(JSON.stringify(entry), displayScripts, name);
+        const mcpRaw = await host.inspectActions({ actor_id: "local-mcp", project_id: project, locale,
+          audience: "mcp", principal: { kind: "mcp_client", client_id: "local-mcp" }, permissions: [] }, reference);
         const mcp = mcpRegistrations(await host.inspectActions({ actor_id: "local-mcp", project_id: project, locale,
-          audience: "mcp", principal: { kind: "mcp_client", client_id: "local-mcp" }, permissions: [] }, reference));
+          audience: "mcp", principal: { kind: "mcp_client", client_id: "local-mcp" }, permissions: [...new Set(mcpRaw.flatMap(view => view.action.permissions))] }, reference));
         const withPermissions = await host.inspectActions({ actor_id: "web-user", project_id: project, locale,
           audience: "agent", principal: { kind: "assistant" }, permissions: [...new Set(tools.flatMap(view => view.action.permissions))] }, reference);
         return { tools, access, registrations, mcp, ruleWords,

@@ -1,15 +1,20 @@
+import type { ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiLanguageCatalog, UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 
 /**
  * The platform's own words and languages. The Workbench owns both; the Host provides them once a process loads its text tools (`ui-text-provider.ts`),
- * so what is below the Host's services (error wording, the request's language) reads them without depending on the Workbench.
+ * so what is below the Host's services (error wording, the request's language) reads them without depending on the Workbench or service contracts.
  */
 export interface PlatformText {
   readonly languages: UiLanguageCatalog;
   readonly words: PluginTextReader;
   /** Whether the Host's text tools are installed in this process: a sentence is then said through them. */
   readonly hostTextInstalled: () => boolean;
+  /** Resolves `model_provider.<reason>` to its localized wording, supplied by the Host so `host-base` stays below services. */
+  readonly modelFailureText: (reason: string, localeOverride?: string | null) => string | undefined;
+  /** Maps `model_provider.<reason>` to its typed recovery action, supplied by the Host alongside `modelFailureText`. */
+  readonly modelFailureRecovery: (reason: string) => ActionRecovery | undefined;
 }
 
 let provided: { readonly text: PlatformText; readonly locales: readonly UiLanguageTag[] } | undefined;

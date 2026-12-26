@@ -482,6 +482,7 @@ test("gateway discoverOne queries a single action natively over HTTP without ful
   t.mock.method(LocalHost.prototype, "inspectActions", function (this: LocalHost<unknown>, ...args: Parameters<LocalHost<unknown>["inspectActions"]>) {
     inspectActionsCalls++; return origInspectActions.apply(this, args);
   });
+  const logBefore = host.callLog!.recent(50);
   try {
     const found = await gateway.discoverOne(caller, { capability_id: save.capability_id });
     assert.equal(found?.capability_id, save.capability_id);
@@ -516,7 +517,7 @@ test("gateway discoverOne queries a single action natively over HTTP without ful
     assert.equal(discoverCalls, 0);
     assert.equal(inspectActionsCalls, 0);
     assert.equal(ran(), 0);
-    assert.deepEqual(host.callLog!.recent(50), []);
+    assert.deepEqual(host.callLog!.recent(50), logBefore);
   } finally { await stop(); }
 });
 

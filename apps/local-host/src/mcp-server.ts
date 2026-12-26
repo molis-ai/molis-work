@@ -14,7 +14,7 @@ import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { authorizeMcpActions, refuseUnlistedMcpTool } from "./mcp-action-client.js";
 import {
   assembleMcpCatalog, assertMcpProjectConnected, assertMcpStartInput, assertMcpToolAllowed, findAssembledMcpTool,
-  isPlatformMcpTool, mcpErrors, mcpResidentUnavailable, requireMcpRuntimeContextHost, runtimeConnectionIdentity, runtimeSessionActor,
+  isPlatformMcpTool, mcpErrors, mcpResidentUnavailable, projectWorkspaceContext, requireMcpRuntimeContextHost, runtimeConnectionIdentity, runtimeSessionActor, workspaceContextReader,
   type AssembledMcpCatalog,
 } from "./mcp-authority.js";
 import { McpConnectionGate } from "./mcp-connection-gate.js";
@@ -29,7 +29,7 @@ import { createMolisWorkLocalHost, type MolisWorkLocalHost } from "./project-hos
 import { connectResidentAccount, modelAccountUncertain, type ResidentAccountConnection } from "./management-action-client.js";
 import { createRuntimePanelSessionLinker, runtimeContextHostFromEnvironment, RuntimeProjectConnection } from "./runtime-context.js";
 import { ensureSystemAgentService } from "./system-agent-service.js";
-import type { LocalWebCatalogRunner } from "./web-project-settings.js";
+import { recordMcpProjectDeletionCall, type LocalWebCatalogRunner } from "./web-project-settings.js";
 
 export type MolisWorkMcpAudience = "runtime" | "management";
 export type MolisWorkMcpToolCallContext = McpToolCallContext;
@@ -63,6 +63,7 @@ interface McpServerInternals {
   readonly runtimeContextHost: MolisWorkRuntimeContextHost | null;
   readonly localHost: MolisWorkLocalHost;
   readonly ownsLocalHost: boolean;
+  readonly withCatalog: LocalWebCatalogRunner;
   readonly actionServiceUrl?: string;
   readonly ensureResident?: EnsureMcpResidentHost;
   readonly transportLifetime: AbortController;
@@ -182,6 +183,7 @@ export class LocalMcpServer {
       get runtimeContextHost() { return self.runtimeContextHost; },
       localHost: self.localHost,
       ownsLocalHost: self.ownsLocalHost,
+      withCatalog: self.withCatalog,
       actionServiceUrl: self.actionServiceUrl,
       ensureResident: self.ensureResident,
       get transportLifetime() { return self.transportLifetime; },
@@ -201,9 +203,11 @@ export class LocalMcpServer {
 
   private async deleteProject(request: Parameters<McpRuntimeContextPorts["deleteProject"]>[0], host: MolisWorkRuntimeContextHost, callContext: McpToolCallContext) {
     const identity = runtimeConnectionIdentity(host, callContext);
-    return new ProjectDeletionService(this.withCatalog, { isPanelAlive: () => false, releaseProject: async databasePath => { await this.localHost.closeProject(databasePath); } })
+    const result = await new ProjectDeletionService(this.withCatalog, { isPanelAlive: () => false, releaseProject: async databasePath => { await this.localHost.closeProject(databasePath); } })
       // MCP has no dialog to ask: the files in the default location stay where they are, whatever the request carries (SSC-23).
       .deleteProject(host.homeDirectory, { ...request, actor_id: identity.actor_id, output_files: "keep" });
+    recordMcpProjectDeletionCall(this.localHost.callLog, identity.actor_id);
+    return result;
   }
 
   private clearResidentAccount(reason?: unknown): void {
@@ -355,6 +359,7 @@ function currentMcpActions(state: McpServerInternals) {
   const context: ActionCallContext = {
     actor_id: clientId, project_id: reference?.project_id ?? null, audience: "mcp",
     principal: { kind: "mcp_client", client_id: clientId }, permissions: [],
+    ...(reference ? { context_reader: workspaceContextReader(() => projectWorkspaceContext(state.withCatalog, state.runtimeContextHost?.homeDirectory, reference.project_id)) } : {}),
   };
   const service = reference ? state.localHost.actionClient(reference) : state.localHost.homeActionClient();
   return { service, context };

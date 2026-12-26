@@ -3,7 +3,6 @@ import { isActionRecovery, isPlatformTextKey, isSharedRefusalTextKey, platformEr
 import { isPluginRaised, refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
 import { readTextArgs, type OwnedTextRef, type TextArg } from "@molis-ai/molis-work-contracts/platform/ui";
 import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
-import { MODEL_FAILURE_TEXT_KEYS, modelFailureRecovery, type ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/services/models";
 import { actionErrorResponse, isRecord, syncReasonText, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader, firstLocaleMatch, matchLocale, say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
@@ -238,16 +237,14 @@ function statusToErrorKey(status: number): CommonErrorKey {
  * The provider's reason a model call failed, read by the Host from the code: `model_provider.<reason>`, or that code as `details.reason`
  * beside `plugin.model_failed`. A plugin names no words or step for it: the Host gives both from the reason.
  */
-function modelFailureReasonOf(code: unknown, details: unknown): ModelProviderCheckReason | undefined {
+function modelFailureReason(code: unknown, details: unknown): string | undefined {
   const raised = code === "plugin.model_failed" && isRecord(details) ? details.reason : code;
-  if (typeof raised !== "string" || !raised.startsWith("model_provider.")) return undefined;
-  const reason = raised.slice("model_provider.".length);
-  return Object.hasOwn(MODEL_FAILURE_TEXT_KEYS, reason) ? reason as ModelProviderCheckReason : undefined;
+  return typeof raised === "string" && raised.startsWith("model_provider.") ? raised.slice("model_provider.".length) : undefined;
 }
 
-function modelFailureKey(code: unknown, details: unknown): CommonErrorKey | undefined {
-  const reason = modelFailureReasonOf(code, details);
-  return reason ? MODEL_FAILURE_TEXT_KEYS[reason] : undefined;
+function modelFailureWords(code: unknown, details: unknown, localeOverride?: string | null): string | undefined {
+  const reason = modelFailureReason(code, details);
+  return reason ? platformText().modelFailureText(reason, localeOverride) : undefined;
 }
 
 /**
@@ -257,11 +254,12 @@ function modelFailureKey(code: unknown, details: unknown): CommonErrorKey | unde
  */
 export function pluginModelFailure(body: { readonly code?: unknown; readonly details?: unknown; readonly recovery?: unknown }, localeOverride?: string | null):
   Pick<ActionErrorBody, "error" | "recovery"> | null {
-  const reason = body.code === "plugin.model_failed" ? modelFailureReasonOf(body.code, body.details) : undefined;
-  if (!reason) return null;
-  const named = modelFailureRecovery(reason);
+  const reason = body.code === "plugin.model_failed" ? modelFailureReason(body.code, body.details) : undefined;
+  const error = reason ? platformText().modelFailureText(reason, localeOverride) : undefined;
+  if (!reason || error === undefined) return null;
+  const named = platformText().modelFailureRecovery(reason);
   const recovery = isActionRecovery(body.recovery) ? body.recovery : named === "retry" ? undefined : named;
-  return { error: readErrorWord(MODEL_FAILURE_TEXT_KEYS[reason], localeOverride), ...(recovery ? { recovery } : {}) };
+  return { error, ...(recovery ? { recovery } : {}) };
 }
 
 const KIND_KEYS: ReadonlySet<string> = new Set(Object.values(ACTION_ERROR_TEXT_KEYS));
@@ -279,8 +277,6 @@ function kindKeyOfStatus(status: number): CommonErrorKey {
 
 function keyForError(code: string | undefined, details: unknown, status: number): CommonErrorKey {
   if (code) {
-    const modelKey = modelFailureKey(code, details);
-    if (modelKey) return modelKey;
     const reason = isRecord(details) ? details.reason : undefined;
     if (code === "account.unavailable" && reason === "credential_store") {
       return "common.error.account-credential-store";
@@ -344,6 +340,8 @@ function bodyWords(record: Record<string, unknown>, status: number, locale: stri
   const shared = sharedRefusalWords(record, locale);
   if (shared !== null) return { error: shared, keyed: true };
   if (modelFailure !== null) return { ...modelFailure, keyed: false };
+  const modelWords = modelFailureWords(record.code, record.details, locale);
+  if (modelWords !== undefined) return { error: modelWords, keyed: false };
   return { error: readErrorWord(keyForError(typeof record.code === "string" ? record.code : undefined, record.details, status), locale), keyed: false };
 }
 

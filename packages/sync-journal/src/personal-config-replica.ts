@@ -1,5 +1,5 @@
 import { createSyncConflictState, isRecord, splitFields, SECRET_TOKEN_PATTERNS } from '@molis-ai/molis-work-plugin-sdk';
-import { createSqliteReplica, namespacedReplicaDatabase, readReplicaExtras, replicaMarkSql, replicaSchemaSql, syncActionError, writeReplicaExtras, type ReplicaDatabase } from './replica.js';
+import { createSqliteReplica, namespacedReplicaDatabase, readReplicaExtras, replicaMarkSql, replicaSchemaSql, seedReplicaStateSql, syncActionError, writeReplicaExtras, type ReplicaDatabase } from './replica.js';
 
 const invalid = () => syncActionError('actions.input_invalid', 'sync.config_content_invalid');
 const refuse = (): never => { throw invalid(); };
@@ -56,7 +56,7 @@ export function assertPortableConfig(value: unknown, maximumBytes?: number): voi
 
 /** Static SQL supplied by the same owner that declares the business table. A second table of one namespace names its own `triggers`. */
 export function personalConfigJournal(namespace: string, table: string, key: (row: string) => string, eligible: (row: string) => string = () => '1=1', triggers = namespace) {
-  const schema = replicaSchemaSql(namespace) + `\nINSERT OR IGNORE INTO ${namespace}_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));\n`
+  const schema = replicaSchemaSql(namespace) + `\n${seedReplicaStateSql(namespace)}\n`
     + (['INSERT', 'UPDATE', 'DELETE'] as const).map(change => {
       const row = change === 'DELETE' ? 'OLD' : 'NEW';
       return `CREATE TRIGGER IF NOT EXISTS ${triggers}_${change.toLowerCase()} AFTER ${change} ON ${table} BEGIN ${replicaMarkSql(key(row), eligible(row), namespace)} END;`;

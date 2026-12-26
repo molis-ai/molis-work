@@ -1,7 +1,7 @@
 import type { HostPersonEntry } from "./project-host-ports.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { overviewReadAction, OVERVIEW_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
@@ -12,6 +12,7 @@ import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-acti
 import { expiredSeen, markExpiredSeen } from "./navigation-pins-store.js";
 import { decideRuntimeRun, hasNetwork, runtimeExpiredSeenRequest, runtimeOverview, runtimeRunDecisionRequest, type RunsClient, type RuntimeOverviewPorts } from "./runtime-overview.js";
 import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
+import { responseAbortSignal, webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 
 /**
@@ -63,6 +64,63 @@ const told = new Map<string, readonly string[]>();
 const TOLD_KEPT = 256;
 
 const toldKey = (homeDirectory: string, through: string) => `${homeDirectory}\u0000${through}`;
+
+export const RUNTIME_OVERVIEW_PROVIDER_ID = "system.runtime-overview";
+
+interface RuntimeOverviewEntry {
+  readonly homeDirectory: string;
+  readonly assertCurrent: () => void;
+}
+
+const runtimeOverviewDoor = webEntryDoor<RuntimeOverviewEntry>("runtime-overview");
+
+export const runtimeOverviewActions = {
+  expiredSeen: runtimeOverviewDoor.define({
+    capability_id: "overview.expired.seen",
+    title: "Acknowledge expired scheduled runs summary",
+    description: "Record that the person has read the summary of scheduled runs skipped on their own.",
+    scope: "home",
+    effect: "local_write",
+    input_schema: {
+      type: "object",
+      properties: {
+        through: { type: "string", minLength: 1 },
+      },
+      required: ["through"],
+    },
+  }, async (entry, { through }, caller) => {
+    const check = () => {
+      caller.signal?.throwIfAborted();
+      caller.assert_authority_current?.();
+      entry.assertCurrent();
+    };
+    check();
+    const owners = told.get(toldKey(entry.homeDirectory, through));
+    if (!owners || owners.length === 0) {
+      throw new ActionError("runtime.expired_summary_stale", "Expired run summary no longer current", {
+        kind: "conflict",
+        text_key: "workbench.runtime-overview.error.summary-stale",
+      });
+    }
+    const now = new Date();
+    await caller.beforeEffect();
+    check();
+    markExpiredSeen(entry.homeDirectory, through, owners, now);
+    return {
+      applied: true as const,
+      seen_through: new Date(Math.min(Date.parse(through), now.getTime())).toISOString(),
+    };
+  }),
+};
+
+export function runtimeOverviewWebProvider(): ActionProviderRegistration {
+  return webEntryProvider(
+    RUNTIME_OVERVIEW_PROVIDER_ID,
+    "运行概览",
+    Object.values(runtimeOverviewActions),
+    { owner: "workbench", key: "workbench.provider.runtime-overview" },
+  );
+}
 
 /**
  * `GET /api/runtime/overview`: what runs on its own here, for the menu-bar panel, the quit confirmation and the Home's missed notice.
@@ -121,23 +179,22 @@ export async function handleRuntimeOverviewHttp(request: IncomingMessage, respon
       control.assertCurrent();
       const { through } = runtimeExpiredSeenRequest(await readLocalWebBody(request));
       control.assertCurrent();
-      const owners = told.get(toldKey(homeDirectory, through));
-      if (!owners || owners.length === 0) {
-        const refusal = localizeActionErrorResponse(new ActionError("runtime.expired_summary_stale", "Expired run summary no longer current", {
-          kind: "conflict", text_key: "workbench.runtime-overview.error.summary-stale",
-        }));
-        writeLocalJson(response, refusal.status, { ...refusal.body, applied: false });
-        return true;
-      }
-      const now = new Date();
+      const result = await runtimeOverviewDoor.invoke({
+        host,
+        request,
+        entry: { homeDirectory, assertCurrent: control.assertCurrent },
+        signal: responseAbortSignal(response),
+        assertCurrent: control.assertCurrent,
+      }, runtimeOverviewActions.expiredSeen.definition, { through });
       control.assertCurrent();
-      markExpiredSeen(homeDirectory, through, owners, now);
-      sendLocalWebJson(response, 200, {
-        applied: true,
-        seen_through: new Date(Math.min(Date.parse(through), now.getTime())).toISOString(),
-      });
+      sendLocalWebJson(response, 200, result);
     } catch (error) {
-      sendLocalWebRefusal(response, error);
+      if (error instanceof ActionError && error.code === "runtime.expired_summary_stale") {
+        const refusal = localizeActionErrorResponse(error);
+        writeLocalJson(response, refusal.status, { ...refusal.body, applied: false });
+      } else {
+        sendLocalWebRefusal(response, error);
+      }
     } finally {
       control.dispose();
     }

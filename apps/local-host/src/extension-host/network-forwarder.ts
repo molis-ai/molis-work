@@ -22,8 +22,7 @@ import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { isLocalOnlyHostname, LOOPBACK_BIND_HOST, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { isProxyPlaceholderAddress, isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
-import { SYSTEM_PROXY_ENV_NAMES, type SystemProxyChoice } from "@molis-ai/molis-work-host-base/pinned-http";
+import { resolvePublicAddresses, SYSTEM_PROXY_ENV_NAMES, type SystemProxyChoice } from "@molis-ai/molis-work-host-base/pinned-http";
 
 // ---------------------------------------------------------------------------
 // In-sandbox Linux loopback → Unix socket relay (`extension-host-main.ts`)
@@ -161,25 +160,23 @@ function portOf(text: string): number {
  * is refused by its suffix before it is looked up, and then by any protected answer (fake-IP placeholders are re-checked directly).
  */
 async function checkedAddresses(host: string, ports: ForwarderPorts): Promise<readonly ForwarderAddress[]> {
-  const family = isIP(host);
-  if (family) {
-    if (!isPublicAddress(host)) throw new Refused("private_address");
-    return [{ address: host, family }];
+  let target = host;
+  if (!isIP(target)) {
+    const name = target.toLowerCase();
+    if (!DNS_NAME.test(name) || name.length > 254) throw new Refused("request");
+    if (isLocalOnlyHostname(name)) throw new Refused("private_address");
+    target = name;
   }
-  const name = host.toLowerCase();
-  if (!DNS_NAME.test(name) || name.length > 254) throw new Refused("request");
-  if (isLocalOnlyHostname(name)) throw new Refused("private_address");
-  let answers: readonly ForwarderAddress[];
-  try { answers = await ports.lookup(name); } catch { throw new Refused("unresolved"); }
-  if (!answers.length) throw new Refused("unresolved");
-  // An answer whose family is not its address's is malformed: refused like a protected one.
-  if (answers.some(answer => isIP(answer.address) !== answer.family)) throw new Refused("private_address");
-  if (answers.every(answer => isPublicAddress(answer.address))) return answers;
-  if (!answers.every(answer => isPublicAddress(answer.address) || isProxyPlaceholderAddress(answer.address))) throw new Refused("private_address");
-  let records: readonly string[];
-  try { records = await ports.records(name); } catch { throw new Refused("unresolved"); }
-  if (!records.length || !records.every(record => isPublicAddress(record))) throw new Refused("private_address");
-  return records.map(address => ({ address, family: isIP(address) }));
+  const resolved = await resolvePublicAddresses<ForwarderAddress>(target, {
+    fakeIp: "reverify-any-placeholder",
+    lookup: ports.lookup,
+    lookupRecords: async name => (await ports.records(name)).map(address => ({ address, family: isIP(address) })),
+  });
+  if (resolved.ok) return resolved.addresses;
+  if (resolved.reason === "lookup_failed" || resolved.reason === "records_failed" || resolved.reason === "empty") {
+    throw new Refused("unresolved");
+  }
+  throw new Refused("private_address");
 }
 
 function proxyAuthorization(proxy: URL): string | undefined {

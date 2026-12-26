@@ -78,6 +78,15 @@ test("SPC-C01: a declaration must name the exact local action, schema and write 
   assertProblem({ actions: [actions.read, { ...actions.write, action: { ...actions.write.action, audiences: ["user", "agent"] } }] }, "settings_entries.write", /受众/u);
   assertProblem({ actions: [actions.read, { ...actions.write, action: { ...actions.write.action, effect: "external_send" } }] }, "settings_entries.write", /效果/u);
   assertProblem({ actions: [actions.read, { ...actions.write, action: { ...actions.write.action, scope: "home" } }] }, "settings_entries.write", /同一个 scope/u);
+
+  for (const narrowed of [["user"], ["user", "agent"], ["user", "plugin"], ["user", "plugin", "agent"]] as const) {
+    const custom = defineSettingsActions({ scope: "project", readAudiences: narrowed, read, write: { ...write, effect: "local_write" } });
+    assert.deepEqual(custom.read.action.audiences, [...narrowed]);
+    assert.deepEqual(validateSettingsDeclaration({ ...manifest, actions: [custom.read, custom.write] }), [], JSON.stringify(narrowed));
+  }
+  for (const invalid of [[], ["plugin"], ["agent"], ["user", "mcp"], ["user", "workflow"], ["user", "user"]] as const) {
+    assertProblem({ actions: [{ ...actions.read, action: { ...actions.read.action, audiences: [...invalid] } }, actions.write] }, "settings_entries.read", /受众/u);
+  }
 });
 
 test("SPC-C01: entries reject duplicate keys, bad layers and consequences, malformed schemas and foreign text", () => {

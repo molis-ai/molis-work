@@ -13,14 +13,24 @@ const CONVERSATION_PAGE = 50, MATERIAL_PAGE = 20;
 export const namedSkills = (named: ActionSkillRound["named"]): PluginContextValue<"skills"> =>
   ({ skills: named.map(({ source, skill_id }) => ({ plugin_uuid: source.plugin_id, skill_id })) });
 
+export interface TurnContextStarter {
+  readonly page?: PluginContextReader["page"];
+  readonly selection?: PluginContextReader["selection"];
+  readonly object?: PluginContextReader["object"];
+  /** Optional subject of the work this round is for (`work.subject`); absent leaves `subject: null`. */
+  readonly work_subject?: PluginContextValue<"work">["subject"]
+    | ((reader: string) => PluginContextValue<"work">["subject"] | Promise<PluginContextValue<"work">["subject"]>);
+}
+
 /**
  * What one round knows of the person's work (`plugin-context.ts`), from what it was started with. `session` is the session as it stood
  * before the round, so the earlier conversation never includes the round itself; it is read from the runtime only when a plugin asks.
- * What only the round's starter knows (the page, a selection) the starter adds.
+ * What only the round's starter knows (the page, a selection, an open object, or the work subject) the starter adds.
  */
-export function turnContext({ adapter, request, session, character, picks, skillRound, replyLanguage }: {
+export function turnContext({ adapter, request, session, character, picks, skillRound, replyLanguage, starter }: {
   adapter: AgentRuntimeAdapter; request: AgentStartRequest; session: AgentSessionView; character: AgentFrozenCharacter | undefined;
   picks: readonly AgentPickText[]; skillRound: ActionSkillRound; replyLanguage: string | undefined;
+  starter?: TurnContextStarter;
 }): PluginContextReader {
   const { original_input: original, directory, execution_plan: plan, image_materials: images = [] } = request, id = session.session.session_id;
   const attached = ({ pick }: AgentPickText) => pick.ref.subject.kind === CONVERSATION_ATTACHMENT_SUBJECT_KIND;
@@ -31,6 +41,10 @@ export function turnContext({ adapter, request, session, character, picks, skill
   };
   // What was said before the round no longer changes while it runs: read once, however many pages a plugin asks for.
   let said: Promise<ConversationLine[]> | undefined;
+  const workSubject = starter?.work_subject;
+  const work: NonNullable<PluginContextReader["work"]> = typeof workSubject === "function"
+    ? async (_page, reader) => ({ title: session.title, subject: await workSubject(reader) })
+    : () => ({ title: session.title, subject: workSubject ?? null });
   return {
     message: () => original?.written_by === "person" ? { text: original.text, occurred_at: original.occurred_at } : null,
     // Only what is recorded as the person's own words: a task put together for the model also holds the selection and files it was sent with,
@@ -46,7 +60,10 @@ export function turnContext({ adapter, request, session, character, picks, skill
       ...broughtIn(read), subject: { kind: read.pick.ref.subject.kind, id: read.pick.ref.subject.id },
     })), page, MATERIAL_PAGE, reader, ["context.materials", id]),
     skills: () => namedSkills(skillRound.named),
-    work: () => ({ title: session.title, subject: null }),
+    ...(starter?.page ? { page: starter.page } : {}),
+    ...(starter?.selection ? { selection: starter.selection } : {}),
+    ...(starter?.object ? { object: starter.object } : {}),
+    work,
     role: () => character ? { title: character.title, instructions: character.instructions } : null,
     workspace: () => directory ? { name: path.basename(directory.canonical_path), path: directory.canonical_path } : null,
     plan: () => plan ? { title: plan.title, acceptance: null, steps: plan.steps.map(step => ({ id: step.id, title: step.title, acceptance: step.acceptance })) } : null,

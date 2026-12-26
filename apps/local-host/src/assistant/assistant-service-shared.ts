@@ -1,13 +1,12 @@
 import type { CapabilityStepReader } from "../action-words.js";
 import { recurrenceRuleSchema } from "@molis-ai/molis-work-contracts/platform/recurrence";
-import { catalogueRoles, type AgentSubjectReader, type AgentHost, type AgentStartAuthority, type DispatchConversation } from "@molis-ai/molis-work-service-agent-host";
+import { catalogueRoles, type AgentSubjectReader, type AgentHost, type AgentStartAuthority, type DispatchConversation, type PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { actionErrorKind, OFFSET_TIMESTAMP_FORMAT, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, findSubjectReaders, type SubjectReaderOwnerFilter, type HostOfferedOriginalInput, type ActionCallContext, type ActionSubjectContext, type ActionView, type BoundActionClient, ACTION_FIELD_CHOICE_KEYS, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRefKey, parseCharacterChoiceRef, type CharacterRoleCatalog, type CharacterRoleResolution, CHARACTER_PLUGIN_ID, characterRoleActions, type CharacterRoleAvailability, type CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
 import { type AgentMemoryExecutionControl, type AgentSessionRef, type AgentTextMaterial, type AgentStartRequest, type AgentRunRef, agentRoundOver, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { MemoryServicePorts, MemoryService } from "@molis-ai/molis-work-service-memory";
-import type { memorySources } from "../memory/memory-runtime-policy.js";
 import type { ExecutorHanded } from "./assistant-action-policy.js";
 import type { AssistantAttachmentPort } from "./assistant-attachments.js";
 import type { AssistantFollowUpPorts } from "./assistant-followups.js";
@@ -118,7 +117,7 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   memory?(...execution: [] | [control: AgentMemoryExecutionControl, bindChangeTarget: NonNullable<MemoryServicePorts["bindChangeTarget"]>, editor?: ActionCallContext]): MemoryService | undefined;
   /** Reads which projects there are, before a work in the personal space is given memories used in them. */
   memoryProjects?(): Promise<void>;
-  memorySources?: Pick<ReturnType<typeof memorySources>, "check">;
+  memorySources?: Pick<NonNullable<NonNullable<PrologueNodeAdapterOptions["memory"]>["sources"]>, "check">;
   /** A round of a work finished: the platform memory may draw out what is worth keeping from the person's own words. */
   learnFromRound?(input: { work: StoredWork; said: string[]; run_id: string; sources: AssistantMemorySourceRef[] }): void;
   /** A live run, subagent, or work board changed: signal the Home's `/api/events` SSE stream so pages reread without polling. */

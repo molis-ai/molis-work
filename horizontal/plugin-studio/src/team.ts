@@ -36,13 +36,13 @@ const WRITES = { host_tools: [...CONVERSATION_HOST_TOOLS, ...WRITE_FILES, ...SUB
 export const STUDIO_MEMBERS: readonly StudioMember[] = [
   { role_id: "designer", name: "Designer", execution: "operate", prompt_id: "plugin-studio-designer", ...WRITES,
     purpose: "Decides how the plugin's pages are laid out and behave, and writes their structure and styles. Not needed for a plugin without pages.",
-    skills: ["plugin-views", "plugin-text-and-appearance"] },
+    skills: ["plugin-views", "plugin-text-and-appearance", "interface-design", "design-system"] },
   { role_id: "frontend", name: "Front end", execution: "operate", prompt_id: "plugin-studio-frontend", ...WRITES,
     purpose: "Writes the plugin's pages, their page data and the words on them.",
-    skills: ["plugin-views", "plugin-text-and-appearance", "plugin-authoring"] },
+    skills: ["plugin-views", "plugin-text-and-appearance", "interface-design", "design-system", "plugin-authoring", "plugin-examples"] },
   { role_id: "backend", name: "Back end", execution: "operate", prompt_id: "plugin-studio-backend", ...WRITES,
     purpose: "Writes the plugin's actions, data, permissions and declarations, and tests for its actions.",
-    skills: ["plugin-manifest", "plugin-authoring", "plugin-integrations"] },
+    skills: ["plugin-manifest", "plugin-authoring", "plugin-integrations", "plugin-examples"] },
   { role_id: "migration", name: "Migration", execution: "operate", prompt_id: "plugin-studio-migration", ...WRITES,
     purpose: "Writes how the data of a plugin that is already installed moves when the plugin changes. Only for a change to an installed plugin that keeps data.",
     skills: ["plugin-manifest", "plugin-authoring"] },
@@ -60,7 +60,7 @@ export const studioMember = (role_id: string): StudioMember | undefined => STUDI
 export const STUDIO_LEAD: Pick<StudioMember, "host_tools" | "actions" | "skills"> = {
   host_tools: WRITES.host_tools,
   actions: [...READS, "plugin_builder.requirements.save", "plugin_builder.build", ...SANDBOX],
-  skills: ["plugin-overview", "plugin-manifest", "plugin-authoring", "plugin-views", "plugin-text-and-appearance"],
+  skills: ["plugin-overview", "plugin-manifest", "plugin-authoring", "plugin-views", "plugin-text-and-appearance", "plugin-examples"],
 };
 
 const PROMPTS = [PLUGIN_STUDIO_STANDARDS_PROMPT_ID, PLUGIN_STUDIO_BASE_PROMPT_ID];

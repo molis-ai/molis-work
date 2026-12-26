@@ -1,8 +1,9 @@
 import { declarationsOf } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineGoalCheckAction, defineRoundMaterialsAction } from "@molis-ai/molis-work-contracts/services/agent-conversations";
@@ -12,7 +13,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { homePrompts } from "@molis-ai/molis-work-app-local-host";
 import {
-  PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROMPTS, PLUGIN_STUDIO_PROVIDER_ID, PLUGIN_STUDIO_ROLE_ID, PLUGIN_STUDIO_STANDARDS_PROMPT_ID,
+  PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROMPTS, PLUGIN_STUDIO_PROVIDER_ID, PLUGIN_STUDIO_ROLE_ID, PLUGIN_STUDIO_STANDARDS_PROMPT_ID,
   pluginStudioActionProvider, STUDIO_LEAD, STUDIO_MEMBERS, StudioDrafts, type StudioSettingsView,
 } from "@molis-ai/molis-work-plugin-studio";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
@@ -48,15 +49,34 @@ function studio(home: string) {
   const rounds = studioProbeRounds(home, runtime.host, () => service);
   service.registerProvider(pluginStudioActionProvider(home, partition, { agent: () => rounds }));
   registerEmptySkillCatalog(service);
-  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [], locale: "en" };
+  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [...PLUGIN_STUDIO_PERMISSIONS], locale: "en" };
   const call = (capability: string, input: Record<string, unknown>, caller: ActionCallContext = person) =>
     service.invoke(caller, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: capability }, input);
   return { ...runtime, partition, service, person, call, drafts: new StudioDrafts(home, partition) };
 }
 
-test("114-1 every chapter a member works by is a Skill the platform ships", () => {
+test("114-1 every chapter a member works by is a Skill the platform ships, and no packaged plugin-development Skill is left unbound or carries dead relative links", () => {
   const shipped = new Set(systemSkillPacks().flatMap(({ manifest }) => (manifest.methods ?? []).map(method => method.skill_id)));
   for (const { skills } of [STUDIO_LEAD, ...STUDIO_MEMBERS]) assert.ok(skills.length && skills.every(name => shipped.has(name)), skills.join());
+
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  const declared: Array<{ name: string; source: string }> = JSON.parse(readFileSync(join(root, "plugins/content/plugin-development/skill-sources.json"), "utf8"));
+  const bound = new Set([STUDIO_LEAD, ...STUDIO_MEMBERS].flatMap(member => member.skills));
+  const unbound = declared.map(entry => entry.name).filter(name => !bound.has(name));
+  assert.deepEqual(unbound, [], `packaged plugin-development skills left unbound: ${unbound.join(", ")}`);
+  const designer = STUDIO_MEMBERS.find(member => member.role_id === "designer")!;
+  const frontend = STUDIO_MEMBERS.find(member => member.role_id === "frontend")!;
+  const backend = STUDIO_MEMBERS.find(member => member.role_id === "backend")!;
+  assert.ok(designer.skills.includes("interface-design") && designer.skills.includes("design-system"));
+  assert.ok(frontend.skills.includes("interface-design") && frontend.skills.includes("design-system") && frontend.skills.includes("plugin-examples"));
+  assert.ok(backend.skills.includes("plugin-examples") && STUDIO_LEAD.skills.includes("plugin-examples"));
+
+  const skillDir = join(root, "skills/molis-plugin-dev");
+  for (const file of readdirSync(skillDir).filter(name => name.endsWith(".md"))) {
+    const body = readFileSync(join(skillDir, file), "utf8");
+    const deadLinks = [...body.matchAll(/\]\((\.\.\/[^)]*)\)/g)].map(match => match[1]);
+    assert.deepEqual(deadLinks, [], `${file} must not contain dead parent-relative links`);
+  }
 });
 
 test("SLIM-17 a Studio round starts on the Agent Host in the draft's folder, with the person's standards and the Studio's own actions", async () => {
@@ -191,7 +211,7 @@ test("SLIM-17 without the Home's Agent service the Studio says so instead of fai
   try {
     const service = new ActionService();
     service.registerProvider(pluginStudioActionProvider(home, () => join(realpathSync(home), "projects", "personal")));
-    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [] };
+    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [...PLUGIN_STUDIO_PERMISSIONS] };
     const { draft } = await service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.drafts.create" }, { title: "x" }) as { draft: { build_uuid: string } };
     await assert.rejects(service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.session.send" },
       { build_uuid: draft.build_uuid, text: "hi" }), (error: { code?: string }) => error.code === "plugin_builder.agent_unavailable");

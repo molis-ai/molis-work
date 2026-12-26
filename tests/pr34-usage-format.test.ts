@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import type { AgentUsageCoverage } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentUsageFieldCoverage, combineAgentUsageCoverage, type AgentUsageCoverage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantTokenUsage } from "@molis-ai/molis-work-contracts/services/assistant";
 import { marked, subtotal, tag } from "../apps/workbench/src/browser/assistant/usage-format.js";
 
@@ -120,4 +120,36 @@ test("subtotal marks unknown, partial, one-sided unknown, and estimated usage wi
     assert.equal(marked(120, "estimated"), globalThis.t.text("workbench.assistant-side-context.marked-value", { value: globalThis.format.number(120), mark: estimated }), locale);
     assert.equal(marked(120, "reported"), globalThis.format.number(120), locale);
   }
+});
+
+test("shared usage coverage helpers normalize omitted provenance, invalid numbers, and multi-entry sums", () => {
+  assert.equal(agentUsageFieldCoverage(undefined, "input"), "unknown");
+  assert.equal(agentUsageFieldCoverage({ tokens: { input: 10, output: 2 } }, "input"), "reported");
+  assert.equal(agentUsageFieldCoverage({ tokens: { input: 10, output: 2 } }, "cached_input"), "unknown");
+  assert.equal(agentUsageFieldCoverage({ tokens: { input: 10, output: 2 }, cost_usd: 0.01 }, "cost_usd"), "reported");
+  assert.equal(agentUsageFieldCoverage({ tokens: { input: 0, output: 0 }, unavailable_reason: "unreported" }, "input"), "unknown");
+  assert.equal(agentUsageFieldCoverage({ tokens: { input: Number.NaN, output: -1 }, cost_usd: Number.POSITIVE_INFINITY }, "input"), "unknown");
+  assert.equal(agentUsageFieldCoverage({ tokens: { input: Number.NaN, output: -1 }, cost_usd: Number.POSITIVE_INFINITY }, "output"), "unknown");
+  assert.equal(agentUsageFieldCoverage({ tokens: { input: Number.NaN, output: -1 }, cost_usd: Number.POSITIVE_INFINITY }, "cost_usd"), "unknown");
+  assert.equal(agentUsageFieldCoverage({
+    tokens: { input: 42, output: 0 },
+    cost_usd: 0.25,
+    coverage: { input: "partial", output: "reported", cached_input: "unknown", cache_creation: "unknown", cost_usd: "unknown" },
+    unavailable_reason: "interrupted",
+  }, "input"), "partial");
+  assert.equal(agentUsageFieldCoverage({
+    tokens: { input: 42, output: 0 },
+    cost_usd: 0.25,
+    coverage: { input: "partial", output: "reported", cached_input: "unknown", cache_creation: "unknown", cost_usd: "unknown" },
+    unavailable_reason: "interrupted",
+  }, "cost_usd"), "unknown");
+
+  assert.equal(combineAgentUsageCoverage([]), "unknown");
+  assert.equal(combineAgentUsageCoverage(["unknown", "unknown"]), "unknown");
+  assert.equal(combineAgentUsageCoverage(["reported", "reported"]), "reported");
+  assert.equal(combineAgentUsageCoverage(["reported", "estimated"]), "estimated");
+  assert.equal(combineAgentUsageCoverage(["reported", "unknown"]), "partial");
+  assert.equal(combineAgentUsageCoverage(["estimated", "unknown"]), "partial-estimated");
+  assert.equal(combineAgentUsageCoverage(["partial", "estimated"]), "partial-estimated");
+  assert.equal(combineAgentUsageCoverage(["reported", "partial-estimated"]), "partial-estimated");
 });

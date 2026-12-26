@@ -10,7 +10,7 @@ import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PR
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions, type MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services/memory";
 import type { AgentMemoryCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ASSISTANT_STORE_NAME, AssistantStore, MolisWorkLocalHost, memoryRuntimePolicy, memorySources, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_NAME, AssistantStore, MolisWorkLocalHost, assistantMemorySourcePort, memoryRuntimePolicy, memorySources, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_PLUGIN_ID, ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { acquireStorageOwner, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
@@ -56,17 +56,19 @@ test("the production learning Host queues original identities only, and respects
   const modelEndpoint = await loopbackModel(t, async () => cogniaModelResponse("完成。"));
   const storageOwner = freshMemoryOwner(home);
   let adapter!: Awaited<ReturnType<typeof createPrologueNodeAdapter>>;
+  const assistantSources = assistantMemorySourcePort(home);
   adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
-    memory: { ...currentMemory(localHost), sources: memorySources(home, () => {
+    memory: { ...currentMemory(localHost), sources: memorySources(() => {
       const current = memoryHostFor(localHost);
       return current && { adapter, policy: current.policy,
         sourceAllowed: (actor, refs) => current.service.sourceAllowed(actor, refs),
         sessionAllowed: async owner => owner.actor_id === LOCAL_PERSON_ACTOR_ID && owner.project_id === "project-q4"
-          && owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID };
+          && owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID,
+        assistantSourceWork: assistantSources.sourceWork };
     }) },
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   const agentHost = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); agentHost.register(adapter);
-  const memory = registerMemoryHost({ localHost, homeDirectory: home, storageOwner, agentHost, ready: async () => {}, executes: () => true, projectExists: async () => true });
+  const memory = registerMemoryHost({ localHost, homeDirectory: home, storageOwner, agentHost, ready: async () => {}, executes: () => true, projectExists: async () => true, assistantSources });
   const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME), store = new AssistantStore(db);
   t.after(async () => { memory.close(); await adapter.close(); db.close(); await localHost.close(); storageOwner.release(); await rm(home, { recursive: true, force: true }); });
   const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID };
@@ -154,7 +156,7 @@ test("memory is one system.memory provider in the shared directory: the person m
   const views = await client.discover(person);
   const memoryViews = views.filter(view => view.provider.provider_id === MEMORY_PROVIDER_ID);
   assert.deepEqual(memoryViews.map(view => view.capability_id).sort(), ["memory.batch.change", "memory.candidates.accept", "memory.candidates.discard", "memory.candidates.list", "memory.cards.change", "memory.cards.list", "memory.cards.readers.read", "memory.cards.readers.write", "memory.change", "memory.changes.list",
-    "memory.changes.undo", "memory.directory.list", "memory.erase", "memory.events", "memory.export", "memory.forget", "memory.forget.undo", "memory.history", "memory.import", "memory.list", "memory.operations.list", "memory.page", "memory.pairs.list", "memory.pairs.resolve", "memory.preferences.read", "memory.preferences.write", "memory.prefs.read", "memory.prefs.write", "memory.readers.read", "memory.readers.write",
+    "memory.changes.undo", "memory.conversation.set", "memory.directory.list", "memory.erase", "memory.events", "memory.export", "memory.forget", "memory.forget.undo", "memory.history", "memory.import", "memory.list", "memory.operations.list", "memory.page", "memory.pairs.list", "memory.pairs.resolve", "memory.preferences.read", "memory.preferences.write", "memory.prefs.read", "memory.prefs.write", "memory.readers.read", "memory.readers.write",
     "memory.recall", "memory.remove", "memory.scope.clear", "memory.session.clear", "memory.signals.report", "memory.upkeep.run", "memory.write"]);
   const agentViews = (await client.discover(currentAgent)).filter(view => view.provider.provider_id === MEMORY_PROVIDER_ID).map(view => view.capability_id).sort();
   assert.deepEqual(agentViews, ["memory.erase", "memory.list", "memory.preferences.read", "memory.recall", "memory.write"],
@@ -564,4 +566,9 @@ test("P1-04: MemoryService.commit propagates screen() errors across text, said, 
   }
   sdk.screen = original;
   assert.deepEqual((await memory.service.list(memory.caller(person))).items, [], "no memory was saved after screen() failed");
+  await assert.rejects(
+    memory.learnLater({ actor_id: LOCAL_PERSON_ACTOR_ID, work_id: "w1", session_id: "s1", run_id: "r1", sources: [] }),
+    { code: "memory.unavailable" },
+    "learnLater fails closed when assistantSources port is omitted",
+  );
 });

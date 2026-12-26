@@ -1,5 +1,7 @@
-import { actionErrorBody, syncFailureCode } from '@molis-ai/molis-work-plugin-sdk';
-import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
+import { actionErrorBody, redactSecrets, syncFailureCode } from '@molis-ai/molis-work-plugin-sdk';
+import { SYNC_PROVIDER_ID, syncReadActions } from '@molis-ai/molis-work-contracts/modules/sync-replication';
+import { ActionError, bindActionHandler, type ActionExecutionContext, type ActionProviderRegistration } from '@molis-ai/molis-work-contracts/platform/actions';
+import { isDirectPerson } from '@molis-ai/molis-work-contracts/platform/permissions';
 import { presentSyncProblems, presentSyncReason, presentSyncStatus } from './personal-catalog-sync.js';
 import { withConflictPartition } from './sync-owner-connections.js';
 import { hostname } from "node:os";
@@ -7,13 +9,209 @@ import type {IncomingMessage,ServerResponse} from 'node:http';
 import type { LocalPersonalSync } from './personal-sync.js';
 import {readLocalWebBody,sendLocalWebJson,sendLocalWebRefusal,writeLocalJson} from './web-http.js';
 import {executeLocalProjectsCopy,listCopyableLocalProjects,previewLocalProjectsCopy,type LocalProjectsCopyContext} from './personal-project-copy.js';
-import { localizeActionErrorResponse, readSyncReason, readErrorWord } from "@molis-ai/molis-work-host-base";
+import { homeBinding, localizeActionErrorResponse, readSyncReason, readErrorWord } from "@molis-ai/molis-work-host-base";
 import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
 import { syncNamespace } from "@molis-ai/molis-work-module-sync-replication";
 import { projectCatalogSyncSelection } from "./platform-sync-catalog.js";
 import { readCatalogAccess, teamPolicyDenied, teamReadOnlyError } from "./team-spaces.js";
 
 const TEAM_PROJECT_CATALOG_NAMESPACE = syncNamespace(projectCatalogSyncSelection);
+
+export type SyncReadService = Pick<
+  LocalPersonalSync,
+  "pluginWords" | "indicatorStatus" | "settingsStatus" | "listConflicts" | "inspectConflict" | "quotaBreakdown" | "history"
+>;
+
+export interface SyncReadSource {
+  readonly local: boolean;
+  readonly team?: boolean;
+  readonly expired?: () => boolean;
+  readonly assertCurrent?: () => void;
+  readonly service: () => Promise<SyncReadService | null>;
+}
+
+const syncReadSources = homeBinding<SyncReadSource>("sync-read-source");
+
+export function bindHomeSyncReadSource(home: string, source: SyncReadSource): () => void {
+  return syncReadSources.bind(home, source);
+}
+
+export function homeSyncReadSource(home: string): SyncReadSource | undefined {
+  return syncReadSources.get(home);
+}
+
+function unavailableSyncResponse(source: Pick<SyncReadSource, "local" | "expired">): Record<string, unknown> {
+  const expired = source.expired?.() === true;
+  return {
+    available: false,
+    reason: readErrorWord(expired ? "common.error.account-session-expired" : source.local ? "common.error.sync-personal-required" : "common.error.sync-unavailable"),
+    ...(expired ? { expired: true } : {}),
+  };
+}
+
+/** Shared read-only projection used by both `GET /api/sync` and `sync.status.read`. */
+async function readSyncStatus(
+  service: SyncReadService,
+  options: { readonly local: boolean; readonly team: boolean; readonly view?: "settings" | "indicator"; readonly includeDeviceLabel: boolean },
+): Promise<Record<string, unknown>> {
+  if (options.view === "indicator") {
+    const status = service.indicatorStatus();
+    return { available: true, ...status, ...presentSyncProblems(status.error, service.pluginWords) };
+  }
+  return {
+    available: true,
+    ...presentSyncStatus(await service.settingsStatus(), service.pluginWords),
+    copyAvailable: !options.local && !options.team,
+    ...(options.includeDeviceLabel ? { device_label: hostname() } : {}),
+  };
+}
+
+/** Shared conflict list projection used by both `GET /api/sync/conflicts` and `sync.conflicts.read`. */
+function readSyncConflictsPage(
+  service: SyncReadService,
+  options: { readonly namespace: string; readonly partition?: string | null; readonly after?: string | null; readonly waiting?: boolean; readonly snapshot?: string },
+) {
+  const plugin = () => service.pluginWords(options.namespace);
+  const page = withConflictPartition(
+    options.partition ?? null,
+    () => service.listConflicts(
+      options.namespace,
+      options.after === undefined || options.after === null
+        ? undefined
+        : { key: options.after, waiting: options.waiting === true, snapshot: options.snapshot ?? "" },
+    ),
+  );
+  return { ...page, conflicts: page.conflicts.map(item => presentSyncReason(item, plugin)) };
+}
+
+/** Shared single-conflict projection used by both `GET /api/sync/conflict` and `sync.conflicts.read`. */
+function readSyncConflict(service: SyncReadService, namespace: string, key: string) {
+  const plugin = () => service.pluginWords(namespace);
+  const conflict = service.inspectConflict(namespace, key);
+  return conflict && presentSyncReason(conflict, plugin);
+}
+
+/** Shared quota breakdown read used by both `GET /api/sync/quota` and `sync.quota.read`. */
+async function readSyncQuota(service: SyncReadService): Promise<Record<string, unknown>> {
+  const breakdown = await service.quotaBreakdown();
+  return breakdown && typeof breakdown === "object" && !Array.isArray(breakdown)
+    ? breakdown as Record<string, unknown>
+    : { breakdown };
+}
+
+/** Shared history reads used by both `GET /api/sync/history*` and `sync.history.read`. */
+async function readSyncHistoryKeys(service: SyncReadService, namespace: string, after?: string) {
+  return service.history.keys(namespace, after);
+}
+
+async function readSyncHistoryVersions(service: SyncReadService, namespace: string, key: string, before?: number) {
+  return service.history.versions(namespace, key, before);
+}
+
+async function readSyncHistoryVersion(service: SyncReadService, namespace: string, key: string, revision: number) {
+  return service.history.inspect(namespace, key, revision);
+}
+
+const REDACTED_NON_USER_KEYS = new Set(["device_label", "database_path"]);
+
+/** Strips machine hostname / local paths and redacts secrets when serving non-user (`agent`, `mcp`) callers. */
+function sanitizeSyncReadValue(value: unknown): unknown {
+  if (typeof value === "string") return redactSecrets(value);
+  if (Array.isArray(value)) return value.map(sanitizeSyncReadValue);
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value)) {
+      if (REDACTED_NON_USER_KEYS.has(key)) continue;
+      out[key] = sanitizeSyncReadValue(entry);
+    }
+    return out;
+  }
+  return value;
+}
+
+function presentActionSyncResult(caller: ActionExecutionContext, result: Record<string, unknown>): Record<string, unknown> {
+  return caller.audience === "user" ? result : sanitizeSyncReadValue(result) as Record<string, unknown>;
+}
+
+/**
+ * Registers the `system.sync` read-only action provider (`sync.status.read`, `sync.conflicts.read`,
+ * `sync.quota.read`, `sync.history.read`). Reuses the same read chain as `/api/sync/*` while enforcing
+ * personal/team lease validity and secret/hostname redaction for non-user callers.
+ */
+export function syncStatusActionsProvider(source?: string | (() => SyncReadSource | undefined)): ActionProviderRegistration {
+  const resolveSource = (): SyncReadSource => {
+    const resolved = typeof source === "string" ? syncReadSources.get(source) : source?.();
+    return resolved ?? { local: true, service: async () => null };
+  };
+  const withSyncRead = async (
+    caller: ActionExecutionContext,
+    read: (service: SyncReadService, current: SyncReadSource) => Promise<Record<string, unknown>> | Record<string, unknown>,
+  ): Promise<Record<string, unknown>> => {
+    const check = (current: SyncReadSource) => {
+      caller.signal?.throwIfAborted();
+      caller.assert_authority_current?.();
+      current.assertCurrent?.();
+    };
+    const current = resolveSource();
+    check(current);
+    const service = await current.service();
+    check(current);
+    if (!service) return presentActionSyncResult(caller, unavailableSyncResponse(current));
+    const output = await read(service, current);
+    check(current);
+    return presentActionSyncResult(caller, output);
+  };
+  return {
+    provider: {
+      provider_id: SYNC_PROVIDER_ID,
+      title: "同步",
+      title_text: { owner: "workbench", key: "workbench.provider.sync" },
+      kind: "system",
+    },
+    definitions: Object.values(syncReadActions),
+    handlers: [
+      bindActionHandler(syncReadActions.status, (input, caller) =>
+        withSyncRead(caller, (service, current) =>
+          readSyncStatus(service, {
+            local: current.local,
+            team: current.team === true,
+            view: input.view,
+            includeDeviceLabel: caller.audience === "user",
+          }))),
+      bindActionHandler(syncReadActions.conflicts, (input, caller) => {
+        if (!isDirectPerson(caller)) {
+          throw new ActionError("actions.forbidden", "Only the person may inspect sync conflicts", { text_key: "common.error.forbidden" });
+        }
+        return withSyncRead(caller, service => {
+          if (input.key !== undefined) {
+            const conflict = readSyncConflict(service, input.namespace, input.key);
+            return { available: true, conflict: conflict ?? null };
+          }
+          return { available: true, ...readSyncConflictsPage(service, input) };
+        });
+      }),
+      bindActionHandler(syncReadActions.quota, (_input, caller) =>
+        withSyncRead(caller, async service => ({ available: true, ...(await readSyncQuota(service)) }))),
+      bindActionHandler(syncReadActions.history, (input, caller) => {
+        if (!isDirectPerson(caller)) {
+          throw new ActionError("actions.forbidden", "Only the person may inspect sync history", { text_key: "common.error.forbidden" });
+        }
+        return withSyncRead(caller, async service => {
+          if (input.key === undefined) {
+            if (input.revision !== undefined) {
+              throw new ActionError("actions.input_invalid", "revision requires key", { text_key: "common.error.invalid" });
+            }
+            return { available: true, ...(await readSyncHistoryKeys(service, input.namespace, input.after)) };
+          }
+          if (input.revision === undefined) {
+            return { available: true, ...(await readSyncHistoryVersions(service, input.namespace, input.key, input.before)) };
+          }
+          return { available: true, ...(await readSyncHistoryVersion(service, input.namespace, input.key, input.revision)) };
+        });
+      }),
+    ],
+  };
+}
 
 // The team protocol uses this code on both the sync and workspace routes.
 export function sendTeamReadOnly(response: ServerResponse) {
@@ -75,29 +273,32 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
     if(!service&&permanentCleanup){sendLocalWebRefusal(response, new ActionError("actions.conflict", "Sync purge unavailable", { text_key: "common.error.sync-purge-disabled" }));return;}
     if(!service){
       // An expired login pauses sync until the same person signs in again; the page says so instead of hiding sync.
-      const expired=input.expired?.()===true;
-      sendLocalWebJson(response,200,{available:false,reason:readErrorWord(expired?"common.error.account-session-expired":input.local?"common.error.sync-personal-required":"common.error.sync-unavailable"),...(expired?{expired:true}:{})});
+      sendLocalWebJson(response,200,unavailableSyncResponse(input));
       return;
     }
     if(request.method==='GET'){
       let value:unknown;
       switch(url.pathname){
         case '/api/sync':
-          if(query.get('view')==='indicator'){
-            const status = service.indicatorStatus();
-            value = {available:true,...status,...presentSyncProblems(status.error, service.pluginWords)};break;
-          }
-          value={available:true,...presentSyncStatus(await service.settingsStatus(), service.pluginWords),copyAvailable:!input.local&&!team,device_label:hostname()};break;
-        case '/api/sync/conflicts': {
-          const after = query.get('after');
-          const page = withConflictPartition(query.get('partition'), () => service.listConflicts(namespace, after === null ? undefined : { key: after, waiting: query.get('waiting') === 'true', snapshot: query.get('snapshot') ?? '' }));
-          value = {...page, conflicts: page.conflicts.map(item => presentSyncReason(item, plugin))};
+          value = await readSyncStatus(service, {
+            local: input.local,
+            team,
+            view: query.get('view') === 'indicator' ? 'indicator' : 'settings',
+            includeDeviceLabel: true,
+          });
           break;
-        }
-        case '/api/sync/conflict': {
-          const conflict = service.inspectConflict(namespace,key);
-          value = conflict && presentSyncReason(conflict, plugin);break;
-        }
+        case '/api/sync/conflicts':
+          value = readSyncConflictsPage(service, {
+            namespace,
+            partition: query.get('partition'),
+            after: query.get('after'),
+            waiting: query.get('waiting') === 'true',
+            snapshot: query.get('snapshot') ?? '',
+          });
+          break;
+        case '/api/sync/conflict':
+          value = readSyncConflict(service, namespace, key);
+          break;
         case '/api/sync/recoveries':value={items:service.recoveries(namespace)};break;
         case '/api/sync/recovery':value=service.inspectRecovery(namespace,query.get('id')??'');break;
         case '/api/sync/trash': {
@@ -109,10 +310,10 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
           })};
           break;
         }
-        case '/api/sync/quota':value=await service.quotaBreakdown();break;
-        case '/api/sync/history/keys':value=await service.history.keys(namespace,query.get('after')??undefined);break;
-        case '/api/sync/history':value=await service.history.versions(namespace,key,query.has('before')?Number(query.get('before')):undefined);break;
-        case '/api/sync/history/version':value=await service.history.inspect(namespace,key,Number(query.get('revision')));break;
+        case '/api/sync/quota':value=await readSyncQuota(service);break;
+        case '/api/sync/history/keys':value=await readSyncHistoryKeys(service,namespace,query.get('after')??undefined);break;
+        case '/api/sync/history':value=await readSyncHistoryVersions(service,namespace,key,query.has('before')?Number(query.get('before')):undefined);break;
+        case '/api/sync/history/version':value=await readSyncHistoryVersion(service,namespace,key,Number(query.get('revision')));break;
         default:sendLocalWebRefusal(response, new ActionError("actions.missing", "Unknown sync route", { text_key: "common.error.endpoint-not-found" }));return;
       }
       sendLocalWebJson(response,200,value);return;

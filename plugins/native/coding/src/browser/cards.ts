@@ -1,6 +1,6 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingUsageSummary } from "../words.js";
-import type { AgentRunUsage } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_USAGE_COVERAGE_FIELDS, agentUsageFieldCoverage, type AgentRunUsage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { CodingIdentityView } from "../projection.js";
 import type { CodingUiPrimitives } from "../page/session-rows.js";
 
@@ -137,9 +137,7 @@ export interface CodingUsageModel {
  */
 export function renderCodingUsage(model: CodingUsageModel): string {
   const { primitives: p, usage } = model;
-  const hasKnown = usage.coverage
-    ? Object.values(usage.coverage).some(value => value !== "unknown")
-    : usage.unavailable_reason === undefined;
+  const hasKnown = AGENT_USAGE_COVERAGE_FIELDS.some(field => agentUsageFieldCoverage(usage, field) !== "unknown");
   const state = !hasKnown ? "unknown" : usage.unavailable_reason ? "partial" : "known";
   return `<div class="coding-usage" data-coding-usage="${state}">
     ${hasKnown ? "" : `<span class="mw-status" data-tone="idle">${p.icon("help-circle")}${p.escape(uiText.text("coding.usage.unknown"))}</span>`}

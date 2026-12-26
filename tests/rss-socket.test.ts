@@ -40,6 +40,7 @@ async function fixture(t: TestContext, wrongCertificate = false) {
     if (request.url === "/declared-huge") { response.writeHead(200, { "content-length": 2 * 1024 * 1024 + 1 }); response.flushHeaders(); return; }
     if (request.url === "/zip-huge") { response.writeHead(200, { "content-type": "application/rss+xml", "content-encoding": "gzip" }); response.end(gzipSync(Buffer.alloc(2 * 1024 * 1024 + 1, 97))); return; }
     if (request.url === "/gzip") { response.writeHead(200, { "content-type": "application/rss+xml", "content-encoding": "gzip" }); response.end(gzipSync(xml)); return; }
+    if (request.url === "/x-gzip") { response.writeHead(200, { "content-type": "application/rss+xml", "content-encoding": "x-gzip" }); response.end(gzipSync(xml)); return; }
     response.writeHead(200, { "content-type": "application/rss+xml", etag: '"rss-v1"' }); response.end(xml);
   });
   server.on("connection", socket => { active.add(socket); socket.once("close", () => active.delete(socket)); });
@@ -94,6 +95,7 @@ test("W2-18-RSS-SOCKET-02: trusted TLS, validators, 304 and same-host redirects 
   for (const request of f.requests) { assert.equal(request.etag, '"rss-v1"'); assert.equal(request.modified, "Tue, 13 Oct 2026 00:00:00 GMT"); }
   const unchanged = await f.run({ path: "/not-modified" }); assert.equal(unchanged.result?.status, 304);
   assert.equal((await f.run({ path: "/gzip" })).result?.body, xml);
+  assert.equal((await f.run({ path: "/x-gzip" })).result?.body, xml);
   assert.equal((await f.run({ path: "/foreign" })).error?.code, "provider_protocol_invalid");
   const loop = await f.run({ path: "/loop" }); assert.equal(loop.result?.status, 302); assert.equal(loop.observed.connections, 3);
   assert.equal((await f.run({ path: "/denied" })).result?.status, 403);

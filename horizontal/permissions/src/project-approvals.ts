@@ -4,7 +4,7 @@ import type { ProjectReplicaRow } from "@molis-ai/molis-work-contracts/platform/
 import type { ApprovalRuleOwner, ProjectApprovalRule, ProjectApprovalRuleChange, ProjectApprovalRulePage, ProjectApprovalRules, ProjectApprovalRuleScope } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { canonicalJsonText, createSyncConflictState, isRecord, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
-import { createSqliteReplica, namespacedReplicaDatabase, replicaMarkSql, replicaSchemaSql, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
+import { createSqliteReplica, namespacedReplicaDatabase, replicaMarkSql, replicaSchemaSql, seedReplicaStateSql, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 import { assertDecisionReview } from "./project-decisions.js";
 
 // --- Project approvals schema ---
@@ -46,7 +46,7 @@ CREATE TABLE project_approval_rules (
 CREATE INDEX project_approval_rules_scope ON project_approval_rules(project_id, scope_json, state, id);
 CREATE INDEX project_approval_rules_order ON project_approval_rules(project_id, rule_order, id);
 ${replicaSchemaSql(PROJECT_APPROVALS_JOURNAL)}
-INSERT OR IGNORE INTO project_approvals_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));
+${seedReplicaStateSql(PROJECT_APPROVALS_JOURNAL)}
 CREATE TRIGGER project_approvals_decisions_insert AFTER INSERT ON project_review_decisions BEGIN ${mark("NEW")} END;
 CREATE TRIGGER project_approvals_rules_insert AFTER INSERT ON project_approval_rules BEGIN ${mark("NEW")} END;
 CREATE TRIGGER project_approvals_rules_update AFTER UPDATE ON project_approval_rules BEGIN ${mark("NEW")} END;

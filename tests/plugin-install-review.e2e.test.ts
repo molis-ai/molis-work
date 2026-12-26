@@ -5,6 +5,7 @@ import { codeBundle, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { sandboxTimeout } from "./fixtures/home-sandbox.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
 test("114-3a switch spaces, enable a required plugin and install only where confirmed", sandboxTimeout, async t => {
   const browser = await openGoalBrowser(t, "user");
@@ -103,4 +104,34 @@ test("114-3a switch spaces, enable a required plugin and install only where conf
   await browser.click("[data-install-confirm]");
   await browser.waitFor("document.querySelector('[data-plugin-trust-preview]').hidden");
   assert.equal((await members(projectId)).includes(PACKAGE_PLUGIN_ID), true);
+});
+
+test("114-3a a plugin page can hand off a package, while the space picker and final choice stay in Settings", sandboxTimeout, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["feed"] });
+  if (!browser) return;
+  const { projectId, web, origin, sessionId } = browser;
+  assert.ok(projectId);
+  const owner = builtinPluginUuid("feed"), bundle = codeBundle();
+  await browser.setViewport(1440, 960);
+  browser.observePageClient(owner, "window.pageHost = host;");
+  const child = await pluginFrameBrowser(t, browser, owner);
+  await browser.navigate(() => browser.command("Page.navigate", { url: origin + "/projects/" + projectId + "/?openPlugin=" + owner }, sessionId));
+  await child.waitFor("!!window.pageHost", 30_000);
+  await child.evaluate(`(() => {
+    const place = document.body.appendChild(document.createElement("div"));
+    place.style.cssText = "position:fixed;left:24px;top:24px;width:720px;z-index:2147483647";
+    window.offer = pageHost.packageInstall(place, { bundle: ${JSON.stringify(bundle)} });
+  })()`);
+  const change = "[data-install-sheet][data-stage=review] [data-framed-control=change]";
+  await browser.waitFor(`!!document.querySelector("${change}")`, 30_000);
+  await browser.waitFor("!document.querySelector('[data-install-sheet]').hasAttribute('data-unready')");
+  assert.equal(await child.evaluate("!!document.querySelector('[data-install-space]')"), false);
+  await browser.evaluate(`document.querySelector("${change}").click()`);
+  assert.equal(await browser.evaluate("location.pathname"), "/projects/" + projectId + "/");
+  await browser.navigate(() => browser.click(change));
+  await browser.waitFor("document.querySelector('[data-install-confirm]')?.disabled === false", 30_000);
+  assert.equal(await browser.evaluate("document.querySelector('[data-install-space]').value"), projectId);
+  await browser.click(".plugin-trust-review .plugin-trust-actions button:not([data-install-confirm])");
+  const { projects } = await web.get<{ projects: { plugins: string[] }[] }>("/api/settings/project-plugins");
+  assert.ok(projects.every(space => !space.plugins.includes(PACKAGE_PLUGIN_ID)));
 });

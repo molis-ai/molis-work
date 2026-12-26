@@ -21,7 +21,7 @@ import { copyFromPage, dragOutLeave, handoffPageFiles, nativeFileInvoke, pageFil
 import { pageVoice } from "./voice.js";
 import { frameContext, pageCharacterRun, pageNavigation } from "./navigation.js";
 import { embeddedView, pageEmbeds, pageModal } from "./over-frame.js";
-import { pagePackageInstall } from "./package-install.js";
+import { pagePackageInstall } from "./install-loader.js";
 import {
   bindFrameDocument, claimShellRefresh, codePageFiles, createPluginFrame, frameAssistantContext,
   frameUi, handleSurfaceBridgeMessage, matchesDeclaredRoute, navigate, openFrameGrant, ownItemTab, ownProjectRouteUrl,

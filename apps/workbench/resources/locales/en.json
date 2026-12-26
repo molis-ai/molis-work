@@ -9417,7 +9417,6 @@
     "workbench.settings-agent-diagnostics.outcome-unknown": "Outcome unknown",
     "workbench.settings-agent-diagnostics.page": "from the page",
     "workbench.settings-agent-diagnostics.paused": "Paused",
-    "workbench.settings-agent-diagnostics.present": "Present",
     "workbench.settings-agent-diagnostics.present-list": "Present: {items}",
     "workbench.settings-agent-diagnostics.product-rules": "Product rules",
     "workbench.settings-agent-diagnostics.progress": "In progress",

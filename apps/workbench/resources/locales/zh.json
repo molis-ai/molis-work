@@ -8778,7 +8778,6 @@
     "workbench.settings-agent-diagnostics.outcome-unknown": "结果未知",
     "workbench.settings-agent-diagnostics.page": "页面带来的",
     "workbench.settings-agent-diagnostics.paused": "已暂停",
-    "workbench.settings-agent-diagnostics.present": "已具备",
     "workbench.settings-agent-diagnostics.present-list": "已具备：{items}",
     "workbench.settings-agent-diagnostics.product-rules": "产品约束",
     "workbench.settings-agent-diagnostics.progress": "进行中",

@@ -7,7 +7,7 @@ import { childFramedAreaRequest, gateFramedAreaPress, type FramedArea, type Page
 import { isSafePositiveId } from "./port-rpc.js";
 import type { FrameScope, PackageInstallDown, PackageInstallUp, Translate } from "./types.js";
 
-const PACKAGE_INSTALL_UNAVAILABLE = "Unavailable";
+export const PACKAGE_INSTALL_UNAVAILABLE = "Unavailable";
 
 type Confirmed = { plugin_id: string; open_surface?: string };
 const NOTE = { moved: "common.package-install.just-moved-press-again", partial: "common.package-install.show-whole-area-first", transfer: "workbench.kit.package-not-retained" } as const;
@@ -28,6 +28,10 @@ const bundleOf = (value: unknown): object | null => {
   const target = (value && typeof value === "object" && !Array.isArray(value) ? value : {}) as Record<string, unknown>, bundle = target.bundle;
   return Object.keys(target).join() === "bundle" && bundle && typeof bundle === "object" && !Array.isArray(bundle) ? bundle : null;
 };
+
+export function offeredBundle(message: Extract<PackageInstallUp, { type: "package-install-open" }>) {
+  return Object.keys(message).length === 3 ? bundleOf(message.target) : null;
+}
 
 const FAILURE_WORD = {
   "plugin.package_invalid": "common.package-install.package-invalid",
@@ -173,7 +177,7 @@ export function pagePackageInstall(
   scope.own(close);
   const flow = createInstallFlow(scope, pageId, route, translate, owner, open, settings, send, entry => scope.alive && current === entry);
   const start = (message: Extract<PackageInstallUp, { type: "package-install-open" }>) => {
-    const bundle = Object.keys(message).length === 3 ? bundleOf(message.target) : null;
+    const bundle = offeredBundle(message);
     if (!bundle || current?.id === message.id || !scope.visible) { send("done", message.id, { error: PACKAGE_INSTALL_UNAVAILABLE }); return; }
     if (current) { if (!current.answered) send("done", current.id, { error: "AbortError" }); close(); }
     const held: { entry: Entry | null } = { entry: null };

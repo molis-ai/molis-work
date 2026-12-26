@@ -1,6 +1,6 @@
 {
-  "revision": "433ccd8162e66f4e9b994989a49968d88f7d0d9d",
-  "generatedAt": "2026-12-26T05:13:29Z",
+  "revision": "f052ee20835547ad39f63f28b0bd6be53f64bf7d",
+  "generatedAt": "2026-12-26T05:17:34Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -7545,12 +7545,10 @@
         "4088",
         "4090"
       ],
-      "openPrs": [
-        "4090"
-      ],
+      "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "走查、修正、整理样本与六题评测已随 #4021 合入；一骏 2026-12-25 签认 另有对应的开放 PR。",
+      "note": "走查、修正、整理样本与六题评测已随 #4021 合入；一骏 2026-12-25 签认；#4090 用 deepseek-flash 复验。助理原对话的一次性倒计时从设置生效起算，三语审批卡写明去向和起点。本人签认另见 #4088。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8960,7 +8958,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/433ccd8162e66f4e9b994989a49968d88f7d0d9d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/f052ee20835547ad39f63f28b0bd6be53f64bf7d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },

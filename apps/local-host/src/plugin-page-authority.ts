@@ -632,7 +632,7 @@ export function pluginPageRequest(request: IncomingMessage) {
     origin_page: authority.page.origin_page, partition_id: authority.page.activation.project_id,
     /** The shell checked that the person pressed inside this page for this request (`PLUGIN_PAGE_PRESS_HEADER`, set by no frame). */
     pressed: request.headers[PLUGIN_PAGE_PRESS_HEADER] === "1",
-    plugin_id: authority.page.activation.manifest.plugin_uuid, project_id: authority.page.project_id,
+    plugin_id: authority.page.activation.manifest.plugin_uuid, plugin_name: authority.page.activation.manifest.name, project_id: authority.page.project_id,
     realtime: authority.page.activation.manifest.realtime?.rooms === true,
     refreshOwner: authority.page.refreshOwner,
     checkRefresh: authority.checkSource,

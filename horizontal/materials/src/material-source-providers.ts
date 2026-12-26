@@ -4,8 +4,9 @@ import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/pl
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { MaterialSourceContent } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SiteReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
+import { isProxyConfigurationError } from "@molis-ai/molis-work-contracts/platform/public-address";
 import {
-  isMaterialProxyConfigurationError, isMaterialSourceFailure, materialSourceErrors,
+  isMaterialSourceFailure, materialSourceErrors,
   type MaterialExtraction, type MaterialSource,
 } from "@molis-ai/molis-work-contracts/services/materials";
 import { activeLocale, defaultPlatformLocale, isHostEndpointPort, pageLocale, platformLanguage, readWorkbenchText } from "@molis-ai/molis-work-host-base";
@@ -184,7 +185,7 @@ function checkAborted(options: MaterialSourceOptions): void {
 }
 
 function isSourceControlFailure(error: unknown): boolean {
-  if (isMaterialProxyConfigurationError(error)) return true;
+  if (isProxyConfigurationError(error)) return true;
   if (error instanceof Error && error.name === "AbortError") return true;
   if (error instanceof ActionError && (error.kind === "forbidden" || error.kind === "cancelled")) return true;
   const code = (error as { code?: unknown } | null)?.code;
@@ -260,7 +261,7 @@ export async function readMaterialSource(source: string, options: MaterialSource
       if (material && typeof material.text === "string" && material.coverage) return material;
     } catch (error) {
       current();
-      if (error instanceof ActionError && error.code.startsWith("material.source.")) throw error;
+      if ((error instanceof ActionError && error.code.startsWith("material.source.")) || isProxyConfigurationError(error)) throw error;
       // An unavailable reader leaves the already fetched article to the ordinary parser.
     } finally { lifetime.dispose(); }
   }

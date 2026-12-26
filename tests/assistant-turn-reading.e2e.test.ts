@@ -6,6 +6,7 @@ import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo";
 import { openWork, readWork, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
 import type { IssueModelBehavior } from "./fixtures/issue-model.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
 /**
  * 134-4 (specs/conversation-execution-ui §8.7, CUI-26 to CUI-29): the Assistant's own rounds, run by the real Host with a scripted model, in the
@@ -107,5 +108,34 @@ test("134-4 what a round made stays under its own answer, a refusal is no failur
   await waitFor("innerWidth === 390");
   await shot(page, "phone-dark");
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+
+  // Opening the document from a peek must bring its actual text in front of the maximized conversation.
+  await page.setViewport(1440, 900);
+  const frame = `[data-work-surface="${PAGES_PLUGIN_ID}"] iframe[data-plugin-frame]`;
+  const editor = await pluginFrameBrowser(t, page, PAGES_PLUGIN_ID, undefined, frame);
+  const dialog = "dialog[data-position-dialog][open]", open = dialog + " [data-position-peek] [data-presentation-action]";
+  const peek = async () => {
+    await click(`[data-round="${r2}"] [data-made-more]`);
+    await click(".assistant-made-menu [data-act='0']");
+    await waitFor(`document.querySelector('${open}')?.checkVisibility()`);
+  };
+  await peek();
+  await click(dialog + " [data-home-control=close]");
+  assert.equal(await evaluate("document.querySelector('[data-assistant-panel][data-max]')?.checkVisibility()"), true);
+  await peek();
+  await click(open);
+  await waitFor(`!document.querySelector('${dialog}')`);
+  await editor.waitFor("document.querySelector('[data-pages-editor] .ProseMirror')?.innerText.includes('明早 10 点前回复客户，报复点后的准数。')");
+  const [x, y] = await editor.evaluate<[number, number]>(`(() => {
+    const line = document.querySelector('[data-pages-editor] .ProseMirror p').getBoundingClientRect();
+    return [line.left + 24, line.top + line.height / 2];
+  })()`);
+  await shot(page, "opened-from-peek");
+  assert.equal(await evaluate(`(() => {
+    const frame = document.querySelector('${frame}'), box = frame.getBoundingClientRect();
+    return document.elementFromPoint(box.left + ${x}, box.top + ${y}) === frame;
+  })()`), true, "the document line is reachable without having to close the assistant");
+  await openWork(page, work);
+  await waitFor(`document.querySelector('[data-round="${r2}"] [data-made-more]')?.checkVisibility()`);
   assert.equal((await readWork(page, work)).rounds.length, 3);
 });

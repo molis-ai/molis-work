@@ -1,16 +1,12 @@
-import type { ActionAvailability, ActionCallContext, ActionHandlerBinding, ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LOCAL_PERSON_ACTOR_ID, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  DEFAULT_MODEL_IDLE_MINUTES, DEFAULT_MODEL_SETTING, IMAGE_MODEL_SETTING, MODEL_CHOICE_SCHEMA, JUDGMENT_MODEL_SETTING, MODEL_FALLBACK_SCHEMA, MODEL_FALLBACK_SETTING, MODEL_IDLE_MINUTES_SCHEMA,
-  MODEL_IDLE_SETTING, isModelChoice, isModelFallbackSetting, isModelIdleMinutes,
+  DEFAULT_MODEL_IDLE_MINUTES, DEFAULT_MODEL_SETTING, IMAGE_MODEL_SETTING, JUDGMENT_MODEL_SETTING, MODEL_FALLBACK_SETTING, MODEL_IDLE_SETTING, isModelChoice, isModelFallbackSetting, isModelIdleMinutes,
   type ModelChoice, type ModelFallbackSelection,
 } from "@molis-ai/molis-work-contracts/services/models";
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
-import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { SettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/settings";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import {
-  bindSettingsHandlers, defineSettingsActions, resolveEffectiveSetting,
+  resolveEffectiveSetting,
   type SettingSnapshot, type SettingsOwnerScope, type SettingsRequestIdentity, type SettingsTransaction, type SettingsWriteReceipt,
 } from "@molis-ai/molis-work-plugin-sdk";
 import { homeSqlitePath, homeTransaction, withHomeDatabase, type HomeDatabaseResult, type HomeTables, type PartitionLibrary } from "@molis-ai/molis-work-storage";
@@ -33,7 +29,7 @@ CREATE TABLE IF NOT EXISTS model_setting_receipts (
 );`,
 };
 
-const modelSettingErrors = defineErrorCodes("model_settings", {
+export const modelSettingErrors = defineErrorCodes("model_settings", {
   setting_conflict: "conflict", setting_invalid: "invalid", unavailable: "unavailable", forbidden: "forbidden",
 });
 
@@ -70,7 +66,7 @@ function snapshot(db: Reader, actor: string, key: string): SettingSnapshot {
   catch { return { key, revision, state: "unavailable", reason: readWorkbenchText("common.error.conflict") }; }
 }
 
-function transaction<R>(home: string, scope: SettingsOwnerScope, run: (tx: SettingsTransaction) => R): R {
+export function transaction<R>(home: string, scope: SettingsOwnerScope, run: (tx: SettingsTransaction) => R): R {
   const actor = scope.actor_id, identityOf = ({ key, layer, request_id }: SettingsRequestIdentity) => JSON.stringify([key, layer, request_id]);
   return withHomeDatabase<R>(home, MODEL_SETTINGS_HOME_TABLES, ({ writer: db }) => homeTransaction<R>(db, () => run({
     readCurrent: key => {
@@ -94,7 +90,7 @@ function transaction<R>(home: string, scope: SettingsOwnerScope, run: (tx: Setti
   }) as HomeDatabaseResult<R>, MODEL_SETTINGS_HOME_TABLES.owner) as HomeDatabaseResult<R>);
 }
 
-const readSettings = (home: string, actor: string, keys: readonly string[]): SettingSnapshot[] =>
+export const readSettings = (home: string, actor: string, keys: readonly string[]): SettingSnapshot[] =>
   withHomeDatabase<SettingSnapshot[]>(home, MODEL_SETTINGS_HOME_TABLES, ({ reader }) => keys.map(key => snapshot(reader, actor, key)));
 
 /** One setting as it holds now; its default before the Home has a database. */
@@ -131,49 +127,3 @@ export function savedImageModel(home: string): ModelChoice | null {
 
 /** How long a model stream may say nothing, for every Agent round and single call of the Home. */
 export const savedModelIdleMinutes = (home: string): number => effective(home, MODEL_IDLE_SETTING, isModelIdleMinutes);
-
-// ---- The person's actions ----
-
-export const modelSettingActions = defineSettingsActions({
-  scope: "home",
-  read: { capability_id: "models.preferences.read",
-    title: "Read model preferences", description: "Let the person inspect their default model, backup model, judgment model, image model and model wait, their effective source and current revision.", permissions: [] },
-  write: { capability_id: "models.preferences.write", effect: "local_write",
-    title: "Update model preferences", description: "Set or reset a model preference using the revision viewed by the person.", permissions: [] },
-});
-
-const declaration: SettingsDeclaration = {
-  entries: [
-    { key: MODEL_IDLE_SETTING, title: { key: "workbench.settings-assistant.model-idle-minutes" }, layers: ["personal"], schema: MODEL_IDLE_MINUTES_SCHEMA },
-    { key: MODEL_FALLBACK_SETTING, title: { key: "workbench.settings-models.fallback" }, summary: { key: "workbench.settings-models.fallback-effect" },
-      layers: ["personal"], consequence: ["external", "cost"], schema: MODEL_FALLBACK_SCHEMA },
-    { key: DEFAULT_MODEL_SETTING, title: { key: "workbench.settings-models.use-default" }, summary: { key: "workbench.settings-models.use-default-about" },
-      layers: ["personal"], consequence: ["external", "cost"], schema: MODEL_CHOICE_SCHEMA },
-    { key: JUDGMENT_MODEL_SETTING, title: { key: "workbench.connection-lines.judgment-model" }, summary: { key: "workbench.connection-lines.judgment-model-effect" },
-      layers: ["personal"], consequence: ["external", "cost"], schema: MODEL_CHOICE_SCHEMA },
-    { key: IMAGE_MODEL_SETTING, title: { key: "workbench.settings-models.use-image" }, summary: { key: "workbench.settings-models.use-image-about" },
-      layers: ["personal"], consequence: ["external", "cost"], schema: MODEL_CHOICE_SCHEMA },
-  ],
-  read: { capability_id: modelSettingActions.read.capability_id },
-  write: { capability_id: modelSettingActions.write.capability_id },
-};
-
-export const modelSettingOwner = { provider_id: "system.models", settings_entries: declaration };
-
-const refusal = modelSettingErrors.forbidden("Only the person may manage model preferences", { key: "workbench.settings-models.preferences-owner" });
-
-const availability = (caller: ActionCallContext): ActionAvailability => isDirectLocalPerson(caller) ? { available: true }
-  : { available: false, code: refusal.code, kind: refusal.kind, reason: refusal.message, text_key: refusal.text_key! };
-
-export function modelSettingsProvider(home: string): ActionProviderRegistration {
-  const bound = bindSettingsHandlers(modelSettingActions, declaration, {
-    owner_id: modelSettingOwner.provider_id, errors: modelSettingErrors,
-    read: (scope, keys) => readSettings(home, scope.actor_id, keys),
-    transaction: (scope, run) => transaction(home, scope, run),
-  });
-  const handlers: ActionHandlerBinding[] = Object.values(bound).map(binding => ({
-    ...binding, availability, handle(caller, input) { if (!availability(caller).available) throw refusal; return binding.handle(caller, input); },
-  }));
-  return { provider: { provider_id: modelSettingOwner.provider_id, kind: "system", title: "Models", title_text: { owner: "workbench", key: "workbench.provider.models" } },
-    definitions: Object.values(modelSettingActions), handlers };
-}

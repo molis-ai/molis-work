@@ -592,7 +592,7 @@ test("C-04 D-19 Shelf requests only the material capabilities it uses and surfac
     assert.deepEqual(materialGrants(action.action.permissions), expected);
   }
   await withHome(async home => {
-    const refused = new ActionError("material.source.unavailable", "SOCKS", {
+    const refused = new ActionError("network.proxy.unavailable", "SOCKS", {
       kind: "unavailable", details: { reason: "proxy_configuration" }, text_key: "common.error.socks-proxy",
     });
     const store = openTestShelfStore(home, { readWebsite: async () => { throw refused; } });

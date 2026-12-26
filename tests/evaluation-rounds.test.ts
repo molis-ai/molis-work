@@ -228,6 +228,30 @@ test("63-2a: done three times a question is right only when it was right every t
   assert.deepEqual(compared.against?.differences, ["times"], "done three times against once: said, not hidden");
   assert.deepEqual(compared.against?.changed.map(change => [change.sample_id, change.before, change.after]), [["own-a", "failed", "passed"]]);
   assert.deepEqual(compared.against?.compared, { before: { total: 1, passed: 0, failed: 1, unknown: 0 }, after: { total: 1, passed: 1, failed: 0, unknown: 0 } });
+  const previous = compared.against!.changed[0]!.before_run_id;
+  assert.equal(previous, thrice.questions[0]!.run_ids[1]);
+  const run = await fx.call<EvaluationRunView>(evaluationActions.runsGet, { run_id: previous });
+  assert.deepEqual([run.effective_verdict, run.answer?.reply], ["failed", "不知道"]);
+});
+
+test("a comparison opens the trial left undecided, then the one corrected by a person", async t => {
+  let turn = 0;
+  const fx = rig(t, async () => ({ reply: "206" }), async (question, caller) => {
+    if (++turn === 3) throw new Error("Judge unavailable");
+    return literalJudge(question, caller);
+  });
+  await fx.call(evaluationActions.samplesPut, own("own-a", "多少人", ["206"]));
+  const start = () => fx.call<EvaluationRoundView>(evaluationActions.roundsStart, { scope: { kind: "own" }, times: 3 });
+  const old = await fx.settled((await start()).round_id), ids = old.questions[0]!.run_ids;
+  const current = await fx.settled((await start()).round_id);
+  const compare = async () => {
+    const detail = await fx.call<EvaluationRoundDetail>(evaluationActions.roundsGet, { round_id: current.round.round_id, against: old.round.round_id });
+    const change = detail.against!.changed[0]!;
+    return [change.before, change.after, change.before_run_id];
+  };
+  assert.deepEqual(await compare(), ["unknown", "passed", ids[2]]);
+  await fx.call(evaluationActions.reviewsRecord, { run_id: ids[1], verdict: "failed", rationale: "漏了统计范围" });
+  assert.deepEqual(await compare(), ["failed", "passed", ids[1]]);
 });
 
 test("63-2a: a model that gives no answer twice in a row stops the round; once is let pass", async t => {

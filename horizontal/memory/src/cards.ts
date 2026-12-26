@@ -82,17 +82,17 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: P
     if (!one || kind && (kind === "card") !== !!one.parent) throw memoryErrors.not_found("Memory card not found", { key: "workbench.memory.error.card-missing" });
     return one;
   };
-  const line = (value: string | undefined, most: number): string => {
+  const line = (value: string | undefined): string => {
     const text = (value ?? "").trim();
-    if (text.length > most || /[\r\n]/u.test(text)) throw memoryErrors.invalid("A card's name and guide are one line each", { key: "workbench.memory.error.card-words" });
+    if (/[\r\n]/u.test(text)) throw memoryErrors.invalid("A card's name and guide are one line each", { key: "workbench.memory.error.card-words" });
     return text;
   };
   const named = (value: string | undefined): string => {
-    const name = line(value, 80);
+    const name = line(value);
     if (!name) throw memoryErrors.invalid("A memory card needs a name", { key: "workbench.memory.error.card-name" });
     return name;
   };
-  const guided = (words: Partial<GuideWords>): GuideWords => ({ name: named(words.name), keeps: line(words.keeps, 200), open_when: line(words.open_when, 200) });
+  const guided = (words: Partial<GuideWords>): GuideWords => ({ name: named(words.name), keeps: line(words.keeps), open_when: line(words.open_when) });
   /** One more card in a category. Its own from here on: a later change of the category's settings is for the next card. */
   const add = (actorId: string, category: Standing, id: string, words: GuideWords) => ports.ledger.transaction(() => {
     if (category.from) ports.ledger.saveCard(actorId, rowOf(actorId, category));
@@ -230,8 +230,8 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: P
         case "edit": {
           const one = need(there, request.id);
           if (one.removed) throw memoryErrors.not_found("Memory card not found", { key: "workbench.memory.error.card-missing" });
-          const words: Partial<GuideWords> = { ...(request.name === undefined ? {} : { name: named(request.name) }), ...(request.keeps === undefined ? {} : { keeps: line(request.keeps, 200) }),
-            ...(request.open_when === undefined ? {} : { open_when: line(request.open_when, 200) }) };
+          const words: Partial<GuideWords> = { ...(request.name === undefined ? {} : { name: named(request.name) }), ...(request.keeps === undefined ? {} : { keeps: line(request.keeps) }),
+            ...(request.open_when === undefined ? {} : { open_when: line(request.open_when) }) };
           await screenWords(caller, [words.name, words.keeps, words.open_when], "Memory card carries a provider key");
           const current = need(standing(actorId), request.id);
           if (current.removed) throw memoryErrors.not_found("Memory card not found", { key: "workbench.memory.error.card-missing" });

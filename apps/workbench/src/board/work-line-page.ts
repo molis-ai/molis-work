@@ -637,7 +637,7 @@ export function renderWorkLineSpecimens(htmlLang: string): string {
   ]);
   const pile = (card: string) => `<div class="work-stack">${card}</div>`;
   const decisionCard = renderStackItem({ id: e.quote.id, title: e.quote.title, owner: e.quote.owner, from: e.quote.owner.name, open: true, later: true,
-    decisions: renderTaskDecision({ id: "d-quote", task: "t-quote", ask: text("workbench.catalog-board.line.question"), changes: [], answers: ["approve", "reject"], lead: true, revising: false, busy: false, keys: true }) });
+    decisions: renderTaskDecision({ id: "d-quote", task: "t-quote", ask: text("workbench.catalog-board.line.question"), changes: [], answers: ["approve", "reject"], lead: true, revising: false, busy: false, keysFrom: 1 }) });
   const closed = (event: LineEventView) => renderStackItem({ id: event.id, title: event.title, owner: event.owner, from: event.owner.name, open: false, later: true });
   // Put one copy of the temporary editor and receipt outside the examples.
   const revision = renderTaskDecision({ id: "preview", task: "preview", ask: proposal, changes: [], answers: [], lead: true, revising: true, busy: false });

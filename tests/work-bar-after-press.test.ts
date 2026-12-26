@@ -159,7 +159,7 @@ function createWorkBarVm() {
     afterPress(inside: (target: FakeNode) => boolean, signal?: AbortSignal): (draw: () => void) => void;
   };
   const { installStack, installLists, installWorkBar } = context.workBarExports as {
-    installStack(parts: Record<string, unknown>, read: Record<string, unknown>): { paint(prefer?: string): void; close(give?: boolean): void; open(): void };
+    installStack(parts: Record<string, unknown>, read: Record<string, unknown>): { paint(prefer?: string): void; close(give?: boolean): void; open(): void; answered(id: string, title: string, role: "approve" | "reject" | "revise"): void; };
     installLists(parts: Record<string, unknown>, read: Record<string, unknown>): { draw(fresh?: (event: { id: string }) => boolean): void; show(tab: string, give?: boolean): void };
     installWorkBar(host: Record<string, unknown>): { conversation(now: { unread?: true; discussion?: boolean | null }): void } | undefined;
   };
@@ -176,7 +176,7 @@ function stackOf(env: ReturnType<typeof createWorkBarVm>, signal: AbortSignal) {
   const heads = new Map<string, { head: FakeElement; answer: FakeElement }>();
   let waiting = ["card-1", "card-2", "card-3"];
   for (const id of waiting) {
-    const card = new FakeElement(env.doc, "[data-work-stack-card]", `[data-work-stack-card="${id}"]`, ".work-stack-card"), head = new FakeElement(env.doc, "[data-work-stack-see]", ".work-stack-head"), answer = new FakeElement(env.doc, "[data-decision-answer]");
+    const card = new FakeElement(env.doc, "[data-work-stack-card]", `[data-work-stack-card="${id}"]`, ".work-stack-card"), head = new FakeElement(env.doc, "[data-work-stack-see]", ".work-stack-head"), answer = new FakeElement(env.doc, "[data-decision-answer]", `[data-decision-key="1"]`);
     card.dataset.workStackCard = id; answer.dataset.decisionAnswer = "approve";
     card.append(head, answer); stack.append(card); heads.set(id, { head, answer });
   }
@@ -246,10 +246,13 @@ test("121-2: what was answered in the circle's list says so in its place, the ne
     // Its digit answers the one that stands open.
     let pressed = 0;
     Object.assign(answer, { click: () => { pressed++; pop.dispatch("click", { target: answer }); } });
+    pop.dispatch("keydown", { key: "1", target: heads.get("card-2")!.head, repeat: true });
+    assert.equal(pressed, 0, "a key held down since an earlier answer is no answer");
     pop.dispatch("keydown", { key: "1", target: heads.get("card-2")!.head });
     assert.equal(pressed, 1);
     list.paint();
     assert.equal(shown(), "card-1 card-2:open card-3", "until its owner says so it still waits");
+    list.answered("card-2", "card-2", "approve");
     answered("card-2");
     list.paint();
     assert.equal(shown(), "card-1:open card-3");

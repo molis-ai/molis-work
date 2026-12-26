@@ -158,6 +158,22 @@ function viewOf(event: WorkLineEvent, fresh: boolean, focused: string): LineEven
 
 const pressOf = (event: WorkLineEvent, focused: string): LineEventPress => ({ subject: event.subject, title: event.title, mark: renderStateGlyph(glyphOfEvent(viewOf(event, false, focused))), owner: event.origin.title });
 
+/**
+ * What waits now and did not at the last look. The first look of a scope says what was there, not what came; and what a source could not be
+ * read for this time is still known, so it does not come a second time when the source answers again.
+ */
+function newcomers() {
+  let known: ReadonlyMap<string, string> | null = null;
+  return {
+    forget(): void { known = null; },
+    take(now: readonly { readonly id: string; readonly provider: string }[], unread: ReadonlySet<string>): ReadonlySet<string> {
+      const before = known;
+      known = new Map([...[...before ?? []].filter(([, provider]) => unread.has(provider)), ...now.map(one => [one.id, one.provider] as const)]);
+      return new Set(before ? now.filter(one => !before.has(one.id)).map(one => one.id) : []);
+    },
+  };
+}
+
 function paintWaiting(waiting: number): void {
   const said = document.querySelector<HTMLElement>("[data-project-waiting]");
   if (!said) return;
@@ -417,6 +433,10 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     repaint: () => { cards.paint(); list.draw(); cardStack.paint(); tellMatters(); },
     acceptance: (slot, target) => acceptance.overview(slot, () => [target]),
     subtasks: () => host.subtasks?.() ?? [],
+    answered(task, role) {
+      const event = askingEvents().find(one => tasks.asking(one.subject).some(asking => asking.id === task.id));
+      cardStack.answered(event?.id ?? `task:${task.id}`, event?.title ?? task.title, role);
+    },
     itemName: (subject, serves) => taskItems[keyOf(subject)]?.name ?? serves.map(one => taskItems[keyOf(one)]?.name).find(Boolean),
   });
   const cards = installEventCards(withPage, {
@@ -426,6 +446,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   });
   bindEventSystemPages(line, cards);
 
+  const askingSeen = newcomers(), looseSeen = newcomers();
   /** What was settled on the way: the line of matters tells it, this bar's own lists are of the things themselves. */
   let passed: WorkLineEvent[] = [];
   const adopt = (result: WorkLineDisplay) => { const before = events; events = new Map(result.events.filter(e => !e.along_the_way).map(e => [e.id, e])); passed = result.events.filter(e => e.along_the_way); issues = result.issues; return before; };
@@ -434,7 +455,10 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     if (drawn === shown) return false;
     const first = shown === ""; shown = drawn;
     list.draw(event => !first && !before.has(event.id));
-    const arrived = first ? [] : result.events.filter(event => asksYou(event) && (!before.get(event.id) || !asksYou(before.get(event.id)!)));
+    const unread = new Set(result.issues.map(issue => issue.source.provider_id)), waiting = result.events.filter(asksYou);
+    // What was put off is known: it neither comes while it is off nor again when it is back.
+    const fresh = askingSeen.take(waiting.map(event => ({ id: event.id, provider: event.source.provider_id })), unread);
+    const arrived = first ? [] : waiting.filter(event => fresh.has(event.id) && !putOffs.has(eventWaiting(event, tasks)));
     cardStack.paint(arrived[0]?.id);
     arrive(arrived.map(event => ({ subject: event.subject, title: event.title, surface: event.open?.surface ?? event.origin.surface })));
     return true;
@@ -452,12 +476,10 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     if (!flights.length) craft()?.ask?.(state);
     for (const { from, title } of flights) requestTransfer({ from, to: { kind: "attention-stack" }, tone: "ask", snapshot: { title }, coalesceKey: `asks:${from.kind === "plugin" ? from.plugin_id : from.kind}` });
   };
-  /** Tasks that ask for no event of the line. The first table read of a scope says what was there, not what came. */
-  let looseAsking: ReadonlySet<string> | null = null;
+  /** Tasks that ask for no event of the line. */
   const looseArrived = () => {
-    const now = tasks.loose(), before = looseAsking;
-    looseAsking = new Set(now.map(task => task.id));
-    return before ? now.filter(task => !before.has(task.id)) : [];
+    const fresh = looseSeen.take(tasks.loose().map(task => ({ id: task.id, provider: task.source.provider_id })), tasks.unreadable());
+    return looseTasks().filter(task => fresh.has(task.id));
   };
   const follow = () => {
     const front = host.front?.();
@@ -470,7 +492,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     } else { if (paged && paged === focused) host.toNow(true); paged = ""; }
   };
   const restoreScopeLine = () => {
-    knownAt = null; tasksReady = false; looseAsking = null; tasks.take({ tasks: [], issues: [] }, 0); draw({ events: [], issues: [] }); shown = ""; checking("");
+    knownAt = null; tasksReady = false; askingSeen.forget(); looseSeen.forget(); tasks.take({ tasks: [], issues: [] }, 0); draw({ events: [], issues: [] }); shown = ""; checking("");
     const last = readCachedLine(cacheKey());
     if (last) { draw(last.line); knownAt = last.at; checking(last.at); }
   };

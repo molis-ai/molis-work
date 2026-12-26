@@ -46,10 +46,11 @@ export function circleLog(pop: HTMLElement, recorder: () => CircleRecorder | und
         if (head) { heads.set(head, about!); watching.observe(head); }
       }
     },
-    took(id: string, how: CircleTaking): void {
+    /** `version`: of the one review answered, where the thing asks several. */
+    took(id: string, how: CircleTaking, version?: string): void {
       const at = rows.findIndex(one => one.id === id);
       if (!opening || at < 0) return;
-      opening.took = true; opening.log.chosen(subject(rows[at]!.about!), at, { how });
+      opening.took = true; opening.log.chosen(subject({ ...rows[at]!.about!, ...(version ? { version } : {}) }), at, { how });
     },
     closed(): void {
       if (!opening) return;

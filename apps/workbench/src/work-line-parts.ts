@@ -347,8 +347,8 @@ export interface TaskDecisionView {
   /** 「改一下」 was pressed: the field for the words stands in place of the answers. */
   readonly revising: boolean;
   readonly busy: boolean;
-  /** Each answer names its digit, where the page takes the digits for the card in front. */
-  readonly keys?: boolean;
+  /** The digit of its first answer, where the page takes the digits for the card; those past 9 have none. */
+  readonly keysFrom?: number;
 }
 
 /**
@@ -358,6 +358,7 @@ export interface TaskDecisionView {
 export function renderTaskDecision(view: TaskDecisionView): string {
   const button = (role: keyof typeof DECISION_WORD, variant: "primary" | "secondary", attrs: Record<string, string>, key?: string) => renderButton({ variant, size: "sm", label: uiText.text(DECISION_WORD[role]), ...(key ? { key } : {}), attrs: { ...attrs, ...(view.busy ? { disabled: "" } : {}) } });
   const why = [view.from ? uiText.text("workbench.work-line.decision-from", { task: view.from }) : "", view.why ? uiText.text("workbench.work-line.decision-why", { why: view.why }) : ""].filter(Boolean).join(" · ");
+  const digit = (at: number) => view.keysFrom !== undefined && view.keysFrom + at <= 9 ? String(view.keysFrom + at) : undefined;
   const pages = view.changes.filter(line => line.format === "diff"), exact = view.changes.filter(line => line.format === "exact");
   const changes = view.changes.filter(line => !line.format).map(line => {
     const words = [line.label, line.value].filter(Boolean).join(" ");
@@ -367,7 +368,7 @@ export function renderTaskDecision(view: TaskDecisionView): string {
     ? `<textarea class="work-decision-note" data-decision-note rows="2" aria-label="${escapeHtml(uiText.text("workbench.work-line.decision-how"))}" placeholder="${escapeHtml(uiText.text("workbench.work-line.decision-how"))}"${view.busy ? " disabled" : ""}></textarea>`
       + `<div class="work-card-actions">${button("send", "primary", { "data-decision-send": "" })}${button("cancel", "secondary", { "data-decision-cancel": "" })}</div>`
     : `<div class="work-card-actions">${view.answers.length
-      ? view.answers.map((role, at) => button(role, role === "approve" && view.lead ? "primary" : "secondary", { "data-decision-answer": role }, view.keys ? String(at + 1) : undefined)).join("")
+      ? view.answers.map((role, at) => button(role, role === "approve" && view.lead ? "primary" : "secondary", { "data-decision-answer": role, ...(digit(at) ? { "data-decision-key": digit(at)! } : {}) }, digit(at))).join("")
       : renderButton({ variant: view.lead ? "primary" : "secondary", size: "sm", label: uiText.text("workbench.work-line.go-handle"), attrs: { "data-decision-go": "" } })}</div>`;
   return `<section class="work-decision" data-task-decision="${escapeHtml(view.id)}" data-task="${escapeHtml(view.task)}"${view.reference ? ` data-review-reference="${escapeHtml(view.reference.id)}" data-review-version="${escapeHtml(view.reference.version)}"` : ""}${view.reviewHtml ? " data-task-held-review" : ""} aria-label="${escapeHtml(view.ask)}"${view.busy ? ' aria-busy="true"' : ""}>`
     + (view.reviewHtml ? "" : `<p class="work-decision-ask" title="${escapeHtml(plainLine(view.ask))}">${escapeHtml(plainLine(view.ask))}</p>`)

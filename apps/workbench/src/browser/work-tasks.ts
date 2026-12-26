@@ -2,7 +2,7 @@
  * The tasks behind the events (specs/work-line §2「后台任务在哪看」, §6; WLN-34～WLN-36), from the task table the page's one
  * attention read brings. A part of the work bar's bundle (work-bar.ts).
  */
-import { keepNote } from "./decision-note.js";
+import { dropNote, keepNote, noteKey } from "./decision-note.js";
 import { workLineWindow, WORK_LINE_ASKING as ASKS, WORK_LINE_FAILED as FAILED } from "@molis-ai/molis-work-contracts/services/work-line";
 import { BACKGROUND_TASK_DONE_STATES, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { StateRingState, UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -29,9 +29,11 @@ export interface TaskPanelLine {
   acceptance(slot: HTMLElement, target: { provider_id: string; subject: ActionSubject }): { update(): void; destroy(): void };
   subtasks(): readonly SubtaskRef[];
   itemName?(subject: ActionSubject, serves: readonly ActionSubject[]): string | undefined;
+  /** The owner took the person's answer to one thing this task asked. */
+  answered?(task: BackgroundTaskRow, role: "approve" | "revise" | "reject"): void;
 }
 
-function installDecisionAnswers(host: WorkBarHost, request: TaskPanelLine["request"], accepted: AcceptedAnswers, ports: { task(id: string | undefined): BackgroundTaskRow | undefined; repaint(): void; again(): void; failed(error: unknown): void; go(task: BackgroundTaskRow): void }) {
+function installDecisionAnswers(host: WorkBarHost, request: TaskPanelLine["request"], accepted: AcceptedAnswers, ports: { task(id: string | undefined): BackgroundTaskRow | undefined; repaint(): void; again(): void; failed(error: unknown): void; go(task: BackgroundTaskRow): void; answered?: TaskPanelLine["answered"] }) {
   let revising = "";
   const deciding = new Set<string>(), asked = (task: BackgroundTaskRow, id: string) => `${task.id}\n${id}`;
   const answer = (part: HTMLElement, target: Element) => {
@@ -41,18 +43,19 @@ function installDecisionAnswers(host: WorkBarHost, request: TaskPanelLine["reque
     const reviewVersion = part.hasAttribute("data-task-held-review") ? part.dataset.reviewVersion : undefined;
     const key = asked(task, id), root = part.closest<HTMLElement>("[data-event-card],[data-work-task-float],[data-work-pop]") ?? document.body;
     const field = () => root.querySelector<HTMLTextAreaElement>(`[data-task-decision="${CSS.escape(id)}"][data-task="${CSS.escape(task.id)}"] [data-decision-note]`);
+    const written = noteKey(part);
     const send = (role: string, note?: string) => {
       deciding.add(key); ports.repaint();
       void request(host.route("/api/mainline/tasks/decide"), { body: { source: task.source, subject: task.subject, decision: id, role,
         ...(reviewVersion ? { review_version: reviewVersion } : {}), ...(note ? { note } : {}) } })
-        .then(() => { if (revising === key) revising = ""; accepted.accept(key, task.source); }).catch(ports.failed).finally(() => {
+        .then(() => { if (revising === key) revising = ""; accepted.accept(key, task.source); dropNote(written); ports.answered?.(task, role as "approve" | "revise" | "reject"); }).catch(ports.failed).finally(() => {
           deciding.delete(key); ports.repaint(); ports.again();
         });
     };
     const role = target.closest<HTMLElement>("[data-decision-answer]")?.dataset.decisionAnswer;
     if (role === "revise") { revising = key; ports.repaint(); field()?.focus(); }
     else if (role) send(role);
-    else if (target.closest("[data-decision-cancel]")) { revising = ""; ports.repaint(); }
+    else if (target.closest("[data-decision-cancel]")) { revising = ""; dropNote(written); ports.repaint(); }
     else if (target.closest("[data-decision-send]")) {
       const words = field(), note = words?.value.trim() ?? "";
       if (!note) { words?.setAttribute("aria-invalid", "true"); words?.focus(); return; }
@@ -223,11 +226,14 @@ export function installTasks(host: WorkBarHost, line: TaskPanelLine): WorkTasks 
     if (task.open.kind === "surface" || !task.open.id) host.openSurface(task.open.surface); else host.openItem(task.open.surface, task.open.id, task.open.title);
   };
   const stops = installTaskStops(host, line, accepted, repaint, failed);
-  const answers = installDecisionAnswers(host, request, accepted, { task: id => st[0].find(one => one.id === id), repaint, again, failed, go });
-  const decisionsOf = (list: readonly BackgroundTaskRow[], named: (task: BackgroundTaskRow) => boolean, { keys, blocked }: { readonly keys?: boolean; readonly blocked?: boolean } = {}) => list.flatMap(task => task.decisions.map(decision => ({ task, decision })))
-    .map(({ task, decision }, at) => renderTaskDecision({ task: task.id, id: decision.id, ...(decision.reference ? { reference: { id: decision.reference.id, version: decision.reference.version } } : {}), ask: decision.ask, ...(decision.why ? { why: decision.why } : {}), ...(named(task) ? { from: task.title } : {}),
+  const answers = installDecisionAnswers(host, request, accepted, { task: id => st[0].find(one => one.id === id), repaint, again, failed, go, answered: line.answered });
+  const decisionsOf = (list: readonly BackgroundTaskRow[], named: (task: BackgroundTaskRow) => boolean, { keys, blocked }: { readonly keys?: boolean; readonly blocked?: boolean } = {}) => {
+    // Digits run on from one question to the next, so each names one answer of the card; writing words into one leaves the others theirs.
+    let digit = 1;
+    return list.flatMap(task => task.decisions.map(decision => { const from = digit; digit += decision.answers.length; return { task, decision, from }; })).map(({ task, decision, from }, at) => renderTaskDecision({ task: task.id, id: decision.id, ...(decision.reference ? { reference: { id: decision.reference.id, version: decision.reference.version } } : {}), ask: decision.ask, ...(decision.why ? { why: decision.why } : {}), ...(named(task) ? { from: task.title } : {}),
       changes: decision.changes, ...("review_html" in decision ? { reviewHtml: decision.review_html } : {}),
-      answers: decision.answers.map(answer => answer.role), lead: at === 0, revising: answers.revising(task, decision.id), busy: blocked || answers.busy(task, decision.id), ...(keys ? { keys } : {}) })).join("");
+      answers: decision.answers.map(answer => answer.role), lead: at === 0, revising: answers.revising(task, decision.id), busy: blocked || answers.busy(task, decision.id), ...(keys ? { keysFrom: from } : {}) })).join("");
+  };
   const servedBy = (task: BackgroundTaskRow) => task.serves.map(subject => eventValues().find(one => keyOf(one.subject) === keyOf(subject))).find(Boolean);
   const serving = (subject: ActionSubject) => st[0].filter(task => task.serves.some(one => keyOf(one) === keyOf(subject)));
   const row = (task: BackgroundTaskRow, level: 1 | 2 = 1): TaskRowView => {

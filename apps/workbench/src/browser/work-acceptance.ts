@@ -174,14 +174,28 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
   const read = createAcceptanceReader(route, request, known, () => writeSeq);
   const column = document.querySelector<HTMLElement>("[data-acceptance-column]") ?? document.createElement("div");
   const kept = `molis.acceptance-side:${document.body.dataset.projectId ?? ""}`, none = (): AcceptanceUi => ({ returning: null, editing: null, adding: false, attaching: null, busy: false, error: "" });
-  let open: string | null = null, drawn = "", drawnForm = "", openSeq = 0, reviewSeq = 0, ui = none();
-  const formKey = () => open ? `${open}\u001f${ui.returning ?? ""}\u001f${ui.editing ?? ""}\u001f${ui.adding ? "1" : "0"}` : "";
-  const draw = () => { [drawn, drawnForm] = drawAcceptanceColumn(column, request, open ? known.get(open) : undefined, ui, formKey(), drawn, drawnForm); };
+  let open: string | null = null, drawn = "", drawnForm = "", openSeq = 0, reviewSeq = 0;
+  // Each deliverable keeps its own open form, and the words in it while another one is shown.
+  const forms = new Map<string, AcceptanceUi>(), words = new Map<string, string>();
+  const uiOf = (key: string | null): AcceptanceUi => key !== null && forms.get(key) || none();
+  const setUi = (next: AcceptanceUi) => { if (open) forms.set(open, next); };
+  const formKey = (ui = uiOf(open)) => open ? `${open}\u001f${ui.returning ?? ""}\u001f${ui.editing ?? ""}\u001f${ui.adding ? "1" : "0"}` : "";
+  const draw = () => { [drawn, drawnForm] = drawAcceptanceColumn(column, request, open ? known.get(open) : undefined, uiOf(open), formKey(), drawn, drawnForm); };
   const side = (detail: { target?: AcceptanceTarget; close?: true }) => { document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "acceptance", focus: false, ...detail }, cancelable: true })); };
-  /** Opens the block on a deliverable already read. The one it was showing keeps its open form. */
+  const field = () => column.querySelector<HTMLTextAreaElement>("textarea");
+  /** Opens the block on a deliverable already read. */
   const show = (key: string) => {
-    if (open !== key) { openSeq++; open = key; ui = none(); }
-    reviewSeq++; draw(); side({ target: known.get(key)!.target });
+    if (open !== key) {
+      const left = field();
+      if (left) words.set(formKey(), left.value);
+      // What was let go here and not attached yet is held once for the whole block: it does not wait behind another deliverable.
+      if (open && uiOf(open).attaching) forms.set(open, { ...uiOf(open), attaching: null });
+      openSeq++; open = key; draw();
+      const written = words.get(formKey()), back = field();
+      words.delete(formKey());
+      if (back && written !== undefined) back.value = written;
+    } else draw();
+    reviewSeq++; side({ target: known.get(key)!.target });
     column.querySelector("[data-lead]")?.scrollIntoView({ block: "nearest" });
     (column.querySelector<HTMLElement>("[data-lead] [data-acceptance-accept]") ?? column.closest("[data-side-block]")?.querySelector<HTMLElement>("[data-side-fold]"))?.focus();
   };
@@ -206,22 +220,22 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
   // A reload may have put the block back before this ran: nobody says so again.
   if (column.checkVisibility?.()) shown();
   const act: Act = async (work, after = () => ({ returning: null, editing: null, adding: false, attaching: null, busy: false, error: "" })) => {
-    const targetKey = open, session = openSeq, now = targetKey ? known.get(targetKey) : undefined;
-    if (!targetKey || !now || ui.busy) return;
-    ui = { ...ui, busy: true, error: "" }; draw();
+    const targetKey = open, now = targetKey ? known.get(targetKey) : undefined;
+    if (!targetKey || !now || uiOf(targetKey).busy) return;
+    forms.set(targetKey, { ...uiOf(targetKey), busy: true, error: "" }); draw();
     try {
       const updated = await work(now);
       writeSeq++; known.set(targetKey, { target: now.target, view: updated });
-      if (open === targetKey && openSeq === session) ui = { ...after(ui), busy: false, error: "" };
+      forms.set(targetKey, { ...after(uiOf(targetKey)), busy: false, error: "" });
     } catch (error) {
       await read(now.target).catch(() => undefined);
-      if (open === targetKey && openSeq === session) ui = { ...ui, busy: false, error: uiText.text("common.request-client.can-t-do-that-right-now-try-again"), failure: error };
+      forms.set(targetKey, { ...uiOf(targetKey), busy: false, error: uiText.text("common.request-client.can-t-do-that-right-now-try-again"), failure: error });
     }
-    if (open === targetKey && openSeq === session) draw();
+    if (open === targetKey) draw();
     paintSlots();
   };
-  bindAcceptanceColumnInputs(column, () => ui, next => { ui = next; }, draw, act, post, openObject);
-  bindEvidence(column, () => ui, next => { ui = next; }, draw, act, post, async file => {
+  bindAcceptanceColumnInputs(column, () => uiOf(open), setUi, draw, act, post, openObject);
+  bindEvidence(column, () => uiOf(open), setUi, draw, act, post, async file => {
     const saved = await (request(route("/api/artifacts/import/original"), { file, headers: { "x-molis-work-filename": encodeURIComponent(file.name) } }) as Promise<{ version_uuid: string }>);
     return { kind: ARTIFACT_SUBJECT_KIND, id: saved.version_uuid };
   });
@@ -249,7 +263,7 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
       return { update() { paint(); void Promise.all(targets().map(target => read(target).catch(() => undefined))).then(() => { if (!gone) paint(); }); }, destroy() { gone = true; slots.delete(paint); } };
     },
     refresh() {
-      const now = open ? known.get(open) : undefined;
+      const now = open ? known.get(open) : undefined, ui = uiOf(open);
       if (now && column.checkVisibility?.() && !ui.busy && !ui.returning && !ui.editing && !ui.adding && !ui.attaching) void read(now.target).then(() => { draw(); paintSlots(); }, () => undefined);
     },
   };

@@ -304,6 +304,8 @@ button.work-place-n:focus-visible{outline:var(--focus-stroke);outline-offset:-1p
 .work-reqs-version{margin:0}
 .work-reqs-sum{display:flex;gap:12px;margin:0;min-width:0;overflow-x:auto;white-space:nowrap;color:var(--ink-soft);font-size:12px}
 .work-reqs-sum>[data-tone=open]{color:var(--amber)}
+/* In the column the three readings take a second line where a language needs it: none is cut. */
+.work-reqs>.work-reqs-sum{flex-wrap:wrap;gap:2px 12px;overflow:visible}
 .work-reqs-list{display:flex;flex-direction:column;gap:8px;min-width:0}
 .work-req{display:flex;flex-direction:column;gap:6px;min-width:0;padding:10px;border:1px solid var(--line);border-radius:var(--r-row,8px)}
 .work-req[data-lead]{border-color:var(--line-strong);box-shadow:var(--lift-1)}

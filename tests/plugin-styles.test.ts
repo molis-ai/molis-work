@@ -346,7 +346,7 @@ test("102-1 PEQ plugin-base stylesheet ships all core SDK primitives and plugin-
   for (const sheet of [base, renderMolisWorkWorkbenchStylesheet()]) {
     assert.match(sheet, /html\[data-resolved-theme="dark"\] \.mw-select \{\s*background-repeat: no-repeat;\s*background-position: right 8px center;\s*background-size: 14px 14px;/, "102-1: dark .mw-select must explicitly restore chevron repeat/position/size");
   }
-  assert.match(base, /body\.immersive-workbench \.mw-select-picker__trigger:focus-visible \{[^}]*border-color: var\(--accent\)/, "102-1: select-picker focus ring must keep (0,3,1) specificity over plugin field borders");
+  assert.match(base, /body\.immersive-workbench \.mw-select-picker__trigger:focus-visible \{[^}]*border-color: var\(--control-ring\)/, "102-1: select-picker focus ring must keep (0,3,1) specificity over plugin field borders");
   assert.match(base, /\.plugin-stage-detail-bar \{[\s\S]*?> span \{ flex: none;/, "102-1: detail-bar > span must stay (0,1,1) so span[data-placement-slot] (0,2,1) can shrink at 390px");
 });
 

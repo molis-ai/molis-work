@@ -71,7 +71,7 @@ ${F} .feed-source-tabs button[aria-current] { color: var(--ink); border-bottom-c
 ${F} > .feed-column > .feed-stage-toolbar { position: relative; inset: auto; z-index: 5; display: grid; gap: 12px; width: auto; max-width: none; height: auto; min-height: 0; flex: none; margin: 0; padding: 16px 16px 12px; border: 0; background: transparent; box-shadow: none; }
 ${F} .feed-search-row { display: flex; align-items: center; gap: 4px; min-width: 0; height: 36px; padding: 0 4px 0 12px; border-radius: 8px; background: var(--control-fill); transition: background-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-hover) var(--ease-quint); }
 ${F} .feed-search-row:hover { background: var(--control-fill-hover); }
-${F} .feed-search-row:focus-within { background: var(--paper); box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
+${F} .feed-search-row:focus-within { background: var(--paper); box-shadow: inset 0 0 0 1px var(--control-ring); }
 ${F} .feed-search-row .feed-stage-search { display: flex; order: 0; align-items: center; gap: 8px; flex: 1; min-width: 0; width: auto; height: 34px; max-width: none; padding: 0; border: 0; background: transparent; box-shadow: none; color: var(--muted); }
 ${F} .feed-search-row .feed-stage-search svg { flex: none; width: 16px; height: 16px; }
 ${F} .feed-search-row .feed-stage-search input { flex: 1; min-width: 0; height: 32px; padding: 0; border: 0; appearance: none; -webkit-appearance: none; background: transparent; box-shadow: none; outline: 0; font: inherit; font-size: 13px; color: var(--ink); }

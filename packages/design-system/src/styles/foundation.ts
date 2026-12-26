@@ -27,6 +27,8 @@ const FOUNDATION_BASE_BODY = `
 
   svg { stroke-width: 2; }
   :is(button, input, textarea, select, a, summary):focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
+  /* A text field takes the shared stroke as a thin grey line on its own edge, where nothing around it can cut it off. */
+  :is(input, textarea, select):not([type="checkbox"], [type="radio"], [type="range"]) { --focus-stroke: 1px solid var(--control-ring); --focus-stroke-inset: -1px; }
   input:not([type="checkbox"], [type="radio"], [type="range"], .mw-slider, .mw-input, .mw-textarea, .mw-select, .global-search-query, [data-mw-plain-input]),
   textarea:not(.mw-textarea),
   select:not(.mw-select) { border: 1px solid var(--line-strong); border-radius: 8px; background: var(--paper); color: var(--ink); box-shadow: none; }

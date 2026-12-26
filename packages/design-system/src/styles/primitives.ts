@@ -1,5 +1,5 @@
 /** Shared mw-* control language. Loaded with the visual foundation. */
-import { CONTAINED_FOCUS, PRIMITIVE_PLUGIN_DIR } from "./controls.js";
+import { CONTAINED_FOCUS, FIELD_FOCUS, PRIMITIVE_PLUGIN_DIR } from "./controls.js";
 import {
   PRIMITIVE_PLUGIN_CALENDAR,
   PRIMITIVE_PLUGIN_CONTROLS,
@@ -17,8 +17,6 @@ import {
   PRIMITIVE_PLUGIN_SEVERITY,
   PRIMITIVE_PLUGIN_STYLES,
 } from "./primitives-plugin.js";
-
-const FIELD_FOCUS = "outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); background-color: var(--popover, var(--paper))";
 
 export { PRIMITIVE_PLUGIN_STYLES };
 
@@ -140,7 +138,7 @@ const PRIMITIVE_SHELL_EXTRAS = `
     background: var(--paper); color: var(--ink); font: inherit; font-weight: 400;
     font-variant-numeric: tabular-nums;
   }
-  .mw-otp__cell:focus-visible { ${FIELD_FOCUS}; }
+  .mw-otp__cell:focus-visible { ${FIELD_FOCUS}; background-color: var(--popover, var(--paper)); }
   .mw-slider-field {
     display: grid; gap: 4px; width: min(280px, 100%);
   }

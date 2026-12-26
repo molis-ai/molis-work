@@ -195,7 +195,7 @@ export const AGENT_REVIEW_STYLES = `
 .agent-review-op[aria-pressed=true] .agent-review-op__key { display:none; }
 .agent-review-op[aria-pressed=true] .agent-review-op__on { display:grid; }
 .agent-review-other { display:grid; min-height:46px; padding:4px 4px 8px 14px; border-radius:11px; box-shadow:inset 0 0 0 1px var(--control-border); color:var(--muted); transition:box-shadow var(--dur-hover) var(--ease-quint); }
-.agent-review-other:focus-within { box-shadow:inset 0 0 0 1.5px var(--accent); }
+.agent-review-other:focus-within { box-shadow:inset 0 0 0 1px var(--control-ring); }
 .agent-review-other.is-on { box-shadow:inset 0 0 0 1.5px var(--ink); }
 .agent-review-other__line { display:flex; align-items:flex-start; gap:10px; min-width:0; }
 .agent-review-other__line > svg { flex:none; width:15px; height:15px; margin-top:10px; }

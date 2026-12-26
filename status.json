@@ -1,6 +1,6 @@
 {
-  "revision": "7a5b6a0491a685a2c2a13c25d162707e22d95508",
-  "generatedAt": "2026-12-26T02:24:09Z",
+  "revision": "430402be2bfd43f0615b583f98dbcda45d2480d9",
+  "generatedAt": "2026-12-26T02:38:03Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -8934,7 +8934,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/7a5b6a0491a685a2c2a13c25d162707e22d95508/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/430402be2bfd43f0615b583f98dbcda45d2480d9/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10075,10 +10075,6 @@
       "title": "「不让 AI 读」管住每条入口：搜索、对象读取、插件转手和命令都一样"
     },
     {
-      "number": 4053,
-      "title": "Pages 文档给谁当文字读都一样：标题、列表和表格都在"
-    },
-    {
       "number": 4054,
       "title": "目标页：再次提议的成果看得见；没有新内容时不再重画"
     },
@@ -10153,6 +10149,30 @@
     {
       "number": 4081,
       "title": "fix(plugin-sdk,git): harden <pre> fencing, visibleText hidden detection, and git pull e2e waits"
+    },
+    {
+      "number": 4082,
+      "title": "fix(workbench): carry-draft rollback, onboarding plan toggles, and composer/work-bar state guards"
+    },
+    {
+      "number": 4083,
+      "title": "fix(placement): scope convert-stop per home/project and close readBody cancel race"
+    },
+    {
+      "number": 4084,
+      "title": "fix(drafts): enforce recovery base on held team assistant drafts"
+    },
+    {
+      "number": 4085,
+      "title": "fix(matters): verify work-item creation ownership on leave, preserve rail focus, and remove sleeps"
+    },
+    {
+      "number": 4086,
+      "title": "fix(coding): align roundMaterialTally with materialUses, restore round-menu report focus, and count cancelled write checks as unchecked"
+    },
+    {
+      "number": 4087,
+      "title": "fix(agent-host): mark handed-over takes_work and agent-works materials told_once and remove handover test sleep"
     }
   ]
 }

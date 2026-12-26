@@ -83,6 +83,8 @@ export function sessionNotices(context: Host, sessionId: string, read: () => Cod
   const over = async () => { asking = undefined; await quietly(() => context.services?.notifications?.settle({ id: sessionId })); };
   return {
     over,
+    /** What it asked is over; how its round ended, told already, stands. */
+    async askedOver(): Promise<void> { await quietly(() => context.services?.notifications?.settle({ id: sessionId, key_prefix: "asks:" })); },
     /** Asked again each time the round changes: a new question is told, an answered one taken down. */
     async asks(run: Run): Promise<void> {
       if (elsewhere(context, run, "asks")) return;

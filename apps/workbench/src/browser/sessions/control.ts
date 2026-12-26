@@ -5,7 +5,7 @@ import { escapeHtml, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui
 import { toastFailure } from "../browser-utils.js";
 import { barReceivers } from "../plugin-frame/bar-receivers.js";
 import type { BarReceiver } from "../plugin-frame/composer-bridge.js";
-import type { HostReviewFactory } from "../plugin-frame/review-slots.js";
+import { agentReviews } from "../agent-review/entry.js";
 import type { FrameScope } from "../plugin-frame/types.js";
 import { sessionsApi } from "./detail-view.js";
 import { sessionName } from "./list-view.js";
@@ -38,8 +38,7 @@ interface Options {
   reload(sessionKey: string): Promise<void>;
   /** The handoff's button for the bar, and word that the session's state is another. */
   readonly handoff: { button(): string; controlled(): void; toggle(): void };
-  /** The platform's own approval cards, on which the tool's questions are answered. */
-  readonly reviews: HostReviewFactory;
+  /** Holds the approval cards, on which the tool's questions are answered. */
   readonly mount?: ((root: HTMLElement) => FrameScope | null) | undefined;
   readonly signal?: AbortSignal;
 }
@@ -48,7 +47,7 @@ interface Options {
 interface Cards { readonly root: HTMLElement; readonly space: string; readonly session: string; readonly lifetime: FrameScope; draw(): void }
 
 /** The session's bar, what it needs from the person at the end of the conversation, and the bar's input while the session is resumed. */
-export function createSessionControl({ detailEl, reload, handoff, reviews, mount, signal }: Options) {
+export function createSessionControl({ detailEl, reload, handoff, mount, signal }: Options) {
   let row: ExternalSessionRow | null = null, view: ExternalSessionControlView | null = null, error: unknown;
   let reading = new AbortController(), offer: (() => void) | null = null, handle: ComposerHandle | null = null, focusInput = false, busy = "", halted = false, stopped = false, following: AbortController | null = null;
   /** Messages whose record this page has looked at on its own; after that, looking again is the person's to ask for. */
@@ -133,7 +132,7 @@ export function createSessionControl({ detailEl, reload, handoff, reviews, mount
     el.replaceChildren(root);
     const lifetime = mount?.(root);
     if (!lifetime) return;
-    const show = reviews({ mountPluginClient: mount!, headers: () => ({}),
+    const show = agentReviews({ mountPluginClient: mount!, headers: () => ({}),
       route: path => (space === PERSONAL_SPACE_PROJECT_ID ? "" : `/projects/${encodeURIComponent(space)}`) + path,
       // The card is the shell's own and the run is followed already: a press on it needs no second word, and what comes of it is read with the rest.
       // As it is given, the keys that gave it leave the card and rest beside the cards: never on the next one, which a second press would answer unread.

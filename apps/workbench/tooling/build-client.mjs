@@ -129,8 +129,7 @@ const BROWSER_BUNDLES = [
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/evaluation/loader.ts"], outfile: "dist/evaluation-loader.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/characters/entry.ts"], outfile: "dist/characters-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/characters/loader.ts"], outfile: "dist/characters-loader.js" },
-  { ...DEFAULT_BROWSER, outfile: "dist/sessions-client.js",
-    stdin: { contents: `import { startSessions } from "./src/browser/sessions/entry.ts";\nstartSessions((${AGENT_REVIEW_CLIENT_FACTORY_SCRIPT}));`, resolveDir: process.cwd() } },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/sessions/entry.ts"], outfile: "dist/sessions-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/memory/entry.ts"], outfile: "dist/memory-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/memory/loader.ts"], outfile: "dist/memory-loader.js" },
   {

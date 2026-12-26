@@ -154,7 +154,7 @@ for (const place of ["a new conversation", "a saved conversation"] as const) tes
   assert.equal(await browser.evaluate(`${field}.value`), b);
 });
 
-test("CUI-29: reconnect saves an offline draft without more typing and leaves another window's newer draft alone", { timeout: 120_000 }, async t => {
+for (const retyped of [false, true]) test(`CUI-29: reconnect keeps the newer draft of another window (same words retyped: ${retyped})`, { timeout: 120_000 }, async t => {
   const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   const id = await seedWork(browser, "核对明天的交接单");
   await openWork(browser, id);
@@ -183,11 +183,18 @@ test("CUI-29: reconnect saves an offline draft without more typing and leaves an
     await second.evaluate(`document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id: "${id}" } }))`);
     await second.wait(`${CURRENT_WORK} === "${id}" && ${field}.value === ${JSON.stringify(b)}`);
     await interrupted(a);
+    const newer = retyped ? a : "以另一窗口刚保存的清单为准";
     const barrier = await sendBarrier(browser, [{ urlPattern: `*/api/assistant/works/${id}/draft`, requestStage: "Request" }]);
     try {
       await network(false);
       const retry = await barrier.next();
-      const newer = "以另一窗口刚保存的清单为准";
+      if (retyped) {
+        await second.evaluate(`(() => {
+          const input = ${field}; input.value = ""; input.dispatchEvent(new Event("input", { bubbles: true }));
+        })()`);
+        await second.evaluate(flush);
+        await waitWork(browser, id, view => view.work.draft === "");
+      }
       await second.evaluate(`(() => {
         const input = ${field}; input.value = ${JSON.stringify(newer)}; input.dispatchEvent(new Event("input", { bubbles: true }));
       })()`);
@@ -198,19 +205,20 @@ test("CUI-29: reconnect saves an offline draft without more typing and leaves an
       assert.equal(final.work.draft, newer);
       assert.equal(final.work.draft_revision, saved.work.draft_revision);
       assert.equal(await browser.evaluate(`${field}.value`), a);
-      assert.equal(await browser.evaluate(`${field}.hasAttribute("data-draft-kept")`), false);
+      assert.equal(await browser.evaluate(`${field}.hasAttribute("data-draft-kept")`), retyped);
       assert.equal(final.rounds.length, 1);
       assert.equal(browser.model!.requests.length, 1);
     } finally { await barrier.close(); }
     await browser.evaluate(`document.querySelector('${send}').click()`);
     const posted = await waitWork(browser, id, view => view.rounds.length === 2 && view.work.state === "completed");
     assert.equal(posted.rounds.at(-1)?.text, a);
-    assert.equal(posted.work.draft, "以另一窗口刚保存的清单为准");
+    assert.equal(posted.work.draft, newer);
+    assert.equal(posted.work.draft_revision, restored.work.draft_revision + (retyped ? 2 : 1));
     assert.equal(browser.model!.requests.length, 2);
   } finally { await network(false); }
 });
 
-test("CUI-29: when Send's receipt is late, the following offline edit survives reconnection and reload", { timeout: 120_000 }, async t => {
+for (const lost of [false, true]) test(`CUI-29: the following offline edit survives reconnection and reload (lost receipt: ${lost})`, { timeout: 120_000 }, async t => {
   const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   const id = await seedWork(browser, "核对当天要发的单据");
   await openWork(browser, id);
@@ -226,7 +234,12 @@ test("CUI-29: when Send's receipt is late, the following offline edit survives r
       await putInput(browser, b); await browser.evaluate(flush);
       await browser.waitFor(`!${field}.hasAttribute("data-draft-kept")`);
       await network(false); await browser.waitFor("navigator.onLine");
-      await barrier.release(response);
+      if (lost) {
+        await barrier.drop(response);
+        await browser.waitFor(`document.querySelector('${check}')`);
+        await browser.evaluate(flush);
+        await browser.click(check);
+      } else await barrier.release(response);
       await browser.waitFor(`${idle} && ${field}.hasAttribute("data-draft-kept")`);
       const posted = await waitWork(browser, id, view => view.work.draft === b && view.work.state === "completed");
       assert.equal(posted.rounds.length, 2);

@@ -58,9 +58,11 @@ export interface Draft extends Omit<ComposerDraftAdapter, "write"> {
   heldMoved?: Promise<unknown>;
   capture?(text: string, before?: string): Promise<unknown> | void;
   prepare?(text: string): Promise<number>;
+  cleared?(revision: number): void;
   settle?(revision: number): Promise<void>;
 }
-export interface Flight { text: string; mount: string | null; cleared: Promise<number | undefined> }
+export interface Flight { text: string; mount: string | null }
+type DraftResult = { work: AssistantWork; saved: boolean };
 
 /** Start the first card save synchronously for page flush. Keep later edits in submission order. */
 export function questionDraft(path: string, target: { run_id: string; pending_id: string; pending_revision?: number }, post: (path: string, body: unknown) => Promise<{ ok: true }>) {
@@ -286,9 +288,13 @@ function createWorkDraft(
   const current = () => session.works.find(row => row.work_id === id);
   let interrupted: string | undefined;
   // Keep the base through the edit timer, queued writes, a conflict and Send's prepare/restore.
-  let offlineEdit: { revision: number; cleared?: Flight["cleared"] } | undefined;
+  let offlineEdit: { revision: number } | undefined;
+  let unowned: { text: string; revision: number } | undefined;
   const protect = (revision = current()?.draft_revision) => {
-    if (!offlineEdit && revision !== undefined) offlineEdit = { revision, cleared: going.get(id)?.cleared };
+    if (!offlineEdit && revision !== undefined) offlineEdit = { revision };
+  };
+  const cleared = (revision: number) => {
+    if (offlineEdit) offlineEdit.revision = Math.max(offlineEdit.revision, revision);
   };
   const syncCached = (saved: AssistantWork, guard: boolean) => {
     const cached = current();
@@ -302,6 +308,7 @@ function createWorkDraft(
     const pending = writing.get(id), work = current();
     if (!edited) {
       if (pending?.text === text) return pending.promise;
+      if (!pending && unowned?.text === text) return Promise.resolve(unowned.revision);
       if (!pending && work?.draft === text) return Promise.resolve(work.draft_revision);
     }
     edited = false;
@@ -313,25 +320,20 @@ function createWorkDraft(
     if (offline) protect();
     const edit = offlineEdit;
     const save = async () => {
-      // A previous Send may still be clearing its own draft. Wait for its receipt, never borrow a foreign draft's revision.
-      if (edit?.cleared && globalThis.navigator?.onLine !== false) {
-        const cleared = await edit.cleared;
-        if (cleared !== undefined) edit.revision = Math.max(edit.revision, cleared);
-        delete edit.cleared;
-      }
       const expected = edit?.revision;
-      const result = await api("", "POST", { draft: text, expected_draft_revision: expected }, route);
+      const result = await api<DraftResult>("", "POST", { draft: text, expected_draft_revision: expected }, route);
       const saved = savedDraft(result, id, host.translate);
       if (expected !== undefined && saved.draft !== text) throw new DraftChanged(expected);
-      // A slow acknowledgement also belongs to edits already queued behind this one.
-      if (offlineEdit) offlineEdit.revision = saved.draft_revision;
+      // Identical text confirms durability, never ownership. The next Send must not consume another window's edit.
+      unowned = !result.saved && expected !== undefined ? { text, revision: expected } : undefined;
+      if (result.saved) cleared(saved.draft_revision);
       syncCached(saved, writing.get(id)?.promise === run);
-      return saved.draft_revision;
+      return unowned?.revision ?? saved.draft_revision;
     };
     const run: Promise<number> = pending ? pending.promise.then(save, save) : save();
     const done = (failed: boolean) => {
       if (writing.get(id)?.promise !== run) return;
-      if (failed && (offline || globalThis.navigator?.onLine === false)) {
+      if (failed && (offlineEdit || offline || globalThis.navigator?.onLine === false)) {
         protect(work?.draft_revision);
         if (!edited && offlineEdit) interrupted = text;
       }
@@ -363,7 +365,8 @@ function createWorkDraft(
       // One offered here from a closed window's draft is still in the new conversation's list.
       drop: drop => inOrder(async () => { await before?.drop(drop); await changeHeld({ drop }); }),
     },
-    sent: async () => { interrupted = undefined; offlineEdit = undefined; edited = false; },
+    sent: async () => { interrupted = undefined; offlineEdit = undefined; unowned = undefined; edited = false; },
+    cleared,
     retryWrite() {
       if (interrupted === undefined || writing.has(id)) return;
       return write(interrupted).then(() => undefined);
@@ -371,7 +374,9 @@ function createWorkDraft(
     read: () => later.has(id) ? Promise.resolve(later.get(id)!) : going.has(id) ? Promise.resolve("")
       : worksIn.then(() => writing.get(id)?.text ?? session.works.find((work) => work.work_id === id)?.draft ?? ""),
     async settle(revision: number) {
-      const saved = savedDraft(await api("", "POST", { draft: "", expected_draft_revision: revision }, workAddress(path)), id, host.translate);
+      const result = await api<DraftResult>("", "POST", { draft: "", expected_draft_revision: revision }, workAddress(path));
+      const saved = savedDraft(result, id, host.translate);
+      if (result.saved) cleared(saved.draft_revision);
       syncCached(saved, !writing.has(id));
     },
     capture() {

@@ -952,7 +952,7 @@ test("CUI-29: a draft whose receipt was lost is acknowledged once, and a later e
       if (writes.length === 1) { navigator.onLine = false; throw new Error("receipt lost"); }
       if (!navigator.onLine) throw new Error("offline");
       assert.equal(body.expected_draft_revision, 4);
-      return { work: { ...work, draft_revision: 5, draft: received } };
+      return { work: { ...work, draft_revision: 5, draft: received }, saved: false };
     },
   });
   const draft = drafts.draftFor(work.work_id);
@@ -962,6 +962,7 @@ test("CUI-29: a draft whose receipt was lost is acknowledged once, and a later e
   await draft.retryWrite();
   assert.equal(work.draft_revision, 5);
   assert.equal(await draft.read(), received);
+  assert.equal(await draft.prepare(received), 4, "an equal draft is safe to read but cannot be claimed by Send");
   await draft.retryWrite();
   navigator.onLine = false;
   await assert.rejects(draft.write("没写完"), /offline/);
@@ -981,10 +982,11 @@ test("CUI-29: reconnecting before the edit timer fires protects a change, a dele
     workAddress: String, host: { translate: String },
     api: async (_path: string, _method: string, body: { draft: string; expected_draft_revision?: number }) => {
       if (!navigator.onLine) throw new Error("offline");
-      if (body.expected_draft_revision === undefined || remote.draft_revision === body.expected_draft_revision) {
+      const saved = body.expected_draft_revision === undefined || remote.draft_revision === body.expected_draft_revision;
+      if (saved) {
         remote.draft = body.draft; remote.draft_revision++;
       }
-      return { work: { ...remote } };
+      return { work: { ...remote }, saved };
     },
   });
   const draft = drafts.draftFor(work.work_id);
@@ -1009,11 +1011,12 @@ test("CUI-29: the last offline edit queued behind a slow acknowledgement uses th
     workAddress: String, host: { translate: String },
     api: async (_path: string, _method: string, body: { draft: string; expected_draft_revision?: number }) => {
       if (!navigator.onLine) throw new Error("offline");
-      if (body.expected_draft_revision === undefined || remote.draft_revision === body.expected_draft_revision) {
+      const saved = body.expected_draft_revision === undefined || remote.draft_revision === body.expected_draft_revision;
+      if (saved) {
         remote.draft = body.draft; remote.draft_revision++;
       }
       await ack.promise;
-      return { work: { ...remote } };
+      return { work: { ...remote }, saved };
     },
   });
   const draft = drafts.draftFor(work.work_id);
@@ -1026,6 +1029,30 @@ test("CUI-29: the last offline edit queued behind a slow acknowledgement uses th
   navigator.onLine = true;
   await draft.retryWrite();
   assert.deepEqual([remote.draft, remote.draft_revision], ["第三版", 3]);
+});
+
+for (const elsewhere of [false, true]) test(`CUI-29: project Send advances the next edit only for its own clear (cleared elsewhere: ${elsewhere})`, async () => {
+  const navigator = { onLine: false }, work = { ...assistantWorkFixture, work_id: "work-1", draft: "发给项目", draft_revision: 7 };
+  const remote = { ...work }, next = "留在事项里";
+  const drafts = assistantModule("drafts", { crypto, navigator, t: { text: String } }).createDrafts({
+    input: new EventTarget(), session: { works: [work], signal: new AbortController().signal },
+    workAddress: String, host: { translate: String },
+    api: async (_path: string, _method: string, body: { draft: string; expected_draft_revision: number }) => {
+      if (!navigator.onLine) throw new Error("offline");
+      const saved = body.expected_draft_revision === remote.draft_revision;
+      if (saved) { remote.draft = body.draft; remote.draft_revision++; }
+      return { work: { ...remote }, saved };
+    },
+  });
+  const draft = drafts.draftFor(work.work_id);
+  drafts.worksArrived();
+  await assert.rejects(draft.write(next), /offline/);
+  if (elsewhere) { remote.draft = ""; remote.draft_revision++; }
+  navigator.onLine = true;
+  await draft.settle(7);
+  if (elsewhere) await assert.rejects(draft.retryWrite(), /draft-unconfirmed/);
+  else await draft.retryWrite();
+  assert.deepEqual([remote.draft, remote.draft_revision], elsewhere ? ["", 8] : [next, 9]);
 });
 
 test("messages displaced from a new conversation's draft stay whole beside it, and move with it to the work it becomes", async () => {

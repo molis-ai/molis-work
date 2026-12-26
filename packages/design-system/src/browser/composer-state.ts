@@ -165,20 +165,21 @@ function composerEdits(document: Document, key: ReturnType<typeof owner>, state:
     return write(text);
   };
   const discard = () => { clearTimeout(timer); pending = undefined; };
+  // Reconnection or a Send receipt may arrive before the interrupted write has finished failing.
+  const retry = async (signal: AbortSignal) => {
+    await state.writing;
+    if (signal.aborted || pending !== undefined || state.writing) return;
+    const save = adapter?.retryWrite?.();
+    if (save) track(save);
+  };
   return {
-    local, adapter, flush, discard,
+    local, adapter, flush, discard, retry,
     get edited() { return edited; },
     get unsaved() { return unsaved; },
     observe(signal: AbortSignal, update: (failed: boolean) => void) {
       status = update;
       window.addEventListener("pagehide", flush, { signal });
-      if (adapter) window.addEventListener("online", async () => {
-        // Reconnection can arrive before the offline request has finished failing.
-        await state.writing;
-        if (signal.aborted || pending !== undefined || state.writing) return;
-        const retry = adapter.retryWrite?.();
-        if (retry) track(retry);
-      }, { signal });
+      if (adapter?.retryWrite) window.addEventListener("online", () => void retry(signal), { signal });
       saveOnDraftFlush(document, flush, signal);
       if (unsaved) status(true);
     },
@@ -465,7 +466,7 @@ export function composerDrafts(c: Composer, retained: ComposerRetained, edits: R
     /** The text was sent or thrown away: the draft goes too. */
     clear: () => clear(),
     sent(revision) {
-      if (retained.revision() !== revision) return false;
+      if (retained.revision() !== revision) { void edits.retry(signal); return false; }
       clear(true); return true;
     },
     stop: edits.flush,

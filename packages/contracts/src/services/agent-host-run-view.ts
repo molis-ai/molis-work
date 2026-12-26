@@ -542,7 +542,8 @@ export interface AgentRunView {
   memory_recalled?: AgentMemoryRecallFact;
   /**
    * Files this Run really wrote, turn by turn, as the runtime computed them from its write receipts (never from what
-   * the model said). A turn that only read has no entry. Absent until a turn writes.
+   * the model said). A turn that only read has no entry. Absent until a turn writes, or empty when a completed
+   * Run's write calls changed nothing.
    */
   turn_changes?: readonly AgentTurnChanges[];
   /**
@@ -580,7 +581,9 @@ export interface AgentTurnChanges {
   /** Position among this Run's visible entries. */
   sequence: number;
   at: string | null;
-  files: ReadonlyArray<{ path: string; byte_length: number; digest: string; checkpoint_id: string }>;
+  /** display_path matches the safe activity target. In a redacted export, file_number preserves which writes
+   * were to the same file within this run without revealing the original names. */
+  files: ReadonlyArray<{ path: string; display_path?: string; file_number?: number; byte_length: number; digest: string; checkpoint_id: string }>;
 }
 
 export interface AgentSessionView {

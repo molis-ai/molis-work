@@ -175,7 +175,7 @@ const runViewOutput = { type: "object", required: ["ref", "phase", "frozen", "tu
   usage: usageOutput, awaiting_input: list(questionOutput), stop_reason: { type: "string" }, error_code: string, stop_category: { enum: AGENT_STOP_CATEGORIES }, model_failure: { enum: Object.keys(MODEL_PROVIDER_REASONS) }, stop_reason_code: { enum: ["person", "host"] }, original_input: object,
   memory_recalled: shape(["method", "omitted", "unavailable"], { method: { enum: ["pinned", "recall"] }, omitted: list(memoryRef), unavailable: strings }),
   turn_changes: list(shape(["turn", "sequence", "at", "files"], { turn: number, sequence: number, at: { type: ["string", "null"] },
-    files: list(shape(["path", "byte_length", "digest", "checkpoint_id"], { path: string, byte_length: number, digest: string, checkpoint_id: string })) })),
+    files: list(shape(["path", "byte_length", "digest", "checkpoint_id"], { path: string, display_path: string, file_number: number, byte_length: number, digest: string, checkpoint_id: string })) })),
   sleeping_until: { type: "string" }, retry_wait: shape(["until", "reason"], { until: string, reason: { enum: ["rate-limited", "unavailable", "not-sent"] } }),
   submitted_result: object, model_switch: shape([], { now: string, now_provider_id: string, requested: string, requested_provider_id: string }), offers: list(offerOutput),
   skill_reads: list(shape(["ref", "name"], { ref: skillSelectionSchema, name: string })), started_at: { type: "string" }, ended_at: { type: ["string", "null"] } } } as const;

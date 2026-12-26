@@ -1,7 +1,7 @@
 import { isMaterialExcerpt, roundMaterialId, type ReadMaterial, methodKey, type MethodHandoff, type ReadRoleMaterial } from "./assistant-external-sessions.js";
 import { assistantWords, reportedTask, scheduledMessage, assistantErrors, whenThere, assistantFailureWords } from "./assistant-errors.js";
 import { readWorkbenchRef, readWorkbenchText, repeatingFailure } from "@molis-ai/molis-work-host-base";
-import { type AssistantServicePorts, characterSelectionView, conversationOf, ownerOf, pendingAssistantControl, readWorkSubject, type RelatedInput, RUNTIME, sessionProblem, sessionRef, storedCharacter, whereNow, workPartition } from "./assistant-service-shared.js";
+import { type AssistantServicePorts, characterSelectionView, conversationOf, ownerOf, pendingAssistantControl, keptFromAi, readWorkSubject, type RelatedInput, RUNTIME, sessionProblem, sessionRef, storedCharacter, whereNow, workPartition } from "./assistant-service-shared.js";
 import { textArgs, t as uiText, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { type AssistantMemoryChange, type AssistantMethodSelection, type AssistantMethod, type AssistantPendingReview, type AssistantRound, type AssistantWork, type AssistantWorkState, type AssistantWorkView, type AssistantRelatedWork, type AssistantWorkObject, type AssistantDiagnostics, type AssistantRoundDiagnostics, type AssistantActivity, type AssistantChanges, type AssistantRoundResult, type AssistantUnsettledChange, assistantChildActivity } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -478,7 +478,9 @@ async function readObjects(store: WorkReadsStore, ports: AssistantServicePorts, 
   }
   return Promise.all(relations.map(async (relation): Promise<AssistantWorkObject> => {
     const base = { relation: relation.relation, subject: { kind: relation.object.kind, id: relation.object.id }, recorded_revision: relation.object.revision, recorded_at: relation.recorded_at };
-    const result = actions && await readWorkSubject(workPartition(work), actions, views, relation.object.kind, relation.object.id);
+    // Only a handover asks for the text (`capture`), and it is for the model that takes the work over.
+    const result = actions && await readWorkSubject(workPartition(work), actions, views, relation.object.kind, relation.object.id, capture ? { work_id: work.work_id } : "person")
+      .catch((error: unknown) => { if (keptFromAi(error)) return null; throw error; });
     if (result && typeof result !== "string") {
       const { context } = result;
       const changed = relation.object.revision !== null && context.revision !== relation.object.revision;

@@ -390,7 +390,8 @@ async function judgeHomeSubject(dock: HomeDockRuntime, caller: ActionExecutionCo
   const slot = dock.slot();
   if (!slot?.enabled) throw new ActionError("actions.binding_missing", "No home judgment rule is enabled", { text_key: "workbench.home.error.rule-missing" });
   const keys = judgmentRecommendationKeys(await dock.assertSubjectFits(subject, caller))!;
-  const context = await dock.resolve(subject, caller), request_id = randomUUID();
+  // Its text goes to the judgment's model: one the person keeps from AI is not judged.
+  const context = await dock.resolve(subject, { ...caller, for_model: true }), request_id = randomUUID();
   const offers = (await dock.prepareOffers(subject, caller, request_id)).filter(offer => keys.includes(offer.recommendation_key!));
   if (!offers.length) throw new ActionError("actions.subject_unavailable", "No action can be recommended for this subject", { text_key: "workbench.home.error.no-offers" });
   const state: HomeSubjectState = { ...context, request_id, offers };
@@ -542,7 +543,7 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
       }),
       bindActionHandler(homeActions.evaluate, async (input, caller) => {
         const subjects = [...new Map(input.subjects.map(subject => [JSON.stringify([subject.kind, subject.id]), subject])).values()];
-        for (const subject of subjects) { await assertSubjectFits(subject, caller); await resolve(subject, caller); }
+        for (const subject of subjects) { await assertSubjectFits(subject, caller); await resolve(subject, { ...caller, for_model: true }); }
         const records: JudgmentRecord[] = [];
         const authority = { ...caller, ...retainActionAuthority(caller, { ...homeActions.evaluate, provider_id: HOME_PROVIDER_ID }, caller.beforeEffect) };
         for (const subject of subjects) records.push(await judgeHomeSubject(dock, authority, subject));

@@ -36,6 +36,10 @@ const SETTINGS_HELP = {
     title: "workbench.settings-help.memory.title", what: "workbench.settings-help.memory.what",
     how: "workbench.settings-help.memory.how", scope: "workbench.settings-help.memory.scope",
   },
+  subscription: {
+    title: "workbench.subscription.title", what: "workbench.subscription.what",
+    how: "workbench.subscription.how", scope: "workbench.subscription.scope",
+  },
   usage: {
     title: "workbench.settings-usage.title", what: "workbench.settings-usage.help-what",
     how: "workbench.settings-usage.help-how", scope: "workbench.settings-usage.help-scope",

@@ -14,6 +14,7 @@ export const settingsEntries = {
   sync: "sync/entry",
   storage: "storage/entry",
   usage: "usage/entry",
+  subscription: "subscription/entry",
   notifications: "notifications/entry",
   // The list, the banner and 以后再说 of a workbench page (browser/notifications/loader.ts), served the same way.
   notices: "../notifications/entry",

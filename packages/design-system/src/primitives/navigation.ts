@@ -45,6 +45,8 @@ export function renderAccordion(options: {
 export function renderPagination(options: {
   page: number;
   pages: number;
+  hasMore?: boolean;
+  disabled?: boolean;
   className?: string;
   label?: string;
   previousLabel?: string;
@@ -53,16 +55,34 @@ export function renderPagination(options: {
   const label = options.label ?? uiDefault("Pagination", () => t.text("common.pagination.label"));
   const previous = options.previousLabel ?? uiDefault("Previous", () => t.text("common.pagination.previous"));
   const next = options.nextLabel ?? uiDefault("Next", () => t.text("common.pagination.next"));
-  const buttons = Array.from({ length: options.pages }, (_, index) => {
-    const page = index + 1;
-    return `<button type="button" class="${cx("mw-pagination__page", page === options.page && "is-current")}" ${
-      page === options.page ? 'aria-current="page"' : ""
-    }>${page}</button>`;
-  }).join("");
+  const total = Math.max(1, Math.floor(options.pages));
+  const current = Math.min(Math.max(1, Math.floor(options.page)), total);
+  const hasMore = Boolean(options.hasMore);
+  const disabled = Boolean(options.disabled);
+  const tokens: Array<number | "gap"> = [];
+  if (total <= 7) {
+    for (let i = 1; i <= total; i++) tokens.push(i);
+  } else {
+    tokens.push(1);
+    const start = Math.max(2, current - 1);
+    const end = Math.min(total - 1, current + 1);
+    if (start > 2) tokens.push("gap");
+    for (let i = start; i <= end; i++) tokens.push(i);
+    if (end < total - 1) tokens.push("gap");
+    tokens.push(total);
+  }
+  if (hasMore) tokens.push("gap");
+  const buttons = tokens.map((token) => token === "gap"
+    ? '<span class="mw-pagination__gap" aria-hidden="true">…</span>'
+    : `<button type="button" class="${cx("mw-pagination__page", token === current && "is-current")}" data-pagination="page" data-page="${token}"${
+        token === current ? ' aria-current="page"' : ""
+      }${disabled ? " disabled" : ""}>${token}</button>`).join("");
+  const prevDisabled = disabled || current <= 1;
+  const nextDisabled = disabled || (!hasMore && current >= total);
   return `<nav class="${cx("mw-pagination", options.className)}" data-slot="pagination" aria-label="${escapeHtml(label)}">
-    <button type="button" class="mw-pagination__page" ${options.page <= 1 ? "disabled" : ""} aria-label="${escapeHtml(previous)}">${escapeHtml(previous)}</button>
+    <button type="button" class="mw-pagination__page mw-pagination__nav" data-pagination="prev" data-page="${Math.max(1, current - 1)}"${prevDisabled ? " disabled" : ""} aria-label="${escapeHtml(previous)}">${escapeHtml(previous)}</button>
     ${buttons}
-    <button type="button" class="mw-pagination__page" ${options.page >= options.pages ? "disabled" : ""} aria-label="${escapeHtml(next)}">${escapeHtml(next)}</button>
+    <button type="button" class="mw-pagination__page mw-pagination__nav" data-pagination="next" data-page="${current + 1}"${nextDisabled ? " disabled" : ""} aria-label="${escapeHtml(next)}">${escapeHtml(next)}</button>
   </nav>`;
 }
 

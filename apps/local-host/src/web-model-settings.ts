@@ -14,6 +14,7 @@ import { ActionError, defineErrorCodes, requireSynchronous, type ActionProviderR
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
 import { webEffectControl } from "./authorization-settings-control.js";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { subscriptionSettings } from "./web-subscription.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import { readLocalWebBody, respondLocalWebRefusal, sendLocalWebJson, sendLocalWebRefusal, sendMethodNotAllowed, writeLocalJson } from "./web-http.js";
@@ -444,6 +445,17 @@ export async function handleModelSettingsHttp(
   withCatalog: LocalWebCatalogRunner, homeDirectory?: string,
   options?: { assertAccountCurrent?: () => void; host?: ModelSettingsHost },
 ): Promise<boolean> {
+  if (url.pathname.startsWith("/api/settings/subscription/")) {
+    const control = webEffectControl(request, response, options?.host, options?.assertAccountCurrent);
+    try {
+      await subscriptionSettings(request, response, url, homeDirectory, control);
+    } catch (error) {
+      sendLocalWebRefusal(response, error);
+    } finally {
+      control.dispose();
+    }
+    return true;
+  }
   const match = url.pathname.match(/^\/api\/settings\/models(?:\/([a-z0-9-]+)(\/test|\/models|\/price)?)?$/);
   if (!match) return false;
   const control = webEffectControl(request, response, options?.host, options?.assertAccountCurrent);

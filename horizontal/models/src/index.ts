@@ -27,7 +27,7 @@ export {
   type ModelStatusSummary,
 } from "./model-settings.js";
 export {
-  bindManagedAccount, isManagedModelId, MANAGED_CREDENTIAL_REF, MANAGED_PROVIDER_ID, managedAccountLease, managedModelRetryControl,
+  bindManagedAccount, isManagedModelId, MANAGED_CREDENTIAL_REF, MANAGED_PROVIDER_ID, managedAccountLease, managedSpaceOf, managedModelRetryControl,
   managedPreferences, managedSettingsView, markManagedRetryClient, readManagedPreferences,
   runManagedWithRetry, saveManagedPreferences, type ManagedModelId, type ManagedTrack,
 } from "./managed-models.js";

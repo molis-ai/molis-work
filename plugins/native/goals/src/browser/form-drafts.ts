@@ -70,9 +70,11 @@ export function formDrafts(host: FormDraftsHost) {
     const said = reason instanceof Error && reason.message === elsewhere ? elsewhere : globalThis.t.text("goals.form-drafts.not-kept");
     return responseFailure({ error: said, recovery: "retry_save" }, 0, said);
   };
+  /** Said once for a stretch of failures, not for every key pressed in it, and again when the person's own retry fails too. */
+  const say = (reason: unknown) => { host.failed(failure(reason), () => { void store.retry().catch(say); }); };
   let failing = false;
   const store: DraftStore = new DraftStore(host.drafts, { changed: (state, reason) => {
-    if (failing !== (state === "failed")) { failing = !failing; mark(); if (failing) host.failed(failure(reason), () => { void store.retry().catch(() => {}); }); }
+    if (failing !== (state === "failed")) { failing = !failing; mark(); if (failing) say(reason); }
   } });
   /** How many template fields the page drew in each form. */
   const drawn = new WeakMap<HTMLFormElement, number>();

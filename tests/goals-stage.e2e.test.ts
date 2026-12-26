@@ -889,10 +889,15 @@ test("what a form of a Goal holds comes back after another Goal and after a relo
   await type(on("note", "textarea"), "还没写完的一段 <稍后再说>");
   const unkept = "[...document.querySelectorAll('[data-failure-toast] button')].find(button => button.textContent === '重新保存')";
   const marked = "document.querySelector('[data-event-form=note]').hasAttribute('data-draft-kept')";
+  const told = "document.querySelector('[data-failure-toast]').checkVisibility()";
   await goals.waitFor(`${unkept} && document.querySelector('[data-failure-toast]').textContent.includes('写到一半的内容没能留住') && !${marked}`);
+  // Tried again in vain it is said again; kept after all, nothing is left lying over the form.
+  await goals.evaluate(`void (window.firstTold = ${unkept})`);
+  await goals.click("[data-failure-toast] [data-molis-failure-step]");
+  await goals.waitFor(`${unkept} && ${unkept} !== window.firstTold && ${told} && !${marked}`);
   await goals.evaluate("void (window.draftsRefused = false)");
-  await goals.evaluate(`${unkept}.click()`);
-  await goals.waitFor(marked);
+  await goals.click("[data-failure-toast] [data-molis-failure-step]");
+  await goals.waitFor(`${marked} && !${told}`);
   await open("decision");
   await type(on("decision", "textarea"), "按原排期交付");
   await goals.click("[data-event-form=decision] input[value=keep]");

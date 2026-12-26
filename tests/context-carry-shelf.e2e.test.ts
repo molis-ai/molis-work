@@ -57,7 +57,7 @@ test("IM-09 a selected sentence in the open Shelf can be dragged to the discussi
   const point = await side.evaluate<{ x: number; y: number }>(`(() => {
     const p = ${line}, range = document.createRange();
     p.scrollIntoView({ block: 'center' });
-    range.selectNodeContents(p);
+    range.selectNodeContents(p.firstChild);
     const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range);
     const rect = range.getBoundingClientRect();
     return { x: rect.left + 12, y: rect.top + rect.height / 2 };

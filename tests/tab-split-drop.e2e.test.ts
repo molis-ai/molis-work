@@ -307,7 +307,14 @@ test("IM-14 clicking a document tab resumes editing at its previous caret withou
   assert.equal(await b.count(currentItem), 0);
   await b.click(`[data-tab-id="${id}"] .tab-item-trigger`);
   await b.waitFor(`document.activeElement === document.querySelector('${selector}')`);
-  await frame.waitFor(atCaret);
+  try {
+    await frame.waitFor(atCaret);
+  } catch (error) {
+    const caret = await frame.evaluate(`({ active: document.activeElement.tagName, focused: document.hasFocus(),
+      inEditor: document.activeElement.matches('.ProseMirror'), offset: getSelection().anchorOffset,
+      inParagraph: document.querySelector('.ProseMirror p').contains(getSelection().anchorNode) })`);
+    throw new Error("Caret after returning to the tab: " + JSON.stringify(caret), { cause: error });
+  }
   await b.command("Input.insertText", { text: " draft" }, b.sessionId);
   await frame.waitFor("document.querySelector('.ProseMirror p').textContent === 'Programme draft for our next meeting.'");
 });

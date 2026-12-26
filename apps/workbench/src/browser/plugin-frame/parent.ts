@@ -78,6 +78,8 @@ function setupFrameFocusAndSelection(
 ): void {
   scope.listen(root, "molis-work:focus-object", () => {
     if (!visible() || frame.hidden) return;
+    // A tab click can reveal the frame and request focus before its visibility observer runs.
+    if (takeStateRecords().length) state();
     frame.focus({ preventScroll: true }); frame.contentWindow?.focus();
     port.postMessage({ type: "focus" } satisfies FrameDown);
   });

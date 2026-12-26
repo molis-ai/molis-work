@@ -139,10 +139,9 @@ test("QEA-48: exhausted subagents extend only their own budget without mutating 
     const rows = await port.list(ref);
     return rows.length === 2 && rows.every(row => row.state === "failed") ? rows : undefined;
   }, "both real children fail");
-  // A child keeps the tools of its role, those for reading and reporting its own board step across attempts, and finds and uses what the
-  // space has as its parent does; the reviewer is given nothing to write a file with.
-  const reviewerTools = ["list", "search", "read", "run-command", "ask-user", "board-read", "board-report", "command-output", "await-commands", "change-capability", "find-capabilities", "list-memories", "read-capability", "read-round-text"];
-  assert.deepEqual(childCalls[0]!.tools?.map(tool => tool.name), reviewerTools);
+  // A child keeps the tools it was handed out with, and those for reading and reporting its own board step across attempts.
+  const childTools = ["search", "read", "board-read", "board-report", "context-remaining"];
+  assert.deepEqual(childCalls[0]!.tools?.map(tool => tool.name), childTools);
   await untilSetup(async () => (await adapter.read(ref)).phase === "completed" ? true : undefined, "parent ends before child retry");
 
   const ids = failed.map(row => row.subagent_id);
@@ -213,7 +212,7 @@ test("QEA-48: exhausted subagents extend only their own budget without mutating 
   assert.equal(running.budget?.prior_attempts?.length, 2);
   assert.equal(childCalls.at(-1)!.model, "fixture-model", "retry preserves original frozen model");
   assert.deepEqual(running.host_tools, failed[0]!.host_tools);
-  assert.deepEqual(childCalls.at(-1)!.tools?.map(tool => tool.name), reviewerTools, "retry preserves original reader tool ceiling");
+  assert.deepEqual(childCalls.at(-1)!.tools?.map(tool => tool.name), childTools, "retry preserves original reader tool ceiling");
 
   release.resolve();
   await untilSetup(async () => (await readChild(ids[0]!)).state === "completed" ? true : undefined, "explicit retry completes");

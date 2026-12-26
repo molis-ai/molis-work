@@ -204,7 +204,7 @@ for (const decision of ["approve", "reject", "reject-bare", "stop", "bridge-fail
     role.subagent_workspaces = "required"; role.execution = "read-only"; role.host_tools = ["read-file", "dispatch-subagent", "await-subagents", "write", ...(decision === "command" ? ["run-command"] : [])];
     const writer = codingPrompts.find(prompt => prompt.prompt_id === "coding-writer");
     assert.ok(writer);
-    manifest.subagents!.roles = [{ role_id: writer.prompt_id, name: "独立写入", execution: decision === "command" ? "operate" : "text-edit", host_tools: ["read-file", "write", ...(decision === "command" ? ["run-command"] : [])] }];
+    manifest.subagents = { parent_role_ids: ["builder"], roles: [{ role_id: writer.prompt_id, name: "独立写入", execution: decision === "command" ? "operate" : "text-edit", host_tools: ["read-file", "write", ...(decision === "command" ? ["run-command"] : [])] }] };
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: parent, realpath_verified: true };
     const prompts = await registeredCodingPrompts(root, owner.plugin_id), host = new AgentHost({ prompts, reviews: queue });
     host.register(adapter);

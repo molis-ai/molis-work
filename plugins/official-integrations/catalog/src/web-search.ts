@@ -17,11 +17,13 @@ function searchResponse(json: unknown) {
 function results(json: unknown, pick: (row: Record<string, unknown>) => CatalogWebResult | null): CatalogWebResult[] {
   const rows = searchResponse(json).results;
   if (!Array.isArray(rows)) throw new CatalogLiveError("provider", undefined, "Expected a list of search results");
-  return rows.flatMap((entry) => {
+  const usable = rows.flatMap((entry) => {
     const row = asRecord(entry);
     const result = row ? pick(row) : null;
-    return result && result.title && /^https?:\/\//u.test(result.url) ? [result] : [];
+    return result?.title && /^https?:\/\//iu.test(result.url) && URL.canParse(result.url) ? [result] : [];
   });
+  if (rows.length && !usable.length) throw new CatalogLiveError("provider", undefined, "No usable web search results in a nonempty list");
+  return usable;
 }
 
 function excerpt(...fields: unknown[]): string {

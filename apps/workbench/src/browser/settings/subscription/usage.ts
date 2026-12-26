@@ -7,12 +7,24 @@ export type Amounts = {
   startedAt: number;
 };
 
+const taskLabels = {
+  CHAT: ["conversation", "detail-chat"], TASK: ["type-task", "detail-task"],
+  DOCUMENT: ["type-document", "detail-document"], SUMMARY: ["type-summary", "detail-summary"],
+  TITLE: ["type-title", "auto-title"], MEMORY: ["type-memory", "detail-memory"],
+  REVIEW: ["type-review", "review-result"], SYSTEM: ["type-system", "detail-system"],
+  OTHER: ["type-other", "detail-missing"],
+} as const;
+export type TaskType = keyof typeof taskLabels;
+
 export type CallUsage = Amounts & {
   service: string;
   updatedAt: number;
   purpose: string | null;
   source: string | null;
   taskId: string | null;
+  taskType?: TaskType | null;
+  callType?: TaskType | null;
+  taskDetail?: string | null;
   model: string | null;
   input: string | null;
   output: string | null;
@@ -66,14 +78,13 @@ export function groupLedger<T extends EventRow>(entries: T[]): LedgerRow<T>[] {
 
 export function purposeKey(call: CallUsage) {
   switch (call.purpose) {
-    case "general.chat": return "conversation";
     case "assistant.work-title": return "auto-title";
     case "memory.extractor": return "extract-memory";
     case "memory.compactor": return "compact-memory";
     case "computer.action-risk": return "risk-check";
     case "ending.review": return "review-result";
     case "date.parse": return "parse-date";
-    default: return "model-call";
+    default: return knownType(call.callType) && call.callType !== "OTHER" ? taskLabels[call.callType][1] : "model-call";
   }
 }
 
@@ -89,6 +100,27 @@ export function modelName(call: CallUsage) {
   return call.model ?? "";
 }
 
-export function taskPurposes(calls: CallUsage[]) {
-  return [...new Set(calls.map(purposeKey))];
+function knownType(value: unknown): value is TaskType {
+  return typeof value === "string" && Object.prototype.hasOwnProperty.call(taskLabels, value);
+}
+
+function inferredType(call: CallUsage): TaskType {
+  // Older general.chat was also the gateway default. It cannot identify a user conversation.
+  if (call.totals && call.totals.count > 1) return "OTHER";
+  switch (call.purpose) {
+    case "assistant.work-title": return "TITLE";
+    case "memory.extractor": case "memory.compactor": return "MEMORY";
+    case "ending.review": return "REVIEW";
+    case "computer.action-risk": case "date.parse": return "SYSTEM";
+    default: return "OTHER";
+  }
+}
+
+export function taskInfo(call: CallUsage) {
+  const kind = knownType(call.taskType) ? call.taskType : inferredType(call);
+  const [label, action] = taskLabels[kind];
+  const title = typeof call.taskDetail === "string" ? call.taskDetail.trim() : "";
+  const specific = kind === call.callType || (!call.taskType && kind !== "OTHER");
+  const purpose = specific ? purposeKey(call) : "model-call";
+  return { kind, label, title, fallback: purpose === "model-call" ? action : purpose } as const;
 }

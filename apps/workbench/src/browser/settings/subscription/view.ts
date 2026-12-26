@@ -65,6 +65,18 @@ export const date = (ms: number, time = false) => e(new Date(ms).toLocaleString(
   dateStyle: "medium", ...(time ? { timeStyle: "short" } : {}),
 }));
 
+export function shortDate(ms: number) {
+  const d = new Date(ms);
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return e(d.toLocaleString(activeUiIntlLocale(), sameYear
+    ? { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }
+    : { dateStyle: "medium", timeStyle: "short" }));
+}
+
+export function clockTime(ms: number) {
+  return e(new Date(ms).toLocaleTimeString(activeUiIntlLocale(), { hour: "2-digit", minute: "2-digit", hour12: false }));
+}
+
 const storage = (n: string | number) => {
   const b = Number(n);
   if (!Number.isFinite(b) || b <= 0) return "0";
@@ -184,22 +196,28 @@ export function confirmation(plan: BillingPlan, interval: BillingInterval, sub: 
     <p>${t("pending")}</p><div class="sub-actions">${btn("cancel", "cancel")}${btn("submit", "submit", true)}</div></dialog>`;
 }
 
-function orderTone(status: BillingOrder["status"]) {
-  if (status === "PAID") return "is-ok";
+function orderBadgeClass(status: BillingOrder["status"]) {
+  if (status === "PAID") return "is-paid";
   if (status === "PENDING_PAYMENT") return "is-pending";
-  return "is-muted";
+  return "is-expired";
 }
 
 export function row(r: BillingOrder, plans: BillingPlan[]) {
   const p = plans.find(x => x.planId === r.planId && x.planVersion === r.planVersion);
-  return `<details class="sub-item"><summary class="sub-order">
-      <div class="sub-task"><div class="sub-task-head"><b>${e(p?.name ?? r.planId)}</b><span class="sub-chip">${t(r.interval)}</span></div></div>
-      <div class="sub-order-meta"><span>${date(r.createdAt, true)}</span><span class="sub-status ${orderTone(r.status)}">${t(r.status)}</span></div>
-      <div class="sub-actual">${money(r.amountMinor, r.currency)}</div>
+  const fullTime = date(r.createdAt, true);
+  return `<details class="sub-item"><summary class="sub-order-grid">
+      <div class="sub-col-task"><div class="sub-task-title">${e(p?.name ?? r.planId)} <span class="sub-model-pill">${t(r.interval)}</span></div></div>
+      <div class="sub-time-main" title="${fullTime}">${shortDate(r.createdAt)}</div>
+      <div><span class="sub-order-badge ${orderBadgeClass(r.status)}">${t(r.status)}</span></div>
+      <div class="sub-col-num sub-actual">${money(r.amountMinor, r.currency)}</div>
     </summary>
-    <div class="sub-detail">
-      ${r.servicePeriod ? `<p>${date(r.servicePeriod.startsAt)} – ${date(r.servicePeriod.endsAt)}</p>` : ""}
-      ${r.status === "PENDING_PAYMENT" ? `<p>${t("payUntil")} ${date(r.paymentExpiresAt, true)}</p>` : ""}
-      <p class="sub-detail-ref">${t("orderId")} <code>${e(r.id)}</code></p>
+    <div class="sub-drawer">
+      <div class="sub-formula-bar">
+        <div class="sub-formula-eq">
+          ${r.servicePeriod ? `<span>${date(r.servicePeriod.startsAt)} – ${date(r.servicePeriod.endsAt)}</span>` : ""}
+          ${r.status === "PENDING_PAYMENT" ? `<span>${t("payUntil")} ${date(r.paymentExpiresAt, true)}</span>` : ""}
+        </div>
+        <span class="sub-ref-code">${t("orderId")} ${e(r.id)}</span>
+      </div>
     </div></details>`;
 }

@@ -119,7 +119,7 @@ export { sessionSubagentExecution, subagentExecution } from "./run-start.js";
 export { reviewProposalVersion } from "./review-decisions.js";
 export { WorkDelegationStore, workDelegationKey } from "./delegations.js";
 export { PROLOGUE_RUNTIME_ID } from "./adapters/prologue.js";
-export { withManagedBillingTask, withManagedBillingPurpose } from "./adapters/prologue-managed-metadata.js";
+export { describeManagedBillingTask, withManagedBillingTask, withManagedBillingPurpose } from "./adapters/prologue-managed-metadata.js";
 export { createPrologueNodeAdapter } from "./adapters/prologue-node.js";
 export { createMcpClient, MCP_PROGRAMS_HOME_STORE, mcpProgramFolders } from "./adapters/mcp-client.js";
 export { actionCancelledBeforeDispatch } from "./adapters/prologue-action-reviews.js";

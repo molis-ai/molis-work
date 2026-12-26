@@ -3,7 +3,7 @@ import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { readWorkbenchText, runBackgroundWork, hostLog } from "@molis-ai/molis-work-host-base";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
-import { withManagedBillingTask, isDispatchRefusal, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
+import { describeManagedBillingTask, withManagedBillingTask, isDispatchRefusal, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import { readWorkView, listWorkViews, readRoundChanges, type WorkSnapshotOptions, AssistantWorkReads } from "./assistant-work-reads.js";
 import { AssistantSdkSubtasks, AssistantWorkSubtasks, AssistantSubtaskReports, subtaskInputSessions } from "./assistant-work-subtasks.js";
 import { assertSubtaskWork, controlAssistantWork } from "./assistant-work-control.js";
@@ -653,10 +653,16 @@ async function executeAssistantSend(deps: SendDeps, input: AssistantSendInput, c
     work = existing ? store.get(actorId, existing.work_id) : await deps.createWork(text, context, caller, partition, choice, serves, workItemId);
     // Before anything is started: its first message is already said in 无痕.
     if (!existing && input.remembering?.incognito) { service.memory.setRemembering(work.work_id, input.remembering); work = store.get(actorId, work.work_id); }
+    const billingType = work.executor.kind === "plugin" || work.work_item_id || input.subtask || caller.schedule_label || work.delegated_by || serves
+      ? "TASK" : materials.length ? "DOCUMENT" : "CHAT";
+    const privateSend = input.remembering?.incognito || service.memory.rememberingState(work)?.incognito;
+    const describe = (title?: string) => describeManagedBillingTask(billingType,
+      !privateSend && title?.trim() !== text.trim() ? title : undefined);
+    describe(!work.title_is_words && !work.title_kept ? work.title : undefined);
     // A new work can be archived and restored while the first executor is still replying.
     originalInput ??= store.permissionTransitions.holdWorkInput(work.work_id);
     if (!existing && ports.workTitle) titleWork(store, actorId, work, text, ports.workTitle, { locale: caller.reply_locale ?? ports.lastLocale?.(), signal: deps.background.signal },
-      error => hostLog.warn("assistant", "work_title_failed", error));
+      error => hostLog.warn("assistant", "work_title_failed", error), describe);
     store.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);
     if (work.archived || work.delegated_by?.taken_back_at) throw assistantErrors.state("Work archived or taken back", { key: "workbench.assistant.error.work-closed" });
     const workId = work.work_id, original = work;
@@ -821,7 +827,7 @@ export function hostWorkTitler(homeDirectory: string, generation: () => HostText
  * still has the title it started with, the person has not renamed it and it is not put away; a cancel (`signal`) or a failure writes nothing.
  */
 export function titleWork(store: Pick<AssistantStore, "get" | "update">, actorId: string, work: StoredWork, request: string, titler: AssistantWorkTitler,
-  control: { locale?: WebLocale; signal: AbortSignal }, failed: (error: unknown) => void): void {
+  control: { locale?: WebLocale; signal: AbortSignal }, failed: (error: unknown) => void, onTitle?: (title: string) => void): void {
   const untouched = () => {
     let now: StoredWork;
     try { now = store.get(actorId, work.work_id); } catch (error) { if (error instanceof ActionError && error.code === "assistant.not_found") return null; throw error; }
@@ -830,6 +836,8 @@ export function titleWork(store: Pick<AssistantStore, "get" | "update">, actorId
   void titler(request, { ...control, actorId, projectId: workPartition(work) }).then(drafted => {
     control.signal.throwIfAborted();
     const now = drafted ? untouched() : null;
-    if (drafted && now) store.update(actorId, work.work_id, now.revision, { title: drafted.title, title_kept: drafted.kept, title_is_words: undefined }, false);
+    if (!drafted || !now) return;
+    store.update(actorId, work.work_id, now.revision, { title: drafted.title, title_kept: drafted.kept, title_is_words: undefined }, false);
+    if (!drafted.kept) onTitle?.(drafted.title);
   }).catch(error => { if (!control.signal.aborted) failed(error); });
 }

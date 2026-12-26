@@ -145,6 +145,9 @@ test("Subscription view formats credits cleanly without dropping tiny nonzero am
       purpose: "general.chat",
       source: "ACTUAL",
       taskId: "task-1",
+      taskType: "DOCUMENT",
+      callType: "TITLE",
+      taskDetail: "整理<读书计划>",
       model: "molis/deepseek-flash",
       input: "12480",
       output: "860",
@@ -164,6 +167,11 @@ test("Subscription view formats credits cleanly without dropping tiny nonzero am
   assert.match(rowHtml, /title="1\.8039015">1\.80</u);
   assert.match(rowHtml, /title="0\.0809255">0\.08</u);
   assert.match(rowHtml, /12,480/u);
+  assert.match(rowHtml, /整理&lt;读书计划&gt;/u);
+  assert.doesNotMatch(rowHtml, /<读书计划>/u);
+  assert.match(rowHtml, /class="sub-kind t-doc">文档处理</u);
+  assert.match(rowHtml, /sub-formula-bar/u);
+  assert.match(rowHtml, /1\.884827/u);
 });
 
 test("Shared renderPagination exposes page hooks, collapses long page lists, and supports remote cursor hasMore", () => {

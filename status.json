@@ -1,6 +1,6 @@
 {
   "revision": "101c6ab246f609880627a0fc83ef2e7b06a3873d",
-  "generatedAt": "2026-12-26T18:05:33Z",
+  "generatedAt": "2026-12-26T18:14:37Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -10183,6 +10183,10 @@
     {
       "number": 4168,
       "title": "115-2A · 换上新的 Prologue：说过的话下一轮不再重新付钱，截图给看得懂图的模型"
+    },
+    {
+      "number": 4169,
+      "title": "docs(roadmap): 121-4A 规划平台统一的智能 UI，项目首页、Work Brief、助理对话和插件共用"
     }
   ]
 }

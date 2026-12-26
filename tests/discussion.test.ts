@@ -148,7 +148,7 @@ test("IM-10 opening a notice finds the exact message behind a page of identical 
     if (!path.includes("/messages?")) return request(path, options);
     pages.push(path);
     const older = new URL(path, "http://localhost").searchParams.get("before") === "51";
-    return { messages: [{ id: older ? "original" : "later", body: "same", sequence: older ? 50 : 51 }], has_more: !older, next_before: older ? null : 51 };
+    return { messages: [{ id: older ? "original" : "later", body: "same", author: { id: "kim", display_name: "Kim" }, created_at: "2026-12-24T08:00:00.000Z", sequence: older ? 50 : 51 }], has_more: !older, next_before: older ? null : 51 };
   }, request);
   await api.openPlace(discussionPlace("t-1", "original"));
   assert.equal(api.target().threadId, "t-1");
@@ -652,7 +652,7 @@ test("IM-02 the box says where the words go before the room has answered: to one
   assert.equal(box.placeholder, t.text("workbench.discussion.write-in", { name: "Friday release" }));
   Object.assign(state, { threads: [{ id: "t-1", title: "Mobile too?" }], target: { kind: "thread", threadId: "t-1" } });
   api.intake.view.paintPlace();
-  assert.equal(box.placeholder, t.text("workbench.discussion.write-in", { name: "Mobile too?" }));
+  assert.deepEqual([box.placeholder, box.ariaLabel], [t.text("workbench.discussion.write-reply"), t.text("workbench.discussion.write-in", { name: "Mobile too?" })]);
   room.resolve({});
   await opening;
 });

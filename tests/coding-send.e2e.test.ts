@@ -235,7 +235,8 @@ test("a round changes files unless the switch over the box says that it only loo
   }
   await page.evaluate(codingLookOnly(true));
   await page.wait(CODING_ONLY_LOOKS, { timeoutMs: 30_000 });
-  assert.notEqual((await look()).asks, writes.asks, "the empty box says that no files change");
+  // The empty box says that no files change.
+  await page.wait(`(${BAR}).asks !== ${JSON.stringify(writes.asks)}`, { timeoutMs: 30_000 });
   await until(async () => JSON.stringify((await read()).body).includes('"intent":"discuss"') || undefined);
   await page.evaluate(codingLookOnly(false));
   await until(async () => JSON.stringify((await read()).body).includes('"intent":"execute"') || undefined);

@@ -537,6 +537,11 @@ export function createSender(
     }
   };
   window.addEventListener("online", takeUp);
+  /** Another window was sending it and has not said how that went: it closed first, so it is asked for from here. */
+  const unanswered = () => {
+    recheck();
+    takeUp();
+  };
   let heard: ReturnType<typeof setTimeout> | undefined;
   // Another window writes the same drafts and sends from them: what is said here about either follows.
   window.addEventListener("storage", ({ key }) => {
@@ -546,6 +551,6 @@ export function createSender(
       recheck();
     }, 50);
   });
-  return { sendMessage, submit, takeBack, settle, recheck, takeUp };
+  return { sendMessage, submit, takeBack, settle, unanswered, takeUp };
 }
 export type Sender = ReturnType<typeof createSender>;

@@ -769,8 +769,11 @@ export async function recordingModelUsage<T>(home: string, model: { readonly pro
   let used: PrologueUsageReceipt | undefined, ended: { readonly outcome: "succeeded" | "failed" | "cancelled"; readonly failure: ObservationDetail } | undefined;
   // A call that is cancelled ends for its caller before the runtime has settled what it used: whichever comes last writes the record.
   const write = () => {
-    if (used && ended) recorder?.record({ fact: "agent.usage", stage: "inference", outcome: ended.outcome,
-      conditions: { model: { provider: model.protocol, model_id: model.model_id } }, detail: { ...ended.failure, ...usageFactDetail(used) } });
+    if (!used || !ended) return;
+    try {
+      recorder?.record({ fact: "agent.usage", stage: "inference", outcome: ended.outcome,
+        conditions: { model: { provider: model.protocol, model_id: model.model_id } }, detail: { ...ended.failure, ...usageFactDetail(used) } });
+    } catch { /* The record could not be written; what the model answered is still the person's. */ }
   };
   const record = (outcome: NonNullable<typeof ended>["outcome"], failure: ObservationDetail = {}) => { ended = { outcome, failure }; write(); };
   try {

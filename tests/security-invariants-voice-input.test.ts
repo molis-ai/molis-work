@@ -3,6 +3,7 @@ import { once } from "node:events";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import test, { type TestContext } from "node:test";
 import { WebSocket } from "ws";
+import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import type { VoiceServerMessage, VoiceSettings } from "@molis-ai/molis-work-contracts/services/voice";
 import type { VoiceHelperPort } from "@molis-ai/molis-work-service-voice";
 import { deferred, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -222,4 +223,24 @@ test("S-voice-input: a recording begun for one service is never sent to another 
   assert.equal((await next.until("text")).text, "written by the service", "another input can dictate with the newly chosen service without voice.busy");
   assert.deepEqual([studio.got.length, other.got.length], [0, 1]);
   assert.equal(page.said.length, 0);
+});
+
+test("a transcription costs what the person's price for its model says, and one served on this machine without a key costs nothing", { timeout: 60_000 }, async t => {
+  const c = await open(t), studio = await service(t), said = async () => {
+    const [offered] = (await c.settings()).services;
+    await c.choose(offered);
+    const page = await c.connect();
+    page.send({ type: "start", language: "en" });
+    await page.until("recording");
+    page.send({ type: "finish" });
+    await page.until("text");
+    const { layer } = c.f.host.observation!, client = c.f.host.homeActionClient(), caller = await c.f.host.localPersonContext();
+    layer.flush();
+    const { totals } = await client.invoke(caller, observationActions.recordsSummarize, { group_by: "model" }) as { totals: { model: { cost: { by_currency: readonly { currency: string; amount: number }[]; unknown: number; local: number } } } };
+    return totals.model.cost;
+  };
+  await c.provide(studio.base);
+  assert.deepEqual(await said(), { by_currency: [], unknown: 0, local: 1 });
+  await c.provide(studio.base, { auth_mode: "key", api_key: "fixture-key", models: [{ model_id: "whisper-1", enabled: true, price: { currency: "USD", input: 10, output: 20 } }] });
+  assert.deepEqual((await said()).by_currency.map(({ currency, amount }) => [currency, amount]), [["USD", (14 * 10 + 5 * 20) / 1e6]]);
 });

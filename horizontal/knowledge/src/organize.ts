@@ -137,8 +137,7 @@ export interface KnowledgeOrganizerOptions {
   catalog(projectId: string): Promise<KnowledgeCatalogSnapshot | null>;
   /** Undefined only for a current, available provider that does not adopt owner state. Failures are unknown. */
   sourceState?(projectId: string, source: KnowledgeSource, subject: ActionSubject): Promise<KnowledgeSourceState>;
-  /** The project's text model now; null when there is none, and pending cards wait for one. */
-  /** The model that writes a project's cards, or null when none is set up; which project it writes for goes on the usage record. */
+  /** The model that writes a project's cards now; null when there is none, and pending cards wait for one. Which project it writes for goes on the usage record. */
   writer(projectId: string | null): KnowledgeWriter | null;
   /** An explicitly configured daily allowance. Without one, usage is recorded and organizing continues. */
   quota?: { pieces: number; chars: number };

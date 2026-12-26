@@ -109,6 +109,8 @@ export function noteOutputMismatch(call: object, where: readonly string[]): void
 interface HandlerOrigin {
   readonly execution: ActionExecutionContext;
   readonly installation: string | undefined;
+  /** The installation whose work it is. */
+  readonly works_for: string | undefined;
   readonly active: () => boolean;
 }
 const handlers = new AsyncLocalStorage<HandlerOrigin>();
@@ -116,15 +118,19 @@ const handlers = new AsyncLocalStorage<HandlerOrigin>();
 /** The execution context of the handler whose asynchronous work this is, finished or not; none outside every handler. */
 export function runningHandlerContext(): ActionExecutionContext | undefined { return handlers.getStore()?.execution; }
 
-/** The call this asynchronous work is part of, with the installation whose work it is: the plugin whose handler runs or, in one of the platform's own actions, the plugin that called it. */
+/**
+ * The call this asynchronous work is part of, with the installation whose work it is: the plugin whose handler runs or, in one of the platform's
+ * own actions, the plugin that reached it, also when it asked as the person who called the plugin (a judgment, a read of another owner).
+ */
 export function runningHandlerWork(): ActionCallContext | undefined {
   const origin = handlers.getStore();
-  return origin && { ...origin.execution, ...(origin.installation ? { plugin_install_id: origin.installation } : {}) };
+  return origin && { ...origin.execution, ...(origin.works_for ? { plugin_install_id: origin.works_for } : {}) };
 }
 
 /** `installation` is the plugin's that answers; none when the platform itself does. */
 export function runActionHandler<R>(call: object, execution: ActionExecutionContext, installation: string | undefined, active: () => boolean, enter: () => R): R {
-  return startHandler(call, () => handlers.run({ execution, installation, active }, enter));
+  const works_for = installation ?? execution.plugin_install_id ?? handlers.getStore()?.works_for;
+  return startHandler(call, () => handlers.run({ execution, installation, works_for, active }, enter));
 }
 
 /** The caller's context as one call: a copy, so the caller's own object is untouched, carrying the number of its operation. */

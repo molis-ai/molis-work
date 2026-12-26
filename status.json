@@ -1,6 +1,6 @@
 {
-  "revision": "b3f77d553a0ebe3b5227e6cc69d707df9622b054",
-  "generatedAt": "2026-12-26T02:01:49Z",
+  "revision": "7a5b6a0491a685a2c2a13c25d162707e22d95508",
+  "generatedAt": "2026-12-26T02:24:09Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -8934,7 +8934,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/b3f77d553a0ebe3b5227e6cc69d707df9622b054/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/7a5b6a0491a685a2c2a13c25d162707e22d95508/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10075,10 +10075,6 @@
       "title": "「不让 AI 读」管住每条入口：搜索、对象读取、插件转手和命令都一样"
     },
     {
-      "number": 4052,
-      "title": "插件只有一个打包函数：第三方和创作台的插件也能用平台富文本，样式不再丢"
-    },
-    {
       "number": 4053,
       "title": "Pages 文档给谁当文字读都一样：标题、列表和表格都在"
     },
@@ -10089,10 +10085,6 @@
     {
       "number": 4055,
       "title": "本机服务谁启动都一样，联网都跟着系统代理走"
-    },
-    {
-      "number": 4056,
-      "title": "团队空间里，在哪儿认可或退回都算本人的一票"
     },
     {
       "number": 4060,
@@ -10129,6 +10121,38 @@
     {
       "number": 4073,
       "title": "fix(gmail): handle needs_auth on full-message attachment reads and reuse body data"
+    },
+    {
+      "number": 4074,
+      "title": "平台能力收敛 · 换包到 Prologue #287"
+    },
+    {
+      "number": 4075,
+      "title": "停用的插件能从市场加回来；装插件的两张确认单说一样的话；试跑不缺服务"
+    },
+    {
+      "number": 4076,
+      "title": "fix(memory): close post-incognito said fallback and honor incognito in signals"
+    },
+    {
+      "number": 4077,
+      "title": "fix(models,workbench): move managed-models Home maps to homeSlot and declare board-text sideEffects"
+    },
+    {
+      "number": 4078,
+      "title": "fix(unattended): harden grant card scope, per-action accounts/roles, and causal led chain"
+    },
+    {
+      "number": 4079,
+      "title": "fix(workbench): harden letter/connection steady gates, account modal styles, and send-card e2e"
+    },
+    {
+      "number": 4080,
+      "title": "fix(im): cap IM page_size and conclusion source_ids at 100 and enforce conversation scoping"
+    },
+    {
+      "number": 4081,
+      "title": "fix(plugin-sdk,git): harden <pre> fencing, visibleText hidden detection, and git pull e2e waits"
     }
   ]
 }

@@ -1,6 +1,6 @@
 {
   "revision": "0adda36389f38323f0691b9f2e87d95ce82da4de",
-  "generatedAt": "2026-12-26T07:32:25Z",
+  "generatedAt": "2026-12-26T07:39:04Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -10126,6 +10126,10 @@
     {
       "number": 4105,
       "title": "fix(coding): 逐字显示用户消息中的 Markdown 符号"
+    },
+    {
+      "number": 4106,
+      "title": "平台能力收敛 · 用量只记一处，继续子任务和派出时一样，投递停住当场告诉人"
     }
   ]
 }

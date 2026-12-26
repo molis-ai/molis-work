@@ -357,7 +357,7 @@ function makeRun(overrides: Partial<EvaluationRunView> & { run_id: string; sampl
     coverage_limitations: [],
     observed_conditions: { platform_versions: ["1.0.0"], models: [], skills: [], plugins: [], record_count: 1, source_classes: ["real"] },
     funnel: { presented: 0, viewed: 0, selected: 0, executed: 0, completed: 0, adopted: 0, modified_after_adoption: 0, undone_or_reworked: 0 },
-    usage: { elapsed_ms: 1000, model_requests: 1, requests_without_usage: 0, input_tokens: 100, output_tokens: 50, cache_read_tokens: 0 },
+    usage: { elapsed_ms: 1000, model_requests: 1, requests_without_usage: 0, input_tokens: 100, output_tokens: 50, cache_read_tokens: 0, matched_prompt_tokens: 100, matched_cache_read_tokens: 0, requests_without_cache_pair: 0 },
     answer: {
       reply: `Reply for ${overrides.run_id}`,
       steps: [{ action: "tool.send", title: `Step for ${overrides.run_id}`, change: true, outcome: verdict === "failed" ? "failed" : "succeeded" }],
@@ -424,7 +424,7 @@ function makeRoundView(overrides: Partial<EvaluationRoundView> & { round_id: str
     started_at: "2026-12-18T10:00:00.000Z",
     ended_at: "2026-12-18T10:01:00.000Z",
     tally: { total: 1, passed: 0, failed: 1, unknown: 0 },
-    usage: { elapsed_ms: 60_000, timed_runs: 1, model_requests: 1, requests_without_usage: 0, input_tokens: 100, output_tokens: 50, cache_read_tokens: 0 },
+    usage: { elapsed_ms: 60_000, timed_runs: 1, model_requests: 1, requests_without_usage: 0, input_tokens: 100, output_tokens: 50, cache_read_tokens: 0, matched_prompt_tokens: 100, matched_cache_read_tokens: 0, requests_without_cache_pair: 0 },
     ...overrides,
   };
 }
@@ -869,6 +869,45 @@ test("question drawer renders judge point quotes, judge failure & unknown ration
   assert.equal(failBody.querySelector('[data-ev-unknown-reason="judge_unavailable"]')?.textContent, translate("workbench.evaluation.error.model-unavailable"));
   assert.equal(failBody.querySelector("[data-ev-rationale]")?.textContent, "Judge model returned no usable output");
   assert.equal(failBody.querySelector("[data-ev-judge-failure]")?.textContent, "HTTP 503 upstream judge timeout");
+});
+
+async function costRows(round: EvaluationRoundView, previous: EvaluationRoundView) {
+  const { doc, translate } = installDom("en");
+  const detail: EvaluationRoundDetail = {
+    round, questions: [], sets: [],
+    against: { round: previous, compared: { before: previous.tally, after: round.tally }, differences: [], changed: [] },
+  };
+  (globalThis as Record<string, unknown>).molisWorkRequest = Object.assign(async (path: string) => {
+    if (path === "/api/observation/settings") return { uses: { evaluation: true } };
+    if (path === "/api/evaluation/rounds/list") return { rounds: [round, previous], next_cursor: null };
+    if (path === "/api/evaluation/rounds/get") return detail;
+    if (path === "/api/evaluation/samples/list") return { samples: [], results: {} };
+    if (path === "/api/evaluation/experiments/list") return { experiments: [], next_cursor: null };
+    throw new Error(path);
+  }, { toast: () => {} });
+  const { mountEvaluation } = await import("../apps/workbench/src/browser/evaluation/page.js");
+  const { root, body } = makeRoot(doc);
+  mountEvaluation(root as unknown as HTMLElement);
+  await flush(12);
+  const row = (label: string) => {
+    const cells = body.querySelectorAll("tr").map(tr => tr.querySelectorAll("td")).find(items => items[0]?.textContent === label);
+    assert.ok(cells, label);
+    return cells.slice(1).map(cell => cell.textContent);
+  };
+  return { row, translate };
+}
+
+test("cache rates compare paired counts, distinguishing missing, partial and zero reads", async () => {
+  const zero = makeRoundView({ round_id: "zero" });
+  const absent = makeRoundView({ round_id: "absent", usage: { ...zero.usage, matched_prompt_tokens: 0, requests_without_cache_pair: 1 } });
+  const first = await costRows(absent, zero);
+  assert.deepEqual(first.row(first.translate("workbench.settings-evaluation.cost-cache")), ["0%", "–"]);
+  const partial = makeRoundView({ round_id: "partial", usage: { ...zero.usage, model_requests: 2, requests_without_usage: 1,
+    input_tokens: 10, cache_read_tokens: 105, matched_prompt_tokens: 10, matched_cache_read_tokens: 5, requests_without_cache_pair: 1 } });
+  const complete = makeRoundView({ round_id: "complete", usage: { ...zero.usage, cache_read_tokens: 50, matched_cache_read_tokens: 50 } });
+  const { row, translate } = await costRows(partial, complete);
+  const mark = translate("workbench.assistant-side-context.coverage-mark", { mark: translate("workbench.assistant-side-context.partial") });
+  assert.deepEqual(row(translate("workbench.settings-evaluation.cost-cache")), ["50%", "50%" + mark]);
 });
 
 test("single-set recent round with no 'all' latest round displays localized question title and set subtitle, never raw sample_id", async () => {

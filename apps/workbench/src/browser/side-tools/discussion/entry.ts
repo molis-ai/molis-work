@@ -379,7 +379,10 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
     /** The open conversation as one line, for the bar it is written in. */
     address: () => [spaceName(), titleOf(shown(), shown().target.threadId)].filter(Boolean).join(" · "),
     writeHint: () => writeHint(shown()),
-    topics: () => sortTopics(shown().threads, state.unread),
+    topics: () => {
+      const room = shown();
+      return sortTopics(room.threads, state.unread).map(topic => ({ ...topic, label: titleOf(room, topic.id) }));
+    },
     unread: () => (held() ? state.unread : {}),
     totalUnread: totalUnreadCount,
     /** Spread over the page, the assistant's panel has a button of its own for the lists, which comes and goes with that. */

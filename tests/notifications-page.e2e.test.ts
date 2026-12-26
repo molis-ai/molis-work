@@ -33,8 +33,8 @@ test("IM-10 discussion notices go to the original words in the bottom, including
     const rows = current();
     assert.equal(rows.length, unread.length, "one notice per conversation after two deliveries");
     const id = rows.find(row => row.content.open?.id === discussionPlace(thread_id, message_id))!.notification_id;
-    // More words arrive before the click. Keep the original notification, now over a page behind.
-    const latestId = kim.say([...numbered("more", 55), body], thread_id).at(-1)!;
+    // More words arrive before the click. Leave two full pages after the target even if the viewport immediately asks for one more.
+    const latestId = kim.say([...numbered("more", 115), body], thread_id).at(-1)!;
     const button = `[data-notice="${id}"] [data-notice-open]`;
     await page.evaluate("document.dispatchEvent(new CustomEvent('molis-work:attention-refresh'))");
     await page.click("[data-bar-you]");
@@ -51,6 +51,8 @@ test("IM-10 discussion notices go to the original words in the bottom, including
     })()`);
     assert.equal(await page.evaluate("molisWorkDiscussion.target().threadId"), thread_id ?? "");
     assert.equal(await page.evaluate("location.hash"), "");
+    assert.equal(await page.evaluate(`document.querySelector('${bottom} > [data-discussion-unread]') === null`), true,
+      "a historical page reached by notification must not report a partial unread total");
     const showing = (id: string) => `molisWorkDiscussion.showingPlace(${JSON.stringify(discussionPlace(thread_id, id))})`;
     assert.deepEqual(await page.evaluate(`[${showing(message_id)}, ${showing(latestId)}]`), [true, false]);
     const position = () => kim.position(thread_id ?? ""), target = kim.sequence(message_id);

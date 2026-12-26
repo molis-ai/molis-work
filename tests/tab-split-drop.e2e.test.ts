@@ -291,6 +291,27 @@ test("PTG-11 a same-pane copy has its own editor and leaves the original draft i
   assert.equal(await second.evaluate("draft.value"), "another draft");
 });
 
+test("IM-14 clicking a document tab resumes editing at its previous caret without a second click", sandboxTimeout, async t => {
+  const start = await openProgramme(t);
+  if (!start) return;
+  const { b, id } = start;
+  const selector = `[data-pane-tab="${id}"] > iframe[data-plugin-frame="${pages}"]`;
+  const frame = await pluginFrameBrowser(t, b, pages, undefined, selector);
+  await frame.waitFor("document.querySelector('.ProseMirror p')?.textContent === 'Programme for our next meeting.'");
+  await frame.click(".ProseMirror p");
+  await frame.evaluate("getSelection().collapse(document.querySelector('.ProseMirror p').firstChild, 'Programme'.length)");
+  const atCaret = "document.activeElement.matches('.ProseMirror') && getSelection().anchorOffset === 'Programme'.length";
+  await frame.waitFor(atCaret);
+  await b.click(tab(pages));
+  await b.settle();
+  assert.equal(await b.count(currentItem), 0);
+  await b.click(`[data-tab-id="${id}"] .tab-item-trigger`);
+  await b.waitFor(`document.activeElement === document.querySelector('${selector}')`);
+  await frame.waitFor(atCaret);
+  await b.command("Input.insertText", { text: " draft" }, b.sessionId);
+  await frame.waitFor("document.querySelector('.ProseMirror p').textContent === 'Programme draft for our next meeting.'");
+});
+
 test("PTG-11 switching tabs after returning from the side panel keeps the main pane visible without moveBefore", sandboxTimeout, async t => {
   const start = await openProgramme(t, true);
   if (!start) return;

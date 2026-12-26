@@ -220,8 +220,8 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
     row.addEventListener("click", open);
     return row;
   };
-  const topicRow = ({ id, title }: ImThread, search: Search) => {
-    const row = foundRow(search, id, t.text("workbench.discussion.topic"), title, () => openResult(id, ""));
+  const topicRow = ({ id }: ImThread, search: Search) => {
+    const row = foundRow(search, id, t.text("workbench.discussion.topic"), titleOf(state, id), () => openResult(id, ""));
     row.dataset.discussionTopicResult = id;
     return row;
   };

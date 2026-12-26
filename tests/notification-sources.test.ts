@@ -15,6 +15,7 @@ import { tellDiscussions } from "../apps/local-host/dist/notifications/platform-
 import { tellReviews } from "../apps/local-host/dist/notifications/reviews.js";
 import { readDiscussionPlace } from "@molis-ai/molis-work-contracts/services/im";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
@@ -150,6 +151,45 @@ test("after a restart what waited is shown again only once the queue says it sti
   assert.deepEqual(now(), [], "the new queue holds nothing yet");
   again.restoreDecision(asked("r1"), null);
   assert.deepEqual(now().map(one => [one.notification_id, one.unseen]), [[notification_id, false]]);
+});
+
+test("IM-10 naming a second topic does not wake an old notification", t => {
+  const { home, listed } = setup(t);
+  const old = { project_id: "project", thread_id: "one", title: "移动端", author: "Kim", message_id: "old", body: "已复测" };
+  tellDiscussions(home, [old]);
+  const id = listed()[0]!.notification_id;
+  withPersonNotices(home, false, notices => {
+    notices.settle({ notice_id: id }, "seen");
+    assert.ok(notices.all.later(id, new Date(Date.now() + 60_000).toISOString()));
+  });
+  const other = { ...old, thread_id: "two", message_id: "new", topic_number: 2 };
+  tellDiscussions(home, [{ ...old, topic_number: null }, other]);
+  assert.deepEqual(listed().map(row => readDiscussionPlace(row.open!.id!).message_id), ["new"]);
+  withPersonNotices(home, false, ({ all }) => {
+    assert.equal(all.earlier(null, 10).items.length, 0);
+    assert.ok(all.later(id, null));
+    assert.deepEqual(all.earlier(null, 10).items.map(row => [row.notification_id, row.state]), [[id, "seen"]]);
+  });
+});
+
+test("IM-10 two namesake notifications say which topic before opening, and keep the original words", t => {
+  const { home, listed } = setup(t);
+  const replies = [1, 2].map(number => ({
+    project_id: "project", thread_id: "topic-" + number, topic_number: number === 1 ? null : number, title: "移动端",
+    author: "Kim", message_id: "reply-" + number, body: "已复测",
+  }));
+  tellDiscussions(home, replies);
+  for (const language of ["zh", "en", "ja"] as const) runWithLocale(language, () => {
+    const rows = listed(), names = rows.map(row => say.text(row.text));
+    assert.equal(new Set(names).size, 2);
+    for (const row of rows) {
+      const message = replies.find(r => r.message_id === readDiscussionPlace(row.open!.id!).message_id)!;
+      const name = say.text(row.text);
+      assert.ok(name.includes(message.title) && name.includes(message.author));
+      assert.equal(name.includes("2"), message.topic_number === 2);
+      assert.deepEqual(row.detail, { literal: message.body });
+    }
+  });
 });
 
 test("others' words in a discussion are told once each, one notice for a discussion, and are over once read; they only mark the icon", t => {

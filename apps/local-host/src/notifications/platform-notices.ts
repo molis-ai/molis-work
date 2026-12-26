@@ -135,7 +135,10 @@ export function tellPluginEvents(home: string, projectId: string, waiting: reado
 
 /** What others said since the person last read, one notice for each discussion or topic. It only marks the icon until they ask for more. */
 export function tellDiscussions(home: string, unread: readonly ImUnread[]): void {
-  tellByPlace(home, "message", "discussion", new Map(unread.map(({ project_id, thread_id, message_id, title, author, body }) => [`${project_id}:${thread_id ?? ""}`, { space: project_id, newest: message_id, notice: {
+  tellByPlace(home, "message", "discussion", new Map(unread.map(({ project_id, thread_id, message_id, title, topic_number, author, body }) => [`${project_id}:${thread_id ?? ""}`, { space: project_id, newest: message_id, notice: {
     open: { surface: "discussion", project_id, id: discussionPlace(thread_id, message_id) },
-    text: { owner: "workbench", key: "workbench.notification.message", args: textArgs({ author, room: title }) }, ...(body ? { detail: { literal: body } } : {}) } }])));
+    text: topic_number
+      ? { owner: "workbench", key: "workbench.notification.topic-message", args: textArgs({ author, room: title, number: topic_number }) }
+      : { owner: "workbench", key: "workbench.notification.message", args: textArgs({ author, room: title }) },
+    ...(body ? { detail: { literal: body } } : {}) } }])));
 }

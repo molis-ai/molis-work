@@ -143,7 +143,9 @@ for (const [stopped, other] of [["March", "May"], ["May", "March"]] as const) fo
     gates[other].resolve();
     await until(async () => (await w.rounds())[2]?.ended_at, "the round that goes on");
     assert.match(said(w.seen.parent[before]!), then === "fails" ? /Figures[^}]*failed/u : new RegExp(`${other} is right`, "u"));
-    await new Promise(resolve => setTimeout(resolve, 2_500));
+    await until(async () => (await w.adapter.collaboration!.read(OWNER.project_id, w.session.session_id))
+      .every(one => one.wait?.state !== "waiting" && one.continuation?.state !== "armed" && one.continuation?.state !== "claimed"), "no pending wait or armed continuation");
+    await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual([(await w.rounds()).length, w.answers.filter(answer => "refused" in answer && answer.refused.code !== "agent.stopped_by_person"), w.toldEver.filter(([, what]) => what === "held"), w.failures], [3, [], [], []]);
   });
 
@@ -240,7 +242,14 @@ for (const [what, first] of [["a role", toRole], ["a helper", toHelper], ["nothi
     await w.adapter.collaboration!.control(OWNER.project_id, { kind: on ? "continue-now" : "cancel-wait", wait_id: held!.wait_id }, OWNER.actor_id);
     if (on) { const shown = (await w.subtasks().list(ref)).find(one => one.subagent_id === may)!; await w.subtasks().command!(ref, may, { kind: "continue", child_run: shown.child_run!, request_id: "on", text: "Go on without it." }, { actor_id: OWNER.actor_id, original_text: "Go on without it.", execution: {} }); }
     // Given up with nothing else to go on from, it is theirs to go on with.
-    if (!on && !first) { await new Promise(resolve => setTimeout(resolve, 1_500)); assert.deepEqual([(await w.rounds()).length, await stands()], [1, "waiting-person"]); await w.start("WRITE_THE_REPORT without it."); }
+    if (!on && !first) {
+      await until(async () => await stands() === "waiting-person"
+        && (await w.adapter.collaboration!.read(OWNER.project_id, w.session.session_id))
+          .every(one => one.wait?.state !== "waiting" && one.continuation?.state !== "armed" && one.continuation?.state !== "claimed"), "no armed continuation");
+      await new Promise(resolve => setImmediate(resolve));
+      assert.deepEqual([(await w.rounds()).length, await stands()], [1, "waiting-person"]);
+      await w.start("WRITE_THE_REPORT without it.");
+    }
     await until(async () => (await w.rounds())[1]?.ended_at, "the round that goes on");
     assert.match(said(w.seen.parent[before]!), on ? /May is right/u : /Figures[^}]*stopped/u);
     if (first) assert.match(said(w.seen.parent[before]!), /March is right/u);
@@ -731,6 +740,9 @@ test("one step, two parts of one round: the conversation was told of the first a
   const other = (await w.parts())[1]!.part_id, shown = (await w.subtasks().list(ref)).find(one => one.subagent_id === other)!;
   await w.subtasks().command!(ref, other, { kind: "stop", child_run: shown.child_run!, request_id: "stop-it" }, { actor_id: OWNER.actor_id, by_person: true, execution: {} });
   await until(() => w.answers.length, "it to be asked about");
-  await new Promise(resolve => setTimeout(resolve, 2_500));
+  await until(async () => (await w.dispatches.standing(await w.dispatches.own(w.session.session_id))).state === "waiting-person"
+    && (await w.adapter.collaboration!.read(OWNER.project_id, w.session.session_id))
+      .every(one => one.wait?.state !== "waiting" && one.continuation?.state !== "armed" && one.continuation?.state !== "claimed"), "settled as waiting-person with no armed continuation");
+  await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual([w.answers.at(-1), (await w.rounds()).length, w.failures], [{ refused: { code: "agent.stopped_by_person" } }, 2, []]);
 });

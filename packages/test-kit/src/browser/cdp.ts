@@ -1,9 +1,10 @@
+import { rmSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { Session } from "node:inspector/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { performance } from "node:perf_hooks";
-import { ChromePage, launchHeadlessChrome, locateTestChrome, type LaunchedChrome } from "./page.js";
+import { ChromePage, launchHeadlessChrome, locateTestChrome, registerChromeCleanup, type LaunchedChrome } from "./page.js";
 
 export type CdpParams = Record<string, unknown>;
 /** Receives an event's parameters and, for events of an attached page, its session id. */
@@ -288,8 +289,17 @@ export class ChromeHarness {
     const executable = options.executable ?? locateTestChrome();
     if (!executable) return null;
     const own = options.profileDirectory === undefined ? await mkdtemp(join(tmpdir(), basename(directory) + "-chrome-")) : undefined;
+    const unregisterProfile = own
+      ? registerChromeCleanup(() => rmSync(own, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }))
+      : () => {};
     // What a helper of Chrome's still holds for a moment is left to the machine's own cleaning, not told as the test's failure.
-    const drop = async () => { if (own) await rm(own, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => undefined); };
+    const drop = async () => {
+      try {
+        if (own) await rm(own, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => undefined);
+      } finally {
+        unregisterProfile();
+      }
+    };
     let launched: LaunchedChrome;
     try {
       launched = await launchHeadlessChrome({

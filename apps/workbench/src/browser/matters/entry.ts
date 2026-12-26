@@ -305,7 +305,7 @@ export function createMatters(host: MattersHost) {
     else if ("mtJot" in data) openJot(target);
     else if ("mtArrange" in data) openArrange(ports(), target);
     else if (data.mtOff) { const step = at(data.mtOff); if (step) host.line.putOff(step, target, document.body); }
-    else if (data.mtGo) { const step = at(data.mtGo); if (step) goTo(step); }
+    else if (data.mtGo || data.mtBack) { const step = at(data.mtGo || data.mtBack); if (step) goTo(step); }
     else if (data.mtFinish) { const step = at(data.mtFinish); if (step) void finish(step); }
     else if (data.mtPass) { const step = at(data.mtPass); if (step) { host.line.passOver(step); stood = undefined; } }
     else if (data.mtUndo) { const one = just?.step.key === data.mtUndo ? just : settled.find(row => row.key === data.mtUndo); one?.undo?.(); }

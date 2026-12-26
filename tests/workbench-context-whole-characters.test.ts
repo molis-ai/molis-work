@@ -17,6 +17,7 @@ import { pageText } from "./fixtures/page-text.js";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { discussionPlace } from "@molis-ai/molis-work-contracts/services/im";
 import type { createComposer } from "../apps/workbench/src/browser/assistant/composer.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
@@ -507,6 +508,7 @@ for (const { name, title } of TITLES) {
  * discussion. `receiver` is who the box writes to now.
  */
 function heldBox() {
+  const visits: [string, string | undefined][] = [], draftThreads: string[] = [];
   const noop = () => {};
   const node = (): Record<string, unknown> => ({ dataset: {}, isConnected: true, addEventListener: noop, setAttribute: noop, toggleAttribute: noop, hasAttribute: () => false,
     removeAttribute(name: string) { if (name === "data-receiver") delete (this.dataset as Record<string, string>).receiver; }, querySelector: () => null, contains: () => false, focus: noop, value: "" });
@@ -517,7 +519,11 @@ function heldBox() {
     Object.assign(globals.window as object, { molisComposer: () => ({ files: () => [], materials: () => [], refresh: noop, setRunning: noop, destroy: noop }) });
     const draft = { read: async () => "", write: async () => {} };
     Object.assign(globals, { navigator: { platform: "Mac" }, molisBarReceivers: { front: () => page },
-      molisWorkDiscussion: { draftKey: () => "discussion", draftAdapter: () => draft, writeHint: () => "", address: () => "", carrying: () => false, openInBottom: noop, leaveBottom: noop } });
+      molisWorkDiscussion: {
+        draftKey: (thread: string) => "discussion:" + thread, draftAdapter: (thread: string) => { draftThreads.push(thread); return { ...draft }; },
+        writeHint: () => "", address: () => "", carrying: () => false, leaveBottom: noop,
+        openInBottom: (thread: string, message?: string) => { visits.push([thread, message]); },
+      } });
     return box = assistantModule("composer", globals).createComposer({
       session, editorState, display, readText, heading: { ...heading, drawHead: noop, eventOf: () => null }, setPanel, island, compose: node(), input: node(), panel: null, host: {},
       permissions: { needsPermission: () => false }, targeting: { nextExec: "assistant" }, choices: { executorChoices: () => [], modeOffer: () => null, allowsCharacter: () => false },
@@ -525,8 +531,24 @@ function heldBox() {
       paintAim: (sync?: boolean) => { if (sync) box.syncComposer(); }, look: noop, newDraftKey: () => "new", getWork: () => null, paintItemPill: noop, closeSendTo: noop, refreshDiscussion: noop,
     });
   };
-  return { make, get box() { return box; }, get receiver() { return (island.dataset as { receiver?: string }).receiver ?? "assistant"; } };
+  return { make, visits, draftThreads, get box() { return box; }, get receiver() { return (island.dataset as { receiver?: string }).receiver ?? "assistant"; } };
 }
+
+test("IM-10 a notification opens each message once and keeps the draft with its topic", () => {
+  const held = heldBox(), strip = assistantStrip(held.make);
+  held.box.enterDiscussion(discussionPlace("topic", "first"));
+  assert.equal(strip.panel.open, true);
+  assert.equal(held.receiver, "discussion");
+  const draft = held.box.getDraft();
+  held.box.enterDiscussion(discussionPlace("topic", "second"));
+  assert.equal(held.box.getDraft(), draft);
+  held.box.enterDiscussion(discussionPlace(null, "main"));
+  assert.notEqual(held.box.getDraft(), draft);
+  held.box.enterDiscussion("topic");
+  assert.equal(held.box.getDraft(), draft);
+  assert.deepEqual(held.draftThreads, ["topic", ""]);
+  assert.deepEqual(held.visits, [["topic", "first"], ["topic", "second"], ["", "main"], ["topic", undefined]]);
+});
 
 for (const holder of ["page", "discussion"] as const) for (const panelOpen of [true, false]) {
   test(`BL-976 pressing 「交给助理」 brings the selection to the Assistant, not to the ${holder === "page" ? "plugin page's own conversation" : "discussion"} that holds the box, with the panel ${panelOpen ? "open" : "closed"}`, async t => {

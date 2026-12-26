@@ -19,6 +19,7 @@ interface Options {
   thread: HTMLElement; panel: HTMLElement; session: Session; api: Api; host: Host; readText: ReadText; store: Store;
   kit: Pick<ReturnType<typeof createSideKit>, "surfaceName" | "objectGlyph">;
   showObject(object: Pick<AssistantWorkObject, "subject" | "title" | "open">): void;
+  fold(): void;
   /** A plugin's own conversation, in front. */
   openThere: AssistantTaskPage["openSession"];
   adoptView(id: string, view: View): boolean; reload(): Promise<void>; render(): void;
@@ -47,7 +48,10 @@ export function createTurnActs(options: Options) {
     const id = here() ? session.curId : null;
     if (id !== listedWork) {
       listed?.destroy(); listed = undefined; listedWork = id; signature = "";
-      if (id) { const path = "/api/assistant" + workApiPath(id, "/surfaces"); listed = host.positions!.objects!(thread, (body, signal) => host.positionRead!(path, body, signal), () => ({})); }
+      if (id) {
+        const path = "/api/assistant" + workApiPath(id, "/surfaces");
+        listed = host.positions!.objects!(thread, (body, signal) => host.positionRead!(path, body, signal), { source: () => ({}), onNavigate: options.fold });
+      }
     }
     const next = listed ? JSON.stringify((session.view!.objects ?? []).map(object => [object.subject, object.relation, object.current_revision, object.state])) : "";
     if (next !== signature) { signature = next; listed?.invalidate(); }

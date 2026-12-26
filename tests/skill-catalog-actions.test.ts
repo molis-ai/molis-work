@@ -65,14 +65,14 @@ test("the catalog and import declarations match the design and do not wait for a
   assert.equal(SKILLS_PROVIDER_ID, "system.skills");
 });
 
-test("who may call each: the catalog and its reads are the person's, a plugin's and an Agent's; settings and import only the person's", () => {
+test("who may call each: the catalog and its reads are the person's, a plugin's, an Agent's and MCP's; settings and import only the person's", () => {
   const { service } = serving();
   const offered = (caller: ActionCallContext) => service.discover(caller).map(view => view.capability_id).sort();
   assert.deepEqual(offered(person), declared.map(definition => definition.capability_id).sort());
   const reads = ["skills.body.read", "skills.catalog.list", "skills.resource.read"];
   assert.deepEqual(offered(context("plugin")), reads);
   assert.deepEqual(offered(agent), reads);
-  assert.deepEqual(offered(context("mcp")), []);
+  assert.deepEqual(offered(context("mcp")), reads);
   assert.deepEqual(offered(context("workflow")), []);
 });
 
@@ -87,9 +87,9 @@ test("only the person with skill management permission may open the directory pi
   assert.deepEqual(calls, ["skills.import.directory.select"]);
 });
 
-test("SKC-05: an Agent or a plugin cannot change a state or import, whatever permission it holds; the same input from the person reaches the provider", async () => {
+test("SKC-05: an Agent, plugin or MCP client cannot change a state or import, whatever permission it holds; the same input from the person reaches the provider", async () => {
   const { service, calls } = serving(capability => capability === "skills.settings.set" ? entry : { preview_id: "pv", package: { plugin_id: "x", installed: false }, applies_to: "both", candidates: [], installed_skills: [] });
-  for (const caller of [context("agent"), context("plugin")]) {
+  for (const caller of [context("agent"), context("plugin"), context("mcp")]) {
     await assert.rejects(service.invoke(caller, reference(skillCatalogActions.setState), setInput), code("actions.forbidden"));
     await assert.rejects(service.invoke(caller, reference(skillImportActions.preview), { source: { kind: "runtime", runtime_id: "codex" } }), code("actions.forbidden"));
   }

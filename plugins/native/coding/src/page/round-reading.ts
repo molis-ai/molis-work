@@ -56,12 +56,12 @@ export interface ReadContext {
 }
 
 /** What `draw` gives the page: the line before the answer, what goes under it, and for the end of a long answer what is under way and what already did not come out. */
-export interface DrawnRound { readonly process: string; readonly after: string; readonly now: string; readonly amiss: string }
+export interface DrawnRound { readonly process: string; readonly after: string; readonly originalReply?: string; readonly now: string; readonly amiss: string }
 
 /** Steps that change something wherever they reach, a file or a command aside. */
 const ACTS = new Set(["dispatch-subagent", "delegate-work", "follow-up-delegated-work", "steer-subagent", "change-capability", "surface-act", "session-send", "command-stop"]);
-/** So does the AI's memory of the person, which asks nobody first. */
-const CHANGES = new Set([...ACTS, "remember", "forget-memory", "erase-from-memory", "suggest-memory"]);
+/** Taking work back and updating memory also change the outcome without asking for a review. */
+const CHANGES = new Set([...ACTS, "stop-delegated-work", "remember", "forget-memory", "erase-from-memory", "suggest-memory"]);
 /** Only these go through review; a read started beside one is merely held until the round resumes. */
 const REVIEWED = new Set([...ACTS, "edit", "write", "run-command", "start-command"]);
 /** What came back is worth reading on its own. The rest answers with data for the model. */
@@ -144,7 +144,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     // In a round that is over, one nobody saw end is as much in doubt as one that says so; only a subtask may go on by itself.
     const doubtful = outcome === "unknown" || over && outcome === "running" && !subtask;
     const matters = !aside && (change || CHANGES.has(item.name) || (command || subtask) && outcome !== "done");
-    const answer = item.settled?.outcome ?? context.answers.get(item.call_id), settled = answer !== undefined && answer in CHECKED ? { happened: answer === "completed", text: uiText.text(CHECKED[answer as keyof typeof CHECKED], { what: label }) } : undefined;
+    const answer = item.settled?.outcome ?? (context.passive ? undefined : context.answers.get(item.call_id)), settled = answer !== undefined && answer in CHECKED ? { happened: answer === "completed", text: uiText.text(CHECKED[answer as keyof typeof CHECKED], { what: label }) } : undefined;
     const reason = outcome !== "failed" ? undefined : item.compaction ? compactionWords(item) : toolHint(item.error_code) || (item.failure_reason && item.failure_reason !== "declined" ? uiText.text(REASON[item.failure_reason]) : subtask ? childStepLabel(item) : undefined);
     const detail = detailOf(item, kind.key, check, child);
     return { id: `${item.sequence ?? ""}:${item.call_id}`, icon: kind.icon as PluginIconName, outcome,
@@ -156,7 +156,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
       // Its task board is the AI's to put right: a report that met a newer board and then went through is one thing done.
       ...(item.name === "board-report" ? { same: item.name } : command ? namesItsObject(item.target) ? { same: JSON.stringify([leftRunning(item) ? item.name : "command", item.target]) } : {} : namesItsObject(item.target) && kind.tally === "targets" ? { same: JSON.stringify([item.name, item.target]) } : {}),
       ...(reason ? { reason } : {}), ...(detail ? { detail } : {}),
-      ...(doubtful && matters && !context.passive ? settled ? { checked: settled } : answer === "checking" ? { checked: answer }
+      ...(doubtful && matters ? settled ? { checked: settled } : context.passive ? {} : answer === "checking" ? { checked: answer }
         : { ...(answer === "no-word" ? { checked: answer } : {}), action: { label: uiText.text("coding.reading.check"), attrs: { "data-coding-check-step": item.call_id } } } : {}) };
   };
 

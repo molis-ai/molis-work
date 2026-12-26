@@ -6,7 +6,7 @@ import { recurrenceReadAction, type RecurrenceReading } from "@molis-ai/molis-wo
 import { assertJsonMatches, recurrenceProblem } from "@molis-ai/molis-work-plugin-sdk";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { RECURRENCE_READ } from "./agent-definitions/system-prompts.js";
-import { hostTextGeneration, hostTextOrigin, observeHostTextUsage, textModelRequired, type HostTextGeneration } from "@molis-ai/molis-work-service-models";
+import { hostTextGeneration, textModelRequired, type HostTextGeneration } from "@molis-ai/molis-work-service-models";
 
 const UNREAD: RecurrenceReading = { rule: null, time: null, unclear: null };
 
@@ -23,10 +23,9 @@ export function recurrenceReadHandler(home: string, generation: () => HostTextGe
     const generate = generation();
     if (!generate) throw textModelRequired();
     const prompt = preparePrompt(home, { ...RECURRENCE_READ, data: fencedMaterials({ sentence: input.text, start: input.start }, `MATERIALS_${randomUUID().replaceAll("-", "")}`) });
-    const onReceipt = observeHostTextUsage(home, hostTextOrigin(), RECURRENCE_READ.prompt_id);
     const reply = await generate(prompt.user, promptRequest(prompt, {
       structured: { name: "repeat_rule", schema: recurrenceReadAction.action.output_schema as never }, maxOutputTokens: "model-window",
-      ...(caller.signal ? { signal: caller.signal } : {}), beforeDispatch: () => caller.beforeEffect(), ...(onReceipt ? { onReceipt } : {}) }));
+      ...(caller.signal ? { signal: caller.signal } : {}), beforeDispatch: () => caller.beforeEffect() }));
     // A withdrawn model or connection, or the person's cancel, drops the answer (C-09).
     reply.validateResult();
     return readingOf(reply.structured, input.start);

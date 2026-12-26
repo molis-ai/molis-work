@@ -2,6 +2,7 @@ import type { TestContext } from "node:test";
 import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import { seedDemoGoals } from "./demo-seed.js";
 import { openGoalBrowser, sharedGoalChrome } from "./goal-browser.js";
+import { holdWords } from "./hold-words.js";
 import { pluginFrameBrowser } from "./plugin-frame-browser.js";
 import { openPagesStore } from "./plugin-home-stores.js";
 
@@ -42,6 +43,11 @@ export async function sideBySide(t: TestContext, more: readonly string[] = []) {
 
   const frameAt = (plugin: string) => evaluate<{ left: number; top: number }>(`(() => { const { left, top } = document.querySelector('iframe[data-plugin-frame="${plugin}"]').getBoundingClientRect(); return { left, top }; })()`);
   const mouse = (type: string, x: number, y: number) => command("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 }, sessionId);
+  /** Presses on selected words, long enough to pull them away. */
+  const pressWords = async (at: { x: number; y: number }) => {
+    await mouse("mousePressed", at.x, at.y);
+    await holdWords();
+  };
   const carry = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
     for (let step = 1; step <= 10; step++) await mouse("mouseMoved", from.x + (to.x - from.x) * step / 10, from.y + (to.y - from.y) * step / 10);
   };
@@ -65,7 +71,7 @@ export async function sideBySide(t: TestContext, more: readonly string[] = []) {
   const press = async () => {
     const at = await left.evaluate<{ x: number; y: number }>("(() => { const box = getSelection().getRangeAt(0).getBoundingClientRect(); return { x: box.left + 20, y: box.top + box.height / 2 }; })()");
     const frame = await frameAt(goals), from = { x: frame.left + at.x, y: frame.top + at.y };
-    await mouse("mousePressed", from.x, from.y);
+    await pressWords(from);
     return from;
   };
   const take = async (words: string) => {
@@ -78,7 +84,7 @@ export async function sideBySide(t: TestContext, more: readonly string[] = []) {
     return press();
   };
   const title = await left.evaluate<string>("document.querySelector('[data-assistant-context] h1').textContent.trim()");
-  return { ...browser, left, right, goals, pages, id, title, frameAt, mouse, carry, chip, undo, box, place, press, take };
+  return { ...browser, left, right, goals, pages, id, title, frameAt, mouse, pressWords, carry, chip, undo, box, place, press, take };
 }
 
 export const clean = "!document.querySelector('.mw-carry, [data-dropping], html.is-carrying')";

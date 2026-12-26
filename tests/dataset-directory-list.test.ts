@@ -34,4 +34,12 @@ test("the directory lists tables by last edit", async t => {
   assert.deepEqual(await boundActions.invoke(datasetActions.directoryList, { limit: 2 }), {
     sections: [{ rows: [{ id: first.id, title: "Workshop attendance", kind: "dataset" }, { id: blank.id, title: "未命名数据表", kind: "dataset" }] }], more: 0,
   });
+
+  // 121-2: shown elsewhere it is its name and size; nothing of its rows goes along.
+  const shown = datasetManifest.actions!.find(item => item.capability_id === "dataset.presentation.values")!;
+  store.update(first.id, { columns: [{ id: "c1", name: "Name", type: "text" }], rows: [{ id: "r1", cells: { c1: "SECRET" } }] } as never);
+  const { items } = await handlers.find(handler => handler.capability_id === shown.capability_id)!.handle({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["dataset:read"], beforeEffect: async () => assert.fail("a read writes nothing") } as never,
+    { subjects: [{ kind: "dataset", id: first.id }, { kind: "dataset", id: "gone" }], fields: ["title", "rows", "columns"] } as never) as { items: Array<{ state: string; values?: Record<string, unknown> }> };
+  assert.deepEqual(items.map(one => [one.state, one.values?.title, one.values?.rows, one.values?.columns]), [["ok", "Workshop attendance", 1, 1], ["deleted", undefined, undefined, undefined]]);
+  assert.doesNotMatch(JSON.stringify(items), /SECRET/);
 });

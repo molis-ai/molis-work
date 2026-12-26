@@ -72,8 +72,8 @@ const failure = (error: unknown) => {
  */
 export function codingSurface(context: PluginStartContext, sessions: CodingSessionStore, goalTitles: CodingGoalTitles = codingGoalTitles(context)): {
   routes: PluginRouteBinding[]; actions: ActionHandlerBinding[];
-  /** `onContinue`: one of this installation's sessions may go on, and its next round starts here. */
-  goOnByItself: CodingActivation["waits"]["goOnByItself"];
+  /** `onContinue`: a round the person queued may begin. */
+  startQueued: CodingActivation["waits"]["startByItself"];
 } {
   const actions: ActionHandlerBinding[] = [];
   const execution: CodingExecution = { sessions, models: codingModels(context), goalTitles, characters: codingCharacters(context), savedHistoryView: context.services?.savedHistory?.view };
@@ -85,7 +85,7 @@ export function codingSurface(context: PluginStartContext, sessions: CodingSessi
   codingOnboarding(activation);
   codingMemoryLearning(activation);
   startCodingObservation(activation);
-  return { routes, actions, goOnByItself: activation.waits.goOnByItself };
+  return { routes, actions, startQueued: activation.waits.startByItself };
 }
 
 // Merged from routes-cards.ts

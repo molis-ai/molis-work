@@ -498,8 +498,7 @@ for (const scenario of ["execute", "replaced", "parallel", "early", "moved", "si
     await mkdir(replacement);
     const current = await changeProjectDirectories(web, f.projectId, "repair", { workspace_id: f.workspaceId, workspace_path: replacement });
     assert.equal(current.directories.find(one => one.workspace_id === f.workspaceId)?.canonical_path, replacement);
-    await assert.rejects(web.post(path + "/queued", { action: "start", wait_id: wait.wait_id }), { code: "coding.invalid" });
-    assert.equal(attempts, 0);
+    await assert.rejects(web.post(path + "/queued", { action: "start", wait_id: wait.wait_id }), { code: "agent.directory_unauthorized" });
     assert.equal((await read()).runs.length, 1);
     assert.ok((await read()).queued_inputs?.some(one => one.input_id === receipt.input_id));
     assert.equal(children, 0);
@@ -508,9 +507,11 @@ for (const scenario of ["execute", "replaced", "parallel", "early", "moved", "si
   if (scenario === "early") {
     const wait = (await adapter.collaboration!.read(f.projectId, ref.session_id))[0]?.wait;
     assert.ok(wait?.background_subtasks);
-    const next = await web.post<{ run: { ref: AgentRunRef } }>(path + "/queued", { action: "start", wait_id: wait.wait_id });
-    await untilPasses(async () => assert.equal((await adapter.read(next.run.ref)).phase, "completed"), { timeout: 10_000 });
-    const prior = (await adapter.read(ref)).frozen, resumed = (await adapter.read(next.run.ref)).frozen;
+    await web.post(path + "/queued", { action: "start", wait_id: wait.wait_id });
+    const next = (await read()).latest_run!.ref;
+    assert.notEqual(next.run_id, ref.run_id, "it began as they pressed");
+    await untilPasses(async () => assert.equal((await adapter.read(next)).phase, "completed"), { timeout: 10_000 });
+    const prior = (await adapter.read(ref)).frozen, resumed = (await adapter.read(next)).frozen;
     assert.equal(resumed.role_id, prior.role_id);
     assert.equal(resumed.execution, "read-only");
     assert.deepEqual(resumed.directory, prior.directory);
@@ -596,7 +597,7 @@ for (const then of ["wait", "message", "stop-subtasks", "second-step", "stop-bot
   const held = { FIRST_PART: Promise.withResolvers<void>(), SECOND_PART: Promise.withResolvers<void>(), LATER_PART: Promise.withResolvers<void>() }, writing = Promise.withResolvers<void>(), aside = Promise.withResolvers<void>();
   t.after(() => { for (const part of Object.values(held)) part.resolve(); writing.resolve(); aside.resolve(); });
   const started: string[] = [], told: string[] = [];
-  let step = 0, later = 0, replying = false;
+  let step = 0, later = 0, replying = false, second = false;
   const bothSteps = then === "second-step" || then === "stop-both-steps";
   await recordingTextModel(t, f.home, async body => {
     const user = JSON.stringify(body.messages.filter(one => one.role === "user")), all = JSON.stringify(body.messages);
@@ -623,6 +624,11 @@ for (const then of ["wait", "message", "stop-subtasks", "second-step", "stop-bot
     // The round that goes on once its parts are back finishes their steps and its own; the person's own rounds leave them alone.
     const next = all.includes("the wait on your step is over") ? finishSteps(body.messages) : undefined;
     if (next) return reply(next);
+    // Two waits over at once are one round's: it holds the first step, and takes the second up once that is done.
+    if (!second && JSON.stringify(body.messages.at(-1)).includes("TASKBOARD_NOT_ASSIGNED")) {
+      second = true;
+      return reply({ name: "board-open", input: { node: "docs-check" } });
+    }
     told.push(all);
     if (then === "message" && told.length === 1) await aside.promise;
     return "Noted.";
@@ -691,10 +697,11 @@ for (const then of ["wait", "message", "stop-subtasks", "second-step", "stop-bot
   await untilPasses(async () => {
     assert.deepEqual((await parts()).map(part => part.state), ["completed", "completed"]);
     for (const part of ["FIRST_PART", "SECOND_PART", ...(bothSteps ? ["LATER_PART"] : [])]) assert.ok(told.some(messages => messages.includes(part + " is done.")), part + " came back; waiting: " + JSON.stringify(await queued()));
-    assert.equal((await adapter.read((await rounds()).at(-1)!)).phase, "completed");
+    const last = await adapter.read((await rounds()).at(-1)!);
+    assert.equal(last.phase, "completed", last.stop_reason);
     assert.equal(await queued(), null);
   }, { timeout: 40_000 });
-  // Two waits side by side each go on in a round of their own: neither round is held by what came back under the other's step.
+  // Whether one round took both up or each had its own, none is held by a step it did not take up.
   for (const run of (await rounds()).slice(1)) { const { phase, stop_reason } = await adapter.read(run); assert.equal(phase, "completed", stop_reason); }
 });
 

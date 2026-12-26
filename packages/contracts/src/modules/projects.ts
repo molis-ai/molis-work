@@ -109,6 +109,8 @@ export interface ProjectPluginMembership {
 }
 
 export interface VersionedProjectPluginMembership extends ProjectPluginMembership {
+  /** Members the person switched off here (「停用」): still among `plugins`, and not on. Absent when there are none. */
+  switched_off?: ProjectPluginId[];
   /** The caller keeps this opaque observation and sends it back as `expected_revision`. */
   revision: string;
 }
@@ -366,6 +368,8 @@ export interface ProjectsQueryApi {
    * restarts until the person enables them again, in this partition only. A stop the system made (an error, idle) is not among them.
    */
   disabledPartitionPlugins(partitionId: string): ProjectPluginId[];
+  /** The members of this partition that are on: all but the ones the person switched off here. What a page, a list or a caller is shown. */
+  enabledPartitionPlugins(partitionId: string): ProjectPluginId[];
   /** The person's projects, without the personal space (C2): what a project list, a count or a project picker shows. */
   listProjects(): ProjectRecord[];
   /** Every live partition, the personal space first: what a platform loop walks. A loop over partitions never uses `listProjects()` (G3). */
@@ -523,7 +527,7 @@ const pluginUuid = { type: "string", pattern: UUID_PATTERN } as const;
 const membershipPluginIds = { type: "array", items: pluginUuid, uniqueItems: true };
 const projectPluginMembershipSchema: ActionSchema = {
   type: "object",
-  properties: { plugins: membershipPluginIds, revision: expectedRevision },
+  properties: { plugins: membershipPluginIds, switched_off: membershipPluginIds, revision: expectedRevision },
   required: ["plugins", "revision"],
 };
 
@@ -534,8 +538,8 @@ export const projectPluginActions = {
     operation: "query",
     action: {
       title: "View project plugins",
-      description: "Read the current project's plugin membership and visibility settings with a version to check when saving.",
-      kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin", "agent"], permissions: [], subject_kinds: ["project"],
+      description: "Read the current project's plugins with a version to check when saving. Those also under switched_off are not running: the person turned them off here.",
+      kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin", "agent", "workflow", "mcp"], permissions: [], subject_kinds: ["project"],
       input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
       output_schema: projectPluginMembershipSchema, output_type: "project.plugin_membership",
     },
@@ -559,7 +563,7 @@ export const projectPluginActions = {
 
 const partitionPluginMembershipSchema: ActionSchema = {
   type: "object",
-  properties: { partition_id: { type: "string", minLength: 1 }, plugins: membershipPluginIds, revision: expectedRevision },
+  properties: { partition_id: { type: "string", minLength: 1 }, plugins: membershipPluginIds, switched_off: membershipPluginIds, revision: expectedRevision },
   required: ["partition_id", "plugins", "revision"],
 };
 
@@ -574,8 +578,8 @@ export const partitionPluginActions = {
     operation: "query",
     action: {
       title: "View enabled plugins",
-      description: "List enabled plugins in this personal or project partition and return the version to check when saving.",
-      kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin", "agent"], permissions: [], subject_kinds: ["project"],
+      description: "List the plugins of this personal space or project and return the version to check when saving. Those also under switched_off are not running: the person turned them off here.",
+      kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin", "agent", "workflow", "mcp"], permissions: [], subject_kinds: ["project"],
       input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
       output_schema: partitionPluginMembershipSchema, output_type: "partition.plugin_membership",
     },

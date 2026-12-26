@@ -1,7 +1,9 @@
 {
   "exec": [
     "characters.launch",
+    "connectors.cli.check",
     "connectors.cli.connect",
+    "connectors.cli.connect.web",
     "connectors.connection.check",
     "connectors.local.execute"
   ],
@@ -123,6 +125,7 @@
     "cognia.domain.delete",
     "cognia.material.delete",
     "cognia.source.delete",
+    "computer.records.delete",
     "connectors.connection.remove",
     "dataset.delete",
     "evaluation.samples.remove",
@@ -137,12 +140,14 @@
     "memory.remove",
     "memory.scope.clear",
     "memory.session.clear",
+    "models.provider.delete",
     "observation.cleanup.apply",
     "observation.preferences.write",
     "pages.delete",
     "plugin_builder.drafts.delete",
     "plugins.installed.uninstall",
     "ppt.delete",
+    "projects.delete",
     "risk.review.cancel",
     "schedule.tasks.delete",
     "sessions.control.answer",

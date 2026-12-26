@@ -590,13 +590,14 @@ function handlePaneStripClick(
   const tab = target.closest<HTMLElement>("[data-tab-id]");
   if (tab) {
     const pane = workspace.panes.paneById(paneId);
-    if (
-      pane?.activeTabId !== tab.dataset.tabId ||
-      workspace.state.focusedPaneId !== paneId ||
-      workspace.state.exclusive
-    )
-      activate(paneId, tab.dataset.tabId);
+    const switching = pane?.activeTabId !== tab.dataset.tabId ||
+      workspace.state.focusedPaneId !== paneId || workspace.state.exclusive;
+    if (switching) activate(paneId, tab.dataset.tabId);
     focusActiveTab();
+    // A pointer returning to an object can resume the editor its own frame remembers.
+    // Arrow keys and keyboard activation stay on the strip for further navigation.
+    if (event.detail && switching && tab.dataset.tabKind === "item" && pane?.activeTabId === tab.dataset.tabId)
+      workspace.panes.focusedRoot?.dispatchEvent(new Event("molis-work:focus-object"));
     return true;
   }
   return false;

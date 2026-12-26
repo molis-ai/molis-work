@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
 import {
+  PRICED_MODEL_API_FORMATS,
   TEXT_MODEL_API_FORMATS,
   isModelPrice,
   modelProviderCheckErrors,
@@ -522,10 +523,13 @@ function sameBilling(one: ObservationModelBilling, other: ObservationModelBillin
     && (a.cache_read ?? a.input) === (b.cache_read ?? b.input) && (a.cache_write ?? a.input) === (b.cache_write ?? b.input);
 }
 
+/** The protocol a request is recorded under: a text model's as the Runtime names it, another format by its own name. */
+const recordedProtocol = (format: ModelApiFormat): string => TEXT_MODEL_API_FORMATS.includes(format) ? prologueProtocolFor(format) : format;
+
 /** How the settings bill one model. No answer, or answers that differ, is `unknown`: a price is never picked. */
 export function resolveModelPrice(providers: readonly ModelProviderRecord[], target: ModelPriceTarget): ObservationModelBilling {
   const answers = providers.flatMap((provider): ObservationModelBilling[] => {
-    if (!TEXT_MODEL_API_FORMATS.includes(provider.api_format) || prologueProtocolFor(provider.api_format) !== target.protocol) return [];
+    if (!PRICED_MODEL_API_FORMATS.includes(provider.api_format) || recordedProtocol(provider.api_format) !== target.protocol) return [];
     if (target.origin !== undefined && originOf(provider.base_url) !== target.origin) return [];
     const model = provider.models.find(entry => entry.model_id === target.model);
     if (!model) return [];
@@ -539,9 +543,9 @@ export function resolveModelPrice(providers: readonly ModelProviderRecord[], tar
 
 /** A row in the usage page can edit one uniquely identifiable model. No provider health check or key read. */
 export function modelPriceChoices(providers: readonly ModelProviderRecord[]): ModelPriceChoice[] {
-  return providers.filter(provider => TEXT_MODEL_API_FORMATS.includes(provider.api_format)).flatMap(provider => provider.models.map(model => ({
+  return providers.filter(provider => PRICED_MODEL_API_FORMATS.includes(provider.api_format)).flatMap(provider => provider.models.map(model => ({
     provider_id: provider.provider_id, provider_name: provider.display_name, updated_at: provider.updated_at,
-    protocol: prologueProtocolFor(provider.api_format), model_id: model.model_id,
+    protocol: recordedProtocol(provider.api_format), model_id: model.model_id,
     local: provider.auth_mode === "none" && onThisMachine(provider.base_url),
     ...(model.price === undefined ? {} : { price: model.price }),
   })));

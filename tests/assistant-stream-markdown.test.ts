@@ -1,7 +1,48 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { assistantTextHtml, assistantTextStream } from "@molis-ai/molis-work-app-workbench";
+import type { AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pageText } from "./fixtures/page-text.js";
+
+test("CUI-28: ordinary quotes keep emphasis when the closing quote arrives and when the answer is reopened", () => {
+  const say = pageText("zh");
+  for (const [source, expected] of [
+    ["「核对封条后，**10 点前**向仓库报数。」", "「核对封条后，<strong>10 点前</strong>向仓库报数。」"],
+    ["“**午前中**に確認”", "“<strong>午前中</strong>に確認”"],
+    ['"by **ten**"', "&quot;by <strong>ten</strong>&quot;"],
+  ] as const) {
+    const draw = assistantTextStream([], say);
+    let html = "";
+    for (const char of source) {
+      const part = draw(char);
+      html = html.slice(0, part.from) + part.html;
+    }
+    assert.ok(html.includes(expected), html);
+    assert.equal(assistantTextHtml(source, [], say), html);
+  }
+});
+
+test("CUI-27/28: quoted code and object names stay literal and formatting cannot give quoted examples an action", () => {
+  const say = pageText("zh"), title = "**Q4**";
+  const page: AssistantWorkObject = { title, subject: { kind: "page", id: "a" }, relation: "material", state: "current",
+    recorded_revision: null, current_revision: null, recorded_at: "" };
+  const open = { surface: builtinPluginUuid("pages"), id: "a" };
+  const sample = "「`**item**` [example](https://example.org) **<img>**」";
+  const html = assistantTextHtml(sample, [], say);
+  assert.ok(html.includes("<code>**item**</code>"));
+  assert.ok(html.includes("<strong>&lt;img&gt;</strong>"));
+  assert.ok(!html.includes("href="));
+  const name = "「" + title + "」";
+  const first = { ...page, open };
+  const second = { ...page, subject: { kind: "page", id: "b" }, open: { ...open, id: "b" } };
+  const one = assistantTextHtml(name, [first], say);
+  assert.ok(one.includes('data-assistant-object="0"') && one.includes(">" + title + "</button>"));
+  for (const objects of [[first, second], [{ ...page, state: "unavailable" as const }]]) {
+    const held = assistantTextHtml(name, objects, say);
+    assert.ok(held.includes(name) && !held.includes("<button"));
+  }
+});
 
 test("CUI-01 CUI-03: every streamed Markdown prefix equals a fresh render including ambiguous list, table, quote and fence tails", () => {
   const say = pageText("zh");

@@ -93,13 +93,15 @@ export async function conversation(t: TestContext, who: Who, script: Step[], { p
   };
   /** A goal of the project, the one Coding's session works for. */
   const goal = async (goal_id: string, outcome: string) => {
-    const events = <T>(use: (goalEvents: ReturnType<typeof goalApplicationOf>["goalEvents"]) => T) =>
-      f.host.withProject(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: project }), async runtime => use(goalApplicationOf(runtime).goalEvents));
+    const goals = <T>(use: (goals: ReturnType<typeof goalApplicationOf>) => T) =>
+      f.host.withProject(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: project }), async runtime => use(goalApplicationOf(runtime)));
+    const events = <T>(use: (goalEvents: ReturnType<typeof goalApplicationOf>["goalEvents"]) => T) => goals(all => use(all.goalEvents));
     await events(all => all.createIntent({ project_id: project, goal_id, title: goal_id, outcome, why: "It is due", business_logic: "Ask first", actor_id: "web-user", idempotency_key: goal_id }));
     const plugin = `/api/plugins/${builtinPluginUuid("coding")}`, { body: { digest } } = await f.call<{ digest: string }>(project, `${plugin}/goals/${goal_id}`);
     const linked = await f.call(project, `${coding}/${await open()}/goal`, { goal_id, expected_digest: digest }, "en", "PUT");
     assert.equal(linked.status, 200, JSON.stringify(linked.body));
-    return { change: (now: string) => events(all => { const state = all.readState(project, goal_id);
+    return { archive: (archived: boolean) => goals(all => all.goals.lifecycle.setArchived(project, { goal_id, archived, reason: "Not now" }, { actor_id: "web-user", idempotency_key: `${goal_id}:${archived}` })),
+      change: (now: string) => events(all => { const state = all.readState(project, goal_id);
       all.setAgreement({ project_id: project, goal_id, actor_id: "web-user", actor_kind: "user", idempotency_key: now, expected_config_version: state.config.version, expected_agreement_version: state.agreement.version, outcome: now }); }) };
   };
   return { f, project, coding, requests, parts, summaries, script, shelved, skill, goal, ends, settled, open, quiet,

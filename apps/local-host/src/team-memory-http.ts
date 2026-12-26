@@ -3,15 +3,14 @@ import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/pl
 import { containsSensitiveTeamKey, isSensitiveTeamKey } from "@molis-ai/molis-work-contracts/platform/sensitive-keys";
 import { TEAM_ID_HEADER } from "@molis-ai/molis-work-contracts/platform/storage";
 import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
-import { readStorageSpace, withHomeDatabase } from "@molis-ai/molis-work-storage";
+import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import { cloudServiceEndpoint } from "./cloud-im-client.js";
 import type { PersonalAccountLease } from "./personal-auth.js";
-import { TEAM_PUBLICATION_TABLES } from "./team-page-drafts.js";
+import { listPendingPublications, preparePendingPublication, settlePendingPublication } from "./team-page-drafts.js";
 import { accountSpace, requestTeamJson } from "./team-spaces.js";
 import { readLocalWebBody, requestAbortSignal, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 
 export function publications(home: string, lease: PersonalAccountLease, teamId: string) {
-  const scope = [teamId, lease.userId];
   const check = () => {
     lease.assertCurrent();
     if (readStorageSpace(home)?.spaceId !== accountSpace(lease, teamId).spaceId) throw new Error("SPACE_OWNERSHIP_MISMATCH");
@@ -19,29 +18,16 @@ export function publications(home: string, lease: PersonalAccountLease, teamId: 
   return {
     pending() {
       check();
-      return withHomeDatabase(home, TEAM_PUBLICATION_TABLES, ({ reader }) =>
-        reader.prepare("SELECT client AS clientId,text FROM team_publications_pending WHERE team=? AND publisher=? ORDER BY rowid").all(...scope));
+      return listPendingPublications(home, teamId, lease.userId);
     },
     /** A retry is lookup-only. It cannot replace the confirmed text or create another intent. */
     prepare(clientId: string, text?: string) {
       check();
-      return withHomeDatabase(home, TEAM_PUBLICATION_TABLES, ({ writer }) => {
-        if (text !== undefined) {
-          writer.prepare(`INSERT INTO team_publications_pending VALUES(?,?,?,?)
-          ON CONFLICT(team,publisher,client) DO NOTHING`).run(...scope, clientId, text);
-        }
-        const saved = writer.prepare("SELECT text FROM team_publications_pending WHERE team=? AND publisher=? AND client=?")
-          .get(...scope, clientId)?.text;
-        if (typeof saved !== "string" || (text !== undefined && text !== saved)) return null;
-        return { teamId, clientId, confirmed: true, text: saved };
-      });
+      return preparePendingPublication(home, teamId, lease.userId, clientId, text);
     },
     settle(clientId: string, text: string) {
       check();
-      withHomeDatabase(home, TEAM_PUBLICATION_TABLES, ({ writer }) => {
-        writer.prepare("DELETE FROM team_publications_pending WHERE team=? AND publisher=? AND client=? AND text=?")
-          .run(...scope, clientId, text);
-      });
+      settlePendingPublication(home, teamId, lease.userId, clientId, text);
     },
   };
 }

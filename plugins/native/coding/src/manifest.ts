@@ -55,6 +55,7 @@ const ROLE_WORD = {
 const settingsRoles = codingAgentManifest.roles.map(role => {
   const name = ROLE_WORD[role.role_id as CodingRoleId];
   const hint = role.role_id === "writers" ? "coding.settings.role.writers"
+    : role.role_id === "reviewer" ? "coding.settings.role.reviewer"
     : role.execution === "operate" ? "coding.settings.execution.command"
     : role.execution === "text-edit" ? "coding.settings.execution.text-edit" : "coding.settings.execution.read-only";
   return { name: { key: name }, hint: { key: hint } };
@@ -251,11 +252,11 @@ export const codingManifest: PluginManifest = {
     { channel_id: "round-done", name: "这一轮办完了", name_text: { key: "coding.notice.round-done" }, description: "交给 Coding 的一轮办完了，或没办成停下了", description_text: { key: "coding.notice.round-done-about" }, recommended: "gentle" },
   ] },
   // What runs on after the call that set it off, each stopping with the activation. PG-038: an accepted round is followed until it
-  // settles (start-round.ts). `continue` is the platform's to run: a session whose wait is over starts its next round (waits.ts). The session state and goal
+  // settles (start-round.ts). `continue` is the platform's to run: a round the person queued begins (waits.ts). The session state and goal
   // titles are read and saved apart from the page's read-only queries (observation-job.ts).
   background: { jobs: [
     { job_id: "follow", reason: "跟住已经开始的这一轮，直到它结束，把会话记下的状态改对", permissions: [] },
-    { job_id: CONTINUE_JOB, reason: "会话等的事有了结果，接着开这个会话的下一轮", permissions: ["artifact:read", "storage:private"] },
+    { job_id: CONTINUE_JOB, reason: "你排在别的会话后面的那一轮，轮到时把它开起来", permissions: ["artifact:read", "storage:private"] },
     { job_id: "observe", reason: "独立读取并保存会话状态，页面查询保持只读", permissions: ["artifact:read", "storage:private"] },
     { job_id: "observe-goals", reason: "可选：在已授予 goals:read 时同步保存关联目标标题，供目录立即可读", permissions: ["storage:private", "goals:read"] },
     { job_id: CODING_TELL_JOB, reason: "停下来问你、一轮办完或没办成时告诉你", permissions: ["notifications:write"] },

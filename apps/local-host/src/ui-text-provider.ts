@@ -5,6 +5,7 @@ import type { OwnedTextRef, TextArg, UiProjectedLocalePack, UiResourceRow, UiTex
 import { ActionError, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isReviewDocumentReadable } from "@molis-ai/molis-work-plugin-sdk";
 import type { AgentReviewRequest, AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { MODEL_FAILURE_TEXT_KEYS, modelFailureRecovery, type ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/services/models";
 import { BASELINE_REGISTRY } from "@molis-ai/molis-work-design-system";
 import { pluginLocaleReader, pluginManifestDigest, readPluginRuntimeRecords, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
@@ -14,7 +15,7 @@ import { installedDeclaration } from "./plugin-package-store.js";
 import type { PluginDeclaration } from "./effective-plugin-manifests.js";
 import { createTextReader, installUiText, localeMessageArguments, type ManifestTextResolver, platformTextOwner, pluginTextOwner, projectedLocalePack, say, SHARED_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installCatalogTextScope, WORKBENCH_LANGUAGES, workbenchPlatformText, type MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
-import { providePlatformText, hostLog, activeLocale, runWithRegisteredText, textScope } from "@molis-ai/molis-work-host-base";
+import { providePlatformText, hostLog, activeLocale, readErrorWord, runWithRegisteredText, textScope } from "@molis-ai/molis-work-host-base";
 import { pluginNameWords, pluginTextForOwner, pluginTextOwnerOfPrefix, pluginTextReader, registerPlatformText, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import type { ShelfPart } from "./shelf-part.js";
 import { webLanguage, DEFAULT_WEB_LOCALE } from "./web-locale.js";
@@ -23,8 +24,23 @@ import { HOST_SURFACE_REGISTRATIONS } from "./platform-sync-catalog.js";
 
 export { workbenchPlatformText };
 
+const modelFailureReason = (reason: string): ModelProviderCheckReason | undefined =>
+  Object.hasOwn(MODEL_FAILURE_TEXT_KEYS, reason) ? reason as ModelProviderCheckReason : undefined;
+
 // What sits below the Host's services (error wording, the request's language) reads the Workbench's words and languages through this.
-providePlatformText({ languages: WORKBENCH_LANGUAGES, words: workbenchPlatformText, hostTextInstalled: hasHostUiText });
+providePlatformText({
+  languages: WORKBENCH_LANGUAGES,
+  words: workbenchPlatformText,
+  hostTextInstalled: hasHostUiText,
+  modelFailureText: (reason, localeOverride) => {
+    const known = modelFailureReason(reason);
+    return known ? readErrorWord(MODEL_FAILURE_TEXT_KEYS[known], localeOverride) : undefined;
+  },
+  modelFailureRecovery: reason => {
+    const known = modelFailureReason(reason);
+    return known ? modelFailureRecovery(known) : undefined;
+  },
+});
 export type AgentDisplayModel = NonNullable<MolisWorkSettingsView["agent_display_model"]>;
 
 // The text context of this process (specs/font-and-skin-system/a-section-contract.md §5.2, §8.3): what `t`, `say` and `format` find on the global. The

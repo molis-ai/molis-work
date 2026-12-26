@@ -342,6 +342,7 @@
     "goals.event-document-client.retry-reading": "Retry reading",
     "goals.event-document-client.review-against-current-version-then-submit": "Review against the current version, then submit",
     "goals.event-document-client.saved-but-page-has-not-read-back-yet": "Saved, but this page hasn’t read it back yet.",
+    "goals.form-drafts.not-kept": "What you were writing could not be kept. Stay on this page for now",
     "goals.event-document-client.saved-reading-current-facts-back": "Saved. Reading current facts back.",
     "goals.event-document-client.saved-retry-reading-will-not-write-another-record": "Saved. Retry reading; it won’t write another record.",
     "goals.event-document-client.saved-top-now-shows-current-authoritative-state": "Saved. The header now shows the current state.",

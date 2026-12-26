@@ -604,6 +604,68 @@ test("two candidates about the same existing todo become one: the one that says 
   assert.equal(batch.candidates.length, 2);
 });
 
+test("relative dates use the quoted message, and identical quotes on different days need confirmation", async t => {
+  t.after(inChinese());
+  const excerpt = "明天交报价", second = "[2026-09-29 09:40] 小李：明天交报价。";
+  const f = fixture(t, () => JSON.stringify({ reference_only: [], candidates: [{ ref: "price", kind: "commitment", title: "交报价",
+    owner: { who: "小李", stated: true }, due: { phrase: "明天", when: { kind: "days", offset: 1 }, date: "2026-10-01" },
+    evidence: [{ material: 1, excerpt }] }] }));
+  const extract = async (text: string) => (await f.me.invoke(organize.extract, { materials: [{ title: "群聊", text, received_at: null }] })).batch.candidates[0]!;
+  for (const text of [
+    second,
+    "[2026-09-27 11:20] 小王：明天发周报。\n" + second,
+    second + "\n[2026-09-30 11:20] 小王：明天发周报。",
+    "[2026-09-29 09:40] 小李：按 2026-09-18 的单价，明天交报价。",
+  ]) {
+    const row = await extract(text);
+    assert.deepEqual([row.evidence[0]!.excerpt, row.due_date, row.uncertain], [excerpt, "2026-09-30", []]);
+  }
+  const repeated = await extract("[2026-09-27 09:40] 小李：明天交报价。\n" + second);
+  assert.deepEqual([repeated.evidence[0]!.excerpt, repeated.due_date, repeated.due_time], [excerpt, null, null]);
+  assert.ok(repeated.uncertain.length > 0);
+});
+
+test("only dated quotes about the deadline conflict across materials, and a wait still starts on its earliest request", async t => {
+  t.after(inChinese());
+  const excerpt = "明天交报价";
+  let other = "先核对含税价";
+  const f = fixture(t, () => JSON.stringify({ reference_only: [], candidates: [{ ref: "price", kind: "waiting", title: "等报价",
+    owner: { who: "小李", stated: true }, due: { phrase: "明天", when: { kind: "days", offset: 1 } },
+    evidence: [{ material: 1, excerpt }, { material: 2, excerpt: other }] }] }));
+  const read = async (text: string) => (await f.me.invoke(organize.extract, { materials: [
+    { title: "群聊", text: "[2026-09-29 09:40] 小李：明天交报价。" }, { title: "邮件", text },
+  ] })).batch.candidates[0]!;
+  const only = await read("[2026-09-27 11:20] 小王：明天发周报。先核对含税价。");
+  assert.deepEqual([only.due_phrase, only.due_date, only.uncertain], ["明天", "2026-09-30", []]);
+  other = excerpt;
+  const both = await read("[2026-09-27 11:20] 小李：明天交报价。\n[2026-09-28 10:00] 小李：明天交报价。");
+  assert.deepEqual([both.due_phrase, both.due_date, both.waiting?.since], ["明天", null, "2026-09-27"]);
+  assert.ok(both.uncertain.length > 0);
+});
+
+test("a wait starts on the quoted message's day, including when the quote starts with its timestamp", async t => {
+  t.after(inChinese());
+  const message = "[2026-09-27 09:40] 小李：明天交报价。";
+  const plain = "2026-09-27 09:40 小李：明天交报价。";
+  const withDeadline = "[2026-09-27 09:40] 小李：2026-09-28 交报价。";
+  for (const [text, excerpt] of [
+    [message, message],
+    [plain, plain],
+    ["[2026-09-22 10:15] 小王：会议结束。\n" + message, message],
+    [withDeadline, withDeadline],
+    [withDeadline, "2026-09-28 交报价。"],
+    [withDeadline, "交报价。"],
+  ] as const) {
+    const f = fixture(t, () => JSON.stringify({ reference_only: [], candidates: [{ ref: "price", kind: "waiting", title: "等报价",
+      owner: { who: "小李", stated: true }, evidence: [{ material: 1, excerpt }] }] }));
+    const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "群聊", text, received_at: null }] });
+    const candidate = batch.candidates[0]!;
+    const applied = await f.me.invoke(organize.apply, { id: batch.batch_id, decisions: [{ candidate_id: candidate.candidate_id, action: "add" }] });
+    const { item } = await f.me.invoke(todoActions.get, { id: applied.results[0]!.item_id! });
+    assert.deepEqual([candidate.waiting?.since, item.waiting?.since], ["2026-09-27", "2026-09-27"], text);
+  }
+});
+
 test("the time a phrase was written comes from the material itself: the chat line's stamp, the mail header, the date at the top", async () => {
   const { phraseWrittenAt } = await import("@molis-ai/molis-work-plugin-todo");
   const received_at = "2026-10-05T10:00:00+08:00";

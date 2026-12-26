@@ -3,7 +3,7 @@ import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
-import { ACTION_ERROR_TEXT_KEYS, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, requireSynchronous, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, subjectKeyOf, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { BROWSER_MESSAGE_MAX_BYTES, BROWSER_SOCKET_PATH, type BrowserClientMessage, type BrowserServerMessage } from "@molis-ai/molis-work-contracts/services/browser";
 import type { HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
@@ -11,9 +11,12 @@ import { bindWebSocketAuthority, hostLog, localizeActionErrorResponse, localizeW
 import { actionErrorKind, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { browserErrors, isBrowserError, type BrowserHost, type BrowserListener, type BrowserPage } from "@molis-ai/molis-work-service-browser";
 import type { RawData, WebSocket } from "ws";
+import { webEffectControl } from "../authorization-settings-control.js";
 import { readNativePluginJsonBody, writeNativePluginJsonResponse } from "../native-plugin-http.js";
 import { servePageSocket } from "../page-socket.js";
 import { homePermissionServiceFor } from "../permission-host.js";
+import type { HostActionClients, HostProjects } from "../project-host-ports.js";
+import { responseAbortSignal, webEntryDoor, webEntryProvider } from "../web-entry-actions.js";
 import { sendLocalWebRefusal, writeLocalJson } from "../web-http.js";
 import { resolveWebLocale } from "../web-locale.js";
 import type { WebCoreAttachments } from "../web-routing.js";
@@ -125,13 +128,121 @@ export class BrowserSiteDecisions {
 
 // --- Browser HTTP endpoints ---
 
-interface BrowserHttpPorts {
+interface BrowserSettingsEntry {
   readonly browsers: () => BrowserHost;
-  readonly projectExists: (projectId: string) => boolean | Promise<boolean>;
   /** The person's standing decisions about sites, and how a running runtime hears a change. */
   readonly sites?: BrowserSiteDecisions;
   readonly decideSite?: (decision: { scope: string; decision: "allow" | "block" | "forget" }) => void;
 }
+
+export interface BrowserHttpPorts extends BrowserSettingsEntry {
+  readonly projectExists: (projectId: string) => boolean | Promise<boolean>;
+  readonly host?: Pick<HostActionClients, "actionClient" | "homeActionClient"> & Pick<HostProjects, "lifecycle">;
+  readonly assertAccountCurrent?: () => void;
+}
+
+const browserDoor = webEntryDoor<BrowserSettingsEntry>("browser");
+const browserWrite = { scope: "home", effect: "local_write" } as const;
+
+function readBrowserSettings(entry: BrowserSettingsEntry, section: "search_engine" | "ai" | "sites" | "all") {
+  if (section === "search_engine") {
+    const search = entry.browsers().search;
+    return { selected: search.selected()?.id ?? null, engines: search.choices };
+  }
+  if (section === "ai") {
+    if (!entry.sites) throw new ActionError("actions.unavailable", "Browser AI settings unavailable", { text_key: "common.error.unavailable" });
+    return { enabled: entry.sites.enabled };
+  }
+  if (section === "sites") {
+    if (!entry.sites) throw new ActionError("actions.unavailable", "Browser site decisions unavailable", { text_key: "common.error.unavailable" });
+    return { sites: entry.sites.list() };
+  }
+  const search = entry.browsers().search;
+  return {
+    selected: search.selected()?.id ?? null,
+    engines: search.choices,
+    ...(entry.sites ? { enabled: entry.sites.enabled, sites: entry.sites.list() } : {}),
+  };
+}
+
+function selectBrowserSearchEngine(entry: BrowserSettingsEntry, engine: unknown) {
+  const search = entry.browsers().search;
+  search.select(engine);
+  return { selected: search.selected()?.id ?? null, engines: search.choices };
+}
+
+function setBrowserAiEnabled(entry: BrowserSettingsEntry, enabled: boolean) {
+  if (!entry.sites) throw new ActionError("actions.unavailable", "Browser AI settings unavailable", { text_key: "common.error.unavailable" });
+  entry.sites.setEnabled(enabled);
+  return { enabled: entry.sites.enabled };
+}
+
+function decideBrowserSite(entry: BrowserSettingsEntry, scope: string, decision: "allow" | "block" | "forget") {
+  if (!entry.sites) throw new ActionError("actions.unavailable", "Browser site decisions unavailable", { text_key: "common.error.unavailable" });
+  if (!SITE_ORIGIN_PATTERN.test(scope)) throw new ActionError("actions.input_invalid", "Expected an HTTP or HTTPS origin", { text_key: "workbench.browser.error.site-address" });
+  const sites = entry.sites.set(scope, decision);
+  entry.decideSite?.({ scope, decision });
+  return { sites };
+}
+
+export const browserActions = {
+  read: browserDoor.define({
+    capability_id: "browser.settings.read",
+    scope: "home",
+    effect: "read",
+    title: "Read browser settings",
+    description: "Read the person's side-panel browser search engine, AI browser switch, and per-site decisions.",
+    input_schema: { type: "object", properties: { section: { enum: ["search_engine", "ai", "sites", "all"] } } },
+  }, (entry, input, caller) => {
+    requireSynchronous(caller.assert_authority_current?.());
+    caller.signal?.throwIfAborted();
+    return readBrowserSettings(entry, input.section ?? "all");
+  }),
+  searchEngine: browserDoor.define({
+    capability_id: "browser.search_engine.set",
+    ...browserWrite,
+    title: "Set browser search engine",
+    description: "Select the default address-bar search engine for the side-panel browser.",
+    input_schema: { type: "object", properties: { engine: { type: "string", minLength: 1 } }, required: ["engine"] },
+  }, async (entry, input, caller) => {
+    await caller.beforeEffect();
+    requireSynchronous(caller.assert_authority_current?.());
+    caller.signal?.throwIfAborted();
+    return selectBrowserSearchEngine(entry, input.engine);
+  }),
+  ai: browserDoor.define({
+    capability_id: "browser.ai.set",
+    ...browserWrite,
+    title: "Set browser AI access",
+    description: "Enable or disable AI access to the side-panel browser.",
+    input_schema: { type: "object", properties: { enabled: { type: "boolean" } }, required: ["enabled"] },
+  }, async (entry, input, caller) => {
+    await caller.beforeEffect();
+    requireSynchronous(caller.assert_authority_current?.());
+    caller.signal?.throwIfAborted();
+    return setBrowserAiEnabled(entry, input.enabled);
+  }),
+  decideSite: browserDoor.define({
+    capability_id: "browser.sites.decide",
+    ...browserWrite,
+    title: "Decide browser site permission",
+    description: "Allow, block, or forget AI access for one HTTP or HTTPS origin in the side-panel browser.",
+    input_schema: {
+      type: "object",
+      properties: { scope: { type: "string", minLength: 1 }, decision: { enum: ["allow", "block", "forget"] } },
+      required: ["scope", "decision"],
+    },
+  }, async (entry, input, caller) => {
+    if (!SITE_ORIGIN_PATTERN.test(input.scope)) throw new ActionError("actions.input_invalid", "Expected an HTTP or HTTPS origin", { text_key: "workbench.browser.error.site-address" });
+    await caller.beforeEffect();
+    requireSynchronous(caller.assert_authority_current?.());
+    caller.signal?.throwIfAborted();
+    return decideBrowserSite(entry, input.scope, input.decision);
+  }),
+};
+
+export const browserSettingsProvider = (): ActionProviderRegistration =>
+  webEntryProvider("system.browser", "浏览器", Object.values(browserActions), { owner: "workbench", key: "workbench.provider.browser" });
 
 const MAX_UPLOAD_BYTES = 64 * 1024 * 1024;
 /** The longest file name a file system holds (NAME_MAX), in UTF-8 bytes. */
@@ -143,51 +254,104 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
     const failed = localizeActionErrorResponse(error);
     writeLocalJson(response, failed.status, failed.body);
   };
-  if (url.pathname === "/api/browser/search-engine") {
-    const search = ports.browsers().search;
-    if (request.method === "POST") {
-      try {
-        const body = await readNativePluginJsonBody(request);
-        search.select(body.engine);
-      } catch (error) {
-        if (!isBrowserError(error) && !(error instanceof ActionError)) throw error;
-        fail(error);
+  const isSettingsRoute = url.pathname === "/api/browser/search-engine"
+    || (url.pathname === "/api/browser/ai" && Boolean(ports.sites))
+    || (url.pathname === "/api/browser/sites" && Boolean(ports.sites));
+  if (isSettingsRoute) {
+    const control = webEffectControl(request, response, ports.host, ports.assertAccountCurrent);
+    const entry: BrowserSettingsEntry = { browsers: ports.browsers, ...(ports.sites ? { sites: ports.sites } : {}), ...(ports.decideSite ? { decideSite: ports.decideSite } : {}) };
+    const call = ports.host ? { host: ports.host, request, entry, signal: responseAbortSignal(response), assertCurrent: control.assertCurrent } : undefined;
+    const assertWorkbench = () => {
+      control.assertCurrent();
+      if (request.headers["x-molis-plugin-page"] !== undefined || request.headers["x-molis-context-page"] !== undefined) {
+        throw new ActionError("actions.forbidden", "Browser settings belong to the person's own page", { text_key: "common.error.forbidden" });
+      }
+    };
+    try {
+      if (url.pathname === "/api/browser/search-engine") {
+        if (request.method === "POST") {
+          assertWorkbench();
+          const body = await readNativePluginJsonBody(request);
+          assertWorkbench();
+          if (typeof body.engine !== "string" || !body.engine) {
+            throw browserErrors.load_failed("Unknown browser search engine", { key: "common.error.invalid" });
+          }
+          const result = call
+            ? await browserDoor.invoke(call, browserActions.searchEngine.definition, { engine: body.engine })
+            : selectBrowserSearchEngine(entry, body.engine);
+          assertWorkbench();
+          writeNativePluginJsonResponse(response, { status: 200, body: result });
+          return true;
+        }
+        if (request.method !== "GET") {
+          writeNativePluginJsonResponse(response, { status: 405, body: { error: "Method not allowed" } });
+          return true;
+        }
+        assertWorkbench();
+        const result = call
+          ? await browserDoor.invoke(call, browserActions.read.definition, { section: "search_engine" })
+          : readBrowserSettings(entry, "search_engine");
+        assertWorkbench();
+        writeNativePluginJsonResponse(response, { status: 200, body: result });
         return true;
       }
-    } else if (request.method !== "GET") {
-      writeNativePluginJsonResponse(response, { status: 405, body: { error: "Method not allowed" } });
+      if (url.pathname === "/api/browser/ai" && ports.sites) {
+        // Whether AI may use the side panel browser at all; the next round reads this when it starts, one under way before each look and act.
+        if (request.method === "GET") {
+          assertWorkbench();
+          const result = call
+            ? await browserDoor.invoke(call, browserActions.read.definition, { section: "ai" })
+            : readBrowserSettings(entry, "ai");
+          assertWorkbench();
+          writeNativePluginJsonResponse(response, { status: 200, body: result });
+          return true;
+        }
+        if (request.method === "POST") {
+          assertWorkbench();
+          const body = await readNativePluginJsonBody(request, 1_000);
+          assertWorkbench();
+          if (typeof body.enabled !== "boolean") throw new ActionError("actions.input_invalid", "Expected a boolean browser setting", { text_key: "common.error.invalid" });
+          const result = call
+            ? await browserDoor.invoke(call, browserActions.ai.definition, { enabled: body.enabled })
+            : setBrowserAiEnabled(entry, body.enabled);
+          assertWorkbench();
+          writeNativePluginJsonResponse(response, { status: 200, body: result });
+          return true;
+        }
+        return false;
+      }
+      if (url.pathname === "/api/browser/sites" && ports.sites) {
+        // Sites AI may use without asking, or never; read and changed only by the local person.
+        if (request.method === "GET") {
+          assertWorkbench();
+          const result = call
+            ? await browserDoor.invoke(call, browserActions.read.definition, { section: "sites" })
+            : readBrowserSettings(entry, "sites");
+          assertWorkbench();
+          writeNativePluginJsonResponse(response, { status: 200, body: result });
+          return true;
+        }
+        if (request.method === "POST") {
+          assertWorkbench();
+          const body = await readNativePluginJsonBody(request, 10_000);
+          assertWorkbench();
+          const decision = body.decision === "allow" || body.decision === "block" || body.decision === "forget" ? body.decision : null;
+          if (!decision || typeof body.scope !== "string") throw new ActionError("actions.input_invalid", "Invalid browser site decision or scope", { text_key: "common.error.invalid" });
+          if (!SITE_ORIGIN_PATTERN.test(body.scope)) throw new ActionError("actions.input_invalid", "Expected an HTTP or HTTPS origin", { text_key: "workbench.browser.error.site-address" });
+          const result = call
+            ? await browserDoor.invoke(call, browserActions.decideSite.definition, { scope: body.scope, decision })
+            : decideBrowserSite(entry, body.scope, decision);
+          assertWorkbench();
+          writeNativePluginJsonResponse(response, { status: 200, body: result });
+          return true;
+        }
+        return false;
+      }
+    } catch (error) {
+      fail(error);
       return true;
-    }
-    writeNativePluginJsonResponse(response, { status: 200, body: { selected: search.selected()?.id ?? null, engines: search.choices } });
-    return true;
-  }
-  if (url.pathname === "/api/browser/ai" && ports.sites) {
-    // Whether AI may use the side panel browser at all; the next round reads this when it starts, one under way before each look and act.
-    if (request.method === "GET") { writeNativePluginJsonResponse(response, { status: 200, body: { enabled: ports.sites.enabled } }); return true; }
-    if (request.method === "POST") {
-      try {
-        const body = await readNativePluginJsonBody(request, 1_000);
-        if (typeof body.enabled !== "boolean") throw new ActionError("actions.input_invalid", "Expected a boolean browser setting", { text_key: "common.error.invalid" });
-        ports.sites.setEnabled(body.enabled);
-        writeNativePluginJsonResponse(response, { status: 200, body: { enabled: ports.sites.enabled } });
-      } catch (error) { fail(error); }
-      return true;
-    }
-  }
-  if (url.pathname === "/api/browser/sites" && ports.sites) {
-    // Sites AI may use without asking, or never; read and changed only by the local person.
-    if (request.method === "GET") { writeNativePluginJsonResponse(response, { status: 200, body: { sites: ports.sites.list() } }); return true; }
-    if (request.method === "POST") {
-      try {
-        const body = await readNativePluginJsonBody(request, 10_000);
-        const decision = body.decision === "allow" || body.decision === "block" || body.decision === "forget" ? body.decision : null;
-        if (!decision || typeof body.scope !== "string") throw new ActionError("actions.input_invalid", "Invalid browser site decision or scope", { text_key: "common.error.invalid" });
-        if (!SITE_ORIGIN_PATTERN.test(body.scope)) throw new ActionError("actions.input_invalid", "Expected an HTTP or HTTPS origin", { text_key: "workbench.browser.error.site-address" });
-        const sites = ports.sites.set(body.scope, decision);
-        ports.decideSite?.({ scope: body.scope, decision });
-        writeNativePluginJsonResponse(response, { status: 200, body: { sites } });
-      } catch (error) { fail(error); }
-      return true;
+    } finally {
+      control.dispose();
     }
   }
   const match = PROJECT_BROWSER_ROUTE.exec(url.pathname);

@@ -2645,3 +2645,66 @@ test("63-2a: round comparison flags judge difference when judge.model changes, a
   const omittedVsExplicit = await user.invoke(evaluationActions.roundsGet, { round_id: r4.round.round_id, against: r2.round.round_id }) as EvaluationRoundDetail;
   assert.deepEqual(omittedVsExplicit.against?.differences, ["judge"]);
 });
+
+test("an experiment compares costs for matching trials and counts each run only once", async t => {
+  const fx = createEvaluationFixture(t);
+  const agent = fx.layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: "assistant", project_id: "p1" });
+  const questions = ["validation", "holdout_ood"] as const;
+  for (const purpose of questions) {
+    const work = { run_id: purpose };
+    await fx.user.invoke(evaluationActions.samplesPut, workEvaluationSample(purpose, work, { purpose }));
+    agent.record({ fact: "agent.model_request", outcome: "succeeded", stage: "response-observed", work,
+      detail: { model_call_id: purpose }, occurred_at: "2026-11-15T09:00:00.000Z" });
+    agent.record({ fact: "agent.usage", outcome: "succeeded", stage: "model", work,
+      detail: { model_call_id: purpose, input_tokens: 20, output_tokens: 3, prompt_includes_cache: false },
+      occurred_at: purpose === "validation" ? "2026-11-15T09:00:00.030Z" : "2026-11-15T09:00:00.060Z" });
+  }
+  fx.layer.flush();
+  const trial = async () => {
+    const ids: string[] = [];
+    for (const sample_id of questions) {
+      const run = await fx.user.invoke(evaluationActions.runsExecute, { sample_id });
+      assert.equal(run.effective_verdict, "passed");
+      ids.push(run.run_id);
+    }
+    return ids;
+  };
+  const record = (baseline_run_ids: string[], candidate_run_ids: string[]) => fx.user.invoke(evaluationActions.experimentsRecord, {
+    title: "同题复测", hypothesis: "每次用量不变", changes: [{ kind: "model", id: "same" }], baseline_run_ids, candidate_run_ids,
+  });
+  // With cache counted separately, an output receipt alone does not tell us the prompt cost.
+  const incomplete = await trial();
+  for (const purpose of questions) {
+    agent.record({ fact: "agent.usage", outcome: "succeeded", stage: "model", work: { run_id: purpose },
+      detail: { model_call_id: purpose, cache_read_tokens: 0, cache_write_tokens: 0 }, occurred_at: "2026-11-15T09:00:00.020Z" });
+  }
+  fx.layer.flush();
+  const one = await trial(), again = await trial(), three = [...await trial(), ...await trial(), ...await trial()];
+  const control = await record(one, again);
+  assert.deepEqual(control.gate, { admitted: false, reasons: ["nothing_better"] });
+  const partial = await record(one, incomplete);
+  assert.deepEqual(partial.gate, control.gate);
+  assert.equal(partial.layers[0]!.candidate.usage.requests_without_usage, 1);
+  assert.deepEqual((await record(incomplete, one)).gate, control.gate);
+  const repeated = await record([...one, ...one], [...again, ...again, ...again]);
+  assert.deepEqual(repeated.baseline_run_ids, one);
+  assert.deepEqual(repeated.candidate_run_ids, again);
+  assert.deepEqual(repeated.layers, control.layers);
+  const fewer = await record(three, one);
+  assert.deepEqual(fewer.gate, control.gate);
+  assert.deepEqual((await record(one, three)).gate, control.gate);
+  assert.equal(fewer.layers[0]!.baseline.usage.elapsed_ms, 90);
+  assert.equal(fewer.layers[0]!.candidate.usage.elapsed_ms, 30);
+  assert.equal(fewer.layers[0]!.baseline.usage.input_tokens, 60);
+  // Both sides did three trials, but one repeated the slower question.
+  assert.deepEqual((await record([...one, again[1]!], [...one, again[0]!])).gate, control.gate);
+  agent.record({ fact: "agent.model_request", outcome: "succeeded", stage: "response-observed", work: { run_id: "validation" },
+    detail: { model_call_id: "extra" }, occurred_at: "2026-11-15T09:00:00.120Z" });
+  fx.layer.flush();
+  const slower = await trial();
+  assert.deepEqual((await record(slower, one)).gate, { admitted: true, reasons: [] });
+  assert.deepEqual((await record(one, slower)).gate, { admitted: false, reasons: ["nothing_better", "cost_worse"] });
+  const keep = { experiment_id: fewer.experiment_id, decision: "kept" } as const;
+  await assert.rejects(fx.user.invoke(evaluationActions.experimentsDecide, keep), { code: "evaluation.experiment_note_required" });
+  assert.equal((await fx.user.invoke(evaluationActions.experimentsDecide, { ...keep, note: "另有实测依据" })).decision, "kept");
+});

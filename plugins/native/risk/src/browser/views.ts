@@ -92,8 +92,12 @@ export interface RiskPage {
   searchSeq: number;
   /** The markup last drawn. */
   drawn: string;
-  /** Draws the page; a background `refresh` that brings nothing new leaves it as it is. */
+  /** Runs what draws the page, or needs what was just drawn, once no press is on it: a row drawn again under a press takes the click with it. */
+  settled(draw: () => void): void;
+  /** Draws the page once it is settled; a background `refresh` that brings nothing new leaves it as it is. */
   render(refresh?: boolean): void;
+  /** Draws the review of the open risk alone, the same way. */
+  renderReview(refresh?: boolean): void;
   /** A risk action, refused or failed in the person's words. */
   call<O>(capability: string, input: unknown): Promise<O>;
   toast(message: string, failed?: boolean, undo?: () => void): void;

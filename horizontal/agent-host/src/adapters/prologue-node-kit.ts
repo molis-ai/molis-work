@@ -115,8 +115,6 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
   subscribeMcpConnections?: (listener: (connectionId: string) => void) => () => void;
   /** Managed platform gateway only: retry decision/backoff owned by managed-models.ts for agent runtime model calls. */
   managedModelRetry?: import("./prologue-managed-metadata.js").ManagedModelRetryControl;
-  /** Managed platform gateway only: bounded response metadata observer (never body or credentials). */
-  observeManagedModelResponse?: import("./prologue-managed-metadata.js").ManagedResponseObserver;
 }
 
 export type NodeHost = ReturnType<typeof createNodeHost>;
@@ -483,8 +481,6 @@ export interface PrologueStartInput {
   mode: "plan" | "build";
   /** The wait this round was queued behind; it takes that wait's cell over. */
   queued_wait_id?: string;
-  /** The round takes up what an earlier one waited for (`AgentStartInput.takes_up_wait`), also where the person goes on before that is over. */
-  takes_up_wait?: true;
   /** The round whose question it brings the kept answer to. */
   answers?: string;
   background_wait_id?: string;
@@ -497,6 +493,8 @@ export interface PrologueStartInput {
   side_panel?: () => boolean;
   /** Who starts the round (`AgentFrozenRole.started_by`). */
   started_by?: "person" | "job";
+  /** The pick of a role it was started with at hand (`AgentStartExecution.saw_pick`). */
+  saw_pick?: string;
 }
 
 /** Host observation times only; the SDK ledger owns content and execution state. */
@@ -587,6 +585,7 @@ export interface PrologueRuntimePort {
       recovery?: AgentSessionView["recovery"];
       latest?: PrologueRestoredSession["runs"][number];
       planned?: AgentRunRef;
+      /** `AgentSessionStatus.goes_on_runs`. */ goes_on_runs: string[];
     } | undefined>;
     /** `AgentSessionView.unsettled_write`; answered at once while no write is unknown. */ unsettledWrite?(sessionId: string): false | Promise<boolean>;
     /** `AgentRuntimeAdapter.unsettledBelow`. */ unsettledBelow?(sessionId: string): Promise<readonly string[]>;

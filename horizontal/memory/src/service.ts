@@ -197,13 +197,10 @@ export class MemoryService {
   assertStands(reader: MemoryCaller, memoryIds: readonly string[]): void {
     const phase = this.forgettingPhase(), { access } = this.cardsFor(reader), bindable = this.bindableSpaces(reader), spaces = reader.spaces ?? [];
     const stands = (id: string): boolean => {
-      const cardAccess = access(id);
-      if (phase.isForgotten("memory", id) || cardAccess === "none") return false;
       const changes = this.ports.ledger.changesOf(id), spacesNow = changes[0]?.spaces ?? [];
       const kind = changes.find(one => one.memory_kind)?.memory_kind, only = changes.find(one => one.character_id !== undefined)?.character_id;
       const switched = changes.find(one => one.kind === "disabled" || one.kind === "enabled");
-      if (!kind && cardAccess !== "full" && (reader.plugin_id || reader.consumer === "plugin")) return false;
-      return usedIn(spacesNow, spaces) && (!kind || readableBy(reader, { kind, spaces: spacesNow, plugin_id: null }, cardAccess))
+      return !phase.isForgotten("memory", id) && usedIn(spacesNow, spaces) && readableBy(reader, { kind, spaces: spacesNow, plugin_id: null }, access(id))
         && !(switched?.kind === "disabled" && switched.by === "person") && (!only || only === reader.character?.id);
     };
     if (!spaces.every(space => bindable.includes(space)) || !memoryIds.every(stands))

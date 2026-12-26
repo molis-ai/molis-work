@@ -1,7 +1,8 @@
 import { inputSchemaFor } from "../platform/action-types-meta.js";
 import type { ActionDefinition } from "../platform/actions.js";
 import type { AgentConversationBoardView } from "./agent-host-runtime.js";
-import type { AgentHandoffWrite, AgentRunRef, AgentSessionRef } from "./agent-host.js";
+import type { AgentChosenNow, AgentHandoffWrite, AgentRunRef, AgentSessionRef } from "./agent-host.js";
+import { CHOSEN_CHARACTER_PROPERTIES } from "../modules/characters.js";
 import type { AgentGoalConditions } from "../platform/plugin-agent.js";
 import { MATERIAL_REF_SCHEMA, type MaterialRef } from "../platform/project-materials.js";
 
@@ -210,6 +211,12 @@ export const agentConversationActions = {
     action: { title: "Set the step pause", description: "Choose whether one of the caller's own conversations asks the person before it takes up the next task after finishing one.",
       ...write, input_schema: inputSchemaFor<OfSession & { mode: AgentStepPauseMode }>()({ type: "object", required: ["session", "mode"], properties: { session, mode: { enum: [...AGENT_STEP_PAUSE_MODES] } } }), output_schema: state },
   } as ActionDefinition<OfSession & { mode: AgentStepPauseMode }, AgentConversationState>,
+  /** Kept only as the person's own act: a plugin by itself, an Agent and a timer are refused. */
+  setCharacter: {
+    capability_id: "agent.conversation.character.set", operation: "command",
+    action: { title: "Pick the role a conversation goes on as", description: "Keep the role the person picked for one of the caller's own conversations, or none. What the platform has go on there works as that role from then on. Only the person may pick it. It starts no round.",
+      ...write, input_schema: inputSchemaFor<OfSession & AgentChosenNow>()({ type: "object", required: ["session", "character"], properties: { session, ...CHOSEN_CHARACTER_PROPERTIES } }), output_schema: state },
+  } as ActionDefinition<OfSession & AgentChosenNow, AgentConversationState>,
   continue: {
     capability_id: "agent.conversation.continue", operation: "command",
     action: { title: "Continue in a fresh session", description: "Move one of the caller's own idle conversations to a fresh session with its task board, open goal and waiting inputs. The earlier session is archived and stays readable.",

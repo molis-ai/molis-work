@@ -195,7 +195,7 @@ export const AGENT_REVIEW_STYLES = `
 .agent-review-op[aria-pressed=true] .agent-review-op__key { display:none; }
 .agent-review-op[aria-pressed=true] .agent-review-op__on { display:grid; }
 .agent-review-other { display:grid; min-height:46px; padding:4px 4px 8px 14px; border-radius:11px; box-shadow:inset 0 0 0 1px var(--control-border); color:var(--muted); transition:box-shadow var(--dur-hover) var(--ease-quint); }
-.agent-review-other:focus-within { box-shadow:inset 0 0 0 1.5px var(--accent); }
+.agent-review-other:focus-within { box-shadow:inset 0 0 0 1px var(--control-ring); }
 .agent-review-other.is-on { box-shadow:inset 0 0 0 1.5px var(--ink); }
 .agent-review-other__line { display:flex; align-items:flex-start; gap:10px; min-width:0; }
 .agent-review-other__line > svg { flex:none; width:15px; height:15px; margin-top:10px; }
@@ -354,7 +354,7 @@ const DECK_RINGS: readonly StateRingState[] = ["idle", "done", "cancelled", "pau
 /**
  * A round's pending proposals as one deck: the round's line (「这一轮等你处理 N 项」, how many are chosen, fold), then one card at a time.
  * Every card is drawn here and the client shows the one being decided: the person's choices, the page, the fold and the note line live
- * in the page, so a refresh redraws the same deck and the client lays them back on (scripts/client/agent-review.ts). With more than one
+ * in the page, so a refresh redraws the same deck and the client lays them back on (browser/agent-review/). With more than one
  * card there is a pager with one mark per card and a summary that submits the chosen cards together; with one, a choice submits it.
  */
 function renderDeck(deck: string, rows: readonly AgentReviewRow[], p: AgentReviewPrimitives): string {

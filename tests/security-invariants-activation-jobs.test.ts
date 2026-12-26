@@ -411,7 +411,7 @@ test("S-52 S-continuation-start the job the platform runs for a session answers 
   // A wait can end inside a call of the plugin's own (it stopped the command the session waited on), after that call's authority check.
   let answer: ReturnType<typeof platform.continueRound> | undefined;
   probe.behavior.beforeKeep = async () => {
-    answer = platform.continueRound({ plugin_id: probe.id, install_id }, { runtime_id: "prologue", session_id: "s", request_key: "k", wait_id: "w" });
+    answer = platform.continueRound({ plugin_id: probe.id, install_id }, { runtime_id: "prologue", session_id: "s", request_key: "k", wait_id: "w" }, true);
     void answer.catch(() => undefined);
     await entered.promise;
   };

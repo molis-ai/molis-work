@@ -1,7 +1,7 @@
 import { ARTIFACT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ACTION_RECOVERY_SETTINGS } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantMemoryChange, AssistantRecovery, AssistantWork, AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
-import { recurrenceText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { recurrenceText, renderButton, renderOutcomes } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderAssistantSavedText as savedAssistantText } from "../../assistant-text-html.js";
 import type { createConversation } from "./conversation.js";
 import type { createConversationMaterials } from "./conversation-materials.js";
@@ -46,7 +46,6 @@ const KEPT_WORD: Record<string, string> = { kept: "", auto_kept: "workbench.assi
   auto_disabled: "workbench.assistant-island.switched-off-its-own", disabled: "workbench.assistant-island.switched-off-assistant-asked" };
 const UNDONE_WORD: Record<string, string> = { auto_replaced: "workbench.assistant-island.undone-back-earlier-one", replaced: "workbench.assistant-island.undone-back-earlier-one", auto_disabled: "workbench.assistant-island.undone-switched-again", disabled: "workbench.assistant-island.undone-switched-again" };
 const FOLLOW_LAST = { failed: "workbench.assistant-followup.last-failed", missed: "workbench.assistant-followup.last-missed", skipped: "workbench.assistant-followup.last-skipped", started: "workbench.assistant-followup.last-started" };
-const RECOVERY_OUTCOME = { completed: "workbench.assistant-island.happened", failed: "workbench.assistant-island.failed-did-not-happen", "not-dispatched": "workbench.assistant-island.not-executed", unknown: "workbench.assistant-island.outcome-unknown-check-where-would-have-happened" };
 
 export function createSummary({ pickable, api, adoptView, takeBackMemory, keepMemoryAfterAll, session, kit, blocks, readText }: SummaryOptions) {
   const renderResults = (work: AssistantWork | null) => {
@@ -274,17 +273,12 @@ interface Options {
   besideInput: (shown: Problem | null) => boolean;
 }
 
-function buildRecoveryList(rounds: AssistantRecovery["rounds"], readText: ReadText) {
-  const list = el("ul", "assistant-recovery");
-  rounds.forEach((round) => {
-    round.operations.forEach((op) => {
-      const item = el("li", "", op.summary + " — " + readText(RECOVERY_OUTCOME[op.outcome] ? RECOVERY_OUTCOME[op.outcome] : "common.text.unavailable"));
-      item.dataset.state = op.outcome; list.append(item);
-    });
-    if (!round.operations.length) list.append(el("li", "", readText("workbench.assistant-island.turn-recorded-no-operations")));
-    round.blockers.forEach((why) => list.append(el("li", "assistant-muted", why)));
-  });
-  return list;
+/** What became of one round that was cut off, with the way to end it once that is allowed. */
+function recoveryPanel(round: AssistantRecovery["rounds"][number], readText: ReadText): HTMLElement {
+  const holder = document.createElement("div");
+  holder.innerHTML = renderOutcomes({ items: round.operations.map((op) => ({ outcome: op.outcome, text: op.summary, verbatim: true })), blockers: round.blockers,
+    ...(round.can_close ? { actions: renderButton({ variant: "primary", size: "sm", label: readText("workbench.assistant-island.checked-close-turn"), attrs: { "data-assistant-round-close": round.run_id } }) } : {}) });
+  return holder.firstElementChild as HTMLElement;
 }
 
 function renderProblemBox(opts: Pick<Options, "thread" | "session" | "kit" | "readText" | "setPanel" | "api" | "conversation" | "adoptView" | "showWorkError" | "besideInput">, work: AssistantWork | null) {
@@ -305,20 +299,17 @@ function renderProblemBox(opts: Pick<Options, "thread" | "session" | "kit" | "re
       try {
         const report = await api<AssistantRecovery>(workApiPath(work.work_id, "/recovery"));
         if (session.curId !== work.work_id || !check.isConnected) return;
-        const list = buildRecoveryList(report.rounds, readText), closes: HTMLButtonElement[] = [];
-        report.rounds.forEach((round) => {
-          if (!round.can_close) return;
-          const close = el("button", "mw-btn mw-btn--primary mw-btn--sm", readText("workbench.assistant-island.checked-close-turn")); close.type = "button";
-          close.addEventListener("click", async () => {
+        check.replaceWith(...report.rounds.map((round) => {
+          const shown = recoveryPanel(round, readText), close = shown.querySelector<HTMLButtonElement>("[data-assistant-round-close]");
+          close?.addEventListener("click", async () => {
             close.disabled = true;
             try {
               if (!await conversation.saveRound(round.run_id) || session.curId !== work.work_id || !close.isConnected) { close.disabled = false; return; }
               adoptView(work.work_id, await api(workApiPath(work.work_id, "/recovery"), "POST", { run_id: round.run_id, version: round.version }));
             } catch (error) { showWorkError(work.work_id, error); if (close.isConnected) close.disabled = false; }
           });
-          closes.push(close);
-        });
-        check.replaceWith(list, ...closes);
+          return shown;
+        }));
       } catch (error) { showWorkError(work.work_id, error); if (check.isConnected) check.disabled = false; }
     });
     box.append(check);

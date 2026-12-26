@@ -259,13 +259,29 @@ export async function apartFrom(vcs: PluginVcsClient, workspaceId: string, head:
   const [, ahead, behind] = listed.split("\n").map(line => line.split(" ")).find(([at]) => at === head) ?? [];
   return ahead && behind ? { ahead: Number(ahead), behind: Number(behind) } : null;
 }
+/** The last commit of a line made before a moment, by first parents, so what a merge brought came with it. None where that lies further back than is looked. */
+async function standingAt(vcs: PluginVcsClient, workspaceId: string, tip: string, before: number): Promise<string | null> {
+  let commit: string = tip;
+  for (let back = 0; commit && back < COMMITS_BACK; back++) {
+    const [made, parents = ""] = (await runGit(vcs, folder(workspaceId), ["log", "-1", "--format=%ct%x00%P", ...ref(commit)])).trim().split("\0");
+    if (Number(made) * 1_000 < before) return commit;
+    commit = parents.split(" ")[0]!;
+  }
+  return null;
+}
 /** How many of the newest commits a caller is told by name; the rest are counted. */
 const COMMITS_TOLD = 20;
 /** What the branch the folder is on, or a named local one (a worktree's), is at, and what it gained since an earlier commit of the same line. */
-export async function readCommits({ vcs }: GitReadContext, { workspace_id: id, branch, since }: Extract<WorkspaceGitQuery, { kind: "commits" }>): Promise<WorkspaceGitCommits> {
+export async function readCommits({ vcs }: GitReadContext, { workspace_id: id, branch, since, as_of }: Extract<WorkspaceGitQuery, { kind: "commits" }>): Promise<WorkspaceGitCommits> {
   const at = branch === undefined ? await currentBranch(vcs, id) : `refs/heads/${branch}`, on = at.startsWith("refs/heads/") ? at.slice("refs/heads/".length) : null;
-  const head = on === null ? await headCommit(vcs, id) : (await optionalGit(vcs, folder(id), ["rev-parse", "--verify", "-q", ...ref(at)], 1))?.trim() || null, stands = { outcome: "commits" as const, branch: on, head_commit: head };
-  const apart = head && since ? await apartFrom(vcs, id, head, since) : null;
+  const tip = on === null ? await headCommit(vcs, id) : (await optionalGit(vcs, folder(id), ["rev-parse", "--verify", "-q", ...ref(at)], 1))?.trim() || null;
+  const head = tip && as_of ? await standingAt(vcs, id, tip, Date.parse(as_of)) : tip, stands = { outcome: "commits" as const, branch: on, head_commit: head };
+  let apart = tip && head && since ? await apartFrom(vcs, id, tip, since) : null;
+  // Git counts from where a branch is now: of what it has beyond the earlier commit, what it was given after that moment is taken off.
+  if (apart && head !== tip) {
+    const later = await reaches(vcs, id, head!, since!) ? await apartFrom(vcs, id, tip!, head!) : null;
+    apart = later && { ahead: apart.ahead - later.ahead, behind: 0 };
+  }
   if (!apart || apart.behind) return stands;
   const commits: { commit: string; subject: string }[] = [];
   for (let next: string = head!; next && commits.length < Math.min(apart.ahead, COMMITS_TOLD);) {

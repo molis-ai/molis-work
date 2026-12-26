@@ -17,8 +17,8 @@ export async function readyWithin(collaboration: Pick<AgentCollaborationPort, "r
 }
 
 /**
- * For a test whose task graph is a table, the two ends of a session going on by itself. `tell` is the plugin's: the running platform has it
- * start the session's next round (`continueRound`), and this answers what the plugin answered or rejects as its start did. `asHome` is the
+ * For a test whose task graph is a table, the two ends of a round the person queued. `tell` is the plugin's: the running platform has it
+ * start that round (`continueRound`), and this answers what the plugin answered or rejects as its start did. `asHome` is the
  * whole ask as the Home's starter makes it (apps/local-host/src/partition-plugin-host.ts), which reads a failed start for the runtime.
  */
 export function continuationEvents(store: LocalProjectDatabase, projectId: string, pluginId = "4195638c-0ef3-4d89-9f95-e97baad5e8c8") {
@@ -28,9 +28,9 @@ export function continuationEvents(store: LocalProjectDatabase, projectId: strin
     async tell(view: Told): Promise<AgentContinuationStartAnswer> {
       const platform = await runningPluginPlatform(store, projectId, pluginId), install_id = platform?.supervisor.state(pluginId)?.install_id;
       assert.ok(platform && install_id, "the plugin that owns the session runs");
-      return platform.continueRound({ plugin_id: pluginId, install_id }, asked(view));
+      return platform.continueRound({ plugin_id: pluginId, install_id }, asked(view), true);
     },
-    asHome: (home: string, view: Told, rounds_alone = 0): Promise<AgentContinuationStartAnswer> => existingPartitionPluginHost(home)!.continueRound({ ...asked(view), project_id: projectId,
-      owner: { plugin_id: pluginId, install_id: pluginId }, taskboard_id: view.continuation!.taskboard_id, node_id: view.continuation!.node_id, rounds_alone }),
+    asHome: (home: string, view: Told): Promise<AgentContinuationStartAnswer> => existingPartitionPluginHost(home)!.continueRound({ ...asked(view), project_id: projectId, queued: true,
+      owner: { plugin_id: pluginId, install_id: pluginId }, taskboard_id: view.continuation!.taskboard_id, node_id: view.continuation!.node_id, rounds_alone: 0 }),
   };
 }

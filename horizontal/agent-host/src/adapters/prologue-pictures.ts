@@ -59,7 +59,7 @@ export async function readPicture({ runtime, index }: Pick<Deps, "runtime" | "in
   return { media_type: kept.media_type, bytes: await readResourceBytes(runtime, held) };
 }
 
-/** A conversation is deleted, and what its rounds took of the person's pages with it. Safe to run again. */
-export async function forgetPictures(runtime: Pick<Runtime, "resources">, conversation: Pick<SessionIndex, "attempts">): Promise<void> {
-  for (const { ref } of conversation.attempts.flatMap(attempt => attempt.pictures ?? [])) if (runtime.resources.inspect(ref)) await runtime.resources.revoke(ref);
+/** A conversation is deleted, and with it what is kept of its rounds that no round of it mounts: the pages they took for the person, and the whole texts they were only pointed to. Safe to run again. */
+export async function forgetKept(runtime: Pick<Runtime, "resources">, conversation: Pick<SessionIndex, "attempts">): Promise<void> {
+  for (const { ref } of conversation.attempts.flatMap(({ pictures = [], told = [] }) => [...pictures, ...told.flatMap(({ whole }) => whole ?? [])])) if (runtime.resources.inspect(ref)) await runtime.resources.revoke(ref);
 }

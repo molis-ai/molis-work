@@ -86,6 +86,8 @@ export interface ReadingTurn {
 }
 
 export interface ReadingParts {
+  /** Disclosure label for the verbatim model reply when the execution record takes precedence. */
+  readonly originalReply?: string;
   readonly process: MwProcessLineOptions | null;
   readonly made: readonly MwMadeRow[];
   /** Checks, then what did not finish: read before the person moves on. */
@@ -169,7 +171,8 @@ export function readTurn(given: ReadingTurn): ReadingParts {
     : { state: turn.phase === "waiting" || turn.phase === "paused" || turn.phase === "live" ? turn.phase : "ended", text, ...(wrong ? { amiss: wrong } : {}), ...(declined ? { declined } : {}), ...(over && turn.seconds !== undefined ? { time: readingTime(turn.seconds) } : {}), ...(turn.phase === "live" && turn.since ? { since: turn.since } : {}),
       steps: turn.steps.map(step => stepLine(step, good.has(step))), ...(running && turn.tail?.length ? { tail: turn.tail } : {}), attrs: { "data-reading-key": `process:${turn.id}` } };
   if (!over) return { process, made: [], results: [], unsettled: [] };
-  const failed = turn.steps.filter(step => (step.matters || step.action) && step.outcome === "failed" && !step.shown && !good.has(step) && step.checked === undefined).map((step): MwMadeRow => ({
+  const failures = turn.steps.filter(step => (step.matters || step.action) && step.outcome === "failed" && !step.shown && !good.has(step) && step.checked === undefined);
+  const failed = failures.map((step): MwMadeRow => ({
     mark: "failed", name: step.words.name, meta: step.reason ?? t.text("common.reading.step-failed"), attention: true, ...(step.action ? { actions: [{ variant: "secondary", ...step.action }, ...(step.alternative ? [{ variant: "ghost" as const, ...step.alternative }] : [])] } : {}), attrs: { "data-reading-key": step.id } }));
   // Once asked about, it stays where it was with the answer, even when the owner's record has caught up by then.
   const unsettled = turn.steps.filter(step => step.checked !== undefined || step.matters && step.outcome === "unknown").map((step): MwUnsettledOptions => {
@@ -178,12 +181,16 @@ export function readTurn(given: ReadingTurn): ReadingParts {
     if (step.checked === "checking") return { state: "checking", text: t.text("common.reading.checking"), ...at };
     return { state: "open", text: t.text(step.checked === "no-word" ? "common.reading.no-word" : "common.reading.unsure", { what }), ...(step.action ? { action: step.action } : {}), ...at };
   });
-  return { process, made: turn.made ?? [], results: [...turn.checks ?? [], ...failed], unsettled };
+  // Only receipts decide this. A failed lookup may have a recovery button, and a way on may need attention even when the outcome is unknown.
+  const incomplete = failures.some(step => step.matters) || turn.checks?.some(row => row.mark === "failed")
+    || unsettled.some(one => one.state === "settled" && one.happened === false);
+  return { process, made: turn.made ?? [], results: [...turn.checks ?? [], ...failed], unsettled,
+    ...(incomplete ? { originalReply: t.text("common.reading.original-reply") } : {}) };
 }
 
 /** The markup of a turn's parts: the line that goes before the answer, and what goes under it. Either is empty when there is nothing to say. */
-export function renderTurn(parts: ReadingParts): { readonly process: string; readonly after: string } {
-  return { process: parts.process ? renderProcessLine(parts.process) : "",
+export function renderTurn(parts: ReadingParts): { readonly process: string; readonly after: string; readonly originalReply?: string } {
+  return { process: parts.process ? renderProcessLine(parts.process) : "", ...(parts.originalReply ? { originalReply: parts.originalReply } : {}),
     after: renderMadeList({ rows: parts.made, label: t.text("common.reading.made") }) + renderMadeList({ rows: parts.results, label: t.text("common.reading.results") }) + parts.unsettled.map(renderUnsettled).join("") };
 }
 

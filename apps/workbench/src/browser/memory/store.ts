@@ -12,7 +12,7 @@ interface Leaving { id: string; rows: MemoryBoardRow[]; until: number; timer: nu
 
 type Listener = () => void;
 const listeners = new Set<Listener>(), leaving = new Map<string, Leaving>();
-let board: MemoryBoard | undefined, failure: unknown, reading: Promise<void> | undefined, turn = 0;
+let board: MemoryBoard | undefined, failure: unknown, reading: Promise<void> | undefined;
 /** Something changed the memories elsewhere: a conversation, the settings, or another window while this one was behind. */
 export function watchElsewhere(): void {
   const again = () => { if (board) void store.load(); };
@@ -34,9 +34,8 @@ export const store = {
   },
   /** Reads everything again. What is on screen stays until the answer is here; only the latest answer counts. */
   load(): Promise<void> {
-    const mine = ++turn;
-    const run = read<MemoryBoard>("/board").then(next => { if (mine === turn) { board = next; failure = undefined; } }, error => { if (mine === turn) failure = error; })
-      .finally(() => { if (mine === turn) reading = undefined; changed(); });
+    const run: Promise<void> = read<MemoryBoard>("/board").then(next => { if (reading === run) { board = next; failure = undefined; } }, error => { if (reading === run) failure = error; })
+      .finally(() => { if (reading === run) { reading = undefined; changed(); } });
     reading = run;
     changed();
     return run;
@@ -71,10 +70,13 @@ export async function forget(ids: readonly string[]): Promise<void> {
     // The minute is the Host's: this page's clock only takes the row away with it.
     const timer = window.setTimeout(() => { leaving.delete(answer.forget_id); changed(); }, Math.max(0, until - Date.now()));
     leaving.set(answer.forget_id, { id: answer.forget_id, rows: [row], until, timer });
+    // A read that started before this receipt can no longer speak for the board, even between two writes of a batch.
+    reading = undefined;
     if (board) board = { ...board, rows: board.rows.filter(one => one.memory_id !== row.memory_id) };
     gone.push(row.memory_id);
     changed();
-  } catch (error) { failed(error); void store.load(); break; }
+  } catch (error) { failed(error); break; }
+  void store.load();
   if (!gone.length) return;
   tellElsewhere();
   const words = say("workbench.memory-page.forgotten-n", { count: gone.length });
@@ -90,8 +92,11 @@ export async function takeBack(id: string): Promise<void> {
     await send("/forget/" + encodeURIComponent(one.id) + "/undo", {});
     window.clearTimeout(one.timer);
     leaving.delete(one.id);
-    if (board) board = { ...board, rows: [...board.rows, ...one.rows] };
-    changed();
+    if (board) {
+      const present = new Set(board.rows.map(row => row.memory_id));
+      board = { ...board, rows: [...board.rows, ...one.rows.filter(row => !present.has(row.memory_id))] };
+    }
+    void store.load();
     tellElsewhere();
     // Refused or unanswered, the row and its way back stay for the rest of the minute: the timer takes them away, as the Host does.
   } catch (error) { one.asked = false; failed(error); }

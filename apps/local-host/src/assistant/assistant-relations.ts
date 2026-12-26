@@ -1,6 +1,6 @@
 import { workPartition } from "./assistant-service-shared.js";
 import type { StoredWork, AssistantStore } from "./assistant-store.js";
-import { ledgerDatabase } from "../context-onboarding-store.js";
+import { ledgerDatabase } from "../home-stores.js";
 import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import type { ContextAccess, ContextEdge, ObjectRef } from "@molis-ai/molis-work-contracts/modules/context-ledger";

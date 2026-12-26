@@ -119,7 +119,7 @@ export const CONVERSATION_READING_STYLES = `
 
   @media (pointer: coarse) {
     summary.mw-process__line { padding-block: 12px; }
-    summary.mw-process__line, .mw-made__acts > .mw-btn, .mw-unsettled > .mw-btn, .mw-materials__main, .mw-materials__turn { min-height: 44px; }
+    summary.mw-process__line, [data-reading-original] > summary, .mw-made__acts > .mw-btn, .mw-unsettled > .mw-btn, .mw-materials__main, .mw-materials__turn { min-height: 44px; }
     button.mw-made__name { min-height: 44px; }
     .mw-made__acts > .mw-btn--icon-only { min-width: 44px; }
   }

@@ -69,6 +69,14 @@ test("BL Goals: generic search, selection, persisted references and visible owne
   await g.click("[data-reference-results] button");
   await g.evaluate(`(() => { const form=document.querySelector('[data-event-form="concern"]'); for(const [name,value] of Object.entries({title:'交付依赖需要跟进',statement:'请依据这条风险调整演示安排',scope_action:'complete'})){const input=form.elements.namedItem(name);input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));} form.elements.namedItem('blocks_closure').checked=false; })()`);
   await screenshot(b, "goals-picker-zh-light-1440");
+  // A reload in between: the form comes back with the object it cites.
+  await g.evaluate("document.querySelector('[data-event-form=concern] [name=blocks_closure]').dispatchEvent(new Event('change', { bubbles: true }))");
+  await b.reloadPage();
+  await b.openGoalWork(goalId);
+  await openConcernPicker();
+  await g.waitFor("document.querySelector('[data-event-form=concern] [data-form-draft-clear]')?.checkVisibility()");
+  assert.deepEqual(await g.evaluate("[document.querySelector('[data-cited-selection] > span')?.textContent, document.querySelector('[data-event-form=concern] [name=title]').value, document.querySelector('[data-event-form=concern] [name=blocks_closure]').checked]"),
+    ["供应商交付延期", "交付依赖需要跟进", false]);
   await g.click('[data-event-form="concern"] [type="submit"]');
   await g.waitFor("!document.querySelector('[data-event-form=" + '"concern"' + "]')?.checkVisibility()", 20000);
   const state = await b.web.get<{ concerns: { cited_subjects: unknown; title: string }[] }>(goalsApi + "/" + goalId + "/event-state");

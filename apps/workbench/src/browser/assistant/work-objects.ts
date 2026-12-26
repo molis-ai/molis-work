@@ -1,6 +1,6 @@
 import type { AgentBoardChangeResult, AgentBoardStepWork, AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantWorkObject, AssistantRelatedWork } from "@molis-ai/molis-work-contracts/services/assistant";
-import { boardGoesOn, boardHand, carryFit, keepHand, renderButton, renderRecordPath, renderRecordTabs, renderStepWork, type BoardHand, type RecordTab } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { boardGoesOn, boardHand, carryFit, escapeHtml, keepHand, renderButton, renderRecordPath, renderRecordTabs, renderStepWork, type BoardHand, type RecordTab } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { el, moveFocusByArrow, placer, subjectKey } from "./stage.js";
 import type { createLayout } from "./strip.js";
 import type { createSubtaskEntry } from "./subtask-entry.js";
@@ -451,9 +451,11 @@ export const goOnAfterAnswer = (session: Pick<Session, "curId" | "view" | "board
 export function taskBoard({ island, panel, thread, side, host, session, layout, records, api, say, retry, signal, terminal, source }: TaskBoardOptions) {
   const column = el("div", "assistant-board-tabs"), pane = el("section", "assistant-board"), rows = el("div");
   const retryBox = el("div", "assistant-board-retry"), glance = el("div", "assistant-board-glance");
-  const ring = el("button", "mw-capsule__state assistant-board-ring");
-  const line = island.closest<HTMLElement>("[data-work-line]");
-  island.append(ring);
+  const line = island.closest<HTMLElement>("[data-work-line]"), own = line?.querySelector<HTMLElement>("[data-work-own]");
+  const ring = el("button", own ? "work-stack-head assistant-board-ring" : "mw-capsule__state assistant-board-ring");
+  // How this conversation stands is the first line of what the circle opens; what is under way elsewhere comes under it (decision 125 ④).
+  // Outside a project there is no line and no circle: there the input's own place for it says how the conversation stands, and leads to its board.
+  if (own) own.replaceChildren(ring, el("h3", "work-own-rest", say("workbench.work-line.elsewhere"))); else island.append(ring);
   ring.type = "button"; ring.dataset.boardOpen = ""; ring.hidden = true;
   pane.setAttribute("role", "tabpanel"); pane.id = "assistant-board"; pane.hidden = column.hidden = true;
   pane.append(rows, retryBox); side.prepend(column, pane, terminal.pane);
@@ -483,7 +485,7 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
       if (!layout.sideOpen()) layout.setSide(true);
       pane.querySelector<HTMLElement>(".assistant-block-head[aria-expanded=false]")?.click();
       draw();
-    } else if (!layout.spacious()) records.openBoard(glance.querySelector("button") ?? ring);
+    } else if (!layout.spacious()) records.openBoard(glance.querySelector("button") ?? line?.querySelector<HTMLElement>("[data-work-state]") ?? ring);
     else draw();
     focusTop();
   };
@@ -551,8 +553,8 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
   }
   function drawBoard(shell: boolean, front: boolean) {
     const projectList = side.dataset.info && side.dataset.info !== "info";
-    const { board, view } = session, own = Boolean(board && !projectList && !panel.hidden && island.dataset.receiver !== "page");
-    const active = own && board?.kind !== "loading" && (board?.kind === "unreadable" || !!boardOf(board)?.tasks.length);
+    const { board, view } = session, personal = Boolean(board && !projectList && !panel.hidden && island.dataset.receiver !== "page");
+    const active = personal && board?.kind !== "loading" && (board?.kind === "unreadable" || !!boardOf(board)?.tasks.length);
     const before = panel.hasAttribute("data-with-board");
     if (handOn !== session.curId) { hand = {}; handOn = session.curId ?? ""; }
     const maximized = panel.hasAttribute("data-max"), inline = !maximized && !layout.spacious();
@@ -561,10 +563,11 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
     // A round that is still to begin is another than the last one.
     const state = view?.work.state, round = state === "running" ? view!.rounds.at(-1)?.run_id ?? state : state === "queued" ? state : undefined;
     keepHand(rows, hand, board && verified(board) ? boardOf(board)?.tasks : undefined, round !== undefined ? { round } : said ? { goesOn: "there" } : view && atRest(view) ? { goesOn: "here" } : {});
-    panel.toggleAttribute("data-personal-thread", own || shell);
+    panel.toggleAttribute("data-personal-thread", personal || shell);
     panel.toggleAttribute("data-with-board", active);
-    line?.toggleAttribute("data-thread-scope", own);
-    if (!own || !active || !view || !board) {
+    line?.toggleAttribute("data-thread-scope", active);
+    if (own) own.hidden = !active;
+    if (!personal || !active || !view || !board) {
       ring.hidden = pane.hidden = true; glance.remove(); side.removeAttribute("data-task-list");
       column.hidden = !shell || !layout.spacious(); if (!column.hidden) drawColumn(false, front);
       if (before) { records.closeBoard(); information = false; land = true; }
@@ -589,7 +592,8 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
     const result = presentBoard(board, view, say, host, opened, records.current(), focused, view.work.executor?.kind !== "plugin" && !view.work.archived ? hand : undefined, task => source(task)?.text);
     if (cache.body !== result.body) { cache.body = result.body; patchBoard(rows, result.body); }
     if (cache.retry !== result.retry) { cache.retry = result.retry; retryBox.innerHTML = result.retry; }
-    if (cache.ring !== result.ring) { cache.ring = result.ring; ring.innerHTML = result.ring; }
+    const standing = own ? `${result.ring}<strong>${escapeHtml(say("workbench.work-line.this-conversation", { now: result.own.now }))}</strong><small>${result.own.count}</small>` : result.ring;
+    if (cache.ring !== standing) { cache.ring = standing; ring.innerHTML = standing; }
     ring.hidden = false;
     ring.title = result.title; ring.setAttribute("aria-label", result.title); ring.setAttribute("aria-controls", pane.id);
     ring.dataset.state = result.mark === "waiting" ? "wait" : result.mark === "running" ? "run" : "idle";
@@ -627,7 +631,7 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
     }
   }
   document.addEventListener("visibilitychange", draw, { signal });
-  signal.addEventListener("abort", () => { clear(); ring.remove(); line?.removeAttribute("data-thread-scope"); }, { once: true });
+  signal.addEventListener("abort", () => { clear(); ring.remove(); if (own) { own.hidden = true; own.replaceChildren(); } line?.removeAttribute("data-thread-scope"); }, { once: true });
   /** A step a receipt names: its record where it has one, else its line on the board. */
   const openStep = (id: string) => {
     const task = taskOf(id);

@@ -4,17 +4,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ensureSystemAgentService, existingPartitionPluginHost } from "@molis-ai/molis-work-app-local-host";
-import { LOCAL_PERSON_ACTOR_ID, WORK_EXECUTOR_ROLES, workExecutorRoleOf, type ActionCallContext, type ActionDefinition, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, WORK_EXECUTOR_ROLES, workExecutorRoleOf, type ActionCallContext, type ActionDefinition, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginCharacterRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { PluginAgentWork, PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { type AgentConversationDeclaration, type AgentManifest, CONVERSATION_HOST_TOOLS, takenWorkKind } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { agentHostCapabilities, type AgentRunRef, type AgentRunView, type AgentSessionRef, type AgentStartInput, nextRound } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AgentCollaborationWait } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { agentHostCapabilities, type AgentRunRef, type AgentRunView, type AgentSessionRef, type AgentStartInput } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_ROUNDS_ALONE, agentCollaborationActions, type AgentCollaborationWait } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentConversationActions } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import { AgentHost, AgentReviewQueue, type AgentStartAuthority, CONTINUATION_RESUME, createPrologueNodeAdapter, goOn, withDefaults } from "@molis-ai/molis-work-service-agent-host";
+import { asChosen, nextRound, pickedSince } from "@molis-ai/molis-work-service-agent-host/testing";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { pluginWorkAnswers } from "../apps/local-host/dist/plugin-work-answers.js";
+import { runBackgroundWorkIn } from "../apps/local-host/dist/product-home.js";
 import { agentPrompt, bodiesOf, declarationsOf, declaredPrompts } from "./fixtures/agent-prompts.js";
 import { roundMaterialText } from "./fixtures/round-parts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -125,19 +128,25 @@ const talk: ActionDefinition<{ title: string; session?: AgentSessionRef; goal?: 
 const errand: ActionDefinition = { ...talk, capability_id: "plain.errand", action: { ...talk.action, title: "Run an errand", description: "Have the helper do one thing and answer.", permissions: ["agent:run"] } } as ActionDefinition;
 const stands: ActionDefinition = { ...talk, capability_id: "plain.stands", operation: "query", action: { ...talk.action, title: "Read an errand", description: "How an errand stands.", kind: "query", effect: "read", scheduling: undefined } } as ActionDefinition;
 
-/** The same kind of plugin in a real Home, started by the Host: `talk` opens a conversation, `errand` has one thing done and `stands` says how that went. It keeps nothing of either and has no `onContinue`. */
+const press: ActionDefinition<{ wait_id: string }, { session: object }> = { ...talk, capability_id: "plain.press", action: { ...talk.action, title: "Go on now", description: "Go on before the wait is over." } } as never;
+
+const pick: ActionDefinition<{ session: AgentSessionRef; character: PluginCharacterRef | null }, object> = { ...talk, capability_id: "plain.pick", action: { ...talk.action, title: "Pick a role", description: "Pick the role a conversation goes on as." } } as never;
+
+/** The same kind of plugin in a real Home, started by the Host: `talk` opens a conversation, `press` has one go on now, `pick` says as which role, `errand` has one thing done and `stands` says how that went. It keeps nothing of either and has no `onContinue`. */
 function plainPlugin(agent: AgentManifest) {
   const prompts = [agentPrompt("helper", "Help with the notes."), agentPrompt("child-worker", "Look things up."), agentPrompt("reviewer", "Check every claim against its source.")];
   const definition: PluginDefinition = { manifest: { plugin_uuid: PLUGIN, name: "Plain notes", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "agent:run", reason: "Have the helper do one thing" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
-    actions: [talk, errand, stands], prompts: declarationsOf(prompts), agent }, prompt_bodies: bodiesOf(prompts),
+    actions: [talk, press, pick, errand, stands], prompts: declarationsOf(prompts), agent }, prompt_bodies: bodiesOf(prompts),
     async start(context) {
       return { actions: [{ ...talk, async handle(_caller, input) {
         const { title, goal, start, session: held } = input as { title: string; session?: AgentSessionRef; goal?: string; start: Omit<AgentStartInput, "session"> }, actions = context.services!.actions!;
         const session = held ?? await actions.invoke(agentHostCapabilities.createSession, ["prologue", { title }]);
         if (goal) await actions.invoke(agentConversationActions.setGoal, { session, goal: { description: goal } });
         return actions.invoke(agentHostCapabilities.startRun, ["prologue", { ...start, session } as AgentStartInput]);
-      } }, { ...errand, handle: async (_caller, input) => context.services!.agents!.start(input as never) }, { ...stands, handle: async (_caller, input) => context.services!.agents!.read((input as { id: string }).id) }] };
+      } }, { ...press, handle: async (_caller, input) => context.services!.actions!.invoke(agentCollaborationActions.control, { runtime_id: "prologue", kind: "continue-now", ...(input as { wait_id: string }) }) },
+        { ...pick, handle: async (_caller, input) => context.services!.actions!.invoke(agentConversationActions.setCharacter, input as never) },
+        { ...errand, handle: async (_caller, input) => context.services!.agents!.start(input as never) }, { ...stands, handle: async (_caller, input) => context.services!.agents!.read((input as { id: string }).id) }] };
     } };
   return definition;
 }
@@ -213,12 +222,13 @@ const runner = { ...helper, execution: "operate" as const, host_tools: ["start-c
  * A conversation of the plain plugin whose first round started a command and parked on it, as the person asked for it. `finish` lets the
  * command end; `say` is a later message of theirs, which `meanwhile` answers.
  */
-async function parked(t: TestContext, conversation?: AgentConversationDeclaration) {
+async function parked(t: TestContext, conversation?: AgentConversationDeclaration, given: object = {}) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-plain-goes-on-"))), folder = join(home, "notes"), rounds: string[] = [];
-  let instead: (() => string | AsyncIterable<string>) | undefined;
+  let instead: ((said: string) => string | Response | AsyncIterable<string> | undefined) | undefined;
   await recordingTextModel(t, home, body => {
     const said = JSON.stringify(body.messages);
-    if (instead) return instead();
+    const other = instead?.(said);
+    if (other) return other;
     if (!said.includes("PARK_ON_COMMAND") || !(body.tools as unknown[] | undefined)?.length) return "Aside.";
     const turn = rounds.push(said);
     if (turn === 1) return codingToolResponse("board-open", { id: "command", title: "Run the command", onFailure: "block-for-human" });
@@ -229,7 +239,7 @@ async function parked(t: TestContext, conversation?: AgentConversationDeclaratio
     return next ? codingToolResponse(next.tool, next.input) : "Went on after the command.";
   });
   await mkdir(folder);
-  const roles = [helper, { ...runner, role_id: "runner" }, { ...helper, role_id: "quiet", host_tools: [] }];
+  const roles = [helper, { ...runner, role_id: "runner" }, { ...helper, role_id: "quiet", host_tools: [] }, { ...runner, role_id: "reviewer", name: "Reviewer", prompts: ["reviewer"] }];
   const f = await openTestHome(t, { homeDirectory: home, host: { completeText: undefined, pluginFixtures: { project: [plainPlugin({ roles, ...(conversation ? { conversation } : {}) })] } } });
   t.after(() => rm(home, { recursive: true, force: true }));
   const system = ensureSystemAgentService(f.host, home); await system.ready;
@@ -240,7 +250,7 @@ async function parked(t: TestContext, conversation?: AgentConversationDeclaratio
     await until("the round did not end", async () => ["completed", "failed", "stopped"].includes((await adapter.read(ref)).phase));
     return adapter.read(ref);
   };
-  const asked = talks({ start: { task: "PARK_ON_COMMAND run it, then tell me.", role_id: "runner", ...place } });
+  const asked = talks({ start: { task: "PARK_ON_COMMAND run it, then tell me.", role_id: "runner", ...place, ...given } });
   await until("the round did not park", async () => {
     for (const review of system.agentHost.reviews.list(project.project_id, "pending")) await system.agentHost.reviews.respond({ review_id: review.review_id, version: review.reference.version, actor_id: LOCAL_PERSON_ACTOR_ID, decision: "approve" });
     return (await view())?.continuation?.state === "armed";
@@ -249,7 +259,15 @@ async function parked(t: TestContext, conversation?: AgentConversationDeclaratio
   assert.equal((await ended(ref)).phase, "completed");
   const read = () => adapter.readSession(session), control = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: project.project_id };
   return { ...f, home, adapter, agentHost: system.agentHost, project, rounds, view, ended, plugins: () => existingPartitionPluginHost(home)!, finish: () => writeFile(join(folder, "gate"), ""), session: read,
-    say: (start: { task: string; role_id: string }) => talks({ session, start: { ...(start.role_id === "runner" ? place : {}), ...start } }), meanwhile: (answer: typeof instead) => { instead = answer; },
+    /** The person presses the plugin's "go on now", or `by` has the plugin do the same. */
+    now: async (by: Partial<ActionCallContext> = {}) => f.host.actionClient(project.reference).invoke({ ...person(project.project_id), ...by }, { ...press, provider_id: PLUGIN }, { wait_id: (await view())!.wait!.wait_id } as never),
+    /** The same for the role they pick for the conversation. */
+    pick: (character: PluginCharacterRef | null, by: Partial<ActionCallContext> = {}) => f.host.actionClient(project.reference).invoke({ ...person(project.project_id), ...by }, { ...pick, provider_id: PLUGIN }, { session, character } as never),
+    /** The person lets the plugin use such a button of its own on their behalf. */
+    mayPress: (button = press) => f.host.permissions!.service.recordGrant(control, { scope: { kind: "partition", partitionId: project.project_id }, subjectKey: `plugin:${PLUGIN}`, capability: `action:${button.capability_id}`, origin: "explicit_grant", effect: "allow" }),
+    /** Whether the latest round is one somebody started. */
+    theirs: async () => { const last = await adapter.collaboration!.lastStarted(ref.session_id); return last!.started === last!.latest; },
+    say: (start: { task: string; role_id: string; text_materials?: AgentStartInput["text_materials"] }) => talks({ session, start: { ...(start.role_id === "runner" ? place : {}), ...start } }), meanwhile: (answer: typeof instead) => { instead = answer; },
     giveUp: async () => adapter.collaboration!.control(project.project_id, { kind: "cancel-wait", wait_id: (await view())!.wait!.wait_id }, LOCAL_PERSON_ACTOR_ID),
     wentOn: () => until("it did not go on by itself", async () => rounds.length >= 5 && (await read()).latest_run?.phase === "completed"),
     /** The person takes the plugin's leave to start rounds back. */
@@ -421,6 +439,113 @@ test("S-continuation-start a session goes on from the round that waited, whateve
   assert.deepEqual([runs.length, last!.frozen.role_id, last!.frozen.directory?.canonical_path], [3, "runner", join(f.home, "notes")]);
 });
 
+test("S-continuation-start after 50 rounds in a row with nobody there, the session of a plugin that declares nothing waits for the person", { timeout: 120_000 }, async t => {
+  const f = await parked(t), asks = asksOf(t, f);
+  await f.finish(); await f.wentOn();
+  const again = (rounds_alone: number) => f.plugins().continueRound({ ...asks.calls[0]!.arguments[0], rounds_alone });
+  assert.deepEqual([await again(AGENT_ROUNDS_ALONE), await again(AGENT_ROUNDS_ALONE - 1)], [{ refused: { code: "agent.auto_round_cap" } }, { later: { code: "agent.continuation_settled" } }]);
+});
+
+for (const who of ["the person", "the plugin by itself", "nobody since that round began"]) test(`S-continuation-start the role picked for a session that waits, by ${who}: ${who === "the person" ? "the round it goes on with by itself works as that one" : "it goes on as the round that waited did"}`, { timeout: 120_000 }, async t => {
+  const f = await parked(t);
+  if (who === "the person") await f.pick(REVIEWER);
+  if (who === "the plugin by itself") {
+    await f.mayPress(pick as never);
+    await assert.rejects(f.pick(REVIEWER, { delegated_by: PLUGIN }), { kind: "forbidden" });
+  }
+  await f.finish(); await f.wentOn();
+  const went = (await f.session()).latest_run!.frozen;
+  assert.deepEqual([went.goes_on, went.role_id, went.character?.ref], ["wait", "runner", who === "the person" ? REVIEWER : undefined]);
+  // Picked for the rounds before, it is not of one that goes on from here: that round says it.
+  const { ref } = (await f.session()).latest_run!, since = (run_id: string) => pickedSince(f.adapter, ref.session_id, run_id), [first] = (await f.session()).runs;
+  assert.deepEqual([(await since(first!.run_id)).chosen.character, (await since(ref.run_id)).chosen], [who === "the person" ? REVIEWER : undefined, {}]);
+});
+
+test("the round the platform starts goes by what the one before was given of how things are, and a round of the plugin's own by what it gives", { timeout: 120_000 }, async t => {
+  const none = "Nothing is given under this name now", asides: string[] = [], LONG = ["contract", "letter"], read: string[] = [];
+  const f = await parked(t, undefined, { text_materials: [{ material_id: "terms", title: "Terms", text: "PAY_WITHIN_A_MONTH" }, { material_id: "note", title: "Note", text: "SENT_WITH_IT", told_once: true },
+    ...LONG.map(material_id => ({ material_id, title: material_id, text: "every clause holds. ".repeat(1500) + material_id + "_ENDS", ...(material_id === "letter" ? { told_once: true as const } : {}) }))] });
+  // What a round of the person's in between was given is that round's.
+  f.meanwhile(() => "At once, then.");
+  await f.ended((await f.say({ task: "And if they pay at once?", role_id: "quiet", text_materials: [{ material_id: "terms", title: "Other terms", text: "PAY_AT_ONCE" }] })).ref);
+  // Too long to be said, it is read by range: in the round that goes on as in the one that waited.
+  f.meanwhile(said => { read.push(said); const id = LONG[read.length - 1]; if (id) return codingToolResponse("read-round-text", { id, offset: 30_000, length: 200 }); f.meanwhile(undefined); return undefined; });
+  await f.finish(); await f.wentOn();
+  assert.deepEqual(LONG.map((id, at) => [read[at]!.includes(`${id}_ENDS`), read[at + 1]!.includes(`${id}_ENDS`)]), LONG.map(() => [false, true]));
+  assert.ok(f.rounds[4]!.lastIndexOf("PAY_WITHIN_A_MONTH") > f.rounds[4]!.lastIndexOf("PAY_AT_ONCE") && f.rounds[4]!.includes("PAY_AT_ONCE"), "it goes by what the one that waited was given");
+  const { runs, latest_run: last } = await f.session();
+  assert.deepEqual([runs.length, last!.frozen.text_materials.filter(({ material_id }) => ["terms", "note", ...LONG].includes(material_id)).map(item => item.title)], [3, ["Terms", ...LONG]], "and the round's own record says so");
+  f.meanwhile(said => { asides.push(said); return "Yes."; });
+  await f.ended((await f.say({ task: "Is it all done?", role_id: "runner" })).ref);
+  assert.ok(asides[0]!.includes(none), "the plugin starts this one, and gives none");
+});
+
+test("a round the platform could not start says why in the person's words, where the session waits for them", { timeout: 120_000 }, async t => {
+  const f = await parked(t), reason = async () => (await f.view())?.continuation?.reason;
+  t.mock.method(f.adapter, "start", async () => { throw new ActionError("agent.model_missing", "No model", { kind: "unavailable", text_key: "common.error.unavailable" }); });
+  await f.finish(); await until("nothing says why it waits", async () => await reason() !== undefined);
+  assert.deepEqual(await runBackgroundWorkIn(f.home, reason), { code: "agent.model_missing", note: runBackgroundWorkIn(f.home, () => tryUiText("common.error.unavailable")!) });
+});
+
+for (const held of ["not over yet", "at the most rounds in a row", "stopped by them before", "started once and failed"]) test(`S-continuation-start the person has a session go on from a wait that is ${held}: the round starts then and there, as theirs`, { timeout: 120_000 }, async t => {
+  const f = await parked(t, held === "at the most rounds in a row" ? { rounds_alone: 0 } : undefined), start = f.adapter.start.bind(f.adapter);
+  const reason = async () => (await f.view())?.continuation?.reason, before = held === "stopped by them before" ? 2 : 1;
+  if (before === 2) {
+    const stopped = Promise.withResolvers<void>();
+    f.meanwhile(async function* () { yield "Let me "; await stopped.promise; yield "see."; });
+    const { ref } = await f.say({ task: "Do something else.", role_id: "quiet" });
+    await f.adapter.control(ref, { kind: "stop" }); stopped.resolve();
+    assert.equal((await f.ended(ref)).phase, "stopped");
+    f.meanwhile(undefined);
+  }
+  let fails = held === "started once and failed";
+  t.mock.method(f.adapter, "start", async (...given: Parameters<typeof start>) => { if (fails) throw new ActionError("agent.model_missing", "No model", { kind: "unavailable", text_key: "common.error.unavailable" }); return start(...given); });
+  if (held === "not over yet") f.meanwhile(() => "Without it, then.");
+  else { await f.finish(); await until("nothing holds it for the person", async () => await reason() !== undefined); }
+  if (fails) {
+    await assert.rejects(f.now(), { code: "agent.model_missing" }, "and so it is as they press, while it still cannot");
+    assert.equal((await f.session()).runs.length, 1);
+    fails = false;
+  }
+  // It works as the round that waited did, but as the role they have chosen since where they chose one.
+  const character = held === "at the most rounds in a row" ? REVIEWER : undefined;
+  if (character) await f.pick(character);
+  await f.now();
+  assert.deepEqual([(await f.session()).runs.length, await f.theirs(), (await f.session()).latest_run!.frozen.role_id, (await f.session()).latest_run!.frozen.character?.ref], [before + 1, true, "runner", character]);
+  await until("their round did not end", async () => ["completed", "failed"].includes((await f.session()).latest_run!.phase));
+  assert.deepEqual([(await f.session()).runs.length, (await f.view())?.wait], [before + 1, undefined], "once, and the wait is taken up");
+  if (held === "not over yet") await f.finish();
+});
+
+test("S-continuation-start anybody but the person has a session go on from nothing: it waits as it did, and nothing starts until they say so", { timeout: 120_000 }, async t => {
+  const f = await parked(t), before = await f.view();
+  f.mayPress(); f.meanwhile(() => "Without it, then.");
+  await assert.rejects(f.now({ delegated_by: PLUGIN }), { kind: "forbidden" });
+  assert.deepEqual([(await f.view())?.wait?.state, (await f.view())?.continuation, (await f.session()).runs.length], [before!.wait!.state, before!.continuation, 1]);
+  await f.now();
+  assert.deepEqual([(await f.session()).runs.length, await f.theirs()], [2, true]);
+  await f.finish();
+});
+
+for (const first of ["platform", "person"]) test(`S-continuation-start the person has a session go on as the platform starts it too, the ${first} first: it goes on once, and nothing is refused`, { timeout: 120_000 }, async t => {
+  const f = await parked(t), start = f.adapter.start.bind(f.adapter), entered = Promise.withResolvers<void>(), pressed = Promise.withResolvers<void>();
+  let asked = 0;
+  t.mock.method(f.adapter, "start", async (...given: Parameters<typeof start>) => {
+    if (asked++) return start(...given);
+    entered.resolve();
+    if (first === "platform") await pressed.promise;
+    else {
+      const { owner: { plugin_id, install_id } } = await f.session();
+      f.adapter.collaboration!.ownerRuns({ project_id: f.project.project_id, plugin_id, install_id });
+    }
+    return start(...given);
+  });
+  if (first === "platform") { await f.finish(); await entered.promise; await f.now(); pressed.resolve(); }
+  else { f.meanwhile(() => "Without it, then."); await f.now(); await f.finish(); }
+  await until("it did not go on", async () => { const { runs, latest_run } = await f.session(); return runs.length === 2 && ["completed", "failed"].includes(latest_run!.phase); });
+  assert.deepEqual([(await f.session()).runs.length, await f.theirs(), asked], [2, first === "person", 1], "of whoever was first, and the other asked for none");
+});
+
 for (const when of ["before the wait ends", "while the platform starts its round"]) test(`S-continuation-start C-09 the person takes back the plugin's leave to start rounds ${when}: nothing starts, and nothing is recorded`, { timeout: 120_000 }, async t => {
   const f = await parked(t), start = f.adapter.start.bind(f.adapter), asks = asksOf(t, f);
   if (when === "before the wait ends") await f.deny();
@@ -479,7 +604,7 @@ test("S-continuation-start the round a session goes on with is the one that wait
     { kind: "external", ref: "e1", label: "", last: { status: "satisfied", at: "", note: "the Host's own words" } }] } as unknown as AgentCollaborationWait;
   const rules = (conversation?: AgentConversationDeclaration) => withDefaults({ roles: [helper], ...(conversation ? { conversation } : {}) }).conversation;
   const { task, material_notice_offsets, ...rest } = nextRound(last, wait, rules());
-  assert.deepEqual(rest, { takes_up_wait: true, role_id: "runner", continued_from: last.ref, queued: "carry", directory: frozen.directory, model_selection: { provider_id: "q", model_id: "second" }, reasoning_effort: "high", budget: { max_turns: 9 },
+  assert.deepEqual(rest, { role_id: "runner", continued_from: last.ref, queued: "carry", directory: frozen.directory, model_selection: { provider_id: "q", model_id: "second" }, reasoning_effort: "high", budget: { max_turns: 9 },
     character: { kind: "project", member_id: "m" }, character_skill_ids: ["s"], skills: [{ skill_id: "own" }], auto_skills: false, mcp_tools: frozen.mcp_tools, mcp_sources: [], action_gateway: true });
   assert.match(task, /Wait for the build/); assert.match(task, /exit 0/); assert.ok(!task.includes("the Host's own words"));
   assert.deepEqual(material_notice_offsets, [0], "it is data, and marked as such");
@@ -493,6 +618,17 @@ test("S-continuation-start the round a session goes on with is the one that wait
   // What only the declaration asked for is not carried as if somebody had: it is decided again, for the model the person switched to.
   const declared = nextRound({ ...last, frozen: { ...frozen, budget: { max_turns: 9, max_output_tokens: 700 } } } as unknown as AgentRunView, wait, rules({ effort: "high", max_output_tokens: 700 }));
   assert.deepEqual([declared.reasoning_effort, declared.budget], [undefined, { max_turns: 9 }]);
+});
+
+test("a role the person picked goes with a round that goes on where one of its role can be carried by it; else that goes on as it was", () => {
+  const mine = { kind: "personal" as const, character_id: "mine" }, chosen = { character: mine, character_skill_ids: ["s"] }, owner = { project_id: "p", plugin_id: "x", install_id: "x", actor_id: "me" };
+  const roles = [{ ...helper, host_tools: ["read-file" as const] }, { ...helper, role_id: "keeper" }];
+  const as = (role_id: string, picked: Parameters<typeof asChosen>[0], role: { kind?: "plugin"; host_tools?: string[]; refused?: string } = {}) => asChosen(picked, role_id, { manifest: { roles, conversation: { own_role_only: ["keeper"] } }, authorizedDirectories: [],
+    resolveCharacter: () => { if (role.refused) throw Object.assign(new Error("no"), { code: role.refused }); return { ref: { kind: role.kind ?? "personal" }, host_tools: role.host_tools ?? null } as never; } }, owner);
+  assert.deepEqual([as("helper", chosen), as("helper", chosen, { host_tools: ["read-file"] }), as("helper", chosen, { kind: "plugin", host_tools: ["write"] })], [chosen, chosen, chosen]);
+  assert.deepEqual([as("helper", { character: null }), as("helper", {})], [{ character: null, character_skill_ids: undefined }, {}], "none of theirs, or nothing picked");
+  assert.deepEqual([as("keeper", chosen), as("helper", chosen, { host_tools: ["read-file", "write"] }), as("helper", chosen, { refused: "characters.disabled" })], [{}, {}, {}], "kept by the plugin, asking for more than the role has, or turned off");
+  assert.throws(() => as("helper", chosen, { refused: "characters.storage_busy" }), { code: "characters.storage_busy" }, "what could not be read is not taken for a role that is off");
 });
 
 type Full = NonNullable<AgentConversationDeclaration["full"]>; type Done = NonNullable<AgentConversationDeclaration["done"]>;

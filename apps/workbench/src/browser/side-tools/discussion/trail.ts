@@ -88,7 +88,7 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
   /** Follows a quote, a shared reply or a topic's source to the message itself. */
   const follow = (threadId: string, messageId: string, from: Stop["from"]) => {
     state.trail = [...state.trail, stopHere(from)];
-    void visit(threadId, messageId);
+    return visit(threadId, messageId);
   };
   const openResult = (threadId: string, messageId: string) => {
     state.origin ??= stopHere({ message: "", act: "" });
@@ -220,8 +220,8 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
     row.addEventListener("click", open);
     return row;
   };
-  const topicRow = ({ id, title }: ImThread, search: Search) => {
-    const row = foundRow(search, id, t.text("workbench.discussion.topic"), title, () => openResult(id, ""));
+  const topicRow = ({ id }: ImThread, search: Search) => {
+    const row = foundRow(search, id, t.text("workbench.discussion.topic"), titleOf(state, id), () => openResult(id, ""));
     row.dataset.discussionTopicResult = id;
     return row;
   };

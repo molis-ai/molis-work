@@ -4,7 +4,7 @@ import { modelEndpointUrl } from "@molis-ai/molis-work-contracts/services/models
 import { capability, subjectKeyOf, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { VoiceServiceChoice } from "@molis-ai/molis-work-contracts/services/voice";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { configuredTranscriptionModels, modelSendBinding, resolvePrologueInference } from "@molis-ai/molis-work-service-models";
+import { configuredTranscriptionModels, modelSendBinding, recordingModelUsage, resolvePrologueInference } from "@molis-ai/molis-work-service-models";
 import { homePermissionServiceFor, onHomePermissionRevoked } from "../permission-host.js";
 
 /**
@@ -89,11 +89,11 @@ async function transcribe(home: string, agreement: string, recorded: { sending: 
   try {
     const inference = await resolvePrologueInference(home);
     // `beforeDispatch` is asked again once the service has answered: what was heard is only used from the connection it was sent on.
-    return await inference.transcribe({
+    return await recordingModelUsage(home, { protocol: provider.api_format, model_id: model.model_id }, () => [provider], onUsage => inference.transcribe({
       protocol: provider.api_format, endpoint: modelEndpointUrl(provider), model: model.model_id, recording,
       language: language.split("-")[0]!.toLowerCase(), signal: AbortSignal.any([signal, withdrawn.signal]), beforeDispatch: () => { current(); recorded.sending = true; },
       credential_ref: keyless ? "" : provider.credential_ref,
-      resolveCredential: () => { current(); return runWithMolisWorkHome(home, () => createFileSecretStore().get(provider.credential_ref))?.trim() ?? ""; },
-    });
+      resolveCredential: () => { current(); return runWithMolisWorkHome(home, () => createFileSecretStore().get(provider.credential_ref))?.trim() ?? ""; }, onUsage,
+    }));
   } finally { off(); }
 }

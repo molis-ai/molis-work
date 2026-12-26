@@ -81,8 +81,18 @@ export async function settleOnBoard({ runtime, state: { settledRuns } }: { reado
   }
 }
 
-/** Whether a round made such a call at all, by its events. */
-export const calledOnBoard = (events: readonly { readonly type: string }[]): boolean => events.some(event => ON_BOARD.includes((event as { name?: string }).name ?? ""));
+/** A timeout can leave only the call. A person's answer can also be recorded on the board, where it is the same fact. */
+export async function confirmedSteps(events: readonly { readonly type: string; readonly name?: string; readonly call?: { readonly name: string } }[],
+  said: readonly SettledStep[], board: () => Promise<readonly SettledStep[]>): Promise<SettledStep[]> {
+  const called = events.some(event => ON_BOARD.includes((event.type === "tool-call" ? event.call?.name : event.name) ?? ""));
+  const known = new Map<string, SettledStep | null>();
+  for (const step of [...said, ...called ? await board() : []]) {
+    const prior = known.get(step.call_id);
+    if (prior === undefined) known.set(step.call_id, step);
+    else if (prior?.settled.outcome !== step.settled.outcome) known.set(step.call_id, null);
+  }
+  return [...known.values()].filter(step => step !== null);
+}
 
 /**
  * What the execution record has of such calls of a session, by run: read back with its rounds after a restart, where a step that ended with nobody knowing is

@@ -16,6 +16,8 @@ export const ASSISTANT_READING_STYLES = `${CONVERSATION_READING_STYLES}
   ${ROUND} .assistant-round-time::before,${ROUND} .assistant-round-time::after { content:none }
   /* Gone back to from the list: the words that were looked for are the ones seen. */
   ${ROUND}[data-found] > .assistant-msg--user { outline:2px solid var(--accent); outline-offset:3px; transition:outline-color var(--dur-hover) }
+  ${ROUND} > .assistant-msg--assistant:has(> details[data-reading-original]:not([open])) + .assistant-reply-keys { display:none }
+  ${ROUND} [data-copy-words] > details[data-reading-original] > summary { display:none }
   ${ROUND}:focus { outline:none }
   ${PANEL} .assistant-head-actions > button.assistant-library-key { display:inline-flex; flex-flow:row nowrap; align-items:center; gap:5px; width:auto; padding-inline:8px; font-size:13px; white-space:nowrap }
   ${PANEL} .assistant-head-actions > button.assistant-library-key[hidden] { display:none }

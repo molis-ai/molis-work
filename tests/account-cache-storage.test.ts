@@ -241,6 +241,8 @@ test("PR-35 P1-43 installAccountCache owns 105-1b review keys and retains RETIRE
 
   assert.equal(isAccountStorageOwned(choiceKey), true, "molis-review-choice: must be account-owned");
   assert.equal(isAccountDraftKey(choiceKey), true, "molis-review-choice: must warn as an unsaved draft");
+  const folderKey = "molis-review-folder:/projects/p1/api/agent/reviews:rev-1";
+  assert.equal(isAccountDraftKey(folderKey), true, "molis-review-folder: must be account-owned, and warn as an unsaved draft");
   assert.equal(isAccountStorageOwned(submissionKey), true, "molis-review-submission: must be account-owned");
   assert.equal(isAccountDraftKey(submissionKey), false, "molis-review-submission: is account state, not user draft");
 

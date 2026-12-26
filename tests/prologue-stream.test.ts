@@ -5,6 +5,7 @@ import test from "node:test";
 import { chinesePagePacks, pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 import { agentHostNoticeText } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type PrologueUsageReceipt, savedAgentHistoryView } from "@molis-ai/molis-work-service-agent-host";
+import { confirmedSteps } from "../horizontal/agent-host/dist/adapters/prologue-unknown-writes.js";
 import {
   applyRunEvent,
   closeInterruptedPrologueStream,
@@ -16,7 +17,7 @@ import {
 } from "@molis-ai/molis-work-service-agent-host/testing";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 
-const { buildExport } = await import(createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url)).resolve("@prologue/sdk")) as { buildExport(input: object): { runs: object[] } };
+const { buildExport, createPrologueError } = await import(createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url)).resolve("@prologue/sdk")) as { buildExport(input: object): { runs: object[] }; createPrologueError(code: string, message: string): Error };
 const AT = "2026-09-19T00:00:00.000Z";
 
 test("SAI-03/07: peer results remain notices while person input remains a user message", () => {
@@ -172,6 +173,20 @@ const savedRound = (events: object[], round: object = {}) => {
   return savedAgentHistoryView(JSON.stringify({ ...portable, runs: portable.runs.map(run => ({ ...run, round: { started_at: AT, materials: [], ...round } })) })).runs[0]!;
 };
 
+test("CUI-26: one confirmation survives a delegated call timing out, even if both the person and the board recorded it", async () => {
+  const call = { id: "take-back", name: "stop-delegated-work", input: { work_id: "part" } };
+  const events = [{ type: "tool-call", call }, { type: "failed", error: createPrologueError("RUN_INTERRUPTED", "Time limit reached") }];
+  const said = { call_id: call.id, settled: { outcome: "failed" as const, at: AT } };
+  const board = async () => [{ call_id: call.id, settled: { ...said.settled, by: "board" as const } }];
+  assert.deepEqual(await confirmedSteps(events, [], board), await board(), "no result or preview event is needed");
+  const settled_steps = await confirmedSteps(events, [said], board);
+  assert.deepEqual(settled_steps, [said]);
+  assert.equal(savedRound(events).activity[0]?.state, "unknown");
+  assert.deepEqual(savedRound(events, { settled_steps }).activity[0]?.settled, said.settled);
+  assert.deepEqual(await confirmedSteps(events, [{ ...said, settled: { ...said.settled, outcome: "completed" } }], board), []);
+  assert.deepEqual(await confirmedSteps([{ type: "text-delta" }], [], async () => assert.fail("no delegated calls")), []);
+});
+
 test("CUI-26: only a successful file change replaces the preview with its path, live and in saved history", () => {
   const start = "project/subfolder/".repeat(14), path = start + "updated.ts";
   const events: PrologueEvent[] = [
@@ -266,6 +281,11 @@ test("CUI-25: a saved round reads by the same facts as one of this device: names
   assert.deepEqual(savedRound([receipt("w1:diagnostics"), receipt("w2:diagnostics"), receipt("w3:diagnostics"), receipt("t"), { type: "completed" }], { ends: { "w1:diagnostics": 0, "w2:diagnostics": "timed-out", t: 0 } }).write_checks,
     [{ call_id: "w1", exit_code: 0, timed_out: false, cancelled: false }, { call_id: "w2", exit_code: null, timed_out: true, cancelled: false }, { call_id: "w3", unreadable: true }]);
   assert.deepEqual(run.write_checks, []);
+  const checked = { call_id: "step", settled: { outcome: "failed", at: AT } };
+  for (const settled_steps of [null, [null], [checked, checked], [{ ...checked, settled: { outcome: "unknown", at: AT } }],
+    [{ ...checked, settled: { outcome: "completed", at: AT, by: "model" } }]]) {
+    assert.throws(() => savedRound([{ type: "completed" }], { settled_steps }), { code: "agent.history_invalid" });
+  }
   for (const broken of [{ started_at: 1 }, { materials: [{ title: "no id" }] }, { request: 7 }, { timing: {} }, { failures: { b: null } }, { failures: { b: { fields: [{ path: 1 }] } } }, { ends: { t: "well" } }, { ends: [] },
     { capability_words: { c: { title: "x" } } }, { stop_category: "whatever" }, { stop_intent: "gone" }, { acts: false }]) assert.throws(() => savedRound([{ type: "completed" }], broken), { code: "agent.history_invalid" });
 });

@@ -121,6 +121,8 @@ test("PR-49 S4-2-P1-01: Goals dialogs and lifecycle close modals, unlock buttons
     querySelectorAll: () => [trashCancel],
   };
   const trashForm = {
+    dataset: {} as Record<string, string>,
+    querySelector: () => null,
     elements: { namedItem: (name: string) => name === "reason" ? trashReason : null },
     setAttribute() {},
   };
@@ -186,11 +188,14 @@ test("PR-49 S4-2-P1-01: Goals dialogs and lifecycle close modals, unlock buttons
     const restored: string[] = [];
     const navigated: string[] = [];
     const selected: string[] = [];
+    const kept: string[] = [];
+    const draft = (what: string) => (form: unknown) => { kept.push(what + (form === createForm ? " create" : " trash " + trashForm.dataset.trashGoal)); };
 
     const dialogs = dialogsClient({
       dialog: createDialog as unknown as HTMLDialogElement,
       form: createForm as unknown as HTMLFormElement,
       route: path => "/projects/p1" + path,
+      drafts: { save: draft("save"), clear: draft("clear"), restore: async form => { draft("restore")(form); } },
       refreshBoard: force => { refreshed.push(force); },
       updateRelationPreviews() {},
       clearCollectionUiState() {},
@@ -202,10 +207,20 @@ test("PR-49 S4-2-P1-01: Goals dialogs and lifecycle close modals, unlock buttons
       restored: id => { restored.push(id); },
     });
 
-    // 1. Create goal closes dialog, resets form, re-enables submit, refreshes in place, and selects the created Goal.
+    // 0. A key that has made another Goal is given up, and what is written stays to be sent as a new one.
     dialogs.bindGoalCreateEvents();
+    const answer = globalThis.molisWorkRequest;
+    Object.assign(globalThis, { molisWorkRequest: Object.assign(async () => { throw Object.assign(new Error("reused"), { code: "goals.request.idempotency_key_reused", status: 409 }); }, { show() {} }) });
+    createForm.dataset.idempotencyKey = "earlier";
+    await createSubmitHandler?.({ preventDefault() {} });
+    assert.deepEqual([createForm.dataset.idempotencyKey, createDialogOpen, createFormReset, createError.hidden], [undefined, true, false, false]);
+    assert.deepEqual(kept.splice(0), ["save create", "save create"]);
+    Object.assign(globalThis, { molisWorkRequest: answer });
+
+    // 1. Create goal closes dialog, resets form, re-enables submit, refreshes in place, and selects the created Goal.
     await createSubmitHandler?.({ preventDefault() {} });
     assert.equal(createDialogOpen, false);
+    assert.deepEqual(kept.splice(0), ["save create", "clear create"]);
     assert.equal(createSubmit.disabled, false);
     assert.equal(createFormReset, true);
     assert.deepEqual(refreshed, [true]);
@@ -230,6 +245,7 @@ test("PR-49 S4-2-P1-01: Goals dialogs and lifecycle close modals, unlock buttons
       { preventDefault() {} } as unknown as Event,
     );
     assert.equal(trashDialogOpen, false);
+    assert.deepEqual(kept, ["restore trash G-1", "clear trash G-1"]);
     assert.equal(trashSubmit.disabled, false);
     assert.equal(trashCancel.disabled, false);
     assert.deepEqual([...restored], ["G-1"]);

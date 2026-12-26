@@ -17,7 +17,7 @@ import {
   assertCodeRoots, closePluginStudioSandbox, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
   handlePluginStudioSandboxPreviewHttp, pluginStudioSandboxFor, stageStudioBuild, STUDIO_SANDBOX_DIRECTORY, studioSandboxLibraryScope,
 } from "@molis-ai/molis-work-app-local-host";
-import { effectiveStudioSettings, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, renderStudioSandboxPreviewSrcdoc, STUDIO_LEAD, StudioDrafts, StudioSettingsStore, type StudioSandboxCall, type StudioSandboxPreview, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { effectiveStudioSettings, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, renderStudioSandboxPreviewSrcdoc, STUDIO_LEAD, StudioDrafts, StudioSettingsStore, type StudioSandboxCall, type StudioSandboxPreview, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { ownerFilesRoot } from "../apps/local-host/dist/plugin-owner-files.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { registerEmptySkillCatalog, studioProbeRounds, studioProbeRuntime } from "./fixtures/studio-probe-runtime.js";
@@ -27,7 +27,7 @@ registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
 
 const files = (root: string): string[] => !existsSync(root) ? [] : readdirSync(root, { recursive: true, withFileTypes: true })
   .filter(entry => entry.isFile() || entry.isSymbolicLink()).map(entry => relative(root, join(entry.parentPath, entry.name))).sort();
-const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [] };
+const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [...PLUGIN_STUDIO_PERMISSIONS] };
 const other = (audience: "agent" | "workflow" | "mcp"): ActionCallContext =>
   ({ ...person, actor_id: "runtime:some-tool", audience, principal: simulatedPrincipal(audience, "runtime:some-tool") });
 
@@ -122,7 +122,7 @@ test("S-studio-sandbox-contained: a round reads the development Skills of its ow
   assert.ok(mine.every(({ ref }) => told.includes(ref.skill_id)) && !told.includes(other.ref.skill_id), "only its role's chapters are told of");
 });
 
-test("S-studio-sandbox-contained: a sandboxed plugin gets only its Manifest's permissions, in memory, and no service beyond ui and database", async () => {
+test("S-studio-sandbox-contained: a sandboxed plugin gets only its Manifest's permissions, in memory, and no service that reaches outside it", async () => {
   const home = realpathSync(mkdtempSync(join(scratch, "home-"))), data = realpathSync(mkdtempSync(join(scratch, "data-")));
   mkdirSync(join(home, "plugin-packages"));
   const roots = assertCodeRoots(extensionHostCodeRoots(home), { home, allowedInHome: [join(home, "plugin-packages")] });
@@ -140,7 +140,8 @@ test("S-studio-sandbox-contained: a sandboxed plugin gets only its Manifest's pe
     writeFileSync(join(folders.draft, "src/index.ts"), `export default { start(context: any) { return { views: [], actions: [
       { capability_id: "probe.services", version: 1, handle() { return Object.keys(context.services ?? {}).sort(); } },
       { capability_id: "probe.network", version: 1, handle() { context.requireGrant("network:fetch"); return "reached"; } },
-      { capability_id: "probe.storage", version: 1, handle() { context.requireGrant("storage:private"); return "reached"; } },
+      { capability_id: "probe.storage", version: 1, handle() { context.services.storage.set("a", "1"); return "reached"; } },
+      { capability_id: "probe.rank", version: 1, handle() { return context.services.retrieval.rank("salary", ["weather", "salary table"]); } },
     ] }; } };\n`);
     await drafts.build(draft.build_uuid);
     const before = files(home).filter(path => !path.startsWith(`plugin-packages/${STUDIO_SANDBOX_DIRECTORY}/`) && !/-(wal|shm|journal)$/u.test(path));
@@ -148,7 +149,8 @@ test("S-studio-sandbox-contained: a sandboxed plugin gets only its Manifest's pe
     const report: StudioSandboxReport = await sandbox.start(where);
     assert.equal(report.ok, true, JSON.stringify(report.problems));
     const services: StudioSandboxCall = await sandbox.invoke(where, { capability_id: "probe.services", input: {} });
-    assert.deepEqual(services.output, ["ui"], "no connection, secret, model, sync or partition service");
+    assert.deepEqual(services.output, ["interaction", "retrieval", "storage", "ui"], "no connection, secret, model, sync or partition service");
+    assert.deepEqual((await sandbox.invoke(where, { capability_id: "probe.rank", input: {} })).output, [1]);
     for (const capability of ["probe.network", "probe.storage"]) {
       const refused = await sandbox.invoke(where, { capability_id: capability, input: {} });
       assert.equal(refused.ok, false, capability);

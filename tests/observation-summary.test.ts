@@ -222,21 +222,7 @@ test("63-1: single-call AI (wired callers & hostTextGeneration auto-observation)
     cacheRead: { source: "unknown" as const, tokens: undefined }, cacheWrite: { source: "unknown" as const, tokens: undefined },
     cost: { source: "unknown" as const, amount: undefined, currency: undefined },
   };
-  // 1. Wired single-call AI caller (hostWorkTitler) records agent.usage under its project & prompt_id.
-  const titler = hostWorkTitler(home.home, () => async (_prompt, options) => {
-    const run_ref = { kind: "run" as const, id: "single-title-run", revision: 1 };
-    const receipt = {
-      run_ref, state: "completed" as const, configuredModel: "titler-model", reportedModels: ["titler-model"],
-      usage: [knownUsage], protocol: "openai-compatible", prompt_includes_cache: true,
-      attempts: [{ run_ref, callId: "c-title", sequence: 1, kind: "first" as const, protocol: "openai-compatible", model: "titler-model", outcome: "completed" as const, target: "primary" as const, usage: knownUsage }],
-    };
-    options?.onReceipt?.(receipt);
-    return { ...receipt, value: JSON.stringify({ title: "Quarterly review" }), structured: { title: "Quarterly review" }, validateResult() {} };
-  });
-  const drafted = await titler("Summarize Q4", { signal: new AbortController().signal, projectId: "p1" });
-  assert.equal(drafted?.title, "Quarterly review");
-
-  // 2. Unified hostTextGeneration auto-observation when caller omits explicit onReceipt.
+  // Every single call goes through `hostTextGeneration`, which records it; no caller does.
   const env = { MOLIS_WORK_TEXT_API_KEY: "fixture-key", MOLIS_WORK_TEXT_BASE_URL: "https://model.example/v1", MOLIS_WORK_TEXT_API_FORMAT: "openai-chat-completions", MOLIS_WORK_TEXT_MODEL: "auto-obs-model" };
   const resolveInference: NonNullable<HostTextOptions["resolveInference"]> = async () => ({
     async completeTextResult(input) {
@@ -247,7 +233,7 @@ test("63-1: single-call AI (wired callers & hostTextGeneration auto-observation)
         attempts: [{ run_ref, callId: "c-auto", sequence: 1, kind: "first" as const, protocol: input.protocol, model: input.model, outcome: "completed" as const, target: "primary" as const, usage: knownUsage }],
       };
       input.onReceipt?.(execution);
-      return { ...execution, value: "ok" };
+      return { ...execution, value: input.structured ? '{"title":"Quarterly review"}' : "ok", ...(input.structured ? { structured: { title: "Quarterly review" } } : {}) };
     },
     async completeText() { throw new Error("unexpected"); },
     async generateImages() { throw new Error("unexpected"); },
@@ -255,6 +241,12 @@ test("63-1: single-call AI (wired callers & hostTextGeneration auto-observation)
     async probeModel() { throw new Error("unexpected"); },
     async transcribe() { throw new Error("unexpected"); },
   });
+  // 1. A caller that names whose work it is (hostWorkTitler): under that project, once.
+  const titler = hostWorkTitler(home.home, () => hostTextGeneration({ homeDirectory: home.home, env: { ...env, MOLIS_WORK_TEXT_MODEL: "titler-model" }, resolveInference }));
+  const drafted = await titler("Summarize Q4", { signal: new AbortController().signal, projectId: "p1" });
+  assert.equal(drafted?.title, "Quarterly review");
+
+  // 2. One that names nobody, outside every action: the Host's own work.
   const generate = hostTextGeneration({ homeDirectory: home.home, env, resolveInference })!;
   const prepared = materialPrompt(home.home, ASSISTANT_WORK_TITLE, fencedMaterials({ request: "raw text" }, "REQUEST_1"));
   assert.equal((await generate(prepared.user, promptRequest(prepared))).value, "ok");
@@ -268,6 +260,7 @@ test("63-1: single-call AI (wired callers & hostTextGeneration auto-observation)
 
   const { totals, groups } = await home.summary({ all_projects: true, group_by: "model" });
   assert.equal(totals.model.requests, 3);
+  assert.equal((await home.summary({ project_id: "p1", group_by: "model" })).totals.model.requests, 1, "the title counts for its project");
   const byKey = new Map(groups.map(group => [group.key, group]));
   assert.equal(byKey.get("openai-compatible/titler-model")?.model.requests, 1);
   assert.equal(byKey.get("openai-compatible/auto-obs-model")?.model.requests, 1);

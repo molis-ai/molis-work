@@ -314,7 +314,7 @@ export const SESSION_SOURCE_SECTION_STYLES = SESSION_SOURCE_STYLES
  * The component board's 一轮待批 section: the parts 105-1b scheme D added (docs/design/batch-review-105-1b/README.md 「组件板新增」):
  * the round's group with its head and fold, the one-question card, the summary that submits the round together, and the card a
  * submission handed back because its content changed. Drawn by the product's own `renderAgentReviewSurface`; the page script
- * (scripts/client/agent-review.ts) lays the person's choices on, so a state the script draws is set here the way it sets it.
+ * (browser/agent-review/) lays the person's choices on, so a state the script draws is set here the way it sets it.
  * The paths and commands are sample data; nothing is read from a Home and nothing is submitted.
  */
 

@@ -125,7 +125,7 @@ test("R14 batch 108 a chord-summoned plugin the personal space has not enabled o
     async molisWorkRequest(path: string, options?: { method: string; body: unknown }) {
       assert.equal(running, true, "the action stays busy through both calls");
       calls.push([path, options?.method, options?.body]);
-      return { projects: [{ project_id: "personal", revision: "r1" }] };
+      return { projects: [{ project_id: "personal", revision: "r1", plugins: [builtinPluginUuid("schedule")] }] };
     },
   });
   assert.deepEqual(calls, [], "no write before confirmation");

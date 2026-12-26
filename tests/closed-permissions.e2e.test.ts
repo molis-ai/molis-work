@@ -3,6 +3,7 @@ import test from "node:test";
 import type { ProjectPluginInstalledView, RestorablePlugin } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type { AuthorizationList } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { pressWhileSettling, STEADY_MS } from "./fixtures/steady-press.js";
 import { gitEditor } from "./fixtures/git-edit-drafts.js";
 
 const GIT = builtinPluginUuid("git"), FEED = builtinPluginUuid("feed"), NOTICE = "[data-closed-permission-notice]", ROW = `[data-project-plugin="${GIT}"]`;
@@ -28,15 +29,41 @@ test("C-09 a plugin put back names what the person took back, and one press in i
     await browser.web.post(api + "/installed/restore", { plugin_id: id, target: choice.target, package_digest: choice.package_digest });
   };
   const seen = () => browser.waitFor(`document.querySelector('${NOTICE}')?.checkVisibility()`, 60_000);
-  /** A person's press on the notice: one made before its words have stood is not counted, so they press again. */
-  const press = async (control: string) => {
-    for (let presses = 0; await browser.evaluate<boolean>(`document.querySelector('${NOTICE} ${control}:enabled') !== null`); presses++) {
-      assert.ok(presses < 20, "the press is taken once the words have stood: " + await browser.evaluate<string>(`document.querySelector('${NOTICE}')?.innerText`));
-      await new Promise(resolve => setTimeout(resolve, 200));
-      await browser.click(`${NOTICE} ${control}`);
-      await new Promise(resolve => setTimeout(resolve, 200));
-    }
-    await browser.waitFor(`!document.querySelector('${NOTICE}')`, 30_000);
+  // Count permission changes only, including a failed first request. Each navigation creates a fresh page.
+  const observe = () => browser.evaluate(`(() => {
+    const fetch = window.fetch;
+    window.permissionWrites = 0;
+    window.fetch = async (input, init) => {
+      if (String(input?.url ?? input).endsWith("/api/plugin-trust/installed/permissions")) {
+        window.permissionWrites++;
+        if (window.refusePermissionWrite) throw new TypeError("offline");
+      }
+      return fetch(input, init);
+    };
+  })()`);
+  const writes = () => browser.evaluate<number>("window.permissionWrites");
+  const all = "[data-open-all-permissions]";
+  const press = async (control: string, failed = false) => {
+    const selector = `${NOTICE} ${control}`, before = await writes();
+    // Wait for a full steady window on the same notice without pressing. A gap between observations starts it again.
+    await browser.evaluate("window.permissionReady = undefined");
+    await browser.waitFor(`(() => {
+      const button = document.querySelector('${selector}:enabled'), now = performance.now();
+      if (!button?.checkVisibility()) { window.permissionReady = undefined; return false; }
+      const box = button.closest('${NOTICE}').getBoundingClientRect(), at = window.permissionReady;
+      const rect = [box.x, box.y, box.width, box.height].join();
+      if (!at || at.button !== button || at.rect !== rect || now - at.last >= ${STEADY_MS}) {
+        window.permissionReady = { button, rect, since: now, last: now };
+        return false;
+      }
+      at.last = now;
+      return now - at.since >= ${STEADY_MS};
+    })()`, 30_000);
+    await browser.click(selector);
+    await browser.waitFor(failed
+      ? `document.querySelector('${selector}:enabled') && document.querySelector('${NOTICE} [role="alert"]')?.checkVisibility()`
+      : `!document.querySelector('${NOTICE}')`, 30_000);
+    assert.equal(await writes(), before + Number(control === all), "one permission request per press, none for Not now");
   };
   await takeBack(GIT);
 
@@ -51,11 +78,13 @@ test("C-09 a plugin put back names what the person took back, and one press in i
   // Its page cannot be used: the shell says why over it, and one press there turns both on and brings the page back in its place.
   await go("/?openPlugin=" + GIT);
   await seen();
-  await browser.evaluate(`document.querySelector('${NOTICE} [data-open-all-permissions]').click()`);
-  assert.equal((await git()).closed_permissions?.length, 2, "a press on words that have only just come up does not count");
+  await observe();
+  await browser.evaluate(`document.querySelector('${NOTICE} ${all}').click()`);
+  assert.equal(await writes(), 0);
+  assert.equal((await git()).closed_permissions?.length, 2, "a scripted click with no press does not count");
   // Words on the page that cannot be kept (the save is made to fail): the page stays, says so beside 「重新加载」, and 「撤销」 is still there.
   await browser.evaluate("(() => { const page = globalThis.molisWorkAccountTransition; globalThis.keptSave = page.saveBeforeMove; page.saveBeforeMove = () => Promise.reject(new Error('not saved')); })()");
-  await press("[data-open-all-permissions]");
+  await press(all);
   assert.equal((await git()).closed_permissions, undefined);
   await browser.waitFor("document.querySelector('[data-ui-client-retry]')?.checkVisibility()", 30_000);
   assert.match(await browser.evaluate<string>("document.querySelector('[data-ui-client-retry]').parentElement.innerText"), /草稿保存未完成/u);
@@ -63,11 +92,21 @@ test("C-09 a plugin put back names what the person took back, and one press in i
 
   // 「撤销」 puts them back off, and the page says so again.
   await browser.waitFor("document.querySelector('[data-toast] button')?.checkVisibility()", 30_000);
-  await browser.click("[data-toast] button");
-  await seen();
+  const beforeUndo = await writes();
+  await pressWhileSettling(browser, {
+    surface: NOTICE, locate: `document.querySelector('${NOTICE} ${all}')`, attempts: 1,
+    scene: () => browser.click("[data-toast] button"),
+  });
+  await browser.waitFor(`document.querySelector('${NOTICE} [role="alert"]')?.checkVisibility()`);
+  assert.equal(await writes(), beforeUndo + 1, "undo closed them, the real press while the notice appeared did not open them");
   assert.equal(await browser.evaluate("document.querySelector('[data-ui-client-retry]') !== null"), false, "the page is drawn again, so the offer to do it is gone");
   assert.equal((await git()).closed_permissions?.length, 2);
-  await press("[data-open-all-permissions]");
+  // A failed change leaves the notice in place until the person explicitly tries again.
+  await browser.evaluate("window.refusePermissionWrite = true");
+  await press(all, true);
+  assert.equal((await git()).closed_permissions?.length, 2);
+  await browser.evaluate("window.refusePermissionWrite = false");
+  await press(all);
   await works();
   await takeBack(GIT);
   await putBack(GIT);
@@ -88,6 +127,7 @@ test("C-09 a plugin put back names what the person took back, and one press in i
   await browser.setViewport(390, 844);
   await go("/?openPlugin=" + FEED);
   await seen();
+  await observe();
   await press(".mw-btn--ghost");
   await go("/?openPlugin=" + FEED);
   await browser.waitFor("document.querySelector('[data-ui-client-retry]')?.checkVisibility()", 60_000);
@@ -97,7 +137,8 @@ test("C-09 a plugin put back names what the person took back, and one press in i
   await browser.evaluate("localStorage.clear()");
   await go("/?openPlugin=" + FEED);
   await seen();
-  await press("[data-open-all-permissions]");
+  await observe();
+  await press(all);
   await browser.waitFor(`document.querySelector('[data-work-surface="${FEED}"]')?.dataset.uiClientState === 'ready'`, 60_000);
   assert.equal((await plugin(FEED)).closed_permissions, undefined);
 });

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { parseSteps, RUN_STATES, workflowsActions as w, workflowsManifest, type RunState } from "@molis-ai/molis-work-plugin-workflows";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { memoryWorkflowsStore, workflowsTestService } from "./fixtures/workflows-actions.js";
 
 const person: ActionCallContext = { actor_id: "person", principal: { kind: "human", entry: "workbench" }, audience: "user", project_id: "p", permissions: ["workflows:read"] };
@@ -27,7 +28,7 @@ test("121-2 a run, and a workflow by its latest run, show how far they are and w
   const flow = store.create({ title: "Weekly", steps: parseSteps([{ step_id: "step-look1", type: "review", uses: [] }, { step_id: "step-look2", type: "review", uses: [] }]) }), idle = store.create({ title: "", steps: [] });
   const begun = store.beginRun(flow), run = store.saveRun(begun, { ...begun, state: "waiting", steps: begun.steps.map((step, at) => ({ ...step, state: at ? "waiting" as const : "done" as const, output: "SECRET" })) });
   const subjects = [{ kind: "workflow_run", id: run.run_id }, { kind: "workflow", id: flow.workflow_id }, { kind: "workflow", id: idle.workflow_id }, { kind: "workflow_run", id: "gone" }];
-  const { items } = await service.invoke(person, w.presentation, { subjects, fields: ["title", "state", "through"] });
+  const { items } = await service.invoke(person, w.presentation, { subjects, fields: ["title", "state", "through"] }) as PresentationValues;
   assert.deepEqual(items.map(one => [one.state, one.values?.title, one.values?.state, one.values?.through]), [["ok", "Weekly", "waiting", 50], ["ok", "Weekly", "waiting", 50], ["ok", items[2]!.values!.title, undefined, undefined], ["deleted", undefined, undefined, undefined]]);
   assert.ok(items[2]!.values!.title, "an unnamed workflow has the name the page gives it");
   assert.doesNotMatch(JSON.stringify(items), /SECRET/);

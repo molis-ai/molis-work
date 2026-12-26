@@ -1,6 +1,6 @@
 {
-  "revision": "94753ec7ddc6184b92fcf6a99cf461284342943f",
-  "generatedAt": "2026-12-26T10:27:51Z",
+  "revision": "095ddea79ad1ea10af1f7fe82a04aa6099dc0c24",
+  "generatedAt": "2026-12-26T10:39:42Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -8975,7 +8975,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/94753ec7ddc6184b92fcf6a99cf461284342943f/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/095ddea79ad1ea10af1f7fe82a04aa6099dc0c24/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10132,24 +10132,12 @@
       "title": "信息流转目标中断后，保存再试复用已建目标"
     },
     {
-      "number": 4116,
-      "title": "记忆卡的新建、编辑和导入保留完整名称与指引"
-    },
-    {
-      "number": 4117,
-      "title": "记忆页忽略忘记前的旧列表，撤销时只恢复一次"
-    },
-    {
       "number": 4119,
       "title": "团队审批先核对专用卡，再投票并按约定人数执行"
     },
     {
       "number": 4120,
       "title": "修复接手任务在来源删除后自行恢复联网的问题"
-    },
-    {
-      "number": 4121,
-      "title": "同步让等待依赖的下载轮转，重启后继续处理后续项"
     },
     {
       "number": 4122,
@@ -10166,6 +10154,10 @@
     {
       "number": 4126,
       "title": "桌面启停测试分阶段计时，保留真实握手和退出期限"
+    },
+    {
+      "number": 4127,
+      "title": "包边界收口与前置解耦：出站网络、同步存储单写主人、用量覆盖度及宿主目录解耦"
     }
   ]
 }

@@ -676,6 +676,8 @@ export interface AssistantSendResult {
   question_request?: { operation: "answer" | "resume-answer"; binding: AssistantSubtaskBinding; pending_id: string; fingerprint: string };
   /** The content attempt that won request_id, when the caller supplied one; replays and read-only checks preserve it. */
   submission_id?: string;
+  /** Revision produced by this Send's own clear. The returned work may already reflect another edit. */
+  cleared_draft_revision?: number;
   work: AssistantWork;
   outcome: "started" | "steered" | "queued" | "answered" | "repeated";
   run_id?: string;

@@ -25,7 +25,7 @@ export interface Intent {
   partition: string; target: string; route: string; character?: AssistantCharacter | null; tray: AssistantMaterial[];
   files: AssistantMaterial[]; selection: SelectedText | null; removed: string[]; joined: string[];
 }
-export interface SendError extends Problem { feedback?: "page"; checkSend?(): Promise<"sent" | "not-sent" | "unknown"> }
+export interface SendError extends Problem { feedback?: "page"; checkSend?(cleared?: (revision: number) => void): Promise<"sent" | "not-sent" | "unknown"> }
 type Receipt = { state: "unknown" | "not-sent" } | { state: "sent"; result: AssistantSendResult };
 type Result = { consumed: false } | (AssistantSendResult & { consumed: boolean });
 
@@ -206,12 +206,13 @@ export function createSend(options: Options) {
     if (carrier) window.dispatchEvent(new CustomEvent("molis:assistant-effect", { detail: { work_id: res.work.work_id, capability_id: carrier.capability_ids["run.start"], session_id: res.work.executor.kind === "plugin" ? res.work.executor.session_id : undefined } }));
     return res;
   };
-  const checkSent = async (intent: Intent, consumed: boolean) => {
+  const checkSent = async (intent: Intent, consumed: boolean, cleared?: (revision: number) => void) => {
     const result = await receipts.readReceipt(intent.partition, intent.body.request_id, intent.body.submission_id);
     if (detached(intent)) { if (result.state === "sent") receipts.forgetIntent(intent); return result.state; }
     if (result.state === "sent") {
       if (!ownsReceipt(result.result, intent.body)) { conversation.pending.settle(intent.body.submission_id); receipts.forgetIntent(intent); recoveredWork(result.result.work); return "not-sent"; }
       await acceptSent(result.result, intent);
+      if (consumed && result.result.cleared_draft_revision !== undefined) cleared?.(result.result.cleared_draft_revision);
     } else if (result.state === "not-sent") { conversation.pending.settle(intent.body.submission_id); receipts.retryable.set(intent.body.request_id, { work: intent.work, intent }); }
     return result.state === "sent" && !consumed ? "not-sent" : result.state;
   };
@@ -250,7 +251,7 @@ export function createSend(options: Options) {
     } catch (cause) {
       if (session.signal.aborted || detached(intent)) throw cause;
       const error = cause as SendError, data = error.body?.details || {}, recovery = stepOf(error), visible = here();
-      if (needsReceiptCheck(error)) { error.checkSend = () => checkSent(intent, consumed); conversation.pending.settle(intent.body.submission_id, "unknown"); }
+      if (needsReceiptCheck(error)) { error.checkSend = cleared => checkSent(intent, consumed, cleared); conversation.pending.settle(intent.body.submission_id, "unknown"); }
       else { conversation.pending.settle(intent.body.submission_id); receipts.forgetIntent(intent); }
       if (data.work) retainSent(data.work);
       if (visible) {

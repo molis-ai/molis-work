@@ -377,9 +377,10 @@ export class AssistantDispatch {
     // A round that started is seen as running from here: however soon it ends, its end is news (a new work included). A report's is not.
     if (outcome === "started" && !quiet) this.link.notice(work, "running");
     // Only this Send's unchanged draft is consumed; a later saved draft stays while the work moves to the top.
-    const updated = !current || current() ? this.store.update(this.actorId, work.work_id, null, draftCurrent?.() ? { draft: "" } : {}) : this.store.get(this.actorId, work.work_id);
+    const active = !current || current(), clear = active && draftCurrent?.();
+    const updated = active ? this.store.update(this.actorId, work.work_id, null, clear ? { draft: "" } : {}) : this.store.get(this.actorId, work.work_id);
     if (outcome !== "started") this.store.workChanged(work.work_id);
-    return { work: await this.link.summary(updated), outcome, run_id: runId };
+    return { work: await this.link.summary(updated), outcome, run_id: runId, ...(clear ? { cleared_draft_revision: updated.draft_revision } : {}) };
   }
 
   /**

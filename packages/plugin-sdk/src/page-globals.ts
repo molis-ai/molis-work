@@ -271,6 +271,8 @@ export interface ComposerDraftAdapter {
   read(signal: AbortSignal): Promise<string>;
   /** Throttled as the person writes; a rejection is told in the status line and the text stays. */
   write(text: string): Promise<void>;
+  /** On reconnect or confirmation of a preceding Send, retry only a still-current failed edit. Protect newer writes in other windows. */
+  retryWrite?(): Promise<void> | undefined;
   /** Settle a successful send when the owner already clears its persistent draft atomically. Otherwise the composer writes an empty draft. */
   sent?(): Promise<void>;
   /**

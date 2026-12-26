@@ -278,11 +278,6 @@ export function modelIdleMsOf(idleMinutes: number | undefined): number | undefin
   return idleMinutes * MILLISECONDS_PER_MINUTE;
 }
 
-/** Reads an error object's `code` field when present. */
-export function errorCodeOf(error: unknown): unknown {
-  return (error as { code?: unknown } | null | undefined)?.code;
-}
-
 /** Extracts the provider/capability identity tuple from an action view. */
 export function actionRefOf(view: { readonly capability_id: string; readonly provider: { readonly provider_id: string } }) {
   return { capability_id: view.capability_id, provider_id: view.provider.provider_id };
@@ -295,16 +290,4 @@ export function pushUniqueReceipt<T extends { readonly receiptRef: { readonly ki
   same: (a: T["receiptRef"], b: T["receiptRef"]) => boolean,
 ): void {
   if (!events.some(saved => same(saved.receiptRef, event.receiptRef))) events.push(event);
-}
-
-/** Coalesces concurrent async refreshes per key (e.g. per project). */
-export function createSingleFlightRefresh(run: (key: string) => Promise<void>): (key: string) => Promise<void> {
-  const refreshing = new Map<string, Promise<void>>();
-  return key => {
-    const previous = refreshing.get(key);
-    if (previous) return previous;
-    const pending = run(key).finally(() => { refreshing.delete(key); });
-    refreshing.set(key, pending);
-    return pending;
-  };
 }

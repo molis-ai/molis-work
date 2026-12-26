@@ -35,7 +35,7 @@ export const THEME_BOOTSTRAP_SCRIPT = `
   document.documentElement.dataset.resolvedTerminalTheme = terminalTheme === "auto" ? resolvedTheme : terminalTheme;
 })();`;
 
-export const VISUAL_FOUNDATION_CLIENT_SCRIPT = `
+export const DEVICE_PREFERENCES_CLIENT_SCRIPT = `
 (() => {
   const boundKey = Symbol.for("molis-work:preferences-bound");
   if (document[boundKey]) {

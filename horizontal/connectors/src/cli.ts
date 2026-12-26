@@ -13,7 +13,7 @@ import {
 import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import type { PluginCliMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { type ConnectorMethodOption, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { parseJson as parseJsonOr, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { oauthPointerTokens } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import {
   LOCAL_SEARCH_PATH_SYNTAX,
@@ -69,7 +69,7 @@ function valueAt(value: unknown, pointer: string): unknown {
 }
 
 function parseJson(raw: string): unknown {
-  try { return JSON.parse(raw); } catch { return undefined; }
+  return parseJsonOr(raw, undefined);
 }
 
 function publicValue(value: unknown): string | undefined {

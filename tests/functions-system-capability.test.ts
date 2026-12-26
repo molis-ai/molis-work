@@ -1,10 +1,14 @@
 import { NO_JUDGE } from "./fixtures/judgment-provider.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { setImmediate as settle } from "node:timers/promises";
+import { createContext, runInContext } from "node:vm";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
+import { pageTextScript } from "./fixtures/page-text.js";
 import { HOME_CONTINUE_OPTION_ID, HOME_DOCK_USE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, filterSuggestedOptionIds, mapJudgmentChoice } from "@molis-ai/molis-work-contracts/modules/functions";
 import { FEED_ARCHIVE_OPTION_ID, FEED_CAPTURE_USE_ID, FEED_OPEN_OPTION_ID, FEED_PROMOTE_OPTION_ID, FEED_SAVE_OPTION_ID, INBOX_ADMIT_OPTION_ID, SYSTEM_INBOX_ADMIT_FUNCTION_KEY, defaultFeedCaptureOptionIds, visibleFeedDispositionIds } from "@molis-ai/molis-work-plugin-feed";
 import { INBOX_DONE_OPTION_ID, INBOX_DISMISS_OPTION_ID, INBOX_NEXT_USE_ID, SYSTEM_INBOX_NEXT_FUNCTION_KEY } from "@molis-ai/molis-work-plugin-inbox";
@@ -460,11 +464,165 @@ test("all builtin action declarations feed the Agent palette without maintaining
   for (const action of expected) assert.ok(actual.options.some(row => row.action_ref?.capability_id === action.capability_id && row.action_ref.provider_id === action.provider.provider_id), action.capability_id);
 });
 
-// D-16 (12 assets): a judgment rule change offers Undo instead of asking first.
-test("D-16 judgment rule settings: the client offers undo", async () => {
-  const fnEvents = await readFile(new URL("../apps/workbench/src/browser/settings/judgment/entry.ts", import.meta.url), "utf8");
-  const fnRecords = await readFile(new URL("../apps/workbench/src/browser/settings/judgment/entry.ts", import.meta.url), "utf8");
-  assert.match(fnRecords, /const offerUndoAction/);
-  assert.match(fnEvents, /offerUndoAction\(/);
-  assert.match(fnRecords, /offerUndoAction\(/);
+// D-16 (12 assets): a judgment rule change offers Undo instead of asking first, and clicking Undo reverts via the Host API.
+test("D-16 judgment rule settings: deleting a rule offers undo and clicking undo recreates it (and recovers on error)", async () => {
+  type Listener = (event: { type: string; target?: unknown; detail?: unknown; preventDefault(): void }) => void;
+  class StubElement {
+    dataset: Record<string, string> = {};
+    style: Record<string, string> = {};
+    attributes = new Map<string, string>();
+    classes = new Set<string>();
+    classList = {
+      add: (...names: string[]) => { for (const n of names) this.classes.add(n); },
+      remove: (...names: string[]) => { for (const n of names) this.classes.delete(n); },
+      toggle: (name: string, force?: boolean) => { if (force ?? !this.classes.has(name)) this.classes.add(name); else this.classes.delete(name); },
+      contains: (name: string) => this.classes.has(name),
+    };
+    children: (StubElement | string)[] = [];
+    hidden = false;
+    disabled = false;
+    checked = false;
+    inert = false;
+    scrollTop = 0;
+    textContent = "";
+    value = "";
+    placeholder = "";
+    className = "";
+    listeners = new Map<string, Listener[]>();
+    nodes = new Map<string, StubElement>();
+    content?: { firstElementChild: StubElement };
+    addEventListener(type: string, fn: Listener) {
+      const list = this.listeners.get(type) ?? [];
+      list.push(fn);
+      this.listeners.set(type, list);
+    }
+    dispatchEvent(event: { type: string; target?: unknown; detail?: unknown; preventDefault?: () => void }) {
+      const normalized = { preventDefault() {}, target: this, ...event };
+      for (const fn of this.listeners.get(event.type) ?? []) fn(normalized);
+      return true;
+    }
+    querySelector(selector: string): StubElement {
+      let node = this.nodes.get(selector);
+      if (!node) { node = new StubElement(); this.nodes.set(selector, node); }
+      return node;
+    }
+    querySelectorAll(selector: string): StubElement[] {
+      const found = this.nodes.get(selector);
+      return found ? [found] : [];
+    }
+    matches(selector: string) { return selector === "[data-functions=workbench]"; }
+    closest() { return null; }
+    append(...items: (StubElement | string)[]) { this.children.push(...items); }
+    replaceChildren(...items: (StubElement | string)[]) { this.children = [...items]; }
+    setAttribute(k: string, v: string) { this.attributes.set(k, v); }
+    removeAttribute(k: string) { this.attributes.delete(k); }
+    getAttribute(k: string) { return this.attributes.get(k) ?? null; }
+    focus() {}
+    remove() {}
+    cloneNode(): StubElement {
+      const copy = new StubElement();
+      for (const [key] of this.nodes) copy.nodes.set(key, new StubElement());
+      return copy;
+    }
+  }
+
+  const rule = {
+    id: "rule-undo-1",
+    function_key: "triage_undo_rule",
+    name: "可撤销规则",
+    primitive: "choice",
+    instructions: "根据内容挑一个去向",
+    criteria: [{ key: "keep", description: "保留" }, { key: "skip", description: "跳过" }],
+    use_id: null,
+    use_owner: null,
+    subject_kinds: ["note"],
+    option_map: {},
+    action_map: {},
+    samples: [{ id: "s1", label: "样本", input: "测试输入" }],
+    declared_by: null,
+  };
+  let rules = [rule];
+  let failRecreate = false;
+  const calls: Array<{ method: string; path: string; body?: unknown }> = [];
+
+  const bench = new StubElement();
+  const undoTemplate = new StubElement();
+  const alertProto = new StubElement();
+  alertProto.nodes.set("strong", new StubElement());
+  alertProto.nodes.set("p", new StubElement());
+  alertProto.nodes.set("[data-functions-undo-act]", new StubElement());
+  undoTemplate.content = { firstElementChild: alertProto };
+  bench.nodes.set("template[data-functions-undo-alert]", undoTemplate);
+
+  const molisWorkRequest = Object.assign(
+    async (path: string, opts: { method?: string; body?: unknown } = {}) => {
+      const method = opts.method ?? "GET";
+      calls.push({ method, path, ...(opts.body !== undefined ? { body: opts.body } : {}) });
+      if (path === "/api/functions/catalog") return { catalog: { subjects: [], destinations: [], options: [] } };
+      if (path === "/api/functions" && method === "GET") return { functions: rules };
+      if (path === "/api/functions/rule-undo-1" && method === "GET") return { function: rule };
+      if (path === "/api/functions/rule-undo-1/places") return { places: [] };
+      if (path === "/api/functions/namesakes") return { rules: [] };
+      if (path === "/api/functions/rule-undo-1/history") return { judgments: [] };
+      if (path === "/api/functions/rule-undo-1/delete" && method === "POST") { rules = []; return { function: rule }; }
+      if (path === "/api/functions" && method === "POST") {
+        if (failRecreate) throw new Error("recreate failed");
+        rules = [rule];
+        return { function: rule };
+      }
+      return {};
+    },
+    { show(el: StubElement, error: unknown) { el.textContent = error instanceof Error ? error.message : String(error); } },
+  );
+
+  const page = createContext({
+    document: {
+      documentElement: {},
+      createElement: () => new StubElement(),
+      createDocumentFragment: () => new StubElement(),
+      createTextNode: (text: string) => text,
+      activeElement: null,
+    },
+    URL,
+    CustomEvent: class { constructor(public type: string, init?: { detail?: unknown }) { this.detail = init?.detail; } detail?: unknown; },
+    WeakMap, Map, Set, Array, Object, JSON, Promise, Number, String, Boolean, Error,
+    setTimeout, clearTimeout, encodeURIComponent, molisWorkRequest,
+  });
+  runInContext(pageTextScript("zh"), page);
+  const { mountRules } = browserModule("settings/judgment/entry", page) as { mountRules(host: unknown): void };
+
+  let currentHref = "http://127.0.0.1/settings/judgment-rules?rule=rule-undo-1";
+  mountRules({
+    root: bench,
+    page: { address: () => new URL(currentHref), replace: (url: URL) => { currentHref = url.href; } },
+  });
+  for (let i = 0; i < 6; i++) await settle();
+
+  // 1. Delete rule -> undo alert appears with active Undo button; clicking Undo recreates the rule and clears the alert.
+  bench.querySelector("[data-functions-delete]").dispatchEvent({ type: "click" });
+  for (let i = 0; i < 6; i++) await settle();
+  const undoEl = bench.querySelector("[data-functions-undo]");
+  assert.equal(undoEl.children.length, 1, "deleting a rule renders the undo alert");
+  const alertEl = undoEl.children[0] as StubElement;
+  assert.match(alertEl.querySelector("p").textContent, /可撤销规则/);
+  const undoBtn = alertEl.querySelector("[data-functions-undo-act]");
+  undoBtn.dispatchEvent({ type: "click" });
+  for (let i = 0; i < 6; i++) await settle();
+
+  const recreate = calls.find((c) => c.method === "POST" && c.path === "/api/functions");
+  assert.ok(recreate, "clicking Undo calls POST /api/functions to restore the deleted rule");
+  assert.equal((recreate.body as { definition: { function_key: string } }).definition.function_key, "triage_undo_rule");
+  assert.equal(undoEl.children.length, 0, "undo alert clears after successful revert");
+
+  // 2. If revert fails, the Undo button re-enables and the error is shown without discarding the alert.
+  failRecreate = true;
+  bench.querySelector("[data-functions-delete]").dispatchEvent({ type: "click" });
+  for (let i = 0; i < 6; i++) await settle();
+  const secondAlert = undoEl.children[0] as StubElement;
+  const secondUndo = secondAlert.querySelector("[data-functions-undo-act]");
+  secondUndo.dispatchEvent({ type: "click" });
+  for (let i = 0; i < 6; i++) await settle();
+  assert.equal(secondUndo.disabled, false, "failed undo re-enables the Undo button for retry");
+  assert.equal(undoEl.children.length, 1, "failed undo keeps the alert visible");
+  assert.match(bench.querySelector("[data-functions-list-note]").textContent, /recreate failed/);
 });

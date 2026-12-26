@@ -9,7 +9,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey, type PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { finishCursorPage, pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { compareCodeUnits, pageCaller, pageCursor } from "@molis-ai/molis-work-plugin-sdk";
+import { compareCodeUnits, isRecord, pageCaller, pageCursor, parseJson } from "@molis-ai/molis-work-plugin-sdk";
 import { homeTransaction, type HomeDatabaseResult, type HomeTables } from "@molis-ai/molis-work-storage";
 import { evaluatePermission, spaceSubjectKey, THIS_COMPUTER_SERVICES, type GrantLookup, type GrantView, type PermissionHost } from "./permission-evaluate.js";
 
@@ -170,10 +170,8 @@ const recordOf = (row: Row): PermissionGrantRecord => ({
 });
 
 function parseRecordJson(raw: string | null): Record<string, unknown> | undefined {
-  if (!raw) return undefined;
-  let parsed: unknown;
-  try { parsed = JSON.parse(raw); } catch { return undefined; }
-  return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : undefined;
+  const parsed = parseJson<unknown>(raw, undefined);
+  return isRecord(parsed) ? parsed : undefined;
 }
 
 function revokedDelegationCoverage(raw: string | null, at: string): Record<string, unknown> | undefined {

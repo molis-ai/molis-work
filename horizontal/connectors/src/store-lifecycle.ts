@@ -158,9 +158,6 @@ export function replacedOAuthShape(connection: Pick<ConnectorConnectionRecord, "
   return connection.auth_method === "oauth" && !apiOAuthConnectionId(connection.credential_ref ?? undefined);
 }
 
-/** What the settings page tells the person about such a connection. */
-export const REPLACED_OAUTH_NOTE = "workbench.connectors.error.replaced-auth";
-
 const CONNECTORS_SCHEMA = idempotentSqliteSchema(`${CONNECTOR_CONNECTIONS_SCHEMA}${CONNECTOR_PROTOCOLS_SCHEMA}${CONNECTOR_OBSERVATIONS_SCHEMA}
   CREATE TABLE IF NOT EXISTS connector_authorization_results (
     id TEXT PRIMARY KEY, state_hash TEXT UNIQUE NOT NULL, connection_id TEXT NOT NULL,

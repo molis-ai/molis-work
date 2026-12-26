@@ -535,6 +535,4 @@ export function isText(v: unknown): v is string { return typeof v === "string" &
 
 export function isId(v: unknown): v is string { return isText(v) && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/u.test(v); }
 
-export function isVersion(v: unknown): v is number { return typeof v === "number" && Number.isSafeInteger(v) && v > 0; }
-
 function isStrings(v: unknown): v is string[] { return Array.isArray(v) && v.every(isText); }

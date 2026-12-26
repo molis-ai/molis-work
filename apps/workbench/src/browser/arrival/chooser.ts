@@ -405,8 +405,21 @@ function mountChooser(host: Host, openSearch: (from: HTMLElement) => void): void
     try {
       const html = await molisWorkRequest<string>(location.pathname + location.search, { as: "text", headers: { Accept: "text/html" } });
       const fresh = new DOMParser().parseFromString(html, "text/html"), names = fresh.getElementById("chooser-dir"), found = fresh.getElementById("arrival-data");
-      if (!names || !found || JSON.parse(found.textContent || "{}").loadError) { button.disabled = false; return; }
-      location.reload();
+      const freshStage = fresh.querySelector<HTMLElement>(".chooser"), freshLine = fresh.getElementById("chooser-line");
+      if (!names || !found || !freshStage || !freshLine || JSON.parse(found.textContent || "{}").loadError) { button.disabled = false; return; }
+      data.loadError = false;
+      dataNode.textContent = found.textContent;
+      stage.dataset.selected = freshStage.dataset.selected ?? PERSONAL;
+      stage.dataset.projects = freshStage.dataset.projects ?? "0";
+      list.replaceChildren(...[...names.children].map((node) => document.importNode(node, true)));
+      line.replaceChildren(...[...freshLine.children].map((node) => document.importNode(node, true)));
+      const freshTools = fresh.querySelector(".arrival-tools"), currentTools = root.querySelector(".arrival-tools");
+      if (freshTools && currentTools) currentTools.replaceChildren(...[...freshTools.children].map((node) => document.importNode(node, true)));
+      shown = rows()[0]!.dataset.id!;
+      settle();
+      assistant?.setProject(target());
+      fade();
+      void credits.load(shown, { immediate: true });
     } catch {
       button.disabled = false;
     }

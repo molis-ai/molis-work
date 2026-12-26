@@ -161,7 +161,7 @@ export const GATEWAY_GUIDES = {
     description: internalPrompt("system:agent-host", "tool.remember",
       "Store a preference, project background, fact summary, or experience the person explicitly asked to keep as reference data (not standing project rules, procedures, or one-off choices). Use their actual request as evidence. A plugin can only propose a memory for the person to accept. For the Assistant, report the returned status, including any pending review or refusal. It is used only in the space it is saved from: this project, or the personal space. Only the person can widen that, in their memories. Pass expires_at for time-limited items and replaces to supersede an existing memory id. Do not claim a pending suggestion has taken effect."),
     text: internalPrompt("system:agent-host", "tool.remember.text",
-      "What to keep. When it appears verbatim (case, width, whitespace, quote style and one trailing period may differ) inside exactly one message the person sent in this work, that whole message is recorded directly as their own words, never a cut piece; a rewrite, or text found in none or in several of their messages, becomes a suggestion awaiting approval."),
+      "Text to remember. A unique verbatim match may let the Assistant save the person’s entire original message. Rewritten or ambiguous text may require approval. Use the returned status."),
     character: internalPrompt("system:agent-host", "tool.remember.character",
       "true only when the person wants it used by the current Character alone. Omit otherwise."),
     said: internalPrompt("system:agent-host", "tool.remember.said",

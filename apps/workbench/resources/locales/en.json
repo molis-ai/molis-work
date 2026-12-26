@@ -2468,7 +2468,13 @@
     "workbench.publishing.waiting-n": "{n} to publish",
     "workbench.publishing.unfinished-n": "{n} incomplete publications",
     "workbench.publishing.waiting-and-unfinished": "{n} to publish, {unfinished} partially published",
-    "workbench.publishing.missing-n": "{n} deliveries unsuccessful",
+    "workbench.publishing.missing-n": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} delivery failed",
+        "other": "{n} deliveries failed"
+      }
+    },
     "workbench.publishing.sending": "Publishing",
     "workbench.publishing.sent-all": "Published",
     "workbench.publishing.no-answer": "Connection lost. Check the publication status in each project before retrying.",
@@ -2516,7 +2522,13 @@
     "workbench.publishing.read-only-there": "Projects receive a read-only version. Each project can choose whether to switch when you publish an update.",
     "workbench.publishing.all-have-it": "Nothing has changed. These projects already have this version.",
     "workbench.publishing.publish": "Publish",
-    "workbench.publishing.publish-n": "Publish {n} items",
+    "workbench.publishing.publish-n": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "Publish {n} item",
+        "other": "Publish {n} items"
+      }
+    },
     "workbench.publishing.publish-turning-on": "Enable plugins and publish",
     "workbench.publishing.finish": "Retry delivery",
     "workbench.publishing.finish-sends": "Only the version shown here will be sent again. Later edits aren’t included.",
@@ -13180,11 +13192,11 @@
     },
     "workbench.package-install-card.role-instruction": "Adds role instructions “{title}”: {excerpt}",
     "workbench.package-install-card.background-reason": "Background: {reason}",
-    "workbench.package-install-card.skill": "Brings the Skill “{name}”: {description}",
-    "workbench.package-install-card.skill-runs-code": "Brings the Skill “{name}”, which runs code: {description}",
-    "workbench.package-install-card.turns-on": "Also turns on in this project: {list}",
-    "workbench.package-install-card.needs-plugin": "Available once “{plugin}” is on: {reason}",
-    "workbench.package-install-card.needs-missing": "Nothing here offers something it uses: {reason}",
+    "workbench.package-install-card.skill": "Skill “{name}” · {description}",
+    "workbench.package-install-card.skill-runs-code": "Skill “{name}” (runs code) · {description}",
+    "workbench.package-install-card.turns-on": "Also enabled in this project · {list}",
+    "workbench.package-install-card.needs-plugin": "Enable “{plugin}” to use this feature · {reason}",
+    "workbench.package-install-card.needs-missing": "Required feature unavailable · {reason}",
     "workbench.package-install-card.not-upgrading-now": "Not now",
     "workbench.package-install-card.not-installing-now": "Not now",
     "workbench.package-install-card.agree-and-upgrade": "Agree and replace",
@@ -15766,7 +15778,7 @@
     "workbench.context-onboarding.adopted-source-link": "[{label}] [{title}]({link}) · {path} · Version {version}",
     "workbench.context-onboarding.source.browser-file": "web-content.md",
     "workbench.context-onboarding.secret-hold.by-content": "Detected possible secrets ({names}). Blocked by default so raw values are not sent to a model.",
-    "workbench.context-onboarding.secret-hold.by-content-more": "At least {count} names, including {names}, may refer to secrets. Their values are blocked by default and won’t be sent to the model.",
+    "workbench.context-onboarding.secret-hold.by-content-more": "At least {count} of the names, including {names}, may refer to secrets. Their values are blocked by default and won’t be sent to the model.",
     "workbench.context-onboarding.secret-hold.by-filename": "File name “{filename}” matches a common credential or secret file. Blocked by default so raw values are not sent to a model.",
     "workbench.context-onboarding.sessions-md.role-you": "You",
     "workbench.context-onboarding.sessions-md.role-tool": "Tool",
@@ -16219,6 +16231,7 @@
     "workbench.tab-strip.close-named": "Close {label}",
     "workbench.side-panel-computer.app-quote": "“{name}”",
     "workbench.side-panel-review.allow-once": "Allow this once",
+    "workbench.side-panel-browser.site-permission-unconfirmed": "Couldn’t confirm whether the site permission was saved. This approval hasn’t been submitted. Check site permissions first.",
     "workbench.side-panel-browser.site-permission-saved": "Ongoing permission for {site} was saved.",
     "workbench.side-panel-review.answer-not-sent": "We couldn’t confirm the decision. If you chose to allow future actions, check your permission settings too.",
     "workbench.side-panel-review.asks-confirm": "{who} is asking you to confirm",
@@ -16344,7 +16357,7 @@
     "workbench.account.opening-workspace": "Opening your workspace…",
     "workbench.model-provider.credits-insufficient": "This space doesn’t have enough credits. Manage your subscription or switch to BYOK manually.",
     "workbench.model-provider.output-downgraded": "This space has a low credit balance, so the maximum output for this reply was reduced. Top up credits to restore the full output.",
-    "workbench.model-provider.interrupted-after-spend": "The reply stopped after you were charged. The request won’t be resent automatically. Check usage before retrying manually.",
+    "workbench.model-provider.interrupted-after-spend": "The reply was interrupted. You may have been charged. The request won’t be resent automatically. Check your usage before retrying.",
     "workbench.model-provider.team-seat-required": "This team has no active seat for you. Ask an administrator to assign one.",
     "workbench.model-provider.tenant-disabled": "This team is disabled.",
     "workbench.model-provider.vision-unsupported": "This model does not accept image input. Choose a vision-capable model.",

@@ -16,6 +16,7 @@ import { currentObservationSource, readRecords } from "@molis-ai/molis-work-serv
 import { homeSqlitePath, openSqliteConnection } from "@molis-ai/molis-work-storage";
 import type { HostTextRequestOptions } from "@molis-ai/molis-work-service-models";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, handlePluginTrustHttp, homeAgentDefinitions, molisWorkHostProjectReference, pluginInstallActions, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { SkillWorkshop } from "../apps/local-host/dist/agent-definitions/skill-catalog-host.js";
 import { contentBundle } from "./fixtures/content-package.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { packageAuthor } from "./fixtures/package-author.js";
@@ -265,6 +266,29 @@ test("PWA-16 a try's results come back whole; a judge that fails leaves them unj
     judgeFails = "cancel"; cancel = new AbortController();
     await assert.rejects(h.call({ ...h.person, signal: cancel.signal }, skillWorkshopActions.runTrial, { scope: "project", fields: fields("周报整理"), case: KNOWN }),
       { name: "Error", message: "cancelled by the person" }, "a cancelled try returns nothing");
+  } finally { await h.close(); }
+});
+
+test("PWA-17 a partial replay reaches the judge as partial and stays unjudged without a verdict", sandboxTimeout, async () => {
+  const h = await harness(null);
+  try {
+    const output = "周报：A 完成", judged: unknown[] = [];
+    const workshop = new SkillWorkshop({
+      cases: homeAgentDefinitions(h.home).skillCases,
+      withSkills: async (_caller, use) => use([]),
+      model: () => async (_prompt, data, options) => {
+        if (options.structured?.name === "skill_trial_judge") {
+          judged.push(data.results);
+          return { value: "", structured: { results: [] }, validateResult() {} };
+        }
+        return { value: output, kept: "truncated", validateResult() {} };
+      },
+    });
+    const trial = await workshop.runTrial({ ...h.person, beforeEffect: async () => {} },
+      { scope: "project", fields: fields("周报整理"), case: KNOWN });
+    assert.deepEqual(judged, [[{ index: 0, output, truncated: true }]]);
+    assert.deepEqual(trial.cells.map(cell => [cell.truncated, cell.verdict, cell.output]), [[true, "unknown", output]]);
+    assert.deepEqual([trial.truncated, trial.judge_truncated, trial.verdict], [true, false, "unknown"]);
   } finally { await h.close(); }
 });
 

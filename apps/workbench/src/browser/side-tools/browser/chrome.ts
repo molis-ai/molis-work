@@ -426,7 +426,7 @@ interface Site {
 }
 const sitesUrl = "/api/browser/sites";
 export const setSite = (scope: string, decision: Site["decision"] | "forget") =>
-  molisWorkRequest(sitesUrl, {
+  molisWorkRequest<{ sites: Site[] }>(sitesUrl, {
     body: { scope, decision },
     fallback: globalThis.t.text("workbench.side-panel-browser.not-saved"),
   });
@@ -621,9 +621,12 @@ export function bindBrowserReviews({ routePrefix, approval, visible, current, sa
     // W2-18-BROWSER-GRANT-01: the site is saved first; a refused save throws there, so the step is not approved.
     decide: (decision: "approve" | "reject", site?: string) =>
       card.decide(decision, decision === "approve" && !site ? { lifespan: "once" } : {}, decision === "approve" && site ? {
-        fallback: globalThis.t.text("workbench.side-panel-browser.not-saved"),
+        fallback: globalThis.t.text("workbench.side-panel-browser.site-permission-unconfirmed"),
         async save() {
-          await setSite(site, "allow");
+          const receipt = await setSite(site, "allow");
+          if (!Array.isArray(receipt?.sites)) return;
+          const grants = receipt.sites.filter(row => row?.scope === site);
+          if (grants.length !== 1 || grants[0]?.decision !== "allow") return;
           return globalThis.t.text("workbench.side-panel-browser.site-permission-saved", { site });
         },
       } : undefined),

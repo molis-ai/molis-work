@@ -151,7 +151,7 @@ test("every translator call in the product source has a registered English word"
 
 test("FSS-36 Goal work states have complete explanations and keep concise Chinese labels", () => {
   const states: [GoalPresentationState, string][] = [
-    ["waiting_for_human", "需要你决定"], ["executing", "正在推进"], ["execution_blocked", "可记录，尚不可完成"], ["execution_pending", "可记录"],
+    ["waiting_for_human", "需要你决定"], ["executing", "正在推进"], ["execution_blocked", "可记录，仍有未解决的问题"], ["execution_pending", "可记录"],
     ["satisfied", "已完成"], ["invalidated", "已取消"], ["trashed", "回收站"], ["archived", "已归档"],
   ];
   for (const [state, label] of states) {

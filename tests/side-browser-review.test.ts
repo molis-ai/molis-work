@@ -19,7 +19,7 @@ test("browser approval reports a saved site permission separately from an unconf
     const failures: Array<{ error: unknown; fallback?: string; saved?: string }> = [];
     const dropped = Object.assign(new Error("transport details"), { recovery: "check_result", callId: "review-call" });
     const rejected = new Error("refused by owner");
-    let refused = true, response: unknown;
+    let refused = true, response: unknown, siteResponse: unknown;
     const { bindBrowserReviews } = browserModule("side-tools/browser/chrome", {
       document, window: {}, CustomEvent, setTimeout, clearTimeout,
       t: { text }, say: createTextReader({ locale: lang, packs }),
@@ -28,7 +28,7 @@ test("browser approval reports a saved site permission separately from an unconf
           writes.push({ path, body: structuredClone(init.body) });
           if (path === "/api/browser/sites") {
             if (refused) throw rejected;
-            return {};
+            return siteResponse;
           }
           if (response === undefined) throw dropped;
           return response;
@@ -52,22 +52,34 @@ test("browser approval reports a saved site permission separately from an unconf
     await panel.decide("approve", site);
     assert.deepEqual(writes, [grant], "a refused grant never approves this action");
     assert.equal(failures[0]?.error, rejected);
-    assert.equal(failures[0]?.fallback, text("workbench.side-panel-browser.not-saved"));
+    assert.equal(failures[0]?.fallback, text("workbench.side-panel-browser.site-permission-unconfirmed"));
     assert.equal(failures[0]?.saved, undefined);
     refused = false;
+    const allowed = { scope: site, decision: "allow" }, blocked = { scope: site, decision: "block" };
+    for (siteResponse of [null, {}, { sites: {} }, { sites: [null] }, { sites: [{ ...allowed, scope: "https://other.example" }] },
+      { sites: [blocked] }, { sites: [allowed, blocked] }]) {
+      writes.length = failures.length = 0;
+      await panel.decide("approve", site);
+      await setImmediate();
+      assert.deepEqual(writes, [grant], "the returned sites must confirm one grant for this scope before approval");
+      assert.deepEqual(failures, [{ error: undefined, fallback: text("workbench.side-panel-browser.site-permission-unconfirmed"), saved: undefined }]);
+      assert.equal(approval.hidden, false);
+    }
+    writes.length = failures.length = 0;
+    siteResponse = { sites: [{ ...blocked, scope: "https://other.example" }, allowed] };
     await panel.decide("approve", site);
     await setImmediate();
-    assert.deepEqual(writes, [grant, grant, { path: route + "/api/agent/reviews/decide", body: { review_id: "r", version: "2", decision: "approve" } }]);
-    assert.equal(failures.length, 2);
-    assert.equal(failures[1]?.error, dropped, "keep the recovery and diagnostic information for the request presenter");
-    assert.equal(failures[1]?.fallback, text("workbench.side-panel-review.answer-not-sent"));
-    assert.equal(failures[1]?.saved, text("workbench.side-panel-browser.site-permission-saved", { site }));
+    assert.deepEqual(writes, [grant, { path: route + "/api/agent/reviews/decide", body: { review_id: "r", version: "2", decision: "approve" } }]);
+    assert.equal(failures.length, 1);
+    assert.equal(failures[0]?.error, dropped, "keep the recovery and diagnostic information for the request presenter");
+    assert.equal(failures[0]?.fallback, text("workbench.side-panel-review.answer-not-sent"));
+    assert.equal(failures[0]?.saved, text("workbench.side-panel-browser.site-permission-saved", { site }));
     response = { receipt: { review_id: "other", status: "rejected" } };
     await panel.decide("reject", site);
     await setImmediate();
-    assert.equal(writes.length, 4, "rejecting never stores a site grant");
+    assert.equal(writes.length, 3, "rejecting never stores a site grant");
     assert.deepEqual(writes.at(-1)?.body, { review_id: "r", version: "2", decision: "reject" });
-    assert.deepEqual(failures[2], { error: undefined, fallback: text("workbench.side-panel-review.answer-not-sent"), saved: undefined });
+    assert.deepEqual(failures[1], { error: undefined, fallback: text("workbench.side-panel-review.answer-not-sent"), saved: undefined });
     assert.equal(approval.hidden, false, "a receipt for a different request cannot close the still-pending review");
   }
 });

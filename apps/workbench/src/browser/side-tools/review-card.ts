@@ -122,7 +122,7 @@ export function bindReviewCard(tool: ReviewCardTool) {
     watch();
   };
   /** A site grant is a separate write. Its confirmation still matters if the subsequent decision fails. */
-  const decide = async (decision: "approve" | "reject", how: { lifespan: "once" } | { remember: "permanent" } | Record<string, never> = {}, before?: { save(): Promise<string>; fallback: string }) => {
+  const decide = async (decision: "approve" | "reject", how: { lifespan: "once" } | { remember: "permanent" } | Record<string, never> = {}, before?: { save(): Promise<string | undefined>; fallback: string }) => {
     const id = idOf(shown), version = shown?.request.reference.version;
     if (!id || deciding.has(id)) return;
     deciding.add(id);
@@ -131,6 +131,11 @@ export function bindReviewCard(tool: ReviewCardTool) {
     let saved: string | undefined;
     try {
       saved = await before?.save();
+      if (before && saved === undefined) {
+        tool.fail(undefined, before.fallback);
+        void refresh(true);
+        return;
+      }
       const answer = await molisWorkRequest<{ receipt: AgentReviewReceipt }>(`${routePrefix}/api/agent/reviews/decide`, {
         body: { review_id: id, version, decision, ...how },
         fallback,

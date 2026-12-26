@@ -4,7 +4,7 @@ import { DraftStore, formDraft, type FormDraft } from "@molis-ai/molis-work-plug
 import { SHORTCUT_PREFIX } from "../../../action-schema.js";
 import type { ShelfItemKind, ShelfMethodRecipe, ShelfRecipeTrial, ShelfShortcutAction, ShelfSnapshotItem } from "../../../contract.js";
 import {
-  builtInTitle, methodOf, NEW_RECIPE, recipeEntry, recipeTitle, renderRecipeEditor, renderRecipeRows, renderRecipeTry, savedDraft, triable,
+  builtInTitle, methodOf, NEW_RECIPE, recipeEntry, recipeTitle, recipeTryHint, renderRecipeEditor, renderRecipeRows, renderRecipeTry, savedDraft, triable,
   type RecipeDraft, type RecipeEntry,
 } from "../../recipe-editor.js";
 import { escText } from "../dom.js";
@@ -221,8 +221,7 @@ export function installRecipeEditor(page: SettingsPage, root: HTMLElement, host:
     if (!open) return;
     if (target instanceof HTMLSelectElement) {
       state.options.set(open.slot, target.value);
-      const hint = open.button?.choices.find(choice => choice.id === target.value)?.hint;
-      if (hint) said("[data-shelf-try-scope]", uiText.text(hint.key));
+      said("[data-shelf-try-scope]", recipeTryHint(open, target.value));
       return;
     }
     const item = target.dataset.shelfTryItem;

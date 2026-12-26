@@ -101,17 +101,22 @@ export function renderRecipeEditor(entry: RecipeEntry, draft: RecipeDraft): stri
 export const triable = (materials: readonly ShelfSnapshotItem[], kinds: readonly ShelfItemKind[]): ShelfSnapshotItem[] =>
   materials.filter(item => unfit({ accepts: kinds, requires_agent: true }, item, item.readable) === null);
 
+export function recipeTryHint(entry: RecipeEntry, option: string): string {
+  const hint = methodOf(entry)?.choices.find(choice => choice.id === option)?.hint;
+  return hint ? say.text({ owner: SHELF_PLUGIN_ID, ...hint }) : "";
+}
+
 export function renderRecipeTry(entry: RecipeEntry, usable: readonly ShelfItemRecord[], ticked: ReadonlySet<string>, option: string): string {
   const method = methodOf(entry), title = `<h3>${uiText("shelf.recipes.try-title")}</h3>`;
   if (!usable.length) return `${title}<p class="settings-hint">${uiText("shelf.recipes.try-empty")}</p>`;
   const choices = method ? `<label class="shelf-field"><span>${say({ owner: SHELF_PLUGIN_ID, ...method.choice_label })}</span><select class="mw-select" data-shelf-try-option>${method.choices.map(choice =>
     `<option value="${escapeHtml(choice.id)}"${choice.id === option ? " selected" : ""}>${say({ owner: SHELF_PLUGIN_ID, ...choice.title })}</option>`).join("")}</select></label>` : "";
-  const hint = method?.choices.find(choice => choice.id === option)?.hint;
+  const hint = recipeTryHint(entry, option);
   return `${title}
       <div class="shelf-try-materials" role="group" aria-label="${uiText("shelf.recipes.try-title")}">${usable.map(item =>
         `<label class="mw-check-row"><input class="mw-check" type="checkbox" data-shelf-try-item="${escapeHtml(item.item_id)}"${ticked.has(item.item_id) ? " checked" : ""}><span translate="no">${escapeHtml(item.name)}</span></label>`).join("")}</div>
       ${choices}
-      ${hint ? `<p class="settings-hint" data-shelf-try-scope aria-live="polite">${say({ owner: SHELF_PLUGIN_ID, ...hint })}</p>` : ""}
+      ${method ? `<p class="settings-hint" data-shelf-try-scope aria-live="polite">${escapeHtml(hint)}</p>` : ""}
       <p class="settings-hint">${uiText("shelf.recipes.try-note")}</p>
       <div class="shelf-form-actions">
         <button class="shelf-paper" type="button" data-shelf-try-run>${uiText("shelf.recipes.try-run")}</button>

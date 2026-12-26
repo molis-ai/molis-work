@@ -33,9 +33,9 @@ test("a computer review asks once per request, keeps rejection first and withdra
         posted.push(init?.body);
         delivered = true;
         return { receipt: { review_id: id, status: "approved", effect_error: {
-          code: "app-blocked", text: reviewText("workbench.agent-review.error.app-blocked"),
+          code: "app-blocked", text: { owner: "workbench", key: "workbench.agent-review.error.app-blocked" },
         }, remember_error: {
-          code: "save-failed", text: reviewText("workbench.agent-host.error.app-permission-unsaved"),
+          code: "save-failed", text: { owner: "workbench", key: "workbench.agent-host.error.app-permission-unsaved" },
         } } };
       }
       return { reviews: delivered ? [] : [{

@@ -1,6 +1,6 @@
 {
   "revision": "24f050c3089649a74494cb2f94296be9ba8c9568",
-  "generatedAt": "2026-12-26T04:29:44Z",
+  "generatedAt": "2026-12-26T04:31:35Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -7417,8 +7417,8 @@
       "batch": "124",
       "title": "连接与资料整体验收",
       "kind": "验收运维",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [

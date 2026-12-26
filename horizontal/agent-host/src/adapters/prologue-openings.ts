@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { ExactRef, Runtime } from "@prologue/sdk";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import type { AgentStartExecution, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { actionOfSource, type AgentStartExecution, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { markDispatchRefusal } from "../inference.js";
 import { goesUnder, type ToldOpening } from "../rounds/openings.js";
@@ -21,6 +21,9 @@ export const wholeOf = ({ material_id, title, text }: Pick<AgentTextMaterial, "m
 
 export interface MountedOpening { ref: ExactRef<"resource">; as: "original"; stays?: string }
 
+/** The told texts an answer's words were read from, as the runtime takes them: once one is taken back, the answer is no longer sent. */
+export type ReadFrom = readonly Omit<MountedOpening, "stays">[];
+
 type Rounds = Pick<SessionIndex, "attempts" | "forked_from">;
 
 /** What the conversation was told as its rounds opened, those of the rounds a branch took over included. A start that was refused, or came to no run, said nothing. */
@@ -35,6 +38,18 @@ const digestOf = (text: string) => createHash("sha256").update(text).digest("hex
 /** A source whichever revision of it was read; a fixed version or a snapshot is its own. */
 const sourceKey = ({ subject, pin }: MaterialRef) => JSON.stringify([subject.kind, subject.id, pin.mode === "current" ? null : pin]);
 
+/** Takes a told text out of the conversation, with the whole it points to; the runtime takes what was made of either. */
+async function takeOut(runtime: Runtime, told: ToldOpening): Promise<void> {
+  for (const ref of keptIn(told)) if (runtime.resources.inspect(ref)) await runtime.resources.revoke(ref);
+}
+
+/** Of these texts, each with the sources it is asked about, those with one that can no longer be read. */
+async function goneOf(texts: readonly { one: ToldOpening; old: readonly MaterialRef[] }[], goneSources: AgentStartExecution["goneSources"]): Promise<ToldOpening[]> {
+  const asked = [...new Map(texts.flatMap(({ old }) => old).map(quote => [sourceKey(quote), quote])).values()];
+  const gone = new Set((asked.length && goneSources ? await goneSources(asked) : asked).map(sourceKey));
+  return texts.flatMap(({ one, old }) => old.some(quote => gone.has(sourceKey(quote))) ? [one] : []);
+}
+
 /**
  * Before anything of the conversation is sent again, by a round that starts or a compaction between two (`texts`: what the round gives). What
  * was lent to an earlier round alone is taken back, and so is what a refused start had brought. A source an earlier text repeats is read again,
@@ -43,18 +58,15 @@ const sourceKey = ({ subject, pin }: MaterialRef) => JSON.stringify([subject.kin
  * `before`: hears first what goes, and may refuse the round: then all of it stands.
  */
 export async function withdrawTold(runtime: Runtime, index: Rounds, goneSources: AgentStartExecution["goneSources"], texts: readonly OpeningText[] = [], before?: (going: readonly ToldOpening[]) => void): Promise<void> {
-  const revoke = async (one: ToldOpening) => { for (const ref of keptIn(one)) if (runtime.resources.inspect(ref)) await runtime.resources.revoke(ref); };
-  for (const { refused, told = [] } of [...index.attempts, { refused: undefined, told: index.forked_from?.told }]) for (const one of told) if (refused || one.name === undefined) await revoke(one);
+  for (const { refused, told = [] } of [...index.attempts, { refused: undefined, told: index.forked_from?.told }]) for (const one of told) if (refused || one.name === undefined) await takeOut(runtime, one);
   const fresh = new Map(texts.flatMap(one => one.name === undefined ? [] : [[one.name, new Set(one.quotes?.map(sourceKey))] as const]));
   const quoted = toldBefore(index).flatMap(one => {
     const old = (one.quotes ?? []).filter(quote => !fresh.get(one.name!)?.has(sourceKey(quote)));
     return old.length && runtime.resources.inspect(one.ref) ? [{ one, old }] : [];
   });
-  const asked = [...new Map(quoted.flatMap(({ old }) => old).map(quote => [sourceKey(quote), quote])).values()];
-  const gone = new Set((asked.length && goneSources ? await goneSources(asked) : asked).map(sourceKey));
-  const going = quoted.flatMap(({ one, old }) => old.some(quote => gone.has(sourceKey(quote))) ? [one] : []);
+  const going = await goneOf(quoted, goneSources);
   before?.(going);
-  for (const one of going) await revoke(one);
+  for (const one of going) await takeOut(runtime, one);
 }
 
 /**
@@ -69,6 +81,8 @@ export function roundOpenings(runtime: Runtime, index: Rounds) {
   const newest = () => byName(toldBefore(index).filter(held));
   /** What that round went by, whether it still stands or not: what it was not given had ended by then. */
   const wentBy = (run: string) => byName(toldBefore({ ...index, attempts: index.attempts.slice(0, index.attempts.findIndex(one => one.run_id === run) + 1) }));
+  /** All that is in sight of this round's requests: what the conversation was told, and this round. */
+  const inSight = () => [...toldBefore(index), ...given].filter(held);
   const given: ToldOpening[] = [], endings: ToldOpening[] = [], mounted = new Set<string>(), unread: string[] = [];
   let last = newest(), bytes = 0;
   const takeBack = (texts: ToldOpening[]) => Promise.allSettled(texts.splice(0).flatMap(keptIn).map(ref => runtime.resources.revoke(ref)));
@@ -110,6 +124,22 @@ export function roundOpenings(runtime: Runtime, index: Rounds) {
       });
       last = newest();
     },
+    /**
+     * Before each request of the round under way: a source that was deleted, archived or is kept from this conversation meanwhile takes what was
+     * told of it out, and the round goes on without. Answers the texts taken out. What an action listed (`actionSource`) names many sources and
+     * holds none of them: it is read again as the next round starts.
+     */
+    async recheck(goneSources: NonNullable<AgentStartExecution["goneSources"]>): Promise<ToldOpening[]> {
+      const going = await goneOf(inSight().flatMap(one => one.quotes?.length && !one.quotes.some(actionOfSource) ? [{ one, old: one.quotes }] : []), goneSources);
+      for (const one of going) await takeOut(runtime, one);
+      return going;
+    },
+    /** Where the pages of a text read by range come from. */
+    whole: (id: string): ReadFrom => inSight().flatMap(({ whole }) => whole?.id === id ? [{ ref: whole.ref, as: "original" as const }] : []).slice(-1),
+    /** What was told of a source an answer repeats: the text itself, its beginning, or the list that names it. */
+    of: (repeats: (subject: MaterialRef["subject"]) => boolean): ReadFrom => inSight().flatMap(({ ref, quotes }) => quotes?.some(({ subject }) => repeats(subject)) ? [{ ref, as: "original" as const }] : []),
+    /** Whether all of these are still told. */
+    stand: (from: ReadFrom): boolean => from.every(({ ref }) => runtime.resources.inspect(ref) !== undefined),
     /**
      * Such texts that those rounds went by, given as they were given them: a round that goes on with their work goes by them still, whatever
      * the conversation was told in between. One taken back since is gone here too. `wholes`: those a round reads by range.

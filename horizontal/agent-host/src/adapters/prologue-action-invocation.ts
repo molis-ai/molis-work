@@ -1,7 +1,7 @@
 import { actionRefOf } from "./prologue-common.js";
 import { type ActionView, type ExactActionReference, ACTION_ERROR_TEXT_KEYS, ActionError, actionErrorFromAvailability, platformErrorKind, exactBoundActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { KNOWLEDGE_PROVIDER_ID, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeRefFromDigestHex, knowledgeSubjectHashInput } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { WEB_SEARCH_QUOTA_EXHAUSTED } from "@molis-ai/molis-work-contracts/services/web-search";
 import { skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { agentErrors } from "../errors.js";
@@ -18,7 +18,10 @@ import { SKILLS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/skil
 import { skillReadFacts } from "../start-materials.js";
 import { isDeepStrictEqual } from "node:util";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { actionInputSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ReadFrom, RoundOpenings } from "./prologue-openings.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { ROUND_TEXT_READER, readTextRange, type TextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/execution";
@@ -394,13 +397,27 @@ export async function currentAction(client: AgentActionClient, view: ActionView,
   return current;
 }
 
+export function knowledgeSubjectHashRef(subject: ActionSubject): string {
+  return knowledgeRefFromDigestHex(createHash("sha256").update(knowledgeSubjectHashInput(subject)).digest("hex"));
+}
+
+/** Whether a call reads this source: named as the platform's own readers name one, or by the id the action declares. */
+function namesSubject(view: ActionView, input: unknown, subject: ActionSubject): boolean {
+  const { ref, subject: asked } = (input ?? {}) as { ref?: { subject?: unknown }; subject?: unknown };
+  const named = view.capability_id === materialsActions.read.capability_id ? ref?.subject : view.provider.provider_id === KNOWLEDGE_PROVIDER_ID ? asked : actionInputSubject(view.action, input);
+  if (typeof named === "string") return named.trim().toLowerCase() === knowledgeSubjectHashRef(subject);
+  const { kind, id } = (named ?? {}) as Partial<ActionSubject>;
+  return kind === subject.kind && id === subject.id;
+}
+
 /** The SDK clips oversized observations to their head and tail. Keep the entire read result in this
  * round only, without rerunning a read, repeating usage charges or persisting the source in telemetry. */
 export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTANT_BUDGETS.observationBytes,
   savePage?: (id: string, page: SkillReadPages[string], check: () => void) => Promise<void>, feedback: GatewayFeedback = feedbackFor(),
-  delivery?: { selectPrompt?: SelectPrompt; materialDispatch?: MaterialDispatch }) {
+  delivery?: { selectPrompt?: SelectPrompt; materialDispatch?: MaterialDispatch }, told?: Pick<RoundOpenings, "of" | "stand">) {
   const skill_read_pages: SkillReadPages = Object.create(null);
-  const entries = new Map<string, { text: string; check(): Promise<void>; assertReadCurrent?: () => void; prompt?: ReturnType<typeof promptReadDelivery> }>();
+  const answers = new Map<string, ReadFrom>();
+  const entries = new Map<string, { text: string; from?: ReadFrom; check(): Promise<void>; assertReadCurrent?: () => void; prompt?: ReturnType<typeof promptReadDelivery> }>();
   const checkPrompt = (prompt: ReturnType<typeof promptReadDelivery>) => {
     try { prompt?.assertCurrent(); }
     catch { throw toolFeedback(new ActionError("actions.forbidden", feedback("roleUnavailable"), { text_key: "common.error.forbidden" })); }
@@ -415,6 +432,9 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
   return {
     skill_read_pages,
     maxBytes,
+    /** What the round was told of the source that call read, or whose answer the text with this id is. */
+    answerFrom: (callId: string): ReadFrom => answers.get(callId) ?? [],
+    from: (id: string): ReadFrom => entries.get(id)?.from ?? [],
     holdDirectoryEntry(text: string, check: () => Promise<void>) {
       signal.throwIfAborted();
       const { id, pointer } = address(text);
@@ -432,7 +452,8 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
       current();
       const prompt = promptReadDelivery(value, delivery?.selectPrompt, delivery?.materialDispatch);
       checkPrompt(prompt);
-      const text = JSON.stringify(value) ?? "null";
+      const text = JSON.stringify(value) ?? "null", from = told?.of(subject => namesSubject(view, input, subject)) ?? [];
+      if (from.length && tool?.callId) answers.set(tool.callId, from);
       if (Buffer.byteLength(text) <= maxBytes) {
         prompt?.include(0, text.length);
         return text;
@@ -448,7 +469,7 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
         skill_read_pages[id] = page;
       }
       // The original tool's signal ends with that tool. Later pages have their own signal and must retain the source check.
-      entries.set(id, { text, prompt, assertReadCurrent, async check() {
+      entries.set(id, { text, from, prompt, assertReadCurrent, async check() {
         await currentAction(client, view, feedback);
         try { await client.check?.(reference, input); }
         catch (error) { throw actionClientFailure(view, error); }
@@ -458,7 +479,7 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
     async read(id: string, offset: number, length?: number) {
       signal.throwIfAborted();
       const item = entries.get(id);
-      if (!item) return;
+      if (!item || item.from && told && !told.stand(item.from)) return;
       await item.check();
       signal.throwIfAborted();
       item.assertReadCurrent?.();

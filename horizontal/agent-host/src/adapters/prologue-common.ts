@@ -7,6 +7,7 @@ import { isModelIdleMinutes, MILLISECONDS_PER_MINUTE, type ModelThinking } from 
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SelectPrompt } from "../model-dispatch.js";
+import type { ReadFrom } from "./prologue-openings.js";
 import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ROUND_TEXT_READER, type TextRange } from "@molis-ai/molis-work-contracts/text-range";
@@ -245,7 +246,7 @@ export function repeatableRead(concurrentRead: DynamicTool["registration"]["conc
 
 /** The owner supplies only material frozen for this invocation and checks live authority at each read. */
 export function roundTextReader(read: (id: string, offset: number, length: number | undefined, runId?: string) => Promise<TextRange | undefined>,
-  sessionId: string, selectPrompt?: SelectPrompt): DynamicTool {
+  sessionId: string, selectPrompt?: SelectPrompt, from?: (id: string) => ReadFrom): DynamicTool {
   return {
     registration: { name: ROUND_TEXT_READER, description: TOOL_PROMPTS.readText.body,
       parameters: { type: "object", additionalProperties: false, required: ["id", "offset"], properties: {
@@ -266,7 +267,8 @@ export function roundTextReader(read: (id: string, offset: number, length: numbe
       }
       signal?.throwIfAborted();
       if (!result) throw new Error(toolReply(TOOL_PROMPTS.textMissing, selectPrompt));
-      return JSON.stringify(result);
+      const text = JSON.stringify(result), readFrom = from?.(id) ?? [];
+      return readFrom.length ? { text, readFrom } : text;
     },
   };
 }

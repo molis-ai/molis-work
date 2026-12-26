@@ -84,6 +84,14 @@ test("what a round reads by range is kept with what points to it: given again wh
   assert.deepEqual([r.texts(), await wholes()], [[], []]);
 });
 
+test("a text lent to one round goes as the next one starts, with the whole that was read of it by range", async () => {
+  const r = rounds();
+  await r.start([{ text: "READ_IT", whole: { id: "terminal", header: 3, text: "ALL_OF_IT" } }]);
+  assert.deepEqual(r.texts(), ["READ_IT", "ALL_OF_IT"]);
+  await r.start([]);
+  assert.deepEqual(r.texts(), []);
+});
+
 test("a text staged once the role is settled has not ended, whatever was found before that", async () => {
   const r = rounds();
   await r.start([{ name: "given:role", text: "ROLE" }, page("PAGE_A")]);

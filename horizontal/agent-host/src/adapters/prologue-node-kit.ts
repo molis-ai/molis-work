@@ -123,7 +123,9 @@ export type DispatchGuard = NonNullable<AgentStartExecution["beforeDispatch"]>;
 
 export type DispatchControl = ReviewDecisionControl & { readonly mcp?: McpDispatch; readonly modelIdleMs?: number; prepareDispatch?: DispatchGuard; bindModelDispatch?(callId: string, idle: () => boolean): (() => void) | undefined;
   /** A single call's check of the exact target before each model send (104-1): a backup's binding is rechecked as the primary's is. */
-  approveModelAttempt?(attempt: ModelDispatchAttempt): Promise<void> };
+  approveModelAttempt?(attempt: ModelDispatchAttempt): Promise<void>;
+  /** A round's own look, before each of its model sends, at whether what it was told may still be sent. What it takes back is not in that send. */
+  recheckTold?(): Promise<void> };
 
 export type DispatchGuards = AsyncLocalStorage<DispatchControl>;
 

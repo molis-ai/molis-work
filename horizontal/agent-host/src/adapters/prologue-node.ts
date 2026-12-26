@@ -350,8 +350,12 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     // Only on a computer without a working system sandbox, and only after the person's informed consent (D-28).
     ...(options.commandSandboxConsent === true ? { sandboxUnavailable: "user-approved" as const } : {}),
     beforeNetworkDispatch: () => prepareDispatchFence(dispatchGuards.getStore()),
-    // A single call checks the target of each model send it makes (104-1); an Agent round or a probe sets no check.
-    beforeModelDispatch: attempt => attempt && dispatchGuards.getStore()?.approveModelAttempt?.(attempt),
+    // A round looks again at what it was told; a single call checks the target of each model send it makes (104-1).
+    beforeModelDispatch: async attempt => {
+      const control = dispatchGuards.getStore();
+      await control?.recheckTold?.();
+      if (attempt) await control?.approveModelAttempt?.(attempt);
+    },
     beforeCommandDispatch: createCommandDispatchGuard(dispatchGuards, command => network?.starting(command)),
     // A model call that got no response at all (the connection dropped) is sent again under the retry policy, rather
     // than ending the round: the person's decision (2026-09-27), knowing a dropped request may be billed twice.

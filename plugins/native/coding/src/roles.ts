@@ -4,7 +4,7 @@ import { plannerResultSchema } from "./active-steps.js";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { codingSkills } from "./skills.js";
 import { assistantMethod } from "@molis-ai/molis-work-contracts/services/assistant";
-import { CODING_PLUGIN_ID } from "./contract.js";
+import { CODING_PLUGIN_ID, codingRoundMaterials } from "./contract.js";
 
 /** Every Coding role reads project materials the platform's way; the builder also runs and waits on background commands. */
 const ROLE_SKILLS = [assistantMethod("project-materials")];
@@ -44,6 +44,7 @@ export const codingAgentManifest: AgentManifest = {
     // It works through its own sub-tasks: a role of the person's cannot stand in for it.
     own_role_only: [CODING_WRITERS_ROLE],
     full: { prompt_id: "coding-compaction" },
+    materials_action: codingRoundMaterials.capability_id,
   },
   // A named child role brings the tools it declares, as far as its parent holds them (the user's "just give the tools"):
   // a parent that leaves one out of its dispatch list no longer fails the dispatch, and a child never exceeds its parent.

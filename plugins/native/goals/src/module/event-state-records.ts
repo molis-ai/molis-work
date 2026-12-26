@@ -456,11 +456,12 @@ export function createGoalEventOwnerRecords(db: GoalsSqliteDatabase) {
       ON CONFLICT(goal_id) DO UPDATE SET work_status = excluded.work_status, updated_at = excluded.updated_at
     `).run(goalId, status, at);
   },
-    latestAgreement(goalId: string): { version: number; outcome: string; actor_id: string; created_at: string } | null {
+    latestAgreement(goalId: string): { version: number; outcome: string; actor_id: string; created_at: string; by_person: boolean } | null {
     const row = db.prepare(`
-      SELECT * FROM goal_event_agreements
-      WHERE goal_id = ?
-      ORDER BY version DESC LIMIT 1
+      SELECT agreements.*, events.actor_kind FROM goal_event_agreements agreements
+      LEFT JOIN goal_work_events events ON events.event_id = agreements.event_id
+      WHERE agreements.goal_id = ?
+      ORDER BY agreements.version DESC LIMIT 1
     `).get(goalId) as Row | undefined;
     if (!row) return null;
     return {
@@ -468,6 +469,7 @@ export function createGoalEventOwnerRecords(db: GoalsSqliteDatabase) {
       outcome: rowText(row.outcome),
       actor_id: rowText(row.actor_id),
       created_at: rowText(row.created_at),
+      by_person: row.actor_kind === "user",
     };
   },
     insertAgreement(input: {
@@ -490,7 +492,7 @@ export function createGoalEventOwnerRecords(db: GoalsSqliteDatabase) {
 export type GoalEventOwnerRecords = ReturnType<typeof createGoalEventOwnerRecords>;
 
 export function agreementView(
-  agreement: { version: number; outcome: string; actor_id: string; created_at: string } | null,
+  agreement: { version: number; outcome: string; actor_id: string; created_at: string; by_person: boolean } | null,
   requirementCount: number,
   goalOutcome: string,
 ): GoalEventAgreementView {
@@ -505,6 +507,7 @@ export function agreementView(
     missing,
     updated_at: agreement?.created_at ?? null,
     updated_by: agreement?.actor_id ?? null,
+    updated_by_person: agreement?.by_person ?? false,
   };
 }
 

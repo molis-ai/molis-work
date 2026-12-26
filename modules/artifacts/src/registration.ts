@@ -13,6 +13,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isAssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
+import { storedVersionUuid } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginFixedVersion } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { artifactErrors } from "./errors.js";
@@ -171,7 +172,7 @@ export function normalizeRegistration<R extends FixedVersionRecord>(
     throw artifactErrors.hash_mismatch("Artifact digest differs from the expected digest", { key: "common.error.invalid" });
   }
   if (input.content.kind === "reference") assertReferenceNamesItsBody(input.version_uuid, contentRef!, input.content.available, projectId, library);
-  const versionUuid = input.version_uuid === undefined ? derivedVersionUuid(library, artifactId, version, digest) : assetUuidOf(input.version_uuid);
+  const versionUuid = input.version_uuid === undefined ? storedVersionUuid(library, artifactId, version, digest) : assetUuidOf(input.version_uuid);
   const base: Omit<FixedVersionRecord, "created_at"> = {
     version_uuid: versionUuid, project_id: projectId, artifact_id: artifactId, version,
     artifact_type_id: artifactTypeId, schema_version: schemaVersion,
@@ -217,11 +218,7 @@ function assetUuidOf(value: unknown): string {
 
 /** Deterministic UUID a library-kept version registers under when none is given, so imports can stage its body first. */
 export function libraryVersionUuid(artifactId: string, version: number, digest: string): string {
-  return derivedVersionUuid(true, artifactId, version, digest);
-}
-
-function derivedVersionUuid(library: boolean, artifactId: string, version: number, digest: string): string {
-  return domainUuid("molis.stored-version", library ? "library" : "internal", artifactId, version, digest);
+  return storedVersionUuid(true, artifactId, version, digest);
 }
 
 /** The 成果库 line of one of an owner's objects: the same object, wherever it moves, is the same line. */

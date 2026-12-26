@@ -249,7 +249,7 @@ const GOAL_ROUTES: RouteMaker[] = [
         if (value.digest !== body.expected_digest) throw codingErrors.invalid("Goal changed before confirmation", { key: "coding.server.goal-changed" });
         await beforeWrite(); beforeWrite.assert_current();
         notSubmitting();
-        keepGoalContext(context, record.session_id, value).link();
+        keepGoalContext(context, record.session_id, value.snapshot).link();
         // The title the person has just chosen it by is the one the directory shows from now on.
         execution.goalTitles.remember(goalId, value.snapshot.goal.title);
       }

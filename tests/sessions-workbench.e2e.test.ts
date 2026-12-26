@@ -524,7 +524,7 @@ for (const entry of ["paging", "list-search", "system-search"] as const) {
 test("SRB-03 SRB-04 SRB-11 SRB-18: the bar's words go to a resumed session, its question is answered in the conversation, and stopping gives the bar back", { timeout: 120_000 }, async t => {
   const ctx = await setupSessionsBrowser(t, { withTools: true });
   if (!ctx) return;
-  const { home, alpha, harness, sessionId, evaluate, waitFor, goto } = ctx;
+  const { home, alpha, alphaDir, harness, sessionId, evaluate, waitFor, goto } = ctx;
   assert.ok((await home.request("/api/sessions/scope", { method: "POST", body: { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }] } })).ok);
   await home.host.sessions!.service.waitForDiscoveryIdle();
   await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`, 1440, 640);
@@ -547,11 +547,24 @@ test("SRB-03 SRB-04 SRB-11 SRB-18: the bar's words go to a resumed session, its 
   const ordinary = await evaluate<string>(`${box}.placeholder`);
   await press("resume");
   await say("ask");
-  await waitFor("document.querySelector('.sessions-ask pre')?.textContent === 'npm test'");
-  assert.ok(await evaluate(`(() => { const card = document.querySelector('.sessions-ask').getBoundingClientRect(); return card.top >= 0 && card.top < innerHeight; })() && ${pinned}`), "the question and the way to stop are both in view");
-  await press("allow");
+  const card = "document.querySelector('[data-session-asks] [data-deck-card]')";
+  // The card takes a press of the person's own, not one a script makes.
+  const answer = async (choice: string) => {
+    const at = await evaluate<{ x: number; y: number }>(`(() => { const button = ${card}.querySelector('[data-deck-choice=${choice}]'); button.scrollIntoView({ block: 'center' }); const box = button.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) await harness.command("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 }, sessionId);
+  };
+  await waitFor(`${card}?.innerText.includes('npm test')`);
+  assert.ok(await evaluate(`(() => { const card = ${card}.getBoundingClientRect(); return card.top >= 0 && card.top < innerHeight; })() && ${pinned}`), "the question and the way to stop are both in view");
+  await answer("approve");
   // The turn is over, not only the question: what is said next is a run of its own.
-  await waitFor(`!document.querySelector('.sessions-ask') && !document.querySelector('[data-control=stop]') && ${said("ask")} === 1`);
+  await waitFor(`!${card} && !document.querySelector('[data-control=stop]') && ${said("ask")} === 1`);
+
+  // Answered, the person is back where they write; a change to a file comes with what is there now.
+  await writeFile(path.join(alphaDir, "notes.md"), "one\ntwo\n");
+  await say(JSON.stringify({ tool_name: "Write", input: { file_path: path.join(alphaDir, "notes.md"), content: "one\n2\n" } }));
+  await waitFor(`${card}?.querySelector('[data-diff=delete]')?.innerText.includes('two') && ${card}.querySelector('[data-diff=insert]').innerText.includes('2')`);
+  await answer("skip");
+  await waitFor(`!${card} && !document.querySelector('[data-control=stop]')`);
 
   await say("slow");
   // Stopped before the tool has the words, they would rightly be offered again.

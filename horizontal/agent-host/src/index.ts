@@ -78,6 +78,7 @@ import {
 } from "./run-start.js";
 
 export { AgentReviewQueue, waitingPlace } from "./reviews.js";
+export { askInQueue } from "./person-asks.js";
 export { assertPluginReviewHeld, pluginOperationOf, type ReviewAuthority } from "./review-helpers.js";
 export { mcpToolTarget } from "./review-decisions.js";
 export type { ProloguePluginOperationPort } from "./adapters/prologue-plugin-operations.js";

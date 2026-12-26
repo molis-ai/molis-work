@@ -3,10 +3,9 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { EXTERNAL_SESSION_NATIVE_ID_PATTERN, externalTool, type ExternalToolEntry, type ExternalToolId } from "@molis-ai/molis-work-contracts/platform/external-tools";
-import type { ExternalSessionControlAsk } from "@molis-ai/molis-work-contracts/services/sessions";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
-import type { SessionControlEvent, SessionControlPort, SessionControlRun } from "../ports.js";
+import type { SessionAsk, SessionControlEvent, SessionControlPort, SessionControlRun, SessionFileChange } from "../ports.js";
 import { codexStepName } from "./sessions-codex-rpc.js";
 
 /**
@@ -172,6 +171,47 @@ abstract class ToolRun implements SessionControlRun {
 
 const words = (value: unknown): string | null => typeof value === "string" && value ? value : null;
 
+type Asked = Pick<SessionAsk, "wants" | "reason" | "rest">;
+/** The rest of what was asked, for a person to read; nothing when there is none. */
+const restOf = (rest: Record<string, unknown>): Pick<SessionAsk, "rest"> => Object.keys(rest).length ? { rest: JSON.stringify(rest, null, 2) } : {};
+const reasonOf = (reason: unknown): Pick<SessionAsk, "reason"> => typeof reason === "string" && reason ? { reason } : {};
+
+/** What one of Claude Code's own tools would do. Any other, and one whose arguments read otherwise, is shown with all it was asked with. */
+function claudeAsks(tool: unknown, input: Record<string, unknown>): Asked {
+  if (tool === "Bash" && typeof input.command === "string" && input.command) {
+    const { command, description, ...rest } = input as { command: string } & Record<string, unknown>;
+    return { wants: { kind: "command", command }, ...reasonOf(description), ...restOf(rest) };
+  }
+  if (tool === "Write" && typeof input.file_path === "string" && typeof input.content === "string") {
+    const { file_path: path, content: after, ...rest } = input as { file_path: string; content: string } & Record<string, unknown>;
+    return { wants: { kind: "files", changes: [{ path, after }] }, ...restOf(rest) };
+  }
+  if (tool === "Edit" && typeof input.file_path === "string" && typeof input.old_string === "string" && typeof input.new_string === "string") {
+    const { file_path: path, old_string: before, new_string: after, replace_all, ...rest } = input as { file_path: string; old_string: string; new_string: string } & Record<string, unknown>;
+    // An empty text to replace makes a new file.
+    return { wants: { kind: "files", changes: [{ path, before: before || null, after }], ...(replace_all === true ? { everywhere: true as const } : {}) }, ...restOf(rest) };
+  }
+  return { wants: { kind: "other", detail: JSON.stringify(input, null, 2) } };
+}
+
+/**
+ * The files of a Codex change: an added or deleted one comes as its whole text, a changed one as a unified diff, read back into the parts it
+ * touches with the diff's own line about where they are. Undefined when one of them reads otherwise: then the change cannot be shown.
+ */
+function codexChanges(changes: readonly unknown[]): readonly SessionFileChange[] | undefined {
+  const files = changes.map((change): SessionFileChange | undefined => {
+    if (!isRecord(change) || typeof change.path !== "string" || typeof change.diff !== "string" || !isRecord(change.kind)) return undefined;
+    const { path, diff, kind } = change, moved = words(kind.move_path);
+    if (kind.type === "add") return { path, before: null, after: diff };
+    if (kind.type === "delete") return { path, before: diff, after: null };
+    const lines = diff.split("\n"), first = lines.findIndex(line => line.startsWith("@@"));
+    if (kind.type !== "update" || first < 0 && !moved) return undefined;
+    const parts = first < 0 ? [] : lines.slice(first), side = (mark: string) => parts.flatMap(line => line.startsWith("@@") ? [line] : line[0] === " " || line[0] === mark ? [line.slice(1)] : []).join("\n");
+    return { path: moved ? `${path} → ${moved}` : path, before: side("-"), after: side("+") };
+  });
+  return files.length && files.every(file => file !== undefined) ? files : undefined;
+}
+
 /** Claude Code over its stream-json protocol: one user message a line in, its events a line out. */
 class ClaudeRun extends ToolRun {
   static readonly argv = (nativeId: string, fresh: boolean) => ["-p", fresh ? "--session-id" : "--resume", nativeId, "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--replay-user-messages",
@@ -230,9 +270,8 @@ class ClaudeRun extends ToolRun {
       this.write({ type: "control_response", response: { subtype: "error", request_id: id, error: "Not supported here" } });
       return;
     }
-    const { input } = request, tool = words(request.tool_name) ?? "", command = words(input.command), file = words(input.file_path) ?? words(input.notebook_path);
-    this.asked.set(id, input);
-    this.emit({ kind: "asking", ask: { ask_id: id, tool, directory: null, kind: command ? "command" : file ? "file" : "other", detail: command ?? file ?? JSON.stringify(input, null, 2) } });
+    this.asked.set(id, request.input);
+    this.emit({ kind: "asking", ask: { ask_id: id, tool: words(request.tool_name) ?? "", directory: null, ...claudeAsks(request.tool_name, request.input) } });
   }
 }
 
@@ -241,7 +280,7 @@ class CodexRun extends ToolRun {
   private readonly replies = new Map<number, (result: unknown, error: Record<string, unknown> | null) => void>();
   private readonly undelivered = new Set<string>();
   private readonly asked = new Map<string, string | number>();
-  private readonly changes = new Map<string, string>();
+  private readonly changes = new Map<string, readonly SessionFileChange[] | undefined>();
   private turn: string | null = null;
   private lastId = 0;
 
@@ -318,7 +357,7 @@ class CodexRun extends ToolRun {
         return;
       }
       if (type === "fileChange" && typeof item.id === "string" && Array.isArray(item.changes)) {
-        this.changes.set(item.id, item.changes.flatMap(change => isRecord(change) && typeof change.path === "string" ? [change.path] : []).join("\n"));
+        this.changes.set(item.id, codexChanges(item.changes));
       }
       this.emit({ kind: "working", tool: codexStepName(item) });
     } else if (method === "turn/started" && isRecord(params.turn)) this.turn = words(params.turn.id);
@@ -339,14 +378,15 @@ class CodexRun extends ToolRun {
 
   private asks(id: string | number, method: string, params: Record<string, unknown>): void {
     const refuse = () => { this.write({ jsonrpc: "2.0", id, error: { code: -32601, message: "Not supported here" } }); };
-    const ask = (kind: ExternalSessionControlAsk["kind"], tool: string, detail: string | null) => {
+    const ask = (tool: string, wants: SessionAsk["wants"] | undefined, rest: Record<string, unknown> = {}) => {
       // A yes is only asked for what can be shown whole.
-      if (!detail) { refuse(); return; }
+      if (!wants) { refuse(); return; }
       this.asked.set(String(id), id);
-      this.emit({ kind: "asking", ask: { ask_id: String(id), kind, tool, detail, directory: words(params.cwd) } });
+      this.emit({ kind: "asking", ask: { ask_id: String(id), tool, directory: words(params.cwd), wants, ...reasonOf(params.reason), ...restOf(rest) } });
     };
-    if (method === "item/commandExecution/requestApproval") ask("command", "commandExecution", words(params.command) ?? words(params.reason));
-    else if (method === "item/fileChange/requestApproval" && !words(params.grantRoot)) ask("file", "fileChange", this.changes.get(String(params.itemId)) || words(params.reason));
+    const command = words(params.command), network = params.networkApprovalContext, changes = this.changes.get(String(params.itemId));
+    if (method === "item/commandExecution/requestApproval") ask("commandExecution", command ? { kind: "command", command } : isRecord(network) ? { kind: "other", detail: JSON.stringify(network, null, 2) } : undefined, command && isRecord(network) ? { network } : {});
+    else if (method === "item/fileChange/requestApproval" && !words(params.grantRoot)) ask("fileChange", changes && { kind: "files", changes });
     // The rest asks for more than a yes to one thing (a whole folder, a wider permission, a form, a sign-in): refused here, and still there in the tool itself.
     else refuse();
   }

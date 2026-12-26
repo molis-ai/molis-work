@@ -210,6 +210,8 @@ export interface AgentReviewRequest {
   operation?: { operation_id: string; session_id: string; kind: "checkpoint-rewind"; workspace_id?: never }
     /** A plugin hands a piece of its work to another one, outside any round: `operation_id` is what it knows that work by (S-agent-works). */
     | { operation_id: string; kind: "hand-work"; session_id?: never; workspace_id?: never }
+    /** Another tool, run from here on a session of the person's (`session_id`, its key), stands still for their word on one thing (S-sessions-control-person). */
+    | { operation_id: string; kind: "external-session"; session_id: string; workspace_id?: never }
     | AgentPluginOperation;
   project_id: string;
   plugin_id: string;

@@ -1,9 +1,7 @@
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { EXTERNAL_TOOLS, externalTool, type ExternalToolId } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import {
   sessionsErrors as errors,
-  type ExternalSessionControlAnswerInput,
-  type ExternalSessionControlAsk,
   type ExternalSessionControlCheckInput,
   type ExternalSessionControlFailure,
   type ExternalSessionControlOpenInput,
@@ -16,8 +14,8 @@ import {
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { sessionKeyForIdentity } from "./attribution.js";
 import type { DiscoveryCoordinator } from "./discovery.js";
-import type { AdapterSourceContext, SessionControlEvent, SessionControlPort, SessionControlRun, SessionsPorts } from "./ports.js";
-import { assertPersonalCaller, coveredSessions, isSessionInScopeWithMaps, nowIso, resolveDerivedSnapshot, resolveLocalToolRoot, scopeMapOf, type SessionsCaller } from "./runtime-view.js";
+import type { AdapterSourceContext, SessionAsk, SessionControlEvent, SessionControlPort, SessionControlRun, SessionsPorts } from "./ports.js";
+import { assertPersonalCaller, coveredSessions, filedProject, isSessionInScopeWithMaps, nowIso, resolveDerivedSnapshot, resolveLocalToolRoot, scopeMapOf, type SessionsCaller } from "./runtime-view.js";
 import { precheckHistoryRead } from "./session-queries.js";
 import type { SessionsStore, StoredExternalSessionRow } from "./store.js";
 
@@ -38,7 +36,10 @@ interface LiveRun {
   readonly entry_id: ExternalToolId;
   readonly location_key: string;
   stopping: "asked" | "late" | null;
-  asks: ExternalSessionControlAsk[];
+  /** What the tool waits for the person's word on; ending one takes the question back. */
+  readonly asks: Map<string, AbortController>;
+  /** Where the person finds those questions, for as long as the run lasts. */
+  asks_in: string | null;
   working_on: string | null;
 }
 
@@ -168,7 +169,7 @@ export class SessionControl {
       this.store.addControlMessage(session.session_key, { message_id, text, state: "sending", created_at: session.last_activity_at });
     });
     made(session.session_key);
-    const seat = this.seat(session.session_key), live: LiveRun = { entry_id, location_key, stopping: null, asks: [], working_on: null, run };
+    const seat = this.seat(session.session_key), live: LiveRun = { entry_id, location_key, stopping: null, asks: new Map(), asks_in: null, working_on: null, run };
     seat.live = live;
     const settled = new Promise<{ session_key: string } | { failure: ExternalSessionControlFailure | null }>(resolve => {
       hear(event => {
@@ -270,23 +271,38 @@ export class SessionControl {
     return this.view(checked, seat, caller);
   }
 
-  async answer(input: ExternalSessionControlAnswerInput, caller: SessionsCaller): Promise<ExternalSessionControlView> {
-    const checked = await this.check(input.session_key, caller);
-    await caller.beforeEffect?.();
-    caller.assert_authority_current?.();
-    const seat = this.seat(input.session_key), live = seat.live;
-    if (!live?.asks.some(ask => ask.ask_id === input.ask_id)) throw changed();
-    live.asks = live.asks.filter(ask => ask.ask_id !== input.ask_id);
-    live.run.answer(input.ask_id, input.decision === "allow");
+  /**
+   * What the tool asks waits with everything else that waits for the person. Their answer goes to the tool as long as the question stands;
+   * one that nobody could be asked is a no.
+   */
+  private async ask(session: StoredExternalSessionRow, seat: Seat, live: LiveRun, ask: SessionAsk): Promise<void> {
+    const asking = new AbortController();
+    live.asks.set(ask.ask_id, asking);
+    let yes = false;
+    try {
+      const space = live.asks_in ?? await filedProject(session, this.store, this.ports) ?? PERSONAL_SPACE_PROJECT_ID;
+      live.asks_in ??= space;
+      this.changed(seat);
+      yes = !asking.signal.aborted && await this.ports.asks!.put({ ask, session, space: live.asks_in }, asking.signal);
+    } catch { /* No way to the person: the tool hears a no, and can ask again. */ }
+    if (asking.signal.aborted) return;
+    live.asks.delete(ask.ask_id);
+    live.run.answer(ask.ask_id, yes);
     this.changed(seat);
-    return this.view(checked, seat, caller);
   }
+
+  private takeBack(live: LiveRun, askId?: string): void {
+    for (const [id, asking] of live.asks) if (askId === undefined || id === askId) { live.asks.delete(id); asking.abort(); }
+  }
+
+  /** Ends the tool. What it asked is taken back first: no answer reaches a run that was ended. */
+  private kill(live: LiveRun): void { this.takeBack(live); live.run.kill(); }
 
   async stop(input: ExternalSessionControlStopInput, caller: SessionsCaller): Promise<ExternalSessionControlView> {
     const checked = await this.check(input.session_key, caller);
     const seat = this.seat(input.session_key), live = seat.live;
     if (!live) throw changed();
-    if (input.force) live.run.kill();
+    if (input.force) this.kill(live);
     else {
       live.stopping = "asked";
       live.run.interrupt();
@@ -302,14 +318,14 @@ export class SessionControl {
 
   /** The person withdrew the read scope this session came from: what was started on its account ends with it (C-09). */
   endSource(entryId: ExternalToolId, locationKey: string): void {
-    for (const { live } of this.seats.values()) if (live?.entry_id === entryId && live.location_key === locationKey) live.run.kill();
+    for (const { live } of this.seats.values()) if (live?.entry_id === entryId && live.location_key === locationKey) this.kill(live);
   }
 
   /** The read scope changed: a run on a session it no longer covers ends, as its record can no longer be followed here (C-09). */
   endUncovered(covers: (session: StoredExternalSessionRow) => boolean): void {
     for (const { session_key, live } of this.seats.values()) {
       const session = live && this.store.getSession(session_key);
-      if (session && !covers(session)) live.run.kill();
+      if (session && !covers(session)) this.kill(live);
     }
   }
 
@@ -330,7 +346,7 @@ export class SessionControl {
     this.closed = true;
     const ending: Promise<unknown>[] = [...this.making];
     for (const seat of this.seats.values()) {
-      if (seat.live) { seat.live.run.kill(); ending.push(seat.live.run.over); }
+      if (seat.live) { this.kill(seat.live); ending.push(seat.live.run.over); }
       for (const wake of [...seat.waiting]) wake();
     }
     if (!ending.length) return;
@@ -342,7 +358,7 @@ export class SessionControl {
   private start(port: SessionControlPort, checked: Prechecked, seat: Seat): LiveRun {
     const { session } = checked;
     const live: LiveRun = {
-      entry_id: session.entry_id, location_key: session.location_key, stopping: null, asks: [], working_on: null,
+      entry_id: session.entry_id, location_key: session.location_key, stopping: null, asks: new Map(), asks_in: null, working_on: null,
       run: port.start({
         entry: session.entry_id, native_id: session.native_id, directory: session.directory_path!,
         on: event => { if (seat.live === live) this.heard(session, seat, live, event); },
@@ -356,10 +372,11 @@ export class SessionControl {
     switch (event.kind) {
       case "delivered": this.settle(seat, event.message_id, true); return;
       case "working": live.working_on = event.tool; break;
-      case "asking": live.asks.push(event.ask); break;
-      case "answered": live.asks = live.asks.filter(ask => ask.ask_id !== event.ask_id); break;
+      case "asking": void this.ask(session, seat, live, event.ask); break;
+      case "answered": this.takeBack(live, event.ask_id); break;
       case "ended": {
         seat.live = null;
+        this.takeBack(live);
         seat.refused = event.outcome === "away";
         seat.failure = event.outcome === "done" || event.outcome === "stopped" || event.outcome === "away" ? null : event.outcome;
         // Refused before anything was handed over, so the message is not there; any other end leaves that to be checked.
@@ -389,7 +406,7 @@ export class SessionControl {
     const state = seat.live ? liveState(seat.live) : await this.standing(checked, seat, controllable, caller);
     return {
       session_key: checked.session.session_key, controllable, state, revision: seat.revision,
-      working_on: seat.live?.working_on ?? null, ask: seat.live?.asks[0] ?? null,
+      working_on: seat.live?.working_on ?? null, asks_in: seat.live?.asks.size ? seat.live.asks_in : null,
       messages: this.store.controlMessages(checked.session.session_key), delivered: seat.delivered, failure: seat.failure,
     };
   }
@@ -446,7 +463,7 @@ const signalOf = (caller: SessionsCaller): AbortSignal => caller.signal ?? Abort
 
 function liveState(live: LiveRun): ExternalSessionControlState {
   if (live.stopping) return live.stopping === "late" ? "stuck" : "stopping";
-  return live.asks.length ? "asking" : "running";
+  return live.asks.size ? "asking" : "running";
 }
 
 const changed = () => errors.control_changed("The session moved on since the page was read", { key: "workbench.sessions.error.control-changed" });

@@ -211,8 +211,6 @@ export const SYSTEM_LIBRARY_WORDS_EXTRA: Readonly<Record<string, { readonly titl
     description: { key: "workbench.capability-library.system-sessions--sessions-attribution-suggest.description" } },
   "system.sessions/sessions.connector.usages": { title: { key: "workbench.capability-library.system-sessions--sessions-connector-usages.title" },
     description: { key: "workbench.capability-library.system-sessions--sessions-connector-usages.description" } },
-  "system.sessions/sessions.control.answer": { title: { key: "workbench.capability-library.system-sessions--sessions-control-answer.title" },
-    description: { key: "workbench.capability-library.system-sessions--sessions-control-answer.description" } },
   "system.sessions/sessions.control.message.check": { title: { key: "workbench.capability-library.system-sessions--sessions-control-message-check.title" },
     description: { key: "workbench.capability-library.system-sessions--sessions-control-message-check.description" } },
   "system.sessions/sessions.control.open": { title: { key: "workbench.capability-library.system-sessions--sessions-control-open.title" },

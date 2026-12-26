@@ -143,7 +143,8 @@ export function assertPluginReviewHeld(authority: ReviewAuthority, kind: string)
 export function assertOwned(request: AgentReviewRequest): void {
   const operation = request.operation;
   const manual = operation?.operation_id && (operation.kind === "checkpoint-rewind" && operation.session_id && request.kind === "rewind"
-    || operation.kind === "hand-work" && request.kind === "tool-operation" || isPluginOperationReview(request));
+    || operation.kind === "hand-work" && request.kind === "tool-operation"
+    || operation.kind === "external-session" && operation.session_id && (request.kind === "operation" || request.kind === "file-changes") || isPluginOperationReview(request));
   if ((request.run === null) !== Boolean(operation) || operation && !manual) {
     throw agentErrors.review_unknown("Review requires a run or an explicit host operation", { key: "common.error.invalid" });
   }

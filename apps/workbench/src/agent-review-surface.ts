@@ -321,12 +321,12 @@ export function renderAgentReviewSurface(model: AgentReviewSurfaceModel): string
 
 /**
  * The deck a proposal the person can still decide is in: its round's. Work a plugin hands to another one outside a round has one of its own, with the
- * same answers as when a round hands it over. Any other Host operation with no round keeps its own card: there is no round to answer.
+ * same answers as when a round hands it over, and so has what another tool asks in a session of the person's. Any other Host operation with no round keeps its own card: there is no round to answer.
  */
 function deckOf(row: AgentReviewRow): string | undefined {
   if (reviewPhase(row) !== "pending" || !isDecidable(row)) return undefined;
   const { run, operation, review_id } = row.request;
-  return run?.run_id ?? (operation?.kind === "hand-work" ? review_id : undefined);
+  return run?.run_id ?? (operation?.kind === "hand-work" || operation?.kind === "external-session" ? review_id : undefined);
 }
 
 /** One choice a round's card offers (105-1b scheme D). Nothing is chosen in advance; `later` and the note line are the client's. */
@@ -381,7 +381,7 @@ function renderDeck(deck: string, rows: readonly AgentReviewRow[], p: AgentRevie
   return `<section class="agent-review-deck" data-agent-review-deck="${p.escape(deck)}" aria-labelledby="${id("deck")}">
     <header class="agent-review-deck__head">
       <span class="agent-review-deck__mark">${renderStateRing({ state: "approval" })}</span>
-      <h3 class="agent-review-deck__title" id="${id("deck")}">${rows[0]!.request.run ? word("workbench.agent-review.deck-title", { n: items.length }) : word("workbench.assistant-review.hand-over-kind")}</h3>
+      <h3 class="agent-review-deck__title" id="${id("deck")}">${rows[0]!.request.run ? word("workbench.agent-review.deck-title", { n: items.length }) : word(rows[0]!.request.operation?.kind === "external-session" ? "workbench.sessions.control.asking" : "workbench.assistant-review.hand-over-kind")}</h3>
       <span class="agent-review-deck__chosen" data-deck-chosen hidden></span>
       <span class="agent-review-deck__gap"></span>
       ${renderButton({ variant: "ghost", iconOnly: true, icon: "chevron-up", label: uiText.text("workbench.agent-review.deck-collapse"), attrs: { "data-deck-fold": "", "data-deck-key": "fold", "aria-expanded": "true", "aria-controls": id("body"), "aria-keyshortcuts": "Escape" } })}
@@ -435,7 +435,9 @@ function deckScope(row: AgentReviewRow, p: AgentReviewPrimitives): string {
     case "mcp": if (isReviewDocumentReadable(document)) return line("network", [`MCP · ${document.server}`]); break;
     default: break;
   }
-  return line(document.kind === "file-changes" || document.kind === "operation" ? "package" : "workflow", [document.kind === "tool-operation" && document.tool !== "dispatch-subagent" && document.tool !== "steer-subagent" ? word("workbench.agent-review.tool") : reviewLabel(row)]);
+  // The question above is their title; whose it is stands here instead.
+  if ((document.kind === "file-changes" || document.kind === "operation") && isReviewDocumentReadable(document)) return line("workflow", [say.text(document.action_text)]);
+  return line("workflow", [document.kind === "tool-operation" && document.tool !== "dispatch-subagent" && document.tool !== "steer-subagent" ? word("workbench.agent-review.tool") : reviewLabel(row)]);
 }
 
 /** The answers a card offers, in the order the number keys follow. Which one ↵ picks is the default: none for a deletion. */
@@ -487,8 +489,8 @@ function renderDeckCard(row: AgentReviewRow, question: string, hidden: boolean, 
   ].join("");
   // What the round asked in full, folded away; a card that cannot be read already says so above and has nothing to open.
   const details = readable || document.kind === "text-edit" ? renderAgentReviewDocument(document, p, change, { checks: Boolean(checks), headed: true }) : "";
-  // What goes to another plugin, as whom and into which folder is what the yes is about: it stands on the card, not behind it.
-  const open = readable && handsOver(document), folders = open ? document.folders : undefined;
+  // What goes to another plugin, as whom and into which folder is what the yes is about, and so is all that another tool asks: it stands on the card, not behind it.
+  const open = readable && (handsOver(document) || row.request.operation?.kind === "external-session"), folders = open && handsOver(document) ? document.folders : undefined;
   const more = open ? "" : details ? renderButton({ variant: "ghost", icon: "chevron-down", label: uiText.text(document.kind === "text-edit" ? "workbench.agent-review.deck-more-diff" : "workbench.agent-review.deck-more-detail"),
     attrs: { "data-deck-more": "", "data-deck-key": key("more"), "aria-expanded": "false", "aria-controls": `agent-review-more-${reviewId}` } }) : "";
   const permission = readable && row.decisions.approve.available && row.work_permission_available
@@ -673,7 +675,7 @@ function renderFileChange(document: FileChangesDocument, file: FileChangesDocume
 }
 
 export function renderAgentReviewDocument(document: AgentReviewDocument, p: Pick<AgentReviewPrimitives, "escape" | "icon">, prepared?: ReviewTextChange | null,
-  /** `checks`: they stand apart. `headed`: what it is stands above already, as the card's question. */
+  /** `checks`: they stand apart. `headed`: what it is, and whose, stand above already, as the card's question. */
   shown: { readonly checks?: boolean; readonly headed?: boolean } = {}): string {
   if (document.kind !== "text-edit" && !isReviewDocumentReadable(document)) {
     return `<div class="agent-review-doc" data-agent-review-kind="${p.escape(document.kind)}"><p>${p.escape(uiText.text("workbench.agent-review.unreadable"))}</p></div>`;
@@ -681,9 +683,9 @@ export function renderAgentReviewDocument(document: AgentReviewDocument, p: Pick
   switch (document.kind) {
     // A plugin's cards (batch 109-2): drawn by shape, every sentence and label in the plugin's own words, file names and contents as data.
     case "file-changes": return `<div class="agent-review-doc" data-agent-review-kind="file-changes">
-      <p>${say(document.action_text)}</p>${renderFields(document.fields ?? [], p)}${document.boundary_text ? `<p>${say(document.boundary_text)}</p>` : ""}
+      ${shown.headed ? "" : `<p>${say(document.action_text)}</p>`}${renderFields(document.fields ?? [], p)}${document.boundary_text ? `<p>${say(document.boundary_text)}</p>` : ""}
       ${document.files.map((file, index) => renderFileChange(document, file, index, p)).join("")}</div>`;
-    case "operation": return `<div class="agent-review-doc" data-agent-review-kind="operation"><p>${say(document.action_text)}</p>${renderFields(document.fields, p)}${document.boundary_text ? `<p>${say(document.boundary_text)}</p>` : ""}</div>`;
+    case "operation": return `<div class="agent-review-doc" data-agent-review-kind="operation">${shown.headed ? "" : `<p>${say(document.action_text)}</p>`}${renderFields(document.fields, p)}${document.boundary_text ? `<p>${say(document.boundary_text)}</p>` : ""}</div>`;
     case "text-edit": {
       const change = prepared === undefined ? reviewTextChange(document) : prepared;
       if (!change || !isReviewDocumentReadable(document, change)) return `<p class="agent-review-error" role="alert">${uiText("workbench.agent-review.change-unavailable")}</p>`;

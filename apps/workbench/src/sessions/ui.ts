@@ -24,13 +24,13 @@ const SESSIONS_BODY_STYLES = `
 .sessions-detail .sessions-axis{padding-block-start:10px}
 .sessions-head,.sessions-source-top,.sessions-detail-top,.sessions-reader-footer,.sessions-first footer{display:flex;gap:10px;align-items:center;justify-content:space-between;min-width:0;flex-wrap:wrap}
 .sessions-head h1,.sessions-detail-title{margin:0;font-size:24px;font-weight:var(--weight-title);line-height:1.35;overflow-wrap:anywhere}
-.sessions-axis :where(button:not(.mw-btn,.mw-select-picker__trigger,.mw-select-picker__item),summary){color:inherit;background:none;border:0;cursor:pointer;font:inherit;padding:0;min-width:0}
+.sessions-axis :where(button:not(.mw-btn,.mw-select-picker__trigger,.mw-select-picker__item,.agent-review *),summary:not(.agent-review *)){color:inherit;background:none;border:0;cursor:pointer;font:inherit;padding:0;min-width:0}
 .sessions-axis button:disabled{cursor:default;opacity:.43}
 .sessions-axis :is(.sessions-head-actions,.sessions-detail-top,.sessions-detail-meta,.sessions-reader-footer,.sessions-detail-search,.sessions-first :where(footer),.sessions-empty-card,[data-sessions-undo]) button:not(.mw-btn),
 .sessions-axis .sessions-link,.sessions-menu>summary{display:inline-flex;align-items:center;gap:6px;min-height:32px;font-size:13px;color:var(--ink-soft);border-radius:var(--r-control);padding:4px 6px}
 .sessions-head-actions{gap:8px;flex-wrap:wrap;margin-inline:-6px}
-.sessions-axis :is(button:not(.mw-btn),.sessions-menu>summary):hover:not(:disabled){background:var(--wash);color:var(--ink)}
-.sessions-axis :is(button:not(.mw-btn),summary,.sessions-filter-row) svg:not(.sessions-mark){width:16px;height:16px;flex:none}
+.sessions-axis :is(button:not(.mw-btn,.agent-review *),.sessions-menu>summary):hover:not(:disabled){background:var(--wash);color:var(--ink)}
+.sessions-axis :is(button:not(.mw-btn,.agent-review *),summary:not(.agent-review *),.sessions-filter-row) svg:not(.sessions-mark){width:16px;height:16px;flex:none}
 .sessions-menu{position:relative;z-index:3}
 .sessions-menu>summary{list-style:none;justify-content:center;min-width:30px}
 .sessions-menu>summary::-webkit-details-marker{display:none}
@@ -134,13 +134,13 @@ const SESSIONS_BODY_STYLES = `
 .sessions-control:empty,.sessions-tail:empty{display:none}
 .sessions-control>[role="status"]{display:inline-flex;align-items:center}
 .sessions-tail{display:grid;gap:14px;margin-top:22px}
+.sessions-asks .agent-review{margin-top:22px}
 .sessions-receipt{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;margin:-8px 0 0;font-size:12px;color:var(--muted)}
 .sessions-tail-note{margin:0;font-size:13px;line-height:1.6;color:var(--muted);overflow-wrap:anywhere}
 .sessions-tail [data-tone="attention"]{color:var(--amber)}
 .sessions-ask{display:grid;gap:12px;padding:18px 20px;border-radius:var(--r-card);background:var(--paper);box-shadow:var(--lift-2)}
 .sessions-ask:focus-visible{outline:2px solid var(--focus-stroke);outline-offset:2px}
 .sessions-ask h3{margin:0;font-size:15px;font-weight:var(--weight-title);color:var(--ink);overflow-wrap:anywhere}
-.sessions-ask pre{margin:0;max-height:240px;overflow:auto;padding:10px 13px;border-radius:var(--r-control);background:var(--wash);font:12.5px/1.6 var(--font-mono);white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink)}
 .sessions-ask p{margin:0;font-size:12px;line-height:1.6;color:var(--muted)}
 .sessions-ask>div{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
 .sessions-detail-empty{padding-block:22px;color:var(--muted)}

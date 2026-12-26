@@ -55,8 +55,8 @@ import {
   type RunHold,
 } from "./review-helpers.js";
 
-/** Where a review waits: its conversation, or itself when no round asked for it. */
-export const waitingPlace = (request: AgentReviewRequest): string => request.run?.session_id ?? request.review_id;
+/** Where a review waits: its conversation, the external session whose tool asks, or itself when neither asked for it. */
+export const waitingPlace = ({ run, operation, review_id }: AgentReviewRequest): string => run?.session_id ?? ((operation?.kind === "external-session" && operation.session_id) || review_id);
 
 /** Host-owned approval queue. Only a recorded decision releases an effect via `consumeApproval`. */
 export class AgentReviewQueue implements AgentReviewQueueApi {

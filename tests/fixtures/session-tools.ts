@@ -4,7 +4,8 @@ import path from "node:path";
 /**
  * Stand-ins that speak the two tools' protocols as measured on Claude Code 2.1.295 and Codex 0.177.3 (specs/sessions-rebuild/control-design.md).
  * What a message says decides what they do: "ask" wants a command approved, "slow" runs one, "deaf" also ignores a stop, "crash" dies unread,
- * "leaves one" dies with a child still holding its streams. For Codex "folder" wants a whole folder, and "helper" has a thread of its own
+ * "leaves one" dies with a child still holding its streams, and "takes back" withdraws what it asked. JSON is asked for as it is: for Claude Code
+ * the tool and its input, for Codex the files of a change. For Codex "folder" wants a whole folder, and "helper" has a thread of its own
  * finish while it goes on; a file "late" in the home makes a new thread take a moment.
  */
 const COMMON = `
@@ -33,6 +34,9 @@ lines(m => {
     say({ type: "user", uuid: m.uuid, isReplay: true, message: m.message });
     if (text === "signed out") { say({ type: "assistant", error: "authentication_failed", message: { content: [] } }); return end({ is_error: true }); }
     if (text === "ask") return say({ type: "control_request", request_id: "ask-1", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "npm test", description: "x" } } });
+    if (text === "takes back") { say({ type: "control_request", request_id: "ask-3", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "npm test" } } });
+      return setTimeout(() => { say({ type: "control_cancel_request", request_id: "ask-3" }); child = work(); }, 400); }
+    if (text.startsWith("{")) return say({ type: "control_request", request_id: "ask-2", request: { subtype: "can_use_tool", ...JSON.parse(text) } });
     if (text === "slow" || text === "deaf") { deaf = text === "deaf"; child = work(); return say({ type: "assistant", message: { content: [{ type: "tool_use", name: "Bash", input: {} }] } }); }
     end();
   } else if (m.type === "control_response") { note("answers", JSON.stringify(m.response.response)); end(); }
@@ -58,12 +62,14 @@ lines(m => {
     tell("item/started", { item });
     if (text === "ask") return say({ jsonrpc: "2.0", id: 900, method: "item/commandExecution/requestApproval", params: { threadId: read().id, turnId: turn, itemId: "c", command: "npm test", cwd: read().cwd } });
     if (text === "folder") return say({ jsonrpc: "2.0", id: 901, method: "item/fileChange/requestApproval", params: { threadId: read().id, turnId: turn, itemId: "f", grantRoot: "/" } });
+    if (text.startsWith("[")) { tell("item/started", { item: { type: "fileChange", id: "g", changes: JSON.parse(text) } });
+      return say({ jsonrpc: "2.0", id: 902, method: "item/fileChange/requestApproval", params: { threadId: read().id, turnId: turn, itemId: "g", reason: "tidy up" } }); }
     if (text === "helper") tell("turn/completed", { threadId: "another", turn: { id: "x", status: "completed", error: null } });
     if (text === "slow" || text === "helper") { child = work(); return tell("item/started", { item: { type: "commandExecution", id: "c" } }); }
     return done("completed");
   }
-  if (m.id === 901) { note("answers", JSON.stringify(m.error ?? m.result)); return done("completed"); }
-  if (m.id === 900) { note("answers", JSON.stringify(m.result)); return done("completed"); }
+  if (m.id === 900 || m.id === 902 && !m.error) { note("answers", JSON.stringify(m.result)); return done("completed"); }
+  if (m.id === 901 || m.id === 902) { note("answers", JSON.stringify(m.error ?? m.result)); return done("completed"); }
   if (m.method === "turn/interrupt") { reply(m.id, {}); return done("interrupted"); }
   if (m.method === "thread/backgroundTerminals/clean") { child?.kill("SIGKILL"); return reply(m.id, {}); }
 }).on("close", () => process.exit(0));`;

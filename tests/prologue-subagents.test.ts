@@ -446,7 +446,7 @@ test("a dispatched subagent uses the configured turn budget", { timeout: 60_000 
     const session = await adapter.createSession({ ...owner, title: "Parent" });
     const max_turns = 123;
     const handle = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Delegate one long read.", budget: { max_turns } },
-      { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
+      { manifest: codingWithChild(), prompts: codingPrompts, authorizedDirectories: [root] });
     const decided = new Set<string>();
     for (const deadline = Date.now() + 40_000; ;) {
       const view = await adapter.read(handle.ref);

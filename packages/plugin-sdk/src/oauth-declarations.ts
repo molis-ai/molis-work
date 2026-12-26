@@ -26,7 +26,7 @@ import {
 // access token and are validated as public `https://` URLs.
 // The template and value rules are `oauth.ts`, the `/oauth` subpath, the same ones the Host's interpreter reads by.
 
-const METHOD_FIELDS = new Set(["kind", "grant", "callback", "authorize_url", "token_url", "refresh_url", "device_authorization_url", "issuer", "scopes",
+const METHOD_FIELDS = new Set(["kind", "grant", "callback", "authorize_url", "token_url", "refresh_url", "device_authorization_url", "issuer", "scopes", "granted_scopes",
   "pkce", "client_auth", "token_format", "client_secret", "parameters", "settings", "identity", "keep", "context", "quirks", "note"]);
 const IDENTITY_FIELDS = new Set(["url", "method", "body", "headers", "query", "list", "account_id", "label", "label_prefix", "keep"]);
 const REQUEST_FIELDS = new Set(["url", "method", "body", "headers", "query"]);
@@ -71,6 +71,7 @@ export function oauthMethodProblems(
   }
   if (method.issuer !== undefined && !fixedHttps(method.issuer)) problems.push(`${where}的 issuer 必须是 https 地址，不带账号密码、端口、查询或片段`);
   problems.push(...scopeProblems(where, method.scopes, settings));
+  if (method.granted_scopes !== undefined && (typeof method.granted_scopes !== "string" || !POINTER.test(method.granted_scopes))) problems.push(`${where}的 granted_scopes 必须是 JSON Pointer`);
   if (method.pkce !== undefined && method.pkce !== "S256") problems.push(`${where}的 pkce 只收 S256`);
   problems.push(...clientAuthProblems(where, method.client_auth, settings));
   if (method.token_format !== undefined && method.token_format !== "form" && method.token_format !== "json") problems.push(`${where}的 token_format 只能是 form 或 json`);

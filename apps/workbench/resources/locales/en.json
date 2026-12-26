@@ -15110,7 +15110,6 @@
     "workbench.team-ai.prompt": "Enter a question",
     "workbench.team-ai.invoke": "Send",
     "workbench.team-ai.running": "Generating…",
-    "workbench.team-ai.error.text-only": "The team model currently accepts plain text only. Send a text question.",
     "workbench.spaces.read-only": "Sync is read-only.",
     "workbench.spaces.auth-console": "Members, invitations and roles ↗",
     "workbench.spaces.billing-console": "Seats, renewal and credit history ↗",

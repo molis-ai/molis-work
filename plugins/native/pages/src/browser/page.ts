@@ -54,6 +54,9 @@ export interface PagesPage {
   readonly els: (selector: string) => NodeListOf<HTMLElement>;
   readonly list: HTMLElement | null;
   readonly rowsEl: HTMLElement;
+  /** Holds the drawing of the rows back while one is pressed (`renderList`, which binds it before there is a row). */
+  rowsSettled?: (draw: () => void) => void;
+  drawRows?: () => void;
   readonly empty: HTMLElement;
   readonly searchEmpty: HTMLElement;
   readonly searchInput: HTMLInputElement | null;

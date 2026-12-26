@@ -4,13 +4,13 @@
 
 | 文件 | 是什么 |
 | --- | --- |
-| `kit.css` | design-system 的 `VISUAL_FOUNDATION_STYLES`（已含按需帮助、浅/深色板 `renderPaletteTokens` 与令牌）、`CRAFT_FINISH_STYLES`、差异视图、过程折叠、展开、交互卡、输入回执、看图放大、复制反馈、溢出渐隐、等宽数字、条目行与列表+详情部件。生成文件，不手改 |
+| `kit.css` | design-system 的 `VISUAL_FOUNDATION_STYLES`（已含按需帮助、浅/深色板 `renderPaletteTokens` 与令牌）、`CRAFT_FINISH_STYLES`、差异视图、一轮对话怎么读（`CONVERSATION_READING_STYLES`）、展开、交互卡、输入回执、看图放大、复制反馈、溢出渐隐、等宽数字、条目行与列表+详情部件。生成文件，不手改 |
 | `kit.js` | 主题启动脚本；全量真实渲染函数挂在 `window.mwKit`；图标表 `window.mwKitSprite`；客户端脚本 `window.mwKitClient` 与 `window.mwKitClients`。生成文件，不手改 |
 | `kit-bridge.js` | 原型轻桥接脚本（`kitRing`、`?lang=&theme=` 参数同步、分段滑块同步与 `mwKitClient` 自动挂载；已从历史 `workbench-shared-paths` 收口至此） |
 | `prototype.css` / `parts.js` / `dist/` | 到达/设置整页原型框架所需辅助样式与按需产物（`dist/{arrival.css,workbench.css,settings.css,theme.js,sprite.js,foundation.js}` 不入库，随 `build.mjs` 一并生成；原顶层 683 KiB `settings.css` 已按 `3C #28` 移至 `dist/settings.css`） |
 | `build.mjs` | 唯一生成脚本，一次构建上述全部实件 |
 
-`window.mwKit` 现有：`renderButton`、`renderStatusMark`、`renderBadge`、`renderAlert`、`renderStateRing`、`icon`、`escapeHtml`（plugin-sdk `ui`）；`renderDiff`、`compareChange`（plugin-sdk `diff-view`；文字由调用方传 `primitives.text`，SDK 不带翻译）；`renderMenu`、`renderMenuItem`、`renderMenuGroup`、`renderPopover`、`renderTooltip`（design-system `primitives/overlay`）；`renderToggleGroup`、`renderTabs`、`renderCollapsible`（`primitives/navigation`）；`renderFileKind`、`renderFileRow`、`renderFileGroup`、`renderBarStatus`、`renderSteps`（`primitives/arrival`）；`renderEmpty`、`renderInput`、`renderSkeleton`、`renderToast`、`renderRadioGroup`（plugin-sdk `ui`）；第 09 批能力包的组件板部件 `renderNowBlock`（状态与去处块，带锚在按钮下沿的菜单）、`renderPickRow`、`renderItemGroup`（条目组）、`renderCells`（紧凑条目格）、`renderDetailTrail`（第三层返回与路径）、`renderIconCounts`（图标计数）、`renderStateRows`（分项状态行）、`renderUsage`（用量）（design-system `primitives/capability-pack`）。
+`window.mwKit` 现有：`renderButton`、`renderStatusMark`、`renderBadge`、`renderAlert`、`renderStateRing`、`icon`、`escapeHtml`（plugin-sdk `ui`）；`renderDiff`、`compareChange`（plugin-sdk `diff-view`；文字由调用方传 `primitives.text`，SDK 不带翻译）；`renderMenu`、`renderMenuItem`、`renderMenuGroup`、`renderPopover`、`renderTooltip`（design-system）；`renderToggleGroup`、`renderTabs`、`renderCollapsible`（design-system）；`renderFileKind`、`renderFileRow`、`renderFileGroup`、`renderBarStatus`、`renderSteps`（design-system）；`renderEmpty`、`renderInput`、`renderSkeleton`、`renderToast`、`renderRadioGroup`（plugin-sdk `ui`）；`renderProcessLine`、`renderMadeList`、`renderUnsettled`、`renderMaterialList`（一轮对话怎么读，plugin-sdk `ui`）；第 09 批能力包的组件板部件 `renderNowBlock`（状态与去处块，带锚在按钮下沿的菜单）、`renderPickRow`、`renderItemGroup`（条目组）、`renderCells`（紧凑条目格）、`renderDetailTrail`（第三层返回与路径）、`renderIconCounts`（图标计数）、`renderStateRows`（分项状态行）、`renderUsage`（用量）（design-system）。
 
 `kit.css` 另带条目行规则（`ITEM_ROW_STYLES`、`.mw-mark` 的 `MARK_STYLES`）和列表＋详情一组部件（第 08 批 `SKILL_PACK_STYLES`、第 09 批 `CAPABILITY_PACK_STYLES`，含「详情贴顶」修饰 `data-sticky-detail`）。`window.mwKitClients.anchoredMenu` 是状态与去处块里那个菜单的放置脚本（按钮写 `data-anchored-menu` 与 `popovertarget`）。
 
@@ -26,6 +26,8 @@ pnpm build
 node docs/design/kit/build.mjs
 node docs/design/kit/build.mjs --check   # 校验已入库的 kit.css / kit.js 是否与当前构建产物一致
 ```
+
+脚本按名字从构建结果里取部件；某个部件改名或删掉、脚本跑不起来时，`tests/design-kit-build.test.ts` 会失败。它只查脚本能跑完，不查已入库的文件是不是最新，那要用 `--check`。
 
 提交时 `kit.css`、`kit.js` 和改动的源码一起提交（`dist/settings.css` 不入库）。
 
@@ -84,7 +86,7 @@ PY
 
 ## 要加东西时改哪里
 
-- **加一个渲染函数**：在 `build.mjs` 的 `entry` 里从它所在的构建文件 import，再加进 `window.mwKit`，并在上面的清单里补一句。函数要在 `packages/design-system/dist` 或 `packages/plugin-sdk/dist` 里真实导出（先查它在哪个文件，例如 `renderSteps` 在 `primitives/arrival.js`，不在 `navigation.js`）。
+- **加一个渲染函数**：在 `build.mjs` 的 `entry` 里从汇总出口 import（design-system 用 `dist/primitives/index.js`；包的主入口会读磁盘，不能打进浏览器脚本。plugin-sdk 用 `dist/ui.js` 或 `dist/diff-view.js`），再加进 `window.mwKit`，并在上面的清单里补一句。不从更里面的单个文件引，它们会合并或改名。
 - **加一组样式**：把 design-system 导出的样式常量加进 `build.mjs` 的 `css` 数组；只属于某一种页面的整页样式（像设置页）单独出一个文件。
 - **加一个客户端脚本**：加进 `clients`。
 - 组件板上还没有的部件不加在这里：在原型里标「组件板新增」并写理由，定下后先补成组件板标本，再重新生成。
@@ -95,6 +97,6 @@ PY
 
 <!-- 从设计索引保留的说明与决策；后续只在本目录维护。 -->
 
-组件板实件，各原型共用一份：从构建结果生成的 `kit.css`／`kit.js`（色板、`mw-*` 控件、状态环、差异视图、过程折叠、图标表与真实渲染函数）、按需生成的 `dist/settings.css` 和生成脚本
+组件板实件，各原型共用一份：从构建结果生成的 `kit.css`／`kit.js`（色板、`mw-*` 控件、状态环、差异视图、一轮对话怎么读、图标表与真实渲染函数）、按需生成的 `dist/settings.css` 和生成脚本
 
 现行；`pnpm build` 后 `node docs/design/kit/build.mjs` 重新生成，不手改；组件板变了由 D 轨重生成

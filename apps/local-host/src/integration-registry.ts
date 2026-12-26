@@ -163,11 +163,14 @@ export class IntegrationRegistry implements ConnectorIntegrations {
     const origins = service?.declaration.origins;
     const requestService = service && connectorRequestServiceFrom(service.declaration);
     const readMethods = entry.declaration.read_methods;
+    // Only the service's own plugin says which of its POSTs are reads.
+    const readPosts = service?.owner === entry.plugin_id ? entry.declaration.read_posts : undefined;
     return {
       service_id,
       ...(origins ? { origins: [...origins] } : {}),
       ...(requestService ? { requestService } : {}),
       ...(readMethods ? { readMethods: [...readMethods] } : {}),
+      ...(readPosts ? { readPosts } : {}),
       install_id: held.install_id,
       live,
       granted,

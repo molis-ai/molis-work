@@ -147,13 +147,15 @@ function candidates(home: string, caller: ActionCallContext, use: ActionAccount,
         : shownState(home, row, store.state(row), lastConnectorCheck(store, row.connection_id)) !== "connected" ? "reauth_required" as const : undefined;
       const protocol = readProtocol(row.connection_id);
       const granted = protocol?.protocol === method && protocol.serviceId === use.service_id ? protocol.grantedScopes : undefined;
+      // Only what the service itself named is known. A 403 may still say that one is missing.
+      const mayLack = method === "token" ? granted === undefined : protocol?.scopesAssumed === true;
       const upgraded = granted?.some(scope => service.declaration.additional_scopes?.includes(scope)) ?? false;
       const unknownScopes = method === "token" && granted === undefined;
       const missing = unknownScopes ? [] : use.scopes?.filter(scope => !granted?.includes(scope)) ?? [];
       const label = row.account_label && row.account_label !== row.display_name ? `${row.display_name} · ${row.account_label}` : row.display_name;
       // The person chose this account for the plugin itself; one bound to a single record of it says nothing of its other calls.
       const chosen = bindings.some(binding => binding.project_id === undefined);
-      return [{ row, uses, chosen, problem, missing, unknownScopes, upgraded, origin: use.send?.origin ?? use.post?.origin ?? store.targetOrigin(row.connection_id) ?? profile.origins[0],
+      return [{ row, uses, chosen, problem, missing, unknownScopes, mayLack, upgraded, origin: use.send?.origin ?? use.post?.origin ?? store.targetOrigin(row.connection_id) ?? profile.origins[0],
         choice: { account: row.connection_id, label, method } }];
     });
   }, true) ?? [];
@@ -261,6 +263,15 @@ function plainMessage(fields: Record<string, unknown>, id: string) {
   return JSON.stringify({ ...envelope, raw });
 }
 
+/** The reviewed content as the service must receive it, with its own markup characters escaped in the one text field that has them. */
+function escapedContent(content: Record<string, unknown>, { field, prefix, characters, before_word = "" }: NonNullable<NonNullable<ActionAccount["send"]>["escape"]>) {
+  const value = content[field];
+  if (typeof value !== "string") return JSON.stringify(content);
+  const letters = [...value];
+  return JSON.stringify({ ...content, [field]: letters.map((letter, index) => characters.includes(letter)
+    || before_word.includes(letter) && !/^[\p{L}\p{N}]$/u.test(letters[index + 1] ?? "") ? prefix + letter : letter).join("") });
+}
+
 function jsonHeader(name: string, json: string) {
   // HTTP field values carry ASCII. Escape both halves of a surrogate pair as JSON code units.
   return { [name]: json.replace(/[^\x20-\x7e]/g, char => "\\u" + char.charCodeAt(0).toString(16).padStart(4, "0")) };
@@ -313,7 +324,7 @@ function validateActionRequest(
     if (message) {
       headers = { "content-type": "application/json" };
       body = message;
-    }
+    } else if (send.escape) body = escapedContent(target!.content, send.escape);
   } else if (post) {
     if (method !== "POST" || !isDeepStrictEqual(headers, { "content-type": "application/json" }) ||
       path !== (nextPath ?? post.path) ||
@@ -403,7 +414,7 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
   let requested = false, dispatched = false, scopeDenied = false;
   const scopeRefused = (): never => {
     scopeDenied = true;
-    refuse("scope_required", id, { ...first.choice, scopes: use.scopes, repair: "replace_token" });
+    refuse("scope_required", id, { ...first.choice, scopes: use.scopes, repair: row.auth_method === "token" ? "replace_token" : service.declaration.scope_upgrade });
   };
   const assertCurrent = () => {
     lifetime?.assertActive();
@@ -458,7 +469,7 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
               { url: url.href, method, headers: { ...headers, ...reviewedHeaders }, body },
               { declaration: use, upload,
                 ...(selection.delivery && { onDelivery() { dispatched = Boolean(send); } }),
-                ...(send && first.unknownScopes ? { scopeRefused } : {}),
+                ...(send && first.mayLack ? { scopeRefused } : {}),
                 ...(typeof format === "object" ? {
                   material: (bytes: Buffer) => keepServiceMaterial(home, materialOwner(caller), format.material, bytes, control),
                 } : {}) });

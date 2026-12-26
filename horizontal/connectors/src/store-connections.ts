@@ -692,6 +692,8 @@ export interface ConnectorProtocolConfiguration {
   serviceId: string;
   protocol: "mcp" | "oauth" | "cli" | "token";
   grantedScopes?: string[];
+  /** The sign-in's answer named no permission, so `grantedScopes` are the ones asked for: a service may still refuse one of them. */
+  scopesAssumed?: true;
 }
 export interface ConnectorAuthorizationSession<T extends ConnectorProtocolConfiguration> {
   state: string;

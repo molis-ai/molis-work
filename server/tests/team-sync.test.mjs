@@ -214,6 +214,15 @@ test('tenant catalog and guidance use the personal two-field transport with live
     assert.deepEqual(rows.map(row=>[row.key,row.revision]),expected);
     assert.deepEqual(await page(rows.at(-1).revision),{events:[],more:false});
   });
+  await t.test('guidance hidden while its project was in the trash reaches a device that read on past it', async () => {
+    const last = async () => (await ok(call('/v1/changes?' + new URLSearchParams({namespace:namespace(guidance),after:'0'})))).events.at(-1).revision;
+    const head = (await ok(call(current('q-0')))).event.revision;
+    const gone = await ok(call('/v1/changes', {...create, mutation: {key:'q-0',base:head,operationId:'delete-q-0',value:null}}));
+    const seen = Math.max(await last(), gone.revision);
+    await ok(call('/v1/trash/restore', {namespace:namespace(catalog),key:'q-0',revision:gone.revision,policyRevision:1,operationId:'restore-q-0'}));
+    const after = await ok(call('/v1/changes?' + new URLSearchParams({namespace:namespace(guidance),after:String(seen)})));
+    assert.deepEqual(after.events.map(row => row.key), [JSON.stringify(['q-0','project_guidance','q-0'])]);
+  });
   const purge = {namespace: namespace(catalog), key: 'p', revision: deletion.revision, confirm: true};
   const paid = await ok(call('/v1/team/status'));
   assert.equal(paid.creditBalance, 7);

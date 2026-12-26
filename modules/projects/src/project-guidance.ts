@@ -43,9 +43,7 @@ CREATE TABLE guidance_entries (
   reason TEXT NOT NULL,
   created_at TEXT NOT NULL,
   updated_by TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  UNIQUE(project_id, position),
-  UNIQUE(project_id, kind, content_hash)
+  updated_at TEXT NOT NULL
 );
 CREATE INDEX guidance_entries_project_idx ON guidance_entries(project_id, position, guidance_id);
 CREATE TABLE guidance_revisions (
@@ -263,7 +261,9 @@ function changeGuidance(
   });
   if (!edited && active === current.active) return written(journal.eventCursor(projectId), false);
   const contentHash = projectGuidanceContentHash(content), revision = current.revision + 1;
-  if (listEntries(db, projectId).some(entry => entry.guidance_id !== guidance_id && entry.kind === kind && entry.content_hash === contentHash)) {
+  // Two devices may each have added the same rule before they met: stopping or restoring one of the two is still allowed.
+  if ((kind !== current.kind || content !== current.content)
+    && listEntries(db, projectId).some(entry => entry.guidance_id !== guidance_id && entry.kind === kind && entry.content_hash === contentHash)) {
     throw errors.duplicate("Duplicate project guidance in the same category", { key: "workbench.project-guidance.error.duplicate" });
   }
   // Sources this write does not replace stay exactly as stored, unreadable ones included: rewriting them as none would hide the damage.
@@ -466,7 +466,10 @@ function parseReplicaRows(
   return { rows: parsed, extras };
 }
 
-/** Reads one project's guidance and merges another device's without rewriting a revision or stepping an entry back. */
+/**
+ * Reads one project's guidance and merges another device's without rewriting a revision or stepping an entry back. Rules each device added
+ * by itself all stay, even at one position or with the same words; only one rule changed on both devices is a conflict.
+ */
 export function projectGuidanceReplica(db: ReplicaDatabase, projectId: string, spaceId: string, authorize: () => void) {
   const key = JSON.stringify([projectId, PROJECT_GUIDANCE_JOURNAL, projectId]);
   const journalDb = namespacedReplicaDatabase(db, PROJECT_GUIDANCE_JOURNAL);
@@ -535,7 +538,7 @@ export function projectGuidanceReplica(db: ReplicaDatabase, projectId: string, s
     authorize();
   }
   return createSqliteReplica(journalDb, {
-    authorize, authorizeKey: scoped, conflictState: createSyncConflictState,
+    authorize, authorizeKey: scoped, conflictState: createSyncConflictState, mergesConcurrent: true,
     belongsToProject: (candidate, id) => candidate === key && id === projectId,
     read(candidate) { scoped(candidate); const facts = read(); return facts.entries.length || facts.revisions.length ? facts : null; },
     apply: (candidate, input) => apply(candidate, input, false),

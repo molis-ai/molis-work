@@ -16,7 +16,7 @@ const changes = new Set(['/v1/changes', '/v1/policy', '/v1/history/archive', '/v
 export default class extends RustWorker {
   async fetch(request) {
     const url = new URL(request.url);
-    if (url.pathname === '/v1/ai' || url.pathname.startsWith('/v1/ai/')) return aiGateway(request, this.env, this.ctx);
+    if (url.pathname === '/v1/ai' || url.pathname.startsWith('/v1/ai/')) return aiGateway(request, this.env, this.ctx, req => super.fetch(req));
     const tenant = request.headers.get('X-Molis-Team-Id');
     const rooms = this.env.REALTIME_ROOMS;
     if (url.pathname.startsWith("/v1/team/ai/")) return teamAI(request, this.env, req => super.fetch(req));

@@ -319,7 +319,7 @@ async function gmailGetJson(
 ): Promise<GmailAnswer> {
   let res: Response;
   try { res = await ctx.fetchImpl(url, { headers: { Authorization: `Bearer ${ctx.token}` }, redirect: "error" }); }
-  catch (error) { return opts?.tooLarge && actionErrorKind(error) === "too_large" ? opts.tooLarge() : networkFailure(stage); }
+  catch (error) { return opts?.tooLarge && actionErrorKind(error) === "too_large" ? opts.tooLarge() : networkFailure(stage, error); }
   if (opts?.checkRouteId !== undefined) {
     const route = classifyGmailPath(url);
     if (route.kind !== "messages_detail" || route.messageId !== opts.checkRouteId) return providerFailure(stage, { reason: "malformed" });

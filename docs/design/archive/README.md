@@ -1,6 +1,6 @@
-# 设计原型历史归档（50 份）
+# 设计原型历史归档
 
-本目录收纳 2026-11-21 按[路线书决定 60](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-60)从 `docs/design/` 归档的历史设计原型、已上线功能的定样稿、已被第十三版/新规范取代的早期方案与退役原型工具。现役设计参考见[`docs/design/README.md`](../README.md)，生产规范见根目录 [`DESIGN.md`](../../../DESIGN.md) 与 [`skills/molis-design-ui/SKILL.md`](../../../skills/molis-design-ui/SKILL.md)。
+本目录收纳 2026-11-21 按[路线书决定 60](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-60)从 `docs/design/` 归档的 50 份、以及此后陆续归档的历史设计原型、已上线功能的定样稿、已被第十三版/新规范取代的早期方案与退役原型工具。现役设计参考见[`docs/design/README.md`](../README.md)，生产规范见根目录 [`DESIGN.md`](../../../DESIGN.md) 与 [`skills/molis-design-ui/SKILL.md`](../../../skills/molis-design-ui/SKILL.md)。
 
 ## 归档清单
 
@@ -19,6 +19,7 @@
 - [Coding 样张共用框架](coding-frame/README.md)（`coding-frame`）
 - [组件板实件：docs/design 原型共用](component-board/README.md)（`component-board`）
 - [directory-plugin-list](directory-plugin-list/README.md)（`directory-plugin-list`）
+- [Folio 配色定样（第 16 批）](folio-baseline/README.md)（`folio-baseline`）
 - [goal-workbench-clarity](goal-workbench-clarity/)（`goal-workbench-clarity`）
 - [画布中心的工作台原型](immersive-workbench/README.md)（`immersive-workbench`）
 - [智能呈现：四种基础形态定样](intelligent-surfaces-forms/README.md)（`intelligent-surfaces-forms`）

@@ -9,6 +9,7 @@ import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { shouldSaveReviewScreenshots, specEvidenceDirectory } from "./fixtures/review-evidence.js";
+import { untilPasses } from "./fixtures/until-passes.js";
 import { until } from "./fixtures/workbench-audit-browser.js";
 
 // One Chrome for the file; each test still gets its own Home and browser context (#2459).
@@ -293,23 +294,35 @@ test("91B-2 Todo list by keyboard: Space, Shift+↓, Ctrl+A and Esc pick rows; t
   // The next row took the place of the ticked one: the note about it floats at the foot and pushes nothing down.
   assert.equal(await topOf(order[1]), firstTop);
   assert.equal(await evaluate("document.querySelector('[data-todo-view=today]').textContent"), "今天 3");
+  // The list is read again after a tick. That read is held here, so the next tick is refused before this one has said it is done.
+  // The frame may run in its own process, so its requests are held where they are sent from.
+  const pattern = { patterns: [{ urlPattern: "*/items/*/status*" }, { urlPattern: "*/items?*" }] }, reads: (() => Promise<unknown>)[] = [];
+  let refusing = false, holding = true;
+  const refuse = browser.on("Fetch.requestPaused", (params, session) => {
+    const { requestId } = params, { method } = params.request as { method: string };
+    const say = (what: "Fetch.failRequest" | "Fetch.continueRequest", more = {}) => session && session !== sessionId ? frameCommand(what, { requestId, ...more }) : command(what, { requestId, ...more }, sessionId);
+    if (method === "GET" && holding) reads.push(() => say("Fetch.continueRequest"));
+    else void (refusing && method !== "GET" ? say("Fetch.failRequest", { errorReason: "ConnectionFailed" }) : say("Fetch.continueRequest"));
+  });
+  await command("Fetch.enable", pattern, sessionId);
+  await frameCommand("Fetch.enable", pattern);
   await press("Enter", "Enter", 13);
   await waitFor(`document.querySelectorAll('[data-todo-row]').length === 2 && document.querySelector('[data-todo-view=today]').textContent === '今天 2'`);
   assert.equal(statusOf(order[1]), "done");
   assert.equal(await focusedTitle(), order[2]);
 
   // Todo refuses the next tick: the row is put back as a todo, says so, and the same press ticks it once Todo answers again.
-  // The frame may run in its own process, so its requests are held where they are sent from.
-  const pattern = { patterns: [{ urlPattern: "*/items/*/status*" }] };
-  await command("Fetch.enable", pattern, sessionId);
-  await frameCommand("Fetch.enable", pattern);
-  const refuse = browser.on("Fetch.requestPaused", (params, session) => {
-    const answer = { requestId: params.requestId, errorReason: "ConnectionFailed" };
-    void (session && session !== sessionId ? frameCommand("Fetch.failRequest", answer) : command("Fetch.failRequest", answer, sessionId));
-  });
+  await untilPasses(() => assert.ok(reads.length, "the list is being read after the tick before"), { timeout: 10_000 });
+  refusing = true;
   await press("Enter", "Enter", 13);
   // What went wrong is the platform's failure sentence; the row itself shows the todo is still open.
-  await waitFor("!document.querySelector('[data-todo-note]').hidden && document.querySelector('[data-todo-note]').classList.contains('is-error')");
+  const refusal = "!document.querySelector('[data-todo-note]').hidden && document.querySelector('[data-todo-note]').classList.contains('is-error')";
+  await waitFor(refusal);
+  // The tick before comes to its end now: what is said about the refused one stays.
+  holding = false;
+  for (const go of reads) await go();
+  await evaluate("new Promise(done => setTimeout(done, 500))");
+  assert.equal(await evaluate(refusal), true, "a refused tick is not covered by the one before it");
   assert.equal(statusOf(order[2]), "open");
   assert.deepEqual(await evaluate(`(() => { const row = [...document.querySelectorAll('[data-todo-row]')].find(node => node.textContent.includes(${JSON.stringify(order[2])})); const done = row.querySelector('[data-todo-done]');
     return [done.classList.contains('is-done'), row.hasAttribute('data-dimmed'), done.getAttribute('aria-label'), document.activeElement === done]; })()`), [false, false, `完成「${order[2]}」`, true]);

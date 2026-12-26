@@ -64,7 +64,7 @@ async function openChooser(t: TestContext) {
   // A brief the page is told to hold, fail, or let through: the line's other states. Installed before the page's own
   // scripts run, and switchable in the page that is open (a retry after a failure reads the real one).
   let installed: string | null = null;
-  const briefs = async (mode: "pass" | "hold" | "fail") => {
+  const briefs = async (mode: "pass" | "hold" | "fail" | "partial") => {
     if (installed) await command("Page.removeScriptToEvaluateOnNewDocument", { identifier: installed }, sessionId);
     installed = mode === "pass" ? null : (await command<{ identifier: string }>("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
       window.__briefMode = ${JSON.stringify(mode)};
@@ -73,12 +73,13 @@ async function openChooser(t: TestContext) {
         const url = String(input?.url ?? input);
         if (!/\\/api\\/projects\\/[^/]+\\/brief/.test(url) || window.__briefMode === 'pass') return real(input, init);
         if (window.__briefMode === 'fail') return Promise.resolve(Response.json({ error: '近况没读到，照样能打开。', code: 'actions.service_unavailable', text_key: 'workbench.project-arrival-http.can-t-read-project-summary-right-now', call_id: '00000000-0000-4000-8000-0000000000ff' }, { status: 503 }));
+        if (window.__briefMode === 'partial') return real(input, init).then(async answer => { const brief = await answer.json(); return Response.json({ html: '<p class="credits-say"><span>只读到一部分</span></p>', summary: { ...brief.summary, partial: true, waiting: 0 } }); });
         return new Promise(() => {});
       };
     })()` }, sessionId)).identifier;
     await evaluate(`window.__briefMode = ${JSON.stringify(mode)}`);
   };
-  const open = async (path = "/", mode: "pass" | "hold" | "fail" = "pass") => {
+  const open = async (path = "/", mode: "pass" | "hold" | "fail" | "partial" = "pass") => {
     await briefs(mode);
     await navigate(() => command("Page.navigate", { url: origin + path }, sessionId));
   };
@@ -390,9 +391,12 @@ test("BCS-01 BCS-02 BCS-03: ⌘K and 找 open the one search: projects first, th
   // Nothing is called that: the words make a new project, by the button or by Enter.
   await press("k", 4);
   await waitFor(opened);
-  await command("Input.insertText", { text: "foot不存在的" }, sessionId);
-  await waitFor("document.querySelector('[data-global-search-create]')", 20_000);
-  assert.equal(await evaluate("document.querySelector('[data-global-search-create]').textContent"), "新建「foot不存在的」");
+  await command("Input.insertText", { text: "foot" }, sessionId);
+  // Something else carries those words, and a project can still be called just that.
+  await waitFor("document.querySelector('[data-global-search-create]')?.textContent === '新建「foot」'", 20_000);
+  assert.ok((await evaluate<string[]>(hits)).includes("Footballnia"));
+  await command("Input.insertText", { text: "不存在的" }, sessionId);
+  await waitFor("document.querySelector('[data-global-search-create]')?.textContent === '新建「foot不存在的」' && !document.querySelector('[data-global-search-hit]')", 20_000);
   const enter = () => command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" }, sessionId);
   await navigate(enter);
   assert.equal(await evaluate("location.pathname"), "/onboarding");
@@ -506,6 +510,11 @@ test("a line that cannot be read says so where it would be, the project still op
   assert.match(await evaluate<string>("document.querySelector('#chooser-line [data-aside]').textContent"), /近况没读到，照样能打开。[\s\S]*刷新失败，当前显示/);
   assert.equal(await evaluate("document.querySelector('#chooser-line [data-aside] [data-molis-call-id]')?.dataset.molisCallId"), "00000000-0000-4000-8000-0000000000ff", "the failure can still be reported by its ID");
   await assertLayoutClean(evaluate, "a line that is no longer fresh");
+  // Only part of it could be read this time: what was read whole stays, with how old it is, and so does its count.
+  const waiting = await evaluate("document.querySelector('.credit[aria-current] [data-waiting]').textContent");
+  await open("/", "partial");
+  await waitFor("document.querySelector('#chooser-line [data-brief-cached-at]')");
+  assert.deepEqual(await evaluate("[document.querySelector('#chooser-line .credits-say > span').textContent, document.querySelector('.credit[aria-current] [data-waiting]').textContent]"), [said, waiting]);
   await evaluate("document.activeElement.blur()");
   await navigate(() => press("Enter"));
   assert.equal(await evaluate("location.pathname"), `/projects/${projectId}/`);

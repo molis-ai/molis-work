@@ -1176,6 +1176,7 @@
     "coding.report.doc.verified-cancelled": "，已取消 {count} 条",
     "coding.report.doc.verified-after": "改动之后跑过的，每条命令按最后一次算：",
     "coding.report.doc.verified-none-after": "改动之后没有再跑过命令，不算验证过。",
+    "coding.report.doc.verified-subtasks": "本轮自己没有跑验证命令；交给子任务的部分，跑过什么在各自的记录里。",
     "coding.report.doc.verified-unknown": "含退出状态未知的命令，结果待核对，不视作验证通过。",
     "coding.report.doc.remaining-steps": "计划尚余 {count} 步未完成（{steps}）。",
     "coding.report.doc.remaining-questions": "遗留 {count} 个待回答问题。",

@@ -14,18 +14,24 @@ pub(crate) struct TeamAccess {
     pub space: String,
     user: String,
     observed: BTreeMap<String, i64>,
+    /// Scopes on record as refused when this check began.
+    denied: Vec<String>,
     required: RefCell<BTreeMap<String, i64>>,
 }
 
 impl TeamAccess {
     pub async fn begin(db: &D1Database, space: String, user: &str) -> ApiResult<Self> {
-        let counts = db.prepare("SELECT json_group_object(scope,version) AS versions FROM team_revocations WHERE space=? AND user_id=?")
-            .bind(&[space.as_str().into(),user.into()])?.first::<String>(Some("versions")).await?
+        let row = db.prepare("SELECT json_group_object(scope,version) AS versions,json_group_array(scope) FILTER(WHERE denied=1) AS denied FROM team_revocations WHERE space=? AND user_id=?")
+            .bind(&[space.as_str().into(),user.into()])?.first::<Value>(None).await?
             .ok_or(Failure(503,"INVALID_STORAGE"))?;
+        let text = |name: &str| row[name].as_str().ok_or(Failure(503, "INVALID_STORAGE"));
         let access = Self {
             space,
             user: user.to_owned(),
-            observed: serde_json::from_str(&counts).map_err(|_| Failure(503, "INVALID_STORAGE"))?,
+            observed: serde_json::from_str(text("versions")?)
+                .map_err(|_| Failure(503, "INVALID_STORAGE"))?,
+            denied: serde_json::from_str(text("denied")?)
+                .map_err(|_| Failure(503, "INVALID_STORAGE"))?,
             required: RefCell::new(BTreeMap::new()),
         };
         access.observe(MEMBER);
@@ -57,6 +63,32 @@ impl TeamAccess {
         Ok(())
     }
 
+    /// Record what a role or plan does not allow. Such a refusal stands for every request of an ordinary
+    /// member, so only the first one counts up; the database decides that, not the copy read at the start.
+    ///
+    /// Answers whether this check may go on. It may not when it was admitted to a scope still on record as
+    /// refused: the record is cleared, and the whole check starts over. Authority is then asked after the
+    /// clearing, so a refusal that follows is a new one, counts up, and stops the writes admitted before it.
+    pub async fn settle(&self, db: &D1Database, denied: &[&str]) -> ApiResult<bool> {
+        let lifted: Vec<_> = lifted(&self.denied, denied);
+        for (sql, scopes) in [
+            (include_str!("record_denials.sql"), denied),
+            (include_str!("clear_denials.sql"), lifted.as_slice()),
+        ] {
+            if !scopes.is_empty() {
+                db.prepare(sql)
+                    .bind(&[
+                        self.space.as_str().into(),
+                        self.user.as_str().into(),
+                        serde_json::to_string(scopes)?.into(),
+                    ])?
+                    .run()
+                    .await?;
+            }
+        }
+        Ok(lifted.is_empty())
+    }
+
     // Only passed to other service-side committers. Clients never supply this value.
     pub fn proof(&self) -> Value {
         json!({"space":self.space,"userId":self.user,"versions":*self.required.borrow()})
@@ -86,6 +118,14 @@ impl TeamAccess {
     }
 }
 
+fn lifted<'a>(recorded: &'a [String], denied: &[&str]) -> Vec<&'a str> {
+    recorded
+        .iter()
+        .map(String::as_str)
+        .filter(|scope| !denied.contains(scope))
+        .collect()
+}
+
 /// Keep the original result indexes and error classification for personal writes.
 pub(crate) async fn batch(
     db: &D1Database,
@@ -106,4 +146,17 @@ pub(crate) async fn batch(
         rows.remove(0);
     }
     Ok(rows)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::lifted;
+
+    #[test]
+    fn only_a_recorded_refusal_that_no_longer_holds_starts_the_check_over() {
+        let recorded = ["write".to_owned(), "policy.manage".to_owned()];
+        assert!(lifted(&recorded, &["policy.manage", "write", "work.sync.purge"]).is_empty());
+        assert_eq!(lifted(&recorded, &["policy.manage"]), ["write"]);
+        assert!(lifted(&[], &["write"]).is_empty());
+    }
 }

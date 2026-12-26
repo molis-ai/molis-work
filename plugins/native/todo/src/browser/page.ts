@@ -1,6 +1,6 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiClientTranslate as Translate, UiFailureSteps, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
-import { createElement, isAbort, pluginRequest, requiredQuery, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, createElement, isAbort, pluginRequest, requiredQuery, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 // The workbench's page helpers on `window` (molisFit …): types only.
 import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals";
@@ -62,6 +62,8 @@ export interface TodoPage {
   publishContext(): void; load(): Promise<void>; loadList(signal?: AbortSignal, more?: boolean): Promise<void>;
   /** A row wherever it is drawn: in the list, or among what is done. */
   rowOf(id: string): TodoRow | undefined; showClosed(open: boolean): Promise<void>;
+  /** Runs what draws the lists, or needs what was just drawn in them, once no press is on them: what is drawn again or moves under a press takes the click with it. */
+  settled(draw: () => void): void;
   renderList(): void; paintListChrome(): void; paintPicks(): void; completeRow(id: string): Promise<void>;
   renderBatch(): void; renderReminders(): void; loadReminders(signal?: AbortSignal): Promise<void>;
   loadBatches(signal?: AbortSignal): Promise<void>; renderReview(): void;
@@ -244,6 +246,7 @@ export function todoPage(host: TodoClientHost, bench: HTMLElement): TodoPage {
     return null;
   };
   const page = {
+    settled: afterPress(target => [el.rowsEl, el.remindersBox, el.reviewEl].some(part => part.contains(target)), host.scope.signal),
     host, readText: uiText.text, el, state, request, $, projectId, dayDiff, dayLabel, timeLabel, showNote, detailHint, detailFailure, ask,
     showFailure(error, fallback = uiText.text("todo.error.request"), steps) { if (!isAbort(error)) page.showNote(fallback, { failure: { error, steps } }); },
     tellAssistant, publishContext, post: <T,>(item: TodoItem, tail: string, body?: Record<string, unknown>) => request<T>("POST", `/items/${encodeURIComponent(item.id)}${tail}`, { ...body }),

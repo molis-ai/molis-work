@@ -68,7 +68,8 @@ function emptyList(page: CogniaPage): string {
     renderButton({ label: uiText.text("cognia.list.clear-filters"), variant: "secondary", attrs: { "data-cognia-action": "clear-filters" } })}</div>`;
 }
 
-export function renderRows(page: CogniaPage): void {
+function drawList(page: CogniaPage): void {
+  paintFilters(page);
   const list = q(page, "[data-cognia=directory]"), rows = q(page, "[data-cognia-rows]"), { materials } = page.state, query = filterValue(page, "search"), top = list.scrollTop;
   const focused = rows.contains(document.activeElement) ? document.activeElement?.closest<HTMLElement>("[data-cognia-id]")?.dataset.cogniaId : undefined;
   rows.hidden = !materials.length;
@@ -160,8 +161,7 @@ export async function load(page: CogniaPage, signal?: AbortSignal, more = false)
   for (const picked of page.picks) if (!visible.has(picked)) page.picks.delete(picked);
   page.state = { materials, domains, sources, drafts, rechecks, ai_available: next.ai_available, ai_unavailable_reason: next.ai_unavailable_reason };
   page.loaded = true;
-  paintFilters(page);
-  renderRows(page);
+  page.listSettled(page.drawList ??= () => drawList(page));
   if (page.listFailed) notice(page, "");
 }
 

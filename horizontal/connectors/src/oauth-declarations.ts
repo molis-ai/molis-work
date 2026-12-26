@@ -164,6 +164,19 @@ export function oauthScope(method: PluginOAuthMethodDeclaration, settings: OAuth
     .join(" ");
 }
 
+/**
+ * What a token answer says was granted, or `undefined` when it says nothing. RFC 6749 §5.1: a service leaves the scope out when it granted
+ * exactly what was asked for, and must name it otherwise.
+ */
+export function oauthGrantedScopes(method: PluginOAuthMethodDeclaration, token: OAuthDeclarationJson): string[] | undefined {
+  let value: unknown = token;
+  for (const part of oauthPointerTokens(method.granted_scopes ?? "/scope")) {
+    value = value && typeof value === "object" && Object.hasOwn(value, part) ? (value as OAuthDeclarationJson)[part] : undefined;
+  }
+  if (Array.isArray(value)) return scopeNames(value.filter(scope => typeof scope === "string").join(" "));
+  return typeof value === "string" ? scopeNames(value) : undefined;
+}
+
 /** The address the browser is sent to. The platform alone writes the client, the callback, the state and the PKCE challenge. */
 export function oauthAuthorizationUrl(method: PluginOAuthMethodDeclaration, settings: OAuthResolvedSettings, input: {
   clientId: string; redirectUri: string; state: string; codeChallenge: string;

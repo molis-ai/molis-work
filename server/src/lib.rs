@@ -4,6 +4,7 @@ mod digest;
 mod error;
 mod http;
 mod im;
+mod subscription;
 pub(crate) mod sync;
 mod team_access;
 mod team_approvals;
@@ -16,7 +17,13 @@ use worker::*;
 
 pub async fn fetch(req: Request, env: Env) -> Result<Response> {
     let mut trace = http::Trace::new();
-    let (result, api, cache) = if req.path().starts_with("/v1/im/") {
+    let (result, api, cache) = if req.path().starts_with("/v1/billing/") {
+        (
+            subscription::handle(req, env).await,
+            "billing",
+            "private, no-store",
+        )
+    } else if req.path().starts_with("/v1/im/") {
         (
             im::handle(req, env, &mut trace).await,
             "im",

@@ -3217,3 +3217,17 @@ test('a finished stream keeps its answer clean when the closing is not confirmed
   await f.alarmGuard(guardObjectName({ ownerKind: 'USER', ownerId: 'alice', actorUserId: 'alice', requestId: 'req_stream_settle' }));
   assert.equal(f.ledgerRows()[0].status, 'succeeded');
 });
+
+test('display purpose is recorded on receipts without affecting routing, limits or cost', async (t) => {
+  const f = fixture(t);
+  f.deepseek.handler = async () => Response.json(usageSuccess());
+  const body = { model: 'molis/deepseek-v4-pro', messages: [{role:'user', content:'test'}], max_tokens:12000, stream:false };
+  const response = await f.call('/v1/ai/local/chat/completions', {
+    requestId:'req_usage_only', headers:{'X-Molis-Task-Id':'task_1','X-Molis-Usage-Purpose':'assistant.work-title'}, body,
+  });
+  assert.equal(response.status, 200);
+  assert.equal(f.deepseek.requests[0].body.max_tokens, 12000);
+  assert.equal(f.receiptRows()[0].model, body.model);
+  assert.equal(f.receiptRows()[0].prompt_id, 'assistant.work-title');
+  assert.equal(f.receiptRows()[0].task_id, 'task_1');
+});

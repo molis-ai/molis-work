@@ -3,7 +3,7 @@ import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { readWorkbenchText, runBackgroundWork, hostLog } from "@molis-ai/molis-work-host-base";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
-import { isDispatchRefusal, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
+import { withManagedBillingTask, isDispatchRefusal, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import { readWorkView, listWorkViews, readRoundChanges, type WorkSnapshotOptions, AssistantWorkReads } from "./assistant-work-reads.js";
 import { AssistantSdkSubtasks, AssistantWorkSubtasks, AssistantSubtaskReports, subtaskInputSessions } from "./assistant-work-subtasks.js";
 import { assertSubtaskWork, controlAssistantWork } from "./assistant-work-control.js";
@@ -180,10 +180,10 @@ export class AssistantService {
    * A repeated press returns the first outcome and does nothing more. A round whose words the person did not write is marked (`writtenBy` for Host code, `input.written_by` from a page).
    */
   async send(input: AssistantSendInput, caller: AssistantSendCaller, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean): Promise<AssistantSendResult> {
-    return executeAssistantSend({
+    return withManagedBillingTask(() => executeAssistantSend({
       service: this, store: this.store, ports: this.ports, actorId: this.actorId, background: this.background,
       materials: this.materials, createWork: (...args) => this.createWork(...args),
-    }, input, caller, writtenBy, stillCurrent);
+    }, input, caller, writtenBy, stillCurrent));
   }
 
   readSubtask(workId: string) { return this.workSubtasks.conversation(workId); }

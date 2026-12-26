@@ -261,10 +261,7 @@ function managedCreditText(value: string): string | null {
 }
 
 function renderManagedTrack(managed: ModelSettingsManaged, p: ModelSettingsPrimitives): string {
-  const billingUrl = typeof managed.billing_console_url === "string" && /^https?:\/\//u.test(managed.billing_console_url)
-    ? managed.billing_console_url : "";
-  const subscribe = billingUrl === "" ? ""
-    : `<a class="mw-btn mw-btn--secondary" href="${p.escape(billingUrl)}" target="_blank" rel="noopener noreferrer" data-managed-subscribe>${uiText("workbench.settings-models.managed-manage-subscription")}</a>`;
+  const subscribe = `<a class="mw-btn mw-btn--secondary" href="/settings/subscription" data-managed-subscribe>${uiText("workbench.settings-models.managed-manage-subscription")}</a>`;
   const availableText = managed.available_credits === null ? null : managedCreditText(managed.available_credits);
   const usedText = managed.monthly_used_credits === null ? null : managedCreditText(managed.monthly_used_credits);
   const credits = availableText === null
@@ -288,7 +285,7 @@ function renderManagedTrack(managed: ModelSettingsManaged, p: ModelSettingsPrimi
   const warning = lowCredits ? `<div class="model-managed-warning" role="status" data-managed-low-credits>
       <p>${uiText("workbench.settings-models.managed-low-credits")}</p>
       <div class="model-managed-warning__actions">
-        ${billingUrl === "" ? "" : `<a class="mw-btn mw-btn--secondary" href="${p.escape(billingUrl)}" target="_blank" rel="noopener noreferrer" data-managed-subscribe>${uiText("workbench.settings-models.managed-go-subscribe")}</a>`}
+        ${subscribe}
         <button type="button" class="mw-btn mw-btn--secondary" data-managed-switch-byok>${uiText("workbench.settings-models.managed-switch-byok")}</button>
       </div>
     </div>` : "";

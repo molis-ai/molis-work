@@ -98,6 +98,7 @@ const charactersSettings: SettingsPageData = ({ ctx: { serverOptions: { homeDire
 
 /** What the Host reads for each platform settings page, beside what every settings page has. */
 export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPage, SettingsPageData>>> = {
+  subscription: () => ({}),
   usage: ({ ctx: { serverOptions: { homeDirectory: home } } }) => {
     const registrations = home ? openedAgentDefinitions(home)?.registrations() ?? [] : [];
     const words = Object.values(agentDisplayModel(registrations, currentLocale() ?? undefined));

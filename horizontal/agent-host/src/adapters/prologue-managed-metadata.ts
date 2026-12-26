@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
 import { channel } from "node:diagnostics_channel";
 import type { ClientRequest, IncomingMessage } from "node:http";
 import { Readable } from "node:stream";
@@ -45,6 +46,21 @@ interface ManagedHandleState {
   activeHandle: NetworkHandle;
   readonly controller: AbortController;
   cancelled: boolean;
+}
+
+// A send is a billing task, never a whole conversation. Only opaque ids and
+// known purpose codes can cross the managed model boundary.
+const billingTasks = new AsyncLocalStorage<{ id: string; purpose?: string }>();
+const purposes = new Set(["assistant.work-title", "memory.extractor", "memory.compactor",
+  "computer.action-risk", "ending.review", "date.parse"]);
+
+export function withManagedBillingTask<T>(run: () => T): T {
+  return billingTasks.run({ id: randomUUID() }, run);
+}
+
+export function withManagedBillingPurpose<T>(purpose: string | undefined, run: () => T): T {
+  const id = billingTasks.getStore()?.id ?? randomUUID();
+  return billingTasks.run(purpose && purposes.has(purpose) ? { id, purpose } : { id }, run);
 }
 
 const managedScopes = new AsyncLocalStorage<ManagedResponseMetadata>();
@@ -263,6 +279,14 @@ export function withManagedResponseMetadataHost(host: NodeHost, options: { retry
       const managedCredential = request.channel === "model" && isManagedCredentialRef(request.credentialRef);
       if (!scopeMetadata && !managedCredential) return host.prepareModelNetwork(request);
       const metadata = scopeMetadata ?? createManagedResponseMetadata();
+      const task = billingTasks.getStore();
+      if (task && !request.imageDownloadOf && (!request.method || request.method === "POST")) {
+        request = { ...request, extraHeaders: {
+          ...request.extraHeaders,
+          "X-Molis-Task-Id": task.id,
+          ...(task.purpose ? { "X-Molis-Usage-Purpose": task.purpose } : {}),
+        } };
+      }
       const handle = await host.prepareModelNetwork(request);
       handles.set(handle as object, {
         metadata,

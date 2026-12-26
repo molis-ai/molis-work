@@ -561,11 +561,11 @@ export const INTERACTION_TEXTURE_STYLES = `
   /* No scrollbar is drawn; the edge fade says where more is. */
   ${HIDDEN_SCROLLBAR_STYLES}
 
-  /* Fields answer focus with a 1px --ink stroke inside the control, never an outer halo. */
+  /* Fields answer focus with the thin grey line on their own edge, never an outer halo. */
   body :is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="range"], .mw-slider, .mw-input, .mw-textarea, .mw-select, [data-plain-field]):focus-visible {
     outline: var(--focus-stroke);
     outline-offset: var(--focus-stroke-inset);
-    border-color: var(--ink);
+    border-color: var(--control-ring);
     box-shadow: none;
   }
   body :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(.mw-slider):not(.mw-input), select:not(.mw-select), textarea:not(.mw-textarea)) {

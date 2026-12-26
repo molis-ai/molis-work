@@ -143,8 +143,9 @@ export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser-tool:hover:not(:disabled){background:var(--nav-hover);color:var(--ink)}
 .side-browser-tool:disabled{opacity:.4;cursor:default}
 .side-browser-tool[hidden]{display:none}
-.side-browser-tool:focus-visible,.side-browser-address:focus-within{outline:2px solid var(--focus,var(--accent));outline-offset:-2px}
+.side-browser-tool:focus-visible{outline:2px solid var(--focus,var(--accent));outline-offset:-2px}
 .side-browser-address{display:flex;align-items:center;gap:6px;flex:1;min-width:0;height:32px;margin:0 4px;padding:0 10px;border-radius:8px;background:var(--wash,var(--nav-hover));color:var(--ink)}
+.side-browser-address:focus-within{box-shadow:inset 0 0 0 1px var(--control-ring)}
 .side-browser-address svg{width:14px;height:14px;flex:none;color:var(--muted)}
 .side-browser-address [hidden]{display:none}
 .side-browser-address input{flex:1;min-width:0;border:0;padding:0;background:transparent;color:inherit;font:inherit;font-size:13px;outline:none}
@@ -357,7 +358,7 @@ export const SIDE_FILES_STYLES = String.raw`
 .side-files-filter{display:flex;align-items:center;gap:6px;flex:1;min-width:0;height:32px;padding:0 10px;border-radius:8px;background:var(--wash,var(--nav-hover));color:var(--muted)}
 .side-files-filter svg{width:14px;height:14px;flex:none}
 .side-files-filter input{flex:1;min-width:0;border:0;background:transparent;color:var(--ink);font:inherit;font-size:13px;outline:none}
-.side-files-filter:focus-within{outline:2px solid var(--focus,var(--accent));outline-offset:-2px}
+.side-files-filter:focus-within{box-shadow:inset 0 0 0 1px var(--control-ring)}
 .side-files-tool{display:inline-grid;place-items:center;flex:none;width:30px;height:30px;border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;transition:background-color var(--dur-hover) var(--ease-quint),color var(--dur-hover) var(--ease-quint)}
 .side-files-tool svg{width:16px;height:16px}
 .side-files-tool:hover{background:var(--nav-hover);color:var(--ink)}

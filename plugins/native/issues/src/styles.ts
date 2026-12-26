@@ -5,7 +5,8 @@ export const ISSUES_STYLES = `
 .issues-home,.issues-page{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding-block:12px 72px;padding-inline:var(--mw-page-insets,12px)}
 .issues-home>*,.issues-page>*{max-width:720px;margin-inline:auto}
 .issues-composer{border:1px solid var(--line-strong);border-radius:12px;padding:10px 10px 8px 12px;background:var(--paper);transition:border-color var(--dur-hover) var(--ease-quint),box-shadow var(--dur-hover) var(--ease-quint)}
-.issues-composer:focus-within,.issues-composer.is-drop{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}
+.issues-composer:focus-within{border-color:var(--control-ring)}
+.issues-composer.is-drop{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}
 .issues textarea{display:block;width:100%;resize:none;overflow:hidden;max-height:none;font:inherit;font-size:15px;line-height:1.65;color:var(--ink);background:transparent}
 .issues-composer textarea{border:0!important;outline:0!important;box-shadow:none!important;border-radius:0;padding:0;min-height:69px}
 .issues-bar{display:flex;align-items:center;gap:6px;margin-top:6px}

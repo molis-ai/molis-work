@@ -24,13 +24,10 @@ test("generic focus rings do not cover mw-* primitive halos", () => {
   assert.match(COSS_CONTROL_STYLES, /button:focus-visible:not\(\[class\^="mw-"\]\)/);
 });
 
-// Soft Workbench (DESIGN.md → Focus and accessibility): controls take the shared copper stroke; fields answer
-// with a copper border and a 3px copper halo instead of the retired inset ink stroke.
-test("keyboard focus uses the shared copper stroke and field halo", () => {
+// DESIGN.md → Shared control defaults: controls take the shared accent stroke; a text field answers with one thin grey line on its edge.
+test("keyboard focus uses the shared accent stroke, and a field one thin grey line", () => {
   const workbench = renderMolisWorkWorkbenchStylesheet();
-  assert.match(PRIMITIVE_STYLES, /\.mw-input:focus-visible, \.mw-textarea:focus-visible, \.mw-select:focus-visible,\s*\.mw-input:focus, \.mw-textarea:focus \{ outline: none; border-color: var\(--accent\); box-shadow: 0 0 0 3px color-mix\(in srgb, var\(--accent\) 16%, transparent\)/);
-  // The focused field's edge is full copper so it reaches 3:1 against its surface (the 55% mix read about 2.8:1).
-  assert.doesNotMatch(PRIMITIVE_STYLES, /0 0 0 3\.5px/);
+  assert.match(PRIMITIVE_STYLES, /\.mw-input:focus-visible, \.mw-textarea:focus-visible, \.mw-select:focus-visible,\s*\.mw-input:focus, \.mw-textarea:focus \{ outline: none; border-color: var\(--control-ring\); box-shadow: none;/);
   assert.match(workbench, /body\.immersive-workbench :focus-visible \{[\s\S]*outline: var\(--focus-stroke\);[\s\S]*outline-offset: var\(--focus-stroke-inset\)/);
   // The Feed source setup is an inline panel now; its fields take the same inside stroke from the Feed stylesheet.
   // Feed's rewritten stylesheet (spec → 第二轮 · 信息流) keeps the shared stroke and adds its source-menu summary.

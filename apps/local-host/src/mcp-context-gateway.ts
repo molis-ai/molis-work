@@ -1,5 +1,5 @@
 import { realpathSync } from "node:fs";
-import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostProjects } from "./project-host-ports.js";
+import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isAbsolute } from "node:path";
 import { createMcpContextPresenter, createMcpRuntimeContextHandlers, isRuntimeContextMcpTool, type McpResumeSection, type McpRuntimeContextPorts, type McpToolCallContext } from "@molis-ai/molis-work-app-mcp";
@@ -15,7 +15,7 @@ import { ACTION_GATEWAY_PATH, actionGatewayHomeId } from "./action-gateway.js";
 import { homeHostUrl } from "./host-endpoint.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { authorizeMcpActions, requirePersonalConfirmation } from "./mcp-action-client.js";
-import { assertMcpStartInput, requireMcpRuntimeContextHost, runtimeConnectionIdentity } from "./mcp-authority.js";
+import { assertMcpStartInput, projectWorkspaceContext, requireMcpRuntimeContextHost, runtimeConnectionIdentity, workspaceContextReader } from "./mcp-authority.js";
 import { createPresentationError, mcpFailureWords } from "./mcp-request-lifetime.js";
 import { lastUsedLocale, resolveConfiguredHome } from "./product-home.js";
 import { ProjectDeletionService, type ProjectDeletionPorts } from "./project-deletion-service.js";
@@ -23,7 +23,7 @@ import { pinnedProjectGuidanceRead } from "./project-guidance-actions.js";
 import { modelUncertainDelivery, postToResidentHost, residentHostOrigin } from "./resident-host-request.js";
 import { createRuntimePanelSessionLinker, RuntimeProjectConnection } from "./runtime-context.js";
 import { requestAbortSignal, sendLocalGatewayJson as sendLocalWebJson, writeLocalJson } from "./web-http.js";
-import type { LocalWebCatalogRunner } from "./web-project-settings.js";
+import { recordMcpProjectDeletionCall, type LocalWebCatalogRunner } from "./web-project-settings.js";
 
 export type ContextCacheUpdate = { kind: "none" } | { kind: "clear"; clearRefresh: boolean }
   | { kind: "accept"; connection: MolisWorkRuntimeConnection | null };
@@ -197,7 +197,7 @@ async function readResumeSections(actions: BoundActionClient, words: (error: unk
 }
 
 export interface ContextGatewayOwner {
-  home: string; host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostProjects; withCatalog: LocalWebCatalogRunner; deletion: ProjectDeletionPorts;
+  home: string; host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostProjects & Pick<HostHomeParts, "callLog">; withCatalog: LocalWebCatalogRunner; deletion: ProjectDeletionPorts;
 }
 
 /** The gateway's `context.*`, reached after the existing Home token, Origin and one-time-key gate. No catalog opens during describe or validation. */
@@ -273,7 +273,9 @@ async function executeContext(owner: ContextGatewayOwner, body: Record<string, u
   const { client_id: clientId, runtime_session_id: sessionId } = runtimeConnectionIdentity(requiredHost(), protocol);
   const callerIn = (projectId: string | null): ActionCallContext => ({
     actor_id: clientId, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId },
-    project_id: projectId, permissions: [], signal, ...(sessionId ? { runtime_session_id: sessionId } : {}),
+    project_id: projectId, permissions: [], signal,
+    ...(projectId ? { context_reader: workspaceContextReader(() => projectWorkspaceContext(withCatalog, owner.home, projectId)) } : {}),
+    ...(sessionId ? { runtime_session_id: sessionId } : {}),
   });
   const deletion = new ProjectDeletionService(withCatalog, {
     isPanelAlive: panel => { check(); return owner.deletion.isPanelAlive(panel); },
@@ -284,7 +286,13 @@ async function executeContext(owner: ContextGatewayOwner, body: Record<string, u
       await alias(); return withCatalog({ homeDirectory }, catalog => operation(guardedContextCatalog(catalog, check)));
     } },
     connection, requireHost: requiredHost,
-    deleteProject: async (input, runtimeHost, context) => { await alias(); return deletion.deleteProject(owner.home, { ...input, actor_id: runtimeConnectionIdentity(runtimeHost, context).actor_id, output_files: "keep" }); },
+    deleteProject: async (input, runtimeHost, context) => {
+      await alias();
+      const identity = runtimeConnectionIdentity(runtimeHost, context);
+      const result = await deletion.deleteProject(owner.home, { ...input, actor_id: identity.actor_id, output_files: "keep" });
+      recordMcpProjectDeletionCall(owner.host.callLog, identity.actor_id);
+      return result;
+    },
     contextSignal: () => signal,
     contextActions: async () => {
       check();

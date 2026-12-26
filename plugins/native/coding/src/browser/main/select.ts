@@ -309,7 +309,7 @@ function placeOpeningLines(page: Page, block: HTMLElement, run: RunView, all: re
   const title = entry?.plan?.content.title ?? "", problem = entry?.error || entry?.board_error || "";
   ordered.splice(under, 0, ...[roundGiven(page, block, run), runPrep(page, block, run, run === all.at(-1))].filter(node => node !== null), process);
   placeLine(block, ordered, "data-coding-round-plan", ordered.indexOf(process), !entry ? [] : problem ? [problem] : [uiText.text("coding.records.plan"), lineLink(title, { codingPlanRecord: run.ref.run_id, title })], problem || title);
-  const goal = run.round?.goal_changed ? uiText.text("coding.turn.goal-changed") : "";
+  const goal = run.round?.goal_changed ? uiText.text("coding.turn.goal-changed") : run.round?.goal_passed_over ? uiText.text("coding.turn.goal-passed-over") : "";
   placeLine(block, ordered, "data-coding-goal-changed", ordered.indexOf(process), goal ? [goal] : [], goal);
 }
 

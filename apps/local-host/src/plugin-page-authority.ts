@@ -632,7 +632,7 @@ export function pluginPageRequest(request: IncomingMessage) {
   authority.check();
   return { actor_id: authority.page.activation.actor_id, install_id: authority.page.activation.install_id,
     origin_page: authority.page.origin_page, partition_id: authority.page.activation.project_id,
-    plugin_id: authority.page.activation.manifest.plugin_uuid, project_id: authority.page.project_id,
+    plugin_id: authority.page.activation.manifest.plugin_uuid, plugin_name: authority.page.activation.manifest.name, project_id: authority.page.project_id,
     realtime: authority.page.activation.manifest.realtime?.rooms === true,
     refreshOwner: authority.page.refreshOwner,
     checkRefresh: authority.checkSource,

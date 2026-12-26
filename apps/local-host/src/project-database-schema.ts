@@ -26,7 +26,7 @@ import {
   type SqliteBaseline, type SqliteDatabase, type StorageOwner, type StorageSpace,
 } from "@molis-ai/molis-work-storage";
 import {
-  personalConfigJournal, replicaMarkSql, replicaSchemaSql,
+  personalConfigJournal, replicaMarkSql, replicaSchemaSql, seedReplicaStateSql,
   type ReplicaDatabase, type ReplicaInputValue, type ReplicaOutputValue,
 } from "@molis-ai/molis-work-sync-journal";
 import { catalogErrors } from "./catalog-lookup.js";
@@ -84,7 +84,7 @@ export class ProjectRuntimeSettings {
 }
 
 const replicationJournal = (namespace: string) => replicaSchemaSql(namespace)
-  + `\nINSERT OR IGNORE INTO ${namespace}_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));`;
+  + `\n${seedReplicaStateSql(namespace)}`;
 const replicationMark = (namespace: string) => (key: string) => replicaMarkSql(key).replace(/\breplica_/gu, namespace + "_replica_");
 
 const PROCESS_ITEMS_TRIGGERS_SQL = processItemReplicationJournalSql(replicationMark("process_items"));
@@ -123,7 +123,7 @@ export const ATTENTION_SYNC_JOURNAL = "attention";
 const attentionKey = (row: string) => `json_array(${row}.project_id,'project_attention',${row}.project_id)`;
 const attentionTables = attentionContentReplicationDefinition().tables.map(table => table.name);
 const ATTENTION_SYNC_TRACKING_SQL = replicaSchemaSql(ATTENTION_SYNC_JOURNAL)
-  + `\nINSERT OR IGNORE INTO ${ATTENTION_SYNC_JOURNAL}_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));\n`
+  + `\n${seedReplicaStateSql(ATTENTION_SYNC_JOURNAL)}\n`
   + attentionTables.flatMap(table => (["INSERT", "UPDATE", "DELETE"] as const).map(change =>
     `CREATE TRIGGER IF NOT EXISTS ${ATTENTION_SYNC_JOURNAL}_${table}_${change.toLowerCase()} AFTER ${change} ON ${table} BEGIN ${replicaMarkSql(attentionKey(change === "DELETE" ? "OLD" : "NEW"), undefined, ATTENTION_SYNC_JOURNAL)} END;`)).join("\n");
 

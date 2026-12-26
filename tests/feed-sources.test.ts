@@ -159,12 +159,12 @@ test("public Feed interruption preserves current owner failures and an uncoded r
     const web = (await service.register({ kind: "web_query", query: " 水 " })).source;
     // Decision 91: only the leading/trailing whitespace of what the person typed is trimmed.
     assert.equal(service.feed.sources.get(DEMO_PROJECT_ID, web.source_id).config.query, "水");
-    failure = new ActionError("material.source.unavailable", "Only a SOCKS proxy is configured", {
+    failure = new ActionError("network.proxy.unavailable", "Only a SOCKS proxy is configured", {
       kind: "unavailable", details: { reason: "proxy_configuration" }, text_key: "common.error.socks-proxy",
     });
     const syncWeb = () => service.sync(web.source_id, { idempotencyKey: "same-web-pull" });
-    await assert.rejects(syncWeb(), { code: "material.source.unavailable", text_key: "common.error.socks-proxy" });
-    assert.equal(service.feed.sources.get(DEMO_PROJECT_ID, web.source_id).last_error_code, "material.source.unavailable");
+    await assert.rejects(syncWeb(), { code: "network.proxy.unavailable", text_key: "common.error.socks-proxy" });
+    assert.equal(service.feed.sources.get(DEMO_PROJECT_ID, web.source_id).last_error_code, "network.proxy.unavailable");
     failure = undefined;
     assert.equal((await syncWeb()).run.recovery_count, 1);
     assert.deepEqual(queries, ["水", "水"]);

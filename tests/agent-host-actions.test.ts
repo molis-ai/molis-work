@@ -852,7 +852,9 @@ async function librarySetup(t: TestContext, home = false) {
   const consumer = callerPlugin("library", {}), other = callerPlugin("library-other", {}), bystander = callerPlugin("library-bystander");
   // A plugin carrying Coding's own agent declaration, `mcp: true` included: what the product's Coding asks the library with.
   // Coding's roles carry catalog Skills, so a Manifest declaring them declares `skills:read` too (127-3).
-  const coder = callerPlugin("library-coding", { "skills:read": true }, { block: codingAgentManifest, prompts: codingPrompts });
+  // It has no action of Coding's, so it names none for its rounds' materials.
+  const { materials_action: _materials, ...conversation } = codingAgentManifest.conversation!;
+  const coder = callerPlugin("library-coding", { "skills:read": true }, { block: { ...codingAgentManifest, conversation }, prompts: codingPrompts });
   consumer.definition.manifest.agent = READER;
   const reader = [agentPrompt("reader", "Answer from the supplied context only.", { layer: "role" })];
   for (const { definition } of [consumer, other]) { Object.assign(definition.manifest, { prompts: declarationsOf(reader) }); definition.prompt_bodies = bodiesOf(reader); }

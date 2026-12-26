@@ -264,22 +264,6 @@ export function eventDocumentClient(host: EventDocumentHost) {
       requestAnimationFrame(() => { if (title.isConnected && reading.reader === name) title.focus({ preventScroll: true }); });
     }
   };
-  /** Says when what is back in the form was written, and offers to do without it. */
-  const sayRestored = (form: HTMLFormElement, at: string) => {
-    const status = form.querySelector<HTMLElement>("[data-form-status]");
-    if (!status?.hidden) return;
-    const clear = document.createElement("button");
-    clear.type = "button";
-    clear.className = "mw-btn mw-btn--link";
-    clear.dataset.formDraftClear = "";
-    clear.textContent = globalThis.t.text("common.control.clear");
-    const said = document.createElement("span");
-    // The line is otherwise where a refusal stands, in red.
-    said.className = "form-note";
-    said.textContent = globalThis.t.text("common.form-draft.restored", { time: { kind: "date", at, style: "relative" } });
-    status.hidden = false;
-    status.replaceChildren(said, " ", clear);
-  };
   /** The form is drawn again as the Goal stands, without the draft; when it cannot be read, the draft stays. */
   const startOver = async (form: HTMLFormElement) => {
     form.inert = true;
@@ -324,8 +308,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
           note.innerHTML = reading.hold;
         }
       }
-      void drafts.restore(form, (to, cited) => references?.cite(to, cited)).then((at) => {
-        if (at) sayRestored(form, at);
+      void drafts.restore(form, (to, cited) => references?.cite(to, cited)).then(() => {
         if (name === "closure") void loadDeliverables(form);
         return new Promise(requestAnimationFrame);
       }).then(() => {

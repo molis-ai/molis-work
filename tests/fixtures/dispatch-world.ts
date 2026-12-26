@@ -11,7 +11,7 @@ import { ActionError, type WorkExecutorNews } from "@molis-ai/molis-work-contrac
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { AgentFrozenCharacter, AgentRunRef, AgentSessionRef, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { partsOfTurnedOff, AgentHost, AgentReviewQueue, createPrologueNodeAdapter, goOn, DispatchSlots, PluginDispatches, takenFor, withParts, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
+import { partsOfTurnedOff, AgentHost, AgentReviewQueue, createPrologueNodeAdapter, goOn, DispatchSlots, mayGoOnAlone, PluginDispatches, takenFor, withParts, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { agentPrompt, declaredPrompts } from "./agent-prompts.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./cognia-model-response.js";
@@ -32,7 +32,7 @@ export type Body = { model?: string; system?: unknown; tools?: Array<{ name: str
 export type Reply = string | Call | Promise<string | Call>;
 
 /** One Home with the runtime and one running installation. `parent` and `part` answer the model calls of each, in order. */
-export async function world(t: TestContext, script: { parent: Array<(body: Body) => Reply>; part: Array<(body: Body) => Reply> }, more: { limit?: number; tools?: string[] | null; /** What the person chose for the role a part works as. */ chosenFor?: ConstructorParameters<typeof PluginDispatches>[1]["chosenFor"]; /** There is a plugin that takes work beside it. */ taker?: true; /** The platform answers for the work this one takes. */ answered?: true; /** What its editor may use besides, such as writing to other conversations. */ also?: string[]; surfaces?: Parameters<typeof createPrologueNodeAdapter>[0]["surfaces"] } = {}) {
+export async function world(t: TestContext, script: { parent: Array<(body: Body) => Reply>; part: Array<(body: Body) => Reply> }, more: { limit?: number; /** In how many rounds in a row it goes on by itself. */ alone?: number; tools?: string[] | null; /** What the person chose for the role a part works as. */ chosenFor?: ConstructorParameters<typeof PluginDispatches>[1]["chosenFor"]; /** There is a plugin that takes work beside it. */ taker?: true; /** The platform answers for the work this one takes. */ answered?: true; /** What its editor may use besides, such as writing to other conversations. */ also?: string[]; surfaces?: Parameters<typeof createPrologueNodeAdapter>[0]["surfaces"] } = {}) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-dispatch-roles-")));
   const seen = { parent: [] as Body[], part: [] as Body[] };
   const endpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
@@ -103,7 +103,8 @@ export async function world(t: TestContext, script: { parent: Array<(body: Body)
     });
   };
   const served = async (request: AgentContinuationStartRequest): Promise<AgentContinuationStartAnswer> => {
-      if (request.stopped) return { refused: { code: "agent.stopped_by_person" } };
+      const refused = mayGoOnAlone(request, more.alone === undefined ? MANIFEST : { ...MANIFEST, conversation: { rounds_alone: more.alone } });
+      if (refused) return refused;
       const answered = active ? await dispatches.goOn(request) : undefined;
       if (answered) return answered;
       if (adapter.collaboration!.boards!.handouts.session(request.session_id)?.owner.plugin_id === TAKER) {

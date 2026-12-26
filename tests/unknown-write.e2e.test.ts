@@ -212,8 +212,43 @@ test("a part's buttons stand clear of what its record says, wide and narrow, and
     await page.click(".assistant-board button.mw-task-line");
     await clear(3, true);
     await shot("answered-wide");
-    await page.viewport(360, 740);
+    await page.viewport(360, 844);
     await clear(3, false);
+    const thread = 'document.querySelector(".assistant-task-record [data-subtask-thread][role=region]")';
+    const mask = `getComputedStyle(${thread}).maskImage`;
+    await page.wait(`${thread}.scrollTop === 0 && !${thread}.dataset.more && ${mask} === "none"`);
+    // With two rows of buttons over it the text still has most of a narrow record, all of it in view. What went up ends softly under them,
+    // by the one shared fade; with the keyboard on it the ring is whole.
+    const text = await page.evaluate<{ height: number; below: number; more: string; soft: string; ringed: boolean; focused: string }>(`(async () => {
+      const read = document.querySelector(".assistant-task-record [data-subtask-thread]"), frame = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+      read.scrollTop = 40; await frame();
+      const more = read.dataset.more, soft = getComputedStyle(read).maskImage;
+      read.focus({ focusVisible: true });
+      return { height: read.clientHeight, below: read.getBoundingClientRect().bottom - document.querySelector(".assistant-panel").getBoundingClientRect().bottom,
+        more, soft, ringed: read.matches(":focus-visible"), focused: getComputedStyle(read).maskImage };
+    })()`);
+    assert.ok(text.height >= 164 && text.below <= 0, JSON.stringify(text));
+    assert.equal(text.more, "start");
+    assert.match(text.soft, /^linear-gradient\(rgba\(0, 0, 0, 0\)/);
+    assert.deepEqual([text.ringed, text.focused], [true, "none"]);
     await shot("answered-narrow");
+
+    const ring = `(() => {
+      const read = ${thread}, style = getComputedStyle(read);
+      return read.matches(":focus-visible") && style.maskImage === "none" && style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0;
+    })()`;
+    assert.equal(await page.evaluate(ring), true, "the reading area has an unmasked keyboard focus ring");
+    await page.evaluate(`${thread}.blur()`);
+    assert.equal(await page.evaluate(mask), text.soft, "leaving keyboard focus restores the fade");
+    await page.command("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
+    await page.wait(`${thread}.scrollTop > 1 && ${mask} === "none"`);
+    await page.evaluate(`${thread}.focus({ focusVisible: true })`);
+    assert.equal(await page.evaluate(ring), true, "forced colours keep the focus ring");
+    await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Home", code: "Home", windowsVirtualKeyCode: 36 });
+    await page.command("Input.dispatchKeyEvent", { type: "keyUp", key: "Home", code: "Home", windowsVirtualKeyCode: 36 });
+    await page.wait(`${thread}.scrollTop === 0 && !${thread}.dataset.more`);
+    await page.evaluate(`${thread}.blur()`);
+    assert.equal(await page.evaluate(mask), "none", "the first line stays fully visible after Home");
   } finally { await browser.close(); }
 });

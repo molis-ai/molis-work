@@ -1,4 +1,4 @@
-import { type ActionDefinition, type ActionMetadata, type EffectClass, ActionError, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ErrorCodeRaisers } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionAudience, type ActionDefinition, type ActionMetadata, type EffectClass, ActionError, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ErrorCodeRaisers } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors, type PluginDeclarationProblem } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { SETTINGS_CONSEQUENCES, SETTINGS_LAYERS, SETTINGS_READ_INPUT_SCHEMA, SETTINGS_READ_INPUT_TYPE, SETTINGS_READ_OUTPUT_SCHEMA, SETTINGS_READ_OUTPUT_TYPE, SETTINGS_WRITE_INPUT_SCHEMA, SETTINGS_WRITE_INPUT_TYPE, type SettingsReadInput, type SettingsValues, type SettingsWriteInput, SETTINGS_SOURCES, type SettingLayerChange, type SettingLayerRevisions, type EffectiveSetting, type SettingEntryDeclaration, type SettingLayers, type SettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/settings";
 import { isId, isText } from "./action-declarations.js";
@@ -26,6 +26,8 @@ const WRITE_EFFECTS: readonly unknown[] = ["local_write", "destructive"] satisfi
 
 export interface SettingsActionsOptions {
   readonly scope: ActionMetadata["scope"];
+  /** Optional narrowed audiences for the read action; must include `"user"` and stay a subset of the default `["user", "plugin", "agent"]`. */
+  readonly readAudiences?: readonly ActionAudience[];
   readonly read: SettingsActionOptions;
   readonly write: SettingsActionOptions & { readonly effect: SettingsWriteEffect };
 }
@@ -43,14 +45,23 @@ const endpoints = {
 type SettingsEndpoint = keyof typeof endpoints;
 
 export function defineSettingsActions(options: SettingsActionsOptions): SettingsActions {
-  return { read: settingsAction(options.read, options.scope, "read", "read"), write: settingsAction(options.write, options.scope, "write", options.write.effect) };
+  return {
+    read: settingsAction(options.read, options.scope, "read", "read", options.readAudiences),
+    write: settingsAction(options.write, options.scope, "write", options.write.effect),
+  };
 }
 
-function settingsAction<Input>(options: SettingsActionOptions, scope: ActionMetadata["scope"], name: SettingsEndpoint, effect: EffectClass): ActionDefinition<Input, SettingsValues> {
+function settingsAction<Input>(
+  options: SettingsActionOptions,
+  scope: ActionMetadata["scope"],
+  name: SettingsEndpoint,
+  effect: EffectClass,
+  audiences?: readonly ActionAudience[],
+): ActionDefinition<Input, SettingsValues> {
   const { operation, ...metadata } = endpoints[name];
   const { capability_id, title, description, permissions } = options;
   return { capability_id, operation, action: {
-    ...metadata, scope, effect, title, description, permissions: [...permissions], subject_kinds: [], audiences: [...metadata.audiences],
+    ...metadata, scope, effect, title, description, permissions: [...permissions], subject_kinds: [], audiences: [...(audiences ?? metadata.audiences)],
     output_type: SETTINGS_READ_OUTPUT_TYPE, output_schema: SETTINGS_READ_OUTPUT_SCHEMA,
   } };
 }
@@ -104,8 +115,16 @@ function inspectEndpoint(ref: unknown, definitions: readonly unknown[], name: Se
     problems.push({ path, reason: `设置动作必须是 ${expected.operation}，效果为 ${effects.join(" | ")}` });
   }
   const audiences: readonly unknown[] = Array.isArray(action.audiences) ? action.audiences : [];
-  if (audiences.length !== expected.audiences.length || !expected.audiences.every(audience => audiences.includes(audience))) {
-    problems.push({ path, reason: `设置动作受众必须是 ${expected.audiences.join("、")}` });
+  const validAudiences = name === "read"
+    ? audiences.length > 0
+      && new Set(audiences).size === audiences.length
+      && audiences.includes("user")
+      && audiences.every(audience => (expected.audiences as readonly unknown[]).includes(audience))
+    : audiences.length === expected.audiences.length && expected.audiences.every(audience => audiences.includes(audience));
+  if (!validAudiences) {
+    problems.push({ path, reason: name === "read"
+      ? `设置读动作受众必须包含 user，且只能是 ${expected.audiences.join("、")} 的子集`
+      : `设置动作受众必须是 ${expected.audiences.join("、")}` });
   }
   if (action.input_type !== expected.input_type || action.output_type !== SETTINGS_READ_OUTPUT_TYPE
     || !sameSchema(action.input_schema, expected.input_schema) || !sameSchema(action.output_schema, SETTINGS_READ_OUTPUT_SCHEMA)) {

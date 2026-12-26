@@ -376,7 +376,7 @@ function mountComputer() {
     const target = event.target as Element;
     const review = target.closest<HTMLElement>("[data-computer-review]");
     if (review) {
-      if (review.dataset.computerReview === "approve") void decide("approve", { lifespan: "once" });
+      if (review.dataset.computerReview === "approve-once") void decide("approve", { lifespan: "once" });
       else if (review.dataset.computerReview === "approve-permanent") void decide("approve", { remember: "permanent" });
       else void decide("reject");
       return;

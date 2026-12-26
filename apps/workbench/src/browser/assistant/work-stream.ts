@@ -310,6 +310,8 @@ export function presentBoard(state: Exclude<ConversationBoardState, { kind: "loa
     : counts.running > 1 ? say("workbench.assistant-board.more", { n: counts.running - 1 }) : undefined;
   return {
     body, retry, title, mark,
+    /** The conversation's own line in what the circle opens: the step it is at, and how many of its leaf steps are done. */
+    own: { now: primary?.title || label, count: `${counts.done} / ${leaves.length}` },
     ring: renderTaskMark({ state: mark, label: title, plain: true }),
     glance: renderTaskGlance({ name: notice || primary?.title || label, state: mark, stateLabel: words.states[mark],
       worker: primary?.holder ? worker(primary.holder) : undefined, more: offline ? undefined : more,

@@ -1,17 +1,24 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
+import { promisify } from "node:util";
 import { ensureSystemAgentService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentHostCapabilities as agent, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { CODING_DATABASE, CodingSessionStore } from "@molis-ai/molis-work-plugin-coding";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { codingExecutorActions } from "../plugins/native/coding/dist/executor-actions.js";
 import { CODING_TELL_JOB, newsForCaller, sessionNotices } from "../plugins/native/coding/dist/notices.js";
 import { readCodingSessions } from "../plugins/native/coding/dist/session-observation.js";
+import { board, conversation, look, type Step } from "./fixtures/ai-conversation.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { finishSteps } from "./fixtures/board-report.js";
 import { noEffect } from "./fixtures/coding-sessions.js";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
@@ -160,8 +167,8 @@ test("an approval is told once, by the platform", { timeout: 60_000 }, async t =
 
 /** One session's notices over services that only record: `tells` is off when the person took `notifications:write` back; `caller`: what whoever handed the round over tells. */
 function recorded(tells = true, caller?: string[]) {
-  const calls: string[] = [], post = (row: { channel_id: string; key: string; title: { key: string }; body?: string }) => calls.push([row.channel_id, row.key, row.title.key, row.body ?? ""].join(" | "));
-  const services = { storage: { get: (key: string) => caller && key === "round-start:sdk:r1" ? JSON.stringify({ caller_tells: caller }) : null },
+  const calls: string[] = [], post = (row: { channel_id: string; key: string; title: { key: string }; body?: string | { key: string } }) => calls.push([row.channel_id, row.key, row.title.key, typeof row.body === "object" ? row.body.key : row.body ?? ""].join(" | "));
+  const services = { storage: { get: (key: string) => caller && key === "round:sdk:r1" ? JSON.stringify({ caller_tells: caller }) : null },
     background: { keep: (job: string, work: () => Promise<void>) => { assert.equal(job, CODING_TELL_JOB); if (!tells) throw new Error("not granted"); return { done: work(), cancel() {} }; } },
     notifications: { send: async (row: Parameters<typeof post>[0]) => { post(row); }, settle: async ({ id, key_prefix }: { id: string; key_prefix?: string }) => { calls.push(["over", id, ...(key_prefix ? [key_prefix] : [])].join(" ")); } },
   };
@@ -226,12 +233,30 @@ test("a turn held until the person says that it goes on is told here with why, u
   const open = { session_id: "sdk", wait: { wait_id: "w1", run_id: "r1" } } as never;
   for (const [caller, told] of [[[], true], [["end"], true], [["asks"], false]] as const) {
     const { calls, notices } = recorded(true, [...caller]);
-    assert.equal(await notices.held(open, "没有完成"), true);
-    assert.deepEqual(calls, told ? ["asks | held:w1 | coding.notice.held | 没有完成"] : [], caller.join());
+    assert.equal(await notices.held(open, { key: "coding.wait.hold-failed" }), true);
+    assert.deepEqual(calls, told ? ["asks | held:w1 | coding.notice.held | coding.wait.hold-failed"] : [], caller.join());
   }
 });
 
-for (const where of ["in the conversation", "elsewhere, as by Stop on Git's page"]) test(`a conversation whose command was cut off as the app closed waits for the person, who is told once and why, until they give it up ${where}`, { timeout: 180_000 }, async t => {
+/** The Agent starts no round until it is restored: there is no model for one. */
+const noModel = (t: TestContext, adapter: ReturnType<AgentHost["adapter"]>) =>
+  t.mock.method(adapter, "start", async () => { throw new ActionError("agent.model_missing", "No model", { kind: "unavailable", text_key: "common.error.unavailable" }); });
+
+test("a wait whose time ran out waits for the person: having it go on where no round can start says why and leaves it there, and the next press goes on", { timeout: 120_000 }, async t => {
+  const never: Step = () => ({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.file-present", params: { path: "never" } }], reason: "never", onFailure: "block", deadlineMinutes: 0.01 } });
+  const { f, project, coding: at, script, say, open } = await conversation(t, "Coding", [look, said => ({ name: "board-plan", input: { ...board(said), nodes: [{ id: "one", title: "Read it", dependsOn: [] }] } }), () => ({ name: "board-open", input: { node: "one" } }), never, () => "Waiting.", () => "Without it, then."]);
+  await say("Read it once it is there.");
+  const page = `${at}/${await open()}`, queued = async () => (await f.call<{ session: { queued: { wait_id: string; note?: string } | null } }>(project, page)).body.session.queued;
+  const waits = await until(async () => { const row = await queued(); return row?.note ? row : undefined; }, "it is held", 60_000), press = () => f.call<{ code?: string }>(project, `${page}/queued`, { action: "start", wait_id: waits.wait_id });
+  const system = ensureSystemAgentService(f.host, f.home); await system.ready;
+  const start = noModel(t, system.agentHost.adapter("prologue"));
+  for (const _ of [1, 2]) { assert.equal((await press()).body.code, "agent.model_missing"); assert.deepEqual(await queued(), waits, "it waits for them as it did"); }
+  start.mock.restore();
+  assert.deepEqual((await press()).body, { started: true });
+  await until(async () => script.length === 0 && await queued() === null || undefined, "it went on");
+});
+
+for (const where of ["they give it up in the conversation", "they give it up elsewhere, as by Stop on Git's page", "they have it go on, and hear why it cannot at first"]) test(`a conversation whose command was cut off as the app closed waits for the person, who is told once and why, until ${where}`, { timeout: 180_000 }, async t => {
   const parked = await parkedSession(t), told = () => (withPersonNotices(parked.home, false, ({ all }) => all.current()) ?? []).filter(row => row.owner_id === CODING).map(({ channel_id, content }) => [channel_id, (content.text as { key: string }).key, (content.detail as { key?: string } | undefined)?.key]);
   let page = "", id = "";
   await t.test("it waits for its command", async step => {
@@ -250,11 +275,83 @@ for (const where of ["in the conversation", "elsewhere, as by Stop on Git's page
     const waits = await until(async () => { const row = await queued(); return row?.note ? row : undefined; }, "it is held");
     await until(() => told().length || undefined, "told");
     assert.deepEqual(told(), [["asks", "coding.notice.held", "coding.wait.hold-reconcile"]]);
-    if (where === "in the conversation") assert.deepEqual(await f.web.post(`${page}/${id}/queued`, { action: "cancel", wait_id: waits.wait_id }), { cancelled: true });
+    if (where.startsWith("they have it go on")) {
+      const press = () => f.web.post(`${page}/${id}/queued`, { action: "start", wait_id: waits.wait_id }), start = noModel(step, f.adapter);
+      await assert.rejects(press(), { code: "agent.model_missing" });
+      assert.deepEqual(await queued(), waits, "it waits for them as it did");
+      start.mock.restore();
+      assert.deepEqual(await press(), { started: true });
+      await until(async () => await queued() === undefined || undefined, "it went on");
+      return;
+    }
+    if (where.endsWith("in the conversation")) assert.deepEqual(await f.web.post(`${page}/${id}/queued`, { action: "cancel", wait_id: waits.wait_id }), { cancelled: true });
     else await f.adapter.collaboration!.control(page.split("/")[2]!, { kind: "cancel-wait", wait_id: waits.wait_id }, "web-user");
     await until(() => told().length === 0 || undefined, "taken down");
     // Coding looks at its conversations every five seconds: nothing else is told of it then.
     for (const last = Date.now() + 6_000; Date.now() < last; await new Promise(resolve => setTimeout(resolve, 100))) assert.deepEqual(told(), [], "they decided");
+  });
+});
+
+/** Git tells times by the second, and no model is as quick as these: what one commits is made in the second after it began, and before the one in which it ends. */
+const nextSecond = async () => { const at = Math.floor(Date.now() / 1_000); await until(() => Math.floor(Date.now() / 1_000) > at || undefined, "the next second"); };
+
+test("rounds the platform starts one after the other, with no look of Coding's between them, are each taken in: for the same task and caller, with their own commits", { timeout: 180_000 }, async t => {
+  const wait = (path: string): Step => () => ({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.file-present", params: { path } }], reason: path } }), names = ["a", "b", "c"];
+  const git = (...args: string[]) => promisify(execFile)("git", ["-c", "user.name=F", "-c", "user.email=f@example.invalid", ...args], { cwd: f.directory });
+  const commits = (name: string, then: Step): Step => async said => { await nextSecond(); await git("commit", "--allow-empty", "-m", `after ${name}`); await nextSecond(); return then(said); };
+  const { f, project, coding: at, script } = await conversation(t, "Coding", [look, said => ({ name: "board-plan", input: { ...board(said), nodes: [{ id: "one", title: "Read them", dependsOn: [] }] } }), () => ({ name: "board-open", input: { node: "one" } }),
+    wait("a"), () => "Waiting.", commits("a", wait("b")), () => "Waiting.", commits("b", wait("c")), () => "Waiting.", commits("c", () => "All are there.")], { plugins: ["coding", "git"].map(builtinPluginUuid) });
+  const system = ensureSystemAgentService(f.host, f.home); await system.ready;
+  const adapter = system.agentHost.adapter("prologue"), status = adapter.readSessionStatus!.bind(adapter);
+  let looks = false;
+  t.mock.method(adapter as Required<typeof adapter>, "readSessionStatus", async (session: Parameters<typeof status>[0]) => { if (!looks) throw new Error("Not now."); return status(session); });
+  await git("init", "-b", "main"); await git("commit", "--allow-empty", "-m", "before");
+  const owner: ActionCallContext = { actor_id: "web-user", project_id: project, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private"] };
+  const client = f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: project })), { session_id } = await client.invoke(owner, codingExecutorActions["session.open"], { title: "交来的活" }) as { session_id: string };
+  await client.invoke(owner, codingExecutorActions["run.start"], { session_id, task: "REPORT_ON_ALL of them.", caller_tells: ["asks", "end"] });
+  type Shown = AgentRunView & { round?: { origin_task: string; caller_tells?: string[] }; commits?: { commits: { subject: string }[] } };
+  const taken = async () => (await f.call<{ runs: Shown[] }>(project, `${at}/${session_id}`)).body.runs.slice(1).map(({ round, commits }) => [round?.origin_task, round?.caller_tells, commits?.commits.map(one => one.subject)]);
+  for (const [at, name] of names.entries()) { await until(() => script.length <= 5 - 2 * at || undefined, `it waits for ${name}`, 60_000); await writeFile(join(f.directory, name), name); }
+  // What the person commits once the last is over is theirs, though Coding has not looked yet.
+  const runtime = { runtime_id: "prologue", session_id: (await f.call<{ session: { runtime_session_id: string } }>(project, `${at}/${session_id}`)).body.session.runtime_session_id };
+  await until(async () => { const { runs, latest_run } = await adapter.readSession(runtime); return runs.length === 1 + names.length && latest_run!.ended_at || undefined; }, "the last one", 60_000);
+  await nextSecond(); await git("commit", "--allow-empty", "-m", "by the person");
+  assert.deepEqual((await taken()).map(([, , commits]) => commits), names.map(() => undefined));
+  looks = true;
+  const all = names.map(name => ["REPORT_ON_ALL of them.", ["asks", "end"], [`after ${name}`]]);
+  await until(async () => JSON.stringify(await taken()) === JSON.stringify(all) || undefined, "each is taken in", 90_000).catch(async error => { assert.deepEqual(await taken(), all); throw error; });
+  const { for_caller } = await until(async () => { const read = await client.invoke(owner, codingExecutorActions["session.read"], { session_id }) as { for_caller: { what: string } | null }; return read.for_caller ? read : undefined; }, "its end");
+  assert.deepEqual([for_caller!.what, everTold(f)], ["unfinished", 0], "it left its step open; whoever handed it over tells the end, and nobody else does");
+});
+
+test("a round the platform starts in a conversation is taken in once Coding looks, though it has ended by then: what it was for, what it committed at once, how it ended", { timeout: 180_000 }, async t => {
+  const git = (args: string[], seconds = 0) => promisify(execFile)("git", ["-c", "user.name=F", "-c", "user.email=f@example.invalid", ...args],
+    { cwd: parked.folder, env: { ...process.env, GIT_COMMITTER_DATE: new Date(Date.now() + seconds * 1_000).toISOString() } }).then(({ stdout }) => stdout.trim());
+  const parked = await parkedSession(t, async () => { if (parked.requests.length === 5) { await nextSecond(); await git(["commit", "--allow-empty", "-m", "made at once"]); await nextSecond(); } return "It is done."; });
+  await git(["init", "-b", "main"]); await git(["commit", "--allow-empty", "-m", "before"]);
+  let session = { runtime_id: "prologue", session_id: "" }, begun = "";
+  await t.test("while Coding runs", async step => {
+    const f = await parked.open(step), project = await f.createProject("Coding", [CODING, builtinPluginUuid("git")]), { workspace_id } = await setProjectDefaultFolder(f.web, project.project_id, parked.folder);
+    const page = `/projects/${project.project_id}${coding}/sessions`, { session: { session_id: id } } = await f.web.post<{ session: { session_id: string } }>(page, { title: "改登录" });
+    await f.web.post(`${page}/${id}/runs`, { task: "PARK_ON_COMMAND run it", intent: "execute", workspace_id, provider_id: "local-only", model_id: "fixture-model" });
+    await until(async () => {
+      for (const review of f.agentHost.reviews.list(project.project_id, "pending")) await f.agentHost.reviews.respond({ review_id: review.review_id, version: review.reference.version, actor_id: "web-user", decision: "approve" });
+      return (await f.adapter.collaboration!.read(project.project_id))[0]?.wait?.state === "waiting" && parked.requests.length === 4 || undefined;
+    }, "it waits", 60_000);
+    const base = await git(["rev-parse", "HEAD"]), told = () => (withPersonNotices(parked.home, false, ({ all }) => [...all.current(), ...all.earlier(null, 20).items]) ?? []).filter(row => row.owner_id === CODING).map(({ content }) => (content.text as { key: string }).key);
+    await parked.finish();
+    type Shown = AgentRunView & { round?: { request: string; resumes?: string }; code_revision?: string; commits?: { count: number; commits: { subject: string }[] } };
+    const read = () => f.web.get<{ session: { state: string }; runs: Shown[] }>(`${page}/${id}`);
+    const last = await until(async () => { const { runs } = await read(); return runs.length === 2 && runs[1]!.commits ? runs[1]! : undefined; }, "it is taken in", 60_000);
+    assert.deepEqual([last.frozen.goes_on, last.round?.request, last.round?.resumes, last.code_revision, last.commits!.commits.map(one => one.subject)], ["wait", "PARK_ON_COMMAND run it", "wait", base, ["made at once"]]);
+    await until(() => told().length || undefined, "told");
+    await until(async () => ["done", "failed"].includes((await read()).session.state) || undefined, "the list says it ended");
+    assert.equal(told().length, 1, "and told once");
+    session = { ...session, session_id: last.ref.session_id }; begun = last.ref.run_id;
+  });
+  await t.test("the app opened again", async step => {
+    const f = await parked.open(step);
+    assert.deepEqual((await f.adapter.readSessionStatus!(session)).status.goes_on_runs, [begun], "the platform says it from what is saved, without opening the conversation");
   });
 });
 
@@ -276,6 +373,46 @@ test("the end of a turn handed over is its caller's to tell once nothing of it g
   assert.deepEqual(news, { what: "done", key: `round-done:${last}` });
 });
 
+test("a round that only waits for its helpers is not told as done, though the next one takes that wait up just as Coding looks: only the last one is", { timeout: 120_000 }, async t => {
+  const first = Promise.withResolvers<void>(), second = Promise.withResolvers<void>(), last = Promise.withResolvers<void>(), looked = Promise.withResolvers<void>(), look = Promise.withResolvers<void>();
+  t.after(() => { for (const one of [first, second, last, look]) one.resolve(); });
+  let step = 0;
+  const f = await codingProductHost(t, async request => {
+    const said = JSON.stringify(request.messages), mine = said.includes("PAINT_THE_BUTTON");
+    if (!mine && said.includes("FIRST_PART")) { await first.promise; return new Response(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "no" } }), { status: 400, headers: { "content-type": "application/json" } }); }
+    if (!mine && said.includes("SECOND_PART")) { await second.promise; return cogniaModelResponse("第二件好了。"); }
+    if (++step === 1) return cogniaScriptedResponse({ name: "board-open", input: { id: "button", title: "改按钮", onFailure: "block-for-human" } });
+    if (step <= 3) return cogniaScriptedResponse({ name: "delegate-work", input: { subagent: { instruction: step === 2 ? "FIRST_PART" : "SECOND_PART", idempotencyKey: `part-${step}`, background: true } } });
+    if (!said.includes("第二件好了")) return cogniaModelResponse("等它们回来。");
+    await last.promise;
+    const next = finishSteps(request.messages as never) as { name: string; input: object } | undefined;
+    return next ? cogniaScriptedResponse(next) : cogniaModelResponse("都好了。");
+  }, { memoryExtractAside: true });
+  const id = await session(f, "改按钮"), run = await start(f, id, "PAINT_THE_BUTTON"), adapter = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue");
+  const rounds = async () => (await adapter.readSession({ runtime_id: "prologue", session_id: run.session_id })).runs, over = async (at: number) => { const ref = (await rounds())[at]; return ref && (await adapter.read(ref)).ended_at ? ref : undefined; };
+  /** The rounds Coding told as ended, what is over included. */
+  const told = async () => { const db = new DatabaseSync(join(f.home, "home", "home.db"), { readOnly: true }); try { const keys = db.prepare("SELECT key FROM notifications WHERE owner_id = ?").all(CODING).map(row => String(row.key)); return (await rounds()).map(({ run_id }) => keys.some(key => key.endsWith(`round-done:${run_id}`))); } finally { db.close(); } };
+  await until(() => over(0), "both sent off", 30_000);
+  await until(async () => await listed(f, id) === "queued" || undefined, "waiting for both");
+  // What the session waits for is read by Coding as the early round ends: that look comes back only once the next round has taken the wait up.
+  const read = adapter.collaboration!.read.bind(adapter.collaboration);
+  let hold = true;
+  t.mock.method(adapter.collaboration!, "read", async (...asked: Parameters<typeof read>) => {
+    if (hold && asked[1] === run.session_id && asked[2] === undefined && await over(1)) { hold = false; looked.resolve(); await look.promise; }
+    return read(...asked);
+  });
+  first.resolve();
+  await until(() => over(1), "the round that goes on early", 30_000);
+  await looked.promise;
+  second.resolve();
+  await until(async () => (await rounds())[2], "the last round", 30_000);
+  look.resolve();
+  last.resolve();
+  await until(() => over(2), "its end", 30_000);
+  await until(async () => (await told())[2] || undefined, "the person told");
+  assert.deepEqual(await told(), [false, false, true]);
+});
+
 test("without the permission to tell, following the round goes on and what was told can still be taken down", async () => {
   const { calls, notices, run } = recorded(false);
   await notices.asks(run("awaiting-input", ["q1"]));
@@ -294,7 +431,7 @@ test("what happened while nobody followed the round is told by the observation, 
     const following = new Map<string, unknown>(), check = Object.assign(async () => {}, { assert_current() {} });
     const actions = { invoke: async (definition: { capability_id: string }) => definition.capability_id === agent.readSessionStatuses.capability_id ? [{ session_id: "sdk", latest_phase: phase, recovery, checkpoint_busy: false }]
       : definition.capability_id === agent.readSession.capability_id ? { latest_run: run(phase, phase === "awaiting-input" ? ["q1"] : []) } : [] };
-    const activation = { projectId: "board", busy: new Set<string>(), following, waits: { openWaits: async () => { if (unreadable) throw new Error("unreadable"); return new Map(open ? [["sdk", open]] : []); }, waitView: () => ({}), heldWhy: () => "没有完成" }, heldTold: new Set<string>(), context: { services: { ...services, actions } } };
+    const activation = { projectId: "board", busy: new Set<string>(), following, waits: { openWaits: async () => { if (unreadable) throw new Error("unreadable"); return new Map(open ? [["sdk", open]] : []); } }, heldTold: new Set<string>(), context: { services: { ...services, actions } } };
     const look = async (persist = true) => { await readCodingSessions(activation as never, { sessions, goalTitles: { read: async () => {}, known: () => undefined } } as never, check, persist); return calls.splice(0); };
     const asked = "asks | asks:r1:q1:0 | coding.notice.asking | q1";
     assert.deepEqual(await look(false), [], "a page's read tells nothing");
@@ -315,7 +452,7 @@ test("what happened while nobody followed the round is told by the observation, 
     assert.deepEqual([await look(), await look()], [["over s asks:"], []], "the question of a round they stopped goes, though it is on record as going on");
     // It waits for the person to say that it goes on, and that was given up elsewhere: by Stop on Git's page, say.
     open = { session_id: "sdk", wait: { wait_id: "w1", run_id: "r1", by: "agent", state: "failed", mode: "all", conditions: [], reason: "" }, continuation: { state: "blocked", auto: true } };
-    assert.deepEqual([await look(false), await look(), await look()], [[], ["over s", "asks | held:w1 | coding.notice.held | 没有完成"], []], "once for each wait");
+    assert.deepEqual([await look(false), await look(), await look()], [[], ["over s", "asks | held:w1 | coding.notice.held | coding.wait.hold-failed"], []], "once for each wait");
     unreadable = true;
     assert.deepEqual([await look(), sessions.get("board", "s").state], [[], "queued"], "a wait that cannot be read just now is not over");
     unreadable = false; open = undefined;

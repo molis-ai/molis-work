@@ -111,19 +111,22 @@ export interface ActionUserAction {
 export interface PieceOfWork { readonly plugin_uuid: string; readonly work: string; readonly led?: true }
 
 /**
- * Adds a plugin's current `work` to the causal chain `prior`: other plugins' pieces stay as they came, prior pieces of the same plugin with a
- * different work name are kept demoted to `led: true`, and duplicates of `(plugin_uuid, work)` are collapsed so only the new piece stands active.
+ * Each piece of work once, wherever lists of them come together: one that is worked for is that, also where the same piece set something off (`led`) in another
+ * list. It stands where it was first worked for, not where it had only set something off: the first of a plugin's that is worked for is whose change it is.
  */
-export function withPluginWork(prior: readonly PieceOfWork[] | undefined, pluginUuid: string, work: string): readonly PieceOfWork[] {
-  const seen = new Set<string>([`${pluginUuid}\0${work}`]), out: PieceOfWork[] = [];
-  for (const piece of prior ?? []) {
-    const key = `${piece.plugin_uuid}\0${piece.work}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(piece.plugin_uuid === pluginUuid && !piece.led ? { plugin_uuid: piece.plugin_uuid, work: piece.work, led: true } : piece);
+export function piecesOnce(pieces: readonly PieceOfWork[]): readonly PieceOfWork[] {
+  const once = new Map<string, PieceOfWork>();
+  for (const piece of pieces) {
+    const name = JSON.stringify([piece.plugin_uuid, piece.work]), before = once.get(name);
+    if (before && (piece.led || !before.led)) continue;
+    once.delete(name); once.set(name, piece);
   }
-  out.push({ plugin_uuid: pluginUuid, work });
-  return out;
+  return [...once.values()];
+}
+
+/** Adds a plugin's current `work` to the causal chain `prior`: what else of that plugin's was worked for is kept as what set this off (`led`), and other plugins' pieces stay as they came. */
+export function withPluginWork(prior: readonly PieceOfWork[] | undefined, pluginUuid: string, work: string): readonly PieceOfWork[] {
+  return piecesOnce([...(prior ?? []).map(piece => piece.plugin_uuid === pluginUuid && !piece.led ? { ...piece, led: true as const } : piece), { plugin_uuid: pluginUuid, work }]);
 }
 
 /** Supplied by the authenticated host, never taken from model/tool arguments. */

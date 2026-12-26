@@ -1,7 +1,7 @@
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { pendingAssistantControl, RUNTIME, sessionRef, workPartition } from "./assistant-service-shared.js";
 import { agentRoundOver, type AgentActionReviewControl, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { heldForPerson, openWaits, waitingRounds, type AgentCollaborationCondition, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentCollaborationWaitState, type AgentContinuationStartAnswer, type AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { heldForPerson, openWaits, waitingRounds, type AgentCollaborationCondition, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentCollaborationWaitState, type AgentContinuationStartAnswer, type AgentContinuationStartRequest, type AgentContinuationView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantWorkState, assistantStateResumes } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { reaskBusy, whenThere, handoffBlocked, roundLimit, savedFailure } from "./assistant-errors.js";
@@ -23,6 +23,8 @@ const laterAnswer = (code: string): AgentContinuationStartAnswer => ({ later: { 
 
 /** A wait the runtime may continue past: one still waiting, cancelled or awaiting reconciliation starts nothing. */
 const SETTLED: readonly AgentCollaborationWaitState[] = ["satisfied", "failed", "expired"];
+/** What waited may go on now, or is being asked about: the runtime's own word for it. A wait the person gave up has none. */
+const isDue = (next: AgentContinuationView | undefined): boolean => next?.state === "eligible" || next?.state === "claimed";
 
 type Ports = {
   store: AssistantStore; actorId: string; host(): Promise<AgentHost>;
@@ -94,8 +96,7 @@ export class AssistantContinuations {
   starting(workId: string): boolean { return this.starts.has(workId); }
   /** Whether what the work waited for is here and a round is about to take it up. The runtime lets results that come close together gather first, so a stop may come before any start. */
   async due(work: StoredWork): Promise<boolean> {
-    const state = (await this.#read(work))?.continuation?.state;
-    return state === "eligible" || state === "claimed";
+    return isDue((await this.#read(work))?.continuation);
   }
   /** What the work waits for, in its own rounds' words. The wait for its parts is the Host's and shows as its parts do; it is read by its id. */
   async view(work: StoredWork, wait_id?: string): Promise<AgentCollaborationSessionView | undefined> {
@@ -187,10 +188,11 @@ export class AssistantContinuations {
     // Capture the latest round before any await so a round started while reading view/session supersedes this continuation.
     const initialLastRoundId = this.ports.store.rounds(work.work_id).at(-1)?.run_id;
     // A wait of its own rounds; the one for its parts is the Host's, and what they brought is read from them (`handedBack`).
-    const seen = (await this.view(work, request.wait_id))?.wait, wait = seen && seen.by !== "app" ? seen : undefined;
+    const view = await this.view(work, request.wait_id), seen = view?.wait, wait = seen && seen.by !== "app" ? seen : undefined;
     // The wait is over and the runtime says go on: met, or failed or ran out with "go on anyway" (a subagent sent off in the
-    // background coming back unfinished is one). Which settled waits go on is the runtime's call, made on the continuation.
-    if (work.continuation_hold || wait && !SETTLED.includes(wait.state)) {
+    // background coming back unfinished is one). Which settled waits go on is the runtime's call, made on the continuation; and so is
+    // one gone on from with nothing back yet, as a sub-task asks the work something.
+    if (work.continuation_hold || wait && !SETTLED.includes(wait.state) && !isDue(view?.continuation)) {
       await this.ports.changed(work, () => !this.stopped.signal.aborted).catch(() => undefined);
       return laterAnswer(work.continuation_hold ? "assistant.work_held" : "assistant.wait_open");
     }

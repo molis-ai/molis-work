@@ -12,13 +12,14 @@ import {
 import { t, type MwSubtaskConversationView, type MwSubtaskDetail, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantComposerLabels, subtaskConversationLabels } from "../assistant-composer-labels.js";
 import { accountTransition } from "./account-transition.js";
+import { agentReviews } from "./agent-review/entry.js";
 import { beforeSendFailure, questionDraft, savedDraft } from "./assistant/drafts.js";
 import { needsReceiptCheck, requireSendReceipt } from "./assistant/receipts.js";
 import type { AssistantTaskPage } from "./assistant/subtask-entry.js";
 import { pageDraftStore } from "./browser-utils.js";
 import { pageDialogs } from "./plugin-frame/dialogs.js";
 import { openReviewPermission } from "./plugin-frame/review-permission.js";
-import { type HostReviewFactory, keepLatest } from "./plugin-frame/review-slots.js";
+import { keepLatest } from "./plugin-frame/review-slots.js";
 import type { FrameScope } from "./plugin-frame/types.js";
 import { subscribeShellEvents } from "./shell-event-stream.js";
 
@@ -31,7 +32,7 @@ export interface AssistantWorkReviewMount {
 }
 export interface AssistantSubtaskReviewFactories {
   mountPluginClient(root: HTMLElement): FrameScope | null;
-  reviews: HostReviewFactory;
+  reviews: typeof agentReviews;
 }
 
 interface AssistantTaskOpen {
@@ -378,7 +379,7 @@ async function subscribeAssistantEvents(_target: string, invalidate: () => void,
 
 /** One SDK surface per live conversation. Switching a local tab suspends the
  * previous reader and composer, retaining their original draft and reading place. */
-export function installAssistantSubtasks(factories: AssistantSubtaskReviewFactories): void {
+export function installAssistantSubtasks(factories: Pick<AssistantSubtaskReviewFactories, "mountPluginClient">): void {
   const account = accountTransition();
   const open = (event: Event) => {
     const input = (event as CustomEvent<AssistantTaskOpen>).detail;
@@ -392,7 +393,7 @@ export function installAssistantSubtasks(factories: AssistantSubtaskReviewFactor
     const api: AssistantSubtaskRequest = (path, body, signal) => molisWorkRequest(base + path, { method: body === undefined ? "GET" : "POST", body, signal });
     const assert = () => { if (input.signal.aborted || !root.isConnected) throw new DOMException("View closed", "AbortError"); };
     const drafts = pageDraftStore("molis-plugin-page:native-assistant:" + base + ":drafts", assert);
-    const reviews = assistantSubtaskReviews({ ...factories, api, sdkPath, work: input.reviews, refresh: () => { void handle.refresh(); } });
+    const reviews = assistantSubtaskReviews({ ...factories, reviews: agentReviews, api, sdkPath, work: input.reviews, refresh: () => { void handle.refresh(); } });
     const questions = createSubtaskQuestions({ drafts, text: subtaskText,
       render: (question: AgentPendingQuestion & { html?: string }) => question.html,
       refresh: target => { if (current === target) page.handle?.refresh(); },
@@ -452,6 +453,10 @@ export function installAssistantSubtasks(factories: AssistantSubtaskReviewFactor
     });
     // This is the same composer's root, with the same draft owner. Place it in the input slot so switching tasks cannot leave two active recipients.
     page.input.replaceChildren(root.querySelector<HTMLElement>("[data-subtask-composer]")!);
+    // What is read fades out under the bar above it, by the one shared fade and only while something is there.
+    const read = root.querySelector<HTMLElement>("[data-subtask-thread]")!;
+    read.dataset.overflowFade = "block";
+    read.addEventListener("scroll", () => { if (read.scrollTop > 1) read.dataset.more = "start"; else delete read.dataset.more; }, { passive: true, signal });
     let current: string | undefined;
     const release = () => {
       if (!page.handle) return;

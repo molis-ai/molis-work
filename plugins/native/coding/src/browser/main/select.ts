@@ -388,7 +388,7 @@ export function drawRun(page: Page, block: HTMLElement, run: RunView, all: reado
   block.toggleAttribute("data-live", !over);
   page.refs.hooks.renderQuestions(page, block, run);
   const ordered = entryNodes(page, block, run, all), stand = graphStand(page, run, all), settled = !s.recovery && !s.checkpointBusy && !s.unsettledWrite;
-  const { process, after, now } = roundView.draw(block, run, { last, goesOn: last && (run.phase === "reconcile-required" && !s.unsettledWrite || settled), planOpen: !last && stand.latest && settled,
+  const { process, after, now } = roundView.draw(block, run, ordered, { last, goesOn: last && (run.phase === "reconcile-required" && !s.unsettledWrite || settled), planOpen: !last && stand.latest && settled,
     asked: s.unsettledWrite && run.stop_category === "outcome-unknown", answered: s.answeredAfter === run.ref.run_id && !run.awaiting_input?.length });
   placeOpeningLines(page, block, run, all, ordered, stand, process);
   markWriting(run, all, ordered);

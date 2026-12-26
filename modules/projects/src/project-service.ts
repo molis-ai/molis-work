@@ -131,7 +131,7 @@ export function createProjectRecordsStore(
       if (activeChanged) recordPartitionEnablement(db, projectId, pluginId, false, at);
       return activeChanged;
     },
-    pluginMembershipFacts(projectId: string): { plugins: ProjectPluginId[]; latest_event_id: string | null } | null {
+    pluginMembershipFacts(projectId: string): { plugins: ProjectPluginId[]; switched_off: ProjectPluginId[]; latest_event_id: string | null } | null {
       const rows = db.prepare(`
         SELECT 'project' AS kind, (
           SELECT event_id FROM project_events
@@ -140,12 +140,14 @@ export function createProjectRecordsStore(
         ) AS value
         FROM projects WHERE project_id = ?1 AND project_id NOT IN (SELECT project_id FROM project_recycle WHERE recycled=1)
         UNION ALL SELECT 'plugin', plugin_id FROM partition_plugins WHERE partition_id = ?1
+        UNION ALL SELECT 'off', plugin_id FROM partition_plugins WHERE partition_id = ?1 AND disabled_at IS NOT NULL
         ORDER BY kind, value
-      `).all(projectId) as { kind: "project" | "plugin"; value: string | null }[];
+      `).all(projectId) as { kind: "project" | "plugin" | "off"; value: string | null }[];
       const project = rows.find(row => row.kind === "project");
       if (!project) return null;
       return {
         plugins: rows.filter(row => row.kind === "plugin").map(row => text(row.value)),
+        switched_off: rows.filter(row => row.kind === "off").map(row => text(row.value)),
         latest_event_id: project.value == null ? null : text(project.value),
       };
     },
@@ -276,6 +278,11 @@ export class ProjectService {
     return this.repository.projects.listDisabledPartitionPlugins(this.get(partitionId).project_id);
   }
 
+  enabledPlugins(partitionId: string): ProjectPluginId[] {
+    const off = new Set(this.disabledPlugins(partitionId));
+    return this.listPlugins(partitionId).filter(id => !off.has(id));
+  }
+
   setPluginDisabled(partitionId: string, pluginId: ProjectPluginId, actorId: string, disabled: boolean): boolean {
     const partition = this.get(partitionId), actor = requiredActorId(actorId);
     if (!isPluginUuid(pluginId)) throw errors.plugin_not_found("Invalid project plugin UUID", { key: "common.error.invalid" });
@@ -286,11 +293,11 @@ export class ProjectService {
     return { plugins: this.listPlugins(projectId) };
   }
 
-  pluginMembershipWithLatestEvent(projectId: string): { membership: ProjectPluginMembership; latest_event_id: string | null } {
+  pluginMembershipWithLatestEvent(projectId: string): { membership: ProjectPluginMembership; switched_off: ProjectPluginId[]; latest_event_id: string | null } {
     const normalized = requiredProjectId(projectId);
     const facts = this.repository.projects.pluginMembershipFacts(normalized);
     if (!facts) throw errors.project_not_found(`Project not found: ${normalized}`, { key: "workbench.index.project-not-found" });
-    return { membership: { plugins: facts.plugins }, latest_event_id: facts.latest_event_id };
+    return { membership: { plugins: facts.plugins }, switched_off: facts.switched_off, latest_event_id: facts.latest_event_id };
   }
 
   addPlugin(input: AddProjectPluginInput): ProjectPluginId[] {
@@ -428,9 +435,9 @@ export class ProjectService {
 /** Versioned plugin membership reads and writes, separate from the authorization path's membership projection. */
 export function createPluginMembershipService(db: ProjectsSqliteDatabase, records: ProjectService) {
   const readSnapshot = (projectId: string): VersionedProjectPluginMembership => {
-    const { membership, latest_event_id: lastEvent } = records.pluginMembershipWithLatestEvent(projectId);
+    const { membership, switched_off, latest_event_id: lastEvent } = records.pluginMembershipWithLatestEvent(projectId);
     const revision = sha256Json([projectId, [...membership.plugins].sort(), lastEvent]);
-    return { ...membership, revision };
+    return { ...membership, ...(switched_off.length ? { switched_off } : {}), revision };
   };
 
   const applyChanges = (id: string, actorId: string, changes: readonly { plugin_id: string; enabled: boolean }[]) => {

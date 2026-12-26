@@ -9,7 +9,7 @@ import {
 } from "@molis-ai/molis-work-service-agent-host";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import {
-  hostTextGeneration, hostTextOrigin, mergeHostTextReceipts, observeHostTextUsage, textModelRequired, type HostTextGeneration,
+  hostTextGeneration, textModelRequired, type HostTextGeneration, type HostTextObservationOrigin,
 } from "@molis-ai/molis-work-service-models";
 
 /** Texts for one call: a short one goes in as it is, a long one whole as a material the model reads on demand. */
@@ -29,16 +29,14 @@ export function draftMaterials() {
  * A material too long for the window goes there whole, read on demand (decision 91). Which model judges is `askJudgment`'s (judgment-model.ts);
  * this asks the text model it is given.
  */
-export function hostJudgment(homeDirectory: string, generation: () => HostTextGeneration | undefined = () => hostTextGeneration({ homeDirectory })): AgentJudgment {
+export function hostJudgment(homeDirectory: string, generation: () => HostTextGeneration | undefined = () => hostTextGeneration({ homeDirectory }), origin?: HostTextObservationOrigin): AgentJudgment {
   return async ({ questions, material, signal, beforeDispatch, assertDispatchCurrent, onReceipt }) => {
     const generate = generation();
     if (!generate) throw textModelRequired();
     const input = judgmentInput({ questions, material });
     const prompt = preparePrompt(homeDirectory, { ...JUDGMENT_ANSWER, data: input.text, material_notice_offsets: input.material_notice_offsets });
-    const observe = observeHostTextUsage(homeDirectory, hostTextOrigin(), JUDGMENT_ANSWER.prompt_id);
-    const mergedReceipt = mergeHostTextReceipts(observe, onReceipt);
-    const reply = await generate(prompt.user, promptRequest(prompt, { structured: judgmentStructure(questions),
-      ...(signal ? { signal } : {}), ...(beforeDispatch ? { beforeDispatch } : {}), ...(assertDispatchCurrent ? { assertDispatchCurrent } : {}), ...(mergedReceipt ? { onReceipt: mergedReceipt } : {}) }));
+    const reply = await generate(prompt.user, promptRequest(prompt, { structured: judgmentStructure(questions), ...(origin ? { origin } : {}),
+      ...(signal ? { signal } : {}), ...(beforeDispatch ? { beforeDispatch } : {}), ...(assertDispatchCurrent ? { assertDispatchCurrent } : {}), ...(onReceipt ? { onReceipt } : {}) }));
     // A withdrawn model or connection, or the caller's cancel, drops the answer (C-09).
     reply.validateResult();
     return judgmentResult(questions, reply);

@@ -1,4 +1,4 @@
 /** Reading one turn of a conversation, shared by the Assistant and Coding: what is said where, and what a repaint leaves alone. The markup is in `/ui`. */
 export { madeVerb, materialUse, mayHaveRead, mayHaveReadLater, readTurn, readingTime, renderTurn, type ReadingOutcome, type ReadingParts, type ReadingStep, type ReadingTurn, type RecordedStep } from "./ui/reading-turn.js";
-export { bindReadingChanges, paintReading, type ReadingChanges } from "./browser/reading.js";
+export { bindReadingChanges, paintReading, setOriginalReply, type ReadingChanges } from "./browser/reading.js";
 export { pictureRow, pictureThumbnail, takenPictures, type PictureData, type TakenPicture } from "./browser/round-pictures.js";

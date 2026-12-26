@@ -37,7 +37,7 @@
 | S08 定时、到期与重试 | 用户要求在未来或定期执行 | 提供唤醒条件、到期处理和适用的重试行为，由平台调度。 |
 | S09 通知、待处理与徽标 | 用户需要被提醒或有事项等待处理 | 提供有对象和去向的提醒、待处理状态或计数。可按需声明接入[「在办」圆钮及第一层智能 UI](#status-circle-capability)。 |
 | S10 设置与偏好 | 用户确有可调整的选项 | 提供设置项及其个人、设备或项目范围；需要时提供自己的设置视图。 |
-| S11 工作台界面与导航 | 插件有面向人的页面、对象或可嵌入表面 | 声明视图、入口、对象打开方式及可供挂载的表面。左侧[目录贡献](#generated-navigation)按需选用。右侧栏挂载统一走插件的 `ui.views[slot="side"]` 声明，与平台页签共用工作台的同一份描述（[`91B-0`](batches/91b.md#batch-91b-item-0)）；对话交互卡与审批卡统一走声明式 `ActionCardDeclaration`（[`121-2`](batches/121.md#batch-121-item-2)，取代裸 HTML `services.interaction`）；采用工作台公开界面接口。 |
+| S11 工作台界面与导航 | 插件有面向人的页面、对象或可嵌入表面 | 声明视图、入口、对象打开方式及可供挂载的表面。左侧[目录贡献](#generated-navigation)按需选用。右侧栏挂载统一走插件的 `ui.views[slot="side"]` 声明，与平台页签共用工作台的同一份描述（[`91B-0`](batches/91b.md#batch-91b-item-0)）；对话交互卡用 `services.interaction` 备好的数据画，审批走 `reviews.kinds`，对象上的按钮写在 `presentation`（[决定 125](decisions.md#decision-125)）；采用工作台公开界面接口。 |
 | S12 动作、助理、角色和技能 | 有可被其他入口复用的业务操作、领域方法或独立对话工作流 | 以插件自己为提供方登记真实动作，注明适合哪些调用方；需要时提供角色、技能、记忆场景，或按需 Opt-In 声明 `conversation_board`（含可选 Goal `goal_verifier_action`、`/plan→cells`、`step_pause_mode` 与 `agent.conversation.end` 对话结束清理动作，归 [`62-4A`](batches/62.md#batch-62-item-4a)，总规范 §5.9 第 32 条、[决定 78](decisions.md#decision-78)）。界面、助理和其他插件复用同一业务实现。 |
 | S13 发布业务对象、跨分区引用、同步 | 用户要分享记录、引用固定成果或跨设备继续 | 声明可发布的对象、引用读取或同步集合。业务对象发布遵循 111 的「发布＋引用」；插件本身从个人发布到项目遵循 114 的归属规则。[111 发布规则](batches/111.md#batch-111-item-1) |
 | S14 旧数据迁移 | 新制作的插件要承接指定旧插件的数据 | 声明前代身份与迁移动作，用各项目自己的旧数据验证；普通新插件可省略。 |
@@ -79,7 +79,6 @@ S11 目录只做导航。只产生成果时可省略发布。S13 发布原件需
 | --- | --- | --- | --- |
 | `conversation_board` / Goal / `/plan→cells` / `agent.conversation.end` | S12 | [`62-4A`](batches/62.md#batch-62-item-4a) | Manifest `agent.conversation_board: { goal_verifier_action }` + SDK `agentConversationActions`、`defineGoalCheckAction` 与 `services.agents.run({ goal })`（[实际做法](batches/62.md#conversation-goal)）；普通工具插件可不声明、零开销 |
 | 统一侧栏挂载位 `ui.views[slot="side"]` | S11 | [`91B-0`](batches/91b.md#batch-91b-item-0) | 平台侧栏页签与全部插件共享同一套声明式侧栏槽合同，废止平台私有侧栏硬编码分支 |
-| 声明式交互与审批卡 `ActionCardDeclaration`（退役裸 HTML `services.interaction`） | S11 / S20 | [`121-2`](batches/121.md#batch-121-item-2)（消费 [`62-4B`](batches/62.md#batch-62-item-4b) `AgentReviewRow`） | 取代返回裸 HTML 字符串的旧 `services.interaction`，由宿主 `packages/ui-host` 统一渲染（守 `C-02`/`C-08` 宿主决定隔离） |
 | 「东西变了就叫醒我」登记，和「列表里每一条靠什么认」声明 | S08 / S06 | [`124-8`](batches/124.md#batch-124-8-scope) | `services.due` 加一种登记，盯一件东西，变了就叫醒；动作输出写明哪一格是编号，供逐条处理时认出做过的（[决定 119](decisions.md#decision-119)） |
 | 本机材料提取原语 `services.materials.extract(blobHandle)` | S06 | [`119-5`](batches/119.md#batch-119-item-5) | 从纯平台 `modules/shelf` 抽成通用平台能力并补入 `PluginMaterialsClient`，供任意插件平等调用 |
 

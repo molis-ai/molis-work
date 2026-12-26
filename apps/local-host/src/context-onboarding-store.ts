@@ -5,8 +5,7 @@ import { join } from "node:path";
 import type { Readable } from "node:stream";
 import { receiveFile } from "./received-file.js";
 import {
-  withHomeDatabase, homeTransaction, type HomeDatabaseResult, type HomeStoreDeclaration, type HomeTables, type openHomeSqliteDatabase, type
-  PartitionLibrary,
+  withHomeDatabase, type HomeDatabaseResult, type HomeStoreDeclaration, type HomeTables, type PartitionLibrary,
 } from "@molis-ai/molis-work-storage";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ACTION_ERROR_TEXT_KEYS, ActionError, platformErrorKind, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -17,7 +16,6 @@ import type { ExternalSessionEntry } from "@molis-ai/molis-work-contracts/servic
 import type { ReplacedProposal } from "@molis-ai/molis-work-service-blueprints";
 import type { ArrangementProposal, ArrangementTargetKind } from "@molis-ai/molis-work-contracts/services/arrangement";
 import { readErrorWord, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
-import type { ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import { defineErrorCodes } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -487,22 +485,4 @@ export function partTitle(title: string, part: number, parts: number, max: numbe
   const suffix = parts > 1 ? uiText.text("workbench.context-onboarding-service.part-k-n", { k: part, n: parts }) : "";
   const characters = [...title], room = max - [...suffix].length;
   return (characters.length <= room ? title : characters.slice(0, room - 1).join("") + "…") + suffix;
-}
-
-/** Adapt the Home SQLite handle to the Ledger, joining an existing transaction. */
-export function ledgerDatabase(db: ReturnType<typeof openHomeSqliteDatabase>): ContextLedgerDatabase {
-  const run = <T>(operation: () => T): T =>
-    db.isTransaction ? operation() : homeTransaction(db, operation as () => HomeDatabaseResult<T>, "Context ledger");
-  return {
-    exec: sql => db.exec(sql),
-    prepare: sql => {
-      const statement = db.prepare(sql);
-      return {
-        run: (...values) => statement.run(...values as Parameters<typeof statement.run>),
-        get: (...values) => statement.get(...values as Parameters<typeof statement.get>),
-        all: (...values) => statement.all(...values as Parameters<typeof statement.all>),
-      };
-    },
-    transaction: <T>(operation: () => T) => Object.assign(() => run(operation), { immediate: () => run(operation) }),
-  };
 }

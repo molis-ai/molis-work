@@ -104,6 +104,31 @@ test("session totals distinguish a missing input from a reported or estimated ze
   }
 });
 
+test("session totals reject non-finite or negative values and unknown cost placeholders", () => {
+  const mixed = codingSessionUsage([
+    {
+      tokens: { input: Number.NaN, output: -3, cached_input: Number.POSITIVE_INFINITY },
+      cost_usd: 0.5,
+      coverage: { input: "reported", output: "reported", cached_input: "reported", cache_creation: "unknown", cost_usd: "unknown" },
+    },
+    { tokens: { input: 100, output: 20 }, cost_usd: 0.015 },
+    { tokens: { input: 0, output: 0 }, cost_usd: 0.99, unavailable_reason: "unreported" },
+    { tokens: { input: 50, output: 5 }, cost_usd: -1 },
+  ]);
+  assert.deepEqual(mixed.tokens, { input: 150, output: 25 });
+  assert.deepEqual(mixed.coverage, { input: "partial", output: "partial", cached_input: "unknown" });
+  assert.equal(mixed.cost_usd, 0.015);
+  assert.equal(mixed.uncertain_rounds, 2);
+
+  const placeholderOnly = codingSessionUsage([{
+    tokens: { input: 10, output: 5 },
+    cost_usd: 0.25,
+    coverage: { input: "reported", output: "reported", cached_input: "unknown", cache_creation: "unknown", cost_usd: "unknown" },
+  }]);
+  assert.equal("cost_usd" in placeholderOnly, false);
+  assert.equal(placeholderOnly.uncertain_rounds, 0);
+});
+
 test("P1-51: summaryCache isolates per-caller abort and revocation while coalescing concurrent reads", async () => {
   const cache = summaryCache();
   const r1 = run(1).ref;

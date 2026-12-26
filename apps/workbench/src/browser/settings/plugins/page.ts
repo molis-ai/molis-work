@@ -51,6 +51,7 @@ export interface Preview {
   auth_pins?: { title: string; method: string; addresses: string[]; added?: string[] }[];
   local_access?: { files: boolean; network: boolean; reason: string };
   memory?: { brings: { name: string; cards: string[] }[]; reads: { from: string; category: string; reason: string }[] };
+  turns_on?: readonly string[];
   predecessor?: { plugin_id: string; name: string | null; can_inherit_grants: boolean };
   closed_permissions?: readonly ClosedPluginPermission[];
 }
@@ -335,6 +336,7 @@ function buildInstallReview(page: PluginPage, shown: Preview, fromRelease: boole
   if (view.permissions.length || shown.local_access || shown.memory?.reads.length) {
     panel.append(el("p", "settings-muted", readText("workbench.install-review.lasting")));
   }
+  if (shown.turns_on?.length) panel.append(el("p", "", readText("workbench.package-install-card.turns-on", { list: globalThis.listArg([...shown.turns_on]) })));
   const accountAddresses = [
     ...(shown.origins || []),
     ...(shown.auth_pins || []).map((pin) => ({ title: pin.title + " · " + pin.method, origins: pin.addresses, added: pin.added })),
@@ -385,7 +387,8 @@ export function bindInstall(page: PluginPage, load: (added?: Preview) => void) {
       const here = shown.already_installed_here;
       close();
       load(here ? undefined : shown);
-      toast(readText(here ? "workbench.settings-plugins.installed" : "workbench.settings-plugins.already-installed-join"));
+      const together = !here && shown.turns_on?.length ? " " + readText("workbench.package-install-card.turns-on", { list: globalThis.listArg([...shown.turns_on]) }) : "";
+      toast(readText(here ? "workbench.settings-plugins.installed" : "workbench.settings-plugins.already-installed-join") + together);
       return;
     }
     load(selected.project_id === origin ? shown : undefined);

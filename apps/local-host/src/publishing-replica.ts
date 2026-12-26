@@ -1,7 +1,7 @@
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { canonicalJsonText, createSyncConflictState, isRecord, splitFields } from "@molis-ai/molis-work-plugin-sdk";
-import { createSqliteReplica, namespacedReplicaDatabase, queueReplicaChange, readReplicaExtras, replicaMarkSql, replicaSchemaSql, writeReplicaExtras, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
+import { createSqliteReplica, namespacedReplicaDatabase, queueReplicaChange, readReplicaExtras, replicaMarkSql, replicaSchemaSql, seedReplicaStateSql, writeReplicaExtras, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 import { PUBLISHING_SCHEMA_SQL, publishingRows, PUSH_REFERENCE_COLUMNS, PUSH_TARGET_COLUMNS, PUSH_VERSION_COLUMNS, referenceIdOf, type PublishingRow } from "@molis-ai/molis-work-service-placement";
 
 /*
@@ -19,7 +19,7 @@ export function publishingLibrarySql(projectSql: string): string {
   const target = mark("target", "NEW.partition_id||' '||NEW.version_uuid"), reference = mark("reference", "NEW.reference_id");
   return `${PUBLISHING_SCHEMA_SQL}
 ${replicaSchemaSql(PUBLISHING_JOURNAL)}
-INSERT OR IGNORE INTO ${PUBLISHING_JOURNAL}_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));
+${seedReplicaStateSql(PUBLISHING_JOURNAL)}
 CREATE TRIGGER IF NOT EXISTS push_targets_published AFTER INSERT ON push_targets ${target}
 CREATE TRIGGER IF NOT EXISTS push_targets_changed AFTER UPDATE OF published_at, published_by, withdrawn_at ON push_targets ${target}
 CREATE TRIGGER IF NOT EXISTS push_references_registered AFTER INSERT ON push_references ${reference}

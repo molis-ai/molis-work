@@ -184,8 +184,8 @@ export const formatTime = (iso: string) =>
 export const saidIn = ({ body, excerpts }: Pick<ImMessage, "body" | "excerpts">) =>
   body || (excerpts?.length ? globalThis.t.text("workbench.discussion.excerpt-only", { text: excerpts.map(({ text }) => text).join("\n") }) : "");
 /** A reply shared to the main discussion: the topic it is from, who said it and what. */
-export const sharedLine = (shared: NonNullable<ImMessage["shared_reply"]>) =>
-  (shared.thread_title || "") +
+export const sharedLine = (shared: NonNullable<ImMessage["shared_reply"]>, title = shared.thread_title) =>
+  (title || "") +
   " · " +
   (shared.author?.display_name || "") +
   ": " +
@@ -195,10 +195,26 @@ export function wordsOf(message: ImMessage): string {
   const { shared_reply: shared } = message;
   return saidIn(message) || (shared && saidIn(shared) ? sharedLine(shared) : globalThis.t.text("workbench.discussion.objects-only"));
 }
+// Room order is creation order, even when the list is sorted by unread or recent activity.
+// Threads are replaced as a group. Keep numbering and lookup linear across a long result list.
+const namesByRoom = new WeakMap<ImThread[], Map<string, string>>();
+function topicNames(threads: ImThread[]): Map<string, string> {
+  const known = namesByRoom.get(threads);
+  if (known) return known;
+  const counts = new Map<string, number>(), names = new Map<string, string>();
+  for (const { id, title } of threads) {
+    const number = (counts.get(title) ?? 0) + 1;
+    counts.set(title, number);
+    names.set(id, number === 1 ? title : globalThis.t.text("workbench.discussion.numbered-topic", { number, title }));
+  }
+  namesByRoom.set(threads, names);
+  return names;
+}
+
 /** What a conversation goes by: the topic's own name, or the project's main discussion. */
 export const titleOf = ({ threads }: DiscussionState, threadId: string) =>
   threadId
-    ? threads.find(({ id }) => id === threadId)?.title || globalThis.t.text("workbench.discussion.topic-untitled")
+    ? topicNames(threads).get(threadId) || globalThis.t.text("workbench.discussion.topic-untitled")
     : globalThis.t.text("workbench.discussion.main-title");
 /** The project whose discussion this is, by the name the page has it under; the personal space is one too. */
 export const spaceName = () => document.body?.dataset.projectTitle || "";

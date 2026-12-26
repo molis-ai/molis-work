@@ -15,14 +15,13 @@ import type { AgentCommandOutput, AgentFrozenRole, AgentRunRef, AgentRunView, Ag
 const PLUGIN = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const OWNER = { project_id: "board-1", plugin_id: PLUGIN, install_id: "install-1", actor_id: "tester" };
 const SESSION = { session_id: "session-1", runtime_id: "probe" };
-/** A caller with a plain role, a role that submits a result, and two roles that hand work to subtasks (for the stopped rounds only). */
+/** A caller with a plain role and a role that submits a result. */
 const MANIFEST: AgentManifest = {
   roles: [
     { role_id: "reader", name: "reader", execution: "read-only", prompts: [], host_tools: [] },
     { role_id: "planner", name: "planner", execution: "read-only", prompts: [], host_tools: [SUBMIT_RESULT_TOOL],
       result_schema: { type: "object", properties: { plan: { type: "string" } }, required: ["plan"] } },
   ],
-  subagents: { parent_role_ids: ["coordinator", "writers"], roles: [] },
 };
 const TASK = "修好 streaks 的边界";
 const RESUME = RUN_PROMPTS.find(prompt => prompt.prompt_id === "round.resume-from-stop")!;
@@ -226,7 +225,7 @@ test("并行和协作轮次也能接着做：列出子任务的状态、改动�
   const child = (over: object) => ({ subagent_id: "a", parent_run: ref("r1"), role_id: "coding-builder", role_name: "独立实现",
     task: "RAW_UNKNOWN_OLD_OPENING", continuation_task: { status: "available", text: "子任务 A：新增 src/export-json.ts 和测试" },
     state: "completed", result: "两个文件已写好，5/5 通过", workspace_path: "/w/writer-08b7", ...over }) as unknown as AgentSubagentView;
-  const writers = run("r1", { phase: "failed", stop_reason: "MODEL_NETWORK_FAILED: fetch failed", frozen: { role_id: "writers" } });
+  const writers = run("r1", { phase: "failed", stop_reason: "MODEL_NETWORK_FAILED: fetch failed", frozen: { role_id: "writers", host_tools: ["dispatch-subagent"] } });
   const listed: string[] = [];
   const { record, material } = await resume({ runs: [writers], subagents: async target => { listed.push(target.run_id); return [
     child({ activity: [{ call_id: "w1", name: "write", activity_kind: "file-change", target: "src/export-json.ts", state: "completed" }, { call_id: "w2", name: "write", activity_kind: "file-change", target: "test/export-json.test.ts", state: "completed" }] }),
@@ -244,7 +243,7 @@ test("并行和协作轮次也能接着做：列出子任务的状态、改动�
 
 test("计划的子任务从这个计划的每一轮里算，新的在前；别的计划的轮次不算", async () => {
   const board = (plan: number) => ({ taskboard_id: "b", plan, version: 1, terminal: false, nodes: [{ id: "step-1", title: "t", state: "ready", dependsOn: [], reports: [] }] });
-  const round = (id: string, plan: number, role_id: string) => run(id, { phase: id === "r4" ? "failed" : "completed", frozen: { role_id }, step_board: board(plan), activity: [], command_outputs: [] });
+  const round = (id: string, plan: number, role_id: string) => run(id, { phase: id === "r4" ? "failed" : "completed", frozen: { role_id, host_tools: role_id === "reader" ? ["read-file"] : ["dispatch-subagent"] }, step_board: board(plan), activity: [], command_outputs: [] });
   const listed: string[] = [];
   await resume({ runs: [round("r1", 1, "writers"), round("r2", 2, "writers"), round("r3", 1, "reader"), round("r4", 1, "coordinator")],
     subagents: async target => { listed.push(target.run_id); return []; } });

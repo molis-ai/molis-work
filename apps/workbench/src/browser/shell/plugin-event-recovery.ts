@@ -703,8 +703,11 @@ export function workRecordsFactory(host: {
           subjects: items,
           detail: { list, count: items.length, ...detail },
         }),
-      chosen: (item: RecordedSubject, index: number) =>
-        record({ fact: "ui.candidates", stage: "chosen", work, subjects: [item], detail: { list, index } }),
+      /** Really in sight, not only in the list. */
+      viewed: (items: readonly RecordedSubject[]) =>
+        record({ fact: "ui.candidates", stage: "viewed", work, subjects: items, detail: { list, count: items.length } }),
+      chosen: (item: RecordedSubject, index: number, detail: Readonly<Record<string, string | number | boolean>> = {}) =>
+        record({ fact: "ui.candidates", stage: "chosen", work, subjects: [item], detail: { list, index, ...detail } }),
       dismissed: () =>
         record({ fact: "ui.candidates", stage: "dismissed", outcome: "no_action", work, detail: { list } }),
       locate: (

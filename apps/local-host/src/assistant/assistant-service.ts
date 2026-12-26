@@ -48,7 +48,7 @@ import { randomUUID } from "node:crypto";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { ASSISTANT_WORK_TITLE } from "../agent-definitions/system-prompts.js";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
-import { hostTextGeneration, type HostTextGeneration, hostTextOrigin, observeHostTextUsage } from "@molis-ai/molis-work-service-models";
+import { hostTextGeneration, type HostTextGeneration, hostTextOrigin } from "@molis-ai/molis-work-service-models";
 
 export type { AssistantServicePorts, AssistantCaller } from "./assistant-service-shared.js";
 
@@ -801,9 +801,9 @@ export function hostWorkTitler(homeDirectory: string, generation: () => HostText
     const generate = generation();
     if (!generate) return null;
     const prompt = materialPrompt(homeDirectory, ASSISTANT_WORK_TITLE, fencedMaterials({ request }, `REQUEST_${randomUUID().replaceAll("-", "")}`), undefined, locale);
-    const onReceipt = observeHostTextUsage(homeDirectory, hostTextOrigin({ ...(actorId ? { actor_id: actorId } : {}), ...(projectId !== undefined ? { project_id: projectId } : {}) }), ASSISTANT_WORK_TITLE.prompt_id);
     const result = await generate(prompt.user, promptRequest(prompt, { signal, maxOutputTokens: "model-window",
-      structured: { name: "work_title", schema: WORK_TITLE_SCHEMA }, ...(onReceipt ? { onReceipt } : {}) }));
+      structured: { name: "work_title", schema: WORK_TITLE_SCHEMA },
+      origin: hostTextOrigin({ ...(actorId ? { actor_id: actorId } : {}), ...(projectId !== undefined ? { project_id: projectId } : {}) }) }));
     result.validateResult();
     signal.throwIfAborted();
     const answer = result.structured as { title?: unknown } | undefined;

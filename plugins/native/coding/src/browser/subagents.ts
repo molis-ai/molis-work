@@ -2,7 +2,7 @@ import { type FailureFacts, codingComposerLabels } from "../words.js";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { listArg, format, renderTaskAttemptBudget, t as uiText, t, renderInteractionQuestion, type MwSubtaskConversationLabels } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readStoredText, setContentHtml, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { AgentActivityKind, AgentRunUsage, AgentSubagentBudgetView, AgentSubagentView, AgentSubagentConversation, AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentUsageFieldCoverage, type AgentActivityKind, type AgentRunUsage, type AgentSubagentBudgetView, type AgentSubagentView, type AgentSubagentConversation, type AgentSubagentRequestResult, type AgentUsageCoverage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { el, type FailureExplanation, type PagePorts, type Lifetime } from "./dom.js";
 import { createAgentSubtaskSource, createSubtaskConversation, createSubtaskQuestions } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
@@ -104,14 +104,18 @@ const button = (panel: Panel, label: string, action: () => unknown, disabled?: b
   return node;
 };
 
+const wholeCoverage = (coverage: AgentUsageCoverage) => coverage === "reported" || coverage === "estimated";
+
 const column = (panel: Panel, child: Child) => {
   const box = el("article");
   box.className = "coding-compare-column";
   box.append(el("h4", heading(panel, child)), el("p", child.queued ? text("coding.subtask.phase.queued") : panel.stateText(child.state)));
   const files = edits(child);
   box.append(el("p", files.length ? text("coding.sub.files", { files: listArg(files) }) : text("coding.sub.no-files")));
-  const tokens = child.usage?.tokens;
-  if (tokens) box.append(el("p", text("coding.sub.usage", { tokens: format.number((tokens.input || 0) + (tokens.output || 0)) })));
+  const usage = child.usage;
+  if (usage && wholeCoverage(agentUsageFieldCoverage(usage, "input")) && wholeCoverage(agentUsageFieldCoverage(usage, "output"))) {
+    box.append(el("p", text("coding.sub.usage", { tokens: format.number(usage.tokens.input + usage.tokens.output) })));
+  }
   if (child.result) box.append(resultBox(child));
   const failure = failureLine(panel, child);
   if (failure) box.append(failure);
@@ -338,8 +342,7 @@ export function subagentGroups(ports: SubagentPorts): SubagentGroups {
 export function roleNames(): Record<string, string> {
   return {
     planner: text("coding.role.planner"), reader: text("coding.role.reader"), reviewer: text("coding.role.reviewer"), writers: text("coding.role.writers"),
-    builder: text("coding.role.builder"), writer: text("coding.role.writer"), "coding-reviewer": text("coding.role.coding-reviewer"),
-    "coding-builder": text("coding.role.coding-builder"),
+    builder: text("coding.role.builder"), writer: text("coding.role.writer"), "coding-builder": text("coding.role.coding-builder"),
   };
 }
 

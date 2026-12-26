@@ -16,6 +16,7 @@ import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { hostPluginPermits } from "./fixtures/plugin-permits.js";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
+import { PLUGIN_STUDIO_PERMISSIONS } from "@molis-ai/molis-work-plugin-studio";
 
 /*
  * S-15 / PG-110: the action gateway accepts a plugin's call only with a caller the Host issued to that session and has not withdrawn,
@@ -85,7 +86,7 @@ function selfRelaying(name: string) {
  * runtime's; what they show of an issued caller holds the same for a partition instance.
  */
 /** Everything Images and Feed declare, so the person sees and can read their actions; the plugins under test hold none of it. */
-const OWNER = ["images:read", "images:generate", "images:connections:read", "images:connections:write", "images:files:write", "model:invoke", "feed:read", "feed:write", "functions:invoke"];
+const OWNER = ["images:read", "images:generate", "images:connections:read", "images:connections:write", "images:files:write", "model:invoke", "feed:read", "feed:write", "functions:invoke", ...PLUGIN_STUDIO_PERMISSIONS];
 
 async function homeSetup(t: TestContext, consumers: readonly CallerPlugin[], builtinKeys: readonly string[] = []) {
   const runtime = await serveHomeRuntime(t, { pluginFixtures: { project: consumers.map(item => item.definition) } });

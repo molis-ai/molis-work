@@ -4,7 +4,7 @@
 
 状态：执行中（2026-10-12）。完整设计与既有验收保留；W0 独立原型已打磨并实操；产品接入的 W1、W2 随 #411（70c928ae0）已合入 main，后续已合片与未做片按总纲状态句核对，真实 Jev 评估、桌面原生拖出与一骏本人验收未完成。接续入口、现状、没做的事和下一步见[总纲第 20 节「远端交接」](spec.md)，证据见总纲第 16 节；以下标为 2026-10-09 的现状表是历史快照，不代表本轮重新验证。
 
-相关的已归档需求：[平台侧栏](../archive/side-panel/spec.md)（右栏本身）、[情境驱动的动态交互](../archive/contextual-interaction/spec.md)（动作池、Jev 判断、底栏动作条）、[Shelf](../archive/shelf-plugin/spec.md)（DropAgent 复刻）、[craft-finish](../craft-finish/spec.md)（底栏）。
+相关的已归档需求：[平台侧栏](../archive/side-panel/spec.md)（右栏本身）、[情境驱动的动态交互](../archive/contextual-interaction/spec.md)（动作池、Jev 判断、底栏动作条）、[Shelf](../archive/shelf-plugin/spec.md)（DropAgent 复刻）、[craft-finish](../archive/craft-finish/spec.md)（底栏）。
 
 2026-10-27 用户决定更新位置要求：右栏与现有分屏、标签／标签组、底栏共用一套机制，成为较窄窗格的一种布局，不再为每种内容固定占一格。本文的 Shelf 内容、引用、落点与跨区动作要求保留；下文的「右栏」「一格」按新位置规则承接，不另建右栏导航／状态，也不改变内容 owner。统一规则、现有标签 UI 优化与「＋」原地列表菜单归[产品治理 §4.6](../product-flow-governance/spec.md#46-分屏标签右栏与底栏统一2026-10-27-用户已定)；本次仅补需求，生产整合尚未完成。
 

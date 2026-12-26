@@ -1,7 +1,7 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SOURCE_PULL_EVIDENCE_KEY_MISSING, type SourcePullResult } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
+import { isProxyConfigurationError } from "@molis-ai/molis-work-contracts/platform/public-address";
 import type { ConnectorRawEvent } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { isMaterialProxyConfigurationError } from "@molis-ai/molis-work-contracts/services/materials";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { FeedApplication } from "./application.js";
 import { feedErrors } from "./contract/feed.js";
@@ -122,7 +122,7 @@ export async function syncPublicSource(
       });
       ports.appendEvent(projectId, sourceId, "feed_source.sync_interrupted", journalReason("feed.journal.sync-interrupted"), { operation_id: operationId, error_code: errorCode });
     });
-    if (isMaterialProxyConfigurationError(error)) throw error;
+    if (isProxyConfigurationError(error)) throw error;
     throw feedErrors.source_sync_interrupted(`Public source pull interrupted (${errorCode})`, interruptedText(errorCode));
   }
 }

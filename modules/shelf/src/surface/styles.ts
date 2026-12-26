@@ -600,6 +600,7 @@ export const SHELF_STYLES = `
   }
 
   @container shelf (max-width: 440px) {
+    [data-shelf] .shelf-preview-inner { padding: 12px 16px 20px; }
     [data-shelf] .shelf-facts { grid-template-columns: minmax(0,1fr); overflow-wrap: anywhere; }
   }
   @media (pointer: coarse) {

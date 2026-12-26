@@ -240,7 +240,7 @@ export interface SavedHistory {
 function savedRound(page: Page, saved: AgentSavedHistoryRun): HTMLElement {
   const block = el("section", "", "coding-saved-round"), entries = roundEntries(saved), opening = openingOf(saved), materials = saved.materials.filter(item => !isRoundDirectory(item));
   block.dataset.savedRun = saved.ref.run_id;
-  const { process, after } = page.refs.roundView.drawSaved(block, saved), nodes = entries.flatMap(entry => {
+  const nodes = entries.flatMap(entry => {
     const html = entry.kind === "turn" ? turnHtml(entry.value, text => renderRichText(text)) : "";
     if (entry.kind !== "turn" || !html) return [];
     const node = el("article", "", "coding-turn");
@@ -248,6 +248,7 @@ function savedRound(page: Page, saved: AgentSavedHistoryRun): HTMLElement {
     setContentHtml(node, html);
     return [node];
   });
+  const { process, after } = page.refs.roundView.drawSaved(block, saved, nodes);
   const first = nodes[0]?.dataset.kind === "user" && opening?.text ? 1 : 0, given = materials.length ? el("ul", "", "coding-given") : null;
   if (given) {
     const names = materialLabels(materials);

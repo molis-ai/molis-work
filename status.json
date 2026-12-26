@@ -1,6 +1,6 @@
 {
-  "revision": "e5d0a70eb5608eadf5130608718344845a457e75",
-  "generatedAt": "2026-12-26T15:35:24Z",
+  "revision": "fa84bdfab4c35fbce39d92740efb686cca7527f3",
+  "generatedAt": "2026-12-26T15:45:17Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -8957,7 +8957,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/e5d0a70eb5608eadf5130608718344845a457e75/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/fa84bdfab4c35fbce39d92740efb686cca7527f3/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10112,10 +10112,6 @@
       "title": "评测开始前不再把历史题数当成本次题数"
     },
     {
-      "number": 4127,
-      "title": "包边界收口、审查修复与全仓能力目录暴露收口"
-    },
-    {
       "number": 4130,
       "title": "修正子任务阅读区渐隐和键盘焦点，统一区号与输入框字号"
     },
@@ -10160,10 +10156,6 @@
       "title": "124-7 · 历史评测对照打开决定旧判分的那次回答"
     },
     {
-      "number": 4152,
-      "title": "审查技能：结合实际操作核对三语文案和模型指令"
-    },
-    {
       "number": 4154,
       "title": "新建目标的对话框和移入回收站的原因，刷新网页后都还在"
     },
@@ -10182,6 +10174,10 @@
     {
       "number": 4160,
       "title": "feat(workbench): 在对话左侧按轮预览和跳转，助理与原件可并排阅读"
+    },
+    {
+      "number": 4161,
+      "title": "归档 Work 与 Prologue 平台执行逻辑分叉审查及阶段一证据"
     }
   ]
 }

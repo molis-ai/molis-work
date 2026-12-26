@@ -1,6 +1,6 @@
 {
   "revision": "d3d87162d323953f24c6aee880e791cccbf4acbf",
-  "generatedAt": "2026-12-26T04:49:05Z",
+  "generatedAt": "2026-12-26T04:54:41Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -10103,10 +10103,6 @@
       "title": "议题、工作流、风险的列表：人按住一行时不重画，松手后再画"
     },
     {
-      "number": 4072,
-      "title": "Coding：问题还没记下就重启、再停下的，通知也撤掉"
-    },
-    {
       "number": 4074,
       "title": "平台能力收敛 · 换包到 Prologue #287"
     },
@@ -10117,10 +10113,6 @@
     {
       "number": 4083,
       "title": "fix(placement): scope convert-stop per home/project and close readBody cancel race"
-    },
-    {
-      "number": 4086,
-      "title": "fix(coding): align roundMaterialTally with materialUses, restore round-menu report focus, and count cancelled write checks as unchecked"
     },
     {
       "number": 4087,

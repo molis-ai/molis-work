@@ -19,7 +19,7 @@ export interface SidePanelPrimitives {
 }
 
 /** A page of the platform's own that the Host draws in the column. */
-type SidePage = "item-contents" | "files" | "browser" | "computer" | "discussion" | "conversation" | "help" | "tasks" | "memory";
+type SidePage = "acceptance" | "item-contents" | "files" | "browser" | "computer" | "discussion" | "conversation" | "help" | "tasks" | "memory";
 
 export interface SideTab {
   readonly key: string;
@@ -40,6 +40,7 @@ export interface SideViews {
 interface PlatformPage { readonly page: SidePage; readonly icon: PluginIconName; readonly order: number; readonly onRequest?: true }
 
 const PAGE_LABEL = {
+  acceptance: "workbench.acceptance.title",
   "item-contents": "workbench.side-panel-tab.item-contents",
   files: "workbench.side-panel-tab.materials",
   browser: "workbench.side-panel-tab.browser",
@@ -63,6 +64,8 @@ const PROJECT_PAGES: readonly PlatformPage[] = [
 const TASKS_PAGE: PlatformPage = { page: "tasks", icon: "activity", order: 60 };
 /** One memory, a card's settings, or what a conversation was given: wherever the person is, opened by what names it. */
 const MEMORY_PAGE: PlatformPage = { page: "memory", icon: "note", order: 57, onRequest: true };
+/** What is asked of one deliverable, gone through one by one beside it: opened from a card that sums it up. */
+const ACCEPTANCE_PAGE: PlatformPage = { page: "acceptance", icon: "list", order: 51, onRequest: true };
 
 /** The reader toolbar for the project's folders (design A「就地预览」), in the side panel and in the main area. */
 export function renderMaterialsTools(name: "side-materials" | "stage-materials"): string {
@@ -482,7 +485,7 @@ export function pluginSideTab(view: { readonly plugin_id: string; readonly view_
 }
 
 function sideTabs(pluginTabs: readonly SideTab[], views: SideViews): SideTab[] {
-  const pages = [...views.projectTools === false ? [] : PROJECT_PAGES, ...views.tasks ? [TASKS_PAGE] : [], MEMORY_PAGE]
+  const pages = [...views.projectTools === false ? [] : PROJECT_PAGES, ...views.tasks ? [TASKS_PAGE] : [], MEMORY_PAGE, ACCEPTANCE_PAGE]
     .map(({ page, icon, order, onRequest }): SideTab => ({ key: page, title: uiText.text(PAGE_LABEL[page]), icon, order, ...(onRequest ? { onRequest } : {}), mount: { page } }));
   return [...pages, ...pluginTabs].sort((a, b) => a.order - b.order);
 }
@@ -510,6 +513,7 @@ export function renderSideTools(pluginTabs: readonly SideTab[] = [], views: Side
 
 export function renderSidePanel(primitives: SidePanelPrimitives, pluginTabs: readonly SideTab[] = [], views: SideViews = {}): string {
   const pages: Record<SidePage, { body: () => string; attrs?: Record<string, string>; fill?: boolean; flush?: boolean }> = {
+    acceptance: { body: () => `<div class="work-reqs" data-acceptance-column></div>` },
     "item-contents": { body: () => `<div class="side-item-contents" data-side-item-contents></div>` },
     conversation: { body: () => `<div class="side-parked" data-side-parked data-empty="true"><p class="side-parked-empty mw-empty">${uiText("workbench.work-line.nothing-parked")}</p></div>` },
     help: { body: () => renderSideHelp() },

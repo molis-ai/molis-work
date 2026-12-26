@@ -6,6 +6,7 @@ import {
   renderPlaceCard, renderStackAnswered, renderStackHeading, renderTaskFloat, renderWorkOverview, workListName, workState, type WorkListId,
 } from "../work-line-parts.js";
 import { keepNote } from "./decision-note.js";
+import { circleLog, type CircleRecorder, type CircleSubject } from "./work-circle-log.js";
 
 /**
  * Shared work-line layout, task-float container/bridge, parked/tabbed lists, and card stack.
@@ -387,6 +388,8 @@ export interface StackItem {
   readonly note?: true;
   /** The object whose own card, as its owner declares it, stands in it once open. */
   readonly subject?: ActionSubject;
+  /** What it stands for in the work records, at the version its answer would be to. */
+  readonly about?: CircleSubject;
   /** Shows when it should come back, in its place in the open card (`within`); the list is left as it is until that is closed. */
   later?(from: HTMLElement, within: HTMLElement, closed: () => void): Promise<{ close(): void } | undefined>;
 }
@@ -405,7 +408,9 @@ const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 export function installStack({ state, stack, pop, overview }: Pick<FootParts, "state"> & { readonly stack: HTMLElement; readonly pop: HTMLElement; readonly overview: HTMLElement }, read: {
   settled(draw: () => void): void; waiting(): readonly StackItem[]; counted(): void; checking(): string; running(): number; groups(): readonly StackGroup[]; issues(): string; later?(): string;
   object?(slot: HTMLElement, subject: ActionSubject): StackObject | undefined;
+  records?(): CircleRecorder | undefined;
 }) {
+  const log = circleLog(pop, () => read.records?.());
   /** The one that stands open. `folded`: the person closed it, so none opens by itself until they press one. */
   let front = "", folded = false, done = false, choosing: Promise<{ close(): void } | undefined> | undefined;
   let object: { readonly id: string; readonly slot: HTMLElement; readonly shown: StackObject } | undefined;
@@ -414,7 +419,7 @@ export function installStack({ state, stack, pop, overview }: Pick<FootParts, "s
   const close = (give = false) => {
     if (pop.hidden) return;
     pop.hidden = true; done = folded = false; answered.clear(); void choosing?.then(menu => menu?.close()); choosing = undefined;
-    letGo(); drawIfChanged(stack, ""); drawIfChanged(overview, "");
+    log.closed(); letGo(); drawIfChanged(stack, ""); drawIfChanged(overview, "");
     state.setAttribute("aria-expanded", "false");
     if (give) state.focus();
   };
@@ -452,7 +457,7 @@ export function installStack({ state, stack, pop, overview }: Pick<FootParts, "s
       drawIfChanged(overview, renderWorkOverview(groups.map(({ id, n, items, rows }) => ({ id, n, rows: items.map(one => one.draw(one.id === front)).join("") + rows })),
         { issues: read.issues(), alone: !waiting.length && !settled, done, later: read.later?.() }));
     });
-    seat(all.find(one => one.id === front));
+    seat(all.find(one => one.id === front)); log.drawn(all);
     if (again && !pop.contains(document.activeElement) || lost && !lost.isConnected) (again && pop.querySelector<HTMLElement>(again) || pop.querySelector<HTMLElement>(".work-stack-card[data-open] .work-stack-head") || firstRow() || state).focus({ preventScroll: true });
   };
   const rows = () => [...pop.querySelectorAll<HTMLElement>(POP_ROWS)].filter(row => row.getClientRects().length > 0 && !row.hasAttribute("disabled"));
@@ -485,6 +490,10 @@ export function installStack({ state, stack, pop, overview }: Pick<FootParts, "s
     else if (target.closest("[data-work-stack-later]")) chooseLater();
     else if (target.closest("[data-work-overview-open]")) { done = !done; schedulePaint(); }
     const role = target.closest<HTMLElement>("[data-decision-answer]")?.dataset.decisionAnswer ?? (target.closest("[data-decision-send]") ? "sent" : undefined);
+    if (id !== undefined && role !== "revise") {
+      const how = role ? "answer" : target.closest("[data-work-stack-open]") ? "open" : target.closest("[data-work-stack-when] button") ? "later" : target.closest("[data-work-stack-object] button, [data-task-control]") ? "act" : undefined;
+      if (how) log.took(id, how);
+    }
     const item = role && role !== "revise" ? read.waiting().find(one => one.id === id) : undefined;
     if (item) { folded = false; answered.set(item.id, { title: item.title, role: role === "sent" ? "revise" : role as "approve" | "reject" }); }
   });

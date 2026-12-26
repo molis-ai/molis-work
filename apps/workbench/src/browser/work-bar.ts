@@ -5,6 +5,7 @@
 import { eventSaid, WORK_LINE_TO_CHECK as CHECK } from "@molis-ai/molis-work-contracts/services/work-line";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { StateRingState, UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiTransferAnchor } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
 import type { BackgroundTaskRow, BackgroundTasksReadResult, MainlineIssue, WorkLineEvent, WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import { format, t as uiText, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -20,6 +21,8 @@ import type { MattersLine } from "./matters/ports.js";
 import { NOTIFICATION_LATER_CHANGED } from "@molis-ai/molis-work-contracts/services/notifications";
 import { createPutOffs, waitingOf } from "./notifications/put-offs.js";
 import { installAcceptance, installEventCards, type EventCardHandle, type EventCardOpen, type PositionViews } from "./work-acceptance.js";
+import { inFront, requestTransfer } from "./shell/spatial-transfer.js";
+import type { CircleRecorder, CircleSubject } from "./work-circle-log.js";
 import { installLists, installStack, installWorkLineLayout, type StackItem } from "./work-line-layout.js";
 import { ASKS, FAILED, installTasks, type SubtaskRef, type WorkTasks } from "./work-tasks.js";
 
@@ -37,6 +40,7 @@ export interface WorkBarHost {
   openObject?(subject: ActionSubject): Promise<boolean>;
   positions?(): PositionViews | null | undefined;
   positionRead?(path: string, body: unknown, signal: AbortSignal): Promise<unknown>;
+  records?(): CircleRecorder | undefined;
   parked?(subject: ActionSubject): void;
   dialog?(open: boolean): void;
   subtasks?(): readonly SubtaskRef[];
@@ -211,11 +215,17 @@ function bindEventSystemPages(line: HTMLElement, cards: ReturnType<typeof instal
 const eventWaiting = (event: WorkLineEvent, tasks: WorkTasks) => waitingOf(event.subject, event.title, tasks.asking(event.subject), eventSaid(event));
 const taskWaiting = (task: BackgroundTaskRow, tasks: WorkTasks) => waitingOf(task.subject, task.title, tasks.asking(task.subject));
 
+/** The version is of what is asked, where the owner gives one: how far a task got is no new version of it. */
+function aboutOf(subject: ActionSubject, asking: readonly BackgroundTaskRow[]): CircleSubject {
+  const version = asking.flatMap(task => task.decisions).find(one => one.reference)?.reference?.version;
+  return { kind: subject.kind, id: subject.id, ...(version ? { version } : {}) };
+}
+
 /** What stands in the list the circle opens, one builder for what waits, what is under way and what comes next. */
 function stackItems(tasks: WorkTasks, focused: string, offline: () => boolean) {
   const standing = (of: Parameters<WorkTasks["behind"]>[0]) => { const { acts, rows } = tasks.behind(of); return { acts, tasks: rows }; };
   const item = (event: WorkLineEvent, later?: StackItem["later"]): StackItem => ({
-    id: event.id, title: event.title, subject: event.subject, ...(later ? { later } : {}),
+    id: event.id, title: event.title, subject: event.subject, about: aboutOf(event.subject, later ? tasks.asking(event.subject) : []), ...(later ? { later } : {}),
     draw(open) {
       const said = viewOf(event, false, focused), asking = later ? tasks.asking(event.subject) : [], asked = open ? tasks.asked(asking, { keys: true, blocked: offline() }) : "";
       return renderStackItem({ id: event.id, title: event.title, owner: said.owner, open, from: !later && (said.stateLabel || said.note) || event.origin.title, later: Boolean(later),
@@ -223,7 +233,7 @@ function stackItems(tasks: WorkTasks, focused: string, offline: () => boolean) {
     },
   });
   const loose = (task: BackgroundTaskRow, later?: StackItem["later"]): StackItem => ({
-    id: `task:${task.id}`, title: task.title, ...(later ? { later } : {}),
+    id: `task:${task.id}`, title: task.title, about: aboutOf(task.subject, later ? [task] : []), ...(later ? { later } : {}),
     draw: open => renderStackItem({ id: `task:${task.id}`, title: task.title, owner: ownerOf(task.origin), from: later ? task.origin.title : offline() ? uiText.text("workbench.work-line.checking") : task.step?.text || task.origin.title, open, later: Boolean(later),
       ...(!open ? {} : !later ? { said: task.details.map(one => one.text).join(" · "), ...standing(task) } : { said: task.step?.text || uiText.text("workbench.work-line.waiting-for-you"), decisions: tasks.asked([task], { keys: true, blocked: offline() }), stays: task.decisions.some(one => !one.answers.length) }) }),
   });
@@ -385,6 +395,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     },
     // The same card of the owner's as the event's own page shows, read through the same door.
     object: (slot, subject) => host.positions?.()?.mount(slot, ((body, signal) => host.positionRead!("/api/mainline/event/surfaces", body, signal)) as Parameters<PositionViews["mount"]>[1], { source: () => ({ subject }), visibilityRoot: pop }),
+    records: () => host.records?.(),
   });
 
   // Its dot is about what it opens: the assistant's conversation, or the one of the discussion while the bar is set to that.
@@ -400,7 +411,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     host.openEvent(event, quiet);
     if (found) openEventPage(host, found);
   } };
-  const acceptance = installAcceptance(host.route, request, open => host.dialog?.(open), subject => void host.openObject?.(subject));
+  const acceptance = installAcceptance(host.route, request, subject => void host.openObject?.(subject));
   const tasks = installTasks(withPage, {
     events: () => events.values(), press: ev => pressOf(ev, focused), keyOf, hue, again, request,
     repaint: () => { cards.paint(); list.draw(); cardStack.paint(); tellMatters(); },
@@ -425,8 +436,28 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     list.draw(event => !first && !before.has(event.id));
     const arrived = first ? [] : result.events.filter(event => asksYou(event) && (!before.get(event.id) || !asksYou(before.get(event.id)!)));
     cardStack.paint(arrived[0]?.id);
-    if (arrived.length) craft()?.ask?.(state);
+    arrive(arrived.map(event => ({ subject: event.subject, title: event.title, surface: event.open?.surface ?? event.origin.surface })));
     return true;
+  };
+  /**
+   * What began to wait for the person goes to the circle (T-27): out of the conversation or the plugin's page it came from, when that is what
+   * the person has before them. Asked anywhere else, only the circle answers.
+   */
+  const arrive = (arrived: ReadonlyArray<{ subject: ActionSubject; title: string; surface?: string }>) => {
+    if (!arrived.length) return;
+    const flights = arrived.flatMap(({ subject, title, surface }) => {
+      const from: UiTransferAnchor | undefined = !dialog.hidden ? keyOf(subject) === focused ? { kind: "assistant-composer" } : undefined : surface && inFront(surface) ? { kind: "plugin", plugin_id: surface } : undefined;
+      return from ? [{ from, title }] : [];
+    });
+    if (!flights.length) craft()?.ask?.(state);
+    for (const { from, title } of flights) requestTransfer({ from, to: { kind: "attention-stack" }, tone: "ask", snapshot: { title }, coalesceKey: `asks:${from.kind === "plugin" ? from.plugin_id : from.kind}` });
+  };
+  /** Tasks that ask for no event of the line. The first table read of a scope says what was there, not what came. */
+  let looseAsking: ReadonlySet<string> | null = null;
+  const looseArrived = () => {
+    const now = tasks.loose(), before = looseAsking;
+    looseAsking = new Set(now.map(task => task.id));
+    return before ? now.filter(task => !before.has(task.id)) : [];
   };
   const follow = () => {
     const front = host.front?.();
@@ -439,7 +470,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     } else { if (paged && paged === focused) host.toNow(true); paged = ""; }
   };
   const restoreScopeLine = () => {
-    knownAt = null; tasksReady = false; tasks.take({ tasks: [], issues: [] }, 0); draw({ events: [], issues: [] }); shown = ""; checking("");
+    knownAt = null; tasksReady = false; looseAsking = null; tasks.take({ tasks: [], issues: [] }, 0); draw({ events: [], issues: [] }); shown = ""; checking("");
     const last = readCachedLine(cacheKey());
     if (last) { draw(last.line); knownAt = last.at; checking(last.at); }
   };
@@ -463,6 +494,8 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     if (table) tasksReady = true;
     const tasksChanged = table ? tasks.take(table, started ?? 0, sequence, sources) : false;
     const lineDrawn = read ? draw(read, before) : false;
+    const loose = table ? looseArrived() : [];
+    if (loose.length) { cardStack.paint(`task:${loose[0]!.id}`); arrive(loose.map(task => ({ subject: task.subject, title: task.title, surface: task.open?.surface ?? task.origin.surface }))); }
     if (!lineDrawn && (putOffChanged || tasksChanged || resumed || (read && wasChecking) || enteredChecking)) {
       if (putOffChanged || tasksChanged || resumed || enteredChecking) list.draw();
       cardStack.paint();

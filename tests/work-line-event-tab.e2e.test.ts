@@ -432,11 +432,12 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
     await writeFile(new URL("task-card-requirements-1440.png", shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
   }
   await click("[data-work-task-float] [data-acceptance-open]");
-  await waitFor("!document.querySelector('[data-work-task-float]') && !document.querySelector('[data-acceptance-column]').hidden && document.querySelectorAll('[data-acceptance-column] [data-requirement]').length === 2", 15_000);
+  await waitFor("!document.querySelector('[data-work-task-float]') && document.querySelector('[data-side-block=acceptance] [data-acceptance-column]')?.checkVisibility() && document.querySelectorAll('[data-acceptance-column] [data-requirement]').length === 2", 15_000);
   assert.match(String(await evaluate("document.querySelector('[data-acceptance-column]').textContent")), /先问清预算上限.*回电前给你看一眼要点/su, "the column goes through the task's own requirements");
-  // The card went when the column opened; Escape puts the column away.
+  // It is a block of the right column like any other, beside the page: Escape puts it away.
+  assert.equal(await evaluate("document.querySelector('[data-plugin-stage]').getBoundingClientRect().right <= document.querySelector('[data-side-panel]').getBoundingClientRect().left + 1"), true, "the page gives way to it");
   await evaluate("document.querySelector('[data-acceptance-column]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
-  await waitFor("document.querySelector('[data-acceptance-column]').hidden");
+  await waitFor("document.querySelector('[data-side-block=\"acceptance\"]').hidden");
 
   // WLN-07: closing the event's page goes back to a new conversation with the Assistant.
   await openEvent(browser, PRESS);
@@ -854,8 +855,11 @@ test("WLN-10: a waiting task's question heads the event's card with what would c
   store.close();
   const PRESS = `[data-work-lists] [data-work-event*="todo-planned:${item.id}"]`, KEY = `todo_item:${item.id}`;
   const choice = "给王总发一封确认邮件，主题写 work-decision-changes";
-  await command("Page.addScriptToEvaluateOnNewDocument", { source: `window.__asks = []; window.__decided = []; (() => { const real = window.fetch; window.fetch = async function (input, init) {
+  await command("Page.addScriptToEvaluateOnNewDocument", { source: `window.__asks = []; window.__decided = []; window.__sent = []; window.__facts = [];
+    document.addEventListener('molis-work:transfer-animate', event => { if (event.detail?.to?.kind === 'attention-stack') window.__sent.push(event.detail); });
+    (() => { const real = window.fetch; window.fetch = async function (input, init) {
     const url = new URL(typeof input === 'string' ? input : input.url, location.href);
+    if (url.pathname.endsWith('/api/observation/ui')) window.__facts.push(...JSON.parse(init.body).facts.filter(fact => fact.detail?.list === 'circle'));
     if (url.pathname.endsWith('/api/mainline/tasks/decide')) {
       const body = JSON.parse(init.body); window.__decided.push(body); window.__asks = window.__asks.filter(id => id !== body.decision);
       return new Response(JSON.stringify({ role: body.role, output: {} }), { status: 200, headers: { "content-type": "application/json" } });
@@ -890,6 +894,8 @@ test("WLN-10: a waiting task's question heads the event's card with what would c
   const again = "document.dispatchEvent(new CustomEvent('molis-work:attention-refresh'))";
   await evaluate(`window.__asks = ['q1', 'q2']; ${again}`);
   await waitFor(`${CARD} && ${ASKS}.length === 2`, 15_000);
+  // T-27: what began to wait goes from the conversation before the person to the circle, once.
+  assert.deepEqual(await evaluate("window.__sent"), [{ from: { kind: "assistant-composer" }, to: { kind: "attention-stack" }, tone: "ask", snapshot: { title: "给王总回电话" }, coalesceKey: "asks:assistant-composer" }]);
   // The focused event leaves the stack while open. Closing the same event twice restores the same card twice.
   const stackOpen = `[data-work-stack] [data-work-stack-open*="todo-planned:${item.id}"]`;
   for (let turn = 0; turn < 2; turn++) {
@@ -902,6 +908,14 @@ test("WLN-10: a waiting task's question heads the event's card with what would c
     await evaluate(press(stackOpen));
     await waitFor(`!document.querySelector('[data-assistant-panel]').hidden && ${ASKS}.length === 2`);
   }
+  // Each opening of the list is told apart: the event was listed, was in sight, and was opened, each once, whatever was drawn again meanwhile.
+  // It was opened from there once before anything was asked, and twice since.
+  await waitFor("window.__facts.filter(fact => fact.stage === 'chosen').length === 3", 10_000);
+  const facts = await evaluate<Array<{ stage: string; work: { work_ref: string }; subjects: Array<{ kind: string; id: string }>; detail: { how?: string } }>>("window.__facts");
+  const openings = [...new Set(facts.map(fact => fact.work.work_ref))];
+  assert.equal(openings.length, 3);
+  for (const opening of openings) assert.deepEqual(facts.filter(fact => fact.work.work_ref === opening && fact.subjects.some(one => one.id === item.id)).map(fact => [fact.stage, fact.detail.how]),
+    [["presented", undefined], ["viewed", undefined], ["chosen", "open"]]);
   const tone = `${CARD}.querySelector('[data-card-ask]').dataset.tone`;
   assert.equal(await evaluate(tone), "approve");
   assert.deepEqual(await evaluate(`${ASKS}.map(part => ({ ask: part.querySelector('.work-decision-ask').textContent, why: part.querySelector('.work-decision-why').textContent,
@@ -929,6 +943,7 @@ test("WLN-10: a waiting task's question heads the event's card with what would c
   await evaluate(`window.__asks = ['q1', 'q2', 'q3']; ${again}`);
   await waitFor(`${ASKS}.length === 3`, 15_000);
   assert.equal(await evaluate(`${NOTE}.value`), "改到下午四点", "what was being written survives the redraw");
+  assert.equal(await evaluate("window.__sent.length"), 1, "one more question of what already waits is no new arrival");
   await evaluate(`${NOTE}.focus(); ${NOTE}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
   await waitFor(`window.__decided.length === 1 && ${ASKS}.length === 2`, 15_000);
   assert.equal(await evaluate(tone), "decide", "the remaining questions have no changes even when their text names the styling class");

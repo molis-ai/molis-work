@@ -308,3 +308,46 @@ test("CUI-19/21: an updated plan keeps the same task focused when a peer moves",
   assert.equal(await evaluate("!!row('p1') && row('prep')?.tagName === 'BUTTON'"), true,
     "a completed task with its own record cannot silently hide its children behind an unavailable disclosure");
 });
+
+test("a step that was left standing offers to go on right under it, beside the conversation and in its place, and once in one view", { timeout: 90_000 }, async t => {
+  const browser = await replayWork(t, "project");
+  if (!browser) return;
+  const { evaluate, waitFor, click, setViewport } = browser;
+  await evaluate(tasks);
+  await evaluate(`(() => {
+    const {session_id, run_id} = lines[0].attempt, self = { kind: "session", relation: "self", session_id };
+    const step = (id, state, more) => ({ id, title: id === "one" ? "核对统计口径" : "发出周报", state, generation: 1, title_from: "ai", holder: self, changeable: true, ...more });
+    window.left = [step("one", "held", { attempt: { session_id, run_id } }), step("two", "queued", { after: ["one"] })];
+    window.ends = (state, phase, activity = []) => { sample.work.state = state; Object.assign(sample.rounds.at(-1), { phase, activity }); snapshot(); };
+    window.ways = () => [...document.querySelectorAll("[data-board-go-on],[data-word-go-on]")].filter(key => key.checkVisibility()).map(key => key.hasAttribute("data-word-go-on") ? "its line" : key.closest(".mw-step-said").previousElementSibling.dataset.task);
+    window.asked = []; const through = molisWorkUiTransport;
+    window.molisWorkUiTransport = (input, init) => { if (!String(input).endsWith("/api/assistant/send")) return through(input, init); asked.push(JSON.parse(init.body)); return Promise.resolve(new Response("{}", { status: 503, headers: { "content-type": "application/json" } })); };
+    ends("stopped", "stopped"); board(2, left);
+  })()`);
+  const list = async (open: boolean) => { if (open) { await click(".mw-task-glance"); await waitFor("one('.assistant-main .mw-tasks')?.offsetWidth"); } else { await click(".assistant-records [data-current] [data-record-close]"); await waitFor("one('.mw-task-glance')?.offsetWidth"); } };
+  await setViewport(1440, 780);
+  await waitFor(`JSON.stringify(ways()) === '["one"]'`);
+  assert.match(await evaluate<string>("one('.mw-step-said').innerText"), /AI 现在停着，点「接着做」/);
+  await setViewport(360, 740);
+  await waitFor("one('.mw-task-glance')?.offsetWidth");
+  await list(true);
+  assert.deepEqual(await evaluate("ways()"), ["one"]);
+  assert.equal(await evaluate("(() => { const key = one('[data-board-go-on]').getBoundingClientRect(), said = one('.mw-step-said').getBoundingClientRect(); return key.height >= 43.5 && key.right <= said.right && said.right <= innerWidth; })()"), true);
+  // The press goes on with the round that was stopped, as the person's own.
+  await click("[data-board-go-on]");
+  await waitFor("asked.length === 1");
+  assert.deepEqual(await evaluate("[asked[0].work_id === sample.work.work_id, asked[0].board_go_on, asked[0].written_by, asked[0].goes_on_run === sample.rounds.at(-1).run_id]"), [true, true, "page", true]);
+  await waitFor("one('.mw-step-said [data-board-go-on]') && one('.mw-step-said[data-problem]')");
+  assert.deepEqual(await evaluate("ways()"), ["one"], "it could not start: said, and asked for again, in the same place");
+  // While a round runs, that round is at it.
+  await evaluate("ends('running', 'running')");
+  await waitFor("ways().length === 0");
+  // The person has said what became of a write: the round's own line has the press, and the list only where that line is not in view.
+  await evaluate(`ends("failed", "failed", [{ call_id: "mail", sequence: 3, verb: "change", target: "发送邮件", state: "unknown", settled: "completed", said_at: new Date(Date.now() + 1000).toISOString() }])`);
+  await waitFor(`JSON.stringify(ways()) === '["one"]'`);
+  await list(false);
+  assert.deepEqual(await evaluate("ways()"), ["its line"]);
+  await setViewport(1440, 780);
+  await waitFor("row('one')?.offsetWidth");
+  assert.deepEqual(await evaluate("ways()"), ["its line"]);
+});

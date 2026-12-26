@@ -74,11 +74,11 @@ for (const narrow of [false, true]) test("a queued Coding subtask opens from the
   assert.equal(calls, 0);
 });
 
-for (const waits of [true, false]) test("stopping the reply leaves its sub-task going and says so; the person stops it there, and nothing starts again, waited for=" + waits, { timeout: 150_000 }, async t => {
+test("stopping the reply leaves its sub-task going and says so; the person stops it there, and nothing starts again", { timeout: 150_000 }, async t => {
   const held = Promise.withResolvers<void>(), writing = Promise.withResolvers<void>();
   t.after(() => { held.resolve(); writing.resolve(); });
-  // The runtime waits for a sub-task handed out under an open step; without one its result is read with the person's next message.
-  let opened = !waits, dispatched = false, replies = 0;
+  // The runtime waits for a sub-task handed out under an open step, and none is sent off without one.
+  let opened = false, dispatched = false, replies = 0;
   const { page, frame, read, work } = await openConversation(t, async request => {
     if (!request.tools?.some(tool => tool.name === "delegate-work")) { await held.promise; return cogniaModelResponse("The checklist has three steps."); }
     if (!opened) { opened = true; return cogniaScriptedResponse({ name: "board-open", input: { id: "checklist", title: "Release checklist", onFailure: "block-for-human" } }); }
@@ -94,7 +94,7 @@ for (const waits of [true, false]) test("stopping the reply leaves its sub-task 
   await page.wait(`document.querySelector(${JSON.stringify(CODING_STOP)})?.checkVisibility()`, { timeoutMs: 30_000 });
   await page.evaluate(`document.querySelector(${JSON.stringify(CODING_STOP)}).click()`);
   await frame.waitFor(`${shown} && ${line}.querySelector('p').textContent.includes('1')`, 30_000);
-  assert.equal(await frame.evaluate(line + ".querySelectorAll('button').length"), waits ? 2 : 1);
+  assert.equal(await frame.evaluate(line + ".querySelectorAll('button').length"), 2);
   assert.equal(await side.evaluate("!!document.querySelector('[data-coding-tasks] [data-task][data-state=running]')"), true, "the sub-task goes on");
   for (const width of [1440, 390]) {
     await page.viewport(width, 900);
@@ -197,6 +197,54 @@ test("words being written for a step are still there when the AI starts that ste
   assert.deepEqual(await side.evaluate(`[document.activeElement === ${tasks}.querySelector('[data-step-new] textarea'), document.activeElement.selectionStart, Boolean(${tasks}.querySelector('.mw-step-said[data-problem]'))]`), [true, "Write the guide for customers".length, true]);
   await side.evaluate(`${tasks}.querySelector('[data-step-new]').requestSubmit()`);
   await side.waitFor(`[...${tasks}.querySelectorAll('.mw-task-line')].some(line => line.textContent.includes('Write the guide for customers'))`, 30_000);
+});
+
+for (const narrow of [false, true]) test("a step whose reply the person stopped is said to stand still, and the board lets the AI go on from there, narrow=" + narrow, { timeout: 120_000 }, async t => {
+  const held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  let turn = 0;
+  const { page, frame, read, work } = await openConversation(t, async () => {
+    switch (++turn) {
+      case 1: return cogniaScriptedResponse({ name: "board-plan", input: { nodes: [{ id: "look", title: "Look around" }, { id: "guide", title: "Write the guide", dependsOn: ["look"] }] } });
+      case 2: return cogniaScriptedResponse({ name: "board-open", input: { node: "look" } });
+      case 3: await held.promise; return cogniaModelResponse("Too late.");
+      default: return cogniaModelResponse("Going on.");
+    }
+  });
+  const { side } = await work("Write the guide."), look = "document.querySelector('[data-coding-tasks] [data-task=look]')";
+  await side.waitFor(`${look}?.dataset.state === 'running'`, 30_000);
+  await page.wait(`document.querySelector(${JSON.stringify(CODING_STOP)})?.checkVisibility()`, { timeoutMs: 30_000 });
+  await page.evaluate(`document.querySelector(${JSON.stringify(CODING_STOP)}).click()`);
+  await side.waitFor(`${look}?.dataset.state === 'held'`, 30_000);
+  // The conversation beside it has the press at its end, and so has the round as the step's record: the board has none. In the conversation's place it has.
+  const own = "document.querySelector('[data-coding-continue]')?.checkVisibility()", under = "[data-task=look] + .mw-step-said[data-under] [data-board-go-on]";
+  await frame.waitFor(own, 30_000);
+  assert.equal(await side.evaluate("!!document.querySelector('[data-board-go-on]')"), false);
+  if (narrow) {
+    await page.viewport(600, 900);
+    await page.evaluate(`document.querySelector(${JSON.stringify(column)}).closest('[data-side-block]').querySelector('[data-side-close]').click()`);
+    const glance = "[data-coding-tasks-line] [data-tasks-glance]", tab = "[data-coding-record-tasks] ";
+    await frame.waitFor(`document.querySelector('${glance}')?.checkVisibility()`, 30_000);
+    await frame.click(glance);
+    await page.viewport(360, 740);
+    await frame.waitFor(`document.querySelector('${tab + under}')?.checkVisibility() && !(${own})`, 30_000);
+    assert.equal(await frame.evaluate(`(() => { const key = document.querySelector('${tab + under}').getBoundingClientRect(); return key.left >= 0 && key.right <= innerWidth; })()`), true);
+    await frame.click(tab + under);
+    await t.waitFor(async () => assert.equal((await read()).body.runs.length, 2), { timeout: 30_000 });
+    return;
+  }
+  await side.click("[data-coding-tasks] [data-task=look]", 1, "center", 30_000);
+  await side.waitFor("document.querySelector('[data-coding-tasks] [data-task=look]')?.getAttribute('aria-current') === 'true'", 30_000);
+  assert.deepEqual([await frame.evaluate(own), await side.evaluate("!!document.querySelector('[data-board-go-on]')")], [true, false]);
+  await side.click("[data-coding-tasks] button[data-task=guide][data-step-change]", 1, "center", 30_000);
+  const field = "document.querySelector('[data-coding-tasks] .mw-step-change__words textarea')";
+  await side.waitFor(field);
+  await side.evaluate(`(()=>{const area=${field};area.focus();area.setRangeText(' for customers',area.value.length,area.value.length,'end');area.dispatchEvent(new InputEvent('input',{bubbles:true}));area.form.requestSubmit();})()`);
+  // The change is said where it was made, and the one press is still the round's own.
+  await side.waitFor("document.querySelector('[data-coding-tasks] .mw-step-said[data-under]')?.innerText.trim() === '改好了。'", 30_000);
+  assert.deepEqual([await frame.evaluate(own), await side.evaluate("!!document.querySelector('[data-board-go-on]')")], [true, false]);
+  await frame.click("[data-coding-continue]", 1, "center", 30_000);
+  await t.waitFor(async () => assert.equal((await read()).body.runs.length, 2), { timeout: 30_000 });
 });
 
 test("a task that waits for the person leads to the question itself, and answering there lets it go on", { timeout: 240_000 }, async t => {

@@ -138,7 +138,7 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
   const runCaller = (current: AgentMemoryCaller | undefined, frame: RunFrame): AgentMemoryCaller | undefined => {
     const memory = frame.attempt.memory_context;
     if (!current || !memory || memory.consumer !== current.consumer || memory.current_scene !== current.current_scene) return undefined;
-    return { ...current, run_explicit: true, spaces: [...memory.spaces],
+    return { ...current, run_explicit: true, spaces: [...memory.spaces], ...(memory.for_plugin ? { for_plugin: memory.for_plugin } : {}),
       ...(memory.facts ? { facts: structuredClone(memory.facts) } : {}), ...(memory.character_id ? { character_id: memory.character_id } : {}) };
   };
   /** The SDK hands the context back frozen, its nested parts on its own prototypes: what matters is the same data. */

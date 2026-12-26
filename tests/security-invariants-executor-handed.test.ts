@@ -25,7 +25,7 @@ async function bench(t: TestContext) {
   const client = { discover: async () => world.views, discoverOne: async () => undefined, invoke: async ({ capability_id }: { capability_id: string }, input: Record<string, unknown>) => {
     const role = roleOfCapability(CODER, capability_id);
     called.push({ role, input });
-    if (role === "state") return { modes: EXECUTOR_MODES, default_mode: "execute", images: false, workspace_id: world.workspace_id };
+    if (role === "state") return { modes: EXECUTOR_MODES, default_mode: "execute", workspace_id: world.workspace_id };
     if (role === "session.open") { await world.gate; const session_id = `session-${called.filter(one => one.role === "session.open").length}`; return { session_id, runtime_session_id: session_id }; }
     if (role === "session.read" && world.deleted) throw new ActionError("coding.session_unknown", "Session not found", { kind: "not_found", text_key: "common.error.not-found" });
     if (role === "session.read") return { session_id: input.session_id, title: "", state: standingOf(world.runs), mode: null, runs: world.runs, runtime_session_id: null, recovery: world.recovery, for_caller: null };
@@ -86,6 +86,14 @@ test("C-09 S-unattended-work a round begun with nobody there stops when what the
   b.world.runs = [round("run-1", "completed")];
   assert.equal((await b.read(second.caller, "check:9002")).state, "succeeded");
   second.taken.abort();
+  assert.deepEqual([b.watched, stops().length], [[], 1]);
+
+  // Nor does one that ended on a write nobody knows the outcome of, which the person can take days to say.
+  const unsure = work("w2b");
+  await b.run({ request_id: "check:9002b" }, unsure.caller);
+  b.world.runs = [{ ...round("run-1", "reconcile-required"), ended_at: "2026-12-24T00:00:00.000Z" }];
+  assert.equal((await b.read(unsure.caller, "check:9002b")).state, "failed");
+  unsure.taken.abort();
   assert.deepEqual([b.watched, stops().length], [[], 1]);
 
   // One the person started is theirs, whoever asks how it goes.

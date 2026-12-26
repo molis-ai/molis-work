@@ -6,7 +6,7 @@ import { agentErrors } from "../errors.js";
 import { markDispatchRefusal } from "../inference.js";
 import { goesUnder, type ToldOpening } from "../rounds/openings.js";
 import { addMaterialBytes } from "./prologue-frozen.js";
-import { stageTextResource } from "./prologue-node-kit.js";
+import { readResourceText, stageTextResource } from "./prologue-node-kit.js";
 import type { SessionIndex } from "./prologue-session-index.js";
 
 /**
@@ -54,8 +54,8 @@ export async function withdrawTold(runtime: Runtime, index: Rounds, goneSources:
  * place that decides what a round tells (`stage`), what it takes back (`withdraw`), what stands (`needed`) and what holds no more (`end`).
  */
 export function roundOpenings(runtime: Runtime, index: Rounds) {
-  /** The newest text of each name that still stands. */
-  const newest = () => new Map(toldBefore(index).flatMap(one => one.name !== undefined && runtime.resources.inspect(one.ref) ? [[one.name, one] as const] : []));
+  /** The newest text of each name that still stands, to that round where one is named: what it was not given had ended by then. */
+  const newest = (run?: string) => new Map(toldBefore(run === undefined ? index : { ...index, attempts: index.attempts.slice(0, index.attempts.findIndex(one => one.run_id === run) + 1) }).flatMap(one => one.name !== undefined && runtime.resources.inspect(one.ref) ? [[one.name, one] as const] : []));
   const given: ToldOpening[] = [], endings: ToldOpening[] = [], mounted = new Set<string>(), unread: string[] = [];
   let last = newest(), bytes = 0;
   const takeBack = (texts: ToldOpening[]) => Promise.allSettled(texts.splice(0).map(one => runtime.resources.revoke(one.ref)));
@@ -77,17 +77,26 @@ export function roundOpenings(runtime: Runtime, index: Rounds) {
     }
     return mounts;
   };
+  /** Texts over the byte limits, or a runtime with no room left, refuse the round before it starts. */
+  const stage = async (texts: readonly OpeningText[]): Promise<MountedOpening[]> => {
+    for (const { name, unread: id } of texts) { if (name !== undefined) mounted.add(name); if (id !== undefined) unread.push(id); }
+    return put(texts, given);
+  };
   return {
+    stage,
     /** The ones stored for this round: recorded with it, and taken back when it does not start. */
     get told(): readonly ToldOpening[] { return [...given, ...endings]; },
     async withdraw(texts: readonly OpeningText[], goneSources: AgentStartExecution["goneSources"]): Promise<void> {
       await withdrawTold(runtime, index, goneSources, texts);
       last = newest();
     },
-    /** Texts over the byte limits, or a runtime with no room left, refuse the round before it starts. */
-    async stage(texts: readonly OpeningText[]): Promise<MountedOpening[]> {
-      for (const { name, unread: id } of texts) { if (name !== undefined) mounted.add(name); if (id !== undefined) unread.push(id); }
-      return put(texts, given);
+    /**
+     * The texts of such a source that those rounds went by, given as they were given them: a round that goes on with their work goes by them
+     * still, whatever the conversation was told in between. One taken back since is gone here too.
+     */
+    async again(rounds: readonly string[], of: (source: MaterialRef) => boolean): Promise<MountedOpening[]> {
+      const then = new Map(rounds.flatMap(run => [...newest(run)].flatMap(([name, { ref, quotes }]) => mounted.has(name) || !quotes?.some(of) ? [] : [[name, { ref, quotes }] as const])));
+      return stage(await Promise.all([...then].map(async ([name, { ref, quotes }]) => ({ name, text: await readResourceText(runtime, ref), quotes, label: "agent-material" }))));
     },
     /**
      * What was how things are and is not given this round, once everything else is staged: each name is told `none`, unless that is its last

@@ -250,7 +250,7 @@ test("P2-07: a gateway round injects SKILL_BINDINGS when its role or Character a
     [plainRef.skill_id, entryOf(plainRef, {})],
   ]);
 
-  const captured: Array<{ prompts: readonly string[]; materials: readonly string[] }> = [];
+  const captured: Array<{ prompts: readonly string[]; materials: readonly string[]; texts: readonly string[] }> = [];
   const capabilities = emptyCapabilityMatrix();
   capabilities.skills = "supported";
   const adapter: AgentRuntimeAdapter = {
@@ -280,6 +280,7 @@ test("P2-07: a gateway round injects SKILL_BINDINGS when its role or Character a
       captured.push({
         prompts: (request.role?.prompts ?? []).map(prompt => prompt.prompt_id),
         materials: (request.text_materials ?? []).map(material => material.material_id),
+        texts: (request.text_materials ?? []).map(material => material.text),
       });
       return {
         ref: { run_id: `run-${captured.length}`, session_id: request.session.session_id },
@@ -288,7 +289,7 @@ test("P2-07: a gateway round injects SKILL_BINDINGS when its role or Character a
           execution: "operate",
           model_id: "fixture",
           prompts: [],
-          skills: [],
+          skills: (request.role?.skills ?? []).map(({ body: _body, ...skill }) => skill),
           mcp_tools: [],
           host_tools: [...(request.role?.host_tools ?? [])],
           text_materials: [],
@@ -362,6 +363,13 @@ test("P2-07: a gateway round injects SKILL_BINDINGS when its role or Character a
   await host.start("gateway-probe", baseRequest("role-connector", { auto_skills: false }), authority);
   assert.equal(captured.at(-1)?.prompts.includes(SKILL_BINDINGS.prompt_id), false);
   assert.equal(captured.at(-1)?.materials.includes("role-skills"), false);
+
+  // 5) One chosen for this round alone brings its instruction with its own material: the system part is as in any other round.
+  const entry = catalogEntries.get(resourceRef.skill_id)!, chosen = { ...authority, skillCatalog: { named: [entry.ref], consumer: "assistant", list: async () => [entry],
+    readBodies: async () => [{ ref: entry.ref, ok: true as const, name: entry.name, body: "Follow the guide." }] } };
+  await host.start("gateway-probe", { ...baseRequest("role-plain"), skills: [entry.ref] }, chosen);
+  assert.equal(captured.at(-1)?.prompts.includes(SKILL_BINDINGS.prompt_id), false);
+  assert.ok(captured.at(-1)?.texts.some(text => text.startsWith(SKILL_BINDINGS.body) && text.includes("references/guide.md")));
 });
 
 test("P2-06: concurrent installations of the same plugin resolve PromptDeclaration.skills strictly from their own declared methods", { timeout: 60_000 }, async () => {

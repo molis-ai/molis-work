@@ -743,3 +743,101 @@ test("move refuses to erase a new answer, saved version or conversation added af
     }
   } finally { for (const store of reopened) store.close(); }
 });
+
+test("handlePlacementHttp scopes convert-stop by (home, projectId, requestId), rejects empty request_id, handles readBody race and duplicate keys", async t => {
+  const { EventEmitter } = await import("node:events");
+  const { PassThrough } = await import("node:stream");
+  const { handlePlacementHttp } = await import("../apps/local-host/dist/placement-actions.js");
+  const { releaseHomeTables } = await import("@molis-ai/molis-work-host-base");
+  const homeA = await mkdtemp(join(tmpdir(), "placement-stop-a-")), homeB = await mkdtemp(join(tmpdir(), "placement-stop-b-"));
+  t.after(async () => {
+    releaseHomeTables(homeA); releaseHomeTables(homeB);
+    await rm(homeA, { recursive: true, force: true }); await rm(homeB, { recursive: true, force: true });
+  });
+
+  const makeResponse = () => {
+    const out = { status: 0, body: "", headers: {} as Record<string, string | number | string[]> };
+    const response = Object.assign(new EventEmitter(), {
+      writableEnded: false,
+      writeHead(code: number, headers?: Record<string, string | number | string[]>) { out.status = code; if (headers) Object.assign(out.headers, headers); return response; },
+      end(chunk?: string | Buffer) { if (chunk !== undefined) out.body += String(chunk); response.writableEnded = true; },
+    });
+    return { out, response };
+  };
+  const makeRequest = (body?: string) => {
+    const stream = Object.assign(new PassThrough(), { method: "POST", headers: { "content-type": "application/json" } });
+    if (body !== undefined) stream.end(body);
+    return stream;
+  };
+  const urlFor = (route: string) => new URL(`http://127.0.0.1/api/placement/${route}`);
+
+  // 1. Empty / missing request_id is rejected for both convert-stop and convert.
+  const idleClient = () => ({ discover: async () => [], invoke: async () => { throw new Error("should not invoke"); } }) as never;
+  for (const [route, payload] of [["convert-stop", {}], ["convert-stop", { request_id: "" }], ["convert-stop", { request_id: "   " }], ["convert", { request_id: "" }]] as const) {
+    const res = makeResponse();
+    await handlePlacementHttp(makeRequest(JSON.stringify(payload)) as never, res.response as never, urlFor(route), idleClient, { homeDirectory: homeA, projectId: "p1" });
+    assert.equal(res.out.status, 400, `${route} ${JSON.stringify(payload)}`);
+  }
+
+  // 2. readBody race: convert-stop arrives before convert finishes streaming its body -> convert is cancelled before invoking placementActions.convert.
+  let invoked = 0;
+  const slowConvertReq = makeRequest();
+  const slowConvertRes = makeResponse();
+  const slowConvertDone = handlePlacementHttp(slowConvertReq as never, slowConvertRes.response as never, urlFor("convert"),
+    () => ({ discover: async () => [], invoke: async () => { invoked += 1; return {}; } }) as never, { homeDirectory: homeA, projectId: "p1" });
+  const earlyStopRes = makeResponse();
+  await handlePlacementHttp(makeRequest(JSON.stringify({ request_id: "race-1" })) as never, earlyStopRes.response as never, urlFor("convert-stop"), idleClient, { homeDirectory: homeA, projectId: "p1" });
+  assert.equal(earlyStopRes.out.status, 200);
+  slowConvertReq.end(JSON.stringify({ request_id: "race-1" }));
+  await slowConvertDone;
+  assert.equal(invoked, 0, "early convert-stop prevented conversion from starting");
+  assert.equal(slowConvertRes.out.status, 499);
+  assert.equal(JSON.parse(slowConvertRes.out.body).code, "actions.cancelled");
+
+  // 3. Isolation across projectId and homeDirectory, plus duplicate key aborting prior controller.
+  const signals: Array<{ id: string; signal: AbortSignal; release: () => void }> = [];
+  const startConvert = (homeDirectory: string, projectId: string, request_id: string, id: string) => {
+    const entered = Promise.withResolvers<void>(), gate = Promise.withResolvers<void>(), res = makeResponse();
+    const done = handlePlacementHttp(makeRequest(JSON.stringify({ request_id })) as never, res.response as never, urlFor("convert"),
+      () => ({ discover: async () => [], invoke: async (_action: unknown, _input: unknown, control?: { signal?: AbortSignal }) => {
+        signals.push({ id, signal: control!.signal!, release: () => gate.resolve() });
+        entered.resolve();
+        await gate.promise;
+        control?.signal?.throwIfAborted();
+        return { ok: id };
+      } }) as never, { homeDirectory, projectId });
+    return { entered: entered.promise, release: () => gate.resolve(), done, res };
+  };
+  const a1 = startConvert(homeA, "p1", "shared-id", "a1");
+  const a2 = startConvert(homeA, "p2", "shared-id", "a2");
+  const b1 = startConvert(homeB, "p1", "shared-id", "b1");
+  await Promise.all([a1.entered, a2.entered, b1.entered]);
+  const sig = (id: string) => signals.find(entry => entry.id === id)!.signal;
+
+  // Duplicate key in (homeA, p1) aborts a1 without disturbing a2 or b1.
+  const a1Dup = startConvert(homeA, "p1", "shared-id", "a1-dup");
+  await a1Dup.entered;
+  assert.equal(sig("a1").aborted, true, "duplicate key aborted prior controller");
+  assert.equal(sig("a2").aborted, false, "other project untouched");
+  assert.equal(sig("b1").aborted, false, "other home untouched");
+
+  // Stopping (homeA, p2) does not abort (homeA, p1) duplicate or (homeB, p1).
+  const stopP2 = makeResponse();
+  await handlePlacementHttp(makeRequest(JSON.stringify({ request_id: "shared-id" })) as never, stopP2.response as never, urlFor("convert-stop"), idleClient, { homeDirectory: homeA, projectId: "p2" });
+  assert.equal(stopP2.out.status, 200);
+  assert.equal(sig("a2").aborted, true);
+  assert.equal(sig("a1-dup").aborted, false);
+  assert.equal(sig("b1").aborted, false);
+
+  // Stopping (homeA, p1) still reaches a1-dup even after a1 finishes and cleans up.
+  a1.release();
+  await a1.done;
+  const stopP1 = makeResponse();
+  await handlePlacementHttp(makeRequest(JSON.stringify({ request_id: "shared-id" })) as never, stopP1.response as never, urlFor("convert-stop"), idleClient, { homeDirectory: homeA, projectId: "p1" });
+  assert.equal(sig("a1-dup").aborted, true, "new controller stayed registered after prior finished");
+  assert.equal(sig("b1").aborted, false, "other home still untouched");
+
+  a2.release(); a1Dup.release(); b1.release();
+  await Promise.all([a2.done, a1Dup.done, b1.done]);
+  assert.equal(b1.res.out.status, 200);
+});

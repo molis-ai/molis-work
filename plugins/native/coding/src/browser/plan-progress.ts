@@ -9,7 +9,7 @@ import {
   stepPointsBadge,
 } from "../page/recovery-parts.js";
 import type { AgentBoardChange, AgentBoardChangeResult, AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { boardHand, keepHand, renderBoardFoot, renderStepChange, t as uiText, type BoardHand } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { boardHand, keepHand, renderBoardFoot, renderBoardSaid, renderStepChange, saidUnder, t as uiText, type BoardHand, type BoardNow } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { composing, svgIcon as svg } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { isValidFibonacciStoryPoints } from "../active-steps.js";
 import { stepActorText, el, type PlanEntry, type StepNode, type PagePorts, type Translate } from "./dom.js";
@@ -24,8 +24,8 @@ export interface ProgressRun {
 export interface ProgressPorts extends Pick<PagePorts, "lifetime" | "translate" | "current" | "status" | "refresh"> {
   /** The conversation's board as it is followed, none while it takes no changes: the card's steps are cells on it, and the person's hand is the board's own. */
   readonly tasks: () => readonly AgentBoardTask[] | undefined;
-  /** Whether a round runs in the conversation. */
-  readonly running: () => boolean;
+  /** How the conversation stands, where the card is on show. */
+  readonly now: () => BoardNow;
   readonly change: (change: AgentBoardChange) => Promise<AgentBoardChangeResult>;
   readonly goOn: () => unknown;
   /** Draws the card again where it is on show. */
@@ -283,6 +283,7 @@ function stepRow(d: Drawing, node: StepNode, index: number) {
     line.append(stepTools(d, row, node, step.title));
     const task = taskOf(d, node);
     if (task?.changeable && d.hand.at === task.id) row.insertAdjacentHTML("beforeend", renderStepChange(task, d.ports.tasks()!, 0, d.hand.words));
+    if (task && saidUnder(d.hand, d.ports.tasks()!) === task.id) row.insertAdjacentHTML("beforeend", renderBoardSaid(d.hand, d.ports.tasks()!, 0));
   }
   return row;
 }
@@ -376,8 +377,8 @@ export function planProgress(ports: ProgressPorts): PlanProgress {
       // Never rebuild under the person's hands: what they are writing keeps the card as it is until they finish, unless its step can no longer
       // be changed. A field they have written nothing in does not.
       const hand = hands.get(card)!;
-      keepHand(card, hand, ports.tasks(), ports.running());
-      const signature = JSON.stringify([board.version, board.terminal, board.progress_summary, board.nodes.map(node => [node.id, node.state, node.skipped, node.unknown_outcome, node.scope_removed, node.story_points, node.progress]), live, latest, run.phase, entry.verdicts, ports.tasks()?.map(task => [task.id, task.changeable]), hand.at, hand.paused, hand.said?.text]);
+      keepHand(card, hand, ports.tasks(), ports.now());
+      const signature = JSON.stringify([board.version, board.terminal, board.progress_summary, board.nodes.map(node => [node.id, node.state, node.skipped, node.unknown_outcome, node.scope_removed, node.story_points, node.progress]), live, latest, run.phase, entry.verdicts, ports.tasks()?.map(task => [task.id, task.changeable]), hand.at, hand.on, hand.over, hand.now?.goesOn, hand.said?.text]);
       const writing = card.dataset.signature && card.dataset.hand === (hand.at ?? "") && fields(card).some(field => field === document.activeElement && (card.dataset.composing === "true" || field.value !== field.defaultValue));
       if (writing || card.dataset.signature && card.dataset.picking === "true" || card.dataset.editing === "true" || card.dataset.busy === "true" || card.dataset.signature === signature) return card;
       card.setAttribute("aria-label", uiText.text("coding.plan.progress"));

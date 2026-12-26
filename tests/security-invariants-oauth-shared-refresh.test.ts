@@ -602,6 +602,18 @@ test("RAC-2483 a refresh whose answer is dropped takes no new caller, and one wh
   }
 });
 
+test("S-95 whoever joins a refresh while its only caller stops at the last check before it is sent goes on with it", async () => {
+  const stopped = new AbortController(), asked = Promise.withResolvers<void>(), checked = Promise.withResolvers<void>();
+  const refresh = startSharedRefresh({ signal: stopped.signal, current() {}, beforeEffect: async () => { asked.resolve(); await checked.promise; } },
+    async run => { await run.control.beforeEffect(); return "sent"; });
+  const first = assert.rejects(refresh.first, { name: "AbortError" });
+  await asked.promise;
+  const other = refresh.join({ signal: new AbortController().signal, current() {}, beforeEffect: async () => {} });
+  stopped.abort(); checked.resolve();
+  assert.equal(await other, "sent");
+  await first;
+});
+
 test("F-hc-06 RAC-1085 two concurrent 401 forced refreshes arriving during beforeEffect still share a single token request", { timeout: 30_000 }, async t => {
   const { home, stored } = await connected(t, false), net = network(t, "Bearer old-access"), port = createPluginConnectionsPort(home);
   const [one, two] = [call(), call()];

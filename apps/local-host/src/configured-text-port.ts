@@ -32,6 +32,7 @@ export async function sessionReviewModel(homeDirectory: string, injected?: (home
   try {
     const selected = catalog && selectConfiguredTextModel(homeDirectory, catalog.store);
     if (!selected) return {};
+    // Named, so that it stays with the model the person was shown before they agreed to send: the backup would be another recipient.
     const complete = hostTextGeneration({ homeDirectory, selection: { provider_id: selected.provider.provider_id, model_id: selected.model.model_id } });
     const managed = selected.provider.auth_mode === "molis_account";
     return { runtimeLabel: managed

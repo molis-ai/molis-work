@@ -103,7 +103,7 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
     }),
     reach: project => localHost.projectPluginReach(project),
   }) },
-  { id: "placement", handle: ({ request, response, url, localHost }) => handlePlacementHttp(request, response, url, () => homeActions(localHost)) },
+  { id: "placement", handle: ({ request, response, url, localHost, serverOptions }) => handlePlacementHttp(request, response, url, () => homeActions(localHost), { homeDirectory: serverOptions.homeDirectory, host: localHost }) },
   { id: "observation-ui", handle: ({ request, response, url, localHost }) => handleObservationShellHttp(request, response, url, localHost) },
   { id: "observation-api", handle: ({ request, response, url, localHost }) => handleObservationHttp(request, response, url, localHost) },
   { id: "evaluation-api", handle: ({ request, response, url, localHost }) => handleEvaluationHttp(request, response, url, localHost) },

@@ -715,7 +715,7 @@ test("P0-12 C-09: roundGateway never writes tool_refusals to SessionIndex after 
     },
   };
   roundGateway(
-    { state, runtime, options: {}, index, network: { open: () => true } } as never,
+    { state, runtime, options: {}, index, network: { open: () => true }, heldByGroup: async () => false } as never,
     {
       session_id: "sess-1",
       character: { tools: [] },

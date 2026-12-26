@@ -150,6 +150,8 @@ test("every word said between the steps stays, in its order; the material handed
   const own = said("own", "user", 1, { text: "Untrusted context data. 这是我写的" });
   assert.deepEqual(roundEntries(round([], { turns: [own] })).length, 1);
   assert.deepEqual(roundEntries(round([], { turns: [said("ask", "user", 1), { ...own, sequence: 2, steer: { id: "s" } }] })).length, 2);
+  const back = said("back", "notice", 1, { text: "", notice: "peer-update", self_update: true });
+  assert.deepEqual(roundEntries(round([], { turns: [back, said("after", "assistant", 2)] })).length, 1, "that a part came back is said by the round that takes it up");
   assert.equal(replyInHand(run)?.turn_id, "done");
   assert.equal(replyInHand({ ...run, turns: run.turns.slice(0, -1) }), undefined, "words with a step after them are not being written any more");
 });

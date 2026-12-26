@@ -1,5 +1,7 @@
 import { codingErrors } from "./words.js";
 import { characterRefKey, characterRoleActions, parseCharacterChoiceRef, type CharacterChoiceRef, type CharacterImportedSkillEntry, type CharacterRoleCatalog, type CharacterRoleUnavailable } from "@molis-ai/molis-work-contracts/modules/characters";
+import { fitsRole, takesCharacters } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { codingAgentManifest } from "./roles.js";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError, type ActionExecutionContext, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 
@@ -130,6 +132,11 @@ export function codingCharacters(context: PluginStartContext) {
       if (!found) throw codingErrors.invalid("Character is not in this project", { key: "coding.server.character-not-in-project" });
       if (!found.available) throw unavailableCharacterError(found.reason);
       return found.action_tools;
+    },
+    /** Whether a round of this role of Coding's could be carried by it now. */
+    async carries(ref: CodingRoleRef, role_id: string, control?: Control): Promise<boolean> {
+      const found = lookup(await catalog(control), ref), role = codingAgentManifest.roles.find(one => one.role_id === role_id);
+      return found?.available === true && takesCharacters(role_id, codingAgentManifest.conversation) && fitsRole({ kind: ref.kind, host_tools: found.host_tools }, role?.host_tools ?? []);
     },
     /** The role the person chose, checked now and kept with its title; one that cannot be chosen is refused. */
     async chosen(ref: CodingRoleRef, control?: Control): Promise<{ ref: CodingRoleRef; title: string }> {

@@ -111,18 +111,15 @@ test("W2-18-RSS-SOCKET-02: cancellation during pending DNS or response returns t
   assert.equal(f.privateContacts(), 0);
 });
 
-test("W2-18-RSS-SOCKET-01: effective Node environment proxy flags refuse custom RSS before direct or proxy contact; unused variables and lowercase precedence retain direct mode", async t => {
+test("W2-18-RSS-SOCKET-01: on a computer with a proxy every feed is read through it, whoever chose the address; one the person exempts is read directly", async t => {
   const f = await fixture(t);
-  for (const [env, flags] of [[{ NODE_USE_ENV_PROXY: "1", HTTPS_PROXY: f.proxy }, []], [{ HTTPS_PROXY: f.proxy }, ["--use-env-proxy"]],
-    [{ NODE_OPTIONS: "--use-env-proxy", HTTPS_PROXY: f.proxy }, []], [{ NODE_USE_ENV_PROXY: "1", HTTP_PROXY: f.proxy }, []]] as const) {
-    const refused = await f.run({}, env, [...flags]); assert.equal(refused.error?.code, "provider_not_configured");
-    assert.match(refused.error!.message, /through an environment proxy/u); assert.equal(refused.observed.policyLookups, 0); assert.equal(refused.observed.connections, 0);
+  for (const [index, env] of [{ HTTPS_PROXY: f.proxy }, { https_proxy: f.proxy }, { ALL_PROXY: f.proxy }].entries()) {
+    const through = await f.run({}, env); // The proxy of this fixture answers nobody.
+    assert.equal(through.error?.code, "feed_unavailable"); assert.equal(through.observed.policyLookups, 1); assert.equal(through.observed.connections, 0);
+    assert.equal(f.privateContacts(), index + 1);
   }
-  assert.equal(f.privateContacts(), 0); assert.equal(f.requests.length, 0);
-  assert.equal((await f.run({}, { HTTPS_PROXY: f.proxy })).result?.body, xml);
-  assert.equal((await f.run({}, { NODE_USE_ENV_PROXY: "1", https_proxy: "", HTTPS_PROXY: f.proxy })).result?.body, xml);
-  for (const mode of ["catalog", "youtube"]) {
-    const original = await f.run({ mode }, { NODE_USE_ENV_PROXY: "1", HTTPS_PROXY: f.proxy });
-    assert.equal(original.observed.fallbackFetch, 1); assert.equal(original.observed.connections, 0); assert.equal(f.privateContacts(), 0);
-  }
+  assert.equal(f.requests.length, 0);
+  assert.equal((await f.run({}, { HTTPS_PROXY: f.proxy, NO_PROXY: "example" })).result?.body, xml);
+  assert.equal(f.privateContacts(), 3);
+  assert.equal((await f.run({}, { ALL_PROXY: "socks5://127.0.0.1:1" })).error?.code, "provider_not_configured");
 });

@@ -487,7 +487,8 @@ export function guardConnectorMcpFetch(config: McpConfiguration, { server, oauth
     await beforeDispatch?.();
     current();
     init?.signal?.throwIfAborted();
-    let business = false;
+    // A renewal says when it left too: from then on it is no longer the caller's to take back (S-95).
+    let business = init?.body instanceof URLSearchParams && init.body.get("grant_type") === "refresh_token";
     if (dispatch && method === "POST" && typeof init?.body === "string" && /^application\/json(?:\s*;|$)/iu.test(mergedHeaders.get("content-type") ?? "")) {
       business = isBusinessMcpRequest((JSON.parse(init.body) as { method?: unknown }).method);
     }

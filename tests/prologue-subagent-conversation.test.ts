@@ -634,7 +634,8 @@ test("a child goes back to running as soon as nothing of it waits for the person
       if (childCalls === 2) { await thinking.promise; return reply(save("second")); }
       return reply(undefined, "The notes were saved.");
     }
-    if (++parentCalls > 1) return reply(undefined, "The child is handling the notes.");
+    if (++parentCalls > 2) return reply(undefined, "The child is handling the notes.");
+    if (parentCalls === 1) return reply({ name: "board-open", input: { id: "notes", title: "Save the notes", onFailure: "block-for-human" } });
     const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0]; assert.ok(character);
     return reply({ name: "dispatch-subagent", input: { instruction: "TWO_NOTES: save them.", tools: [], character, idempotencyKey: "two-notes", background: true } });
   });
@@ -717,7 +718,8 @@ for (const scenario of ["live", "shared", "worktree"] as const) test(`child orig
   const ask = Promise.withResolvers<void>();
   const f = await fixture(async body => {
     if (userTexts(body).includes("Dispatch the question child.")) {
-      if (++parentCalls > 1) return reply(undefined, "Parent finished.");
+      if (++parentCalls === 1) return reply({ name: "board-open", input: { id: "duration", title: "Ask for the duration", onFailure: "block-for-human" } });
+      if (parentCalls > 2) return reply(undefined, "Parent finished.");
       const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0]; assert.ok(character);
       return reply({ name: "dispatch-subagent", input: { instruction: "SAI_QUESTION_CHILD: ask the original duration question.", tools: [], character, idempotencyKey: "question-child", background: true, ...(separate ? { workspace: "original-tree" } : {}) } });
     }
@@ -898,9 +900,10 @@ test("stopping or failing to read one SDK child leaves its sibling able to recei
       }
       assert.ok(userTexts(body).some(text=>text.includes(supplement)));return reply(undefined,"B finished with its own supplement");
     }
-    if(++parentCalls<=2){
+    if(++parentCalls===1)return reply({name:"board-open",input:{id:"both",title:"Read both",onFailure:"block-for-human"}});
+    if(parentCalls<=3){
       const character=JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0];assert.ok(character);
-      const child=parentCalls===1?"A":"B";
+      const child=parentCalls===2?"A":"B";
       return reply({name:"dispatch-subagent",input:{instruction:`SAI_SIBLING_${child}: independently read.`,tools:[],character,idempotencyKey:`sibling-${child}`,background:true}});
     }
     return reply(undefined,"Parent finished its original turn.");
@@ -924,7 +927,7 @@ test("stopping or failing to read one SDK child leaves its sibling able to recei
     assert.equal(final.find(one=>one.subagent_id===a.subagent_id)?.state,"cancelled");
     const original=await port.conversation!(parent.ref,b.subagent_id);
     assert.equal(original.messages.filter(one=>one.text===supplement).length,1);
-    assert.equal(bCalls,2);assert.equal(aCalls,1);assert.equal(parentCalls,3);
+    assert.equal(bCalls,2);assert.equal(aCalls,1);assert.equal(parentCalls,4);
     await f.until(async () => (await f.adapter.read(parent.ref)).phase === "completed");
 
     const probe = createNodeHost({ storageRoot: join(f.root, "fault-probe") });

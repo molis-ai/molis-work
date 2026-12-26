@@ -415,7 +415,7 @@ test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, 
     blockers: [],
     change_reason: "",
   });
-  const { host, home, project, workspaceId, call, ended } = await codingProductHost(t, () =>
+  const { host, home, project, workspaceId, call, onPage, ended } = await codingProductHost(t, () =>
     mode === "plan" ? submitPlan() : cogniaModelResponse("已准备就绪，等待下一步确认。", 12));
 
   const created = await call<{ session: { session_id: string } }>(project.project_id, `${CODING_PREFIX}/sessions`, {});
@@ -449,7 +449,7 @@ test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, 
 
   // The person changes a step of the conversation; what the plan says then is read back from its round.
   const change = async (change: AgentBoardChange) => {
-    const answer = await call<object>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/steps`, { change });
+    const answer = await onPage<object>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/steps`, { change });
     return { status: answer.status, body: { ...answer.body, board: (await ensureSystemAgentService(host, home).agentHost.adapter("prologue").read(execEnded.ref)).step_board! } };
   };
   const badEst = await change({ kind: "estimate", node: "plan-1.step-3", story_points: 4, reason: "非法非斐波那契数" });

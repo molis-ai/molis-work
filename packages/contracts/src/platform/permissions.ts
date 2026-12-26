@@ -279,8 +279,8 @@ export interface UnifiedPermissionService {
    */
   /** Records a grant. A Host owner can guard the write synchronously against the current lasting grant (deny takes precedence). */
   recordGrant(caller: PermissionCaller, input: PermissionGrantInput, assertBeforeStore?: (current: PermissionGrantRecord | undefined) => void): Promise<{ readonly grantId: string; readonly lifespan: GrantLifespan }>;
-  /** Records the grant the person's own action is. */
-  recordActionGrant(caller: PermissionCaller, input: PermissionActionGrantInput): Promise<{ readonly grantId: string }>;
+  /** Records the grant the person's own action is. A Host owner can guard the write synchronously against the current lasting grant (deny takes precedence). */
+  recordActionGrant(caller: PermissionCaller, input: PermissionActionGrantInput, assertBeforeStore?: (current: PermissionGrantRecord | undefined) => void): Promise<{ readonly grantId: string }>;
   /** Copies a predecessor plugin's lasting grants to its successor, only when the person chooses to (`supersedes`), intersected with `options.capabilities` when given (C-11). */
   copyGrantsFrom?(caller: PermissionCaller, fromPluginUuid: PluginUuid, toPluginUuid: PluginUuid, options?: { readonly capabilities?: readonly string[] }): Promise<number>;
   setDirectoryAccess(caller: PermissionCaller, partitionId: string, dirId: string, mode: "read-only" | "read-write"): Promise<void>;

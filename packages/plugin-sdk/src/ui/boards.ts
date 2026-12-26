@@ -3,7 +3,7 @@ import { icon, renderButton, renderStateRing, type StateRingState } from "./stat
 import type { UiBoardFollower } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AgentBoardHolder, AgentBoardTask, AgentBoardTaskState, AgentConversationBoardView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { renderMenuItem } from "./feedback.js";
-import { renderStepChange, type BoardHand } from "./board-hand.js";
+import { renderBoardSaid, renderStepChange, saidUnder, type BoardHand } from "./board-hand.js";
 
 /**
  * Where a task stands, as facts the host can observe. `queued` has no mark: what has not started is only quiet words.
@@ -178,7 +178,7 @@ export const stepsAddedOn = (run_id: string | undefined, read_by: string | undef
 /**
  * The board's lines, in the board's order with each task under its parent. A part that nobody but this conversation holds is a
  * stage: while something in it is under way it says how many of its tasks are done out of those still to be done (a skipped
- * one is neither), and only there. A task under way says how long it has run; one that waits, failed, is held, is being
+ * one is neither), and only there; one left standing with nothing open in it says so. A task under way says how long it has run; one that waits, failed, is held, is being
  * checked or was skipped says so in one word; any other says nothing. A task with no attempt has nothing to open, except one
  * that waits for the person, which leads to the question itself, and a session of another tool, which leads to that session. One the
  * person may change (`hand`) opens its changes in place, and one of those that was begun and stopped its record as well. `current` is the task whose record is open.
@@ -200,8 +200,9 @@ export function conversationTaskLines(view: AgentConversationBoardView, options:
     below.set(parent, [...below.get(parent) ?? [], task]);
   }
   const descendants = (id: string): AgentBoardTask[] => (below.get(id) ?? []).flatMap(child => [child, ...descendants(child.id)]);
+  const under = options.hand && saidUnder(options.hand, view.tasks);
   const lineOf = (task: AgentBoardTask): TaskLine => {
-    const children = (below.get(task.id) ?? []).map(lineOf), changes = Boolean(options.hand && task.changeable), open = changes && options.hand!.at === task.id;
+    const children = (below.get(task.id) ?? []).map(lineOf), changes = Boolean(options.hand && task.changeable), open = changes && options.hand!.at === task.id, said = under === task.id;
     // A heading whose steps were all taken off is a step like any other: its own changes open, and it folds nothing.
     const stage = children.length > 0 && !changes && (!task.holder || (task.holder.kind === "session" && task.holder.relation === "self"));
     const worker = task.holder ? options.worker(task.holder) : undefined;
@@ -209,17 +210,18 @@ export function conversationTaskLines(view: AgentConversationBoardView, options:
     if (stage) {
       const { counts, total } = conversationTaskProgress(descendants(task.id));
       if (total && children.some(taskIsLive)) note = `${counts.done}/${total}`;
+      else if (task.state === "held") note = options.words.states.held;
     } else if (task.state === "running" && task.started_at_ms !== undefined) note = options.words.elapsed(Math.max(0, options.now - task.started_at_ms));
     else if (SPOKEN.has(task.state)) note = options.words.states[task.state];
     const source = options.source?.(task), current = task.id === options.current;
-    const under = (depth: number) => (source ? `<button type="button" class="mw-task-source" data-task="${escapeHtml(task.id)}/source" data-task-source="${escapeHtml(task.id)}"${depth ? ` style="--depth:${depth}"` : ""} title="${escapeHtml(source)}"><span>${escapeHtml(source)}</span></button>` : "")
-      + (open ? renderStepChange(task, view.tasks, depth, options.hand!.words) : "");
+    const beneath = (depth: number) => (source && (open || current) ? `<button type="button" class="mw-task-source" data-task="${escapeHtml(task.id)}/source" data-task-source="${escapeHtml(task.id)}"${depth ? ` style="--depth:${depth}"` : ""} title="${escapeHtml(source)}"><span>${escapeHtml(source)}</span></button>` : "")
+      + (open ? renderStepChange(task, view.tasks, depth, options.hand!.words) : "") + (said ? renderBoardSaid(options.hand!, view.tasks, depth) : "");
     const attrs = { ...(changes ? { "data-step-change": task.attempt || task.returned_by ? "also" : "", "aria-expanded": String(open) } : {}), ...(source ? { title: `${task.title}\n${source}` } : {}) };
     return {
       id: task.id, name: task.title, state: task.state, stateLabel: options.words.states[task.state],
       ...(worker ? { worker } : {}), ...(note ? { note } : {}), ...(stage ? { phase: true } : {}),
       ...(current ? { current: true } : {}),
-      ...(Object.keys(attrs).length ? { attrs } : {}), ...(open || current && source ? { below: under } : {}),
+      ...(Object.keys(attrs).length ? { attrs } : {}), ...(open || said || current && source ? { below: beneath } : {}),
       opens: changes || !stage && (task.attempt !== undefined || task.returned_by !== undefined || task.state === "waiting" || task.holder?.kind === "external" || task.holder?.kind === "job" && task.holder.open !== undefined),
       ...(children.length ? { children } : {}),
     };

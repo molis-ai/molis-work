@@ -2,6 +2,7 @@ import type { IncomingMessage } from 'node:http';
 import { WebSocket } from 'ws';
 import { TEAM_ID_HEADER } from '@molis-ai/molis-work-contracts/platform/storage';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
+import { holdProxyTunnel, systemProxyAgent } from '@molis-ai/molis-work-host-base/pinned-http';
 import type { PersonalAccountLease } from './personal-auth.js';
 
 export interface TeamRealtimeAccess {
@@ -73,14 +74,16 @@ export async function teamRealtimeSocket(access: TeamRealtimeAccess, channel: Ch
   let rejected: string | undefined;
   for (;;) {
     const token = await accessToken(lease, signal, rejected);
+    const agent = systemProxyAgent(url), tunnel = holdProxyTunnel({ agent });
     const socket = new WebSocket(url, {
       headers: { Authorization: 'Bearer ' + token, [TEAM_ID_HEADER]: teamId },
-      followRedirects: false, handshakeTimeout: 15_000,
+      followRedirects: false, handshakeTimeout: 15_000, agent,
     });
-    const cancel = () => socket.terminate();
+    const cancel = () => { socket.terminate(); tunnel.close(new Error('Team channel closed')); };
     signal.addEventListener('abort', cancel, { once: true });
     socket.once('close', () => signal.removeEventListener('abort', cancel));
-    socket.on('error', () => {}); // Errors after the handshake close the stream as well.
+    socket.on('error', error => tunnel.close(error)); // Errors after the handshake close the stream as well.
+    socket.once('upgrade', () => tunnel.handOver());
     let refusal: Promise<string> | undefined;
     const status = await new Promise<number>(resolve => {
       socket.once('open', () => { socket.pause(); resolve(101); });

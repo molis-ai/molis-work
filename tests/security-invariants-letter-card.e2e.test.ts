@@ -145,3 +145,87 @@ test("S-plugin-letter-card every address the letter goes to is counted on Send, 
   assert.deepEqual(await page.evaluate("heard"), [true, false], "the page hears it was on its way, and that nobody can say it is any more");
   assert.match(await note(), /已发送/u);
 });
+
+test("S-plugin-letter-card slow mailbox read, undrawn update frame, and untrusted pointerdown never let Send go out early", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["todo"], requireChrome: true });
+  assert.ok(browser, "Chrome is required for the letter card's security test");
+  const { homeDirectory, projectId, origin, command, sessionId } = browser, { authorize, sent } = await mailbox(t, homeDirectory, origin);
+  await authorize();
+  await browser.setViewport(1440, 960);
+  browser.observePageClient(TODO, "window.pageHost=host;");
+  const page = await pluginFrameBrowser(t, browser, TODO);
+  await browser.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${TODO}` }, sessionId));
+  await page.waitFor("window.pageHost && document.querySelector('[data-todo-loading]').hidden", 30_000);
+  const { note } = sender(browser);
+  const onSend = () => browser.evaluate<{ x: number; y: number }>(`(() => { const box = document.querySelector('${SEND}').getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
+  const mouse = async (type: "mousePressed" | "mouseReleased", when?: number) => {
+    await command("Input.dispatchMouseEvent", { type, ...await onSend(), button: "left", clickCount: 1, ...(when ? { timestamp: when / 1000 } : {}) }, sessionId);
+  };
+
+  // Slow mailbox read: the card has already finished its initial steady period before Send enables, so read() must re-arm steady time via area.unread().
+  await browser.evaluate(`(() => { const ask = window.fetch; window.fetch = async (...given) => {
+    if (!String(given[0]?.url ?? given[0]).includes("plugin-page-letter")) return ask(...given);
+    window.fetch = ask;
+    await new Promise(resolve => { window.__releaseLetterRead = resolve; });
+    delete window.__releaseLetterRead;
+    return ask(...given);
+  }; })()`);
+  await page.evaluate(`(() => {
+    const place = document.createElement("div"); place.style.cssText = "position:fixed;left:24px;top:24px;width:560px;z-index:9"; document.body.append(place);
+    window.card = pageHost.letter(place, { to: "a@b.example", subject: "s", text: "初稿" });
+  })()`);
+  await browser.waitFor(`document.querySelector('${CARD}') && !document.querySelector('${CARD}').hasAttribute("data-unready") && typeof window.__releaseLetterRead === "function"`, 30_000);
+  const early = await browser.evaluate<{ x: number; y: number; at: number; waits: boolean }>(`new Promise(resolve => { const look = () => { const send = document.querySelector('${SEND}:not([disabled])'); if (!send) return requestAnimationFrame(look);
+    const waits = document.querySelector('${CARD}').hasAttribute("data-unready");
+    requestAnimationFrame(() => requestAnimationFrame(() => { const box = document.querySelector('${SEND}').getBoundingClientRect(); resolve({ x: box.x + box.width / 2, y: box.y + box.height / 2, at: performance.timeOrigin + performance.now(), waits }); })); };
+    look(); window.__releaseLetterRead(); })`);
+  await command("Input.dispatchMouseEvent", { type: "mousePressed", x: early.x, y: early.y, button: "left", clickCount: 1, timestamp: early.at / 1000 }, sessionId);
+  await command("Input.dispatchMouseEvent", { type: "mouseReleased", x: early.x, y: early.y, button: "left", clickCount: 1 }, sessionId);
+  await until(note, text => text === "刚移动过，请再点一次", "slow read re-arms steady time");
+  assert.equal(early.waits, true, "letter card marks data-unready in the same frame Send enables");
+  assert.equal(sent.length, 0);
+
+  // Slow rAF on letter-update: Send stays refused while the new text is undrawn, and steady time restarts once the frame paints it.
+  await browser.waitFor(`document.querySelector('${CARD}') && !document.querySelector('${CARD}').hasAttribute("data-unready")`, 30_000);
+  await browser.evaluate(`(() => {
+    document.querySelector('${CARD} [data-letter-note]').textContent = "";
+    const realRaf = window.requestAnimationFrame.bind(window);
+    window.__heldRafs = [];
+    window.__restoreRaf = () => { window.requestAnimationFrame = realRaf; };
+    window.requestAnimationFrame = cb => { window.__heldRafs.push(cb); return window.__heldRafs.length; };
+  })()`);
+  await page.evaluate(`card.update({ subject: "s", text: "延迟绘制的新内容" })`);
+  await browser.waitFor(`document.querySelector('${CARD} [data-letter="text"]').value === "延迟绘制的新内容" && window.__heldRafs.length > 0`, 10_000);
+  const mutatedAt = await browser.evaluate<number>("performance.timeOrigin + performance.now()");
+  await mouse("mousePressed", mutatedAt + STEADY_MS + 200);
+  await mouse("mouseReleased", mutatedAt + STEADY_MS + 200);
+  assert.equal(await note(), "信刚刚变过，再看一眼再点。", "press refused while updated text has not painted");
+  assert.equal(sent.length, 0);
+
+  await browser.evaluate(`document.querySelector('${CARD} [data-letter-note]').textContent = ""`);
+  await new Promise(resolve => setTimeout(resolve, 250));
+  const flushedAt = await browser.evaluate<number>(`(() => {
+    window.__restoreRaf();
+    const pending = window.__heldRafs.splice(0);
+    const now = performance.now();
+    for (const cb of pending) cb(now);
+    return performance.timeOrigin + performance.now();
+  })()`);
+  await mouse("mousePressed", mutatedAt + STEADY_MS + 100);
+  await mouse("mouseReleased", mutatedAt + STEADY_MS + 100);
+  assert.equal(await note(), "信刚刚变过，再看一眼再点。", "steady window starts from the painted frame, not the earlier mutation");
+  assert.equal(sent.length, 0);
+
+  // Untrusted pointerdown cannot overwrite pressedAt after a real press began before a letter-update.
+  await browser.waitFor(`performance.timeOrigin + performance.now() > ${flushedAt + STEADY_MS + 100}`, 10_000);
+  await browser.evaluate(`document.querySelector('${CARD} [data-letter-note]').textContent = ""`);
+  await mouse("mousePressed");
+  await page.evaluate(`card.update({ subject: "s", text: "按下后才改的新内容" })`);
+  await browser.waitFor(`document.querySelector('${CARD} [data-letter="text"]').value === "按下后才改的新内容"`, 10_000);
+  const updatedAt = await browser.evaluate<number>("performance.timeOrigin + performance.now()");
+  await browser.waitFor(`performance.timeOrigin + performance.now() > ${updatedAt + STEADY_MS + 150}`, 10_000);
+  await browser.evaluate(`document.querySelector('${SEND}').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))`);
+  await mouse("mouseReleased");
+  assert.equal(await note(), "信刚刚变过，再看一眼再点。", "untrusted pointerdown cannot forge pressedAt");
+  assert.equal(sent.length, 0);
+});

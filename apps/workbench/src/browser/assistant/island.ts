@@ -312,7 +312,10 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
     // What the person is writing, and what waits with it, stays in the box.
     readAgain: (material, title) => { if (editorState.sending || composer.checkingReceipt()) host.showToast?.(readText("workbench.assistant-send.pending-request")); else void composer.say(globalThis.t.text("workbench.assistant-source.read-this-message", { title }), { written_by: "page", materials: [{ ...material, explicit: true }] }); },
     redoWithSkills: (...args) => sender.redoWithSkills(...args), when, getWork, host, receipts, thread, kit, session });
-  const acts = createTurnActs({ thread, panel, session, api, host, readText, store, kit, showObject: conversation.showObject, adoptView, reload, render: () => renderer.render(), release: () => conversation.scrollOwner()?.release() });
+  const acts = createTurnActs({ thread, panel, session, api, host, readText, store, kit, showObject: conversation.showObject,
+    // The panel stands over the page: it goes, so that what is to be answered there is seen.
+    openThere: (open, title, project) => { setPanel(false); if (host.openItem && session.project?.id === project) host.openItem(open.surface, open.id, title); else conversation.openOnItsPage(open, title, project); },
+    adoptView, reload, render: () => renderer.render(), release: () => conversation.scrollOwner()?.release() });
   const library = createConversationMaterials({ island, thread, session, readText, when, kit, acts, conversation, beside: () => panel.dataset.side === "open", loadMore: () => renderer.moreObjects() });
   const reading = readingPlaces(thread, panel, session, scoped, conversation.scrollOwner, lifetime.signal, () => renderer.earlierPage());
   const page: AssistantTaskPage = { root: el("section", "assistant-task-record"), input: el("div", "assistant-task-input"), back: () => records.back(), close: () => records.close(), activityLine: kit.activityLine,
@@ -352,18 +355,33 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const workItem = createWorkItem({ display, readText, compose, choices, targeting, store, scoped, showWork, session, editorState, heading, input });
   /** What is in the box goes along to another space: a new conversation's words do; a conversation's own draft, a discussion's, and a message whose fate is not known yet stay where they are. */
   const carries = () => !display.discussionMode && !session.curId && !drafts.draftFor(null).sending;
+  const toastUnread = () => {
+    const text = readText("workbench.assistant-send.draft-unread");
+    if (host.showToast) host.showToast(text, true);
+    else window.molisToast?.(text, { tone: "error" });
+  };
   /** Turns the input to another space (the project list); words that go along come after what was already written there. */
   const carryTo = async (id: string) => {
     if (!carries()) { host.moveTo?.(id); input.focus({ preventScroll: true }); return; }
     const words = await composer.unsent();
-    if (words === null) { host.showToast?.(readText("workbench.assistant-send.draft-unread"), true); return; }
+    if (words === null) { toastUnread(); return; }
     if (!words.trim()) { host.moveTo?.(id); input.focus({ preventScroll: true }); return; }
+    const origin = host.spaces?.().find(one => one.current)?.id;
     starters.setWords("");
     host.moveTo?.(id);
     await switchTo(null);
     const kept = await composer.unsent();
-    if (kept === null) host.showToast?.(readText("workbench.assistant-send.draft-unread"), true);
-    starters.setWords(kept?.trim() ? kept + "\n" + words : words);
+    if (kept === null) {
+      toastUnread();
+      if (origin) {
+        host.moveTo?.(origin);
+        await switchTo(null);
+        starters.setWords(words);
+      }
+      input.focus({ preventScroll: true });
+      return;
+    }
+    starters.setWords(kept.trim() ? kept + "\n" + words : words);
     input.focus({ preventScroll: true });
   };
   const recipients = createRecipients({ island, compose, host, choices, WORK_KIND, heading, switchTo, setPanel, editorState, display, session, readText, composer, materials, input, carries, carryTo: id => { void carryTo(id); } });
@@ -378,7 +396,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
     input.focus({ preventScroll: true });
   };
   display.stepRow = nextRow && createStepRow({ hints: terminal.hints, hint: text => { if (Boolean(input.value) || composer.hasMaterials()) input.focus(); else void composer.say(text, {}); }, row: nextRow, settled, thread, readText, el, drawn: conversation.drawn, jumpTo: stripPanel.jumpTo, bindText: conversation.bindText, setReviewWord: reviews.setReviewWord, view: () => (session.view?.work.work_id === session.curId ? session.view : null), open: () => Boolean(panel && !panel.hidden), reply: (message) => threadReply.replyToThread(message), take: (message, unconfirmed) => messages.take(message, starters.setWords, unconfirmed),
-    other: (id) => { const object = session.view!.objects.find((one) => "open:" + one.subject.kind + ":" + one.subject.id === id), last = session.view!.rounds[session.view!.rounds.length - 1]; if (object) conversation.showObject(object); else if (id === "check") stripPanel.jumpTo(".assistant-problem"); else if (id.startsWith("work:")) switchTo(id.slice(5)); else if (id === "retry" && last) { if (editorState.sending || composer.checkingReceipt()) { host.showToast?.(readText("workbench.assistant-send.pending-request")); input.focus({ preventScroll: true }); } else void askAgain(last, composer.toAssistant()); } } });
+    other: (id) => { const object = session.view!.objects.find((one) => "open:" + one.subject.kind + ":" + one.subject.id === id), last = session.view!.rounds[session.view!.rounds.length - 1]; if (object) conversation.showObject(object); else if (id === "check") stripPanel.jumpTo("[data-unsettled], .assistant-problem"); else if (id.startsWith("work:")) switchTo(id.slice(5)); else if (id === "retry" && last) { if (editorState.sending || composer.checkingReceipt()) { host.showToast?.(readText("workbench.assistant-send.pending-request")); input.focus({ preventScroll: true }); } else void askAgain(last, composer.toAssistant()); } } });
   display.presentation = createPresentation({ island, panel, session, display, starters, input, signal: lifetime.signal, layout, reading, directory, glyph: kit.glyph, say: readText, refresh: () => { void listing.loadWorks(); }, render: () => renderer.render(), placeReferences: materials.sideContext.placeReferences });
   island.querySelector<HTMLElement>("[data-assistant-panel-close]")?.addEventListener("click", () => setPanel(false));
   island.querySelector<HTMLElement>("[data-assistant-memory]")?.addEventListener("click", () => { if (session.curId) openMemory({ view: "round", work_id: session.curId }); });

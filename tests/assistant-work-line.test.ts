@@ -69,6 +69,47 @@ test("only a round of the Assistant's own conversation, in its project, may do a
   assert.deepEqual(f.store.pathSince(PERSON, "2026-01-01T00:00:00.000Z"), []);
 });
 
+test("leave refuses forged created:true and only removes a created item when nothing else is in it", { timeout: 90_000 }, async t => {
+  const f = await rigged(t), work = f.work("订场地"), otherWork = f.work("写通知"), me = f.round(work.session_id!);
+  const existing = (await f.person.invoke(mainlineItemActions.create, { name: "既有事项" }) as { item: { item_id: string } }).item.item_id;
+  // Forged created:true on a pre-existing item is refused for both agent and human, even after joining it.
+  await assert.rejects(f.call("leave", { work_id: work.work_id, item_id: existing, created: true }, me), { code: "assistant.scope" });
+  await assert.rejects(f.call("leave", { work_id: work.work_id, item_id: existing, created: true }, f.caller()), { code: "assistant.scope" });
+  await f.call<Joined>("join", { item_id: existing }, me);
+  await assert.rejects(f.call("leave", { work_id: work.work_id, item_id: existing, created: true }, me), { code: "assistant.scope" });
+  assert.deepEqual((await f.items()).items.map(item => item.item_id), [existing], "existing item stays untouched");
+  await f.call("leave", { work_id: work.work_id, item_id: existing, created: false }, me);
+
+  // Another conversation cannot claim creation of an item created by a different conversation.
+  const madeForOther = await f.call<Joined>("join", { name: "别人的事项" }, f.round(otherWork.session_id!));
+  await assert.rejects(f.call("leave", { work_id: work.work_id, item_id: madeForOther.item_id, created: true }, me), { code: "assistant.scope" });
+  assert.ok((await f.items()).items.some(item => item.item_id === madeForOther.item_id));
+
+  // If another object was bound to a created item, leave releases only the conversation and clears the record.
+  const withNote = await f.call<Joined>("join", { name: "带笔记的事项" }, me);
+  f.notes.state.notes.set("n1", { id: "n1", title: "报价单", status: "open" });
+  await f.person.invoke(mainlineItemActions.holdsBind, { subject: { kind: "note", id: "n1" }, target: { kind: WORK_ITEM_KIND, id: withNote.item_id } });
+  await f.call("leave", { work_id: work.work_id, item_id: withNote.item_id, created: true }, f.caller());
+  assert.ok((await f.items()).items.some(item => item.item_id === withNote.item_id), "item with other held objects is kept");
+  assert.deepEqual((await f.held(withNote.item_id)).held, [{ kind: "note", id: "n1" }], "only this conversation was taken out");
+  await assert.rejects(f.call("leave", { work_id: work.work_id, item_id: withNote.item_id, created: true }, f.caller()), { code: "assistant.scope" }, "created record cleared after leave");
+
+  // If another conversation was opened inside a created item (related), leave keeps the item too.
+  const withRelated = await f.call<Joined>("join", { name: "带子对话的事项" }, me);
+  const inside = f.work("补充问题", { work_item_id: withRelated.item_id });
+  await f.call("leave", { work_id: work.work_id, item_id: withRelated.item_id, created: true }, f.caller());
+  assert.ok((await f.items()).items.some(item => item.item_id === withRelated.item_id), "item with related conversations is kept");
+  assert.deepEqual((await f.held(withRelated.item_id)).held, []);
+  assert.deepEqual((await f.held(withRelated.item_id)).related.flatMap(group => group.subjects), [conversation(inside)]);
+
+  // Removing an empty created item clears the record so a restored item cannot be deleted again via replay.
+  const removable = await f.call<Joined>("join", { name: "可撤销事项" }, me);
+  await f.call("leave", { work_id: work.work_id, item_id: removable.item_id, created: true }, f.caller());
+  assert.equal((await f.items()).items.some(item => item.item_id === removable.item_id), false);
+  await f.person.invoke(mainlineItemActions.restore, { item_id: removable.item_id });
+  await assert.rejects(f.call("leave", { work_id: work.work_id, item_id: removable.item_id, created: true }, f.caller()), { code: "assistant.scope" });
+});
+
 test("what a conversation newly made goes into its work item, a part's into the one of the work that asked; in several items or in none it goes nowhere", { timeout: 90_000 }, async t => {
   const f = await rigged(t), work = f.work("庆功宴"), part = f.work("比较餐厅"), note = (id: string) => { f.notes.state.notes.set(id, { id, title: id, status: "open" }); return { kind: "note", id }; };
   const parentOf = (one: { work_id: string }) => one.work_id === part.work_id ? work : undefined, keep = (from: typeof work, made: ActionSubject, current = () => {}) => keepMade(from, made, f.person as never, parentOf as never, current);

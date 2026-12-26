@@ -229,6 +229,35 @@ test("a task's card that cannot be read is refused approval by the queue's own r
   }
 });
 
+test("a hand-over whose folder the person picks is answered on the card that lets them pick: the task's row only leads there", { timeout: 90_000 }, async t => {
+  const ids = ["several", "one"], delivered: string[] = [];
+  const plugin = backgroundPlugin(() => ({ source: SOURCE, tasks: [task("held", { waiting: true, state: "approval", held_reviews: { session_id: "s", ids } }, [])] }));
+  const home = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [plugin.definition] } } });
+  const project = await home.createProject("Hand-overs");
+  await startProjectPlugins(home.host, project.reference);
+  const view = (await home.host.actionClient(project.reference).discover(person(project.project_id))).find(row => row.capability_id === "homebg.tasks");
+  assert.ok(view?.provider.plugin_id && view.provider.plugin_install_id);
+  const agents = home.host.ensureAgentService(home.home, () => { throw new Error("The served Home owns the Agent service"); });
+  await agents.ready;
+  const queue: AgentReviewQueue = agents.agentHost.reviews;
+  const owner = { kind: "agent-review" as const, project_id: project.project_id, plugin_id: view.provider.plugin_id, install_id: view.provider.plugin_install_id };
+  for (const id of ids) {
+    queue.request({ review_id: id, reference: { owner, id, version: "proposal-1" }, project_id: owner.project_id, plugin_id: owner.plugin_id, kind: "tool-operation",
+      run: { session_id: "s", run_id: "run" }, requested_at: new Date().toISOString(), document: { kind: "tool-operation", tool: "delegate-work", summary_text: ["Hand it over"],
+        fields: [{ key: "hand-task", label_text: ["Task"], value: "Fix the form" }], ...(id === "several" ? { folders: { chosen: "guessed", items: [{ workspace_id: "guessed", name: "Site" }, { workspace_id: "docs", name: "Docs" }] } } : {}) } });
+    queue.registerDecisionHandler(id, async (_input, commit) => { const receipt = await commit(); delivered.push(id); return receipt; });
+  }
+  const route = `/projects/${project.project_id}/api/mainline/tasks`;
+  const held = (await home.web.post<BackgroundTasksReadResult>(route, {})).tasks.find(row => row.subject.id === "held");
+  assert.ok(held);
+  assert.deepEqual([held.waiting, held.decisions.map(decision => decision.id)], [true, ["one"]]);
+  const answer = (id: string) => home.web.post(route + "/decide", { source: held.source, subject: held.subject, decision: id, role: "approve", review_version: "proposal-1" } satisfies BackgroundTaskDecideRequest);
+  await assert.rejects(answer("several"), { code: "mainline.decision_changed" });
+  assert.equal(queue.receipt("several")?.status, "pending");
+  await answer("one");
+  assert.deepEqual(delivered, ["one"]);
+});
+
 test("WLN-39 background.tasks.read lists the project's task providers through the caller's own client: rows keep their provider, a provider off in the project says nothing, one that cannot answer is an issue by its code, and what the caller may not read is not asked", { timeout: 60_000 }, async t => {
   const plugin = backgroundPlugin(project => ({ source: SOURCE, tasks: [task(`job-${project}`, { step: { text: "跑了 3 项" }, serves: [{ kind: "note", id: "n1" }] }), task("late", { updated_at: "2026-11-14T09:00:00.000Z" }, [])] }));
   const rig = await backgroundRig(t, plugin, ["A", "Off"], { off: ["Off"] });

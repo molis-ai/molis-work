@@ -39,43 +39,34 @@ async function attachedAgain(service: AssistantService, workId: string): Promise
 }
 // specs/prologue-adoption §4.6 (item 14), specs/work-line/contract-design.md §9 (PWA-156): each sub-task that finishes
 // after its delegating work's round ended hands its result back once, and the work goes on by itself in one round the
-// Host writes — with that result as material, started like any other round — while the others are still under way.
+// Host writes — with that result as material, started like any other round — once all that one round handed out is back (AEG-04).
 // PWA-133: each finished sub-task hands back once, to the work that sent it.
-test("WLN-RETURN-02: each sub-task that finishes hands back once: the work goes on by itself in one Host-written round per result, without waiting for the rest", { timeout: 90_000 }, async t => {
+test("WLN-RETURN-02: what one round handed out hands back once, together: the work goes on by itself in one Host-written round, with every result", { timeout: 90_000 }, async t => {
   const { service, parentId, children, release, later, rounds, root } = await fixture(t, "once", ["开头", "结尾"]);
   assert.equal((await root()).state, "waiting", "the work's root waits for its parts");
   assert.equal((await root()).continuation?.state, "armed");
-  // The first one back moves the work on at once; the other is still running and is not waited for.
+  // The first one back waits for the other, which is still running.
   release("开头");
-  await until(async () => { const view = await service.read(parentId); return view.rounds.length === 2 && view.work.state === "completed" ? view : undefined; }, "the first hand-back round");
-  const first = rounds()[1]!;
-  assert.equal(first.written_by, "host", "the Host wrote it, not the person");
-  assert.match(first.text, /开头/);
-  assert.deepEqual(roundEvent(later[0]!), { source: "handback", results: ["开头"], pending: 1 });
+  await until(async () => (await service.read(children[0]!.work_id)).work.state === "completed", "the first one back");
   assert.equal((await service.read(children[1]!.work_id)).work.state, "running", "the other sub-task was not touched");
-  assert.match(roundParts(later[0]!).data, /handed-back/, "the result comes as the round's material");
-  assert.match(later[0]!, /「开头」的草稿：三句话/);
-  assert.doesNotMatch(later[0]!, /「结尾」的草稿/, "only what came back");
-  // While that round ran, the work began to wait again, for the sub-task still under way only.
-  await until(async () => (await root()).continuation?.state === "armed", "the work waits for the rest");
-  const told = later.length;
+  assert.deepEqual([(await root()).continuation?.state, rounds().length, later.length], ["armed", 1, 0]);
   release("结尾");
-  const done = await until(async () => { const view = await service.read(parentId); return view.rounds.length === 3 && view.work.state === "completed" ? view : undefined; }, "the second hand-back round");
-  const handBack = rounds()[2]!;
-  assert.equal(handBack.written_by, "host");
-  assert.match(handBack.text, /结尾/);
-  assert.deepEqual(roundEvent(later[told]!), { source: "handback", results: ["结尾"], pending: 0 });
-  assert.match(later[told]!, /「结尾」的草稿：三句话/);
-  assert.ok(!roundMaterial(later[told]!, "handed-back").results.some((item: { title: string }) => item.title === "开头"), "what was handed back before is not told again");
-  assert.match(done.rounds[2]!.turns.map(turn => turn.text).join("\n"), /汇总好了/);
+  const done = await until(async () => { const view = await service.read(parentId); return view.rounds.length === 2 && view.work.state === "completed" ? view : undefined; }, "the hand-back round");
+  const handBack = rounds()[1]!;
+  assert.equal(handBack.written_by, "host", "the Host wrote it, not the person");
+  assert.match(handBack.text, /开头/); assert.match(handBack.text, /结尾/);
+  assert.deepEqual(roundEvent(later[0]!), { source: "handback", results: ["开头", "结尾"], pending: 0 });
+  assert.match(roundParts(later[0]!).data, /handed-back/, "the results come as the round's material");
+  assert.match(later[0]!, /「开头」的草稿：三句话/); assert.match(later[0]!, /「结尾」的草稿：三句话/);
+  assert.match(done.rounds[1]!.turns.map(turn => turn.text).join("\n"), /汇总好了/);
   // The round took the root's continuation up, under its request key: the Host starting again (as after a restart) starts
   // nothing, and the work's next round is not told again.
   const taken = await root();
   assert.equal(taken.continuation?.state, "started");
   await attachedAgain(service, parentId);
-  assert.equal(rounds().length, 3, "no further hand-back round");
+  assert.equal(rounds().length, 2, "no further hand-back round");
   await service.send({ work_id: parentId, text: "谢谢", request_id: "req-once-thanks" }, {});
-  await until(async () => (await service.read(parentId)).work.state === "completed" && rounds().length === 4, "the person's round");
+  await until(async () => (await service.read(parentId)).work.state === "completed" && rounds().length === 3, "the person's round");
   // The role names the section too (what reaches a round is data); what counts is whether the data carries it.
   assert.doesNotMatch(roundParts(later.at(-1)!).data, /下面这些子任务结束了/, "what was handed back is not told again");
 });

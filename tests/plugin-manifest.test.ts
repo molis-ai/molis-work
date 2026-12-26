@@ -174,25 +174,25 @@ test("agent block is checked against the Plugin's own prompts and subagent paren
   // roles were allowed to name their own prompts.
   rejects((manifest) => {
     manifest.prompts = declarationsOf([agentPrompt("writers", ""), agentPrompt("subagent-writer", "")]);
-  }, "既没有声明 prompts，也没有同名 Prompt");
+  }, "names no prompts, and no agent prompt has its id");
   // Naming a prompt the Manifest never declared is its own error.
   rejects((manifest) => {
     const agent = manifest.agent as { roles: Array<{ prompts?: string[] }> };
     agent.roles[0]!.prompts = ["nowhere"];
-  }, "引用了未声明的 Prompt");
+  }, "which is not declared as an agent prompt");
   // A child in the main workspace may run commands (each reviewed) but never write files.
   const checker = currentManifest(), declared = checker.agent as { subagents: { parent_role_ids: string[]; roles: Array<Record<string, unknown>> } };
   declared.subagents.parent_role_ids.push("reader");(checker.prompts as unknown[]).push(...declarationsOf([agentPrompt("checker", "")]));
   declared.subagents.roles.push({ role_id: "checker", name: "Checker", execution: "operate", parent_role_ids: ["reader"], host_tools: ["read-file", "run-command"] });
   assert.doesNotThrow(() => parsePluginManifest(checker));
   (declared.subagents.roles.at(-1)!.host_tools as string[]).push("write");
-  assert.throws(() => parsePluginManifest(checker), declarationRefusal(/只能属于要求独立子目录的父角色/));
+  assert.throws(() => parsePluginManifest(checker), declarationRefusal(/writes files, so each of its parents/));
   rejects((manifest) => {
     const agent = manifest.agent as {
       roles: Array<{ role_id: string; subagent_workspaces?: string }>;
     };
     delete agent.roles[1]!.subagent_workspaces;
-  }, "只能属于要求独立子目录的父角色");
+  }, "writes files, so each of its parents");
 });
 
 test("a goal check must be the plugin's own action, written with defineGoalCheckAction", () => {

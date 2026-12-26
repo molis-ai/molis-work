@@ -16,6 +16,7 @@ import { workTakers } from "./work-takers.js";
 import { realpathSync, statSync } from "node:fs";
 import { currentPluginInvocation, enclosingPluginsOf, workBehind } from "@molis-ai/molis-work-plugin-runtime";
 import { AGENT_RUN_PERMISSION, artifactReadCallers } from "./plugin-callers.js";
+import { mayWork } from "./may-run-agents.js";
 import type { PrologueInferenceClient } from "@molis-ai/molis-work-service-agent-host";
 import { readConversationAttachment } from "@molis-ai/molis-work-service-materials";
 import { hostErrors } from "@molis-ai/molis-work-host-base";
@@ -36,7 +37,6 @@ import {
   type SuppliedWords,
   type PrologueNodeAdapterOptions,
   type AgentPromptResolver, mcpProgramFolders,
-  theirOwn,
 } from "@molis-ai/molis-work-service-agent-host";
 import { shippedOwnerManifest } from "./host-surfaces.js";
 import { CHARACTER_PLUGIN_ID } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -85,7 +85,7 @@ import { ACTIONS_DELEGATE_PERMISSION, carriedPermissions, hostServiceEffect } fr
 import { skillConsumerOf } from "./memory/memory-plugin-scene.js";
 import type { PluginReviewsHostPorts } from "./plugin-reviews-service.js";
 import { runReader } from "./web-mcp-action-settings.js";
-import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
+import { hostSearchPathNow, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 
 /**
  * Wires the Agent Host into a running Host.
@@ -205,6 +205,8 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     const open = options.localHost.projects().find(row => row.project_id === projectId && row.state !== "closing");
     return open ? { project_id: open.project_id, storage_key: open.storage_key } : await options.projectReference?.(projectId);
   };
+  /** Whether a plugin's AI may work there now, up or asleep: one answer for who is started for a part, and for what of theirs ends. */
+  const worksNow = (plugin: { readonly plugin_id: string; readonly project_id: string }) => mayWork(options.homeDirectory ?? resolveConfiguredHome(), () => permissions, plugin);
   const agentHost = new AgentHost({
     prompts: options.prompts,
     permissions,
@@ -219,10 +221,11 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
       async keepUp(space, plugin_id, as) {
         // An Agent of the platform's own is always there.
         if (isPlatformAgent(plugin_id)) return { release() {} };
-        if (as === "giver" && !mayStart({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: space, plugin_id })) return null;
+        if (as === "giver" && worksNow({ plugin_id, project_id: space }) === false) return null;
         return keepPluginUp(options.homeDirectory ?? resolveConfiguredHome(), space, plugin_id);
       },
       failed: (session_id, error) => { hostLog.warn("agent-host", "part_not_kept", error, { session_id }); },
+      sentFor: (session_id): boolean => works.sentTo(session_id),
     },
   });
 
@@ -231,12 +234,17 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
   };
   agentHost.reviews.observe(reviewChanged);
   agentHost.reviews.observeSettlement(reviewChanged);
-  if (options.homeDirectory) tellReviews(options.homeDirectory, agentHost.reviews, session => {
-    // The person knows the conversation they started: a part it handed to a role is asked about there, like a sub-task.
-    // What they have going on themselves in a conversation another plugin took is asked about in that plugin's name.
-    const boards = prologue?.collaboration?.boards, from = boards?.handouts.session(session)?.handed_from;
-    return prologue?.subagents?.parentSession?.(session) ?? (from && !theirOwn(boards!, session) ? boards!.handouts.conversationOf(from.board) : undefined) ?? undefined;
-  });
+  if (options.homeDirectory) {
+    const home = options.homeDirectory;
+    tellReviews(home, agentHost.reviews, { above: session => agentHost.above(session), conversation: session => agentHost.conversation(session) });
+    // What waits for the person below a conversation of a plugin's is said of that conversation too (`asks_approval`), on that plugin's pages.
+    agentHost.reviews.observeWaiting(({ run, project_id }) => {
+      for (let at = run && agentHost.above(run.session_id); at; at = agentHost.above(at)) {
+        const whose = agentHost.conversation(at)?.owner;
+        if (whose) conversationsChanged(home, { plugin_id: whose.plugin_id, project_id });
+      }
+    });
+  }
 
   let prologue: Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined;
   let initialization: ReturnType<typeof createPrologueNodeAdapter> | undefined;
@@ -273,7 +281,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
         checks: hostConditionChecks(options),
         // The person's language servers for the coding pack's `coding.find-symbol` (see the Home's language-servers.json), found on
         // the Host's search path the way every local program is (C-06).
-        ...(codeServers === undefined ? {} : { codeIntelligence: { ...codeServers, findProgram: (name: string) => resolveLocalExecutable(name, process.env.PATH ?? "") } }),
+        ...(codeServers === undefined ? {} : { codeIntelligence: { ...codeServers, findProgram: (name: string) => resolveLocalExecutable(name, hostSearchPathNow()) } }),
         reviewQueue: agentHost.reviews,
         // 75-A: a request whose provider sent no cost is estimated at the person's own price for that model, and only then.
         modelPrice: options.prologue.modelPrice ?? modelPriceEstimator(options.homeDirectory ?? resolveConfiguredHome()),
@@ -293,7 +301,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
         // One that is off has nothing to tell of it.
         void agentHost.heldThere({ project_id, plugin_id: owner.plugin_id }, { runtime_id, session_id }).catch(() => undefined);
       });
-      if (takers) endPartsOfTurnedOff(home, agentHost, takers, closing.signal);
+      if (takers) endPartsOfTurnedOff(home, agentHost, takers, worksNow, closing.signal);
       agentContinuationStarts(agentHost).through((request, start) => works.goOn(request, start));
       void works.lookAtTurnedOff();
       markStarted();
@@ -380,7 +388,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     return adapter.withEffect({ beforeEffect: control.beforeEffect, assert_current: control.assertCurrent }, () => work({ conversations, control, words: suppliedWords(caller), folders, folder, ready: async () => (await adapter.health()).ok,
       authority: { ...authority, beforeStart: control.beforeEffect, assertBeforeStart: () => { control.assertCurrent(); caller.assertActive(); assertMayStart(caller); } } }));
   };
-  const works = new AgentWorks({ homeDirectory: options.homeDirectory ?? resolveConfiguredHome(), agentHost, ready: initialize, takers, project: projectReference, permissions: () => permissions, hosted: () => options.localHost.lifecycle?.() ?? "running", taking });
+  const works: AgentWorks = new AgentWorks({ homeDirectory: options.homeDirectory ?? resolveConfiguredHome(), agentHost, ready: initialize, takers, project: projectReference, permissions: () => permissions, hosted: () => options.localHost.lifecycle?.() ?? "running", taking });
   return { resumeAgents, goOn: goPluginOn, taking, works, charactersCatalog: runtime => charactersCatalog(options, agentHost, initialize, runtime), agentHost, pluginReviews, inference, savedHistory: { async read(id, owner, authorize) { authorize(); await initialize(); authorize(); if (!prologue) throw hostErrors.agent_runtime_unavailable("Session history service not configured", { key: "common.error.unavailable" }); return prologue.savedHistory.read(id, owner, authorize); } }, restoreExternalMcp, refreshExternalMcp, holdExternalMcpTool: externalMcp.holdTool, decideSurfaceSite, browserHandedBack, activeRunCount: () => prologue?.activeRunCount() ?? 0, mcpLibrary: async () => { await initialize(); return prologue?.mcpLibrary; }, get ready() { return initialize(); }, started, dispose() {
     if (disposal) return disposal;
     disposed = true;

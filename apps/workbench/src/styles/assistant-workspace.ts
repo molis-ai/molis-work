@@ -348,9 +348,14 @@ export const ASSISTANT_BOARD_STYLES = /* @__PURE__ */ (() => {
   .assistant-task-record { flex:1; min-height:0 }
   .assistant-task-record .mw-subtask { box-shadow:none; border:0; border-radius:0; background:none }
   .assistant-task-record :is(.mw-subtask__head,.mw-subtask__parent,.mw-subtask__intro > h3) { display:none }
-  .assistant-task-record .mw-subtask__context { padding:0 18px; border:0; background:none; justify-content:flex-end }
+  /* A bar of its own: what is read fades out before its line, never half cut right below a button. */
+  .assistant-task-record .mw-subtask__context { margin-inline:20px; padding:8px 0; background:none }
+  /* Where someone reads in the conversation holds the panel's upper edge, and a taller input takes from its height. A record is no place in it:
+     it has the whole of the one height there is beside tasks, and what a waiting card is lent (assistant/card-room.ts). */
+  ${PANEL}[data-record=child] { --reading-height:initial }
   .assistant-task-record .mw-subtask__context:not(:has(button[data-subtask-action])) { display:none }
-  .assistant-task-record .mw-subtask__thread { padding:8px 20px 16px }
+  .assistant-task-record .mw-subtask__thread { padding:14px 20px 16px }
+  .assistant-task-record .mw-subtask__thread:not(:focus-visible) { mask-image:linear-gradient(transparent,#000 14px) }
   /* The list comes newest first; a conversation ends with the newest. The card that waits stands last, in view, and what was decided before is above it. */
   .assistant-task-record [data-subtask-detail=sdk-reviews] :is(.mw-subtask__detail-body > div:not([hidden]),.agent-review) { display:flex; flex-direction:column-reverse; reading-flow:flex-visual }
   .assistant-task-record [data-subtask-detail=sdk-reviews] [data-review-more] { align-self:flex-start }

@@ -229,6 +229,8 @@ type ConversationPart = Pick<AgentSessionView, "continues" | "forked_from" | "ru
 /** One line per thing said or done, oldest first: the person's words and the Agent's replies whole, a tool call by its target and outcome. */
 function runLines(run: AgentRunView): ConversationLine[] {
   const said = run.turns.flatMap((turn, at) => {
+    // One that goes on from another opens with nobody's words: those it goes by are said where that one opened.
+    if (at === 0 && run.frozen.continued_from) return [];
     const { kind, steer } = turn, original = at === 0 ? run.original_input : undefined;
     // A supplement the person sent with a file or a selection is carried by a note; the words in it are still theirs.
     const personal = steer && personalInputText(turn.text, steer), text = original?.text ?? personal ?? turn.text;
@@ -271,6 +273,13 @@ export function trustedOriginalInput(request: AgentStartRequest, offered: Omit<H
     || offered.written_by !== "person" || offered.input_id !== original.input_id || offered.text !== original.text
     || offered.occurred_at !== original.occurred_at)) throw agentErrors.capability_unavailable("Missing proof of original input", { key: "common.error.invalid" });
   return structuredClone(original);
+}
+
+/** What the person typed for a round they queue, by the Host's own stamp on that call: theirs from then on, whoever starts the round once its turn comes. */
+export function typedFor(task: string, install_id: string, offered: Omit<HostOfferedOriginalInput, "action"> | undefined): AgentOriginalInputDraft | undefined {
+  if (offered?.written_by !== "person" || offered.use !== undefined || offered.install_id !== install_id || offered.text !== task) return undefined;
+  const { input_id, text, written_by, occurred_at } = offered;
+  return { input_id, text, written_by, occurred_at };
 }
 
 /** Source selected on the Host side of the exact run.control operation, outside the submitted action arguments. */

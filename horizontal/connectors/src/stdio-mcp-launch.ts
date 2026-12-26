@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import { isForbiddenDeclaredEnvKey } from "@molis-ai/molis-work-contracts/platform/local-process";
+import { SYSTEM_PROXY_ENV_NAMES } from "@molis-ai/molis-work-host-base/pinned-http";
 import type { PluginMcpStdioDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 
 /** What a stdio server is started with: the connection's app credentials, the service origin, and a user token when it has one. */
@@ -15,10 +16,7 @@ export interface StdioMcpLaunch {
  * user's own configuration, passed through unchanged. Everything else in the Host's environment (model keys, `GITHUB_TOKEN`, the
  * encryption key, `NODE_OPTIONS`, ...) stays with the Host.
  */
-const NETWORK_VARIABLES = [
-  "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy",
-  "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR",
-] as const;
+const NETWORK_VARIABLES = SYSTEM_PROXY_ENV_NAMES;
 
 /**
  * How a declared local stdio MCP server starts (D3 A): the package the method names, pinned in this package's package.json and

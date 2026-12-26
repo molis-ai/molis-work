@@ -174,6 +174,8 @@ export interface HostCapabilityInvocation extends ActionCallOrigin {
    * also when another plugin's running action hands the call on for it. Absent for every other caller. Never business input.
    */
   readonly runtime_session_id?: string;
+  /** The calling plugin's own open page asked for it, itself or through the plugin's action this is called in, and that request still runs. Never business input. */
+  readonly from_page?: true;
   /** Recheck original authority and live project policy immediately before a side effect. */
   beforeEffect(): Promise<void>;
   /** Final synchronous fence after the last await and immediately before the owner's effect. */

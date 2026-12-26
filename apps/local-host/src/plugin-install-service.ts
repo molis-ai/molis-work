@@ -86,7 +86,7 @@ export interface PluginInstallPorts {
   /** What the person turned off among what this Manifest declares, in this project (`closedPluginPermissions`). */
   closedPermissions?(manifest: PluginManifest, projectId: string | null): readonly ClosedPluginPermission[];
   openPermissions?(manifest: PluginManifest, projectId: string | null, caller: ActionExecutionContext, shown: readonly Pick<ClosedPluginPermission, "permission" | "expected">[]): readonly ClosedPluginPermission[];
-  closePermissions?(manifest: PluginManifest, projectId: string | null, caller: ActionExecutionContext, rows: readonly Pick<ClosedPluginPermission, "permission" | "scopes">[]): void;
+  closePermissions?(manifest: PluginManifest, projectId: string | null, caller: ActionExecutionContext, rows: readonly Pick<ClosedPluginPermission, "permission" | "scopes">[]): Promise<void>;
   predecessorInfo?(manifest: PluginManifest, projectId: string): Promise<{ name: string | null; can_inherit_grants: boolean }>;
   inheritPredecessorGrants?(manifest: PluginManifest, projectId: string, caller: ActionExecutionContext): Promise<number>;
   installInProject(projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void, beforeInstall?: () => void): Promise<void>;
@@ -592,7 +592,7 @@ export class PluginInstallService {
       pluginPermissionSettingsDoor.entryOf(caller);
       assertInstallAuthority(caller);
       if ("close" in input && input.close) {
-        this.ports.closePermissions?.(manifest, projectId, caller, input.close);
+        await this.ports.closePermissions?.(manifest, projectId, caller, input.close);
         return { permissions: [] };
       }
       const permissions = this.ports.openPermissions?.(manifest, projectId, caller, input.open ?? []) ?? [];

@@ -35,7 +35,7 @@
 
 - **单主人、插件同等待遇与调用链**：模型与运行调用只经 `horizontal/agent-host`；跨模块只走 `packages/contracts` 与 `packages/plugin-sdk` 公开合同；不建第二套会话或运行状态机（[SSOT 矩阵](../../docs/SSOT-MATRIX.md)）；插件运行流走统一平台合同与 `molisWorkRequest` 客户端，不写裸浏览器 `fetch` 或裸 `new EventSource`，不给 Coding 开宿主私路。
 - **Prologue 无 UI 与安全底线**：上游 `molis-prologue` 保持纯无 UI 内核与 29 个封闭模块；进度落盘屏障置于 `session/core/run.ts` 内部——仅纯展示增量可超前内存广播，凡持久事件（工具调用／结果、进入 `awaiting-*`／`pending-*`、状态控制、模型切换与终态结算）必须在 `onProgress` 落盘完成后才对外可见，`seal()` 前冲刷齐平，绝不削弱恢复与未知副作用对账。
-- **Soft Workbench 视觉与性能纪律**（[`DESIGN.md`](../../DESIGN.md)、[界面工艺规范](../craft-finish/spec.md)、[视觉与 UI 体验](../visual-ui-experience/spec.md)）：严守固定字阶、字重、圆角阶梯与语义色彩变量（琥珀只表示「轮到你」）；仅使用设计系统时长与曲线令牌，`prefers-reduced-motion: reduce`、`[data-craft-still]` 与 `navigator.webdriver` 下动效归零／单帧到位；严禁在大容器锚定 `:has()` 或 `:has()` 后接裸标签；单一滚动主人 `window.molisFollow`，保持全局隐藏滚动条；用户手动展开的 `<details>`（`data-user-toggled`）完成时不自动合上（守 `VUX-13`）；界面文字全部走 `t("<owner>.<place>.<element>", args)`；守住健康门禁与单资源 `+10KB` 体积门禁。
+- **Soft Workbench 视觉与性能纪律**（[`DESIGN.md`](../../DESIGN.md)、[界面工艺规范](../archive/craft-finish/spec.md)、[视觉与 UI 体验](../visual-ui-experience/spec.md)）：严守固定字阶、字重、圆角阶梯与语义色彩变量（琥珀只表示「轮到你」）；仅使用设计系统时长与曲线令牌，`prefers-reduced-motion: reduce`、`[data-craft-still]` 与 `navigator.webdriver` 下动效归零／单帧到位；严禁在大容器锚定 `:has()` 或 `:has()` 后接裸标签；单一滚动主人 `window.molisFollow`，保持全局隐藏滚动条；用户手动展开的 `<details>`（`data-user-toggled`）完成时不自动合上（守 `VUX-13`）；界面文字全部走 `t("<owner>.<place>.<element>", args)`；守住健康门禁与单资源 `+10KB` 体积门禁。
 
 ---
 

@@ -106,14 +106,15 @@ async function ownedReferences(read: ReferenceReader | undefined, owner: { proje
 
 /**
  * A prompt that hands a round the answer to a question whose own round had ended (`answer.<question>` is its key and its id, which no supplement's
- * are): what the person answered, null where they did not. Undefined for any other prompt. The runtime words it as a heading over one line of data.
+ * are): what the person answered, null where they did not. Undefined for any other prompt. The runtime words it as a heading over one line of data. A
+ * question they left out has no line, and an answer of nothing but blanks is none.
  */
-export function takenUpAnswer({ key, steerId, text }: { readonly key?: string; readonly steerId?: string; readonly text: string }): string | null | undefined {
+export function takenUpAnswer({ key, steerId, text }: { readonly key?: string | undefined; readonly steerId?: string | undefined; readonly text: string }): string | null | undefined {
   if (key === undefined || key !== steerId || !key.startsWith("answer.")) return undefined;
   let answer: unknown;
   try { ({ answer } = JSON.parse(text.slice(text.lastIndexOf("\n") + 1)) as { answer?: unknown }); } catch { return null; }
-  const words = answeredWords(JSON.stringify(answer));
-  return words && !words.answered_by_parent ? words.answers.map(({ values }) => values.join("\n")).join("\n") : null;
+  const words = answeredWords(JSON.stringify(answer)), said = words?.answered_by_parent ? undefined : words?.answers.flatMap(({ values }) => values).join("\n");
+  return said?.trim() ? said : null;
 }
 
 /** Keep only the person's words and chosen labels from the SDK receipt. The diagnostic excerpt may end mid-JSON. */

@@ -91,6 +91,8 @@ export type LocalPermissionService = UnifiedPermissionService & {
   revokeSync(caller: PermissionCaller, grantId: string): void;
   /** Atomic synchronous batch of toggle/revoke operations in one transaction (rolls back on any error; `onRevoked` fires only after commit). */
   applySync(caller: PermissionCaller, ops: readonly PermissionSyncOp[]): void;
+  /** Atomic batch of toggle/revoke/store operations in one transaction; awaits any shutdowns registered via `onRevoked` (`confirmWithdrawal`). */
+  apply(caller: PermissionCaller, ops: readonly PermissionSyncOp[]): Promise<void>;
   /** Updates non-authorizing audit metadata (`coverage_json`) on an existing stored allow row; returns false if the grant no longer exists. */
   updateGrantCoverageSync(grantId: string, update: (current: Readonly<Record<string, unknown>> | undefined) => Readonly<Record<string, unknown>>): boolean;
   /**
@@ -370,23 +372,27 @@ function applyRevokeInTx(state: GrantState, db: DatabaseSync, grantId: string): 
   } else removeRow(state, db, row);
 }
 
+function checkBeforeStore(state: GrantState, db: DatabaseSync,
+  input: Pick<PermissionGrantInput, "scope" | "subjectKey" | "capability">,
+  assertBeforeStore?: (current: PermissionGrantRecord | undefined) => void): void {
+  if (!assertBeforeStore) return;
+  const scopeKey = permissionScopeKey(input.scope);
+  const rows = db.prepare("SELECT * FROM permission_grants WHERE scope_key = ? AND subject_key = ? AND capability = ?")
+    .all(scopeKey, input.subjectKey, input.capability).map(rowOf);
+  // A conditional store must compare and replace the rows in this transaction, including a denial written by another owner.
+  const cached = state.index.get(keyOf(scopeKey, input.subjectKey, input.capability));
+  if (cached?.allow) forgetRow(state, cached.allow);
+  if (cached?.deny) forgetRow(state, cached.deny);
+  for (const row of rows) rememberRow(state, row);
+  const current = rows.find(row => row.effect === "deny") ?? rows[0];
+  requireSynchronous(assertBeforeStore(current && recordOf(current)));
+}
+
 async function recordGrantImpl(state: GrantState, caller: PermissionCaller, input: PermissionGrantInput,
   assertBeforeStore?: (current: PermissionGrantRecord | undefined) => void): Promise<{ readonly grantId: string; readonly lifespan: GrantLifespan }> {
   requirePerson(caller);
   const lifespan: GrantLifespan = input.lifespan ?? "permanent", effect = input.effect ?? "allow";
-  const check = (db: DatabaseSync) => {
-    if (!assertBeforeStore) return;
-    const scopeKey = permissionScopeKey(input.scope);
-    const rows = db.prepare("SELECT * FROM permission_grants WHERE scope_key = ? AND subject_key = ? AND capability = ?")
-      .all(scopeKey, input.subjectKey, input.capability).map(rowOf);
-    // A conditional store must compare and replace the rows in this transaction, including a denial written by another owner.
-    const cached = state.index.get(keyOf(scopeKey, input.subjectKey, input.capability));
-    if (cached?.allow) forgetRow(state, cached.allow);
-    if (cached?.deny) forgetRow(state, cached.deny);
-    for (const row of rows) rememberRow(state, row);
-    const current = rows.find(row => row.effect === "deny") ?? rows[0];
-    requireSynchronous(assertBeforeStore(current && recordOf(current)));
-  };
+  const check = (db: DatabaseSync) => checkBeforeStore(state, db, input, assertBeforeStore);
   if (input.lifespan === "once") {
     if (effect === "deny") throw new ActionError("actions.input_invalid", "One-time grants cannot deny access", { text_key: "workbench.permissions.error.persistent-denial" });
     if (typeof input.call_id !== "string" || input.call_id === "") throw new ActionError("actions.input_invalid", "One-time grant requires a call ID", { text_key: "common.error.invalid" });
@@ -414,7 +420,7 @@ async function recordGrantImpl(state: GrantState, caller: PermissionCaller, inpu
   return { grantId: row.grant_id, lifespan };
 }
 
-function applySyncImpl(state: GrantState, caller: PermissionCaller, ops: readonly PermissionSyncOp[]): void {
+function applySyncImpl(state: GrantState, caller: PermissionCaller, ops: readonly PermissionSyncOp[], pending?: Promise<void>[]): void {
   requirePerson(caller);
   if (ops.length === 0) return;
   const decided = (db: DatabaseSync, { scope, subjectKey, capability }: PermissionGrantInput) =>
@@ -444,10 +450,10 @@ function applySyncImpl(state: GrantState, caller: PermissionCaller, ops: readonl
           storeRow(state, db, op.input, op.effect ?? op.input.effect ?? "allow", op.liftsDeny, op.grantId);
         } else applyRevokeInTx(state, db, op.grantId);
       }
-    });
+    }, pending);
   } else if (transient.size) {
     for (const id of transient.keys()) { state.onceGrants.delete(id); forgetConversation(state, id); }
-    emitRevocations(state, [...transient.values()]);
+    emitRevocations(state, [...transient.values()], pending);
   }
 }
 
@@ -597,9 +603,13 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
       return ask({ kind: "home" }).verdict === "allow";
     },
     recordGrant: (caller, input, assertBeforeStore) => recordGrantImpl(state, caller, input, assertBeforeStore),
-    recordActionGrant: async (caller, input) => {
+    recordActionGrant: async (caller, input, assertBeforeStore) => {
       requirePerson(caller);
-      return { grantId: writeGrants(state, db => storeRow(state, db, { ...input, origin: "action_as_grant" }, "allow")).grant_id };
+      const row = await confirmWithdrawal(pending => writeGrants(state, db => {
+        checkBeforeStore(state, db, input, assertBeforeStore);
+        return storeRow(state, db, { ...input, origin: "action_as_grant" }, "allow");
+      }, pending));
+      return { grantId: row.grant_id };
     },
     copyGrantsFrom: (caller, from, to, copyOptions) => copyGrantsImpl(state, caller, from, to, copyOptions),
     setDirectoryAccess: async (caller, partitionId, dirId, mode) => {
@@ -639,6 +649,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     patchToggleSync,
     revokeSync,
     applySync: (caller, ops) => applySyncImpl(state, caller, ops),
+    apply: (caller, ops) => confirmWithdrawal(pending => applySyncImpl(state, caller, ops, pending)),
     updateGrantCoverageSync: (grantId, update) => writeGrants(state, db => {
       const row = state.byId.get(grantId);
       // D-22. Server identity is authorizing data, never editable by the audit-metadata path.

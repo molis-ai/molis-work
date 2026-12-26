@@ -92,7 +92,14 @@ export function packageInstallTiles(sheet: PackageInstallSheet): PackageInstallT
   for (const row of packageInstallRows(sheet)) {
     if (!row.permission.startsWith("network:")) { tiles.push({ row }); continue; }
     const address = { text: row.permission.slice("network:".length), reason: row.reason, fresh: row.fresh };
-    if (sites) { sites.addresses!.push(address); sites.row = { ...sites.row, ...(row.closed ? { closed: row.closed } : {}), fresh: sites.row.fresh && row.fresh, reason: sites.row.reason || address.reason }; continue; }
+    if (sites) {
+      sites.addresses!.push(address);
+      const closed = sites.row.closed && row.closed
+        ? { ...sites.row.closed, scopes: [...new Set([...sites.row.closed.scopes, ...row.closed.scopes])].sort() }
+        : row.closed ?? sites.row.closed;
+      sites.row = { ...sites.row, ...(closed ? { closed } : {}), fresh: sites.row.fresh && row.fresh, reason: sites.row.reason || address.reason };
+      continue;
+    }
     sites = { row: { ...row, reason: address.reason }, addresses: [address] };
     tiles.push(sites);
   }

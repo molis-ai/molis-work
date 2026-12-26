@@ -1,5 +1,5 @@
 import { fencedMaterialText, joinMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { requestData } from "./coding-request-data.js";
+import { requestEnvelope } from "./coding-request-data.js";
 import { memoryLearningActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import { watchSelfRefresh } from "./fixtures/home-runtime.js";
@@ -54,7 +54,7 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
   // nothing else; it is answered as before (unanswered) once released.
   const observationHeld = Promise.withResolvers<void>();
   const acceptedTasks: string[] = [];
-  const view = (phase: string) => ({ ref: { session_id: "sdk", run_id: "r1" }, phase, frozen: { role_id: "builder", text_materials: [] }, turns: [], activity: [], awaiting_input: [] });
+  const view = (phase: string) => ({ ref: { session_id: "sdk", run_id: "r1" }, phase, ended_at: phase === finalPhase ? new Date().toISOString() : null, frozen: { role_id: "builder", text_materials: [] }, turns: [], activity: [], awaiting_input: [] });
   const agentHost = { async invoke<Input, Output>(definition: { capability_id: string }, args: Input, options?: { signal?: AbortSignal }): Promise<Output> {
     if (definition.capability_id === projectDirectoryActions.get.capability_id) return [{ workspace_id: "work", canonical_path: root, display_name: "work" }] as Output;
     if (definition.capability_id === agent.availableRoles.capability_id) return [{ role_id: "builder", available: true }] as Output;
@@ -203,6 +203,8 @@ async function codingJobs() {
     if (id === agent.availableRoles.capability_id) return [{ role_id: "builder", available: true }] as Output;
     if (id === agent.listActions.capability_id) return [] as Output;
     if (id === agent.readSession.capability_id) return { runs: [] } as Output;
+    if (id === agent.readRun.capability_id) return { ref: input[1], frozen: { role_id: "builder", directory: { canonical_path: root, realpath_verified: true }, directories: { default: "work", execution: { kind: "folder", workspace_id: "work" } },
+      provider_id: "p", model_id: "m", skills: [], mcp_tools: [] } } as Output;
     if (id === agent.readMessages.capability_id) { on.readMessages?.(); return [] as Output; }
     if (id === agent.createSession.capability_id) { calls.createSession++; return { runtime_id: "prologue", session_id: "sdk" } as Output; }
     if (id === agent.startRun.capability_id) {
@@ -264,12 +266,12 @@ for (const refused of [false, true]) test(`a caller ${refused ? "refused after i
     assert.equal(jobs.calls.reads, 0, "Coding looks at no wait by itself");
     assert.deepEqual(await jobs.fire(), { run: { session_id: "sdk", run_id: "r2" } });
     assert.equal(jobs.calls.startRun, 2);
-    assert.equal(requestData(jobs.calls.tasks[1]!, "resume_event").event, "wait");
+    assert.equal((requestEnvelope(jobs.calls.tasks[1]!, "wait") as { state?: string }).state, "satisfied");
     const receipt = readPartitionPrivateValues(partitionRoot(jobs.root, DEMO_PROJECT_ID), jobs.install, jobs.root).find(row => row.item_key === "round:sdk:r2");
     const { replay, ...visible } = JSON.parse(receipt!.item_value);
     assert.deepEqual(visible, { request: "改一个文件", origin_task: "改一个文件", resumes: "wait" });
     assert.equal(replay.opening.text, jobs.calls.tasks[1]);
-    assert.deepEqual(replay.opening.material_notice_offsets, ["改一个文件\n\n".length]);
+    assert.deepEqual(replay.opening.material_notice_offsets, [0]);
     // The next round is followed too, by a job the `continue` job kept: it runs on after that one ended.
     await jobs.until("the round that went on is followed to its end", () => jobs.sessions.get(DEMO_PROJECT_ID, "s").state === "done");
   } finally { await jobs.close(); }

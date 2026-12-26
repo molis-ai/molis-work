@@ -63,7 +63,7 @@ function updateCrampedState(entry: AreaEntry, dom: MountedArea, shown: Rect, now
   dom.notice.hidden = !under;
 }
 
-function createAreaGeometry(root: HTMLElement, frame: HTMLIFrameElement, view: Window) {
+function createAreaGeometry(root: HTMLElement, frame: HTMLElement, view: Window) {
   const measureFrame = () => {
     const owner = frame.getBoundingClientRect();
     let clip = meet(owner, { left: 0, top: 0, right: view.innerWidth, bottom: view.innerHeight });
@@ -330,9 +330,10 @@ export type PageFramedAreas = ReturnType<typeof pageFramedAreas>;
  * Whether a decision was the person's own, on words they had before them: for the review cards, which take their height from what they say
  * and so are no framed area. The page under a card places it, and can hide it, cut it off or put something of the platform's over it; so a card is
  * looked at all the time it waits, and what counts is how long it has been whole, uncovered and in one place without a break. The press itself has
- * to be a real one, begun on the same button. Anything less is no refusal: the caller asks the person again.
+ * to be a real one, begun on the same button. Anything less is no refusal: the caller asks the person again. `frame`: what the card stands in, the
+ * plugin's page or a place of the shell's own.
  */
-export function watchDecisions(scope: FrameScope, root: HTMLElement, frame: HTMLIFrameElement, visible: () => boolean) {
+export function watchDecisions(scope: FrameScope, root: HTMLElement, frame: HTMLElement, visible: () => boolean) {
   const view = (root.ownerDocument.defaultView ?? window) as Window & typeof globalThis, geom = createAreaGeometry(root, frame, view);
   /** A side view is a document of its own, and what the window outside it draws over it cannot be seen from in here: a card there is always asked about. */
   const aside = view.parent !== view;

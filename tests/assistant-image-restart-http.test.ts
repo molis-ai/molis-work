@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import type { AssistantMaterial, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { serveTestHost, type TestHostServer } from "./fixtures/test-home.js";
@@ -17,6 +17,7 @@ import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { pageText } from "./fixtures/page-text.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
+import { roundsWithPicture } from "./fixtures/round-pictures.js";
 
 // W3-02-G3-04: close the actual Home Host and reopen the same Home, rather than clearing an image Map. Since batch 35 (platform
 // capability audit §6) a picture is a conversation attachment kept by the platform: after the restart it is still shown and can go again.
@@ -153,6 +154,12 @@ test("B35-R5 the same Home reopens its Assistant work with the picture and the o
   assert.equal(original.headers.get("content-security-policy"), "sandbox");
   assert.deepEqual(Buffer.from(await original.arrayBuffer()), notes);
   assert.equal((await request(`/api/assistant/works/other-work/materials/${document.material_id}/original`)).status, 404);
+  // A picture a round took of a page is named on its view and read at its own address, by the round of the work it is in (S-round-pictures).
+  const taken = roundsWithPicture(ensureSystemAgentService(host!, home).agentHost.adapter("prologue"), Buffer.from(data, "base64"));
+  const run = reopened.rounds[0]!.run_id, shown: AssistantWorkView = await (await request(path)).json(), at = (work: string, round: string) => `${work}/rounds/${round}/pictures/${taken.picture_id}`;
+  assert.deepEqual(shown.rounds[0]!.pictures, [taken]);
+  assert.deepEqual(await (await request(at(path, run))).json(), { image: { media_type: "image/png", data } });
+  assert.deepEqual([(await request(at(path, "another-round"))).status, (await request(at("/api/assistant/works/other-work", run))).status], [403, 404]);
   // The same picture goes with a new round after the restart; the model call carries it.
   const calls = model.requests.length;
   const resent = await request("/api/assistant/send", { text: "再看一眼", request_id: "image-restart-send-2", work_id: started.work.work_id, materials: [material] });

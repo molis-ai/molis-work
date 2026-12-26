@@ -39,6 +39,42 @@ export const SKILL_TOOLS = ["find-capabilities", "read-capability", "change-capa
 
 export const SUBMIT_RESULT_TOOL = "submit-result";
 
+const anyRole = <const Names extends readonly string[]>(names: Names) => Object.fromEntries(names.map(name => [name, "read-only"])) as { [Name in Names[number]]: "read-only" };
+
+/**
+ * Every name `host_tools` may hold, each with the least `execution` a role needs to hold it. The Agent Host has a tool for each
+ * (`horizontal/agent-host/src/tool-catalog.ts` says what each does), and a name that is not here is refused when the plugin is packed
+ * and when it is installed.
+ */
+export const AGENT_HOST_TOOLS = {
+  // In the round's folder.
+  ...anyRole(["read-file", "list", "search", "find-symbol"]),
+  write: "text-edit", "edit-file": "text-edit",
+  "run-command": "operate", "start-command": "operate", "command-stop": "operate", ...anyRole(["command-output", "await-commands"]),
+  // The resources of external MCP servers the round was given.
+  ...anyRole(["list-mcp-resources", "read-mcp-resource"]),
+  ...anyRole(CONVERSATION_HOST_TOOLS), ...anyRole(SUBAGENT_HOST_TOOLS), ...anyRole(["session-send", "step-progress", SUBMIT_RESULT_TOOL]),
+  // Of what finds and uses the space, offering the person a change to click is a role's to ask for. The rest the platform gives a round by itself.
+  "suggest-action": "operate",
+} as const satisfies Record<string, AgentRoleExecution>;
+export type AgentHostTool = keyof typeof AGENT_HOST_TOOLS;
+export const isAgentHostTool = (name: unknown): name is AgentHostTool => typeof name === "string" && Object.hasOwn(AGENT_HOST_TOOLS, name);
+
+const REACH: Readonly<Record<AgentRoleExecution, number>> = { "read-only": 0, "text-edit": 1, operate: 2 };
+/** Whether `execution` acts no further than `ceiling` (read-only < text-edit < operate). */
+export const executionWithin = (execution: AgentRoleExecution, ceiling: AgentRoleExecution): boolean => REACH[execution] <= REACH[ceiling];
+/** Whether a role that acts this far may use the tool. */
+export const hostToolWithin = (tool: AgentHostTool, execution: AgentRoleExecution): boolean => executionWithin(AGENT_HOST_TOOLS[tool], execution);
+
+/** Whether the person may have a round of this role carried by a Character of their choice: not one the plugin keeps for itself (`own_role_only`). */
+export const takesCharacters = (role_id: string, conversation: Pick<AgentConversationDeclaration, "own_role_only"> | undefined): boolean => conversation?.own_role_only?.includes(role_id) !== true;
+/**
+ * Whether what this Character is to have is within the role. A plugin wrote its role for its own conversations, so anywhere else that brings what of its
+ * tools the round has too; a role of the person's own says what they want here, and does not fit where it asks for more.
+ */
+export const fitsRole = (character: { readonly kind: "personal" | "project" | "plugin"; readonly host_tools: readonly string[] | null }, tools: readonly string[]): boolean =>
+  character.kind === "plugin" || character.host_tools === null || character.host_tools.every(tool => tools.includes(tool));
+
 export interface AgentRoleDeclaration {
   role_id: string;
   name: string;
@@ -57,9 +93,9 @@ export interface AgentRoleDeclaration {
    */
   skills?: SkillRef[];
   /**
-   * Host tool names this role may call. Implementation and effect class stay with the Host. A tool that works in a folder is offered
+   * Host tool names this role may call, of `AGENT_HOST_TOOLS`. Implementation and effect class stay with the Host. A tool that works in a folder is offered
    * only to a round that was given one; a role naming none of them is not given a folder. Omitted: the conversation tools
-   * (`CONVERSATION_HOST_TOOLS`). `[]`: none, a pure inference role that is given nothing to act on.
+   * (`CONVERSATION_HOST_TOOLS`). `[]`: none of them. What a round finds in the space (`action_gateway`) is not among these.
    */
   host_tools?: string[];
   /** Object schema for this role's submit-result tool. Its arguments belong to the calling round. */
@@ -335,6 +371,10 @@ export interface AgentManifest {
   /** Absent: a complete conversation on the platform's defaults. */
   conversation?: AgentConversationDeclaration;
   skills?: AgentSkillDeclaration[];
-  mcp?: boolean;
+  /**
+   * This plugin's own Agent may use the external MCP servers the project has. It brings no tool to anybody: tools for every AI come from a
+   * service with an `mcp` method in the Manifest's `connection_services`.
+   */
+  mcp?: true;
   subagents?: AgentSubagentsDeclaration;
 }

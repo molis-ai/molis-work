@@ -564,7 +564,7 @@ test("times: 3 multi-trial question opens on the failing trial, supports switchi
 });
 
 test("question comparison respects the user-selected against baseline round for both changed and unchanged questions", async () => {
-  const { doc } = installDom("en");
+  const { doc, translate } = installDom("en");
   const sampleChanged = makeSample({ sample_id: "q-changed", title: "Changed question", set_id: "tool" });
   const sampleSame = makeSample({ sample_id: "q-same", title: "Unchanged question", set_id: "tool" });
   const sampleV2 = makeSample({ sample_id: "q-v2", version: 2, title: "Updated question", set_id: "tool" });
@@ -642,6 +642,9 @@ test("question comparison respects the user-selected against baseline round for 
   const { root, body } = makeRoot(doc);
   mountEvaluation(root as unknown as HTMLElement);
   await flush(16);
+
+  // A completed round is evidence of what ran then, even if today’s bank has since changed.
+  assert.equal(body.querySelector('[data-ev-pick="scope"]')?.textContent, translate("workbench.settings-evaluation.scope-all"));
 
   // Select r-old (skipping r-mid) as the baseline comparison round.
   body.querySelector('[data-ev-against="r-old"]')!.click();

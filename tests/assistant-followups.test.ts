@@ -64,6 +64,12 @@ test("a standing request waits in the platform's registry: it runs once per due 
     const actions = new ActionService();
     registerAssistantRuleActions(actions, () => service, home);
     const caller = { actor_id: "web-user", project_id: null, audience: "agent", principal: { kind: "assistant" }, permissions: [], audit_actor_id: `assistant:${sent.work.work_id}` } as const;
+    // A millisecond timestamp mistaken for a delay can be a valid JS Date outside the registry's format.
+    await assert.rejects(actions.invoke(caller, ASSISTANT_FOLLOW_UP_ACTIONS.add, { text: "核对场地费", label: "稍后", after_seconds: 1_800_000_000_000 }),
+      { code: "assistant.invalid", text_key: "workbench.assistant.error.schedule-time" });
+    assert.deepEqual(service.followUps.list(sent.work.work_id), []);
+    assert.deepEqual(clock.entries(), []);
+    assert.equal(await service.notices.attachSchedule(), true);
     // Set up the next whole minute after the initial turn, however long that turn took.
     const due = time.toMinute(2_000);
     await actions.invoke(caller,

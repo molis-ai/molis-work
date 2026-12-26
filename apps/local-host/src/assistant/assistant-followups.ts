@@ -139,7 +139,8 @@ export class AssistantFollowUps<W extends FollowUpWork> {
       await control?.beforeEffect(); assertCurrent();
       const now = ports.now();
       const at = input.after_seconds === undefined ? new Date(input.at ?? "") : new Date(now.getTime() + input.after_seconds * 1_000);
-      if (Number.isNaN(at.getTime()) || at <= now) throw assistantErrors.invalid("Follow-up must have a future date and time", { key: "workbench.assistant.error.schedule-time" });
+      // DueRegistry.register accepts four-digit years. A longer delay can still be a valid JS Date, but cannot be reattached.
+      if (Number.isNaN(at.getTime()) || at <= now || at.getUTCFullYear() > 9999) throw assistantErrors.invalid("Follow-up needs a future time with a four-digit UTC year", { key: "workbench.assistant.error.schedule-time" });
       // Only repeating rules keep time by the minute. Round up so the first occurrence is still ahead.
       const repeat = input.repeat ? timingOf(input.repeat, new Date(Math.ceil(at.getTime() / 60_000) * 60_000).toISOString(), time_zone) : null;
       if (repeat && recurrenceProblem(repeat.rule, repeat.start)) throw assistantErrors.invalid("Follow-up has an unusable repeat rule", { key: "workbench.assistant.error.schedule-repeat" });

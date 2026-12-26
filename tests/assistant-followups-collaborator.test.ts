@@ -54,6 +54,19 @@ function harness(start = "2026-10-15T08:00:00.000Z", options: { file?: string; t
     close: async () => { await clock.close(); db.close(); }, working: (running: boolean) => { workState = running ? "running" : "idle"; }, state: (state: AssistantWorkState) => { workState = state; } };
 }
 
+test("a delay can reach the last four-digit UTC year without exceeding the registry's format", async t => {
+  const h = harness("9999-12-31T23:59:58.000Z", { timeZone: "UTC" });
+  t.after(() => h.close());
+  const request = { work_id: "w1", text: "核对场地费", label: "稍后" };
+  await assert.rejects(h.followUps.save({ ...request, after_seconds: 2 }), { code: "assistant.invalid", text_key: "workbench.assistant.error.schedule-time" });
+  assert.deepEqual(h.changed, []);
+  assert.deepEqual(h.followUps.list(), []);
+  const saved = await h.followUps.save({ ...request, after_seconds: 1 });
+  assert.deepEqual(h.waiting(), [[saved.followup_id, "9999-12-31T23:59:59.000Z"]]);
+  await h.at("9999-12-31T23:59:59.000Z");
+  assert.equal(h.sent.length, 1);
+});
+
 test("a delay starts when the follow-up takes effect and keeps the same instant across a clock change and restart", async t => {
   const directory = await mkdtemp(join(tmpdir(), "assistant-delay-"));
   t.after(() => rm(directory, { recursive: true, force: true }));

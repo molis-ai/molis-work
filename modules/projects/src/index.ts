@@ -209,4 +209,5 @@ export {
   projectGuidanceContentHash, projectGuidanceReplica,
   type ProjectGuidance, type ProjectGuidanceJournal, type ProjectGuidancePorts,
 } from "./project-guidance.js";
+export { PROJECT_RUNTIME_SETTINGS_SCHEMA_SQL, ProjectRuntimeSettings } from "./runtime-settings.js";
 export { defaultInitialProjectPluginIds, type DefaultProjectPluginCatalogEntry } from "./project-service.js";

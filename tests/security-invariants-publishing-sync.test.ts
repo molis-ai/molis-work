@@ -5,9 +5,8 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID as P
 import { PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
 import { artifactSyncSelection, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
-import { publishingRows, referenceIdOf } from "@molis-ai/molis-work-service-placement";
+import { publishingLibrarySql, publishingReplica, publishingRows, PUBLISHING_JOURNAL, referenceIdOf } from "@molis-ai/molis-work-service-placement";
 import { withPartitionLibrary } from "../apps/local-host/dist/publishing-record.js";
-import { publishingLibrarySql, publishingReplica, PUBLISHING_JOURNAL } from "../apps/local-host/dist/publishing-replica.js";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { borrowedReplicaDatabase } from "@molis-ai/molis-work-module-sync-replication";
 import { syncOwnerPair } from "./fixtures/runtime-personal-sync.js";

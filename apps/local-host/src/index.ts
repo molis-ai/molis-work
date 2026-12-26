@@ -381,11 +381,10 @@ export { lastUsedLocale, readUiLocale, rememberUiLocale, UI_LOCALE_RELATIVE_PATH
 export { replyLanguage } from "./product-home.js";
 export { hostTextProblems, installHostUiText } from "./ui-text-provider.js";
 export { handleAttentionHttp, serveShellEvents, type AttentionSources } from "./attention-http.js";
-export { attentionChanged, onAttentionChange, onAttentionChangeOf } from "./attention-reader.js";
 export { onPlatformChange, platformChanged } from "./platform-sync-catalog.js";
 export { handleBrowserHttp } from "./browser/browser-http.js";
 export { attachMolisWorkBrowserSocket } from "./browser/browser-http.js";
-export { attentionOwnersOf, attentionReader, attentionSurfaceEntries, type AttentionOwnerSource, type AttentionReader } from "./attention-reader.js";
+export { attentionIn } from "./attention-owners.js";
 export { backgroundWorkUnderWay, homeBackgroundTaskOf, homeBackgroundTasks, homeOverviewRows, overviewRowsFor, hostBackgroundTasks, hostOverviewSource, REPORTED_ENDED_SHOWN_MS, type HomeOverviewPartition, type HomeOverviewSource } from "./home-overview.js";
 export type { HomeBackgroundTaskRow } from "@molis-ai/molis-work-contracts/services/mainline";
 export { startWebProjectSchedulers } from "./web-composition.js";
@@ -500,19 +499,6 @@ export {
 } from "./navigation-pins-store.js";
 export { HOST_METHOD_OWNERS } from "./agent-definitions/host-methods.js";
 export { gatherKit, KIT_SYSTEM_REPORTERS, type KitClient, type KitSystemReporter } from "./kit-catalog.js";
-export {
-  ATTENTION_DISPOSITIONS_SQL,
-  ATTENTION_SCHEMA_SQL,
-  AttentionDispositions,
-  assertAttentionEntryShape,
-  attentionContentDigest,
-  attentionContentReplicationDefinition,
-  effectiveAttention,
-  ownedAttentionRows,
-  type AttentionDisposition,
-  type AttentionOwnerRows,
-  type AttentionSqliteDatabase,
-} from "./attention-dispositions.js";
 export {
   cliFlagValue,
   cliText,

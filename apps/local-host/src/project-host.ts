@@ -17,7 +17,7 @@ import { artifactDocumentAuthority } from "./artifact-actions.js";
 import { closeAssistantService } from "./assistant/assistant-http.js";
 import { assistantStoreFor, type SharedAssistantStore } from "./assistant/assistant-store.js";
 import { shellSubjectReader } from "./attention-http.js";
-import { onAttentionChangeOf } from "./attention-reader.js";
+import { onAttentionChangeOf } from "@molis-ai/molis-work-service-attention";
 import { assertAutomationProject, automationCandidates, automationProjectSnapshot, projectDocumentTakers } from "./automation-adoption.js";
 import { automationRecommendationProvider, type AutomationOfferHooks, type RecommendationEntry } from "./automation-recommendations.js";
 import { AutomationRecommender } from "./automation-recommender/index.js";

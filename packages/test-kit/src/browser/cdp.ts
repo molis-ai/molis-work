@@ -1,5 +1,7 @@
+import { mkdtemp, rm } from "node:fs/promises";
 import { Session } from "node:inspector/promises";
-import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { ChromePage, launchHeadlessChrome, locateTestChrome, type LaunchedChrome } from "./page.js";
 
@@ -22,7 +24,7 @@ export interface ChromeConnectOptions {
 export interface ChromeStartOptions extends ChromeConnectOptions {
   /** Use this executable instead of looking for Chrome. */
   readonly executable?: string;
-  /** Where Chrome keeps its profile; defaults to `chrome-profile` inside `directory`. */
+  /** Where Chrome keeps its profile, for the caller to remove; by default a temporary directory of its own that goes when Chrome is closed. */
   readonly profileDirectory?: string;
   readonly extraArgs?: readonly string[];
   readonly startTimeoutMs?: number;
@@ -274,18 +276,31 @@ export class ChromeHarness {
     return new ChromeHarness(socket, options.commandTimeoutMs ?? 20_000, options.describe, browser, profile);
   }
 
-  /** Launches headless Chrome with a profile under `directory`. Resolves to `null` when the machine has no Chrome. */
+  /**
+   * Launches headless Chrome for what is tested in `directory`, which the profile's own directory is named after. It is never kept in
+   * there: a test removes `directory` in its first cleanup step, often before the one that closes Chrome. With Chrome still writing in it
+   * the removal fails now and then, Node then skips the steps after it, and with Chrome left open the test process never exits.
+   * Resolves to `null` when the machine has no Chrome.
+   */
   static start(directory: string, options: ChromeStartOptions & { readonly executable: string }): Promise<ChromeHarness>;
   static start(directory: string, options?: ChromeStartOptions): Promise<ChromeHarness | null>;
   static async start(directory: string, options: ChromeStartOptions = {}): Promise<ChromeHarness | null> {
     const executable = options.executable ?? locateTestChrome();
     if (!executable) return null;
-    const browser = await launchHeadlessChrome({
-      executable,
-      profileDirectory: options.profileDirectory ?? join(directory, "chrome-profile"),
-      ...(options.extraArgs ? { extraArgs: options.extraArgs } : {}),
-      ...(options.startTimeoutMs !== undefined ? { startTimeoutMs: options.startTimeoutMs } : {}),
-    });
+    const own = options.profileDirectory === undefined ? await mkdtemp(join(tmpdir(), basename(directory) + "-chrome-")) : undefined;
+    // What a helper of Chrome's still holds for a moment is left to the machine's own cleaning, not told as the test's failure.
+    const drop = async () => { if (own) await rm(own, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => undefined); };
+    let launched: LaunchedChrome;
+    try {
+      launched = await launchHeadlessChrome({
+        executable,
+        profileDirectory: options.profileDirectory ?? own!,
+        ...(options.extraArgs ? { extraArgs: options.extraArgs } : {}),
+        ...(options.startTimeoutMs !== undefined ? { startTimeoutMs: options.startTimeoutMs } : {}),
+      });
+    } catch (error) { await drop(); throw error; }
+    let closing: Promise<void> | undefined;
+    const browser: LaunchedChrome = { debuggerUrl: launched.debuggerUrl, close: () => closing ??= launched.close().finally(drop) };
     try { return await ChromeHarness.connect(browser.debuggerUrl, options, browser); }
     catch (error) {
       await browser.close();

@@ -253,6 +253,9 @@ test("Shelf retries the initial read, then selects a visible range and returns t
   const b = await openShelfBrowser(t);
   if (!b) return;
   const { command, sessionId, shelf, evaluate, waitFor } = b;
+  const reference = "原文 https://cdn.example.com/file.pdf";
+  const clip = await shelf.addClipboard(reference);
+  assert.ok(clip);
   for (let i = 0; i < 14; i++) await shelf.admit({ filename: "Review " + i + ".txt", bytes: Buffer.from("Contents " + i), mime: "text/plain" });
   await command("Emulation.setDeviceMetricsOverride", { width: 288, height: 380, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Network.enable", {}, sessionId);
@@ -262,6 +265,10 @@ test("Shelf retries the initial read, then selects a visible range and returns t
   await command("Network.setBlockedURLs", { urls: [] }, sessionId);
   await evaluate("document.querySelector('[data-shelf-read-error] button').click()");
   await waitFor("document.querySelector('[data-shelf-read-error]').hidden && document.querySelector('[data-shelf-list=materials]').children.length >= 15");
+  const label = `document.querySelector('[data-shelf-clip="${clip.clip_id}"] .shelf-name')`;
+  assert.equal(await evaluate(`${label}?.textContent`), reference);
+  assert.equal(await evaluate(`${label}.childElementCount`), 0, "a link in a note has no separate file extension");
+  await waitFor("Array.from(document.querySelectorAll('[data-shelf-list=materials] .shelf-name__ext')).some(ext => ext.textContent === '.txt')");
   await evaluate(`{
     const search = document.querySelector('[data-shelf-search]');
     search.value = 'Review'; search.dispatchEvent(new Event('input'));
@@ -286,8 +293,10 @@ test("Shelf retries the initial read, then selects a visible range and returns t
   assert.ok(scroll > 0);
   await evaluate("key('Enter')");
   await waitFor("document.querySelector('[data-shelf-collapse]') === document.activeElement");
+  await waitFor("document.querySelector('[data-shelf-stage-shell]').dataset.expanded === 'true' && document.querySelector('[data-shelf-stage-workspace]').checkVisibility() && !document.querySelector('[data-shelf=directory]').checkVisibility()");
   await evaluate("document.querySelector('[data-shelf-collapse]').click()");
   await waitFor("rows().at(-1) === document.activeElement");
+  await waitFor("document.querySelector('[data-shelf-stage-shell]').dataset.expanded === 'false' && !document.querySelector('[data-shelf-stage-workspace]').checkVisibility() && document.querySelector('[data-shelf=directory]').checkVisibility()");
   assert.equal(await evaluate("document.querySelector('.shelf-side-scroll').scrollTop"), scroll);
   assert.equal(await evaluate("document.querySelector('[data-shelf-search]').value"), "Review");
 });

@@ -1,6 +1,6 @@
 {
   "revision": "ed180121b162b8fadc667829ac790680c6e288f2",
-  "generatedAt": "2026-12-26T19:13:28Z",
+  "generatedAt": "2026-12-26T19:14:07Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -10184,6 +10184,10 @@
     {
       "number": 4169,
       "title": "docs(roadmap): 121-4A 规划平台统一的智能 UI，项目首页、Work Brief、助理对话和插件共用"
+    },
+    {
+      "number": 4171,
+      "title": "test(workbench): 等主窗口和侧栏都命中按钮再移动指针，保留原按下时间"
     }
   ]
 }

@@ -1,6 +1,6 @@
 {
   "revision": "fa84bdfab4c35fbce39d92740efb686cca7527f3",
-  "generatedAt": "2026-12-26T16:21:07Z",
+  "generatedAt": "2026-12-26T16:31:53Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -10180,6 +10180,10 @@
     {
       "number": 4161,
       "title": "归档 Work 与 Prologue 平台执行逻辑分叉审查及阶段一证据"
+    },
+    {
+      "number": 4163,
+      "title": "修正中英日文案与操作反馈，统一模型指令和 Skill 的调用方式"
     }
   ]
 }

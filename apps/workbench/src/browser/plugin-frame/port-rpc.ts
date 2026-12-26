@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import type { FrameBox, FrameScope } from "./types.js";
 
 /** Extracts a safe message string from an error value without assuming this realm's `Error` constructor. */
@@ -18,7 +19,7 @@ export function safeBridgeKey(key: unknown): key is string {
 }
 
 export function plainRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+  return isRecord(value) ? value : null;
 }
 
 export function validBox(box: FrameBox | null | undefined): box is FrameBox {

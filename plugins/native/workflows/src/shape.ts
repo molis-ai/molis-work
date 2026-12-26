@@ -1,5 +1,6 @@
 import type { CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { EntityRef, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import type { RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
 
 /** What a workflow is made of: steps in order, each one a thing to do. Shapes and the few rules the page shares with the actions: nothing here needs a runtime. */
@@ -81,7 +82,7 @@ export type StartedBy = ({ readonly kind: "time"; readonly at: string } | { read
 
 export const isStepValue = (source: ValueSource | string): source is StepValue => typeof source === "object" && "step" in source;
 
-export const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+export const record = isRecord;
 
 /** C-05 floor: same-origin internal path only, matching `action-types-meta.ts` (never `//host`, `https:`, `javascript:`, backslashes or control chars). */
 export const isInternalHref = (value: unknown): value is string =>

@@ -184,3 +184,66 @@ test("BL-491 RAC-2635 forgetting a plugin's image slots unbinds them all and kee
   assert.equal(existsSync(join(empty, "connectors")), false, "a Home that never had connectors gets none made");
   assert.equal(existsSync(join(empty, "home")), false, "a Home that never had connectors gets no home.db made");
 });
+
+test("C3-4: in-flight image generation aborts promptly on pull-only authority failure and connection disconnect without 200ms SQLite polling", async t => {
+  const previous = process.env.MOLIS_WORK_SECRET_BACKEND; process.env.MOLIS_WORK_SECRET_BACKEND = "file"; resetSecretStoreCache();
+  const home = await mkdtemp(join(tmpdir(), "plugin-image-monitor-"));
+  const owner = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  let releaseResponse: (() => void) | undefined;
+  let enteredRequest: (() => void) | undefined;
+  const provider = await httpsImageProvider(t, (request, response) => {
+    request.resume();
+    enteredRequest?.();
+    const finish = () => {
+      if (response.writableEnded) return;
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ data: [{ b64_json: IMAGE_PNG }] }));
+    };
+    releaseResponse = finish;
+  });
+  t.after(async () => {
+    releaseResponse?.();
+    await provider.close(); await owner.close(); await rm(home, { recursive: true, force: true });
+    if (previous === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = previous; resetSecretStoreCache();
+  });
+  const origin = provider.origin, url = `${origin}/v1`;
+  const manifest = imageManifest(PLUGIN);
+  const definition: PluginDefinition = { manifest, async start() { return { views: [], actions: [] }; } };
+  const grants = manifest.permissions.map(entry => entry.permission);
+  const context = startContext(PLUGIN, grants);
+  const client = pluginImageGenerationFor(platformHome(home), definition, context, manifest.image_generation, () => {})!;
+  const created = withConnectorConnections(home, store => store.createToken({ serviceId: "model-api", displayName: "mon", token: "image-mon" }));
+  withConnectorConnections(home, store => store.assertTarget(created.connection_id, "model-api", origin));
+  const action: ActionDefinition<null, null> = { capability_id: "generated.imageport.draw", operation: "command", action: { title: "draw", description: "probe",
+    kind: "operation", effect: "local_write", scope: "home", scheduling: "concurrent", audiences: ["user"], permissions: [...grants], subject_kinds: [],
+    input_schema: { type: "null" }, output_schema: { type: "null" } } };
+  const runIn = <T>(work: () => Promise<T>, assertCurrent?: () => void) => runInPluginAction({
+    install_id: context.install_id, installation_generation: context.installation_generation, definition: action,
+    caller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...grants], signal: new AbortController().signal, beforeEffect: async () => {}, ...(assertCurrent ? { assert_authority_current: assertCurrent } : {}) },
+  }, work);
+
+  await runIn(() => client.bind({ slot_id: "main", base_url: url }, created.connection_id));
+  const state = await runIn(async () => client.inspect({ slot_id: "main", base_url: url }));
+
+  // 1. Pull-only caller authority failure is caught by the 200ms in-memory monitor while the provider is still in flight.
+  let pullAllowed = true;
+  let pullChecks = 0;
+  const reached1 = new Promise<void>(resolve => { enteredRequest = resolve; });
+  const pending1 = runIn(
+    () => client.generate({ slot_id: "main", base_url: url, expected_revision: state.revision, protocol: "openai-images", model: "fixture", prompt: "猫" }),
+    () => { pullChecks += 1; if (!pullAllowed) throw Object.assign(new Error("revoked"), { code: "actions.forbidden" }); },
+  );
+  await reached1;
+  pullAllowed = false;
+  await assert.rejects(pending1, refused("actions.forbidden"));
+  assert.ok(pullChecks >= 2, "monitor polls pure in-memory dispatch.assertCurrent()");
+  releaseResponse?.();
+
+  // 2. Disconnecting the connection in flight still aborts immediately via withConnectorRequest signal.
+  const reached2 = new Promise<void>(resolve => { enteredRequest = resolve; });
+  const pending2 = runIn(() => client.generate({ slot_id: "main", base_url: url, expected_revision: state.revision, protocol: "openai-images", model: "fixture", prompt: "猫" }));
+  await reached2;
+  withConnectorConnections(home, store => store.disconnect(created.connection_id));
+  await assert.rejects(pending2, refused("connector.request.changed"));
+  releaseResponse?.();
+});

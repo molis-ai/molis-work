@@ -73,17 +73,7 @@ if (root && request) {
     const onFrame = (frame: { kind?: string; topic?: string }) => {
       if (frame.kind === "reset" || (frame.kind === "platform" && frame.topic === "overview")) void load();
     };
-    if (globalThis.molisWorkSubscribeShellEvents) {
-      stream = globalThis.molisWorkSubscribeShellEvents({ frame: onFrame });
-    } else if (typeof EventSource === "function") {
-      const source = new EventSource("/api/events");
-      const listener = (event: MessageEvent<string>) => {
-        try { onFrame(JSON.parse(event.data) as { kind?: string; topic?: string }); } catch { /* ignore malformed frame */ }
-      };
-      source.addEventListener("platform", listener);
-      source.addEventListener("reset", listener);
-      stream = { close: () => source.close() };
-    }
+    stream = globalThis.molisWorkSubscribeShellEvents?.({ frame: onFrame });
   };
   const paint = () => {
     if (!view) return;

@@ -46,7 +46,10 @@ export interface WorkEvent {
   scheduled_at?: string;
   /** The state ring's current value for it; absent for an event with nothing behind it. */
   state?: StateRingState;
-  /** It waits on the person. */
+  /**
+   * It is worth the person's look: a day that came, a message, a source that could not be read. It counts as waiting for them only when `state` says it
+   * has stopped until they do something (`stoppedForPerson`).
+   */
   needs_attention: boolean; open: OpenTarget | null;
   /** Something settled or noted about its subject along the way, not the subject itself: the line of matters tells it among what happened, a list of what is done leaves it out. */
   along_the_way?: true;

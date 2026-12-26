@@ -15,6 +15,13 @@ export const WORK_LINE_ASKING: ReadonlySet<StateRingState> = /* @__PURE__ */ new
 export const WORK_LINE_FAILED: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["failed", "blocked", "unavailable", "quarantined"]);
 export const WORK_LINE_TO_CHECK: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["verify", "conflict", "partial", "disconnected"]);
 
+/**
+ * Whether it has stopped until the person does something: it asks (an answer, an approval, a sign-in), it went wrong, or it does not know how it ended.
+ * This is the one rule behind every number of what waits for the person: at the head of the line, beside a project's name, on a matter, for the
+ * Assistant. What is only worth a look (`needs_attention`: a day that came, a message) is shown and not counted (user, 2026-12-24).
+ */
+export const stoppedForPerson = (state: StateRingState | undefined): boolean => state !== undefined && (WORK_LINE_ASKING.has(state) || state === "failed" || state === "verify" || state === "interrupted");
+
 type Told = Pick<BackgroundTaskRow, "subject" | "waiting" | "state" | "carried_in"> & { readonly commands: readonly unknown[] };
 const oneKey = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
 const asksPerson = (task: Pick<Told, "waiting" | "state">) => task.waiting || WORK_LINE_ASKING.has(task.state);
@@ -54,9 +61,10 @@ export function placedWorkLineEvent(event: WorkLineEvent, bySubject: ReadonlyMap
   const running = tasks.filter(task => !task.waiting && underway.includes(task.state)).length;
   const wing = { occurred: "done", active: "now", today: "next" } as const;
   const { line_state: _prior, ...source } = event;
-  const state = waiting ? "answer" : running ? "running" : event.state;
+  // What it asks the person still stands while something else of it is under way; a failure is being seen to.
+  const state = waiting ? "answer" : event.state && WORK_LINE_ASKING.has(event.state) ? event.state : running ? "running" : event.state;
   return { ...source, wing: waiting || running ? "now" : wing[event.placement], ...(state ? { line_state: state } : {}),
-    waiting: event.needs_attention || waiting > 0, tasks: { running, waiting, refs: tasks.map(task => task.subject) } };
+    waiting: stoppedForPerson(state), tasks: { running, waiting, refs: tasks.map(task => task.subject) } };
 }
 
 /** Keep a partial line in the same order as a complete read. */
@@ -65,7 +73,7 @@ export function rankWorkLineEvents(events: WorkLineEvent[]): WorkLineEvent[] {
   const ahead = (event: WorkLineEvent) => event.scheduled_at ?? event.occurred_at;
   const order: Record<WorkLineEvent["wing"], (a: WorkLineEvent, b: WorkLineEvent) => number> = {
     done: (a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at),
-    now: (a, b) => Number(b.waiting) - Number(a.waiting) || Date.parse(b.occurred_at) - Date.parse(a.occurred_at),
+    now: (a, b) => Number(b.waiting) - Number(a.waiting) || Number(b.needs_attention) - Number(a.needs_attention) || Date.parse(b.occurred_at) - Date.parse(a.occurred_at),
     next: (a, b) => Date.parse(ahead(a)) - Date.parse(ahead(b)),
   };
   for (const wing of ["done", "now", "next"] as const) {

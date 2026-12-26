@@ -6,7 +6,7 @@ import type { StateRingState } from "../platform/ui-core-types.js";
 import { defineSubjectContextAction } from "../platform/action-presentation.js";
 import { SELF_RUNNING_SCHEMA, WORK_ITEM_NEXT_STEP_SCHEMA, type SelfRunning, type WorkItemDate, type WorkItemNextStep } from "../platform/work-schedule-types.js";
 
-export { WAITING_ASKED, WORK_LINE_ASKING, WORK_LINE_FAILED, WORK_LINE_TO_CHECK, WORK_LINE_UNDER_WAY_STATES, eventSaid, placedWorkLineEvent, rankWorkLineEvents, toldOnce, waitingMark, workLineTasksBySubject, workPathOf, type WorkPath, type WorkPathAhead, type WorkPathInput, type WorkPathNow, type WorkPathReason, type WorkPathStep } from "./work-line.js";
+export { stoppedForPerson, WAITING_ASKED, WORK_LINE_ASKING, WORK_LINE_FAILED, WORK_LINE_TO_CHECK, WORK_LINE_UNDER_WAY_STATES, eventSaid, placedWorkLineEvent, rankWorkLineEvents, toldOnce, waitingMark, workLineTasksBySubject, workPathOf, type WorkPath, type WorkPathAhead, type WorkPathInput, type WorkPathNow, type WorkPathReason, type WorkPathStep } from "./work-line.js";
 
 /**
  * The mainline service (specs/work-line §5–§6, `horizontal/mainline`): system actions that read, for one project, what its
@@ -102,13 +102,16 @@ export interface BackgroundTaskDecideRequest {
 export interface BackgroundTaskDecideResult { role: BackgroundTaskAnswer["role"]; output: unknown }
 
 /**
- * One thing that waits on the person in this project (specs/work-line §6, WLN-39): an event of the line that waits, by itself or
- * because a task behind it does, or a waiting task that serves no event of the line. Each object is counted once. The number at
- * the head of the line, the mark on an event and the task panel read this one answer.
+ * One thing that has stopped for the person in this project (specs/work-line §6, WLN-39; `stoppedForPerson`): an event of the line, by itself or
+ * because a task behind it waits, or a waiting task that serves no event of the line. Each object is counted once. The number at the head of the
+ * line, the one beside the project's name, the mark on an event and the task panel read this one answer.
  */
 export interface WaitingItem {
   /** The event, or the task when it serves no event of the line. */
   subject: ActionSubject;
+  title: string;
+  /** What its owner says of it, else whose it is. */
+  summary: string;
   /** `task`: a task waits (behind the event, or on its own); `event`: the event's owner says it waits. */
   source: "event" | "task";
   /** The line's id of the event, when the item is an event. */
@@ -310,12 +313,12 @@ export const mainlineActions = {
    * Attention entries and missed runs say reaches it through their registrants and task providers, not through a read of its own.
    */
   waiting: { capability_id: "attention.waiting.read", operation: "query", action: { ...metadata,
-    title: "View items awaiting you", description: "List events and background tasks awaiting the person in this project. Count each object once across timeline counts, event indicators and the background panel.",
+    title: "View items awaiting you", description: "List what has stopped in this project until the person acts: a question, an approval, a sign-in, a failure or an unknown outcome. Each object is listed once. Due dates, reminders and messages are not here, nor is anything the person put off.",
     kind: "query", effect: "read", audiences: ["user", "agent", "workflow", "mcp"], permissions: [MAINLINE_READ_PERMISSION],
     input_schema: inputSchemaFor<WorkEventWindow>()(WORK_EVENT_WINDOW_SCHEMA),
-    output_schema: { type: "object", properties: { items: { type: "array", items: { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, source: { enum: ["event", "task"] },
+    output_schema: { type: "object", properties: { items: { type: "array", items: { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, title: { type: "string" }, summary: { type: "string" }, source: { enum: ["event", "task"] },
       event_id: { type: "string", minLength: 1, maxLength: 1000 }, task: ACTION_SUBJECT_SCHEMA, since: { type: "string", minLength: 1, maxLength: 64 }, open: { anyOf: [{ type: "null" }, OPEN_TARGET_SCHEMA] } },
-      required: ["subject", "source", "since", "open"] } }, counts: { type: "object", properties: { total: count }, required: ["total"] },
+      required: ["subject", "title", "summary", "source", "since", "open"] } }, counts: { type: "object", properties: { total: count }, required: ["total"] },
       issues: { type: "array", items: ISSUE_SCHEMA } }, required: ["items", "counts", "issues"] } } } as ActionDefinition<WorkEventWindow, WaitingReadResult>,
   /**
    * Placement and its later change: the owner of the task is found by its `serves` declaration and asked as the caller. Nothing of

@@ -55,7 +55,7 @@ function renderEventGlyph(ev: WorkLineEvent): string {
 
 function classifyEvent(event: WorkLineEvent): "you" | "now" | "next" | "done" {
   const s = event.line_state ?? "";
-  if (event.waiting || s === "answer" || s === "approval" || s === "reauth" || s === "failed" || s === "verify" || s === "interrupted") return "you";
+  if (event.waiting) return "you";
   if (event.wing === "done" || s === "done" || s === "saved" || s === "round-ended") return "done";
   if ((s === "running" || s === "queued" || event.tasks.running > 0) && !event.suggestion) return "now";
   return "next";

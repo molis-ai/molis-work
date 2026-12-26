@@ -219,7 +219,8 @@ export function attentionReader(main: AttentionMainDatabase, home: string | unde
       dispositions.get(projectId, owner.owner_plugin_uuid, checked.entry.entry_id));
     if (drift) reportOnce("content_changed_without_revision", owner.owner_plugin_uuid, checked.entry.entry_id, { revision: checked.entry.revision });
     const subject = owner.declaration.subjects.find(candidate => candidate.type === record.subject_type);
-    return subject?.object_kind ? { ...record, object_kind: subject.object_kind } : record;
+    const asks = subject?.reasons.find(reason => reason.id === record.reason)?.attention;
+    return { ...record, ...(subject?.object_kind ? { object_kind: subject.object_kind } : {}), ...(asks ? { asks } : {}) };
   };
   const ownerOf = (uuid: string) => {
     const owner = byUuid.get(uuid);

@@ -68,6 +68,13 @@ async function normalizeRegistration(input: Exclude<FeedSourceRegistration, { ki
   };
 }
 
+/**
+ * Whether a source was deleted together with its history. Its ids are used up: every synced device and the cloud remember that its messages were
+ * deleted, and refuse them under the same ids. Adding it again therefore makes a new source.
+ */
+const historyDeleted = (source: FeedSourceRecord): boolean =>
+  (source.config._molis_work_lifecycle as { history_decision?: unknown } | undefined)?.history_decision === "delete_local_history";
+
 export class FeedSourceService {
   readonly feed: FeedApplication;
   constructor(readonly ports: FeedSourcePorts, readonly projectId: string, private readonly now: () => Date = () => new Date()) {
@@ -96,7 +103,7 @@ export class FeedSourceService {
     const syncKind = "public_source";
     const existing = this.feed.sources.registration(this.projectId, source =>
       source.sync_kind === syncKind && source.kind === normalized.kind && source.definition_id === normalized.definitionId && normalized.matches(source.config));
-    if (existing) return sourceDeletedAt(existing) ? this.revive(existing) : { source: existing, registered: false };
+    if (existing && !historyDeleted(existing)) return sourceDeletedAt(existing) ? this.revive(existing) : { source: existing, registered: false };
     const now = new Date().toISOString();
     const source = this.feed.sources.upsert({
       project_id: this.projectId, source_id: randomUUID(), kind: normalized.kind, definition_id: normalized.definitionId,
@@ -105,8 +112,7 @@ export class FeedSourceService {
       credential_ref: null, account_label: null, last_sync_at: null, last_outcome: null, last_error_code: null,
       imported_at: now, updated_at: now,
     });
-    this.ports.appendEvent(this.projectId, source.source_id, "feed_source.registered", journalReason("feed.journal.source-registered"));
-    return { source, registered: true };
+    return this.registered(source, existing, journalReason("feed.journal.source-registered"));
   }
 
   addAccount(input: Required<AddFeedAccountSourceInput>): Promise<{ source: FeedSourceRecord; registered: boolean }> {
@@ -119,7 +125,7 @@ export class FeedSourceService {
     if (!name) throw feedErrors.source_invalid_configuration("Source name is empty", { key: "feed.error.source-name-required" });
     const existing = this.feed.sources.registration(this.projectId, source =>
       source.kind === input.service && source.definition_id === input.integration_id && source.name === name);
-    if (existing) return sourceDeletedAt(existing) ? this.revive(existing) : { source: existing, registered: false };
+    if (existing && !historyDeleted(existing)) return sourceDeletedAt(existing) ? this.revive(existing) : { source: existing, registered: false };
     const now = this.now().toISOString();
     const source = this.feed.sources.upsert({
       project_id: this.projectId, source_id: randomUUID(), kind: input.service, definition_id: input.integration_id,
@@ -128,8 +134,7 @@ export class FeedSourceService {
       credential_ref: null, account_label: null, last_sync_at: null, last_outcome: null, last_error_code: null,
       imported_at: now, updated_at: now,
     });
-    this.ports.appendEvent(this.projectId, source.source_id, "feed_source.registered", journalReason("feed.journal.account-source-registered"));
-    return { source, registered: true };
+    return this.registered(source, existing, journalReason("feed.journal.account-source-registered"));
   }
 
   setEnabled(sourceId: string, enabled: boolean): FeedSourceRecord {
@@ -246,16 +251,24 @@ export class FeedSourceService {
     return this.feed.sources.retire(this.projectId, sourceId, historyDecision);
   }
 
+  /** A source just added. `former` is the same one deleted with its history: the person's capture rules for it go on with this one. */
+  private registered(source: FeedSourceRecord, former: FeedSourceRecord | null, added: string): { source: FeedSourceRecord; registered: boolean } {
+    if (former) for (const rule of this.feed.outRules.forSource(this.projectId, former.source_id)) {
+      this.feed.outRules.saveUpdate({ ...rule, match: { ...rule.match, source_id: source.source_id }, revision: randomUUID(), updated_at: source.updated_at });
+    }
+    this.ports.appendEvent(this.projectId, source.source_id, "feed_source.registered", former ? journalReason("feed.journal.re-added-fresh") : added);
+    return { source, registered: true };
+  }
+
+  /** A source deleted with its history kept, added again: it carries on with that history. */
   private revive(stored: FeedSourceRecord): { source: FeedSourceRecord; registered: boolean } {
-    const { _molis_work_lifecycle: deleted, ...config } = stored.config;
-    const fresh = (deleted as { history_decision?: unknown } | undefined)?.history_decision === "delete_local_history";
+    const { _molis_work_lifecycle: _deleted, ...config } = stored.config;
     const source = this.feed.sources.upsert({
       ...stored, config, status: "active", enabled: true, updated_at: this.now().toISOString(),
-      ...(fresh ? { cursor: {} } : {}),
       // Deleting an account source let go of its account: what the next one holds was there before.
-      ...(fresh || stored.sync_kind !== "public_source" ? { last_sync_at: null, last_outcome: null } : {}),
+      ...(stored.sync_kind !== "public_source" ? { last_sync_at: null, last_outcome: null } : {}),
     });
-    this.ports.appendEvent(this.projectId, source.source_id, "feed_source.registered", journalReason(fresh ? "feed.journal.re-added-fresh" : "feed.journal.re-added-kept"));
+    this.ports.appendEvent(this.projectId, source.source_id, "feed_source.registered", journalReason("feed.journal.re-added-kept"));
     return { source, registered: true };
   }
 

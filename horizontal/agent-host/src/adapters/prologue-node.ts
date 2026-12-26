@@ -453,7 +453,6 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   };
   const receiptBridge = actionDispatchReceipts(withManagedResponseMetadataHost(dispatchedHost, {
     ...(options.managedModelRetry === undefined ? {} : { retry: options.managedModelRetry }),
-    ...(options.observeManagedModelResponse === undefined ? {} : { observer: options.observeManagedModelResponse }),
   }), state, () => runtime);
   const host = receiptBridge.host;
   onFailureClose(() => host.closeStorage(), true);

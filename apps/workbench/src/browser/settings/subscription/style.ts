@@ -53,7 +53,12 @@ export const style = `
 .sub-body .sub-empty { padding:24px 8px; text-align:center; font-size:13px; color:var(--muted); }
 .sub-body .sub-state-box { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 16px; margin:12px 0; border-radius:var(--r-row,10px); border:1px solid var(--line); background:var(--surface-soft,transparent); }
 .sub-body [role="alert"] { color:var(--red,#e05d5d); font-size:13px; }
-.sub-body .sub-more { display:flex; justify-content:center; padding-top:16px; }
+.sub-body .sub-pager { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; padding:14px 4px 0; }
+.sub-body .sub-pager-info { font-size:12.5px; color:var(--muted); font-variant-numeric:tabular-nums; }
+.sub-body .sub-pager-loading { margin:10px 4px 0; font-size:12.5px; color:var(--muted); text-align:end; }
+.sub-body .sub-pager .mw-pagination__page { min-width:30px; height:30px; font-size:12.5px; cursor:pointer; }
+.sub-body .sub-pager .mw-pagination__nav { padding:0 11px; }
+.sub-body .sub-pager .mw-pagination__gap { display:inline-flex; align-items:center; justify-content:center; min-width:24px; height:30px; color:var(--muted); font-size:12.5px; user-select:none; }
 
 /* Tabs & toolbar */
 .sub-body .sub-tabs { justify-content:space-between; border-bottom:1px solid var(--line); gap:12px; padding-bottom:0; }
@@ -161,5 +166,6 @@ dialog.sub-confirm::backdrop { background:rgba(4,6,10,.64); }
   .sub-body .sub-cost > :first-child { grid-column:1/-1; }
   .sub-body .sub-cost-labels span:first-child { display:none; }
   .sub-body .sub-cost > :nth-child(2) { text-align:start; }
+  .sub-body .sub-pager { justify-content:center; }
 }
 `;

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { bindManagedAccount } from "@molis-ai/molis-work-service-models";
+import { renderPagination } from "@molis-ai/molis-work-design-system/navigation";
 import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
 import { pageText } from "./fixtures/page-text.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
@@ -163,4 +164,30 @@ test("Subscription view formats credits cleanly without dropping tiny nonzero am
   assert.match(rowHtml, /title="1\.8039015">1\.80</u);
   assert.match(rowHtml, /title="0\.0809255">0\.08</u);
   assert.match(rowHtml, /12,480/u);
+});
+
+test("Shared renderPagination exposes page hooks, collapses long page lists, and supports remote cursor hasMore", () => {
+  const simple = renderPagination({ page: 2, pages: 5, previousLabel: "上一页", nextLabel: "下一页", label: "分页" });
+  assert.match(simple, /class="mw-pagination"/u);
+  assert.match(simple, /data-pagination="prev" data-page="1"/u);
+  assert.match(simple, /data-pagination="page" data-page="2" aria-current="page"/u);
+  assert.match(simple, /data-pagination="next" data-page="3"/u);
+  assert.ok(!simple.includes("mw-pagination__gap"));
+
+  const withMore = renderPagination({ page: 3, pages: 3, hasMore: true, previousLabel: "上一页", nextLabel: "下一页", label: "分页" });
+  assert.match(withMore, /mw-pagination__gap/u);
+  assert.ok(!withMore.includes('data-pagination="next" data-page="4" disabled'));
+
+  const collapsed = renderPagination({ page: 5, pages: 10, previousLabel: "上一页", nextLabel: "下一页", label: "分页" });
+  assert.equal((collapsed.match(/mw-pagination__gap/gu) ?? []).length, 2);
+  assert.match(collapsed, /data-page="1"/u);
+  assert.match(collapsed, /data-page="4"/u);
+  assert.match(collapsed, /data-page="5" aria-current="page"/u);
+  assert.match(collapsed, /data-page="6"/u);
+  assert.match(collapsed, /data-page="10"/u);
+  assert.ok(!collapsed.includes('data-page="2"'));
+
+  const busy = renderPagination({ page: 2, pages: 4, disabled: true, previousLabel: "上一页", nextLabel: "下一页", label: "分页" });
+  assert.match(busy, /data-pagination="prev" data-page="1" disabled/u);
+  assert.match(busy, /data-pagination="next" data-page="3" disabled/u);
 });

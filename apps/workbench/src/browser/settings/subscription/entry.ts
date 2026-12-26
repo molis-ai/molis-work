@@ -1,3 +1,4 @@
+import { renderPagination } from "@molis-ai/molis-work-design-system/navigation";
 import { groupLedger } from "./usage.js";
 import { ledgerHeader, ledgerRow } from "./ledger.js";
 import type {
@@ -9,6 +10,8 @@ import { style } from "./style.js";
 type Tab = "orders" | "ledger";
 type RecordItem = BillingOrder | BillingLedgerEntry;
 type ResponseData<T> = { data: T; spaceId?: string; ownerId: string; ownerKind: string } | { error: string };
+const PAGE_SIZE = 10;
+const MAX_CURSOR_HOPS = 5;
 const mounted = new WeakSet<HTMLElement>();
 const refreshIcon = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.35-3.6"/><path d="M13.5 2.5v2.75H10.75"/></svg>';
 
@@ -28,28 +31,46 @@ export function mount(root: HTMLElement) {
   const body = root.querySelector<HTMLElement>(".sub-body")!;
   let generation = 0, submitting = false, refreshing = false;
   let tab: Tab = "ledger", selectedMonth = "";
+  let currentPage = 1, retryTargetPage = 1;
   let sub: BillingSubscription | undefined, balance: BillingBalance | undefined, plans: BillingPlan[] = [];
   let options: BillingPlan[] = [], renewal = false, interval: BillingInterval = "MONTH";
   let chosen: BillingPlan | undefined;
   let intent: { key: string; ownerId: string; planId: string; interval: BillingInterval } | undefined;
-  let entries: RecordItem[] = [], cursor: string | null = null;
+  let entries: RecordItem[] = [], cursor: string | null = null, hasLoadedList = false;
   let notice = "";
   let spaceId: string | undefined;
   let storageUsed: number | undefined;
   const alive = (n: number) => body.isConnected && n === generation;
   const error = (code: string) => `<div class="sub-state-box"><p role="alert">${t(code)}</p>${btn("refresh", "retry")}</div>`;
 
-  function list(loading = false, failed = "") {
-    const history = body.querySelector<HTMLElement>(".sub-list");
-    if (!history) return;
-    const records = tab === "ledger"
+  function buildRecords() {
+    return tab === "ledger"
       ? groupLedger(entries.filter((x): x is BillingLedgerEntry => "kind" in x))
           .map(item => ({ time: item.totals?.startedAt ?? item.entry.occurredAt, render: () => ledgerRow(item) }))
       : entries.filter((x): x is BillingOrder => !("kind" in x))
           .map(item => ({ time: item.createdAt, render: () => row(item, plans) }));
+  }
+
+  function list(loading = false, failed = "") {
+    const history = body.querySelector<HTMLElement>(".sub-list");
+    if (!history) return;
+    const records = buildRecords();
     const months = [...new Set(records.map(x => month(x.time)))].sort().reverse();
     if (selectedMonth && !months.includes(selectedMonth)) selectedMonth = "";
-    const shown = records.filter(x => !selectedMonth || month(x.time) === selectedMonth);
+    const filtered = records.filter(x => !selectedMonth || month(x.time) === selectedMonth);
+    const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+    currentPage = Math.min(Math.max(1, currentPage), totalPages);
+    const startIdx = (currentPage - 1) * PAGE_SIZE;
+    const shown = filtered.slice(startIdx, startIdx + PAGE_SIZE);
+    const initialLoading = loading && !hasLoadedList;
+    const pagerLoading = loading && hasLoadedList;
+    const hasMore = cursor !== null;
+    const pagerHtml = !initialLoading && filtered.length > 0 && (totalPages > 1 || hasMore)
+      ? `<div class="sub-pager">
+          <span class="sub-pager-info" role="status">${startIdx + 1}–${startIdx + shown.length} / ${filtered.length}${hasMore ? "+" : ""}</span>
+          ${renderPagination({ page: currentPage, pages: totalPages, hasMore, disabled: pagerLoading })}
+        </div>`
+      : "";
     history.innerHTML = `<div class="sub-tabs">
         <div class="sub-tab-group">${(["ledger", "orders"] as const).map(key =>
           `<button type="button" data-do="${key}" aria-pressed="${key === tab}">${t(key)}</button>`).join("")}</div>
@@ -61,25 +82,64 @@ export function mount(root: HTMLElement) {
       </div>
       ${tab === "ledger" ? ledgerHeader() :
         `<div class="sub-labels"><span>${t("plan")}</span><span>${t("date")}</span><span>${t("amount")}</span></div>`}
-      ${shown.map(x => x.render()).join("")}
-      ${loading ? `<p class="sub-empty">${t("loading")}</p>` : failed ? `<div class="sub-state-box"><p role="alert">${t(failed)}</p>${btn("more", "retry")}</div>` :
-        (shown.length ? "" : `<p class="sub-empty">${t("empty")}</p>`) + (cursor ? `<div class="sub-more">${btn("more", "more")}</div>` : "")}`;
+      ${initialLoading ? `<p class="sub-empty">${t("loading")}</p>` : shown.map(x => x.render()).join("")}
+      ${!initialLoading && !shown.length && !failed ? `<p class="sub-empty">${t("empty")}</p>` : ""}
+      ${failed ? `<div class="sub-state-box"><p role="alert">${t(failed)}</p>${btn("page-retry", "retry")}</div>` : ""}
+      ${pagerLoading ? `<p class="sub-pager-loading">${t("loading")}</p>` : ""}
+      ${pagerHtml}`;
   }
 
-  async function page(reset = false) {
+  function filteredCount() {
+    const records = buildRecords();
+    return selectedMonth ? records.filter(x => month(x.time) === selectedMonth).length : records.length;
+  }
+
+  function scrollListToTop() {
+    const tabs = body.querySelector<HTMLElement>(".sub-tabs");
+    if (tabs && tabs.getBoundingClientRect().top < 0) {
+      tabs.scrollIntoView({ block: "nearest" });
+    }
+  }
+
+  async function goToPage(targetPage: number, opts: { reset?: boolean; scroll?: boolean } = {}) {
     if (!sub) return;
     const owner = sub;
     const n = ++generation;
-    if (reset) { entries = []; cursor = null; selectedMonth = ""; }
+    const want = Math.max(1, targetPage);
+    retryTargetPage = want;
+    if (opts.reset) {
+      entries = [];
+      cursor = null;
+      hasLoadedList = false;
+      selectedMonth = "";
+      currentPage = 1;
+    }
+    const needFetch = !hasLoadedList || (filteredCount() < want * PAGE_SIZE && cursor !== null);
+    if (!needFetch) {
+      currentPage = want;
+      list();
+      if (opts.scroll) scrollListToTop();
+      return;
+    }
     list(true);
-    const result = await read<BillingPage<RecordItem>>((tab === "ledger" ? "credits/ledger" : "orders") +
-      (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""));
-    if (!alive(n)) return;
-    if ("error" in result) return list(false, result.error);
-    if (result.ownerId !== owner.ownerId || result.ownerKind !== owner.ownerKind) return refresh();
-    entries.push(...result.data.items);
-    cursor = result.data.nextCursor;
+    let hops = 0;
+    while (hops < MAX_CURSOR_HOPS && (!hasLoadedList || (filteredCount() < want * PAGE_SIZE && cursor !== null))) {
+      hops++;
+      const result = await read<BillingPage<RecordItem>>((tab === "ledger" ? "credits/ledger" : "orders") +
+        (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""));
+      if (!alive(n)) return;
+      if ("error" in result) return list(false, result.error);
+      if (result.ownerId !== owner.ownerId || result.ownerKind !== owner.ownerKind) return refresh();
+      entries.push(...result.data.items);
+      cursor = result.data.nextCursor;
+      hasLoadedList = true;
+      if (!result.data.items.length || cursor === null) break;
+    }
+    const totalFiltered = filteredCount();
+    const maxPage = Math.max(1, Math.ceil(totalFiltered / PAGE_SIZE));
+    currentPage = Math.min(want, maxPage);
     list();
+    if (opts.scroll) scrollListToTop();
   }
 
   function loadStorage(target: HTMLElement, currentSub: BillingSubscription, currentSpaceId: string | undefined) {
@@ -103,7 +163,7 @@ export function mount(root: HTMLElement) {
     const target = body.querySelector<HTMLElement>("[data-cloud]")!;
     loadStorage(target, sub, spaceId);
     if (skipPage) list();
-    else void page(true);
+    else void goToPage(1, { reset: true });
   }
 
   async function refresh(inPlace = false) {
@@ -148,7 +208,10 @@ export function mount(root: HTMLElement) {
       } else if (same(l)) {
         entries = [...l.data.items];
         cursor = l.data.nextCursor;
+        hasLoadedList = true;
+        currentPage = 1;
         home(true);
+        if (filteredCount() < PAGE_SIZE && cursor !== null) void goToPage(1);
       } else {
         home(false);
       }
@@ -180,16 +243,27 @@ export function mount(root: HTMLElement) {
   }
 
   root.addEventListener("change", event => {
-    if (event.target instanceof HTMLSelectElement) { selectedMonth = event.target.value; list(); }
+    if (event.target instanceof HTMLSelectElement) {
+      selectedMonth = event.target.value;
+      currentPage = 1;
+      void goToPage(1);
+    }
   });
 
   root.addEventListener("click", event => {
     if (!(event.target instanceof Element) || submitting) return;
-    const action = event.target.closest<HTMLElement>("[data-do]")?.dataset.do;
+    const pagerBtn = event.target.closest<HTMLButtonElement>("[data-pagination]");
+    if (pagerBtn && !pagerBtn.disabled) {
+      const targetPage = Number(pagerBtn.dataset.page);
+      if (Number.isInteger(targetPage) && targetPage >= 1) void goToPage(targetPage, { scroll: true });
+      return;
+    }
+    const target = event.target.closest<HTMLElement>("[data-do]");
+    const action = target?.dataset.do;
     if (!action) return;
     if (action === "refresh") { notice = ""; void refresh(true); }
-    if (action === "ledger" || action === "orders") { tab = action; void page(true); }
-    if (action === "more") void page();
+    if (action === "ledger" || action === "orders") { tab = action; void goToPage(1, { reset: true }); }
+    if (action === "page-retry") void goToPage(retryTargetPage);
     if (action === "back") home();
     if ((action === "plans" || action === "renew" || action === "MONTH" || action === "YEAR") && sub) {
       ++generation;

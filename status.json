@@ -1,6 +1,6 @@
 {
-  "revision": "1ed6b41d02fbede44e736d866ac5c7766178f148",
-  "generatedAt": "2026-12-26T04:54:41Z",
+  "revision": "f3cbf93c7d7c9dbda33172b7ef9eea0a0a99ea99",
+  "generatedAt": "2026-12-26T05:05:14Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -8960,7 +8960,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/1ed6b41d02fbede44e736d866ac5c7766178f148/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/f3cbf93c7d7c9dbda33172b7ef9eea0a0a99ea99/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10111,10 +10111,6 @@
       "title": "停用的插件能从市场加回来；装插件的两张确认单说一样的话；试跑不缺服务"
     },
     {
-      "number": 4083,
-      "title": "fix(placement): scope convert-stop per home/project and close readBody cancel race"
-    },
-    {
       "number": 4087,
       "title": "fix(agent-host): mark handed-over takes_work and agent-works materials told_once and remove handover test sleep"
     },
@@ -10137,6 +10133,10 @@
     {
       "number": 4099,
       "title": "测试用的 Chrome 不再把资料写进要删的目录，测试进程不再卡住"
+    },
+    {
+      "number": 4100,
+      "title": "两条用例等到位再看：重开后的草稿文字、放回来的资料"
     }
   ]
 }

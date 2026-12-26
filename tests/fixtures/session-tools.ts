@@ -5,7 +5,7 @@ import path from "node:path";
  * Stand-ins that speak the two tools' protocols as measured on Claude Code 2.1.295 and Codex 0.177.3 (specs/sessions-rebuild/control-design.md).
  * What a message says decides what they do: "ask" wants a command approved, "slow" runs one, "deaf" also ignores a stop, "crash" dies unread,
  * "leaves one" dies with a child still holding its streams, and "takes back" withdraws what it asked. JSON is asked for as it is: for Claude Code
- * the tool and its input, for Codex the files of a change. For Codex "folder" wants a whole folder, and "helper" has a thread of its own
+ * the tool and its input, for Codex what comes with a command, or the files of a change. For Codex "folder" wants a whole folder, and "helper" has a thread of its own
  * finish while it goes on; a file "late" in the home makes a new thread take a moment.
  */
 const COMMON = `
@@ -62,6 +62,7 @@ lines(m => {
     tell("item/started", { item });
     if (text === "ask") return say({ jsonrpc: "2.0", id: 900, method: "item/commandExecution/requestApproval", params: { threadId: read().id, turnId: turn, itemId: "c", command: "npm test", cwd: read().cwd } });
     if (text === "folder") return say({ jsonrpc: "2.0", id: 901, method: "item/fileChange/requestApproval", params: { threadId: read().id, turnId: turn, itemId: "f", grantRoot: "/" } });
+    if (text.startsWith("{")) return say({ jsonrpc: "2.0", id: 900, method: "item/commandExecution/requestApproval", params: { threadId: read().id, turnId: turn, itemId: "c", cwd: read().cwd, ...JSON.parse(text) } });
     if (text.startsWith("[")) { tell("item/started", { item: { type: "fileChange", id: "g", changes: JSON.parse(text) } });
       return say({ jsonrpc: "2.0", id: 902, method: "item/fileChange/requestApproval", params: { threadId: read().id, turnId: turn, itemId: "g", reason: "tidy up" } }); }
     if (text === "helper") tell("turn/completed", { threadId: "another", turn: { id: "x", status: "completed", error: null } });

@@ -6,6 +6,8 @@ import { projectReviewDecisions } from "@molis-ai/molis-work-service-permissions
 import { connectionsProbe } from "./fixtures/connections-runtime.js";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
+import { PAGE_LETTERS_HOME_TABLES } from "../apps/local-host/dist/page-letters.js";
+import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 
 // S-plugin-letter-card (docs/system/security-invariants/S-plugin-letter-card.md), the Host's half: the trusted shell reads the person's mailboxes
 // and sends the letter through `POST /api/host/plugin-page-letter` with the outer document's page header. What a plugin's own page can send
@@ -104,8 +106,15 @@ test("S-plugin-letter-card a letter is kept before it leaves: leaving the page n
   assert.equal(await codeOf(await c.card(send)), "actions.outcome_unknown");
   assert.deepEqual((await recent()).map(([state]) => state), ["checking", "sent"]);
   assert.equal(c.sent.length, 2);
+  // One that left and cannot be noted as sent now is not called unsent: it reads as one to check.
+  withHomeDatabase(c.f.home, PAGE_LETTERS_HOME_TABLES, ({ writer }) => writer.exec("CREATE TRIGGER full BEFORE UPDATE ON page_letters WHEN NEW.state = 'sent' BEGIN SELECT RAISE(FAIL, 'disk full'); END"));
+  c.answer(() => Response.json({ id: "m", threadId: "t" }));
+  assert.equal((await c.card(send)).status, 200);
+  assert.deepEqual([(await recent()).map(([state]) => state), c.sent.length], [["checking", "checking", "sent"], 3]);
+  // One too long to be decided on is refused in words before anything is kept.
+  assert.equal(await codeOf(await c.card({ ...send, text: "x".repeat(120_000) })), "actions.input_too_large");
   // One that was refused before it left was not sent, and says so by not being here.
   assert.equal(await codeOf(await c.card({ ...send, to: "a@b.example\r\nBcc: someone@else.example" })), "service.forbidden");
-  assert.deepEqual([(await recent()).length, c.sent.length], [2, 2]);
-  assert.deepEqual((await decided()).map(row => row.decision), ["send", "send", "send"]);
+  assert.deepEqual([(await recent()).length, c.sent.length], [3, 3]);
+  assert.deepEqual((await decided()).map(row => row.decision), ["send", "send", "send", "send"]);
 });

@@ -139,7 +139,6 @@ const SESSIONS_BODY_STYLES = `
 .sessions-tail-note{margin:0;font-size:13px;line-height:1.6;color:var(--muted);overflow-wrap:anywhere}
 .sessions-tail [data-tone="attention"]{color:var(--amber)}
 .sessions-ask{display:grid;gap:12px;padding:18px 20px;border-radius:var(--r-card);background:var(--paper);box-shadow:var(--lift-2)}
-.sessions-ask:focus-visible{outline:2px solid var(--focus-stroke);outline-offset:2px}
 .sessions-ask h3{margin:0;font-size:15px;font-weight:var(--weight-title);color:var(--ink);overflow-wrap:anywhere}
 .sessions-ask p{margin:0;font-size:12px;line-height:1.6;color:var(--muted)}
 .sessions-ask>div{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}

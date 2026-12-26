@@ -44,6 +44,9 @@ interface Options {
   readonly signal?: AbortSignal;
 }
 
+/** The approval cards of one session in one space, while its tool asks. `answered`: the person has just done so on one of them. */
+interface Cards { readonly root: HTMLElement; readonly space: string; readonly session: string; readonly lifetime: FrameScope; answered: boolean; draw(): void }
+
 /** The session's bar, what it needs from the person at the end of the conversation, and the bar's input while the session is resumed. */
 export function createSessionControl({ detailEl, reload, handoff, reviews, mount, signal }: Options) {
   let row: ExternalSessionRow | null = null, view: ExternalSessionControlView | null = null, error: unknown;
@@ -51,7 +54,7 @@ export function createSessionControl({ detailEl, reload, handoff, reviews, mount
   /** Messages whose record this page has looked at on its own; after that, looking again is the person's to ask for. */
   const looked = new Set<string>();
   const key = () => row!.session_key, name = () => row!.tool.display_name;
-  let cards: { readonly root: HTMLElement; readonly list: HTMLElement; readonly space: string; readonly session: string; readonly lifetime: FrameScope; readonly show: ReturnType<HostReviewFactory> } | null = null;
+  let cards: Cards | null = null;
   const slot = (part: "bar" | "tail" | "asks") => detailEl.querySelector<HTMLElement>(`[data-session-${part}]`);
 
   function bar(): string {
@@ -83,7 +86,7 @@ export function createSessionControl({ detailEl, reload, handoff, reviews, mount
     // What it asks is on the approval cards below, not in a line of its own.
     if (view.state === "asking") return parts.join("");
     if (view.state === "stuck") {
-      parts.push(`<section class="sessions-ask" tabindex="-1" data-control-card><h3>${uiText("workbench.sessions.control.stuck-title", { tool })}</h3><p>${uiText("workbench.sessions.control.stuck-body")}</p>
+      parts.push(`<section class="sessions-ask"><h3>${uiText("workbench.sessions.control.stuck-title", { tool })}</h3><p>${uiText("workbench.sessions.control.stuck-body")}</p>
         <div>${button("stop", uiText("workbench.sessions.control.keep-waiting"))}${button("kill", uiText("workbench.sessions.control.force"), "danger-outline")}</div></section>`);
     } else if (live(view)) {
       parts.push(`<p class="sessions-tail-note">${view.state === "stopping" ? uiText("workbench.sessions.control.wrapping-up")
@@ -116,29 +119,37 @@ export function createSessionControl({ detailEl, reload, handoff, reviews, mount
   /** The approvals of the space the question waits in, only this session's. The cards go with the reader when it is drawn again, so what the person is reading or answering there stays. */
   function ask(): void {
     const space = view?.asks_in ?? null, el = slot("asks");
-    if (cards && (cards.space !== space || cards.session !== view?.session_key)) { cards.lifetime.dispose(); cards.root.remove(); cards = null; }
+    if (cards && (cards.space !== space || cards.session !== view?.session_key)) {
+      const { answered, root, lifetime } = cards;
+      cards = null; lifetime.dispose(); root.remove();
+      if (answered) handle?.focus();
+    }
     if (!el || !space) return;
-    if (!cards) {
-      const root = document.createElement("div"), list = document.createElement("div");
-      root.append(list);
-      el.replaceChildren(root);
-      const lifetime = mount?.(root);
-      if (!lifetime) return;
-      const route = (path: string) => (space === PERSONAL_SPACE_PROJECT_ID ? "" : `/projects/${encodeURIComponent(space)}`) + path;
-      cards = { root, list, space, session: view!.session_key, lifetime, show: reviews({ mountPluginClient: mount!, route, headers: () => ({}),
-        // The card is the shell's own and the run is followed already: a press on it needs no second word, and what comes of it is read with the rest.
-        confirm: async () => true,
-        // The last one answered, the person goes on where they write.
-        onDecision: ({ error }) => { if (!error && list.querySelectorAll("[data-deck-card]").length < 2) handle?.focus(); } }) };
-    } else if (cards.root.parentElement !== el) el.replaceChildren(cards.root);
-    const shown = cards, arrives = atEnd() && !shown.list.childElementCount;
-    void shown.show(shown.list, [], shown.session, null, { limit: 0 }, { lifetime: shown.lifetime, signal: shown.lifetime.signal }).then(() => {
-      const card = shown.list.firstElementChild, bar = slot("bar");
-      if (!arrives || cards !== shown || !card || !bar) return;
-      toEnd();
-      // One that is longer than the room there is begins at its question, under the bar that stays.
-      detailEl.scrollTop -= Math.max(0, bar.getBoundingClientRect().bottom + 12 - card.getBoundingClientRect().top);
-    });
+    if (cards) { if (cards.root.parentElement !== el) el.replaceChildren(cards.root); cards.draw(); return; }
+    const root = document.createElement("div"), list = document.createElement("div"), session = view!.session_key;
+    root.append(list);
+    el.replaceChildren(root);
+    const lifetime = mount?.(root);
+    if (!lifetime) return;
+    const show = reviews({ mountPluginClient: mount!, headers: () => ({}),
+      route: path => (space === PERSONAL_SPACE_PROJECT_ID ? "" : `/projects/${encodeURIComponent(space)}`) + path,
+      // The card is the shell's own and the run is followed already: a press on it needs no second word, and what comes of it is read with the rest.
+      confirm: async () => true, onDecision: ({ error }) => { if (!error) mine.answered = true; } });
+    const mine: Cards = cards = { root, space, session, lifetime, answered: false, draw() {
+      const arrives = atEnd() && !list.childElementCount;
+      void show(list, [], session, null, { limit: 0 }, { lifetime, signal: lifetime.signal }).then(() => {
+        const card = list.firstElementChild, bar = slot("bar"), next = list.querySelector<HTMLElement>("[data-deck-card]");
+        if (cards !== mine || !card || !bar) return;
+        // One of several was answered: the person goes on with the next.
+        if (mine.answered && next) { mine.answered = false; next.tabIndex = -1; next.focus({ preventScroll: true }); }
+        if (!arrives) return;
+        toEnd();
+        // One that is longer than the room there is begins at its question, under the bar that stays.
+        detailEl.scrollTop -= Math.max(0, bar.getBoundingClientRect().bottom + 12 - card.getBoundingClientRect().top);
+      });
+    } };
+    // A question that came while the page was out of sight is drawn once it is in sight again.
+    lifetime.whenVisible(() => { mine.draw(); });
   }
 
   /** Resuming and sending both happen at the end of the conversation, wherever the person was reading. */

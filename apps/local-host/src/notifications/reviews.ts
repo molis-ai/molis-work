@@ -36,9 +36,11 @@ type ConversationsOnRecord = Pick<AgentHost, "above" | "conversation">;
  * plugin's own that all of it is for, opened by what the plugin's page knows it by, as `tellPart` does.
  */
 function reviewNotice(home: string, request: AgentReviewRequest, { above, conversation }: ConversationsOnRecord): NewNotice {
-  const place = waitingPlace(request), { document, plugin_id, project_id } = request, title = "title_text" in document ? document.title_text : undefined;
-  // It is answered on the session's own page, where the rest of what the tool did is.
-  if (request.operation?.kind === "external-session") return { place, open: { surface: plugin_id, project_id, id: place }, text: title! };
+  const place = waitingPlace(request), { document, plugin_id, project_id } = request;
+  // It is answered on the session's own page, where the rest of what the tool did is; several at once are one notice, so it names the session.
+  if (request.operation?.kind === "external-session" && "action_text" in document && document.action_text && "key" in document.action_text) {
+    return { place, open: { surface: plugin_id, project_id, id: place }, text: { owner: "workbench", key: "workbench.notification.session-waits", ...(document.action_text.args ? { args: document.action_text.args } : {}) } };
+  }
   let work: ReturnType<typeof workOf>, own: { readonly id: string; readonly title?: string } | undefined;
   for (let session = request.run?.session_id; session !== undefined && !work; session = above(session)) {
     work = workOf(home, session);
@@ -47,7 +49,7 @@ function reviewNotice(home: string, request: AgentReviewRequest, { above, conver
   }
   if (work) return { work_id: work.work_id, place, text: { owner: "workbench", key: "workbench.assistant-notice.waiting-review", args: [{ name: "title", kind: "text", text: work.title }] } };
   return { place, by: plugin_id, open: { surface: plugin_id, project_id, ...own },
-    text: title ?? { owner: "workbench", key: "workbench.notification.step-waits" } };
+    text: "title_text" in document ? document.title_text : { owner: "workbench", key: "workbench.notification.step-waits" } };
 }
 
 function workOf(home: string, sessionId: string) {

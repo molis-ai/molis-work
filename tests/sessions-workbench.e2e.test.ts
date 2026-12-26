@@ -566,6 +566,17 @@ test("SRB-03 SRB-04 SRB-11 SRB-18: the bar's words go to a resumed session, its 
   await answer("skip");
   await waitFor(`!${card} && !document.querySelector('[data-control=stop]')`);
 
+  // One that comes while the window is out of sight is there when the person is back.
+  const seen = (hidden: boolean) => evaluate(`(() => { Object.defineProperty(document, "hidden", { configurable: true, get: () => ${hidden} }); document.dispatchEvent(new Event("visibilitychange")); })()`);
+  await say("ask");
+  await seen(true);
+  await waitFor(`document.querySelector('[data-session-bar]').innerText.includes('等你点头')`);
+  assert.equal(await evaluate(`Boolean(${card})`), false);
+  await seen(false);
+  await waitFor(`${card}?.innerText.includes('npm test')`);
+  await answer("skip");
+  await waitFor(`!${card} && !document.querySelector('[data-control=stop]')`);
+
   await say("slow");
   // Stopped before the tool has the words, they would rightly be offered again.
   await waitFor("document.querySelector('[data-session-tail]')?.innerText.includes('Bash')");

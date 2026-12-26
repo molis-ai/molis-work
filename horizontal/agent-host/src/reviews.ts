@@ -65,6 +65,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   readonly #runHolds = new Map<string, RunHold>();
   readonly #claims = new Map<string, DecisionClaim>();
   #decisionStore?: ReviewDecisionStore;
+  #alone?: Promise<void> | undefined;
   readonly #rows = new Map<string, ReviewRow>();
   readonly #consumed = new Set<string>();
   readonly #settlements = new Set<ReviewSettlementListener>();
@@ -93,7 +94,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   get permissions(): UnifiedPermissionService { return this.#permissions; }
 
   /** Bound by the one Home execution owner; a queue without durable storage cannot accept decisions. */
-  bindDecisionStore(store: ReviewDecisionStore): void { this.#decisionStore = store; }
+  bindDecisionStore(store: ReviewDecisionStore): void { this.#decisionStore = store; this.#alone = undefined; }
 
   /** Binds the Host's one UnifiedPermissionService so lasting command/desktop grants and C-09 revocations share one store. */
   bindPermissions(service: UnifiedPermissionService): void {
@@ -225,7 +226,18 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
       claim.refreshing ??= this.#refreshDecision(request, claim).finally(() => { delete claim.refreshing; });
       await claim.refreshing;
     }
+    await (this.#alone ??= this.#bringBackAlone().catch(error => { this.#alone = undefined; throw error; }));
     await Promise.all([...this.#refreshers].map(handler => handler(projectId)));
+  }
+
+  /** What the Host itself asked and was answered before this process: no execution owner has it, so the queue reads it back once. What was let then is long over. */
+  async #bringBackAlone(): Promise<void> {
+    for (const saved of await this.#decisionStore?.alone() ?? []) {
+      const { review_id } = saved.request;
+      if (this.#rows.has(review_id)) continue;
+      this.restoreRecordedDecision(saved);
+      if (saved.record.decision === "approve") this.settle(review_id, { ok: true }, { restored: true }); else this.confirmDecisionClosed(review_id);
+    }
   }
 
   /** Use the original settled receipts. A saved but undelivered approval does not count as use. */

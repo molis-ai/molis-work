@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { access, appendFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { access, appendFile, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
@@ -59,7 +59,11 @@ async function setup(t: TestContext, entry: "claude-code" | "codex") {
   /** The one question that waits among the approvals of the personal space, where a session of no project's is asked about. */
   const asked = async () => {
     await until(view => view.asks_in !== null);
-    for (;;) { const [review, ...more] = queue.list("personal", "pending"); if (review) { assert.deepEqual(more, []); return review; } await new Promise(resolve => setTimeout(resolve, 10)); }
+    // The page looks once, when it is told where: the question is there by then.
+    const [review, ...more] = queue.list("personal", "pending");
+    assert.ok(review, "the page is told of a question before it is there");
+    assert.deepEqual(more, []);
+    return review;
   };
   const decide = async (decision: "approve" | "reject") => {
     const { review_id, reference } = await asked();
@@ -288,7 +292,9 @@ test("SRB-11 claude-code: a change to a file is asked about with what is there n
   // Neither a file elsewhere nor one that keeps keys is read for the comparison, and the card says that there is none.
   await writeFile(path.join(f.s.user, "elsewhere.txt"), "not for the card");
   await writeFile(path.join(f.s.folder, ".env"), "KEY=not-for-the-card");
-  for (const file of [path.join(f.s.user, "elsewhere.txt"), path.join(f.s.folder, ".env")]) {
+  await symlink(".env", path.join(f.s.folder, "plain.txt"));
+  await symlink(path.join(f.s.user, "elsewhere.txt"), path.join(f.s.folder, "linked.txt"));
+  for (const file of [path.join(f.s.user, "elsewhere.txt"), ...[".env", "plain.txt", "linked.txt"].map(name => path.join(f.s.folder, name))]) {
     const unread = await fileChange(f, { tool_name: "Write", input: { file_path: file, content: "new" } });
     assert.ok(unread.kind === "operation");
     assert.ok(!JSON.stringify(unread).includes("for-the-card") && !JSON.stringify(unread).includes("for the card"));
@@ -301,6 +307,16 @@ test("SRB-11 claude-code: a change to a file is asked about with what is there n
   assert.ok(read.kind === "operation" && JSON.stringify(read.title_text).includes("ask-other"));
   await f.decide("reject");
   await f.at("idle");
+  // Emptying a file that cannot be compared is said, and an argument that reads otherwise is not left out.
+  const emptied = await fileChange(f, { tool_name: "Write", input: { file_path: path.join(f.s.user, "elsewhere.txt"), content: "" } });
+  assert.ok(JSON.stringify(emptied).includes("workbench.agent-review.empty-file"));
+  await f.decide("reject");
+  await f.at("idle");
+  for (const [tool_name, input, shown] of [["Edit", { file_path: "a", old_string: "x", new_string: "y", replace_all: "true" }, "replace_all"], ["Bash", { command: "ls", description: ["why"] }, "why"], ["Write", { file_path: "a", content: "x", mode: "0777" }, "0777"]] as const) {
+    assert.ok(JSON.stringify(await fileChange(f, { tool_name, input })).includes(shown), tool_name);
+    await f.decide("reject");
+    await f.at("idle");
+  }
   const command = await fileChange(f, { tool_name: "Bash", input: { command: "npm publish", description: "Publish it", dangerouslyDisableSandbox: true } });
   assert.ok(command.kind === "operation" && ["npm publish", "Publish it", "dangerouslyDisableSandbox"].every(word => JSON.stringify(command.fields).includes(word)));
   await f.decide("reject");
@@ -311,17 +327,37 @@ test("SRB-11 codex: every file of a change is on the card, and a change that can
   await f.send(JSON.stringify([
     { path: path.join(f.s.folder, "a.md"), kind: { type: "update", move_path: null }, diff: "@@ -3,2 +3,2 @@\n same\n-two\n+2\n" },
     { path: path.join(f.s.folder, "b.md"), kind: { type: "add" }, diff: "new\n" }, { path: path.join(f.s.folder, "c.md"), kind: { type: "delete" }, diff: "old\n" },
+    { path: path.join(f.s.folder, "d.md"), kind: { type: "update", move_path: path.join(f.s.user, "e.md") }, diff: "@@ -1 +1 @@\n-end\n+end\n\\ No newline at end of file\n" },
   ]));
   const { document } = await f.asked();
   assert.ok(document.kind === "file-changes");
   assert.deepEqual(document.files.map(({ path: at, before_text, after_text }) => [at, before_text, after_text]),
-    [["a.md", "@@ -3,2 +3,2 @@\nsame\ntwo", "@@ -3,2 +3,2 @@\nsame\n2"], ["b.md", null, "new\n"], ["c.md", "old\n", null]]);
+    [["a.md", "@@ -3,2 +3,2 @@\nsame\ntwo", "@@ -3,2 +3,2 @@\nsame\n2"], ["b.md", null, "new\n"], ["c.md", "old\n", null],
+      [`d.md → ${path.join(f.s.user, "e.md")}`, "@@ -1 +1 @@\nend", "@@ -1 +1 @@\nend\n\\ No newline at end of file"]]);
   assert.ok(JSON.stringify(document.fields).includes("tidy up"));
   await f.decide("approve");
   await f.at("unknown");
   await f.send(JSON.stringify([{ path: "a.md", kind: { type: "add" }, diff: "x" }, { path: "b.md", kind: { type: "something new" }, diff: "y" }]));
   await f.at("unknown");
   assert.deepEqual((await f.lines("answers")).map(line => JSON.parse(line)).map(answer => answer.decision ?? answer.code), ["accept", -32601]);
+});
+
+test("SRB-11 codex: a command that asks for more than its own words says so, and what is no command is not called one", async t => {
+  const f = await setup(t, "codex");
+  const shown = async (params: object) => {
+    await f.send(JSON.stringify(params));
+    const { document } = await f.asked();
+    await f.decide("reject");
+    await f.at("unknown");
+    assert.ok(document.kind === "operation" && "key" in document.title_text);
+    return { title: document.title_text.key, fields: JSON.stringify(document.fields) };
+  };
+  const wider = await shown({ kind: "command", command: "curl example.com", additionalPermissions: { network: { enabled: true }, fileSystem: { write: ["/etc"] } }, proposedExecpolicyAmendment: ["curl"] });
+  assert.match(wider.title, /ask-command$/);
+  assert.ok(["curl example.com", "additionalPermissions", "/etc"].every(word => wider.fields.includes(word)) && !wider.fields.includes("proposedExecpolicyAmendment"), wider.fields);
+  const typed = await shown({ kind: "writeStdin", command: "yes" });
+  assert.match(typed.title, /ask-other$/);
+  assert.ok(typed.fields.includes("writeStdin") && typed.fields.includes("yes"));
 });
 
 test("SRB-11: a question the tool takes back, or that nobody could be asked, waits for nobody", async t => {
@@ -336,7 +372,8 @@ test("SRB-11: a question the tool takes back, or that nobody could be asked, wai
   f.queue.close();
   await f.send("ask");
   await f.at("idle");
-  assert.equal(JSON.parse((await f.lines("answers"))[0]!).behavior, "deny");
+  const unasked = JSON.parse((await f.lines("answers"))[0]!);
+  assert.deepEqual([unasked.behavior, /declined/.test(unasked.message)], ["deny", false], "nobody said no, and the tool is not told so");
 });
 
 test("S-sessions-control-person: what a tool asks waits in the person's approvals, with a notice and a record; no plugin's page sees or answers it, and withdrawing the read scope takes it back", async t => {
@@ -345,7 +382,9 @@ test("S-sessions-control-person: what a tool asks waits in the person's approval
   for (const dir of [path.join(user, ".claude/projects/p"), bin, folder]) await mkdir(dir, { recursive: true });
   await writeSessionTools(bin);
   await writeFile(path.join(user, ".claude/projects/p", `${id}.jsonl`), `${JSON.stringify({ type: "user", uuid: randomUUID(), sessionId: id, cwd: folder, timestamp: "2026-12-21T06:00:00Z", message: { role: "user", content: "Fix the signup button" } })}\n`);
-  const f = await serveHomeRuntime(t, { sessions: { homeRoot: user, env: { PATH: bin, HOME: user } } });
+  const home = path.join(root, "home"), sessions = { homeRoot: user, env: { PATH: bin, HOME: user } };
+  await mkdir(home);
+  const f = await serveHomeRuntime(t, { homeDirectory: home, sessions });
   const json = async <T>(route: string, body?: object, headers: Record<string, string> = {}) => {
     const response = await f.request(route, { ...(body ? { method: "POST", body } : {}), headers });
     return { status: response.status, value: await response.json() as T };
@@ -377,7 +416,7 @@ test("S-sessions-control-person: what a tool asks waits in the person's approval
   assert.equal(await standing(), "asking");
   const queue = ensureSystemAgentService(f.host, f.home).agentHost.reviews;
   const notices = () => runWithLocale("en", () => personNotifications(f.home, null, ({ content: { place = "" } }) => { const asks = queue.awaitedAt(place); return asks.length ? { asks } : undefined; })).items.map(({ partition_id, asks, open, text }) => [partition_id, asks, open?.id, text]);
-  assert.deepEqual(notices(), [[project_id, [asked.review_id], session_key, { owner: "workbench", key: "workbench.sessions.control.ask-command", args: [{ name: "tool", kind: "text", text: "Claude Code" }] }]]);
+  assert.deepEqual(notices(), [[project_id, [asked.review_id], session_key, { owner: "workbench", key: "workbench.notification.session-waits", args: [{ name: "title", kind: "text", text: "Fix the signup button" }] }]]);
   // No way round the approvals is left, and nobody but the person decides there.
   assert.equal((await json("/api/sessions/control/answer", { session_key, ask_id: "ask-1", decision: "allow" })).status, 400);
   const decide = (review: { review_id: string; reference: { version: string } }, decision: string, headers?: Record<string, string>) => json(space + "/api/agent/reviews/decide", { review_id: review.review_id, version: review.reference.version, decision }, headers);
@@ -399,4 +438,11 @@ test("S-sessions-control-person: what a tool asks waits in the person's approval
   assert.notEqual((await decide(second, "approve")).status, 200);
   assert.deepEqual([queue.receipt(second.review_id)?.status, notices()], ["cancelled", []]);
   assert.deepEqual(await answers(), ["allow"], "a question of a run that was ended is answered by nobody");
+
+  // The record outlives this Host: what was decided is still there, and nothing that only waited comes back.
+  await new Promise(resolve => f.server.close(resolve));
+  await f.host.close();
+  const next = await serveHomeRuntime(t, { homeDirectory: home, sessions });
+  const kept = await (await next.request("/api/settings/authorizations/reviews?project=" + project_id)).json() as { rows: { id: string; decision: string | null }[] };
+  assert.deepEqual(kept.rows.map(({ id: review, decision }) => [review, Boolean(decision)]), [[asked.review_id, true]]);
 });

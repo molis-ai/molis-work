@@ -6,7 +6,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, type TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import type { HostProjects } from "./project-host-ports.js";
 import { commitProjectReview, projectReviewForSystemWrite } from "./project-review-commands.js";
@@ -40,6 +40,14 @@ export interface RecentLetter { readonly state: "sending" | "checking" | "sent";
 /** The letters this process has in hand, with why one was not sent. What is not here and not known to be sent was cut off. */
 const inHand = new Map<string, { failure?: unknown }>();
 const inLetters = <T>(home: string, work: Parameters<typeof withHomeDatabase<T>>[2]): T => withHomeDatabase<T>(home, PAGE_LETTERS_HOME_TABLES, work);
+/** What is past its time goes, and so do the words of a letter that was pressed when an earlier process ended: it was never decided. */
+function tidy<Writer extends { prepare(sql: string): { all(...values: string[]): unknown; run(...values: string[]): unknown } }>(writer: Writer, now: Date): Writer {
+  for (const { request_id: id } of writer.prepare("SELECT request_id FROM page_letters WHERE state = 'pressed'").all() as { request_id: string }[]) if (!inHand.has(id)) writer.prepare("DELETE FROM page_letters WHERE request_id = ?").run(id);
+  writer.prepare("DELETE FROM page_letters WHERE pressed_at < ?").run(new Date(now.getTime() - KEPT_MS).toISOString());
+  return writer;
+}
+/** Bookkeeping that cannot change what is said of a letter: a failure is logged and the row stays as it was. */
+const noted = (event: string, write: () => void): void => { try { write(); } catch (error) { hostLog.warn("letters", event, error); } };
 const forget = (home: string, id: string) => inLetters<void>(home, ({ writer }) => { writer.prepare("DELETE FROM page_letters WHERE request_id = ?").run(id); });
 
 /**
@@ -51,8 +59,7 @@ export async function sendLetter(home: string, letter: LetterCommand & { readonl
   inHand.set(request_id, own);
   try {
     inLetters<void>(home, ({ writer }) => {
-      for (const { request_id: id } of writer.prepare("SELECT request_id FROM page_letters WHERE state = 'pressed'").all() as { request_id: string }[]) if (!inHand.has(id)) writer.prepare("DELETE FROM page_letters WHERE request_id = ?").run(id);
-      writer.prepare("DELETE FROM page_letters WHERE pressed_at < ?").run(new Date(now.getTime() - KEPT_MS).toISOString());
+      tidy(writer, now);
       writer.prepare("INSERT INTO page_letters (request_id, project_id, plugin_id, action_json, input_json, recipients, subject, state, pressed_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pressed', ?)")
         .run(request_id, project_id, plugin_id, canonicalJsonText(action, "null"), canonicalJsonText(input, "null"), input.to, input.subject, now.toISOString());
     });
@@ -60,13 +67,14 @@ export async function sendLetter(home: string, letter: LetterCommand & { readonl
     if (own.failure !== undefined) throw own.failure;
   } finally {
     inHand.delete(request_id);
-    inLetters<void>(home, ({ writer }) => { writer.prepare("DELETE FROM page_letters WHERE request_id = ? AND state = 'pressed'").run(request_id); });
+    // Whatever became of the letter is said already: a row left behind is tidied away the next time.
+    noted("letter_not_tidied", () => inLetters<void>(home, ({ writer }) => { writer.prepare("DELETE FROM page_letters WHERE request_id = ? AND state = 'pressed'").run(request_id); }));
   }
 }
 
-/** What the person sent from this plugin's pages in this space, newest first. */
+/** What the person sent from this plugin's pages in this space, newest first, for as long as it is kept. */
 export function recentLetters(home: string, projectId: string, pluginId: string): RecentLetter[] {
-  return inLetters<RecentLetter[]>(home, ({ writer }) => (writer.prepare("SELECT request_id, recipients, subject, state, pressed_at FROM page_letters WHERE project_id = ? AND plugin_id = ? AND state <> 'pressed' ORDER BY pressed_at DESC, rowid DESC LIMIT 20")
+  return inLetters<RecentLetter[]>(home, ({ writer }) => (tidy(writer, new Date()).prepare("SELECT request_id, recipients, subject, state, pressed_at FROM page_letters WHERE project_id = ? AND plugin_id = ? AND state <> 'pressed' ORDER BY pressed_at DESC, rowid DESC")
     .all(projectId, pluginId) as unknown as { request_id: string; recipients: string; subject: string; state: "leaving" | "sent"; pressed_at: string }[])
     .map(row => ({ state: row.state === "sent" ? "sent" as const : inHand.has(row.request_id) ? "sending" as const : "checking" as const, to: row.recipients, subject: row.subject, pressed_at: row.pressed_at })));
 }
@@ -126,14 +134,16 @@ export function lettersProvider(home: string, host: HostProjects, clientFor: (ca
           }).immediate());
         } catch (error) { forget(home, input.request_id); throw error; }
         bound.submit();
-        try {
-          await clientFor(caller).invoke(caller, input.action, input.input);
-          inLetters<void>(home, ({ writer }) => { writer.prepare("UPDATE page_letters SET state = 'sent' WHERE request_id = ?").run(input.request_id); });
-        } catch (error) {
-          own.failure = error;
-          if (notSent(error)) forget(home, input.request_id);
-          throw error;
+        try { await clientFor(caller).invoke(caller, input.action, input.input); }
+        catch (error) {
+          const refused = notSent(error);
+          own.failure = refused || (error as { recovery?: unknown }).recovery === "check_result" ? error
+            : new ActionError("actions.outcome_unknown", "The letter may have left", { cause: error, text_key: "common.error.outcome-unknown" });
+          if (refused) noted("letter_not_forgotten", () => forget(home, input.request_id));
+          throw own.failure;
         }
+        // It has left, whether or not that can be written down now: then it reads as one nobody confirmed.
+        noted("letter_not_marked", () => inLetters<void>(home, ({ writer }) => { writer.prepare("UPDATE page_letters SET state = 'sent' WHERE request_id = ?").run(input.request_id); }));
         return { sent: true as const };
       }),
     ],

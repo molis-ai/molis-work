@@ -263,7 +263,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | 长期命令规则与项目信任档位 | `horizontal/permissions` | `permission_grants`（`exec:cmd:<摘要>`、同类命令 `exec:cmd:files:<摘要>`、`trust:workspace-auto`；没选过即高效，谨慎存成拒绝）；权限目标由执行方从原命令计划和文件的真实位置得出（`command-rules.ts`），审批卡不参与（105-1a、115-2）；档位只由本人在「空间配置 › 权限与放行」经 `settings.command_tier.set` 改 |
 | AI 工作能否联网 | 空间：`horizontal/permissions`；对话：会话记录 | 空间存成 `trust:agent-network` 的拒绝，对话存 `network_off`；`RoundNetwork`（`prologue-network.ts`）是唯一回答处，只由本人经 `/api/agent/network` 改（115-2）。能连哪些网站不在这里，归 SRV-9 |
 | 插件让 AI 办的一件活（`services.agents`）：谁要的、第几号、在哪段对话里办、办完没有 | `apps/local-host`（`src/agent-works.ts`） | `<Home>/home/home.db` 的 `agent_works` 表（`AGENT_WORKS_HOME_TABLES`）；活怎么样了不存，每次从那段对话现读；对话本身归会话的主人（[S-agent-works](system/security-invariants/S-agent-works.md)） |
-| 本人从插件页面的信卡上发出的信：发给谁、标题、什么时候、发出去没有 | `apps/local-host`（`src/page-letters.ts`） | `<Home>/home/home.db` 的 `page_letters` 表（`PAGE_LETTERS_HOME_TABLES`）；本人的决定在项目的审批记录里，信的正文发出后不留（[S-plugin-letter-card](system/security-invariants/S-plugin-letter-card.md)） |
+| 本人从插件页面的信卡上发出的信：发给谁、标题、什么时候、发出去没有 | `apps/local-host`（`src/page-letters.ts`） | `<Home>/home/home.db` 的 `page_letters` 表（`PAGE_LETTERS_HOME_TABLES`）；收件人、标题和时间留 30 天，正文发出后不留；本人的决定（含收件人和标题）在项目的审批记录里（[S-plugin-letter-card](system/security-invariants/S-plugin-letter-card.md)） |
 | 原审查决定及来源 | `horizontal/agent-host` | 决定库（Prologue 加密记录，`ReviewDecisionStore`），唯一来源；重启只读它和原执行记录，不读其他副本 |
 | 一次操作实际执行没有、结果如何 | 原执行方（Prologue Effect 与业务方回执） | 原执行记录与派发回执；审批决定不能证明已执行 |
 

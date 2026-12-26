@@ -183,7 +183,7 @@ export interface SessionPermissionsPort {
 }
 
 /** A file as it is and as it would be; null where there is none. Only what the tool said of it: the parts it changes, or all of it. `before` left out: the tool did not say what is there now. */
-export interface SessionFileChange { readonly path: string; readonly before?: string | null; readonly after: string | null }
+export interface SessionFileChange { readonly path: string; readonly before?: string | null; readonly after: string | null; /** Where the file goes with it. */ readonly moved_to?: string }
 /** What a tool asks before it goes on. Its words are the tool's, so untrusted; the answer holds for this one time. */
 export interface SessionAsk {
   readonly ask_id: string;
@@ -200,8 +200,8 @@ export interface SessionAsk {
 
 /** Where what a tool asks waits for the person, with everything else that waits for them. */
 export interface SessionAsksPort {
-  /** Whether they let it, this once. It is over when `signal` ends: then nobody answered. It fails when the person could not be asked. */
-  put(input: { readonly ask: SessionAsk; readonly session: { readonly session_key: string; readonly entry_id: ExternalToolId; readonly directory_path: string | null; readonly title: string | null }; readonly space: string }, signal: AbortSignal): Promise<boolean>;
+  /** Whether they let it, this once. `asked` hears that the question is there to be seen. It is over when `signal` ends: then nobody answered. It fails when the person could not be asked. */
+  put(input: { readonly ask: SessionAsk; readonly session: { readonly session_key: string; readonly entry_id: ExternalToolId; readonly directory_path: string | null; readonly title: string | null }; readonly space: string }, signal: AbortSignal, asked: () => void): Promise<boolean>;
 }
 
 /** What a run of a tool reports while it works (specs/sessions-rebuild/control-design.md). */
@@ -217,7 +217,8 @@ export type SessionControlEvent =
 /** One run of a tool on one session: it ends by itself once everything sent to it is worked through. */
 export interface SessionControlRun {
   send(messageId: string, text: string): void;
-  answer(askId: string, allow: boolean): void;
+  /** `unasked`: a no because the person could not be asked, and the tool is told so. */
+  answer(askId: string, answer: "allow" | "deny" | "unasked"): void;
   /** Asks the tool to stop the turn. The run then ends as `stopped`, with the commands the turn started gone too. */
   interrupt(): void;
   /** Ends the tool and everything it started, now. */

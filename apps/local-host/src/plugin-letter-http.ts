@@ -5,7 +5,7 @@ import { connectorAccountActions, listConnectorSettingsCards } from "@molis-ai/m
 import { webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 import type { WebRequestContext } from "./web-routing.js";
 import { LETTER_SEND, recentLetters, sendLetter } from "./page-letters.js";
-import { readPendingSend } from "./project-review-commands.js";
+import { readPendingSend, REVIEW_OFFER_CHARS } from "./project-review-commands.js";
 import { decideFromCard, projectReviewPerson } from "./project-review-entry.js";
 import { pageOwnerClient, trustedPluginPage } from "./plugin-connection-slots-http.js";
 
@@ -16,6 +16,8 @@ import { pageOwnerClient, trustedPluginPage } from "./plugin-connection-slots-ht
 // rules, scopes and outcomes are that action's.
 
 const invalid = (message: string) => new ActionError("actions.input_invalid", message, { text_key: "common.error.invalid" });
+/** L5: what is left for the rest of an offer beside the letter, whose recipients and subject are in its words as well. */
+const OFFER_ROOM = 4_000;
 const FIELDS = { read: [], send: ["capability_id", "provider_id", "account", "to", "subject", "text"] } as const;
 
 /** Whether an action sends a plain letter from one of the person's accounts. It is told by what it declares, so no service is named here. */
@@ -49,6 +51,8 @@ export async function pageLetter(context: WebRequestContext, reference: LocalHos
   const sender = senders.find(view => view.capability_id === capability_id && view.provider.provider_id === provider_id);
   if (!sender) throw invalid("This action does not send letters");
   if (!to.trim() || !text.trim()) throw invalid("A letter needs a recipient and words");
+  // What the person decides on is kept whole (`REVIEW_OFFER_CHARS`); a longer letter is refused in so many words, and stays on the card to be copied.
+  if (JSON.stringify([account, to, subject, text, to, subject]).length > REVIEW_OFFER_CHARS - OFFER_ROOM) throw new ActionError("actions.input_too_large", "The letter is too long to be sent from here", { text_key: "workbench.letter-card.too-long" });
   if (!webManagementAuthenticated(context.request)) throw new ActionError("actions.forbidden", "Missing authenticated page identity", { text_key: "common.error.forbidden" });
   const { localHost: host, request, serverOptions } = context, pageCurrent = () => page.assertCurrent();
   const letter = { request_id: randomUUID(), action: { capability_id, provider_id }, input: { account, to: to.trim(), subject, text } };

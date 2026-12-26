@@ -273,21 +273,22 @@ export class SessionControl {
 
   /**
    * What the tool asks waits with everything else that waits for the person. Their answer goes to the tool as long as the question stands;
-   * one that nobody could be asked is a no.
+   * one that nobody could be asked is a no, and the tool may ask again.
    */
   private async ask(session: StoredExternalSessionRow, seat: Seat, live: LiveRun, ask: SessionAsk): Promise<void> {
     const asking = new AbortController();
     live.asks.set(ask.ask_id, asking);
-    let yes = false;
+    this.changed(seat);
+    let answer: Parameters<SessionControlRun["answer"]>[1];
     try {
       const space = live.asks_in ?? await filedProject(session, this.store, this.ports) ?? PERSONAL_SPACE_PROJECT_ID;
-      live.asks_in ??= space;
-      this.changed(seat);
-      yes = !asking.signal.aborted && await this.ports.asks!.put({ ask, session, space: live.asks_in }, asking.signal);
-    } catch { /* No way to the person: the tool hears a no, and can ask again. */ }
+      // The page is told where to look once it is there to be seen.
+      const asked = () => { live.asks_in = space; this.changed(seat); };
+      answer = !asking.signal.aborted && await this.ports.asks!.put({ ask, session, space }, asking.signal, asked) ? "allow" : "deny";
+    } catch { answer = "unasked"; }
     if (asking.signal.aborted) return;
     live.asks.delete(ask.ask_id);
-    live.run.answer(ask.ask_id, yes);
+    live.run.answer(ask.ask_id, answer);
     this.changed(seat);
   }
 

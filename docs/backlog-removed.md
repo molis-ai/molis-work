@@ -465,6 +465,10 @@
 | BL-coding-changeset-view-shared | 已完成并删除 | 2026-11-23，Coding 和 Diff 通过 SDK `/diff-view` 的 `compareCodingChangeSet` 读取固定变更视图。见 [SCC-04](../specs/archive/sdk-contract-closeouts/spec.md#验收标准)。 |
 | BL-b47-prompt-register-newest-fallback | 修复仍在、回归随 BL-installed-cross-project-newer-version-approval 重写 | 2026-11-26，同一签名插件跨项目运行时登记在用的最高版。新版退出后恢复旧版默认文字和条目，保留用户改动。旧版无声明时清空登记。最后一个实例停用后可继续编辑，卸载后清除。见签名包回归 `tests/generated-plugin-prompt-binding.test.ts`（2026-12-02 删，重写转 [BL-installed-cross-project-newer-version-approval](backlog-removed.md)）和[纯内容包回归](../tests/prompt-registration.test.ts)。 |
 | BL-123 | 存储归属已修复并删除活条目 | 记忆账本、留存清理和遗忘文件已归入 `horizontal/memory`。证据账本留在 `packages/storage`，改用平台权限合同。项目副本此前已归入 `modules/sync-replication`。见 [110 批合入记录](../specs/post-anticorruption-roadmap/reference/batches/110.md#batch-110-delivery)。 |
+| BL-b125-5-acceptance | 已签认并删除 | 2026-12-26，[#4088](https://github.com/molis-ai/molis-work/pull/4088)（第 125-5 批）：日程、待办与提醒整项验收经本人试用并签认，复看结果记入 [125-5 签认记录](../specs/post-anticorruption-roadmap/reference/batches/125.md#batch-125-item-5-signoff)。 |
+| BL-118-3-scene-upgrade-diff | 已关闭并删除 | 2026-12-23，[#3777](https://github.com/molis-ai/molis-work/pull/3777)（第 118-3 批）：随两套官方场景包交付一并移除原 `ONB-55` 场景包新版差异对照待办，见 [118-3 进度记录](../specs/post-anticorruption-roadmap/reference/batches/118.md#batch-118-3-progress)。 |
+| BL-plugin-page-bundle-size | 已完成并删除 | 2026-12-20，[#3548](https://github.com/molis-ai/molis-work/pull/3548)：复用预装页面客户端内重复键与文本，64 项按需页面资源从 3,769,328 字节降至 3,463,568 字节，回到原预算内。 |
+| BL-workbench-inline-unopened-plugins | 已完成并删除 | 2026-12-18，[#3402](https://github.com/molis-ai/molis-work/pull/3402)（第 129-2 批）：内置插件页面统一迁至浏览器隔离框按需加载，所有未打开插件不再把页面文档内联进工作台，见 [129-2 交付记录](../specs/post-anticorruption-roadmap/reference/batches/129.md#batch-129-plan-2)。 |
 
 其余在 git 历史中曾经出现、后来随事项完成或总表迁移删除的编号，按同一规则处理：先查对应 PR/提交，不为历史编号新建文件，也不复用编号。
 

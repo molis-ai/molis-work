@@ -1487,7 +1487,7 @@ requires: [{ capability_id: "com.example.notes.list", reason: "Reads your notes 
 | A is switched off or removed while B runs | B keeps running and its calls to A fail as unavailable, so handle that in B. The next time B would start, it does not; “Settings › Plugins” shows it failed because a feature it needs is unavailable. |
 | A comes back | B starts by itself. |
 
-The compact install sheet inside a page (`host.packageInstall`) does not list requirements; it only says that a feature the plugin needs is unavailable when confirming is refused.
+Both the install preview in “Settings › Plugins” and the in-place install sheet (`host.packageInstall`) share `PluginInstallDetails`: both list live requirements and declared state machines for the selected target space and recalculate when the person switches spaces (see [UI-PLATFORM.md](UI-PLATFORM.md#browser-requests) and [S-package-install-sheet](../system/security-invariants/S-package-install-sheet.md)).
 
 With `optional: true`, the preview still lists the capability, but its absence never keeps B from installing or starting. In a plugin with only declarations, `requires` never holds it back either; its Skills show as unavailable until the capability is there. To turn A on together with B when both are installed, also name A in [`dependencies`](#unified-work-partitions-and-manifest-extension-declarations).
 

@@ -1,6 +1,6 @@
 {
-  "revision": "4faf7872a86a68f5a94cfc7b9047fa028843623b",
-  "generatedAt": "2026-12-26T16:47:28Z",
+  "revision": "18dc312418e50574ab9f329634e5fb71bff55696",
+  "generatedAt": "2026-12-26T16:51:35Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -8957,7 +8957,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/4faf7872a86a68f5a94cfc7b9047fa028843623b/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/18dc312418e50574ab9f329634e5fb71bff55696/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10156,16 +10156,8 @@
       "title": "124-7 · 历史评测对照打开决定旧判分的那次回答"
     },
     {
-      "number": 4155,
-      "title": "输入框获得光标时改成一条深灰细线，个人助理的高亮不变"
-    },
-    {
       "number": 4157,
       "title": "fix(assistant): 网络恢复后自动补存草稿，不覆盖另一窗口的新版"
-    },
-    {
-      "number": 4159,
-      "title": "修复侧栏卡片安全测试的点击落点，覆盖测量后按钮移位"
     },
     {
       "number": 4160,

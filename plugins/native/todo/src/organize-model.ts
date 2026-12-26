@@ -66,17 +66,29 @@ export function readDueWhen(phrase: string, when: TodoDateExpression, writtenAt:
 }
 
 
-/** A whole message can include its own leading stamp. A date in the body or on the next line does not date this message. */
-function startsWithMessageStamp(text: string, at: number, length: number, stamp: number): boolean {
-  if (stamp >= at + length) return false;
-  const line = text.lastIndexOf("\n", stamp) + 1;
-  return line <= at && !normalizeForMatch(text.slice(line, stamp));
+/** A message's leading timestamp dates the whole line, regardless of which words were quoted.
+ * Dates in that message's body cannot replace it. Other headers, such as dated meeting titles,
+ * still date the text following the stamp. */
+function messageTimes(text: string): { from: number; at: string }[] {
+  const times: { from: number; at: string }[] = [];
+  let lineEnd = -1, datedLine = false;
+  for (const { index, at } of writtenStamps(text)) {
+    if (index > lineEnd) {
+      const start = text.lastIndexOf("\n", index) + 1;
+      const end = text.indexOf("\n", index);
+      lineEnd = end < 0 ? text.length : end;
+      datedLine = !normalizeForMatch(text.slice(start, index));
+      if (datedLine) times.push({ from: start, at });
+    }
+    if (!datedLine) times.push({ from: index + 1, at });
+  }
+  return times;
 }
 
 /** Count from the message containing the verified quote. Identical quotes may belong to different days. */
 function writtenTimes(material: Pick<TodoOrganizeMaterial, "text" | "received_at">, phrase: string, quotes: readonly string[]): (string | null)[] {
   if (material.received_at) return [material.received_at];
-  const { text } = material, stamps = writtenStamps(text);
+  const { text } = material, stamps = messageTimes(text);
   if (!stamps.length || !phrase) return [null];
   const times = new Set<string | null>();
   for (const quote of quotes.length ? new Set(quotes) : [phrase]) {
@@ -84,11 +96,8 @@ function writtenTimes(material: Pick<TodoOrganizeMaterial, "text" | "received_at
     let next = 0;
     for (let start = text.indexOf(quote); start >= 0; start = text.indexOf(quote, start + quote.length)) {
       for (let offset = quote.indexOf(phrase); offset >= 0; offset = quote.indexOf(phrase, offset + phrase.length)) {
-        const at = start + offset;
-        while (next < stamps.length && stamps[next]!.index < at) next++;
-        const stamp = stamps[next];
-        const message = stamp && startsWithMessageStamp(text, at, phrase.length, stamp.index) ? stamp : stamps[next - 1];
-        times.add(message?.at ?? null);
+        while (next < stamps.length && stamps[next]!.from <= start + offset) next++;
+        times.add(stamps[next - 1]?.at ?? null);
       }
     }
   }

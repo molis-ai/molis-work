@@ -611,7 +611,12 @@ test("relative dates use the quoted message, and identical quotes on different d
     owner: { who: "小李", stated: true }, due: { phrase: "明天", when: { kind: "days", offset: 1 }, date: "2026-10-01" },
     evidence: [{ material: 1, excerpt }] }] }));
   const extract = async (text: string) => (await f.me.invoke(organize.extract, { materials: [{ title: "群聊", text, received_at: null }] })).batch.candidates[0]!;
-  for (const text of [second, "[2026-09-27 11:20] 小王：明天发周报。\n" + second, second + "\n[2026-09-30 11:20] 小王：明天发周报。"]) {
+  for (const text of [
+    second,
+    "[2026-09-27 11:20] 小王：明天发周报。\n" + second,
+    second + "\n[2026-09-30 11:20] 小王：明天发周报。",
+    "[2026-09-29 09:40] 小李：按 2026-09-18 的单价，明天交报价。",
+  ]) {
     const row = await extract(text);
     assert.deepEqual([row.evidence[0]!.excerpt, row.due_date, row.uncertain], [excerpt, "2026-09-30", []]);
   }
@@ -642,11 +647,14 @@ test("a wait starts on the quoted message's day, including when the quote starts
   t.after(inChinese());
   const message = "[2026-09-27 09:40] 小李：明天交报价。";
   const plain = "2026-09-27 09:40 小李：明天交报价。";
+  const withDeadline = "[2026-09-27 09:40] 小李：2026-09-28 交报价。";
   for (const [text, excerpt] of [
     [message, message],
     [plain, plain],
     ["[2026-09-22 10:15] 小王：会议结束。\n" + message, message],
-    ["[2026-09-27 09:40] 小李：2026-09-28 交报价。", "2026-09-28 交报价。"],
+    [withDeadline, withDeadline],
+    [withDeadline, "2026-09-28 交报价。"],
+    [withDeadline, "交报价。"],
   ] as const) {
     const f = fixture(t, () => JSON.stringify({ reference_only: [], candidates: [{ ref: "price", kind: "waiting", title: "等报价",
       owner: { who: "小李", stated: true }, evidence: [{ material: 1, excerpt }] }] }));

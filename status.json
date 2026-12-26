@@ -1,6 +1,6 @@
 {
-  "revision": "2579f5f30dcce4be020c511fd7964d1dbb87772e",
-  "generatedAt": "2026-12-26T16:35:42Z",
+  "revision": "4faf7872a86a68f5a94cfc7b9047fa028843623b",
+  "generatedAt": "2026-12-26T16:47:28Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -6637,13 +6637,12 @@
         "4162"
       ],
       "openPrs": [
-        "4142",
         "4156",
         "4162"
       ],
       "parts": [],
       "who": "",
-      "note": "四步都已合入，整批审查查出的缺陷也已改；这是最后一块：Coding 改用平台那一条「接着做」，等的时候换的角色每个插件都算数。要本人定的、要 Prologue 改的和已知的小缺口在三条待办里（BL-long-work-decisions、BL-long-work-prologue、BL-long-work-small-gaps）。；#4158 平台自己接着开的那几轮也列着抹掉记忆的工具，一用就拒绝，平台自己开的轮次不再因为少一个工具而重新付费。 另有对应的开放 PR。",
+      "note": "四步都已合入，整批审查查出的缺陷也已改；这是最后一块：Coding 改用平台那一条「接着做」，等的时候换的角色每个插件都算数。要本人定的、要 Prologue 改的和已知的小缺口在三条待办里（BL-long-work-decisions、BL-long-work-prologue、BL-long-work-small-gaps）。；#4158 平台自己接着开的那几轮也列着抹掉记忆的工具，一用就拒绝，平台自己开的轮次不再因为少一个工具而重新付费。；#4142 换 Prologue 包以后，两个助手只等其中一个时又变成要等齐，改回先回来就先接；提前接着做的那一轮没做成或被停，剩下的做完也会接上；平台自己接着做时不再说成「本人按了继续」。 另有对应的开放 PR。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8958,7 +8957,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/2579f5f30dcce4be020c511fd7964d1dbb87772e/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/4faf7872a86a68f5a94cfc7b9047fa028843623b/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10157,10 +10156,6 @@
       "title": "124-7 · 历史评测对照打开决定旧判分的那次回答"
     },
     {
-      "number": 4154,
-      "title": "新建目标的对话框和移入回收站的原因，刷新网页后都还在"
-    },
-    {
       "number": 4155,
       "title": "输入框获得光标时改成一条深灰细线，个人助理的高亮不变"
     },
@@ -10183,6 +10178,10 @@
     {
       "number": 4163,
       "title": "修正中英日文案与操作反馈，统一模型指令和 Skill 的调用方式"
+    },
+    {
+      "number": 4164,
+      "title": "清理 19 项待验收记录，改进首次引导文案并在助理新对话中使用 Molis Work 标志"
     }
   ]
 }

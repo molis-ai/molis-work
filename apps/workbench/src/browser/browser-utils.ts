@@ -50,10 +50,16 @@ interface Membership {
   plugins: string[];
 }
 
+/** The plugins that are on, of a space as the Host answers for it: one the person switched off there can be added again, like one it does not have. */
+export function pluginsOn<Row extends { plugins: string[]; switched_off?: string[] }>(row: Row): Row {
+  return { ...row, plugins: row.plugins.filter((id) => !row.switched_off?.includes(id)) };
+}
+
 /** The plugins a space has on now, and the revision a change to them is made against. */
 export async function spacePlugins(space: string, signal?: AbortSignal): Promise<Membership | undefined> {
   const { projects } = await molisWorkRequest<{ projects: Membership[] }>("/api/settings/project-plugins", { signal });
-  return projects.find((project) => project.project_id === space);
+  const found = projects.find((project) => project.project_id === space);
+  return found && pluginsOn(found);
 }
 
 /**

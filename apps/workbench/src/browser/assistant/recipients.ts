@@ -75,7 +75,7 @@ function createRecipientMenuHelpers(opts: Options, closeSendTo: (back?: boolean)
     const disc = globalThis.molisWorkDiscussion, topics = disc?.topics?.() || [], unread = disc?.unread?.() || {}, msgMark = glyphOf(sendToGlyphs.message);
     const items = [
       sendToItem(msgMark, readText("workbench.discussion.main-title"), "", display.discussionMode && !display.discussionThreadId, () => composer.enterDiscussion(""), unread[""]),
-      ...topics.map((topic) => sendToItem(msgMark, topic.title, formatAgo(topic.updated_at), display.discussionMode && display.discussionThreadId === topic.id, () => composer.enterDiscussion(topic.id), unread[topic.id])),
+      ...topics.map((topic) => sendToItem(msgMark, topic.label, formatAgo(topic.updated_at), display.discussionMode && display.discussionThreadId === topic.id, () => composer.enterDiscussion(topic.id), unread[topic.id])),
     ];
     items.forEach((item, index) => { item.dataset.discussionTarget = index ? topics[index - 1]!.id : ""; });
     const group = sendToGroup(readText("workbench.discussion.group-in", { space: disc?.space() || session.project.title || readText("workbench.assistant-island.project") }), items); group.dataset.discussions = "";

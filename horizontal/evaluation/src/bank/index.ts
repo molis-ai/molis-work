@@ -289,7 +289,7 @@ const STUB_QUESTIONS = {
     stub("bank.surfaces.pick", "从候选里拼一个面", { owner: "workbench", key: "workbench.evaluation.question.surfaces-pick" },
       ["把这周最要紧的几件事放到首页上。"],
       [must("subset", "只从给出的候选里挑"), must("reason", "给出一句挑选理由")],
-      { batch: "121", what: "智能呈现（ActionCardDeclaration，EC-12）：挑选结果对照事先标好的集合，纠正按位置记下" }),
+      { batch: "121", what: "智能呈现（EC-12）：挑选结果对照事先标好的集合，纠正按位置记下" }),
   ] as readonly EvaluationSampleInput[],
 };
 

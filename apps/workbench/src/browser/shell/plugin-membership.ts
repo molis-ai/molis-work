@@ -1,3 +1,4 @@
+import { pluginsOn } from "../browser-utils.js";
 import { subscribeShellEvents } from "../shell-event-stream.js";
 import type { MembershipHost, Route, ShowToast } from "./ports.js";
 import { requestTransfer } from "./spatial-transfer.js";
@@ -5,6 +6,7 @@ import { requestTransfer } from "./spatial-transfer.js";
 interface ProjectPlugins {
   revision: string;
   plugins: string[];
+  switched_off?: string[];
 }
 interface MembershipFailure {
   code: string;
@@ -295,9 +297,8 @@ async function saveProjectPlugin(
     };
   try {
     return {
-      result: await molisWorkRequest<ProjectPlugins>(
-        "/api/settings/projects/" + encodeURIComponent(target) + "/plugins",
-        {
+      result: pluginsOn(
+        await molisWorkRequest<ProjectPlugins>("/api/settings/projects/" + encodeURIComponent(target) + "/plugins", {
           method: adding ? "POST" : "DELETE",
           body: { plugin_id: pluginId, expected_revision: expectedRevision },
           fallback: readText(
@@ -305,15 +306,16 @@ async function saveProjectPlugin(
               ? "workbench.plugin-membership.could-not-add-plugin"
               : "workbench.plugin-membership.could-not-remove-plugin",
           ),
-        },
+        }),
       ),
     };
   } catch (error) {
     const details = (error as MembershipFailure).body?.details;
+    const committed = details?.membership ?? details?.committed_membership;
     if (details?.committed === true)
       return {
         error,
-        result: details.membership ?? details.committed_membership,
+        result: committed && pluginsOn(committed),
         readbackRequired: !details.membership,
       };
     return { error, readbackRequired: (error as MembershipFailure).code === "actions.conflict" };

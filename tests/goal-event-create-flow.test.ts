@@ -575,6 +575,7 @@ function mountEventDocumentClient(options: {
     showStatus: (msg: string) => statuses.push(msg),
     showError: (msg: string) => errors.push(msg),
     projectReview: options.projectReview,
+    drafts: { save() {}, clear() {}, async restore() { return null; }, async restorePlans() {} },
     reloadDocument: async () => options.onReload ? options.onReload() : true,
   });
   client.bindGoalEventDocument();
@@ -909,6 +910,7 @@ test("P1-55: all 10 Goals event forms and 409 conflict paths preserve call_id an
       const status = nonVersionMounted.pane.querySelector("[data-form-status]")!;
       assert.equal(status.querySelector("[data-molis-call-id]")?.getAttribute("data-molis-call-id"), "call-409-note");
       assert.equal(status.querySelector("[data-molis-failure-step]")?.getAttribute("data-molis-failure-step"), "open_model_settings");
+      assert.equal(nonVersionMounted.pane.querySelector('[data-event-form="note"]')!.dataset.idempotencyKey, undefined, "what the form says now goes out under a key of its own");
       sawNonVersionConflict = true;
       return null;
     },

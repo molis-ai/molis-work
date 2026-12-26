@@ -90,6 +90,8 @@ class FakeElement extends FakeNode {
     return out;
   }
   focus() { this.focused = true; this.doc.activeElement = this; }
+  getClientRects() { return [{}]; }
+  readonly isConnected = true;
 }
 
 class FakeDocument extends FakeNode {
@@ -157,7 +159,7 @@ function createWorkBarVm() {
     afterPress(inside: (target: FakeNode) => boolean, signal?: AbortSignal): (draw: () => void) => void;
   };
   const { installStack, installLists, installWorkBar } = context.workBarExports as {
-    installStack(parts: Record<string, unknown>, read: Record<string, unknown>): { paint(prefer?: string): void; close(give?: boolean): void; open(): void };
+    installStack(parts: Record<string, unknown>, read: Record<string, unknown>): { paint(prefer?: string): void; close(give?: boolean): void; open(): void; answered(id: string, title: string, role: "approve" | "reject" | "revise"): void; };
     installLists(parts: Record<string, unknown>, read: Record<string, unknown>): { draw(fresh?: (event: { id: string }) => boolean): void; show(tab: string, give?: boolean): void };
     installWorkBar(host: Record<string, unknown>): { conversation(now: { unread?: true; discussion?: boolean | null }): void } | undefined;
   };
@@ -168,74 +170,96 @@ function createWorkBarVm() {
   return { doc, win, flushTimers, afterPress, installStack, installLists, installWorkBar };
 }
 
-test("installStack passes a stable callback to afterPress so queued updates coalesce and post-click next-card advance is never rolled back", () => {
-  const env = createWorkBarVm();
-  const life = new AbortController();
+/** The list the circle opens over three things that wait, each drawn as `id:open`. */
+function stackOf(env: ReturnType<typeof createWorkBarVm>, signal: AbortSignal) {
+  const [state, pop, stack, overview] = ["state", "pop", "stack", "overview"].map(name => new FakeElement(env.doc, `[data-work-${name}]`)) as [FakeElement, FakeElement, FakeElement, FakeElement];
+  const heads = new Map<string, { head: FakeElement; answer: FakeElement }>();
+  let waiting = ["card-1", "card-2", "card-3"];
+  for (const id of waiting) {
+    const card = new FakeElement(env.doc, "[data-work-stack-card]", `[data-work-stack-card="${id}"]`, ".work-stack-card"), head = new FakeElement(env.doc, "[data-work-stack-see]", ".work-stack-head"), answer = new FakeElement(env.doc, "[data-decision-answer]", `[data-decision-key="1"]`);
+    card.dataset.workStackCard = id; answer.dataset.decisionAnswer = "approve";
+    card.append(head, answer); stack.append(card); heads.set(id, { head, answer });
+  }
+  pop.append(stack, overview);
+  pop.hidden = true;
+  const settled = env.afterPress(target => pop.contains(target), signal), seenCallbacks = new Set<() => void>();
+  let draws = 0;
+  const list = env.installStack({ state, stack, pop, overview }, {
+    settled: (fn: () => void) => { seenCallbacks.add(fn); settled(fn); },
+    waiting: () => { draws++; return waiting.map(id => ({ id, title: id, draw: (open: boolean) => `[${id}${open ? ":open" : ""}]` })); },
+    counted: () => {}, checking: () => "", running: () => 0, groups: () => [], issues: () => "",
+  });
+  return { state, pop, stack, heads, list, seenCallbacks, draws: () => draws, answered: (id: string) => { waiting = waiting.filter(one => one !== id); },
+    shown: () => [...stack.innerHTML.matchAll(/\[(card-\d)(:open)?\]/gu)].map(match => match[1]! + (match[2] ?? "")).join(" ") };
+}
+
+test("the circle's list passes a stable callback to afterPress, so queued updates coalesce and what the person opened is never rolled back", () => {
+  const env = createWorkBarVm(), life = new AbortController();
   try {
-    const state = new FakeElement(env.doc, "[data-work-state]");
-    const pop = new FakeElement(env.doc, "[data-work-pop]");
-    const stack = new FakeElement(env.doc, "[data-work-stack]");
-    const overview = new FakeElement(env.doc, "[data-work-overview]");
-    const nextBtn = new FakeElement(env.doc, "[data-work-stack-next]", "button");
-    stack.append(nextBtn);
-    pop.append(stack, overview);
-    pop.hidden = true;
+    const { pop, heads, list, seenCallbacks, draws, shown } = stackOf(env, life.signal), second = heads.get("card-2")!.head;
+    list.open();
+    assert.equal(shown(), "card-1:open card-2 card-3");
+    const drawsBeforePress = draws();
 
-    const settled = env.afterPress(target => pop.contains(target), life.signal);
-    const seenCallbacks = new Set<() => void>();
-    const trackedSettled = (fn: () => void) => { seenCallbacks.add(fn); settled(fn); };
+    // Hold a row; two background refreshes arrive meanwhile.
+    env.win.dispatch("pointerdown", { target: second });
+    list.paint("card-1");
+    list.paint("card-1");
+    assert.equal(draws(), drawsBeforePress, "draws wait while the pointer is held");
+    assert.equal(seenCallbacks.size, 1, "one stable callback, so afterPress can tell they are the same");
 
-    const drawnCards: string[] = [];
-    const cards = ["card-1", "card-2", "card-3"].map(id => ({
-      id,
-      draw: (more: number) => { drawnCards.push(id); return `<div data-card="${id}" data-more="${more}"></div>`; },
-    }));
-    const cardStack = env.installStack(
-      { state, stack, pop, overview },
-      {
-        settled: trackedSettled,
-        waiting: () => cards,
-        counted: () => {},
-        checking: () => "",
-        running: () => 0,
-        groups: () => [],
-        issues: () => "",
-      },
-    );
-
-    cardStack.open();
-    assert.equal(stack.innerHTML, '<div data-card="card-1" data-more="2"></div>');
-    const drawsBeforePress = drawnCards.length;
-
-    // Hold pointerdown on "next" button; two stale background refreshes arrive preferring card-1.
-    env.win.dispatch("pointerdown", { target: nextBtn });
-    cardStack.paint("card-1");
-    cardStack.paint("card-1");
-    assert.equal(drawnCards.length, drawsBeforePress, "draws wait while pointer is held");
-    assert.equal(seenCallbacks.size, 1, "installStack reuses one stable callback reference for afterPress Set deduplication");
-
-    // Release and click "next": synchronously advances to card-2 and cancels the queued card-1 draw.
-    env.win.dispatch("pointerup", { target: nextBtn });
-    env.win.dispatch("click", { target: nextBtn });
-    pop.dispatch("click", { target: nextBtn });
-    assert.equal(stack.innerHTML, '<div data-card="card-2" data-more="2"></div>');
-    const drawsAfterClick = drawnCards.length;
-
-    // Even if focus/hover left the stack before pointerup's setTimeout(flush), card-2 must stay in front with zero stale flush.
+    env.win.dispatch("pointerup", { target: second });
+    env.win.dispatch("click", { target: second });
+    pop.dispatch("click", { target: second });
+    assert.equal(shown(), "card-1 card-2:open card-3");
+    const drawsAfterClick = draws();
     env.doc.activeElement = env.doc.body;
     env.flushTimers();
-    assert.equal(stack.innerHTML, '<div data-card="card-2" data-more="2"></div>', "post-click advance must not be rolled back by stale queued closure");
-    assert.equal(drawnCards.length, drawsAfterClick, "cancelled queued draw must not fire on flush");
+    assert.equal(draws(), drawsAfterClick, "the queued draw was taken by the press");
 
-    // Cancelled press (no click): multiple queued updates coalesce to a single flush using the latest prefer target.
-    env.win.dispatch("pointerdown", { target: nextBtn });
-    cardStack.paint("card-1");
-    cardStack.paint("card-3");
-    assert.equal(drawnCards.length, drawsAfterClick);
-    env.win.dispatch("pointercancel", { target: nextBtn });
+    // A cancelled press: what was queued is one draw, and what just came does not take the place of what is being read.
+    env.win.dispatch("pointerdown", { target: second });
+    list.paint("card-1");
+    list.paint("card-3");
+    env.win.dispatch("pointercancel", { target: second });
     env.flushTimers();
-    assert.equal(drawnCards.length, drawsAfterClick + 1, "multiple queued updates coalesce into one flush");
-    assert.equal(stack.innerHTML, '<div data-card="card-3" data-more="2"></div>', "coalesced flush applies latest prefer");
+    assert.equal(draws(), drawsAfterClick + 1);
+    assert.equal(shown(), "card-1 card-2:open card-3");
+
+    // Pressed again it closes, and none opens in its stead.
+    pop.dispatch("click", { target: second });
+    list.paint();
+    assert.equal(shown(), "card-1 card-2 card-3");
+  } finally {
+    life.abort();
+  }
+});
+
+test("121-2: what was answered in the circle's list says so in its place, the next that waits opens, and one that came while it was closed opens with it", () => {
+  const env = createWorkBarVm(), life = new AbortController();
+  try {
+    const { pop, stack, heads, list, answered, shown } = stackOf(env, life.signal), { answer } = heads.get("card-2")!;
+    list.paint("card-2");
+    assert.equal(stack.innerHTML, "", "nothing of it is drawn while it is closed");
+    list.open();
+    assert.equal(shown(), "card-1 card-2:open card-3");
+    // Its digit answers the one that stands open.
+    let pressed = 0;
+    Object.assign(answer, { click: () => { pressed++; pop.dispatch("click", { target: answer }); } });
+    pop.dispatch("keydown", { key: "1", target: heads.get("card-2")!.head, repeat: true });
+    assert.equal(pressed, 0, "a key held down since an earlier answer is no answer");
+    pop.dispatch("keydown", { key: "1", target: heads.get("card-2")!.head });
+    assert.equal(pressed, 1);
+    list.paint();
+    assert.equal(shown(), "card-1 card-2:open card-3", "until its owner says so it still waits");
+    list.answered("card-2", "card-2", "approve");
+    answered("card-2");
+    list.paint();
+    assert.equal(shown(), "card-1:open card-3");
+    assert.match(stack.innerHTML, /work-stack-done[^]*card-2[^]*Agreed/u);
+    list.close();
+    list.open();
+    assert.doesNotMatch(stack.innerHTML, /work-stack-done/u);
   } finally {
     life.abort();
   }

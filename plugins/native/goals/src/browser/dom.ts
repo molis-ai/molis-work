@@ -187,8 +187,14 @@ export function restoreDisclosures(root: Element | null, keys: unknown): void {
  * The same event form in another drawing of its Goal. An answer belongs to its question, and a template's edit to the version it makes:
  * for the next question, or once that version exists, the form is another one, as the old one could no longer be sent.
  */
-const eventFormKey = (form: HTMLFormElement) => JSON.stringify([form.closest<HTMLElement>("[data-goal-view]")?.dataset.goalView, form.dataset.eventForm,
+export const eventFormKey = (form: HTMLFormElement) => JSON.stringify([form.closest<HTMLElement>("[data-goal-view]")?.dataset.goalView, form.dataset.eventForm,
   form.dataset.typeId, ...["request_id", "version"].map((name) => form.querySelector<HTMLInputElement>(`[name="${name}"]`)?.value)]);
+
+/** Where a plan's decision takes its reason. */
+export const planReason = (form: HTMLFormElement | null | undefined): HTMLTextAreaElement | null => {
+  const reason = form?.elements.namedItem("reason");
+  return reason instanceof HTMLTextAreaElement ? reason : null;
+};
 
 /**
  * Holds what the person wrote in `root`'s forms and has not sent, folded away or not; call the result once `root` is drawn again to put
@@ -199,7 +205,7 @@ const eventFormKey = (form: HTMLFormElement) => JSON.stringify([form.closest<HTM
 export function keepUnsent(root: Element | null): () => void {
   const unsent = (forms: string) => [...root?.querySelectorAll<HTMLFormElement>(forms + "[data-live-dirty=true]") ?? []];
   const events = new Map(unsent("[data-event-form]:not([aria-busy=true], [data-write-receipt])").map((form) => [eventFormKey(form), form]));
-  const plans = unsent("[data-goal-tree-decision-form]");
+  const plans = [...root?.querySelectorAll<HTMLFormElement>("[data-goal-tree-decision-form]") ?? []].filter((form) => planReason(form)?.value !== planReason(form)?.defaultValue);
   return () => {
     for (const fresh of root?.querySelectorAll<HTMLFormElement>("[data-event-form]") ?? []) {
       const written = events.get(eventFormKey(fresh));
@@ -207,10 +213,10 @@ export function keepUnsent(root: Element | null): () => void {
     }
     for (const form of plans) {
       const fresh = root?.querySelector<HTMLFormElement>('[data-live-form="' + CSS.escape(form.dataset.liveForm || "") + '"]');
-      const reason = form.elements.namedItem("reason"), freshReason = fresh?.elements.namedItem("reason");
-      if (!fresh || !(reason instanceof HTMLTextAreaElement && freshReason instanceof HTMLTextAreaElement)) continue;
+      const reason = planReason(form), freshReason = planReason(fresh);
+      if (!fresh || !reason || !freshReason) continue;
       freshReason.value = reason.value;
-      fresh.dataset.liveDirty = "true";
+      if (form.dataset.liveDirty) fresh.dataset.liveDirty = "true";
     }
   };
 }

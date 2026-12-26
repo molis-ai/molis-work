@@ -46,7 +46,7 @@ import {
   cliCall, connectorCli, ConnectorCliError, type ConnectorProtocolConfiguration, readCliIdentity, refreshRefused, withConnectorConnections,
   withConnectorProtocols,
 } from "@molis-ai/molis-work-service-connectors";
-import { hostTextGeneration, type HostTextGeneration, hostTextOrigin, observeHostTextUsage } from "@molis-ai/molis-work-service-models";
+import { hostTextGeneration, type HostTextGeneration } from "@molis-ai/molis-work-service-models";
 import { homePermissionServiceFor, onHomePermissionRevoked } from "./permission-host.js";
 import { PRODUCT_VERSION } from "./product-version.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -368,12 +368,10 @@ export function createHostSessionsSuggester(
         if (input.groups.length === 0 || projectCount === 0) return { items: [] };
         const outputSchema = buildSuggestionOutputSchema(input.groups.length, projectCount);
         const prompt = materialPrompt(homeDirectory, SESSIONS_SUGGEST, fencedMaterials({ groups: input.groups, projects: input.project_catalog ?? input.projects }, `MATERIALS_${randomUUID()}`));
-        const onReceipt = observeHostTextUsage(homeDirectory, hostTextOrigin(), SESSIONS_SUGGEST.prompt_id);
         // Waits until cancelled by the caller's signal (Decision 88 / D8); the reply is sized by the model's window (D-30).
         const result = await generate(prompt.user, promptRequest(prompt, {
           structured: { name: "session_attribution_suggestions", schema: outputSchema },
           signal, maxOutputTokens: "model-window", beforeDispatch,
-          ...(onReceipt ? { onReceipt } : {}),
           ...(input.text_materials ? { text_materials: input.text_materials } : {}),
         }));
         // A withdrawn model or connection, or the person's cancel, still drops the answer (C-09).
@@ -399,10 +397,9 @@ function createHostSessionHandoffPort(homeDirectory: string, generation: () => H
       if (Buffer.byteLength(JSON.stringify(rows.slice(0, from))) > RUN_MATERIAL_BYTES.batch) throw sessionsErrors.material_too_large("The conversation is too long to read in one go", { key: "common.error.too-large" });
       const older = handoffMaterials(rows.slice(0, from)), recent = rows.slice(from);
       const prompt = materialPrompt(homeDirectory, SESSIONS_HANDOFF, fencedMaterials({ entries: recent, ...(older.length ? { older_entries: older.map(one => one.material_id) } : {}) }, `MATERIALS_${randomUUID()}`));
-      const onReceipt = observeHostTextUsage(homeDirectory, hostTextOrigin(), SESSIONS_HANDOFF.prompt_id);
       const result = await generate(prompt.user, promptRequest(prompt, {
         structured: { name: "session_handoff", schema: HANDOFF_SCHEMA }, signal, maxOutputTokens: "model-window", beforeDispatch,
-        ...(onReceipt ? { onReceipt } : {}), ...(older.length ? { text_materials: older } : {}),
+        ...(older.length ? { text_materials: older } : {}),
       }));
       result.validateResult();
       signal.throwIfAborted();

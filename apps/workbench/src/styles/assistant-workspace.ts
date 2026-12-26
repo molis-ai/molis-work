@@ -355,7 +355,8 @@ export const ASSISTANT_BOARD_STYLES = /* @__PURE__ */ (() => {
   ${PANEL}[data-record=child] { --reading-height:initial }
   .assistant-task-record .mw-subtask__context:not(:has(button[data-subtask-action])) { display:none }
   .assistant-task-record .mw-subtask__thread { padding:14px 20px 16px }
-  .assistant-task-record .mw-subtask__thread:not(:focus-visible) { mask-image:linear-gradient(transparent,#000 14px) }
+  .assistant-task-record .mw-subtask__thread[data-more] { --mw-fd:to bottom }
+  .assistant-task-record .mw-subtask__thread:focus-visible { mask-image:none }
   /* The list comes newest first; a conversation ends with the newest. The card that waits stands last, in view, and what was decided before is above it. */
   .assistant-task-record [data-subtask-detail=sdk-reviews] :is(.mw-subtask__detail-body > div:not([hidden]),.agent-review) { display:flex; flex-direction:column-reverse; reading-flow:flex-visual }
   .assistant-task-record [data-subtask-detail=sdk-reviews] [data-review-more] { align-self:flex-start }

@@ -17,6 +17,7 @@ import { isKnowledgeOrganize } from "./fixtures/knowledge-organize.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { compactionAnswer, toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { serveTestHost } from "./fixtures/test-home.js";
+import { changeMemoryPrefs } from "./fixtures/memory-prefs.js";
 
 // These are engineering checks of the existing public owners, grants, reviews and final SDK requests.
 // The loopback Provider deliberately chooses every tool. This does NOT measure a real model's routing,
@@ -202,8 +203,8 @@ test("existing owners: mixed Assistant save keeps candidate/confirmation/unavail
   const f = await ownerFixture(t);
   try {
     const manager = f.person(), original = [PREF, RULE, ONCE, METHOD].join("\n"), input = proposeInput("owner-mixed-rule");
-    await manager.invoke(memoryActions.savePrefs, { scope: "personal", preset: "reviewed" });
-    await manager.invoke(memoryActions.savePrefs, { scope: "project", preset: "reviewed" });
+    await changeMemoryPrefs(manager, { scope: "personal", preset: "reviewed" });
+    await changeMemoryPrefs(manager, { scope: "project", preset: "reviewed" });
     await allowCodingFacts(f);
     const catalog = await f.web.get<{ capabilities: Array<{ capability_id: string }> }>(`/projects/${f.project.project_id}/api/assistant/capabilities`);
     // S-skill-authoring: the Assistant has no write to Skills at all (decision 70): no capability that saves a Skill, keeps its known
@@ -278,7 +279,7 @@ test("existing owners: correction reports partial success, refuses revoked memor
   const f = await ownerFixture(t);
   try {
     const manager = f.person();
-    await manager.invoke(memoryActions.savePrefs, { scope: "project", preset: "reviewed" });
+    await changeMemoryPrefs(manager, { scope: "project", preset: "reviewed" });
     await allowCodingFacts(f);
     const classification = { scenes: ["common"], lifecycle: "long-term" as const };
     const background = await manager.invoke(memoryActions.write, { kind: "fact", text: OLD_BACKGROUND, classification });

@@ -36,7 +36,7 @@ test("losing the Ledger does not delete Goal, Artifact or Feed content or recrea
     // The project database is outside a Home's layout, so its own directory keeps the 成果库's body (batch 111-3b).
     const artifact = (await keepLibraryVersion(directory, first.library.artifacts, { ...pinnedArtifact("Original report"), project_id: "project", artifact_id: "report", version: 1,
       actor_id: "user", artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
-      producer: { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4", binding_signature: "official-writer" },
+      producer: { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4" },
       payload: { text: "Original report", custom: [1, 2] }, metadata: {} })).artifact;
     const item = first.feed.commands.ingest({ project_id: "project", source_id: "source", source_kind: "github",
       source_label: "GitHub", external_id: "issue", title: "Original issue", summary: "Original summary",

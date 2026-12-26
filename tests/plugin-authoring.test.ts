@@ -7,14 +7,16 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { createPluginProject, packPluginProject, runPluginCli, validatePluginManifestFile } from "@molis-ai/molis-work-plugin-cli";
-import { PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
+import type { PluginManifest, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import { ref } from "./fixtures/home-sandbox.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 
 function manifest() {
   return {
@@ -244,86 +246,101 @@ test("standalone Plugin CLI refuses dev and install with plugin.host_required an
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
-test("create escapes --name markup, packs bundled index.mjs + prompts + skills, installs in ExtensionHost and fires onDue", { timeout: 120_000 }, async t => {
-  const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
-  const work = await mkdtemp(join(tmpdir(), "molis-authoring-app-e2e-"));
-  t.after(() => rm(work, { recursive: true, force: true }));
-
-  const projectDir = join(work, "field-tracker");
-  const created = await createPluginProject({
-    directory: projectDir,
-    name: 'Field <Tracker>  & "App"',
-  });
-  const pluginId = created.plugin_id;
-  // 决定 91: the manifest keeps the name exactly as typed; only the locale copy below is fitted to the HTML-safe locale format (C-05).
-  const typedManifest = JSON.parse(await readFile(join(projectDir, "manifest.json"), "utf8")) as { name: string; name_text: { key: string } };
-  assert.equal(typedManifest.name, 'Field <Tracker>  & "App"');
-
-  const enLocale = JSON.parse(await readFile(join(projectDir, "locales/en.json"), "utf8")) as { messages: Record<string, string> };
-  const titleText = enLocale.messages[typedManifest.name_text.key] ?? "";
-  assert.equal(titleText.includes("<"), false, `unescaped '<' in locale: ${titleText}`);
-  assert.equal(titleText.includes(">"), false, `unescaped '>' in locale: ${titleText}`);
-  assert.equal(titleText, 'Field (Tracker)  & "App"');
-
-  const bundlePath = join(work, "field-tracker.bundle.json");
-  const bundle = await packPluginProject(projectDir, bundlePath);
-  assert.equal("kind" in bundle.payload.manifest, false);
-  assert.equal("version" in bundle.payload.manifest, false, "plugin manifest is versionless");
-  const packedFiles = new Map(bundle.payload.files.map(file => [file.path, Buffer.from(file.content_base64, "base64").toString("utf8")]));
-  assert.ok(packedFiles.has("manifest.json"));
-  assert.ok(packedFiles.has("index.mjs"));
-  assert.ok(packedFiles.has("prompts/helper.md"), "CLI pack includes prompts/helper.md");
-  assert.ok(packedFiles.has("skills/guide/SKILL.md"), "CLI pack includes skills/guide/SKILL.md");
-  const bundledIndex = packedFiles.get("index.mjs")!;
-  assert.equal(bundledIndex.includes('from "@molis-ai/molis-work-plugin-sdk"'), false, "SDK imports are bundled into self-contained index.mjs");
-  assert.equal(bundledIndex.includes('from "@molis-ai/molis-work-contracts"'), false, "contracts imports are bundled into self-contained index.mjs");
-
-  const sampleBundle = await packPluginProject(join(repoRoot, "examples/plugin-sample"), join(work, "sample.bundle.json"));
-  assert.ok(sampleBundle.payload.manifest.integrations?.some(entry => entry.kind === "source"));
-  assert.equal("version" in sampleBundle.payload.manifest, false);
-  const sampleIndex = Buffer.from(sampleBundle.payload.files.find(file => file.path === "index.mjs")!.content_base64, "base64").toString("utf8");
-  assert.equal(sampleIndex.includes('from "@molis-ai/molis-work-plugin-sdk"'), false);
-
-  const home = await openTestHome(t);
-  const project = await home.createProject("App E2E Space");
+/** Installs a packed plugin in a project of a real Home, as the person who presses the button does. */
+async function installInHome(t: TestContext, bundle: PluginPackageBundle, name: string) {
+  const home = await openTestHome(t), project = await home.createProject(name);
   const person: ActionCallContext = {
     actor_id: LOCAL_PERSON_ACTOR_ID,
     project_id: project.project_id,
     audience: "user",
     principal: { kind: "human", entry: "workbench" },
     permissions: [...PLUGIN_INSTALL_PERMISSIONS, "storage:private"],
-    user_action: { source: "management", conversation_ref: "e2e", message_ref: "install-app" },
+    user_action: { source: "management", conversation_ref: "authoring", message_ref: "install" },
   };
   const client = home.host.actionClient(project.reference);
   const preview = await client.invoke(person, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
   await client.invoke(person, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
+  const id = bundle.payload.manifest.plugin_uuid;
+  return { home, project, id, call: <O>(capability_id: string, input: object) => client.invoke(person, { capability_id, provider_id: id }, input) as Promise<O> };
+}
 
-  const statusRef = { capability_id: `${pluginId}.status`, provider_id: pluginId };
-  const scheduleRef = { capability_id: `${pluginId}.reminders.schedule`, provider_id: pluginId };
+test("create writes one page, one read and one write, fits --name to the language files, and the packed project keeps notes once installed", { timeout: 120_000 }, async t => {
+  const work = await mkdtemp(join(tmpdir(), "molis-authoring-create-"));
+  t.after(() => rm(work, { recursive: true, force: true }));
 
-  const before = await client.invoke(person, statusRef, {}) as { delivered_count: number; last_entry_key: string | null };
-  assert.deepEqual(before, { delivered_count: 0, last_entry_key: null });
-
-  // What its helper's prompt and Skill tell it to do it may do: it acts, and both actions are there for an AI.
-  const { agent } = JSON.parse(packedFiles.get("manifest.json")!) as { agent: { roles: { execution?: string }[] } };
-  const offered = await client.discover({ ...person, actor_id: "agent:prologue", audience: "agent", principal: { kind: "assistant" }, user_action: undefined });
-  assert.deepEqual([agent.roles.map(role => role.execution), [statusRef, scheduleRef].map(({ capability_id }) => offered.some(view => view.capability_id === capability_id))], [["operate"], [true, true]]);
-
-  await client.invoke(person, scheduleRef, {
-    entry_key: "due-e2e-1",
-    due_at: new Date(Date.now() - 1000).toISOString(),
-    title: "Check field tracker",
+  const projectDir = join(work, "field-tracker");
+  const created = await createPluginProject({
+    directory: projectDir,
+    name: 'Field <Tracker>  & "App" {beta}',
   });
+  const read = async (file: string) => JSON.parse(await readFile(join(projectDir, file), "utf8"));
+  // 决定 91: the manifest keeps the name exactly as typed; only the locale copy below is fitted to the HTML-safe locale format (C-05).
+  const typedManifest = await read("manifest.json") as PluginManifest;
+  assert.equal(typedManifest.name, 'Field <Tracker>  & "App" {beta}');
+  // What an author has to understand first: nothing is declared that this page does not use.
+  assert.deepEqual(Object.keys(typedManifest).sort(), ["actions", "artifacts", "entrypoints", "name", "name_text", "permissions", "plugin_uuid", "publisher", "ui"]);
+  assert.deepEqual(typedManifest.artifacts, { produces: [], consumes: [] });
+  assert.deepEqual(typedManifest.actions!.map(entry => entry.action.effect), ["read", "local_write"]);
+  assert.equal(typedManifest.ui.views!.length, 1);
 
-  const deadline = Date.now() + 15_000;
-  let after: { delivered_count: number; last_entry_key: string | null } = before;
-  while (Date.now() < deadline) {
-    after = await client.invoke(person, statusRef, {}) as { delivered_count: number; last_entry_key: string | null };
-    if (after.delivered_count >= 1) break;
-    await new Promise(resolve => setTimeout(resolve, 100));
+  const prefix = typedManifest.ui.locales!.text_prefix!;
+  assert.ok(created.plugin_id.startsWith(prefix.split("-").at(-1)!), "the prefix carries a piece of the plugin's own UUID, so two generated plugins can be installed together");
+  for (const locale of ["en", "zh", "ja"]) {
+    const { messages } = await read(`locales/${locale}.json`) as UiLocalePack;
+    assert.ok(Object.keys(messages).every(key => key.startsWith(prefix + ".")), locale);
+    assert.equal(messages[(typedManifest.name_text as { key: string }).key], 'Field (Tracker)  & "App" (beta)', `${locale}: neither markup nor an argument reaches a label`);
   }
-  assert.equal(after.delivered_count, 1, "DueTimer woke installed external plugin in ExtensionHost and fired onDue");
-  assert.equal(after.last_entry_key, "due-e2e-1");
+
+  const bundle = await packPluginProject(projectDir, join(work, "field-tracker.bundle.json"));
+  assert.equal("kind" in bundle.payload.manifest, false);
+  assert.equal("version" in bundle.payload.manifest, false, "plugin manifest is versionless");
+  const packedFiles = new Map(bundle.payload.files.map(file => [file.path, Buffer.from(file.content_base64, "base64").toString("utf8")]));
+  assert.deepEqual([...packedFiles.keys()].sort(), ["client.css", "client.mjs", "index.mjs", "locales/en.json", "locales/ja.json", "locales/zh.json", "manifest.json"]);
+  const bundledIndex = packedFiles.get("index.mjs")!;
+  assert.equal(bundledIndex.includes('from "@molis-ai/molis-work-plugin-sdk"'), false, "SDK imports are bundled into self-contained index.mjs");
+  assert.equal(bundledIndex.includes('from "@molis-ai/molis-work-contracts"'), false, "contracts imports are bundled into self-contained index.mjs");
+
+  const { call } = await installInHome(t, bundle, "Generated project");
+  type Notes = { notes: { id: string; text: string }[] };
+  assert.deepEqual(await call<Notes>(`${prefix}.list`, {}), { notes: [] });
+  await assert.rejects(call(`${prefix}.add`, { text: " \n " }), { code: "notes.note_blank", text_key: `${prefix}.error.blank` });
+  await assert.rejects(call(`${prefix}.add`, {}), { code: "actions.input_invalid" });
+  await call(`${prefix}.add`, { text: "first" });
+  const added = await call<Notes>(`${prefix}.add`, { text: "second,\n  as  written " });
+  assert.deepEqual(added.notes.map(note => note.text), ["second,\n  as  written", "first"]);
+  assert.deepEqual(await call<Notes>(`${prefix}.list`, {}), added);
+});
+
+test("R-58 a time set in examples/plugin-sample comes, and the person is told about the note", { timeout: 120_000 }, async t => {
+  const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
+  const work = await mkdtemp(join(tmpdir(), "molis-authoring-reminder-"));
+  t.after(() => rm(work, { recursive: true, force: true }));
+  const bundle = await packPluginProject(join(repoRoot, "examples/plugin-sample"), join(work, "sample.bundle.json"));
+  assert.ok(bundle.payload.manifest.integrations?.some(entry => entry.kind === "source"));
+  assert.equal("version" in bundle.payload.manifest, false);
+  const sampleIndex = Buffer.from(bundle.payload.files.find(file => file.path === "index.mjs")!.content_base64, "base64").toString("utf8");
+  assert.equal(sampleIndex.includes('from "@molis-ai/molis-work-plugin-sdk"'), false);
+
+  const { home, project, id, call } = await installInHome(t, bundle, "Reminders");
+  const { note } = await call<{ note: { id: string; title: string } }>("com.example.notes.notes.create", {});
+  const told = () => (withPersonNotices(home.home, false, ({ all }) => all.current()) ?? []).filter(row => row.owner_id === id);
+  const waiting = () => runningPartitionPlatformServices(home.home)!.due.entries({ partition_id: project.project_id }).items.filter(entry => entry.plugin_id === id);
+
+  await assert.rejects(call("com.example.notes.notes.remind", { subject_id: note.id, at: "tomorrow" }), { code: "actions.input_invalid" });
+  await assert.rejects(call("com.example.notes.notes.remind", { subject_id: "gone", at: new Date().toISOString() }), { code: "notes.not_found" });
+  const later = new Date(Date.now() + 60 * 60_000).toISOString();
+  assert.deepEqual(await call("com.example.notes.notes.remind", { subject_id: note.id, at: later }), { due_at: later });
+  assert.deepEqual([waiting().map(entry => entry.due_at), told()], [[later], []], "nothing is said before the time");
+
+  // Moved to a moment that has just passed, so the Host's own timer wakes the plugin in its ExtensionHost.
+  const at = new Date(Date.now() - 1000).toISOString();
+  await call("com.example.notes.notes.remind", { subject_id: note.id, at });
+  const deadline = Date.now() + 30_000;
+  while (!told().length && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.deepEqual(told().map(row => [row.channel_id, row.level, row.content.text, row.content.open]), [
+    ["time-came", "strong", { literal: note.title }, { project_id: project.project_id, surface: id, id: note.id, title: note.title }],
+  ], "one notification, of the kind the Manifest declares, that opens the note");
+  assert.deepEqual(waiting(), [], "a time that was told is not tried again");
 });
 
 test("P1-14 plugin-cli declares esbuild dependency, blocks private @molis-ai/* & out-of-root transitive/symlink imports, and surfaces advisories in dev", async t => {

@@ -67,15 +67,13 @@ export interface PluginPortsDeclaration {
 
 /**
  * A producer of process items that is the platform itself, not an installed plugin (specs/batch-06-shared-tools §3, "一个平台登记"):
- * the one place its id, title, stable signature, process item types and output ports are declared. It is never installed, started or
- * listed among plugins; bindings, default consents, writes and reads name it by `plugin_id` exactly as they name a plugin's output,
- * and check `signature` as they check a plugin's producer binding.
+ * the one place its id, title, process item types and output ports are declared. It is never installed, started or listed among plugins;
+ * bindings, default consents, writes and reads name it by `plugin_id` exactly as they name a plugin's output. The Host stamps that id on
+ * what the source writes, so no plugin's version can carry it.
  */
 export interface SystemOutputSource {
   readonly plugin_id: string;
   readonly name: string;
-  /** Stable across restarts and product upgrades; recorded as `producer_binding_signature` on every version it writes. */
-  readonly signature: string;
   readonly process_items: readonly { readonly artifact_type_id: string; readonly schema_version: number }[];
   readonly outputs: readonly PluginPortDeclaration[];
 }

@@ -426,9 +426,6 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
       return call.discard(caller(context), input.candidate_id, input.expected_version); }),
     bindActionHandler(memoryActions.changes, async (input, context) => ({ changes: await forCall(context).changes(caller(context), input) })),
     bindActionHandler(memoryActions.undo, async (input, context) => { const call = forCall(context); await context.beforeEffect(); return call.undo(caller(context), input.change_id); }),
-    bindActionHandler(memoryActions.prefs, (input, context) => forCall(context).prefs(caller(context), input.scope)),
-    bindActionHandler(memoryActions.savePrefs, async (input, context) => { const call = forCall(context); await context.beforeEffect();
-      return call.savePrefs(caller(context), input.scope, input.preset ?? input.prefs); }),
     bindActionHandler(memoryActions.readers, (input, context) => readMemoryReaders(permissions, readersSpace(input.scope, context.project_id), context)),
     bindActionHandler(memoryActions.saveReader, async (input, context) => {
       if (!isDirectPerson(context)) throw memoryErrors.forbidden("Only the person chooses who may use memories", { key: "workbench.memory.error.person-only" });
@@ -670,8 +667,7 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
         const counting = url.searchParams.get("counts") === "1" ? call(memoryActions.list, { spaces: spacesOf(wanted) }).then(list => ({ counts: (list as MemoryListResponse).counts })) : undefined;
         const spaces = session ? undefined : spacesOf(wanted);
         const [page, prefs, readers, candidates, changes, counts] = await Promise.all([
-          call(memoryActions.page, spaces ? { spaces } : {}), session ? call(memoryActions.prefs, { scope: wanted })
-            : call(memorySettingActions.read, { keys: [MEMORY_SETTING_KEYS[wanted]] }).then(preferenceView),
+          call(memoryActions.page, spaces ? { spaces } : {}), call(memorySettingActions.read, { keys: [MEMORY_SETTING_KEYS[wanted]] }).then(preferenceView),
           call(memoryActions.readers, { scope: wanted }),
           call(memoryActions.candidates, spaces ? { spaces } : {}).catch(error => {
             if (abort.signal.aborted) throw error;
@@ -741,7 +737,6 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
       // One page route for every change of a memory; deleting is its own action (`memory.remove`, destructive).
       if (parts.length === 1 && parts[0] === "change") return { status: 200, body: await call(body.action === "remove" ? memoryActions.remove : memoryActions.change, body) };
       if (parts.length === 1 && parts[0] === "prefs") {
-        if (!("key" in body)) return { status: 200, body: await call(memoryActions.savePrefs, body) };
         if (session) throw memoryErrors.forbidden("Session routes cannot change memory preferences", { key: "workbench.memory.error.preferences-page" });
         return { status: 200, body: preferenceView(await call(memorySettingActions.write, body)) };
       }

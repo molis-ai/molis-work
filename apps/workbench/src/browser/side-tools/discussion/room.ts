@@ -87,8 +87,6 @@ export interface DiscussionState {
   checked: Map<string, string>;
   /** The last answer about where those words were taken from, the same way. */
   origins: Map<string, ImExcerptOrigin>;
-  dockedRight: boolean;
-  bottomActive: boolean;
   error: string | { cause: unknown };
   /** The error, while it says that the next one waits for the last to be settled. Reading the room does not settle that. */
   waiting: string;
@@ -128,8 +126,6 @@ export function createState(): DiscussionState {
     excerpts: [],
     checked: new Map(),
     origins: new Map(),
-    dockedRight: false,
-    bottomActive: false,
     error: "",
     waiting: "",
     retryRefresh: null,
@@ -220,26 +216,15 @@ export const titleOf = ({ threads }: DiscussionState, threadId: string) =>
 export const spaceName = () => document.body?.dataset.projectTitle || "";
 /** The personal space's discussion is read by nobody else, ever. */
 const alone = () => projectId() === PERSONAL_SPACE_PROJECT_ID;
-/** Who can read it; nothing until its members have been read. */
-function readers({ members, member }: DiscussionState): string {
-  if (alone()) return globalThis.t.text("workbench.discussion.only-you");
-  if (members.length === 1 && members[0]!.id === member?.id) return globalThis.t.text("workbench.discussion.just-you-now");
-  return members.length ? globalThis.t.text("workbench.discussion.member-count", { count: members.length }) : "";
-}
-/** What the open conversation is headed with, on the right and at the bottom: its name, then the space it is in and who can read it. */
-export const headOf = (state: DiscussionState) => ({
-  title: titleOf(state, state.target.threadId),
-  note: [spaceName(), readers(state)].filter(Boolean).join(" · "),
-});
 /** What an empty box says: where the words will be. */
 export function writeHint(state: DiscussionState): string {
   const { threadId } = state.target;
-  if (alone() && !threadId) return globalThis.t.text("workbench.discussion.write-self");
+  if (!threadId && (alone() || state.members.length < 2)) return globalThis.t.text("workbench.discussion.write-self");
   return globalThis.t.text("workbench.discussion.write-in", { name: threadId ? titleOf(state, threadId) : spaceName() });
 }
-/** Before the first message: who will read it. */
-export const emptyWords = () =>
-  alone()
+/** Before the first message: what comes of what is written here, and who will read it. */
+export const emptyWords = ({ members }: DiscussionState) =>
+  alone() || members.length < 2
     ? globalThis.t.text("workbench.discussion.empty-self")
     : globalThis.t.text("workbench.discussion.empty-in", { space: spaceName() });
 export const errorText = (error: unknown) =>
@@ -324,54 +309,29 @@ function resetStateForProject(state: DiscussionState): void {
   state.retryRefresh = null;
 }
 
-interface RoomEventStream {
-  close(): void;
-  direct?: boolean;
-}
-
-function openRoomEventStream(
-  state: DiscussionState,
-  roomId: string,
-  scheduleRefresh: () => void,
-  onRevoked: () => void,
-): RoomEventStream {
+/** Hears of changes on the page's shared stream: what others say here, and that the page itself came back. */
+function openRoomEventStream(state: DiscussionState, scheduleRefresh: () => void): { close(): void } {
   state.lost = false;
-  if (typeof globalThis.molisWorkSubscribeShellEvents === "function") {
-    return globalThis.molisWorkSubscribeShellEvents({
-      frame: (frame) => {
-        if (
-          frame.kind === "reset" ||
-          (frame.kind === "platform" && (frame.topic === "discussion" || frame.topic === "cloud-im"))
-        )
-          scheduleRefresh();
-      },
-      status: (status) => {
-        if (status === "lost") {
-          state.lost = true;
-          // A conclusion cannot be taken back, so whoever writes one is told at once when the discussion cannot be reached.
-          if (state.note) scheduleRefresh();
-        } else if (status === "open" && state.lost) {
-          state.lost = false;
-          scheduleRefresh();
-        }
-      },
-    });
-  }
-  const src = new EventSource("/im/api/rooms/" + encodeURIComponent(roomId) + "/events");
-  let closed = false;
-  const close = () => {
-    if (closed) return;
-    closed = true;
-    src.close();
-  };
-  const onChange = () => scheduleRefresh();
-  for (const type of ["ready", "reset", "change"]) src.addEventListener(type, onChange);
-  src.addEventListener("revoked", () => {
-    close();
-    onRevoked();
+  return globalThis.molisWorkSubscribeShellEvents!({
+    frame: (frame) => {
+      if (
+        frame.kind === "reset" ||
+        (frame.kind === "platform" && (frame.topic === "discussion" || frame.topic === "cloud-im") &&
+          (frame.partition_id === null || frame.partition_id === state.projectId))
+      )
+        scheduleRefresh();
+    },
+    status: (status) => {
+      if (status === "lost") {
+        state.lost = true;
+        // Words cannot be saved while the discussion is out of reach, so whoever writes a decision is told at once.
+        if (state.note) scheduleRefresh();
+      } else if (status === "open" && state.lost) {
+        state.lost = false;
+        scheduleRefresh();
+      }
+    },
   });
-  src.onmessage = onChange;
-  return { close, direct: true };
 }
 
 export const accessEnded = (error: unknown) =>
@@ -558,7 +518,7 @@ export function createRoom(
   reading: Reading,
 ) {
   const { setError, paintAll } = view;
-  let events: RoomEventStream | null = null,
+  let events: { close(): void } | null = null,
     eventsRoomId = "";
   let refreshTimer: ReturnType<typeof setTimeout> | undefined,
     refreshInFlight = false,
@@ -667,9 +627,7 @@ export function createRoom(
   };
   const readFailed = (error: unknown) => {
     // Access ended: what it let the person see goes with it, and the next try connects again.
-    // A direct fallback EventSource has no shared shell stream to hear recovery on, so close it to avoid 401/403 reconnect loops.
     if (accessEnded(error)) {
-      if (events?.direct) closeEvents();
       forgetRoom(state);
       reading.reset();
     }
@@ -744,27 +702,8 @@ export function createRoom(
       if (eventsRoomId === state.room.id) return;
       closeEvents();
     }
-    const roomId = state.room.id;
-    const stream = openRoomEventStream(state, roomId, scheduleRefresh, () => {
-      if (events !== stream) return;
-      closeEvents();
-      void (async () => {
-        try {
-          await refreshRoom();
-          if (state.booted && state.room?.id === roomId && !events) subscribe();
-        } catch (error) {
-          if (roomId === state.room?.id) {
-            if (!accessEnded(error)) {
-              forgetRoom(state);
-              reading.reset();
-            }
-            readFailed(error);
-          }
-        }
-      })();
-    });
-    events = stream;
-    eventsRoomId = roomId;
+    events = openRoomEventStream(state, scheduleRefresh);
+    eventsRoomId = state.room.id;
   };
   const retryRead = async () => {
     if (!state.room || !state.booted) await ensureReady();

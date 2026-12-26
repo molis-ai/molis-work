@@ -70,11 +70,8 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
     if (definition.capability_id === agent.startRun.capability_id) {
       acceptedTasks.push((args as unknown as [string, { task: string }])[1].task);
       if (mode === "cancel-receipt") controller.abort(new ActionError("actions.cancelled", "original call cancelled after Run acceptance", { text_key: "" }));
-      return { ref: { session_id: "sdk", run_id: "r1" }, frozen: {} } as Output;
-    }
-    if (definition.capability_id === agent.readMessages.capability_id) {
       if (mode === "revoke-receipt") valid = false;
-      return [] as Output;
+      return { ref: { session_id: "sdk", run_id: "r1" }, frozen: {} } as Output;
     }
     if (definition.capability_id === agent.waitRun.capability_id) {
       const [, run, since] = args as unknown as [unknown, { run_id: string }, string | null];
@@ -180,7 +177,7 @@ async function codingJobs() {
   await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "s", title: "会话", runtime_id: "prologue", at: now() });
   // `starts` counts the starts of a round as they begin; `on.start` is there while one is prepared.
   const calls = { createSession: 0, startRun: 0, starts: 0, tasks: [] as string[] };
-  const on: { readMessages?(): void; start?(signal?: AbortSignal): Promise<void> } = {};
+  const on: { accepted?(): void; start?(signal?: AbortSignal): Promise<void> } = {};
   // The person queued a round behind another session's, as the task graph keeps it; `settle` lets its step go on.
   let held: HeldWait | undefined;
   const settle = () => { held!.wait.state = "satisfied"; held!.wait.conditions[0]!.last = { status: "satisfied", at: now() }; held!.continuation.state = "eligible"; };
@@ -209,11 +206,11 @@ async function codingJobs() {
     if (id === agent.readSession.capability_id) return { runs: [] } as Output;
     if (id === agent.readRun.capability_id) return { ref: input[1], frozen: { role_id: "builder", directory: { canonical_path: root, realpath_verified: true }, directories: { default: "work", execution: { kind: "folder", workspace_id: "work" } },
       provider_id: "p", model_id: "m", skills: [], mcp_tools: [] } } as Output;
-    if (id === agent.readMessages.capability_id) { on.readMessages?.(); return [] as Output; }
     if (id === agent.createSession.capability_id) { calls.createSession++; return { runtime_id: "prologue", session_id: "sdk" } as Output; }
     if (id === agent.startRun.capability_id) {
       calls.startRun++;
       calls.tasks.push((input[1] as { task: string }).task);
+      on.accepted?.();
       // The Host takes the queued round out of the queue as it starts.
       if (held?.continuation.state === "eligible") held.continuation.state = "started";
       return { ref: { session_id: "sdk", run_id: `r${calls.startRun}` }, frozen: {} } as Output;
@@ -252,7 +249,7 @@ test("a caller refused after its Run was accepted aborts its follower with zero 
     let valid = true;
     const assertCurrent = () => { if (!valid) throw new ActionError("actions.forbidden", "original call revoked", { text_key: "" }); };
     // Refused at the receipt, once the Run was accepted (User 2026-12-08 A2 ruling: strict C-09 zero-write).
-    jobs.on.readMessages = () => { valid = false; };
+    jobs.on.accepted = () => { valid = false; };
     const result = await jobs.send({ signal: new AbortController().signal, beforeEffect: async () => assertCurrent(), assert_authority_current: assertCurrent });
     assert.ok(result && result.status >= 400, "the original caller is refused");
     await new Promise(resolve => setTimeout(resolve, 300));

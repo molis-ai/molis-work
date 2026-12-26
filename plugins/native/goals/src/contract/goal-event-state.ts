@@ -20,7 +20,8 @@ export type GoalEventConcernAction = (typeof goalEventConcernActions)[number];
 export const goalEventClosureKinds = ["complete", "cancel"] as const;
 export type GoalEventClosureKind = (typeof goalEventClosureKinds)[number];
 
-export const goalEventTrustedAuthoritySources = ["web", "management"] as const;
+/** A person's decision is made on a workbench page, and through no other entry. */
+export const goalEventTrustedAuthoritySources = ["web"] as const;
 export type GoalEventTrustedAuthoritySource = (typeof goalEventTrustedAuthoritySources)[number];
 
 /**

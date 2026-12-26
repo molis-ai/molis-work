@@ -287,7 +287,7 @@ function takeOriginalInput(body: unknown, installId: string | null | undefined, 
 }
 
 /**
- * The page's naming envelope (specs/capability-pack/contract-design.md §2.3), removed before the plugin's input is built like
+ * The page's naming envelope (specs/archive/capability-pack/contract-design.md §2.3), removed before the plugin's input is built like
  * `original_input`: the Skills the person named on this installation's own page for the round the route starts. Only this installation's
  * own Skills count; another installation's are dropped here, since naming another plugin's Skill is the Host's own entries' to do (D-1).
  */

@@ -146,7 +146,8 @@ export function modelSetupOffer(templateId: string | null): {
   templates: ReturnType<typeof modelTemplateChoices>;
   draft: ReturnType<typeof modelProviderDraft> | null;
 } {
-  return { templates: modelTemplateChoices(), draft: templateId ? modelProviderDraft(templateId) : null };
+  // The first model is the one that writes: a service that only makes pictures is added in the settings.
+  return { templates: modelTemplateChoices().filter(template => !template.makes_images), draft: templateId ? modelProviderDraft(templateId) : null };
 }
 
 export interface ModelProviderSave {
@@ -274,11 +275,6 @@ function httpReason(status: number, why: string | undefined, saving: boolean): C
   return { key: saving ? "workbench.model-provider-setup.error.save-refused" : "workbench.model-provider-setup.service-refused-request-status", args: { status } };
 }
 
-export function modelCheckProblem(error: unknown): string {
-  const { key, args } = checkWords(error, false);
-  return uiText.text(key, args);
-}
-
 /**
  * Run the check through the same Prologue path a Run takes. Refuses the save, coded with the check's reason, so the page
  * can put a refused key under its field and a rate limit with when it checks again; nothing was written by then.
@@ -310,12 +306,18 @@ export function captureModelProviderRevisions(catalog: ModelCatalog, home: strin
   };
 }
 
+/** Whether a text model can run, which is what waits for a first model; a service that makes pictures or reads recordings is none. */
+function hasReadyTextModel(catalog: ModelCatalog, health: readonly ModelProviderHealth[] = catalog.models.health()): boolean {
+  const ready = new Set(health.filter(entry => entry.status === "ready").map(entry => entry.provider_id));
+  return catalog.models.list().some(provider => ready.has(provider.provider_id) && TEXT_MODEL_API_FORMATS.includes(provider.api_format));
+}
+
 /** Write the provider (and, for a typed key, the connection that holds it). The key is stored, not echoed. */
 export function commitModelProvider(catalog: ModelCatalog, home: string | undefined, save: ModelProviderSave) {
   assertSaveable(catalog, save);
   const { provider_id: providerId, input, api_key: apiKey, connection_id: requestedConnection } = save;
   if (!home && (apiKey || requestedConnection)) throw modelProviderSetupErrors.connection_unavailable("Missing connection store", { key: "workbench.model-provider-setup.local-connection-store-unavailable" });
-  const hadReady = catalog.models.health().some(entry => entry.status === "ready");
+  const hadReady = hasReadyTextModel(catalog);
   const keyless = (input.auth_mode ?? catalog.models.get(providerId)?.auth_mode) === "none";
   const credentialRef = home && !keyless ? withConnectorConnections(home, store => {
     if (apiKey) {
@@ -339,9 +341,9 @@ export function commitModelProvider(catalog: ModelCatalog, home: string | undefi
   }) : undefined;
   const previousRef = catalog.models.get(providerId)?.credential_ref;
   const provider = catalog.models.upsert({ ...input, ...(credentialRef ? { credential_ref: credentialRef } : {}) });
-  const health = catalog.models.health().find(entry => entry.provider_id === providerId);
+  const healthNow = catalog.models.health(), health = healthNow.find(entry => entry.provider_id === providerId);
   const released = provider.credential_ref !== previousRef ? releasedModelKey(catalog, home, previousRef) : undefined;
-  return { provider: catalog.models.get(providerId) ?? provider, health, first_model_ready: !hadReady && health?.status === "ready",
+  return { provider: catalog.models.get(providerId) ?? provider, health, first_model_ready: !hadReady && hasReadyTextModel(catalog, healthNow),
     ...(released ? { released_key: released } : {}) };
 }
 

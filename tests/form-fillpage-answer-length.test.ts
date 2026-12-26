@@ -256,7 +256,7 @@ const runWorkbenchFillPage = async (record: FormRecord, lifetime: AbortControlle
     HTMLTextAreaElement: FakeTextarea, HTMLLabelElement: FakeLabel, HTMLSelectElement: FakeSelect,
     requestAnimationFrame: (callback: () => void) => callback(),
   }) as (host: unknown) => void;
-  factory({ root: bench, scope: fakeScope(lifetime), translate: pageText("zh", "form"), download: async () => {}, pluginId: "320281a5-951e-4d88-8059-982a0578e75e", projectId: () => "p",
+  factory({ root: bench, scope: fakeScope(lifetime), translate: pageText("zh", "form"), download: async () => true, pluginId: "320281a5-951e-4d88-8059-982a0578e75e", projectId: () => "p",
     route: (path: string) => path, pluginRoute: (path: string) => path, confirmBox: async () => false });
   await settle();
   const rows = bench.querySelector("[data-form-rows]")!;
@@ -351,7 +351,7 @@ test("P0-33 (Dec 91): workbench description and AI prompt render as <textarea> a
   }) as (host: unknown) => void;
   const lifetime = new AbortController();
   t.after(() => lifetime.abort());
-  factory({ root: bench, scope: fakeScope(lifetime), translate: pageText("zh", "form"), download: async () => {}, pluginId: "320281a5-951e-4d88-8059-982a0578e75e", projectId: () => "p",
+  factory({ root: bench, scope: fakeScope(lifetime), translate: pageText("zh", "form"), download: async () => true, pluginId: "320281a5-951e-4d88-8059-982a0578e75e", projectId: () => "p",
     route: (path: string) => path, pluginRoute: (path: string) => path, confirmBox: async () => false });
   await settle();
   const description = bench.querySelector("[data-form-description]");

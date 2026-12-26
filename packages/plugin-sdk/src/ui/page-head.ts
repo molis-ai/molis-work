@@ -1,0 +1,42 @@
+import { renderMenu, renderMenuItem } from "./feedback.js";
+import { type AttrValue, cx, escapeHtml, renderAttrs } from "./html.js";
+import { icon, renderButton } from "./state-ring.js";
+import { t as uiText } from "./text.js";
+
+/**
+ * A page's head: its name is the largest words on the screen, with a quiet count beside it and the page's tools on the
+ * same line. No sentence under it; a page that needs explaining says so once, on demand. Every plugin's front page has it, so
+ * its name, its one main button and what is used less are in the same place whichever plugin is open.
+ */
+export function renderPageHead(options: {
+  title: string;
+  /** How many, as words: “8 件在办”. Empty, with `countAttrs`, where the page's script says it once it knows. */
+  count?: string;
+  countAttrs?: Record<string, AttrValue>;
+  search?: { label: string; attrs: Record<string, AttrValue> };
+  /** The page's tools as markup: icon buttons, then at most one primary button. */
+  actions?: string;
+  /** What is used less, behind one button at the end: menu items, then the page's help where it declares one. With help alone there is no menu: the help is the button. */
+  more?: { id: string; items?: string; help?: boolean };
+  /** How the list under it is cut, as markup: a toggle group, and choices beside it. */
+  views?: string;
+  className?: string;
+  attrs?: Record<string, AttrValue>;
+}): string {
+  const { search, more } = options;
+  const count = options.count || options.countAttrs ? `<small class="mw-num"${renderAttrs(options.countAttrs)}>${escapeHtml(options.count ?? "")}</small>` : "";
+  const find = search ? `<label class="mw-input-group mw-page-head__search">${icon("search")}<input class="mw-input" type="search" autocomplete="off" placeholder="${escapeHtml(search.label)}" aria-label="${escapeHtml(search.label)}"${renderAttrs(search.attrs)}></label>` : "";
+  const actions = find || options.actions || more ? `<div class="mw-page-head__actions">${find}${options.actions ?? ""}${more ? renderMore(more) : ""}</div>` : "";
+  const views = options.views ? `<div class="mw-page-head__views">${options.views}</div>` : "";
+  return `<header class="${cx("mw-page-head", options.className)}"${renderAttrs(options.attrs)}><h1>${escapeHtml(options.title)}${count}</h1>${actions}${views}</header>`;
+}
+
+function renderMore({ id, items = "", help = false }: { id: string; items?: string; help?: boolean }): string {
+  const label = uiText.text("common.presentation.more"), helpLabel = uiText.text("common.help.title");
+  const helpAttrs = { "data-mw-help-trigger": true, "data-help-topic": "page", "aria-controls": "mw-help-region" };
+  // A menu of one is a button: the page's help is the only thing here, so it is pressed directly.
+  if (!items) return help ? renderButton({ label: helpLabel, variant: "ghost", icon: "question", iconOnly: true, attrs: { ...helpAttrs, title: helpLabel } }) : "";
+  const helped = help ? renderMenuItem({ label: helpLabel, iconName: "question", attrs: helpAttrs }) : "";
+  return renderButton({ label, variant: "ghost", icon: "more", iconOnly: true, attrs: { id: `${id}-button`, title: label, "data-anchored-menu": true, popovertarget: id, "aria-controls": id, "aria-haspopup": "menu", "aria-expanded": "false" } })
+    + renderMenu({ items: items + helped, labelledBy: `${id}-button`, className: "mw-anchored-menu", attrs: { id, popover: "auto" } });
+}

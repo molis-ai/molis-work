@@ -63,9 +63,8 @@ const SPECS: Readonly<Record<Owner, OwnerSpec>> = {
     cancelled: 499, conflict: 409, directory_unavailable: 503, invalid: 400, model_invalid: 502, not_found: 404, too_large: 413,
   } },
   images: { holder: imagesPlugin, status: {
-    // address_person_only: only the person changes a saved address (user decision 108; batch 113 P3).
-    address_person_only: 403, busy: 429, cancelled: 409, closed: 503, connection_changed: 409, connection_pending: 409, internal: 500, invalid: 400, invalid_image: 502,
-    invalid_url: 400, key_required: 409, no_image: 502, not_found: 404, request_conflict: 409,
+    busy: 429, cancelled: 409, closed: 503, connection_changed: 409, internal: 500, invalid: 400, invalid_image: 502,
+    model_unavailable: 409, no_image: 502, not_found: 404, request_conflict: 409,
     running: 409, sync_busy: 503,
   } },
 };
@@ -75,7 +74,7 @@ const SPECS: Readonly<Record<Owner, OwnerSpec>> = {
  * one it loses). Every one is an expected change in the PR text. The rest of SPECS equals the merge-base.
  */
 const CHANGED: Readonly<Record<string, readonly [number, number]>> = {
-  "jelly.not_found": [400, 404], "shelf.not_found": [400, 404], "images.key_required": [400, 409],
+  "jelly.not_found": [400, 404], "shelf.not_found": [400, 404],
 };
 
 const declarationsOf = (owner: Owner): Readonly<Record<string, Raiser>> | undefined => SPECS[owner].holder[`${owner}Errors`] as Readonly<Record<string, Raiser>> | undefined;
@@ -164,7 +163,7 @@ async function failingMigratedRuntime(_owner: "images", t: TestContext) {
   const method = failPluginAction(t, imagesPlugin.imagesManifest.plugin_uuid, imagesPlugin.imagesActions.start.capability_id, () => failure);
   const f = await serveHomeRuntime(t, { completeText: async () => { throw failure; } });
   const root = `/projects/${(await f.project("图片错误回归", [builtinPluginUuid("images")])).project_id}/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/jobs`;
-  const input = { request_id: "error-parity", connection_id: "chosen", prompt: "画" };
+  const input = { request_id: "error-parity", prompt: "画" };
   const send = async (verb: string, path: string, payload?: string): Promise<Answer> => {
     const response = await f.request(path, { method: verb, raw: payload });
     const text = await response.text();

@@ -26,6 +26,8 @@ export const unavailableInFixture: Record<string, string> = {
   "git.results": "actions.dependency_missing",
   "git.state": "actions.dependency_missing",
   "git.summary": "actions.dependency_missing",
+  // Schedule's page asks the platform for what everybody else runs, as the person (`automatic.read`); this caller holds Schedule's permissions alone.
+  "schedule.others.read": "actions.dependency_missing",
   // The platform materials service reads the project's folders through the workspace file read, which these fixtures do not run.
   "materials.position": "actions.dependency_missing",
   // Memory V0: both answer for the memory session the caller's own entry is bound to, which comes from the call context and never from input
@@ -69,7 +71,7 @@ export async function registerProjectCopy(host: MolisWorkLocalHost, home: string
     const storage = new LocalSqliteStorage(catalog.databasePath);
     try {
       const projects = new ProjectsModule({ db: storage.db, projects_directory: catalog.projectsDirectory, outputs_directory: join(dirname(catalog.projectsDirectory), "outputs"), plugins: BUILTIN_PLUGIN_REGISTRY });
-      const record = projects.lifecycle.prepareRecord({ project_id: projectId, display_name: displayName, data_class: "user" });
+      const record = projects.lifecycle.prepareRecord({ project_id: projectId, display_name: displayName });
       target = record.database_path;
       mkdirSync(dirname(target), { recursive: true }); copyFileSync(databasePath, target);
       projects.lifecycle.register(record, "project.created", "fixture-restore");

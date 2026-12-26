@@ -17,7 +17,7 @@ import { CONTENT_PLUGIN_ID, MEETING_NOTES, contentBundle } from "./fixtures/cont
 import { kitHost } from "./fixtures/kit-host.js";
 import { packageAuthor } from "./fixtures/code-package.js";
 
-// The AI kit (specs/capability-pack/contract-design.md §4, §7): `kit.catalog.list@1` over a real Host, real owners and a real content
+// The AI kit (specs/archive/capability-pack/contract-design.md §4, §7): `kit.catalog.list@1` over a real Host, real owners and a real content
 // package; packs are gathered on every call from the owners' reports, nothing is stored.
 
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";

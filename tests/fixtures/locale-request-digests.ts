@@ -40,6 +40,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS mw_members(id TEXT PRIMARY KEY, display_name
   CREATE TABLE IF NOT EXISTS mw_projects(id TEXT PRIMARY KEY,title TEXT,owner_id TEXT REFERENCES mw_members(id),scope_json TEXT);
   CREATE TABLE IF NOT EXISTS mw_access(project_id TEXT REFERENCES mw_projects(id),member_id TEXT REFERENCES mw_members(id),role TEXT,PRIMARY KEY(project_id,member_id));
   CREATE TABLE IF NOT EXISTS mw_sessions(id TEXT PRIMARY KEY, member_id TEXT REFERENCES mw_members(id), expires_at INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS mw_events(cursor INTEGER PRIMARY KEY AUTOINCREMENT, scope_kind TEXT NOT NULL, scope_id TEXT NOT NULL, kind TEXT NOT NULL, entity_id TEXT NOT NULL, thread_id TEXT);
   INSERT OR IGNORE INTO mw_members VALUES ('member', '一骏');
   INSERT OR IGNORE INTO mw_sessions(id, member_id, expires_at) VALUES ('session', 'member', ${Date.now() + 3_600_000});`);
 const member = { id: "member", display_name: "一骏" };

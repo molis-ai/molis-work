@@ -704,7 +704,7 @@ test("91B-3 Pages: several documents are picked and handled together, a failed s
         ? new Response(JSON.stringify({ error: 'fixture refusal' }), { status: 503, headers: { 'Content-Type': 'application/json' } }) : original(input, init); }` : "window.allowPages()");
   await browser.setViewport(1440, 900);
   await open();
-  assert.deepEqual(await evaluate(`['.pages-stage-chrome', '[data-pages-rows]'].map(part => (r => [r.left, r.right].map(Math.round))(document.querySelector(part).getBoundingClientRect())).filter((edges, at, all) => edges.join() !== all[0].join())`), [], "the list takes the page's own measure");
+  assert.deepEqual(await evaluate(`['.pages-head', '[data-pages-rows]'].map(part => (r => [r.left, r.right].map(Math.round))(document.querySelector(part).getBoundingClientRect())).filter((edges, at, all) => edges.join() !== all[0].join())`), [], "the list takes the page's own measure");
 
   // Shift with the arrows picks a range and gives it back; Escape lets go of all of it.
   const order = await evaluate<string[]>(`[...document.querySelectorAll('[data-folder-id=""] [data-page-id] strong')].map(title => title.textContent)`);

@@ -35,7 +35,7 @@ test("AIC-10: the fixture compiles except its marked lines, and each of those is
   assert.deepEqual(wrong, [], "lines that should be refused for the named reason");
   // Every kind the spec's AIC-10 lists stays covered; the fixture cannot quietly shrink to a few rejections.
   const reasons = expected.map(item => item.reason);
-  for (const [reason, atLeast] of [["schema 比接口松", 8], ["接口比 schema 宽", 4], ["接口有 schema 不认识的键", 7], ["schema 有接口没写的键", 7]] as const) {
+  for (const [reason, atLeast] of [["the schema is looser than the interface", 8], ["the interface is wider than the schema", 4], ["the interface has keys the schema does not know", 7], ["the schema has keys the interface does not", 7]] as const) {
     assert.ok(reasons.filter(item => item === reason).length >= atLeast, `${reason}: at least ${atLeast} cases`);
   }
 });

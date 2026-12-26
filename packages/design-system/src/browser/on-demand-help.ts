@@ -221,7 +221,7 @@ if (!globalThis.__molisOnDemandHelpInstalled) {
     const { card, trigger } = active;
     clearRoom();
     card.remove();
-    if (trigger) trigger.setAttribute("aria-expanded", "false");
+    if (trigger && !trigger.hasAttribute("popovertarget")) trigger.setAttribute("aria-expanded", "false");
     active = null;
     if (restore && trigger.isConnected) trigger.focus({ preventScroll: true });
   };
@@ -371,6 +371,11 @@ if (!globalThis.__molisOnDemandHelpInstalled) {
     return Math.max(0, Math.round(box.bottom - card.getBoundingClientRect().top + 16));
   };
 
+  /** Help asked for in a menu stands by the button that opened the menu: the menu closes as it is chosen. */
+  const standing = (trigger: HTMLElement): HTMLElement => {
+    const menu = trigger.closest<HTMLElement>("[popover][id], details");
+    return (menu && (menu instanceof HTMLDetailsElement ? menu.querySelector<HTMLElement>("summary") : document.querySelector<HTMLElement>(`[popovertarget="${CSS.escape(menu.id)}"]`))) || trigger;
+  };
   const open = (trigger: HTMLElement, topicId: string, focusId: string | null): void => {
     if (active && active.trigger === trigger) {
       close(true);
@@ -380,7 +385,7 @@ if (!globalThis.__molisOnDemandHelpInstalled) {
     const topics = collectTopics(trigger);
     const topic = topics.get(topicId) || topics.get("page") || null;
     const card = mk("div", "mw-help-card");
-    card.id = trigger.getAttribute("aria-controls") || "mw-help-region";
+    card.id = (!trigger.hasAttribute("popovertarget") && trigger.getAttribute("aria-controls")) || "mw-help-region";
     card.setAttribute("role", "dialog");
     card.setAttribute("aria-label", word("common.help.title", "Help"));
     card.setAttribute("tabindex", "-1");
@@ -445,7 +450,7 @@ if (!globalThis.__molisOnDemandHelpInstalled) {
     if (nextSlot) card.append(head, body, nextSlot, foot);
     else card.append(head, body, foot);
     document.body.append(card);
-    trigger.setAttribute("aria-expanded", "true");
+    if (!trigger.hasAttribute("popovertarget")) trigger.setAttribute("aria-expanded", "true");
     const scroller = scrollTarget(trigger);
     const prevPad = scroller.style.paddingBottom || "";
     const prevScrollPad = scroller.style.scrollPaddingBottom || "";
@@ -562,7 +567,7 @@ if (!globalThis.__molisOnDemandHelpInstalled) {
     syncTips();
     const trigger = document.querySelector<HTMLElement>("[data-mw-help-trigger]");
     if (options.notify) {
-      trigger?.focus({ preventScroll: true });
+      if (trigger) standing(trigger).focus({ preventScroll: true });
       globalThis.molisWorkRequest?.toast?.(word("common.help.tip-skipped-toast", "Won't show again; Help is always there"));
     }
   };
@@ -583,13 +588,13 @@ if (!globalThis.__molisOnDemandHelpInstalled) {
       const topicAttr = tipAction.getAttribute("data-help-topic") || "page";
       const trigger = document.querySelector<HTMLElement>(`[data-mw-help-trigger][data-help-topic="${CSS.escape(topicAttr)}"]`)
         || document.querySelector<HTMLElement>("[data-mw-help-trigger]");
-      if (trigger) open(trigger, topicAttr, null);
+      if (trigger) open(standing(trigger), topicAttr, null);
       return;
     }
     const trigger = target.closest<HTMLElement>("[data-mw-help-trigger]");
     if (trigger) {
       event.preventDefault();
-      open(trigger, trigger.getAttribute("data-help-topic") || "page", trigger.getAttribute("data-help-focus") || null);
+      open(standing(trigger), trigger.getAttribute("data-help-topic") || "page", trigger.getAttribute("data-help-focus") || null);
       return;
     }
     if (active && !target.closest(".mw-help-card")) close(false);

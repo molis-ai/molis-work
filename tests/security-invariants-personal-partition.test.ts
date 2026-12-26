@@ -96,9 +96,9 @@ test("UPP-02 S-personal-partition-reserved every record the catalog prepares ref
     createProjectsSchema(db);
     const projects = new ProjectsModule({ db, projects_directory: join(home, "projects"), outputs_directory: join(home, "outputs"), plugins: { has: () => false, companions: () => [] } });
     for (const project_id of [PERSONAL_SPACE_PROJECT_ID, ` ${PERSONAL_SPACE_PROJECT_ID} `]) {
-      assert.throws(() => projects.lifecycle.prepareRecord({ project_id, display_name: "抢占", data_class: "user" }), refused, JSON.stringify(project_id));
+      assert.throws(() => projects.lifecycle.prepareRecord({ project_id, display_name: "抢占" }), refused, JSON.stringify(project_id));
     }
-    assert.equal(projects.lifecycle.prepareRecord({ project_id: PERSONAL_SPACE_PROJECT_ID, display_name: "个人空间", data_class: "user", reserved_partition: true }).project_id,
+    assert.equal(projects.lifecycle.prepareRecord({ project_id: PERSONAL_SPACE_PROJECT_ID, display_name: "个人空间", reserved_partition: true }).project_id,
       PERSONAL_SPACE_PROJECT_ID, "Home initialization's own provisioning");
   } finally { db.close(); }
 }));

@@ -1,63 +1,52 @@
 import { renderCodingContent } from "../../page/page-content.js";
-import type { CodingSessionEntry } from "../../projection.js";
-import { escapeHtml, format, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readStoredText, writeStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { CODING_SESSION_MARKS, codingUsageSummary } from "../../words.js";
+import { codingUsageSummary } from "../../words.js";
 import { roleNames, subagentGroups } from "../subagents.js";
-import { useProjectWorkspace } from "./workspace.js";
 import { codingHistoryFolds, mountResultsIndex, mountRoundHeights } from "./results-index.js";
 import { type CodingHost, api, status, controls, sessionPath, drawComposer, draftKey, showReviews } from "./helpers.js";
 import type { Page, Refs, State } from "./page.js";
+import type { SessionRecord } from "./shapes.js";
 import { readCurrent } from "./read.js";
 import { boardVerified, changeStep, goOnBoard, openChild, planNow, sourceOf, tasksOf } from "./board.js";
 import { openThere } from "./records.js";
 import { createRoundView } from "./round-view.js";
 import { part, showFailure } from "../dom.js";
-import { renderArtifacts, progressDraftKey, rememberProgressDraft, renderProgress } from "./goals.js";
+import { progressDraftKey, rememberProgressDraft, renderProgress } from "./goals.js";
 import { rememberConfiguration, refreshState, configurationChanged } from "./configuration.js";
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { codingDraft, codingInputs } from "../draft.js";
 import { composerModels } from "../composer-model.js";
-import { cooperationClient } from "../cooperation.js";
+import { sessionMail } from "../session-mail.js";
 import { inputReceipts } from "../input-receipts.js";
 import { stepReports } from "../steps.js";
 import { planProgress } from "../plan-progress.js";
 import { usageMeter } from "../usage-meter.js";
-import { writerIntegration } from "../writers.js";
+import { worktreeIntegration } from "../worktrees.js";
 import { codingMentions } from "../mentions.js";
 import { mountCodingComposer } from "./composer-mount.js";
 import { renderRuns, select } from "./select.js";
 
-/** The words of a round's state, as the header, the directory and the facts name it. */
-function phaseWords(_L: Page["readText"]): Record<string, string> {
-  return {
-    starting: uiText.text("coding.phase.starting"), running: uiText.text("coding.state.running"), compacting: uiText.text("coding.phase.compacting"), pausing: uiText.text("coding.phase.pausing"),
-    paused: uiText.text("coding.state.paused"), "awaiting-input": uiText.text("coding.phase.awaiting-input"), "awaiting-review": uiText.text("coding.phase.awaiting-review"),
-    completed: uiText.text("coding.state.done"), failed: uiText.text("coding.phase.failed"), stopped: uiText.text("coding.phase.stopped"), cancelled: uiText.text("coding.state.cancelled"),
-    "reconcile-required": uiText.text("coding.phase.reconcile-required"),
-  };
-}
-
 /** Everything the page remembers, empty: no session is chosen and nothing is read. `ports`, `follow`, `earlierWatch` and `roundSizes` are made by the caller. */
-function emptyState(readText: Page["readText"]): Omit<State, "ports" | "follow" | "earlierWatch" | "roundSizes"> {
+function emptyState(): Omit<State, "ports" | "follow" | "earlierWatch" | "roundSizes"> {
   return {
-    ROLE_NAMES: roleNames(), SECTION_SHORT: {}, SESSION_STATE: sessionStateWords(readText),
-    allRuns: [], answeredQuestions: new Set(), artifactRows: [], artifactTicket: 0,
+    ROLE_NAMES: roleNames(),
+    allRuns: [], answeredQuestions: new Set(), artifactRows: null, artifactTicket: 0,
     board: null, boardAsk: null, boardBeside: false, boardOffered: new Set(), keyboardDue: null, taskPress: null, changeItem: "", characterSelections: new Map(), characterSkills: new Map(), characterTitles: new Map(),
     checkpointBusy: false, unsettledWrite: false, answeredAfter: "", checkpointKey: "", checkpointLoading: false,
-    choiceDialogs: ["workspace", "goal", "writer-directories", "method", "mcp", "character", "delegate"], composerDrawn: "", composerSending: false, composerSendingSessions: new Set(),
+    choiceDialogs: ["workspace", "goal", "worktrees", "method", "mcp", "character"], composerDrawn: "", composerSendingSessions: new Set(),
     configurations: new Map(), creating: false, creatingCharacterSession: false, current: "", dialogueOffset: 0,
-    directoryClaimed: false, directoryGroups: new Map(), directoryRows: new Map(), earlierFingerprint: "", earlierRuns: [],
+    homeFold: null, archived: null, earlierFingerprint: "", earlierRuns: [],
     freshRuns: new Set(), memoryFollowed: "", freshSentText: new Set(),
     generation: 0, goalChoice: null, goalCursor: null, goalReading: 0, goalRows: [], goalSaving: false, goalTicket: 0,
-    indexSignature: "", intent: "discuss", intents: [], indexed: [], itemTicket: 0, lastData: null, lastRun: null, live: null, liveCuts: 0, loading: false, readAgain: false, reading: Promise.resolve("gone"),
+    indexSignature: "", intent: "execute", writes: null, indexed: [], itemTicket: 0, lastData: null, lastRun: null, live: null, liveCuts: 0, loading: false, readAgain: false, reading: Promise.resolve("gone"),
     materialSelections: new Map(), materialTicket: 0, mcpSourceChoices: [], mcpSourceSelections: new Map(),
     methodChoices: [], methodSelections: new Map(), offeredApprovals: new Set(), offsets: new Map(), drawn: "",
-    olderPlanEntries: [], olderSubagents: [], olderViews: new Map(), pageLoading: false, paintFrame: 0, phases: phaseWords(readText), planEntries: [],
+    olderPlanEntries: [], olderSubagents: [], olderViews: new Map(), pageLoading: false, paintFrame: 0, planEntries: [],
     progressSaving: false, progressTicket: 0, progressView: null, questionDrafts: new Map(), queuedInputs: undefined, queuedKey: "",
     records: [], record: "", stepWork: null, talkPlace: null, recovery: false, recoveryBusy: false, recoveryKey: "", recoveryLoading: false, renderedText: new WeakMap(),
     reportItem: "", reportOutput: null, reportRun: "", reportSaving: false, reportTicket: 0, reportTrigger: undefined, read: null, reviewsOf: "",
-    runtimeId: null, runtimeSessionId: null, selectionTask: undefined, sending: false, sendingSessions: new Set(), sessionOnShow: false,
+    runtimeId: null, runtimeSessionId: null, selectionTask: undefined, sendingSessions: new Set(), sessionOnShow: false,
     state: { sessions: [], models: [], runtimes: [], workspaces: [] }, stateLoaded: false, stateNext: null, stateRead: null, statusKey: "",
     subagentGroups: [], viewSignal: undefined, windowRuns: [], workspaceId: "", worktree: null,
   };
@@ -81,7 +70,7 @@ function followConversation(page: Page) {
 export function createPage(host: CodingHost): Page | null {
   const { root } = host, lifetime = host.mountPluginClient(root);
   if (!lifetime) return null;
-  const initial = host.view.initial.data as { sessions: readonly CodingSessionEntry[] } | undefined;
+  const initial = host.view.initial.data as { sessions: readonly SessionRecord[] } | undefined;
   if (!Array.isArray(initial?.sessions)) throw new Error("Coding directory unavailable");
   root.classList.add("mw-layout-primitives");
   root.dataset.workSurfaceLabel = uiText.text("coding.directory.name");
@@ -90,20 +79,14 @@ export function createPage(host: CodingHost): Page | null {
   root.dataset.codingPrefix = host.route("");
   root.innerHTML = renderCodingContent({
     project_id: host.projectId(), workspace_settings_href: host.route("/settings/workspaces"),
-    face: "sessions", filter: "all", sessions: initial.sessions, tools: [], workspace_path: null,
-    primitives: { escape: escapeHtml, text: uiText.text, icon: name => icon(name as Parameters<typeof icon>[0]), formatDate: value => format.date(value, "date") },
+    sessions: initial.sessions, workspace_path: null, primitives: { escape: escapeHtml, icon: name => icon(name as Parameters<typeof icon>[0]) },
   });
-  const directory = root.querySelector<HTMLElement>("[data-coding-directory]");
-  if (!directory) throw new Error("Coding directory missing from page");
   const readText = uiText.text, q: Page["q"] = <Found extends Element = HTMLElement>(selector: string) => part<Found>(root, selector);
-  const s = emptyState(readText) as State, refs = {} as Refs;
-  const page: Page = { host, readText, root, directory, lifetime, q, turns: q("[data-coding-turns]"), input: q<HTMLTextAreaElement>("[data-coding-input] .mw-composer__input"), s, refs };
-  if (typeof host.surfaceFor === "function" && !host.surfaceFor("goal")) {
-    const goalFace = directory.querySelector<HTMLElement>("[data-coding-face=goals]");
-    if (goalFace) goalFace.hidden = true;
-    const goalOpen = root.querySelector<HTMLElement>("[data-coding-goal-open]");
-    if (goalOpen) goalOpen.hidden = true;
-  }
+  const s = emptyState() as State, refs = {} as Refs;
+  // What the page was drawn with stands until the project's state is read.
+  s.state.sessions = [...initial.sessions];
+  const page: Page = { host, readText, root, lifetime, q, turns: q("[data-coding-turns]"), input: q<HTMLTextAreaElement>("[data-coding-input] .mw-composer__input"), s, refs };
+  if (typeof host.surfaceFor === "function" && !host.surfaceFor("goal")) q("[data-coding-goal-open]").hidden = true;
   s.ports = { lifetime, translate: readText, q, api: (path, method, body, signal) => api(page, path, method, body, signal), current: () => s.current, status: (message, isError) => status(page, message, isError), refresh: () => readCurrent(page) };
   return page;
 }
@@ -118,14 +101,6 @@ export function mountFoundations(page: Page) {
   page.refs.historyFolds = codingHistoryFolds(() => s.follow.release());
   lifetime.own(() => page.refs.historyFolds.reset());
   mountRoundHeights(page);
-}
-
-/** Use the same state keys on first paint and during updates. */
-function sessionStateWords(readText: Page["readText"]): Record<keyof typeof CODING_SESSION_MARKS, string> {
-  return { idle: readText("coding.state.idle"), running: readText("coding.state.running"), paused: readText("coding.state.paused"),
-    "waiting-answer": readText("coding.state.waiting-answer"), "waiting-approval": readText("coding.state.waiting-approval"), failed: readText("coding.state.failed"),
-    stopped: readText("coding.phase.stopped"), cancelled: readText("coding.state.cancelled"), "reconcile-required": readText("coding.session.reconcile"),
-    queued: readText("coding.state.queued"), done: readText("coding.state.done") };
 }
 
 // Merged from browser/main/mount-forms.ts
@@ -282,9 +257,12 @@ async function saveMethods(page: Page, form: HTMLFormElement) {
   }
 }
 
-/** The directory the session works in: an added path (confirmed by the person) or one of the project's. */
-async function saveWorkspace(page: Page, form: HTMLFormElement) {
-  const { host, lifetime, q, refs, s } = page, submit = submitOf(form), id = s.current;
+/** The folder the session works in, one of the project's. */
+const saveWorkspace = (page: Page, form: HTMLFormElement) => workIn(page, submitOf(form), async () => page.q<HTMLSelectElement>("[data-coding-workspace-choice]").value || null);
+
+/** Sets the session's folder to the one `choose` answers; null leaves it as it was. */
+async function workIn(page: Page, submit: HTMLButtonElement, choose: () => Promise<string | null>) {
+  const { lifetime, q, refs, s } = page, id = s.current;
   if (submit.disabled) return;
   submit.disabled = true;
   let mutated = false;
@@ -292,13 +270,9 @@ async function saveWorkspace(page: Page, form: HTMLFormElement) {
   let previousWorktree = s.worktree;
   let previousConfig = s.configurations.get(id);
   try {
-    const path = q<HTMLInputElement>("[data-coding-workspace-path]").value.trim();
-    if (path && !q<HTMLInputElement>("[data-coding-workspace-confirm]").checked) throw new Error(uiText.text("coding.workspace.confirm-needed"));
-    const chosen = path ? (await host.addWorkspace(path)).workspace_id : q<HTMLSelectElement>("[data-coding-workspace-choice]").value;
-    if (!chosen) throw new Error(uiText.text("coding.workspace.choose-needed"));
+    const chosen = await choose();
+    if (!chosen) return;
     // Chosen for the session it was opened on: once another one is on show (the switch closed this dialog), nothing more is set.
-    if (s.current !== id) return;
-    await useProjectWorkspace(page, chosen);
     if (s.current !== id) return;
     previousWorkspace = s.workspaceId;
     previousWorktree = s.worktree;
@@ -310,8 +284,6 @@ async function saveWorkspace(page: Page, form: HTMLFormElement) {
     mutated = true;
     await refs.draft.flush();
     q("[data-coding-workspace-error]").textContent = "";
-    q<HTMLInputElement>("[data-coding-workspace-path]").value = "";
-    q<HTMLInputElement>("[data-coding-workspace-confirm]").checked = false;
     q<HTMLDialogElement>("[data-coding-workspace-dialog]").close();
     controls(page);
     void refreshState(page).catch(() => undefined);
@@ -333,7 +305,9 @@ async function saveWorkspace(page: Page, form: HTMLFormElement) {
 }
 
 function listenChoiceForms(page: Page) {
-  const { directory, lifetime, q } = page;
+  const { host, lifetime, q } = page;
+  const add = q<HTMLButtonElement>("[data-coding-workspace-add]");
+  lifetime.listen(add, "click", () => void workIn(page, add, async () => (await host.addWorkspace())?.workspace_id ?? null));
   lifetime.listen(document, "molis-work:knowledge-picked", event => {
     const picked = detailOf<KnowledgePicked>(event);
     if (picked) void takeMaterials(page, picked);
@@ -343,7 +317,6 @@ function listenChoiceForms(page: Page) {
     const form = q<HTMLFormElement>(selector);
     lifetime.listen(form, "submit", event => { event.preventDefault(); void save(page, form); });
   }
-  lifetime.listen(part(directory, "[data-coding-artifact-search]"), "input", () => renderArtifacts(page));
 }
 
 /** The dialogs of the page and the forms in them. */
@@ -354,18 +327,6 @@ export function mountForms(page: Page) {
 }
 
 // Merged from browser/main/mount-composer.ts
-/** Puts words in the composer for the person to send or change; text already there stays, with the new words after it. */
-function prefill(page: Page, text: string, keep: boolean) {
-  const { input, refs } = page;
-  if (input.disabled) return;
-  const next = keep && input.value.trim() ? input.value + "\n\n" + text : text;
-  if (input.value !== next) {
-    input.value = next;
-    window.molisFit?.(input);
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  }
-  refs.composer.focus();
-}
 
 /** The composer's draft: what is typed and what the next round is given, saved to the session. */
 function mountDraft(page: Page) {
@@ -385,13 +346,13 @@ function mountDraft(page: Page) {
 /** The round's side of the page: its plan and the reports of a step, its subtasks in the results panel, the usage meter and the model controls. */
 function mountRoundParts(page: Page) {
   const { readText, host, lifetime, q, refs, s } = page;
-  refs.integrations = writerIntegration({ lifetime, translate: readText, q, api: s.ports.api, reviews: (box, workspace) => showReviews(page, box, [], null, workspace), status: s.ports.status });
+  refs.integrations = worktreeIntegration({ lifetime, q, api: s.ports.api, reviews: (box, workspace) => showReviews(page, box, [], null, workspace), status: s.ports.status });
   refs.stepReports = stepReports({ ...s.ports, prepareRework: reason => refs.plans.prepareStepRework(reason) });
   refs.planProgress = planProgress({ ...s.ports, tasks: () => boardVerified(page) ? tasksOf(page) : undefined, now: () => planNow(page), change: change => changeStep(page, change), goOn: () => goOnBoard(page), redraw: () => refs.hooks.drawRecords(page), roleLabel: id => s.ROLE_NAMES[id], openStep: (runId, stepId) => refs.stepReports.open(s.current, runId, stepId), source: task => sourceOf(page, task), word: state => host.receipts.step(state) });
   refs.subagents = subagentGroups({
     openConversation: (_session, run, child) => openChild(page, run, child),
     openThere: (works, title) => openThere(page, works, title),
-    ...s.ports, roleName: id => s.ROLE_NAMES[id] || id || "Agent", openIntegration: refs.integrations.open, usageSummary: usage => codingUsageSummary(usage, readText),
+    ...s.ports, roleName: id => s.ROLE_NAMES[id] || id || "Agent", usageSummary: usage => codingUsageSummary(usage, readText),
     explainFailure: child => refs.roundView.explainFailure(child),
     prepareRework: async (id, runId, child, notes) => {
       if (s.current !== id) return;
@@ -406,18 +367,12 @@ function mountRoundParts(page: Page) {
   });
 }
 
-/** The session's cooperation (mail, background commands) and the receipts of the words sent to a round under way. */
-function mountCooperation(page: Page) {
-  const { readText, host, input, refs, root, s } = page;
-  refs.cooperationUi = cooperationClient({
+/** The session's messages and background commands, and the receipts of the words sent to a round under way. */
+function mountMail(page: Page) {
+  const { readText, host, refs, root, s } = page;
+  refs.mail = sessionMail({
     ...s.ports,
     openSession: (id, title) => { host.openItem(CODING_PLUGIN_ID, id, title || ""); return select(page, id); },
-    refreshSessions: () => refreshState(page),
-    openArtifact: (reference, title) => host.openItem(CODING_PLUGIN_ID, "/artifacts/versions/" + reference.version_uuid, title || readText("coding.attach.material")),
-    rounds: () => s.allRuns.map((run, index) => ({ run_id: run.ref.run_id, number: index + 1, phase: run.phase })),
-    prefill: text => prefill(page, text, false), task: () => input.value,
-    // The Host attached a taken delivery to the session's materials; the page's selection follows, or the next send would drop it.
-    materialsChanged: async () => { await readCurrent(page); },
   });
   refs.inputReceipts = inputReceipts({
     api: s.ports.api, translate: readText, refresh: s.ports.refresh, show: () => { if (page.lifetime.alive && refs.draft.owns(s.current)) renderRuns(page, s.allRuns.slice(-1), s.allRuns); },
@@ -439,14 +394,14 @@ function mountMentions(page: Page) {
 }
 
 /**
- * Makes the composer's side of the page: the draft first (the others save through it), then the round's parts and the cooperation,
+ * Makes the composer's side of the page: the draft first (the others save through it), then the round's parts and the session's messages,
  * and last the platform's composer itself, for no session until one is on show.
  */
 export function mountComposerParts(page: Page) {
   mountDraft(page);
   mountInputEditor(page);
   mountRoundParts(page);
-  mountCooperation(page);
+  mountMail(page);
   mountMentions(page);
   mountCodingComposer(page, "");
 }

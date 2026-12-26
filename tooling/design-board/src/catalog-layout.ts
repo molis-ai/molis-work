@@ -486,9 +486,10 @@ function groups(say: CatalogSay): SampleGroup[] {
  * sentence under the heading and a banner that repeats what the rows say.
  */
 export function compositionSection(say: CatalogSay): string {
-  const tools = `${renderButton({ label: say("workbench.catalog-board.cp.tool-filter"), icon: "filter", iconOnly: true, variant: "ghost", size: "sm" })}${renderButton({ label: say("workbench.catalog-board.cp.tool-view"), icon: "columns", iconOnly: true, variant: "ghost", size: "sm" })}${renderButton({ label: say("workbench.catalog-board.cp.new"), icon: "plus", variant: "secondary", size: "sm" })}`;
+  const tools = renderButton({ label: say("workbench.catalog-board.cp.new"), icon: "plus", variant: "secondary", size: "sm" });
+  const more = { id: "mw-cp-page-more", items: renderMenuItem({ label: say("workbench.catalog-board.cp.tool-filter"), iconName: "filter" }) + renderMenuItem({ label: say("workbench.catalog-board.cp.tool-view"), iconName: "columns" }) };
   const pageGroups = groups(say);
-  const good = measured(say, `${renderPageHead({ title: say("workbench.catalog-board.cp.page-title"), count: say("workbench.catalog-board.cp.page-count", { n: 6 }), actions: tools })}${renderRails({ label: say("workbench.catalog-board.cp.page-title"), groups: pageGroups })}`);
+  const good = measured(say, `${renderPageHead({ title: say("workbench.catalog-board.cp.page-title"), count: say("workbench.catalog-board.cp.page-count", { n: 6 }), actions: tools, more })}${renderRails({ label: say("workbench.catalog-board.cp.page-title"), groups: pageGroups })}`);
   const card = (name: string, description: string, state: [string, "warning" | "info"], owner: string, due: string) => `<article class="mw-card mw-comp-was__card"><div><strong>${escapeHtml(name)}</strong>${description ? `<p>${escapeHtml(description)}</p>` : ""}
       <div class="mw-catalog__row">${renderBadge({ label: state[0], tone: state[1] })}${renderBadge({ label: owner, tone: "neutral" })}${renderBadge({ label: due, tone: "neutral" })}</div></div>
       <div class="mw-catalog__row">${renderButton({ label: say("workbench.catalog-board.cp.dont-open"), variant: "secondary", size: "sm" })}${renderButton({ label: say("workbench.catalog-board.cp.dont-hand"), variant: "secondary", size: "sm" })}${renderButton({ label: say("workbench.catalog-board.cp.dont-more"), icon: "more", variant: "ghost", size: "sm" })}</div></article>`;

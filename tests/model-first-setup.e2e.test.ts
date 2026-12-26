@@ -8,6 +8,7 @@ import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
+import { saveImageService } from "./fixtures/image-services.js";
 import { saveFirstModel, type GoalBrowser } from "./fixtures/first-model-browser.js";
 import { sendBarrier } from "./fixtures/assistant-send-journey.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
@@ -278,7 +279,7 @@ test("分组选择支持免密钥接入、保留草稿、手动配置、管理�
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('.model-templates')].map(group =>
     [...group.querySelectorAll('[data-model-template]')].map(b => b.dataset.modelTemplate))`),
   [["anthropic", "openai", "deepseek", "minimax", "qwen", "kimi", "glm", "openrouter", "gemini"],
-    ["ollama", "lm-studio"], ["anthropic-compatible", "openai-compatible"]]);
+    ["ollama", "lm-studio"], ["anthropic-compatible", "openai-compatible"], ["openai-images", "gemini-images", "compatible-images"]]);
   assert.equal(await evaluate(`[...document.querySelectorAll('.model-option svg[data-brand]')].every(svg =>
     svg.getBBox().width > 0 && getComputedStyle(svg).stroke === 'none')`), true, "brand shapes render without the line icons' outline");
   await shot("grouped");
@@ -387,6 +388,46 @@ test("分组选择支持免密钥接入、保留草稿、手动配置、管理�
   assert.equal(await evaluate("document.querySelector('[data-model-api-format]').value"), "typesafe");
   assert.equal(await evaluate("document.querySelector('[data-model-rows] [data-model-id]')"), null);
   assert.equal(await evaluate("document.documentElement.outerHTML.includes('stand-in-judge-key')"), false);
+});
+
+test("decision 126: 生图 is a line of the model settings: with no image service it leads to adding one, then the one in use is picked there and taken back", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { command, sessionId, evaluate, waitFor, navigate, click, origin, homeDirectory } = browser;
+  await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
+  await saveImageService(homeDirectory, { provider_id: "text-only", name: "Text only", api_format: "openai-chat-completions", base_url: "https://text.example.com/v1", model: "text-1", key: "fixture-text-key" });
+  const open = async () => { await navigate(() => command("Page.navigate", { url: origin + "/settings/models" }, sessionId)); await waitFor("document.querySelector('[data-model-image]')?.checkVisibility()", 15_000); };
+  await open();
+  const add = "[data-model-image] [data-model-choose=image]";
+  assert.equal(await evaluate("document.querySelector('[data-model-image] select')"), null);
+  await click(add);
+  // The step it leads to starts at the image services, not at the first text one.
+  await waitFor("document.activeElement?.dataset.modelTemplate === 'openai-images'");
+  await click("[data-model-template=openai-images]");
+  await waitFor("document.querySelector('[data-model-id]')?.checkVisibility()");
+  assert.deepEqual(await evaluate("[document.querySelector('[data-model-api-format]').value, document.querySelector('[data-model-base-url]').value]"), ["openai-images", "https://api.openai.com/v1"]);
+  await evaluate(`(() => { const field = document.querySelector('[data-model-api-key]'); field.value = 'fixture-image-line-key'; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await click("[data-model-save]");
+  const line = "[data-model-image-choice]", now = () => evaluate<string>("document.querySelector('[data-model-image] [data-mw-select-label]')?.textContent ?? ''");
+  await waitFor(`!!document.querySelector(${JSON.stringify(line)})`, 15_000);
+  const first = await now();
+  assert.match(first, /gpt-image-1\.5/, "the service just saved makes the pictures");
+  const { model } = await saveImageService(homeDirectory, { provider_id: "zz-studio", name: "Studio", base_url: "https://studio.example.com/v1", model: "draw", key: "fixture-studio-key" });
+  await open();
+  assert.equal(await now(), first, "another service does not take over by itself");
+  const pick = () => evaluate(`(() => { const select = document.querySelector(${JSON.stringify(line)}); select.value = ${JSON.stringify(JSON.stringify([model.provider_id, model.model_id]))}; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  await pick();
+  await waitFor("/生图改用 Studio/.test(document.querySelector('.mw-toast')?.textContent ?? '')");
+  await click(".mw-toast .mw-toast__action");
+  await waitFor(`document.querySelector(${JSON.stringify(line)})?.selectedOptions[0].textContent === ${JSON.stringify(first)}`);
+  await pick();
+  await waitFor(`document.querySelector(${JSON.stringify(line + ":not(:disabled)")})?.selectedOptions[0].textContent === "Studio · draw"`);
+  await open();
+  assert.equal(await now(), "Studio · draw", "kept after the page is read again");
+  if (shouldSaveReviewScreenshots()) {
+    const dir = reviewEvidenceUrl("first-model-setup/"); await mkdir(dir, { recursive: true });
+    await writeFile(new URL("image-line.png", dir), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  }
 });
 
 test("the templates fit a phone: they wrap, nothing scrolls sideways, and a chosen template fills the form", { timeout: 60_000 }, async t => {

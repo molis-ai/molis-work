@@ -9,7 +9,7 @@
     "supabase.table.schema.help": "读取 Supabase 项目数据 API 公开的表结构。",
     "supabase.cli.note": "需要 Supabase CLI 2.118.0 或更新版本。",
     "supabase.connection.auth-help": "Supabase Management API access token。拉项目列表。",
-    "supabase.connection.inbound": "Feed 读取项目列表",
+    "supabase.connection.inbound": "订阅读取项目列表",
     "supabase.connection.summary": "数据库、认证与存储。",
     "supabase.connection.token-label": "Supabase Access Token",
     "supabase.guide.cli-link": "查看 Supabase CLI",

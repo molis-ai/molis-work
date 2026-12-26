@@ -13,8 +13,8 @@ import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { keepLibraryVersion } from "./fixtures/library-versions.js";
 
 const controlToken = "artifact-declaration-gate-control-token-0123456789";
-const coding = { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", plugin_version: "1.20.0", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
-const pages = { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", plugin_version: "1.0.0", binding_signature: "official-pages-binding" };
+const coding = { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", plugin_version: "1.20.0" };
+const pages = { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", plugin_version: "1.0.0" };
 const write = (artifact_id: string, artifact_type_id: string, producer: typeof coding, title: string) => ({ project_id: DEMO_PROJECT_ID, actor_id: "fixture",
   artifact_id, version: 1, artifact_type_id, schema_version: 1, producer, content: { kind: "inline" as const, payload: { title } },
   ...pinnedArtifact(title, { kind: "fixture", id: artifact_id }, "1") });
@@ -60,7 +60,7 @@ test("a built-in plugin writes only the types its Manifest declares, each to the
   assert.equal(library.artifacts.query.listArtifacts(DEMO_PROJECT_ID).filter(item => ["pages-stray", "changeset-in-library"].includes(item.artifact_id)).length, 0);
   assert.equal(library.processItems.commands.registerVersion(write("changeset-ok", "workspace.run-changeset.v1", coding, "变更集")).replayed, false);
   // A plugin not installed in this project's supervisor is refused.
-  const installed = { plugin_id: "9c02db83-9fd2-4388-bb7c-330a04f47e14", plugin_version: "1.0.0", binding_signature: "installed-binding" };
+  const installed = { plugin_id: "9c02db83-9fd2-4388-bb7c-330a04f47e14", plugin_version: "1.0.0" };
   await assert.rejects(keepLibraryVersion(home, library.artifacts, kept(write("installed-1", "com.example.note", installed, "安装的插件"))), { code: "artifacts.artifact.type_undeclared" });
 });
 

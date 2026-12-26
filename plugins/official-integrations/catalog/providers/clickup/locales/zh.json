@@ -8,7 +8,7 @@
     "clickup.task.read": "ClickUp · 读取任务",
     "clickup.task.read.help": "读取一条 ClickUp 任务及其评论。",
     "clickup.connection.auth-help": "在 ClickUp 的 Settings › Apps 中创建 API token。请求头为 Authorization，不加 Bearer。",
-    "clickup.connection.inbound": "Feed 读取任务",
+    "clickup.connection.inbound": "订阅读取任务",
     "clickup.connection.summary": "任务与文档。",
     "clickup.connection.token-label": "ClickUp API Token",
     "clickup.guide.mcp-connected-note": "ClickUp 官方 MCP 处于公开 Beta。",

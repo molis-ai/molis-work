@@ -722,9 +722,9 @@ test("WLN-03 WLN-40: 「发给」 lists the Assistant, the Characters and the li
   };
   const pick = (label: string) => evaluate(`[...${MENU}.querySelectorAll('[role=menuitemradio]')].find(item => item.textContent.includes(${JSON.stringify(label)})).click()`);
 
-  // At now the Assistant is ticked; BLIND-25 lists project discussion alongside the line's events.
+  // At now the Assistant is ticked; the project's discussion has its own box, in the side panel.
   await open();
-  assert.deepEqual(await evaluate(`[...${MENU}.querySelectorAll('.mw-menu__label')].map(node => node.textContent)`), ["现在", "「Molis Work 示例项目」的讨论", "线上的事件"]);
+  assert.deepEqual(await evaluate(`[...${MENU}.querySelectorAll('.mw-menu__label')].map(node => node.textContent)`), ["现在", "线上的事件"]);
   const listed = await evaluate<string[]>(rows);
   assert.deepEqual(listed.slice(0, 2), ["true:助理", "false:严格的编辑"]);
   const onLine = await evaluate<string[]>("[...document.querySelectorAll('[data-work-lists] [data-work-event]:not([data-work-line-retry]) .work-event-name')].map(node => node.textContent)");

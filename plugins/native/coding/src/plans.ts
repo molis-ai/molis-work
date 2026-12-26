@@ -92,7 +92,7 @@ export function confirmedPlan(context: PluginStartContext, sessionId: string, re
 export function planForExecution(context: PluginStartContext, sessionId: string, body: Record<string, unknown>, draft: CodingPlanDraft | null, continuing: boolean) {
   const revision = body.plan_revision, uuid = body.plan_version_uuid;
   if (!continuing && revision === undefined && uuid === undefined) return null;
-  if (typeof revision !== "number" || !Number.isSafeInteger(revision) || !isUuid(uuid) || !["execute", "parallel"].includes(String(body.intent))) {
+  if (typeof revision !== "number" || !Number.isSafeInteger(revision) || !isUuid(uuid) || body.intent !== "execute") {
     throw codingErrors.invalid("Missing or incompatible confirmed plan", { key: continuing ? "coding.server.continue-plan" : "coding.server.plan-confirm-first" });
   }
   if (!continuing && (draft?.confirmed?.version_uuid !== uuid || draft.revision !== revision)) throw codingErrors.invalid("Execution requires the confirmed plan revision", { key: "coding.server.plan-confirm-first" });

@@ -110,10 +110,10 @@ test("selected words open what will be made, with what it needs; made on one pre
   await evaluate(`[...${CARD}.querySelectorAll('button')].find(button => button.textContent === '改放到…').click()`);
   await waitFor(lead);
   assert.equal(todos().length, 1);
-  await evaluate(`[...${PANEL}.querySelectorAll('[data-make=to]')].find(button => button.title === '放进 Inbox').click()`);
-  await waitFor(`${lead}?.value && ${PANEL}.querySelector('[data-make=to][aria-pressed=true]').title === '放进 Inbox'`);
+  await evaluate(`[...${PANEL}.querySelectorAll('[data-make=to]')].find(button => button.title === '放进收件箱').click()`);
+  await waitFor(`${lead}?.value && ${PANEL}.querySelector('[data-make=to][aria-pressed=true]').title === '放进收件箱'`);
   await act("make");
-  await waitFor(`${CARD}?.textContent.includes('放进 Inbox')`, 20_000);
+  await waitFor(`${CARD}?.textContent.includes('放进收件箱')`, 20_000);
   assert.equal(todos().length, 0);
 
   // 「改放到」→「加到已有的…」(`put()`): undoes the first item once added to an existing document.

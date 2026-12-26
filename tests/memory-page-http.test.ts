@@ -59,7 +59,7 @@ test("the settings read the switches, everyone who may use memories with what ea
   type Choices = { prefs: MemoryPrefs; readers: MemoryReadersView; who: MemoryReaderCards[]; unfinished: number };
   const choices = (at = "/api/memory/choices?scope=personal") => f.web.get<Choices>(at), first = await choices();
   assert.deepEqual([first.who.map(one => [one.reader, one.closed]).slice(0, 2), first.unfinished], [[["assistant", []], [CODING, []]], 0]);
-  assert.deepEqual(first.who[0]!.opens, ["会话", "Coding"]);
+  assert.deepEqual(first.who[0]!.opens, ["对话", "Coding"]);
   await f.web.post("/api/memory/card-readers", { card_id: NOTICES, reader: CODING, opens: false });
   await f.web.post("/api/memory/readers", { scope: "personal", reader: CODING, allowed: false });
   const next = await choices();

@@ -1,6 +1,6 @@
 # System judgment editor
 
-Reach it at `/settings/judgment-rules` through “Settings › AI kits › All capabilities → Edit judgment rules”. Definitions, samples and trial runs are written to the original Functions store, and a save takes effect at once (D-16). A judgment is no longer an installable plugin.
+Reach it at `/settings/judgment-rules` through “Settings › Judgment rules”. Definitions, samples and trial runs are written to the original Functions store, and a save takes effect at once (D-16). A judgment is no longer an installable plugin.
 
 This directory owns only the UI, browser interaction, styles and translations. The business logic and the action contract are in [modules/judgment-rules](../../../../modules/judgment-rules/README.md), and the HTTP adapter is in [Local Host](../../../local-host/src/judgment-rules-http.ts). Editing requires `functions:manage`, and a trial run also requires `functions:invoke`. Both go through the same Host action client. Credentials are managed by service connections, and the editor stores no secrets.
 

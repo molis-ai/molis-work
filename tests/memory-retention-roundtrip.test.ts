@@ -14,6 +14,7 @@ import { openAccess } from "./fixtures/memory-service-home.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { operationStep } from "./fixtures/memory-operation-steps.js";
+import { savePrefs } from "./fixtures/memory-prefs.js";
 
 const DAY = 86_400_000, START = Date.parse("2026-10-23T08:00:00Z");
 const caller = (operation_id: string, extra: Partial<MemoryCaller> = {}): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID,
@@ -26,7 +27,7 @@ async function fixture(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "molis-memory-retention-"));
   let storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
   let ledger = openMemoryLedger({ homeDirectory: home, storageOwner }), service!: MemoryService, beforeProject: (() => Promise<void>) | undefined;
-  for (const key of ["personal", "project-default"]) ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, key, defaultPrefs("reviewed"));
+  for (const key of ["personal", "project-default"]) ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, key, { ...defaultPrefs(), auto: false });
   const owner: MemoryRuntimePolicyOwner = { alive: () => true,
     prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project_id); },
     cards: () => ({ access: () => "usual", inFull: false }), lastKnown: () => ({ spaces: [] }), bindableSpaces: (who, automatic) => bindableSpaces(who, { prefsFor: (...of) => service.prefsFor(...of), access: openAccess, gives: () => true }, automatic),
@@ -159,7 +160,7 @@ test("QEA-52 · upkeep settles candidate-only scopes with use disabled and does 
   await f.service.propose(caller("character", { person: false, consumer: "assistant", character: { id: "reviewer", title: "Reviewer" } }),
     { ...proposal("临时角色安排"), character_id: "reviewer" });
   assert.deepEqual(await f.raw().list(), [], "a candidate is no formal memory");
-  for (const scope of ["personal", "project"] as const) f.service.savePrefs(caller(`disable-${scope}`), scope, { enabled: false });
+  for (const scope of ["personal", "project"] as const) savePrefs(f.service, caller(`disable-${scope}`), scope, { enabled: false });
   t.mock.timers.setTime(START + 15 * DAY);
   const result = await f.service.upkeep(caller("upkeep"), {});
   assert.equal(result.expired, 0, "candidate decisions are not formal memory changes");

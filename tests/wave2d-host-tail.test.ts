@@ -471,7 +471,7 @@ test("P2 declared-types refuses unsupervised writes for built-in plugins identic
     await rm(dir, { recursive: true, force: true });
   });
   const versions = openProjectVersionStores(store);
-  const coding = { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", plugin_version: "1.20.0", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
+  const coding = { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", plugin_version: "1.20.0" };
   assert.throws(
     () => versions.processItems.commands.registerVersion({
       project_id: DEMO_PROJECT_ID,

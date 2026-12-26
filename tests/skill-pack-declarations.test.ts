@@ -100,23 +100,23 @@ test("FSS-53 SKC-03 content language files must match the signed package declara
 test("SKC-01: a key outside the list allowed without an entrypoint is refused by name, whatever else is right", () => {
   for (const [key, value] of [["actions", []], ["routes", []], ["agent", { roles: [] }], ["databases", {}], ["sync", {}], ["read_groups", []]] as const) {
     const problems = refused(() => parsePluginManifest(contentManifest({ [key]: value })));
-    assert.deepEqual(reasons(problems), [`没有代码入口的插件不能写 "${key}"`], key);
+    assert.deepEqual(reasons(problems), [`A plugin without code entrypoints cannot declare "${key}"`], key);
   }
   assert.throws(() => parsePluginManifest(contentManifest({ always_on: true })), {
     code: "plugin.manifest_invalid", details: { reason: "unknown_field", field: "always_on" },
   });
-  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ ui: { contributions: [], views: [] } })))), ["没有代码入口的插件不能写 ui 下的 \"views\""]);
-  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ artifacts: { produces: [], consumes: [], links: [] } })))), ["没有代码入口的插件不能写 artifacts 下的 \"links\""]);
+  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ ui: { contributions: [], views: [] } })))), ["A plugin without code entrypoints cannot declare \"views\" under ui"]);
+  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ artifacts: { produces: [], consumes: [], links: [] } })))), ["A plugin without code entrypoints cannot declare \"links\" under artifacts"]);
 });
 
 test("SKC-01: a key the author wrote is quoted and cut short in the reason, and a long list ends with how many more there are", () => {
   // A control character reads as written, and a key past 200 units is cut, so the preview never shows unbounded outside text.
-  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ ui: { contributions: [], "a\nb": 1 } })))), ["没有代码入口的插件不能写 ui 下的 \"a\\nb\""]);
-  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ ui: { contributions: [], ["k".repeat(300)]: 1 } })))), [`没有代码入口的插件不能写 ui 下的 "${"k".repeat(200)}…"`]);
+  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ ui: { contributions: [], "a\nb": 1 } })))), ["A plugin without code entrypoints cannot declare \"a\\nb\" under ui"]);
+  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ ui: { contributions: [], ["k".repeat(300)]: 1 } })))), [`A plugin without code entrypoints cannot declare "${"k".repeat(200)}…" under ui`]);
   const many = Object.fromEntries(Array.from({ length: 40 }, (_, index) => [`extra_${index}`, 1]));
   const problems = refused(() => parsePluginManifest(contentManifest({ ui: { contributions: [], ...many } })));
   assert.equal(problems.length, 31);
-  assert.deepEqual(problems[0], { reason: "没有代码入口的插件不能写 ui 下的 \"extra_0\"" });
+  assert.deepEqual(problems[0], { reason: "A plugin without code entrypoints cannot declare \"extra_0\" under ui" });
   assert.deepEqual(problems[30], {
     code: "plugin.declaration.more_problems",
     reason: "10 more problems",
@@ -127,14 +127,14 @@ test("SKC-01: a key the author wrote is quoted and cut short in the reason, and 
 
 test("SKC-01: what a plugin without entrypoints must leave empty is refused when it is not", () => {
   assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ permissions: [{ permission: "storage:private", reason: "x" }] })))),
-    ["没有代码入口的插件的 permissions 必须是空列表"]);
+    ["A plugin without code entrypoints: permissions must be an empty list"]);
   assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ capabilities: { provides: ["example.read"] } })))),
-    ["没有代码入口的插件的 capabilities.provides 必须是空列表"]);
+    ["A plugin without code entrypoints: capabilities.provides must be an empty list"]);
   assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ ui: { contributions: ["b45c6ecd-d01c-48c9-aca9-56ddef7c3945.main"] } })))),
-    ["没有代码入口的插件的 ui.contributions 必须是空列表"]);
-  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ methods: [] })))), ["没有代码入口的插件至少要声明一个方法（methods）或场景包（blueprint）"]);
+    ["A plugin without code entrypoints: ui.contributions must be an empty list"]);
+  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ methods: [] })))), ["A plugin without code entrypoints must declare at least one skill (methods) or scene pack (blueprint)"]);
   const problems = refused(() => parsePluginManifest(contentManifest({ methods: [skill({ body: undefined })] })));
-  assert.deepEqual(problems, [{ skill_id: SKILL, reason: `方法 ${SKILL} 要写 body：没有代码入口的插件的正文随包发布` }]);
+  assert.deepEqual(problems, [{ skill_id: SKILL, reason: `Skill ${SKILL} needs body: the text of a plugin without code entrypoints ships with the package` }]);
 });
 
 test("SKC-01: requires need no second list, with or without a code entrypoint (batch 113 P 0b deleted capabilities.consumes)", () => {
@@ -158,14 +158,14 @@ test("SKC-01: an empty entrypoint list requires methods or a blueprint", () => {
 
 test("SKC-03: a Skill id declared twice is refused", () => {
   const problems = refused(() => parsePluginManifest(contentManifest({ methods: [skill(), skill()] })));
-  assert.ok(problems.some(problem => problem.skill_id === SKILL && problem.reason === `方法重复：${SKILL}`), JSON.stringify(problems));
+  assert.ok(problems.some(problem => problem.skill_id === SKILL && problem.reason === `Skill is declared twice: ${SKILL}`), JSON.stringify(problems));
 });
 
 test("SKC-03 BL-b44-coding-scene-enum: applies_to is assistant, both or a well-formed scene name; anything else is refused", () => {
   // The SDK checks the form; whether a plugin declares the scene is the Host's check at the install review.
   for (const applies_to of ["Everyone", "agent", "common", "1x"]) {
     const problems = refused(() => parsePluginManifest(contentManifest({ methods: [skill({ applies_to: applies_to as never })] })));
-    assert.deepEqual(problems, [{ skill_id: SKILL, reason: `方法 ${SKILL} 的 applies_to 只能是 assistant、both，或一个插件在 Manifest 申报的场景名（如 coding）` }], applies_to);
+    assert.deepEqual(problems, [{ skill_id: SKILL, reason: `Skill ${SKILL} applies_to can only be assistant, both, or a scene name a plugin declares in its Manifest (such as coding)` }], applies_to);
   }
   assert.equal(parsePluginManifest(contentManifest({ methods: [skill({ applies_to: "notes" as never })] })).methods?.[0]?.applies_to, "notes");
 });
@@ -174,36 +174,36 @@ test("SKC-03: a tool outside SKILL_TOOLS is refused; the declaration grants noth
   const problems = refused(() => parsePluginManifest(contentManifest({ methods: [skill({ tools: ["find-capabilities", "write"] })] })));
   assert.equal(problems.length, 1);
   assert.equal(problems[0]!.skill_id, SKILL);
-  assert.match(problems[0]!.reason, /^方法 meeting-notes 只能使用业务工具：find-capabilities、/u);
+  assert.match(problems[0]!.reason, /^Skill meeting-notes can only use business tools: find-capabilities, /u);
 });
 
 test("SKC-03: a body or resource path that escapes the package, or a body outside its Skill's folder, is refused", () => {
   const escaping = refused(() => parsePluginManifest(contentManifest({ methods: [skill({ resources: [{ path: `skills/${SKILL}/references/../../../etc/passwd`, role: "reference", media_type: "text/plain", bytes: 1, sha256: "0".repeat(64) }] })] })));
-  assert.deepEqual(escaping, [{ skill_id: SKILL, path: `skills/${SKILL}/references/../../../etc/passwd`, reason: `方法 ${SKILL} 的资源路径不能含 ..、. 或空段，不能逃出包根` }]);
+  assert.deepEqual(escaping, [{ skill_id: SKILL, path: `skills/${SKILL}/references/../../../etc/passwd`, reason: `Skill ${SKILL} has a bad resource path: Path cannot contain .., . or empty segments, and cannot escape the package root` }]);
   const absolute = refused(() => parsePluginManifest(contentManifest({ methods: [skill({ resources: [{ path: "/etc/passwd", role: "reference", media_type: "text/plain", bytes: 1, sha256: "0".repeat(64) }] })] })));
-  assert.deepEqual(reasons(absolute), [`方法 ${SKILL} 的资源路径必须相对包根，不能是绝对路径`]);
+  assert.deepEqual(reasons(absolute), [`Skill ${SKILL} has a bad resource path: Path must be relative to the package root, not absolute`]);
   const body = refused(() => parsePluginManifest(contentManifest({ methods: [skill({ body: "../SKILL.md" })] })));
-  assert.deepEqual(body, [{ skill_id: SKILL, path: "../SKILL.md", reason: `方法 ${SKILL} 的正文必须在 ${BODY_PATH}` }]);
+  assert.deepEqual(body, [{ skill_id: SKILL, path: "../SKILL.md", reason: `Skill ${SKILL} must have its text at ${BODY_PATH}` }]);
   const package_ = refused(() => parseContentPackage(contentPackage(contentManifest(), [file(CONTENT_PACKAGE_FILES.manifest, JSON.stringify(contentManifest())),
     file(BODY_PATH, BODY), file(TEMPLATE_PATH, TEMPLATE), file("../outside.md", "x")])));
-  assert.ok(package_.some(problem => problem.path === "../outside.md" && /逃出包根/u.test(problem.reason)), JSON.stringify(package_));
+  assert.ok(package_.some(problem => problem.path === "../outside.md" && /escape the package root/u.test(problem.reason)), JSON.stringify(package_));
 });
 
 /** Every other way a path can leave the package, with the reason `packagePathProblem` gives. */
 const BAD_PATHS: ReadonlyArray<readonly [string, string]> = [
-  [`skills/${SKILL}/references/a\\b.md`, "路径不能含反斜杠或空字符"],
-  [`skills/${SKILL}/references/a\0b.md`, "路径不能含反斜杠或空字符"],
-  ["C:/x.md", "路径必须相对包根，不能是绝对路径"],
-  [`skills/${SKILL}/references//x.md`, "路径不能含 ..、. 或空段，不能逃出包根"],
-  ["./x.md", "路径不能含 ..、. 或空段，不能逃出包根"],
-  [`skills/${SKILL}/references/./x.md`, "路径不能含 ..、. 或空段，不能逃出包根"],
+  [`skills/${SKILL}/references/a\\b.md`, "Path cannot contain backslashes or null characters"],
+  [`skills/${SKILL}/references/a\0b.md`, "Path cannot contain backslashes or null characters"],
+  ["C:/x.md", "Path must be relative to the package root, not absolute"],
+  [`skills/${SKILL}/references//x.md`, "Path cannot contain .., . or empty segments, and cannot escape the package root"],
+  ["./x.md", "Path cannot contain .., . or empty segments, and cannot escape the package root"],
+  [`skills/${SKILL}/references/./x.md`, "Path cannot contain .., . or empty segments, and cannot escape the package root"],
 ];
 
 test("SKC-03: a backslash, NUL, drive, `.` or empty segment in a resource path or a package file path is refused", () => {
   for (const [path, reason] of BAD_PATHS) {
     const resource = { path, role: "reference", media_type: "text/plain", bytes: 1, sha256: "0".repeat(64) };
     assert.deepEqual(refused(() => parsePluginManifest(contentManifest({ methods: [skill({ resources: [resource] })] }))),
-      [{ skill_id: SKILL, path, reason: `方法 ${SKILL} 的资源${reason}` }], JSON.stringify(path));
+      [{ skill_id: SKILL, path, reason: `Skill ${SKILL} has a bad resource path: ${reason}` }], JSON.stringify(path));
     const files = [file(CONTENT_PACKAGE_FILES.manifest, JSON.stringify(contentManifest())), file(BODY_PATH, BODY), file(TEMPLATE_PATH, TEMPLATE), file(path, "x")];
     assert.deepEqual(refused(() => parseContentPackage(contentPackage(contentManifest(), files))), [{ path, reason }], JSON.stringify(path));
   }
@@ -212,12 +212,12 @@ test("SKC-03: a backslash, NUL, drive, `.` or empty segment in a resource path o
 test("SKC-03: a package file listed twice, or content that is not base64, is refused", () => {
   const twice = refused(() => parseContentPackage(contentPackage(contentManifest(), [file(CONTENT_PACKAGE_FILES.manifest, JSON.stringify(contentManifest())),
     file(BODY_PATH, BODY), file(TEMPLATE_PATH, TEMPLATE), file(TEMPLATE_PATH, TEMPLATE)])));
-  assert.deepEqual(twice, [{ path: TEMPLATE_PATH, reason: "文件重复" }]);
+  assert.deepEqual(twice, [{ path: TEMPLATE_PATH, reason: "File is repeated" }]);
   // Both checks: a length that cannot be base64, and characters outside its alphabet.
   for (const content_base64 of ["abc", "@@@@"]) {
     const problems = refused(() => parseContentPackage(contentPackage(contentManifest(), [file(CONTENT_PACKAGE_FILES.manifest, JSON.stringify(contentManifest())),
       file(BODY_PATH, BODY), file(TEMPLATE_PATH, TEMPLATE), { path: "notes.md", content_base64 }])));
-    assert.deepEqual(problems, [{ path: "notes.md", reason: "内容不是有效的 base64" }], content_base64);
+    assert.deepEqual(problems, [{ path: "notes.md", reason: "Content is not valid base64" }], content_base64);
   }
 });
 
@@ -230,7 +230,7 @@ test("SKC-03: a package path is quoted in the message and cut short in details.p
   } catch (error) {
     assert.ok(error instanceof ActionError && error.code === "plugin.declaration_invalid", String(error));
     const cut = `${"d".repeat(200)}…`;
-    assert.deepEqual(error.details?.problems, [{ path: cut, reason: "路径不能含 ..、. 或空段，不能逃出包根" }]);
+    assert.deepEqual(error.details?.problems, [{ path: cut, reason: "Path cannot contain .., . or empty segments, and cannot escape the package root" }]);
     assert.equal(error.text_key, "common.error.invalid");
     assert.ok(error.message.endsWith(JSON.stringify(cut)) && !error.message.includes(long));
   }
@@ -240,16 +240,16 @@ test("SKC-03: a package path is quoted in the message and cut short in details.p
 
 test("SKC-03: a package with more files than filesPerPackage is refused before any file is read", () => {
   const rows = Array.from({ length: SKILL_LIMITS.filesPerPackage + 1 }, (_, index) => file(`extra/${index}.md`, "x"));
-  assert.deepEqual(refused(() => parseContentPackage(contentPackage(contentManifest(), rows))), [{ reason: `内容包至多 ${SKILL_LIMITS.filesPerPackage} 个文件` }]);
+  assert.deepEqual(refused(() => parseContentPackage(contentPackage(contentManifest(), rows))), [{ reason: `A content package holds at most ${SKILL_LIMITS.filesPerPackage} files` }]);
 });
 
 test("SKC-03: a file over fileBytes is refused by its encoded size; one at the limit is read", () => {
   const base = [file(CONTENT_PACKAGE_FILES.manifest, JSON.stringify(contentManifest())), file(BODY_PATH, BODY), file(TEMPLATE_PATH, TEMPLATE)];
   const over = refused(() => parseContentPackage(contentPackage(contentManifest(), [...base, file("big.bin", Buffer.alloc(SKILL_LIMITS.fileBytes + 1))])));
-  assert.deepEqual(over, [{ path: "big.bin", reason: `超过 ${SKILL_LIMITS.fileBytes} 字节` }]);
+  assert.deepEqual(over, [{ path: "big.bin", reason: `Exceeds ${SKILL_LIMITS.fileBytes} bytes` }]);
   // At the limit the size passes, and the file is refused only for not being declared.
   const at = refused(() => parseContentPackage(contentPackage(contentManifest(), [...base, file("big.bin", Buffer.alloc(SKILL_LIMITS.fileBytes))])));
-  assert.deepEqual(at, [{ path: "big.bin", reason: "声明里没有这个文件" }]);
+  assert.deepEqual(at, [{ path: "big.bin", reason: "This file is not in the declaration" }]);
 });
 
 test("SKC-03: a package past packageBytes in total is refused as soon as the total is past it", () => {
@@ -257,7 +257,7 @@ test("SKC-03: a package past packageBytes in total is refused as soon as the tot
   const count = SKILL_LIMITS.packageBytes / SKILL_LIMITS.fileBytes;
   const rows = [file(CONTENT_PACKAGE_FILES.manifest, JSON.stringify(contentManifest())), file(BODY_PATH, BODY), file(TEMPLATE_PATH, TEMPLATE),
     ...Array.from({ length: count }, (_, index) => ({ path: `extra/${index}.bin`, content_base64: big }))];
-  assert.deepEqual(refused(() => parseContentPackage(contentPackage(contentManifest(), rows))), [{ reason: `内容包合计超过 ${SKILL_LIMITS.packageBytes} 字节` }]);
+  assert.deepEqual(refused(() => parseContentPackage(contentPackage(contentManifest(), rows))), [{ reason: `The content package exceeds ${SKILL_LIMITS.packageBytes} bytes in total` }]);
 });
 
 test("SKC-03: Skills and resources have no arbitrary business count caps (only L5 filesPerPackage/fileBytes/packageBytes apply)", () => {
@@ -274,14 +274,14 @@ test("SKC-03: Skills and resources have no arbitrary business count caps (only L
 
 test("SKC-03: a body missing from the package is refused, pointing at the Skill and the file", () => {
   const problems = refused(() => parseContentPackage(contentPackage(contentManifest(), [file(CONTENT_PACKAGE_FILES.manifest, JSON.stringify(contentManifest())), file(TEMPLATE_PATH, TEMPLATE)])));
-  assert.deepEqual(problems, [{ skill_id: SKILL, path: BODY_PATH, reason: "包里找不到" }]);
+  assert.deepEqual(problems, [{ skill_id: SKILL, path: BODY_PATH, reason: "Not found in the package" }]);
 });
 
 test("SKC-03: empty Skill bodies are refused and long documents survive package parsing intact", () => {
   const parse = (body: string) => parseContentPackage(contentPackage(contentManifest(), [
     file(CONTENT_PACKAGE_FILES.manifest, JSON.stringify(contentManifest())), file(BODY_PATH, body), file(TEMPLATE_PATH, TEMPLATE),
   ]));
-  assert.deepEqual(refused(() => parse("  \n")), [{ skill_id: SKILL, path: BODY_PATH, reason: "正文是空的" }]);
+  assert.deepEqual(refused(() => parse("  \n")), [{ skill_id: SKILL, path: BODY_PATH, reason: "the text is empty" }]);
   const body = "行\n".repeat(36_000) + "附录终";
   assert.equal(parse(body).skills[0]?.body, body);
 });
@@ -289,39 +289,39 @@ test("SKC-03: empty Skill bodies are refused and long documents survive package 
 test("SKC-03: long description/when_to_use/argument_hint are accepted (A7); empty values remain refused", () => {
   parsePluginManifest(contentManifest({ methods: [skill({ description: "说".repeat(1200), when_to_use: "用".repeat(600), argument_hint: "参".repeat(120) })] }));
   const empty = refused(() => parsePluginManifest(contentManifest({ methods: [skill({ description: "   " })] })));
-  assert.deepEqual(reasons(empty), [`方法 ${SKILL} 的 description 不能为空`]);
+  assert.deepEqual(reasons(empty), [`Skill ${SKILL} description cannot be empty`]);
 });
 
 test("SKC-03: a missing resource, or one whose size or digest differs from its declaration, is refused", () => {
   const missing = refused(() => parseContentPackage(contentPackage(contentManifest(), [file(CONTENT_PACKAGE_FILES.manifest, JSON.stringify(contentManifest())), file(BODY_PATH, BODY)])));
-  assert.deepEqual(missing, [{ skill_id: SKILL, path: TEMPLATE_PATH, reason: "包里找不到" }]);
+  assert.deepEqual(missing, [{ skill_id: SKILL, path: TEMPLATE_PATH, reason: "Not found in the package" }]);
   const tampered = TEMPLATE.replace("结论", "决定");
   const digest = refused(() => parseContentPackage(contentPackage(contentManifest(), [file(CONTENT_PACKAGE_FILES.manifest, JSON.stringify(contentManifest())), file(BODY_PATH, BODY), file(TEMPLATE_PATH, tampered)])));
-  assert.deepEqual(digest, [{ skill_id: SKILL, path: TEMPLATE_PATH, reason: "摘要与声明不符" }]);
+  assert.deepEqual(digest, [{ skill_id: SKILL, path: TEMPLATE_PATH, reason: "digest does not match the declaration" }]);
   const size = refused(() => parseContentPackage(contentPackage(contentManifest(), [file(CONTENT_PACKAGE_FILES.manifest, JSON.stringify(contentManifest())), file(BODY_PATH, BODY), file(TEMPLATE_PATH, `${TEMPLATE}更多`)])));
-  assert.deepEqual(size, [{ skill_id: SKILL, path: TEMPLATE_PATH, reason: "大小与声明不符" }]);
+  assert.deepEqual(size, [{ skill_id: SKILL, path: TEMPLATE_PATH, reason: "size does not match the declaration" }]);
 });
 
 test("SKC-03: a file the Manifest does not declare, or a manifest.json that differs, is refused; nothing is half-read", () => {
   const extra = refused(() => parseContentPackage(contentPackage(contentManifest(), [file(CONTENT_PACKAGE_FILES.manifest, JSON.stringify(contentManifest())),
     file(BODY_PATH, BODY), file(TEMPLATE_PATH, TEMPLATE), file("plugin.mjs", "export default {}")])));
-  assert.deepEqual(extra, [{ path: "plugin.mjs", reason: "声明里没有这个文件" }]);
+  assert.deepEqual(extra, [{ path: "plugin.mjs", reason: "This file is not in the declaration" }]);
   const differs = refused(() => parseContentPackage(contentPackage(contentManifest(), [file(CONTENT_PACKAGE_FILES.manifest, JSON.stringify(contentManifest({ name: "另一个会议技能" }))),
     file(BODY_PATH, BODY), file(TEMPLATE_PATH, TEMPLATE)])));
-  assert.deepEqual(differs, [{ path: CONTENT_PACKAGE_FILES.manifest, reason: "与包的 Manifest 不一致" }]);
+  assert.deepEqual(differs, [{ path: CONTENT_PACKAGE_FILES.manifest, reason: "Does not match the package's Manifest" }]);
   // A whole list, not the first problem: a missing body and a bad digest in one package are both named.
   const both = refused(() => parseContentPackage(contentPackage(contentManifest(), [file(CONTENT_PACKAGE_FILES.manifest, JSON.stringify(contentManifest())), file(TEMPLATE_PATH, "x")])));
-  assert.deepEqual(both.map(problem => [problem.path, problem.reason]), [[BODY_PATH, "包里找不到"], [TEMPLATE_PATH, "大小与声明不符"]]);
+  assert.deepEqual(both.map(problem => [problem.path, problem.reason]), [[BODY_PATH, "Not found in the package"], [TEMPLATE_PATH, "size does not match the declaration"]]);
 });
 
 test("SKC-03: a resource outside its role's folder, or with a bad digest declaration, is refused", () => {
   const problems = refused(() => parsePluginManifest(contentManifest({ methods: [skill({ resources: [{ path: `skills/${SKILL}/assets/run.py`, role: "script", media_type: "text/x-python", bytes: 1, sha256: "XYZ" }] })] })));
-  assert.deepEqual(reasons(problems), [`方法 ${SKILL} 的 script 资源必须在 skills/${SKILL}/scripts/ 下`, `方法 ${SKILL} 的资源摘要必须是小写十六进制的 SHA-256`]);
+  assert.deepEqual(reasons(problems), [`Skill ${SKILL} script resources must be under skills/${SKILL}/scripts/`, `Skill ${SKILL} resource digest must be a lowercase hexadecimal SHA-256`]);
 });
 
 test("SKC-03: a sandbox or other package is not read as a content package", () => {
   const problems = refused(() => parseContentPackage(contentPackage(declarationManifest() as Json)));
-  assert.deepEqual(problems, [{ reason: "内容包只接受没有代码入口的插件" }]);
+  assert.deepEqual(problems, [{ reason: "A content package only accepts plugins without code entrypoints" }]);
 });
 
 // ---- methods and agent.skills differ only in what they may write ---------------------------------------------------------------
@@ -331,7 +331,7 @@ test("a plugin's own Agent may not write applies_to, user_invocable or argument_
     skills: [{ skill_id: "draft", name: "Draft", summary: "Draft it", tools: ["read"], applies_to: "coding", user_invocable: false, argument_hint: "x" }] };
   const problems = refused(() => parsePluginManifest(declarationManifest({ prompts: declarationsOf([agentPrompt("writer", "")]), agent })));
   // Each problem points at the Skill, as a method's does (contract-design §4.2), not only its words.
-  assert.deepEqual(problems, ["applies_to", "user_invocable", "argument_hint"].map(key => ({ skill_id: "draft", reason: `Agent 方法 draft 不能写 ${key}：只有给别的 Agent 的方法（methods）才写` })));
+  assert.deepEqual(problems, ["applies_to", "user_invocable", "argument_hint"].map(key => ({ skill_id: "draft", reason: `Agent skill draft cannot declare ${key}: only skills for other Agents (methods) take it` })));
   const bare = { skill_id: "draft", name: "Draft", summary: "Draft it", tools: [] };
   const twice = refused(() => parsePluginManifest(declarationManifest({ prompts: declarationsOf([agentPrompt("writer", "")]), agent: { ...agent, skills: [bare, bare] } })));
   assert.deepEqual(twice, [
@@ -361,18 +361,18 @@ test("SKP-08 SKC-03: a method in Manifest methods must say when to pick it and w
   const plain = { skill_id: "plain", name: "Plain", summary: "Plain method", tools: [] };
   const problems = refused(() => parsePluginManifest(declarationManifest({ methods: [plain] })));
   assert.deepEqual(problems, [
-    { skill_id: "plain", reason: "方法 plain 要写 description：什么时候用它" },
-    { skill_id: "plain", reason: "方法 plain 要写 applies_to：assistant、both，或一个插件在 Manifest 申报的场景名（如 coding）" },
+    { skill_id: "plain", reason: "Skill plain needs description: when to use it" },
+    { skill_id: "plain", reason: "Skill plain needs applies_to: assistant, both, or a scene name a plugin declares in its Manifest (such as coding)" },
   ]);
-  assert.deepEqual(reasons(refused(() => parsePluginManifest(declarationManifest({ methods: [{ ...plain, applies_to: "assistant" }] })))), ["方法 plain 要写 description：什么时候用它"]);
-  assert.deepEqual(reasons(refused(() => parsePluginManifest(declarationManifest({ methods: [{ ...plain, description: "要整理时用。" }] })))), ["方法 plain 要写 applies_to：assistant、both，或一个插件在 Manifest 申报的场景名（如 coding）"]);
+  assert.deepEqual(reasons(refused(() => parsePluginManifest(declarationManifest({ methods: [{ ...plain, applies_to: "assistant" }] })))), ["Skill plain needs description: when to use it"]);
+  assert.deepEqual(reasons(refused(() => parsePluginManifest(declarationManifest({ methods: [{ ...plain, description: "要整理时用。" }] })))), ["Skill plain needs applies_to: assistant, both, or a scene name a plugin declares in its Manifest (such as coding)"]);
   // A key outside the declaration (including retired Skill `version`) is named, and an id too long to be a folder name is refused.
-  assert.deepEqual(reasons(refused(() => parsePluginManifest(declarationManifest({ methods: [{ ...plain, description: "要整理时用。", applies_to: "both", purpose: "旧写法" }] })))), ["方法 plain 不能写 \"purpose\""]);
-  assert.deepEqual(reasons(refused(() => parsePluginManifest(declarationManifest({ methods: [{ ...plain, description: "要整理时用。", applies_to: "both", version: 1 }] })))), ["方法 plain 不能写 \"version\""]);
+  assert.deepEqual(reasons(refused(() => parsePluginManifest(declarationManifest({ methods: [{ ...plain, description: "要整理时用。", applies_to: "both", purpose: "旧写法" }] })))), ["Skill plain cannot declare \"purpose\""]);
+  assert.deepEqual(reasons(refused(() => parsePluginManifest(declarationManifest({ methods: [{ ...plain, description: "要整理时用。", applies_to: "both", version: 1 }] })))), ["Skill plain cannot declare \"version\""]);
   // The key is the author's text: quoted, and cut to 200 units, as every outside key in a refusal (C-1 `quoted`).
   const long = "k".repeat(300);
-  assert.deepEqual(reasons(refused(() => parsePluginManifest(declarationManifest({ methods: [{ ...plain, description: "要整理时用。", applies_to: "both", [long]: 1 }] })))), [`方法 plain 不能写 ${JSON.stringify(`${"k".repeat(200)}…`)}`]);
-  assert.deepEqual(reasons(refused(() => parsePluginManifest(declarationManifest({ methods: [{ ...plain, skill_id: "a".repeat(SKILL_LIMITS.skillIdChars + 1), description: "d", applies_to: "both" }] })))), ["方法声明不合法"]);
+  assert.deepEqual(reasons(refused(() => parsePluginManifest(declarationManifest({ methods: [{ ...plain, description: "要整理时用。", applies_to: "both", [long]: 1 }] })))), [`Skill plain cannot declare ${JSON.stringify(`${"k".repeat(200)}…`)}`]);
+  assert.deepEqual(reasons(refused(() => parsePluginManifest(declarationManifest({ methods: [{ ...plain, skill_id: "a".repeat(SKILL_LIMITS.skillIdChars + 1), description: "d", applies_to: "both" }] })))), ["Invalid skill declaration"]);
   parsePluginManifest(declarationManifest({ methods: [{ ...plain, skill_id: "a".repeat(SKILL_LIMITS.skillIdChars), description: "要整理时用。", applies_to: "both" }] }));
 });
 
@@ -412,23 +412,23 @@ test("skillDeclarationFromFrontmatter keeps a plain value as the author wrote it
 test("skillDeclarationFromFrontmatter refuses what the Manifest check refuses, and values it cannot read", () => {
   const head = (lines: string[]) => ["---", ...lines, "---", "正文"].join("\n");
   assert.deepEqual(refused(() => skillDeclarationFromFrontmatter(head(["name: bad", "description: d", "applies_to: All"]))),
-    [{ skill_id: "bad", path: "skills/bad/SKILL.md", reason: "方法 bad 的 applies_to 只能是 assistant、both，或一个插件在 Manifest 申报的场景名（如 coding）" }]);
-  assert.deepEqual(reasons(refused(() => skillDeclarationFromFrontmatter(head(["description: d"])))), ["SKILL.md 的 frontmatter 要有 name（Skill 的标识）"]);
+    [{ skill_id: "bad", path: "skills/bad/SKILL.md", reason: "Skill bad applies_to can only be assistant, both, or a scene name a plugin declares in its Manifest (such as coding)" }]);
+  assert.deepEqual(reasons(refused(() => skillDeclarationFromFrontmatter(head(["description: d"])))), ["SKILL.md frontmatter needs name (the Skill id)"]);
   assert.deepEqual(reasons(refused(() => skillDeclarationFromFrontmatter(head(["name: multi", "description: |", "  two lines"])))),
-    ["SKILL.md 的 frontmatter 第 3 行的 description 以 | 开头在 YAML 里另有含义（多行、嵌套或引用写法），这里不支持；要保留原话，请用引号包起来"]);
+    ["SKILL.md frontmatter line 3: description starts with |, which means something else in YAML (multi-line, nested or reference syntax) and is not supported here; to keep the words as written, wrap them in quotes"]);
   assert.deepEqual(reasons(refused(() => skillDeclarationFromFrontmatter(head(["name: nested", "tools:", "  - ask-user"])))),
-    ["SKILL.md 的 frontmatter 第 3 行要写成一行的 key: value（不支持嵌套和多行值）"]);
-  assert.deepEqual(reasons(refused(() => skillDeclarationFromFrontmatter("# 没有 frontmatter"))), ["SKILL.md 要以 --- 包起的 frontmatter 开头"]);
+    ["SKILL.md frontmatter line 3 must be a single-line key: value (nesting and multi-line values are not supported)"]);
+  assert.deepEqual(reasons(refused(() => skillDeclarationFromFrontmatter("# 没有 frontmatter"))), ["SKILL.md must start with frontmatter enclosed in ---"]);
 });
 
 test("skillDeclarationFromFrontmatter says what it took the author's words for when they open like YAML", () => {
   const head = (summary: string) => ["---", "name: n", "description: d", "applies_to: both", `summary: ${summary}`, "---", "正文"].join("\n");
   const said = (summary: string) => reasons(refused(() => skillDeclarationFromFrontmatter(head(summary))));
-  const at = "SKILL.md 的 frontmatter 第 5 行的 summary ", quote = "要保留原话，请用引号包起来";
-  assert.deepEqual(said("[WIP] 计划"), [`${at}以 [ 开头会按一行列表读，但这一行读不成列表；${quote}`]);
+  const at = "SKILL.md frontmatter line 5: summary ", quote = "to keep the words as written, wrap them in quotes";
+  assert.deepEqual(said("[WIP] 计划"), [`${at}starts with [ and is read as a one-line list, but this line cannot be read as a list; ${quote}`]);
   for (const words of ["*重点* 先看", "& 其他", "{草稿} 说明", "> 引用", "| 表格"])
-    assert.deepEqual(said(words), [`${at}以 ${words[0]} 开头在 YAML 里另有含义（多行、嵌套或引用写法），这里不支持；${quote}`]);
-  assert.deepEqual(said("\"没有收尾"), [`${at}引号写法读不出：引号要配对，后面只能接 # 注释`]);
+    assert.deepEqual(said(words), [`${at}starts with ${words[0]}, which means something else in YAML (multi-line, nested or reference syntax) and is not supported here; ${quote}`]);
+  assert.deepEqual(said("\"没有收尾"), [`SKILL.md frontmatter line 5: the quoting of summary cannot be read: quotes must be paired and only a # comment may follow`]);
   // Quoted as the message says, the same words are read as written.
   assert.equal(skillDeclarationFromFrontmatter(head("\"[WIP] 计划\"")).summary, "[WIP] 计划");
 });

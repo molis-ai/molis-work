@@ -3,13 +3,13 @@ import { t as uiText, type PluginIconName } from "@molis-ai/molis-work-plugin-sd
 import { renderBarTools, renderSideBlock, renderSideColumn } from "@molis-ai/molis-work-design-system";
 import { renderSideMemory } from "./memory/ui.js";
 import { BACKGROUND_TASKS_STYLES } from "./styles/workbench-frame.js";
-import { DISCUSSION_UNIFIED_STYLES, renderDiscussionDockedPane } from "./discussion-unified.js";
+import { DISCUSSION_STYLES, renderDiscussionPane, renderDiscussionTools } from "./discussion-pane.js";
 
 /**
  * The right side of the workbench (decision 101; docs/design/whole-product): the tools at the right end of the bottom bar and the
  * column of blocks they open beside the work. Host layout only: which blocks are open, in what order, which are folded and how
  * wide the column is are kept in the tab workspace's state (`state.side`, the rules in tab-workspace-ops.ts `withSidePane`). What a
- * block shows belongs to its owner: the discussion to `discussion-unified.ts` and the shared server, the browser to the local
+ * block shows belongs to its owner: the discussion to `discussion-pane.ts` and the shared server, the browser to the local
  * browser service, 资料 to the plugins that declare file sources, a plugin view to that plugin.
  */
 export interface SidePanelPrimitives {
@@ -35,6 +35,8 @@ export interface SideTab {
 export interface SideViews {
   readonly projectTools?: boolean;
   readonly tasks?: boolean;
+  /** Whether this space has a discussion at all: one that would refuse whoever opens it has no button. */
+  readonly discussion?: boolean;
 }
 
 interface PlatformPage { readonly page: SidePage; readonly icon: PluginIconName; readonly order: number; readonly onRequest?: true }
@@ -486,7 +488,7 @@ export function pluginSideTab(view: { readonly plugin_id: string; readonly view_
 }
 
 function sideTabs(pluginTabs: readonly SideTab[], views: SideViews): SideTab[] {
-  const pages = [...views.projectTools === false ? [] : PROJECT_PAGES, ...views.tasks ? [TASKS_PAGE] : [], MEMORY_PAGE, ACCEPTANCE_PAGE]
+  const pages = [...views.projectTools === false ? [] : PROJECT_PAGES.filter(({ page }) => page !== "discussion" || views.discussion !== false), ...views.tasks ? [TASKS_PAGE] : [], MEMORY_PAGE, ACCEPTANCE_PAGE]
     .map(({ page, icon, order, onRequest }): SideTab => ({ key: page, title: uiText.text(PAGE_LABEL[page]), icon, order, ...(onRequest ? { onRequest } : {}), mount: { page } }));
   return [...pages, ...pluginTabs].sort((a, b) => a.order - b.order);
 }
@@ -513,13 +515,13 @@ export function renderSideTools(pluginTabs: readonly SideTab[] = [], views: Side
 }
 
 export function renderSidePanel(primitives: SidePanelPrimitives, pluginTabs: readonly SideTab[] = [], views: SideViews = {}): string {
-  const pages: Record<SidePage, { body: () => string; attrs?: Record<string, string>; fill?: boolean; flush?: boolean }> = {
+  const pages: Record<SidePage, { body: () => string; tools?: () => string; attrs?: Record<string, string>; fill?: boolean; flush?: boolean }> = {
     acceptance: { body: () => `<div class="work-reqs" data-acceptance-column></div>` },
     "item-contents": { body: () => `<div class="side-item-contents" data-side-item-contents></div>` },
     conversation: { body: () => `<div class="side-parked" data-side-parked data-empty="true"><p class="side-parked-empty mw-empty">${uiText("workbench.work-line.nothing-parked")}</p></div>` },
     help: { body: () => renderSideHelp() },
     memory: { body: () => renderSideMemory() },
-    discussion: { body: () => renderDiscussionDockedPane(primitives.icon), fill: true, flush: true },
+    discussion: { body: () => renderDiscussionPane(primitives.icon), tools: () => renderDiscussionTools(primitives.icon), fill: true, flush: true },
     browser: { body: () => renderSideBrowser(primitives), attrs: { "data-side-browser": "" }, fill: true, flush: true },
     computer: { body: () => renderSideComputer(primitives), attrs: { "data-side-computer": "" }, fill: true, flush: true },
     files: { body: () => renderSideFiles(primitives), attrs: { "data-side-files": "" }, fill: true, flush: true },
@@ -529,7 +531,7 @@ export function renderSidePanel(primitives: SidePanelPrimitives, pluginTabs: rea
     const id = domId(entry), page = "page" in entry.mount ? pages[entry.mount.page] : null;
     const frame = "src" in entry.mount ? `<iframe title="${primitives.escapeHtml(entry.title)}" data-src="${primitives.escapeHtml(entry.mount.src)}" data-side-frame></iframe>` : "";
     return renderSideBlock({
-      id, title: entry.title, closeLabel: uiText.text("common.control.close"), fill: page ? page.fill === true : true, flush: page ? page.flush === true : true,
+      id, title: entry.title, closeLabel: uiText.text("common.control.close"), ...(page?.tools ? { tools: page.tools() } : {}), fill: page ? page.fill === true : true, flush: page ? page.flush === true : true,
       body: page ? page.body() : frame, attrs: { hidden: true }, bodyAttrs: { "data-side-body": id, ...page?.attrs },
     });
   });
@@ -557,7 +559,7 @@ html body.immersive-workbench .mw-side-column[hidden]{display:none}
 [data-side-body=discussion]{min-height:0}
 /* Long discussions and embedded previews share the available height. Their own content scrolls. */
 .mw-side-column:has(>[data-side-block=discussion]:not([hidden],[data-folded]))>.mw-side-block[data-fill]:not([data-folded]){flex-basis:0}
-${DISCUSSION_UNIFIED_STYLES}
+${DISCUSSION_STYLES}
 .side-tasks-list{display:flex;flex-direction:column;gap:4px;margin-inline:-10px}
 .side-tasks-empty{margin:0;padding:8px 12px;color:var(--muted);font-size:13px}
 ${BACKGROUND_TASKS_STYLES}
@@ -575,6 +577,8 @@ body.is-side-resizing{cursor:col-resize;user-select:none}
  /* A citation opens in place of the conversation until the reader goes back. */
  html body[data-side-reading].immersive-workbench .assistant-panel{visibility:hidden}
  html body[data-side-reading][data-side-open=true].immersive-workbench .mw-side-column{top:var(--desktop-titlebar-height,48px);bottom:calc(var(--dock-h) + var(--frame-gap));height:auto}
+ /* Talking with others takes the screen, down to the bar: half of one leaves no room for what was said. */
+ html body[data-side-open=true].immersive-workbench .mw-side-column:has([data-side-block=discussion]:not([hidden],[data-folded])){top:var(--desktop-titlebar-height,48px);height:auto}
  .mw-side-column .mw-side-block{flex:1 1 auto}
  .side-panel-divider{display:none}
 }

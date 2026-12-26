@@ -185,6 +185,8 @@ export interface EvaluationRoundQuestion {
   readonly title: string;
   /** A shipped question's title in the reader's language. */
   readonly title_text?: OwnedTextRef;
+  /** What each expectation of a shipped question looks at, in the reader's language, by expectation ID. */
+  readonly expectation_texts?: Readonly<Record<string, OwnedTextRef>>;
   readonly origin?: EvaluationOrigin;
   readonly verdict: EvaluationVerdict | null;
   readonly run_ids: readonly string[];

@@ -5,7 +5,7 @@ import { createFailureToast, createImeGuard, isAbort } from "@molis-ai/molis-wor
 import { createPageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { mountRecurrenceEditor, type RecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
 import { addLocalDays, localDate, mountPluginStage } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { ScheduleItem } from "../actions.js";
+import type { ScheduleItem } from "../manifest.js";
 import { renderDetail, renderForm, renderHead, renderList, type Draft, type ScheduleState } from "./views.js";
 
 const uiText = globalThis.t;

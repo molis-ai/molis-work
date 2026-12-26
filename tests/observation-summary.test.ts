@@ -425,6 +425,7 @@ test("75-A: day, model and plugin reconcile across midnight and partial cache re
   assert.deepEqual(day.groups.map(g => [g.key, g.model.requests]), [["2026-12-02", 2], ["2026-12-01", 1]]);
   const { model } = day.totals;
   assert.equal(model.inference, 3);
+  assert.equal(model.requests_without_usage, 3, "one call lacks both counts and two lack only output");
   assert.deepEqual(model.cost.by_currency, [
     { currency: "CNY", amount: 4, estimated_amount: 0, estimated: 0, requests: 1 },
     { currency: "USD", amount: 8, estimated_amount: 3, estimated: 1, requests: 2 },

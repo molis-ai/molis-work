@@ -100,7 +100,7 @@ This table comes from a check of the current production references and call site
 | `integration-registry.ts`, `connector-*.ts` | Registering and calling, per partition, the service capabilities that plugins provide; what the service connections are given of the Host |
 | `agent-*`, `system-agent-service.ts`, `model-host.ts` | Agent Host assembly; what the models are given of the Host |
 | `web-*` | The Web entry: request routing, page view projections, settings pages |
-| `judgment-rules-http/` | Self-contained subsystem |
+| `judgment-rules-http.ts` | Self-contained HTTP adapter for judgment rules |
 
 **What the Host's parts share below its services lives in [`packages/host-base`](../../packages/host-base/README.md)** (`@molis-ai/molis-work-host-base`, split out in `62-4B-2e`): the Host log, the Host's error codes, the two doors to a public address, page sessions and socket authority, the control-token comparison, the request's language scope and error wording. A part of the Host that becomes a package of its own takes these from there, never from `@molis-ai/molis-work-app-local-host`. The package imports no Workbench code: the Workbench's words and languages reach it through `providePlatformText`, which the Host's text tools (`ui-text-provider.ts`) call when they load, and the Host's entry loads them. A test that imports Host modules one by one instead of through the entry imports `tests/fixtures/host-provisions.ts` (or `host-provisions-source.ts` when it runs the Host from its source). The Workbench's own language helpers bound to the request (`resolveWebLocale`, `localeSetCookie`, `renderLocaleSwitch`) stay in `web-locale.ts`.
 

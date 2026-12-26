@@ -46,7 +46,7 @@ interface ModelChoice { provider_id: string; model_id: string; label: string; vi
 
 /**
  * What a call may name. While the platform's models are in use they come first and the person's own services follow, also when the platform's
- * cannot be used now: so the first one is not what a call that names none uses (`defaultTextModel`).
+ * cannot be used now: so the first one is not what a call that names none uses (`selectConfiguredTextModel`).
  */
 export function configuredModelChoices(home: string): ModelChoice[] {
   const opened = openConfiguredModels(home);
@@ -54,16 +54,6 @@ export function configuredModelChoices(home: string): ModelChoice[] {
   try {
     const preferences = managedPreferences(opened.store), own = ownModelChoices(home, opened.store);
     return preferences.active_track === "managed" ? [...managedChoiceList(home, preferences.model_id), ...own] : own;
-  } finally { opened.storage.close(); }
-}
-
-/** The model a call that names none uses now. */
-export function defaultTextModel(home: string): TextModelSelection | undefined {
-  const opened = openConfiguredModels(home);
-  if (!opened) return undefined;
-  try {
-    const selected = selectConfiguredTextModel(home, opened.store);
-    return selected && { provider_id: selected.provider.provider_id, model_id: selected.model.model_id };
   } finally { opened.storage.close(); }
 }
 

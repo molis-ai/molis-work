@@ -1,6 +1,6 @@
 {
-  "revision": "202a92f9a1eac7cac5796f976e7e807d402139f0",
-  "generatedAt": "2026-12-26T20:30:07Z",
+  "revision": "8b19e47d2835b1836ece020ffc0e1c4b6ed6dc31",
+  "generatedAt": "2026-12-26T20:35:57Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8954,7 +8954,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/202a92f9a1eac7cac5796f976e7e807d402139f0/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/8b19e47d2835b1836ece020ffc0e1c4b6ed6dc31/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10126,10 +10126,6 @@
     {
       "number": 4135,
       "title": "平台能力收敛：等待、停下、通知、授权记录、模型重试、本机程序、读回长结果，各归一条路"
-    },
-    {
-      "number": 4138,
-      "title": "refactor(structure): clear anti-fragmentation barrels/thin classes/micro-files and sync guardrails/docs"
     },
     {
       "number": 4139,

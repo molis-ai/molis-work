@@ -304,7 +304,7 @@ test("DRT-20 dismissing by keyboard keeps focus on the work line with a conversa
   await browser.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" }, browser.sessionId);
   await browser.command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, browser.sessionId);
   await browser.waitFor("!document.querySelector('[data-settings-return-bar]')");
-  assert.ok(await browser.evaluate("document.activeElement.matches('.work-expand') && document.activeElement.checkVisibility()"));
+  assert.ok(await browser.evaluate("document.activeElement.matches('[data-work-state]') && document.activeElement.checkVisibility()"));
   assert.equal(await browser.evaluate("document.body.dataset.desktopSurface"), "settings");
 });
 

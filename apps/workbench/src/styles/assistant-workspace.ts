@@ -189,6 +189,9 @@ html body.immersive-workbench[data-assistant-max] {
   /* The same editor with ＋ at its start. The new conversation gives the words a line of their own. */
   & [data-assistant-island]:not([data-receiver=page]) {
     --capsule-key:0px; --capsule-before-add:0px; --capsule-state:var(--capsule-h);
+    /* Outside a project the conversation's own mark stands there instead, unless the column beside it already says how the tasks stand. */
+    &[data-side-shown] > .assistant-board-ring { display:none }
+    &:not([data-work-line] *):is([data-side-shown],:not(:has(> .assistant-board-ring:not([hidden])))) { --capsule-state:0px }
     & .assistant-composer > .mw-composer > .mw-composer__box {
       grid-template-columns:var(--capsule-state) auto auto auto minmax(0,1fr) auto auto; column-gap:0;
       & .mw-composer__start > .mw-compose__anchor { grid-area:7/2; margin:0 }
@@ -310,6 +313,8 @@ export const ASSISTANT_BOARD_STYLES = /* @__PURE__ */ (() => {
   .assistant-board-glance .mw-task-glance > small { margin-inline-start:auto; flex-shrink:1; min-width:0; overflow-wrap:anywhere; text-align:end }
   .assistant-board .mw-task-line[data-alert=waiting] .mw-task-line__note { color:var(--amber) }
   .assistant-board .mw-task-line[data-alert=failed] .mw-task-line__note { color:var(--red) }
+  .assistant-board-ring[hidden] { display:none }
+  .mw-capsule__state.assistant-board-ring:hover { background:var(--nav-hover) }
   .assistant-board-ring .mw-task-mark[data-state=queued] { border:1px solid var(--line); border-radius:50% }
   /* The title gives its place to the local tabs. Keep the window controls in reach even at 320px. */
   ${PANEL} [data-record-tabs] :is(.assistant-head-title,.assistant-head-note,.assistant-head-mark),
@@ -348,7 +353,7 @@ export const ASSISTANT_BOARD_STYLES = /* @__PURE__ */ (() => {
   .assistant-task-record [data-subtask-detail=sdk-reviews] [data-review-more] { align-self:flex-start }
   .assistant-task-input .mw-subtask__composer { padding:0; background:none; border:0 }
   @media(max-width:760px),(pointer:coarse) {
-    .assistant-board .mw-task-line:is(button),.assistant-board-glance .mw-task-glance { min-height:44px }
+    .assistant-board .mw-task-line:is(button),.assistant-board-glance .mw-task-glance,.assistant-board-ring { min-height:44px }
     .assistant-records .mw-record-tab > button[role=tab] { min-height:44px; padding-inline:8px }
     .assistant-records .mw-record-tab > .mw-record-tab__close { width:44px; height:44px }
     :is(.assistant-record-path,.assistant-record-message,.assistant-step-work) { margin-inline:12px }

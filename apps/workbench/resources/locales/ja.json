@@ -11515,6 +11515,7 @@
     "workbench.work-line.placed-in-target": "{target}に入っています",
     "workbench.work-line.put-elsewhere": "別の場所へ…",
     "workbench.work-line.process": "経過",
+    "workbench.work-line.see-process": "経過を見る",
     "workbench.work-line.at-hand": "手元",
     "workbench.work-line.at-hand-hint": "サイドに開く",
     "workbench.work-line.not-on-line-now": "現在ライン上にありません",

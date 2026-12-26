@@ -118,7 +118,7 @@ export interface WorkTasks {
   loose(): BackgroundTaskRow[];
   /** Under way for no event of the line, and asking nothing: what asks is in `loose`. */
   underWay(): BackgroundTaskRow[];
-  /** What stands behind something named already: the control over its own task, and a row for each other task and each step handed on. */
+  /** What stands behind something named already: what can be done about its own task, and a row for each other task and each step handed on. */
   behind(of: ActionSubject | BackgroundTaskRow): { acts: string; rows: string };
   unreadable(): ReadonlySet<string>;
   /** The tasks, by id, whose own state could not be read this time. */
@@ -286,8 +286,11 @@ export function installTasks(host: WorkBarHost, line: TaskPanelLine): WorkTasks 
     underWay: () => orderedTasks(st[0].filter(task => !taskAsks(task) && !taskEnded(task) && !servedBy(task))),
     behind(of) {
       const list = "source" in of ? [of] : serving(of), key = keyOf("source" in of ? of.subject : of), own = list.find(task => keyOf(task.subject) === key);
-      return { acts: own?.commands.some(command => command.role === "stop") && !taskEnded(own)
-        ? renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.work-line.stop"), attrs: { "data-task-control": "stop", "data-task": own.id, ...(stops.busy(own) || offlineSince !== null ? { disabled: "" } : {}) } }) : "",
+      const button = (variant: "secondary" | "ghost", label: string, attrs: Record<string, string>) => renderButton({ variant, size: "sm", label, attrs });
+      return { acts: (own?.commands.some(command => command.role === "stop") && !taskEnded(own)
+        ? button("secondary", uiText.text("workbench.work-line.stop"), { "data-task-control": "stop", "data-task": own.id, ...(stops.busy(own) || offlineSince !== null ? { disabled: "" } : {}) }) : "")
+        // An event opens its own page; how the work on it goes is on the task's card. A task by itself opens that card.
+        + (own && !("source" in of) ? button("ghost", uiText.text("workbench.work-line.see-process"), { "data-task-open": own.id }) : ""),
         rows: (own ? stepsUnder(own, new Map(list.map(task => [keyOf(task.subject), task]))) : "") + tree(list.filter(task => task !== own)) };
     },
     unreadable: () => unread,

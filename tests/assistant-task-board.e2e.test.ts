@@ -108,7 +108,7 @@ test("CUI-20–23: 30 tasks with three layers, local tabs, late snapshots and st
   await evaluate("board(6)");
   await waitFor("!one('.mw-tasks[data-offline]') && row('c').tagName==='BUTTON'");
   assert.equal(await evaluate("document.querySelectorAll('[data-task=c]').length"), 1);
-  const controls = `['[data-work-state]', '[data-assistant-composer] [data-composer-send]', '[data-assistant-composer] textarea'].map(selector=>{
+  const controls = `['.assistant-board-ring', '[data-assistant-composer] [data-composer-send]', '[data-assistant-composer] textarea'].map(selector=>{
     const node=one(selector), r=node.getBoundingClientRect();
     return node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
   })`;

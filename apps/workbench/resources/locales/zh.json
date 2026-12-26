@@ -11650,6 +11650,7 @@
     "workbench.work-line.placed-in-target": "已放到 {target}",
     "workbench.work-line.put-elsewhere": "放到…",
     "workbench.work-line.process": "过程",
+    "workbench.work-line.see-process": "看过程",
     "workbench.work-line.at-hand": "手边",
     "workbench.work-line.at-hand-hint": "在侧边打开",
     "workbench.work-line.not-on-line-now": "现在不在线上",

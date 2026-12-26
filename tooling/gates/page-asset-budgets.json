@@ -1,7 +1,7 @@
 {
   "routes": {
     "workbench": {
-      "maxBytes": 2782142,
+      "maxBytes": 2807142,
       "assets": [
         "/assets/molis-work-workbench.css",
         "/assets/molis-work-workbench.js",
@@ -39,7 +39,7 @@
       ]
     },
     "pluginFrame": {
-      "maxBytes": 985000,
+      "maxBytes": 975000,
       "assets": [
         "/assets/molis-work-plugin-base.css",
         "/assets/mw-chevron.svg",
@@ -51,7 +51,7 @@
       ]
     },
     "pluginPacks": {
-      "maxBytes": 3965000,
+      "maxBytes": 3950000,
       "prefixes": ["/assets/molis-work-plugins/"],
       "assets": ["/assets/platform/characters.js", "/assets/platform/sessions.js", "/assets/platform/memory.js", "/assets/molis-work-rich-text.js"]
     },

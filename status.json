@@ -1,6 +1,6 @@
 {
-  "revision": "72a3895f0329240603be8945c4c564f779e4baf2",
-  "generatedAt": "2026-12-26T13:59:06Z",
+  "revision": "e379c83167efb1b574b6f9aba777aaabbf264584",
+  "generatedAt": "2026-12-26T14:12:10Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -8943,7 +8943,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/72a3895f0329240603be8945c4c564f779e4baf2/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/e379c83167efb1b574b6f9aba777aaabbf264584/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10070,20 +10070,8 @@
       "title": "fix: 修复 2026-12-21 日评复核确认的 P1/P2 缺陷与文档/Skill 收口"
     },
     {
-      "number": 4075,
-      "title": "停用的插件能从市场加回来；装插件的两张确认单说一样的话；试跑不缺服务"
-    },
-    {
       "number": 4098,
       "title": "124-7 · 修复 GitHub Blog 预设同步失败，保留跨域拦截"
-    },
-    {
-      "number": 4106,
-      "title": "平台能力收敛 · 用量只记一处，继续子任务和派出时一样，投递停住当场告诉人"
-    },
-    {
-      "number": 4108,
-      "title": "找定义：TypeScript 的语言服务能起来了，隔离照样不联网、不读项目"
     },
     {
       "number": 4111,
@@ -10104,10 +10092,6 @@
     {
       "number": 4115,
       "title": "信息流转目标中断后，保存再试复用已建目标"
-    },
-    {
-      "number": 4123,
-      "title": "待办按引文所在消息推算日期，日期有歧义时留待确认"
     },
     {
       "number": 4125,

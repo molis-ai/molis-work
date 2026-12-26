@@ -96,8 +96,12 @@ test("121-2 a digit answers the question that has the focus, once; a refused ans
   // Asked again under the same id once it was settled, it is a new question: the old words do not come with it.
   await page.click(`${card("book")} [data-decision-answer=revise]`);
   await page.wait(`document.querySelector('${card("book")} [data-decision-note]')`);
-  await page.evaluate(`document.querySelector('${card("book")} [data-decision-note]').value = "换成长凳", globalThis.book = tasks, tasks = [], undefined`);
-  await refresh(); await page.wait(`!document.querySelector('${card("book")}')`);
+  await page.evaluate(`document.querySelector('${card("book")} [data-decision-note]').value = "换成长凳", globalThis.book = tasks, tasks = [{ ...tasks[0], state: "unavailable", decisions: [] }], undefined`);
+  // Its questions could not be told this once: that settles nothing.
+  await refresh(); await page.wait(`!document.querySelector('${card("book")}[data-open] [data-task-decision]')`);
+  await page.evaluate("tasks = book, undefined"); await refresh(); await page.wait(`document.querySelector('${card("book")} [data-decision-note]')`);
+  assert.equal(await page.evaluate(`document.querySelector('${card("book")} [data-decision-note]').value`), "换成长凳");
+  await page.evaluate("tasks = [], undefined"); await refresh(); await page.wait(`!document.querySelector('${card("book")}')`);
   await page.evaluate("tasks = book, undefined"); await refresh(); await open("book");
   assert.equal(await page.evaluate(`document.querySelector('${card("book")} [data-decision-note]')`), null, "the field does not open by itself");
   await page.click(`${card("book")} [data-decision-answer=revise]`);

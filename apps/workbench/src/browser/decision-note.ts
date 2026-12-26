@@ -1,7 +1,7 @@
 /** Words written into an answer, by the question they are for, while no field holds them: its card is folded, or the list around it is closed. */
 const drafts = new Map<string, string>();
-/** Fields that held those words: only one of these says, by being empty, that the person took them out. */
-const held = new WeakSet<HTMLTextAreaElement>();
+/** What a field was given when it was drawn: only one that reads otherwise was written in, or emptied, by the person. */
+const given = new WeakMap<HTMLTextAreaElement, string>();
 const fieldOf = (root: ParentNode) => root.querySelector<HTMLTextAreaElement>("[data-decision-note]");
 
 /** The question an answer is written to, at the version the person sees. */
@@ -12,13 +12,13 @@ export function noteKey(inside: Element): string | null {
 
 /** Draw `root` again and keep the words being written into a decision's field, with the caret. A field that comes back later has them again. */
 export function keepNote(root: ParentNode, paint: () => void): void {
-  const field = fieldOf(root), had = field ? { key: noteKey(field), value: field.value, own: Boolean(field.value) || held.has(field), focus: document.activeElement === field, at: field.selectionStart } : null;
-  if (had?.key && had.own) { if (had.value) drafts.set(had.key, had.value); else drafts.delete(had.key); }
+  const field = fieldOf(root), had = field ? { key: noteKey(field), value: field.value, written: field.value !== (given.get(field) ?? ""), focus: document.activeElement === field, at: field.selectionStart } : null;
+  if (had?.key && had.written) { if (had.value) drafts.set(had.key, had.value); else drafts.delete(had.key); }
   paint();
   const now = fieldOf(root), key = now && noteKey(now);
   if (!now || !key) return;
   const words = drafts.get(key);
-  if (words) { now.value = words; held.add(now); }
+  if (words) { now.value = words; given.set(now, words); }
   if (had?.focus && had.key === key) { now.focus(); now.setSelectionRange(had.at, had.at); }
 }
 
@@ -26,7 +26,7 @@ export function keepNote(root: ParentNode, paint: () => void): void {
 export function dropNote(key: string | null): void {
   if (!key) return;
   drafts.delete(key);
-  for (const field of document.querySelectorAll<HTMLTextAreaElement>("[data-decision-note]")) if (noteKey(field) === key) { field.value = ""; held.delete(field); }
+  for (const field of document.querySelectorAll<HTMLTextAreaElement>("[data-decision-note]")) if (noteKey(field) === key) { field.value = ""; given.delete(field); }
 }
 
 /** The question is settled: asked again under the same id it is a new one, and starts without the old words. */

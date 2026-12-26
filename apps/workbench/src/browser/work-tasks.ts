@@ -236,6 +236,21 @@ export function installTasks(host: WorkBarHost, line: TaskPanelLine): WorkTasks 
       changes: decision.changes, ...("review_html" in decision ? { reviewHtml: decision.review_html } : {}),
       answers: decision.answers.map(answer => answer.role), lead: at === 0, revising: answers.revising(task, decision.id), busy: blocked || answers.busy(task, decision.id), ...(keys ? { keysFrom: from } : {}) })).join("");
   };
+  /** Every question seen in this scope that is not known to be settled, with whose it is. */
+  const asking = new Map<string, { task: string; id: string; provider: string }>();
+  /**
+   * What was asked and is not any more is settled. It is not while that cannot be told: its source could not be read, or the task is listed but
+   * its questions are not (it is unavailable, or waits without naming one).
+   */
+  const settle = (tasks: readonly BackgroundTaskRow[]) => {
+    const now = new Map(tasks.map(task => [task.id, task]));
+    for (const [key, one] of asking) {
+      const task = now.get(one.task), untold = task ? task.state === "unavailable" || task.waiting && !task.decisions.length : unread.has(one.provider);
+      if (untold || task?.decisions.some(each => each.id === one.id)) continue;
+      asking.delete(key); answers.settled(one.task, one.id);
+    }
+    for (const task of tasks) for (const { id } of task.decisions) asking.set(`${task.id}\n${id}`, { task: task.id, id, provider: task.source.provider_id });
+  };
   const servedBy = (task: BackgroundTaskRow) => task.serves.map(subject => eventValues().find(one => keyOf(one.subject) === keyOf(subject))).find(Boolean);
   const serving = (subject: ActionSubject) => st[0].filter(task => task.serves.some(one => keyOf(one) === keyOf(subject)));
   const row = (task: BackgroundTaskRow, level: 1 | 2 = 1): TaskRowView => {
@@ -279,16 +294,14 @@ export function installTasks(host: WorkBarHost, line: TaskPanelLine): WorkTasks 
       const commandChanged = accepted.observe(result.issues, started, sequence, sources);
       const next = JSON.stringify(result.tasks);
       if (next === tasksShown && !commandChanged) { wanted = ""; return false; }
-      // What was asked before and is not any more is settled, unless its source could not be read this time.
-      const asks = new Set(result.tasks.flatMap(task => task.decisions.map(one => `${task.id}\n${one.id}`)));
-      for (const task of st[0]) if (!unread.has(task.source.provider_id)) for (const one of task.decisions) if (!asks.has(`${task.id}\n${one.id}`)) answers.settled(task.id, one.id);
+      settle(result.tasks);
       tasksShown = next; st[0] = result.tasks;
       const asked = wanted ? st[0].find(task => keyOf(task.subject) === wanted) : undefined;
       wanted = "";
       if (asked) open(asked.id, true); else paintCard();
       return true;
     },
-    clear() { tasksShown = ""; wanted = ""; unread = new Set(); st[0] = []; paintCard(); },
+    clear() { asking.clear(); tasksShown = ""; wanted = ""; unread = new Set(); st[0] = []; paintCard(); },
     offline(since) { if (since === offlineSince) return false; offlineSince = since; paintCard(); return true; },
     rows(subject) { const list = serving(subject); return { html: tree(list), includesEvent: list.some(task => keyOf(task.subject) === keyOf(subject)) }; },
     unplaced: () => tree(st[0].filter(task => !taskEnded(task) && !servedBy(task))),

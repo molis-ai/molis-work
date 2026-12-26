@@ -8,7 +8,7 @@ import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND, type Workspac
 import { knowledgeActions, type KnowledgePieceName, type KnowledgeReadRequest, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { actionOfSource, AGENT_INLINE_PICKS_MAX, AGENT_PICK_HEAD_CHARS, AGENT_PICK_TEXT_CHARS, AGENT_READ_REVISION_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, agentPickedMaterialKey, agentPickReadsMaterials, planTextMaterial, type AgentMaterialChecklistItem, type AgentMaterialsCheckRequest, type AgentMaterialsCheckResult, type AgentPickChangedPolicy, type AgentPickedMaterial, type AgentMaterialCite, type AgentStartRequest, type AgentTextMaterial, type AgentUnreadableMaterial, type AgentRoundSkill, type AgentRunSkillRead, agentRoundOver, STOPPED_ROUND_MATERIAL_PREFIX, type AgentCommandOutput, type AgentReviewReceipt, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionView, type AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "./errors.js";
-import { type AgentManifest, SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { skillCatalogActions, type SkillBodyReadAnswer, type SkillBodyReadResult, type SkillCatalogEntry, type SkillConnectionBinding, type SkillResourceContent, type SkillReadRefusal } from "@molis-ai/molis-work-contracts/services/skills";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";

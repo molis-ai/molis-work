@@ -140,7 +140,7 @@ function materialsCore(projectId: string, ports: SystemMaterialsPorts) {
   const read = (caller: ActionExecutionContext, workspaceId: string, path: readonly string[], kind: "directory" | "text" | "words", maxBytes?: number) =>
     ports.client.invoke(caller, workspaceReadActions.file, { workspace_id: workspaceId, path, kind, ...(maxBytes === undefined ? {} : { max_bytes: maxBytes }) }) as Promise<WorkspaceFileResult>;
   /** A file as its own text, for a page that shows the file itself: what a document says stands in for no page of it. */
-  const readText = (caller: ActionExecutionContext, workspaceId: string, path: readonly string[], maxBytes?: number) =>
+  const readWindow = (caller: ActionExecutionContext, workspaceId: string, path: readonly string[], maxBytes?: number) =>
     read(caller, workspaceId, path, isDocumentFile(path.at(-1) ?? "") ? "text" : "words", maxBytes);
 
   /** Records the next version of one port's line and hands it on; inside the caller's transaction. */
@@ -162,7 +162,7 @@ function materialsCore(projectId: string, ports: SystemMaterialsPorts) {
   function commit<T>(caller: ActionExecutionContext, write: () => T): T {
     return ports.db.transaction(() => { caller.assert_authority_current?.(); return write(); }).immediate();
   }
-  return { projectId, ports, values, cursors, nested, folders, folderOf, read, readText, handOn, switchFolder, commit };
+  return { projectId, ports, values, cursors, nested, folders, folderOf, read, readWindow, handOn, switchFolder, commit };
 }
 type MaterialsCore = ReturnType<typeof materialsCore>;
 
@@ -348,7 +348,7 @@ const LIST_L5_MAX_DEPTH = 64;
  * The project's folders as a side panel file source (materials-ui-contract §6): every folder listed under its own name, and a file
  * previewed in place, read under the caller's authority. Pictures and PDFs come whole, read by the Host from the folder the caller may read.
  */
-function materialsFiles({ ports, nested, folders, read, readText }: MaterialsCore) {
+function materialsFiles({ ports, nested, folders, read, readWindow }: MaterialsCore) {
   return [
     bindActionHandler(materialsFileSource.entries, async (input, caller) => {
       const call = nested(caller, materialsFileSource.entries), files: FileEntry[] = [];
@@ -386,7 +386,7 @@ function materialsFiles({ ports, nested, folders, read, readText }: MaterialsCor
         if (!ports.bytes) throw new ActionError("actions.service_unavailable", "Whole-file preview unavailable", { text_key: "workbench.materials-stage.error.no-full-preview" });
         await read(call, named.workspace_id, named.path.slice(0, -1), "directory");
         result = await ports.bytes(call, { workspace_id: named.workspace_id, path: named.path });
-      } else result = await readText(call, named.workspace_id, named.path, WORKSPACE_WINDOW_BYTES);
+      } else result = await readWindow(call, named.workspace_id, named.path, WORKSPACE_WINDOW_BYTES);
       if (result.outcome === "bytes") return fileContentOf({ subject: input.subject, revision: result.fingerprint, title, media_type: media, bytes: Buffer.from(result.data, "base64") });
       if (result.outcome === "text") return fileContentOf({ subject: input.subject, revision: result.fingerprint, title, media_type: media, text: result.text });
       if (result.outcome === "missing") throw new ActionError("actions.subject_unavailable", "File missing", { text_key: "workbench.native-files.file-no-longer-exists" });
@@ -425,7 +425,7 @@ export const SYSTEM_MATERIALS_DEFINITIONS: readonly ActionDefinition[] = [...Obj
 
 export function systemMaterialsActionProvider(projectId: string, ports: SystemMaterialsPorts): ActionProviderRegistration {
   const core = materialsCore(projectId, ports), capture = materialsCapture(core), { readRef, pinned } = materialsReader(core);
-  const { values, nested, folders, folderOf, read, readText, handOn, switchFolder, commit } = core;
+  const { values, nested, folders, folderOf, read, readWindow, handOn, switchFolder, commit } = core;
   // The latest open each person asked for: an earlier open that finishes later does not move their reading position back.
   const opens = new Map<string, number>();
   let openSequence = 0;
@@ -436,7 +436,7 @@ export function systemMaterialsActionProvider(projectId: string, ports: SystemMa
         const sequence = ++openSequence;
         opens.set(caller.actor_id, sequence);
         const folder = await folderOf(call, input.workspace_id);
-        const result = await readText(call, folder.workspace_id, path);
+        const result = await readWindow(call, folder.workspace_id, path);
         const answer = { workspace: shown(folder), result, path };
         if (result.outcome !== "text") return answer;
         const root = await read(call, folder.workspace_id, [], "directory");

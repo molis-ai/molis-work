@@ -623,7 +623,7 @@ test("a project file reads the same as the one dropped into a conversation: a te
   await writeFile(join(m.folder, "half.pdf"), pdf(["Page one", ""]));
   const now = (name: string) => m.call<MaterialsReadResult>(materialsActions.read, { ref: { subject: subject(name), pin: { mode: "current", read_revision: "size:0" } }, mode: "text" });
   await assert.rejects(now("later.pdf"), { code: "actions.subject_incompatible", text_key: "workbench.materials-stage.error.no-words" });
-  await assert.rejects(m.call(knowledgeActions.read, { subject: subject("later.pdf") }, person(["knowledge:read", ...reading], m.project.project_id)));
+  await assert.rejects(m.call(knowledgeActions.read, { subject: subject("later.pdf") }, person(["knowledge:read", ...reading], m.project.project_id)), { code: "actions.subject_incompatible", text_key: "workbench.materials-stage.error.no-words" });
   const half = await now("half.pdf");
   assert.deepEqual([half.text!.includes("Page one"), half.truncated, half.issues!.length > 0], [true, true, true]);
   if (process.platform === "darwin") {

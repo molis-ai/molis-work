@@ -1,6 +1,6 @@
 {
-  "revision": "608828c50488f764fba805115bc6841b337a5586",
-  "generatedAt": "2026-12-26T04:43:26Z",
+  "revision": "d3d87162d323953f24c6aee880e791cccbf4acbf",
+  "generatedAt": "2026-12-26T04:49:05Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -8960,7 +8960,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/608828c50488f764fba805115bc6841b337a5586/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/d3d87162d323953f24c6aee880e791cccbf4acbf/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10115,16 +10115,8 @@
       "title": "停用的插件能从市场加回来；装插件的两张确认单说一样的话；试跑不缺服务"
     },
     {
-      "number": 4081,
-      "title": "fix(plugin-sdk,git): harden <pre> fencing, visibleText hidden detection, and git pull e2e waits"
-    },
-    {
       "number": 4083,
       "title": "fix(placement): scope convert-stop per home/project and close readBody cancel race"
-    },
-    {
-      "number": 4084,
-      "title": "fix(drafts): enforce recovery base on held team assistant drafts"
     },
     {
       "number": 4086,

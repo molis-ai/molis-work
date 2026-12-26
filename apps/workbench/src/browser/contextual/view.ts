@@ -255,7 +255,7 @@ function readSelection(): { root: Element; focus: SurfaceFocus } | null {
   } };
 }
 
-/** The same reader runs on the page, in side views and in opaque plugin documents. */
+/** The same reader runs on the page, in side views and in opaque plugin documents. Gives back what says the selection now. */
 export function listenToSelection() {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let seen: Element | null = null;
@@ -288,4 +288,5 @@ export function listenToSelection() {
   const cancel = () => { clearTimeout(timer); timer = undefined; seen = null; };
   window.addEventListener("pagehide", cancel);
   document.addEventListener("molis-work:place-changed", cancel);
+  return () => { clearTimeout(timer); flush(); };
 }

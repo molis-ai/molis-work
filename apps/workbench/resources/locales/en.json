@@ -13354,6 +13354,7 @@
     "workbench.capability-library.platform--agent-conversation-goal-close.title": "Put down a conversation’s goal",
     "workbench.capability-library.platform--agent-conversation-goal-set.title": "Give a conversation a goal",
     "workbench.capability-library.platform--agent-conversation-read.title": "View a conversation’s goal and settings",
+    "workbench.capability-library.platform--agent-conversation-character-set.title": "Pick the role a conversation goes on as",
     "workbench.capability-library.platform--agent-conversation-remove.title": "Delete a conversation’s task board",
     "workbench.capability-library.platform--agent-conversation-step-pause-set.title": "Choose whether to ask before each step",
     "workbench.capability-library.platform--agent-inputs-send.title": "Send a follow-up message",

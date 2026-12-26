@@ -1,6 +1,6 @@
 import type { SupplementContext } from "../material-instructions.js";
 import { isIsoTimestamp } from "@molis-ai/molis-work-plugin-sdk";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { ExactRef, PurgePreview, ModelEvent, SessionOpeningReader } from "@prologue/sdk";
 import type { AgentHandedBack, AgentHandout, AgentHandoutPending, AgentHandoutsPort } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentRunRef, AgentWriteCheckNote } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -78,7 +78,7 @@ export interface SessionIndex {
   handoff_effects?: string[];
   /** Frozen intent and display times only; streamed output stays in the SDK ledger. */
   attempts: Array<PrologueStartInput["provenance"] & { refused?: { code: string; at: string }; /** The revision of the confirmed plan this round admitted or continued: its cells' ids carry it (prologue-confirmed-plan.ts). */
-    plan_revision?: number; /** The Host started this round because a wait was over, not the person; one they queued is theirs. */ by_itself?: true; /** What was still open of the conversation as this round began (`AgentRoundOrigin`). */ goes_on_from?: import("@molis-ai/molis-work-contracts/services/agent-collaboration").AgentRoundOrigin; /** When somebody gave up something the conversation waited for, with this its latest round (`cancel-wait`): that it ends so is their doing. */ given_up?: string; /** The round was given the side panel (`roundPanel`). */ side_panel?: true; task: string; subagent_errors?: Record<string, string>; subagent_roots?: PrologueSubagentRoot[]; subagent_roles?: Array<[string, NonNullable<PrologueStartInput["subagents"]>[number]]>; run_id?: string; stop_intent?: "stopped" | "cancelled"; stop_reason?: string; stop_category?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStopCategory; root_ref?: ExactRef<"authorized-root">; timing?: PrologueRunTiming; desktop_target?: string;
+    plan_revision?: number; /** The Host started this round because a wait was over, not the person; one they queued is theirs. */ by_itself?: true; /** What was still open of the conversation as this round began (`AgentRoundOrigin`). */ goes_on_from?: import("@molis-ai/molis-work-contracts/services/agent-collaboration").AgentRoundOrigin; /** When somebody gave up something the conversation waited for, with this its latest round (`cancel-wait`): that it ends so is their doing. */ given_up?: string; /** The round was given the side panel (`roundPanel`). */ side_panel?: true; /** The pick of a role its start was made with at hand (`picked`). */ saw_pick?: string; task: string; subagent_errors?: Record<string, string>; subagent_roots?: PrologueSubagentRoot[]; subagent_roles?: Array<[string, NonNullable<PrologueStartInput["subagents"]>[number]]>; run_id?: string; stop_intent?: "stopped" | "cancelled"; stop_reason?: string; stop_category?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStopCategory; root_ref?: ExactRef<"authorized-root">; timing?: PrologueRunTiming; desktop_target?: string;
     /** The first occurrence owns text; later attempts refer to that immutable input in this same Session. */
     original_input?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput;
     original_input_ref?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInputRef;
@@ -123,6 +123,8 @@ export interface SessionIndex {
   rewinds?: PrologueRewindIntent[];
   /** How its next round starts, where its latest one does not say (`AgentSessionNext`). */
   next?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSessionNext;
+  /** The role the person last picked for it. */
+  picked?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentChosenNow & { id: string };
   /** What counts as done for the work it was opened for: told to its rounds, but not to one the person opens in their own words. */
   done_when?: string;
   /** What this conversation was handed itself, and by whom, when a plugin's Agent handed it out (dispatch/). */
@@ -330,14 +332,15 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
       if (!held) return undefined;
       const written = (attempt: SessionIndex["attempts"][number]) => attempt.original_input
         ?? held.attempts.find(one => one.original_input?.ref.input_id === (attempt.original_input_ref?.input_id ?? ""))?.original_input;
-      return structuredClone({ title: held.title, owner: held.owner, ...(held.handed_from ? { handed_from: held.handed_from } : {}), ...(held.next ? { next: held.next } : {}), ...(held.done_when === undefined ? {} : { done_when: held.done_when }), ...(held.item_id === undefined ? {} : { item_id: held.item_id }),
+      return structuredClone({ title: held.title, owner: held.owner, ...(held.handed_from ? { handed_from: held.handed_from } : {}), ...(held.next ? { next: held.next } : {}), ...(held.picked ? { picked: held.picked } : {}), ...(held.done_when === undefined ? {} : { done_when: held.done_when }), ...(held.item_id === undefined ? {} : { item_id: held.item_id }),
         rounds: held.attempts.flatMap(attempt => {
           const given = written(attempt);
-          return attempt.refused || !attempt.run_id ? [] : [{ run_id: attempt.run_id, role_id: attempt.frozen.role_id, ...(attempt.by_itself ? { by_itself: true as const } : {}), ...(attempt.goes_on_from ? { goes_on_from: attempt.goes_on_from } : {}), ...(attempt.given_up ? { given_up: attempt.given_up } : {}), ...(attempt.pieces_of_work ? { pieces_of_work: attempt.pieces_of_work } : {}), ...(given ? { given: { text: given.text, person: given.written_by === "person" } } : {}) }];
+          return attempt.refused || !attempt.run_id ? [] : [{ run_id: attempt.run_id, role_id: attempt.frozen.role_id, ...(attempt.by_itself ? { by_itself: true as const } : {}), ...(attempt.goes_on_from ? { goes_on_from: attempt.goes_on_from } : {}), ...(attempt.given_up ? { given_up: attempt.given_up } : {}), ...(attempt.saw_pick ? { saw_pick: attempt.saw_pick } : {}), ...(attempt.pieces_of_work ? { pieces_of_work: attempt.pieces_of_work } : {}), ...(given ? { given: { text: given.text, person: given.written_by === "person" } } : {}) }];
         }) });
     },
     adopt: (id, from) => update(id, saved => { saved.handed_from = structuredClone(from); }),
     expect: (id, next) => update(id, saved => { saved.next = structuredClone(next); }),
+    pick: (id, chosen) => update(id, saved => { saved.picked = { ...structuredClone(chosen), id: randomUUID() }; }),
   };
   return { save, read, update, peek, supplement, ownedBy, listOf, remove, handouts };
 }

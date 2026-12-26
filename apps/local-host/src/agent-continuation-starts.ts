@@ -32,7 +32,7 @@ type Start = (request: AgentContinuationStartRequest) => Promise<AgentContinuati
 
 /**
  * What a start that failed comes to, whoever's it was. Only what the owner itself lacks is later: "unavailable" is also said of a model or a key, which
- * asking again brings nobody to. Any other failure is a refusal the person sees.
+ * asking again brings nobody to. Any other failure is a refusal the person sees, with the dictionary's words for it where it has some.
  */
 export function failedStart(error: unknown, { owner, project_id, session_id }: Pick<AgentContinuationStartRequest, "owner" | "project_id" | "session_id">): AgentContinuationStartAnswer {
   const failure = (error ?? {}) as { code?: unknown; kind?: unknown; name?: unknown }, aborted = failure.name === "AbortError";
@@ -40,7 +40,7 @@ export function failedStart(error: unknown, { owner, project_id, session_id }: P
   const kind = aborted ? "cancelled" : failure.kind ?? platformErrorKind(code), reason = { code };
   if (kind === "forbidden" || kind === "cancelled" || code === "actions.plugin_unavailable" || code === "actions.host_closed") return { later: reason };
   hostLog.warn("agent-host", "continuation_start_failed", error, { plugin_id: owner.plugin_id, partition_id: project_id, session_id });
-  return { refused: reason };
+  return { refused: { ...reason, ...(error instanceof ActionError && error.text_key ? { text_key: error.text_key, ...(error.text_args ? { text_args: error.text_args } : {}) } : {}) } };
 }
 
 export interface AgentContinuationStarts {

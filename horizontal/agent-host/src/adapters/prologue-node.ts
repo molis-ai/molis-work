@@ -484,7 +484,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     owner: async id => (await index.read(id).catch(() => undefined))?.owner });
   // Who starts a continuation that may go on by itself: the starter the composition root serves, asked per session owner.
   const starts = createContinuationStarts(async id => (await index.read(id))?.owner,
-    async id => { const attempts = (await index.read(id))?.attempts ?? []; return { alone: roundsAlone(attempts), stopped: stoppedByPerson(attempts) }; },
+    async id => { const { attempts = [], picked } = await index.read(id) ?? {}; return { alone: roundsAlone(attempts), stopped: stoppedByPerson(attempts), picked: picked?.id }; },
     async (id, run) => { const saved = await index.read(id); return !!saved && claimsRun(saved, run); });
   const closeStarts = onFailureClose(() => starts.close());
   // The board rule needs the boards, and the boards need the runtime: the rule reads them once they exist, and refuses before.

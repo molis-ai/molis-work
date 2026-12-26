@@ -12603,6 +12603,7 @@
     "workbench.capability-library.platform--agent-conversation-goal-close.title": "会話の目標を取り下げる",
     "workbench.capability-library.platform--agent-conversation-goal-set.title": "会話に目標を設定",
     "workbench.capability-library.platform--agent-conversation-read.title": "会話の目標と設定を表示",
+    "workbench.capability-library.platform--agent-conversation-character-set.title": "続きを担当する役割を選ぶ",
     "workbench.capability-library.platform--agent-conversation-remove.title": "会話のタスクボードを削除",
     "workbench.capability-library.platform--agent-conversation-step-pause-set.title": "ステップごとに確認するか設定",
     "workbench.capability-library.platform--agent-inputs-send.title": "追加のメッセージを送信",

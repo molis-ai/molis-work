@@ -276,6 +276,11 @@ export class ProjectService {
     return this.repository.projects.listDisabledPartitionPlugins(this.get(partitionId).project_id);
   }
 
+  enabledPlugins(partitionId: string): ProjectPluginId[] {
+    const off = new Set(this.disabledPlugins(partitionId));
+    return this.listPlugins(partitionId).filter(id => !off.has(id));
+  }
+
   setPluginDisabled(partitionId: string, pluginId: ProjectPluginId, actorId: string, disabled: boolean): boolean {
     const partition = this.get(partitionId), actor = requiredActorId(actorId);
     if (!isPluginUuid(pluginId)) throw errors.plugin_not_found("Invalid project plugin UUID", { key: "common.error.invalid" });

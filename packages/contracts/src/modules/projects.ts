@@ -366,6 +366,8 @@ export interface ProjectsQueryApi {
    * restarts until the person enables them again, in this partition only. A stop the system made (an error, idle) is not among them.
    */
   disabledPartitionPlugins(partitionId: string): ProjectPluginId[];
+  /** The members of this partition that are on: all but the ones the person switched off here. What a page, a list or a caller is shown. */
+  enabledPartitionPlugins(partitionId: string): ProjectPluginId[];
   /** The person's projects, without the personal space (C2): what a project list, a count or a project picker shows. */
   listProjects(): ProjectRecord[];
   /** Every live partition, the personal space first: what a platform loop walks. A loop over partitions never uses `listProjects()` (G3). */

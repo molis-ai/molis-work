@@ -1,19 +1,12 @@
-import {
-  ActionError, assertRunsWindow, bindActionHandler, defineRunsOverviewAction, objectOrMissing,
-  PERSONAL_SPACE_PROJECT_ID, withinRunsWindow,
-  type ActionHandlerBinding, type ActionSubject, type RunsOverview, type RunsWindow, type ScheduledRun,
-} from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginOverviewRows } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { objectOrMissing, PERSONAL_SPACE_PROJECT_ID, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import {
   bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction,
   type PresentationDeclaration, type PresentationHeldIn, type PresentationValueItem,
 } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { bindPresentationOverviewHandler, definePublishedKind } from "@molis-ai/molis-work-plugin-sdk";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FeedApplication } from "./application.js";
 import { FEED_PLUGIN_ID, isHandInSource } from "./constants.js";
-import { nextPullAt } from "./source-plan.js";
 import { sourceDeletedAt, type SourceQuery, type SourceRecord } from "./contract/sources.js";
 import { feedDisplayTitle } from "./helpers.js";
 import type { FeedOutRuleRecord, FeedSourceRecord } from "./projection.js";
@@ -22,7 +15,7 @@ import type { feedPresentationRecords } from "./store/presentation.js";
 
 // --- Presentation ---
 const presentationValues = definePresentationValuesAction("feed.presentation.values", ["feed_item", "source"], "Feed 显示字段", ["feed:read"]);
-const presentationOverview = definePresentationOverviewAction("feed.presentation.overview", "Feed 首页概况", ["feed:read"]);
+const presentationOverview = definePresentationOverviewAction("feed.presentation.overview", "订阅首页概况", ["feed:read"]);
 export const feedPresentationActions = [presentationValues, presentationOverview];
 
 const PRESENTATION_FIELDS = [
@@ -71,9 +64,8 @@ export function createFeedPresentationHandlers(projectId: string, items: ReturnT
       };
     }),
     bindPresentationOverviewHandler(presentationOverview, 50, async () => {
-      const limit = 5;
-      const faults = sources.list(projectId).filter(source => source.status === "error" || source.status === "disconnected").slice(0, limit).map(source => ({ kind: "source", id: source.source_id }));
-      const subjects = [...faults, ...items.recent(limit - faults.length).map(item => ({ kind: "feed_item", id: item.item_id }))];
+      const faults = sources.list(projectId).filter(source => source.status === "error" || source.status === "disconnected").map(source => ({ kind: "source", id: source.source_id }));
+      const subjects = [...faults, ...items.recent().map(item => ({ kind: "feed_item", id: item.item_id }))];
       return { summary: { key: subjects.length ? "feed.presentation.summary" : "feed.presentation.empty" }, subjects, start: [] };
     }),
   ];
@@ -130,48 +122,4 @@ export function feedPublicationHandlers(projectId: string, feed: FeedApplication
       }),
     }),
   ];
-}
-
-// --- Runs overview ---
-export const missedPullRunId = (sourceId: string, plannedAt: string) => `pull:${sourceId}:${plannedAt}`;
-
-export const feedRunsActions = {
-  overview: defineRunsOverviewAction("feed.runs.overview", "Feed 来源的拉取概况", ["feed:read"], "project"),
-};
-
-export function feedRunsOverview(feed: FeedApplication, projectId: string, window: RunsWindow): RunsOverview {
-  assertRunsWindow(window);
-  const upcoming: ScheduledRun[] = feed.sources.list(projectId).flatMap(source => {
-    const due_at = nextPullAt(source, Date.parse(window.now));
-    return due_at !== null && withinRunsWindow(due_at, window)
-      ? [{ run_id: missedPullRunId(source.source_id, due_at), title: source.name || source.source_id, due_at, project_id: projectId, open: { surface: FEED_PLUGIN_ID, id: source.source_id }, needs: ["network" as const] }] : [];
-  }).sort((a, b) => Date.parse(a.due_at) - Date.parse(b.due_at));
-  let title = "Feed 来源";
-  try { const word = uiText.text("feed.runs.source-title"); if (word !== "feed.runs.source-title") title = word; } catch { /* direct call has no text context */ }
-  return { source: { surface: FEED_PLUGIN_ID, title }, upcoming, missed: [], expired: 0 };
-}
-
-export function createFeedRunsHandlers(projectId: string, ports: { feed(): FeedApplication }): ActionHandlerBinding[] {
-  return [
-    bindActionHandler(feedRunsActions.overview, (input, caller) => {
-      if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Scheduled pull belongs to another project", { text_key: "common.error.forbidden" });
-      return feedRunsOverview(ports.feed(), projectId, input);
-    }),
-  ];
-}
-
-const OPEN_PART = /^[A-Za-z0-9._:-]+$/;
-export function writeFeedRunRows(rows: PluginOverviewRows, feed: FeedApplication, projectId: string, now: number): void {
-  rows.removePrefix("scheduled_run", "pull:");
-  const at = new Date(now).toISOString();
-  const open = (sourceId: string) => OPEN_PART.test(sourceId) ? { open: { surface: FEED_PLUGIN_ID, id: sourceId } } : {};
-  const upcoming = feed.sources.stored(projectId).flatMap(source => {
-    const due = nextPullAt(source, now);
-    return due !== null && Date.parse(due) > now
-      ? [{ row_id: missedPullRunId(source.source_id, due), title: source.name.trim() || source.source_id, due_at: due, updated_at: at, ...open(source.source_id) }] : [];
-  });
-  const distance = (due: string) => Math.abs(Date.parse(due) - now);
-  for (const entry of [...upcoming].sort((a, b) => distance(a.due_at) - distance(b.due_at) || a.row_id.localeCompare(b.row_id))) {
-    rows.upsert("scheduled_run", { ...entry, needs: ["network"] });
-  }
 }

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
 import test from "node:test";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
@@ -240,7 +241,7 @@ test("spatial transfer in the Workbench: places fall back by what is on screen, 
   await new Promise(resolve => setTimeout(resolve, 300));
   assert.equal(await evaluate("window.__flights.length"), 1, "only the move between two plugins on screen flies");
   const flowed = await last();
-  assert.equal(flowed.title, "Feed", "under the name of the plugin it left");
+  assert.equal(flowed.title, "订阅", "under the name of the plugin it left");
   assert.match((await under(flowed.to)) ?? "", new RegExp(OTHER), `into the plugin it reached (${await under(flowed.to)})`);
   assert.match((await under(flowed.from)) ?? "", new RegExp(PLUGIN), `from the one it came from (${await under(flowed.from)})`);
   await evaluate("window.__land()");
@@ -315,6 +316,12 @@ test("spatial transfer in the Workbench: places fall back by what is on screen, 
     const ob = outer.getBoundingClientRect(), ib = inner.getBoundingClientRect();
     return { x: ob.left + outer.clientLeft + ib.left + inner.clientLeft, y: ob.top + outer.clientTop + ib.top + inner.clientTop, width: inner.clientWidth, height: inner.clientHeight };
   })()`);
+  // The column has come to rest: where it is measured is where the flight leaves from.
+  for (let was = await readShelfBox(), now; ; was = now) {
+    await new Promise(resolve => setTimeout(resolve, 100));
+    now = await readShelfBox();
+    if (isDeepStrictEqual(now, was)) break;
+  }
   await shelfFrame.evaluate(`(() => {
     const card = document.createElement("article");
     card.id = "shelf-probe-card";

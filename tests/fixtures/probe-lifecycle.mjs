@@ -172,7 +172,7 @@ async function walk() {
     await withCatalog({ homeDirectory: home }, catalog => {
       const current = catalog.projectPluginMembershipWithRevision(projectId);
       assert.ok(!current.plugins.includes(id));
-      catalog.setProjectPlugin(projectId, "owner", { plugin_id: id, enabled: true, expected_revision: current.revision });
+      catalog.setPartitionPlugins(projectId, "owner", { changes: [{ plugin_id: id, enabled: true }], expected_revision: current.revision });
       assert.ok(catalog.setPartitionPluginDisabled(projectId, id, "owner", true));
     });
     assert.deepEqual(await existingPartitionPluginHost(home).refresh(projectId), []);

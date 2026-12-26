@@ -231,7 +231,8 @@ export interface TodoCandidate {
   /** Preselected in the review: requests, commitments and waits are; suggestions are not. */
   readonly selected: boolean;
   /** What the person did with it. */
-  readonly decision: null | { readonly action: "added" | "merged" | "updated" | "ignored"; readonly item_id: string | null; readonly reason: string; readonly at: string };
+  readonly decision: null | { readonly action: "added" | "merged" | "updated" | "ignored"; readonly item_id: string | null; readonly reason: string; readonly at: string;
+    /** The change it was part of: undoing that takes the decision back as well. */ readonly change_id: string };
 }
 
 /** One part's model answer that could not be read as an organizing result, and the materials (1-based) that part covered. */

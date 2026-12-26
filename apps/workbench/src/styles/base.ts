@@ -17,9 +17,6 @@ const BASE_SHELL_STYLES = `
 export const TREE_DOCUMENT_STYLES = `
   .tree-chrome { position: relative; z-index: 4; padding: 12px 12px 8px; background: var(--nav-bg); display: grid; gap: 8px; }
   .tree-tools { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; min-width: 0; width: 100%; }
-  .tree-create { flex: 1; min-width: 0; height: 28px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-control, 8px); background: var(--paper); color: var(--ink); display: inline-flex; align-items: center; justify-content: center; gap: 8px; font: inherit; font-size: 12px; font-weight: 400; cursor: pointer; }
-  .tree-create svg { width: 14px; height: 14px; flex: none; color: inherit; }
-  .tree-create:hover { background: var(--nav-hover); }
   [data-tree-filter-trigger] { width: 28px; min-width: 28px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-control, 8px); background: var(--paper); color: var(--ink); display: inline-grid; place-items: center; flex: none; cursor: pointer; }
   [data-tree-filter-trigger] > span { display: none; }
   [data-tree-filter-trigger] svg { width: 14px; height: 14px; color: inherit; }

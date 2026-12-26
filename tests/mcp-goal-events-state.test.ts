@@ -14,7 +14,7 @@ import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { managementGoals } from "./goal-management-caller.js";
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
 import type { GoalEventClosureResult, GoalEventDecisionResult, GoalEventStateView } from "@molis-ai/molis-work-plugin-goals/contract";
-import { mcpGoalReviews } from "./fixtures/project-review-entry.js";
+import { mcpGoalReviews, webGoalReviews } from "./fixtures/project-review-entry.js";
 import { goalApplicationOf } from "./fixtures/goal-application.js";
 
 function localType() {
@@ -31,7 +31,7 @@ function localType() {
   };
 }
 
-test("Runtime state tools record progress and close without applying user identity; management decides", async () => {
+test("Runtime state tools record progress and close without applying user identity; management reads the request and the person decides in the workbench", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-mcp-goal-events-state-"));
   const homeDirectory = join(directory, "home");
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory });
@@ -91,7 +91,7 @@ test("Runtime state tools record progress and close without applying user identi
     }));
     await assert.rejects(
       () => runtime!.callTool("molis_work_v1_review_decide", { request_key: "runtime-decide", choice_id: "apply" }),
-      (error: unknown) => error instanceof ActionError && error.code === "mcp.authority_denied",
+      (error: unknown) => error instanceof ActionError && error.code === "mcp.tool_unknown",
     );
     // Identity is not an input of any action: a kind named in the arguments is dropped before Goals sees the call, and the report is the Runtime's own.
     const faked = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.progress.record", { goal_id, idempotency_key: "fake-user", actor_kind: "user",
@@ -105,12 +105,17 @@ test("Runtime state tools record progress and close without applying user identi
     management = new MolisWorkServer("management", connection, null, host);
     const reviews = mcpGoalReviews(management, project_id, project.database_path);
     const original = await reviews.prepare(goalsActions.decide, { goal_id, idempotency_key: "mgmt-decide",
-      request_id: asked.decision_request.request_id, selected_option_id: "yes", conclusion: "管理入口确认可以试用",
+      request_id: asked.decision_request.request_id, selected_option_id: "yes", conclusion: "看过以后确认可以试用",
       effects: [{ kind: "authorize_action", action: "complete" }], scope: { action: "complete" } });
-    // The management entry decides as the person on this machine; an identity in its arguments is dropped before the decision (§9.5 #6).
-    const decided = await reviews.submit<GoalEventDecisionResult>({ ...original, actor_id: "manager" } as typeof original);
-    assert.deepEqual(await reviews.submit(original), { record: decided.record, replayed: true });
-    assert.equal(decided.result?.decision.authority_source, "management");
+    // The management entry has no tool that answers it: the request stays open, and the person decides it in the workbench. An identity in
+    // the answer is dropped before the decision (§9.5 #6).
+    const undecided = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.state.read", { goal_id })) as GoalEventStateView;
+    await assert.rejects(management.callTool("molis_work_v1_review_decide", { database_path: project.database_path, project_id, ...original }), { code: "mcp.tool_unknown" });
+    assert.deepEqual(JSON.parse(await runtime.callTool("molis_work_v1_action_goals.state.read", { goal_id })), undecided);
+    const workbench = webGoalReviews(served.web, project_id);
+    const decided = await workbench.submit<GoalEventDecisionResult>({ ...original, actor_id: "manager" } as typeof original);
+    assert.deepEqual(await workbench.submit(original), { record: decided.record, replayed: true });
+    assert.equal(decided.result?.decision.authority_source, "web");
     assert.equal(decided.result?.decision.actor_id, LOCAL_PERSON_ACTOR_ID);
     // The person accepts the requirement on the platform (contract-design §10).
     await host.withProject(projectRef, open => goalApplicationOf(open).decide(project_id, goal_id, ["playable"]));
@@ -130,7 +135,7 @@ test("Runtime state tools record progress and close without applying user identi
     assert.equal(reopened.owner?.kind, "event_work");
     assert.equal(reopened.completion_effect, true);
     assert.equal(reopened.work_status, "completed");
-    assert.equal(reopened.applied_decisions[0]?.authority_source, "management");
+    assert.equal(reopened.applied_decisions[0]?.authority_source, "web");
 
     const persisted = await managementGoals(host.actionClient(molisWorkHostProjectReference({
       databasePath: project.database_path, projectId: project.project_id,
@@ -269,7 +274,7 @@ test("MCP agreement_change request keeps request-time commitment; later related 
     const original = await reviews.prepare(goalsActions.decide, { goal_id, idempotency_key: "approve-stale-mcp",
       request_id: asked.decision_request.request_id, selected_option_id: "yes", conclusion: "批准之前展示的结果变化",
       effects: [{ kind: "authorize_agreement_change" }] });
-    // The management entry lists no Goals actions; it decides through its own tools only.
+    // The management entry lists no Goals actions; it reads a request through its own tool only.
     await assert.rejects(management.callTool("molis_work_v1_action_goals.agreement.set", { goal_id }), { code: "mcp.tool_unknown" });
     // This trusted user change is fixture setup: the outcome the approval was shown replacing no longer stands.
     await managementGoals(host.actionClient(projectRef), project_id).invoke(goalsActions.agree, {
@@ -280,7 +285,7 @@ test("MCP agreement_change request keeps request-time commitment; later related 
     });
     const beforeApprove = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.state.read", { goal_id })) as GoalEventStateView;
     await assert.rejects(
-      () => reviews.submit(original), { code: "actions.conflict" },
+      () => webGoalReviews(served!.web, project_id).submit(original), { code: "actions.conflict" },
     );
     const afterApprove = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.state.read", { goal_id })) as GoalEventStateView;
     assert.equal(afterApprove.goal_event_cursor, beforeApprove.goal_event_cursor);

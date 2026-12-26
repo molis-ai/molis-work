@@ -39,7 +39,7 @@ export function studioProbeRuntime(home: string) {
         host_tools: [...request.role!.host_tools], text_materials: request.text_materials ?? [], budget: request.budget ?? null,
         ...(request.directory ? { directory: request.directory } : {}),
         // What the runtime froze is what it was given: the Agent Host cancels a round whose record says otherwise.
-        action_tools: request.action_tools ?? [], ...(request.role!.action_gateway ? { action_gateway: true } : {}), reply_locale: request.role!.reply_locale, subagent_workspaces: request.role!.subagent_workspaces,
+        action_tools: request.action_tools ?? [], ...(request.role!.action_gateway ? { action_gateway: true } : {}), reply_locale: request.role!.reply_locale,
         ...frozenCompactionOf(request.role),
       } };
     },

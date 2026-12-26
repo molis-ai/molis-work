@@ -384,6 +384,7 @@ for (const [race, name] of [
     let view = await service.read(work.work_id);
     for (let i = 0; i < 300 && view.work.state !== "completed"; i++) { await new Promise(resolve => setTimeout(resolve, 20)); view = await service.read(work.work_id); }
     assert.deepEqual(store.rounds(work.work_id).map(round => [round.written_by, round.report_only]), [["host", true]], "the one round is the Host's and stored as a report");
+    assert.equal(await adapter.collaboration!.lastStarted(store.get("user", work.work_id).session_id!), undefined, "RRC-01 the runtime keeps it as one nobody started, so it neither counts as going on by itself nor begins that count again");
     assert.equal(work.origin?.surface, REPORT_SURFACE);
     assert.deepEqual(systems.map(system => system.split(instruction).length - 1), [1]);
     assert.ok(systems.every(system => !system.includes("整理周报")));

@@ -31,14 +31,14 @@ async function codingServer() {
     escapeHtml: (value: unknown) => String(value), translate: (value: string) => value,
     agentHost: { async invoke<Input, Output>(definition: { capability_id: string }, args: Input): Promise<Output> {
       if (definition.capability_id === projectDirectoryActions.get.capability_id) return [{ workspace_id: "work", canonical_path: root }] as Output;
-      if (definition.capability_id === agent.availableRoles.capability_id) return [{ role_id: "writer", available: true }] as Output;
+      if (definition.capability_id === agent.availableRoles.capability_id) return [{ role_id: "builder", available: true }] as Output;
       if (definition.capability_id === agent.listActions.capability_id) return [] as Output;
       if (definition.capability_id === agent.createSession.capability_id) return { runtime_id: "prologue", session_id: "sdk" } as Output;
       if (definition.capability_id === agent.startRun.capability_id) {
         if (next.refusal) throw next.refusal;
         const request = structuredClone((args as [unknown, AgentStartRequest])[1]); starts.push(request);
         latest = { ref: { session_id: "sdk", run_id: "run" }, phase: "completed", started_at: "2026-11-17T00:00:00Z", ended_at: "2026-11-17T00:00:01Z",
-          frozen: { role_id: "writer", execution: "operate", model_id: "m", directory: { canonical_path: root, realpath_verified: true },
+          frozen: { role_id: "builder", execution: "operate", model_id: "m", directory: { canonical_path: root, realpath_verified: true },
             prompts: [], skills: [], mcp_tools: [], host_tools: [], budget: null, text_materials: [], ...(request.image_materials ? { image_materials: request.image_materials } : {}) },
           turns: [{ turn_id: "t", kind: "user", text: request.task, at: null }], activity: [], usage: { tokens: { input: 0, output: 0 } }, awaiting_input: [] } as unknown as AgentRunView;
         return { ref: latest.ref, frozen: latest.frozen } as Output;
@@ -78,12 +78,12 @@ test("A3 B35-R6 a pasted picture is kept by the platform as Coding's attachment,
     const again = await f.request("/attachments", "POST", { name: "首屏.png", data: PNG });
     assert.deepEqual((again.body.image as typeof image).attachment, image.attachment);
 
-    const started = await f.request("/runs", "POST", { task: "照这张图改首屏", intent: "edit", workspace_id: "work", provider_id: "p", model_id: "m",
+    const started = await f.request("/runs", "POST", { task: "照这张图改首屏", intent: "execute", workspace_id: "work", provider_id: "p", model_id: "m",
       images: [{ material_id: "image-1", title: image.title, media_type: image.media_type, attachment: image.attachment }] });
     assert.equal(started.status, 200, JSON.stringify(started.body));
     assert.deepEqual(f.starts.at(-1)!.image_materials, [{ material_id: "image-1", title: image.title, media_type: "image/png", attachment: image.attachment }]);
 
-    const repeat = { repeat_run_id: "run", auto_skills: false, intent: "edit", workspace_id: "work", provider_id: "p", model_id: "m" };
+    const repeat = { repeat_run_id: "run", auto_skills: false, intent: "execute", workspace_id: "work", provider_id: "p", model_id: "m" };
     const redo = await f.request("/runs", "POST", repeat);
     assert.equal(redo.status, 200, JSON.stringify(redo.body));
     assert.deepEqual(f.starts[1]!.image_materials, f.starts[0]!.image_materials, "the Host rechecks the original attachment references");
@@ -107,7 +107,7 @@ test("A3 B35-R4 what is not a picture the model can be shown, or is over 5 MB, i
     assert.deepEqual(existsSync(f.blobDirectory) ? readdirSync(f.blobDirectory) : [], [], "the rejected upload leaves no blob");
     const large = await f.request("/attachments", "POST", { name: "big.png", data: "A".repeat(Math.ceil(5 * 1024 * 1024 / 3) * 4 + 4) });
     assert.notEqual(large.status, 200, "over 5 MB is refused at the route");
-    const start = await f.request("/runs", "POST", { task: "看图", intent: "edit", workspace_id: "work", provider_id: "p", model_id: "m",
+    const start = await f.request("/runs", "POST", { task: "看图", intent: "execute", workspace_id: "work", provider_id: "p", model_id: "m",
       images: [{ material_id: "x", title: "x", media_type: "image/svg+xml", attachment: { subject: { kind: "k", id: "i" }, pin: { mode: "current", read_revision: "r" } } }] });
     assert.notEqual(start.status, 200, "an SVG is not one of the picture types");
     assert.equal(f.starts.length, 0, "no round started");
@@ -118,7 +118,7 @@ test("A3 a round's pictures are references the platform gave, as many as the per
   const f = await codingServer();
   try {
     const one = (id: string) => ({ material_id: id, title: id, media_type: "image/png", attachment: { subject: { kind: "conversation-attachment", id }, pin: { mode: "current", read_revision: "r" } } });
-    const start = (images: unknown) => f.request("/runs", "POST", { task: "看图", intent: "edit", workspace_id: "work", provider_id: "p", model_id: "m", images });
+    const start = (images: unknown) => f.request("/runs", "POST", { task: "看图", intent: "execute", workspace_id: "work", provider_id: "p", model_id: "m", images });
     assert.notEqual((await start([{ ...one("a"), attachment: { subject: { kind: "k", id: "i" }, pin: { mode: "fixed" } } }])).status, 200, "not a kept attachment's reference");
     assert.notEqual((await start([{ material_id: "a", title: "a", media_type: "image/png", data: PNG }])).status, 200, "bytes are not a reference");
     assert.equal(f.starts.length, 0, "no round started");
@@ -140,7 +140,7 @@ test("BLIND-20 when the model's runtime will not take a round's pictures, Coding
     for (const { error, key, reason } of refusals) {
       f.next.refusal = error;
       for (const language of ["zh", "en", "ja"]) {
-        const refused = await f.request("/runs", "POST", { task: "看图", intent: "edit", workspace_id: "work", provider_id: "p", model_id: "m", images: [one("a")] }, language);
+        const refused = await f.request("/runs", "POST", { task: "看图", intent: "execute", workspace_id: "work", provider_id: "p", model_id: "m", images: [one("a")] }, language);
         assert.equal(refused.status, 413, `${key} in ${language}`);
         assert.equal(refused.body.code, error.code, "the code stays as the Agent Host gave it");
         assert.equal(refused.body.error, words(language)[key], `${language}: the same words the assistant's page shows, not the runtime's own`);

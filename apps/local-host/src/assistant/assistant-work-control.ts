@@ -6,7 +6,7 @@ import type { ExecutorControl, ExecutorRunControl, WorkExecutor } from "../work-
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
-import { assistantErrors, pendingSubtaskReceipt } from "./assistant-errors.js";
+import { assistantErrors, pendingSubtaskReceipt, whenThere } from "./assistant-errors.js";
 import { assertAssistantSessionSettled, assistantEndControl, assistantWorkEnding, beginAssistantWorkEnds, inAssistantWorkEffect, stopOriginalRun, stopOriginalRunWithSettlement } from "./assistant-work-permissions.js";
 import { conversationOf, RUNTIME, workPartition } from "./assistant-service-shared.js";
 import type { AgentBoardCell } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
@@ -201,6 +201,8 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
   const starting = ports.continuations.starting(work.work_id), release = ports.continuations.blockStart(work.work_id);
   const deferredCleanups: Array<() => void> = [];
   let deferredReady = false;
+  /** The hold as it stood and as it was written ahead of the runtime, until the runtime was told: a control that never reached it leaves the work as it was. */
+  let written: { readonly before: StoredWork["continuation_hold"]; readonly now: StoredWork["continuation_hold"] } | undefined;
   try {
     const host = await ports.host();
     for (const member of [work, ...children]) assertAssistantSessionSettled(host, member);
@@ -227,12 +229,15 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
     const effect = assistantEndControl(ports.store, work, caller);
     await effect.beforeEffect(); effect.assertCurrent();
     ports.continuations.invalidateInput(work.work_id);
-    if (running || wait?.wait || goingOn || unsettled) ports.store.update(ports.actorId, work.work_id, null, { continuation_hold: control.kind === "resume" ? undefined : control.kind === "pause" ? "paused" : "stopped" }, false);
+    if (running || wait?.wait || goingOn || unsettled) {
+      written = { before: ports.store.get(ports.actorId, work.work_id).continuation_hold, now: control.kind === "resume" ? undefined : control.kind === "pause" ? "paused" : "stopped" };
+      ports.store.update(ports.actorId, work.work_id, null, { continuation_hold: written.now }, false);
+    }
     if (control.kind === "stop") {
       await ports.delegations.hold(work, effect);
       await effect.beforeEffect(); effect.assertCurrent();
       if (work.session_id && !control.keep_connections) ports.cancelSetups?.(work.session_id);
-      if (wait?.wait) await ports.continuations.withdraw(work, "The user stopped this work", effect);
+      if (wait?.wait) { await ports.continuations.withdraw(work, "The user stopped this work", effect); written = undefined; }
     }
     let deferredPending = 0;
     let finishTriggered = false;
@@ -244,15 +249,16 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
       }
     };
     const stopForControl = async (runRef: { session_id: string; run_id: string }, runControl: AgentActionReviewControl) => {
+      const onSending = () => { written = undefined; };
       if (closeForDeletion) {
-        await stopOriginalRun(host.adapter(RUNTIME), runRef, runControl);
+        await stopOriginalRunWithSettlement(host.adapter(RUNTIME), runRef, runControl, { onSending });
         return;
       }
       deferredPending += 1;
       let handedOff = false;
       try {
         const settled = await stopOriginalRunWithSettlement(host.adapter(RUNTIME), runRef, runControl, {
-          deferRunningSettlement: true,
+          deferRunningSettlement: true, onSending,
           onSettled: onDeferredRunSettled,
           onDispose: dispose => { deferredCleanups.push(dispose); },
         });
@@ -266,6 +272,8 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
       else {
         await effect.beforeEffect(); effect.assertCurrent();
         const adapter = host.adapter(RUNTIME);
+        // A stop may have been taken whatever it answers; a pause that was refused was not.
+        if (control.kind === "stop") written = undefined;
         try { await adapter.control(latest.ref, { kind: control.kind }); }
         catch (error) {
           // Pause can arrive after the final answer. Only this same run's completion resolves that race.
@@ -273,6 +281,7 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
           if ((await adapter.read(latest.ref)).phase !== "completed") throw error;
         }
       }
+      written = undefined;
       if (control.kind === "stop") host.reviews.cancelPending(latest.ref.run_id, { code: "actions.cancelled", text_key: "workbench.assistant-stop.stopped" });
     }
     for (const { child, queued, plugin, run, wait: childWait } of activeChildren) {
@@ -302,6 +311,11 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
       await finish?.();
     }
     if (control.kind === "resume") void ports.continuations.again(work).catch(() => undefined);
+  } catch (error) {
+    const stands = written && written.before !== written.now ? whenThere(() => ports.store.get(ports.actorId, work.work_id)) : undefined;
+    // Changed by somebody else meanwhile, it is theirs.
+    if (stands && stands.continuation_hold === written!.now) ports.store.update(ports.actorId, work.work_id, stands.revision, { continuation_hold: written!.before }, false);
+    throw error;
   } finally {
     if (!deferredReady) {
       for (const dispose of deferredCleanups) dispose();

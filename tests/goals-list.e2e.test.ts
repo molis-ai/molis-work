@@ -71,8 +71,9 @@ test("the Goals canvas keeps the keyboard target in view when entering and leavi
     }
   };
   // Pan past the first node so the browser cannot reveal it with a positive scroll offset.
-  for (let i = 0; i < 8; i++) await press("ArrowRight", 39);
-  assert.ok(await goals.evaluate("document.querySelector('[data-graph-node]').getBoundingClientRect().right < 0"));
+  const right = () => goals.evaluate<number>("document.querySelector('[data-graph-node]').getBoundingClientRect().right");
+  for (let left = 30; await right() >= 0 && left; left--) await press("ArrowRight", 39);
+  assert.ok(await right() < 0);
   await press("Tab", 9);
   const node = await goals.evaluate<string>("document.activeElement.dataset.goalId");
   assert.ok(node);

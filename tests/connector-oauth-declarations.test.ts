@@ -60,7 +60,7 @@ const refused = (serviceId: string, oauth: unknown, message: RegExp) =>
 
 test("RAC-1081 a well-formed oauth method passes, and a bare kind is a declaration error (slice 4: the platform's table is gone)", () => {
   assert.ok(parsePluginManifest(manifest("slack", method())));
-  refused("slack", { kind: "oauth" }, /要把授权流程写成数据/);
+  refused("slack", { kind: "oauth" }, /must write the authorization flow as data/);
   assert.ok(parsePluginManifest(manifest("salesforce", method({
     authorize_url: "{tenant}/services/oauth2/authorize", token_url: "{tenant}/services/oauth2/token",
     settings: [{ key: "login_origin", label: "登录地址", default: "https://login.salesforce.com", use: "tenant" }],
@@ -85,8 +85,8 @@ test("RAC-1081 each declaration error fails the whole Manifest before anything i
   assert.ok(parsePluginManifest(manifest("slack", method({ token_url: "https://login.corp.example/token" }))));
   refused("slack", method({ token_url: "https://localhost/token" }), /token_url/u);
   refused("slack", method({ token_url: "https://auth.example.com/token?x=1" }), /token_url/u);
-  refused("slack", method({ authorize_url: "https://{setting.host}.example.com/authorize", settings: [{ key: "host", label: "h", use: "path", pattern: "[a-z]+" }] }), /只能写在路径里/u);
-  refused("slack", method({ token_url: "https://auth.example.com/{setting.missing}/token" }), /未知的占位/u);
+  refused("slack", method({ authorize_url: "https://{setting.host}.example.com/authorize", settings: [{ key: "host", label: "h", use: "path", pattern: "[a-z]+" }] }), /can only appear in the path/u);
+  refused("slack", method({ token_url: "https://auth.example.com/{setting.missing}/token" }), /unknown placeholder/u);
   refused("slack", method({ parameters: { redirect_uri: "https://elsewhere.example.com" } }), /redirect_uri/u);
   refused("slack", method({ parameters: { state: "fixed" } }), /state/u);
   refused("slack", method({ quirks: { retry_forever: true } as never }), /quirks/u);
@@ -95,37 +95,37 @@ test("RAC-1081 each declaration error fails the whole Manifest before anything i
   refused("slack", method({ grant: "implicit" as never }), /grant/u);
   refused("slack", method({ granted_scopes: "scopes" }), /granted_scopes/u);
   assert.ok(parsePluginManifest(manifest("slack", method({ granted_scopes: "/authed_user/scope" }))));
-  refused("slack", { ...method(), origin_setting: "x" }, /不认这些字段/u);
+  refused("slack", { ...method(), origin_setting: "x" }, /does not accept these fields/u);
   // The tenant is bounded by the platform's table: a service the table keeps on fixed origins cannot take one.
   refused("slack", method({ settings: [{ key: "login", label: "l", use: "tenant" }] }), /use: tenant/u);
   refused("slack", method({ keep: [{ key: "instance", pointer: "/instance_url", check: "tenant", required: true }] }), /check: tenant/u);
   // Where the access token may go is the table's: `{service}` for one origin, a full address only on one of them.
   refused("cloudflare", method({ identity: { url: "{service}/oauth2/userinfo", account_id: [[], ["identity:/id"]], label: ["identity:/email"] } }), /\{service\}/u);
-  refused("slack", method({ identity: { url: "https://evil.example.com/me", account_id: [[], ["identity:/id"]], label: ["identity:/id"] } }), /来源/u);
+  refused("slack", method({ identity: { url: "https://evil.example.com/me", account_id: [[], ["identity:/id"]], label: ["identity:/id"] } }), /origin/u);
   // Slice 4: a service's account origin takes a full address too (adobe's is `ims-na1.adobelogin.com`); another host of it does not.
   assert.ok(parsePluginManifest(manifest("adobe", method({ identity: { url: "https://ims-na1.adobelogin.com/ims/userinfo/v2", account_id: [[], ["identity:/sub"]], label: ["identity:/sub"] } }))));
-  refused("adobe", method({ identity: { url: "https://ims-eu1.adobelogin.com/ims/userinfo/v2", account_id: [[], ["identity:/sub"]], label: ["identity:/sub"] } }), /来源/u);
-  refused("slack", method({ context: [{ key: "teams", url: "https://evil.example.com/teams", pick: { kind: "ids", pointer: "/*/id" } }] }), /来源/u);
+  refused("adobe", method({ identity: { url: "https://ims-eu1.adobelogin.com/ims/userinfo/v2", account_id: [[], ["identity:/sub"]], label: ["identity:/sub"] } }), /origin/u);
+  refused("slack", method({ context: [{ key: "teams", url: "https://evil.example.com/teams", pick: { kind: "ids", pointer: "/*/id" } }] }), /origin/u);
   refused("slack", method({ identity: { url: "{tenant}/me", account_id: [[], ["identity:/id"]], label: ["identity:/id"] } }), /\{tenant\}/u);
   refused("slack", method({ identity: { url: "{gateway}/me", account_id: [[], ["identity:/id"]], label: ["identity:/id"] } }), /\{gateway\}/u);
   // `{account}` (slice 4) only for a service with exactly one account origin: gmail's is Google's openidconnect, slack has none.
   assert.ok(parsePluginManifest(manifest("gmail", method({ identity: { url: "{account}/v1/userinfo", account_id: [["identity:/sub"]], label: ["identity:/email"] } }))));
   refused("slack", method({ identity: { url: "{account}/v1/userinfo", account_id: [["identity:/sub"]], label: ["identity:/email"] } }), /\{account\}/u);
   refused("slack", method({ identity: { url: "{service}/me", headers: { Authorization: "Bearer x" }, account_id: [[], ["identity:/id"]], label: ["identity:/id"] } }), /Authorization/u);
-  refused("slack", method({ identity: { url: "{service}/me", query: { team: "{setting.team}" }, account_id: [[], ["identity:/id"]], label: ["identity:/id"] } }), /查询参数/u);
-  refused("slack", method({ identity: { url: "{service}/me", account_id: [[], ["secret:/id" as never]], label: ["identity:/id"] } }), /来源/u);
-  refused("notion", method({ identity: { account_id: [["identity:/id"]], label: ["context:workspace_name"] } }), /没写 url/u);
+  refused("slack", method({ identity: { url: "{service}/me", query: { team: "{setting.team}" }, account_id: [[], ["identity:/id"]], label: ["identity:/id"] } }), /query parameter/u);
+  refused("slack", method({ identity: { url: "{service}/me", account_id: [[], ["secret:/id" as never]], label: ["identity:/id"] } }), /: source /u);
+  refused("notion", method({ identity: { account_id: [["identity:/id"]], label: ["context:workspace_name"] } }), /has no url/u);
   // The token response reaches the account only through `keep`, as `context:`.
-  refused("notion", method({ identity: { account_id: [["token:/workspace_id" as never]], label: ["context:workspace_name"] } }), /经 keep 进上下文/u);
+  refused("notion", method({ identity: { account_id: [["token:/workspace_id" as never]], label: ["context:workspace_name"] } }), /into the context through keep/u);
   // Written down by the slice-2 review: `list` has one key, `body` and `label_prefix` are taken as written.
   refused("sentry", method({ identity: { url: "{service}/api/0/organizations/", list: { min_by: "/id", by_context: "org" } as never, account_id: [[], ["identity:/id"]], label: ["identity:/slug"] } }), /list/u);
   refused("linear", method({ identity: { url: "{service}/graphql", method: "POST", body: { query: "{context.team}" }, account_id: [[], ["identity:/id"]], label: ["identity:/id"] } }), /body/u);
   refused("x", method({ identity: { url: "{service}/2/users/me", account_id: [[], ["identity:/data/id"]], label: ["identity:/data/name"], label_prefix: "{context.handle}" } }), /label_prefix/u);
-  refused("slack", method({ context: [{ key: "teams", url: "{service}/teams", pick: { kind: "ids", pointer: "/*/id" }, when_missing: "fail" } as never] }), /不认这些字段/u);
+  refused("slack", method({ context: [{ key: "teams", url: "{service}/teams", pick: { kind: "ids", pointer: "/*/id" }, when_missing: "fail" } as never] }), /does not accept these fields/u);
   // Where `{tenant}` goes is worked out by the interpreter alone, so the declaration must give it one source, and only one kept value.
   refused("salesforce", method({ identity: { url: "{tenant}/services/oauth2/userinfo", account_id: [[], ["identity:/sub"]], label: ["identity:/name"] } }), /check: tenant/u);
   refused("salesforce", method({ keep: [{ key: "instance", pointer: "/instance_url", check: "tenant", required: true }],
-    identity: { url: "{tenant}/services/oauth2/userinfo", account_id: [[], ["identity:/sub"]], label: ["identity:/name"], keep: [{ key: "site", pointer: "/urls/custom_domain", check: "tenant", required: true }] } }), /至多一项 check: tenant/u);
+    identity: { url: "{tenant}/services/oauth2/userinfo", account_id: [[], ["identity:/sub"]], label: ["identity:/name"], keep: [{ key: "site", pointer: "/urls/custom_domain", check: "tenant", required: true }] } }), /at most one entry with check: tenant/u);
   // Where later requests go may not quietly fall back to the login origin: a kept tenant is required.
   refused("salesforce", method({ authorize_url: "{tenant}/services/oauth2/authorize", token_url: "{tenant}/services/oauth2/token",
     settings: [{ key: "login_origin", label: "登录地址", default: "https://login.salesforce.com", use: "tenant" }],
@@ -138,15 +138,15 @@ test("RAC-1081 each declaration error fails the whole Manifest before anything i
   // The matched setting is read as an origin: only the tenant setting is one.
   refused("jira", method({ settings: [{ key: "site", label: "s", use: "path", pattern: ".+" }],
     context: [{ key: "cloud_id", url: "{gateway}/oauth/token/accessible-resources", pick: { kind: "match_setting", setting: "site", match: "/url", take: "/id", pattern: ".+" } }] }), /use: tenant/u);
-  refused("slack", method({ identity: { url: "https://slack.com@evil.example/me", account_id: [[], ["identity:/id"]], label: ["identity:/id"] } }), /来源/u);
-  refused("slack", method({ identity: { url: "https://slack.com{context.x}/me", account_id: [[], ["identity:/id"]], label: ["identity:/id"] } }), /来源/u);
+  refused("slack", method({ identity: { url: "https://slack.com@evil.example/me", account_id: [[], ["identity:/id"]], label: ["identity:/id"] } }), /origin/u);
+  refused("slack", method({ identity: { url: "https://slack.com{context.x}/me", account_id: [[], ["identity:/id"]], label: ["identity:/id"] } }), /origin/u);
   refused("slack", method({ identity: { url: "{service}/me", headers: { Cookie: "a=b" }, account_id: [[], ["identity:/id"]], label: ["identity:/id"] } }), /Cookie/u);
   // One placeholder grammar: what a path refuses as a near-placeholder, a text taken as written refuses too.
   for (const near of ["{Context.team}", "{ context.team }", "{SETTING.x}"]) {
-    refused("slack", method({ identity: { url: `{service}/teams/${near}`, account_id: [[], ["identity:/id"]], label: ["identity:/id"] } }), /未知的占位|占满一个路径段/u);
+    refused("slack", method({ identity: { url: `{service}/teams/${near}`, account_id: [[], ["identity:/id"]], label: ["identity:/id"] } }), /unknown placeholder|fills a whole path segment/u);
     refused("linear", method({ identity: { url: "{service}/graphql", method: "POST", body: { query: near }, account_id: [[], ["identity:/id"]], label: ["identity:/id"] } }), /body/u);
   }
-  refused("slack", method({ identity: { url: "{service}/me", query: { team: "{ context.team }" }, account_id: [[], ["identity:/id"]], label: ["identity:/id"] } }), /查询参数/u);
+  refused("slack", method({ identity: { url: "{service}/me", query: { team: "{ context.team }" }, account_id: [[], ["identity:/id"]], label: ["identity:/id"] } }), /query parameter/u);
   refused("slack", method({ identity: { url: "{service}/me", account_id: [[], ["identity:/id"]], label: ["identity:/id"] }, scopes: ["{setting.Scope}"] }), /scopes/u);
 });
 
@@ -523,15 +523,15 @@ const withMethods = (methods: unknown[], authKind = "oauth"): PluginManifest => 
 test("RAC-2547 a service declares one oauth method per grant: the same grant twice is refused, each grant once passes", () => {
   assert.ok(parsePluginManifest(withMethods([method(), device()])), "the web flow and the device grant side by side");
   assert.ok(parsePluginManifest(withMethods([device(), method()])), "in either order");
-  assert.throws(() => parsePluginManifest(withMethods([method(), method({ scopes: ["write"] })])), declarationRefusal(/接入方式重复：oauth/u));
-  assert.throws(() => parsePluginManifest(withMethods([device(), device({ scopes: ["write"] })])), declarationRefusal(/接入方式重复：oauth（device）/u));
-  assert.throws(() => parsePluginManifest(withMethods([method(), { kind: "token", label: "Token" }, { kind: "token", label: "Token again" }])), declarationRefusal(/接入方式重复：token/u), "every other kind is still once");
+  assert.throws(() => parsePluginManifest(withMethods([method(), method({ scopes: ["write"] })])), declarationRefusal(/auth method is repeated: oauth/u));
+  assert.throws(() => parsePluginManifest(withMethods([device(), device({ scopes: ["write"] })])), declarationRefusal(/auth method is repeated: oauth \(device\)/u));
+  assert.throws(() => parsePluginManifest(withMethods([method(), { kind: "token", label: "Token" }, { kind: "token", label: "Token again" }])), declarationRefusal(/auth method is repeated: token/u), "every other kind is still once");
 });
 
 test("RAC-2547 auth_kind accepts authentication mechanisms and rejects provider names", () => {
   for (const kind of ["oauth", "token", "none"]) assert.ok(parsePluginManifest(withMethods([method()], kind)), kind);
   for (const kind of ["feishu", "github", "gmail", "notion", "slack", ""]) {
-    assert.throws(() => parsePluginManifest(withMethods([method()], kind)), declarationRefusal(/auth_kind 不合法/u), kind);
+    assert.throws(() => parsePluginManifest(withMethods([method()], kind)), declarationRefusal(/invalid auth_kind/u), kind);
   }
 });
 

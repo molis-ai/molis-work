@@ -1,4 +1,4 @@
-import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { icon, renderPageHead } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const t = globalThis.t;
 const KINDS: Record<string, string> = { bug: "issues.kind.bug", experience: "issues.kind.experience", feature: "issues.kind.feature" };
@@ -10,12 +10,13 @@ const shots = (key: string) => `<div class="issues-shots" data-issue-${key}></di
  * One column everywhere (side panel, stage, full page): write at the top, your Issues below, a record replaces the
  * list when opened. A capture needs words or a picture and one keystroke; the Assistant names it after it is sent.
  */
-export function renderIssuesWorkbench(root: HTMLElement): void {
+export function renderIssuesWorkbench(root: HTMLElement, side: boolean): void {
   root.dataset.issues = "workbench";
   root.dataset.issuesStageShell = "";
   root.dataset.expanded = "false";
   root.innerHTML = `<div class="issues" data-issue-root>
     <section class="issues-home" data-issue-home>
+      ${side ? "" : renderPageHead({ title: t.text("issues.directory.name"), countAttrs: { "data-issue-count": "" }, more: { id: "issues-page-more", help: true } })}
       <p class="mw-alert mw-alert--info issues-gone" data-issue-gone role="status" hidden></p>
       <form class="issues-composer" data-issue-composer>
         <textarea data-fit name="description" rows="3" aria-label="${t("issues.composer.label")}" placeholder="${t("issues.composer.placeholder")}"></textarea>
@@ -26,7 +27,6 @@ export function renderIssuesWorkbench(root: HTMLElement): void {
           <button type="submit" class="mw-btn mw-btn--primary mw-btn--sm" data-issue-submit>${t("issues.composer.record")}<span class="mw-btn__key" data-issue-key></span></button>
         </div>
       </form>
-      <h2 class="issues-head">${t("issues.list.title")}</h2>
       <p class="mw-alert mw-alert--danger" data-issue-list-error role="alert" hidden></p>
       <ol class="issues-list" data-issue-list aria-label="${t("issues.list.title")}" aria-busy="true"></ol>
       <button type="button" class="mw-btn mw-btn--ghost mw-btn--sm issues-more" data-issue-more hidden>${t("issues.list.more")}</button>

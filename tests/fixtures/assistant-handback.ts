@@ -33,7 +33,7 @@ export async function handbackFixture(t: TestContext, name: string, children: st
   const project = { project_id: "board", storage_key: "memory:project" };
   const releases = new Map(children.map(title => [title, Promise.withResolvers<void>()]));
   const running = new Map(children.map(title => [title, Promise.withResolvers<void>()]));
-  const later: string[] = [];
+  const later: string[] = [], failing = new Set<string>();
   let parentStep = 0;
   const parentScript = [...children.map(title => () => reply({ name: "delegate-work", input: { title, brief: `起草「${title}」。`, acceptance: "一段话" } })),
     () => reply(undefined, "已交给子任务，它们还在做，做完我再汇总。")];
@@ -44,6 +44,7 @@ export async function handbackFixture(t: TestContext, name: string, children: st
       const title = children.find(item => said.includes(`起草「${item}」`))!;
       running.get(title)!.resolve();
       await Promise.race([releases.get(title)!.promise, new Promise((_resolve, reject) => init.signal?.addEventListener("abort", () => reject(init.signal!.reason), { once: true }))]);
+      if (failing.has(title)) return new Response(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "refused" } }), { status: 400, headers: { "content-type": "application/json" } });
       const call = options.childCalls?.shift();
       return call ? reply(call(said)) : reply(undefined, `「${title}」的草稿：三句话。`);
     }
@@ -94,5 +95,5 @@ export async function handbackFixture(t: TestContext, name: string, children: st
   const started = await service.read(sent.work.work_id);
   assert.equal(started.work.state, "completed");
   assert.deepEqual(started.delegated?.map(child => child.state), children.map(() => "running"));
-  return { service, store, adapter, hooks, open, root, nodes, parentId: sent.work.work_id, children: started.delegated!, release: (title: string) => releases.get(title)!.resolve(), later, rounds: () => store.rounds(sent.work.work_id) };
+  return { service, store, adapter, hooks, open, root, nodes, parentId: sent.work.work_id, children: started.delegated!, release: (title: string) => releases.get(title)!.resolve(), fail: (title: string) => { failing.add(title); releases.get(title)!.resolve(); }, later, rounds: () => store.rounds(sent.work.work_id) };
 }

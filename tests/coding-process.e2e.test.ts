@@ -23,7 +23,7 @@ test("what did not pass stays on the round's line while the next command runs, w
   t.after(() => clearInterval(approving));
   const ref = await start("跑两条检查。", "execute");
   const line = `document.querySelector('[data-run="${ref.run_id}"] > [data-coding-process]')`, fold = `${line}.querySelector('details')`, tail = `${line}.querySelector('.mw-process > .mw-process__tail')`;
-  await frame.waitFor(`${line}?.querySelectorAll('.mw-process__step:not([data-reading-key=prep])').length===2 && ${tail}`, 60_000);
+  await frame.waitFor(`${line}?.querySelectorAll('.mw-process__step:not([data-reading-key=prep])').length===2 && ${tail} && ${line}.querySelector('time')?.textContent`, 60_000);
   const [words, open, mark, time] = await frame.evaluate<[string, boolean, string, string]>(`[${line}.querySelector('.mw-process__words').textContent, ${fold}.open, ${line}.querySelector('.mw-process__line .mw-state-ring').dataset.mwState, ${line}.querySelector('time').textContent]`);
   assert.match(words, /existsSync/, "closed, the line says which command runs"); assert.match(words, /1 条没通过/, "and beside it that one already did not pass (CUI-10)");
   assert.deepEqual([open, mark], [false, "running"]); assert.match(time, /秒/, "and for how long");

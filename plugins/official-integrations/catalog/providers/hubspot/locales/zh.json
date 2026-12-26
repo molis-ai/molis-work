@@ -28,7 +28,7 @@
     "hubspot.deal.update": "修改商机",
     "hubspot.deal.update.description": "按 ID 修改 HubSpot 中商机的指定属性。",
     "hubspot.connection.auth-help": "新建连接建议用 HubSpot Service Key，赋予 crm.objects.contacts.read；已有 Private App Token 仍可使用。",
-    "hubspot.connection.inbound": "Feed 读取联系人",
+    "hubspot.connection.inbound": "订阅读取联系人",
     "hubspot.connection.summary": "CRM 与营销。",
     "hubspot.connection.token-label": "HubSpot Service Key / 既有 Private App Token",
     "hubspot.connection.token-placeholder": "Service Key 或 pat-na1-…",

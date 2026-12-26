@@ -37,7 +37,6 @@
     "dataset.dialog.discard": "Discard and leave",
     "dataset.dialog.discard-confirm": "Some edits aren’t saved yet. Leaving now discards them.",
     "dataset.dialog.reload-confirm": "Reloading discards unsaved input. Continue?",
-    "dataset.dialog.rollback-confirm": "Go back to this version? It replaces what the table holds now. To keep that, choose “Save version” first.",
     "dataset.directory.name": "Dataset",
     "dataset.directory.summary": "Work with tables, import CSV, and restore earlier versions.",
     "dataset.editor.back": "Back to table list",
@@ -80,12 +79,10 @@
     "dataset.help.advanced-summary": "Fixed versions and rollback",
     "dataset.help.example-1": "Import a CSV file, add columns, and filter cells",
     "dataset.help.example-2": "Save a fixed version to Artifacts so other plugins can use it",
-    "dataset.help.scope": "You’ll be asked before a CSV import replaces a table. Restore a snapshot to roll back, or save a fixed version as a new table.",
+    "dataset.help.scope": "A CSV import replaces the table, and you can undo it on the spot. Restore a snapshot to roll back, or save a fixed version as a new table.",
     "dataset.help.title": "Dataset",
     "dataset.help.what": "Create structured tables in your project, import or export CSV files, filter cells, and save fixed versions.",
-    "dataset.import.action": "Import",
     "dataset.import.choose-file": "Choose CSV file…",
-    "dataset.import.confirm": "Importing replaces the current columns and rows. Continue?",
     "dataset.import.done": {
       "plural_arg": "count",
       "forms": {
@@ -93,11 +90,12 @@
         "other": "Imported {count} rows from the file"
       }
     },
+    "dataset.import.encoding": "Couldn’t tell this file’s text encoding, so the table was not changed. Save it as UTF-8 and import it again.",
     "dataset.import.failed": "Couldn’t import the file. Check it and try again.",
     "dataset.import.paste": "Paste CSV",
     "dataset.import.pasted": "Import pasted content",
     "dataset.import.placeholder": "Name,Score",
-    "dataset.import.summary": "Import CSV (replaces the current table)",
+    "dataset.import.summary": "Import CSV (replaces the current table; you can undo it)",
     "dataset.list.more": "Load more",
     "dataset.list.empty-table": "Empty table",
     "dataset.list.failed-hint": "Try again in a moment",

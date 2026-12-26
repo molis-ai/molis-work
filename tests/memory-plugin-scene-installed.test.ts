@@ -23,7 +23,7 @@ test("an external package supplies a rule target, observation coverage and a mem
   const project = h.reference.project_id, scene = "field-notes";
   const policy = memoryRuntimePolicy(() => ({
     alive: () => true, projectExists: async id => id === project, deletingProject: () => undefined,
-    prefsIn: () => defaultPrefs("reviewed"), cards: () => ({ access: () => "usual", inFull: false }), lastKnown: () => ({ spaces: [] }), bindableSpaces: () => ["*", project], forgettingPhase: () => ({ isForgotten: () => false, cleanupPending: () => false }),
+    prefsIn: () => ({ ...defaultPrefs(), auto: false }), cards: () => ({ access: () => "usual", inFull: false }), lastKnown: () => ({ spaces: [] }), bindableSpaces: () => ["*", project], forgettingPhase: () => ({ isForgotten: () => false, cleanupPending: () => false }),
   }), undefined, h.home);
   const root = join(h.home, "scene-test-runtime"), storageOwner = acquireStorageOwner(root);
   try {

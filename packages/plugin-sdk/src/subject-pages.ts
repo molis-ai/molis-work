@@ -94,27 +94,27 @@ export function checkedSourcePresentation(value: unknown): SourcePresentation {
 // Text a plugin gives about another owner's object, for the person's own page (`ui.subject_context`, BL-911): the Manifest check,
 // the read the Host calls for one kind, and the answer the page receives. Shared by the Manifest parser and the Host, so the two agree.
 
-const READ_RULE = "本 Manifest 没有这个只读、面向用户（audience user）的查询动作";
+const READ_RULE = "this Manifest has no such read-only, user-facing (audience user) query action";
 
 /** The refusals for `ui.subject_context`. Never throws. */
 export function subjectContextProblems(parsed: PluginManifest): string[] {
   const declared: unknown = (parsed.ui as { subject_context?: unknown }).subject_context;
   if (declared === undefined) return [];
-  if (!Array.isArray(declared) || declared.length === 0) return ["ui.subject_context 必须是非空数组"];
+  if (!Array.isArray(declared) || declared.length === 0) return ["ui.subject_context must be a non-empty array"];
   const readables = settingsReadActions(parsed), seen = new Set<string>(), problems: string[] = [];
   for (const entry of declared) {
     if (!isRecord(entry) || Object.keys(entry).some(key => key !== "subject_kind" && key !== "action")) {
-      problems.push("ui.subject_context 的每一项只写 subject_kind 与 action");
+      problems.push("Each entry of ui.subject_context only takes subject_kind and action");
       continue;
     }
     const { subject_kind: kind, action } = entry;
     if (!isUiSubjectContextKind(kind)) {
-      problems.push(`ui.subject_context 的 subject_kind 必须是合法的小写标识（如 goal），不能是 ${String(kind)}`);
+      problems.push(`subject_kind in ui.subject_context must be a valid lowercase identifier (such as goal), not ${String(kind)}`);
       continue;
     }
-    if (seen.has(kind)) problems.push(`ui.subject_context 重复声明了 ${kind}`);
+    if (seen.has(kind)) problems.push(`ui.subject_context declares ${kind} twice`);
     seen.add(kind);
-    if (typeof action !== "string" || !readables.has(action)) problems.push(`ui.subject_context 的 ${kind} 指向 ${String(action)}，${READ_RULE}`);
+    if (typeof action !== "string" || !readables.has(action)) problems.push(`ui.subject_context ${kind} points to ${String(action)}, but ${READ_RULE}`);
   }
   return problems;
 }

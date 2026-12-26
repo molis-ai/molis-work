@@ -86,9 +86,9 @@ const guide = await host.withProject(ref, async ({ artifacts }) => {
     artifact_type_id: declaration.artifact_type_id, schema_version: declaration.schema_version,
     origin: { kind: "pinned", subject: { kind: subjectKind, id: line }, revision: "2" },
     title, media_type: "text/markdown",
-    producer: { plugin_id: producer.plugin_uuid, binding_signature: producer.plugin_uuid },
+    producer: { plugin_id: producer.plugin_uuid },
     version_uuid, content: body.content,
-    metadata: { title }, scope: "team_project", team_share_authorized: true,
+    metadata: { title },
   });
   return { version_uuid: artifact.version_uuid };
 });

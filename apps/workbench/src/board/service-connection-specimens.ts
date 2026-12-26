@@ -132,7 +132,6 @@ export const SERVICE_CONNECTION_SECTION_SCRIPT = readFileSync(new URL("./board-s
 type View = Omit<ConnectionNeedView, "read"> & { read: NonNullable<ConnectionNeedView["read"]> };
 
 const SLOT = { kind: "slot", slot_id: "github", record_key: "specimen-source-1" } as const;
-const IMAGE = { kind: "image", slot_id: "openai", base_url: "https://api.openai.com/v1" } as const;
 const ACCOUNTS = [
   { connection_id: "specimen-a", account_label: "yijunw0212", display_name: "GitHub" },
   { connection_id: "specimen-b", account_label: "molis-bot", display_name: "GitHub" },
@@ -155,17 +154,13 @@ function connectionNeedFigure(_L: Say, caption: string, body: string): string {
 /** The section the board places after 平台区域. */
 export function renderConnectionNeedSection(readText: Say): string {
   const samplePlugin = uiText.text("workbench.connection-need-specimens.sample-plugin");
-  const images = uiText.text("workbench.connection-need-specimens.images");
   const github = { service_title: "GitHub", reason: readText("workbench.catalog-board.wb.cn-source-reason"), connection: null };
   const signedIn = { ...github, connection: { label: "yijunw0212" } };
-  const imageModel = { service_title: readText("workbench.catalog-board.wb.cn-image-model"), origin: "https://api.openai.com", connection: null };
   const stages: Array<[string, string, View]> = [
     [uiText.text("workbench.connection-need-specimens.no-account-yet-sign-browser"), samplePlugin, connectionNeedView("ask", github)],
     [uiText.text("workbench.connection-need-specimens.accounts-exist-which-one-uses"), samplePlugin, connectionNeedView("choose", github, { accounts: ACCOUNTS })],
     [uiText.text("workbench.connection-need-specimens.waiting-browser-sign"), samplePlugin, connectionNeedView("running", github, { auth: { url: "https://github.com/login/oauth/authorize" } })],
     [uiText.text("workbench.connection-need-specimens.service-key-saved-only-after-check"), "Linear", connectionNeedView("key", { service_title: "Linear", connection: null })],
-    [uiText.text("workbench.connection-need-specimens.image-service-key-sent-one-address-only"), images, connectionNeedView("paste", imageModel, { target: IMAGE })],
-    [uiText.text("workbench.connection-need-specimens.key-refused-another-can-be-used"), images, connectionNeedView("refused", { ...imageModel, connection: { label: "OpenAI" } }, { target: IMAGE, accounts: ACCOUNTS.slice(0, 1), danger: true, note: uiText.text("workbench.connection-need-specimens.not-connected-nothing-changed-here-can-try-again") })],
     [uiText.text("workbench.connection-need-specimens.sign-expired"), samplePlugin, connectionNeedView("expired", signedIn, { accounts: ACCOUNTS.slice(1) })],
     [uiText.text("workbench.connection-need-specimens.account-turned-off"), samplePlugin, connectionNeedView("disabled", signedIn, { accounts: ACCOUNTS.slice(1) })],
     [uiText.text("workbench.connection-need-specimens.signed-another-account"), samplePlugin, connectionNeedView("other", signedIn, { other: { label: "molis-bot" } })],

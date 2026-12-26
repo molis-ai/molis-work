@@ -95,6 +95,9 @@ function overviewOf(value: unknown, owner: TextOwner): Pick<SourceRow, "summary"
   return summary ? { summary, subjects } : null;
 }
 
+/** What a version keeps of one source to say later what came and went: the first the source itself would show, not everything it holds. */
+const SOURCE_SUBJECTS = 20;
+
 /**
  * How each source reads now, in parallel: one failing does not hold the others (WBR-12). A source that cannot be read keeps what the
  * version before knew, marked `stale` with that read's time; one never read is `unreadable`; one this caller may not read is
@@ -111,7 +114,7 @@ async function readBriefSources(directory: BriefDirectory, views: readonly Actio
     if (!view.availability.available) return failed(actionErrorKind(actionErrorFromAvailability(view.availability)) === "forbidden" ? "unauthorized" : "unreadable");
     try {
       const words = providerTextOwner(view.provider);
-      const overview = words && overviewOf(await readPresentationOverview(page => directory.invoke<PresentationOverviewPage>(exactRef(view), { ...page }), signal), words);
+      const overview = words && overviewOf(await readPresentationOverview(page => directory.invoke<PresentationOverviewPage>(exactRef(view), { ...page }), signal, SOURCE_SUBJECTS), words);
       if (!overview) return failed("unreadable");
       return { plugin_id: pluginId, name, read: overview.subjects.length || overview.summary ? "ok" : "none", read_at: at, ...overview, turn: "idle" };
     } catch (error) {

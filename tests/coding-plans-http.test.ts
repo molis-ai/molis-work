@@ -1,6 +1,6 @@
 import { turnHtml } from "../plugins/native/coding/dist/browser/rich-text.js";
 import { requestData } from "./coding-request-data.js";
-import { fakeWriterActions, pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
+import { pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
@@ -13,7 +13,6 @@ import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlu
 import { ProcessItemsModule, createProcessItemReplication } from "@molis-ai/molis-work-module-artifacts";
 import { agentHostCapabilities as agent, type AgentStartRequest, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
-import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { CODING_PLAN_TYPE, codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { pageText } from "./fixtures/page-text.js";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
@@ -97,25 +96,21 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     ...(submitted_result ? { submitted_result } : {}),
     original_input: { written_by: "person", text: id === "proposal" ? "追加检查中文标点。" : "检查并修复边界" },
     turns: [{ turn_id: "u", kind: "user", text: id === "proposal" ? "追加检查中文标点。" : "检查并修复边界", at: null, sequence: 1 }, { turn_id: "a", kind: "assistant", text, at: null, sequence: 2 }], activity: [], awaiting_input: [],
-    frozen: { role_id: role, execution: role === "planner" ? "read-only" : "operate", model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: role === "planner" ? ["read-file", "submit-result"] : role === "writers" ? ["read-file", "dispatch-subagent"] : ["read-file"], text_materials: [], budget: null, directory: { canonical_path: home, realpath_verified: true } },
+    frozen: { role_id: role, execution: role === "planner" ? "read-only" : "operate", model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: role === "planner" ? ["read-file", "submit-result"] : role === "builder" ? ["read-file", "dispatch-subagent"] : ["read-file"], text_materials: [], budget: null, directory: { canonical_path: home, realpath_verified: true } },
     usage: { tokens: { input: 0, output: 0 } },
   } as unknown as AgentRunView);
   const runs = [makeRun("initial"), makeRun("proposal", "planner", "已核对文件。", { ...content, blockers: [] }), makeRun("malformed", "planner", JSON.stringify(content), { ...content, steps: [], blockers: [] }), makeRun("ordinary", "reader")];
   runs.push(makeRun("ambiguous-prose", "planner", "说明\n" + JSON.stringify(content) + "\n" + JSON.stringify(content)), makeRun("trailing", "planner", "说明\n" + JSON.stringify(content) + "\n不是唯一正文"));
   const starts: AgentStartRequest[] = [];
   const readRuns: string[] = [];
-  // The one writer directory the Host lists; the other writer actions are not asked here.
-  const writerActions = fakeWriterActions(pluginActions(store, DEMO_PROJECT_ID), definition => {
-    if (definition.capability_id === gitActions.writersList.capability_id) return [{ worktree_id: "writer-a", canonical_path: home + "-other", branch: "writer/a", base_commit: "abc123" }];
-    throw new Error(`Unexpected action ${definition.capability_id}`);
-  });
-  const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: activeHome, projectId: DEMO_PROJECT_ID, actions: writerActions, actorId: "web-user",
+  const planActions = pluginActions(store, DEMO_PROJECT_ID);
+  const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: activeHome, projectId: DEMO_PROJECT_ID, actions: planActions, actorId: "web-user",
     escapeHtml: (value: unknown) => String(value), translate: (value: string) => value,
     agentHost: { async invoke<Input, Output>(definition: { capability_id: string }, args: Input): Promise<Output> {
       const input = args as any[];
       // The project's output and one input elsewhere; the fixture completes them into `projects.directories.get@1`'s answer.
       if (definition.capability_id === projectDirectoryActions.get.capability_id) return [{ workspace_id: "work", canonical_path: home }, { workspace_id: "foreign", canonical_path: home + "-other" }] as Output;
-      if (definition.capability_id === agent.availableRoles.capability_id) return ["planner", "builder", "reader", "writers"].map(role_id => ({ role_id, available: true })) as Output;
+      if (definition.capability_id === agent.availableRoles.capability_id) return ["planner", "builder", "reader"].map(role_id => ({ role_id, available: true })) as Output;
       if (definition.capability_id === agent.listActions.capability_id) return [] as Output;
       if (definition.capability_id === agent.readSession.capability_id) return { runs: input[0].session_id === "sdk-app" ? runs.map(run => run.ref) : [] } as Output;
       if (definition.capability_id === agent.readRun.capability_id) {
@@ -198,7 +193,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     for (const [revision, schema_version] of [[900, 2], [901, 1]] as const) {
       const line = { artifact_id: `coding-plan:app:${revision}`, version: 1 };
       const { artifact } = processItems.commands.registerVersion({ project_id: DEMO_PROJECT_ID, ...line, schema_version,
-        artifact_type_id: "coding.plan.v1", actor_id: "web-user", producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
+        artifact_type_id: "coding.plan.v1", actor_id: "web-user", producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
         content: { kind: "inline", payload: { source: localFixed.source, content: localFixed.content, revision } } });
       const refused=await request(`/plan?version_uuid=${artifact.version_uuid}`);
       assert.equal(refused.status,400,JSON.stringify(refused.body));
@@ -267,15 +262,13 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     await request("/plan", "POST", { content: { ...adjusted, blockers: "" } });
     const newer = await request("/plan/confirm", "POST", { expected_revision: 3 });
     assert.equal(newer.status, 200);
-    const parallel = { plan_revision:3, plan_version_uuid:newer.body.plan.confirmed.version_uuid, intent:"parallel", writer_assignments:[{worktree_id:"writer-a",task:"只核对既定运费边界并补测试"}] };
-    assert.equal((await start({...parallel,writer_assignments:[]})).status,400);assert.equal(starts.length,1);
-    response = await start(parallel);assert.equal(response.status, 200, JSON.stringify(response.body));assert.equal(starts.length, 2);
-    assert.equal(starts[1].role_id,"writers");assert.equal(starts[1].subagent_workspaces?.[0]?.directory.canonical_path,home+"-other");
-    assert.deepEqual(starts[1].material_notice_offsets, ["检查并修复边界\n\n".length, starts[0].task.length + 2]);
-    assert.deepEqual(requestData(starts[1].task.slice(0, starts[1].material_notice_offsets![1]! - 2), "planning_notes"), ["追加检查中文标点。"]);
-    assert.ok(starts[1].task.startsWith("检查并修复边界"));assert.ok(starts[1].task.includes(parallel.writer_assignments[0].task));
-    assert.equal((await redo("execute-2")).status, 400, "a writer assignment cannot be redone as an ordinary turn");
-    assert.equal((await start(parallel)).body.existing,true);assert.equal(starts.length,2,"confirmed parallel Plan retry must not redispatch children");
+    const again = { plan_revision:3, plan_version_uuid:newer.body.plan.confirmed.version_uuid };
+    response = await start(again);assert.equal(response.status, 200, JSON.stringify(response.body));assert.equal(starts.length, 2);
+    assert.equal(starts[1].role_id,"builder");
+    assert.deepEqual(starts[1].material_notice_offsets, ["检查并修复边界\n\n".length]);
+    assert.deepEqual(requestData(starts[1].task, "planning_notes"), ["追加检查中文标点。"]);
+    assert.ok(starts[1].task.startsWith("检查并修复边界"));
+    assert.equal((await start(again)).body.existing,true);assert.equal(starts.length,2,"a confirmed Plan retried does not start again");
     assert.deepEqual((await request(`/plan?version_uuid=${fixed.confirmed.version_uuid}`)).body.plan, fixed, "fixed execution plan remains readable after edits");
     assert.equal((await request(`/plan?version_uuid=${fixed.confirmed.version_uuid}`, "GET", undefined, "other")).status, 400);
     assert.equal((await request(`/plan?version_uuid=${fixed.confirmed.version_uuid}&revision=2`)).status, 400, "unconfirmed revisions are not fixed plans");

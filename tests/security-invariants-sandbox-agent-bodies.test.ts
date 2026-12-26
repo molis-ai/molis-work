@@ -64,11 +64,11 @@ test("SKP-08 SKC-03 a code package method declares its tools as any plugin's met
 // RAC-2637 S-105, SKP-08, SKC-03: a packaged method is a complete Skill declaration; any other key, a tool outside the business tools, a missing body
 // path or a missing `description` / `applies_to` is refused before anything is written.
 for (const [label, change, refusal] of [
-  ["an unknown key", { unknown: "forbidden" }, /不能写 "unknown"/],
-  ["a tool outside the business tools", { tools: ["run-command"] }, /只能使用业务工具/],
-  ["no body path", { body: undefined }, /要写 body/],
-  ["no description", { description: undefined }, /要写 description/],
-  ["no applies_to", { applies_to: undefined }, /要写 applies_to/],
+  ["an unknown key", { unknown: "forbidden" }, /cannot declare "unknown"/],
+  ["a tool outside the business tools", { tools: ["run-command"] }, /can only use business tools/],
+  ["no body path", { body: undefined }, /needs body/],
+  ["no description", { description: undefined }, /needs description/],
+  ["no applies_to", { applies_to: undefined }, /needs applies_to/],
   // The install service refuses it (the scene is not one the plugin or an enabled plugin declares) with its own words naming the method.
   ["an applies_to outside the list", { applies_to: "everyone" }, { code: "plugin.declaration_invalid", text_key: "workbench.plugin-install.error.scene-unavailable", text_args: { skill: "校对" } }],
 ] as const) {
@@ -92,7 +92,7 @@ test("SKP-08 SKC-03 the three-key method of the earlier package format is refuse
       Object.assign(manifest, { methods: [{ name: "校对", purpose: "逐项核对事实", body: "skills/old/method.md" }] });
       files["skills/old/method.md"] = "逐条核对可验证的事实。"; delete files[METHOD_BODY];
     });
-    const refused = declarationRefusal(/方法声明不合法/);
+    const refused = declarationRefusal(/Invalid skill declaration/);
     await assert.rejects(h.service.preview({ bundle: rawPackage(payload) }, previewWho), refused);
     h.unchanged();
     assert.throws(() => readCodePackage(payload), refused);
@@ -121,7 +121,7 @@ test("SKP-08 SKC-03 a packaged method whose body file is missing is refused nami
   const { payload } = textPackage(undefined, (_manifest, files) => { delete files[METHOD_BODY]; });
   const { message, problems } = refusalOf(() => readCodePackage(payload));
   assertDiagnosticPaths(message, [METHOD_BODY]);
-  assert.deepEqual(problems, [{ skill_id: METHOD, path: METHOD_BODY, reason: "包里找不到" }]);
+  assert.deepEqual(problems, [{ skill_id: METHOD, path: METHOD_BODY, reason: "Not found in the package" }]);
 });
 
 test("S-105 an unknown field of the conversation declaration is refused by name before any install effect", async () => {
@@ -227,11 +227,11 @@ test("RAC-2636 X-3 an empty prompt body is the author's choice: the package is r
 
 for (const [label, change, problem] of [
   ["a declared prompt with no body", (files: PackageFiles) => { delete files["prompts/reviewer.md"]; },
-    { path: "prompts/reviewer.md", reason: "Prompt reviewer：包里找不到" }],
+    { path: "prompts/reviewer.md", reason: "Prompt reviewer: not found in the package" }],
   ["a child role's prompt with no body", (files: PackageFiles) => { delete files["prompts/checker.md"]; },
-    { path: "prompts/checker.md", reason: "Prompt checker：包里找不到" }],
+    { path: "prompts/checker.md", reason: "Prompt checker: not found in the package" }],
   ["a body that is not UTF-8", (files: PackageFiles) => { files["prompts/reviewer.md"] = "�"; },
-    { path: "prompts/reviewer.md", reason: "Prompt reviewer：正文不是 UTF-8 文字" }],
+    { path: "prompts/reviewer.md", reason: "Prompt reviewer: the text is not UTF-8" }],
 ] as const) {
   test(`RAC-2636 S-105 a code package with ${label} is refused naming the prompt and the file, before any install effect`, async () => {
     const { payload } = rolePackage((_manifest, files) => change(files));

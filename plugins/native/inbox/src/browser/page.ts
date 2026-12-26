@@ -274,12 +274,12 @@ export function replaceInboxStage(root: HTMLElement, html: string): void {
   const list = root.querySelector<HTMLElement>("[data-inbox-rows]"), nextList = next.querySelector<HTMLElement>("[data-inbox-rows]");
   const workspace = root.querySelector<HTMLElement>("[data-inbox-stage-workspace]"), nextWorkspace = next.querySelector("[data-inbox-stage-workspace]");
   if (!list || !workspace || !nextList || !nextWorkspace) throw new Error(globalThis.t.text("inbox.client.could-not-refresh-inbox-list"));
-  // The next-step menu follows the stage; one open or busy keeps itself and takes only the rule's new line.
+  // The next-step rule in the head's menu follows the stage; while the menu is open or it is busy, it keeps itself and takes only the rule's new line.
   const more = root.querySelector<HTMLElement>(".inbox-more"), nextMore = next.querySelector<HTMLElement>(".inbox-more");
   if (more && nextMore) {
-    if (!more.hasAttribute("open") && !more.querySelector("[aria-busy]")) more.replaceWith(nextMore);
+    if (!more.closest(":popover-open") && !more.querySelector("[aria-busy]")) more.replaceWith(nextMore);
     else { const rule = nextMore.querySelector("[data-inbox-rule]"); if (rule) more.querySelector("[data-inbox-rule]")?.replaceWith(rule); }
-  } else if (nextMore) root.querySelector(".inbox-compose-trigger")?.after(nextMore);
+  } else if (nextMore) root.querySelector("[data-inbox-compose-open]")?.after(nextMore);
   else more?.remove();
   // Only a full read covers all sources. Keep an unchanged status in place across repeated reads.
   const partial = root.querySelector(".inbox-partial"), nextPartial = next.querySelector(".inbox-partial");

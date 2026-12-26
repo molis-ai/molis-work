@@ -19,7 +19,7 @@ import { goalsStageUiContribution } from "./ui.js";
 import { GoalsModule, GoalInputBindings } from "./module/index.js";
 import { requestHash } from "./module/command-support.js";
 import { bindLibraryPartition } from "./module/command-support.js";
-import { GovernanceCollaborationModule, GovernanceEventDecisions } from "./governance/index.js";
+import { createGovernanceEventDecisions, GovernanceCollaborationModule } from "./governance/index.js";
 import { createGoalsApplication } from "./goals-application.js";
 import { PluginSqlite } from "./plugin-sqlite.js";
 import { eventDecisionVersion, goalsDecisionOfferHandlers, treeDecisionVersion } from "./decision-offers.js";
@@ -51,7 +51,7 @@ function controlOf(caller: ActionExecutionContext): PluginExecutionControl {
 /** Goals receives the platform's own decision in this project. */
 function projectGovernance(sqlite: PluginSqlite, projectId: string, journal: ReturnType<typeof journalOver>,
   approvalHistory: NonNullable<PluginDatabase["approvalHistory"]>): GovernanceCollaborationModule {
-  const eventDecisions = new GovernanceEventDecisions(() => {
+  const eventDecisions = createGovernanceEventDecisions(() => {
     const decision = sqlite.currentDecision();
     if (!decision) throw new ActionError("actions.forbidden", "Missing recorded user decision", { text_key: "common.error.forbidden" });
     return decision;

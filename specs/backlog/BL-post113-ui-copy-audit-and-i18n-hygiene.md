@@ -8,7 +8,7 @@
 
 ## 现网基线与优化要点（2026-12-14 本分支更新）
 
-- **2026-12-14 本分支已完成（见 [bl-next-1214](../bl-next-1214/spec.md)）**：
+- **2026-12-14 本分支已完成（见 [bl-next-1214](../archive/bl-next-1214/spec.md)）**：
   - 原 2026-12-06 基线的 10 项及之后主线新增的 **149 项非中英混排标本 UI 文案告警已全部清零**（涉及 17 份语言文件，涵盖 `en.retired-term`、`en.round-drift`、`zh.arch-jargon`、`zh.retired-term`、`zh.beginner-jargon`、`zh.bureaucratic-tone`、`zh.bare-empty`、`zh.bent-quotes`）。
   - 英文 `round` → `turn` 用词已统一：`apps/workbench/resources/locales/en.json` 中 10 处会话／任务轮次文案与 `plugins/native/coding/locales/en.json` 中 15 处 `en.round-drift` 已改为 `turn`/`turns`；保留面试轮次标本（`workbench.navigation-specimens.second-interview-round-notes`）、同步轮次（`workbench.sync-error.{round-invalid,cycle-closed}`）与区分轮／步的预算项（`workbench.settings-assistant.{budget-round-turns,budget-auto-rounds}`）。
   - 未引用词条键清理已由 127-4c 完成并由 `scripts/gates/translations.mjs` 持续门禁。

@@ -216,6 +216,21 @@ function repeatPartitionDue(home: string, owner: DueEntryOwner, entryKey: string
   try { return due.repeat(owner, entryKey, timing); } finally { due.close(); }
 }
 
+/** Until when what a partition does by itself is held back, or null. */
+export function partitionHeldUntil(home: string, partitionId: string): string | null {
+  const services = runningPartitionPlatformServices(home);
+  if (services) return services.due.heldUntil(partitionId);
+  const due = openDueRegistry(home);
+  try { return due.heldUntil(partitionId); } finally { due.close(); }
+}
+/** Holds it back until then, or lets it go on (`null`): the person's word for the whole partition, whoever's work it is. */
+export function holdPartition(home: string, partitionId: string, until: string | null): string | null {
+  const services = runningPartitionPlatformServices(home);
+  if (services) return services.hold(partitionId, until);
+  const due = openDueRegistry(home);
+  try { due.hold(partitionId, until); return due.heldUntil(partitionId); } finally { due.close(); }
+}
+
 /**
  * A part of the platform that keeps times of its own, such as the Assistant's timed rounds (batch 125): its entries sit in the one registry
  * under its own name (`system.*`) and its handler is called in this process, where a plugin's would wake its instance.
@@ -239,7 +254,17 @@ export function attachPlatformDue(home: string, ownerId: string, owner: Platform
 /** One platform owner's own entries. A partition's deletion takes its entries with it, as a plugin's. */
 export function platformDueEntries(home: string, ownerId: string) {
   const owner = (partitionId: string): DueEntryOwner => ({ install_id: ownerId, plugin_id: ownerId, partition_id: partitionId });
+  const read = <T>(run: (registry: DueRegistry) => T): T => {
+    const services = runningPartitionPlatformServices(home);
+    if (services) return run(services.due);
+    const due = openDueRegistry(home);
+    try { return run(due); } finally { due.close(); }
+  };
   return {
+    /** Whether that time of an entry was missed, and not only moved on by a hold. */
+    missedAt: (partitionId: string, entryKey: string, dueAt: string): boolean => read(due => due.missedAt(owner(partitionId), entryKey, dueAt)),
+    /** When an entry comes next, as the registry has it. */
+    next: (partitionId: string, entryKey: string): string | null => read(due => due.readyAt(owner(partitionId), entryKey)),
     register: (partitionId: string, entry: PluginDueEntry): string => registerPartitionDue(home, owner(partitionId), entry).due_at,
     repeat: (partitionId: string, entryKey: string, timing: DueRepeat): string | null => repeatPartitionDue(home, owner(partitionId), entryKey, timing)?.due_at ?? null,
     cancel(partitionId: string, entryKey: string): void {
@@ -338,6 +363,12 @@ export class PartitionPlatformServices {
     this.timer.arm();
   }
 
+  hold(partitionId: string, until: string | null): string | null {
+    this.due.hold(partitionId, until);
+    this.timer.arm();
+    return this.due.heldUntil(partitionId);
+  }
+
   repeatDue(owner: DueEntryOwner, entryKey: string, timing: DueRepeat): DueEntryRecord | null {
     const record = this.due.repeat(owner, entryKey, timing);
     this.timer.arm();
@@ -345,7 +376,7 @@ export class PartitionPlatformServices {
   }
 
   /** Registers one of the plugin's own due entries; the owner is the Host's stamp from the trusted context. */
-  registerDue(owner: DueEntryOwner, entry: { readonly entry_key: string; readonly due_at: string }): DueEntryRecord {
+  registerDue(owner: DueEntryOwner, entry: PluginDueEntry): DueEntryRecord {
     const record = this.due.register(owner, entry);
     this.timer.arm();
     return record;
@@ -677,8 +708,8 @@ export function pluginPersonSettingsFor(home: string | undefined, manifest: Plug
       if (records.length) personSettingsChanged(home, owner.install_id);
       return records;
     }),
-    set: (key, value, options = {}) => useWrite((store, caller) => {
-      const record = store.set(caller, owner, declarations, key, value, options);
+    set: (key, value) => useWrite((store, caller) => {
+      const record = store.set(caller, owner, declarations, key, value);
       personSettingsChanged(home, owner.install_id);
       return record;
     }),
@@ -708,7 +739,7 @@ export function pluginDueFor(home: string | undefined, scope: PartitionPluginSco
     const registry = openDueRegistry(home);
     try { return run(registry); } finally { registry.close(); }
   };
-  const entry = (record: { readonly entry_key: string; readonly due_at: string }): PluginDueEntry => ({ entry_key: record.entry_key, due_at: record.due_at });
+  const entry = (record: Pick<DueEntryRecord, "entry_key" | "due_at" | "held_until">): PluginDueEntry => ({ entry_key: record.entry_key, due_at: record.due_at, ...(record.held_until ? { held_until: record.held_until } : {}) });
   const read = (page: (registry: DueRegistry, reader: string) => Page<DueEntryRecord>): Page<PluginDueEntry> => {
     assertActive();
     assertPluginReadCurrent(instance);

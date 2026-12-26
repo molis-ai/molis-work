@@ -347,7 +347,7 @@ export function searchSourceDeclarationProblems(key: string, action: Record<stri
   const openToUser = Array.isArray(action.audiences) && (action.audiences as unknown[]).includes("user");
   if (!schemas || operation !== "query" || action.kind !== "query" || !["home", "project"].includes(String(action.scope)) || !kindsValid || !openToUser
     || !fits(action.input_schema, schemas[0] as Record<string, unknown>, true) || !fits(action.output_schema, schemas[1] as Record<string, unknown>, false)) {
-    problems.push(`能力 ${key} 没有兑现搜索来源协议 v1：需要规范输入输出、查询类型、对本机用户开放与对应对象种类的打开位置（图标须取平台图标集）`);
+    problems.push(`Action ${key} does not satisfy search source protocol v1: it needs canonical input and output, query kind, openness to the local user and an open location for the matching object kind (the icon must come from the platform icon set)`);
   }
   return problems;
 }
@@ -359,7 +359,7 @@ export function directoryListDeclarationProblems(key: string, action: Record<str
   return isDirectoryListSource(action as { input_type?: string; output_type?: string }) && operation === "query" && action.kind === "query" && action.effect === "read" && openToUser
     && ["home", "project"].includes(String(action.scope))
     && fits(action.input_schema, DIRECTORY_LIST_INPUT_SCHEMA as unknown as Record<string, unknown>, true) && fits(action.output_schema, DIRECTORY_LIST_OUTPUT_SCHEMA as Record<string, unknown>, false)
-    ? [] : [`能力 ${key} 没有兑现目录协议 v1：需要平台给的输入输出，并且是对本机用户开放的只读查询`];
+    ? [] : [`Action ${key} does not satisfy directory protocol v1: it needs the input and output given by the platform, and must be a read-only query open to the local user`];
 }
 
 const COMPOSER_LAYERS: readonly unknown[] = ["ai", "plain"];
@@ -391,7 +391,7 @@ export function composerSourceDeclarationProblems(key: string, action: Record<st
     // Exact, not read for meaning (S-composer-source-call ①): a source schema one character away from the platform's (a draft field,
     // a longer query, more items) would let a source receive or return more than the composer hands over, so it is refused.
     || canonical(action.input_schema) !== canonical(COMPOSER_PICK_INPUT_SCHEMA) || canonical(action.output_schema) !== canonical(COMPOSER_PICK_OUTPUT_SCHEMA)) {
-    return [`能力 ${key} 没有兑现输入框来源协议 v1：需要平台给的输入输出、对本机用户开放的只读查询，动作自己的对象种类，以及名称和所在的层（ai、plain）`];
+    return [`Action ${key} does not satisfy composer source protocol v1: it needs the input and output given by the platform, a read-only query open to the local user, the action's own object kind, and a name and layer (ai, plain)`];
   }
   return [];
 }
@@ -414,7 +414,7 @@ export function fragmentOfferDeclarationProblems(key: string, action: Record<str
   if (operation !== "query" || metadata.kind !== "query" || (metadata.scope !== "project" && metadata.scope !== "home") || !metadata.subject_kinds?.length
     || metadata.input_type !== FRAGMENT_OFFERS_INPUT_TYPE || metadata.output_type !== FRAGMENT_OFFERS_OUTPUT_TYPE
     || !fits(metadata.input_schema, FRAGMENT_OFFERS_INPUT_SCHEMA as Record<string, unknown>, true) || !fits(metadata.output_schema, FRAGMENT_OFFERS_OUTPUT_SCHEMA as Record<string, unknown>, false)) {
-    problems.push(`能力 ${key} 没有兑现片段动作协议 v1 的输入输出合同`);
+    problems.push(`Action ${key} does not satisfy the input and output contract of fragment action protocol v1`);
   }
   const choices = metadata.fragment_offer_choices;
   const valid = (choice: FragmentOfferChoice) => typeof choice === "object" && choice !== null
@@ -430,7 +430,7 @@ export function fragmentOfferDeclarationProblems(key: string, action: Record<str
       && choice.belongs_to.every(item => typeof item === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(item))));
   // No choices: the query only prepares a creation entry's input (its `prepare`), checked against the Manifest in context-declarations.ts.
   if (!Array.isArray(choices) || choices.some(choice => !valid(choice)) || new Set(choices.map(choice => choice.offer_id)).size !== choices.length) {
-    problems.push(`能力 ${key} 的片段动作选项必须有唯一标识、名称、意图、说明及本提供方的目标动作版本`);
+    problems.push(`Action ${key}: fragment offer choices must have a unique id, a name, an intent, a description and a target action version of this provider`);
   }
   return problems;
 }
@@ -454,7 +454,7 @@ export function fileSourceDeclarationProblems(key: string, action: Record<string
   const openToUser = Array.isArray(action.audiences) && (action.audiences as unknown[]).includes("user");
   if (!schemas || declared?.role !== role || operation !== "query" || action.kind !== "query" || !["home", "project"].includes(String(action.scope))
     || !kindsValid || !openToUser || !fits(action.input_schema, schemas[0] as Record<string, unknown>, true) || !fits(action.output_schema, schemas[1] as Record<string, unknown>, false)) {
-    return [`能力 ${key} 没有兑现文件来源协议 v1：需要规范输入输出、查询类型、对本机用户开放、与角色一致的声明和对应文件种类的打开位置`];
+    return [`Action ${key} does not satisfy file source protocol v1: it needs canonical input and output, query kind, openness to the local user, a declaration matching the role and an open location for the matching file kind`];
   }
   return [];
 }
@@ -473,7 +473,7 @@ export function placementDeclarationProblems(key: string, action: Record<string,
   if (!schema || operation !== "command" || action.kind !== "operation" || !scoped || kinds.length === 0
     || audiences.length !== 1 || audiences[0] !== "user"
     || !fits(action.input_schema, schema as Record<string, unknown>, true) || !fits(action.output_schema, PLACEMENT_RESULT_SCHEMA as Record<string, unknown>, false)) {
-    return [`能力 ${key} 没有兑现放置协议 v1：需要规范输入输出、项目作用域、只对本机用户开放的操作，以及对象种类`];
+    return [`Action ${key} does not satisfy placement protocol v1: it needs canonical input and output, project scope, operations open only to the local user, and an object kind`];
   }
   return [];
 }
@@ -500,7 +500,7 @@ export function placementRelationProblems(key: string, action: Record<string, un
   const audiences = Array.isArray(action.audiences) ? action.audiences as unknown[] : [];
   if (!isRecord(declared) || !RELATION_NAME.test(String(declared.relation)) || !known || !targetOk
     || operation !== RELATION_OPERATION[role as PlacementRelationRole] || action.scope !== "project" || !audiences.includes("user")) {
-    return [`能力 ${key} 的放置关联声明无效：需要小写的关联名、角色（${PLACEMENT_RELATION_ROLES.join("、")}）、项目范围、对本机用户开放、与角色一致的查询/命令；只有 list 角色写 target（对方的对象种类和显示名词）`];
+    return [`Action ${key}: invalid placement relation declaration: it needs a lowercase relation name, a role (${PLACEMENT_RELATION_ROLES.join(", ")}), project scope, openness to the local user, and a query/command matching the role; only the list role takes target (the other side's object kind and display noun)`];
   }
   return [];
 }
@@ -514,10 +514,10 @@ export function placementRelationListProblems(definitions: readonly unknown[]): 
     const declared = action?.placement_relation;
     if (!isRecord(declared) || !RELATION_NAME.test(String(declared.relation)) || !(PLACEMENT_RELATION_ROLES as readonly unknown[]).includes(declared.role)) continue;
     const roles = parts.get(String(declared.relation)) ?? new Set<string>();
-    if (roles.has(String(declared.role))) problems.push(`放置关联 ${String(declared.relation)} 的 ${String(declared.role)} 角色被两个能力声明`);
+    if (roles.has(String(declared.role))) problems.push(`Role ${String(declared.role)} of placement relation ${String(declared.relation)} is declared by two actions`);
     roles.add(String(declared.role));
     parts.set(String(declared.relation), roles);
   }
-  for (const [relation, roles] of parts) if (!roles.has("list")) problems.push(`放置关联 ${relation} 缺少 list 角色：它写明对方是什么对象`);
+  for (const [relation, roles] of parts) if (!roles.has("list")) problems.push(`Placement relation ${relation} has no list role, which states what kind of object the other side is`);
   return problems;
 }

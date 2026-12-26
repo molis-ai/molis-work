@@ -143,7 +143,7 @@ export class MolisWorkUninstallService {
     const receipt: UninstallReceipt = {
       schema_version: 1, owner: UNINSTALL_OWNER, plan_id: plan.plan_id, home_directory: this.homeDirectory, purge_user_data: plan.purge_user_data,
       preserved_projects: catalogInspection.projects.filter((project) => project.project_id !== PERSONAL_SPACE_PROJECT_ID)
-        .map((project) => ({ project_id: project.project_id, display_name: project.display_name, data_class: project.data_class })),
+        .map((project) => ({ project_id: project.project_id, display_name: project.display_name })),
       completed_steps: [], removed_paths: [], state: "in_progress", error: null, updated_at: new Date().toISOString(),
     };
     await this.writeReceipt(receipt);

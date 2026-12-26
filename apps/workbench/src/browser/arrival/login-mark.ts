@@ -1,4 +1,4 @@
-export function showLoginMark(installationLogin: boolean, _failed: boolean) {
+export function showLoginMark(installationLogin: boolean) {
   const mark = document.querySelector<HTMLElement>(".ob-greeting-wordmark [data-wordmark]")!;
   mark.dataset.pace = "ritual";
   window.molisArrival!.settleWordmark(mark);

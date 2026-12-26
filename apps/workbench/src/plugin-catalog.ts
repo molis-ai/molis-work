@@ -231,17 +231,10 @@ export function pluginTabTitles(market: PluginDirectory = []): Record<string, st
   ]);
 }
 
-/** Every settings link is resolved against the Host directory of this request. */
-export class RuntimePluginDirectory {
-  readonly entries: PluginDirectory;
-
-  constructor(running?: PluginDirectory) { this.entries = pluginDirectoryFor(running); }
-
-  /**
-   * The plugin a page may point at for a platform service: the first, in the directory's order, whose Manifest declares it uses it (a
-   * service block such as `image_generation`, or a permission such as `sources:pull_connector`; `PluginDirectoryEntry.uses`).
-   */
-  using(service: string): PluginDirectory[number] | undefined {
-    return this.entries.find(entry => entry.uses?.includes(service));
-  }
+/**
+ * The plugin a page may point at for a platform service: the first, in the directory's order, whose Manifest declares it uses it (a
+ * service block such as `image_generation`, or a permission such as `sources:pull_connector`; `PluginDirectoryEntry.uses`).
+ */
+export function pluginUsingService(directory: PluginDirectory, service: string): PluginDirectory[number] | undefined {
+  return directory.find(entry => entry.uses?.includes(service));
 }

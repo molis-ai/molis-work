@@ -10,7 +10,7 @@
     "jira.task.create": "Jira · 新建任务",
     "jira.task.create.help": "指定项目 ID、任务类型 ID 和标题，新建 Jira 任务。",
     "jira.connection.auth-help": "Atlassian API token，格式 站点|邮箱|token。Cloud 站点不要带 https://。",
-    "jira.connection.inbound": "Feed 读取分给你的任务",
+    "jira.connection.inbound": "订阅读取分给你的任务",
     "jira.connection.summary": "Issue 与项目。",
     "jira.connection.token-label": "Jira 站点、邮箱与 API token",
     "jira.credential.site-domain": "站点域名",

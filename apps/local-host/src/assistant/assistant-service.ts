@@ -3,7 +3,7 @@ import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { readWorkbenchText, runBackgroundWork, hostLog } from "@molis-ai/molis-work-host-base";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
-import { isDispatchRefusal, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
+import { describeManagedBillingTask, withManagedBillingTask, isDispatchRefusal, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import { readWorkView, listWorkViews, readRoundChanges, type WorkSnapshotOptions, AssistantWorkReads } from "./assistant-work-reads.js";
 import { AssistantSdkSubtasks, AssistantWorkSubtasks, AssistantSubtaskReports, subtaskInputSessions } from "./assistant-work-subtasks.js";
 import { assertSubtaskWork, controlAssistantWork } from "./assistant-work-control.js";
@@ -88,7 +88,7 @@ async function stoppedByPerson(ports: Pick<AssistantServicePorts, "host">, exist
 }
 
 const noDue = (): never => { throw assistantErrors.unsupported("Follow-up scheduler missing", { key: "common.error.unavailable" }); };
-const NO_DUE: NonNullable<AssistantServicePorts["due"]> = { register: noDue, repeat: noDue, cancel: () => undefined, attach: () => () => undefined };
+const NO_DUE: NonNullable<AssistantServicePorts["due"]> = { register: noDue, repeat: noDue, next: () => null, missedAt: () => true, cancel: () => undefined, attach: () => () => undefined };
 
 export class AssistantService {
   /** The maps a round being started keeps until it is recorded, shared by the collaborators that prepare it. */
@@ -180,10 +180,10 @@ export class AssistantService {
    * A repeated press returns the first outcome and does nothing more. A round whose words the person did not write is marked (`writtenBy` for Host code, `input.written_by` from a page).
    */
   async send(input: AssistantSendInput, caller: AssistantSendCaller, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean): Promise<AssistantSendResult> {
-    return executeAssistantSend({
+    return withManagedBillingTask(() => executeAssistantSend({
       service: this, store: this.store, ports: this.ports, actorId: this.actorId, background: this.background,
       materials: this.materials, createWork: (...args) => this.createWork(...args),
-    }, input, caller, writtenBy, stillCurrent);
+    }, input, caller, writtenBy, stillCurrent));
   }
 
   readSubtask(workId: string) { return this.workSubtasks.conversation(workId); }
@@ -334,12 +334,17 @@ export class AssistantService {
     return readRoundChanges(actions, made);
   }
 
-  /** The person has checked the outcome: close the interrupted round so the work can go on. Never re-runs it. */
+  /**
+   * The person ends an interrupted round, with the sub-tasks that were cut off with it, so the work can go on. Never re-runs any of it. A write
+   * nobody can vouch for stays unknown, with its card.
+   */
   async closeInterrupted(workId: string, input: { run_id: string; version: number }): Promise<AssistantWorkView> {
     const work = this.store.get(this.actorId, workId);
     if (!work.session_id || !this.store.rounds(work.work_id).some(round => round.run_id === input.run_id)) throw assistantErrors.scope("Turn belongs to another work", { key: "common.error.forbidden" });
     const adapter = (await this.ports.host()).adapter(RUNTIME);
     if (!adapter.recovery) throw assistantErrors.unsupported("Recovery controls unavailable", { key: "common.error.invalid" });
+    // The page shows the round alone. Left open, one of its sub-tasks would keep the conversation from going on; one that only waits for an answer from here does not.
+    for (const run of (await adapter.recovery.inspect(sessionRef(work))).runs) if (run.subagent && !run.subagent.asks_parent && run.can_close && !run.live) await adapter.recovery.close(sessionRef(work), run.run_id, run.version);
     await adapter.recovery.close(sessionRef(work), String(input.run_id), Number(input.version));
     // Closing a recovered question has no live Run left to notify the original tab.
     this.store.workChanged(workId);
@@ -417,7 +422,7 @@ function wireAssistantCollaborators(
     unconfirmed: id => !delegations.slots.waiting(id) && !delegations.slots.reserved(id),
     host: () => ports.host(),
     ...(ports.onProgress ? { onProgress: ports.onProgress } : {}),
-    notify: (work, text, key) => void store.notices.raise("stuck", workPartition(work), { work_id: work.work_id, text }, key),
+    held: (work, text) => service.notices.held(work, text),
     handedBack: (...args) => delegations.handedBack(...args), nothingBack: (...args) => delegations.nothingBack(...args),
     start: (work, from, current) => hostStarted(() => service.dispatcher.dispatch(work, "event" in from ? from.event.results.join("\n") : from.wait.reason, [], null, undefined, "host", current, undefined, undefined,
       { byHost: true, ...(from.rounds.length ? { goes_on_from: from.rounds } : {}), ...("event" in from ? { event: from.event } : { resume_wait: from.wait.background_subtasks ? "subtask-update" : "explicit", continued_from: from.continued_from }) })),
@@ -428,7 +433,7 @@ function wireAssistantCollaborators(
     readSubject: (work, subject) => materials.readSubject(work, subject), authority: (work, round) => ports.authority(work, { source: "card" }, undefined, undefined, undefined, undefined, round), jobs, personRan: (work, view, input, output) => service.outcomes.recordResult(work, view, input, output, false),
     createWork: async (title, scope, context, caller) => w.createWork(title, context, caller, await service.partitionOf(caller.project_ref, scope), undefined) });
   const followUps = new AssistantFollowUps<StoredWork>({ actorId, records: store.followUps, now, ...(ports.timeZone ? { timeZone: ports.timeZone } : {}),
-    work: workId => store.get(actorId, workId), tellMissed: (work, text, key) => void store.notices.raise("stuck", workPartition(work), { work_id: work.work_id, text }, key),
+    work: workId => store.get(actorId, workId), tell: (work, text, key) => void store.notices.raise("stuck", workPartition(work), { work_id: work.work_id, text }, key),
     holdWork: async work => {
       const local = store.permissionTransitions.holdWorkInput(work.work_id);
       try {
@@ -487,11 +492,11 @@ function wireAssistantCollaborators(
   const workSubtasks = new AssistantWorkSubtasks(store, ports, actorId, { outcomes, dispatch: (...args) => dispatcher.dispatch(...args), executorOf: (...args) => dispatcher.executorOf(...args), parentOf: work => delegations.parentOf(work), read: workId => service.read(workId), summary: work => reads.summary(work),
     publicWork: (work, state) => reads.publicWork(work, state),
     applyControl: (work, control, caller) => controlAssistantWork(work, control, w.controlPorts(), caller) });
-  const materials = new AssistantRoundMaterials(store, ports, actorId, now, w.starting, { workObjects: (...a) => reads.workObjects(...a), related: (...a) => reads.related(...a), methods: (...a) => reads.methods(...a), readRole: (...a) => reads.readRole(...a), readSkills: (...a) => reads.readSkills(...a), memoryTools: (...a) => memory.memoryTools(...a), remembering: work => memory.remembering(work), jobs, delegations });
+  const materials = new AssistantRoundMaterials(store, ports, actorId, now, w.starting, { workObjects: (...a) => reads.workObjects(...a), related: (...a) => reads.related(...a), methods: (...a) => reads.methods(...a), readRole: (...a) => reads.readRole(...a), readSkills: (...a) => reads.readSkills(...a), memoryTools: (...a) => memory.memoryTools(...a), memoryUnread: work => memory.memoryUnread(work), remembering: work => memory.remembering(work), jobs, delegations });
   const memory = new AssistantMemoryBridge(store, ports, actorId, w.chosenMemory, w.memorySourceWithdrawals, { assistantPart: (...a) => reads.assistantPart(...a), continuations, delegations });
   const usage = new AssistantUsageStats(store, ports, actorId, now, delegations);
   continuations.signal.addEventListener("abort", () => delegations.close(), { once: true });
-  const notices = new AssistantNotices(store, ports, actorId, now, { assistantPart: (...a) => reads.assistantPart(...a), news: reads.news, phases: reads.phases, workObjects: (...a) => reads.workObjects(...a), continuations, followUps, jobs, delegations }, background.signal);
+  const notices = new AssistantNotices(store, ports, actorId, now, { assistantPart: (...a) => reads.assistantPart(...a), news: reads.news, phases: reads.phases, rewinding: reads.rewinding, stateSafely: (...a) => reads.stateSafely(...a), workObjects: (...a) => reads.workObjects(...a), continuations, followUps, jobs, delegations }, background.signal);
   const sdkSubtasks = new AssistantSdkSubtasks(store, actorId, ports, delegations, (...args) => notices.subtaskResult(...args), (run, workId) => continuations.watchSubagent(run, workId));
   const subtaskReports = new AssistantSubtaskReports({ store, actorId, signal: continuations.signal, host: () => ports.host(), authority: (...args) => ports.authority(...args),
     settled: (work, phase) => reads.publicWork(work, stateOf(phase, false)),
@@ -654,10 +659,16 @@ async function executeAssistantSend(deps: SendDeps, input: AssistantSendInput, c
     work = existing ? store.get(actorId, existing.work_id) : await deps.createWork(text, context, caller, partition, choice, serves, workItemId);
     // Before anything is started: its first message is already said in 无痕.
     if (!existing && input.remembering?.incognito) { service.memory.setRemembering(work.work_id, input.remembering); work = store.get(actorId, work.work_id); }
+    const billingType = work.executor.kind === "plugin" || work.work_item_id || input.subtask || caller.schedule_label || work.delegated_by || serves
+      ? "TASK" : materials.length ? "DOCUMENT" : "CHAT";
+    const privateSend = input.remembering?.incognito || service.memory.rememberingState(work)?.incognito;
+    const describe = (title?: string) => describeManagedBillingTask(billingType,
+      !privateSend && title?.trim() !== text.trim() ? title : undefined);
+    describe(!work.title_is_words && !work.title_kept ? work.title : undefined);
     // A new work can be archived and restored while the first executor is still replying.
     originalInput ??= store.permissionTransitions.holdWorkInput(work.work_id);
     if (!existing && ports.workTitle) titleWork(store, actorId, work, text, ports.workTitle, { locale: caller.reply_locale ?? ports.lastLocale?.(), signal: deps.background.signal },
-      error => hostLog.warn("assistant", "work_title_failed", error));
+      error => hostLog.warn("assistant", "work_title_failed", error), describe);
     store.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);
     if (work.archived || work.delegated_by?.taken_back_at) throw assistantErrors.state("Work archived or taken back", { key: "workbench.assistant.error.work-closed" });
     const workId = work.work_id, original = work;
@@ -822,7 +833,7 @@ export function hostWorkTitler(homeDirectory: string, generation: () => HostText
  * still has the title it started with, the person has not renamed it and it is not put away; a cancel (`signal`) or a failure writes nothing.
  */
 export function titleWork(store: Pick<AssistantStore, "get" | "update">, actorId: string, work: StoredWork, request: string, titler: AssistantWorkTitler,
-  control: { locale?: WebLocale; signal: AbortSignal }, failed: (error: unknown) => void): void {
+  control: { locale?: WebLocale; signal: AbortSignal }, failed: (error: unknown) => void, onTitle?: (title: string) => void): void {
   const untouched = () => {
     let now: StoredWork;
     try { now = store.get(actorId, work.work_id); } catch (error) { if (error instanceof ActionError && error.code === "assistant.not_found") return null; throw error; }
@@ -831,6 +842,8 @@ export function titleWork(store: Pick<AssistantStore, "get" | "update">, actorId
   void titler(request, { ...control, actorId, projectId: workPartition(work) }).then(drafted => {
     control.signal.throwIfAborted();
     const now = drafted ? untouched() : null;
-    if (drafted && now) store.update(actorId, work.work_id, now.revision, { title: drafted.title, title_kept: drafted.kept, title_is_words: undefined }, false);
+    if (!drafted || !now) return;
+    store.update(actorId, work.work_id, now.revision, { title: drafted.title, title_kept: drafted.kept, title_is_words: undefined }, false);
+    if (!drafted.kept) onTitle?.(drafted.title);
   }).catch(error => { if (!control.signal.aborted) failed(error); });
 }

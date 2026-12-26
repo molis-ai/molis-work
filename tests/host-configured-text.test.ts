@@ -13,7 +13,7 @@ import { createFileSecretStore, LocalSqliteStorage, resetSecretStoreCache, runWi
 import { keepModelSetting } from "./fixtures/model-settings.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { JUDGMENT_MODEL_SETTING, type JudgmentModelSetting } from "@molis-ai/molis-work-contracts/services/models";
+import { JUDGMENT_MODEL_SETTING, type ModelChoiceSetting } from "@molis-ai/molis-work-contracts/services/models";
 import { configuredRunModel, openConfiguredModels, selectConfiguredTextModel, resolvePrologueInference, type HostCompleteText, type HostTextReceipt, judgmentModelOptions, judgmentModelStatus } from "@molis-ai/molis-work-service-models";
 import { hostCompleteText } from "@molis-ai/molis-work-service-models/testing";
 import { withFunctionsServiceAsync } from "./fixtures/functions-service.js";
@@ -451,7 +451,7 @@ test("a saved model takes precedence over a MiniMax environment credential, incl
 }));
 
 const RULE = { instructions: "Choose", criteria: [{ key: "yes", description: "Yes" }, { key: "no", description: "No" }] };
-const pickJudge = (home: string, value: JudgmentModelSetting) => {
+const pickJudge = (home: string, value: ModelChoiceSetting) => {
   keepModelSetting(home, JUDGMENT_MODEL_SETTING, value);
 };
 

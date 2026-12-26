@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
-import { decide, edit, gitEditor } from "./fixtures/git-edit-drafts.js";
+import { askUnpressed, decide, edit, gitEditor } from "./fixtures/git-edit-drafts.js";
 import { sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { asPersonOf, signingAgent } from "./fixtures/signing-agent.js";
 
@@ -24,7 +24,7 @@ test("115-9 how a waiting commit is signed is changed beside its card, and the c
   await frame.waitFor("document.querySelector('[data-git-group=staged] [data-git-count]').textContent === '1'", 30_000);
   await edit(ctx, "commit-message", "work");
   await frame.waitFor("!document.querySelector('[data-git-commit]').disabled", 30_000);
-  await frame.click("[data-git-commit]");
+  await askUnpressed(ctx, "[data-git-commit]");
   await cardSays("Fixture <fixture@example.test>");
   await cardSays("不签名");
 
@@ -80,7 +80,7 @@ test("115-9 how a waiting commit is signed is changed beside its card, and the c
   await frame.waitFor("document.querySelector('[data-git-group=staged] [data-git-count]').textContent === '1'", 30_000);
   await edit(ctx, "commit-message", "more");
   await frame.waitFor("!document.querySelector('[data-git-commit]').disabled", 30_000);
-  await frame.click("[data-git-commit]");
+  await askUnpressed(ctx, "[data-git-commit]");
   await cardSays("Second Bot <second@example.test>");
   await browser.reloadPage();
   await ctx.show();

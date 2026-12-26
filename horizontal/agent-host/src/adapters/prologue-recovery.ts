@@ -123,6 +123,20 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
   const onlyWriteLeft = (session: string, unended: readonly unknown[]) => !unended.length
     && runtime.effects.openEffects().some(effect => effect.state === "reconcile-required" && effect.proposal.origin?.session === session);
 
+  type RecoveredRun = Awaited<ReturnType<typeof runtime.sessions.inspectRecovery>>["runs"][number];
+  /**
+   * An intentional park on one open factual question carries no unverified effect. Only the direct
+   * parent that dispatched it may resume its own turn. An orphan or an unknown write still blocks.
+   */
+  const asksParent = (child: ReturnType<typeof childrenToReconcile>[number], runs: readonly RecoveredRun[], parent: string): boolean => {
+    const turn = runs.length === 1 ? runs[0] : undefined;
+    return turn?.ref.id === child.run.id && turn.canAnswer && turn.parked !== undefined && !turn.blockers.length
+      && !turn.operations.some(item => item.outcome === "unknown")
+      && runtime.effects.pendings.openOf(child.session.id).some(item => item.ref.id === turn.parked!.pending.id
+        && item.origin?.run === child.run.id && (item.kind === "text" || item.kind === "questionnaire")
+        && item.purpose === "information" && item.questionParent?.session === parent);
+  };
+
   /**
    * What waits for the next round, without the platform's reminders (taken back here, where every page reads the queue); a session
    * that cannot be opened leaves it unknown (undefined), never empty.
@@ -148,8 +162,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
     if (report.runs.some(run => !index.attempts.some(attempt => attempt.run_id === run.ref.id))) blockers.push(tryUiText("workbench.agent-host.recovery.unlinked-turn") ?? "A turn is not linked to this session's start records and needs review.");
     if (open.unavailable.length) blockers.push(tryUiText("workbench.agent-host.recovery.storage-unreadable") ?? "Some execution records could not be read. Restore storage access and check again.");
     if (items.some(item => !report.runs.some(run => run.ref.id === item.run || run.ref.id === item.id))) blockers.push(tryUiText("workbench.agent-host.recovery.unlinked-open-work") ?? "A pending wait or operation is not linked to an interrupted turn, so it cannot safely continue yet.");
-    type RecoveredRun = Awaited<ReturnType<typeof runtime.sessions.inspectRecovery>>["runs"][number];
-    const view = (run: RecoveredRun, subagent?: { subagent_id: string }) => {
+    const view = (run: RecoveredRun, subagent?: { subagent_id: string; asks_parent?: true }) => {
       const reasons: string[] = [];
       if (run.live) reasons.push(tryUiText("workbench.agent-host.recovery.live-run") ?? "This session still has an active execution. Stop it from the execution controls.");
       if (run.operations.some(operation => operation.outcome === "unknown")) reasons.push(tryUiText("workbench.agent-host.recovery.unknown-operation") ?? "An operation has no verifiable result; it will not be replayed automatically or marked succeeded.");
@@ -168,7 +181,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
       if (!own) { blockers.push(tryUiText("workbench.agent-host.recovery.child-unreadable") ?? "A delegated task's interrupted record could not be read, so it cannot safely continue yet."); continue; }
       if (onlyWriteLeft(child.session.id, own.runs)) continue;
       if (!own.runs.length) blockers.push(tryUiText("workbench.agent-host.recovery.child-missing-turn") ?? "A delegated task's result needs review, but no interrupted turn was found to close.");
-      children.push(...own.runs.map(run => view(run, { subagent_id: child.ref.id })));
+      children.push(...own.runs.map(run => view(run, { subagent_id: child.ref.id, ...(asksParent(child, own.runs, sessionId) ? { asks_parent: true as const } : {}) })));
     }
     const queue = await queued(index);
     return { session_id: sessionId, blockers, ...(queue ? { inputs: queue } : {}),
@@ -185,16 +198,8 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
     if (mine.length && mine.every(item => parked.some(run => item.id === run.ref.id || item.id === run.parked!.pending.id))) reasons.push(tryUiText("workbench.agent-host.recovery.parked-question") ?? "The previous turn stopped at a question waiting for your answer: answer to continue, or close that turn");
     else if (mine.length) reasons.push(tryUiText("workbench.agent-host.recovery.open-items") ?? "This session still has interrupted execution, waits, or operations with unknown results that need review");
     for (const child of childrenToReconcile(id)) {
-      // An intentional park on one open factual question carries no unverified effect. Only the direct
-      // parent that dispatched it may resume its own turn. An orphan or an unknown write still blocks.
       const own = await runtime.sessions.inspectRecovery(child.session).catch(() => undefined);
-      if (own && onlyWriteLeft(child.session.id, own.runs)) continue;
-      const turn = own?.runs.length === 1 ? own.runs[0] : undefined;
-      if (turn?.ref.id === child.run.id && turn.canAnswer && turn.parked && !turn.blockers.length
-        && !turn.operations.some(item => item.outcome === "unknown")
-        && runtime.effects.pendings.openOf(child.session.id).some(item => item.ref.id === turn.parked!.pending.id
-          && item.origin?.run === child.run.id && (item.kind === "text" || item.kind === "questionnaire")
-          && item.purpose === "information" && item.questionParent?.session === id)) continue;
+      if (own && (onlyWriteLeft(child.session.id, own.runs) || asksParent(child, own.runs, id))) continue;
       reasons.push(tryUiText("workbench.agent-host.recovery.children-pending") ?? "A delegated task was interrupted with results awaiting review: review and close its interrupted turn before starting a new turn");
       break;
     }
@@ -263,7 +268,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
       ...(reasons.length ? { recovery: { required: true as const, reason: [...new Set(reasons)].join(tryUiText("workbench.agent-host.recovery.joiner") ?? "; ") } } : {}) };
   };
 
-  /** The recovery port: inspect, and close an interrupted round once nothing about it is left unknown. */
+  /** The recovery port: inspect, and close an interrupted round. A write of it that nobody can vouch for stays unknown, with its card. */
   const port: NonNullable<PrologueRuntimePort["recovery"]> = {
     inspect: session => inspect(session.session_id),
     checkSteps: async run => {

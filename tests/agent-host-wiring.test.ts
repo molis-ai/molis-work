@@ -64,7 +64,7 @@ test("Run review reads refresh original receipts and isolate project, session, r
 
 // specs/post-anticorruption-roadmap/reference/batches/99.md#acceptance DEL-07, as batch 109-2 changed it (git-plugin-contract-design §2(c), S-50): a round's
 // reviews are that round's own. A reviewed integration that names the round as its source is the Git plugin's operation (`services.reviews`, run
-// null): Coding reads it through Git's `git.writers.integration.results@1`, and the round's reviews never carry it, whoever's installation it is.
+// null), and the round's reviews never carry it, whoever's installation it is.
 test("DEL-07 S-50: run reviews carry only the round's own reviews, never a plugin operation that names the round as its source", async () => {
   const host = new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }) }), adapter = readOnlyAdapter("reviews"), session = { runtime_id: "reviews", session_id: "session-1" }, run = { session_id: "session-1", run_id: "r" };
   const original = adapter.readSession.bind(adapter);
@@ -74,11 +74,11 @@ test("DEL-07 S-50: run reviews carry only the round's own reviews, never a plugi
     { agentHost: () => host, projectId: (context: { project_id: string }) => context.project_id, authority: () => ({ manifest: AGENT, authorizedDirectories: [] }) });
   const read = (invocation = ownerInvocation()) => handlers.get(agentHostCapabilities.readRunReviews.capability_id)!({ project_id: "project-a" }, [session, run], invocation);
   const owner = { kind: "agent-review" as const, project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install-1" };
-  /** A plugin's reviewed integration of a child of `source`, as the platform records one Git asked for (`services.reviews`). */
+  /** A plugin's reviewed integration of `source`, as the platform records one Git asked for (`services.reviews`). */
   const integration = (id: string, source: { session_id: string; run_id: string }, plugin_id = "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id = "git-install") => ({
     reference: { owner: { ...owner, plugin_id, install_id }, id, version: "proposal-1" }, review_id: id, project_id: "project-a", plugin_id, run: null,
     operation: { operation_id: `op-${id}`, workspace_id: "work", kind: "git-integration", writes_workspace: true, directory: "/work",
-      plugin_text: { owner: plugin_id, key: "git.name" }, source_run: { ...source, subagent_id: "child" } },
+      plugin_text: { owner: plugin_id, key: "git.name" }, source_run: source },
     kind: "file-changes" as const,
     document: { kind: "file-changes" as const, title_text: { owner: plugin_id, key: "git.review.integrate.title" }, action_text: { owner: plugin_id, key: "git.review.integrate.action" },
       files: [{ path: "gone.ts", before_text: "was\n", after_text: null, before_mode: "100644" as const, after_mode: null }] },

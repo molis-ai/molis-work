@@ -1,6 +1,7 @@
-import { readBranchId, readChangeId, readFolderId, readPullId } from "../changes.js";
+import { readBranchId, readChangeId, readFolderId, readHandoverId, readPullId } from "../changes.js";
 import { installConflicts, installDiff, openConflict, openDiff, stageFiles } from "./diff.js";
 import { installFormDrafts } from "./form-drafts.js";
+import { openHandover } from "./handover.js";
 import { installHistory } from "./history.js";
 import { home, installList, installPager, openDirectoryItem, paintPager, refresh, showFolder } from "./list.js";
 import { clearResultSelection, createPage, gitRequests, inItem, openKey, reading, renewSelection, type GitPage } from "./page.js";
@@ -25,6 +26,7 @@ function gitClient(page: GitPage): void {
     openPullRequest: source => openPullRequest(page, source),
     paintPullRequest: () => { paintPullRequest(page); paintWaiting(page); },
     openReview: (source, back) => openReview(page, source, back),
+    refreshPrepared: () => refreshPrepared(page),
     stageFiles: (action, paths, item) => stageFiles(page, action, paths, item),
     prepare: (operation, title, source, revision) => prepare(page, operation, title, source, revision),
     clearOutcome: () => clearOutcome(page),
@@ -46,6 +48,8 @@ function gitClient(page: GitPage): void {
   installSigning(page);
   lifetime.listen(host.root, "molis-work:select-item", event => {
     const { itemId, intent } = (event as CustomEvent<{ itemId?: string | null; intent?: string }>).detail ?? {}, { id, folder } = itemId ? readFolderId(itemId) : {};
+    const handing = id ? readHandoverId(id) : undefined;
+    if (handing !== undefined) { event.preventDefault(); openHandover(page, handing, intent === "restore"); return; }
     const pull = id ? readPullId(id) : undefined, branch = id ? readBranchId(id) : undefined, there = branch !== undefined && page.folder === branch.workspace_id;
     showFolder(page, branch?.workspace_id ?? folder);
     // Where a push that did not go through leads: the list of that branch's folder, with the way to push at its foot.

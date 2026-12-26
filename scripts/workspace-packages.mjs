@@ -315,7 +315,7 @@ export const WORKSPACE_PACKAGES = [
   }),
   entry("packages/test-kit", "@molis-ai/molis-work-contracts/platform/testing", {
     maturity: "slice",
-    extraWorkspaceDependencies: ["@molis-ai/molis-work-storage"],
+    extraWorkspaceDependencies: ["@molis-ai/molis-work-kernel", "@molis-ai/molis-work-storage"],
     capabilities: [
       "workspace-boundary-policy",
       "headless-chrome-driver",

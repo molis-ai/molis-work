@@ -104,7 +104,7 @@ test("RAC-515: admitting opens the item's entry, reopens a closed one, records w
   });
 });
 
-test("RAC-515: a person's own admit is recorded as web_user, as Feed's 「加入 Inbox」 records it", async () => {
+test("RAC-515: a person's own admit is recorded as web_user, as Feed's 「加入收件箱」 records it", async () => {
   await withFeed(async feed => {
     const item = ingest(feed, "c1");
     const admitted = await handlers(feed).admit(item.item_id, caller("user"));

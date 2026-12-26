@@ -5,9 +5,8 @@ import type { ImMessage, ImMessagePage } from "@molis-ai/molis-work-contracts/se
 import type { Drafts, NoteDraft, NoteSource } from "./drafts.js";
 import { canCite, sourceLine, sourceOf, type NoteActions, type Recorder } from "./notes.js";
 import { conversationKey, el, imApi, showError, type DiscussionState } from "./room.js";
-import { atRest, focusBox, uncover } from "./steps.js";
+import { atRest, drawerFor, focusBox, pane, uncover } from "./steps.js";
 
-const PLACES = ["[data-discussion-dock]", "[data-discussion-bottom]"] as const;
 /** Below this height the messages would keep hardly a line, so what is ticked is one line until it is asked for. */
 const ROOMY_PX = 560;
 
@@ -36,7 +35,7 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
   /** What a source said, read with today's access; null when it can no longer be read. */
   const known = new Map<string, ImMessage | null>(),
     asking = new Set<string>();
-  const place = () => document.querySelector<HTMLElement>(PLACES[state.dockedRight ? 0 : 1]);
+  const place = pane;
   /** In a low window the form scrolls with what is said around it: no further than brings all of it into view, or `part` where not all fits. */
   const show = (part: Element | null | undefined) => {
     const container = place(),
@@ -86,17 +85,17 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
     const active = document.activeElement;
     return atRest(active) || Boolean(place()?.querySelector("[data-discussion-note]")?.contains(active));
   };
+  const unmark = (container: HTMLElement | null) => {
+    container?.removeAttribute("data-recording");
+    container?.querySelector("[data-discussion-note]")?.replaceChildren();
+    for (const tick of container?.querySelectorAll("[data-discussion-tick]") ?? []) tick.remove();
+  };
   /** Takes it off the page. Its draft was kept as it was written. */
   const clear = () => {
     open = null;
     state.note = "";
     known.clear();
-    for (const selector of PLACES) {
-      const container = document.querySelector<HTMLElement>(selector);
-      container?.removeAttribute("data-recording");
-      container?.querySelector("[data-discussion-note]")?.replaceChildren();
-      for (const tick of container?.querySelectorAll("[data-discussion-tick]") ?? []) tick.remove();
-    }
+    unmark(place());
     actions.paintNotices();
   };
   const leave = () => {
@@ -107,7 +106,7 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
     // The next step back, while there is one, is taken from where the focus is now: in the box, Escape would close the discussion.
     const back = state.trail.length ? place()?.querySelector<HTMLElement>("[data-discussion-back]") : null;
     if (back?.checkVisibility()) back.focus({ preventScroll: true });
-    else focusBox(state);
+    else focusBox();
   };
 
   const change = (mine: Open, what: Partial<NoteDraft>) => {
@@ -197,7 +196,7 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
           if (!staying || !made) return false;
           actions.setError("");
           void actions.selectTarget(made.threadId, made.messageId);
-          focusBox(state);
+          focusBox();
           return true;
         },
       },
@@ -225,7 +224,7 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
       changed = wordsIn(note) !== mine.first;
     drafts.writeNote(kept, name, null);
     clear();
-    focusBox(state);
+    focusBox();
     if (!changed) return;
     window.molisToast?.(t.text("workbench.discussion.conclusion-discarded"), {
       undo: () => {
@@ -281,7 +280,7 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
     box.type = "checkbox";
     box.checked = note.open;
     box.addEventListener("change", () => change(mine, { open: box.checked }));
-    // A conclusion cannot be deleted: Enter on a tick box does not save one.
+    // Enter on a tick box does not save it.
     box.addEventListener("keydown", (event) => {
       if (event.key === "Enter") event.preventDefault();
     });
@@ -371,22 +370,17 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
     if (shown) mine.depth = Math.min(mine.depth, state.trail.length);
     // Gone to look at a source, it waits for the way back; gone elsewhere, it is put away.
     if (!shown && state.trail.length <= mine.depth) return clear();
-    for (const [index, selector] of PLACES.entries()) {
-      const container = document.querySelector<HTMLElement>(selector),
-        host = container?.querySelector<HTMLElement>("[data-discussion-note]"),
-        on = shown && (index === 0) === state.dockedRight;
-      if (!container || !host) continue;
-      container.toggleAttribute("data-recording", on);
-      if (!on) {
-        host.replaceChildren();
-        for (const tick of container.querySelectorAll("[data-discussion-tick]")) tick.remove();
-      } else if (host.firstElementChild) mine.paint();
-      else {
-        draw(mine, host, container.clientHeight >= ROOMY_PX);
-        room.observe(container);
-      }
+    const container = place(),
+      host = container?.querySelector<HTMLElement>("[data-discussion-note]");
+    if (!container || !host) return;
+    if (!shown) return unmark(container);
+    container.toggleAttribute("data-recording", true);
+    if (host.firstElementChild) mine.paint();
+    else {
+      draw(mine, host, container.clientHeight >= ROOMY_PX);
+      room.observe(container);
     }
-    if (shown) ticks(mine);
+    ticks(mine);
   };
   /** The messages have less room now: the one it began from stays in view. While it does so by itself, they go on following the newest. */
   const holdInView = (message: ImMessage) => {
@@ -438,15 +432,14 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
     if (note) start(name, note, "");
   };
 
-  for (const selector of PLACES)
-    document.querySelector<HTMLElement>(selector)?.addEventListener(
+  place()?.addEventListener(
       "keydown",
       (event) => {
         if (event.key !== "Escape" || composing(event) || !here(open)) return;
         const target = event.target as Element;
         // What is open over the messages, and the lists beside them, close first.
         if (target.closest("dialog[open], [popover]:popover-open, .mw-presentation__more[open]")) return;
-        if (place()?.querySelector("[data-discussion-dock-drawer]:not([hidden])")) return;
+        if (drawerFor()) return;
         // Among the messages it goes back first where they followed something. In what is being written, it is that which closes.
         if (state.trail.length > open!.depth && !target.closest("[data-discussion-note], [data-discussion-tick]")) return;
         event.preventDefault();
@@ -472,13 +465,13 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
       const sources = before.sources.some(({ id }) => id === source.id) ? before.sources : [...before.sources, source];
       start("new", { ...before, sources, sent: sources === before.sources ? before.sent : "" }, "", message);
     },
-    revise: (message) => {
+    revise: (message, settle = false) => {
       const { conclusion } = message;
       if (!conclusion) return;
       const before = drafts.readNotes(drafts.notesKey())[message.id];
       const note: NoteDraft = before ?? {
         text: message.body,
-        open: conclusion.open,
+        open: conclusion.open && !settle,
         sources: conclusion.sources.map(sourceOf),
         revises: { id: message.id, version: conclusion.version },
         sent: "",

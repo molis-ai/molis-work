@@ -4,6 +4,7 @@ import { inputSchemaFor } from "../platform/action-types-meta.js";
 import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES } from "../platform/refresh.js";
 import { ALL_MODEL_API_FORMATS } from "./models.js";
 import { EFFECT_CLASSES } from "../platform/permissions.js";
+import { OWNED_TEXT_REF_SCHEMA } from "../platform/ui-surface-types.js";
 import { EVALUATION_JUDGE_OPTIONS_SCHEMA, EVALUATION_MODEL_CHOICE_SCHEMA, evaluationRoundActions } from "./evaluation-tasks.js";
 import { OBSERVATION_OUTCOMES, OBSERVATION_QUERY_FIELDS, OBSERVATION_SOURCE_CLASSES } from "./observation-parts.js";
 import { OBSERVATION_FAILURE_CLASSES } from "./observation.js";
@@ -307,7 +308,7 @@ export const evaluationActions = {
         verdict_source: { enum: ["automated", "human_review"] },
         unknown_reasons: { type: "array", items: { enum: EVALUATION_UNKNOWN_REASONS } },
         failed_stages: { type: "array", items: { enum: EVALUATION_STAGES } },
-        coverage_limitations: { type: "array", items: { type: "string" } },
+        coverage_limitations: { type: "array", items: OWNED_TEXT_REF_SCHEMA },
         observed_conditions: { type: "object" },
         funnel: { type: "object" },
         usage: { type: "object" },

@@ -483,6 +483,12 @@ function planGitWrite(sub: string | undefined, rest: readonly string[], args: re
       if (!p.values.has("-F")) throw vcsErrors.value_invalid("commit requires -F - to read the message from stdin", { key: "common.error.invalid" });
       return gitPlan("commit", "write", args, { stdin: "text", scratchIndex: "optional" });
     }
+    case "reset": {
+      requireGitWrite(mode, "reset");
+      // Takes the last commit back and nothing else: `--soft` leaves the files and the staging area as they are, and `HEAD^` is the one before.
+      if (rest.length !== 2 || rest[0] !== "--soft" || rest[1] !== "HEAD^") throw vcsErrors.value_invalid("reset takes only --soft HEAD^", { key: "common.error.invalid" });
+      return gitPlan("reset --soft", "write", args);
+    }
     case "switch": {
       requireGitWrite(mode, "switch");
       const p = parse(rest, 1, { "--create": eq(validBranchName) }, { refs: true });

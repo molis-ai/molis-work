@@ -9,7 +9,7 @@ import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { bindOwnerPluginAction, directoryList } from "@molis-ai/molis-work-plugin-sdk";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { gitActions, type CommitHandover, type GitIndexInput, type GitOperation, type GitOperationInput, type GitOperationRecord, type GitOperationsInput, type GitResultsInput, type GitReviewedResult, type GitSelected, type WorkspaceGitQuery, type WorkspaceGitResult, type WorkspaceGitSummary } from "./action-definitions.js";
-import { handoverId } from "./changes.js";
+import { LOCAL_PRESS, handoverId } from "./changes.js";
 import { gitErrors, gitFailureText, gitRefusal, gitSays, indexResultKey, ownFailure, vcsUnavailable } from "./errors.js";
 import { GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE } from "./events.js";
 import { GIT_PLUGIN_ID } from "./manifest.js";
@@ -62,7 +62,7 @@ async function inspectRepository(platform: GitPlatform, query: WorkspaceGitQuery
   }
 }
 
-/** Staging: a review a person approves, of kind `git-index`; the write happens only in its execution, through the platform. */
+/** Staging: a review of kind `git-index` the person approves, by their own press on this page or on its card; the write happens only in its execution, through the platform. */
 async function prepareIndexReview(platform: GitPlatform, input: GitIndexInput, beforeWrite: () => Promise<void>) {
   const { row, client } = await platform.writableFolder(input.workspace_id);
   const prepared = await prepareGitIndex(platform.readContext(client), input);
@@ -70,7 +70,7 @@ async function prepareIndexReview(platform: GitPlatform, input: GitIndexInput, b
   const document = indexDocument(input.action, row.display_name ?? "当前仓库", prepared);
   const ticket = await platform.reviews().prepare({
     kind: "git-index", operation_id: input.operation_id, workspace_id: input.workspace_id, document,
-    proposal_fingerprint: proposalFingerprint([input, prepared.index, prepared.files]),
+    proposal_fingerprint: proposalFingerprint([input, prepared.index, prepared.files]), local_press: true,
   }, {
     async check({ vcs }) {
       const { client } = await platform.writableFolder(input.workspace_id, vcs);
@@ -82,10 +82,11 @@ async function prepareIndexReview(platform: GitPlatform, input: GitIndexInput, b
       await prepared.execute(vcs);
     },
   });
-  return { ...ticket, paths: prepared.paths };
+  const left_out = document.fields!.flatMap(field => field.value_text ? [field.value_text] : []);
+  return { ...ticket, paths: prepared.paths, ...(left_out.length ? { left_out } : {}) };
 }
 
-/** Commit, branch, push, merge, pull, resolve and abort: prepared against the reviewed repository state, run only after approval. */
+/** Commit, branch, push, merge, pull, resolve and abort: prepared against the reviewed repository state, run only after approval, which the person's press is for `LOCAL_PRESS`. */
 async function prepareOperationReview(platform: GitPlatform, pushes: GitPushNotices, input: GitOperationInput, beforeWrite: () => Promise<void>) {
   const { client } = await platform.writableFolder(input.workspace_id);
   const authorship = await gitSigning(platform).authorship(client, input.workspace_id, input.operation.action);
@@ -107,6 +108,7 @@ async function prepareOperationReview(platform: GitPlatform, pushes: GitPushNoti
   const ticket = await platform.reviews().prepare({
     kind, operation_id: input.operation_id, workspace_id: input.workspace_id, document, ...(authorship.commit_as ? { commit_as: authorship.commit_as } : {}),
     proposal_fingerprint: proposalFingerprint([input, prepared.tool, prepared.action_text, prepared.boundary_text, prepared.fields]),
+    ...(LOCAL_PRESS.has(input.operation.action) ? { local_press: true } : {}),
   }, {
     check: ({ vcs }) => platform.writableFolder(input.workspace_id, vcs).then(({ client }) => prepared.check(client)).catch(kept),
     async execute({ vcs }) {
@@ -235,6 +237,7 @@ function gitOperation(input: GitOperation): GitOperation {
   };
   switch (input.action) {
     case "commit": return { action: "commit", message: input.message };
+    case "commit-undo": return { action: "commit-undo", commit: limited(input.commit, 64) };
     case "branch-create": return { action: "branch-create", name: limited(input.name, 200), checkout: input.checkout };
     case "branch-switch": return { action: "branch-switch", name: limited(input.name, 200) };
     case "push": return { action: "push", remote: limited(input.remote, 200), set_upstream: input.set_upstream };

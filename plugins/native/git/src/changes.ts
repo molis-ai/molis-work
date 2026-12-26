@@ -10,6 +10,9 @@ export const changeGroups = [
 export type GitListKind = typeof changeGroups[number]["kind"];
 export const sideOf = (kind: GitListKind) => kind === "staged" ? "index" : "worktree";
 
+/** What the person's own press on Git's page approves by itself, besides staging: it only changes this folder's history on this computer and can be taken back. */
+export const LOCAL_PRESS: ReadonlySet<string> = new Set(["commit", "commit-undo"]);
+
 /** A partially staged file has two rows. Its display label may also include a previous name. */
 export const changeId = (path: readonly string[], side: "index" | "worktree") => JSON.stringify([path, side]);
 

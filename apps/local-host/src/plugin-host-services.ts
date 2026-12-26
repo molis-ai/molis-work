@@ -293,7 +293,7 @@ function buildSessionParts(input: {
       vcsWriteClientFor: execution => {
         const install = vcs ? pluginVcsInstall(context) : undefined;
         return install ? platformClient(createVcsWriteClient({ install, signal: execution.signal, beforeEffect: () => execution.beforeEffect(), check: () => execution.check(), calling: execution.calling,
-          review: { workspace_id: execution.review.workspace_id, paths: execution.review.paths, document: execution.review.document, remove_derived: execution.review.remove_derived, commit_as: execution.review.commit_as } })) : undefined;
+          review: { workspace_id: execution.review.workspace_id, paths: execution.review.paths, document: execution.review.document, remove_derived: execution.review.remove_derived, commit_as: execution.review.commit_as, local_press: execution.review.local_press } })) : undefined;
       } })?.client,
     projects: pluginProjectsFor(context, options.home?.directory, assertActive, options.projects),
   };

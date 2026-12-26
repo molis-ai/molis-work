@@ -123,6 +123,12 @@ export interface PluginReviewRequest {
    * latest run have ended. The plugin never names that place's directory.
    */
   readonly source_run?: PluginVcsSourceRun;
+  /**
+   * What the person pressed for on this plugin's own page, when it only stages, unstages, commits, or takes back the last commit in this folder:
+   * their press is the approval, so it runs before `prepare` answers, with a writing executor that can do nothing else. Asked by anyone else
+   * (an AI, another plugin, a tool), the same request waits for the person like any review.
+   */
+  readonly local_press?: true;
 }
 
 /**
@@ -144,9 +150,10 @@ export interface PluginReviewHandlers<Result> {
   execute(execution: PluginReviewExecution): Promise<Result>;
 }
 
-/** The review's identity; the person decides later, in the platform's queue. */
+/** The review's identity; the person decides later, in the platform's queue. `outcome`: what came of one their press approved (`local_press`). */
 export interface PluginReviewTicket {
   readonly review_id: string;
+  readonly outcome?: PluginReviewOutcome;
 }
 
 /**

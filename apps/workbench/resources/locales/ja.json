@@ -13324,7 +13324,7 @@
     "workbench.plugin-side-panel-settings.title": "プラグインの AI によるサイドパネルブラウザと端末の利用",
     "workbench.plugin-side-panel-settings.hint": "オンの間、ページの確認には許可が要らず、操作の前に確認します（ずっと許可したサイトとアプリを除く）。端末の操作には「設定 › アシスタント」の「AI による端末操作を許可」も必要です。オフにすると次の手順は実行されず、会話はそのまま続きます。",
     "workbench.permission-words.use-git": "プロジェクトのフォルダで Git を使います",
-    "workbench.permission-words.meaning-vcs-run": "プロジェクトのフォルダで git を実行し、変更の確認・保存・コミットを行います",
+    "workbench.permission-words.meaning-vcs-run": "プロジェクトのフォルダで git を実行します。ページで押したステージとこのコンピューターへのコミットはすぐに行い、プッシュ、マージ、AI の操作は先に確認します",
     "workbench.permission-words.use-side-panel": "サイドパネルブラウザとこのコンピュータを使います",
     "workbench.permission-words.meaning-agent-side-panel": "この AI はサイドパネルブラウザのページを確認でき、操作の前に確認します（ずっと許可したサイトとアプリを除く）。「AI による端末操作を許可」をオンにすると、端末のアプリの表示と操作もできます。「設定 › 権限」でいつでもオフにできます",
     "workbench.permission-words.send-you-notifications": "通知を送る",

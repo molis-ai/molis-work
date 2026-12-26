@@ -116,6 +116,8 @@ export interface FrameConfig {
 }
 export interface FrameFetch {
   type: "fetch"; id: number; url: string; method: string; headers: [string, string][]; body: ArrayBuffer | null;
+  /** For a request the page says a press was for (`PAGE_PRESS_HEADER`): the shell checks it and says so to the Host itself. */
+  credential?: string;
 }
 export type FrameRequest = FrameFetch | { type: "abort" | "pull"; id: number };
 export type FrameAnswer = { type: "response"; id: number; status: number; statusText: string; headers: [string, string][] }

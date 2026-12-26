@@ -13459,7 +13459,7 @@
     "workbench.plugin-side-panel-settings.title": "插件的 AI 使用侧栏浏览器和电脑",
     "workbench.plugin-side-panel-settings.hint": "开着时，它看网页不用问，操作前先问你，你长期允许的网站和应用除外。操作电脑还要先打开「设置 › 助理」里的「允许 AI 使用电脑」。关掉后，它的下一步就不会执行，对话照常继续。",
     "workbench.permission-words.use-git": "会在项目文件夹里使用 Git",
-    "workbench.permission-words.meaning-vcs-run": "在项目文件夹里运行 git，用来查看、保存和提交改动",
+    "workbench.permission-words.meaning-vcs-run": "在项目文件夹里运行 git。你在它页面上点的暂存和提交到本机，点了就做；推送、合并和 AI 要做的，都先问你",
     "workbench.permission-words.use-side-panel": "使用侧栏浏览器和电脑",
     "workbench.permission-words.meaning-agent-side-panel": "它的 AI 可以查看侧栏浏览器里的网页，操作前先问你，你长期允许的网站和应用除外；你打开「允许 AI 使用电脑」后，也可以查看和操作电脑上的应用。随时能在「设置 › 权限」里关掉",
     "workbench.permission-words.send-you-notifications": "给你发通知",

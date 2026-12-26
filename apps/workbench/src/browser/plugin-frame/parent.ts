@@ -348,10 +348,11 @@ function createFrameHandlers(ctx: {
   const { root, frame, host, pack, effectivePack, scope, businessScope, port, route, grant, storagePrefix, staticFrame, settingsSlot, mount, slot, task, environment } = ctx;
   const { visible } = environment;
   const pasteDialog = pageDialogs(businessScope, uiText.text, true);
-  const requests = frameRequests(port, grant.page_id, businessScope, { root, pluginId: pack.plugin_id, actionPath: new URL(route("/api/host/plugin-page-actions"), location.origin).pathname },
-    value => { if (!businessScope.visible || !value || value !== ctx.getPasted()) return false; ctx.setPasted(null); return true; }, ctx.refused);
-  const terminal = frameTerminal(port, scope, grant.page_id);
   const interactionGate = createFrameInteractionGate({ frame, port, scope }), dragOut = dragOutLeave();
+  const requests = frameRequests(port, grant.page_id, businessScope, { root, pluginId: pack.plugin_id, actionPath: new URL(route("/api/host/plugin-page-actions"), location.origin).pathname },
+    value => { if (!businessScope.visible || !value || value !== ctx.getPasted()) return false; ctx.setPasted(null); return true; }, ctx.refused,
+    credential => interactionGate.consume(credential, { requirePress: true }));
+  const terminal = frameTerminal(port, scope, grant.page_id);
   const output = pageOutput(port, scope, interactionGate, () => frame.title);
   const contextMessage = frameContext(port, scope, root, frame, pack.plugin_id, grant.page_id, { canFlushPlacement: () => !staticFrame && ctx.childReady(), consumeGesture: interactionGate.consume,
     mayLeave: dragOut.give });

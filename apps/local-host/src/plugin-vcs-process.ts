@@ -100,6 +100,8 @@ export interface VcsInstallOptions {
 export interface VcsReviewBinding {
   readonly remove_derived?: { readonly name: string; readonly discard_changes: boolean };
   readonly commit_as?: PluginReviewCommitAs;
+  /** Approved by the person's press, no card read: only staging, committing and taking a commit back (`assertPressAllows`). */
+  readonly local_press?: true;
   readonly workspace_id: string;
   /** Paths the approved review names, beside the document's own files: the only ones `--index-info`, `publishIndex` and `writeReviewedFiles` touch. */
   readonly paths: readonly string[];

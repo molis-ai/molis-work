@@ -14548,7 +14548,7 @@
     "workbench.plugin-side-panel-settings.title": "Plugins’ AI in the side panel browser and on the computer",
     "workbench.plugin-side-panel-settings.hint": "While on, it can look at pages without asking and asks before it acts, except on sites and in apps you allowed for good. The computer also needs “Let AI use the computer” in Settings › Assistant. Once you turn it off, its next step does not run and the conversation goes on.",
     "workbench.permission-words.use-git": "Uses Git in your project folders",
-    "workbench.permission-words.meaning-vcs-run": "Runs git in your project folders to see, keep and commit changes",
+    "workbench.permission-words.meaning-vcs-run": "Runs git in your project folders. Staging and commits on this computer happen when you press for them on its page; pushing, merging and anything an AI wants ask you first",
     "workbench.permission-words.use-side-panel": "Uses the side panel browser and the computer",
     "workbench.permission-words.meaning-agent-side-panel": "Its AI can look at pages in the side panel browser and asks before it acts, except on sites and in apps you allowed for good. Once you turn on “Let AI use the computer”, it can also view and operate apps on your computer. You can turn this off at any time in Settings › Permissions",
     "workbench.permission-words.send-you-notifications": "Send you notifications",

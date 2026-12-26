@@ -26,6 +26,7 @@ function gitClient(page: GitPage): void {
     openPullRequest: source => openPullRequest(page, source),
     paintPullRequest: () => { paintPullRequest(page); paintWaiting(page); },
     openReview: (source, back) => openReview(page, source, back),
+    refreshPrepared: () => refreshPrepared(page),
     stageFiles: (action, paths, item) => stageFiles(page, action, paths, item),
     prepare: (operation, title, source, revision) => prepare(page, operation, title, source, revision),
     clearOutcome: () => clearOutcome(page),

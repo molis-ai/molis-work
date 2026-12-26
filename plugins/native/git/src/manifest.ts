@@ -59,8 +59,8 @@ export const gitManifest: PluginManifest = {
     { permission: "storage:private", reason: "在本地保存你选中的固定差异、提交说明和冲突解决草稿", reason_text: { key: "git.permission.storage-private.reason" } },
     { permission: "workspace:read", reason: "只读查看项目关联目录的 Git 状态、分支摘要、差异和冲突文件", reason_text: { key: "git.permission.workspace-read.reason" } },
     // Starting a review only: whether the stage or the Git operation happens is a person's to approve, every time (PG-009).
-    { permission: "review:git-index", reason: "发起暂存或取消暂存的操作审阅，经你明确批准后才修改暂存区", reason_text: { key: "git.permission.review-git-index.reason" } },
-    { permission: "review:git-operation", reason: "发起提交、分支、推送、合并、拉取与解决冲突的操作审阅，经你明确批准后才执行", reason_text: { key: "git.permission.review-git-operation.reason" } },
+    { permission: "review:git-index", reason: "暂存和取消暂存：你在 Git 页点了就做；AI 或别的插件要做，先给你批准", reason_text: { key: "git.permission.review-git-index.reason" } },
+    { permission: "review:git-operation", reason: "提交到本机：你在 Git 页点了就做，也能撤回；分支、推送、合并、拉取、解决冲突，还有 AI 要做的，都先给你批准", reason_text: { key: "git.permission.review-git-operation.reason" } },
     // A writer's worktree and bringing a child's result back, for a plugin that runs rounds (Coding), moved here with the Host's service (109-2).
     { permission: "review:git-commit-push", reason: "发起只提交指定文件并推送的审查，逐个文件给你看过、经你批准后才执行", reason_text: { key: "git.permission.review-git-commit-push.reason" } },
     { permission: "review:git-worktree-remove", reason: "发起移除独立工作树审查，经你批准后才删除目录", reason_text: { key: "git.permission.review-git-worktree-remove.reason" } },

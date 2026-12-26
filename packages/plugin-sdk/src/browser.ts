@@ -2,7 +2,7 @@
 
 import type { ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginAgentWork } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { UiFailureSteps, UiPluginClientHost, UiRequestScope } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { PAGE_PRESS_HEADER, UiFailureSteps, UiPluginClientHost, UiRequestScope } from "@molis-ai/molis-work-contracts/platform/ui";
 
 /**
  * Where a floating layer goes: beside, above or below what it belongs to, kept inside the screen or the stage the person is
@@ -377,12 +377,17 @@ export interface PluginRequestOptions {
   };
 }
 
+/** The contract's header, spelled here because this entry imports nothing at run time. */
+const PRESSED: typeof PAGE_PRESS_HEADER = "x-molis-work-press";
+
 /**
  * Adapt a page's JSON request (`GET`/`POST`/`PUT`/`PATCH`/`DELETE`) to the Host request, preserving its failure object and cancellation.
  * `key` is the write's one-time key: give the same key when the same intent is sent again so a write whose reply was lost is refused as done.
+ * `pressed`: this write is what the person has just pressed for. The workbench checks that they did, so that what a press may approve by itself
+ * (`local_press` of `services.reviews`) runs at once; said without a press, it changes nothing.
  */
 export function pluginRequest(host: PluginRequestHost, { fallback, codes: wordsByCode, readRefusal, scope, project }: PluginRequestOptions) {
-  return async <T>(method: PluginRequestMethod, path: string, body?: Record<string, unknown>, signal?: AbortSignal, key?: string): Promise<T> => {
+  return async <T>(method: PluginRequestMethod, path: string, body?: Record<string, unknown>, signal?: AbortSignal, key?: string, pressed?: boolean): Promise<T> => {
     const projectId = project?.id();
     if (project && !projectId) throw new Error(project.missing());
     let url = host.route && path.startsWith("/api/") ? host.route(path) : host.pluginRoute(path);
@@ -391,7 +396,7 @@ export function pluginRequest(host: PluginRequestHost, { fallback, codes: wordsB
     const fields = method !== "GET" && body !== undefined ? (wireProject ? { ...body, project_id: wireProject } : body) : undefined;
     const fallbackText = typeof fallback === "function" ? fallback(method, path) : fallback;
     try {
-      return await molisWorkRequest<T>(url, { method, body: fields, scope, signal, fallback: fallbackText, ...(key ? { key } : {}) });
+      return await molisWorkRequest<T>(url, { method, body: fields, scope, signal, fallback: fallbackText, ...(key ? { key } : {}), ...(pressed ? { headers: { [PRESSED]: "1" } } : {}) });
     } catch (error) {
       if (error && typeof error === "object" && typeof (error as { message?: unknown }).message === "string" && !isAbort(error)) {
         const code = codeOf(error), status = statusOf(error);

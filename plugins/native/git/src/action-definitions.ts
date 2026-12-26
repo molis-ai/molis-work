@@ -3,7 +3,7 @@ import { PLUGIN_VCS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/p
 import type { ActionAudience, ActionDefinition, ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import type { PluginReviewField, PluginReviewReconcileAnswer, ReviewNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
+import type { PluginReviewField, PluginReviewOutcome, PluginReviewReconcileAnswer, ReviewNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { GitFileMode } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
@@ -47,9 +47,11 @@ export type GitIndexInput = InferActionInput<typeof indexInput>;
 const conflictInput = objectSchema({ path: { ...limited(1000), minLength: 1 }, workspace_id: sId }, ["path"]);
 const saveResultInput = objectSchema({ workspace_id: sId, review_id: sId });
 
-/** Local Git operations a person asks for; each stays on this computer and runs only after review. */
+/** Local Git operations a person asks for; each stays on this computer and runs after review, or by the person's own press (`LOCAL_PRESS`, `changes.ts`). */
 const localOperationSchema = { oneOf: [
   objectSchema({ action: { const: "commit" }, message: sText }),
+  // Take back the last commit while it is only on this computer: its changes are staged again, no file is touched.
+  objectSchema({ action: { const: "commit-undo" }, commit: sId }),
   objectSchema({ action: { const: "branch-create" }, name: limited(200), checkout: sBool }),
   objectSchema({ action: { const: "branch-switch" }, name: limited(200) }),
   // Merge a local branch into the current one; conflicts stop it for resolving, file by file.
@@ -277,10 +279,12 @@ export interface WriterIntegrationView {
 
 // --- Output wire schemas ---
 
-const reviewIdentity = object({ review_id: id });
-/** A staging review, and which of the asked files it covers: the card names the ones it leaves out. */
-const indexReviewIdentity = object({ review_id: id, paths: { type: "array", items: text } });
 const outcomeSchema = { enum: ["pending", "running", "succeeded", "failed", "denied", "cancelled", "unknown"] };
+const reviewIdentity = object({ review_id: id });
+/** `outcome`: what came of one the person's press approved, which has run by the time it is answered. */
+const pressedIdentity = object({ review_id: id, outcome: outcomeSchema }, ["review_id"]);
+/** A staging review, and which of the asked files it covers: the card names the ones it leaves out. */
+const indexReviewIdentity = object({ review_id: id, outcome: outcomeSchema, paths: { type: "array", items: text }, left_out: { type: "array", items: OWNED_TEXT_REF_SCHEMA } }, ["review_id", "paths"]);
 /** Why a review failed, as the platform recorded it (`ReviewNotice`). */
 const failureSchema = object({ code: text, text: OWNED_TEXT_REF_SCHEMA, reason: OWNED_TEXT_REF_SCHEMA }, ["code", "text"]);
 /** What became of one Git operation (`GitOperationRecord`). */
@@ -447,7 +451,7 @@ const gitActionDefinitions = {
   // Version 2: the view gives the upstream as fields (name, ahead, behind) instead of one sentence (user 2026-10-23 ⑧).
   state: readingRepository(define<Page<GitListItem> & { workspace: Workspace; elsewhere?: true; handed: string[]; view: GitStateView; selected: GitSelected | null }>()("git.state", "读取 Git 状态", "Read repository status and the pinned diff selection. Use the default working folder if the named project folder is missing or no longer linked. Say `elsewhere` when that is not the default one, and in `handed` the folders for which files were handed over to be committed and wait to be taken. Leave the index and worktree untouched.", "query", read, stateInput, object({ workspace, elsewhere: { const: true }, handed: { type: "array", items: text }, view, selected: nullable(selected), items: { type: "array", items: listItem }, next_cursor: nullable(text) }, ["workspace", "handed", "view", "selected", "items", "next_cursor"]))),
   selectDiff: readingRepository(define<{ result: WorkspaceGitResult; selected?: GitSelected }>()("git.select-diff", "固定 Git 差异", "Save and select a fixed copy of the specified index or worktree diff without changing the repository.", "operation", write, selectDiffInput, { oneOf: [object({ result: diffResult, selected }), object({ result: failureResult })] })),
-  prepareIndex: define<{ review_id: string; paths: string[] }>()("git.prepare-index", "准备暂存审阅", "Request one review to stage or unstage the named files, or every change on that side when files is omitted, and return the review ID and the files it covers. Include a file's revision from its inspected diff to refuse it if it has changed. Files that cannot be reviewed as text are left out and named on the card. The index changes only after the person approves.", "operation", write, indexInput, indexReviewIdentity),
+  prepareIndex: concurrent(define<{ review_id: string; outcome?: PluginReviewOutcome; paths: string[]; left_out?: OwnedTextRef[] }>()("git.prepare-index", "准备暂存审阅", "Request one review to stage or unstage the named files, or every change on that side when files is omitted, and return the review ID, the files it covers and, in `left_out`, those it leaves alone and why. Include a file's revision from its inspected diff to refuse it if it has changed. Files that cannot be reviewed as text are left out and named on the card. The index changes only after the person approves; what they press for on Git's own page is approved by that press.", "operation", write, indexInput, indexReviewIdentity)),
   results: define<Page<ResultRow> & { workspace: Workspace }>()("git.results", "读取 Git 暂存和取消暂存结果", "Read settled staging and unstaging review results and their saved archives for the selected or default project folder. Reviews with pending, running or unknown outcomes are excluded.", "query", read, resultsInput, historyPage(object({ result, saved: nullable(saved), unavailable: text }, ["result", "saved"]))),
   summary: readingRepository(define<{ workspace: Workspace; summary: WorkspaceGitSummary | null; draft?: string; message?: string }>()("git.summary", "读取提交与分支状态", "Read branch, upstream, ahead and behind counts and staged files for the selected or default project folder, plus a draft commit message based on staged changes. Leave the repository untouched.", "query", read, named, object({ workspace, summary: nullable(summary), draft: text, message: text }, ["workspace", "summary"]))),
   conflict: readingRepository(define<WorkspaceGitResult>()("git.conflict", "读取冲突文件", "Read the current contents of one file left in conflict after a merge or pull, including conflict markers, in the selected or default project folder.", "query", read, conflictInput, { oneOf: [conflictFile, failureResult] })),
@@ -488,7 +492,7 @@ const gitActionDefinitions = {
   pullsFile: readingPulls(define<PullFile>()("git.pulls.file", "读取 PR 里一个文件的改动", "Read the patch of one file of a pull request.", "query", [], pullFileInput, pullOutputs.file)),
   pullsCheck: readingGithub(define<PullCheck>()("git.pulls.check", "读取一项检查的结果", "Read why one check of a pull request ended as it did.", "query", [], pullCheckInput, pullOutputs.check)),
   operations: withResultItems(define<Page<GitOperationRecord> & { workspace: Workspace }>()("git.operations", "读取 Git 操作记录", "Read staging, commit, branch and push review results and outputs for the selected or default project folder. Do not count pending or unknown outcomes as successful.", "query", read, operationsInput, historyPage(operationRecord)), { list: "items", id: "review_id" }),
-  prepareOperation: define<{ review_id: string }>()("git.prepare-operation", "准备本地提交、分支或合并的审阅", "Prepare a review for a local Git operation (commit, branch-create, branch-switch, merge, resolve, or merge-abort) against the inspected repository state. Runs only after the person approves and is refused if the repository changes during review.", "operation", read, localOperationInput, reviewIdentity),
+  prepareOperation: concurrent(define<{ review_id: string; outcome?: PluginReviewOutcome }>()("git.prepare-operation", "准备本地提交、分支或合并的审阅", "Prepare a review for a local Git operation (commit, commit-undo, branch-create, branch-switch, merge, resolve, or merge-abort) against the inspected repository state. Runs only after the person approves and is refused if the repository changes during review. A commit they press for on Git's own page is approved by that press.", "operation", read, localOperationInput, pressedIdentity)),
   prepareRemoteOperation: external(define<{ review_id: string }>()("git.prepare-remote-operation", "准备推送、拉取或提交并推送的审阅", "Prepare a review for a remote Git operation (push, pull, or commit-push) against the inspected repository state. Runs only after the person approves and is refused if the repository changes during review. A pull request is not opened here: use github.pull.create once the branch is pushed.", "operation", read, remoteOperationInput, reviewIdentity)),
   // The Host's word that an operation ended reaches Git outside any call: what it means for the person is told from this one, Git's own.
   pushesFollow: concurrent(readingRepository(define<{ followed: true }>()("git.pushes.follow", "跟进推送结果", "Tell the person that a push they approved did not go through, and take that down once the branch was pushed or is gone. What happened is what Git itself recorded; the caller only names the operation that ended.", "operation", ["storage:private", "notifications:write"], pushesFollowInput, object({ followed: { const: true } }), pluginOnly))),

@@ -442,6 +442,10 @@ export const PLUGIN_ROUTE_OWNER_HEADER = "x-molis-route-owner";
 
 /** Header naming the URL field of an authenticated workbench paste. It carries no caller identity. */
 export const MATERIAL_PASTED_FIELD_HEADER = "x-molis-work-pasted-field";
+/** A plugin's page says of its own request that the person has just pressed for it. It is only a claim: the frame takes it off and sends the press's credential to the shell instead. */
+export const PAGE_PRESS_HEADER = "x-molis-work-press";
+/** The shell's word to the Host that it checked that credential: the person pressed inside this very page. No frame can set it. */
+export const PLUGIN_PAGE_PRESS_HEADER = "x-molis-plugin-page-press";
 
 /**
  * A page the plugin answers at a GET path of the project (T-116, PG-060), declared as data so that the Host matches it with one matcher

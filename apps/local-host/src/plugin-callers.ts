@@ -300,12 +300,13 @@ export function pluginModelValue(structured: PrologueStructuredRequest | undefin
  * request, made by the Host's entry and carried into every call the route makes), while that route runs. Host-only, never read from input
  * or written anywhere.
  */
-const pageCommands = new Map<string, string>();
+const pageCommands = new Map<string, { readonly plugin_id: string; readonly pressed: boolean }>();
 
-/** Notes that the request with this act came from this plugin's own page, until `end` is called. */
-export function notePageCommand(messageRef: string, pluginId: string): () => void {
-  pageCommands.set(messageRef, pluginId);
-  return () => { if (pageCommands.get(messageRef) === pluginId) pageCommands.delete(messageRef); };
+/** Notes that the request with this act came from this plugin's own page, and whether for a press the shell saw there, until `end` is called. */
+export function notePageCommand(messageRef: string, pluginId: string, pressed = false): () => void {
+  const noted = { plugin_id: pluginId, pressed };
+  pageCommands.set(messageRef, noted);
+  return () => { if (pageCommands.get(messageRef) === noted) pageCommands.delete(messageRef); };
 }
 
 /**
@@ -316,7 +317,16 @@ export function notePageCommand(messageRef: string, pluginId: string): () => voi
  * call (`commandFromPluginPage` in plugin-actions-client.ts, X1).
  */
 export function setOffByPluginPage(caller: Pick<ActionCallContext, "user_action">): string | undefined {
-  return caller.user_action ? pageCommands.get(caller.user_action.message_ref) : undefined;
+  return caller.user_action ? pageCommands.get(caller.user_action.message_ref)?.plugin_id : undefined;
+}
+
+/**
+ * The plugin on whose own page the person pressed for this call's request, as the shell proved it (the frame's interaction credential). It
+ * is their word for what a press alone may approve (`local_press`), and makes the call no more trusted anywhere else.
+ */
+export function pressedOnPluginPage(caller: Pick<ActionCallContext, "user_action">): string | undefined {
+  const noted = caller.user_action && pageCommands.get(caller.user_action.message_ref);
+  return noted?.pressed ? noted.plugin_id : undefined;
 }
 
 /**

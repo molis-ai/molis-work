@@ -23,7 +23,7 @@ export interface OperationStart {
 }
 /** What of an operation says what the folder should look like after it. */
 type OperationTarget =
-  | { readonly action: "commit" | "commit-push" | "push" | "merge-abort" }
+  | { readonly action: "commit" | "commit-undo" | "commit-push" | "push" | "merge-abort" }
   | { readonly action: "branch-create"; readonly made: string; readonly branch: string }
   | { readonly action: "branch-switch"; readonly branch: string }
   | { readonly action: "merge"; readonly source: string | null }
@@ -64,6 +64,7 @@ async function asIntended(context: GitReadContext, workspaceId: string, start: O
   const { target } = start, committed = async () => now.head !== null && now.head !== start.head && await parentOf(context, workspaceId, now.head) === start.head;
   switch (target.action) {
     case "commit": return committed();
+    case "commit-undo": return now.head !== null && start.head !== null && await parentOf(context, workspaceId, start.head) === now.head;
     case "commit-push": return pushed && await committed();
     case "push": return pushed;
     case "branch-create": return now.branch === target.branch && start.head !== null && await tipOf(context, workspaceId, target.made) === start.head;

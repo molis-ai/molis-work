@@ -60,7 +60,7 @@ export function createVcsInstall(options: VcsInstallOptions): VcsInstall {
 
 /** The subcommands the records may name; anything else is recorded as `other`, never as what the plugin wrote. */
 const RECORDED = new Set(["rev-parse", "cat-file", "ls-files", "ls-tree", "status", "diff", "log", "for-each-ref", "config", "check-attr", "symbolic-ref", "name-rev",
-  "check-ref-format", "remote", "worktree", "hash-object", "read-tree", "update-index", "merge-file", "commit", "switch", "branch", "merge", "pull", "push", "ls-remote", "apply",
+  "check-ref-format", "remote", "worktree", "hash-object", "read-tree", "update-index", "merge-file", "commit", "reset", "switch", "branch", "merge", "pull", "push", "ls-remote", "apply",
   "--version", "auth", "pr"]);
 
 class VcsExecutor implements VcsRuntimeCore {

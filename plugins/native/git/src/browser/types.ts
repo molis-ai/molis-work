@@ -29,7 +29,7 @@ export interface GitFactoryHost extends Pick<UiPluginClientHost, "onRefresh" | "
 /** Own-page requests and the review list bound to this view. */
 export interface GitHost extends Pick<GitFactoryHost, "root" | "pluginId" | "drafts" | "onRefresh" | "workspaces" | "recordSelected" | "connectionNeed" | "sendCard" | "grantCard" | "surfaceFor" | "openBeside"> {
   /** One request to Git's routes (a failure is an Error). */
-  request(path: string, method?: "GET" | "POST", body?: unknown, signal?: AbortSignal): Promise<unknown>;
+  request(path: string, method?: "GET" | "POST", body?: unknown, signal?: AbortSignal, pressed?: boolean): Promise<unknown>;
   /** Diff reads the exact version Git published. The browser draws the structured comparison. */
   diffState(reference: ArtifactReference, signal?: AbortSignal): Promise<unknown>;
   /** What waits in this folder, with the last settled one unless `only` that is wanted. */

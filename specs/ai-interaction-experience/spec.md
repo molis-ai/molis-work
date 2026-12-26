@@ -275,8 +275,8 @@ SDK 源码支持、分发包支持、适配器接入、插件真实可用须分�
 
 - [产品](../../PRODUCT.md)、[设计](../../DESIGN.md)、[事实 owner 与成熟度](../../docs/SSOT-MATRIX.md)。
 - [架构](../../docs/system/ARCHITECTURE.md)、[包边界](../../docs/system/PACKAGE-BOUNDARIES.md)。
-- [动作架构](../action-architecture/spec.md)、[插件平台](../plugin-platform-v2/spec.md)、[Coding 规格](../coding-plugin/spec.md)。
-- [界面规范](../craft-finish/spec.md)、[工艺底线](../ui-craft-floor/spec.md)。
+- [动作架构](../action-architecture/spec.md)、[插件平台](../../docs/platform/PLUGIN-PLATFORM.md)、[Coding 规格](../coding-plugin/spec.md)。
+- [界面规范](../../docs/design/DESIGN.md#interaction)、[工艺底线](../ui-craft-floor/spec.md)。
 - [AI 开发 Skill](../../skills/molis-prologue-ai/SKILL.md)、[AI 接入手册](../../docs/platform/PROLOGUE-AI.md)、[插件开发 Skill](../../skills/molis-plugin-dev/SKILL.md)。
 - [SDK 来源](../../vendor/prologue-sdk/README.md)。
 - [原动态交互 spec](../archive/contextual-interaction/spec.md)只作历史约束线索，以当前实现和本文新需求为准。

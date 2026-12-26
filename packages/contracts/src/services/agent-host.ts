@@ -16,7 +16,6 @@ export type { AgentDelegationActionChoice, AgentDelegationCandidate, AgentDelega
 export type {AgentSavedHistoryRun,AgentSavedHistoryView} from './agent-delegation-types.js';
 export type { AgentBoardTaskState, AgentBoardHolder, AgentBoardAttempt, AgentBoardStepWork, AgentBoardTask, AgentConversationBoardView, AgentConversationBoardFrame,
   AgentConversationBoardCapability, AgentFollowedSession, AgentFollowedState, AgentFollowingConversation, AgentFollowedSessionsCapability } from "./agent-host-runtime.js";
-export { bringsSubtasks, goesOnLike, nextRound, startedLike, waitFacts } from "./agent-host-goes-on.js";
 // Declared by domain in the agent-host-*.ts files beside this one (W5-09); this subpath exports all of them.
 export { agentRoundOver, endedOnUnknownWrite, AGENT_RUNTIME_CAPABILITIES, AGENT_STOP_CATEGORIES, defaultAgentRuntime, hostsAgentSessions, isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, resolveProjectRuntime, stoppedByPerson } from "./agent-host-runtime.js";
 export type {
@@ -40,7 +39,7 @@ export type {
   AgentSessionWriteObservation,
   AgentSessionLifecycleView,
 } from "./agent-host-runtime.js";
-export { agentTextMaterialContent, onDemandTextMaterial, planTextMaterial, unreadMaterial, UNREAD_NOW, RUN_MATERIAL_BYTES, AGENT_TEXT_MATERIAL_CHARS, AGENT_INLINE_MATERIAL_TITLE_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, AGENT_READ_REVISION_CHARS, STOPPED_ROUND_MATERIAL_PREFIX, AGENT_REASONING_EFFORTS, isValidStoryPoints, parseAgentRunBudget,
+export { actionOfSource, actionSource, agentTextMaterialContent, onDemandTextMaterial, planTextMaterial, unreadMaterial, UNREAD_NOW, RUN_MATERIAL_BYTES, AGENT_TEXT_MATERIAL_CHARS, AGENT_INLINE_MATERIAL_TITLE_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, AGENT_READ_REVISION_CHARS, STOPPED_ROUND_MATERIAL_PREFIX, AGENT_REASONING_EFFORTS, isValidStoryPoints, parseAgentRunBudget,
   AGENT_INLINE_PICKS_MAX, AGENT_PICK_TEXT_CHARS, AGENT_PICK_HEAD_CHARS, AGENT_PICK_CHANGED_POLICIES, agentPickedMaterialKey, agentPickReadsMaterials } from "./agent-host-start.js";
 export type {
   AgentActionReviewControl,
@@ -71,6 +70,7 @@ export type {
   AgentFrozenStart,
   AgentCreateSessionInput,
   AgentCreateSessionRequest,
+  AgentChosenNow,
   AgentSessionNext,
   AgentSessionOwner,
   AgentFrozenSubagentRole,
@@ -129,6 +129,7 @@ export type {
   AgentRunSkillRead,
   AgentTokenCount,
   AgentUsageCoverage,
+  AgentUsageCoverageField,
   AgentRunPicture,
   AgentRunUsage,
   AgentCommandOutputRef,
@@ -144,7 +145,7 @@ export type {
   AgentSessionList,
   AgentSessionListed,
 } from "./agent-host-run-view.js";
-export { AGENT_ACTIVITY_KINDS, capabilityStepName, isMiswrittenCall, AGENT_HOST_NOTICES, AGENT_PEER_NOTICES, agentHostNoticeText, agentRoundMessages, isAgentHostNotice, isAgentPeerNotice } from "./agent-host-run-view.js";
+export { AGENT_ACTIVITY_KINDS, AGENT_USAGE_COVERAGE_FIELDS, agentUsageFieldCoverage, capabilityStepName, combineAgentUsageCoverage, isMiswrittenCall, AGENT_HOST_NOTICES, AGENT_PEER_NOTICES, agentHostNoticeText, agentRoundMessages, isAgentHostNotice, isAgentPeerNotice } from "./agent-host-run-view.js";
 export { agentRunForOthers, agentRunPatch, applyAgentRunFrame, freezeAgentRunView, PLUGIN_RUN_PICTURE_PATH } from "./agent-host-run-view.js";
 export { AGENT_REVIEW_KINDS, AGENT_REVIEW_REMEMBER, type AgentReviewRemember, readReviewWords } from "./agent-host-reviews.js";
 export type { AgentRunListTail, AgentRunStreamFrame } from "./agent-host-run-view.js";

@@ -1,6 +1,6 @@
 /** Plugin-frame subset of mw-* primitives shared by molis-work-plugin-base.css (102-1). */
 import { SELECT_MENU_STYLES } from "../select-menu-client.js";
-import { BUTTON_STYLES, PRIMITIVE_PLUGIN_DIR, PRIMITIVE_PLUGIN_DIR_COMPACT } from "./controls.js";
+import { BUTTON_STYLES, FIELD_FOCUS, PRIMITIVE_PLUGIN_DIR, PRIMITIVE_PLUGIN_DIR_COMPACT } from "./controls.js";
 
 /** Read out, not shown (`.mw-sr-only`): one rule for the workbench's primitives and for a page that does not load them (IM). */
 export const SR_ONLY_STYLES = `.mw-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}`;
@@ -152,7 +152,6 @@ export function selectChevronSvg(variant: keyof typeof CHEVRON_STROKE): string {
 
 const CONTAINED_FOCUS_COMPACT = "outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); box-shadow: none";
 const CONTAINED_FOCUS_DANGER = "outline: 2px solid var(--red); outline-offset: 1px; box-shadow: none";
-const FIELD_FOCUS = "outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); background-color: var(--popover)";
 
 export const PRIMITIVE_PLUGIN_CORE_HEAD = `
   ${STATE_RING_STYLES}${NOTE_STYLES}${ON_DEMAND_HELP_PLUGIN_STYLES}
@@ -195,7 +194,7 @@ ${BUTTON_STYLES}
   }
   :is(.mw-input-group, .mw-number):focus-within,
   .mw-input:focus-visible, .mw-textarea:focus-visible, .mw-select:focus-visible,
-  .mw-input:focus, .mw-textarea:focus { ${FIELD_FOCUS}; }
+  .mw-input:focus, .mw-textarea:focus { ${FIELD_FOCUS}; background-color: var(--popover); }
   :is(.mw-input, .mw-textarea, .mw-select) {
     &[aria-invalid="true"] {
       border-color: var(--red); background-color: color-mix(in srgb, var(--red) 6%, transparent);

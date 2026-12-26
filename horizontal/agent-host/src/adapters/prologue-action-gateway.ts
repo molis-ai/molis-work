@@ -74,10 +74,10 @@ const describe = (view: ActionView, direct = false) => {
     input_schema: actionSchemaForModel(view.action.input_schema) };
 };
 
-/** A memory tool is offered where the round was given memory, and remember, forget, erase and suggest-memory only where it was given that one. */
+/** A memory tool is offered where the round was given memory, and remember, forget, erase and suggest-memory only where it was given that one (erase also where it only refuses). */
 const memoryToolOffered = (name: string, memory: AgentActionClient["memory"]): boolean => !(Object.values(MEMORY_TOOLS) as string[]).includes(name)
   || (!!memory && (name !== MEMORY_TOOLS.remember || !!memory.remember) && (name !== MEMORY_TOOLS.forget || !!memory.forget)
-    && (name !== MEMORY_TOOLS.erase || !!memory.erase) && (name !== MEMORY_TOOLS.propose || !!memory.propose));
+    && (name !== MEMORY_TOOLS.erase || !!memory.erase || !!memory.erase_unasked) && (name !== MEMORY_TOOLS.propose || !!memory.propose));
 
 /** Whether a round of this gateway may call the tool: each is offered only where the caller gave what it calls into. */
 const toolOffered = (name: string, gateway: Gateway): boolean => Boolean((name !== GATEWAY_TOOLS.suggest || maySuggest(gateway)) && (name !== GATEWAY_TOOLS.direct || (gateway.operate && gateway.client.direct))
@@ -156,6 +156,7 @@ function memoryExecutors(reader: string, given: AgentActionClient["memory"], gua
     }),
     // The person asking is the consent (user decision 61, their answer of 2026-12-05): it runs at once, as the person's own memory tools do.
     [MEMORY_TOOLS.erase]: memoryTool(async (args, { signal, dispatchWrite }, operation_id) => {
+      if (available().erase_unasked) throw toolFeedback(new ActionError("actions.forbidden", feedback("memoryEraseUnasked"), { text_key: "common.error.forbidden" }));
       const erase = available().erase ?? without(MEMORY_TOOLS.erase);
       const result = await dispatchWrite(MEMORY_TOOLS.erase, () => erase({ memory_id: text(args.memory_id, "memory_id"), passage: text(args.passage, "passage") }, { signal, operation_id }));
       return JSON.stringify(receipt(result));

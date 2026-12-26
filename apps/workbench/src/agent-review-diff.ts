@@ -3,7 +3,7 @@ import type { DiffOp, TextDiff } from "@molis-ai/molis-work-contracts/modules/wo
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { AgentReviewDecisionAvailability, AgentReviewRecoveryView, AgentTextReviewDocument, AgentWriteChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { dateArg as date, renderCheckLine, say as readRef, t, type MwCheckFact } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg as date, renderButton, renderCheckLine, renderOutcomes, say as readRef, t, type MwCheckFact } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // R8: unified diff's conventional three lines of context, for the preview only.
 const DIFF_CONTEXT = 3;
@@ -137,18 +137,20 @@ export function renderReviewFields(fields: readonly PluginReviewField[], escape:
  * answered, and when.
  */
 export function renderAgentReviewRecovery(view: AgentReviewRecoveryView, escape: Escape): string {
-  const observation = view.observation;
-  return `<section class="agent-review-doc" aria-label="${t("workbench.agent-review.recovery")}" data-review-recovery-view data-review-revision="${escape(observation?.revision ?? "")}">
-    ${typeof view.message === "string" ? `<p role="status" translate="no">${escape(view.message)}</p>` : `<p role="status">${readRef(view.message)}</p>`}
-    ${observation ? `<p>${escape(t.text("workbench.agent-review.recovery-observed", { at: date(observation.observed_at, "datetime") }))}</p>` : ""}
-    ${renderReviewFields(observation?.fields ?? [], escape)}
-    <button class="mw-btn" type="button" data-review-recheck>${t("workbench.agent-review.recheck")}</button>
-    ${view.receipt.effect_uncertain ? `<p>${t("workbench.agent-review.recovery-hint")}</p>
-      ${view.receipt.acknowledged ? "" : `<button class="mw-btn" type="button" data-review-acknowledge ${view.can_acknowledge ? "" : "disabled"}>${t("workbench.agent-review.acknowledge")}</button>`}
-      <label class="mw-field"><span class="mw-field__label">${t("workbench.agent-review.recovery-reason")}</span><textarea class="mw-textarea" data-slot="textarea" data-review-recovery-reason aria-label="${t("workbench.agent-review.recovery-reason")}" rows="3" ${view.can_confirm_not_happened ? "" : "disabled"}></textarea></label>
-      <button class="mw-btn" type="button" data-review-confirm-not ${view.can_confirm_not_happened ? "" : "disabled"}>${t("workbench.agent-review.close-not-happened")}</button>` : ""}
-    <p data-review-recovery-error role="alert"></p>
-  </section>`;
+  const { observation, receipt, message } = view, open = Boolean(receipt.effect_uncertain), said = typeof message === "string" ? message : readRef.text(message);
+  const button = (label: string, act: string, allowed = true) => renderButton({ variant: "secondary", size: "sm", label, disabled: !allowed, attrs: { [`data-review-${act}`]: "" } });
+  return renderOutcomes({
+    className: "agent-review-doc", attrs: { "aria-label": t.text("workbench.agent-review.recovery"), "data-review-recovery-view": "", "data-review-revision": observation?.revision ?? "" },
+    items: open ? [{ outcome: "unknown", text: said, ...(typeof message === "string" ? { verbatim: true as const } : {}) }] : [],
+    found: (open ? "" : `<p role="status"${typeof message === "string" ? ' translate="no"' : ""}>${escape(said)}</p>`)
+      + renderReviewFields(observation?.fields ?? [], escape)
+      + (observation ? `<p>${t("workbench.agent-review.recovery-observed", { at: date(observation.observed_at, "datetime") })}</p>` : ""),
+    actions: button(t.text("workbench.agent-review.recheck"), "recheck") + (open && !receipt.acknowledged ? button(t.text("workbench.agent-review.acknowledge"), "acknowledge", view.can_acknowledge) : ""),
+    after: (open ? `<p>${t("workbench.agent-review.recovery-hint")}</p>
+      <label class="mw-field"><span class="mw-field__label">${t("workbench.agent-review.recovery-reason")}</span><textarea class="mw-textarea" data-slot="textarea" data-review-recovery-reason aria-label="${t("workbench.agent-review.recovery-reason")}" rows="3"${view.can_confirm_not_happened ? "" : " disabled"}></textarea></label>
+      <div class="mw-outcomes__actions">${button(t.text("workbench.agent-review.close-not-happened"), "confirm-not", view.can_confirm_not_happened)}</div>` : "")
+      + `<p data-review-recovery-error role="alert"></p>`,
+  });
 }
 
 /** A text that can be long, on a card: its title and how it begins, opened in full where it stands. */

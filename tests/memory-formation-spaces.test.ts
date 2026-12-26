@@ -308,6 +308,7 @@ test("a memory taken off this project during extraction is not suggested to be r
   const result = await pending.catch((error: { code?: string }) => error);
   assert.deepEqual(await env.raw(person).candidates.list(), [], JSON.stringify(result));
   assert.deepEqual(env.ledger().candidates(person.actor_id), []);
+  // It is read where it went: from this project's page another project's memories are not listed (#4089).
   assert.deepEqual((await memory.list({ ...person, project_id: "project-b" }, { spaces: ["project-b"] })).items.map(item => [item.memory_id, item.text]), [[originalId, "本项目交付日为周五"]]);
 });
 

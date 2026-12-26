@@ -255,7 +255,18 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const retry = el("button", "mw-btn mw-btn--ghost mw-btn--sm", readText("workbench.assistant-stream.refresh")); retry.type = "button"; retry.onclick = () => follower.refresh(); offline.append(retry);
   const release = (id: string) => { drafts.draftAdapters.delete(id); conversation.forgetQuestions(id); sender.release(id); materials.forgetRelated(); if (!lifetime.signal.aborted) observers.repaintMaterials(); };
   let seeWorksAgain: (() => void) | undefined;
-  const setPanel = (open: boolean) => { if (!open) { records.reset(); reading.remember(); display.presentation?.set(false); if (display.discussionMode) globalThis.molisWorkDiscussion?.leaveBottom?.(); } if (panel && panel.hidden === open) { panel.hidden = !open; if (open) { if (display.discussionMode) void globalThis.molisWorkDiscussion?.openInBottom?.(display.discussionThreadId); else seeWorksAgain?.(); } notifications.look(); } };
+  const setPanel = (open: boolean, { resume } = { resume: true }) => {
+    if (!open) { records.reset(); reading.remember(); display.presentation?.set(false); if (display.discussionMode) globalThis.molisWorkDiscussion?.leaveBottom?.(); }
+    if (!panel || panel.hidden !== open) return;
+    panel.hidden = !open;
+    // An explicit discussion switch checks what is in view after it has changed the target.
+    if (open && !resume) return;
+    if (open) {
+      if (display.discussionMode) void globalThis.molisWorkDiscussion?.openInBottom?.(display.discussionThreadId);
+      else seeWorksAgain?.();
+    }
+    notifications.look();
+  };
   const switchTo = async (id: string | null) => { const to = id || null; if (to !== session.curId || session.curEvent) await showWork(to); else if (!id) heading.drawHead(); };
   const showWork = async (id: string | null, about: string | null = null) => {
     if (id && !about) about = session.eventTabs.find((one) => heading.aboutEvent(one.subject)?.work_id === id)?.key || null;
@@ -314,6 +325,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
     redoWithSkills: (...args) => sender.redoWithSkills(...args), when, getWork, host, receipts, thread, kit, session });
   const acts = createTurnActs({ thread, panel, session, api, host, readText, store, kit, showObject: conversation.showObject,
     // The panel stands over the page: it goes, so that what is to be answered there is seen.
+    fold: () => setPanel(false),
     openThere: (open, title, project) => { setPanel(false); if (host.openItem && session.project?.id === project) host.openItem(open.surface, open.id, title); else conversation.openOnItsPage(open, title, project); },
     adoptView, reload, render: () => renderer.render(), release: () => conversation.scrollOwner()?.release() });
   const library = createConversationMaterials({ island, thread, session, readText, when, kit, acts, conversation, beside: () => panel.dataset.side === "open", loadMore: () => renderer.moreObjects() });
@@ -340,7 +352,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const renderer = createRender({ acts, library, handoff: createHandoff(api, readText, side, panel, switchTo, reload, showError, lifetime.signal, handoffFlight, () => { if (!display.presentation?.on || layout.sideOpen()) return; const id = session.curId; layout.setSide(true); return () => { if (session.curId === id && display.presentation?.on) layout.setSide(false); }; }), panel, host, island, pathPanel, surroundings: { paint: work => materials.surroundings.paint(work) }, sideContext: { paint: () => materials.sideContext.paint() }, results, usagePane: { paint: work => materials.usagePane.paint(work) }, announceEffects: effects.announce, empty, showError, eventHint, receipts, kit, api, adoptView, showWorkError, readText, setPanel, paintAim, paintList, info, conversation, thread, session, heading, reading, besideInput: shown => Boolean(display.presentation?.problem(shown)) });
   const listing = createWorks({ api, host, island, input, remember, session, reload, poll, paintList, paintAim, info, heading, removed, release, streaming: follower.streaming });
   const attention = createAttentionObjects({ host, island, session, you: document.querySelector<HTMLElement>("[data-bar-you]"), changed: () => { host.lineAttention?.(); } });
-  const notifications = createNotifications({ host, session, display, panel, standsOpen: id => materials.standsOpen(id), openWork: id => { composer.leaveDiscussion(); composer.askAssistant(); void switchTo(id).then(() => setPanel(true)); }, openDiscussion: thread => composer.enterDiscussion(thread), openOnItsPage: conversation.openOnItsPage,
+  const notifications = createNotifications({ host, session, display, panel, standsOpen: id => materials.standsOpen(id), openWork: id => { composer.leaveDiscussion(); composer.askAssistant(); void switchTo(id).then(() => setPanel(true)); }, openDiscussion: place => composer.enterDiscussion(place), openOnItsPage: conversation.openOnItsPage,
     changed: () => { heading.drawHead(); paintList(); host.lineAttention?.(); }, putAway: () => attention.restorable ? () => attention.open(null) : undefined });
   if (session.project) watchAutomationOffers(host, island, session.signal);
   document.addEventListener("molis-work:model-ready", () => { if (session.problem?.recovery === "open_model_settings") { session.problem = null; renderer.render(); } }, { signal: session.signal });

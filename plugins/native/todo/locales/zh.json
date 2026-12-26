@@ -490,7 +490,7 @@
     "todo.work-event.follow-up-with": "约定今天跟进 {who}",
     "todo.work-event.planned-today": "计划今天做",
     "todo.organize.relative-day-no-time": "材料没有写时间，「{phrase}」按今天算是 {date}",
-    "todo.organize.dates-differ": "不同材料里的「{phrase}」对应不同日期（{dates}），请确认",
+    "todo.organize.dates-differ": "「{phrase}」可能指不同日期（{dates}），请确认",
     "todo.organize.day-estimated": "「{phrase}」没有写具体哪天，{date} 只是估计",
     "todo.organize.day-unread": "「{phrase}」没能读出是哪天，请自己定",
     "todo.organize.due-guessed": "原文没有写明截止日期，这是推测的日期",

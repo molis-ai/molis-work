@@ -243,7 +243,7 @@
     "control-input": {"mix": {"role": "ink", "percent": 13, "with": "transparent"}},
     "control-fill": {"mix": {"role": "ink", "percent": 4, "with": "transparent"}},
     "control-fill-hover": {"mix": {"role": "ink", "percent": 7, "with": "transparent"}},
-    "control-ring": {"role": "focus"},
+    "control-ring": {"mix": {"role": "ink", "percent": 60, "with": "transparent"}},
     "hairline": {"mix": {"role": "ink", "percent": 9, "with": "transparent"}},
     "focus-ring": {"role": "accent"},
     "motion-instant": {"ms": 130},

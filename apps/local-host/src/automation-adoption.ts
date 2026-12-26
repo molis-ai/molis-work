@@ -354,8 +354,7 @@ export async function automationCandidates(home: string, source: ProjectPluginHo
 }
 
 export function projectDocumentTakers(catalog: MolisWorkProjectCatalog, projectId: string): OnboardingTaker<"documents">[] {
-  const enabled = new Set(catalog.projectPluginMembership(projectId).plugins);
-  for (const id of catalog.disabledPartitionPlugins(projectId)) enabled.delete(id);
+  const enabled = new Set(catalog.enabledPartitionPlugins(projectId));
   return onboardingTakers("documents", { id: projectId, home: catalog.homeDirectory }).filter(taker => enabled.has(taker.plugin_id));
 }
 

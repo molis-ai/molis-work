@@ -87,7 +87,7 @@ const LOW_LEVEL_MODEL_CALL_ALLOWLIST: Readonly<Record<string, { sites: readonly 
     reason: "判断的统一入口，送给文字模型或 TypeSafe，调用方题面由 JUDGMENT_CALLERS 单独审计",
   },
   "apps/local-host/src/web-model-settings.ts": {
-    sites: ["handleModelSettingsHttp -> testConfiguredModel"],
+    sites: ["executeModelProviderTest -> testConfiguredModel"],
     reason: "模型设置页连通性检测入口，仅调用 testConfiguredModel 验证配置",
   },
   "horizontal/agent-host/src/adapters/prologue-inference.ts": {

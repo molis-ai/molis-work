@@ -9,7 +9,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, savedAgentHistoryView, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentFrozenCharacter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LocalHost, homePrompts, createHostPermissions, hostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
 import { authorizeMcpActions, prepareMcpActionReview } from "../apps/local-host/dist/mcp-action-client.js";
@@ -378,6 +378,11 @@ for (const how of ["is out when the round is stopped", "runs out of its time", "
   await adapter.close();
   adapter = await open();
   assert.deepEqual([await step(), await news()], [[["unknown", "failed"]], undefined], "as after a restart");
+  const saved = savedAgentHistoryView(await adapter.savedHistory.read(session.session_id, owner, () => {}));
+  assert.deepEqual(saved.runs.find(run => run.ref.run_id === first.run_id)?.activity.map(a => [a.state, a.settled?.outcome]),
+    [["unknown", "failed"]], "a saved copy keeps the person's answer on that step");
+  assert.equal(saved.runs.filter(run => run.ref.run_id !== first.run_id).some(run => run.activity.some(a => a.settled)), false);
+  assert.equal(writes, 1, "reading the saved copy never runs the write again");
 });
 
 test("Agent tool declarations preserve each provider's own deadline and leave undeclared actions unlimited", async () => {

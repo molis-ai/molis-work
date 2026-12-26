@@ -110,15 +110,14 @@ test("S-surface-round the person takes the side panel back from Coding while its
 test("S-surface-round a sub-task of a Coding round is never offered the side panel", { timeout: 240_000 }, async t => {
   const h = await codingWithPanel(t);
   const child: CodingProviderRequest[] = [];
-  const out = ["step", "reviewer", "helper"];
+  const out = ["step", "one", "other"];
   const { requests } = await h.run(request => {
     if (!request.tools!.some(tool => tool.name === "delegate-work")) { child.push(request); return undefined; }
     const to = out.shift();
     if (!to) return finishSteps(request.messages) as { name: string; input: Record<string, unknown> } | undefined;
     // What waits for them is the step they are sent from.
     if (to === "step") return { name: "board-open", input: { id: "page", title: "Say what the page shows", onFailure: "block-for-human" } };
-    const character = to === "helper" ? undefined : /molis-child-[0-9a-f-]{36}/u.exec(JSON.stringify(request.system))?.[0];
-    return { name: "delegate-work", input: { subagent: { instruction: "Say what the page shows", tools: ["read", ...SURFACE], ...(character ? { character } : {}), background: true, idempotencyKey: to } } };
+    return { name: "delegate-work", input: { subagent: { instruction: "Say what the page shows", tools: ["read", ...SURFACE], background: true, idempotencyKey: to } } };
   });
   assert.deepEqual(panelTools(requests()[0]!), SURFACE, "the round that hands work out has it");
   await untilPasses(() => assert.ok(child.length >= 2, "both sub-tasks ran"), { timeout: 20_000 });

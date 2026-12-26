@@ -57,8 +57,7 @@ async function handed(t: TestContext, plugin: string | null, child: string[], lo
       if (at === 2) { await first(); await f.web.post("/api/memory/forget", { memory_ids: [kept], operation_id: randomUUID() }); }
       return at < 4 ? cogniaScriptedResponse(look) : cogniaModelResponse("看过了。");
     }
-    const character = /molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u.exec(JSON.stringify(request.system))?.[0];
-    return ++seen.parent === 1 ? cogniaScriptedResponse({ name: "delegate-work", input: { subagent: { instruction: "HELPER_LOOKS：看看记着什么", idempotencyKey: "looks", ...(plugin ? { character } : { background: true }) } } }) : cogniaModelResponse("好的。");
+    return ++seen.parent === 1 ? cogniaScriptedResponse({ name: "delegate-work", input: { subagent: { instruction: "HELPER_LOOKS：看看记着什么", idempotencyKey: "looks", ...(plugin ? {} : { background: true }) } } }) : cogniaModelResponse("好的。");
   }, { memoryExtractAside: true });
   kept = (await f.web.post<MemoryWriteResult>("/api/memory/items", { text: BODY, kind: "convention", spaces: [f.project.project_id], card_id: NOTICES })).memory!.memory_id;
   return f;
@@ -177,4 +176,9 @@ test("assertStands stops a plugin reader on card downgrade full->usual and bridg
   const promotedId = learned[0]!.memory_id!;
   assert.equal(service.lastKnown(promotedId).kind, "preference");
   assert.equal(stands(promotedId), true);
+
+  // 4) What the log knows no kind of is nothing a plugin's AI is given, nor the Assistant at a piece of that plugin's work.
+  const { memory_kind: _kind, ...unknown } = env.ledger().changesOf(promotedId)[0]!, assistantHere = { ...assistant, session_id: "talk", spaces: ["*", "here", PERSONAL] };
+  env.ledger().saveChange({ ...unknown, change_id: "no-kind", memory_id: "no-kind" });
+  assert.deepEqual([plugin, { ...assistantHere, for_plugin: CODING }, assistantHere].map(reader => stands("no-kind", reader)), [false, false, true]);
 });

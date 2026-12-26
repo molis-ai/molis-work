@@ -83,12 +83,6 @@ export function isMaterialSourceFailure(error: unknown): error is ActionError {
   return typeof code === "string" && code.startsWith("material.source.");
 }
 
-/** A local proxy setting prevented dispatch. Readers can present the Host's remedy even across plugin boundaries. */
-export function isMaterialProxyConfigurationError(error: unknown): boolean {
-  const failure = error as { code?: unknown; details?: { reason?: unknown } } | null;
-  return failure?.code === "material.source.unavailable" && failure.details?.reason === "proxy_configuration";
-}
-
 /** Read an explicitly authorized HTTP(S) page; the Host owns bounded transport and HTML extraction. */
 export type MaterialWebsiteReader = (url: string, options?: { signal?: AbortSignal; beforeDispatch?(): void | Promise<void> }) => Promise<MaterialExtraction & { status?: number }>;
 

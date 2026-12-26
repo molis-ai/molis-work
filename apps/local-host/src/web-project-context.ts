@@ -2,7 +2,6 @@ import { PREINSTALLED_PACKAGES } from "./preinstalled-packages.js";
 import { requireSynchronous, type ActionCallContext, type ActionReference, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { type MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
 import { effectivePluginManifests, pluginReachDirectory } from "./effective-plugin-manifests.js";
 import { currentProjectPluginState } from "./project-plugin-state.js";
@@ -11,7 +10,7 @@ import { observeReviewSettlements } from "./periodic-tasks.js";
 import { bindLocalWebActions, bindWebEntryActions, LOCAL_OWNER_PERMISSIONS, localWebActionContext, type LocalWebActionClient, type LocalWebEntry } from "./local-web-actions.js";
 import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
-import { projectPluginEpoch } from "./project-catalog.js";
+import { projectPluginEpoch, type MolisWorkProjectCatalog } from "./project-catalog.js";
 import type { ProjectPluginHttpPorts } from "./project-plugin-http.js";
 import { memberPermissionRecorder } from "./project-plugin-ports.js";
 import type { ContextualHttpPorts } from "./contextual/contextual-http.js";
@@ -19,6 +18,7 @@ import { webSurfaceSession } from "@molis-ai/molis-work-host-base";
 import type { ResolvedWebBoardOptions, WebRequestContext } from "./web-routing.js";
 import type { ShelfRouteProjectPlugins } from "./shelf-part-http.js";
 import { hostDependencyCheck } from "./plugin-actions-client.js";
+import { projectWorkspaceContext } from "./mcp-authority.js";
 import { projectPluginJudge } from "./project-plugin-state.js";
 import { isHostedPlatformPart } from "./platform-sync-catalog.js";
 import { matchingActions } from "./local-host-project-line.js";
@@ -37,7 +37,7 @@ export interface ProjectRequestContext extends WebRequestContext {
    * it, a Runtime plugin's by what its installation holds in the permission service alone (PG-008, `bindLocalWebActions`); `entry` is the file an import handed in.
    */
   readonly userActions: (permissions: readonly string[], entry?: LocalWebEntry) => LocalWebActionClient;
-  /** The plugins this project's page shows: the ones this partition has. */
+  /** The plugins this project's page shows: the ones that are on in this partition. */
   readonly shownPlugins: (projectId: string) => Promise<string[]>;
   /**
    * The plugins this project shows, read from the Catalog now: the protected page projection reads this before handing out page words,
@@ -78,7 +78,7 @@ export function projectRequestContext(context: WebRequestContext, options: Resol
   const hostReference = molisWorkHostProjectReference({ databasePath: options.databasePath, projectId: options.projectId });
   const userActions = (permissions: readonly string[], entry: LocalWebEntry = {}) => bindLocalWebActions(localHost, hostReference, permissions, entry);
   const selection = async (projectId: string, versioned: boolean, fresh = false): Promise<{ shown: string[]; revision?: string }> => {
-    const withExternal = (plugins: readonly string[], disabled: readonly string[] = []) => {
+    const withExternal = ({ on: plugins, off: disabled }: PluginSwitches) => {
       // Shelf is a platform part in every partition, not a plugin a partition enables.
       const external = localHost.shelf ? [localHost.shelf.manifest.plugin_uuid] : [];
       // A Host's test fixture for each partition is outside the build's catalog and enabled wherever it runs (`partitionPluginMembers`).
@@ -95,22 +95,16 @@ export function projectRequestContext(context: WebRequestContext, options: Resol
     // An explicitly served single-database fixture has no Catalog record; expose all registered project-scoped plugins.
     if (!options.project) {
       const plugins = effectivePluginManifests(projectId, homeDirectory).filter(manifest => !isHostedPlatformPart(manifest.plugin_uuid));
-      return { shown: withExternal(plugins.map(manifest => manifest.plugin_uuid)) };
+      return { shown: withExternal({ on: plugins.map(manifest => manifest.plugin_uuid), off: [] }) };
     }
     // A versioned read needs the revision of exactly the membership it shows, so it reads on its own; the others share one reading (N44).
-    if (versioned) return composition.withCatalog({ homeDirectory: serverOptions.homeDirectory }, catalog => {
-      const { plugins, revision } = catalog.projectPluginMembershipWithRevision(projectId);
-      const disabled = catalog.disabledPartitionPlugins(projectId);
-      return { shown: withExternal(plugins.filter(id => !disabled.includes(id)), disabled), revision };
+    if (versioned) return composition.withCatalog({ homeDirectory }, catalog => {
+      const { revision } = catalog.projectPluginMembershipWithRevision(projectId);
+      return { shown: withExternal(pluginSwitches(catalog, projectId)), revision };
     });
     // The protected page projection asks for the live membership even when a display read was cached inside the short window.
-    if (fresh) return composition.withCatalog({ homeDirectory }, catalog => {
-      const disabled = catalog.disabledPartitionPlugins(projectId);
-      const plugins = catalog.projectPluginMembership(projectId).plugins.filter(id => !disabled.includes(id));
-      return { shown: withExternal(plugins, disabled) };
-    });
-    const { plugins } = await observeProjectPluginMembership(composition, homeDirectory, projectId);
-    return { shown: withExternal(plugins) };
+    if (fresh) return composition.withCatalog({ homeDirectory }, catalog => ({ shown: withExternal(pluginSwitches(catalog, projectId)) }));
+    return { shown: withExternal(await observeProjectPluginMembership(composition, homeDirectory, projectId)) };
   };
   return { ...context, options, hostReference, userActions,
     shownPlugins: async projectId => (await selection(projectId, false)).shown,
@@ -119,24 +113,31 @@ export function projectRequestContext(context: WebRequestContext, options: Resol
   };
 }
 
+/** The project's members that are on, and the ones switched off here. */
+interface PluginSwitches { readonly on: readonly string[]; readonly off: readonly string[] }
+const pluginSwitches = (catalog: MolisWorkProjectCatalog, projectId: string): PluginSwitches => {
+  const off = catalog.disabledPartitionPlugins(projectId);
+  return { on: catalog.projectPluginMembership(projectId).plugins.filter(id => !off.includes(id)), off };
+};
+
 /** Presentation reads still waiting for the catalog, per running catalog owner and project: one membership reading serves all of them. */
-const queuedMembership = new WeakMap<object, Map<string, Promise<ProjectPluginMembership>>>();
+const queuedMembership = new WeakMap<object, Map<string, Promise<PluginSwitches>>>();
 
 /** A successful membership write bumps the Catalog's epoch; a display read inside the same epoch reuses the membership (N44). */
-const membershipCache = new WeakMap<object, Map<string, { epoch: number; at: number; membership: ProjectPluginMembership }>>();
+const membershipCache = new WeakMap<object, Map<string, { epoch: number; at: number; membership: PluginSwitches }>>();
 const MEMBERSHIP_CACHE_MS = 1_000;
 
 /**
  * The project's plugin membership for a page: the Goals branch and the shown list (N44). Reads that queue before one starts share it; the
  * entry is dropped as that read begins, so a later request reads afresh and nothing finished is kept. Execution and routes read on their own.
  */
-function observeProjectPluginMembership(composition: WebRequestContext["composition"], home: string | undefined, projectId: string): Promise<ProjectPluginMembership> {
+function observeProjectPluginMembership(composition: WebRequestContext["composition"], home: string | undefined, projectId: string): Promise<PluginSwitches> {
   let queued = queuedMembership.get(composition);
   if (!queued) queuedMembership.set(composition, queued = new Map());
   const key = JSON.stringify([home ?? null, projectId]);
   const waiting = queued.get(key);
   if (waiting) return waiting;
-  let started = false, pending: Promise<ProjectPluginMembership> | undefined;
+  let started = false, pending: Promise<PluginSwitches> | undefined;
   const drop = () => { if (pending && queued.get(key) === pending) queued.delete(key); };
   pending = composition.withCatalog({ homeDirectory: home }, catalog => {
     started = true; drop();
@@ -144,7 +145,7 @@ function observeProjectPluginMembership(composition: WebRequestContext["composit
     if (!cache) membershipCache.set(catalog, cache = new Map());
     const cached = cache.get(key);
     if (cached && cached.epoch === projectPluginEpoch(catalog) && Date.now() - cached.at < MEMBERSHIP_CACHE_MS) return cached.membership;
-    const membership = catalog.projectPluginMembership(projectId);
+    const membership = pluginSwitches(catalog, projectId);
     cache.set(key, { epoch: projectPluginEpoch(catalog), at: Date.now(), membership });
     while (cache.size > 64) cache.delete(cache.keys().next().value!);
     return membership;
@@ -163,7 +164,9 @@ export function homeRouteProjectPlugins({ composition, serverOptions }: WebReque
     let databasePath: string, displayName: string;
     try { const project = catalog.getProject(projectId); databasePath = project.database_path; displayName = project.display_name; } catch { return null; /* No such project: the route refuses, saying so. */ }
     const judge = projectPluginJudge(catalog, projectId, home);
-    return { database_path: databasePath, display_name: displayName, reaches: (pluginId: string) => {
+    return { database_path: databasePath, display_name: displayName,
+      workspace: () => projectWorkspaceContext(composition.withCatalog, home, projectId),
+      reaches: (pluginId: string) => {
       if (isHostedPlatformPart(pluginId)) return true;
       return judge(pluginId) === true;
     } };

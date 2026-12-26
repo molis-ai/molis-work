@@ -1,13 +1,13 @@
 import { PROJECT_GUIDANCE, projectGuidancePrompt, promptHash, replyLanguageLine, type ProjectGuidancePromptEntry } from "@molis-ai/molis-work-service-prompts";
 import { agentErrors } from "./errors.js";
 import { directoryReadOnly, type RunDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
-import { assertChildRoleTools, childRoleToolsFit, helperTools, type ChildParent, agentTool, isAgentTool, narrower, runtimeCapabilitiesFor, worksInFolder } from "./tool-catalog.js";
+import { assertChildRoleTools, childRoleToolsFit, handsOut, helperTools, type ChildParent, agentTool, isAgentTool, narrower, runtimeCapabilitiesFor, worksInFolder } from "./tool-catalog.js";
 import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ActionError, actionErrorFromAvailability, actionViewFor, exactBoundActionView, requireSynchronous, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { COMPACTION, currentCharacterMatches } from "./run-prompts.js";
 import { characterMatchesSelection, parseCharacterChoiceRef } from "@molis-ai/molis-work-contracts/modules/characters";
-import { type AgentPromptText, type AgentRoleDeclaration, type AgentRoleExecution, executionWithin, fitsRole, HELPER_ROLE_ID, hostToolWithin, isAgentHostTool, SUBAGENT_HOST_TOOLS, SUBMIT_RESULT_TOOL, orderPromptsByLayer, takesCharacters } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { type AgentPromptText, type AgentRoleDeclaration, type AgentRoleExecution, executionWithin, fitsRole, HELPER_ROLE_ID, hostToolWithin, isAgentHostTool, SUBMIT_RESULT_TOOL, orderPromptsByLayer, takesCharacters } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import type { AgentActionClient, AgentActionOffer, AgentFrozenCharacter, AgentFrozenRole, AgentFrozenSubagentRole, AgentMcpLibrary, AgentRunHandle, AgentRunView, AgentRuntimeAdapter, AgentRoundSkill, AgentSessionView, AgentSkillOwner, AgentStartRequest, AgentSubagentWorkspace, AgentWorkingDirectory, AgentStartExecution, AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { declaredCompactionLine, effectiveCompactionAboveTokens } from "./adapters/prologue-frozen.js";
@@ -482,8 +482,6 @@ export function frozenSubagents(adapter: AgentRuntimeAdapter, role: AgentRole, e
   return subagents.length ? { subagents, childWorkspaces, hostTools: [...hostTools] } : { subagents: undefined, childWorkspaces, hostTools: hostTools.filter(tool => !handsOut(tool)) };
 }
 
-export const handsOut = (tool: string) => (SUBAGENT_HOST_TOOLS as readonly string[]).includes(tool);
-
 /** The child roles a Plugin declares for one of its roles. */
 const declaredChildren = ({ subagents }: AgentDeclaration, role_id: string) =>
   subagents?.parent_role_ids.includes(role_id) ? subagents.roles.filter(child => !child.parent_role_ids || child.parent_role_ids.includes(role_id)) : [];
@@ -593,7 +591,7 @@ export async function waitedWith(adapter: AgentRuntimeAdapter, { session, owner 
   return rounds?.length ? rounds : [run_id];
 }
 
-/** A child of an earlier round goes on under what that round was given, its memory recipe included. `pieces_of_work`: whose work it does from here on, where that is not that round's. */
+/** A child of an earlier round of a plugin's conversation goes on under what that round was given, its memory recipe included. `pieces_of_work`: whose work it does from here on, where that is not that round's. */
 export function sessionSubagentExecution(host: AgentHost, authority: AgentStartAuthority, session: AgentSessionView,
   { ref, frozen, memory_scene, memory_spaces }: Pick<AgentRunView, "ref" | "frozen" | "memory_scene" | "memory_spaces">, pieces_of_work?: AgentRoundCalls["pieces_of_work"]): AgentStartExecution {
   // One another plugin took works by that plugin's own rules, as any conversation of it.
@@ -647,6 +645,8 @@ export function subagentExecution(given: AgentStartAuthority, runtimeId: string,
     assertBeforeStart: () => { requireSynchronous(authority.assertBeforeStart?.(), "Final authorization check must be synchronous"); assertParent(); },
     beforeDispatch: async () => { const fence = await authority.beforeDispatch?.(); assertParent(); return () => { requireSynchronous(fence?.(), "Final dispatch check must be synchronous"); assertParent(); }; },
     assertBeforeDispatch: () => { requireSynchronous(authority.assertBeforeDispatch?.()); lookups?.assertCurrent(); assertParent(); },
+    trustsInstructions: async folder => authority.directories?.instructions_trusted === true
+      && (folder === authority.directories.default.canonical_path || (await authority.worktrees?.() ?? []).some(tree => tree.canonical_path === folder)),
     assertSubagent,
     async subagentGateway(role, session) {
       assertSubagent(role);
@@ -659,9 +659,9 @@ export function subagentExecution(given: AgentStartAuthority, runtimeId: string,
       // `budgetSkills` stays: the child's round gets its own text budget for Skills it picks (D-15), set by the adapter that binds it.
       const { discover, invoke, check, offer, direct, prepareReview, budgetSkills } = granted;
       // It looks up what is kept as its parent does and keeps nothing: the Assistant gives its own look-up, a plugin's is the memory action under
-      // the parent's recipe. A child that goes on after that is gone still has the tool, which then refuses.
+      // the parent's recipe. A child that goes on after that is gone, or with no round to answer for what it is shown, still has the tool, which then refuses.
       const tools = granted.memory ?? (authority.space && memory ? await roundMemory(withinCharacter(await authority.actions(runtimeId, { session, memory, context, ...forWork }), parent.character), owner.project_id || null) : undefined);
-      const kept = tools && (lookups?.through(tools, "sub-task") ?? tools);
+      const kept = tools && lookups?.through(tools, "sub-task");
       // A child's gateway requests changes only where both it and its parent may (C-11: narrowing only, its own folder notwithstanding).
       return { operate: role.execution === "operate" && parent.execution === "operate", client: {
         discover: () => discover.call(granted), invoke: (...args) => invoke.call(granted, ...args),

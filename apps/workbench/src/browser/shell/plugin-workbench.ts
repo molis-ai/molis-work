@@ -1,5 +1,5 @@
 import { readRefusedResponse } from "@molis-ai/molis-work-ui-host";
-import { toastFailure } from "../browser-utils.js";
+import { pluginsOn, toastFailure } from "../browser-utils.js";
 import { downloadPageBlob, responseFileName } from "../plugin-frame/links.js";
 import { bindAttachTarget, createHandoff, createWorks } from "./plugin-clients.js";
 import {
@@ -449,7 +449,7 @@ function createMarketController(host: MarketHost) {
           await molisWorkRequest<{ projects: MarketProject[] }>("/api/settings/project-plugins", {
             fallback: globalThis.t.text("workbench.plugin-workbench.could-not-load-project-plugins"),
           })
-        ).projects;
+        ).projects.map(pluginsOn);
         let updateError;
         try {
           await refreshUpdates();

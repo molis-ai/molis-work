@@ -148,7 +148,7 @@ test("a round told to wait for another session's work waits on it, starts on its
     assert.deepEqual([started()[0].queued_wait_id, started()[0].task], ["w-b", marked.text]);
     assert.deepEqual(started()[0].material_notice_offsets, marked.material_notice_offsets);
     assert.equal(waits[0]!.continuation.state, "started");
-    assert.deepEqual(await goOn("w-b"), { later: { code: "coding.wait_settled" } }, "asked again, it is over");
+    await assert.rejects(goOn("w-b"), { text_key: "coding.server.queued-round-missing" }, "asked again, there is none left");
     assert.equal(started().length, 1);
     await until("B's round ends", () => sessions.get(DEMO_PROJECT_ID, "b").state === "done");
     // A second wait whose work does not finish: nothing starts; the person is told.
@@ -194,12 +194,10 @@ test("a round told to wait for another session's work waits on it, starts on its
     await refusedLeavesNothing("w-b3", Object.assign(new Error("调用已取消"), { name: "AbortError" }), "actions.cancelled");
     assert.equal((await call("/sessions/b/queued", { action: "cancel", wait_id: "w-b3" })).status, 200);
 
-    // Any other failure is the person's to decide on: the platform hears a refusal, and the session says why until its round starts.
+    // Any other failure is the person's to decide on: the platform hears a refusal, and keeps why.
     refusal = new ActionError("agent.session_unknown", "The session is gone", { text_key: "workbench.agent-host.error.wait-missing", kind: "invalid" });
     assert.equal((await call("/sessions/b/runs", { ...send, wait_for: "sdk-a" })).body.queued.wait_id, "w-b4");
-    assert.deepEqual(await finish("w-b4"), { refused: { code: "agent.session_unknown" } });
-    // This host loads no dictionary, so the note shows the code it would say in words.
-    assert.equal((await call("/sessions/b")).body.session.queued.note, "agent.session_unknown");
+    assert.deepEqual(await events.asHome(root, settle("w-b4", "done")), { refused: { code: "agent.session_unknown", text_key: "workbench.agent-host.error.wait-missing" } });
     refusal = undefined;
     assert.equal((await call("/sessions/b/queued", { action: "start", wait_id: "w-b4" })).status, 200);
     await until("the round started after a failed start ends", () => sessions.get(DEMO_PROJECT_ID, "b").state === "done");

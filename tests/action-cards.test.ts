@@ -3,6 +3,8 @@ import test from "node:test";
 import { ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionCardStatus, actionCardView, actionErrorFromResponse, dismissActionCard, draftActionCard, runActionCard, sweepActionCard, type ActionCard, type ActionCardPorts, type CardAuthority } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { assertActionInput } from "@molis-ai/molis-work-kernel";
+import { offerWords } from "../horizontal/agent-host/dist/adapters/prologue-gateway-review.js";
 import { pagePack } from "./fixtures/page-text.js";
 
 /** A stored outcome as the Chinese page reads it. */
@@ -75,6 +77,35 @@ function keeper(now = "2026-10-15T09:00:00Z", subjects: Record<string, string | 
   };
   return { cards, invoked, ports, draft, set view(next: ActionView) { current = next; }, set reply(next: () => Promise<unknown>) { reply = next; } };
 }
+
+test("a gateway suggestion asks the same questions and lets the person change the same fields as a direct offer", async () => {
+  for (const count of [10, 11]) {
+    const missing = Array.from({ length: count }, (_, i) => ({ field: `answer${i}`, question: "说明".repeat(151) + i }));
+    const editable = Array.from({ length: count + 10 }, (_, i) => `choice${i}`);
+    const words = { title: "填写", summary: "核对每个答案", missing, editable };
+    const fields = [...editable, ...missing.map(item => item.field)];
+    const schema = { type: "object", properties: Object.fromEntries(fields.map(key => [key, { type: "string" }])), required: fields, additionalProperties: false };
+    const action = view({ action: { ...view().action, subject_kinds: [], input_schema: schema } });
+    const check = (candidate: ActionView, input: unknown) => assertActionInput(candidate.action.input_schema, input);
+    for (const offer of [words, offerWords(words, key => key)]) {
+      const k = keeper(), input = Object.fromEntries(editable.map(key => [key, "before"]));
+      k.view = action;
+      const authority = await k.ports.authority();
+      const ports = { ...k.ports, check, authority: async () => ({ ...authority, check }) };
+      const card = await draftActionCard("answers", { ...offer, reference, input }, [action], ports);
+      assert.deepEqual(card.missing, missing);
+      const shown = actionCardView(card).fields.filter(field => field.editable).map(field => field.key);
+      assert.deepEqual(shown, fields);
+      const values = Object.fromEntries(shown.map(key => [key, "after"]));
+      await assert.rejects(runActionCard(card, { revision: 1, values: { ...values, [fields.at(-1)!]: "" } }, ports), refused("invalid"));
+      assert.deepEqual(k.invoked, []);
+      const done = await runActionCard(card, { revision: 1, values }, ports);
+      assert.equal(done.status, "done");
+      await runActionCard(done, { revision: done.revision, values }, ports);
+      assert.deepEqual(k.invoked, [values]);
+    }
+  }
+});
 
 test("SLIM-20-L1p an editable card keeps the provider's ninth choice field and thirteenth option", async () => {
   const k = keeper();

@@ -1,36 +1,34 @@
 /**
  * A session's step waits on the Host's task graph: the model waits for an answer or a background command, or the person queued the round
  * behind another session's work. The graph keeps the wait (it outlives a restart and settles on the event). Once it is over the platform
- * decides that the session may go on and has Coding start its next round (`goOnByItself`, from `onContinue`; S-continuation-start); the
- * person may start it earlier, or give the wait up (specs/prologue-adoption §4.6.10).
+ * decides that the session may go on and starts its next round (S-continuation-start), but for one the person queued, which only Coding knows
+ * (`startByItself`, from `onContinue`); the person may start it earlier, or give the wait up (specs/prologue-adoption §4.6.10).
  */
-import { rethrowIfCancelledOrDenied } from "./errors.js";
-import { ActionError, pluginMayNameTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginContinuation, PluginJobControl, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_ROUNDS_ALONE, agentCollaborationActions as collaboration, openWait, openWaits, queuedByPerson, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentContinuationStartAnswer } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { agentHostCapabilities as agent, bringsSubtasks, waitFacts, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { textArgs, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { characterNow, type CodingRoleRef, roleAsKept } from "./characters.js";
 import { codingActions, codingActionControl, codingJobWrite, type CodingBeforeWrite } from "./route-entry.js";
-import { readStart } from "./rounds.js";
 import type { CodingSessionRecord } from "./store.js";
-import { codingErrors, taskFields } from "./words.js";
+import { codingErrors } from "./words.js";
 
 /** A session view with its wait. */
 export type CodingWaitView = AgentCollaborationSessionView & { wait: AgentCollaborationWait };
 
 const waitWord = (key: string, fallback: string, values?: Record<string, string | number>) => tryUiText(key, values) ?? fallback;
 
-/** The wait still holds the session: it is going on, or it is over and its continuation was not taken up yet. */
 /** What it waits on, for a person, in the active UI language. */
 const waitingOnUi = (wait: AgentCollaborationWait) => wait.conditions.map(one => one.label)
   .join(wait.mode === "any" ? waitWord("coding.wait.join-any", "，或") : waitWord("coding.wait.join-all", "，以及"));
 export const waitingFor = (wait: AgentCollaborationWait) => queuedByPerson(wait) ? "work" : wait.background_subtasks ? "subtasks" : wait.conditions.some(one => one.kind === "envelope") ? "reply" : "command";
-/** What the page shows about a waiting session; `note` is what was kept when the wait was held for the person. */
-export const waitViewOf = (view: CodingWaitView, note: string | undefined) => ({ wait_id: view.wait.wait_id, after_title: waitingOnUi(view.wait), waiting_for: waitingFor(view.wait),
+/** What the page shows about a waiting session, with why it waits for the person where it does. */
+export const waitViewOf = (view: CodingWaitView, note = holdReason(view)) => ({ wait_id: view.wait.wait_id, after_title: waitingOnUi(view.wait), waiting_for: waitingFor(view.wait),
   reason: view.wait.reason, at: view.wait.created_at, ...(note ? { note } : {}) });
 const HOLD_WORDS = { expired: "coding.wait.hold-expired", failed: "coding.wait.hold-failed", reconcile: "coding.wait.hold-reconcile", stopped: "coding.wait.hold-stopped",
-  rounds: "coding.wait.hold-rounds", start: "coding.wait.hold-start", manual: "coding.wait.hold-manual" } as const;
+  rounds: "coding.wait.hold-rounds", start: "coding.wait.hold-start", why: "coding.wait.auto-start-failed", manual: "coding.wait.hold-manual" } as const;
 /** Whether a wait that is over starts the next round on its own, or waits for the person: which sentence says why, and what stands in it. */
 const holdOf = (view: CodingWaitView): [why: keyof typeof HOLD_WORDS, fallback: string, values?: Record<string, string | number>] | undefined => {
   const continuation = view.continuation, on = waitingOnUi(view.wait);
@@ -47,6 +45,7 @@ const holdOf = (view: CodingWaitView): [why: keyof typeof HOLD_WORDS, fallback: 
       return ["stopped", `${on}已经有结果。你停下过这个对话，所以没有自动接着做：现在开始，或取消等待。`, { on }];
     return continuation.reason.code === "agent.auto_round_cap"
       ? ["rounds", `已经连着自动做了 ${AGENT_ROUNDS_ALONE} 轮，先停下等你：现在开始，或取消等待。`, { count: AGENT_ROUNDS_ALONE }]
+      : continuation.reason.note ? ["why", `自动开始没有成功：${continuation.reason.note}`, { reason: continuation.reason.note }]
       : ["start", "自动开始没有成功，这一轮等你决定：现在开始，或取消等待。"];
   }
   if (continuation?.state === "eligible" && !continuation.auto) {
@@ -55,28 +54,10 @@ const holdOf = (view: CodingWaitView): [why: keyof typeof HOLD_WORDS, fallback: 
   return undefined;
 };
 export const holdReason = (view: CodingWaitView): string | undefined => { const hold = holdOf(view); return hold && waitWord(HOLD_WORDS[hold[0]], hold[1], hold[2]); };
-/** Its step is held for the person: nothing goes on from the wait until they give the step back. */
-const heldStep = ({ wait, continuation }: CodingWaitView): boolean => !queuedByPerson(wait) && ["blocked", "needs-reconciliation"].includes(continuation?.state ?? "");
+/** The same, for a notification: the sentence follows the person's language. */
+export const heldWhy = (view: CodingWaitView): TextRef | undefined => { const hold = holdOf(view); return hold && { key: HOLD_WORDS[hold[0]], ...(hold[2] ? { args: textArgs(hold[2]) } : {}) }; };
 /** Only the person can have it go on, and they do not know it yet: not so of a round they queued themselves, nor where they stopped the conversation. */
 export const heldForThem = (view: CodingWaitView): boolean => !queuedByPerson(view.wait) && holdOf(view) !== undefined && view.continuation?.reason?.code !== "agent.stopped_by_person";
-/**
- * The round a wait goes on to: told only where things stand, in the platform's words for it (`waitFacts`). What the task was the conversation
- * holds already, and what the wait brought (a reply, a command's output) the Runtime puts into the session's next turn. `last` is what Coding keeps of
- * the round that waited (`saveStart`); how that worked `startRound` reads from its own record. `queued` is the round the person queued behind another;
- * `person` means the person chose to go on without it.
- */
-export const wakeBodyOf = (view: CodingWaitView, last: Record<string, unknown>, person = false, queued?: { body: Record<string, unknown> }) => {
-  if (queuedByPerson(view.wait)) {
-    if (!queued) throw codingErrors.invalid("Queued round not found", { key: "coding.server.queued-round-missing" });
-    return { ...queued.body, queued_wait_id: view.wait.wait_id };
-  }
-  if (!view.wait.run_id || view.wait.run_id !== last.origin_run_id || view.wait.session_id !== view.session_id)
-    throw codingErrors.invalid("Round origin is unavailable", { key: "coding.server.start-unknown" });
-  // Starting a wait early changes its timing only. New picks in the composer are for the person's next send.
-  return { ...last, resumes: "wait" as const, ...taskFields(waitFacts(person ? { ...view.wait, continued: true } : view.wait)),
-    ...(bringsSubtasks(view.wait) && !heldStep(view) ? { background_wait_id: view.wait.wait_id, materials: [] } : {}) };
-};
-
 type Capabilities = NonNullable<NonNullable<PluginStartContext["services"]>["actions"]>;
 
 interface CodingWaitDeps<Execution> {
@@ -86,36 +67,30 @@ interface CodingWaitDeps<Execution> {
   readonly execution: Execution;
   /** The session a runtime session belongs to, when Coding still has it. */
   of(runtimeId: string, runtimeSessionId: string): CodingSessionRecord | undefined;
+  /** Whether the round of that body can be carried by this role now. */
+  carries(role: CodingRoleRef, body: Record<string, unknown>, execution: Execution, beforeWrite: CodingBeforeWrite): Promise<boolean>;
   startRound(record: CodingSessionRecord, body: Record<string, unknown>, api: Capabilities, execution: Execution, beforeWrite: CodingBeforeWrite): Promise<{ run: { ref: AgentRunRef } }>;
 }
 
 /** One activation's reading of its sessions' waits, and the ways one ends: the session goes on by itself, the person goes on early, or gives it up. */
 export function codingWaits<Execution>(deps: CodingWaitDeps<Execution>) {
   const { context } = deps, storage = () => context.services?.storage;
-  const noteKey = (waitId: string) => `wait-note:${waitId}`, queuedKey = (waitId: string) => `queued:${waitId}`;
+  const queuedKey = (waitId: string) => `queued:${waitId}`;
   const hostActions = () => {
     if (!context.services?.actions) throw new ActionError("actions.unredeemed", "Action service is missing", { text_key: "common.error.unavailable" });
     return context.services.actions;
   };
-  /** Why the last start of this wait's round failed, in words: what only this plugin can say of it. */
-  const noteOf = (waitId: string) => {
-    const raw = storage()?.get(noteKey(waitId));
-    if (!raw) return undefined;
-    const failure = JSON.parse(raw) as Pick<ActionError, "code" | "text_key" | "text_args">;
-    // The Host's refusal of picks it could not read (its words are the Host's own) is said in Coding's words for it.
-    const unreadable = failure.code === "agent.material_unreadable" ? tryUiText("coding.material.recovery.title") : undefined;
-    const reason = unreadable ?? (failure.text_key && pluginMayNameTextKey(failure.text_key, "coding") ? tryUiText(failure.text_key, failure.text_args) : undefined)
-      ?? tryUiText("coding.server.answer-followup-unknown") ?? failure.code;
-    return tryUiText("coding.wait.auto-start-failed", { reason }) ?? reason;
-  };
-  /** The round the person queued, kept here by the wait that starts it. */
-  const queuedOf = (waitId: string) => { const saved = storage()?.get(queuedKey(waitId)); return saved ? JSON.parse(saved) as { body: Record<string, unknown> } : undefined; };
-  const forget = (waitId: string) => { storage()?.delete(queuedKey(waitId)); storage()?.delete(noteKey(waitId)); };
-  /** The round a wait goes on to, from the body of the round that waited, or the round the person queued. */
-  const nextBody = (view: CodingWaitView, person = false) => {
-    if (queuedByPerson(view.wait)) return wakeBodyOf(view, {}, person, queuedOf(view.wait.wait_id));
-    const { run_id } = view.wait;
-    return wakeBodyOf(view, run_id ? readStart(storage(), { session_id: view.session_id, run_id }) ?? {} : {}, person);
+  /** The round the person queued, as it is started once its wait is over: kept here by that wait. */
+  const queuedOf = (waitId: string) => { const saved = storage()?.get(queuedKey(waitId)); return saved ? JSON.parse(saved) as { readonly body: Record<string, unknown>; readonly role: string } : undefined; };
+  const forget = (waitId: string) => storage()?.delete(queuedKey(waitId));
+  const startQueued = async (record: CodingSessionRecord, waitId: string, api: Capabilities, execution: Execution, beforeWrite: CodingBeforeWrite) => {
+    const queued = queuedOf(waitId);
+    if (!queued) throw codingErrors.invalid("Queued round not found", { key: "coding.server.queued-round-missing" });
+    // As the role they sent it with, or as the one they have picked since, none included. One that cannot carry this round is left for their next message.
+    const now = queued.role === roleAsKept(context, record.session_id) ? undefined : characterNow(context, record.session_id) as { character: CodingRoleRef | null };
+    const picked = now && (now.character === null || await deps.carries(now.character, queued.body, execution, beforeWrite)) ? { character_skill_ids: undefined, ...now } : {};
+    await deps.startRound(record, { ...queued.body, ...picked, queued_wait_id: waitId }, api, execution, beforeWrite);
+    forget(waitId);
   };
   /** The session's open wait; none when the Host keeps no task graph. */
   const openWaitOf = async (record: CodingSessionRecord) => record.runtime_session_id
@@ -132,47 +107,24 @@ export function codingWaits<Execution>(deps: CodingWaitDeps<Execution>) {
       for (const view of (await hostActions().invoke(collaboration.read, { runtime_id: runtimeId })).sessions) { const open = openWait(view); if (open) byRuntime.set(view.session_id, open); }
       return byRuntime;
     },
-    /** What the page shows of it: a start that failed says why in the words kept here, a wait held for the person from the wait itself. */
-    waitView: (view: CodingWaitView) => waitViewOf(view, noteOf(view.wait.wait_id) ?? holdReason(view)),
-    /** The same, for a notification: the sentence follows the person's language, but for one kept as it was said. */
-    heldWhy: (view: CodingWaitView): string | TextRef | undefined => {
-      const note = noteOf(view.wait.wait_id), hold = holdOf(view);
-      return note ?? (hold && { key: HOLD_WORDS[hold[0]], ...(hold[2] ? { args: textArgs(hold[2]) } : {}) });
-    },
-    /** Keep the round the person queued, by the wait that will start it. */
-    keepQueued: (waitId: string, body: Record<string, unknown>) => storage()!.set(queuedKey(waitId), JSON.stringify({ body })),
+    /** Keep the round the person queued, by the wait that will start it. `role`: the session's as they sent it (`roleAsKept`). */
+    keepQueued: (waitId: string, body: Record<string, unknown>, role: string) => storage()!.set(queuedKey(waitId), JSON.stringify({ body, role })),
     /**
-     * The platform says a session may go on: its next round starts the way the one that waited did, and takes the wait up. The round names no
-     * one: the Host starts it for the installation, whose job this is. A failure keeps its words for the person, unless it was refused or cancelled: that one keeps nothing.
+     * The platform says a round the person queued may begin. It takes its own cell out of the queue as it starts, and the wait on that cell ends with it: there is
+     * nothing left to begin. What a start fails for the platform keeps for the person.
      */
-    async goOnByItself(session: PluginContinuation, control: PluginJobControl): Promise<AgentContinuationStartAnswer> {
-      const later = (code: string, again?: true) => ({ later: { code, ...(again ? { again } : {}) } });
-      const record = deps.of(session.runtime_id, session.session_id);
+    async startByItself({ runtime_id, session_id, wait_id }: PluginContinuation, control: PluginJobControl): Promise<AgentContinuationStartAnswer> {
+      const later = (code: string, again?: true) => ({ later: { code, ...(again ? { again } : {}) } }), record = deps.of(runtime_id, session_id);
       if (!record) return { refused: { code: "coding.session_unknown" } };
-      const read = await hostActions().invoke(collaboration.read, { runtime_id: session.runtime_id, session_id: session.session_id, wait_id: session.wait_id },
-        { signal: control.signal, beforeEffect: control.beforeEffect, assert_authority_current: control.assert_authority_current });
-      const view = openWait(read.sessions[0]);
-      // Taken up or given up since the platform asked.
-      if (view?.continuation?.request_key !== session.request_key) return later("coding.wait_settled");
       if (deps.busy.has(record.session_id)) return later("coding.session_busy", true);
       deps.busy.add(record.session_id);
-      try {
-        const { run } = await deps.startRound(record, nextBody(view), hostActions(), deps.execution, codingJobWrite(control));
-        forget(view.wait.wait_id);
-        // A queued round takes its own cell out of the queue as it starts, and the wait on that cell ends with it: there is nothing left to begin.
-        return queuedByPerson(view.wait) ? later("coding.queued_round_started") : { run: run.ref };
-      } catch (error) {
+      try { await startQueued(record, wait_id, hostActions(), deps.execution, codingJobWrite(control)); return later("coding.queued_round_started"); }
+      catch (error) {
         const code = (error as { code?: unknown } | undefined)?.code;
-        // The round it waited in may still be closing.
-        if (code === "agent.session_busy" || code === "coding.session_busy") return later(code, true);
-        // Given up while this start was on its way: the person's own decision, so no note is kept of it.
+        if (code === "agent.session_busy") return later(code, true);
+        // Given up while this start was on its way: the person's own decision.
         if (code === "agent.queue_given_up") return later(code);
-        // A start refused or cancelled records nothing (C-09) and stays ready; every other failure the person is told of.
-        rethrowIfCancelledOrDenied(error);
-        await control.beforeEffect();
-        storage()!.set(noteKey(view.wait.wait_id), JSON.stringify(error instanceof ActionError
-          ? { code: error.code, text_key: error.text_key, text_args: error.text_args } : { code: "actions.execution_failed" }));
-        return { refused: { code: typeof code === "string" ? code : "actions.execution_failed" } };
+        throw error;
       } finally { deps.busy.delete(record.session_id); }
     },
     /**
@@ -191,15 +143,15 @@ export function codingWaits<Execution>(deps: CodingWaitDeps<Execution>) {
       forget(view.wait.wait_id);
     },
     /**
-     * The person goes on before the wait is over: the continuation is ready at once, and the round started now takes it up. One over whose step was held
-     * for them gives the step back first, so that round can take it up again; a round they queued is taken out of its queue as it starts.
+     * The person has the session go on now, whatever the wait stands at: the platform starts that round as theirs. A round
+     * they queued is known only here, and started here: it is taken out of its queue as it starts.
      */
-    async goOn(api: Capabilities, execution: Execution, record: CodingSessionRecord, view: CodingWaitView, beforeWrite: CodingBeforeWrite) {
-      if (view.wait.state === "waiting" || heldStep(view)) await hostActions().invoke(collaboration.control, { runtime_id: record.runtime_id, kind: "continue-now", wait_id: view.wait.wait_id, note: tryUiText("coding.server.wait-continue-now") ?? "User chose to start now" },
-        codingActionControl(beforeWrite));
-      const started = await deps.startRound(record, nextBody(view, true), api, execution, beforeWrite);
-      forget(view.wait.wait_id);
-      return started;
+    async goOn(api: Capabilities, execution: Execution, record: CodingSessionRecord, view: CodingWaitView, beforeWrite: CodingBeforeWrite): Promise<{ started: true }> {
+      const queued = queuedByPerson(view.wait);
+      if (!queued || view.wait.state === "waiting") await hostActions().invoke(collaboration.control, { runtime_id: record.runtime_id, kind: "continue-now", wait_id: view.wait.wait_id,
+        note: tryUiText("coding.server.wait-continue-now") ?? "User chose to start now" }, codingActionControl(beforeWrite));
+      if (queued) await startQueued(record, view.wait.wait_id, api, execution, beforeWrite);
+      return { started: true };
     },
   };
 }

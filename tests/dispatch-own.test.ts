@@ -13,6 +13,8 @@ import { handOut, OWNER, step, world, type Body, type Reply } from "./fixtures/d
 import { finishSteps } from "./fixtures/board-report.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
 import { MAKER } from "./fixtures/work-taker.js";
+import { workOfRounds } from "../horizontal/agent-host/dist/dispatch/parts.js";
+import { pickedSince } from "../horizontal/agent-host/dist/rounds/going-on.js";
 import { askInQueue } from "../horizontal/agent-host/dist/person-asks.js";
 import { takenUpAnswer } from "../horizontal/agent-host/dist/adapters/prologue-questions.js";
 import { conversationText } from "../horizontal/agent-host/dist/material-instructions.js";
@@ -316,10 +318,66 @@ for (const [how, role, folder] of [["as the round that asked was started", "edit
   if (role !== "editor") await w.dispatches.startsAs(of, role);
   const lacks = await page(w, () => false);
   await assert.rejects(lacks(agentHostCapabilities.controlRun, [session, first, { kind: "take-up", pending_id }]), { code: "actions.plugin_permission" });
+  // The role of the person's they picked since goes with it, whole: what to do with it is the start's, as for any.
+  const picked = { character: { kind: "personal" as const, character_id: "c" }, character_skill_ids: ["s"] }, start = w.host.start.bind(w.host), asked: object[] = [];
+  const { handouts } = w.adapter.collaboration!.boards!, since = { character: null, character_skill_ids: [] };
+  await handouts.pick(of.id, picked);
+  t.mock.method(w.host, "start", async (runtime: string, { character, character_skill_ids, ...request }: Parameters<typeof start>[1], by: Parameters<typeof start>[2]) => { asked.push({ character, character_skill_ids }); await handouts.pick(of.id, since); return start(runtime, request, by); });
   await ask(agentHostCapabilities.controlRun, [session, first, { kind: "take-up", pending_id }]);
-  const { frozen } = (await w.rounds(of.id)).at(-1)!;
+  assert.deepEqual(asked, [picked]);
+  const { frozen, ref: { run_id: taken } } = (await w.rounds(of.id)).at(-1)!;
+  assert.deepEqual((await pickedSince(w.adapter, of.id, taken)).chosen, since, "what they picked as it began is for the one after it");
   assert.equal(frozen.continued_from?.run_id, first.run_id, "whose round it is goes by the one that asked");
   assert.deepEqual([(await w.rounds(of.id)).length, frozen.role_id, frozen.directory?.canonical_path, frozen.budget, frozen.auto_skills, frozen.action_gateway, frozen.caller_tells], [2, role, folder ? w.home : undefined, { max_turns: 7 }, false, true, ["end"]]);
+});
+
+test("a round that goes on from two is for a piece of work one of them was for, also where the other was only set off by it", () => {
+  const led = { ...FOR[0]!, led: true as const }, rounds = [{ run_id: "led", pieces_of_work: [led] }, { run_id: "own", pieces_of_work: FOR }], handouts = { session: () => ({ rounds }) } as never;
+  assert.deepEqual([["led", "own"], ["own", "led"], ["led"]].map(runs => workOfRounds(handouts, "one", runs)), [FOR, FOR, [led]]);
+});
+
+test("the person has a conversation go on from one wait while the platform goes on from another: they hear at once that it is busy, and can press again", { timeout: 60_000 }, async t => {
+  const [one, two] = [Promise.withResolvers<string>(), Promise.withResolvers<string>()], w = await world(t, { parent: [() => one.promise, () => two.promise], part: [] }), by = await w.authority();
+  const open = (title: string) => w.dispatches.open({ title, role_id: "editor" }, by), [of, first, second] = [await open("Figures"), await open("Labels"), await open("Tables")], collaboration = w.adapter.collaboration!, waits: string[] = [];
+  const working = await w.dispatches.startOwn(first, { task: "Change them." }, by);
+  await w.dispatches.startOwn(second, { task: "Change those." }, by);
+  for (const { id } of [first, second]) waits.push((await w.adapter.projectBoard!.queue(OWNER.project_id, { session: { runtime_id: "prologue", session_id: of.id }, directory: w.home, task: "Change them too.", after: id }, OWNER.actor_id)).wait_id!);
+  const asked = Promise.withResolvers<void>(), begins = Promise.withResolvers<void>(), started: string[] = [];
+  t.after(collaboration.serveStarts!(async () => { asked.resolve(); await begins.promise; return { later: { code: "not-yet" } }; }));
+  t.after(() => { begins.resolve(); two.resolve("Done."); });
+  const press = (wait_id: string) => collaboration.control(OWNER.project_id, { kind: "continue-now", wait_id }, OWNER.actor_id, async () => { started.push(wait_id); return undefined; });
+  one.resolve("Done.");
+  await w.ended(working); await asked.promise;
+  await press(waits[0]!);
+  assert.deepEqual(started, [], "that very one is being gone on from");
+  await assert.rejects(press(waits[1]!), { code: "agent.session_busy" });
+  begins.resolve();
+  await until(async () => { try { await press(waits[1]!); return true; } catch { return false; } });
+  assert.deepEqual(started, [waits[1]]);
+});
+
+test("an answer kept over a restart is taken up while the platform has another round begin there, and does not wait for it", { timeout: 60_000 }, async t => {
+  const beside = Promise.withResolvers<string>();
+  const w = await world(t, { parent: [() => ({ name: "ask-user", input: { purpose: "person", why: "Which month counts?" } }), () => beside.promise, () => "March it is.", () => "Done."], part: [] }, { answered: true }), by = await w.authority();
+  const [of, other] = [await w.dispatches.open({ title: "Figures", role_id: "editor" }, by), await w.dispatches.open({ title: "Labels", role_id: "editor" }, by)], session = { runtime_id: "prologue", session_id: of.id };
+  const first = await w.dispatches.startOwn(of, { task: "Check." }, by);
+  await until(async () => (await w.adapter.read(first)).awaiting_input[0]);
+  await w.restart();
+  const { awaiting_input: [question] } = await w.adapter.read(first), ask = await page(w), pending_id = question!.pending_id;
+  // Behind the other conversation the person has queued one more: the platform is asked for it, and the plugin has not begun it yet.
+  const working = await w.dispatches.startOwn(other, { task: "Change them." }, await w.authority()), asked = Promise.withResolvers<void>(), begins = Promise.withResolvers<void>();
+  await w.adapter.projectBoard!.queue(OWNER.project_id, { session, directory: w.home, task: "Change them too.", after: other.id }, OWNER.actor_id);
+  t.after(w.adapter.collaboration!.serveStarts!(async () => { asked.resolve(); await begins.promise; return { later: { code: "not-yet" } }; }));
+  t.after(() => begins.resolve());
+  beside.resolve("Done.");
+  await w.ended(working);
+  await ask(agentHostCapabilities.controlRun, [session, first, { kind: "answer", pending_id, pending_revision: question!.pending_revision!, text: "March" }]);
+  await asked.promise;
+  const late = setTimeout(() => begins.resolve(), 10_000); let held = true; void begins.promise.then(() => { held = false; });
+  await ask(agentHostCapabilities.controlRun, [session, first, { kind: "take-up", pending_id }]);
+  clearTimeout(late);
+  assert.ok(held, "it was taken up first");
+  assert.equal((await w.rounds(of.id)).at(-1)!.frozen.continued_from?.run_id, first.run_id);
 });
 
 for (const [who, role, purpose] of [["a role", undefined, "information"], ["another plugin", MAKER, "person"]] as const) test(`S-agent-handover what ${who} asks for a part, and nobody above answers, waits in the conversation the person knows, and is answered there and only by them`, { timeout: 60_000 }, async t => {
@@ -402,6 +460,11 @@ test("what has the plugin's AI work is asked for where it starts, whoever asks, 
   const ask = await page(w, () => false), [child] = await ask(agentHostCapabilities.listSubagents, [session, run]) as Array<{ child_run: AgentRunRef }>;
   await assert.rejects(ask(agentHostCapabilities.startRun, ["prologue", { session, role_id: "editor", task: "More." }]), lacks);
   await assert.rejects(ask(agentConversationActions.ask, { session, question: "How far is it?" }), lacks, "nor is a model asked beside it");
+  // The person picks a role for the conversation, and none for what it handed to one.
+  const byItself = await page(w, undefined, { startedBy: "job" }), of = (session_id: string) => ({ session: { ...session, session_id }, character: null });
+  await assert.rejects(byItself(agentConversationActions.setCharacter, of(session.session_id)), { kind: "forbidden" });
+  await ask(agentConversationActions.setCharacter, of(session.session_id));
+  await assert.rejects(ask(agentConversationActions.setCharacter, of(part.part_id)), { kind: "forbidden" });
   assert.deepEqual(await ask(agentHostCapabilities.commandSubagent, [session, run, part.part_id, { kind: "stop", request_id: "s1", child_run: child!.child_run }]), { state: "applied", run: child!.child_run });
   await until(async () => (await w.rounds(part.part_id)).at(-1)!.ended_at);
   await assert.rejects(ask(agentHostCapabilities.commandSubagent, [session, run, part.part_id, { kind: "retry", request_id: "r1", child_run: child!.child_run }]), lacks);

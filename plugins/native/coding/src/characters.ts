@@ -1,8 +1,9 @@
 import { codingErrors } from "./words.js";
-import { characterRefKey, characterRoleActions, parseCharacterChoiceRef, type CharacterChoiceRef, type CharacterImportedSkillEntry, type CharacterRoleCatalog, type CharacterRoleUnavailable } from "@molis-ai/molis-work-contracts/modules/characters";
-import { fitsRole, takesCharacters } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { codingAgentManifest } from "./roles.js";
+import { characterRefKey, characterRoleActions, parseCharacterChoiceRef, type CharacterChoiceRef, type CharacterImportedSkillEntry, type CharacterRoleCatalog, type CharacterRoleUnavailable } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { fitsRole, takesCharacters } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import type { AgentChosenNow } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError, type ActionExecutionContext, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /** A role as a session keeps it: one of the person's originals, a member of this project or a role one of its plugins brings, resolved when the round starts. */
@@ -60,6 +61,17 @@ export function characterSkillSelection(value: unknown): string[] {
 export function savedCharacterSkills(context: PluginStartContext, sessionId: string): string[] | undefined {
   const stored = context.services?.storage?.get(`character-skills:${sessionId}`);
   return typeof stored === "string" ? characterSkillSelection(JSON.parse(stored)) : undefined;
+}
+
+/** The person's choice of a role and of its Skills as it is kept: it reads the same until they choose again. */
+export const roleAsKept = (context: PluginStartContext, sessionId: string): string =>
+  JSON.stringify([`character:${sessionId}`, `character-skills:${sessionId}`].map(key => context.services?.storage?.get(key) ?? null));
+
+/** The role the session has now, as the platform is told of it (`agent.conversation.character.set`). */
+export function characterNow(context: PluginStartContext, sessionId: string): AgentChosenNow {
+  const saved = savedCharacter(context, sessionId), character_skill_ids = saved ? savedCharacterSkills(context, sessionId) : undefined;
+  if (saved === "unreadable") throw codingErrors.invalid("Invalid character reference", { key: "coding.server.character-reference" });
+  return { character: saved?.ref ?? null, ...(character_skill_ids ? { character_skill_ids } : {}) };
 }
 
 // Merged from character-source.ts
@@ -133,10 +145,10 @@ export function codingCharacters(context: PluginStartContext) {
       if (!found.available) throw unavailableCharacterError(found.reason);
       return found.action_tools;
     },
-    /** Whether a round of this role of Coding's could be carried by it now. */
+    /** Whether a round of Coding's own `role_id` can be carried by this role now: by the rule the platform has for a round it starts itself (`agent.conversation.character.set`). */
     async carries(ref: CodingRoleRef, role_id: string, control?: Control): Promise<boolean> {
-      const found = lookup(await catalog(control), ref), role = codingAgentManifest.roles.find(one => one.role_id === role_id);
-      return found?.available === true && takesCharacters(role_id, codingAgentManifest.conversation) && fitsRole({ kind: ref.kind, host_tools: found.host_tools }, role?.host_tools ?? []);
+      const { roles, conversation } = codingAgentManifest, found = lookup(await catalog(control), ref);
+      return takesCharacters(role_id, conversation) && found?.available === true && fitsRole({ kind: ref.kind, host_tools: found.host_tools }, roles.find(role => role.role_id === role_id)?.host_tools ?? []);
     },
     /** The role the person chose, checked now and kept with its title; one that cannot be chosen is refused. */
     async chosen(ref: CodingRoleRef, control?: Control): Promise<{ ref: CodingRoleRef; title: string }> {

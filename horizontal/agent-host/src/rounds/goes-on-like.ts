@@ -1,20 +1,22 @@
-import { stableRefOf } from "../modules/character-refs.js";
-import type { ExactActionReference } from "../platform/actions.js";
-import { fencedMaterialText } from "../platform/model-prompts.js";
-import type { AgentCollaborationWait } from "./agent-collaboration.js";
-import type { AgentRunView, AgentStartInput } from "./agent-host.js";
-import { SKILLS_PROVIDER_ID } from "./skills.js";
+import { stableRefOf } from "@molis-ai/molis-work-contracts/modules/characters";
+import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { fencedMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { AgentCollaborationWait } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { AgentRunView, AgentStartInput } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { SKILLS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/skills";
 
 /**
- * How a round that goes on from another is started: one answer, for the platform where it starts it itself and for a plugin that starts its own. It is read
- * from the frozen record of the round before, so nobody keeps a second one beside it.
+ * How a round that goes on from another is started: one answer, whichever plugin's it is, read from the frozen record of the round before.
  */
 
 /** What a plugin's declaration fills in where nobody chose (`agent.conversation`). */
-type Declared = Pick<NonNullable<import("../platform/plugin-agent.js").AgentConversationDeclaration>, "effort" | "max_output_tokens" | "max_total_tokens">;
+type Declared = Pick<NonNullable<import("@molis-ai/molis-work-contracts/platform/plugin-agent").AgentConversationDeclaration>, "effort" | "max_output_tokens" | "max_total_tokens">;
 
-/** What the wait was for and how each part of it stands, as data. What it brought (a command's output, a reply) the runtime puts into the turn itself. */
-export const waitFacts = ({ reason, mode, until, state, conditions, continued }: AgentCollaborationWait) => fencedMaterialText({ source: "wait", reason, mode, until, state, ...(continued ? { continued_by_person: true } : {}),
+/**
+ * What the wait was for and how each part of it stands, as data. What it brought (a command's output, a reply) the runtime puts into the turn itself. Gone on from with
+ * nothing back, as the person pressed or one asks, it is still waited for: one that was given up is not gone on from.
+ */
+const waitFacts = ({ reason, mode, until, state, conditions, continued }: AgentCollaborationWait) => fencedMaterialText({ source: "wait", reason, mode, until, state: state === "cancelled" ? "waiting" : state, ...(continued ? { continued_by_person: true } : {}),
   conditions: conditions.map(({ kind, ref, last }) => ({ kind, ref, status: last.status, ...(kind !== "external" && last.note ? { note: last.note } : {}) })) });
 
 /** The model the person left the round on, when they switched it; else the one it was started with, if anyone chose one. A switch of the person's always names its provider. */
@@ -58,14 +60,17 @@ export function goesOnLike(round: AgentRunView, rules: Declared) {
  * What a sub-task hands back is taken up under its own proof, and the person's waiting words stay for a round of theirs. What was handed to a role is
  * checked and told by the Host itself (dispatch/returns.ts).
  */
-export const bringsSubtasks = (wait: AgentCollaborationWait): boolean => wait.by !== "app" && wait.background_subtasks !== undefined && !wait.background_stopped;
+const bringsSubtasks = (wait: AgentCollaborationWait): boolean => wait.by !== "app" && wait.background_subtasks !== undefined && !wait.background_stopped;
 
-/** The round a session goes on with once its wait is over: the way the one that waited was started. Its task is only where the wait stands; the person's words are in the conversation already. */
-export function nextRound(waited: AgentRunView, wait: AgentCollaborationWait, rules: Declared): Omit<AgentStartInput, "session"> {
+/**
+ * The round a session goes on with once its wait is over: the way the one that waited was started. Its task is only where the wait stands; the person's words are in the
+ * conversation already. `held`: its step was the person's and is given back, so there is nothing of sub-tasks to take up under its own proof.
+ */
+export function nextRound(waited: AgentRunView, wait: AgentCollaborationWait, rules: Declared, held = false): Omit<AgentStartInput, "session"> {
   const facts = waitFacts(wait);
   return {
-    task: facts.text, material_notice_offsets: facts.material_notice_offsets, takes_up_wait: true as const, ...goesOnLike(waited, rules),
-    ...(bringsSubtasks(wait) ? { background_wait_id: wait.wait_id, queued: "leave" as const } : { continued_from: waited.ref, queued: "carry" as const }),
+    task: facts.text, material_notice_offsets: facts.material_notice_offsets, ...goesOnLike(waited, rules),
+    ...(bringsSubtasks(wait) && !held ? { background_wait_id: wait.wait_id, queued: "leave" as const } : { continued_from: waited.ref, queued: "carry" as const }),
   } as Omit<AgentStartInput, "session">;
 }
 

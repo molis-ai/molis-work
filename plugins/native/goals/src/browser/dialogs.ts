@@ -1,13 +1,15 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { UiShowToastOptions } from "@molis-ai/molis-work-contracts/platform/ui";
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
-import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { codeOf, composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Route } from "./dom.js";
+import type { FormDrafts } from "./form-drafts.js";
 
 export interface DialogsHost {
   readonly dialog: HTMLDialogElement | null;
   readonly form: HTMLFormElement | null;
   readonly route: Route;
+  readonly drafts: Pick<FormDrafts, "save" | "clear" | "restore">;
   readonly refreshBoard: (force?: boolean) => Promise<unknown> | unknown;
   readonly updateRelationPreviews: () => void;
   readonly clearCollectionUiState: () => void;
@@ -34,9 +36,20 @@ const textField = (form: HTMLFormElement | null, name: string) => {
   return item instanceof HTMLInputElement || item instanceof HTMLTextAreaElement ? item : null;
 };
 
+/** The form was sent, or is started over: its draft goes, and with it the line that says what came back. */
+const forgetWritten = (form: HTMLFormElement, drafts: DialogsHost["drafts"]) => {
+  drafts.clear(form);
+  drawnAnew(form);
+};
+const drawnAnew = (form: HTMLFormElement) => {
+  delete form.dataset.liveDirty;
+  const status = form.querySelector<HTMLElement>("[data-form-status]");
+  if (status) status.hidden = true;
+};
+
 /** The create and trash dialogs of the Goals page. */
 export function dialogsClient(host: DialogsHost) {
-  const { dialog, form, route, refreshBoard, updateRelationPreviews, clearCollectionUiState, clearCurrentGoalUiState, showToast } = host;
+  const { dialog, form, route, drafts, refreshBoard, updateRelationPreviews, clearCollectionUiState, clearCurrentGoalUiState, showToast } = host;
   const formError = document.querySelector<HTMLElement>("[data-create-error]");
   const trashDialog = document.querySelector<HTMLDialogElement>("[data-goal-trash-dialog]");
   const trashForm = document.querySelector<HTMLFormElement>("[data-goal-trash-form]");
@@ -119,6 +132,8 @@ export function dialogsClient(host: DialogsHost) {
       trashError.hidden = true;
       trashError.textContent = "";
     }
+    trashForm.dataset.trashGoal = goalId;
+    drawnAnew(trashForm);
     const reason = trashReason();
     if (reason) reason.value = "";
     setText("[data-goal-trash-title]", globalThis.t.text("goals.dialogs-client.move-trash"));
@@ -138,9 +153,9 @@ export function dialogsClient(host: DialogsHost) {
       shown(menu.querySelector(":scope > summary"))?.focus({ preventScroll: true });
     }
     trashDialog.showModal();
-    if (!matchMedia("(max-width: 760px)").matches) {
-      requestAnimationFrame(() => trashReason()?.focus());
-    }
+    void drafts.restore(trashForm).then(() => {
+      if (!matchMedia("(max-width: 760px)").matches) requestAnimationFrame(() => trashReason()?.focus());
+    });
   };
 
   const closeGoalTrashDialog = () => {
@@ -170,6 +185,7 @@ export function dialogsClient(host: DialogsHost) {
       });
       if (!["trashed", "already_trashed"].includes(String(result?.status))) throw new Error(globalThis.t.text("goals.dialogs-client.molis-work-returned-unrecognized-trash-state"));
       // Close and refresh in place so side-panel / [data-surface-host] views never lock on dropped navigate-own messages (129-2).
+      forgetWritten(trashForm, drafts);
       trashTrigger = null;
       trashDialog?.close();
       trashIntent = null;
@@ -292,10 +308,23 @@ export function dialogsClient(host: DialogsHost) {
   const openCreate = () => {
     if (!dialog || !form || dialog.open) return;
     if (formError) formError.hidden = true;
+    // Its choices may have been drawn again since it was closed, without the ones made: the draft puts them back.
+    drawnAnew(form);
     dialog.showModal();
+    void drafts.restore(form).then(() => {
+      updateRelationPreviews();
+      prepareCompose();
+      requestAnimationFrame(() => titleField()?.focus());
+    });
+  };
+  /** The create form as the page drew it, for the next Goal. */
+  const emptyCreate = () => {
+    if (!form) return;
+    forgetWritten(form, drafts);
+    delete form.dataset.idempotencyKey;
+    form.reset();
     updateRelationPreviews();
     prepareCompose();
-    requestAnimationFrame(() => titleField()?.focus());
   };
   const handleGoalDialogClick = (target: Element) => {
     if (target.closest("[data-open-create]")) {
@@ -305,6 +334,18 @@ export function dialogsClient(host: DialogsHost) {
     if (target.closest("[data-close-create]")) {
       dialog?.close();
       void refreshBoard();
+      return true;
+    }
+    if (target.closest("[data-create-form] [data-form-draft-clear]")) {
+      emptyCreate();
+      titleField()?.focus();
+      return true;
+    }
+    if (trashForm && target.closest("[data-goal-trash-form] [data-form-draft-clear]")) {
+      forgetWritten(trashForm, drafts);
+      const reason = trashReason();
+      if (reason) reason.value = "";
+      reason?.focus();
       return true;
     }
     const trashAction = target.closest<HTMLElement>("[data-open-goal-trash]");
@@ -350,15 +391,14 @@ export function dialogsClient(host: DialogsHost) {
       try {
         const key = form.dataset.idempotencyKey || (globalThis.crypto?.randomUUID?.() || (String(Date.now()) + Math.random()));
         form.dataset.idempotencyKey = key;
+        drafts.save(form);
         const result = await molisWorkRequest<{ goal_path?: string; goal?: { goal_id?: string } }>(route(GOALS_PLUGIN_API + "/goals"), {
           method: "POST",
           body: { ...payload, idempotency_key: key },
           fallback: globalThis.t.text("goals.dialogs-client.create-failed"),
         });
-        delete form.dataset.idempotencyKey;
         clearCurrentGoalUiState();
-        form.reset();
-        syncExample();
+        emptyCreate();
         dialog?.close();
         const createdId = result?.goal?.goal_id
           || (typeof result?.goal_path === "string" ? decodeURIComponent(result.goal_path.replace(/^\/goals\//, "")) : "");
@@ -366,6 +406,11 @@ export function dialogsClient(host: DialogsHost) {
         await refreshBoard(true);
         if (createdId) await host.selectGoal(createdId);
       } catch (error) {
+        // What this key made is an earlier sending: what the form says now is still to be sent, as another Goal.
+        if (codeOf(error) === "goals.request.idempotency_key_reused") {
+          delete form.dataset.idempotencyKey;
+          drafts.save(form);
+        }
         if (formError) {
           molisWorkRequest.show(formError, error, globalThis.t.text("goals.dialogs-client.create-failed-retry"));
           formError.hidden = false;

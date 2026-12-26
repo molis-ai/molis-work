@@ -1,9 +1,12 @@
+import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { WorkLineEvent } from "@molis-ai/molis-work-contracts/services/mainline";
 import { icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
-  EARLIER_AFTER, WORK_LISTS, renderListEarlier, renderListGroup, renderParkedList,
-  renderPlaceCard, renderTaskFloat, renderWorkOverview, workListName, workState, type WorkListId,
+  EARLIER_AFTER, WORK_LISTS, renderLineChecking, renderListEarlier, renderListGroup, renderParkedList,
+  renderPlaceCard, renderStackAnswered, renderStackHeading, renderTaskFloat, renderWorkOverview, workListName, workState, type WorkListId,
 } from "../work-line-parts.js";
+import { keepNote } from "./decision-note.js";
+import { circleLog, type CircleRecorder, type CircleSubject } from "./work-circle-log.js";
 
 /**
  * Shared work-line layout, task-float container/bridge, parked/tabbed lists, and card stack.
@@ -142,7 +145,7 @@ export function installTaskFloatShell(options: { dialog: string; shown?(): void;
     const hadContent = active !== undefined || opening !== undefined;
     cancel(true, undefined, returnFocus); if (!visible) return;
     visible = false; active?.value?.suspend?.(); if (active) active.root.hidden = true; active = undefined;
-    if (cards) { cards.hidden = false; cards.replaceChildren(); }
+    if (cards) { const drawn = cards; drawn.hidden = false; keepNote(drawn, () => drawn.replaceChildren()); }
     if (root) { root.hidden = true; delete root.dataset.workTaskFloat; delete root.dataset.content; }
     options.hidden?.(hadContent);
   };
@@ -365,91 +368,170 @@ export function installLists({ line, state, column, tabs, lists, body, sources, 
 
 // ---- card stack & overview popover -------------------------------------------------------------------------------------------------
 
-function stackFocusTarget(active: Element | null, stack: HTMLElement): string | null {
-  if (!(active instanceof HTMLElement) || !stack.contains(active)) return null;
-  if (active.hasAttribute("data-work-stack-next")) return "[data-work-stack-next]";
-  if (active.dataset.decisionAnswer) return `[data-decision-answer="${CSS.escape(active.dataset.decisionAnswer)}"]`;
-  if (active.hasAttribute("data-work-stack-later")) return "[data-work-stack-later]";
-  if (active.hasAttribute("data-work-stack-open")) return "[data-work-stack-open]";
-  return "button";
+/** What has the focus in what the circle opens, by what it is, so that it is found again after the list was drawn anew. */
+function popFocusTarget(active: Element | null, pop: HTMLElement): string | null {
+  if (!(active instanceof HTMLElement) || !pop.contains(active)) return null;
+  const card = active.closest<HTMLElement>("[data-work-stack-card]")?.dataset.workStackCard;
+  const inCard = card === undefined ? "" : `[data-work-stack-card="${CSS.escape(card)}"] `;
+  // A card can ask several things: the same answer to another one is not where the person was.
+  const asks = active.closest<HTMLElement>("[data-task-decision]")?.dataset;
+  if (active.dataset.decisionAnswer) return `${inCard}[data-task-decision="${CSS.escape(asks?.taskDecision ?? "")}"][data-task="${CSS.escape(asks?.task ?? "")}"] [data-decision-answer="${CSS.escape(active.dataset.decisionAnswer)}"]`;
+  // One of several alike in the list: found by what it is for, or the focus would land on another's.
+  const task = active.dataset.taskControl ? `[data-task="${CSS.escape(active.dataset.task ?? "")}"]` : "";
+  for (const name of ["data-work-event", "data-task-open", "data-subtask-open", "data-work-later-back", "data-task-control"]) if (active.hasAttribute(name)) return `${inCard}[${name}="${CSS.escape(active.getAttribute(name)!)}"]${task}`;
+  if (active.hasAttribute("data-decision-go")) return `${inCard}[data-task-decision="${CSS.escape(asks?.taskDecision ?? "")}"][data-task="${CSS.escape(asks?.task ?? "")}"] [data-decision-go]`;
+  for (const name of ["data-work-stack-later", "data-work-stack-open", "data-work-overview-open"]) if (active.hasAttribute(name)) return `${inCard}[${name}]`;
+  return card === undefined ? null : `${inCard}.work-stack-head`;
 }
 
 export interface StackItem {
   readonly id: string;
-  draw(more: number): string;
-  /** Opens when it should come back, from its button; it stays in front until that is closed. */
-  later?(from: HTMLElement, within: HTMLElement, closed: () => void): Promise<{ close(): void } | undefined>;
+  /** Its name, to say what was answered once it is gone from the list. */
+  readonly title: string;
+  draw(open: boolean): string;
+  /** Only a row: pressing it goes somewhere, and there is nothing of it to open here. */
+  readonly note?: true;
+  /** The object whose own card, as its owner declares it, stands in it once open. */
+  readonly subject?: ActionSubject;
+  /** What it stands for in the work records, at the version its answer would be to. */
+  readonly about?: CircleSubject;
+  /** Shows when it should come back, in its place in the open card (`within`); the list is left as it is until that is closed. `put`: a time was chosen. */
+  later?(from: HTMLElement, within: HTMLElement, closed: () => void, put: () => void): Promise<{ close(): void } | undefined>;
 }
+export interface StackGroup { readonly id: WorkListId; readonly n: number; readonly items: readonly StackItem[]; readonly rows: string }
+/** A declared card in its slot, read again on `update` and let go on `destroy`. */
+export interface StackObject { update(): unknown; destroy(): void }
 
-export function installStack({ state, stack, pop, overview }: Pick<FootParts, "state"> & { readonly stack: HTMLElement; readonly pop: HTMLElement; readonly overview: HTMLElement }, read: { settled(draw: () => void): void; waiting(): StackItem[]; counted(): void; checking(): string; running(): number; groups(): Parameters<typeof renderWorkOverview>[0]; issues(): string; later?(): string }) {
-  let front = "", all = false, choosing: Promise<{ close(): void } | undefined> | undefined;
+const POP_ROWS = "[data-board-open], .work-stack-head, [data-work-overview-open], [data-work-event], [data-task-open], [data-work-later-back]";
+const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/**
+ * What the circle opens (specs/intelligent-surfaces §8.2, decision 125): one flat list. What waits for the person comes first, then what is
+ * under way, what comes next, what was put off and what is done. One of them stands open; once it is answered it says so in its place
+ * and the next that waits opens. While the list is closed nothing of it is drawn but the circle.
+ */
+export function installStack({ state, stack, pop, overview }: Pick<FootParts, "state"> & { readonly stack: HTMLElement; readonly pop: HTMLElement; readonly overview: HTMLElement }, read: {
+  settled(draw: () => void): void; waiting(): readonly StackItem[]; counted(): void; checking(): string; running(): number; groups(): readonly StackGroup[]; issues(): string; later?(): string;
+  object?(slot: HTMLElement, subject: ActionSubject): StackObject | undefined;
+  records?(): CircleRecorder | undefined;
+}) {
+  const log = circleLog(pop, () => read.records?.());
+  /** The one that stands open. `folded`: the person closed it, so none opens by itself until they press one. */
+  let front = "", folded = false, done = false, choosing: Promise<{ close(): void } | undefined> | undefined;
+  let object: { readonly id: string; readonly slot: HTMLElement; readonly shown: StackObject } | undefined;
+  /** What its owner took the person's answer to since the list was opened. A press that was refused is not one. */
+  const answered = new Map<string, { title: string; role: "approve" | "reject" | "revise" }>();
+  const letGo = () => { object?.shown.destroy(); object = undefined; };
   const close = (give = false) => {
     if (pop.hidden) return;
-    pop.hidden = true; all = false; void choosing?.then(menu => menu?.close());
+    pop.hidden = true; done = folded = false; answered.clear(); void choosing?.then(menu => menu?.close()); choosing = undefined;
+    log.closed(); letGo(); keepNote(pop, () => { drawIfChanged(stack, ""); drawIfChanged(overview, ""); });
     state.setAttribute("aria-expanded", "false");
     if (give) state.focus();
+  };
+  /** The owner's card keeps its place in the open one however often the list around it is drawn. */
+  const seat = (item: StackItem | undefined, inside: HTMLElement | undefined) => {
+    const hole = pop.querySelector<HTMLElement>("[data-work-stack-object]");
+    if (object && (object.id !== item?.id || !hole)) letGo();
+    if (!hole || !item?.subject || hole === object?.slot) return;
+    if (object) {
+      hole.replaceWith(object.slot); inside?.focus({ preventScroll: true });
+      return;
+    }
+    const shown = read.object?.(hole, item.subject);
+    if (!shown) return;
+    object = { id: item.id, slot: hole, shown }; void shown.update();
   };
   const paint = (prefer?: string) => {
     read.counted();
     const waiting = read.waiting(), checking = read.checking(), now = workState(waiting.length, read.running(), checking);
     if (state.dataset.state !== now.state) { state.dataset.state = now.state; state.innerHTML = icon(now.glyph); }
     if (state.title !== now.label) state.title = state.ariaLabel = now.label;
-    stack.hidden = !waiting.length;
-    const inOverview = overview.contains(document.activeElement);
-    drawIfChanged(overview, pop.hidden ? "" : renderWorkOverview(read.groups(), { checking, issues: read.issues(), folded: waiting.length > 0 && !all, later: read.later?.() }));
-    if (inOverview && !pop.hidden && !overview.contains(document.activeElement)) (overview.querySelector<HTMLElement>("button") ?? state).focus({ preventScroll: true });
-    if (!waiting.length) {
-      const hadFocus = stack.contains(document.activeElement);
-      front = ""; drawIfChanged(stack, "");
-      if (hadFocus) (overview.querySelector<HTMLElement>("button") ?? state).focus({ preventScroll: true });
-      return;
-    }
-    const held = stack.contains(document.activeElement) || stack.matches(":hover");
-    const item = (!held && prefer ? waiting.find(one => one.id === prefer) : undefined) ?? waiting.find(one => one.id === front) ?? waiting[0]!;
-    // The menu of the card in front stands on its button.
+    // What just came is the one that opens with the list; it does not take the place of what the person reads.
+    if (pop.hidden) { if (prefer) front = prefer; return; }
     if (choosing) return;
-    front = item.id;
-    const focusSelector = stackFocusTarget(document.activeElement, stack);
-    drawIfChanged(stack, item.draw(waiting.length - 1));
-    if (focusSelector && !stack.contains(document.activeElement)) (stack.querySelector<HTMLElement>(focusSelector) ?? stack.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true });
+    const groups = read.groups(), all = [...waiting, ...groups.flatMap(group => group.items)].filter(one => !one.note);
+    if (!all.some(one => one.id === front)) front = folded ? "" : waiting.find(one => !one.note)?.id ?? "";
+    const again = popFocusTarget(document.activeElement, pop), lost = document.activeElement;
+    // Asked before the drawing takes the owner's card out of the page, and the focus with it.
+    const inside = lost instanceof HTMLElement && object?.slot.contains(lost) ? lost : undefined;
+    const settled = [...answered].filter(([id]) => !waiting.some(one => one.id === id)).map(([, one]) => renderStackAnswered(one)).join("");
+    const html = (checking && renderLineChecking(checking)) + (waiting.length || settled ? renderStackHeading() + settled + waiting.map(one => one.draw(one.id === front)).join("") : "");
+    stack.hidden = !html;
+    // The words being written into an answer stay where they are.
+    keepNote(pop, () => {
+      drawIfChanged(stack, html);
+      drawIfChanged(overview, renderWorkOverview(groups.map(({ id, n, items, rows }) => ({ id, n, rows: items.map(one => one.draw(one.id === front)).join("") + rows })),
+        { issues: read.issues(), alone: !waiting.length && !settled, done, later: read.later?.() }));
+    });
+    seat(all.find(one => one.id === front), inside); log.drawn(all);
+    if (again && !pop.contains(document.activeElement) || lost && !lost.isConnected) {
+      // An answer on its way is not a place for the focus: its card is, or no key would reach the list.
+      const back = again ? pop.querySelector<HTMLElement>(again) : null;
+      (back && !back.hasAttribute("disabled") && back || back?.closest(".work-stack-card")?.querySelector<HTMLElement>(".work-stack-head") || pop.querySelector<HTMLElement>(".work-stack-card[data-open] .work-stack-head") || firstRow() || state).focus({ preventScroll: true });
+    }
   };
+  const rows = () => [...pop.querySelectorAll<HTMLElement>(POP_ROWS)].filter(row => row.getClientRects().length > 0 && !row.hasAttribute("disabled"));
+  const firstRow = () => rows()[0];
   let pendingPrefer: string | undefined;
   const settledPaint = () => { const prefer = pendingPrefer; pendingPrefer = undefined; paint(prefer); };
   const schedulePaint = (prefer?: string) => { pendingPrefer = prefer; read.settled(settledPaint); };
   const open = () => {
     pop.hidden = false; state.setAttribute("aria-expanded", "true");
-    schedulePaint(); (pop.querySelector<HTMLElement>("button") ?? pop).focus({ preventScroll: true });
+    schedulePaint(); (pop.querySelector<HTMLElement>(".work-stack-card[data-open] .work-stack-head") ?? firstRow() ?? pop).focus({ preventScroll: true });
+  };
+  const cardOf = (id: string) => pop.querySelector<HTMLElement>(`[data-work-stack-card="${CSS.escape(id)}"]`);
+  const see = (id: string) => {
+    folded = front === id; front = folded ? "" : id;
+    schedulePaint();
+    const card = cardOf(id), body = card?.querySelector<HTMLElement>(".work-stack-body");
+    card?.querySelector<HTMLElement>(".work-stack-head")?.focus({ preventScroll: true });
+    if (body && !calm()) body.animate([{ height: "0px", opacity: 0 }, { height: `${body.offsetHeight}px`, opacity: 1 }], { duration: 220, easing: "cubic-bezier(.2,.8,.2,1)" });
   };
   const chooseLater = () => {
-    const from = stack.querySelector<HTMLElement>("[data-work-stack-later]"), item = read.waiting().find(one => one.id === front);
-    if (!from || !item?.later || choosing) return;
-    const mine = choosing = item.later(from, pop, () => { choosing = undefined; schedulePaint(); });
+    const card = cardOf(front), from = card?.querySelector<HTMLElement>("[data-work-stack-later]"), within = card?.querySelector<HTMLElement>("[data-work-stack-when]"), item = read.waiting().find(one => one.id === front);
+    if (!from || !within || !item?.later || choosing) return;
+    const mine = choosing = item.later(from, within, () => { choosing = undefined; schedulePaint(); }, () => log.took(item.id, "later"));
     void mine.then(menu => { if (!menu) choosing = undefined; else if (pop.hidden) menu.close(); });
   };
   state.addEventListener("click", () => { if (pop.hidden) open(); else close(); });
   pop.addEventListener("click", event => {
-    const target = event.target as Element;
-    if (target.closest("[data-work-stack-next]")) {
-      const waiting = read.waiting(), at = waiting.findIndex(one => one.id === front);
-      front = waiting[(at + 1) % waiting.length]?.id ?? ""; schedulePaint(); stack.querySelector<HTMLElement>("[data-work-stack-next]")?.focus();
-    } else if (target.closest("[data-work-stack-later]")) chooseLater();
-    else if (target.closest("[data-work-overview-open]")) {
-      all = true; schedulePaint(); overview.querySelector<HTMLElement>("button")?.focus();
-    }
+    const target = event.target as Element, id = target.closest<HTMLElement>("[data-work-stack-card]")?.dataset.workStackCard;
+    if (id !== undefined && target.closest("[data-work-stack-see]")) see(id);
+    else if (target.closest("[data-work-stack-later]")) chooseLater();
+    else if (target.closest("[data-work-overview-open]")) { done = !done; schedulePaint(); }
+    if (id === undefined) return;
+    const asked = target.closest<HTMLElement>("[data-task-decision]"), role = target.closest<HTMLElement>("[data-decision-answer]")?.dataset.decisionAnswer;
+    // 「改一下」 only opens the field, and an empty one is not sent.
+    const answers = role ? role !== "revise" : Boolean(target.closest("[data-decision-send]") && asked?.querySelector<HTMLTextAreaElement>("[data-decision-note]")?.value.trim());
+    const how = answers ? "answer" : target.closest("[data-work-stack-open], [data-task-open], [data-subtask-open], [data-decision-go]") ? "open" : target.closest("[data-work-stack-object] button, [data-task-control]") ? "act" : undefined;
+    if (how) log.took(id, how, asked?.dataset.reviewVersion);
   });
   pop.addEventListener("keydown", event => {
-    if (event.key.toLowerCase() !== "l" || event.metaKey || event.ctrlKey || event.altKey || event.isComposing || (event.target as Element).closest("input, textarea, [contenteditable]")) return;
-    event.preventDefault(); chooseLater();
-  });
-  overview.addEventListener("keydown", event => {
-    if (event.metaKey || event.ctrlKey || event.altKey || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
-    const rows = [...overview.querySelectorAll<HTMLElement>("button:not([disabled])")], to = rows[rows.indexOf(document.activeElement as HTMLElement) + (event.key === "ArrowDown" ? 1 : -1)];
-    event.preventDefault(); to?.focus();
+    // The list is in front of the conversation it stands over: Escape in it is its own, before anything behind it hears of it.
+    if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing) { event.preventDefault(); event.stopPropagation(); close(true); return; }
+    if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing || event.defaultPrevented || (event.target as Element).closest("input, textarea, [contenteditable]")) return;
+    // The keys are for the thing that has the focus, and for the open one only where the list itself has it: no other row shows an answer to take.
+    // Each press is one answer: a key held down does not go on to what opens next (C-08).
+    const here = (event.target as Element).closest<HTMLElement>("[data-work-stack-card]") ?? (event.target === pop ? cardOf(front) : null);
+    if (event.key.toLowerCase() === "l") { event.preventDefault(); if (!event.repeat && here?.hasAttribute("data-open")) chooseLater(); return; }
+    if (/^[1-9]$/u.test(event.key)) {
+      const answer = event.repeat ? null : here?.querySelector<HTMLButtonElement>(`[data-decision-key="${event.key}"]`);
+      if (answer && !answer.disabled) { event.preventDefault(); answer.click(); }
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    const all = rows(), from = document.activeElement, card = from?.closest(".work-stack-card")?.querySelector(".work-stack-head");
+    const at = Math.max(all.indexOf(from as HTMLElement), all.indexOf(card as HTMLElement));
+    event.preventDefault(); all[(at + (event.key === "ArrowDown" ? 1 : -1) + all.length) % all.length]?.focus();
   });
   document.addEventListener("click", event => { const path = event.composedPath(); if (!pop.hidden && !path.includes(pop) && !path.includes(state)) close(); });
   document.addEventListener("keydown", event => { if (event.key === "Escape" && !event.defaultPrevented && !pop.hidden && !document.querySelector("dialog[open]")) { event.preventDefault(); close(true); } });
   document.addEventListener("molis-work:place-changed", () => close());
   window.addEventListener("molis:surface-interaction", () => close());
   window.addEventListener("blur", () => close());
-  return { paint: schedulePaint, close, open };
+  return { paint: schedulePaint, close, open,
+    /** An answer given here or on the thing's own card was taken: it says so in its place once it waits no more, and the next opens. */
+    answered(id: string, title: string, role: "approve" | "reject" | "revise") { folded = false; if (!pop.hidden) answered.set(id, { title, role }); },
+    /** Something changed: the owner's card in the open one is read again. */ refresh: () => { void object?.shown.update(); } };
 }

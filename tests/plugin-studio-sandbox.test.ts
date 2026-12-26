@@ -18,7 +18,7 @@ import {
   assertCodeRoots, closePluginStudioSandbox, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
   handlePluginStudioSandboxPreviewHttp, PluginPackageStore, pluginStudioSandboxFor, STUDIO_SANDBOX_DIRECTORY,
 } from "@molis-ai/molis-work-app-local-host";
-import { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type StudioSandboxCall, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type StudioSandboxCall, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
@@ -82,7 +82,7 @@ test("SLIM-17 a draft's build runs in the sandbox with its own empty library; it
   const partition = () => join(home, "projects", "personal");
   const service = new ActionService();
   service.registerProvider(pluginStudioActionProvider(home, partition, { sandbox: () => sandbox }));
-  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [] };
+  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [...PLUGIN_STUDIO_PERMISSIONS] };
   const call = <T>(capability: string, input: Record<string, unknown>) => service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: capability }, input) as Promise<T>;
 
   const drafts = new StudioDrafts(home, partition);
@@ -149,7 +149,7 @@ test("SLIM-17 a call that never returns holds up neither reset nor deleting the 
   const partition = () => join(home, "projects", "personal");
   const service = new ActionService();
   service.registerProvider(pluginStudioActionProvider(home, partition, { sandbox: () => sandbox }));
-  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [] };
+  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [...PLUGIN_STUDIO_PERMISSIONS] };
   const drafts = new StudioDrafts(home, partition);
   const draft = await drafts.create("Hangs");
   const folders = drafts.folders(draft.build_uuid);
@@ -415,7 +415,7 @@ test("PR-10 / P0-19: drafts.delete and drafts.create enforce C-09 cancel/revocat
   let deleteAllowed = true;
   const deleting = service.invoke({
     actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user",
-    principal: simulatedPrincipal("user"), permissions: [],
+    principal: simulatedPrincipal("user"), permissions: [...PLUGIN_STUDIO_PERMISSIONS],
     signal: deleteAbort.signal,
     assert_authority_current: () => { if (!deleteAllowed) throw new Error("DELETE_REVOKED"); },
   }, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.drafts.delete" }, { build_uuid: existing.build_uuid });
@@ -552,5 +552,28 @@ test("56-3 an input the action's schema refuses is refused in the sandbox too, a
     assert.equal(refused.ok, false, JSON.stringify(input));
     assert.equal(refused.error?.code, "actions.input_invalid", JSON.stringify(input));
   }
+  await sandbox.clear(draft.build_uuid);
+});
+
+test("a draft keeps private values and ranks its own texts in the sandbox as it does once installed; a reset empties them", async () => {
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data }), drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
+  const draft = await drafts.create("Private"), folders = drafts.folders(draft.build_uuid);
+  writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify(manifest(draft.plugin_uuid)));
+  writeFileSync(join(folders.draft, "src/index.ts"), `export default { start({ services }: any) { return { views: [], actions: [
+    { capability_id: "private.set", version: 1, handle(_caller: any, input: any) { services.storage.set("last", input.text); return services.storage.get("last"); } },
+    { capability_id: "private.get", version: 1, handle() { return { last: services.storage.get("last") ?? null, first: services.retrieval.rank("salary", ["weather", "salary table"])[0] }; } },
+    { capability_id: "private.words", version: 1, async handle() { return (await services.interaction.nextSteps({ questions: [], cards: [], finished: true })).label; } },
+  ] }; } };\n`);
+  assert.deepEqual((await drafts.build(draft.build_uuid)).errors, []);
+  const of = { build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid, build: folders.build, locale: "en" };
+  const call = async (capability_id: string, input: unknown = {}) => { const answer = await sandbox.invoke(of, { capability_id, input }); assert.equal(answer.ok, true, JSON.stringify(answer.error)); return answer.output; };
+  const before = files(home).filter(path => !path.startsWith(`plugin-packages/${STUDIO_SANDBOX_DIRECTORY}/`) && !/-(wal|shm|journal)$/u.test(path));
+  assert.equal(await call("private.set", { text: "kept" }), "kept");
+  assert.deepEqual(await call("private.get"), { last: "kept", first: 1 });
+  const label = async (locale: string) => (await sandbox.invoke({ ...of, locale }, { capability_id: "private.words", input: {} })).output;
+  assert.notEqual(await label("en"), await label("zh"), "the platform's own words are in the preview's language");
+  assert.deepEqual(files(home).filter(path => !path.startsWith(`plugin-packages/${STUDIO_SANDBOX_DIRECTORY}/`) && !/-(wal|shm|journal)$/u.test(path)), before, "nothing of it is written in the Home");
+  await sandbox.clear(draft.build_uuid);
+  assert.deepEqual(await call("private.get"), { last: null, first: 1 });
   await sandbox.clear(draft.build_uuid);
 });

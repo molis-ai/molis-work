@@ -89,7 +89,7 @@ export function materialsView(host: AskHost, before: string): Step {
   const { page, selection } = host;
   if (page.folder) return folderFailure(host);
   if (heldOf(host).length) return heldView(host);
-  const groups = groupsOf(host), n = groups.reduce((sum, group) => sum + (group.on ? 1 : 0), 0), all = listed(host);
+  const groups = groupsOf(host), all = listed(host);
   const folders = all.filter(source => directory(source) || source.kind === "directory"), name = folders.length === 1 && all.length === 1 ? folderName(selection, folders[0]!) : "";
   const secrets = all.reduce((sum, source) => sum + (source.metadata?.skipped_reasons?.secret ?? 0), 0), skipped = all.reduce((sum, source) => sum + (source.metadata?.skipped ?? 0), 0) - secrets;
   const range = folders.find(directory), days = range?.days ?? 30;
@@ -102,7 +102,7 @@ export function materialsView(host: AskHost, before: string): Step {
     right: `<section class="ob-folder"><h2>${glyph(folders.length ? "folder" : groups[0]?.icon ?? "file")}<span>${esc(name || say("workbench.arrange.materials.places", { n: all.length }))}</span><small>${
       range ? token(days === 0 ? say("workbench.context-onboarding.any-time") : say("workbench.context-onboarding.last-n-n", { n: days }), { "data-folder-days": true, title: say("workbench.arrange.press-to-change") }) : ""}</small></h2><ul>${rows.join("")}</ul>${
       skipped > 0 ? `<p class="ob-quiet">${esc(say("workbench.context-onboarding.n-n-left-out-time-type-access", { n: skipped }))}</p>` : ""}</section>`,
-    actions: primary(say("workbench.arrange.materials.go", { n }), "read", { disabled: !n || page.busy }) };
+    actions: primary(say("workbench.arrange.materials.go"), "read", { disabled: !groups.some(group => group.on) || page.busy }) };
 }
 
 /** One by one, for whoever wants it: closed until asked for, and only as many rows as were asked for. */

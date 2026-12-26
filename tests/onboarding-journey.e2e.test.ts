@@ -224,6 +224,7 @@ test("118-2 what the person brings is told apart by kind, a password-like file i
   await waitFor(on("materials"));
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-group]')].map(node => [node.dataset.group, node.textContent.trim(), node.getAttribute('aria-pressed')])"),
     [["kind:document", "3 份文稿", "true"], ["kind:table", "1 张表", "true"], ["kind:secret", "1 份可能包含密码的文件", "true"]]);
+  assert.equal(await evaluate(text("[data-action=read] [data-slot=button-label]")), "读取所选资料", "group count is not the number of selected files");
   await click("[data-group='kind:table']");
   await waitFor("document.querySelector('[data-group=\"kind:table\"]').getAttribute('aria-pressed') === 'false'");
   await click("#ob-files summary");
@@ -366,7 +367,7 @@ test("118-3 the code of a scene goes in the default folder, or in the person's o
   await mkdir(folder); await writeFile(join(folder, "index.html"), "<h1>放映站</h1>\n");
   chooses(folder);
   await click(CHOOSE); await waitFor(`${on("plan")} && ${PLAN_WORDS}.includes('放映站')`);
-  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, ${PLAN_WORDS}.includes('代码放在默认文件夹里'), ${text("[data-take-next]")}]`), ["读一遍代码", false, "交给 Coding"]);
+  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, ${PLAN_WORDS}.includes('代码放在默认文件夹里'), ${text("[data-take-next]")}]`), ["读一遍代码", false, "用 Coding 打开"]);
   await everyWidth("scene-folder");
   // Out of the plan, the plugin takes no folder; back in it, it does.
   const coding = `[data-part="${builtinPluginUuid("coding")}"]`;
@@ -412,7 +413,7 @@ test("118-3 a plan of the Assistant's own choice takes a code folder too, stays 
   const dir = await mkdtemp(join(tmpdir(), "molis-own-plan-")), folder = join(dir, "小工具"), asked = model.bodies.length; t.after(() => rm(dir, { recursive: true, force: true }));
   await mkdir(folder); chooses(folder);
   await click(CHOOSE); await waitFor(`${on("plan")} && !!document.querySelector('[data-take-next]')`);
-  assert.deepEqual([await evaluate(`[${text("#ob-title-word")}, ${text("#ob-first-word")}, ${text("[data-take-next]")}]`), model.bodies.length], [["小工具", "先读一遍，再搭好目录", "交给 Coding"], asked], "the same plan, and nothing is asked of the model again");
+  assert.deepEqual([await evaluate(`[${text("#ob-title-word")}, ${text("#ob-first-word")}, ${text("[data-take-next]")}]`), model.bodies.length], [["小工具", "先读一遍，再搭好目录", "用 Coding 打开"], asked], "the same plan, and nothing is asked of the model again");
   await everyWidth("own-plan-folder");
   await evaluate("document.querySelector('[data-action=adopt]').click()"); await enter(page);
   assert.equal(await defaultFolder(page), await realpath(folder));
@@ -441,7 +442,7 @@ test("118-3 the coding scene is all set without a folder and without an account,
   await click(PICKED("4c8f1a27-93be-4d65-8a10-6e2b7f50c9d4")); await waitFor(on("plan"));
   await press("Enter"); await waitFor(`${on("adopting")} && !!document.querySelector('[data-action=land]')`, 20_000);
   assert.deepEqual(await evaluate(`[${text("#ob-title")}, ${text(".ob-sub")}, ${text(".ob-continue [data-slot=button-label]")}, !!document.querySelector('.ob-ticks [data-state=failed], .cx-error')]`),
-    ["工作台设置完成", "第一条消息会显示在工作台的输入框中，确认后再发送。", "打开工作台", false]);
+    ["工作台设置完成", "首条消息会填入输入框，确认后再发送。", "打开工作台", false]);
   await everyWidth("scene-coding-ready");
   await enter(page);
   await waitFor("[...document.querySelectorAll('textarea')].some(field => field.value.startsWith('看一遍代码'))", 20_000);

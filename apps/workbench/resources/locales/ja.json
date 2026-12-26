@@ -6766,12 +6766,7 @@
     "workbench.arrange.materials.open": "「{name}」にはこれがあります。チェックしたものだけ読みます。",
     "workbench.arrange.materials.brought": "お持ちの資料にはこれがあります。チェックしたものだけ読みます。",
     "workbench.arrange.materials.sub": "元のファイルはそのままです。長いものも要約せず、必要な所だけ読みます。",
-    "workbench.arrange.materials.go": {
-      "plural_arg": "n",
-      "forms": {
-        "other": "この {n} つを読む"
-      }
-    },
+    "workbench.arrange.materials.go": "選択した資料を読み込む",
     "workbench.arrange.materials.left": "読まない",
     "workbench.arrange.materials.places": {
       "plural_arg": "n",

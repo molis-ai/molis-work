@@ -7313,13 +7313,7 @@
     "workbench.arrange.materials.open": "Here's what's in {name}. I'll read what you tick.",
     "workbench.arrange.materials.brought": "Here's what you brought. I'll read what you tick.",
     "workbench.arrange.materials.sub": "Your files stay as they are. Long ones I read whole, as needed, with no summary first.",
-    "workbench.arrange.materials.go": {
-      "plural_arg": "n",
-      "forms": {
-        "one": "Read {n} item",
-        "other": "Read {n} items"
-      }
-    },
+    "workbench.arrange.materials.go": "Read selected materials",
     "workbench.arrange.materials.left": "Skipped",
     "workbench.arrange.materials.places": {
       "plural_arg": "n",

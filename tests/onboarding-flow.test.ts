@@ -302,3 +302,39 @@ test("118-3 an account still to be connected is said as that: never set up, neve
   assert.deepEqual([drawn(false, "idle", "reuse"), drawn(false, "done", "reuse")], [[], ["workbench.arrange.adopt.accounts"]], "one that is connected needs no word, and is ticked");
   assert.deepEqual(drawn(false, "done", "reuse", "needs_connection"), ["workbench.arrange.plan.connection"], "one lost on the way is said too");
 });
+
+test("118-3 unchecked roles leave the mini-workbench and the ob-what trigger stays reachable whenever any part is toggleable", t => {
+  const { selection, page, choices } = openRound(t);
+  selection.journey = { id: "round", phase: "arranging", sources: [], model: null, error: null, summary: null, project_id: "" };
+  const viewFor = (parts: object[]) => planView({
+    selection, page, choices,
+    words: (ref: { literal: string }) => ref.literal, packs: () => [], space: () => null, talk: () => null, replies: new Map(), asking: () => undefined, waiting: () => false,
+    preview: () => ({ preview_id: "p", target: { kind: "new_project" }, parts }), adopting: () => ({ state: "idle", steps: new Map() }),
+    firstTask: () => "", title: () => "测试空间", usesFolder: () => false, personal: () => false, planAhead: () => false,
+  } as unknown as PlanHost);
+  const pluginPart = { part_id: "p1", decision: "create", proposal: { kind: "plugin", plugin_uuid: "u1", name: words("待办") } };
+  const rolePart = { part_id: "r1", decision: "create", proposal: { kind: "role", template: { title: words("审稿人") } } };
+  const contentPart = { part_id: "c1", decision: "create", title: words("周报模板"), proposal: { kind: "content", type: "x.y.v1", body: {}, kind_name: words("模板") } };
+
+  // Both checked: role appears in miniWorkbench and ob-what trigger is shown.
+  const initial = viewFor([pluginPart, rolePart]);
+  assert.ok(initial.right?.includes("审稿人"), "checked role shows in miniWorkbench");
+  assert.ok(initial.left.includes('popovertarget="ob-what"'));
+
+  // Unchecking the role hides it from miniWorkbench too; unchecking the only plugin still keeps ob-what reachable.
+  choices.left.add("r1");
+  choices.left.add("p1");
+  const unchecked = viewFor([pluginPart, rolePart]);
+  assert.equal(unchecked.right?.includes("审稿人"), false, "unchecked role leaves miniWorkbench");
+  assert.ok(unchecked.left.includes("workbench.arrange.plan.no-plugins"));
+  assert.ok(unchecked.left.includes('popovertarget="ob-what"'), "ob-what stays reachable so unchecked plugins/roles can be re-enabled");
+
+  // Plan with no plugins but a role or content still exposes ob-what.
+  choices.left.clear();
+  assert.ok(viewFor([rolePart]).left.includes('popovertarget="ob-what"'), "role-only plan exposes ob-what");
+  assert.ok(viewFor([contentPart]).left.includes('popovertarget="ob-what"'), "content-only plan exposes ob-what");
+
+  // Plan with nothing toggleable omits ob-what.
+  const onlyPutAway = { part_id: "p2", decision: "create", proposal: { kind: "plugin", plugin_uuid: "u2", name: words("收起"), put_away: true } };
+  assert.equal(viewFor([onlyPutAway]).left.includes('popovertarget="ob-what"'), false, "no toggleable parts -> no ob-what trigger");
+});

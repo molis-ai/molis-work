@@ -117,7 +117,7 @@ export interface InputReceipts {
  */
 export function createInputReceipts(readText: InputReceiptParts["readText"], tray: typeof createInputTray, correction: <E extends CorrectionEntry>(parts: InputReceiptParts, again: (entry: E) => void, tailFactory?: typeof createImeGuard) => (entry: E) => void, words: typeof RECEIPT_TEXT_KEYS, tailFactory?: typeof createImeGuard, press?: typeof afterPress): InputReceipts {
   const { FACT, QUESTION, STEP }: ReceiptWords = words;
-  type Surface = { shown: Map<string, Shown>; byInput: Map<string, Shown>; fixes: Map<string, string[]> };
+  type Surface = { shown: Map<string, Shown>; notes: Map<string, HTMLElement>; byInput: Map<string, Shown>; fixes: Map<string, string[]> };
   type Shown = CorrectionEntry & { at: Surface; said: string; round?: InputReceiptRound; problem?: string };
   // What each surface drew: its receipts, which one is each input's latest, and the corrections it has seen of each input.
   const surfaces = new WeakMap<Element, Surface>();
@@ -263,12 +263,19 @@ export function createInputReceipts(readText: InputReceiptParts["readText"], tra
     line(owner, turn, round, act) {
       const steer = turn.steer;
       if (!steer) return null;
-      if (turn.kind === "notice") return make("small", "mw-receipt mw-receipt--host", readText("common.input-receipts.note-molis-not-words"));
-      if (turn.kind !== "user") return null;
+      if (turn.kind !== "user" && turn.kind !== "notice") return null;
       // Known by its round and input id: a turn id only counts within one round, the page draws every round, and a supplement
       // a round did not read is carried into the next under the same input id (decision D28).
-      const at = surfaces.get(owner) ?? surfaces.set(owner, { shown: new Map(), byInput: new Map(), fixes: new Map() }).get(owner)!;
-      const id = round?.run_id + " " + steer.id, entry = at.shown.get(id) ?? { at, root: make("details", "mw-receipt"), said: "", turn };
+      const at = surfaces.get(owner) ?? surfaces.set(owner, { shown: new Map(), notes: new Map(), byInput: new Map(), fixes: new Map() }).get(owner)!;
+      const id = round?.run_id + " " + steer.id;
+      if (turn.kind === "notice") {
+        // One mark for a note, however often its round is drawn: the caller finds it where it put it.
+        const note = at.notes.get(id) ?? make("small", "mw-receipt mw-receipt--host", ""), words = readText("common.input-receipts.note-molis-not-words");
+        if (note.textContent !== words) note.textContent = words;
+        at.notes.set(id, note);
+        return note;
+      }
+      const entry = at.shown.get(id) ?? { at, root: make("details", "mw-receipt"), said: "", turn };
       Object.assign(entry, { turn, round, act }); at.shown.set(id, entry); at.byInput.set(steer.id, entry);
       const list = steer.about ? at.fixes.get(steer.about) ?? [] : [];
       // A correction seen for the first time changes its original's receipt too: each surface that draws it redraws its own copy.

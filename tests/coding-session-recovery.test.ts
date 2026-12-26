@@ -129,6 +129,9 @@ test("answer route preserves the original run and questionnaire, rejects foreign
   }finally{db.close();}
 });
 
+/** How the parked round worked, by its own record: the next one is started as that says (`goesOnLike`), and Coding keeps no copy of it. */
+const parkedFrozen = { role_id: "reader", provider_id: "p", model_id: "m", skills: [], mcp_tools: [], directory: { canonical_path: "/tmp/parked-answer", realpath_verified: true },
+  directories: { default: "w", execution: { kind: "folder", workspace_id: "w" } } };
 type AnswerState = "queued" | "applied" | "missing" | "duplicate";
 const parkedSession = (state: AnswerState = "queued") => {
   const ref = { session_id: "sdk", run_id: "parked" };
@@ -149,9 +152,9 @@ test("AC-07 an answer to a round parked at a restart opens the next round, or sa
     agent:{invoke:async(definition:{capability_id:string})=>{
       calls.push(definition.capability_id);
       if(definition.capability_id===agent.readSession.capability_id)return parkedSession(state);
-      if(definition.capability_id===agent.readRun.capability_id)return {phase:'reconcile-required',awaiting_input:[{pending_id:'asked',pending_revision:1,parked:true}]};
+      if(definition.capability_id===agent.readRun.capability_id)return {phase:'reconcile-required',ended_at:null,awaiting_input:[{pending_id:'asked',pending_revision:1,parked:true}],frozen:parkedFrozen};
       if(definition.capability_id===agent.controlRun.capability_id||definition.capability_id===agent.inspectRecovery.capability_id)return {runs:[],blockers:[]};
-      // The first thing a round reads; a session still being recovered refuses it the way the Agent Host does.
+      // Read before anything of the round is made; a session still being recovered refuses it the way the Agent Host does.
       if(definition.capability_id===projectDirectoryActions.get.capability_id){if(busy-->0)throw Object.assign(new Error('这个会话正在恢复，请稍后再试'),{code:'agent.session_busy'});return projectDirectories('board',[]);}
       throw new Error('unexpected capability '+definition.capability_id);
   }}});
@@ -162,7 +165,7 @@ test("AC-07 an answer to a round parked at a restart opens the next round, or sa
     const unknown=await call();
     assert.deepEqual(unknown.next_round,{started:false,reason:zh("coding.server.start-unknown")},'without how the parked round started, no round is guessed');
     assert.ok(unknown.message.includes(unknown.next_round!.reason!));
-    const last = {intent:'discuss',provider_id:'p',model_id:'m',workspace_id:'w',actor_id:'web-user',origin_task:'约复盘会'};
+    const last = {origin_task:'约复盘会'};
     for (const [locale, accepted, unverified, view, queue] of [
       ["zh", "回答已接受", "无法确认", "查看会话", "排队"],
       ["en", "answer was accepted", "couldn’t confirm", "Check the session", "queue"],
@@ -205,10 +208,10 @@ test("AC-07 the round after a parked answer is started by the one who answered, 
   const sessions=new CodingSessionStore(db),at='2026-10-18T00:00:00Z';
   await sessions.create(noEffect, {project_id:'board',session_id:'app',title:'问卷',runtime_id:'prologue',at});await sessions.setRuntimeSession(noEffect, 'board','app','sdk',at);
   // The parked round was started by someone else; what is saved of it names them.
-  const saved=new Map([['round-start:sdk:parked',JSON.stringify({intent:'discuss',provider_id:'p',model_id:'m',workspace_id:'w',actor_id:'who-started',origin_task:'约复盘会',origin_run_id:'parked'})]]);
+  const saved=new Map([['round-start:sdk:parked',JSON.stringify({actor_id:'who-started',origin_task:'约复盘会',origin_run_id:'parked'})]]);
   type Start = Pick<AgentStartRequest, "queued" | "resume_answer"> & { actor_id?: string };
   const started: Start[] = [];
-  const view={ref:{session_id:'sdk',run_id:'parked'},phase:'reconcile-required',awaiting_input:[{pending_id:'asked',pending_revision:1,parked:true}],frozen:{history:'session',text_materials:[]},usage:{}};
+  const view={ref:{session_id:'sdk',run_id:'parked'},phase:'reconcile-required',ended_at:null,awaiting_input:[{pending_id:'asked',pending_revision:1,parked:true}],frozen:{...parkedFrozen,history:'session',text_materials:[]},usage:{}};
   const context=codingContext({storage:{get:(key:string)=>saved.get(key)??null,set:(key:string,value:string)=>{saved.set(key,value);},delete:(key:string)=>{saved.delete(key);}},
     agent:{invoke:async(definition:{capability_id:string},args:unknown[])=>{
       if (definition.capability_id === agent.readSession.capability_id) {

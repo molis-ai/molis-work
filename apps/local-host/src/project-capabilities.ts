@@ -12,7 +12,7 @@ import { parseFilePath, workspaceReadActions, type WorkspaceFileQuery, type Work
 import { personalPromptCommandsCapability, projectPromptCommandsCapability } from "@molis-ai/molis-work-contracts/services/prompt-commands";
 import { OWN_PROCESS_GROUP, signalProgram } from "@molis-ai/molis-work-host-base";
 import { codeIntelligenceReadiness, connectLanguageServer, documentSymbols, installedLanguageServer, serverFor, type LanguageServerSpec } from "@molis-ai/molis-work-service-code-intelligence";
-import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
+import { hostSearchPathNow, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import { seatbeltProfile } from "./extension-host/launch.js";
 import { codeIntelligenceConfig } from "./directory-picker.js";
 import type { LocalHost } from "./local-host.js";
@@ -102,7 +102,7 @@ export async function confinedLanguageServer(
 
 export function workspaceLanguageHandlers(home: string | undefined, files: ProjectWorkspaceFiles) {
   const config = () => codeIntelligenceConfig(home);
-  const findProgram = (name: string) => resolveLocalExecutable(name, process.env.PATH ?? "");
+  const findProgram = (name: string) => resolveLocalExecutable(name, hostSearchPathNow());
   return [
     bindActionHandler(workspaceReadActions.readiness, async ({ workspace_id }, caller) => {
       const settings = config();

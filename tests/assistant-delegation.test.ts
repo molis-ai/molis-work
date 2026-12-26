@@ -13,7 +13,7 @@ import test from "node:test";
 // The Assistant words every round's materials in the language it runs in (`format.date`): the process needs the
 // Host's text context installed, as a running Host has it.
 installHostUiText();
-import { mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -841,6 +841,8 @@ for (const mixed of [false, true]) for (const replaced of [false, true]) {
       await f.restartHost();
       await f.service.notices.attachSchedule();
       assert.equal((await read()).rounds.length, 1, "a held result starts nothing, after a restart either");
+      // What was handed out with it comes back with it, so that has its turn first.
+      if (mixed && !replaced) delegationLimit(f, 1);
       await letGoOn(f, id);
       if (!replaced) {
         await until(async () => (await read()).rounds[1]?.phase === "completed", "original parent received the held result");
@@ -910,7 +912,7 @@ for (const restart of [false, true]) {
 }
 
 for (const fact of [false, true]) {
-  test("native slot: mixed question or result wakes the parent while a Work sibling is held " + fact, { timeout: 60_000 }, async t => {
+  test(`native slot: ${fact ? "a question wakes the parent while a Work sibling is still at work" : "a result waits for the Work sibling handed out with it, and both wake the parent once"}`, { timeout: 60_000 }, async t => {
     const slow = Promise.withResolvers<void>(), fast = Promise.withResolvers<void>();
     const f = await delegationFixture(t, [survey("甲"), sdkSurvey("fast"), () => reply(undefined, "正在核对甲乙。"),
       () => reply(undefined, "先汇报乙。")], async i => {
@@ -927,9 +929,15 @@ for (const fact of [false, true]) {
       delegationLimit(f, 2);
       fast.resolve();
       await until(async () => fact ? (await f.service.sdkSubtasks.questions(f.store.get("web-user", work.work_id))).length : (await child()).state === "completed", "fast child returned");
-      await until(async () => (await read()).rounds[1]?.phase === "completed", "first native handback");
+      if (!fact) {
+        assert.equal((await read()).delegated![0]?.state, "running");
+        assert.equal((await read()).rounds.length, 1);
+        slow.resolve();
+      }
+      await until(async () => (await read()).rounds[1]?.phase === "completed", "native handback");
       assert.ok(f.parentBodies[3]!.includes(fact ? "核对哪个地区" : "乙 1280"));
-      if (fact) {
+      if (!fact) { assert.ok(f.parentBodies[3]!.includes("甲 1250")); assert.equal(f.parentBodies.length, 4); return; }
+      {
         const shown = (await read()).rounds[1]!.awaiting_input;
         assert.equal(shown.length, 1);
         assert.equal(shown[0]!.delegated_from?.run_id, (await child()).child_run!.run_id);
@@ -1276,18 +1284,21 @@ for (const stage of ["before-material", "unreadable", "after-material", "startin
   const signals = Array.from({ length: stage === "before-material" ? 3 : 2 }, () => Promise.withResolvers<void>());
   const blocked = Promise.withResolvers<void>(), proceed = Promise.withResolvers<void>(), answer = Promise.withResolvers<void>();
   const f = await delegationFixture(t, [
-    ...signals.map((_, i) => survey("区域" + i)), () => reply(undefined, "分区核实。"),
+    survey("区域0"), () => reply(undefined, "分区核实。"), ...signals.slice(1).map((_, i) => survey("区域" + (i + 1))), () => reply(undefined, "其余的也派了。"),
     async () => { await answer.promise; return reply(undefined, "已核实首批数据。"); }, () => reply(undefined, "已核实剩余数据。"),
   ], async index => { await signals[index]!.promise; return reply(undefined, "数据" + index); });
   try {
     const id = (await f.service.send({ text: "分区调研", request_id: "req-overlap-" + stage }, { project_ref: f.project })).work.work_id;
     const read = () => f.service.read(id);
+    // The rest is another order of the person's, so the first is not waited for with it.
+    await until(async () => (await read()).work.state === "completed", "the first handed out");
+    await f.service.send({ work_id: id, text: "其余的也调研", request_id: "req-overlap-rest-" + stage }, { project_ref: f.project });
     await until(async () => { const v = await read(); return v.work.state === "completed" && v.delegated?.filter(c => c.state === "running").length === signals.length; }, "children running");
     const hold = async () => { blocked.resolve(); await proceed.promise; };
     if (stage === "starting") {
       const summary = f.service.reads.summary.bind(f.service.reads);
       t.mock.method(f.service.reads, "summary", async (...args: Parameters<typeof summary>) => {
-        if (args[0].work_id === id && f.store.rounds(id).length === 2) await hold();
+        if (args[0].work_id === id && f.store.rounds(id).length === 3) await hold();
         return summary(...args);
       });
     } else {
@@ -1315,46 +1326,48 @@ for (const stage of ["before-material", "unreadable", "after-material", "startin
       });
     }
     answer.resolve();
-    if (stage === "starting") await until(async () => (await read()).rounds[1]?.phase === "completed", "return finished before Send receipt");
+    if (stage === "starting") await until(async () => (await read()).rounds[2]?.phase === "completed", "return finished before Send receipt");
     proceed.resolve();
     if (signals[2]) {
-      await until(async () => (await read()).rounds[1]?.phase === "completed", "combined round");
+      await until(async () => (await read()).rounds[2]?.phase === "completed", "combined round");
       signals[2].resolve();
     }
-    await until(async () => (await read()).rounds[2]?.phase === "completed", "remaining round");
-    const returned = (round: number) => roundMaterial(f.parentBodies[signals.length + round]!, "handed-back").results
+    await until(async () => (await read()).rounds[3]?.phase === "completed", "remaining round");
+    const returned = (round: number) => roundMaterial(f.parentBodies[signals.length + 1 + round]!, "handed-back").results
       .map((row: { delegate_reply: string }) => row.delegate_reply).sort();
     assert.deepEqual(returned(1), signals[2] ? ["数据0", "数据1"] : stage === "unreadable" ? ["数据0", undefined] : ["数据0"]);
     assert.deepEqual(returned(2), [signals[2] ? "数据2" : "数据1"]);
     await f.restartHost();
     await f.service.notices.attachSchedule();
-    assert.equal(f.store.rounds(id).length, 3);
-    assert.equal(f.parentBodies.length, signals.length + 3);
+    assert.equal(f.store.rounds(id).length, 4);
+    assert.equal(f.parentBodies.length, signals.length + 4);
   } finally { for (const signal of signals) signal.resolve(); proceed.resolve(); answer.resolve(); await f.close(); }
 });
 
 test("a second result arriving across a tool during the first hand-back is reported exactly once", { timeout: 60_000 }, async t => {
   const a = Promise.withResolvers<void>(), b = Promise.withResolvers<void>(), tool = Promise.withResolvers<void>(), proceed = Promise.withResolvers<void>();
   const f = await delegationFixture(t, [
-    survey("华东"), survey("华北"), () => reply(undefined, "分两地核实。"),
+    survey("华东"), () => reply(undefined, "先核实华东。"), survey("华北"), () => reply(undefined, "华北也派了。"),
     async () => { tool.resolve(); await proceed.promise; return reply({ name: "context-remaining", input: {} }); },
     () => reply(undefined, "华东已核实。"), () => reply(undefined, "华北也核实了。"),
   ], async index => { await (index ? b : a).promise; return reply(undefined, index ? "华北样本" : "华东样本"); });
   try {
     const id = (await f.service.send({ text: "两地调研", request_id: "req-concurrent-results" }, { project_ref: f.project })).work.work_id;
     await until(async () => (await f.service.read(id)).work.state === "completed" && f.store.rounds(id).length === 1, "initial turn");
+    await f.service.send({ work_id: id, text: "华北也调研", request_id: "req-concurrent-more" }, { project_ref: f.project });
+    await until(async () => (await f.service.read(id)).work.state === "completed" && f.store.rounds(id).length === 2, "the person's next order");
     a.resolve();
-    await until(() => f.parentBodies.length === 4, "first result");
+    await until(() => f.parentBodies.length === 5, "first result");
     await tool.promise;
     b.resolve();
     await until(async () => (await f.service.read(id)).delegated?.every(child => child.state === "completed"), "both complete");
     proceed.resolve();
-    await until(async () => (await f.service.read(id)).work.state === "completed" && f.store.rounds(id).length === 3, "second result");
+    await until(async () => (await f.service.read(id)).work.state === "completed" && f.store.rounds(id).length === 4, "second result");
     const results = (index: number) => roundMaterial(f.parentBodies[index]!, "handed-back").results.map((item: { delegate_reply: string }) => item.delegate_reply);
-    assert.deepEqual(results(3), ["华东样本"]);
-    assert.deepEqual(results(5), ["华北样本"]);
-    assert.equal(f.parentBodies.length, 6);
-    assert.deepEqual(f.store.rounds(id).map(row => row.written_by), [undefined, "host", "host"]);
+    assert.deepEqual(results(4), ["华东样本"]);
+    assert.deepEqual(results(6), ["华北样本"]);
+    assert.equal(f.parentBodies.length, 7);
+    assert.deepEqual(f.store.rounds(id).map(row => row.written_by), [undefined, undefined, "host", "host"]);
   } finally { a.resolve(); b.resolve(); proceed.resolve(); await f.close(); }
 });
 
@@ -2910,6 +2923,48 @@ test("the work calls back a helper that falls short: the same one, told what is 
   } finally { await f.close(); }
 });
 
+test("AEG-04: what one round of the work handed out comes back together, and what another round did is not waited for", { timeout: 60_000 }, async t => {
+  const held = [Promise.withResolvers<void>(), Promise.withResolvers<void>(), Promise.withResolvers<void>()], hand = (title: string) => () => reply({ name: "delegate-work", input: { title, brief: "写一段。", acceptance: "一段文字" } });
+  t.after(() => { for (const one of held) one.resolve(); });
+  const f = await delegationFixture(t, [hand("三月"), hand("四月"), () => reply(undefined, "都交出去了。"), hand("五月"), () => reply(undefined, "五月也交了。")],
+    async round => { await held[round]!.promise; return reply(undefined, `第 ${round + 1} 段文字。`); });
+  const told = () => (roundMaterial(f.parentBodies.at(-1)!, "handed-back").results as { delegate_reply?: string }[]).map(result => result.delegate_reply);
+  try {
+    const { work: { work_id } } = await f.service.send({ text: "三月和四月各写一段", request_id: "batch-one" }, { project_ref: f.project });
+    const rounds = async (n: number) => until(async () => f.store.rounds(work_id).length === n && (await f.service.read(work_id)).rounds[n - 1]!.phase === "completed", `round ${n}`);
+    const done = async (n: number) => until(async () => (await f.adapter.collaboration!.boards!.read(f.store.get("web-user", work_id).taskboard_id!)).filter(node => node.parent === "work" && node.state === "succeeded").length === n, `${n} done`);
+    await rounds(1);
+    await f.service.send({ work_id, text: "五月也写一段", request_id: "batch-two" }, { project_ref: f.project });
+    await rounds(2);
+    held[0]!.resolve(); await done(1);
+    held[2]!.resolve(); await rounds(3);
+    assert.deepEqual(told().sort(), ["第 1 段文字。", "第 3 段文字。"], "May comes back by itself, and brings along what is there by then");
+    held[1]!.resolve(); await rounds(4);
+    assert.deepEqual(told(), ["第 2 段文字。"]);
+  } finally { for (const one of held) one.resolve(); await f.close(); }
+});
+
+test("what a part brings still has the work go on after the person stopped the one handed out before it: that one brought nothing, and the wait stays for the other", { timeout: 60_000 }, async t => {
+  const held = [Promise.withResolvers<void>(), Promise.withResolvers<void>()], hand = (title: string) => () => reply({ name: "delegate-work", input: { title, brief: "写一段。", acceptance: "一段文字" } });
+  t.after(() => { for (const one of held) one.resolve(); });
+  const f = await delegationFixture(t, [hand("三月"), () => reply(undefined, "交出去了。"), hand("五月"), () => reply(undefined, "五月也交了。")],
+    async round => { await held[round]!.promise; return reply(undefined, `第 ${round + 1} 段文字。`); });
+  try {
+    const { work: { work_id } } = await f.service.send({ text: "三月写一段", request_id: "stopped-first" }, { project_ref: f.project });
+    const rounds = async (n: number) => until(async () => f.store.rounds(work_id).length === n && (await f.service.read(work_id)).rounds[n - 1]!.phase === "completed", `round ${n}`);
+    await rounds(1);
+    await f.service.send({ work_id, text: "五月也写一段", request_id: "stopped-second" }, { project_ref: f.project });
+    await rounds(2);
+    const [first] = f.store.delegatedBy("web-user", f.store.get("web-user", work_id)).sort((a, b) => a.title === "三月" ? -1 : b.title === "三月" ? 1 : 0);
+    await f.service.control(first!.work_id, { kind: "stop" });
+    await until(async () => (await f.adapter.collaboration!.boards!.read(f.store.get("web-user", work_id).taskboard_id!)).some(node => node.parent === "work" && node.state === "cancelled"), "the stop on its step");
+    assert.deepEqual([f.store.rounds(work_id).length, (await rootOf(f, work_id)).continuation?.state], [2, "armed"]);
+    held[1]!.resolve();
+    await rounds(3);
+    assert.match(f.parentBodies.at(-1)!, /第 2 段文字/u);
+  } finally { for (const one of held) one.resolve(); await f.close(); }
+});
+
 test("a part the person gave to someone else is no longer the work's to call back", { timeout: 60_000 }, async t => {
   let part = "";
   const f = await delegationFixture(t, [
@@ -3030,4 +3085,33 @@ test("P1-6: a native child question prepared after material() and before startAg
     assert.equal((await read()).rounds.length, 5);
     assert.ok(f.parentBodies.at(-1)!.includes("甲 1250"));
   } finally { slow.resolve(); ask.resolve(); await f.close(); }
+});
+
+for (const speaks of [false, true]) test(`S-agent-handout a part of the Assistant's that the app was killed over is held for the person, and once they close it it did not get done: the work goes on, told so${speaks ? ", whatever they said there meanwhile" : ""}`, { timeout: 60_000 }, async t => {
+  const hold = Promise.withResolvers<void>(), told: string[] = [];
+  const f = await delegationFixture(t, [survey("报价"), () => reply(undefined, "已安排。"), ...(speaks ? [() => reply(undefined, "还没回来。")] : []), ...Array.from({ length: 6 }, () => () => { told.push(f.parentBodies.at(-1)!); return reply(undefined, "报价没核成，我换个办法。"); })], async () => { await hold.promise; return reply(undefined, "太晚了"); });
+  try {
+    const { work } = await f.service.send({ text: "核对报价", request_id: "killed-over-a-part" }, { project_ref: f.project }), parent = () => f.service.read(work.work_id);
+    await until(async () => (await parent()).rounds[0]?.phase === "completed" && (await parent()).delegated?.[0]?.state === "running", "the part at work");
+    // What is on disk as the power goes.
+    const runtime = join(f.home, "sdk"), then = join(f.home, "then"), close = f.adapter.close.bind(f.adapter);
+    await cp(runtime, then, { recursive: true });
+    t.mock.method(f.adapter, "close", async () => { await close(); await rm(runtime, { recursive: true, force: true }); await cp(then, runtime, { recursive: true }); });
+    await f.restartHost();
+    const asking = t.mock.method(f.service.continuations, "startFor");
+    await f.service.notices.attachSchedule();
+    const child = (await parent()).delegated![0]!.work_id, session_id = f.store.get("web-user", child).session_id!;
+    const cut = await until(async () => (await f.adapter.recovery!.inspect({ runtime_id: "prologue", session_id })).runs[0], "the round to close");
+    // The runtime asks whether the work may go on: not yet, and nobody stopped anything.
+    assert.deepEqual(await (await until(() => asking.mock.calls[0], "it to be asked about")).result, { later: { code: "agent.handout_changed" } }, "nobody can say yet what it did");
+    if (speaks) await f.service.send({ work_id: work.work_id, text: "怎么样了？", request_id: "speaks-meanwhile" }, {});
+    const before = speaks ? 2 : 1;
+    await until(async () => (await parent()).rounds[before - 1]?.phase === "completed", "their round");
+    assert.deepEqual([(await parent()).rounds.length, told.length], [before, 0]);
+    await f.service.closeInterrupted(child, { run_id: cut.run_id, version: cut.version });
+    await until(async () => (await parent()).rounds[before]?.phase === "completed", "the work to go on");
+    assert.match(told[0]!.replaceAll("\\", ""), /"title":"报价","state":"failed"/u);
+    const nodes = await f.adapter.collaboration!.boards!.read(f.store.get("web-user", work.work_id).taskboard_id!);
+    assert.deepEqual(nodes.filter(({ node_id }) => node_id.startsWith("p-")).map(({ state }) => state), ["failed"]);
+  } finally { hold.resolve(); await f.close(); }
 });

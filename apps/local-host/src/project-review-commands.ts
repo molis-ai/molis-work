@@ -15,6 +15,7 @@ import { withProtectedHostAction } from "./installed-stage-identity.js";
 import { servicePermission } from "./permission-host.js";
 import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostProjects } from "./project-host-ports.js";
 import type { TeamApprovalBallot } from "./team-spaces.js";
+import { workbenchVote } from "./workbench-vote.js";
 
 /** Host-issued data for the exact transaction the trusted review commits. */
 export interface ProjectReviewCommit {
@@ -197,7 +198,6 @@ export interface ProtectedReviewEntry {
   readonly onSaved?: ProjectReviewCommit["onSaved"];
   readonly caller: ActionCallContext;
   readonly action: ActionUserAction & { readonly source: "web" | "management" };
-  readonly vote?: (team: string, ballot: TeamApprovalBallot, signal?: AbortSignal) => Promise<number>;
   assertCurrent(): void;
 }
 
@@ -298,7 +298,8 @@ export async function decideProjectReview(host: HostActionClients & HostActionDi
   if (command.reference.owner.project_id !== project.project_id) throw missing();
   const space = await host.withProject(project, ({ store }) => readDatabaseSpace(store.db));
   entry.assertCurrent();
-  if (space?.kind === "team" && (!space.teamId || !entry.vote || entry.action.source !== "web" || entry.caller.audience !== "user"
+  const vote = space?.kind === "team" ? workbenchVote(() => entry.assertCurrent(), entry.shown !== undefined) : undefined;
+  if (space?.kind === "team" && (!space.teamId || !vote || entry.action.source !== "web" || entry.caller.audience !== "user"
     || !isDirectHuman(entry.caller) || entry.caller.principal.kind !== "human" || entry.caller.principal.entry !== "workbench" || entry.caller.host_plugin))
     throw new ActionError("actions.forbidden", "Team approval requires a direct workbench vote", { text_key: "workbench.project.error.workbench-vote" });
   const locator = reviewLookup(command.reference);
@@ -314,9 +315,9 @@ export async function decideProjectReview(host: HostActionClients & HostActionDi
     || !Object.hasOwn(held.commands, command.choice_id)) throw stale();
   if (held.view.approver.actor_id && held.view.approver.actor_id !== entry.caller.actor_id) throw new ActionError("actions.forbidden", "Approval requires the designated person", { text_key: "workbench.project.error.approver-required" });
   const minimum = held.view.approver.minimum_people ?? 1;
-  if (space?.kind === "team" && space.teamId && entry.vote) {
+  if (space?.kind === "team" && space.teamId && vote) {
     if (held.view.expires_at && Date.now() >= Date.parse(held.view.expires_at)) throw stale();
-    const votes = await entry.vote(space.teamId, held.teamBallot(choice.id), entry.caller.signal);
+    const votes = await vote(space.teamId, held.teamBallot(choice.id), entry.caller.signal);
     held.assertCurrent();
     if (votes < minimum) throw new ActionError("actions.conflict", "Approval quorum not yet met", { text_key: "workbench.project.error.votes-pending", text_args: { votes, minimum } });
   } else if (minimum > 1) {

@@ -21,10 +21,10 @@ const ADDS: Readonly<Record<string, string>> = { material: "materials", method: 
  * `hold.id` the session of the read it took last (the directory marks a session current only once its read lands).
  * `fakes` answers the requests a test has no real data for (a fixed change set) with what it holds; `hold.slow` delays
  * every save (PATCH) by that many milliseconds. `before` is a script run first on every page (a capability taken away);
- * `prepareHome` sets the Home up before the Host starts (a model to talk to).
+ * `prepareHome` sets the Home up before the Host starts (a model to talk to). `ownHost` gives the test the Host behind the page (`localHost`).
  */
-export async function openCoding(t: TestContext, before = "", prepareHome?: (homeDirectory: string) => void | Promise<void>) {
-  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, prepareHome ? { prepareHome } : {}); if (!browser) return null;
+export async function openCoding(t: TestContext, before = "", prepareHome?: (homeDirectory: string) => void | Promise<void>, ownHost = false) {
+  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, prepareHome ? { prepareHome } : {}, ownHost ? {} : undefined); if (!browser) return null;
   const { command, sessionId, navigate, origin, projectId, homeDirectory } = browser;
   const frame = await pluginFrameBrowser(t, browser, builtinPluginUuid("coding"));
   const { evaluate, waitFor, click } = frame;

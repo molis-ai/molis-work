@@ -114,6 +114,7 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
     }
     browser = await ChromeHarness.start(installation, { executable });
     const page = await browser.page();
+    await page.viewport(1280, 800);
     const frames = {
       command: browser.command.bind(browser),
       on: browser.on.bind(browser),
@@ -285,4 +286,125 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
     assert.equal(pageDraft.source.projectId, projectId);
   }
   assert.deepEqual(pageDrafts.map(file => file.body).sort(), [comment, note, ownBody, ownTitle].sort());
+});
+
+test("T7: held team assistant messages preserve base across in-flight typing and failed sends, and untouched prefills never reach Shelf", { timeout: 90_000 }, async t => {
+  const executable = locateTestChrome();
+  if (!executable) { t.skip("Chrome is required for the project Home composer"); return; }
+  const installation = realpathSync(mkdtempSync(join(tmpdir(), "team-held-revocation-")));
+  t.after(() => rmSync(installation, { recursive: true, force: true }));
+  const issuer = "https://auth.example.test", userId = "held-author", app = "work", teamId = "held-team";
+  const personal = personalStorageSpace(issuer, app, userId), team = teamStorageSpace(issuer, app, teamId);
+  const personalHome = join(installation, "spaces", personal.spaceId);
+  const teamHome = join(installation, "teams", personal.spaceId, team.spaceId);
+  ensureStorageSpace(personalHome, personal);
+  (await openMolisWorkProjectCatalog({ homeDirectory: personalHome })).close();
+  ensureStorageSpace(teamHome, team);
+  let revoked = false;
+  const assertTeamCurrent = () => {
+    if (revoked) throw new ActionError("actions.forbidden", "Team access ended", { text_key: "" });
+  };
+  t.after(bindTeamCatalogAuthority(teamHome, {
+    assertCurrent: assertTeamCurrent,
+    async readStatus() {
+      return { teamId, role: "OWNER", active: true, seatAssigned: true, syncEnabled: true, readOnly: false,
+        limitBytes: 0, usedBytes: 0, planCode: null, creditBalance: null,
+        abilities: { createProject: true, deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: true } };
+    },
+  }));
+  const catalog = await openMolisWorkProjectCatalog({ homeDirectory: teamHome });
+  let projectId: string;
+  try {
+    projectId = (await catalog.createProject({ display_name: "Team held project", actor_id: "teammate" })).project_id;
+  } finally {
+    catalog.close();
+  }
+  const projectPath = "/projects/" + encodeURIComponent(projectId);
+  const key = "molis.assistant.new-drafts:" + projectId;
+  const host = await serveTestHost(null, { home: teamHome, assertAccountCurrent: assertTeamCurrent });
+  let browser: ChromeHarness | undefined;
+  const input = { personalHome, teamHome, userId, assertCurrent() {} };
+  const shared = "Team confidential prefill: ";
+  const ownHeld = "my edited message";
+  const untouched = "Untouched team prefill only";
+  const ownNext = "typed while send was in flight";
+  try {
+    browser = await ChromeHarness.start(installation, { executable });
+    const page = await browser.page();
+    await page.viewport(1280, 800);
+    const selector = "[data-assistant-composer] .mw-composer__input";
+    const field = `document.querySelector(${JSON.stringify(selector)})`;
+    const sendBtn = "[data-assistant-composer] [data-composer-send]";
+    await page.command("Page.navigate", { url: host.origin + projectPath + "/" });
+    await page.wait(`!!${field} && !!window.molisComposerProgram`, { timeoutMs: 30_000 });
+    await page.evaluate(`{
+      const request = globalThis.molisWorkRequest;
+      window.__pendingSends = [];
+      globalThis.molisWorkRequest = Object.assign((path, options) => {
+        if (path.endsWith("/api/assistant/send")) {
+          return new Promise((_resolve, reject) => {
+            window.__pendingSends.push(() => reject(Object.assign(new Error("send refused"), { status: 400 })));
+          });
+        }
+        return request(path, options);
+      }, request);
+    }`);
+    const readEntries = async () => {
+      const { value } = await host.web.post<{ value: string | null }>(projectPath + "/api/assistant/composer-draft", { key });
+      return value ? JSON.parse(value) as Array<{ id: string; text: string; draft?: true; base?: string }> : [];
+    };
+
+    // 1. Team prefill + user edit -> send -> type 2 edits in flight -> fail send -> held entry keeps team base.
+    await page.evaluate(`${field}.value = ${JSON.stringify(shared)}; ${field}.dispatchEvent(new Event("input", { bubbles: true }));`);
+    await page.click(selector);
+    await page.evaluate(`${field}.setSelectionRange(${shared.length}, ${shared.length})`);
+    await page.command("Input.insertText", { text: ownHeld });
+    for (const deadline = Date.now() + 5_000; !(await readEntries()).some(one => one.text === shared + ownHeld && one.base === shared);) {
+      assert.ok(Date.now() < deadline, "edited team draft saved with team base");
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    await page.click(sendBtn);
+    await page.wait("window.__pendingSends.length === 1");
+    await page.click(selector);
+    await page.command("Input.insertText", { text: "first " });
+    await page.command("Input.insertText", { text: "second" });
+    await page.evaluate("window.__pendingSends.shift()()");
+    for (const deadline = Date.now() + 5_000; !(await readEntries()).some(one => !one.draft && one.text === shared + ownHeld && one.base === shared);) {
+      assert.ok(Date.now() < deadline, "failed send kept as held entry with team base");
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+
+    // 2. Untouched team prefill -> send -> type while in flight -> fail send -> held entry carries no base.
+    await page.evaluate(`${field}.value = ${JSON.stringify(untouched)}; ${field}.dispatchEvent(new Event("input", { bubbles: true }));`);
+    for (const deadline = Date.now() + 5_000; !(await readEntries()).some(one => one.draft && one.text === untouched && one.base === undefined);) {
+      assert.ok(Date.now() < deadline, "untouched team prefill saved without base");
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    await page.click(sendBtn);
+    await page.wait("window.__pendingSends.length === 1");
+    await page.click(selector);
+    await page.command("Input.insertText", { text: ownNext });
+    await page.evaluate("window.__pendingSends.shift()()");
+    for (const deadline = Date.now() + 5_000; !(await readEntries()).some(one => !one.draft && one.text === untouched && one.base === undefined)
+      || !(await readEntries()).some(one => one.draft && one.text === ownNext && one.base === "");) {
+      assert.ok(Date.now() < deadline, "untouched held entry without base and typed draft both stored");
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+
+    markTeamRevoked(input);
+    revoked = true;
+  } finally {
+    try { await browser?.close(); } finally { await host.close(); }
+  }
+  await resumeTeamEvictions(input);
+  assert.equal(existsSync(teamHome), false);
+  const shelfRoot = testShelfRoot(personalHome);
+  const contents = readdirSync(shelfRoot, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile() && entry.name.endsWith(".txt"))
+    .map(entry => readFileSync(join(entry.parentPath, entry.name), "utf8"));
+  const bodies = contents.map(file => file.slice(file.indexOf("\n\n") + 2));
+  assert.deepEqual(bodies.sort(), [ownHeld, ownNext].sort(), "only user-authored text reaches Shelf; neither team prefill leaks");
+  for (const body of bodies) {
+    assert.equal(body.includes(shared), false);
+    assert.equal(body.includes(untouched), false);
+  }
 });

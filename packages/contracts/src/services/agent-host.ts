@@ -16,8 +16,9 @@ export type { AgentDelegationActionChoice, AgentDelegationCandidate, AgentDelega
 export type {AgentSavedHistoryRun,AgentSavedHistoryView} from './agent-delegation-types.js';
 export type { AgentBoardTaskState, AgentBoardHolder, AgentBoardAttempt, AgentBoardStepWork, AgentBoardTask, AgentConversationBoardView, AgentConversationBoardFrame,
   AgentConversationBoardCapability, AgentFollowedSession, AgentFollowedState, AgentFollowingConversation, AgentFollowedSessionsCapability } from "./agent-host-runtime.js";
+export { bringsSubtasks, goesOnLike, nextRound, startedLike, waitFacts } from "./agent-host-goes-on.js";
 // Declared by domain in the agent-host-*.ts files beside this one (W5-09); this subpath exports all of them.
-export { AGENT_RUNTIME_CAPABILITIES, AGENT_STOP_CATEGORIES, defaultAgentRuntime, hostsAgentSessions, isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, resolveProjectRuntime } from "./agent-host-runtime.js";
+export { agentRoundOver, endedOnUnknownWrite, AGENT_RUNTIME_CAPABILITIES, AGENT_STOP_CATEGORIES, defaultAgentRuntime, hostsAgentSessions, isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, resolveProjectRuntime, stoppedByPerson } from "./agent-host-runtime.js";
 export type {
   AgentRuntimeCapability,
   AgentCapabilitySupport,
@@ -75,6 +76,7 @@ export type {
   AgentFrozenSubagentRole,
   AgentSubagentWorkspace,
   AgentDelegatedWork,
+  AgentPartWrite,
   AgentDelegatedRequirement,
   AgentDelegatedAcceptance,
   AgentDeliveryReport,
@@ -127,6 +129,7 @@ export type {
   AgentRunSkillRead,
   AgentTokenCount,
   AgentUsageCoverage,
+  AgentRunPicture,
   AgentRunUsage,
   AgentCommandOutputRef,
   AgentWriteCheckResult,
@@ -142,7 +145,7 @@ export type {
   AgentSessionListed,
 } from "./agent-host-run-view.js";
 export { AGENT_ACTIVITY_KINDS, capabilityStepName, isMiswrittenCall, AGENT_HOST_NOTICES, AGENT_PEER_NOTICES, agentHostNoticeText, agentRoundMessages, isAgentHostNotice, isAgentPeerNotice } from "./agent-host-run-view.js";
-export { agentRunPatch, applyAgentRunFrame, freezeAgentRunView } from "./agent-host-run-view.js";
+export { agentRunForOthers, agentRunPatch, applyAgentRunFrame, freezeAgentRunView, PLUGIN_RUN_PICTURE_PATH } from "./agent-host-run-view.js";
 export { AGENT_REVIEW_KINDS, AGENT_REVIEW_REMEMBER, type AgentReviewRemember, readReviewWords } from "./agent-host-reviews.js";
 export type { AgentRunListTail, AgentRunStreamFrame } from "./agent-host-run-view.js";
 export type {

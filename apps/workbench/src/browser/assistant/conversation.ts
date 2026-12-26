@@ -1,18 +1,21 @@
 import { assistantChildActivity, folderQuestion, type AssistantActivity, type AssistantMaterial, type AssistantSendResult, type AssistantWork, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_REPLY_KIND } from "@molis-ai/molis-work-contracts/services/contextual";
-import { paintReading } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
+import { paintReading, takenPictures, type PictureData } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
+import { renderUnsettled } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { createAssistantCodeGrow } from "../../scripts/client/assistant-code-grow.js";
 import { createMaterialTitle } from "./attachments.js";
 import type { createConnection } from "./connection.js";
 import { folderReceipt, questionEditors } from "./question-editors.js";
 import { memoryAck } from "./memory-ack.js";
-import { drawRound, type ReadingContext } from "./reading.js";
+import { drawRound, goOnAction, settledWords, type ReadingContext } from "./reading.js";
+import { answeredSince } from "./work-objects.js";
 import type { createReceipts } from "./receipts.js";
 import type { createReview } from "./review.js";
 import { answerSources, materialKindLabel } from "./side-context.js";
 import type { createSideKit } from "./side-kit.js";
-import { el, keyed, placer, setText } from "./stage.js";
+import { el, keyed, placer, setText, workApiPath } from "./stage.js";
 import type { TerminalPane } from "./terminal.js";
 import type { Api, Card, Host, Put, Question, ReadText, RecordElement, Review, Round, Session, StableReply, Subject, View } from "./types.js";
 
@@ -240,7 +243,8 @@ function updateRoundStatus(
   kit: ReturnType<typeof createSideKit>, put: Put, unsettled: boolean,
 ) {
   const status = keyed(node, "data-entry", "status", () => { const row = el("p", "assistant-round-status"); row.append(el("span")); return row; });
-  const phase = round.phase, statusText = status.lastElementChild as HTMLElement;
+  // It ended at a write nobody knew the outcome of, and the person has said: nothing is amiss any more.
+  const phase = round.phase === "failed" && round.activity.some(item => item.said_at) ? "stopped" : round.phase, statusText = status.lastElementChild as HTMLElement;
   status.dataset.phase = phase; status.dataset.mwState = PHASE_RING[phase] || "idle";
   const ownStop = round.stop_reason && round.stop_reason_code !== "person" ? round.stop_reason : "";
   const active = phase === "running" || phase === "starting" || phase === "compacting";
@@ -249,7 +253,7 @@ function updateRoundStatus(
   const since = waiting ? run.at(-1)?.at || round.started_at : undefined;
   kit.retries.mark(statusText, retry, since);
   setText(statusText, active ? retry || waiting ? kit.retries.line(statusText) : ""
-    : phase === "failed" ? (round.stop_reason ? globalThis.t.text("workbench.assistant-conversation.did-not-finish-reason", { reason: round.stop_reason }) : globalThis.t.text("workbench.assistant-conversation.turn-did-not-finish"))
+    : round.phase === "failed" ? (round.stop_reason ? globalThis.t.text("workbench.assistant-conversation.did-not-finish-reason", { reason: round.stop_reason }) : globalThis.t.text("workbench.assistant-conversation.turn-did-not-finish"))
     : phase === "stopped" || phase === "cancelled" ? ownStop
     // A step that is in doubt says so itself, with its own check. This is for a round whose record names none.
     : phase === "reconcile-required" && round.stop_reason_code !== "person" && !unsettled ? globalThis.t.text("workbench.assistant-conversation.operation-s-outcome-unconfirmed-check-first")
@@ -528,6 +532,40 @@ export function createConversation(options: Options) {
     for (const card of [...parent.children] as HTMLElement[]) if (card.dataset.review && !here.some(review => review.review_id === card.dataset.review)) removeReview(card);
     for (const review of here) { const card = keyed(parent, "data-review", review.review_id, () => el("div", "assistant-card assistant-card--review")); renderReview(card, work, review); put(card); }
   };
+  const sayOfWrite = async (card: HTMLElement, work: AssistantWork, action: string) => {
+    const row = card.querySelector<HTMLElement>(".assistant-card-actions")!, press = (busy: boolean) => { row.ariaBusy = String(busy); for (const one of row.querySelectorAll("button")) one.ariaDisabled = String(busy); };
+    if (row.ariaBusy === "true") return;
+    press(true);
+    try {
+      const project = work.scope.project_id;
+      await api("", "POST", { review_id: card.dataset.unsettled, action }, (project === PERSONAL_SPACE_PROJECT_ID ? "" : "/projects/" + encodeURIComponent(project)) + "/api/agent/reviews/recovery");
+      host.showToast?.(readText(action === "happened" ? "workbench.agent-review.said-happened" : "workbench.agent-review.said-not-happened"));
+    } catch (error) { showWorkError(work.work_id, error); }
+    // Said here or in another window meanwhile: the conversation tells which.
+    if (session.curId === work.work_id) await refresh();
+    if (card.isConnected) press(false);
+  };
+  /** Writes nobody knows the outcome of, each at the end of the conversation whichever round made it: nothing else is written until the person says. */
+  const putUnsettled = (work: AssistantWork | null, put: Put) => {
+    const writes = work && session.view?.unsettled_writes || [];
+    for (const card of [...thread.children] as HTMLElement[]) if (card.dataset.unsettled && !writes.some(write => write.review_id === card.dataset.unsettled)) removeReview(card);
+    for (const write of writes) {
+      const card = keyed(thread, "data-unsettled", write.review_id, () => {
+        const made = el("div", "assistant-card assistant-card--review");
+        made.addEventListener("click", event => { const said = event.isTrusted && (event.target as Element).closest<HTMLElement>("[data-write-said]"); if (said) void sayOfWrite(made, work!, said.dataset.writeSaid!); });
+        return made;
+      });
+      if (card.dataset.version !== write.version) { card.dataset.version = write.version; card.innerHTML = write.html; bindReviewCode(card); }
+      put(card);
+    }
+    // Said of an earlier round's: its sentence is up there, and the way on is here, where the card stood.
+    const said = work && answeredSince(session), at = said && session.view!.rounds.at(-1)?.run_id !== said.run_id ? said : undefined;
+    for (const line of thread.querySelectorAll<HTMLElement>(":scope > [data-word-said]")) if (line.dataset.wordSaid !== at?.step.call_id) line.remove();
+    if (at) {
+      const line = keyed(thread, "data-word-said", at.step.call_id, () => el("div", "assistant-reading"));
+      paintReading(line, renderUnsettled({ state: "settled", happened: at.step.settled === "completed", text: settledWords(at.step.settled as "completed" | "failed", at.step.target), action: goOnAction() })); put(line);
+    }
+  };
   const { pageCard, placeCard, renderCards } = createCardRenderer(options, drawn, () => scrollOwner()?.release());
   const renderRound = (work: AssistantWork, round: Round, live = false) => {
     const node = keyed(thread, "data-round", round.run_id, () => el("section", "assistant-round")), put = placer(node);
@@ -587,7 +625,11 @@ export function createConversation(options: Options) {
       }
       if ((kind === "user" || kind === "host") && carried) { put(carried); carried = null; }
     }
-    if (carried) put(carried); if (!terminalPut) putTerminal(); putProcess(); updateRoundStatus(node, round, run, entries, kit, put, parts.unsettled); slot("after", parts.after); slot("memory", memoryAck(run, session.view, session.project?.title));
+    if (carried) put(carried); if (!terminalPut) putTerminal(); putProcess(); updateRoundStatus(node, round, run, entries, kit, put, parts.unsettled);
+    // What it took of a page for the person, under its reply. Each is read once, when it first shows.
+    const taken = takenPictures(node, round.pictures ?? [], ({ picture_id }) => api<{ image: PictureData }>(workApiPath(work.work_id, `/rounds/${encodeURIComponent(round.run_id)}/pictures/${encodeURIComponent(picture_id)}`), "GET", undefined, undefined, session.signal).then(({ image }) => image));
+    if (taken) put(taken);
+    slot("after", parts.after); slot("memory", memoryAck(run, session.view, session.project?.title));
     const pendingQuestions = round.awaiting_input || [];
     [...node.children as HTMLCollectionOf<HTMLElement>].forEach((card) => { if (card.dataset.question && !pendingQuestions.some((q) => q.pending_id === card.dataset.question)) { releaseQuestions(card); card.remove(); } });
     pendingQuestions.forEach((question) => { const card = keyed(node, "data-question", question.pending_id, () => el("div")); renderQuestion(card, work, round, question); put(card); });
@@ -598,5 +640,5 @@ export function createConversation(options: Options) {
     if (!session.signal.aborted && session.works.some(work => work.work_id === session.curId)) flushQuestions();
     releaseQuestions(); receipts.release(thread); connection.reset(); sources.reset(); clearBubble(); folds.reset(); session.justSent = undefined;
   };
-  return { reset, dispose: () => { reset(); pending.clear(); sources.dispose(); scrollOwner()?.dispose(); }, refreshSources: sources.refresh, saveRound, forgetQuestions, pending, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, putReviews, openOnItsPage, materialTitle, materialGlyph, materialWhere: (round: Round, index: number) => sources.location(round, index), sidePanelHere, readBack: sources.readBack, EXPIRED_IMAGE, releaseQuestions, drawn, bindText };
+  return { reset, dispose: () => { reset(); pending.clear(); sources.dispose(); scrollOwner()?.dispose(); }, refreshSources: sources.refresh, saveRound, forgetQuestions, pending, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, putReviews, putUnsettled, openOnItsPage, materialTitle, materialGlyph, materialWhere: (round: Round, index: number) => sources.location(round, index), sidePanelHere, readBack: sources.readBack, EXPIRED_IMAGE, releaseQuestions, drawn, bindText };
 }

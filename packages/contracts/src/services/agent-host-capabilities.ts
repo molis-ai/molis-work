@@ -47,7 +47,7 @@ const projectConversationOutput = { type: "object", required: ["session_id", "ti
     waits_for: { type: "array", items: { type: "string" } }, updated_at_ms: { type: "number" }, wait_id: { type: "string" } } } as const;
 const sessionStatusOutput = { oneOf: [
   { type: "object", required: ["session_id", "latest_phase", "recovery", "checkpoint_busy"],
-    properties: { session_id: { type: "string" }, recovery: { type: "boolean" }, checkpoint_busy: { type: "boolean" },
+    properties: { session_id: { type: "string" }, recovery: { type: "boolean" }, unsettled_write: { const: true }, unsettled_below: { const: true }, checkpoint_busy: { type: "boolean" },
       latest_phase: { enum: [...RUN_PHASES, null] },
       steps: { type: "object", required: ["mine", "subtasks", "unowned"],
         properties: { mine: { type: "number" }, subtasks: { type: "number" }, unowned: { type: "number" } } } } },
@@ -100,9 +100,6 @@ const coverage = { enum: ["unknown", "reported", "estimated", "partial", "partia
 const turnOutput = shape(["turn_id", "kind", "text", "at"], { turn_id: string, kind: { enum: ["user", "assistant", "system", "notice"] }, text: string, at: { type: ["string", "null"] }, sequence: number,
   report_for: string, steer: shape(["id", "state"], { id: string, state: { enum: ["received", "applied", "read", "unread", "withdrawn"] }, read_by: string, key: string, about: string, questions: objects }) });
 const activityOutput = shape(["call_id", "name", "target", "state", "summary", "at"], { call_id: string, name: string, activity_kind: { enum: AGENT_ACTIVITY_KINDS }, target: string, state: { enum: ["started", "completed", "failed", "unknown"] },
-  skill: shape(["id", "revision", "mode", "source", "status"], {
-    id: string, revision: number, name: string, mode: { enum: ["inline", "fork"] },
-    source: { enum: ["model", "person", "derived"] }, status: { enum: ["succeeded", "failed"] } }),
   provider_id: string, capability: shape(["title", "provider"], { title: string, title_text: object, provider: shape(["provider_id", "kind", "title"], { provider_id: string, kind: string, title: string, title_text: object, title_args: object, text_prefix: string, plugin_id: string }) }),
   read_material_id: string, error_code: string, error_kind: { enum: ACTION_ERROR_KIND_NAMES },
   error_fields: list(shape(["path", "rule"], { path: string, rule: string })),
@@ -145,7 +142,7 @@ const frozenOutput = shape(["role_id", "execution", "model_id", "prompts", "skil
   role_id: string, execution: { enum: ["read-only", "text-edit", "operate"] }, provider_id: string, model_id: string, budget: { type: ["object", "null"] },
   directory: object, call_id: string,
   prompts: list(shape(["prompt_id", "hash", "layer"], { prompt_id: string, owner_id: string, hash: string, layer: { enum: ["base", "role", "project", "task"] }, user_revision: number })),
-  skills: list(shape(["ref", "origin", "name", "tools", "named"], { ref: object, runtime_ref: shape(["id", "revision"], { id: string, revision: number }), origin: { enum: ["own", "catalog"] }, name: string, tools: strings, named: { type: "boolean" } })),
+  skills: list(shape(["ref", "origin", "name", "tools", "named"], { ref: object, origin: { enum: ["own", "catalog"] }, name: string, tools: strings, named: { type: "boolean" } })),
   auto_skills: { const: false }, one_call: { const: true }, caller_tells: strings, reply_locale: { type: "string", pattern: LOCALE_TAG.source },
   instructions: shape(["trusted", "files"], { trusted: { type: "boolean" }, files: list(shape(["path", "chars", "truncated", "sha256"], { path: string, chars: number, truncated: { type: "boolean" }, sha256: string })) }),
   code_intelligence: shape(["languages"], { problem: string, languages: list(shape(["language", "command", "state"], { language: string, command: string,
@@ -170,17 +167,18 @@ const runViewOutput = { type: "object", required: ["ref", "phase", "frozen", "tu
   tool_previews: list(shape(["index", "name", "phase", "bytes"], { index: number, model_call_id: string, call_id: string, name: string,
     phase: { enum: ["started", "receiving", "ready"] }, bytes: number, target: string })),
   command_preview: shape(["call_id", "command_id", "bytes", "tail"], { call_id: string, command_id: string, bytes: number, tail: strings }),
+  pictures: list(shape(["picture_id", "call_id", "media_type", "at"], { picture_id: string, call_id: string, media_type: string, site: string, at: string })),
   command_outputs: { type: "array", items: { type: "object", required: ["call_id", "run_id"], properties: { call_id: { type: "string" }, run_id: { type: "string" } } } },
   memory_spaces: strings, memory_scene: MEMORY_SCENE_SCHEMA,
   usage: usageOutput, awaiting_input: list(questionOutput), stop_reason: { type: "string" }, error_code: string, stop_category: { enum: AGENT_STOP_CATEGORIES }, model_failure: { enum: Object.keys(MODEL_PROVIDER_REASONS) }, stop_reason_code: { enum: ["person", "host"] }, original_input: object,
   memory_recalled: shape(["method", "omitted", "unavailable"], { method: { enum: ["pinned", "recall"] }, omitted: list(memoryRef), unavailable: strings }),
   turn_changes: list(shape(["turn", "sequence", "at", "files"], { turn: number, sequence: number, at: { type: ["string", "null"] },
-    files: list(shape(["path", "byte_length", "digest", "checkpoint_id"], { path: string, byte_length: number, digest: string, checkpoint_id: string })) })),
+    files: list(shape(["path", "byte_length", "digest", "checkpoint_id"], { path: string, display_path: string, file_number: number, byte_length: number, digest: string, checkpoint_id: string })) })),
   sleeping_until: { type: "string" }, retry_wait: shape(["until", "reason"], { until: string, reason: { enum: ["rate-limited", "unavailable", "not-sent"] } }),
   submitted_result: object, model_switch: shape([], { now: string, now_provider_id: string, requested: string, requested_provider_id: string }), offers: list(offerOutput),
   skill_reads: list(shape(["ref", "name"], { ref: skillSelectionSchema, name: string })), started_at: { type: "string" }, ended_at: { type: ["string", "null"] } } } as const;
 const sessionViewOutput = { type: "object", required: ["owner", "session", "title", "runs", "latest_run"], properties: {
-  checkpoint_busy: { type: "boolean" }, recovery: { type: "object", required: ["required", "reason"], properties: { required: { const: true }, reason: { type: "string" } } },
+  checkpoint_busy: { type: "boolean" }, recovery: { type: "object", required: ["required", "reason"], properties: { required: { const: true }, reason: { type: "string" } } }, unsettled_write: { const: true }, unsettled_below: { const: true },
   owner: { type: "object", required: ["project_id", "plugin_id", "install_id"], properties: { project_id: { type: "string" }, plugin_id: { type: "string" }, install_id: { type: "string" }, actor_id: { type: "string" } } },
   session: sessionRefOutput, title: { type: "string" }, continues: sessionRefOutput, forked_from: { type: "object", required: ["session"], properties: { session: sessionRefOutput, run: runRefOutput } }, runs: { type: "array", items: runRefOutput }, latest_run: { anyOf: [runViewOutput, { type: "null" }] },
   compactions: shape(["calls", "tokens"], { calls: number, tokens: shape(["input", "output"], { input: number, output: number }), after_run: string }), compacting: { const: true }, compact_missed: { const: true },
@@ -236,7 +234,7 @@ const startInput = { type: "object", required: ["session", "task"], properties: 
     steps: { type: "array", items: { type: "object", required: ["id", "title", "acceptance"], properties: {
       id: entryId, title: string, acceptance: string, depends_on: ids, parent_id: entryId,
       story_points: { anyOf: [{ type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER }, { type: "null" }] }, estimate_source: { enum: ["agent", "human"] }, estimate_reason: string } } } } },
-  continue_plan_of: entryId, queued_wait_id: entryId, background_wait_id: entryId, queued: { anyOf: [{ enum: ["carry", "leave"] }, ids] }, session_title: string, session_item: { type: "string", minLength: 1, maxLength: 200 },
+  continue_plan_of: entryId, queued_wait_id: entryId, background_wait_id: entryId, takes_up_wait: { const: true }, queued: { anyOf: [{ enum: ["carry", "leave"] }, ids] }, session_title: string, session_item: { type: "string", minLength: 1, maxLength: 200 },
   subagent_workspaces: { type: "array", items: { type: "object", required: ["worktree_id", "directory"], properties: { worktree_id: entryId, directory: directoryInput } } },
   character: { anyOf: [CHARACTER_TASK_SELECTION_SCHEMA, { type: "null" }] }, session: sessionRef, task: { type: "string", minLength: 1 }, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, role_id: entryId,
   model_selection: { type: "object", required: ["provider_id", "model_id"], properties: { provider_id: entryId, model_id: entryId } },

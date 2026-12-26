@@ -1,7 +1,7 @@
 import "./fixtures/host-provisions-source.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assistantChildActivity, type AssistantActivity } from "@molis-ai/molis-work-contracts/services/assistant";
+import { assistantChildActivity, type AssistantActivity, type AssistantRoundResult, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -329,12 +329,46 @@ test("FSS-36 FSS-39: each Assistant verb keeps its bare, started and completed m
 
 const UI_TEXT = Symbol.for("molis.work.ui-text.v1");
 /** One ended round read the way the conversation draws it: the line before the answer and what stands under it. */
-function readRound(activity: AssistantActivity[], more: { asked?: Map<string, string>; dismissed?: boolean } = {}): { process: string; after: string } {
+function readRound(activity: AssistantActivity[], more: { asked?: Map<string, string>; dismissed?: boolean; cards?: number; goesOn?: boolean; made?: AssistantRoundResult[]; objects?: AssistantWorkObject[] } = {}): { process: string; after: string } {
   const page = Object.defineProperty({ t: uiText, format }, UI_TEXT, { get: () => Reflect.get(globalThis, UI_TEXT) });
   const { drawRound } = assistantModule("reading", page);
-  const round = { run_id: "r-1", phase: "completed", started_at: "2026-12-13T00:00:00.000Z", ended_at: "2026-12-13T00:00:04.000Z", turns: [], activity, materials: [], awaiting_input: [] };
-  return drawRound(round, activity, { objects: [], surface: () => "", glyph: () => "file", asked: more.asked ?? new Map(), undone: () => 0, reports: new Map(), dismissedAiRead: new Set(more.dismissed ? ["r-1"] : []) });
+  const round = { run_id: "r-1", phase: "completed", started_at: "2026-12-13T00:00:00.000Z", ended_at: "2026-12-13T00:00:04.000Z", turns: [], activity, materials: [], awaiting_input: [], made: more.made };
+  return drawRound(round, activity, { objects: more.objects ?? [], surface: () => "", glyph: () => "file", asked: more.asked ?? new Map(), undone: () => 0, goesOn: () => more.goesOn === true, reports: new Map(), dismissedAiRead: new Set(more.dismissed ? ["r-1"] : []), askedByCard: () => more.cards ?? 0 });
 }
+
+test("the sentence that says what became of a write offers 「接着做」, and only while there is something to go on from", () => withPageText("zh", [], () => {
+  const step = (settled?: "completed" | "failed"): AssistantActivity => ({ call_id: "a", verb: "change", target: "desk.send", title: "寄信", capability_id: "desk.send", state: "unknown", sequence: 1, ...(settled ? { settled } : {}) });
+  const offers = (activity: AssistantActivity, goesOn: boolean) => readRound([activity], { goesOn }).after.match(/data-word-go-on/gu)?.length ?? 0;
+  assert.deepEqual([offers(step("completed"), true), offers(step("failed"), true), offers(step("completed"), false), offers(step(), true)], [1, 1, 0, 0]);
+}));
+
+test("a write whose outcome nobody knows is asked about once: by its card, or by its round where it has none", () => withPageText("zh", [], () => {
+  const step = (call_id: string): AssistantActivity => ({ call_id, verb: "change", target: "desk.send", title: "寄信", capability_id: "desk.send", state: "unknown", sequence: 1 });
+  const bar = (activity: AssistantActivity[], cards?: number) => readRound(activity, { ...(cards === undefined ? {} : { cards }) }).after.match(/还不能确认/gu)?.length ?? 0;
+  assert.deepEqual([bar([step("a")]), bar([step("a")], 1), bar([step("a"), step("b")], 1)], [1, 0, 2], "one that no card speaks of is still asked about here");
+  assert.match(readRound([{ ...step("a"), settled: "completed" }], { cards: 1 }).after, /已经做成/, "an answer stays");
+}));
+
+test("CUI-27: an earlier answer warns that its document changed even when the later edit belongs to this work", () => {
+  for (const locale of ["zh", "en", "ja"] as const) withPageText(locale, [], () => {
+    const subject = { kind: "note", id: "n1" };
+    const result = (revision: string | null, current: string | null) => {
+      const object: AssistantWorkObject = { relation: "result", subject, title: "Shift notes", recorded_at: "2026-12-13T00:00:04.000Z",
+        recorded_revision: "v2", current_revision: current, state: current === null ? "unavailable" : current === "v2" ? "current" : "changed" };
+      const { after } = readRound([], { objects: [object], made: [{ subject, revision, change: "updated", call_ids: ["write"] }] });
+      assert.ok(after.includes("Shift notes"));
+      return after;
+    };
+    const changed = uiText.text("workbench.assistant-side-kit.changed-since");
+    assert.ok(result("v1", "v2").includes(changed));
+    assert.ok(!result("v2", "v2").includes(changed));
+    assert.ok(result("v1", "v3").includes(changed));
+    assert.ok(result("v2", "v3").includes(changed));
+    assert.ok(!result(null, "v2").includes(changed));
+    const lost = result("v1", null);
+    assert.ok(lost.includes(uiText.text("workbench.assistant-side-kit.cannot-be-read-now")) && !lost.includes(changed));
+  });
+});
 
 test("a web search refused because the free quota is used up says so in the step and links to where the search is chosen", () => {
   const code = "connector.web_search.quota_exhausted";

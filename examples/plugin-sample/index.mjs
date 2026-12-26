@@ -1,4 +1,4 @@
-import { blobFromBytes, pageCaller, subjectContextPage, pageByKey, defineErrorCodes, definePlugin, pollingSource, defineAction, bindActionHandler, bindOwnerPluginAction, bindArtifactPreview, directoryList } from "@molis-ai/molis-work-plugin-sdk";
+import { blobFromBytes, pageCaller, subjectContextPage, pageByKey, defineErrorCodes, definePlugin, pollingSource, defineAction, bindActionHandler, bindOwnerPluginAction, bindPluginActionRoute, bindArtifactPreview, directoryList } from "@molis-ai/molis-work-plugin-sdk";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineStateMachine } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 import manifest from "./manifest.json" with { type: "json" };
@@ -10,6 +10,7 @@ const noteErrors = defineErrorCodes("notes", {
   not_found: "not_found",
   result_missing: "not_found",
   setting_invalid: "invalid",
+  words_missing: "invalid",
 });
 
 const resultMachine = defineStateMachine({
@@ -105,9 +106,18 @@ export default definePlugin({
           services.agents.start({ request_id, role: "helper", title: t.text("notes.helper.title"), task: request, goal: request })),
         bindActionHandler(definition("helper.read"), ({ id }) => services.agents.read(id)),
         bindActionHandler(definition("helper.stop"), async ({ id }) => { await services.agents.stop(id); return {}; }),
+        bindActionHandler(definition("helper.say"), async ({ session_id }, caller) => {
+          if (!caller.original_input) throw noteErrors.words_missing("The person's words come as original_input, through the route", { key: "common.error.invalid" });
+          const { input_id, text, written_by, occurred_at } = caller.original_input;
+          // The role is the one the conversation was made with, and what it needs of the project it looks up itself.
+          await services.actions.invoke({ capability_id: "agent.run.start" }, ["prologue", { session: { runtime_id: "prologue", session_id }, task: text,
+            original_input: { input_id, text, written_by, occurred_at } }], caller);
+          return {};
+        }),
         bindActionHandler(definition("helper.questions"), async ({ questions }) =>
           ({ questions: await Promise.all(questions.map(async question => ({ ...question, view: await services.interaction.question(question) }))) })),
       ],
+      routes: [bindPluginActionRoute(context, definition("helper.say"), request => request.body)],
       async onDue(delivery, dueContext) {
         dueContext.beforeEffect();
         return { reminder: { channel_id: "time-came", title: delivery.entry_key } };

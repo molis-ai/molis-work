@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import type { ExactRef, HookContext, HookVerdict } from "@prologue/sdk";
+import type { ExactRef, HookContext, HookVerdict, Runtime } from "@prologue/sdk";
 import { DEVELOPMENT_PACKAGE_HOSTS, type CommandDispatchContext } from "@prologue/sdk/node";
 import { actionReachesNetwork, exactBoundActionView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -28,6 +28,11 @@ export interface RoundNetwork {
   setConversation(sessionId: string, open: boolean): Promise<void>;
   /** Whether that switch is off for this session: its own, or for a sub-task or a part that of the conversation it works for. One another plugin took has both, and either one off is off. */
   switchedOff(sessionId: string): Promise<boolean>;
+  /**
+   * This conversation is about to be deleted: once its board is gone, what another plugin took of it answers to it no more and goes on there.
+   * While this one is off, that is off by its own switch from now on, until the person turns it on there.
+   */
+  handDown(sessionId: string, board: ReturnType<Runtime["boards"]["get"]>): Promise<void>;
   /** The hosts a networked command started from this folder may reach now. */
   commandHosts(root: ExactRef<"authorized-root">): readonly string[];
   /**
@@ -66,7 +71,7 @@ export interface NetworkCommands {
   portsOpened(commandId: string, rootId: string): void;
 }
 
-/** The session whose running turn works in this root; each turn is authorized one of its own. */
+/** The session whose running turn works in this root; a conversation shares it with nobody but its sub-tasks. */
 function sessionAt(state: Pick<RoundState, "runRoots" | "runSessions">, rootId: string): string | undefined {
   for (const [run, root] of state.runRoots) if (root.id === rootId) return state.runSessions.get(run);
   return undefined;
@@ -195,6 +200,10 @@ export function createRoundNetwork(deps: {
     const stopped = stopClosed();
     if (waitUntil) waitUntil(stopped); else void stopped.catch(() => undefined);
   });
+  const switchedOff = async (sessionId: string) => {
+    for (let at = await index.read(sessionId), up; at && (up = above(at)); ) at = await index.read(up);
+    return closed(sessionId);
+  };
   const needsNetwork = (name: string, input: unknown): boolean => {
     if (!COMMAND_TOOLS.has(name)) return name.startsWith("mcp:") || MCP_RESOURCE_TOOLS.has(name);
     const grants = typeof input === "object" && input !== null && "grants" in input ? input.grants : undefined;
@@ -209,9 +218,15 @@ export function createRoundNetwork(deps: {
       await index.update(sessionId, saved => { if (isOpen) delete saved.network_off; else saved.network_off = true; });
       if (!isOpen) await stopClosed();
     },
-    async switchedOff(sessionId) {
-      for (let at = await index.read(sessionId), up; at && (up = above(at)); ) at = await index.read(up);
-      return closed(sessionId);
+    switchedOff,
+    async handDown(sessionId, { ref, nodes }) {
+      if (!await switchedOff(sessionId)) return;
+      for (const id of new Set(nodes.flatMap(node => node.assignee?.id ?? []))) {
+        let taken = await index.read(id);
+        // It may have gone on in a fresh session since: that is the one it works in, and the person sees.
+        while (taken?.continued_by) taken = await index.read(taken.continued_by);
+        if (taken?.handed_from?.taken_as && taken.handed_from.board === ref.id) await index.update(taken.ref.id, saved => { saved.network_off = true; });
+      }
     },
     commandHosts: root => openAt(root.id) ? DEVELOPMENT_PACKAGE_HOSTS : [],
     localPorts: root => openAt(root.id),

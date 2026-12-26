@@ -17,7 +17,7 @@ import { actionRefOf } from "./prologue-common.js";
 import { prepareRoundExtensions, type PreparedRoundExtension, type RoundExtension, type RoundExtensionPrepareContext } from "./prologue-round-extension.js";
 import type { RunDeps } from "./prologue-node-port.js";
 import type { RoundMcp } from "./prologue-mcp-dispatch.js";
-import { actionWorkVerdict, workToolVerdict, type PrologueWorkDelegation } from "./prologue-delegations.js";
+import { actionWorkVerdict, callIsHeld, handedTo, workToolVerdict, type PrologueWorkDelegation } from "./prologue-delegations.js";
 import type { PrologueStartInput } from "./prologue.js";
 
 /**
@@ -26,8 +26,8 @@ import type { PrologueStartInput } from "./prologue.js";
  * Scenario-specific per-round tools and hooks plug in through `extensions` with uniform lifecycle cleanup.
  */
 export function roundGateway(
-  deps: Pick<RunDeps, "state" | "runtime" | "options" | "index" | "network">,
-  input: RoundExtensionPrepareContext["input"] & Pick<PrologueStartInput, "assertBeforeDispatch" | "beforeDispatch" | "text_materials" | "informChild"> & Partial<Pick<PrologueStartInput, "provenance">>,
+  deps: Pick<RunDeps, "state" | "runtime" | "options" | "index" | "network" | "heldByGroup">,
+  input: RoundExtensionPrepareContext["input"] & Pick<PrologueStartInput, "assertBeforeDispatch" | "beforeDispatch" | "text_materials" | "informChild" | "childSlot" | "subagents"> & Partial<Pick<PrologueStartInput, "provenance">>,
   bare: boolean,
   stopping: () => boolean,
   work: PrologueWorkDelegation | undefined,
@@ -115,7 +115,7 @@ export function roundGateway(
   const client = input.action_gateway && networked(input.action_gateway.client);
   const actions = input.actions && { ...input.actions, client: networked(input.actions.client) };
   const suggests = input.character.tools.includes(SUGGEST_HOST_TOOL);
-  const gatewayForRun = input.action_gateway && client ? { ...input.action_gateway, feedback, suggests, note,
+  const gatewayForRun = input.action_gateway && client ? { ...input.action_gateway, feedback, suggests, note, helpers: Boolean(input.childSlot && input.subagents?.length),
     client: work && work.permission.mode !== "original" ? { ...client, direct: undefined } : client } : input.action_gateway;
   const pinnedRevisions = bare ? undefined : pinnedMaterialRevisions(input.text_materials);
   const results = roundReadResults(actionController.signal, deps.options.budgets?.observationBytes, async (id, page, check) => {
@@ -164,7 +164,7 @@ export function roundGateway(
   let hookId: string | undefined;
   let preparedExtensions: PreparedRoundExtension | undefined;
   try {
-    if (input.action_gateway || input.actions || work || mcp) {
+    if (!bare) {
       const sessionId = input.session_id;
       hookId = `molis-action-gateway-${sessionId}`;
       if (state.gatewayHooks.has(sessionId)) runtime.hooks.unregister(hookId);
@@ -187,9 +187,14 @@ export function roundGateway(
             await recordRefusal(context.origin, { reason: "not-authorized", code: "actions.forbidden" });
             return { kind: "deny" as const, why: feedback("networkOff") };
           }
-          const trustedRead = await mcp?.prepare(context.origin, context.toolName, context.input);
-          const verdict = actionTools && "writes" in actionTools && actionTools.writes?.has(context.toolName)
-            ? actionWorkVerdict(work, feedback) : workToolVerdict(work, context, feedback, trustedRead);
+          const trustedRead = await mcp?.prepare(context.origin, context.toolName, context.input), changes = !!actionTools && "writes" in actionTools && !!actionTools.writes?.has(context.toolName);
+          // Refused before anybody is asked about it. What was asked about already is stopped as it is sent (`holdDispatches`). The runtime takes a step on a board and a letter for no write.
+          const handed = handedTo(context);
+          if ((handed || changes || callIsHeld(context, trustedRead === true)) && await deps.heldByGroup(sessionId, runId, handed)) {
+            await recordRefusal(context.origin, { reason: "unavailable", code: "EFFECT_PAUSED_FOR_RECONCILE" });
+            return { kind: "deny" as const, why: feedback("heldByGroup") };
+          }
+          const verdict = changes ? actionWorkVerdict(work, feedback) : workToolVerdict(work, context, feedback, trustedRead);
           if (verdict?.kind === "deny") return verdict;
           let reason: AgentToolActivity["failure_reason"] | null = null;
           const directory = gateway ?? (context.toolName === GATEWAY_TOOLS.change ? queryGateway : undefined);

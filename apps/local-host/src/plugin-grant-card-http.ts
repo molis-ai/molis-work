@@ -1,11 +1,11 @@
 import { characterRefKey, parseCharacterChoiceRef } from "@molis-ai/molis-work-contracts/modules/character-refs";
-import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
+import { CHARACTER_PLUGIN_ID, characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { capability, permissionScopeKey, subjectKeyOf, unattendedWorkId, type EffectClass } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { UnattendedCoverage, UnattendedUse } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
-import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, compareCodeUnits, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { resolveActionLibraryWords } from "./action-words.js";
 import { homePermissionServiceFor } from "./permission-host.js";
 import { pageOwnerClient, trustedPluginPage } from "./plugin-connection-slots-http.js";
@@ -30,9 +30,12 @@ const RUNS: ReadonlySet<EffectClass> = new Set(["read", "local_write"]);
 export interface GrantCardLine { readonly group: "reads" | "changes" | "model" | "asks"; readonly provider?: string; readonly title?: string; readonly account?: string; /** The role it reads, by the name it is kept under. */ readonly role?: string; readonly about?: string; readonly later?: true; /** Everything of the project the person can see, for the actions named, but for what these plugins keep to the person. */ readonly project?: true; readonly by?: readonly string[]; readonly except?: readonly string[]; /** The permission that stands now does not have it. */ readonly fresh?: true }
 export interface GrantCardView { readonly title: string; readonly lines: readonly GrantCardLine[]; readonly shown: unknown }
 
+const isRoleRead = (action: { readonly capability_id?: unknown; readonly provider_id?: unknown }) =>
+  action.capability_id === characterRoleActions.content.capability_id && action.provider_id === CHARACTER_PLUGIN_ID;
+
 const isUse = (value: unknown): value is UnattendedUse => isRecord(value) && (value.about === undefined || typeof value.about === "string") && (isRecord(value.action)
   ? typeof value.action.capability_id === "string" && typeof value.action.provider_id === "string" && (value.account === undefined || typeof value.account === "string")
-    && (value.role === undefined || parseCharacterChoiceRef(value.role) !== null) : value.kind === "model" || value.kind === "person");
+    && (value.role === undefined || isRoleRead(value.action) && parseCharacterChoiceRef(value.role) !== null) : value.kind === "model" || value.kind === "person");
 
 /** `POST /api/host/plugin-page-grant`: what the pending command lets run by itself, and the person's press on the card. */
 export async function pageGrantCard(context: WebRequestContext, reference: LocalHostProjectReference | undefined, body: Record<string, unknown>): Promise<GrantCardView | { decided: true }> {
@@ -42,7 +45,11 @@ export async function pageGrantCard(context: WebRequestContext, reference: Local
   if (!body || !Object.hasOwn(FIELDS, String(operation))) throw invalid("Unknown grant card operation");
   const fields: readonly string[] = FIELDS[operation];
   if (Object.keys(body).length !== fields.length + 1 || !fields.every(field => Object.hasOwn(body, field)) || typeof body.action !== "string" || typeof body.request_id !== "string") throw invalid("Invalid grant card fields");
-  const assertCurrent = () => { serverOptions.assertAccountCurrent?.(); page.assertCurrent(); };
+  const assertCurrent = () => {
+    serverOptions.assertAccountCurrent?.();
+    if (host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Host is closing", { text_key: "common.error.unavailable" });
+    page.assertCurrent();
+  };
   await page.beforeEffect();
   const person = await projectReviewPerson({ host, project }, page.signal, assertCurrent), client = await pageOwnerClient(context, project, page);
   // Only to look, and no further than the plugin's own actions and what the person can see: some are there for such work and not to be called directly.
@@ -70,9 +77,13 @@ export async function pageGrantCard(context: WebRequestContext, reference: Local
   });
   // An action that answers out of what others keep reads what the person can see here: that is a line of its own, and what there is to read is named in the grant.
   const through = listed.flatMap(({ view }) => view && RUNS.has(view.action.effect) && view.action.reads_project ? [view] : []);
-  const content = through.length ? projectContent(await client.discover(), project.project_id) : undefined, apart = content?.apart.map(({ provider }) => provider.provider_id).sort();
+  const content = through.length ? projectContent(await client.discover(), project.project_id) : undefined;
+  const reads = content?.reads
+    .map(({ action: { capability_id, provider_id }, permissions }) => ({ action: { capability_id, provider_id }, permissions: [...permissions].sort() }))
+    .sort((left, right) => compareCodeUnits(left.action.provider_id, right.action.provider_id) || compareCodeUnits(left.action.capability_id, right.action.capability_id));
+  const apart = content?.apart.map(({ provider }) => provider.provider_id).sort();
   // What the person reads is what is granted: each action with the effect and the permissions it has now, and the account it uses.
-  const shown = { id, title, version, uses, ...(apart ? { apart } : {}), as: listed.map(({ view }, index) => view ? { effect: view.action.effect, permissions: [...view.action.permissions].sort(), account: accounts[index]?.account ?? null, ...(view.action.reads_project ? { reads_project: true } : {}) } : null) };
+  const shown = { id, title, version, uses, ...(reads ? { reads } : {}), ...(apart ? { apart } : {}), as: listed.map(({ view }, index) => view ? { effect: view.action.effect, permissions: [...view.action.permissions].sort(), account: accounts[index]?.account ?? null, ...(view.action.reads_project ? { reads_project: true } : {}) } : null) };
   const service = homePermissionServiceFor(serverOptions.homeDirectory!), scope = { kind: "partition", partitionId: project.project_id } as const, subjectKey = subjectKeyOf(unattendedSubject(unattendedWorkId(page.plugin_id, id)));
   const before = service.listGrantsSync({ scopeKey: permissionScopeKey(scope), subjectKey, capabilityPrefix: capability.runsByItself })[0]?.coverage as UnattendedCoverage | undefined;
   if (operation === "read") {
@@ -86,16 +97,20 @@ export async function pageGrantCard(context: WebRequestContext, reference: Local
   if (typeof body.request_key !== "string") throw invalid("Invalid grant card fields");
   if (!same(body.shown, shown)) throw new ActionError("actions.conflict", "What this work does changed", { text_key: "workbench.project.error.review-changed" });
   await page.beforeEffect();
+  assertCurrent();
   const read: GrantShown = { id, title, version, uses };
-  await decideFromCard({ host, project, request, ...(serverOptions.cloudImLease ? { lease: serverOptions.cloudImLease } : {}),
+  await decideFromCard({ host, project, request,
     ...(serverOptions.assertAccountCurrent ? { accountCurrent: serverOptions.assertAccountCurrent } : {}), pageCurrent: page.assertCurrent }, read,
     { reference: pending.reference, choice_id: pending.choice_id, request_key: body.request_key });
+  const assertStore = () => { assertCurrent(); person.assert_authority_current?.(); };
+  await page.beforeEffect();
+  assertStore();
   const coverage: UnattendedCoverage = { plugin_uuid: page.plugin_id, version, uses: listed.flatMap(({ use, view }, index) => "action" in use && view && RUNS.has(view.action.effect)
-    ? [{ action: { capability_id: use.action.capability_id, provider_id: use.action.provider_id }, effect: view.action.effect, permissions: [...view.action.permissions], ...(accounts[index] ? { account: accounts[index].account } : {}), ...(use.role ? { role: characterRefKey(use.role) } : {}), ...(view.action.reads_project ? { reads_project: true as const } : {}) }] : []),
-    ...(content ? { reads: content.reads, apart } : {}),
+    ? [{ action: { capability_id: use.action.capability_id, provider_id: use.action.provider_id }, effect: view.action.effect, permissions: [...view.action.permissions], ...(accounts[index] ? { account: accounts[index].account } : {}), ...(use.role && isRoleRead(use.action) ? { role: characterRefKey(use.role) } : {}), ...(view.action.reads_project ? { reads_project: true as const } : {}) }] : []),
+    ...(reads ? { reads, apart } : {}),
     asks: listed.flatMap(({ use, view }) => "action" in use && view && !RUNS.has(view.action.effect) ? [{ capability_id: use.action.capability_id, provider_id: use.action.provider_id }] : []) };
   // Written last: until it is, the work is not on, whatever the plugin has noted.
-  await service.recordActionGrant(person, { scope, subjectKey, capability: capability.runsByItself, source: "approval_card", subjectLabel: { literal: title }, coverage: { ...coverage } });
+  await service.recordActionGrant(person, { scope, subjectKey, capability: capability.runsByItself, source: "approval_card", subjectLabel: { literal: title }, coverage: { ...coverage } }, assertStore);
   return { decided: true };
 }
 

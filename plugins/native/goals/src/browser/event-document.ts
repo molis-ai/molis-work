@@ -34,6 +34,8 @@ export interface EventDocumentHost {
   readonly projectReview?: UiProjectReviewPort;
   /** Reads the Goal's document again: `true` replaced it, `null` a newer read took over, `false` it could not be read. */
   readonly reloadDocument: (goalId: string, restore: EventRestore) => Promise<boolean | null>;
+  /** The person's answer to an input or a deliverable changed the document where it stands, without it being read again. */
+  readonly changedInPlace: () => void;
 }
 
 interface Reading { goal: string; item: string; filter: string; reader: string; form: string; infoOpen: boolean | null; hold: string }
@@ -670,7 +672,9 @@ export function eventDocumentClient(host: EventDocumentHost) {
     const count = list.querySelectorAll("article").length, waiting = list.querySelectorAll("[data-placement-input-accept]").length;
     const words = waiting ? globalThis.t.text("goals.event-document-ui.count-inputs-waiting", { count, waiting })
       : count ? globalThis.t.text("goals.event-document-ui.count", { count }) : globalThis.t.text("goals.event-document-ui.create-link");
-    if (said.textContent !== words) said.textContent = words;
+    if (said.textContent === words) return;
+    said.textContent = words;
+    host.changedInPlace();
   };
   /** The same for what the Goal hands in: a proposal the person answered is counted, or gone, at once, and the closure form follows. */
   const countDeliverables = () => {
@@ -685,6 +689,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
     entry.hidden = section.hidden = !handedIn && !waiting;
     if (said.textContent === words) return;
     said.textContent = words;
+    host.changedInPlace();
     const form = article?.querySelector<HTMLElement>('[data-event-form="closure"]');
     if (form) proposalsAnswered(form, new Set(rows.map((row) => row.dataset.versionUuid!)));
   };

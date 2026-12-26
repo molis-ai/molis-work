@@ -126,6 +126,8 @@ export interface RoundMethods {
   readonly bindings: boolean;
 }
 
+const needsBindings = ({ resources, connector_categories }: SkillCatalogEntry) => resources.length > 0 || connector_categories.length > 0;
+
 /**
  * The Skills a round may choose, each by a handle of this round only. `listed` says what else a row tells, or false to leave the Skill out;
  * `also`: what else the round may follow and how that is read.
@@ -139,7 +141,7 @@ export function roundMethods(skills: readonly SkillCatalogEntry[], listed: (entr
     const more = listed(entry), handle = `s${at + 1}`;
     if (!more) return;
     handles.set(handle, structuredClone(entry.ref));
-    bindings ||= entry.resources.length > 0 || entry.connector_categories.length > 0;
+    bindings ||= needsBindings(entry);
     const { ref: _ref, ...choice } = skillChoiceRow(entry);
     names[handle] = choice.name;
     rows.push({ kind: "skill", handle, ...choice, ...more });
@@ -195,7 +197,8 @@ export async function roundCatalogue(client: AgentActionClient, options: {
   const { offered, unavailable } = agentActions(options.operate ? views : views.filter(view => view.action.effect === "read"));
   const known = new Set(options.known.map(skillSelectionKey));
   const skills = options.autoSkills ? await autoSkills(client) : [];
-  const { directory, handles, bindings } = roundMethods(skills ?? [], entry => !known.has(skillSelectionKey(entry.ref)) && {});
+  // One picked for this message is left out of the list, but how they are used is said the same: that stands in the system part.
+  const { directory, handles } = roundMethods(skills ?? [], entry => !known.has(skillSelectionKey(entry.ref)) && {});
   const listed = options.roles ? await options.roles().then(read => read ?? null, () => undefined) : null, roles = roundRoles(listed ?? undefined);
   const directories = [...roundCapabilities(offered, unavailable, view => client.direct?.(view) === true), ...(directory ? [directory] : []), ...(roles ? [roles] : [])];
   const spaceNow = (): object | undefined => {
@@ -207,7 +210,7 @@ export async function roundCatalogue(client: AgentActionClient, options: {
   const space = spaceNow();
   const { body, use } = options.instruction, material_id = "round-catalogue";
   options.tag(material_id, 0, body.length, use);
-  return { handles, bindings,
+  return { handles, bindings: (skills ?? []).some(needsBindings),
     materials: [planTextMaterial({ material_id, title: "What this space has", text: `${body}\n\n${JSON.stringify({ ...(options.operate ? {} : { only_reads: true }),
       ...(space ? { space } : {}), directories: directories.map(({ material_id: id }) => id) })}` }), ...directories, ...(skills ? [] : [unreadDirectory("methods")]), ...(listed === undefined ? [unreadDirectory("roles")] : [])] };
 }

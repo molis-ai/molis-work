@@ -20,6 +20,7 @@ import { createPackageProject, openTestHome, testProjectReference } from "./fixt
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
 import { cardStands } from "./fixtures/review-card.js";
+import { finishSteps } from "./fixtures/board-report.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 import { ensureSystemAgentService, PluginHostExecutor, standalonePartitionPluginScope, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { runWithLocale, runWithPluginText } from "@molis-ai/molis-work-host-base";
@@ -302,6 +303,74 @@ test("115-2A the packed sample's page has its helper work, answers what it asks 
   } finally { await browser.close(); }
 });
 
+test("115-2A on the packed sample's page a part that a role of its does asks the person in the conversation they know, and they type into one of their own", sandboxTimeout, async t => {
+  const h = await openTestHome(t, { host: { completeText: undefined } });
+  const bundle = await packPluginProject(fileURLToPath(new URL("../examples/plugin-sample/", import.meta.url)), join(h.home, "sample.bundle.json")), plugin_id = bundle.payload.manifest.plugin_uuid;
+  await recordingTextModel(t, h.home, body => {
+    if (!(body.tools as unknown[] | undefined)?.length) return "Title";
+    const said = JSON.stringify(body.messages), did = (name: string) => said.includes(`"name":"${name}","type":"tool_use"`);
+    if (said.includes("How do I hand it in?")) return cogniaModelResponse("By mail.");
+    // The part, by what it was given to do, and the helper that hands it out.
+    if (said.includes("Find out which form it is.") && !said.includes("Note the right form.")) return did("ask-user") ? cogniaModelResponse(said.includes("The tax form.") ? "The form is noted." : "No answer came.") : cogniaScriptedResponse({ name: "ask-user", input: { purpose: "person", why: "Which form is it?" } });
+    if (!said.includes("Note what is due.") && !said.includes("Note the right form.")) return did("change-capability") ? cogniaModelResponse("The form is noted.") : cogniaScriptedResponse({ name: "change-capability", input: { capability_id: "com.example.notes.notes.write", provider_id: plugin_id, input: { title: "The form is due on Friday" } } });
+    if (!did("board-open")) return cogniaScriptedResponse({ name: "board-open", input: { id: "form", title: "Find out about the form", onFailure: "block-for-human" } });
+    if (!did("delegate-work")) return cogniaScriptedResponse({ name: "delegate-work", input: { title: "The form", brief: said.includes("Note the right form.") ? "Find out which form it is." : "Note when the form is due.", acceptance: "One note says it.", role: `plugin:${plugin_id}/helper` } });
+    const step = said.includes("The form is noted.") ? finishSteps(body.messages as never) : undefined;
+    return step ? cogniaScriptedResponse(step) : cogniaModelResponse(said.includes("The form is noted.") ? "All noted." : "Handed over.");
+  }, h.withCatalog);
+  await ensureSystemAgentService(h.host, h.home).ready;
+  const project = await createPackageProject(h, "A part of it");
+  await project.install(bundle);
+  const browser = await ChromeHarness.start(h.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page(), url = h.origin + "/projects/" + project.project_id + "/";
+    await page.viewport(1440, 900);
+    const driver = { sessionId: page.sessionId, command: browser.command.bind(browser), on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
+    await page.command("Page.navigate", { url: url + "?openPlugin=" + plugin_id });
+    const stage = await pluginFrameBrowser(t, driver, plugin_id), open = "[data-conversation]:not([hidden])", ring = (state: string) => `document.querySelector('${open} .mw-subtask__state [data-mw-state="${state}"]')`, approve = "[data-host-review-slot] [data-agent-review-approve]";
+    await stage.waitFor("document.querySelector('[data-said]')?.textContent.trim()");
+    await stage.evaluate("document.querySelector('[data-ask] input').value = 'Note what is due.'");
+    await stage.click("[data-ask] button");
+    // The conversation is open as the part begins to wait: the page is told, and has a place for the card.
+    await page.wait(`document.querySelector('${approve}')?.checkVisibility({ visibilityProperty: true }) && !document.querySelector('${approve}').disabled`);
+    await stage.waitFor(ring("approval"));
+    // Come back to from elsewhere, by what the person was told.
+    await page.command("Page.navigate", { url });
+    await page.wait("document.querySelector('[data-bar-notices-count]')?.textContent === '1'");
+    await page.click("[data-bar-you]"); await page.click("[data-bar-notices]");
+    await page.wait("document.querySelector('[data-notifications] [data-notice-open]')?.checkVisibility()");
+    await page.click("[data-notifications] [data-notice-open]");
+    await stage.waitFor(`document.querySelector('${open} [data-subtask-detail=approvals]')`);
+    await stage.evaluate("document.querySelector('[data-subtask-detail=approvals]').scrollIntoView({ block: 'center' })");
+    await page.wait(`document.querySelector('${approve}')?.checkVisibility({ visibilityProperty: true }) && !document.querySelector('${approve}').disabled`);
+    await stage.evaluate("document.querySelector('[data-subtask-detail=approvals]').scrollIntoView({ block: 'center' })");
+    await cardStands(page, approve);
+    await page.click(approve);
+    // It goes on by itself, before the person's eyes.
+    await stage.waitFor(`document.querySelector('${open}')?.textContent.includes('All noted.')`);
+    await stage.waitFor(`!document.querySelector('${open} [data-subtask-detail=approvals]')`);
+    // What a part asks is asked and answered in the same conversation.
+    await stage.evaluate("document.querySelector('[data-ask] input').value = 'Note the right form.'");
+    await stage.click("[data-ask] button");
+    const entry = `document.querySelector('${open} [data-subtask-detail] [data-ix-value]')`;
+    await stage.waitFor(`${entry} && ${ring("answer")}`);
+    assert.ok(await stage.evaluate(`${entry}.closest('[data-subtask-detail]').textContent.includes('Which form is it?')`));
+    await stage.evaluate(`${entry}.scrollIntoView({ block: 'center' }); ${entry}.focus()`);
+    await page.command("Input.insertText", { text: "The tax form." });
+    await stage.click(`${open} [data-subtask-detail] [data-ix-action=answer]`);
+    await stage.waitFor(`document.querySelector('${open}')?.textContent.includes('All noted.') && !document.querySelector('${open} [data-ix-value]')`);
+    // A conversation of the person's own, in their words.
+    await stage.click("[data-talk]");
+    await stage.waitFor(`document.querySelector('${open} [data-subtask-composer] textarea') && ${ring("idle")}`);
+    await stage.evaluate(`document.querySelector('${open} [data-subtask-composer] textarea').focus()`);
+    await page.command("Input.insertText", { text: "How do I hand it in?" });
+    for (const type of ["keyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) });
+    await stage.waitFor(`document.querySelector('${open}')?.textContent.includes('By mail.')`);
+    assert.equal(await stage.evaluate(`document.querySelector('${open} [data-role=user] .mw-subtask__words').textContent.trim()`), "How do I hand it in?", "said by the person, and not a notice");
+  } finally { await browser.close(); }
+});
+
 test("129-2 FSS-60 the generated package renders private results in its own browser frame in every declared language", sandboxTimeout, async t => {
   const home = await openTestHome(t);
   const project = await createPackageProject(home, "Generated page");
@@ -414,14 +483,14 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     `], { cwd: project, encoding: "utf8" });
     assert.equal(author.status, 0, author.stderr);
     assert.deepEqual(JSON.parse(author.stdout), { plugin: pluginId, runtime: false });
-    // B27SRC-03: /highlight loads from the same offline install (a CR ends a line comment); /rich-text needs the optional peers it names.
+    // B27SRC-03: /highlight and /rich-text load from the same offline install (a CR ends a line comment).
     const subpaths = spawnSync(process.execPath, ["--input-type=module", "-e", `
       import { codeTokens } from "@molis-ai/molis-work-plugin-sdk/highlight";
-      let richText = "loaded"; try { await import("@molis-ai/molis-work-plugin-sdk/rich-text"); } catch (error) { richText = error.code; }
-      console.log(JSON.stringify({ comment: codeTokens("// a\\rb", "ts")[0], richText }));
+      import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
+      console.log(JSON.stringify({ comment: codeTokens("// a\\rb", "ts")[0], richText: renderRichText("**a**") }));
     `], { cwd: project, encoding: "utf8" });
     assert.equal(subpaths.status, 0, subpaths.stderr);
-    assert.deepEqual(JSON.parse(subpaths.stdout), { comment: ["comment", "// a"], richText: "ERR_MODULE_NOT_FOUND" });
+    assert.deepEqual(JSON.parse(subpaths.stdout), { comment: ["comment", "// a"], richText: "<p><strong>a</strong></p>" });
     // B58-01: the public plain-text child view and browser controller load with only the two packed public packages.
     const childView = spawnSync(process.execPath, ["--input-type=module", "-e", `
       import { renderSubtaskConversation } from "@molis-ai/molis-work-plugin-sdk/ui";

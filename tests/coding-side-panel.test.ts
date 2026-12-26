@@ -7,6 +7,7 @@ import type { AgentReviewRequest, AgentRunRef } from "@molis-ai/molis-work-contr
 import type { HostSurfaceAction, HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { registerBrowserSurfaces } from "../apps/local-host/dist/browser/browser-http.js";
+import { finishSteps } from "./fixtures/board-report.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -109,11 +110,13 @@ test("S-surface-round the person takes the side panel back from Coding while its
 test("S-surface-round a sub-task of a Coding round is never offered the side panel", { timeout: 240_000 }, async t => {
   const h = await codingWithPanel(t);
   const child: CodingProviderRequest[] = [];
-  const out = ["reviewer", "helper"];
+  const out = ["step", "reviewer", "helper"];
   const { requests } = await h.run(request => {
     if (!request.tools!.some(tool => tool.name === "delegate-work")) { child.push(request); return undefined; }
     const to = out.shift();
-    if (!to) return undefined;
+    if (!to) return finishSteps(request.messages) as { name: string; input: Record<string, unknown> } | undefined;
+    // What waits for them is the step they are sent from.
+    if (to === "step") return { name: "board-open", input: { id: "page", title: "Say what the page shows", onFailure: "block-for-human" } };
     const character = to === "helper" ? undefined : /molis-child-[0-9a-f-]{36}/u.exec(JSON.stringify(request.system))?.[0];
     return { name: "delegate-work", input: { subagent: { instruction: "Say what the page shows", tools: ["read", ...SURFACE], ...(character ? { character } : {}), background: true, idempotencyKey: to } } };
   });

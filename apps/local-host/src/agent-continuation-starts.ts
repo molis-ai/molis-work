@@ -5,6 +5,7 @@ import {
   type ActionClient,
   type ActionNamedSkills,
   type ActionSkillRound,
+  platformErrorKind,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -18,7 +19,7 @@ import {
   type SkillBodyReadResult,
   type SkillCatalogEntry,
 } from "@molis-ai/molis-work-contracts/services/skills";
-import { repeatingFailure } from "@molis-ai/molis-work-host-base";
+import { hostLog, repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
 import type { AgentRoleSkillList, AgentRoundSkillCatalog, AgentSkillSource } from "@molis-ai/molis-work-service-agent-host";
 import { attentionChanged } from "./attention-reader.js";
@@ -29,12 +30,25 @@ const RUNTIME = "prologue";
 
 type Start = (request: AgentContinuationStartRequest) => Promise<AgentContinuationStartAnswer>;
 
+/**
+ * What a start that failed comes to, whoever's it was. Only what the owner itself lacks is later: "unavailable" is also said of a model or a key, which
+ * asking again brings nobody to. Any other failure is a refusal the person sees.
+ */
+export function failedStart(error: unknown, { owner, project_id, session_id }: Pick<AgentContinuationStartRequest, "owner" | "project_id" | "session_id">): AgentContinuationStartAnswer {
+  const failure = (error ?? {}) as { code?: unknown; kind?: unknown; name?: unknown }, aborted = failure.name === "AbortError";
+  const code = typeof failure.code === "string" ? failure.code : aborted ? "actions.cancelled" : "agent.continuation_failed";
+  const kind = aborted ? "cancelled" : failure.kind ?? platformErrorKind(code), reason = { code };
+  if (kind === "forbidden" || kind === "cancelled" || code === "actions.plugin_unavailable" || code === "actions.host_closed") return { later: reason };
+  hostLog.warn("agent-host", "continuation_start_failed", error, { plugin_id: owner.plugin_id, partition_id: project_id, session_id });
+  return { refused: reason };
+}
+
 export interface AgentContinuationStarts {
   /** An owner's own start for its sessions' continuations; one per owner. The returned function withdraws it. */
   serve(owner: AgentContinuationStartRequest["owner"], start: Start): () => void;
   /**
-   * How every other owner's are started: by the plugin that owns the session (`continuePluginRound`). `held`: one was refused and now waits
-   * for the person, so what shows that session reads it again.
+   * How every other owner's are started: by the plugin that owns the session (`continuePluginRound`). `held`: one was refused, whoever's it is, and
+   * now waits for the person, so what shows that session reads it again.
    */
   servePlugins(start: Start, held: (request: AgentContinuationStartRequest) => void): void;
   /** Asked of every start first, whoever's session it is: it calls the owner's own start, or answers in its stead (`AgentWorks.goOn`). */
@@ -70,13 +84,13 @@ export function agentContinuationStarts(host: ContinuationStartHost): AgentConti
     through(asked) { gate = asked; },
   };
   const startOf: Start = async request => {
-    const own = owners.get(ownerKey(request.owner));
-    if (own) return own(request);
-    if (!plugins) return { later: { code: "agent.continuation_owner_not_running" } };
+    const start = owners.get(ownerKey(request.owner)) ?? plugins?.start;
+    if (!start) return { later: { code: "agent.continuation_owner_not_running" } };
     attentionChanged(request.project_id);
-    const { start, held } = plugins, answer = await start(request);
+    // What the Host broke on, its storage busy, decides nothing: it is asked for again.
+    const answer = await start(request).catch(error => { if (error instanceof ActionError) return failedStart(error, request); throw error; });
     // Once the refusal is kept, which happens as this answer is taken.
-    if ("refused" in answer) setImmediate(() => { attentionChanged(request.project_id); held(request); });
+    if ("refused" in answer) setImmediate(() => { attentionChanged(request.project_id); plugins?.held(request); });
     return answer;
   };
   const serve = () => {

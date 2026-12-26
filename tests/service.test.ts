@@ -182,8 +182,8 @@ test("macOS LaunchAgent preview is read-only and confirmed install is persistent
     assert.match(plist, /<key>RunAtLoad<\/key><true\/>/);
     assert.match(plist, /<key>KeepAlive<\/key><true\/>/);
     assert.match(plist, /<key>EnvironmentVariables<\/key>/);
-    assert.match(plist, new RegExp(dirname(process.execPath).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
-    assert.match(plist, new RegExp(join(item.userHome, ".local", "bin").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    const [, searchPath] = /<key>PATH<\/key><string>([^<]*)<\/string>/u.exec(plist)!;
+    assert.deepEqual(searchPath!.split(":"), [dirname(process.execPath), "/usr/bin", "/bin", "/usr/sbin", "/sbin"], "what finds Node; the service adds the person's own directories itself");
     assert.match(plist, new RegExp(item.home.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
     assert.match(plist, /web-service\.log/);
     assert.match(plist, /web-service\.error\.log/);

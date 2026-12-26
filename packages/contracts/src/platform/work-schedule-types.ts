@@ -426,8 +426,6 @@ export interface WorkExecutorState {
   modes: WorkExecutorMode[];
   /** The mode a session works in until one is chosen. */
   default_mode: string;
-  /** Whether a task may carry images. */
-  images: boolean;
   /** The workspace a session without its own runs in. */
   workspace_id?: string | null;
   workspaces?: WorkExecutorWorkspace[];
@@ -556,8 +554,8 @@ const role = (name: WorkExecutorRole, operation: "query" | "command", input_sche
 
 /** Each role at its version above. */
 export const WORK_EXECUTOR_PROTOCOL: Readonly<Record<WorkExecutorRole, WorkExecutorRoleContract>> = /* @__PURE__ */ (() => ({
-  state: role("state", "query", inputSchemaFor<WorkExecutorCalls["state"]["input"]>()(closed({})), closed({ modes: { ...list(closed({ id: MODE, title: words, role_id: words })), minItems: 1 }, default_mode: MODE, images: { type: "boolean" },
-    workspace_id: nullable(executorId), workspaces: list(closed({ workspace_id: executorId, name: words, path: { ...words, maxLength: 4096 } })), mcp: list({ type: "object" }) }, ["modes", "default_mode", "images"])),
+  state: role("state", "query", inputSchemaFor<WorkExecutorCalls["state"]["input"]>()(closed({})), closed({ modes: { ...list(closed({ id: MODE, title: words, role_id: words })), minItems: 1 }, default_mode: MODE,
+    workspace_id: nullable(executorId), workspaces: list(closed({ workspace_id: executorId, name: words, path: { ...words, maxLength: 4096 } })), mcp: list({ type: "object" }) }, ["modes", "default_mode"])),
   "session.open": role("session.open", "command", inputSchemaFor<WorkExecutorSessionOpen>()(closed({ title: { type: "string" }, mode: MODE, role_id: words, workspace_id: executorId, done_when: words }, ["title"])),
     closed({ session_id: executorId, runtime_session_id: executorId })),
   // A run is an `AgentRunView` (services/agent-host); its own fields are the Agent Host's contract, not this protocol's.

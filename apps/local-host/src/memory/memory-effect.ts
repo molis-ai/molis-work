@@ -144,7 +144,7 @@ export function prologueMemoryBackend(source: () => Promise<AgentMemoryCapabilit
   const store = async () => {
     if (!caller) throw memoryErrors.off("Memory backend requires a trusted caller", { key: "common.error.invalid" });
     const memory = (await source()).withCaller({ actor_id: caller.actor_id, project_id: caller.project_id, consumer: caller.consumer,
-      ...(caller.plugin_id ? { plugin_id: caller.plugin_id } : {}), ...(caller.person !== undefined ? { person: caller.person } : {}),
+      ...(caller.plugin_id ? { plugin_id: caller.plugin_id } : {}), ...(caller.for_plugin ? { for_plugin: caller.for_plugin } : {}), ...(caller.person !== undefined ? { person: caller.person } : {}),
       ...(caller.session_id ? { session_id: caller.session_id } : {}),
       ...(caller.memory_session ? { memory_session: structuredClone(caller.memory_session) } : {}),
       ...(caller.context_selection ? { run_explicit: true } : {}),

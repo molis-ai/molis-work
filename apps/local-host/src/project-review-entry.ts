@@ -15,15 +15,11 @@ import { openProjectPersonContext } from "./local-web-actions.js";
 import { decideProjectReview, readProjectReview, type GrantShown, type ProtectedReviewEntry, type SendShown } from "./project-review-commands.js";
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import { readLocalWebBody, sendLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
-import { shellPageRead, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
-import { requestHost } from "./web-http.js";
-import { castTeamApproval } from "./team-spaces.js";
-import type { PersonalAccountLease } from "./personal-auth.js";
+import { webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 
 interface Entry {
   readonly host: HostPersonEntry;
   readonly project: LocalHostProjectReference;
-  readonly vote?: ProtectedReviewEntry["vote"];
   readonly shown?: SendShown | GrantShown;
   readonly onSaved?: ProtectedReviewEntry["onSaved"];
 }
@@ -59,13 +55,13 @@ async function goingOn(entry: Entry, controls: ProtectedReviewEntry): Promise<Pr
   return { ...controls, caller: { ...controls.caller, retain_background_authority: retain } };
 }
 
-async function controls({ host, project, vote, shown, onSaved }: Entry, exposed: ActionExecutionContext): Promise<ProtectedReviewEntry> {
+async function controls({ host, project, shown, onSaved }: Entry, exposed: ActionExecutionContext): Promise<ProtectedReviewEntry> {
   const assertCurrent = () => { exposed.signal?.throwIfAborted(); requireSynchronous(exposed.assert_authority_current?.()); };
   const action = exposed.user_action;
   if (action?.source !== "web") throw new ActionError("actions.forbidden", "Original approval entry closed", { text_key: "workbench.project.error.review-expired" });
   const caller = await projectReviewPerson({ host, project }, exposed.signal, assertCurrent);
   // A nested dispatch must carry the identical audit locator that the protected entry originally issued.
-  return { caller, action: action as ProtectedReviewEntry["action"], assertCurrent, vote, ...(shown ? { shown } : {}), ...(onSaved ? { onSaved } : {}) };
+  return { caller, action: action as ProtectedReviewEntry["action"], assertCurrent, ...(shown ? { shown } : {}), ...(onSaved ? { onSaved } : {}) };
 }
 
 /**
@@ -147,15 +143,14 @@ export function projectRulesFromSettings(input: {
 }
 
 export async function handleProjectReviewHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry,
-  project: LocalHostProjectReference, accountCurrent?: () => void, lease?: PersonalAccountLease) {
+  project: LocalHostProjectReference, accountCurrent?: () => void) {
   const read = request.method === "POST" && url.pathname === "/api/project-approvals/request";
   if (!read && (request.method !== "POST" || url.pathname !== "/api/project-approvals/decide")) return false;
   const control = authorizationSettingsControl(request, response, host, accountCurrent);
   try {
     if (!webManagementAuthenticated(request)) throw new ActionError("actions.forbidden", "Missing authenticated page identity", { text_key: "common.error.forbidden" });
     control.assertCurrent();
-    const vote = shellPageRead(request, "http://" + requestHost(request)) ? workbenchVote(lease, control.assertCurrent) : undefined;
-    const call = { host, request, reference: project, entry: { host, project, vote }, assertCurrent: control.assertCurrent };
+    const call = { host, request, reference: project, entry: { host, project }, assertCurrent: control.assertCurrent };
     const body: unknown = await readLocalWebBody(request);
     const result = read ? await door.invoke(call, projectReviewEntryActions.read.definition, body as TrustedReviewRead)
       : await door.invoke(call, projectReviewEntryActions.decide.definition, body as TrustedReviewCommand);
@@ -166,16 +161,13 @@ export async function handleProjectReviewHttp(request: IncomingMessage, response
   return true;
 }
 
-const workbenchVote = (lease: PersonalAccountLease | undefined, assertCurrent: () => void): ProtectedReviewEntry["vote"] =>
-  lease && ((team, command, signal) => castTeamApproval(lease, team, command, assertCurrent, signal));
-
 /**
  * Decides a command that sends or lets work run by itself, for the person's press on the platform's own card (`plugin-send-card-http.ts`,
  * `plugin-grant-card-http.ts`, which have checked that the shell asks):
  * `shown` is what that card had on it. Until the decision is saved `pageCurrent` is asked too: the card has to be there still. From then on the letter
  * is on its way, and leaving the page neither takes it back nor loses what came of it (C-08): the session, the account and this Host are asked alone.
  */
-export function decideFromCard({ host, project, request, lease, accountCurrent, pageCurrent }: { host: HostPersonEntry; project: LocalHostProjectReference; request: IncomingMessage; lease?: PersonalAccountLease; accountCurrent?(): void; pageCurrent(): void },
+export function decideFromCard({ host, project, request, accountCurrent, pageCurrent }: { host: HostPersonEntry; project: LocalHostProjectReference; request: IncomingMessage; accountCurrent?(): void; pageCurrent(): void },
   shown: SendShown | GrantShown, command: TrustedReviewCommand) {
   let saved = false;
   const assertCurrent = () => {
@@ -183,7 +175,7 @@ export function decideFromCard({ host, project, request, lease, accountCurrent, 
     if (host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Host is closing", { text_key: "common.error.unavailable" });
     if (!saved) pageCurrent();
   };
-  return door.invoke({ host, request, reference: project, entry: { host, project, shown, onSaved: now => { saved = now; }, vote: workbenchVote(lease, assertCurrent) }, assertCurrent }, projectReviewEntryActions.decide.definition, command);
+  return door.invoke({ host, request, reference: project, entry: { host, project, shown, onSaved: now => { saved = now; } }, assertCurrent }, projectReviewEntryActions.decide.definition, command);
 }
 
 /** The resident management transport has verified Home, project, origin, token and one-time key. */

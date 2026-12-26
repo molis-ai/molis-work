@@ -9,7 +9,7 @@ import { parsePorcelainStatus } from "./porcelain.js";
 import { checkOf, fixBlock, type FixBlock } from "./pull-fix-block.js";
 import type { PullFix, PullFixes } from "./pull-fix-schemas.js";
 import type { PullCheck, PullDetail, PullMessage, PullThread } from "./pull-schemas.js";
-import type { gitPulls } from "./pulls.js";
+import { unseen, type gitPulls } from "./pulls.js";
 import { apartFrom, COMMITS_BACK, folder, headCommit, optionalGit, reaches, remoteBranch, runGit, statusWithoutHelpers, type GitPlatform } from "./vcs.js";
 
 type Asked = Pick<PullFix, "kind" | "target">;
@@ -151,7 +151,7 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
     if (kind === "note") {
       // Read again: it may have been changed since it was found, and then it is nobody's.
       const thread = threads.find(one => !one.resolved && one.comments.some(comment => comment.id === target)), note = [...comments, ...thread?.comments ?? []].find(comment => comment.id === target);
-      if (note?.note !== "own") throw gone();
+      if (note?.note !== "own" || unseen(note.body).length > 0) throw gone();
       return given(gitSays("git.fix.title-note", { number }), gitSays("git.fix.task-note", { number, words: note.body }), thread ? aboutThread(thread) : "");
     }
     if (kind === "thread") {

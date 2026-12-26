@@ -44,7 +44,7 @@ for (const changed of ["nothing", "its grant", "leave to start rounds"] as const
   const homeDirectory = await realpath(await mkdtemp(join(tmpdir(), "molis-shared-admission-")));
   t.after(() => rm(homeDirectory, { recursive: true, force: true }));
   const hold = Promise.withResolvers<void>(), replaced = changed === "its grant", refused = changed !== "nothing";
-  let delegated = false, memberSent = false, coding = 0, surveys = 0;
+  let delegated = false, memberSent = false, coding = 0, surveys = 0, stepped = false;
   const children: string[] = [], surfaces: string[][] = [];
   await recordingTextModel(t, homeDirectory, async body => {
     const raw = JSON.stringify(body), event = roundEvent(raw);
@@ -72,6 +72,7 @@ for (const changed of ["nothing", "its grant", "leave to start rounds"] as const
       children.push(user);
       return "No changes required.";
     }
+    if (user.includes("CODING_SHARED") && !stepped) { stepped = true; return reply({ name: "board-open", input: { id: "modules", title: "Check three modules", onFailure: "block-for-human" } }); }
     if (user.includes("CODING_SHARED") && coding < 3) {
       const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f-]{36}/)?.[0];
       if (!character) return "Code review";
@@ -588,15 +589,14 @@ test("stopping the only background child leaves the Coding conversation usable",
 
 // The person stops the reply, not the work it handed out: a running and a queued sub-task go on, their results come back to the same
 // conversation, and stopping them all is a separate step that starts nothing.
-for (const then of ["wait", "message", "no-step", "stop-subtasks", "second-step", "stop-both-steps"] as const) test("stopping a Coding reply leaves its background sub-tasks going, then " + then, { timeout: 120_000 }, async t => {
+for (const then of ["wait", "message", "stop-subtasks", "second-step", "stop-both-steps"] as const) test("stopping a Coding reply leaves its background sub-tasks going, then " + then, { timeout: 120_000 }, async t => {
   const plugin = builtinPluginUuid("coding");
   const f = await gitHomeHost(t, { plugins: [builtinPluginUuid("git"), plugin], pluginManifests: [codingManifest], host: { completeText: undefined } });
   const { web } = await serveTestHost(t, { home: f.home, host: f.host });
   const held = { FIRST_PART: Promise.withResolvers<void>(), SECOND_PART: Promise.withResolvers<void>(), LATER_PART: Promise.withResolvers<void>() }, writing = Promise.withResolvers<void>(), aside = Promise.withResolvers<void>();
   t.after(() => { for (const part of Object.values(held)) part.resolve(); writing.resolve(); aside.resolve(); });
   const started: string[] = [], told: string[] = [];
-  // Handed out without an open step, nothing waits for them: the person's next message brings what came back.
-  let step = then === "no-step" ? 1 : 0, later = 0, replying = false;
+  let step = 0, later = 0, replying = false;
   const bothSteps = then === "second-step" || then === "stop-both-steps";
   await recordingTextModel(t, f.home, async body => {
     const user = JSON.stringify(body.messages.filter(one => one.role === "user")), all = JSON.stringify(body.messages);
@@ -642,14 +642,9 @@ for (const then of ["wait", "message", "no-step", "stop-subtasks", "second-step"
   assert.deepEqual(await web.post(path + "/control", { kind: "stop", run_id: ref.run_id }), { accepted: true });
   await untilPasses(async () => assert.equal((await adapter.read(ref)).phase, "stopped"), { timeout: 10_000 });
   assert.deepEqual((await parts()).map(part => [part.state, Boolean(part.queued)]), [["running", false], ["running", true]], "neither part was stopped with the reply");
-  await untilPasses(async () => assert.equal((await queued())?.waiting_for, then === "no-step" ? undefined : "subtasks"), { timeout: 10_000 });
+  await untilPasses(async () => assert.equal((await queued())?.waiting_for, "subtasks"), { timeout: 10_000 });
   assert.equal((await queued())?.note, undefined);
   const first = (await queued())?.wait_id;
-  if (then === "no-step") {
-    held.FIRST_PART.resolve(); held.SECOND_PART.resolve();
-    await untilPasses(async () => assert.deepEqual((await parts()).map(part => part.state), ["completed", "completed"]), { timeout: 20_000 });
-    assert.equal((await rounds()).length, 1);
-  }
 
   if (then === "stop-subtasks") {
     const { wait_id } = (await queued())!;

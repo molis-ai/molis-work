@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { act, file, finish, handTo, look, openStep, saidIn, STUDIO_SERVER, studioWorld, type StudioBody, type StudioTurn } from "./fixtures/studio-world.js";
 
@@ -78,7 +79,7 @@ test("114-1 a turn the restart cut off goes on from where it stopped, on the per
 
 test("114-1 a helper that waited for its turn when the Home closed starts once the person goes on with the draft", { timeout: 90_000 }, async t => {
   const world = await studioWorld(t, {
-    lead: [() => ({ name: "delegate-work", input: { subagent: { instruction: "HELPER_LOOKS at the folder", background: true, tools: ["read", "list"], idempotencyKey: "look" } } }), () => "A helper looks."] });
+    lead: [() => openStep("look"), () => ({ name: "delegate-work", input: { subagent: { instruction: "HELPER_LOOKS at the folder", background: true, tools: ["read", "list"], idempotencyKey: "look" } } }), () => "A helper looks."] });
   const { build_uuid } = await world.draft("Helped");
   world.allow(0);
   await world.send(build_uuid, "Look around");
@@ -117,4 +118,27 @@ test("114-1 each member works with the model and the rules the person chose for 
   assert.match(JSON.stringify(first("qa")), /Check every date twice\./u);
   assert.doesNotMatch(JSON.stringify(first("backend")), /Check every date twice\./u);
   assert.ok(!first("qa").tools!.some(tool => ["write", "edit-file", "edit"].includes(tool.name)), "QA changes no files");
+});
+
+test("S-continuation-start what a draft waited for is back and its next turn cannot start, with no model: it is refused once, waits for the person, and they are told", { timeout: 60_000 }, async t => {
+  const over = Promise.withResolvers<void>(), told: string[] = [];
+  t.after(() => over.resolve());
+  const world = await studioWorld(t, { lead: [() => openStep("check"), () => handTo("qa", "Verify"), () => "Handed out.", body => { told.push(saidIn(body)); return finish(body); }, finish, finish], qa: [async () => { await over.promise; return "Verified."; }] });
+  const { build_uuid } = await world.draft("Counter"), { session_id } = await world.send(build_uuid, "Make a counter");
+  await world.until(async () => (await world.session(build_uuid)).latest_run?.ended_at);
+  let tried = 0;
+  const started = t.mock.method(world.host, "start", async () => { tried++; throw new ActionError("actions.model_required", "No model configured", { text_key: "common.error.model-required" }); });
+  over.resolve();
+  const view = async () => (await world.adapter.collaboration!.read("personal", session_id))[0]?.continuation?.reason?.code;
+  await world.until(async () => await view());
+  assert.equal(await view(), "actions.model_required");
+  const notices = () => withPersonNotices(world.home, false, ({ all }) => all.current().filter(({ content: { open } }) => open?.id === build_uuid).map(({ content: { text } }) => "key" in text ? text.key : ""));
+  await world.until(() => notices()!.length === 1);
+  await new Promise(resolve => setTimeout(resolve, 2_500));
+  assert.deepEqual([tried, notices()!.length], [1, 1], "asked for once, told once");
+  started.mock.restore();
+  await world.send(build_uuid, "Go on");
+  await world.until(() => told.length);
+  assert.match(told[0]!, /Verified/u);
+  await world.until(() => notices()!.length === 0);
 });

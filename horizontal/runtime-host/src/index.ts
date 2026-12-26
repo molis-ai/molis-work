@@ -6,7 +6,6 @@ export {
   hostSearchPathNow,
   loadNodePty,
   localSearchPath,
-  resolveLoginShell,
   resolveNvmBinDirectory,
   type NodePty,
   type PtyHostHandlers,
@@ -25,3 +24,5 @@ export {
   windowsDirectPathext,
   type ResolveLocalExecutableOptions,
 } from "./local-executable.js";
+export { resolveLoginShell } from "./login-environment.js";
+export { completeServiceEnvironment, systemProxyEnvironment, type MachineSetup } from "./service-environment.js";

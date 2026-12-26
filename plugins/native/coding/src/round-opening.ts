@@ -1,4 +1,4 @@
-import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { joinMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginActionClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
@@ -14,6 +14,8 @@ import { codingErrors, codingText } from "./words.js";
 
 /** What the model is asked when the page's 「接着做」 starts a round: the page's request, in no words of the person's. */
 const BOARD_GO_ON = JSON.stringify({ source: "task-board", written_by: "page", request: "Go on with this conversation's task board: do the steps on it that are still open and yours, in their order." });
+/** The same press where the board has nothing for the AI: the person has just said what became of a write, and the Host states that answer itself. */
+const ANSWERED_GO_ON = JSON.stringify({ source: "outcome-answer", written_by: "page", request: "The person has said what became of the change whose outcome was unknown. Go on with what is left of their request; do not repeat a change that happened." });
 
 function continuedOriginal(body: Record<string, unknown>, sessionId: string | null) {
   if (body.continued_from === undefined) return undefined;
@@ -91,10 +93,12 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
     : activity ? codingData("previous_check", {
         operation: "rerun_checks", run: continued_from, call_id: activity.call_id, tool: activity.name, target_summary: activity.target,
       })
-    : repeat ? stored?.replay?.opening ?? previous!
+    // One that took up a wait or an answer was told only of that: done again, it is told the task with it.
+    : repeat ? stored?.replay?.opening ? stored.resumes ? joinMaterialText(previous!, "\n\n", stored.replay.opening) : stored.replay.opening : previous!
     : fromStop ? previous!
     : body.reask !== undefined ? { text: QUESTION_REASK.task }
     : body.board_go_on === true ? { text: BOARD_GO_ON }
+    : body.board_go_on === "answered" ? { text: ANSWERED_GO_ON }
     : { text: filled(body.task, "coding.field.task", body.command_prompt === true || body.material_notice_offsets !== undefined), ...noticeFields(body.material_notice_offsets) };
   // A reask is a single operation. A later answer or wake takes up the session, not the old reask event or its draft.
   const eventOnly = body.resumes !== undefined && body.origin_task === undefined;
@@ -102,6 +106,7 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
     ? { text: body.origin_task, ...noticeFields(body.origin_material_notice_offsets) } : planned ?? opening);
   const request = reask ? codingText("coding.turn.ask-again")
     : body.board_go_on === true ? codingText("common.board.go-on-words")
+    : body.board_go_on === "answered" ? codingText("common.board.go-on-checked")
     : eventOnly ? codingText(body.resumes === "wait" ? "coding.turn.wait-ended" : "coding.turn.answer-received")
     : rerun ? codingText("coding.round.card.rerun-check") : stored?.origin_task ?? plan?.source.task ?? requestWords(origin);
   const line = repeat ? stored?.continues?.line : body.continuation_line === undefined || !continued_from

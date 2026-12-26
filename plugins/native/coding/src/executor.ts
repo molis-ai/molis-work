@@ -5,7 +5,7 @@ import { ActionError, defineErrorCodes, type WorkExecutorSessionState } from "@m
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent, agentRunForOthers, isTerminalAgentPhase, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { codingExecutorActions } from "./executor-actions.js";
 import type { CodingActivation } from "./route-activation.js";
@@ -126,7 +126,7 @@ export function codingExecutor(a: CodingActivation): void {
     const directories = await unlessMissing(projectDirectories(api), null), workspace = directories ? outputOf(directories) : null,
       workspaces = directories?.directories ?? [];
     const { runtime } = projectRuntime(await runtimeDirectory(actions, api));
-    return { modes: MODES.map(({ id, role_id }) => ({ id, title: t.text(MODE_WORD[id]), role_id })), default_mode: DEFAULT_MODE, images: false, workspace_id: workspace?.workspace_id ?? null,
+    return { modes: MODES.map(({ id, role_id }) => ({ id, title: t.text(MODE_WORD[id]), role_id })), default_mode: DEFAULT_MODE, workspace_id: workspace?.workspace_id ?? null,
       workspaces: workspaces.map(row => ({ workspace_id: row.workspace_id, path: row.canonical_path,
         name: cutHead(row.display_name || row.canonical_path.split("/").filter(Boolean).at(-1) || row.canonical_path, 200) })),
       mcp: runtime && supports(runtime, "mcp") ? await actions.invoke(agent.listMcp, [runtime.runtime_id]) : [] };
@@ -148,7 +148,7 @@ export function codingExecutor(a: CodingActivation): void {
     // The page's read looked at what it waits for before the rounds; looked at once more here, it may have come to wait and ended in between. One it named that is gone by now is where the next round begins.
     const for_caller = latest && settled ? await newsForCaller(a.context, latest, () => a.waits.openWaitOf(a.execution.sessions.get(a.projectId, input.session_id)).catch(() => undefined)) : null;
     const begins = read.session.queued && (for_caller?.what === "done" || for_caller?.what === "unfinished");
-    return { session_id: read.session.session_id, title: read.session.title, state: await standing(a, read), mode: read.configuration?.intent ?? null, runs: read.runs,
+    return { session_id: read.session.session_id, title: read.session.title, state: await standing(a, read), mode: read.configuration?.intent ?? null, runs: read.runs.map(agentRunForOthers),
       runtime_session_id: read.session.runtime_session_id ?? null,
       ...(read.session.queued_inputs ? { queued_inputs: read.session.queued_inputs } : {}),
       recovery: read.recovery_required ? { message: cutHead(read.error || t.text("coding.server.record-check-in-coding"), 2000) } : null,

@@ -48,6 +48,8 @@ interface SurfaceBinding {
   detach(ended?: HostSurfaceRoundEnd): Promise<void>;
   checked<T>(operation: () => Promise<T>, expected?: UiExpectedTarget): Promise<T>;
   retainTextApproval(target: UiExpectedTarget, body: ExactRef<"resource">, focus: string): void;
+  /** Where a screenshot of this binding's was taken. */
+  shotOf(bytes: Uint8Array): string | undefined;
 }
 
 /** One SDK target holds one exact context. Cleanup may outlive it, but cannot act on the next binding. */
@@ -62,6 +64,7 @@ function createSurfaceBinding(surfaces: SurfaceRuntime["surfaces"], driver: Host
   const pointerAssessments = new WeakMap<UiAction, HostSurfacePointerTarget>();
   const resourceKey = (ref: ExactRef<"resource">) => JSON.stringify([ref.kind, ref.id, ref.revision]);
   const invalidate = () => { live = false; textApprovals.clear(); };
+  const shots = new WeakMap<Uint8Array, string>();
   const context: HostSurfaceContext = {
     session_id: sessionId, ...whose,
     assertCurrent() {
@@ -105,7 +108,11 @@ function createSurfaceBinding(surfaces: SurfaceRuntime["surfaces"], driver: Host
     assertCurrent: context.assertCurrent,
     identity: () => checked(() => driverTool(() => driver.identity(context))),
     scope: () => checked(() => driverTool(() => driver.scope(context))),
-    observe: (kind, expected) => checked(() => driverTool(() => driver.observe(kind, context, expected)), expected),
+    async observe(kind, expected) {
+      const bytes = await checked(() => driverTool(() => driver.observe(kind, context, expected)), expected);
+      if (kind === "screenshot") shots.set(bytes, expected.scope);
+      return bytes;
+    },
     async perform(action, expected) {
       try {
         let dispatch: HostSurfaceExpectedTarget = expected;
@@ -149,6 +156,7 @@ function createSurfaceBinding(surfaces: SurfaceRuntime["surfaces"], driver: Host
       requireSynchronous(original.assertCurrent());
       textApprovals.set(resourceKey(body), { target: original, focus });
     },
+    shotOf: bytes => shots.get(bytes),
     current() { try { context.assertCurrent(); return true; } catch { return false; } },
     detach(reason) { ended ??= reason; invalidate(); return surfaces.detach(target!); },
   };
@@ -189,6 +197,9 @@ const SITE_ALLOWED_ACTIONS = ["pointer", "key", "text", "navigate", "scroll", "d
 const ASKED_ACTIONS = [...SITE_ALLOWED_ACTIONS, "upload", "download", "app", "menu"] as const;
 
 const SURFACE_TOOL_NAMES: readonly string[] = SURFACE_TOOLS;
+
+/** The scope of a page that has opened no site (`HostSurfaceDriver.scope`). */
+const BLANK_PAGE = "about:blank";
 
 /**
  * Rules the runtime starts with. "ask" is named per action: on the whole surface it would also cover looking.
@@ -237,10 +248,15 @@ export interface PrologueSurfaces {
   /** Capture the SDK's original plan and its exact attached driver once for this card. */
   review(runId: string, sessionRefId: string, effect: ExactRef<"effect">,
     subject: { readonly surface: "browser" | "desktop"; readonly scope: string; readonly action: string }): SurfaceReviewTarget;
-  /** The redactor Prologue calls before a screenshot may leave: only the driver's own covered screenshots pass. */
+  /**
+   * The redactor Prologue calls before a screenshot may leave: only the driver's own covered screenshots pass. One of the browser's is
+   * kept for the person on the way, or the look fails.
+   */
   redact(bytes: Uint8Array): Promise<Uint8Array>;
   /** The person changed a standing decision about a site. */
   decide(decision: SurfaceSiteDecision | { readonly scope: string; readonly decision: "forget" }): void;
+  /** The step whose look begins now. A round's looks come one after another, so a screenshot is of the last one named. */
+  looking(sessionRefId: string, step: SurfaceLook): void;
   /** The live run of this session that was given the panel. */
   runOf(sessionRefId: string): string | undefined;
   /** Whether this run still holds its original binding. Review decisions additionally require the exact effect. */
@@ -254,8 +270,12 @@ export interface SurfaceReviewTarget extends ReviewDecisionControl {
   retainTextApproval(body: ExactRef<"resource">, focus: string): void;
 }
 
+/** The step a look was asked for in. */
+export interface SurfaceLook { readonly run_id: string; readonly call_id: string }
+
 interface SurfaceRound extends ReviewDecisionControl {
   readonly session: string;
+  look?: SurfaceLook;
   readonly bindings: SurfaceBinding[];
   readonly run: string | undefined;
   current(): boolean;
@@ -334,7 +354,9 @@ function surfaceReviewTarget(binding: SurfaceBinding, expected: UiExpectedTarget
 }
 
 export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: PrologueSurfacePorts,
-  readText: (ref: ExactRef<"resource">) => Promise<string>, networkOpen: (sessionId: string) => boolean): PrologueSurfaces {
+  readText: (ref: ExactRef<"resource">) => Promise<string>, networkOpen: (sessionId: string) => boolean,
+  /** A browser screenshot a round took, for the person to see in its conversation (prologue-pictures.ts). The computer keeps its own record of its looks. */
+  keep?: (session: string, shot: { readonly bytes: Uint8Array; readonly look: SurfaceLook | undefined; readonly site?: string }, assertCurrent: () => void) => Promise<void>): PrologueSurfaces {
   const sessions = new Map<string, SurfaceRound>(), runs = new Map<string, SurfaceRound>();
   const rounds = new Set<SurfaceRound>();
   let closed = false;
@@ -416,8 +438,16 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
       return !!round && round.session === sessionRefId && round.current()
         && round.bindings.some(binding => binding.driver.kind === kind && binding.current());
     },
+    looking(session, step) {
+      const round = sessions.get(session);
+      if (round) round.look = step;
+    },
     async redact(bytes) {
-      for (const round of rounds) for (const binding of round.bindings) if (binding.current() && binding.driver.masked(bytes)) return bytes;
+      for (const round of rounds) for (const binding of round.bindings) if (binding.current() && binding.driver.masked(bytes)) {
+        const scope = binding.shotOf(bytes);
+        if (binding.driver.kind === "browser") await keep?.(round.session, { bytes, look: round.look, ...(scope && scope !== BLANK_PAGE ? { site: scope } : {}) }, binding.context.assertCurrent);
+        return bytes;
+      }
       throw new Error("Screenshot failed the redaction check");
     },
     decide(decision) {

@@ -172,6 +172,65 @@ const savedRound = (events: object[], round: object = {}) => {
   return savedAgentHistoryView(JSON.stringify({ ...portable, runs: portable.runs.map(run => ({ ...run, round: { started_at: AT, materials: [], ...round } })) })).runs[0]!;
 };
 
+test("CUI-26: only a successful file change replaces the preview with its path, live and in saved history", () => {
+  const start = "project/subfolder/".repeat(14), path = start + "updated.ts";
+  const events: PrologueEvent[] = [
+    { type: "tool-call", call: { id: "a", name: "edit", input: { path, new_string: "private content" } } },
+    { type: "tool-call", call: { id: "b", name: "write", input: { path: start + "refused.ts" } } },
+    { type: "tool-result", callId: "a", name: "edit", outcome: "returned", text: "" },
+    { type: "tool-result", callId: "b", name: "write", outcome: "failed", deniedBy: "person", errorCode: "EFFECT_NOT_AUTHORIZED", text: "" },
+    { type: "completed" },
+  ];
+  const live = emptyPrologueStreamState();
+  apply(live, ...events.slice(0, 2));
+  const preview = live.activity[0]!;
+  apply(live, ...events.slice(2));
+  assert.ok(preview.target.endsWith("…"));
+  for (const { activity } of [live, savedRound(events)]) {
+    assert.deepEqual(activity.map(item => [item.state, item.target]), [["completed", path], ["failed", preview.target]]);
+    assert.ok(!JSON.stringify(activity).includes("private content"));
+  }
+});
+
+test("CUI-26: a completed run with no change receipt distinguishes an unchanged file from an unobserved write", () => {
+  const events = [
+    { type: "tool-call", call: { id: "w", name: "write", input: { path: "a.ts" } } },
+    { type: "tool-result", callId: "w", name: "write", outcome: "returned", text: "" },
+  ];
+  assert.deepEqual(savedRound([...events, { type: "completed" }]).turn_changes, []);
+  assert.equal(savedRound([{ type: "completed" }]).turn_changes, undefined);
+  assert.deepEqual(savedRound([...events, { type: "turn-changes", turn: 0, changes: [
+    { path: "a.ts", byteLength: 4, digest: "abc", checkpointId: "c" },
+  ] }, { type: "completed" }]).turn_changes?.flatMap(turn => turn.files.map(file => file.path)), ["a.ts"]);
+});
+
+test("CUI-26: a long write target uses the same redaction on screen and in saved history", () => {
+  const tail = "ghp_" + "a".repeat(36), path = "project/subfolder/".repeat(14) + tail + ".ts";
+  const events: PrologueEvent[] = [
+    { type: "tool-call", call: { id: "a", name: "write", input: { path } } },
+    { type: "tool-result", callId: "a", name: "write", outcome: "returned", text: "" },
+    { type: "completed" },
+  ];
+  const live = emptyPrologueStreamState();
+  apply(live, ...events);
+  const target = live.activity[0]!.target;
+  assert.ok(!target.includes(tail));
+  assert.equal(target, savedRound(events).activity[0]!.target);
+});
+
+test("CUI-26: a saved copy can distinguish two files with one safe name and a later edit of the first", () => {
+  const paths = ["src/sk-settings.ts", "src/sk-checkout.ts", "src/sk-settings.ts"];
+  const events = [...paths.map((path, turn) => ({ type: "turn-changes", turn,
+    changes: [{ path, byteLength: turn + 1, digest: String(turn), checkpointId: "c" + turn }] })), { type: "completed" }];
+  const files = savedRound(events, { file_numbers: [0, 1, 0] }).turn_changes!.flatMap(turn => turn.files);
+  assert.equal(new Set(files.map(file => file.path)).size, 1);
+  assert.notEqual(files[0]!.file_number, files[1]!.file_number);
+  assert.equal(files[0]!.file_number, files[2]!.file_number);
+  for (const file_numbers of [[0], [0, -1, 0], [0, "other", 0]]) {
+    assert.throws(() => savedRound(events, { file_numbers }), { code: "agent.history_invalid" });
+  }
+});
+
 test("CUI-25: the history another device reads keeps what the model thought apart from what it answered, in order", () => {
   const run = savedRound([
     { type: "prompt", role: "user", source: "person", text: "修一下登录\n<envelope>内部载荷</envelope>", atMs: 1 }, { type: "prompt", role: "system", text: "SYSTEM RULES", atMs: 1 },
@@ -329,8 +388,8 @@ test("BL-100: exact pending origins close every matching call and leave another 
       : ending === "tripped" ? { type: ending, stage: "input", rail: "fixture", why: "stop" } : { type: ending }, AT, readCall);
     assert.deepEqual(state.activity.slice(0, 2).map(item => item.state), ["failed", "failed"], ending);
     assert.ok(state.activity.slice(0, 2).every(item => item.ended_by === "round-ended"), ending);
-    // Ending surfaces map a started call to unknown; an interrupted prefix stores unknown itself.
-    assert.equal(state.activity[2]!.state, ending === "prefix" || ending === "run-recovered" ? "unknown" : "started", ending);
+    // However the round was cut short: nobody knows what became of a command that was out. One that completed had all its answers.
+    assert.equal(state.activity[2]!.state, ending === "completed" ? "started" : "unknown", ending);
     assert.equal(state.activity[2]!.ended_by, undefined);
   }
 });
@@ -832,4 +891,11 @@ test("fact collections shared with a frozen published view are replaced on write
   assert.equal(state.offers.length, 2);
   assert.equal(state.skill_reads.length, 2);
   assert.equal(state.retry_wait?.attempt, 2);
+});
+
+test("CUI-16: two tools that use one call id each get their own result", () => {
+  const state = emptyPrologueStreamState();
+  apply(state, ...["glob", "read"].map(name => ({ type: "tool-call" as const, call: { id: "same", name } })),
+    { type: "tool-result", callId: "same", name: "read", outcome: "failed", text: "No such entry" }, { type: "tool-result", callId: "same", name: "glob", outcome: "returned", text: "Ready" });
+  assert.deepEqual(state.activity.map(step => [step.name, step.state, step.output]), [["glob", "completed", "Ready"], ["read", "failed", "No such entry"]]);
 });

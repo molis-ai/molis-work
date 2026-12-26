@@ -4,7 +4,11 @@ import test from "node:test";
 import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { RunView, Workflow } from "@molis-ai/molis-work-plugin-workflows";
+import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
+import { recordingTextModel } from "./fixtures/recording-text-model.js";
 
 const chrome = sharedGoalChrome();
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
@@ -232,4 +236,94 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
   await child.waitFor("document.querySelector('[data-git-commit-message]').value===''");
   assert.equal(git("log", "-1", "--format=%s").trim(), "reviewed commit", "only a settled commit clears its draft");
   assert.equal(git("rev-list", "--count", "HEAD").trim(), "2");
+});
+
+// Work a plugin's own call hands to another plugin waits for the person's yes (S-agent-works). Workflows keeps a place for that card; the same page
+// without one stands here for a plugin that keeps none.
+test("S-47 a plugin's page that keeps no place for what waits for the person has it at its head: the notice leads there, the page gives way, one press decides, and it is never there twice", { timeout: 180_000 }, async t => {
+  const WORKFLOWS = builtinPluginUuid("workflows"), HEAD = "[data-host-review-head]", APPROVE = "[data-agent-review-approve]:not([data-agent-review-remember])";
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome, projectPlugins: ["workflows", "coding"],
+    prepareHome: async home => { await recordingTextModel(t, home, body => cogniaModelResponse((body.tools as unknown[] | undefined)?.length ? "March is right." : "Title")); } });
+  if (!browser) return;
+  const { origin, projectId, web, navigate, command, sessionId, homeDirectory } = browser, folder = join(homeDirectory, "figures"), project = `/projects/${projectId}`;
+  await mkdir(folder);
+  await setProjectDefaultFolder(web, projectId!, folder);
+  const path = `${project}/api/plugins/${WORKFLOWS}/workflows`, LONG = "每一个数字都要找到来源，对不上的单独列出来，写清差多少、可能是哪一笔。\n不要改原来的表，只在旁边新建一页写结论。\n".repeat(6);
+  const begin = async (instructions = "Check the figures.") => {
+    const { workflow } = await web.post<{ workflow: Workflow }>(path, { title: "Figures", steps: [{ step_id: "step-check", type: "ai", how: "work", instructions, uses: [], role: { ref: { kind: "plugin", plugin_id: builtinPluginUuid("coding"), role_id: "builder" }, title: "执行" } }] });
+    return web.post<RunView>(`${path}/${workflow.workflow_id}/runs`, {});
+  }, done = async ({ run: { run_id } }: RunView) => {
+    for (const end = Date.now() + 60_000; ; await new Promise(resolve => setTimeout(resolve, 100))) { const { run } = await web.get<RunView>(`${path}/runs/${run_id}`); if (run.steps[0]!.state === "done") return; assert.ok(Date.now() < end, JSON.stringify(run.steps)); }
+  };
+  // What the page asks of the shell for that card is held back until “keepNow”; everything else of it is as it ships.
+  browser.observePageClient(WORKFLOWS, `const { reviews } = host; host = Object.create(host, { reviews: { value: { ...reviews, show: (place, query, options) => {
+    if (!query.handing) return reviews.show(place, query, options);
+    globalThis.keepNow = () => { void reviews.show(place, query, options); }; return Promise.resolve(); } } } });`);
+  const page = await pluginFrameBrowser(t, browser, WORKFLOWS), shown = (selector: string) => browser.waitFor(`document.querySelector(${JSON.stringify(selector)})?.checkVisibility({ visibilityProperty: true }) && !document.querySelector(${JSON.stringify(selector)}).disabled`);
+  const cards = () => browser.evaluate<number>("[...document.querySelectorAll('[data-host-review-slot] [data-agent-review-item]')].filter(card => card.checkVisibility({ visibilityProperty: true })).length");
+  const boxes = () => browser.evaluate<{ page: number; frame: number; bottom: number; end: number; head: number }>(`(() => { const frame = document.querySelector('iframe[data-plugin-frame="${WORKFLOWS}"]').getBoundingClientRect(), own = document.querySelector('iframe[data-plugin-frame="${WORKFLOWS}"]').parentElement.getBoundingClientRect(), head = document.querySelector('${HEAD}');
+    return { page: Math.round(own.top), frame: Math.round(frame.top), bottom: Math.round(frame.bottom), end: Math.round(own.bottom), head: head?.checkVisibility() ? Math.round(head.getBoundingClientRect().bottom) : Math.round(own.top) }; })()`);
+  await browser.setViewport(1440, 900);
+  await navigate(() => command("Page.navigate", { url: `${origin}${project}/` }, sessionId));
+  const first = await begin();
+  // From wherever they are, by the notice that something waits.
+  await browser.waitFor("document.querySelector('[data-bar-notices-count]')?.textContent === '1'");
+  await browser.click("[data-bar-you]"); await browser.click("[data-bar-notices]");
+  await browser.waitFor("document.querySelector('[data-notifications] [data-notice-open]')?.checkVisibility()");
+  await browser.click("[data-notifications] [data-notice-open]");
+  await browser.surfaceReady(WORKFLOWS);
+  await shown(`${HEAD} ${APPROVE}`);
+  assert.equal(await cards(), 1);
+  assert.match(await browser.evaluate<string>(`document.querySelector('${HEAD}').textContent`), /Coding[^]*Check the figures\./u);
+  assert.equal(await page.evaluate("document.querySelector('[data-agent-review-item]')"), null, "the page itself has none of it");
+  const wide = await boxes();
+  assert.ok(wide.head > wide.page && wide.frame === wide.head && wide.bottom === wide.end, `the page gives way, and nothing of it is covered: ${JSON.stringify(wide)}`);
+  assert.equal(await page.evaluate("document.querySelector('[data-wf-list] .wf-row')?.checkVisibility()"), true);
+  // On a phone the whole decision stands on the one screen, over the page, which is there again once the card is folded.
+  const narrow = () => browser.evaluate<object>(`(() => { const head = document.querySelector('${HEAD}'), at = head.getBoundingClientRect(), page = head.parentElement.getBoundingClientRect(), scrolls = one => one.scrollHeight > one.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(one).overflowY);
+    return { whole: head.hasAttribute('data-whole'), page: document.querySelector('iframe[data-plugin-frame="${WORKFLOWS}"]').inert, fills: at.left >= 0 && at.right <= 360 && Math.abs(at.bottom - page.bottom) <= 1 && head.scrollWidth <= head.clientWidth, scrolls: scrolls(head), within: [...head.querySelectorAll('*')].filter(scrolls).length }; })()`);
+  await browser.setViewport(360, 740);
+  await browser.waitFor(`document.querySelector('${HEAD}').hasAttribute('data-whole')`);
+  assert.deepEqual(await narrow(), { whole: true, page: true, fills: true, scrolls: false, within: 0 });
+  await browser.click(`${HEAD} [data-deck-fold]`);
+  await browser.waitFor(`!document.querySelector('${HEAD}').hasAttribute('data-whole')`);
+  const folded = await boxes();
+  assert.ok(folded.frame === folded.head && folded.end - folded.head > 400 && !await browser.evaluate(`document.querySelector('iframe[data-plugin-frame="${WORKFLOWS}"]').inert`), JSON.stringify(folded));
+  await browser.click(`${HEAD} [data-deck-fold]`);
+  await cardStands(browser, `${HEAD} ${APPROVE}`);
+  await browser.click(`${HEAD} ${APPROVE}`);
+  if (await browser.evaluate("!!document.querySelector('[data-page-dialog=confirm]')")) assert.fail(`one press on the whole card is the decision: ${await cardBroke(browser)}`);
+  await done(first);
+  await browser.waitFor(`!document.querySelector('${HEAD}')?.checkVisibility()`);
+  const after = await boxes();
+  assert.deepEqual([after.frame, after.bottom, await browser.evaluate(`document.querySelector('iframe[data-plugin-frame="${WORKFLOWS}"]').inert || !!document.querySelector('[data-whole]')`)], [after.page, after.end, false], "the page has its room back");
+  // A long task has all the room it needs: that scrolls once, as a page does, down to the last answer.
+  const second = await begin(LONG);
+  await browser.waitFor(`document.querySelector('${HEAD}')?.hasAttribute('data-whole')`);
+  assert.deepEqual(await narrow(), { whole: true, page: true, fills: true, scrolls: true, within: 0 });
+  await browser.evaluate(`document.querySelector('${HEAD}').scrollTop = 9999`);
+  assert.equal(await browser.evaluate(`(() => { const last = document.querySelector('${HEAD} [data-deck-choice=skip]').getBoundingClientRect(); return document.elementFromPoint(last.left + 40, last.top + 8)?.closest('[data-deck-choice]')?.dataset.deckChoice; })()`), "skip");
+  await browser.setViewport(1440, 900);
+  await cardStands(browser, `${HEAD} ${APPROVE}`);
+  await browser.click(`${HEAD} ${APPROVE}`);
+  await done(second);
+  // The page has begun to keep a place: the card is there, and there alone.
+  const third = await begin();
+  await shown(`${HEAD} ${APPROVE}`);
+  await page.evaluate("keepNow()");
+  await browser.waitFor(`!document.querySelector('${HEAD}')`);
+  const kept = `[data-host-review-slot]:not(${HEAD}) ${APPROVE}`;
+  await shown(kept);
+  assert.equal(await cards(), 1);
+  await cardStands(browser, kept);
+  await browser.click(kept);
+  await done(third);
+  // One that keeps it from the start never has the shell's.
+  browser.observePageClient(WORKFLOWS, "");
+  await navigate(() => command("Page.navigate", { url: `${origin}${project}/?openPlugin=${WORKFLOWS}` }, sessionId));
+  await browser.surfaceReady(WORKFLOWS);
+  await browser.evaluate(`void (window.heads = 0, new MutationObserver(() => { if (document.querySelector('${HEAD}')) window.heads += 1; }).observe(document.documentElement, { subtree: true, childList: true }))`);
+  await begin();
+  await shown(kept);
+  assert.deepEqual([await cards(), await browser.evaluate("window.heads")], [1, 0]);
 });

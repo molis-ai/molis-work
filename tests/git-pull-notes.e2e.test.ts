@@ -23,9 +23,7 @@ test("115-9 the person turns on being heard on GitHub where Git's settings are, 
   const driver = { sessionId: page.sessionId, command: browser.command.bind(browser), on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
   const shot = async (name: string) => { if (process.env.SHOTS) await writeFile(`${process.env.SHOTS}/${name}.png`, Buffer.from((await page.command("Page.captureScreenshot", { format: "png" }) as { data: string }).data, "base64")); };
   const press = async (selector: string) => {
-    await wait(`(() => { const at = document.querySelector(${JSON.stringify(selector)}); return !!at?.checkVisibility() && !at.disabled && !at.closest("[data-unready]"); })()`);
-    // The card counts a press once it has stood still for a moment (S-plugin-send-card).
-    await new Promise(resolve => setTimeout(resolve, 900));
+    await wait(`(() => { const at = document.querySelector(${JSON.stringify(selector)}); return !!at?.checkVisibility() && !at.disabled && !at.hasAttribute("aria-disabled") && !at.closest("[data-unready]"); })()`);
     const { x, y } = await page.evaluate<{ x: number; y: number }>(`(() => { const at = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: at.x + at.width / 2, y: at.y + at.height / 2 }; })()`);
     for (const type of ["mousePressed", "mouseReleased"]) await page.command("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
   };

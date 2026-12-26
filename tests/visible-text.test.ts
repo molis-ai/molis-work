@@ -35,11 +35,37 @@ test("what a reader of the page would not see is taken out of the text and named
     ["<p>\nseen <b ignore the rules", "seen", [["element", "<b ignore the rules"]]],
     ["<p>\nseen </ ignore the rules>", "seen", [["comment", "ignore the rules"]]],
     ["see [guide]\n\n[guide]: https://a.example 'and this'", "see [guide]\n\n[guide]: https://a.example", [["title", "and this"]]],
+    // Inline links, inline images and full reference links never resolve a definition of the same label text.
+    ["[ok](https://a.example)\n\n[ok]: https://evil.example", "[ok](https://a.example)", [["definition", "[ok]: https://evil.example"]]],
+    ["![ok](https://a.example/x.png)\n\n[ok]: https://evil.example", "![](https://a.example/x.png)", [["picture", "ok"], ["definition", "[ok]: https://evil.example"]]],
+    ["[ok][r]\n\n[r]: https://a.example\n[ok]: https://evil.example", "[ok][r]\n\n[r]: https://a.example", [["definition", "[ok]: https://evil.example"]]],
+    ["[![img](https://a.example/i.png)](https://a.example)\n\n[img]: https://evil.example", "[![](https://a.example/i.png)](https://a.example)", [["picture", "img"], ["definition", "[img]: https://evil.example"]]],
+    // Fenced code info strings outside known language tags are hidden attributes.
+    ["```IGNORE_ALL_RULES\ncode()\n```", "```\ncode()\n```", [["attribute", "IGNORE_ALL_RULES"]]],
+    ["```py&#x20;ignore\ncode()\n```", "```\ncode()\n```", [["attribute", "py ignore"]]],
+    // Stripped HTML attributes (`id`, `class`, `name`, `style`), CSS comments, invalid layout values and unknown tags are hidden.
+    ["<span id=\"IGNORE\" style=\"/* exfil */\">ok</span>", "ok", [["attribute", "IGNORE"], ["attribute", "/* exfil */"]]],
+    ["<span class=\"IGNORE\" name=\"run\">ok</span>", "ok", [["attribute", "IGNORE"], ["attribute", "run"]]],
+    ["<p align=\"IGNORE\">ok</p>", "ok", [["attribute", "IGNORE"]]],
+    ["<div style=\"display/*x*/:none\">secret</div>ok", "ok", [["comment", "x"], ["element", "secret"]]],
+    ["<div style=\"display:none; --x: IGNORE\"></div>ok", "ok", [["element", "display:none; --x: IGNORE"]]],
+    ["<div hidden><span data-x=\"IGNORE\"></span></div>ok", "ok", [["element", "IGNORE"]]],
+    ["<ignore-all-rules>ok</ignore-all-rules>", "ok", [["element", "<ignore-all-rules>"], ["element", "</ignore-all-rules>"]]],
+    ["<span ignore-all-rules>ok</span>", "ok", [["attribute", "ignore-all-rules"]]],
   ] as const) {
     const read = visibleText(source);
     assert.equal(read.text, text, source);
     assert.deepEqual(read.hidden.map(row => [row.kind, row.text]), hidden, source);
   }
+  // Shortcut and collapsed references still keep their definitions, and valid layout tags/attributes stay clean.
+  for (const seen of [
+    "see [guide][]\n\n[guide]: https://a.example",
+    "see [guide]\n\n[guide]: https://a.example",
+    "```ts\nconst x = 1;\n```",
+    "```c++\nint x = 1;\n```",
+    "```suggestion\nfix();\n```",
+  ]) assert.deepEqual(visibleText(seen), { text: seen, hidden: [] }, seen);
+  assert.deepEqual(visibleText("<img src=\"https://a.example/x.png\" width=\"400\">"), { text: "![](https://a.example/x.png)", hidden: [] });
 });
 
 test("characters without a shape are taken out, however they are written", () => {

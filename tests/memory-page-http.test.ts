@@ -30,8 +30,9 @@ test("forgotten, it is off the page at once and back within the minute; what was
   assert.deepEqual(await texts(), ["用短句"]);
   const service = memoryHostFor(f.host)!.service, tidied = () => f.web.get<MemoryTidied>("/api/memory/tidied");
   assert.deepEqual(await tidied(), { changes: [], pairs: [], last_upkeep: null }, "what the person did themselves is not listed");
-  await write(f, "过期的例外", { expires_at: new Date(Date.now() + 500).toISOString() });
-  await new Promise(resolve => setTimeout(resolve, 600));
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ["Date"], now: now - 5_000 });
+  try { await write(f, "过期的例外", { expires_at: new Date(now - 1_000).toISOString() }); } finally { t.mock.timers.reset(); }
   await f.web.post("/api/memory/upkeep", {});
   const { changes, last_upkeep } = await tidied();
   assert.deepEqual([changes.map(one => [one.kind, one.text, one.undoable]), last_upkeep?.expired, service.lastUpkeep(LOCAL_PERSON_ACTOR_ID)?.expired], [[["auto_disabled", "过期的例外", true]], 1, 1]);

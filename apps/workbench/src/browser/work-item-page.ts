@@ -1,7 +1,7 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { WorkLineEvent, WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
-import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { runBusy } from "./browser-utils.js";
 import {
   escapeHtml as e, icon, renderButton, t as uiText,
@@ -220,6 +220,9 @@ export function mountWorkItemPage(host: WorkItemPageHost) {
     root.innerHTML = renderWorkItemPageHtml(item, sources, renamingFor === itemId, bodyHtml, isContentsPaneOpen());
   };
   const repaintAll = (force = false) => { for (const { itemId, root } of openTabs.values()) renderPage(itemId, root, force); };
+  // What arrives while a button here is pressed is drawn once its click has come.
+  const settled = afterPress((target) => [...openTabs.values()].some(({ root }) => root.contains(target)));
+  const repaint = () => repaintAll();
 
   const bindRoot = (root: HTMLElement) => {
     if (root.dataset.workItemBound) return;
@@ -245,21 +248,22 @@ export function mountWorkItemPage(host: WorkItemPageHost) {
     for (const tab of open) {
       const root = document.querySelector<HTMLElement>(`[data-system-tab="${CSS.escape(tab.tab_id)}"]`);
       if (!root) continue;
-      bindRoot(root); openTabs.set(tab.tab_id, { itemId: tab.id, root }); renderPage(tab.id, root);
+      bindRoot(root); openTabs.set(tab.tab_id, { itemId: tab.id, root });
     }
+    settled(repaint);
   });
   document.addEventListener("molis-work:work-item-changed", (event) => {
     const detail = (event as CustomEvent<WorkItemChangedDetail>).detail;
     items = detail.items; sources = detail.sources;
     const route = host.route("/api/attention");
     if (detail.item_id !== currentItemId || route !== lineRoute) lineEvents = [];
-    lineRoute = route; currentItemId = detail.item_id; repaintAll();
+    lineRoute = route; currentItemId = detail.item_id; settled(repaint);
   });
   document.addEventListener("molis-work:attention", (event) => {
     const detail = (event as CustomEvent<{ line?: WorkLineReadResult | null; lineRoute?: string; lineItem?: string | null }>).detail;
     if (!detail || detail.lineRoute !== host.route("/api/attention") || (detail.lineItem && detail.lineItem !== currentItemId)) return;
     const mine = (event: WorkLineEvent) => detail.lineItem === currentItemId || globalThis.molisWorkMatters?.of(event.subject)?.id === currentItemId;
-    lineRoute = detail.lineRoute; lineEvents = currentItemId ? (detail.line?.events ?? []).filter(event => !event.along_the_way && mine(event)) : []; repaintAll();
+    lineRoute = detail.lineRoute; lineEvents = currentItemId ? (detail.line?.events ?? []).filter(event => !event.along_the_way && mine(event)) : []; settled(repaint);
   });
   document.addEventListener("molis:side-shown", (event) => {
     const detail = (event as CustomEvent<{ tab?: string | null; open?: boolean }>).detail;
@@ -494,7 +498,9 @@ export function mountWorkItemContents(host: WorkItemContentsHost) {
   let phase: "idle" | "loading" | "error" | "ready" = "idle", loadError: unknown = null, readGeneration = 0;
 
   const api: MainlineApi = (path, body = {}) => request(host.route(path), { method: "POST", body });
-  const paint = () => paintWorkItemContents(root, tabBtn, request, currentItemId, currentItemName, entries, phase, loadError, () => void load());
+  const settled = afterPress((target) => root.contains(target));
+  const paint = () => settled(draw);
+  const draw = () => paintWorkItemContents(root, tabBtn, request, currentItemId, currentItemName, entries, phase, loadError, () => void load());
   const load = async () => {
     if (!currentItemId) { entries = []; entriesItemId = null; phase = "idle"; loadError = null; paint(); return; }
     const readingFor = currentItemId, generation = ++readGeneration;

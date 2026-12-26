@@ -1,3 +1,4 @@
+import { boardReport } from "./fixtures/board-report.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
@@ -34,7 +35,7 @@ test("a round leaves a long command running in the background and parks on it: n
   const handleIn = (messages: string) => messages.match(/started (\S+) in the background/)?.[1] ?? "";
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = bodyOf(init), messages = JSON.stringify(body.messages);
-    const who = body.messages.filter((message: any) => message.role === "user").map(opening).reverse().map((text: string) => text.match(/^(PARK|QUICK|BLOCK|LIVE|CUT|LEAVE|STOP)_TASK/)?.[1]).find(Boolean);
+    const who = body.messages.filter((message: any) => message.role === "user").map(opening).reverse().map((text: string) => text.match(/^(PARK|QUICK|BLOCK|LIVE|CUT|HELD|CLOSE|LEAVE|STOP)_TASK/)?.[1]).find(Boolean);
     if (!who) return response("其他。");
     const turns = (seen[who] ??= []); turns.push(messages);
     const turn = turns.length;
@@ -68,6 +69,9 @@ test("a round leaves a long command running in the background and parks on it: n
       CUT: n => n === 1 ? takeUp("long") : n === 2 ? response("", { name: "start-command", input: { executable: "sh", argv: ["-c", "sleep 30"] } })
         : n === 3 ? response("", { name: "await-commands", input: { handles: [handleIn(messages)], park: true, reason: "等长任务" } })
         : response("挂起了。"),
+      HELD: n => script.CUT!(n),
+      // The round the person starts on what the restart left held: it takes the step up again and ends it.
+      CLOSE: n => n === 1 ? response("", { name: "board-open", input: { node: "long" } }) : n === 2 ? response("", boardReport(messages, "long", "succeeded", "看过了，不用再跑")) : response("收尾了。"),
     };
     return script[who]!(turn);
   });
@@ -144,21 +148,28 @@ test("a round leaves a long command running in the background and parks on it: n
     assert.equal(reviews.find(document => document.tool === "command-stop"), undefined, "stopping a background command asks no one");
     assert.equal((await adapter.background!.read("b", left.session.session_id))[0]!.state, "stopped");
     // A restart cuts the long command off; the session waiting on it learns it was cut off.
-    const cut = await run("长任务", "CUT_TASK 跑很久");
+    const cut = await run("长任务", "CUT_TASK 跑很久"), held = await run("另一个长任务", "HELD_TASK 也跑很久");
     assert.equal((await adapter.background!.read("b", cut.session.session_id))[0]!.state, "running");
     await adapter.close();
     ({ adapter, host, queue } = await open());
     assert.deepEqual((await adapter.background!.read("b", cut.session.session_id)).map(task => task.state), ["interrupted"]);
     // An interrupted command will say nothing again: the wait is the person's to reconcile, not an outcome made up.
-    const afterRestart = await readyWithin(adapter.collaboration!, "b", 5_000);
+    const afterRestart = await readyWithin(adapter.collaboration!, "b", 5_000).then(views => views.filter(view => view.session_id !== held.session.session_id));
     assert.deepEqual(afterRestart.map(view => [view.session_id, view.wait?.reason, view.wait?.state, view.wait?.conditions[0]?.last.note]),
       [[cut.session.session_id, "等长任务", "needs-reconciliation", "interrupted"]]);
     // The person gives it up: the step is given back and nothing is left to go on; it cannot be given up twice.
     const reconcile = afterRestart[0]!.wait!.wait_id;
     assert.deepEqual(await adapter.collaboration!.control("b", { kind: "cancel-wait", wait_id: reconcile }, "user"), { session_id: cut.session.session_id });
     await assert.rejects(adapter.collaboration!.control("b", { kind: "cancel-wait", wait_id: reconcile }, "user"), { code: "agent.collaboration_conflict", text_key: "workbench.prologue.error.wait-ended" });
+    // The person goes on instead: the step is given back the same way, so nothing of the old wait holds the conversation, and their round takes the step up and ends it.
+    const [stuck] = await adapter.collaboration!.read("b", held.session.session_id);
+    assert.equal(stuck!.continuation?.state, "needs-reconciliation");
+    assert.deepEqual(await adapter.collaboration!.control("b", { kind: "continue-now", wait_id: stuck!.wait!.wait_id }, "user"), { session_id: held.session.session_id });
+    assert.equal((await run("另一个长任务", "CLOSE_TASK 现在就接着做", undefined, held.session)).view.phase, "completed");
+    assert.deepEqual((await adapter.conversationBoard!.read(held.session)).tasks.map(task => [task.id, task.state]), [["long", "done"]]);
+    assert.deepEqual(await adapter.collaboration!.read("b", held.session.session_id), [{ session_id: held.session.session_id }]);
     // Every command and wait of the project is kept, and still known after the restart.
-    assert.deepEqual((await adapter.background!.read("b")).map(task => task.state).sort(), ["interrupted", "stopped", "succeeded", "succeeded", "succeeded", "succeeded"]);
+    assert.deepEqual((await adapter.background!.read("b")).map(task => task.state).sort(), ["interrupted", "interrupted", "stopped", "succeeded", "succeeded", "succeeded", "succeeded"]);
     assert.equal((await adapter.background!.read("another")).length, 0);
   } finally { releaseLive(); await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });

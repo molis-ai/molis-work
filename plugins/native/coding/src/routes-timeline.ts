@@ -1,6 +1,6 @@
 import { sessionTitleFor, codingErrors, codingRefusalText, codingText } from "./words.js";
 import { withoutRemovedWriters } from "./removed-worktrees.js";
-import { sessionState } from "./projection.js";
+import { sessionState, waitsForWord } from "./projection.js";
 import { roundRevision, withRound, visibleRun } from "./rounds.js";
 import type { RoundOutcomes } from "./recovery.js";
 import { codingSavedHistoryPage, withWriteChecks } from "./session-observation.js";
@@ -15,7 +15,7 @@ import { savedConfiguration, text } from "./run-inputs.js";
 import { codingRunForDisplay, codingSessionUsage, SESSION_PAGE, summariesFingerprint } from "./session-window.js";
 import { codingRoundPlans, stepVerdictKey } from "./report.js";
 import type { PluginRouteBinding, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentBoardChange, type AgentRunView, agentOfferActions } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent, agentRoundOver, type AgentBoardChange, type AgentRunView, agentOfferActions } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { isValidFibonacciStoryPoints } from "./active-steps.js";
 import { draftActionCard, type ActionCard, type ActionCardPorts, type ActionCardRefusal, type CardStore } from "@molis-ai/molis-work-plugin-sdk";
@@ -33,8 +33,8 @@ function boardOf(record: CodingSessionRecord) {
  * Whether an earlier round may still be continued: only a plan round whose graph is unfinished, when every round
  * after it was plain conversation (no plan of its own) and has ended.
  */
-export function planContinuesAfterTalk(run: Pick<AgentRunView, "step_board">, later: ReadonlyArray<Pick<AgentRunView, "frozen" | "phase">>): boolean {
-  return Boolean(run.step_board && !run.step_board.terminal) && later.every(view => !view.frozen.execution_plan && isTerminalAgentPhase(view.phase));
+export function planContinuesAfterTalk(run: Pick<AgentRunView, "step_board">, later: ReadonlyArray<Pick<AgentRunView, "frozen" | "phase" | "ended_at">>): boolean {
+  return Boolean(run.step_board && !run.step_board.terminal) && later.every(view => !view.frozen.execution_plan && agentRoundOver(view));
 }
 /** What each round that hands work out handed to others, with the person's saved verdicts. */
 const subagentGroups = async (a: CodingActivation, beforeWrite: CodingBeforeWrite, sessionId: string, session: { runtime_id: string; session_id: string }, runs: readonly AgentRunView[], _locale?: ActionLocale) => {
@@ -65,7 +65,7 @@ const ROUTES: RouteMaker[] = [
       const ref = snapshot.runs.find(run => run.run_id === request.params.runId);
       if (!ref || snapshot.recovery || snapshot.checkpoint_busy) throw codingErrors.invalid("Original execution needs reconciliation", { key: "coding.server.check-original-first" });
       const run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view));
-      if (!isTerminalAgentPhase(run.phase)) throw codingErrors.invalid("Step review requires a settled round", { key: "coding.server.rate-after-turn" });
+      if (!agentRoundOver(run)) throw codingErrors.invalid("Step review requires a settled round", { key: "coding.server.rate-after-turn" });
       const entry = codingRoundPlans(context, record.session_id, [run]).find(entry => entry.board);
       const board = entry?.board, node = board?.nodes.find(node => node.id === request.params.stepId);
       if (!board || !node || entry?.board_error || !node.reports.length) throw codingErrors.invalid("Step has no report to review", { key: "coding.server.step-no-report" });
@@ -124,13 +124,16 @@ const ROUTES: RouteMaker[] = [
         ) : [];
         const earlierFingerprint = summariesFingerprint(earlier);
         const last = runs.at(-1);
-        const state = snapshot.recovery ? "reconcile-required" : queuedView?.waiting_for === "work" ? "queued" : last ? sessionState(last) : "idle";
+        // Held for a write of something that works for it, it waits for the person's word like for one of its own.
+        const word = snapshot.unsettled_write || snapshot.unsettled_below ? { unsettled_write: true as const } : {};
+        const state = snapshot.recovery || waitsForWord(word, last?.phase) ? "reconcile-required" : queuedView?.waiting_for === "work" ? "queued" : last ? sessionState(last) : "idle";
         const updated = { ...record, state };
         return { saved_history:codingSavedHistoryPage(execution,projectId,record.session_id,undefined,Number(request.query?.window??20)), session: { ...updated, queued: queuedView, queued_inputs: snapshot.queued_inputs, priority, ...submitting, checkpoint_busy: snapshot.checkpoint_busy === true, goal_title: updated.goal_id ? execution.goalTitles.known(updated.goal_id) ?? null : null }, runs: shown, subagents: await subagentGroups(a, beforeWrite, record.session_id, session, runs, execution.locale), round_plans: codingRoundPlans(context, record.session_id, runs), draft, held_drafts, question_drafts,input_revision, budget, materials, skills, configuration, mcp_sources, character, character_title, character_skill_ids: savedCharacterSkills(context, record.session_id), plan,plan_revision, checkpoint_busy: snapshot.checkpoint_busy === true,
           run_count: snapshot.runs.length, runs_offset: offset,
           ...(size === undefined ? {} : { earlier_fingerprint: earlierFingerprint, ...(request.query?.earlier === earlierFingerprint ? {} : { earlier }) }),
           usage_total: codingSessionUsage([...earlier.map(summary => summary.usage), ...runs.map(run => run.usage)], snapshot.compactions),
           ...(last && snapshot.compactions?.after_run === last.ref.run_id ? { compacted: true as const } : {}), ...(snapshot.compacting ? { compacting: true as const } : {}), ...(snapshot.compact_missed ? { compact_missed: true as const } : {}),
+          ...word,
           ...(snapshot.recovery ? { recovery_required: true, error: snapshot.recovery.reason } : {}) };
       } catch (error) {
         rethrowIfCancelledOrDenied(error);
@@ -189,12 +192,13 @@ const ROUTES: RouteMaker[] = [
       ({ steps: await codingActions(a.context, beforeWrite).invoke(agent.checkSteps, [boardOf(selected(a, request, execution)), text(request.params.runId, "coding.field.run")]) }));
   },
   // The person changes a step of the conversation's board. The Host checks and applies it, and tells a running round; the scale of points is Coding's own.
+  // It goes with the request itself: only the person changes a step, and that is how the Host knows the page asks.
   (a) => {
     const { context, route } = a;
-    return route("coding.change-step", async (request, _api, execution, beforeWrite) => {
+    return route("coding.change-step", async (request, _api, execution) => {
       const change = bodyOf(request).change as AgentBoardChange;
       if (change?.kind === "estimate" && change.story_points !== null && !isValidFibonacciStoryPoints(change.story_points)) throw codingErrors.invalid("Invalid Fibonacci estimate", { key: "coding.server.plan-story-points" });
-      return context.services!.actions!.invoke(agentCollaborationActions.revise, { ...boardOf(selected(a, request, execution)), change }, codingActionControl(beforeWrite));
+      return context.services!.actions!.invoke(agentCollaborationActions.revise, { ...boardOf(selected(a, request, execution)), change }, request.execution);
     });
   },
   // What was done at one step, read when the person opens it.

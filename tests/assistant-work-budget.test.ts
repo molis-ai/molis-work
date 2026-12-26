@@ -28,6 +28,7 @@ test("runtime stop reasons keep their distinct next steps in each page language"
       assert.equal(stopInWords({ stop_category: "turn-limit" }, 17), text("workbench.assistant-stop.turn-limit", { count: 17 }));
       // Without a category nothing is read from the reason: the generic sentence, never the runtime's words.
       assert.equal(stopInWords({}), text("common.error.internal"));
+      assert.equal(stopInWords({ stop_category: "outcome-unknown", phase: "failed" }), text("workbench.assistant-stop.outcome-checked"), "over, nothing of it is unknown any more: nobody is told to check");
       assert.notEqual(stopInWords({ stop_category: "outcome-unknown" }), stopInWords({ stop_category: "model-failed", model_failure: "timed_out" }));
     });
   }

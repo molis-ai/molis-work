@@ -1,3 +1,4 @@
+import { finishSteps } from "./fixtures/board-report.js";
 import { homePrompts } from "@molis-ai/molis-work-app-local-host";
 import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
@@ -371,7 +372,9 @@ test("production writers role runs two isolated children concurrently with indep
       assert.ok(body.tools.some((tool: any) => tool.name === name), `the parent holds ${name} to hand it to its children`);
       return toolResponse(name, input, `-probe-${parentCalls}`);
     }
-    const step = parentCalls - PARENT_PROBES.length;
+    // Its helpers are waited for by the step it holds, so it takes one up before it sends them off.
+    if (parentCalls === PARENT_PROBES.length + 1) return toolResponse("board-open", { id: "both", title: "Both changes", onFailure: "block-for-human" }, "-step");
+    const step = parentCalls - PARENT_PROBES.length - 1;
     if (step <= 2) {
       const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0]; assert.ok(character);
       const index = step - 1;
@@ -389,7 +392,8 @@ test("production writers role runs two isolated children concurrently with indep
     }
     if (step === 5) { assert.match(JSON.stringify(body.messages), /CHILD 0/); return toolResponse("read", { path: "sample.txt", workspace: "writer-1" }, "-b"); }
     if (step === 6) { parentLooked = JSON.stringify(body.messages); return toolResponse("read", { path: "sample.txt" }, "-own"); }
-    return toolResponse();
+    const next = finishSteps(body.messages) as { name: string; input: Record<string, unknown> } | undefined;
+    return next ? toolResponse(next.name, next.input, `-end-${step}`) : toolResponse();
   });
   let parentLooked = "";
   let queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b"] }) });

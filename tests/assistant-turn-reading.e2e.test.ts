@@ -197,5 +197,14 @@ test("134-4 what a round made stays under its own answer, a refusal is no failur
   await editor.waitFor("document.querySelector('[data-pages-editor] .ProseMirror')?.innerText.includes('明早 10 点前回复客户，报复点后的准数。')");
   await click(pair);
   await waitFor(`document.querySelector('${pair}').getAttribute('aria-pressed') === 'false'`);
+  // PTOC-04: starting a fresh conversation clears every old mark. Reopening the original restores only its own rounds.
+  await openWork(page, work);
+  await click("[data-assistant-more]");
+  await click("[data-assistant-new]");
+  await waitFor(`!document.querySelector('[data-assistant-thread] [data-round]') && !document.querySelector("${marks}")`);
+  await openWork(page, work);
+  await waitFor(`document.querySelectorAll("${marks}").length === 3 && document.querySelector("${marks}")?.checkVisibility()`);
+  await evaluate(`document.querySelectorAll("${marks}")[1].focus()`);
+  assert.match(await evaluate<string>(text), /明早 10 点前回复客户/);
   assert.equal((await readWork(page, work)).rounds.length, 3);
 });

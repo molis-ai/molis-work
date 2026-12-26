@@ -9,7 +9,7 @@ import { renderStateRingCatalog, RING_STATE_KEY } from "./status-ring-catalog.js
 import { choiceSection, composeSection, advancedFieldSection, badgeSection, buttonSection, severityGridSection, calendarSection, feedbackSection, fieldSection, formSection, groupsSection, menuSection, overlaySection, separatorSection, tabsSection, noteSection, sourceLadderSection, CATALOG_USAGE } from "./catalog-controls.js";
 import { directorySection, layoutSection, COMPOSITION_BOARD_STYLES, compositionBudgetSection, compositionLevelsSection, compositionSection, compositionSettingsSection, detailBarSection, dimmedRowsSection, listStageSection, reflowSection, selectionBarSection, STAGE_BOARD_STYLES, widthsSection, windowBlurSection } from "./catalog-layout.js";
 import { COMPOSER_BOARD_STYLES, commandsSection, composerSection, menuDescSection, micSection, LANGUAGE_BOARD_STYLES, languageSection, motionGrammarSpecimens, pairingSection, zonesSection, CODING_BASICS_BOARD_STYLES, codingBasicsSection } from "./catalog-language.js";
-import { conversationReadingSection, READING_BOARD_STYLES } from "./catalog-reading.js";
+import { conversationReadingSection, readingIndexSection, READING_BOARD_STYLES } from "./catalog-reading.js";
 import { fieldWashSection, keepEditsSections, KEEP_EDITS_BOARD_STYLES, SKILL_SELECTION_BOARD_STYLES, skillLineSection, skillWhySection, itemChoiceSection, itemDetailsSection, listDetailSection, statusLinkSection, CAPABILITY_PACK_BOARD_STYLES, askRowSection, cellGridSection, detailTrailSection, iconCountsSection, itemGroupSection, leaveBarSection, nowBlockSection, placeholderListSection, replayGridSection, saveBarSection, stateRowsSection, stickyDetailSection, textCountSection, usageSection } from "./catalog-skill-packs.js";
 import { buttonGroupSection, CATALOG_PATTERN_STYLES, dataTableSection, dropZoneSection, rowsSection, statSection, tagInputSection, WORK_RECORDS_BOARD_STYLES, categoryBarSection, kindMarkSection, HOME_PAGE_ADOPTION_BOARD_STYLES, homePageAdoptionSections } from "./catalog-patterns.js";
 import { lookSections, APPEARANCE_BOARD_STYLES } from "./catalog-appearance.js";
@@ -589,7 +589,7 @@ function catalogChapters(options: CatalogOptions, say: CatalogSay): { chapters: 
     motion: () => [motionSection(say), transferSection(say), reflowSection(say), fieldWashSection(say)],
     display: () => [contentStatesSection(say), overflowSection(say), widthsSection(say), windowBlurSection(say), statSection(say), usageSection(say), chartsSection(say), textCountSection(say), diffSection(say), options.presentationLocale ? presentationSection(options.presentationLocale, say, options.presentationPlugins) : ""],
     patterns: () => [arrivalSection(say), composeSection(say), recoverySections(say), codingBasicsSection(say), homePageAdoptionSections(say), saveBarSection(say), replayGridSection(say), askRowSection(say), placeholderListSection(say), skillLineSection(say), skillWhySection(say)],
-    platform: () => [renderCatalogExamples(section, say), conversationReadingSection(say), connectionCardLink()],
+    platform: () => [renderCatalogExamples(section, say), conversationReadingSection(say), readingIndexSection(say), connectionCardLink()],
     workspace: () => [workspaceFrameSection(say), taskBoardSection(say), recordTabsSection(say), textDirectorySection(say), sideColumnSection(say), residentBarSection(say)],
   };
   const directory = CATALOG_CHAPTER_IDS.map(id => {

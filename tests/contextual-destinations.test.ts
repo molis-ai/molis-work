@@ -487,6 +487,23 @@ test("AC-P05: private parents and destinations keep their own words out of reque
   assert.ok(states[2]!.includes("SECRET TARGET"), "after the scope changes, the public pair gets a fresh judgment");
 });
 
+test("a document the person keeps from AI gives no word of itself to the judgment, open or as the place something goes", async () => {
+  const basic = directory(), key = contextualCandidates(basic, hand())[0]!.key, states: string[] = [];
+  let kept = true;
+  const service = createContextualJudgmentService<string>({ wording: questionPort, directory: async () => basic, keptFromAi: (_caller, subject) => kept && subject.id === "kept",
+    evaluate: async ({ state }) => { states.push(state); return { body: { answers: { next: { choice: key, probabilities: { [key]: 1 }, confidence: 1 } } } }; } });
+  const mine = { kind: "pages_document", id: "kept", title: "SECRET TITLE" };
+  const judge = (focus: SurfaceFocus, at?: SurfaceLanding) => service.judge({ pane_id: "p", ...readJudgeRequest({ focus, ...(at ? { landing: at } : {}) }) }, "me");
+  const open = hand({ object: mine, selection_text: "SECRET BODY", surroundings: { heading_path: ["SECRET HEADING"] } });
+  assert.ok((await judge(open)).receipt.screened.length);
+  await judge(hand({ selection_text: "public passage" }), landing({ object: mine, surroundings: { heading_path: [], before: "SECRET BEFORE" } }));
+  assert.equal(states.length, 2);
+  assert.ok(states.every(state => !state.includes("SECRET")), states.join("\n"));
+  kept = false;
+  await judge(open);
+  assert.ok(states[2]!.includes("SECRET BODY"), "given back, it is judged by its words again");
+});
+
 test("W1-05: the service derives destinations for the landing it is given and counts everything it derived", async () => {
   const dir = directory();
   const service = createContextualJudgmentService<string>({ directory: async () => dir });

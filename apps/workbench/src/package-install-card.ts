@@ -1,4 +1,6 @@
-import type { ClosedPluginPermission, PluginArtifactReadView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ClosedPluginPermission, PluginArtifactReadView, PluginInstallDetails } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import { blocksInstall, installDetails } from "./install-details.js";
 import { format, listArg, t as uiText, escapeHtml as escape, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PERMISSION_WORDS, permissionWords, seesWorkKey } from "./permission-words.js";
 
@@ -16,7 +18,8 @@ type Say = (text: string, values?: Record<string, string | number>) => string;
 /** One permission the package asks for, as the Host's sheet route answers it. */
 export interface PackageInstallPermission { permission: string; reason: string; fresh: boolean; closed?: ClosedPluginPermission }
 /** The Host's answer for one package (`PageInstallView`, apps/local-host/src/plugin-page-install-http.ts). */
-export interface PackageInstallSheet {
+export interface PackageInstallSheet extends PluginInstallDetails {
+  project_id?: string;
   preview_id: string; plugin_id: string; name: string;
   /** Other content of this UUID is installed: confirming replaces it. */
   replacing: boolean; replacing_author?: string;
@@ -66,6 +69,7 @@ export interface PackageInstallView {
   note: string; busy: boolean; answered: boolean; line?: string;
   /** Why it was not installed, in the Host's own words. */
   failure?: string;
+  canChangeSpace?: boolean;
   /** The installed plugin has a place to open. */
   openable?: boolean;
 }
@@ -148,12 +152,33 @@ function packageAuthor(sheet: PackageInstallSheet): string {
   return sheet.publisher.label;
 }
 
+/** The dependency rows already include each missing capability. Count and draw it in one place. */
+function reviewSheet(sheet: PackageInstallSheet | null) {
+  return sheet?.dependencies?.length ? { ...sheet, requires: [] } : sheet;
+}
+
+const needsPersonalSpace = (sheet: PackageInstallSheet) =>
+  sheet.runtime_scope === "home" && !!sheet.project_id && sheet.project_id !== PERSONAL_SPACE_PROJECT_ID;
+
+/** A frame cannot grant membership in another space or change a dependency through Settings APIs. */
+export function needsInstallHandoff(sheet: PackageInstallSheet) {
+  return needsPersonalSpace(sheet) || !!sheet.dependencies?.some(blocksInstall);
+}
+
 /**
  * The sheet's height at a width: fixed for a result, and for the sheet itself what its rows add up to (styles/package-install-area.ts
  * holds every part at the height counted here), so nothing scrolls until a package asks for more than the cap holds.
  */
 export function packageInstallHeight(view: PackageInstallView, width: number): number {
-  const wide = width >= 480, size = wide ? "wide" : "narrow", sheet = view.sheet;
+  const wide = width >= 480, sheet = view.sheet;
+  const height = contentHeight(view, wide);
+  if (!sheet || (view.stage !== "review" && view.stage !== "working")) return height;
+  const facts = (sheet.dependencies?.length ?? 0) + (sheet.state_machines?.length ?? 0);
+  return Math.min(PACKAGE_INSTALL_HEIGHTS.max[wide ? "wide" : "narrow"], height + (facts ? 4 + facts * (wide ? 36 : 46) : 0));
+}
+
+function contentHeight(view: PackageInstallView, wide: boolean): number {
+  const size = wide ? "wide" : "narrow", sheet = reviewSheet(view.sheet);
   if (view.stage === "line") return PACKAGE_INSTALL_HEIGHTS.line;
   if (view.stage === "loading" || !sheet) return view.stage === "failed" ? (wide ? 344 : 388) : PACKAGE_INSTALL_HEIGHTS.loading;
   if (view.stage === "done") return wide ? 322 : 364;
@@ -162,7 +187,8 @@ export function packageInstallHeight(view: PackageInstallView, width: number): n
   if (sheet.installed_elsewhere) return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + (wide ? 44 : 58) + pad + foot);
   const tiles = packageInstallTiles(sheet), strips = 1 + (sheet.jobs.length ? 1 : 0) + (sheet.artifact_reads?.length ? 1 : 0) + (sheet.agent_prompts?.length ?? 0);
   const tall = (tile: PackageInstallTile) => addressLines(tile) ? LISTED[size] + addressLines(tile) * ADDRESS : TILE[size];
-  const body = title + tiles.reduce((sum, tile) => sum + tall(tile), 0) + Math.max(tiles.length - 1, 0) * gap + strips * (gap + STRIP[size]) - (tiles.length ? 0 : gap);
+  const body = title + tiles.reduce((sum, tile) => sum + tall(tile), 0) + Math.max(tiles.length - 1, 0) * gap + strips * (gap + STRIP[size]) - (tiles.length ? 0 : gap)
+    + (tiles.length ? gap + (wide ? 36 : 54) : 0);
   const news = sheet.replacing && sheet.permissions.some(row => row.fresh) ? (wide ? 44 : 40) : 0;
   const personalSpaceWarn = sheet.runtime_scope === "home" ? (wide ? 44 : 40) : 0;
   const predecessorNotice = sheet.predecessor ? (wide ? 44 : 40) : 0;
@@ -197,8 +223,12 @@ const chip = (name: string, text: string) => `<span class="install-chip">${icon(
 
 /** The sheet's markup, one stage at a time. `owner` is the page's plugin as the shell lists it. */
 export function packageInstallHtml(say: Say, owner: string, view: PackageInstallView): string {
-  const t = say, sheet = view.sheet, upgrade = !!sheet && sheet.replacing;
-  const button = (name: string, label: string, variant = "secondary") => `<button type="button" class="mw-btn mw-btn--md mw-btn--${variant}" data-slot="button" data-framed-control="${name}">${escape(label)}</button>`;
+  const t = say, sheet = reviewSheet(view.sheet), upgrade = !!sheet && sheet.replacing;
+  const handoff = sheet && needsInstallHandoff(sheet);
+  const button = (name: string, label: string, variant = "secondary") => {
+    const transfer = name === "confirm" && handoff;
+    return `<button type="button" class="mw-btn mw-btn--md mw-btn--${variant}" data-slot="button" data-framed-control="${transfer ? "change" : name}">${escape(transfer ? t("workbench.install-review.continue-settings") : label)}</button>`;
+  };
   if (view.stage === "line") return `<div class="${PART}line" data-framed-area-head data-framed-area-foot><p role="status" tabindex="-1">${escape(view.line ?? "")}</p></div>`;
   const band = `<header class="${PART}band" data-framed-area-head><span class="${PART}by">${icon("shield")}<strong>${escape(t("workbench.package-install-card.molis-work-install-confirmation"))}</strong></span>`
     + `<span class="${PART}guard" title="${escape(owner)}">${escape(t("workbench.package-install-card.owner-cant-change-this-part", { owner }))}</span></header>`;
@@ -209,7 +239,8 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
     + `<h3>${escape(title)}</h3><p>${escape(text)}</p>${more}${note}<div class="${PART}acts" data-framed-area-foot>${acts}</div></div>`;
   if (view.stage === "loading" || !sheet) {
     if (view.stage !== "failed") return `${band}<div class="${PART}result" data-tone="wait" data-framed-area-foot><span class="${PART}ring">${renderStateRing({ state: "doing", size: 44 })}</span><p role="status">${escape(t("workbench.package-install-card.checking-the-package"))}</p></div>`;
-    return result("bad", t("workbench.package-install-card.not-installed"), view.failure || t("workbench.package-install-card.nothing-installed-no-data-changed"), packageInstallSteps(t, null, 0, "failed"), button("dismiss", t("workbench.package-install-card.got-it")));
+    return result("bad", t("workbench.package-install-card.not-installed"), view.failure || t("workbench.package-install-card.nothing-installed-no-data-changed"), packageInstallSteps(t, null, 0, "failed"),
+      button("dismiss", t("workbench.package-install-card.got-it")) + (view.canChangeSpace ? button("change", t("workbench.install-review.change"), "primary") : ""));
   }
   const name = { name: sheet.name };
   if (view.stage === "failed") return result("bad", upgrade ? t("workbench.package-install-card.not-upgraded") : t("workbench.package-install-card.not-installed"),
@@ -220,7 +251,8 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
     return result("ok", upgrade ? t("workbench.package-install-card.replaced") : t("workbench.package-install-card.installed"),
       upgrade ? t("workbench.package-install-card.your-data-is-kept-carry-on") : sheet.runtime_scope === "home" ? t("workbench.package-install-card.open-it-from-any-project") : t("workbench.package-install-card.open-it-in-this-project"),
       `<div class="${PART}chips" data-center>${chips}</div>`,
-      button("manage", t("workbench.package-install-card.see-in-settings")) + (view.openable ? button("open", t("workbench.package-install-card.open-name", name), "primary") : ""));
+      (sheet.already_installed && sheet.runtime_scope === "project" ? button("change", t("workbench.install-review.change")) : "")
+        + button("manage", t("workbench.package-install-card.see-in-settings")) + (view.openable ? button("open", t("workbench.package-install-card.open-name", name), "primary") : ""));
   }
   // Where it came from is the platform's word (from a package; a page never hands over what ships with Molis Work). The author
   // the package names is only what the package says: plain text after the chips (on a line of its own on a narrow sheet), never a badge.
@@ -229,7 +261,8 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
   const head = `<div class="${PART}head" data-rows="${headRows(sheet)}"><span class="${PART}app" aria-hidden="true">${icon("package")}</span><div class="${PART}id"><div class="${PART}name"><strong title="${escape(sheet.name)}">${escape(sheet.name)}</strong></div>`
     + `<div class="${PART}meta"><div class="${PART}chips">${chip("user", t("workbench.package-install-card.installed-from-package"))}`
     + (sheet.runtime_scope === "home" ? chip("home", t("workbench.package-install-card.into-personal-space-all-projects")) : chip("folder", t("workbench.package-install-card.into-this-project")))
-    + `</div>${author}</div></div></div>`;
+    + `</div>${author}</div></div>${sheet.runtime_scope === "project" && !handoff ? button("change", t("workbench.install-review.change"), "ghost") : ""}</div>`
+    + (needsPersonalSpace(sheet) ? "" : installDetails(t, sheet, "frame"));
   const authorChange = sheet.replacing_author === undefined ? "" : `<p>${escape(t("workbench.settings-plugins.author-change", { previous: sheet.replacing_author, current: sheet.publisher.label }))}</p>`;
   const left = sheet.takes_over_uninstalled;
   const replacement = upgrade ? `<div class="${PART}replacement">${authorChange}`
@@ -290,6 +323,7 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
   const body = `<div class="${PART}grid" data-single>`
       + `<section><h4>${escape(t("workbench.package-install-card.what-it-may-do"))}<span>${escape(t("workbench.package-install-card.switch-off-or-uninstall-anytime"))}</span></h4>`
         + (asked.length ? `<ul class="${PART}tiles">${asked.map(entry => tile(entry)).join("")}</ul>` : "")
+        + (asked.length ? `<p class="${PART}lasting">${escape(t("workbench.install-review.lasting"))}</p>` : "")
         + strip("eye", t(seesWorkKey(packageInstallRows(sheet).map(row => row.permission)))) + artifactReads
         + (sheet.jobs.length ? strip("clock", sheet.jobs.length > 1 ? t("workbench.package-install-card.background-count-things-first", { count: sheet.jobs.length, first: sheet.jobs[0]!.reason }) : t("workbench.package-install-card.background-reason", { reason: sheet.jobs[0]!.reason })) : "")
         + prompts + "</section></div>";

@@ -14,6 +14,7 @@ import { activeScopeSkillScenes, skillModel } from "./agent-definitions/skill-ca
 import { holdAssetEditPermission, hostAssetEditPermission } from "./board-permission.js";
 import { bundledPackagesDirectory } from "./bundled-packages.js";
 import { capabilityOffered, homeInstallationDirectory, installedProjectPlugins } from "./effective-plugin-manifests.js";
+import { installDependencies } from "./plugin-install-dependencies.js";
 import { HomeConsentLedger } from "./home-plugin-store.js";
 import { homePermissionServiceNow } from "./home-side.js";
 import { type HostCompleteText, textModelAvailability } from "@molis-ai/molis-work-service-models";
@@ -160,6 +161,7 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permis
       catch (error) { const holder = error instanceof ActionError ? error.details?.holder : undefined; return typeof holder === "string" ? holder : undefined; }
     },
     installed: (projectId, keptFor) => installedPluginsInProject(source, projectId, keptFor),
+    dependencies: (manifest, projectId, requires, resolve, locale) => installDependencies(home, manifest, projectId, requires, resolve, locale),
     offers: (projectId, { capability_id }, pluginId) => {
       const project = source.host.projects().find(row => row.project_id === projectId);
       return project !== undefined && capabilityOffered(projectId, home, capability_id, pluginId, reference => source.host.client(project).availability(reference).available);

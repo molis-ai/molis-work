@@ -1,9 +1,9 @@
-import { actionAvailabilityForCaller, actionErrorFromAvailability, bindActionHandler, type ActionAvailability, type ActionCallContext, type ActionHandlerBinding, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionAvailabilityForCaller, actionErrorFromAvailability, bindActionHandler, type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { planPromptMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { arraySchema as array, createActionDefinition, nullableSchema as nullable, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
 import { activeUiLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { date, id, idsInput, itemSchema, localDate, text, todoErrors, todoModelRequired } from "./action-schema.js";
-import type { TodoItem } from "./contract.js";
+import { TODO_SUBJECT_KIND, type TodoItem } from "./contract.js";
 import { replyFlags, type TodoModelCall } from "./date-reading.js";
 import type { TodoAccess } from "./store-support.js";
 import type { TodoStore, TodoStores } from "./store.js";
@@ -23,12 +23,12 @@ export interface TodoNudged { readonly items: TodoItem[]; readonly batch_id: str
 export const todoNudgeActions = {
   draft: createActionDefinition<InferActionInput<typeof draftInput>, TodoNudgeDraft>("todo.nudge.draft", "query", {
     title: "起草一封催办", description: "Draft one short message asking about everything the given waiting to-dos wait on from the same person. Sends and saves nothing.",
-    scope: "project", audiences: ["user", "agent"], permissions: ["todo:read", "model:invoke"], subject_kinds: [], scheduling: "concurrent", execution: { cost: "metered" },
+    scope: "project", audiences: ["user", "agent"], permissions: ["todo:read", "model:invoke"], subject_kinds: [TODO_SUBJECT_KIND], scheduling: "concurrent", execution: { cost: "metered" },
     input_schema: draftInput, output_schema: draftOutput,
   }),
   record: createActionDefinition<InferActionInput<typeof recordInput>, TodoNudged>("todo.nudge.record", "local_write", {
     title: "记下催过了", description: "Record that someone was just nudged about these waiting to-dos and when to follow up. Use only after the message was really sent. It sends nothing itself. To-dos that stopped waiting meanwhile are left as they are; batch_id is null when none was waiting.",
-    scope: "project", audiences: ["user", "agent"], permissions: ["todo:read", "todo:write"], subject_kinds: [],
+    scope: "project", audiences: ["user", "agent"], permissions: ["todo:read", "todo:write"], subject_kinds: [TODO_SUBJECT_KIND], result_subject: false,
     input_schema: recordInput, output_schema: object({ items: array(itemSchema), batch_id: nullable(id) }), invalidates: [], undo: { capability_id: "todo.changes.revert", input: { batch_id: "batch_id" } },
   }),
 };
@@ -45,14 +45,19 @@ function waited(store: TodoStore, ids: readonly string[], access: TodoAccess): T
   });
 }
 
-/** What the letter is written from: what each thing is, when it was asked, when it is needed, and the passage it came from. */
-export function nudgePrompt(items: readonly TodoItem[], today: string) {
+/**
+ * What the letter is written from: what each thing is, when it was asked, when it is needed, and the passage it came from, without a passage of
+ * what the person keeps from AI (`kept`).
+ */
+export function nudgePrompt(items: readonly TodoItem[], today: string, keptOf?: ActionExecutionContext["kept_from_ai"]) {
+  const kept = keptOf?.(items.flatMap(item => item.sources.flatMap(({ subject }) => subject ? [subject] : []))) ?? [];
+  const given = ({ excerpt, subject }: TodoItem["sources"][number]) => excerpt && !(subject && kept.some(({ kind, id }) => kind === subject.kind && id === subject.id));
   const evidence = planPromptMaterials({
     source: "todo.nudge", today, app_language: activeUiLocale() ?? "en",
     to: items.find(item => item.waiting?.who)?.waiting?.who ?? "",
     waiting_on: items.map(({ title, waiting, due_date, due_time, sources }) => ({ title, asked_for: waiting!.what, asked_on: waiting!.since, days_waited: days(waiting!.since, today),
       needed_by: due_date ? `${due_date}${due_time ? ` ${due_time}` : ""}` : null, last_nudged: waiting!.nudged_at ? localDate(new Date(waiting!.nudged_at)) : null,
-      passages: sources.filter(source => source.excerpt).map(source => ({ from: source.title, text: source.excerpt })) })),
+      passages: sources.filter(given).map(source => ({ from: source.title, text: source.excerpt })) })),
   }, "What is waited on", NUDGE_DATA_MAX_CHARS, "nudge-evidence");
   const prompt: PromptCall = { prompt_id: "todo.nudge.draft", data: "", materials: evidence.materials };
   return { ...(evidence.text_materials ? { text_materials: evidence.text_materials } : {}), prompt };
@@ -65,7 +70,7 @@ export function createTodoNudgeHandlers(ports: Pick<TodoStores, "read" | "write"
     bindActionHandler(todoNudgeActions.draft, async (input, caller) => {
       if (!ports.complete) throw actionErrorFromAvailability(todoModelRequired());
       const items = ports.read(store => waited(store, input.ids, ports.access(caller)));
-      const { prompt, text_materials } = nudgePrompt(items, ports.today());
+      const { prompt, text_materials } = nudgePrompt(items, ports.today(), caller.kept_from_ai);
       const reply = await ports.complete(prompt, { signal: caller.signal, output: { schema: LETTER_SCHEMA, name: "todo_nudge" }, ...(text_materials ? { text_materials } : {}) });
       await caller.beforeEffect();
       if (reply.json_invalid || reply.truncated) return { subject: "", letter: "", raw_reply: reply.text, ...replyFlags(reply) };

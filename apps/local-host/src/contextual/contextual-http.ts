@@ -361,6 +361,8 @@ export interface ContextualHttpPorts {
   readonly textReaders?: () => Promise<ReadonlyMap<string, PluginTextReader | null>>;
   /** Whether each object is still one the person may use in this project, read from its owner now (H3); absent refuses 「放进左边」. */
   readonly confirmReferences?: ConfirmReferences;
+  /** Whether the person keeps this object from AI in this project: no word of it goes to the judgment. */
+  readonly keptFromAi?: (subject: { readonly kind: string; readonly id: string }) => boolean;
 }
 
 /** `directory` names whose directory this is: the Home, the project and the person (BCC-11). A project id alone is not unique across Homes. */
@@ -371,7 +373,7 @@ interface Directory {
   names: ReadonlyMap<string, string>;
   fragments: ReturnType<typeof resolveActionLibraryWords>["fragments"];
 }
-type Caller = { readonly project_id: string; readonly directory: string; readonly actions: ContextualActions; catalog(): Promise<Directory> };
+type Caller = Pick<ContextualHttpPorts, "keptFromAi"> & { readonly project_id: string; readonly directory: string; readonly actions: ContextualActions; catalog(): Promise<Directory> };
 
 const DIRECTORY_TTL_MS = 3_000;
 /** One service per Home: per-pane cancellation and the judgment cache outlive a single request, and go with the Home's Host. */
@@ -408,7 +410,7 @@ function callerFor(ports: ContextualHttpPorts): Caller {
   const directory = JSON.stringify([home, ports.scope, ports.actor_id, activeLocale()]);
   const actions = wordedActions(ports);
   let held: Promise<Directory> | undefined;
-  return { project_id: ports.scope, directory, actions, catalog() {
+  return { project_id: ports.scope, directory, actions, ...(ports.keptFromAi ? { keptFromAi: ports.keptFromAi } : {}), catalog() {
     if (held) return held;
     const cached = directories.get(directory);
     if (cached && Date.now() - cached.at < DIRECTORY_TTL_MS) return held = cached.load;
@@ -548,7 +550,7 @@ function serviceFor(home: string | undefined): ContextualJudgmentService<Caller>
 
 function createJudgmentService(home: string | undefined): ContextualJudgmentService<Caller> {
   return createContextualJudgmentService<Caller>({
-    directory,
+    directory, keptFromAi: (caller, subject) => caller.keptFromAi?.(subject) ?? false,
     ...(home ? { evaluate: contextualEvaluator(home), configured: () => contextualModelReady(home),
       wording: { revision: () => judgmentWordingRevision(home), text: (focus, asks) => prepareQuestions(home, focus, asks) },
       locale: () => modelRoundLocale(home) } : {}),

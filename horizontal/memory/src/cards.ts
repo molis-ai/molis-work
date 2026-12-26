@@ -3,7 +3,7 @@ import type {
   MemoryCardPlace, MemoryCardRow, MemoryCategory, MemoryItem, MemoryLedgerPort, MemoryPackedCategory, MemoryProposedCard,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import type { MemoryReaderIdentity } from "./spaces.js";
-import { memoryErrors, personOnly, type MemoryCaller } from "./support.js";
+import { carriesVendorKey, memoryErrors, personOnly, vendorKeyRefused, type MemoryBackendPort, type MemoryCaller } from "./support.js";
 
 /** One guide a plugin or a platform part brings, in the person's language (`shown`), and what it is for in the English the model reads (`model`). An AI calls it by the name the person sees. */
 export interface BroughtGuide { shown: GuideWords; model: Omit<GuideWords, "name">; suggests_everywhere: boolean }
@@ -29,8 +29,12 @@ interface Standing extends MemoryCard { parent: string | null; said: GuideWords;
  * 分类和卡片 (decision 122). What a plugin brings stays its Manifest's; the ledger keeps only what the person made or changed, and for what
  * holds a memory, what its plugin last said of it, so that a category outlives its plugin as the person's own.
  */
-export function createMemoryCards(ports: { ledger: MemoryLedgerPort; cards?: MemoryCardsPort; now(): Date; newId(): string }) {
+export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: Pick<MemoryBackendPort, "withCaller">; cards?: MemoryCardsPort; now(): Date; newId(): string }) {
   const port: MemoryCardsPort = ports.cards ?? { brought: () => [], opens: () => "usual" };
+  const screenWords = async (caller: MemoryCaller, texts: readonly unknown[], message: string): Promise<void> => {
+    if (ports.backend && await carriesVendorKey(ports.backend, caller, texts)) throw vendorKeyRefused(message);
+    caller.signal?.throwIfAborted();
+  };
 
   const standing = (actorId: string): Map<string, Standing> => {
     const rows = new Map(ports.ledger.cards(actorId).map(row => [row.id, row])), out = new Map<string, Standing>();
@@ -190,7 +194,9 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; cards?: Mem
       return cards.length || category.category_id.startsWith(OWN) ? [{ category_id: category.category_id, ...wordsOf(category), cards: cards.map(card => ({ card_id: card.card_id, ...wordsOf(card) })) }] : [];
     }),
     /** Makes what a package names and is not here, as the person's own under the same ids. What they removed here stays removed. The cards there are then. */
-    unpack: (caller: MemoryCaller, categories: readonly MemoryPackedCategory[]): ReadonlySet<string> => {
+    unpack: async (caller: MemoryCaller, categories: readonly MemoryPackedCategory[]): Promise<ReadonlySet<string>> => {
+      await screenWords(caller, categories.flatMap(category => [category.name, category.keeps, category.open_when,
+        ...category.cards.flatMap(card => [card.name, card.keeps, card.open_when])]), "Imported card carries a provider key");
       const actorId = caller.actor_id, known = standing(actorId), at = ports.now().toISOString();
       ports.ledger.transaction(() => {
         for (const category of categories) {
@@ -200,30 +206,38 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; cards?: Mem
       });
       return new Set([...live(actorId).values()].filter(one => one.parent).map(one => one.card_id));
     },
-    change: (caller: MemoryCaller, request: MemoryCardChange, readable: (ids: readonly string[]) => void): MemoryCardChangeResult => {
+    change: async (caller: MemoryCaller, request: MemoryCardChange, readable: (ids: readonly string[]) => void): Promise<MemoryCardChangeResult> => {
       personOnly(caller, "Only the person can change memory cards");
       const actorId = caller.actor_id, there = standing(actorId), at = ports.now().toISOString();
       const done = (id: string | null): MemoryCardChangeResult => ({ id, categories: view(actorId) });
       switch (request.action) {
         case "add-category": {
+          const words = guided(request);
+          await screenWords(caller, [words.name, words.keeps, words.open_when], "Memory category carries a provider key");
           const id = `${OWN}${ports.newId()}`;
-          ports.ledger.saveCard(actorId, { kind: "category", id, parent: null, at, set: guided(request) });
+          ports.ledger.saveCard(actorId, { kind: "category", id, parent: null, at, set: words });
           return done(id);
         }
         case "add-card": {
-          const category = need(live(actorId), request.category_id, "category"), id = `${OWN}${ports.newId()}`;
-          add(actorId, category, id, guided(request));
+          const category = need(live(actorId), request.category_id, "category"), words = guided(request);
+          await screenWords(caller, [words.name, words.keeps, words.open_when], "Memory card carries a provider key");
+          const current = need(live(actorId), category.card_id, "category"), id = `${OWN}${ports.newId()}`;
+          add(actorId, current, id, words);
           return done(id);
         }
         case "edit": {
           const one = need(there, request.id);
           if (one.removed) throw memoryErrors.not_found("Memory card not found", { key: "workbench.memory.error.card-missing" });
-          const row = rowOf(actorId, one), words: Partial<GuideWords> = { ...(request.name === undefined ? {} : { name: named(request.name) }), ...(request.keeps === undefined ? {} : { keeps: line(request.keeps, 200) }),
-            ...(request.open_when === undefined ? {} : { open_when: line(request.open_when, 200) }) }, { ...set } = row.set;
+          const words: Partial<GuideWords> = { ...(request.name === undefined ? {} : { name: named(request.name) }), ...(request.keeps === undefined ? {} : { keeps: line(request.keeps, 200) }),
+            ...(request.open_when === undefined ? {} : { open_when: line(request.open_when, 200) }) };
+          await screenWords(caller, [words.name, words.keeps, words.open_when], "Memory card carries a provider key");
+          const current = need(standing(actorId), request.id);
+          if (current.removed) throw memoryErrors.not_found("Memory card not found", { key: "workbench.memory.error.card-missing" });
+          const row = rowOf(actorId, current), { ...set } = row.set;
           // Put back to what its plugin says, it is the plugin's words again, in whatever language the page is in.
-          for (const key of ["name", "keeps", "open_when"] as const) if (words[key] !== undefined) if (one.from && words[key] === one.said[key]) delete set[key]; else set[key] = words[key];
+          for (const key of ["name", "keeps", "open_when"] as const) if (words[key] !== undefined) if (current.from && words[key] === current.said[key]) delete set[key]; else set[key] = words[key];
           ports.ledger.saveCard(actorId, { ...row, set: { ...set, ...(request.everywhere === undefined ? {} : { everywhere: request.everywhere }), ...(request.ai_adds === undefined ? {} : { ai_adds: request.ai_adds }) } });
-          return done(one.card_id);
+          return done(current.card_id);
         }
         case "remove": case "restore": {
           const one = need(there, request.id), { removed: _removed, ...row } = rowOf(actorId, one);

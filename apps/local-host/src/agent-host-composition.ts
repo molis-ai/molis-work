@@ -12,6 +12,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { bindPluginDispatches, conversationsChanged, endPartsOfTurnedOff, recoverPluginSubagents } from "./plugin-subagent-recovery.js";
 import { AgentWorks } from "./agent-works.js";
+import { homePermissionServiceFor } from "./permission-host.js";
+import { unattendedGrant } from "./plugin-unattended.js";
 import { workTakers } from "./work-takers.js";
 import { realpathSync, statSync } from "node:fs";
 import { currentPluginInvocation, enclosingPluginsOf, workBehind } from "@molis-ai/molis-work-plugin-runtime";
@@ -60,7 +62,6 @@ import { answerAside } from "./configured-text-port.js";
 import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/skills";
 import { agentHostCapabilities, agentPickReadsMaterials, type AgentMcpLibrary, type AgentReviewRequest, type AgentRuntimeDescriptor, type AgentSkillOwner, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { installationCredentialFolders, resolveConfiguredHome } from "./product-home.js";
-import { goOnHanded } from "./assistant/executor-handed.js";
 import { assertMemories, memoryForAgentRun } from "./memory/memory-host.js";
 import { assistantConnectionCheckers } from "./assistant/assistant-action-policy.js";
 import { modelRoundLocale, replyLanguage } from "./product-home.js";
@@ -295,8 +296,9 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
       await adapter.setCommandSandboxConsent(consentToRunUnsandboxed());
       // A plugin's session that may go on is its plugin's to start, woken for it (S-continuation-start).
       const home = options.homeDirectory ?? resolveConfiguredHome();
-      agentContinuationStarts(agentHost).servePlugins(request => goOnHanded(home, adapter, request, () => continuePluginRound(home, request, agentHost)), ({ owner, project_id, runtime_id, session_id }) => {
+      agentContinuationStarts(agentHost).servePlugins(request => continuePluginRound(home, request, agentHost), ({ owner, project_id, runtime_id, session_id }) => {
         conversationsChanged(home, { plugin_id: owner.plugin_id, project_id });
+        works.changedIn(project_id);
         agentHost.dispatches({ project_id, ...owner })?.held(session_id);
         // One that is off has nothing to tell of it.
         void agentHost.heldThere({ project_id, plugin_id: owner.plugin_id }, { runtime_id, session_id }).catch(() => undefined);
@@ -378,7 +380,8 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     return adapter.withEffect({ beforeEffect: control.beforeEffect, assert_current: control.assertCurrent }, () => work({ conversations, control, words: suppliedWords(caller), folders, folder, ready: async () => (await adapter.health()).ok,
       authority: { ...authority, beforeStart: control.beforeEffect, assertBeforeStart: () => { control.assertCurrent(); caller.assertActive(); assertMayStart(caller); } } }));
   };
-  const works: AgentWorks = new AgentWorks({ homeDirectory: options.homeDirectory ?? resolveConfiguredHome(), agentHost, ready: initialize, takers, project: projectReference, permissions: () => permissions, hosted: () => options.localHost.lifecycle?.() ?? "running", taking });
+  const works: AgentWorks = new AgentWorks({ homeDirectory: options.homeDirectory ?? resolveConfiguredHome(), agentHost, ready: initialize, takers, project: projectReference, permissions: () => permissions, hosted: () => options.localHost.lifecycle?.() ?? "running", taking,
+    unattended: ({ plugin_id, project_id }, work) => unattendedGrant(homePermissionServiceFor(options.homeDirectory ?? resolveConfiguredHome()), project_id, plugin_id, work)?.createdAt ?? null });
   return { resumeAgents, goOn: goPluginOn, taking, works, charactersCatalog: runtime => charactersCatalog(options, agentHost, initialize, runtime), agentHost, pluginReviews, inference, savedHistory: { async read(id, owner, authorize) { authorize(); await initialize(); authorize(); if (!prologue) throw hostErrors.agent_runtime_unavailable("Session history service not configured", { key: "common.error.unavailable" }); return prologue.savedHistory.read(id, owner, authorize); } }, restoreExternalMcp, refreshExternalMcp, holdExternalMcpTool: externalMcp.holdTool, browserHandedBack, activeRunCount: () => prologue?.activeRunCount() ?? 0, mcpLibrary: async () => { await initialize(); return prologue?.mcpLibrary; }, get ready() { return initialize(); }, started, dispose() {
     if (disposal) return disposal;
     disposed = true;

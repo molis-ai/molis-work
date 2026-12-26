@@ -57,10 +57,10 @@ test("a pull request that can be merged is said to be ready only by what was rea
 });
 
 test("under a comment that begins with /molis stands what became of it, while the person lets their own be gone by", () => {
-  const taker = { title: "Coder", problem: null, here: true }, local = { head: HEAD, upstream: HEAD, behind: false, merging: false, remote: "origin" }, on = { on: true, since: "2026-12-23T00:00:00Z", taken: [] as { id: string; refused: string | null }[] };
+  const taker = { plugin_id: "coder", title: "Coder", problem: null, here: true }, local = { head: HEAD, upstream: HEAD, behind: false, merging: false, remote: "origin" }, on = { on: true, since: "2026-12-23T00:00:00Z", taken: [] as { id: string; refused: string | null }[] };
   const own = (more: Partial<PullMessage> = {}) => ({ ...message({ id: "n1", mine: true, author: "linwan", body: "/molis Shorter title", note: "own", at: "2026-12-23T02:00:00Z", ...more }), handled: false });
   const page = (comment: ReturnType<typeof own>, notes: Partial<typeof on> = {}, more: Partial<State> = {}, fixes: object[] = []) => {
-    const html = drawn({ items: new Set(["talk"]), detail: detail({ here: true }), talk: talk({ threads: [], comments: [comment] }), fixes: { taker, local, fixes, notes: { ...on, ...notes } } as never, ...more });
+    const html = drawn({ items: new Set(["talk"]), detail: detail({ here: true }), talk: talk({ threads: [], comments: [comment] }), fixes: { takers: [taker], local, fixes, notes: { ...on, ...notes } } as never, ...more });
     return [/data-pull-note="n1">([^<]*)</u.exec(html)?.[1] ?? null, html.includes('data-value="note:n1"')] as const;
   };
   assert.deepEqual(page(own()), ["看到后会接着做。", false]);
@@ -77,7 +77,7 @@ test("under a comment that begins with /molis stands what became of it, while th
   assert.deepEqual(page(own(), {}, { detail: detail({ here: true, mine: false }) }), [null, false], "somebody else's pull request");
   // Begun, it is told as any other fix, with the way to commit it.
   const fix = { id: "f1", kind: "note", target: "n1", head_sha: HEAD, executor: "Coder", state: "succeeded", doing: null, files: ["src/a.ts"], mixed: [], beside: [], left: ["src/a.ts"], commit: null, session: null };
-  const html = drawn({ items: new Set(["talk"]), detail: detail({ here: true }), talk: talk({ threads: [thread({ comments: [message(), own()] })] }), fixes: { taker, local, fixes: [fix], notes: { ...on, taken: [{ id: "n1", refused: null }] } } as never });
+  const html = drawn({ items: new Set(["talk"]), detail: detail({ here: true }), talk: talk({ threads: [thread({ comments: [message(), own()] })] }), fixes: { takers: [taker], local, fixes: [fix], notes: { ...on, taken: [{ id: "n1", refused: null }] } } as never });
   assert.match(words(html), /Shorter title.*Coder 改了 1 个文件/u);
   assert.match(html, /data-fix-message="f1"[^>]*>按 PR 里的留话修改 a\.ts</u);
   assert.equal(html.split('data-fix-message="f1"').length, 2, "in one place only");
@@ -178,13 +178,13 @@ test("a review asked of the person goes out only with something in it", () => {
 });
 
 test("what can be fixed is offered on one's own pull request where it can be done, and how it goes stands under it", () => {
-  const taker = { title: "Coder", problem: null, here: true }, local = { head: HEAD, upstream: HEAD, behind: false, merging: false, remote: "origin" }, fixes = (more: Partial<NonNullable<State["fixes"]>> = {}) => ({ taker, local, fixes: [], notes: { on: false, since: null, taken: [] }, ...more });
+  const taker = { plugin_id: "coder", title: "Coder", problem: null, here: true }, local = { head: HEAD, upstream: HEAD, behind: false, merging: false, remote: "origin" }, fixes = (more: Partial<NonNullable<State["fixes"]>> = {}) => ({ takers: [taker], local, fixes: [], notes: { on: false, since: null, taken: [] }, ...more });
   const open: Partial<State> = { items: new Set(["checks", "talk"]), detail: detail({ here: true }) }, starts = (more: Partial<State>) => offered({ ...open, ...more }, "fix").map(([, value, on]) => [value, on]);
   assert.deepEqual(starts({ fixes: fixes() }), [["check:phone", true], ["thread:t1", true]]);
   // Nobody who changes files is on, GitHub was not asked yet, or it is somebody else's: nothing of it is shown.
-  for (const none of [{ fixes: null }, { fixes: fixes({ taker: null }) }, { fixes: fixes(), detail: detail({ here: true, mine: false }) }]) assert.deepEqual(starts(none), []);
+  for (const none of [{ fixes: null }, { fixes: fixes({ takers: [] }) }, { fixes: fixes(), detail: detail({ here: true, mine: false }) }]) assert.deepEqual(starts(none), []);
   assert.deepEqual(starts({ fixes: fixes(), starting: "check:phone" }), [["thread:t1", false]], "one at a time");
-  for (const [more, said] of [[{ detail: detail({ here: false }) }, /先切过去才能修。 切到这个分支/u], [{ detail: detail({ here: true, rules: ["AGENTS.md"] }) }, /改了项目规则/u], [{ detail: detail({ here: true, files_total: 140 }) }, /改了 140 个文件，看不全/u], [{ fixes: fixes({ local: { ...local, head: "x", behind: true } }) }, /先拉取才能修/u], [{ fixes: fixes({ taker: { ...taker, here: false } }) }, /另一个文件夹/u]] as [Partial<State>, RegExp][]) {
+  for (const [more, said] of [[{ detail: detail({ here: false }) }, /先切过去才能修。 切到这个分支/u], [{ detail: detail({ here: true, rules: ["AGENTS.md"] }) }, /改了项目规则/u], [{ detail: detail({ here: true, files_total: 140 }) }, /改了 140 个文件，看不全/u], [{ fixes: fixes({ local: { ...local, head: "x", behind: true } }) }, /先拉取才能修/u], [{ fixes: fixes({ takers: [{ ...taker, here: false }] }) }, /另一个文件夹/u]] as [Partial<State>, RegExp][]) {
     assert.deepEqual(starts({ fixes: fixes(), ...more }), []);
     assert.match(words(drawn({ ...open, fixes: fixes(), ...more })), said);
   }

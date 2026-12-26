@@ -110,7 +110,7 @@ import { WORK_POLICIES } from "./run-prompts.js";
 export { WORK_POLICIES };
 export { ASSIGNMENT, TASKBOARD_PROMPT } from "./run-prompts.js";
 export { ROLE_SKILLS_PROMPT } from "./run-prompts.js";
-export { AGENT_RUNTIME, AGENT_TOOLS, SURFACE_TOOLS } from "./tool-catalog.js";
+export { AGENT_RUNTIME, AGENT_TOOLS, changesFiles, SURFACE_TOOLS } from "./tool-catalog.js";
 export { prologueModelConfiguration, prologueProtocolFor, type ModelWireTraits, type ResolvedModelSelection } from "./model-dispatch.js";
 export { listProviderModels, type ListedModel, type ModelListSend } from "./model-list.js";
 export { registerAgentHostCapabilities } from "./capability-registration.js";

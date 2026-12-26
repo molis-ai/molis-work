@@ -9,11 +9,11 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { ensureSystemAgentService, existingPartitionPluginHost } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, existingPartitionPluginHost, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID, workExecutorRoleOf, type ActionCallContext, type ActionDefinition, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
-import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { PluginAgentRole, PluginAgentStartInput, PluginAgentWork, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { capability, unattendedWorkId } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { AGENT_WORK_KIND, type PluginAgentRole, type PluginAgentStartInput, type PluginAgentWork, type PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { CONVERSATION_HOST_TOOLS, SUBAGENT_HOST_TOOLS, type AgentConversationDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { agentHostCapabilities, isTerminalAgentPhase, type AgentReviewRequest, type AgentRunRef, type AgentStartInput } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
@@ -29,7 +29,7 @@ import { recordingTextModel, type ModelWire } from "./fixtures/recording-text-mo
 import { openTestHome, type TestProject } from "./fixtures/test-home.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { hostedPlace } from "../apps/local-host/dist/assistant/assistant-hosted.js";
-import { endRounds } from "../apps/local-host/dist/assistant/handed-conversation.js";
+import { endRounds, wroteInParts } from "../apps/local-host/dist/assistant/handed-conversation.js";
 import { pluginChanged } from "../apps/local-host/dist/partition-plugin-scope.js";
 import { mailDesk } from "./fixtures/mail-desk.js";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
@@ -38,7 +38,7 @@ const DESK = "3d1c7a52-9c0e-4b77-8d6e-5a2f1b9c4e11", SHOP = "6e4b2f90-1a3d-4c58-
 const MAKER = { kind: "plugin", plugin_id: SHOP, role_id: "maker" } as const;
 const publisher = { publisher_id: "example" }, entrypoints = [{ deployment: "local" as const, entrypoint: "./index.js" }], none = { capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
 const action = (name: string, operation: "command" | "query", permissions: string[], more: object = {}): ActionDefinition => ({ capability_id: `desk.${name}`, operation, action: { title: name, description: `${name} of the desk`, kind: operation === "query" ? "query" : "operation",
-  effect: operation === "query" ? "read" : "local_write", scope: "project", audiences: ["user", "agent", "mcp"], permissions, subject_kinds: [], ...(operation === "command" ? { scheduling: "concurrent" as const } : {}), input_schema: { type: "object" }, output_schema: { type: "object" }, ...more } });
+  effect: operation === "query" ? "read" : "local_write", scope: "project", audiences: ["user", "agent", "mcp", "workflow"], permissions, subject_kinds: [], ...(operation === "command" ? { scheduling: "concurrent" as const } : {}), input_schema: { type: "object" }, output_schema: { type: "object" }, ...more } });
 const begin = action("begin", "command", ["agent:run"]), unlisted = action("unlisted", "command", []), serial = action("serial", "command", ["agent:run"], { scheduling: undefined }), asking = action("asking", "query", ["agent:run"]), look = action("look", "query", []), whom = action("whom", "query", []), end = action("end", "command", []), talk = action("talk", "command", []), whose = action("whose", "query", [], { audiences: ["user", "agent", "mcp", "workflow"] }), through = action("through", "command", ["actions:delegate"]);
 const starts = [begin, unlisted, serial, asking];
 const acts = [...CONVERSATION_HOST_TOOLS, ...SUBAGENT_HOST_TOOLS, "read-file", "write", "start-command", "await-commands"];
@@ -55,7 +55,7 @@ function desk(uuid = DESK, permissions = ["agent:run", "actions:delegate"], conv
       return { actions: [...starts.map(one => ({ ...one, handle: async (caller: ActionCallContext, input: unknown) => {
         const { work, ...given } = input as PluginAgentStartInput & { work?: string };
         return agents.start(given, work ? { signal: caller.signal, beforeEffect: async () => {}, work } : undefined);
-      } })), { ...look, handle: async (_caller, input) => agents.read((input as { id: string }).id) }, { ...whom, handle: async () => ({ roles: await agents.roles() }) }, { ...end, handle: async (_caller, input) => { await agents.stop((input as { id: string }).id); return {}; } },
+      } })), { ...look, handle: async (_caller, input) => { const { id, after } = input as { id: string; after?: PluginAgentWork["state"] }; return agents.read(id, after && { after }); } }, { ...whom, handle: async () => ({ roles: await agents.roles() }) }, { ...end, handle: async (_caller, input) => { await agents.stop((input as { id: string }).id); return {}; } },
         // As its own page has the person go on in one of its conversations.
         { ...talk, handle: async (_caller, input) => context.services!.actions!.invoke(agentHostCapabilities.startRun, ["prologue", input as AgentStartInput]) },
         // Through the platform's directory, as whoever called it (`actions:delegate`).
@@ -344,7 +344,7 @@ test("S-agent-works S-continuation-start with its project closed, work goes on b
   assert.equal((await w.over(id)).reply, "The command is done.");
 });
 
-test("S-agent-works what the person goes on with in that conversation is theirs: it is not told, and not stopped", { timeout: 180_000 }, async t => {
+test("S-agent-works what the person goes on with in that conversation is theirs: nothing of it is told but that they do, and it is not stopped", { timeout: 180_000 }, async t => {
   const own = held(), assistant = held(), w = await world(t, { own: [() => "March is right.", own.reply], assistant: [() => "May is right.", assistant.reply] });
   t.after(() => { own.release(); assistant.release(); });
   const ids = { own: await w.start("own"), assistant: await w.start("assistant") }, before = { own: await w.over(ids.own), assistant: await w.over(ids.assistant) };
@@ -352,7 +352,8 @@ test("S-agent-works what the person goes on with in that conversation is theirs:
   await w.web.post(`/projects/${w.project.project_id}/api/assistant/send`, { work_id: before.assistant.open!.id, text: "And one thing of mine.", request_id: crypto.randomUUID() });
   await until("both to work for the person", () => w.seen.own.length === 2 && w.seen.assistant.length === 2);
   for (const where of ["own", "assistant"] as const) {
-    assert.deepEqual(await w.read(ids[where]), before[where], where);
+    // In a folder their round may change files the plugin was told of, so that one goes on is said, and nothing more of it.
+    assert.deepEqual(await w.read(ids[where]), where === "own" ? { ...before[where], theirs: true } : before[where], where);
     await w.stop(ids[where]);
   }
   const theirs = async () => (await w.web.get<{ work: { state: string } }>(`/projects/${w.project.project_id}/api/assistant/works/${before.assistant.open!.id}`)).work.state;
@@ -1150,4 +1151,98 @@ test("S-agent-works S-agent-handout C-08 work an AI had a plugin do is in the gr
   await w.start("own");
   await until("the other letter to leave", async () => { await w.approveAll(); return mail.sent.length > 1; });
   assert.deepEqual(mail.sent, ["The hall opens at nine.", "From the other work."]);
+});
+
+test("S-agent-works S-unattended-work C-11 C-09 what the person let run with nobody there has work done in the plugin its card named and nowhere else, and that ends as it is taken back, also what outlived a restart", { timeout: 180_000 }, async t => {
+  const reply = held(), w = await world(t, { shop: [reply.reply, () => ({ name: "ask-user", input: { purpose: "person", why: "Which month?" } })] }, [desk(), shop()], undefined, false), night = unattendedWorkId(DESK, "night");
+  t.after(() => reply.release());
+  const by: ActionCallContext = { ...w.by, audience: "workflow", principal: { kind: "workflow", workflow_id: night } }, none = { code: "actions.person_required" };
+  let up: Pick<typeof w, "host" | "read"> = w;
+  const service = () => up.host.permissions!.service, scope = { kind: "partition" as const, partitionId: w.project.project_id };
+  const lets = (hands: string[]) => service().recordActionGrant(w.by as never, { scope, subjectKey: `workflow:${night}`, capability: capability.runsByItself, source: "approval_card", coverage: { plugin_uuid: DESK, version: "1", uses: [], hands: hands.map(plugin_id => ({ plugin_id, title: "Workshop" })), asks: [] } });
+  const back = () => service().revoke(w.by as never, service().listGrantsSync({ capabilityPrefix: capability.runsByItself })[0]!.grantId);
+  await assert.rejects(w.start("shop", {}, by), none, "nothing was let run");
+  await lets([]);
+  await assert.rejects(w.start("shop", {}, by), none, "its card named nobody");
+  await back(); await lets([SHOP]);
+  await assert.rejects(w.start("assistant", {}, by), none);
+  const id = await w.start("shop", {}, by);
+  await until("it to be at work", () => w.seen.shop.length === 1);
+  assert.deepEqual([(await w.read(id)).state, w.reviews.list(w.project.project_id, "pending")], ["running", []], "that card was the yes");
+  await back();
+  const { open } = await w.read(id), phases = async () => (await w.rounds(open!.id)).map(round => round.phase);
+  await until("its round to stop", async () => (await phases())[0] === "stopped");
+  assert.equal((await w.read(id)).state, "failed");
+  await assert.rejects(w.start("shop", { request_id: "again" }, by), none);
+  // Given anew it is given for what comes after.
+  await lets([SHOP]);
+  const later = await w.start("shop", { request_id: "later" }, by);
+  await until("the next to ask the person", async () => (await w.read(later)).state === "waiting");
+  assert.equal((await w.read(id)).state, "failed");
+  up = await w.restart();
+  assert.equal((await up.read(later)).state, "waiting");
+  await back();
+  await until("what outlived the restart to end", async () => (await up.read(later)).state === "failed");
+});
+
+test("S-agent-works a round the person queued there hides no role still at work, and only what works for these rounds ends with them", async () => {
+  const at = { session_id: "s", runtime_id: "prologue" }, ended: unknown[] = [], stopped: string[] = [];
+  const part = (id: string, works_for: string | undefined, state: string) => ({ part: { id, session_id: id }, handout: { instruction_run: "run-1" }, works_for, state, title: undefined });
+  let parts = [part("a", "run-2", "running"), part("b", undefined, "running")];
+  const runtime = {
+    collaboration: { read: async () => [{ session_id: "s", wait: { wait_id: "queued", by: "app", run_id: undefined } }], control: async () => { throw new Error("the person's own wait"); },
+      lastStarted: async (_session: string, upTo = "run-2") => ({ started: upTo === "person" ? "person" : "run-1", latest: upTo }) },
+    readSession: async ({ session_id }: { session_id: string }) => ({ owner: { plugin_id: "coder" }, runs: session_id === "s" ? [] : [{ session_id, run_id: `${session_id}-1` }] }),
+    read: async (run: { run_id: string }) => ({ ref: run, phase: "completed", frozen: { directories: { execution: { kind: "folder", workspace_id: run.run_id === "c-1" ? "elsewhere" : "here" } } }, turn_changes: [{ turn: 0, sequence: 1, at: null, files: [{ path: run.run_id, digest: "d" }] }] }),
+    control: async (run: { run_id: string }) => { stopped.push(run.run_id); }, subagents: { list: async (run: { run_id: string }) => { ended.push(run.run_id); return []; } }, background: { read: async () => [] },
+  };
+  const at_it = { project_id: "p", session_id: at.session_id, actor_id: "person" }, rounds = ["run-1", "run-2"].map(run_id => ({ session_id: "s", run_id }));
+  const keeper = { parts: async () => parts, end: async (_session: string, _control: unknown, rounds?: readonly { run_id: string }[]) => { ended.push(rounds!.map(({ run_id }) => run_id)); } };
+  const wrote = async () => (await wroteInParts(runtime as never, at_it, rounds, keeper as never)).flatMap(turn => turn.files.map(file => file.path));
+  assert.deepEqual(await wrote(), ["a-1", "b-1"], "what a role wrote for it is told, whoever went on with that role since");
+  await endRounds(runtime as never, at_it, rounds, keeper as never);
+  assert.deepEqual([ended, stopped], [[["run-1", "run-2"], "run-1", "run-2", "a-1"], []], "the role the person went on with is theirs");
+  // One that another plugin took is counted the same, and what it wrote in another folder is no file of this one.
+  parts = [part("a", "run-2", "completed"), part("c", "run-2", "waiting-review")];
+  assert.deepEqual(await wrote(), ["a-1"]);
+});
+
+test("S-agent-works C-09 of the rounds that are to end, one that runs is stopped whatever became of the others, and one a restart cut off is closed unless something is left to check", async () => {
+  const phases: Record<string, string> = { done: "completed", cut: "awaiting-input", unknown: "awaiting-input", live: "running" }, did: string[] = [];
+  let readable = true;
+  const runtime = {
+    collaboration: { read: async () => [{ session_id: "s" }], lastStarted: async () => ({ started: "done", latest: "live" }) },
+    readSession: async () => ({ owner: { plugin_id: "coder" }, runs: [] }),
+    read: async (run: { run_id: string }) => ({ ref: run, phase: phases[run.run_id], ended_at: null }), observe: () => () => {},
+    control: async ({ run_id }: { run_id: string }) => { if (run_id !== "live") throw Object.assign(new Error("no handle"), { code: "agent.capability_unavailable" }); did.push("stop live"); phases.live = "stopped"; },
+    recovery: { inspect: async () => { if (!readable) throw new Error("unreadable"); return { runs: [{ run_id: "cut", version: 3, live: false, can_close: true }, { run_id: "unknown", version: 1, live: false, can_close: false }] }; },
+      close: async (_session: unknown, run_id: string, version: number) => { did.push(`close ${run_id}@${version}`); } },
+  };
+  const end = async () => endRounds(runtime as never, { project_id: "p", session_id: "s", actor_id: "person" }, Object.keys(phases).map(run_id => ({ session_id: "s", run_id })), undefined);
+  await end();
+  assert.deepEqual(did.splice(0), ["close cut@3", "stop live"]);
+  readable = false; phases.live = "running";
+  await assert.rejects(end(), /unreadable/u);
+  assert.deepEqual(did, ["stop live"], "what cannot be read keeps nothing else going");
+});
+
+test("S-agent-works a plugin hears that its work stands otherwise: the call that waits for it answers, and one that watches is woken, by either id; nothing is told while it stands as it did", { timeout: 180_000 }, async t => {
+  const first = held(), w = await world(t, { shop: [() => ({ name: "ask-user", input: { purpose: "person", why: "Which month?" } }), first.reply] }), heard: string[] = [];
+  t.after(() => first.release());
+  const { due, timer } = runningPartitionPlatformServices(w.home)!, owner = { install_id: "desk", plugin_id: DESK, partition_id: w.project.project_id };
+  for (const [key, id] of [["by-request", "shop-1"]] as const) due.watch(owner, key, { subject: { plugin_uuid: DESK, kind: AGENT_WORK_KIND, id }, quiet_ms: 1, most_ms: 60_000 });
+  t.mock.method(timer, "arm", () => {});
+  const woken = () => due.entries({ partition_id: w.project.project_id }).items.filter(entry => entry.plugin_id === DESK).length;
+  const id = await w.start("shop");
+  const { state } = await w.client.invoke(w.by, { ...look, provider_id: DESK }, { id, after: "running" }) as PluginAgentWork;
+  assert.equal(state, "waiting", "it asks the person something");
+  await until("what watches to fall due", woken);
+  const answered = (w.client.invoke(w.by, { ...look, provider_id: DESK }, { id, after: "waiting" }) as Promise<PluginAgentWork>).then(at => { heard.push(at.state); return at; });
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.deepEqual(heard, []);
+  const { open } = await w.read(id), [round] = await w.rounds(open!.id), [question] = round!.awaiting_input;
+  await w.adapter.control(round!.ref, { kind: "answer", pending_id: question!.pending_id, pending_revision: question!.pending_revision!, text: "May" });
+  assert.equal((await answered).state, "running");
+  first.release("May is right.");
+  assert.equal(((await w.client.invoke(w.by, { ...look, provider_id: DESK }, { id, after: "running" })) as PluginAgentWork).state, "succeeded");
 });

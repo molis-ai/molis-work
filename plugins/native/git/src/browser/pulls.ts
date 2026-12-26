@@ -19,7 +19,7 @@ interface Held extends PullsState { workspace: string; readAt: number; ticket: n
   /** The element the platform draws its card over, carried from one drawing to the next, and what takes the card away. */
   readonly cardElement: { now: HTMLElement | null }; readonly asking: { now: AbortController | null }; shipping: FixingPage["state"]["shipping"] }
 const held = new WeakMap<GitPage, Held>();
-const fresh = (workspace: string): Held => ({ workspace, readAt: 0, ticket: 0, detailTicket: 0, timer: undefined, fixTimer: undefined, fixes: null, starting: null, fixTrouble: null, messages: new Map(), waits: null, shipping: null, switchable: false, seek: null, connection: null, answer: null, failed: false, reading: false, connecting: false, rest: false, open: null, detail: null, talk: null,
+const fresh = (workspace: string): Held => ({ workspace, readAt: 0, ticket: 0, detailTicket: 0, timer: undefined, fixTimer: undefined, fixes: null, starting: null, startingWith: null, fixTrouble: null, messages: new Map(), waits: null, shipping: null, switchable: false, seek: null, connection: null, answer: null, failed: false, reading: false, connecting: false, rest: false, open: null, detail: null, talk: null,
   detailFailed: false, talkFailed: false, items: new Set(), files: new Set(), patches: new Map(), checks: new Map(), more: new Set(), card: null, sends: [], checking: null, trouble: null, review: NO_REVIEW, posted: null, clock: 0, behind: false, method: null, cardElement: { now: null }, asking: { now: null } });
 /** The state of the folder on show. Another folder starts anew. */
 function stateOf(page: GitPage): Held {

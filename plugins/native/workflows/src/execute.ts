@@ -3,7 +3,7 @@ import {
   type ActionAvailability, type ActionReference, type ActionView, type ExactActionReference,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type { PluginAgentClient, PluginAgentStartInput, PluginExecutionControl, PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginAgentClient, PluginAgentStartInput, PluginAgentWork, PluginExecutionControl, PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_ERROR_TEXT_KEYS, ActionError, isActionErrorKind, platformErrorKind, isPlatformTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -287,13 +287,13 @@ export function createExecutor(ports: ExecutionPorts) {
       }
       run = await save(control, run, withStep(run, index, { state: "running", conversation: id, changed: true }, ["problem"]));
     }
-    for (let wait = 1_000; ; wait = Math.min(wait * 2, 15_000)) {
-      const { state, reply, open, problem } = await ports.agents.read(id), opens = open && !run.steps[index]!.open ? { open } : undefined;
+    for (let after: PluginAgentWork["state"] | undefined; ;) {
+      const { state, reply, open, problem } = await ports.agents.read(id, after && { after, ...(control.signal ? { signal: control.signal } : {}) }), opens = open && !run.steps[index]!.open ? { open } : undefined;
       if (state === "succeeded") return { run: await save(control, run, finish(run, index, { output: { text: reply ?? "" }, ...opens })), go: true };
       if (state === "failed" || state === "gone") throw workflowsErrors.unavailable("Handed work did not finish", { key: state === "gone" ? "workflows.work.gone" : "workflows.work.failed" }, problem && { because: problem });
       if (run.steps[index]!.state !== state || opens) run = await save(control, run, withStep(run, index, { state, ...opens }));
       if (state === "waiting") return { run, go: false };
-      await pause(wait, control.signal);
+      after = state;
     }
   };
 
@@ -454,11 +454,15 @@ export function createExecutor(ports: ExecutionPorts) {
   /** The step a run can go on at by itself. */
   const goesTo = (run: WorkflowRun): number => stepToGoOn(run, stepId => !run.outer && !!ports.sending?.(run.run_id, stepId));
 
-  /** Waits, unless something of this run is answered meanwhile. */
+  /** Until one of these conversations no longer waits for the person, or something of this run is answered meanwhile. */
   const waits = new Map<string, () => void>();
-  const pauseFor = (runId: string, milliseconds: number, signal?: AbortSignal) => {
-    let own: (() => void) | undefined;
-    return pause(milliseconds, signal, done => { own = done; waits.set(runId, done); }).finally(() => { if (waits.get(runId) === own) waits.delete(runId); });
+  const untilHeard = async (runId: string, conversations: readonly string[], signal?: AbortSignal): Promise<void> => {
+    let answered = () => {};
+    const answer = new Promise<void>(resolve => { answered = resolve; }), over = new AbortController(), either = signal ? AbortSignal.any([signal, over.signal]) : over.signal;
+    waits.set(runId, answered);
+    // What cannot be read here is asked for once more by its own step, which then says what is wrong with it.
+    try { await Promise.race([answer, ...conversations.map(id => ports.agents.read(id, { after: "waiting", signal: either }).then(() => undefined, () => { signal?.throwIfAborted(); }))]); }
+    finally { over.abort(); if (waits.get(runId) === answered) waits.delete(runId); }
   };
 
   /** A step done for each thing that can go on though the run does not say so: one in it was answered, or it only waited for things that are all settled now. */
@@ -481,23 +485,22 @@ export function createExecutor(ports: ExecutionPorts) {
   };
 
   /** Whether the conversation this place waits in has moved on; the step then takes up what came of it. */
-  const heard = async (control: PluginExecutionControl, stored: Stored, conversation: string): Promise<boolean> => {
+  const heard = async (control: PluginExecutionControl, stored: Stored, conversation: string): Promise<void> => {
     // What cannot be read here is asked for once more by its own step, which then says what is wrong with it.
     const state = await ports.agents.read(conversation).then(work => work.state, () => undefined);
-    if (state === "waiting") return false;
+    if (state === "waiting") return;
     // Unless they left it out here meanwhile.
     await update(control, stored, place => { const at = currentStep(place), stands = place.steps[at]; return stands?.state === "waiting" && stands.conversation === conversation ? withStep(place, at, { state: "running" }) : place; });
-    return true;
   };
 
   /** Does just this step of a run, or of one thing in it, to its end: work with tools, for the person who pressed. */
   const pressed = async (control: PluginExecutionControl, runId: string, stepId: string, item?: { readonly step: EachStep; readonly id: string }): Promise<void> => {
     const reach = { ...ports.reach({ ...control, work: runId }), person: true as const }, stored: Stored = store => { const run = store.run(runId); return item ? runOf(run, item.step, store.item(runId, item.step.step_id, item.id)) : run; };
-    for (let wait = 1_000; ;) {
+    for (;;) {
       const place = await follow(control, reach, stored, stepId), stands = place.steps[currentStep(place)];
       if (stands?.step_id !== stepId || stands.state !== "waiting" || !stands.conversation) return;
-      await pause(wait, control.signal);
-      wait = await heard(control, stored, stands.conversation) ? 1_000 : Math.min(wait * 2, 15_000);
+      await untilHeard(`${runId} ${stepId}`, [stands.conversation], control.signal);
+      await heard(control, stored, stands.conversation);
     }
   };
 
@@ -505,19 +508,18 @@ export function createExecutor(ports: ExecutionPorts) {
   const advance = async (control: PluginExecutionControl, runId: string): Promise<WorkflowRun> => {
     // What its steps change is known as changed by this run: a workflow does not start again for what it did itself.
     const reach = ports.reach({ ...control, work: runId });
-    for (let wait = 1_000; ;) {
+    for (;;) {
       const run = await follow(control, reach, store => store.run(runId));
       if (ports.read((store: WorkflowsStore) => ready(store, runId))) {
         await ports.write((store: WorkflowsStore) => { control.signal?.throwIfAborted(); const at = ready(store, runId), stored = store.run(runId); return at === undefined ? stored : store.saveRun(stored, goesOn(stored, at)); });
-        wait = 1_000;
         continue;
       }
       const waiting = ports.read((store: WorkflowsStore) => talks(store, runId));
       if (!waiting.length) return run;
-      await pauseFor(runId, wait, control.signal); wait = Math.min(wait * 2, 15_000);
+      await untilHeard(runId, waiting.map(({ steps }) => steps[currentStep({ steps })]!.conversation!), control.signal);
       for (const { outer, steps } of waiting) {
         const stored: Stored = store => { const now = store.run(runId); return outer ? runOf(now, outer.step, store.item(runId, outer.step.step_id, outer.item.id)) : now; };
-        if (await heard(control, stored, steps[currentStep({ steps })]!.conversation!)) wait = 1_000;
+        await heard(control, stored, steps[currentStep({ steps })]!.conversation!);
       }
     }
   };
@@ -528,11 +530,10 @@ export function createExecutor(ports: ExecutionPorts) {
 }
 export type Executor = ReturnType<typeof createExecutor>;
 
-/** Waits, and stops waiting when the run is stopped. What `early` is given ends the wait at once. */
-function pause(milliseconds: number, signal?: AbortSignal, early?: (done: () => void) => void): Promise<void> {
+/** Waits, and stops waiting when the run is stopped. */
+function pause(milliseconds: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(done, milliseconds);
-    early?.(done);
     function done() { clearTimeout(timer); signal?.removeEventListener("abort", stop); resolve(); }
     function stop() { clearTimeout(timer); reject(signal!.reason); }
     signal?.addEventListener("abort", stop, { once: true });

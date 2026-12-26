@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { ActionError, type ActionExecutionContext, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { unattendedWorkId } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginDatabase, PluginDatabaseTransaction, UnattendedUse } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { executorHandedActions } from "@molis-ai/molis-work-contracts/services/executor-handed";
 import type { TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
@@ -12,7 +11,8 @@ import { pullId } from "./changes.js";
 import { gitErrors, gitFailureText, gitRefusal, gitSays, type GitReadText } from "./errors.js";
 import { GIT_PLUGIN_ID } from "./manifest.js";
 import { GITHUB_SLOT } from "./github-slot.js";
-import type { gitPullFixes } from "./pull-fixes.js";
+import { FIX_ENTRY, type gitPullFixes } from "./pull-fixes.js";
+import { bestTaker } from "./pull-fix-block.js";
 import type { PullFixes } from "./pull-fix-schemas.js";
 import type { NotesFound, NotesView, notesOpenInput } from "./pull-note-schemas.js";
 import type { PullTalk } from "./pull-schemas.js";
@@ -24,7 +24,7 @@ export const NOTES_WORK = "git-pull-notes";
 const ENTRY = "notes", EVERY_MINUTES = 2, ASKED_MS = 60_000;
 
 /** What the person agreed to, and whether it is on. `since`: only what is written after it is gone by. */
-interface Watch { readonly on: boolean; readonly since: string; readonly version: string; readonly account: string; readonly executor: string; readonly executor_title: string; /** The plugin that reads GitHub for Git. */ readonly reader: string; readonly round: number; readonly stopped: "account" | null; /** The pull requests the person was told are too long to be heard on. */ readonly long: readonly string[] }
+interface Watch { readonly on: boolean; readonly since: string; readonly version: string; readonly account: string; readonly executor: string; readonly executor_role: string; readonly executor_title: string; /** The plugin that reads GitHub for Git. */ readonly reader: string; readonly round: number; readonly stopped: "account" | null; /** The pull requests the person was told are too long to be heard on. */ readonly long: readonly string[] }
 interface Row { readonly comment_id: string; readonly repository: string; readonly number: number; /** Why nothing was begun; none while it is being begun and once it was. */ readonly refused: GitReadText | null; /** The person knows how it ended. */ readonly told: boolean }
 type Note = { readonly id: string; readonly at: string };
 
@@ -56,7 +56,7 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
 
   /** Whose comments, and who would change the files: what the person is asked to agree to. */
   const asked = async () => {
-    const { workspace_id } = await folder(), [list, taker, reader] = await Promise.all([pulls.list(workspace_id), fixes.taker(), pulls.reader()]);
+    const { workspace_id } = await folder(), [list, takers, reader] = await Promise.all([pulls.list(workspace_id), fixes.takers(), pulls.reader()]), taker = bestTaker(takers, one => one.folders.includes(workspace_id));
     if (list.state !== "ready" || !reader) throw gitRefusal("The repository's pull requests cannot be read", { key: "git.notes.error.unread" }, gitErrors.account_required);
     if (!taker) throw gitRefusal("No plugin here works on the project's files", { key: "git.fix.error.nobody" });
     // What is written there is dated by GitHub's clock; this computer's own can be minutes off.
@@ -112,7 +112,7 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
     const row: Row = { comment_id: id, repository, number, refused: null, told: false };
     await beforeWrite();
     await stores().write(store => store.save(row));
-    try { await fixes.start(workspaceId, number, { kind: "note", target: id }, beforeWrite, { plugin_id: watch.executor, title: watch.executor_title }); return true; }
+    try { await fixes.start(workspaceId, number, { kind: "note", target: id }, beforeWrite, undefined, { plugin_id: watch.executor, role_id: watch.executor_role, title: watch.executor_title }); return true; }
     catch (error) {
       // It was turned off just now, or this pull request cannot be read: nothing began and nothing is decided. The next look tries again, and one that can never be read holds up no other.
       const on = stands(watched());
@@ -150,12 +150,9 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
     }
     return { workspace_id, repository, account: list.viewer, notes: notes.sort((one, other) => Date.parse(one.at) - Date.parse(other.at)), long };
   };
-  /** While one goes on, how it goes is asked at every time, then every second, then every fourth: it can wait for the person all night. */
-  let asks = 0, skipped = 0;
   const untoldLong = (watch: Watch, { repository, long }: NotesFound) => long.filter(number => !watch.long.includes(placeOf(repository, number)));
   const look = async (watch: Watch, beforeWrite: () => Promise<void>): Promise<void> => {
     const going = await tellEnds();
-    asks = going ? Math.min(asks * 2 || 1, 4) : 0; skipped = 0;
     const { found } = await services.actions!.invoke(gitActions.notesFind, {});
     if (!found) return;
     const { workspace_id, repository, account, notes } = found;
@@ -175,7 +172,7 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
 
   /** Whatever it had going ends with the grant (C-09), so that goes first when the person turns it off: should it fail, the switch still says on. */
   const close = async (stopped: Watch["stopped"] = null): Promise<void> => {
-    const keep = async () => { await stores().write(store => { const watch = store.watch(); if (watch) store.keep({ ...watch, on: false, stopped }); }); services.due?.cancel(ENTRY); };
+    const keep = async () => { await stores().write(store => { const watch = store.watch(); if (watch) store.keep({ ...watch, on: false, stopped }); }); services.due?.cancel(ENTRY); services.due?.cancel(FIX_ENTRY); };
     // The work ends itself: nothing can be written in its name once its grant is gone.
     if (stopped) await keep();
     await services.unattended?.withdraw(NOTES_WORK);
@@ -191,7 +188,7 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
   return {
     async view(): Promise<NotesView> {
       const watch = watched(), on = stands(watch), account = await services.connections?.describe(GITHUB_SLOT);
-      return { on, account: on ? watch!.account : account?.bound ? account.display_name ?? null : null, executor: on ? watch!.executor_title : (await fixes.taker())?.title ?? null,
+      return { on, account: on ? watch!.account : account?.bound ? account.display_name ?? null : null, executor: on ? watch!.executor_title : (await fixes.takers())[0]?.title ?? null,
         stopped: on ? null : watch?.on ? "taken" : watch?.stopped ?? null, request: `open:${watch?.round ?? 0}` };
     },
     /** What the card shows, and what is agreed to by pressing on it. */
@@ -201,14 +198,13 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
       const { account, taker, version } = await askedLately(), title = gitSays("git.notes.card.title"), target = `${version}:${round}`;
       const uses: UnattendedUse[] = [
         { action: { capability_id: gitActions.notesFind.capability_id, provider_id: GIT_PLUGIN_ID }, about: gitSays("git.notes.card.read", { account }) },
-        { action: { capability_id: executorHandedActions.run.capability_id, provider_id: executorHandedActions.run.provider_id! }, about: taker.title },
-        { action: { capability_id: executorHandedActions.read.capability_id, provider_id: executorHandedActions.read.provider_id! }, about: taker.title },
+        { kind: "plugin", plugin_id: taker.plugin_id },
         { kind: "person", about: gitSays("git.notes.card.asks") },
       ];
       return {
         request: { summary: title, requirements: [], approver: { kind: "person" }, expires_at: null, choices: [{ id: "open", label: { key: "git.cap.notes-open.title" }, availability: { available: true }, accepts: [], returns: [] }] },
         target: { subject: { kind: "git_notes", id: NOTES_WORK }, version: target }, round_id: target,
-        commands: { open: { id: NOTES_WORK, title, version, uses, account, executor: taker.plugin_id, executor_title: taker.title } },
+        commands: { open: { id: NOTES_WORK, title, version, uses, account, executor: taker.plugin_id, executor_role: taker.role_id, executor_title: taker.title } },
       };
     },
     async open(input: InferActionInput<typeof notesOpenInput>, beforeWrite: () => Promise<void>): Promise<{ on: true }> {
@@ -216,7 +212,7 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
       if (now.version !== input.version || input.version !== versionOf(input.account, input.executor)) throw gitRefusal("Who writes or who changes the files is another now", { key: "git.notes.error.changed" }, gitErrors.changed);
       await beforeWrite();
       const since = new Date(Date.now() + now.ahead).toISOString();
-      await stores().write(store => { store.settle(); store.keep({ on: true, since, version: input.version, account: input.account, executor: input.executor, executor_title: input.executor_title, reader: now.reader, round: (store.watch()?.round ?? 0) + 1, stopped: null, long: [] }); });
+      await stores().write(store => { store.settle(); store.keep({ on: true, since, version: input.version, account: input.account, executor: input.executor, executor_role: input.executor_role, executor_title: input.executor_title, reader: now.reader, round: (store.watch()?.round ?? 0) + 1, stopped: null, long: [] }); });
       services.due?.repeat(ENTRY, { every_minutes: EVERY_MINUTES, from: new Date(Date.now() + 60_000).toISOString() });
       return { on: true };
     },
@@ -230,7 +226,6 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
       // Its times are still here and are to be let go.
       if (!watch?.on || !stands(watch)) return true;
       const waits = stores().read(store => store.untold()).length > 0;
-      if (waits && ++skipped >= asks) return true;
       const found = await find(watch).catch(offline);
       return !!found && (found.account !== watch.account || !waits && found.notes.length > 0 || untoldLong(watch, found).length > 0);
     },
@@ -244,8 +239,10 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
         return;
       }
       if (started) services.due?.repeat(ENTRY, { every_minutes: EVERY_MINUTES, from: new Date(Date.now() + EVERY_MINUTES * 60_000).toISOString() });
-      looking ??= services.unattended!.run(NOTES_WORK, watch.version, gitActions.notesLook, {}).then(() => undefined, offline).then(() => undefined).finally(() => { looking = undefined; });
-      await looking;
+      // One look after another: what a fix came to while the last one looked is not left for later.
+      const before = looking, next = (async () => { await before?.catch(() => undefined); await services.unattended!.run(NOTES_WORK, watch.version, gitActions.notesLook, {}).catch(offline); })();
+      looking = next;
+      try { await next; } finally { if (looking === next) looking = undefined; }
     },
     /** What it reads, and what it does about it: each only as the work itself, as the platform's grant names it. */
     async find(caller: ActionExecutionContext): Promise<{ found: NotesFound | null }> { return { found: await find(itself(caller)) }; },

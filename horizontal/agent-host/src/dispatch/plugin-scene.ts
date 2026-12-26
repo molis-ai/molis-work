@@ -61,7 +61,7 @@ export interface PluginDispatchPorts {
   chosenFor?(part: DispatchConversation): Pick<AgentStartRequest, "model_selection" | "reasoning_effort" | "budget"> | undefined;
   /**
    * Has a round of a part start, as far as the work it is for may still go on: `undefined`, with nothing started, once what another plugin handed over
-   * (S-executor-handed) was stopped or taken back. `round`: that of the conversation the part works for.
+   * (S-agent-works) was stopped or taken back. `round`: that of the conversation the part works for.
    */
   onward<T>(round: AgentRunRef, start: () => Promise<T>): Promise<T | undefined>;
 }

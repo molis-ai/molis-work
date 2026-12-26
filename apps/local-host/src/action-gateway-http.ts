@@ -7,6 +7,7 @@ import { ACTION_GATEWAY_OPERATION_HEADER, ACTION_GATEWAY_OPERATIONS, ACTION_GATE
 import { recordedCallIdField } from "./native-plugin-http.js";
 import { authorizeMcpAction, authorizeMcpActions, refuseUnlistedMcpTool } from "./mcp-action-client.js";
 import { actionClientAudience } from "./mcp-action-client.js";
+import { projectWorkspaceContext, workspaceContextReader } from "./mcp-authority.js";
 import { authenticateMcpClientProof } from "./mcp-client-credentials.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
@@ -106,7 +107,9 @@ async function serveActions(request: IncomingMessage, response: ServerResponse, 
         };
         checkTransport();
         const locale = lastUsedLocale(home);
+        const context_reader = project ? workspaceContextReader(() => projectWorkspaceContext(withCatalog, home, project.project_id)) : undefined;
         const caller: ActionCallContext = { actor_id: clientId, project_id: project?.project_id ?? null, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId }, permissions: [], signal: abortSignal, locale,
+          ...(context_reader ? { context_reader } : {}),
           ...(body.operation === "invoke" ? { call_id: body.call_id as string } : {}),
           ...(body.runtime_session_id === undefined ? {} : { audit_actor_id: `${clientId}:${body.runtime_session_id}`, runtime_session_id: body.runtime_session_id as string }) };
         await runBackgroundWork(locale, async () => {

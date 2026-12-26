@@ -13,7 +13,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-a
 import { LocalHost, MolisWorkLocalHost, AssistantService, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
-import { ASSISTANT_STORE_NAME, homeAgentDefinitions, homePrompts, memoryExtractor, memoryRuntimePolicy, memorySources } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_NAME, assistantMemorySourcePort, homeAgentDefinitions, homePrompts, memoryExtractor, memoryRuntimePolicy, memorySources } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { memoryActions, MEMORY_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/memory";
 import { registerMemoryHost } from "../apps/local-host/dist/memory/memory-host.js";
@@ -120,16 +120,19 @@ function platformMemory(host: AgentHost, home: string, t: { after(fn: () => void
   const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
   const store = new AssistantStore(db);
   const localHost = new MolisWorkLocalHost({ completeText: null });
+  const assistantSources = assistantMemorySourcePort(home);
   const registered = registerMemoryHost({ localHost, homeDirectory: home, storageOwner, agentHost: host, ready: async () => {}, executes: () => true,
+    assistantSources,
     projectExists: async projectId => projectId === "personal" || projectId === "project-a" || projectId === "project-b",
     projectTitle: async id => id === "project-a" ? "项目甲" : "项目乙" });
   t.after(async () => { registered.close(); db.close(); await localHost.close(); storageOwner.release(); });
   const memory = registered.service, policy = registered.policy;
-  const memoryPolicy = { ...memoryRuntimePolicy(() => policy, memoryExtractor(home, () => drawn.generate)), sources: memorySources(home, () => ({
+  const memoryPolicy = { ...memoryRuntimePolicy(() => policy, memoryExtractor(home, () => drawn.generate)), sources: memorySources(() => ({
     adapter: host.adapter("prologue"), policy, sourceAllowed: (actor, refs) => memory.sourceAllowed(actor, refs),
     sessionAllowed: async owner => owner.actor_id === LOCAL_PERSON_ACTOR_ID
       && ["project-a", "project-b", PERSONAL_SPACE_PROJECT_ID].includes(owner.project_id)
       && owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID,
+    assistantSourceWork: assistantSources.sourceWork,
   })), promotion: memory.promotion };
   const memoryForCall = (...execution: [] | [AgentMemoryExecutionControl, NonNullable<MemoryServicePorts["bindChangeTarget"]>, ActionCallContext?]) => execution.length ? registered.withExecution(...execution) : memory;
   return { memory, memoryPolicy, store, memoryForCall, storageOwner, actions: typedActionClient(localHost.homeActionClient()) };

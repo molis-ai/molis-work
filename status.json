@@ -1,6 +1,6 @@
 {
-  "revision": "973dc11b503935c360a0353f04a572926438c5fd",
-  "generatedAt": "2026-12-26T09:53:41Z",
+  "revision": "94753ec7ddc6184b92fcf6a99cf461284342943f",
+  "generatedAt": "2026-12-26T10:17:41Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -8975,7 +8975,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/973dc11b503935c360a0353f04a572926438c5fd/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/94753ec7ddc6184b92fcf6a99cf461284342943f/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10100,10 +10100,6 @@
       "title": "平台能力收敛 · 用量只记一处，继续子任务和派出时一样，投递停住当场告诉人"
     },
     {
-      "number": 4107,
-      "title": "审批卡的页面脚本改成编译器能查错的写法（S-39）"
-    },
-    {
       "number": 4108,
       "title": "找定义：TypeScript 的语言服务能起来了，隔离照样不联网、不读项目"
     },
@@ -10142,10 +10138,6 @@
     {
       "number": 4117,
       "title": "记忆页忽略忘记前的旧列表，撤销时只恢复一次"
-    },
-    {
-      "number": 4118,
-      "title": "权限恢复测试用一次点击验证生效，单独验证失败后的重试"
     },
     {
       "number": 4119,

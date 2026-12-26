@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, type WebLocale } from "@molis-ai/molis-work-app-local-host";
 import { createFeedItemHandlers, feedItemActions, feedQueryActions } from "@molis-ai/molis-work-plugin-feed";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { GOAL_PLUGIN_OBJECT_SOURCE, goalPluginObjectRef } from "@molis-ai/molis-work-plugin-goals/contract";
@@ -174,22 +174,23 @@ test("a promotion that fails between Goals and Feed leaves one Goal that the ret
 });
 
 /** Cancel after the owner has recorded both the Goal and its input, just before Feed can record the link. */
-async function interruptedPromotion(t: TestContext, title = "Review venue change") {
+async function interruptedPromotion(t: TestContext, title = "Review venue change", locale: WebLocale = "zh", person = true) {
   const f = await fixture([title]);
   t.after(() => f.done());
   const original = f.items[0]!, at = { item_id: original.item_id };
   const item = async () => (await f.person.invoke(feedQueryActions.item, at)).item;
   const goals = async () => (await f.person.invoke(goalsActions.list, { limit: 100 })).goals.map(goal => goal.goal_id);
   const receipts = () => f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list());
+  const caller = person ? f.personContext : f.runtimeContext;
   const stop = new AbortController();
   afterGoalsCall(f, goalsActions.attachCreate.capability_id, () => stop.abort());
-  await assert.rejects(f.client.invoke({ ...f.personContext, signal: stop.signal }, feedItemActions.promote, at), { name: "AbortError" });
+  await assert.rejects(f.client.invoke({ ...caller, locale, signal: stop.signal }, feedItemActions.promote, at), { name: "AbortError" });
   const live = await goals(), [first] = live, made = await receipts();
   assert.ok(first);
   assert.deepEqual(live, [first]);
-  assert.deepEqual(made.map(input => [input.goal_id, input.state]), [[first, "confirmed"]]);
+  assert.deepEqual(made.map(input => [input.goal_id, input.state]), [[first, person ? "confirmed" : "proposed"]]);
   assert.equal((await item()).linked_goal_id, null);
-  return { f, original, at, item, goals, receipts, first, made };
+  return { f, caller, original, at, item, goals, receipts, first, made };
 }
 
 for (const [status, title] of [["read", "Review venue change"], ["saved", "Review venue change"], ["saved", ""]] as const) {
@@ -335,6 +336,44 @@ test("a promotion whose Feed action is withdrawn after Goals made the Goal links
     assert.equal((await liveGoals()).length, 1);
     assert.deepEqual(await receipts(), made);
   } finally { await f.done(); }
+});
+
+for (const [title, from, to, person] of [["", "zh", "en", true], ["Budget 2027", "en", "ja", true], ["", "ja", "zh", false]] as const) {
+  test(`retrying a cancelled promotion in another language (${from} to ${to}) keeps the original Goal and input`, async t => {
+    const { f, caller, at, item, goals, receipts, first, made } = await interruptedPromotion(t, title, from, person);
+    const { goal } = await f.person.invoke(goalsActions.contract, { goal_id: first });
+    const original = title || withFeedText(from, () => uiText.text("feed.ui.untitled-message"));
+    assert.deepEqual([goal.title, goal.outcome], [original, original]);
+    assert.ok(goal.why.includes(original));
+    assert.equal(made[0]!.input_name, original);
+    if (person) await f.person.invoke(feedItemActions.disposition, { ...at, disposition: "saved" });
+
+    const retry = bindActionClient(f.client, () => ({ ...caller, locale: to }));
+    assert.equal((await retry.invoke(feedItemActions.promote, at)).goal_id, first);
+    assert.deepEqual(await goals(), [first]);
+    assert.deepEqual((await f.person.invoke(goalsActions.contract, { goal_id: first })).goal, goal);
+    assert.deepEqual(await receipts(), made);
+    assert.equal((await item()).linked_goal_id, first);
+  });
+}
+
+test("an untitled promotion interrupted before binding uses the first language's label when the input is added", async t => {
+  const f = await fixture([""]);
+  t.after(() => f.done());
+  const item = { item_id: f.items[0]!.item_id };
+  const goals = async () => (await f.person.invoke(goalsActions.list, { limit: 100 })).goals;
+  const receipts = () => f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list());
+  assert.deepEqual(await goals(), []);
+  await failPromotionInput(f, true);
+  await assert.rejects(f.person.invoke(feedItemActions.promote, item), /not authorized/);
+  const [first] = await goals();
+  assert.ok(first);
+  assert.deepEqual(await receipts(), []);
+  await failPromotionInput(f, false);
+  const retry = bindActionClient(f.client, () => ({ ...f.personContext, locale: "ja" }));
+  assert.equal((await retry.invoke(feedItemActions.promote, item)).goal_id, first.goal_id);
+  assert.deepEqual((await receipts()).map(row => [row.goal_id, row.input_name]), [[first.goal_id, first.title]]);
+  assert.equal((await f.person.invoke(feedQueryActions.item, item)).item.linked_goal_id, first.goal_id);
 });
 
 test("the promotion is unavailable where Feed may not delegate or the project keeps no goals, and says which", () => {

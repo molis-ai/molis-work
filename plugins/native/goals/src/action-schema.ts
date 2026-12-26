@@ -3,7 +3,7 @@ import type { ContextScope, ObjectRef } from "@molis-ai/molis-work-contracts/mod
 import { bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { FRAGMENT_OFFERS_INPUT_SCHEMA, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { arraySchema as array } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 import { goalEventAcknowledgementTreatments, goalEventClosureKinds, goalEventConcernActions, goalEventDecisionPurposes, goalEventWorkStatuses, goalIntentSourceKinds } from "./contract/goals.js";
 import { pageFields } from "./pagination.js";
 import { goalRelationEndpoints } from "./contract/goal-action-schemas.js";
@@ -106,6 +106,12 @@ const PERSON_HANDS_IN: Readonly<Record<string, { readonly capability_id: string;
   feed_item: { capability_id: "feed.items.promote", provider_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51" },
 };
 
+/** Which action handed the object in, independent of who called it. This alone never confirms an input. */
+export function isSourcePromotion(caller: ActionCallContext, kind?: string): boolean {
+  const ran = caller.delegated_action, expected = kind === undefined ? Object.values(PERSON_HANDS_IN).find(one => one.capability_id === ran?.capability_id) : PERSON_HANDS_IN[kind];
+  return expected !== undefined && caller.delegated_by === expected.provider_id && sameActionReference(ran, expected);
+}
+
 /**
  * Whether the person asked: their own call, or the call the promotion above made through its action directory (S-43) for an object of its kind,
  * when the Runtime saw that action entered as the person's own call (user decision 2026-10-10: the person's promotion is confirmed). Read only
@@ -116,10 +122,8 @@ const PERSON_HANDS_IN: Readonly<Record<string, { readonly capability_id: string;
  */
 export function personAsked(caller: ActionCallContext, kind?: string): boolean {
   if (isDirectGoalHuman(caller)) return true;
-  const ran = caller.delegated_action, expected = kind === undefined ? Object.values(PERSON_HANDS_IN).find(one => one.capability_id === ran?.capability_id) : PERSON_HANDS_IN[kind];
-  return expected !== undefined && ran !== undefined && caller.principal.kind === "human" && caller.audience === "workflow" && caller.delegated_by === expected.provider_id
-    && caller.delegated_audience === "user" && caller.judgment_use === undefined && ran.direct_person_entry === true
-    && ran.capability_id === expected.capability_id && ran.provider_id === expected.provider_id;
+  return isSourcePromotion(caller, kind) && caller.principal.kind === "human" && caller.audience === "workflow"
+    && caller.delegated_audience === "user" && caller.judgment_use === undefined && caller.delegated_action?.direct_person_entry === true;
 }
 
 export const ATTENTION_WRITE_PERMISSION = "attention:write";

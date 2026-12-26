@@ -174,7 +174,7 @@ export type AgentRunControl =
 
 /**
  * What the caller of `agent.run.control` may ask beside: the answer it gave was kept, for the round that asked had ended with its question open. The
- * platform starts the next round with it, as the one that asked was started, or as the role chosen since. Nobody else starts anything.
+ * platform starts the next round with it, as the one that asked was started, or as the role the person picked since. Nobody else starts anything.
  */
 export type AgentKeptAnswerControl = { kind: "take-up"; pending_id: string };
 
@@ -679,6 +679,8 @@ export interface AgentSessionStatus {
   checkpoint_busy: boolean;
   /** Unfinished steps on the session's latest unfinished plan graph, by who holds them; absent when there are none. */
   steps?: { mine: number; subtasks: number; unowned: number };
+  /** The rounds the platform started (`AgentFrozenStart.goes_on`), oldest first: a plugin that keeps something of each round itself takes in here those it has not got, however late it looks. */
+  goes_on_runs?: string[];
 }
 
 /** One of a plugin's own conversations in the list of them. `state`: where the whole of it stands (`WORK_EXECUTOR_SESSION_STATES`), not only its latest round. */

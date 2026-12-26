@@ -77,7 +77,7 @@ export interface HostSession {
   starting<T>(run: () => T): T;
   /** Runs what the platform gives the running plugin as a job of its activation. */
   runJob<T>(job: string, work: (control: PluginJobControl) => Promise<T>): Promise<T>;
-  /** The platform's own start of a session's next round, for a plugin that brings no `onContinue`; called in the job `runJob` runs. */
+  /** The platform's start of a session's next round; called in the job `runJob` runs. */
   goOn(session: PluginContinuation, control: PluginJobControl): Promise<AgentContinuationStartAnswer>;
   /** What the platform answers in this plugin's name (`plugin-work-answers.ts`); none for one that declares nothing of the kind. */
   answers(): PluginHostAnswers | undefined;

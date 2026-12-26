@@ -13,7 +13,7 @@ import { inputSchemaFor, type FlatUnion } from "../platform/action-types-meta.js
 import { MATERIAL_REF_SCHEMA } from "../platform/project-materials.js";
 import { REVIEW_REFERENCE_SCHEMA } from "../platform/placement-review-types.js";
 import { LOCALE_TAG } from "../platform/ui-surface-types.js";
-import { CHARACTER_TASK_SELECTION_SCHEMA } from "../modules/characters.js";
+import { CHOSEN_CHARACTER_PROPERTIES } from "../modules/characters.js";
 import { MEMORY_SCENE_SCHEMA } from "./memory-parts.js";
 import { AGENT_STOP_CATEGORIES, type AgentConversationEnded, type AgentRunRef, type AgentRuntimeDescriptor, type AgentSessionLifecycleView, type AgentSessionRef, type AgentBackgroundTask, type AgentMessageAttachment, type AgentPeopleMessageAction, type AgentPeopleMessageInput, type AgentProjectConversation, type AgentProjectConversationOverlap, type AgentSessionMessage } from "./agent-host-runtime.js";
 import type { AgentSubagentCommand, AgentSubagentConversation, AgentSubagentRequestResult, AgentMcpServerInput, AgentMcpServerView, AgentCheckpoint, AgentStepOutcome, AgentRecoveryReport, AgentSubagentView } from "./agent-host-ports.js";
@@ -48,7 +48,7 @@ const projectConversationOutput = { type: "object", required: ["session_id", "ti
 const sessionStatusOutput = { oneOf: [
   { type: "object", required: ["session_id", "latest_phase", "recovery", "checkpoint_busy"],
     properties: { session_id: { type: "string" }, recovery: { type: "boolean" }, unsettled_write: { const: true }, unsettled_below: { const: true }, checkpoint_busy: { type: "boolean" },
-      latest_phase: { enum: [...RUN_PHASES, null] },
+      latest_phase: { enum: [...RUN_PHASES, null] }, goes_on_runs: { type: "array", items: { type: "string" } },
       steps: { type: "object", required: ["mine", "subtasks", "unowned"],
         properties: { mine: { type: "number" }, subtasks: { type: "number" }, unowned: { type: "number" } } } } },
   { type: "object", required: ["session_id", "error"], properties: { session_id: { type: "string" }, error: { type: "string" } } },
@@ -131,7 +131,7 @@ const materialOverflowItem = { type: "object", required: ["title", "delivery"], 
   title: { type: "string" }, material_ref: MATERIAL_REF_SCHEMA, read_revision: { type: "string", minLength: 1 },
   delivery: materialDelivery, total_chars: materialChars, delivered_chars: materialChars,
   source_version_uuid: ARTIFACT_REFERENCE_SCHEMA.properties.version_uuid } } as const;
-const materialFields = { material_id: { type: "string", minLength: 1 }, subject: materialSubject, title: { type: "string" },
+const materialFields = { material_id: { type: "string", minLength: 1 }, must_hold: { const: true }, subject: materialSubject, title: { type: "string" },
   material_ref: MATERIAL_REF_SCHEMA, read_revision: { type: "string", minLength: 1 },
   delivery: materialDelivery, total_chars: materialChars, delivered_chars: materialChars,
   overflow_materials: { type: "array", items: materialOverflowItem } } as const;
@@ -143,7 +143,7 @@ const frozenOutput = shape(["role_id", "execution", "model_id", "prompts", "skil
   directory: object, call_id: string,
   prompts: list(shape(["prompt_id", "hash", "layer"], { prompt_id: string, owner_id: string, hash: string, layer: { enum: ["base", "role", "project", "task"] }, user_revision: number })),
   skills: list(shape(["ref", "origin", "name", "tools", "named"], { ref: object, origin: { enum: ["own", "catalog"] }, name: string, tools: strings, named: { type: "boolean" } })),
-  auto_skills: { const: false }, one_call: { const: true }, caller_tells: strings, reply_locale: { type: "string", pattern: LOCALE_TAG.source },
+  auto_skills: { const: false }, goes_on: { enum: ["wait", "answer"] }, one_call: { const: true }, caller_tells: strings, reply_locale: { type: "string", pattern: LOCALE_TAG.source },
   instructions: shape(["trusted", "files"], { trusted: { type: "boolean" }, files: list(shape(["path", "chars", "truncated", "sha256"], { path: string, chars: number, truncated: { type: "boolean" }, sha256: string })) }),
   code_intelligence: shape(["languages"], { problem: string, languages: list(shape(["language", "command", "state"], { language: string, command: string,
     state: { enum: ["ready", "missing"] }, source: { enum: ["this_machine", "tools"] } })) }),
@@ -229,14 +229,14 @@ const startInput = { type: "object", required: ["session", "task"], properties: 
   continued_from: runRef, resume: { enum: ["from-stop"] },
   resume_answer: shape(["run_id", "pending_id", "queued_input_id"], { run_id: entryId, pending_id: entryId, queued_input_id: entryId }),
   action_tools: { type: "array", items: { type: "object", required: ["capability_id", "provider_id"], properties: { capability_id: entryId, provider_id: entryId } } },
-  reask: { const: true }, action_gateway: { type: "boolean" }, character_skill_ids: ids,
+  reask: { const: true }, action_gateway: { type: "boolean" },
   execution_plan: { type: "object", required: ["source", "title", "steps"], properties: { source: artifactInput, title: string,
     steps: { type: "array", items: { type: "object", required: ["id", "title", "acceptance"], properties: {
       id: entryId, title: string, acceptance: string, depends_on: ids, parent_id: entryId,
       story_points: { anyOf: [{ type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER }, { type: "null" }] }, estimate_source: { enum: ["agent", "human"] }, estimate_reason: string } } } } },
-  continue_plan_of: entryId, queued_wait_id: entryId, background_wait_id: entryId, takes_up_wait: { const: true }, queued: { anyOf: [{ enum: ["carry", "leave"] }, ids] }, session_title: string, session_item: { type: "string", minLength: 1, maxLength: 200 },
+  continue_plan_of: entryId, queued_wait_id: entryId, background_wait_id: entryId, queued: { anyOf: [{ enum: ["carry", "leave"] }, ids] }, session_title: string, session_item: { type: "string", minLength: 1, maxLength: 200 },
   subagent_workspaces: { type: "array", items: { type: "object", required: ["worktree_id", "directory"], properties: { worktree_id: entryId, directory: directoryInput } } },
-  character: { anyOf: [CHARACTER_TASK_SELECTION_SCHEMA, { type: "null" }] }, session: sessionRef, task: { type: "string", minLength: 1 }, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, role_id: entryId,
+  ...CHOSEN_CHARACTER_PROPERTIES, session: sessionRef, task: { type: "string", minLength: 1 }, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, role_id: entryId,
   model_selection: { type: "object", required: ["provider_id", "model_id"], properties: { provider_id: entryId, model_id: entryId } },
   reasoning_effort: { enum: ["low", "medium", "high"] },
   text_materials: { type: "array", items: { anyOf: [

@@ -1038,7 +1038,7 @@ const waitView = async (runtime: Runtime, sessions: WaitSessions, together: Roun
  * that round by the SDK; otherwise the continuation stays eligible until the session's next round is started under its
  * request key.
  */
-export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions, starts: Pick<ContinuationStarts, "starting" | "refusal">, together: RoundsTogether) {
+export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions, starts: Pick<ContinuationStarts, "starting" | "refusal" | "oneAtATime" | "underWay">, together: RoundsTogether) {
   const now = async () => (await runtime.readClock()).wallTimeMs;
   const inProject = async (project: string, sessionId: string) => (await sessions.project(sessionId)) === project;
   const nodeOf = (board: string, node: string) => boardNode(runtime, board, node);
@@ -1107,12 +1107,27 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions, st
     if (!wait || !isStepWait(wait) || !(await inProject(project, wait.session.id))) throw agentErrors.collaboration_unknown("Wait belongs to another project", { key: "common.error.invalid" });
     return wait;
   };
+  /** By session, what ends the wait the person has it go on from while it is held for them, until the round they pressed for begins. */
+  const pressed = new Map<string, () => Promise<unknown>>();
   // A person's plan change (`revise`) is the step boards' own; the adapter adds it.
   const collaboration: Omit<AgentCollaborationPort, "revise" | "serveStarts" | "ownerRuns"> = {
     read,
     lastStarted: (sessionId, upTo) => sessions.lastStarted(sessionId, upTo),
-    async control(project, control: AgentCollaborationControl, actorId) {
+    async control(project, control: AgentCollaborationControl, actorId, start) {
       const wait = await owned(project, control.wait_id), at = await now();
+      if (start) {
+        const session = wait.session.id, next = continuationOf(wait), under = starts.underWay(session), end = () => collaboration.control(project, control, actorId);
+        // The press may hold the project's line: it does not wait for a start under way there. That one, or the one the runtime has claimed to follow it, is what they ask for; any other comes first.
+        if (under && (under === wait.ref.id || next?.state === "claimed")) return sessionView(session);
+        if (under) throw agentErrors.session_busy("Another round of the session is being started", { key: "workbench.prologue.error.session-busy" });
+        await starts.oneAtATime({ session_id: session, wait_id: wait.ref.id }, async () => {
+          // Held for them, its step is given back by the round itself (`giveBack`): one that cannot begin leaves it held, to be pressed again. Over, with nothing holding its step, it is taken up as it is.
+          if (next && stillHeld(wait, next)) pressed.set(session, end); else if (next?.state !== "eligible" && next?.state !== "claimed") await end();
+          // The runtime may claim it for the platform's start while theirs is on its way: that one waits its turn, so theirs begins under the claim.
+          await start().catch(error => { if (codeOf(error) !== "TASKBOARD_CONTINUATION_CONFLICT" || continuationOf(wait)?.state !== "claimed") throw error; return start(); }).finally(() => pressed.delete(session));
+        });
+        return sessionView(session);
+      }
       // Written first: whoever hears that the wait is gone finds why.
       if (control.kind === "cancel-wait") await sessions.givenUp(wait.session.id, iso(at));
       const continuation = continuationOf(wait);
@@ -1146,6 +1161,8 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions, st
   return {
     collaboration,
     due, kinds, waitedFor,
+    /** The round begins: nothing it was given keeps it from that, and the step that was held for the person is its own to take up. */
+    async giveBack(session: string): Promise<void> { await pressed.get(session)?.(); },
     background: {
       async read(project: string, sessionId?: string, allowSession?: (sessionId: string) => Promise<boolean> | boolean): Promise<AgentBackgroundTask[]> {
         if (sessionId && allowSession && !(await allowSession(sessionId))) return [];

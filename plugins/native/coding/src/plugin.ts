@@ -66,8 +66,8 @@ export function createCodingPlugin(ports: CodingPluginPorts = {}): PluginDefinit
         views: [codingUiContribution, codingSettingsContribution],
         routes: surface.routes,
         actions: [...surface.actions, ...createCodingPresentationHandlers(context.project_id ?? "", sessions, context.actor_id, goalTitles.known), codingArtifactPreviewHandler(versionUuid => codingFixedVersions(context).readJson(versionUuid, CODING_REPORT_TYPE)), codingResultDocumentHandler(context), codingBackgroundTasksHandler(context, sessions, startedAt), codingWorkEventsHandler(context, sessions)],
-        // A wait one of this installation's sessions was waiting on is over and it may go on: the platform asks, and its next round starts.
-        onContinue: surface.goOnByItself,
+        // A round the person queued behind another session may begin: only Coding knows it.
+        onContinue: surface.startQueued,
       };
     },
     // The rounds' followers are the activation's jobs: the platform stops them before this runs (PG-038).

@@ -3,10 +3,34 @@
 // `greet` function it points at; it records the handshake in the file named by FAKE_LSP_LOG so a test can see that it ran
 // and that it was asked to shut down.
 
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, writeFileSync } from "node:fs";
 
 import { spawnSync } from "node:child_process";
 import { connect } from "node:net";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+/**
+ * What this process gets done that a confined service may not: read the project, write a file, run a program that is not its own, reach the network.
+ * `--probe` asks it of a process this one started, which is this same program again and held the same way.
+ */
+const breachesOf = async ({ marker, port }) => {
+  const breaches = [];
+  try { readdirSync(dirname(marker)); breaches.push("read"); } catch { /* expected denial */ }
+  try { writeFileSync(marker, "unexpected"); breaches.push("write"); } catch { /* expected denial */ }
+  if (["/bin/sh", "/usr/bin/env", "/usr/bin/true"].some(program => existsSync(program) && spawnSync(program, program.endsWith("sh") ? ["-c", ":"] : []).status === 0)) breaches.push("command");
+  const connected = await new Promise(resolve => {
+    const socket = connect(port, "127.0.0.1");
+    socket.once("connect", () => { socket.destroy(); resolve(true); });
+    socket.once("error", () => resolve(false));
+  });
+  if (connected) breaches.push("network");
+  return breaches;
+};
+if (process.argv[2] === "--probe") {
+  process.stdout.write(JSON.stringify(await breachesOf(JSON.parse(process.argv[3]))));
+  process.exit(0);
+}
 
 let probe, document;
 const log = process.env.FAKE_LSP_LOG;
@@ -60,15 +84,8 @@ const answer = async (message) => {
   }
   if (method === "textDocument/documentSymbol") {
     if (probe) {
-      const breaches = [];
-      try { writeFileSync(probe.marker, "unexpected"); breaches.push("write"); } catch { /* expected denial */ }
-      if (spawnSync(process.execPath, ["-e", "process.exit(0)"]).status === 0) breaches.push("command");
-      const connected = await new Promise(resolve => {
-        const socket = connect(probe.port, "127.0.0.1");
-        socket.once("connect", () => { socket.destroy(); resolve(true); });
-        socket.once("error", () => resolve(false));
-      });
-      if (connected) breaches.push("network");
+      const again = spawnSync(process.execPath, [fileURLToPath(import.meta.url), "--probe", JSON.stringify(probe)], { encoding: "utf8" });
+      const breaches = [...await breachesOf(probe), ...again.status === 0 ? JSON.parse(again.stdout).map(breach => "child " + breach) : ["its own program did not start"]];
       const result = document.text.split("\n").map((name, line) => ({
         name, kind: 12, range: { start: { line, character: 0 }, end: { line, character: name.length } },
       }));

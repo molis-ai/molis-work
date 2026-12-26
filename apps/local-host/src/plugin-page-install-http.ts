@@ -19,7 +19,8 @@ import { perPartitionPlugins } from "./partition-plugin-host.js";
 import { pageOwnerClient, trustedPluginPage } from "./plugin-connection-slots-http.js";
 import { directoryForHome } from "./plugin-directory-service.js";
 import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions, pluginInstallActions } from "./plugin-install-actions.js";
-import type { PluginInstallConfirmResult } from "./plugin-install-service.js";
+import type { SkillInstallPreview } from "@molis-ai/molis-work-contracts/services/skills";
+import type { PluginInstallConfirmResult, PluginRequirementPreview } from "./plugin-install-service.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
 import { homePluginPermissionSettingsDoor, pluginConsentSettingsDoor, pluginPermissionSettingsDoor } from "./board-permission.js";
@@ -186,6 +187,12 @@ export interface PageInstallView extends PluginInstallDetails {
   predecessor?: { plugin_id: string; name: string | null; can_inherit_grants: boolean };
   /** What the person had turned off for this plugin: the sheet marks each, and agreeing turns it on again. */
   closed_permissions?: readonly ClosedPluginPermission[];
+  /** The Skills it brings, which AI may use by itself once installed; `runs_scripts` ones run code of the package. */
+  skills?: Pick<SkillInstallPreview, "skill_id" | "name" | "description" | "runs_scripts" | "change">[];
+  /** The capabilities it needs that this project does not offer now. */
+  requires?: Pick<PluginRequirementPreview, "capability_id" | "reason" | "provider">[];
+  /** The other plugins agreeing turns on in this project with it, by name. */
+  turns_on?: readonly string[];
   /** An integration package's services off the platform's request table, by name, with the exact addresses each reaches with the
    * person's connected account and in an upgrade the ones it adds (C7): the same the settings page's sheet lists. */
   origins?: Array<{ title: string; origins: string[]; added?: string[] }>;
@@ -235,6 +242,7 @@ export async function pagePackageInstall(
         row.plugin_id === shown.preview.plugin_id &&
         row.state !== "uninstalled",
     );
+    const missing = (shown.requires ?? []).filter(item => !item.satisfied);
     // The sheet that only adds what is installed elsewhere lists no permission, so it can turn none on again.
     const elsewhere = shown.already_installed && !installed, closed_permissions = elsewhere ? [] : shown.closed_permissions ?? [];
     const { sheets } = sheetsForContext(context, true);
@@ -274,6 +282,9 @@ export async function pagePackageInstall(
       ...(shown.origins?.length ? { origins: shown.origins.map(({ title, origins, added }) => ({ title, origins, ...(added ? { added } : {}) })) } : {}),
       artifact_reads: shown.preview.artifact_reads,
       jobs: shown.preview.jobs.map((job) => ({ reason: job.reason })),
+      ...(shown.skills?.length ? { skills: shown.skills.map(({ skill_id, name, description, runs_scripts, change }) => ({ skill_id, name, description, runs_scripts, ...(change ? { change } : {}) })) } : {}),
+      ...(missing.length ? { requires: missing.map(({ capability_id, reason, provider }) => ({ capability_id, reason, ...(provider ? { provider } : {}) })) } : {}),
+      ...(shown.turns_on?.length ? { turns_on: shown.turns_on } : {}),
       // What its Agent prompts tell the AI is on this sheet too, as on the settings page's (title and the opening of each body).
       ...(shown.agent_prompts?.length ? { agent_prompts: shown.agent_prompts.map(({ prompt_id, title, excerpt, body, change }) => ({ prompt_id, title, excerpt, body, ...(change ? { change } : {}) })) } : {}),
     };

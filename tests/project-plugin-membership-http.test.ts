@@ -279,3 +279,20 @@ test("SPC-C08 HTTP reports both failed runtime switches after commit and reopeni
   assert.deepEqual(await fromIndex(f, project.project_id), beforeRecovery);
   assert.deepEqual(membershipEvents(f.home, project.project_id), events);
 });
+
+test("adding a plugin that was switched off here switches it on; every answer says which members are still off", async t => {
+  const f = await serveHomeRuntime(t), project = await f.project("Switched off");
+  const id = builtinPluginUuid("schedule"), other = builtinPluginUuid("todo");
+  const catalog = f.host.ensureWebCatalog(f.home, openMolisWorkProjectCatalog);
+  const client = bindActionClient(f.host.actionClient(project.reference), () => person(["projects:settings"], project.project_id));
+  for (const plugin of [id, other]) await client.invoke(setMembership, { plugin_id: plugin, enabled: true });
+  await catalog.withCatalog({ homeDirectory: f.home }, opened => { for (const plugin of [id, other]) opened.setPartitionPluginDisabled(project.project_id, plugin, LOCAL_PERSON_ACTOR_ID, true); });
+  const { revision } = await client.invoke(getMembership, {});
+  const answered = await f.request(settingsPath(project.project_id), { method: "POST", body: { plugin_id: id, expected_revision: revision } });
+  assert.equal(answered.status, 200, await answered.clone().text());
+  const { plugins, switched_off } = await answered.json() as VersionedProjectPluginMembership;
+  assert.deepEqual([plugins.includes(id), plugins.includes(other), switched_off], [true, true, [other]]);
+  const { projects } = await (await f.request("/api/settings/project-plugins")).json() as { projects: Array<VersionedProjectPluginMembership & { project_id: string }> };
+  for (const row of [await client.invoke(getMembership, {}), projects.find(row => row.project_id === project.project_id)!]) assert.deepEqual([row.plugins, row.switched_off], [plugins, [other]]);
+  assert.deepEqual(await catalog.withCatalog({ homeDirectory: f.home }, opened => opened.disabledPartitionPlugins(project.project_id)), [other]);
+});

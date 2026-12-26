@@ -228,7 +228,7 @@ export async function runTeamAi(input: Record<string, unknown>, authority: TeamA
       signal,
       beforeDispatch: async () => { await check(); },
       timeoutMs: "until-cancelled",
-      onReceipt: receipt => { if (!settled) receipts.push(receipt); },
+      onReceipt: receipt => { if (!settled) receipts.push(receipt); }, origin: "caller",
     }));
   } catch (error) {
     settled = true;

@@ -404,7 +404,7 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
         return checkInputAuthority?.deliver ? requireSynchronous(checkInputAuthority.deliver(answer), "Input authority delivery must be synchronous") : answer;
       };
       // The call is settled by whoever dispatched it (ActionService.invoke / invokeSync), where refusals before this point are seen too.
-      const result = runActionHandler(context, execution, () => executing, () => handler.handle(execution, checkDecision ? checkDecision.input : input));
+      const result = runActionHandler(context, execution, provider.plugin_install_id, () => executing, () => handler.handle(execution, checkDecision ? checkDecision.input : input));
       if (handler.execution === "sync") {
         try { return checked(requireSynchronous(result, "Synchronous action returned a promise")); }
         finally { executing = false; checkInputAuthority?.dispose?.(); run?.dispose(); clock?.dispose(); }

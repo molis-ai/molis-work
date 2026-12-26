@@ -1,6 +1,6 @@
 {
-  "revision": "0051f527992ca3030008ec6a7897030325b4b3a6",
-  "generatedAt": "2026-12-26T19:39:11Z",
+  "revision": "8674d9705e48fcce56e09e3038f34dd933db9e4a",
+  "generatedAt": "2026-12-26T19:53:41Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8956,7 +8956,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/0051f527992ca3030008ec6a7897030325b4b3a6/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/8674d9705e48fcce56e09e3038f34dd933db9e4a/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10136,18 +10136,6 @@
     {
       "number": 4139,
       "title": "refactor: split 9 P1 giant units into cohesive 200-600L modules"
-    },
-    {
-      "number": 4140,
-      "title": "修复主链轮询与静态缓存缺陷，清理零调用死代码并统一 JSON 辅助"
-    },
-    {
-      "number": 4144,
-      "title": "124-7 · Gmail 读取完整的等价正文，补齐后停止下载"
-    },
-    {
-      "number": 4145,
-      "title": "124-7 · 三家搜索拒绝整批不可用的非空结果"
     },
     {
       "number": 4146,

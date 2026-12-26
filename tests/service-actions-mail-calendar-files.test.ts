@@ -7,6 +7,9 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import { actionToolReview } from "../horizontal/agent-host/dist/adapters/prologue-gateway-review.js";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { readConversationAttachment } from "@molis-ai/molis-work-service-materials";
+import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { readOnboardingMail } from "../apps/local-host/dist/context-onboarding-sources.js";
+import { connectorDefinition, connectorText } from "./fixtures/connector-text.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -36,11 +39,13 @@ async function worker(t: TestContext, serviceId: string, initialScopes?: string)
   }
   const account = await authorize();
   const sent: { url: URL; method: string; body: string; type: string; argument?: string }[] = [];
+  const routes = new Map<string, () => Response>();
   let reply: Response;
   oauthNetwork(t, (url, init) => {
-    sent.push({ url: new URL(url), method: init.method, body: init.body, type: init.headers["content-type"]!, argument: init.headers["dropbox-api-arg"] });
+    const target = new URL(url);
+    sent.push({ url: target, method: init.method, body: init.body, type: init.headers["content-type"]!, argument: init.headers["dropbox-api-arg"] });
     assert.equal(init.headers.authorization, "Bearer test-access-" + serviceId);
-    return reply;
+    return routes.get(target.pathname)?.() ?? reply;
   });
   function answer(data: unknown, status = 200) { reply = data instanceof Response ? data : Response.json(data, { status }); }
   async function grant(...scopes: string[]) {
@@ -64,7 +69,7 @@ async function worker(t: TestContext, serviceId: string, initialScopes?: string)
       original_file: { filename, mime: "application/octet-stream", data_base64: Buffer.from(original).toString("base64") } }) as { version_uuid: string };
     return { version_uuid };
   }
-  return { home, host, project, person, catalog, owner: materialOwner(person), call, sent, answer, grant, write, importFile };
+  return { home, host, project, person, catalog, owner: materialOwner(person), call, sent, routes, answer, grant, write, importFile };
 }
 
 test("Gmail searches by the original query and reads a multipart thread without attachments", async t => {
@@ -97,6 +102,79 @@ test("Gmail searches by the original query and reads a multipart thread without 
   assert.equal(sent[3]!.url.href, "https://gmail.googleapis.com/upload/gmail/v1/users/me/drafts?uploadType=media");
   assert.equal(sent[3]!.type, "message/rfc822");
   assert.equal(sent[3]!.body, original);
+});
+
+test("Gmail thread and onboarding read separate body parts through the chosen account", async t => {
+  const { home, call, sent, routes } = await worker(t, "gmail");
+  const root = "/gmail/v1/users/me", part = root + "/messages/m1/attachments/BODY";
+  const old = "Use the west gate at 09:00.", correction = "Correction: use the north gate at 08:30.";
+  const inline = (value: string) => ({ size: Buffer.byteLength(value), data: Buffer.from(value).toString("base64url") });
+  const separate = (attachmentId: string) => ({ mimeType: "text/plain", filename: "", body: { size: correction.length, attachmentId } });
+  const first = { mimeType: "text/plain", body: inline(old) };
+  const mail = { id: "m1", payload: { mimeType: "multipart/mixed", headers: [], parts: [
+    first, separate("BODY"), { ...separate("FILE"), filename: "roster.txt" },
+    { ...separate("UNNAMED"), headers: [{ name: "Content-Disposition", value: "attachment" }] },
+  ] } };
+  const other = { id: "m2", payload: { mimeType: "multipart/alternative", headers: [], parts: [
+    separate("ALTERNATIVE"), { mimeType: "text/html", body: inline("<p>See you there.</p>") },
+  ] } };
+  routes.set(root + "/threads/t1", () => Response.json({ messages: [mail, other] }));
+  routes.set(root + "/messages", () => Response.json({ messages: [{ id: "m1" }, { id: "m2" }] }));
+  routes.set(root + "/messages/m1", () => Response.json(mail));
+  routes.set(root + "/messages/m2", () => Response.json(other));
+  const thread = async () => (await call("gmail.thread.read", { threadId: "t1" }) as { messages: { body: string }[] }).messages;
+  const recent = () => runWithMolisWorkHome(home, () => readOnboardingMail(home, { kind: "mail", service_id: "gmail", selected: true, days: 7 }));
+
+  await t.test("fetch the correction once per read, without fetching files or another format already present", async () => {
+    routes.set(part, () => Response.json(inline(correction)));
+    const messages = await thread(), { files } = await recent();
+    const full = old + "\n\n" + correction;
+    assert.deepEqual(messages.map(message => message.body), [full, "See you there."]);
+    assert.ok(files[0]!.bytes!.toString().endsWith(full));
+    assert.ok(files[1]!.bytes!.toString().endsWith("See you there."));
+    assert.deepEqual(sent.map(({ url, method }) => [url.origin, url.pathname, method]),
+      [root + "/threads/t1", part, root + "/messages", root + "/messages/m1", part, root + "/messages/m2"]
+        .map(path => ["https://gmail.googleapis.com", path, "GET"]));
+  });
+
+  await t.test("identify a partial body even when the service returns no text for the requested part", async () => {
+    routes.set(part, () => Response.json({ data: "" }));
+    const messages = await thread(), { files } = await recent();
+    const notice = connectorText(connectorDefinition("gmail"))({ key: "gmail.mail.incomplete" });
+    for (const body of [messages[0]!.body, files[0]!.bytes!.toString()]) {
+      assert.ok(body.includes(notice));
+      assert.ok(body.includes(old));
+    }
+    assert.equal(messages[1]!.body, "See you there.");
+    assert.ok(!files[1]!.bytes!.toString().includes(notice));
+  });
+
+  await t.test("part request failures retain the service and onboarding errors", async () => {
+    routes.set(part, () => Response.json({}, { status: 404 }));
+    await assert.rejects(thread(), { code: "service.not_found" });
+    await assert.rejects(recent(), { code: "actions.unavailable", text_key: "workbench.context-onboarding.error.mail-read" });
+    routes.set(part, () => Response.json({}, { status: 403 }));
+    await assert.rejects(thread(), { code: "service.forbidden" });
+    await assert.rejects(recent(), { code: "actions.forbidden", recovery: "reconnect" });
+  });
+
+  await t.test("each reader still enforces its response size limit on separate parts", async () => {
+    routes.set(part, () => Response.json({ data: "A".repeat(4_000_001) }));
+    await assert.rejects(thread(), { code: "service.upstream" });
+    await assert.rejects(recent(), { code: "actions.input_invalid", text_key: "workbench.context-onboarding.error.mail-large" });
+  });
+
+  await t.test("a missing body with no download ID is reported without importing the warning as an email", async () => {
+    const missing = { id: "m1", payload: { mimeType: "text/plain", headers: [], body: { size: correction.length } } };
+    routes.set(root + "/threads/t1", () => Response.json({ messages: [missing, other] }));
+    routes.set(root + "/messages/m1", () => Response.json(missing));
+    const messages = await thread(), { files } = await recent();
+    const notice = connectorText(connectorDefinition("gmail"))({ key: "gmail.mail.incomplete" });
+    assert.equal(messages[0]!.body, notice);
+    assert.equal(files[0]!.reason, notice);
+    assert.equal(files[0]!.bytes, undefined);
+    assert.ok(files[1]!.bytes!.toString().endsWith("See you there."));
+  });
 });
 
 const start = "2027-01-05T10:00:00Z", end = "2027-01-05T11:00:00Z";

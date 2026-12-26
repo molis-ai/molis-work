@@ -1,4 +1,4 @@
-import { escapeHtml, renderButton, renderMadeList, renderMaterialList, renderProcessLine, renderProcessTail, renderUnsettled } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, renderButton, renderMadeList, renderMaterialList, renderProcessLine, renderProcessTail, renderOutcomes, renderUnsettled } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readTurn, renderTurn, type ReadingTurn } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { CONVERSATION_READING_STYLES } from "@molis-ai/molis-work-design-system";
 import { sampleDiff } from "./catalog-display.js";
@@ -54,6 +54,10 @@ export function conversationReadingSection(say: CatalogSay): string {
     renderUnsettled({ state: "settled", happened: true, text: say("workbench.catalog-reading.mail-sent") }),
     renderUnsettled({ state: "settled", happened: false, text: say("workbench.catalog-reading.push-missed"), action: { label: say("workbench.catalog-reading.push-again") } }),
   ].join("");
+  const outcomes = renderOutcomes({ title: say("workbench.catalog-reading.cut-off"), items: [
+    { outcome: "unknown", text: say("workbench.catalog-reading.mail") }, { outcome: "completed", text: say("workbench.catalog-reading.doc") },
+    { outcome: "failed", text: say("workbench.catalog-reading.list") }, { outcome: "not-dispatched", text: say("workbench.catalog-reading.guide") }],
+    actions: renderButton({ variant: "secondary", size: "sm", label: say("workbench.catalog-reading.check") }) });
   const turn = (n: number) => ({ label: say("workbench.catalog-reading.turn", { n }), title: say("workbench.catalog-reading.turn-title") });
   const materials = renderMaterialList({ label: say("workbench.catalog-reading.materials"), groups: [
     { title: say("workbench.catalog-reading.group-made"), rows: [{ icon: "note", name: say("workbench.catalog-reading.doc"), meta: say("workbench.catalog-reading.updated-at"), open, turn: turn(2) }] },
@@ -71,6 +75,7 @@ export function conversationReadingSection(say: CatalogSay): string {
     ${mark("process-line", specimen(escapeHtml(say("workbench.catalog-reading.specimen-process")), process))}
     ${mark("made-list", specimen(escapeHtml(say("workbench.catalog-reading.specimen-made")), made))}
     ${mark("unsettled", specimen(escapeHtml(say("workbench.catalog-reading.specimen-unsettled")), unsettled))}
+    ${mark("outcomes", specimen(escapeHtml(say("workbench.catalog-reading.specimen-outcomes")), outcomes))}
     ${mark("material-list", specimen(escapeHtml(say("workbench.catalog-reading.specimen-materials")), materials))}
   </div>`);
 }

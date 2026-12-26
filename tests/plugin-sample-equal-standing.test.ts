@@ -693,9 +693,8 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
     await page.wait("Number(document.querySelector('[data-info-tab=done] [data-n]')?.textContent) > 0");
     await page.wait("document.querySelector(" + JSON.stringify("[data-work-list-rows=done] " + event) + ")");
     await page.click("[data-work-state]");
-    if (await page.evaluate("document.querySelector('[data-work-overview-open]')?.checkVisibility()")) {
-      await page.click("[data-work-overview-open]");
-    }
+    // What is done is folded behind its count.
+    await page.click("[data-work-overview-open]");
     await page.click("[data-work-overview] " + event);
     await page.wait("document.querySelector('[data-assistant-panel]')?.checkVisibility()");
     await page.wait("document.querySelector('[data-info-tab=info]')?.getAttribute('aria-selected') === 'true'");

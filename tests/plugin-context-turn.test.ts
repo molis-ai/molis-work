@@ -15,7 +15,7 @@ import type { StoredWork } from "../apps/local-host/dist/assistant/assistant-sto
 const ref = (run_id: string) => ({ session_id: "s", run_id });
 /** A session with `said` rounds before the one being started; the runtime would already list the running one when a plugin asks. */
 function started(said: readonly (readonly [string, string])[], request: Partial<AgentStartRequest> = {}, picks: readonly AgentPickText[] = [], rest: Partial<Parameters<typeof turnContext>[0]> = {}, added: readonly object[] = []) {
-  const runs = new Map(said.map(([person, agent], at) => [`r${at}`, { original_input: { text: person, written_by: person.startsWith("宿主") ? "host" : "person" }, ...(person.startsWith("没记") ? { original_input: undefined } : {}), turns: [{ turn_id: "a", kind: "user", text: person, at: null, sequence: 1 }, { turn_id: "b", kind: "assistant", text: agent, at: null, sequence: 3 }, ...added],
+  const runs = new Map(said.map(([person, agent], at) => [`r${at}`, { frozen: {}, original_input: { text: person, written_by: person.startsWith("宿主") ? "host" : "person" }, ...(person.startsWith("没记") ? { original_input: undefined } : {}), turns: [{ turn_id: "a", kind: "user", text: person, at: null, sequence: 1 }, { turn_id: "b", kind: "assistant", text: agent, at: null, sequence: 3 }, ...added],
     activity: [{ call_id: "c", name: "read-file", target: "a.md", state: "completed", summary: "", at: null, sequence: 2 }] }]));
   const session = { session: { session_id: "s", runtime_id: "probe" }, title: "整理周报", runs: [...runs.keys()].map(ref) } as unknown as AgentSessionView;
   const running = { ref: ref("now"), frozen: { model_id: "minimax-m4" } } as AgentRunView;

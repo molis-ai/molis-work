@@ -1,6 +1,6 @@
 {
-  "revision": "101c6ab246f609880627a0fc83ef2e7b06a3873d",
-  "generatedAt": "2026-12-26T18:30:42Z",
+  "revision": "02eaaf72307d107935c9948d18090aa4016bd871",
+  "generatedAt": "2026-12-26T18:43:35Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -6634,18 +6634,17 @@
         "4158",
         "4142",
         "4156",
-        "4162",
         "4167",
+        "4162",
         "4170"
       ],
       "openPrs": [
         "4162",
-        "4167",
         "4170"
       ],
       "parts": [],
       "who": "",
-      "note": "四步都已合入，整批审查查出的缺陷也已改；这是最后一块：Coding 改用平台那一条「接着做」，等的时候换的角色每个插件都算数。要本人定的、要 Prologue 改的和已知的小缺口在三条待办里（BL-long-work-decisions、BL-long-work-prologue、BL-long-work-small-gaps）。；#4158 平台自己接着开的那几轮也列着抹掉记忆的工具，一用就拒绝，平台自己开的轮次不再因为少一个工具而重新付费。；#4142 换 Prologue 包以后，两个助手只等其中一个时又变成要等齐，改回先回来就先接；提前接着做的那一轮没做成或被停，剩下的做完也会接上；平台自己接着做时不再说成「本人按了继续」。；#4156 「评审者」能跑检查命令，每条照本人设的权限走，手上没有改文件的工具；Coding 写死的「独立评审」删掉。审查后本人定的八件写进方案，待决定那条待办删掉。 另有对应的开放 PR。",
+      "note": "四步都已合入，整批审查查出的缺陷也已改；这是最后一块：Coding 改用平台那一条「接着做」，等的时候换的角色每个插件都算数。要本人定的、要 Prologue 改的和已知的小缺口在三条待办里（BL-long-work-decisions、BL-long-work-prologue、BL-long-work-small-gaps）。；#4158 平台自己接着开的那几轮也列着抹掉记忆的工具，一用就拒绝，平台自己开的轮次不再因为少一个工具而重新付费。；#4142 换 Prologue 包以后，两个助手只等其中一个时又变成要等齐，改回先回来就先接；提前接着做的那一轮没做成或被停，剩下的做完也会接上；平台自己接着做时不再说成「本人按了继续」。；#4156 「评审者」能跑检查命令，每条照本人设的权限走，手上没有改文件的工具；Coding 写死的「独立评审」删掉。审查后本人定的八件写进方案，待决定那条待办删掉。；#4167 助理里提前接着做的那一轮没做成时，来问的帮手也接得上；Coding 不把还在等的那一轮说成做完了；待办和更新记录改成现在的事实。 另有对应的开放 PR。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8960,7 +8959,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/101c6ab246f609880627a0fc83ef2e7b06a3873d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/02eaaf72307d107935c9948d18090aa4016bd871/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },

@@ -1,6 +1,6 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PagesFixedVersion, PagesVersionChoice, PagesVersionDiffResult } from "../operations.js";
-import { PRESS_HOLDS_MS, required, statusOf, withCursor } from "./dom.js";
+import { required, statusOf, withCursor } from "./dom.js";
 import type { PagesRecord } from "./dom.js";
 import { placed, publishPage } from "./document.js";
 import { pageTail } from "./page.js";
@@ -214,13 +214,13 @@ export function openWordExport(page: PagesPage, versionUuid?: string) {
   const part = <T extends HTMLElement>(selector: string) => required<T>(dialog, selector);
   const select = part<HTMLSelectElement>("[data-pages-word-version]"), picker = part("[data-pages-word-picker]"), status = part("[data-pages-word-status]");
   const preview = part("[data-pages-word-preview]"), send = part<HTMLButtonElement>("[data-pages-word-export]"), pin = part<HTMLButtonElement>("[data-pages-word-pin]");
-  let sequence = 0, shown: PagesFixedVersion | null = null, ready: WordFile | null = null;
+  let sequence = 0, shown: PagesFixedVersion | null = null;
   const say = (key: Parameters<typeof uiText.text>[0] | null) => { status.textContent = key ? uiText.text(key) : ""; status.hidden = !key; };
   const update = async (signal?: AbortSignal) => {
     const requested = ++sequence, version = select.value;
     const current = () => dialog.open && requested === sequence && !signal?.aborted;
     const none = !select.options.length;
-    shown = ready = null; send.textContent = uiText.text("pages.word.export"); send.disabled = true; preview.hidden = true; preview.replaceChildren();
+    shown = null; send.disabled = true; preview.hidden = true; preview.replaceChildren();
     picker.hidden = send.hidden = none; pin.hidden = !none;
     if (none || !version) { say(none ? "pages.word.no-version" : "pages.version.missing"); return; }
     say("pages.word.loading");
@@ -242,21 +242,18 @@ export function openWordExport(page: PagesPage, versionUuid?: string) {
     }
   };
   send.onclick = async () => {
-    const version = select.value, requested = sequence, title = shown?.title || uiText.text("pages.doc.untitled"), pressed = performance.now();
+    const version = select.value, requested = sequence, title = shown?.title || uiText.text("pages.doc.untitled");
     if (!shown || send.disabled) return;
     send.disabled = true;
     say("pages.word.writing");
     try {
-      const file = ready ?? await page.api<WordFile>("GET", pageTail(sel.id, "/versions/docx?" + new URLSearchParams({ version })));
+      const file = await page.api<WordFile>("GET", pageTail(sel.id, "/versions/docx?" + new URLSearchParams({ version })));
       if (!dialog.open || requested !== sequence) return;
-      if (performance.now() - pressed >= PRESS_HOLDS_MS) {
-        ready = file;
-        send.textContent = uiText.text("pages.word.save"); send.disabled = false;
-        say("pages.word.ready");
+      const bytes = Uint8Array.from(atob(file.content_base64), char => char.charCodeAt(0));
+      if (!await page.host.download(new Blob([bytes], { type: file.mime_type }), file.filename)) {
+        if (dialog.open && requested === sequence) { send.disabled = false; say(null); }
         return;
       }
-      const bytes = Uint8Array.from(atob(file.content_base64), char => char.charCodeAt(0));
-      await page.host.download(new Blob([bytes], { type: file.mime_type }), file.filename);
       dialog.close();
       placed({ verb: "exported", title, file: { name: file.filename, format: "Word" },
         ...(file.pictures_left_out ? { note: uiText.text("pages.word.pictures-left-out", { count: file.pictures_left_out }) } : {}) });

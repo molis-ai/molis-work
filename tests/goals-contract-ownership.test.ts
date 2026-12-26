@@ -150,19 +150,13 @@ test("RAC-1773 PEQ-15: the MCP, Feed and Coding tables hold the ids, versions an
     assert.deepEqual([id, shape], [real.capability_id, real.operation === "query" ? "query" : real.action.effect], `Coding ${name}`);
     assert.deepEqual([real.action.kind, real.action.scope, [...real.action.permissions]], [shape === "query" ? "query" : "operation", "project", [shape === "query" ? "goals:read" : "goals:write"]], `Coding ${name}: the handle's kind and permission`);
   }
-  // The management tools: the names and order of the platform tools and the business fields of the review operations.
-  assert.deepEqual(MCP_TOOLS.map(tool => tool.name), ["molis_work_v1_review_request", "molis_work_v1_review_decide", "molis_work_v1_context_resolve",
+  // The management tools: the names and order of the platform tools and the business fields of the review read.
+  assert.deepEqual(MCP_TOOLS.map(tool => tool.name), ["molis_work_v1_review_request", "molis_work_v1_context_resolve",
     "molis_work_v1_context_list_projects", "molis_work_v1_context_reject_suggestion", "molis_work_v1_context_bind", "molis_work_v1_context_unbind",
     "molis_work_v1_context_create_and_bind", "molis_work_v1_project_delete"]);
-  const tool = (name: string) => MCP_TOOLS.find(item => item.name === name)!;
-  for (const [name, keys, required] of [
-    ["molis_work_v1_review_request", ["database_path", "project_id", "action", "request_id", "draft", "reference"], ["project_id"]],
-    ["molis_work_v1_review_decide", ["database_path", "project_id", "reference", "choice_id", "request_key", "note"], ["project_id", "reference", "choice_id", "request_key"]],
-  ] as const) {
-    const wire = tool(name);
-    assert.deepEqual(Object.keys(wire.inputSchema.properties as object).sort(), [...keys].sort(), name);
-    assert.deepEqual(wire.inputSchema.required, [...required], name);
-  }
+  const wire = MCP_TOOLS.find(item => item.name === "molis_work_v1_review_request")!;
+  assert.deepEqual(Object.keys(wire.inputSchema.properties as object).sort(), ["action", "database_path", "draft", "project_id", "reference", "request_id"]);
+  assert.deepEqual(wire.inputSchema.required, ["project_id"]);
 });
 
 test("CD-03 PEQ-04: Goals opens to other plugins only the actions another plugin or the platform calls (contract-design §4)", () => {

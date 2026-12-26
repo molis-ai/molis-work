@@ -74,7 +74,7 @@ test("BRC-03 · navigation keeps shell owners, titles and enabled views", () => 
   assert.equal(rail.at(-1)!.glyph, "file");
   assert.deepEqual(islandEntries(enabled, directory).map(({ surface, label, group }) => [surface, label, group]), [[islandId, "岛屿入口", "personal"]]);
   // Shelf's settings come last: it is a platform part framed in every project (44B PR2b), not a plugin a project enables.
-  assert.deepEqual(settingsEntries(enabled, directory).map(view => view.title), ["项目设置", "旧安装设置", "Shelf"]);
+  assert.deepEqual(settingsEntries(enabled, directory).map(view => view.title), ["项目设置", "旧安装设置", "置物架"]);
   assert.deepEqual(creatableKinds(enabled, directory).map(({ plugin_id, title }) => [plugin_id, title]), [[sharedId, "新文稿"], [islandId, "新笔记"]]);
   const titles = pluginTabTitles(directory);
   assert.equal(titles[sharedId], "项目入口");

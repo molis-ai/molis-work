@@ -44,10 +44,8 @@ const AT = "2026-12-19T12:00:00.000Z";
 const PAGES = builtinPluginUuid("pages");
 const GOALS = builtinPluginUuid("goals");
 
-test("PR-36 M-P1-02: ARTIFACT_PRODUCER uses ARTIFACTS_PLUGIN_ID instead of retired official-artifacts-binding", () => {
-  assert.equal(ARTIFACT_PRODUCER.plugin_id, ARTIFACTS_PLUGIN_ID);
-  assert.equal(ARTIFACT_PRODUCER.binding_signature, ARTIFACTS_PLUGIN_ID);
-  assert.notEqual(ARTIFACT_PRODUCER.binding_signature, "official-artifacts-binding");
+test("PR-36 M-P1-02: the library's own producer is named by ARTIFACTS_PLUGIN_ID alone", () => {
+  assert.deepEqual({ ...ARTIFACT_PRODUCER }, { plugin_id: ARTIFACTS_PLUGIN_ID });
 });
 
 test("PR-36 M-P1-03: projectGuidance, portableProject, partitionEnablement and contextHistory tolerate and preserve extra fields", t => {
@@ -94,7 +92,7 @@ test("PR-36 M-P1-03: projectGuidance, portableProject, partitionEnablement and c
     db: catDb, spaceId: "space-1", projects_directory: "/tmp/p", outputs_directory: "/tmp/o", now: () => AT,
     plugins: { has: id => [GOALS, PAGES].includes(id), initial: () => [GOALS], companions: () => [] },
   });
-  const created = catProjects.lifecycle.prepareRecord({ project_id: "proj-x", display_name: "Init", data_class: "user" });
+  const created = catProjects.lifecycle.prepareRecord({ project_id: "proj-x", display_name: "Init" });
   catProjects.lifecycle.register(created, "project.sync_prepared", "alice");
   const catOwner = projectReplicationOwner(catDb, { spaceId: "space-1", authorize: () => {}, excludedProjectIds: [], extrasDb: catLedger });
   catOwner.apply("proj-x", {
@@ -257,7 +255,7 @@ test("PR-36 M-P1-07/08/10: Shelf snapshot & clipboard search enforce C-03, runti
       artifacts: {
         read: async () => ({
           version_uuid, artifact_id: "a1", version: 1, project_id: "p1", artifact_type_id: "doc", schema_version: 1,
-          producer_plugin_id: PAGES, producer_binding_signature: PAGES, owner_actor_id: "person",
+          producer_plugin_id: PAGES, owner_actor_id: "person",
           content_kind: "reference", content_ref: "r", payload: null, content_digest: `sha256:${"a".repeat(64)}`,
           size_bytes: 1, metadata: {}, scope: "personal", availability: "available", unavailable_reason: null,
           lifecycle_state: "active", supersedes_version: null, created_by: "person", created_at: AT,

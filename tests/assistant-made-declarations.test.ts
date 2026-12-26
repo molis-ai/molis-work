@@ -192,9 +192,6 @@ test("134-3 a scheduled task is updated by an edit, and only run by a run", asyn
   assert.deepEqual((await round("schedule.tasks.enabled", { id, enabled: false })).made, ["updated", id]);
   assert.deepEqual((await round("schedule.tasks.run", { id })).made, [null, id]);
   assert.deepEqual((await round("schedule.tasks.delete", { id })).made, [null, id]);
-  // Another plugin's timed operation is a row of the same list: turned off here, it is read back by its own number, at the version that answered.
-  const { scheduleId } = await bench.schedule({ repeat: weekly([2]) });
-  assert.deepEqual((await round("schedule.tasks.enabled", { id: scheduleId, enabled: false })).made, ["updated", scheduleId]);
 });
 
 test("134-4 a goal is said to be created, with its name", () => {

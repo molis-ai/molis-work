@@ -1,10 +1,11 @@
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { showFailure, el, sessionTitle } from "../dom.js";
-import { t as uiText, citedLineRange, listArg, sourceList, sourcePreviews } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, citedLineRange, listArg, sourceList, sourcePreviews, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { reportHtml } from "../rich-text.js";
 import { enrichCode } from "./results-index.js";
-import { renderGoalFace, returnFromChange } from "./goals.js";
+import { returnFromChange } from "./goals.js";
+import { showTalk } from "./home.js";
 import type { Page } from "./page.js";
 import { api, drawComposer, following, onShow, sessionPath, phaseRing, toInput } from "./helpers.js";
 import type { ReportOutput, ReportRead, RunView, CommandReceipt, CommandRef } from "./shapes.js";
@@ -39,17 +40,17 @@ function makeRoom(page: Page) {
 }
 
 /**
- * Puts away what hides the conversation a press leads into: the session directory where only one of the two fits, the panels, then a
+ * Puts away what hides the conversation a press leads into: the front page, the panels, then a
  * report, which always stands over it. In this order: the conversation's place can only be put back once it is laid out. Where its own tab
  * is not the one in front (closed, or a saved report's), that tab is brought back too.
  */
 export function uncoverConversation(page: Page) {
-  const { host, root, s } = page, closed = !onShow(page), fromArtifact = s.reportItem;
-  root.dataset.codingDetail = "true";
+  const { host, s } = page, closed = !onShow(page), fromArtifact = s.reportItem;
+  showTalk(page, true);
   makeRoom(page);
   if (s.reportRun) closeReport(page);
   s.reportItem = "";
-  if (closed) { s.sessionOnShow = true; drawComposer(page); renderGoalFace(page); }
+  if (closed) drawComposer(page);
   if (closed || fromArtifact) host.openItem(CODING_PLUGIN_ID, s.current, sessionTitle(s.state.sessions.find(item => item.session_id === s.current)));
 }
 
@@ -275,7 +276,7 @@ function commandRows(runs: readonly RunView[]): Row[] {
 /** How the command ended, in words; empty when it simply exited. */
 function endedWith(_page: Page, receipt: CommandReceipt): string {
   if (receipt.stop_reason === "timed-out" || receipt.timed_out) return uiText.text("coding.commands.timed-out");
-  if (receipt.stop_reason === "cancelled" || receipt.cancelled) return uiText.text("coding.state.cancelled");
+  if (receipt.stop_reason === "cancelled" || receipt.cancelled) return runStateText("cancelled");
   return receipt.exit_code === null ? uiText.text("coding.commands.exit-unknown") : "";
 }
 
@@ -392,7 +393,7 @@ function outcomeGiven(row: HTMLElement, run: RunView) {
 
 /** One row per finished round, newest first. */
 export function renderOutcomes(page: Page, all: readonly RunView[]) {
-  const { q, s } = page, list = q("[data-coding-outcome-list]");
+  const { q } = page, list = q("[data-coding-outcome-list]");
   const ended = all.filter(run => isTerminalAgentPhase(run.phase));
   q("[data-coding-outcomes]").hidden = !ended.length;
   const rows = new Map(([...list.children] as HTMLElement[]).map(node => [node.dataset.codingOutcome, node]));
@@ -408,23 +409,9 @@ export function renderOutcomes(page: Page, all: readonly RunView[]) {
     name.textContent = uiText.text("coding.turn.number", { number: all.indexOf(run) + 1 });
     name.title = uiText.text("coding.outcome.back");
     outcomeGiven(row, run);
-    phase.textContent = s.phases[run.phase] || run.phase;
+    phase.textContent = runStateText(run.phase);
     phase.dataset.mwState = phaseRing(run.phase);
     phase.dataset.tone = run.phase === "completed" ? "done" : run.phase === "failed" ? "failed" : "idle";
   }
 }
 
-/** The round stopped for the person: it waits for an answer or an approval, or they paused it. */
-const STOPPED_FOR_PERSON = new Set(["awaiting-input", "awaiting-review", "pausing", "paused"]);
-
-/** The header's pill is for a round that has stopped for the person, wherever they are reading; one that works says so on its own line. */
-export function renderPill(page: Page) {
-  const { q, s } = page, pill = q("[data-coding-phase]"), run = s.lastRun, shown = Boolean(run && STOPPED_FOR_PERSON.has(run.phase));
-  pill.hidden = !shown;
-  if (!shown || !run) return;
-  pill.dataset.phase = run.phase;
-  pill.dataset.mwState = phaseRing(run.phase);
-  const words = s.phases[run.phase] || run.phase;
-  // Written again, it would lose its ring until that is drawn anew, and a full head its second line with it.
-  if (pill.textContent !== words) pill.textContent = words;
-}

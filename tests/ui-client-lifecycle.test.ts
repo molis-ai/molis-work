@@ -566,8 +566,8 @@ test("Images uses Host lifetime: hidden views stop polling, reopening refreshes,
   let resolveBlocked: ((res: Response) => void) | undefined;
   const fakeFetch = async (input: string | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input);
-    if (url.endsWith("/connections")) {
-      return new Response(JSON.stringify({ connections: [], next_cursor: null }), { status: 200, headers: { "content-type": "application/json" } });
+    if (url.endsWith("/models")) {
+      return new Response(JSON.stringify({ models: [] }), { status: 200, headers: { "content-type": "application/json" } });
     }
     if (url.includes("/jobs")) {
       reads++;

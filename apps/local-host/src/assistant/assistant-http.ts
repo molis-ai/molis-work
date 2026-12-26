@@ -10,6 +10,8 @@ import type { AgentStartAuthority, AgentHost } from "@molis-ai/molis-work-servic
 import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ASSISTANT_DUE_OWNER } from "./assistant-followups.js";
 import { attachPlatformDue, platformDueEntries } from "../partition-platform-services.js";
+import { assistantRunningRegistration } from "./assistant-running.js";
+import { assistantSearchRegistration } from "./assistant-search.js";
 import { ExecutorHandedWorks, executorHandedRegistration, handedWorksOf } from "./executor-handed.js";
 import { handedConversation } from "./handed-conversation.js";
 import { asHanded, hostedPlace, hostedPlaceOf, type HoldFolder } from "./assistant-hosted.js";
@@ -346,10 +348,11 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     () => undefined, assistantLineAcceptance(ports), async projectId => { await ports.agentReady(); return await ports.agentHost.adapter(RUNTIME).projectBoard?.inHand(projectId) ?? []; }));
   const workLineActions = assistantWorkLineRegistration(() => ({ store, actorId: WEB_ACTOR, now: () => new Date(), person: async (work, signal) => personClient(work.project_ref, undefined, work.work_id, signal), putOffs,
     putOff: (projectId, { also, asks, ...one }) => putOffWaiting(ports.homeDirectory, projectId, one, [...also, ...asks.flatMap(id => { const asked = ports.agentHost.reviews.get(id); return asked ? [waitingPlace(asked)] : []; })]) }));
-  const threadActions = assistantThreadRegistration(threads), relatedActions = assistantRelatedRegistration(() => relatedSource(service));
+  const threadActions = assistantThreadRegistration(threads), relatedActions = assistantRelatedRegistration(() => relatedSource(service)), searchedActions = assistantSearchRegistration(projectId => store.searched.entries(WEB_ACTOR, projectId)),
+    runningActions = assistantRunningRegistration(() => service.followUps);
   try { registerAssistantRuleActions(ports.localHost.actionRegistry(), () => service, ports.homeDirectory,
-    { definitions: [...threadActions.definitions, ...relatedActions.definitions, ...lineActions.definitions, ...workLineActions.definitions, ...scheduledActions.definitions, ...executorActions.definitions],
-      handlers: [...threadActions.handlers, ...relatedActions.handlers, ...lineActions.handlers, ...workLineActions.handlers, ...scheduledActions.handlers, ...executorActions.handlers] }); }
+    { definitions: [...threadActions.definitions, ...relatedActions.definitions, ...searchedActions.definitions, ...runningActions.definitions, ...lineActions.definitions, ...workLineActions.definitions, ...scheduledActions.definitions, ...executorActions.definitions],
+      handlers: [...threadActions.handlers, ...relatedActions.handlers, ...searchedActions.handlers, ...runningActions.handlers, ...lineActions.handlers, ...workLineActions.handlers, ...scheduledActions.handlers, ...executorActions.handlers] }); }
   catch (error) { hostLog.warn("assistant", "rule_actions_registration_failed", error); }
   return entry;
 }

@@ -110,7 +110,7 @@ test("Pages keeps the title, search and documents aligned with the input as the 
     await b.settle();
     const input = await b.box("[data-assistant-island] .mw-composer__box");
     const frame = await b.box(`iframe[data-plugin-frame="${PAGES}"]`);
-    const rows = await pages.evaluate<Box[]>(`['.pages-stage-chrome', '.pages-search', '[data-pages-rows]'].map(selector =>
+    const rows = await pages.evaluate<Box[]>(`['.pages-head', '[data-pages-rows]'].map(selector =>
       document.querySelector(selector).getBoundingClientRect().toJSON())`);
     for (const row of rows) {
       assert.ok(row.height > 0 && Math.abs(frame.left + row.left - input.left) <= 1 && Math.abs(frame.left + row.right - input.right) <= 1,

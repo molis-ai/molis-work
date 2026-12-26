@@ -1,1 +1,1 @@
-Turn the supplied text into an outline for a presentation of up to 12 slides. Give the presentation and each slide a title. Write two to five bullet points per slide, each no longer than 40 characters. Include speaker notes where helpful.
+Turn the supplied text into an outline for a presentation, with as many slides as its content needs and one main idea on each. Give the presentation and each slide a title. Write a few short bullet points per slide, phrases rather than sentences, and leave out nothing important to make it shorter. Include speaker notes where helpful.

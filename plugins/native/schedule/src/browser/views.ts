@@ -1,6 +1,8 @@
-import { dateArg, escapeHtml as esc, icon, localDate, recurrenceTimingText, renderAlert, renderButton, renderEmpty, renderInput, renderSkeleton, renderStateRing, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { AutomaticRow } from "@molis-ai/molis-work-contracts/services/mainline";
+import { dateArg, escapeHtml as esc, icon, listArg, localDate, recurrenceTimingText, renderAlert, renderButton, renderEmpty, renderInput, renderPageHead, renderSkeleton, renderStateRing, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { RecurrenceDraft } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
 import type { ScheduleItem, ScheduleRunView } from "../actions.js";
+import type { ScheduleSentence } from "../sentence.js";
 
 const uiText = globalThis.t;
 
@@ -10,122 +12,185 @@ export interface Draft {
   busy: boolean; error: unknown; invalid?: string;
   /** What the form held when it opened, to tell whether leaving it loses anything. */ opened: string;
 }
+/** The one line a new task begins with, and what it was read as, which the person says yes to. */
+export interface Sentence { text: string; read: ScheduleSentence | null; busy: boolean; error: unknown }
 export interface ScheduleState {
   load: "loading" | "ready" | "failed"; error: unknown; items: ScheduleItem[]; next: string | null; modelReady: boolean;
-  /** What the side shows: a row's detail (read whole, runs and all, once it is open) or the form. */
-  open: string | null; detail: ScheduleItem | null; draft: Draft | null;
+  /** What others in the project run by themselves, and until when all of it is held back. */
+  others: AutomaticRow[]; heldUntil: string | null; othersRead: boolean;
+  /** Whose times could not be read; empty names when nobody could be asked. Null while all were. */
+  unread: string[] | null;
+  /** The row that is open (its `rowKey`); `detail` is one of Schedule's own, read whole, runs and all. */
+  open: string | null; detail: ScheduleItem | null; draft: Draft | null; sentence: Sentence | null;
 }
 
 const date = (at: string, style: Parameters<typeof dateArg>[1]): string => uiText.text("common.generated.formatted", { value: dateArg(at, style) });
+const daysAway = (at: string): number => Math.round((Date.parse(`${localDate(new Date(at))}T12:00:00Z`) - Date.parse(`${localDate()}T12:00:00Z`)) / 86_400_000);
 /** A time to come or gone by, as short as it can be said: today's by the clock alone. */
 export function whenLabel(at: string): string {
-  const day = localDate(new Date(at)), time = date(at, "time"), away = Math.round((Date.parse(`${day}T12:00:00Z`) - Date.parse(`${localDate()}T12:00:00Z`)) / 86_400_000);
+  const away = daysAway(at), time = date(at, "time");
   return away === 0 ? uiText.text("schedule.when.today", { time }) : away === 1 ? uiText.text("schedule.when.tomorrow", { time }) : away === -1 ? uiText.text("schedule.when.yesterday", { time }) : date(at, "month-day-time");
 }
 /** Its rule or its one time, in words. */
 export function timingLabel(item: Pick<ScheduleItem, "run_at" | "repeat">): string {
-  if (!item.repeat) return uiText.text("schedule.when.once", { time: date(item.run_at!, "month-day-time") });
+  if (!item.repeat) return uiText.text("schedule.when.once", { time: whenLabel(item.run_at!) });
   return recurrenceTimingText(item.repeat);
 }
+const every = (minutes: number): string => minutes % 60 ? uiText.text("schedule.when.every-minutes", { count: minutes }) : uiText.text("schedule.when.every-hours", { count: minutes / 60 });
+function whenOf({ when }: AutomaticRow): string {
+  return "at" in when ? timingLabel({ run_at: when.at, repeat: null }) : "rule" in when ? timingLabel({ run_at: null, repeat: when.rule }) : "every_minutes" in when ? every(when.every_minutes)
+    : uiText.text("schedule.when.watches", { title: when.watches });
+}
 
-const RUN: Record<ScheduleRunView["state"], { ring: StateRingState | null; key: `schedule.run.${"running" | "waiting" | "succeeded" | "failed" | "unknown" | "skipped" | "missed" | "gone"}` }> = {
+const RUN: Record<ScheduleRunView["state"], { ring: StateRingState | null; key: `schedule.run.${"running" | "waiting" | "succeeded" | "failed" | "missed" | "gone"}` }> = {
   running: { ring: "running", key: "schedule.run.running" }, waiting: { ring: "answer", key: "schedule.run.waiting" }, succeeded: { ring: "done", key: "schedule.run.succeeded" }, failed: { ring: "failed", key: "schedule.run.failed" },
-  unknown: { ring: "blocked", key: "schedule.run.unknown" }, skipped: { ring: null, key: "schedule.run.skipped" }, missed: { ring: null, key: "schedule.run.missed" }, gone: { ring: "done", key: "schedule.run.gone" },
+  missed: { ring: null, key: "schedule.run.missed" }, gone: { ring: "done", key: "schedule.run.gone" },
 };
 const mark = (run: ScheduleRunView): string => { const { ring } = RUN[run.state]; return ring ? renderStateRing({ state: ring }) : icon("clock"); };
+/** The same in a word or two, where a line has room for no more. */
+const brief = ({ state }: ScheduleRunView): string => state === "missed" ? uiText.text("schedule.last.missed") : uiText.text(RUN[state === "gone" ? "succeeded" : state].key);
 const reason = (run: ScheduleRunView): string => !run.problem ? "" : uiText.text(run.problem.text_key, run.problem.text_args);
 
-const needsModel = (item: ScheduleItem, state: ScheduleState): boolean => item.kind === "task" && !state.modelReady && item.state === "on";
-const lead = (item: ScheduleItem): string => icon(item.kind === "task" ? "sparkles" : "package");
+// ---- The table -----------------------------------------------------------------------------------------------------------------
 
-function renderLast(item: ScheduleItem, state: ScheduleState): string {
-  if (needsModel(item, state)) return `<span data-warn>${uiText("schedule.last.no-model")}</span>`;
-  if (item.state === "review") return `${renderStateRing({ state: "blocked" })}<span data-warn>${uiText("schedule.last.review")}</span>`;
-  const run = item.runs[0];
-  if (!run) return `<span>${uiText("schedule.last.none")}</span>`;
-  return `${mark(run)}<span>${esc(run.state === "running" || run.state === "waiting" ? uiText.text(RUN[run.state].key) : uiText.text("schedule.last.at", { time: date(run.due_at, "month-day"), result: uiText.text(RUN[run.state].key) }))}</span>`;
+/** One line of the table, whoever's it is. */
+interface Line {
+  readonly key: string; readonly title: string; readonly group: Group; readonly when: string; readonly sort: string;
+  readonly note: string; readonly warn: boolean; readonly who: string; readonly glyph: PluginIconName;
 }
-function renderRow(item: ScheduleItem, state: ScheduleState): string {
-  const next = item.next_at ? whenLabel(item.next_at) : item.state === "paused" ? uiText.text("schedule.state.paused") : item.state === "ended" ? uiText.text("schedule.state.ended") : "";
-  return `<li><button type="button" class="sch-row" data-schedule-row="${esc(item.id)}" aria-pressed="${state.open === item.id}"${item.next_at ? "" : " data-dimmed"}>
-    <span class="sch-lead" aria-hidden="true">${lead(item)}</span>
-    <span class="sch-name"><b>${esc(item.title)}</b><small>${esc(timingLabel(item))}</small></span>
-    <span class="sch-last">${renderLast(item, state)}</span>
-    <span class="sch-next">${esc(next)}</span>
-  </button></li>`;
+const GROUPS = ["ask", "today", "tomorrow", "later", "always", "off"] as const;
+type Group = (typeof GROUPS)[number];
+const GROUP_KEY = { ask: "schedule.group.ask", today: "schedule.group.today", tomorrow: "schedule.group.tomorrow", later: "schedule.group.later", always: "schedule.group.always", off: "schedule.group.off" } as const satisfies Record<Group, string>;
+/** Another owner's row, by its source: two of them may use the same id. */
+export const rowKey = (row: AutomaticRow): string => `${row.source.provider_id}:${row.id}`;
+const byDay = (at: string): Group => { const away = daysAway(at); return away <= 0 ? "today" : away === 1 ? "tomorrow" : "later"; };
+/** In a group of one day the clock is enough; further on the weekday comes with it, and past a week the date. */
+const shortWhen = (at: string): string => { const away = daysAway(at); return away <= 1 ? date(at, "time") : away < 7 ? uiText.text("schedule.when.weekday", { day: date(at, "weekday"), time: date(at, "time") }) : date(at, "month-day-time"); };
+const gone = (at: string, said: string): string => uiText.text("schedule.last.at", { time: daysAway(at) === 0 ? date(at, "time") : date(at, "month-day"), result: said });
+
+const needsModel = (item: ScheduleItem, state: ScheduleState): boolean => !state.modelReady && item.state === "on";
+function ownLine(item: ScheduleItem, state: ScheduleState): Line {
+  const [last] = item.runs, asks = last?.state === "waiting", stuck = needsModel(item, state);
+  const note = stuck ? uiText.text("schedule.last.no-model") : !last ? ""
+    : last.state === "running" || last.state === "waiting" ? brief(last) : gone(last.due_at, brief(last));
+  return { key: item.id, title: item.title, group: asks ? "ask" : item.next_at ? byDay(item.next_at) : "off", sort: item.next_at ?? item.updated_at,
+    when: asks && last ? whenLabel(last.due_at) : item.next_at ? shortWhen(item.next_at) : item.state === "ended" ? uiText.text("schedule.state.ended") : uiText.text("schedule.state.paused"),
+    note, warn: asks || stuck, who: uiText.text("schedule.detail.assistant"), glyph: "sparkles" };
+}
+const HOW = { running: "schedule.run.running", waiting: "schedule.run.waiting", done: "schedule.run.succeeded", failed: "schedule.run.failed" } as const;
+function otherLine(row: AutomaticRow): Line {
+  const { last, when } = row, always = "watches" in when || "every_minutes" in when, asks = row.state === "waiting";
+  return { key: rowKey(row), title: row.title, sort: row.next_at ?? last?.at ?? "", group: asks ? "ask" : row.state === "off" ? "off" : always ? "always" : row.next_at ? byDay(row.next_at) : "off",
+    when: asks && last ? whenLabel(last.at) : row.state === "off" ? uiText.text("schedule.state.paused") : "watches" in when ? uiText.text("schedule.when.on-change") : "every_minutes" in when ? every(when.every_minutes) : row.next_at ? shortWhen(row.next_at) : "",
+    note: asks ? uiText.text("schedule.run.waiting") : !last ? "" : last.state === "running" ? uiText.text(HOW.running) : gone(last.at, uiText.text(HOW[last.state])),
+    warn: asks, who: row.origin.title, glyph: (row.origin.icon ?? (row.origin.plugin_id ? "package" : "message")) as PluginIconName };
+}
+/** Every line in its order. The open one is there even when the table was read only as far as another page. */
+function linesOf(state: ScheduleState): Line[] {
+  const { items, detail } = state, own = detail && !items.some(item => item.id === detail.id) ? [...items, detail] : items;
+  return [...own.map(item => ownLine(item, state)), ...state.others.map(otherLine)]
+    .sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group) || (a.group === "ask" || a.group === "off" ? b.sort.localeCompare(a.sort) : a.sort.localeCompare(b.sort)) || a.title.localeCompare(b.title));
 }
 
-const addButton = (state: ScheduleState): string => renderButton({ label: uiText.text("schedule.action.new"), icon: "plus", variant: state.items.length ? "secondary" : "primary", attrs: { "data-schedule-act": "new" } });
-/** The title line. It stays while the table under it is drawn again, and the platform puts its Help beside it. */
-export const renderHead = (state: ScheduleState): string =>
-  `<h1>${uiText("schedule.page.title")}${state.items.length ? `<span>${state.next ? `${state.items.length}+` : state.items.length}</span>` : ""}</h1>${state.items.length ? addButton(state) : ""}`;
+function renderLine(line: Line, state: ScheduleState): string {
+  const opened = state.open === line.key;
+  return `<li><button type="button" class="sch-row" data-schedule-row="${esc(line.key)}" aria-expanded="${opened}"${line.group === "off" || state.heldUntil && line.group !== "ask" ? " data-dimmed" : ""}>
+    <span class="sch-when">${esc(line.when)}</span><b class="sch-title">${esc(line.title)}</b>
+    <span class="sch-last"${line.warn ? " data-warn" : ""}>${esc(line.note)}</span>
+    <span class="sch-who">${icon(line.glyph)}<span>${esc(line.who)}</span></span>
+  </button>${opened ? `<div class="sch-open" data-schedule-slot></div>` : ""}</li>`;
+}
+
+const addButton = (): string => renderButton({ label: uiText.text("schedule.action.new"), icon: "plus", variant: "primary", attrs: { "data-schedule-act": "new" } });
+const count = (state: ScheduleState): number => state.items.length + state.others.length;
+/** The next eight in the morning, until when one press holds everything back. */
+export function nextMorning(): string {
+  const at = new Date();
+  if (at.getHours() >= 8) at.setDate(at.getDate() + 1);
+  at.setHours(8, 0, 0, 0);
+  return at.toISOString();
+}
+/** The page's head. It stays while the table under it is drawn again; with nothing yet, the empty page has the one button. */
+export function renderHead(state: ScheduleState): string {
+  const total = count(state), some = Boolean(total || state.unread || state.heldUntil), hold = !some ? "" : renderButton({ label: state.heldUntil ? uiText.text("schedule.hold.release") : uiText.text("schedule.hold.until", { time: date(nextMorning(), "time") }), variant: "ghost", attrs: { "data-schedule-act": state.heldUntil ? "release" : "hold" } });
+  return renderPageHead({ title: uiText.text("schedule.directory.name"), ...(total ? { count: state.next ? `${total}+` : String(total) } : {}), ...(some ? { actions: hold + addButton() } : {}), more: { id: "schedule-page-more", help: true } });
+}
 
 /** Above the table while no model is chosen: how many of the Assistant's cannot run, which comes first, and the one way on. */
 function renderNoModel(state: ScheduleState): string {
   const waiting = state.items.filter(item => needsModel(item, state));
   if (!waiting.length) return "";
-  return `<section class="sch-nomodel" role="status"><div><b>${uiText("schedule.no-model.title", { count: waiting.length })}</b>
+  return `<section class="sch-notice" role="status"><div><b>${uiText("schedule.no-model.title", { count: waiting.length })}</b>
     <p>${uiText("schedule.no-model.next", { time: whenLabel(waiting[0]!.next_at!), title: uiText.text("common.punctuation.quoted", { value: waiting[0]!.title }) })}</p></div>
     ${renderButton({ label: uiText.text("schedule.no-model.choose"), variant: "primary", attrs: { "data-schedule-act": "model" } })}</section>`;
 }
+const renderHeld = (state: ScheduleState): string => !state.heldUntil ? "" : `<section class="sch-notice" role="status"><div><b>${uiText("schedule.hold.title", { time: whenLabel(state.heldUntil) })}</b><p>${uiText("schedule.hold.body")}</p></div></section>`;
+const renderUnread = ({ unread }: ScheduleState): string => !unread ? "" : renderAlert({ tone: "warning", className: "sch-unread",
+  title: unread.length ? uiText.text("schedule.unread.title", { names: uiText.text("common.generated.formatted", { value: listArg(unread) }) }) : uiText.text("schedule.unread.all"),
+  body: uiText.text("schedule.unread.body"), actions: [{ label: uiText.text("schedule.unread.retry"), attrs: { "data-schedule-act": "again" } }] });
 
 export function renderList(state: ScheduleState): string {
   if (state.load === "loading") return renderSkeleton();
   if (state.load === "failed") return `<p class="mw-action-status" role="alert" data-schedule-load-error></p>`;
-  if (!state.items.length) return renderEmpty({ icon: "timer", title: uiText.text("schedule.list.empty-title"), body: uiText.text("schedule.list.empty-body"), action: addButton(state) });
-  return `<p class="sch-lede">${uiText("schedule.page.lede")}</p>${renderNoModel(state)}
-    <ul class="sch-rows">${state.items.map(item => renderRow(item, state)).join("")}</ul>
+  const lines = linesOf(state), unread = renderUnread(state);
+  // Nothing is said to run by itself only once everyone was asked and answered.
+  if (!lines.length) return renderHeld(state) + unread + (state.sentence || state.draft || state.unread ? "" : !state.othersRead ? renderSkeleton() : renderEmpty({ icon: "timer", title: uiText.text("schedule.list.empty-title"), body: uiText.text("schedule.list.empty-body"), ...(state.heldUntil ? {} : { action: addButton() }) }));
+  return `${renderHeld(state)}${unread}${renderNoModel(state)}
+    ${GROUPS.map(group => { const own = lines.filter(line => line.group === group); return own.length ? `<section class="sch-group"><h2>${uiText(GROUP_KEY[group])}</h2><ul class="sch-rows">${own.map(line => renderLine(line, state)).join("")}</ul></section>` : ""; }).join("")}
     ${state.next ? `<div class="sch-more">${renderButton({ label: uiText.text("schedule.list.more"), variant: "ghost", attrs: { "data-schedule-act": "more" } })}</div>` : ""}`;
 }
 
-const section = (title: string, body: string): string => `<section class="sch-part"><h3>${esc(title)}</h3>${body}</section>`;
-const sideHead = (title: string): string => `<header class="sch-side-head"><h2>${esc(title)}</h2>${renderButton({ label: uiText.text("common.control.close"), icon: "x", iconOnly: true, variant: "ghost", attrs: { "data-schedule-act": "close" } })}</header>`;
+// ---- A new one ------------------------------------------------------------------------------------------------------------------
+
+/** The line a new task begins with. What it was read as stands under it until the person says yes; nothing is kept before that. */
+export function renderSentence({ text, read, busy }: Sentence): string {
+  const how = !read ? "" : read.repeat ? timingLabel({ run_at: null, repeat: read.repeat }) : read.once ? timingLabel({ run_at: new Date(`${read.once.date}T${read.once.time}`).toISOString(), repeat: null }) : "";
+  return `<form class="sch-sentence" data-schedule-sentence><label class="mw-input-group">${icon("timer")}<input class="mw-input" name="sentence" autocomplete="off" value="${esc(text)}" placeholder="${uiText("schedule.sentence.placeholder")}" aria-label="${uiText("schedule.action.new")}"${busy ? " readonly" : ""}></label>${
+    renderButton({ label: uiText.text("schedule.sentence.close"), icon: "x", iconOnly: true, variant: "ghost", attrs: { "data-schedule-act": "close" } })}</form>
+    ${read ? `<div class="sch-read"><p><b>${esc(read.title || read.instructions)}</b></p>${read.title && read.title !== read.instructions ? `<p>${esc(read.instructions)}</p>` : ""}<p class="sch-muted">${esc(how)} · ${uiText("schedule.sentence.who")}</p>${read.unclear ? `<p class="sch-muted">${esc(read.unclear)}</p>` : ""}
+      <div class="sch-acts">${renderButton({ label: uiText.text("schedule.sentence.yes"), variant: "primary", size: "sm", attrs: { "data-schedule-act": "yes" } })}${renderButton({ label: uiText.text("schedule.sentence.change"), variant: "ghost", size: "sm", attrs: { "data-schedule-act": "by-hand" } })}</div></div>`
+      : `<p class="sch-muted sch-hint">${uiText(busy ? "schedule.sentence.reading" : "schedule.sentence.hint")} ${busy ? "" : renderButton({ label: uiText.text("schedule.sentence.by-hand"), variant: "link", size: "sm", attrs: { "data-schedule-act": "by-hand" } })}</p>`}
+    <p class="mw-action-status" role="alert" data-schedule-error hidden></p>`;
+}
+
+// ---- One row, open --------------------------------------------------------------------------------------------------------------
 
 function renderRun(run: ScheduleRunView): string {
-  const why = reason(run), said = run.result ?? "";
-  return `<li>${mark(run)}<time datetime="${esc(run.due_at)}">${esc(date(run.due_at, "month-day-time"))}</time><span>${uiText(RUN[run.state].key)}${why ? `<small>${esc(why)}</small>` : ""}${said ? `<small>${esc(said)}</small>` : ""}</span>${
-    run.work_id && run.state !== "gone" ? renderButton({ label: uiText.text("schedule.run.open"), variant: "ghost", attrs: { "data-schedule-work": run.work_id } }) : ""}</li>`;
+  const why = reason(run);
+  return `<li>${mark(run)}<time datetime="${esc(run.due_at)}">${esc(whenLabel(run.due_at))}</time><span>${uiText(RUN[run.state].key)}${why ? `<small>${esc(why)}</small>` : ""}${run.reply ? `<small>${esc(run.reply)}</small>` : ""}</span>${
+    run.work_id && run.state !== "gone" ? renderButton({ label: uiText.text("schedule.run.open"), variant: "ghost", size: "sm", attrs: { "data-schedule-work": run.work_id } }) : ""}</li>`;
 }
 
-/** A timed operation whose last run may or may not have taken effect: what a choice would do is said before it is made. */
-function renderReview(item: ScheduleItem): string {
-  if (item.state !== "review") return "";
-  const run = [...item.runs].reverse().find(entry => entry.state === "unknown");
-  if (!run) return "";
-  return `<div class="sch-review">${renderAlert({ tone: "warning", title: uiText.text("schedule.review.title", { time: date(run.due_at, "month-day-time") }), body: uiText.text("schedule.review.body"),
-    actions: [{ label: uiText.text("schedule.review.skip"), variant: "secondary", attrs: { "data-schedule-recover": "skip", "data-due": run.due_at } }, { label: uiText.text("schedule.review.retry"), variant: "ghost", attrs: { "data-schedule-recover": "retry", "data-due": run.due_at } }] })}</div>`;
-}
+const act = (name: string, label: string, variant: "primary" | "secondary" | "ghost" = "secondary", glyph?: PluginIconName): string => renderButton({ label, variant, size: "sm", ...(glyph ? { icon: glyph } : {}), attrs: { "data-schedule-act": name } });
+const problemSlot = `<p class="mw-action-status" role="alert" data-schedule-error hidden></p>`;
 
-export function renderDetail(item: ScheduleItem, state: ScheduleState): string {
-  const { operation } = item, input = operation && operation.input && typeof operation.input === "object" && Object.keys(operation.input).length ? JSON.stringify(operation.input, null, 2) : "";
-  const next = item.next_at ? uiText.text("schedule.detail.next", { time: whenLabel(item.next_at) }) : item.state === "paused" ? uiText.text("schedule.state.paused") : item.state === "ended" ? uiText.text("schedule.state.ended") : uiText.text("schedule.detail.held");
-  const change = operation ? "" : renderButton({ label: uiText.text("schedule.action.change"), variant: "ghost", attrs: { "data-schedule-act": "edit" } });
-  const who = operation ? `<span>${esc(operation.plugin_title)}</span>` : `<span>${uiText("schedule.detail.assistant")}</span>${
-    state.modelReady ? `<small>${uiText("schedule.detail.with-model")}</small>` : renderButton({ label: uiText.text("schedule.no-model.choose"), attrs: { "data-schedule-act": "model" } })}`;
-  const after = operation ? uiText.text(operation.notify_done ? "schedule.detail.after-told" : "schedule.detail.after-quiet") : uiText.text("schedule.detail.after-task");
+export function renderDetail(item: ScheduleItem): string {
   const paused = item.state === "paused";
-  return `${sideHead(item.title)}<div class="sch-side-body">
-    ${renderReview(item)}
-    ${section(uiText.text("schedule.detail.when"), `<div class="sch-line"><span><b>${esc(timingLabel(item))}</b><small>${esc(next)}</small></span>${change}</div>`)}
-    ${section(uiText.text(operation ? "schedule.detail.what" : "schedule.detail.what-own-words"), operation ? `<p>${uiText("schedule.detail.operation", { plugin: operation.plugin_title, title: item.title })}</p>${input ? `<details><summary>${uiText("schedule.detail.operation-input")}</summary><pre>${esc(input)}</pre></details>` : ""}`
-      : `<blockquote class="sch-said">${esc(item.instructions!)}</blockquote>`)}
-    ${section(uiText.text("schedule.detail.who"), `<div class="sch-line">${who}</div>`)}
-    ${section(uiText.text("schedule.detail.after"), `<p>${esc(after)}</p>`)}
-    ${section(uiText.text("schedule.detail.runs"), item.runs.length ? `<ol class="sch-runs">${item.runs.map(renderRun).join("")}</ol>` : `<p class="sch-muted">${uiText("schedule.last.none")}</p>`)}
-    </div><footer class="sch-side-foot"><p class="mw-action-status" role="alert" data-schedule-error hidden></p>
-    ${operation ? "" : renderButton({ label: uiText.text("schedule.action.run-now"), icon: "play", variant: "secondary", attrs: { "data-schedule-act": "run" } })}
-    ${item.state === "ended" ? "" : renderButton({ label: uiText.text(paused ? "schedule.action.turn-on" : "schedule.action.turn-off"), variant: paused ? "secondary" : "ghost", attrs: { "data-schedule-act": paused ? "on" : "off" } })}
-    <span class="sch-grow"></span>${renderButton({ label: uiText.text("schedule.action.delete"), icon: "trash", variant: "ghost", attrs: { "data-schedule-act": "delete" } })}</footer>`;
+  return `<p class="sch-muted">${esc(timingLabel(item))}</p>
+    <blockquote class="sch-said">${esc(item.instructions)}</blockquote>
+    <ol class="sch-runs">${item.runs.length ? item.runs.map(renderRun).join("") : `<li class="sch-muted">${uiText("schedule.last.none")}</li>`}</ol>
+    <p class="sch-muted">${uiText("schedule.detail.after-task")}</p>${problemSlot}
+    <div class="sch-acts">${act("run", uiText.text("schedule.action.run-now"), "secondary", "play")}${item.state === "ended" ? "" : act(paused ? "on" : "off", uiText.text(paused ? "schedule.action.turn-on" : "schedule.action.turn-off"))}${
+      act("edit", uiText.text("schedule.action.change"), "ghost")}${act("delete", uiText.text("schedule.action.delete"), "ghost")}</div>`;
+}
+/** One of somebody else's: what it is, how it went, and where it is changed. Only stopping it is offered here, when its owner does. */
+export function renderOther(row: AutomaticRow): string {
+  const { last } = row, asks = row.state === "waiting";
+  // How often it looks is on its row already; when it looks next is not.
+  const when = "every_minutes" in row.when && row.next_at ? uiText.text("schedule.detail.next", { time: whenLabel(row.next_at) }) : whenOf(row);
+  return `<p class="sch-muted">${esc(when)}</p>
+    <ol class="sch-runs"><li${last ? "" : ` class="sch-muted"`}>${last ? `${renderStateRing({ state: ({ running: "running", waiting: "answer", done: "done", failed: "failed" } as const)[last.state] })}<time datetime="${esc(last.at)}">${esc(whenLabel(last.at))}</time><span>${uiText(HOW[last.state])}</span>` : uiText("schedule.last.none")}</li></ol>${problemSlot}
+    <div class="sch-acts">${act("there", uiText.text(asks ? "schedule.other.look" : "schedule.other.open", { name: row.origin.title }), asks ? "primary" : "ghost")}${row.stop ? act("stop-other", uiText.text("schedule.action.turn-off")) : ""}</div>`;
 }
 
 export function renderForm(draft: Draft): string {
   const modes = (["repeat", "once"] as const).map(mode => `<button type="button" class="mw-toggle" aria-pressed="${draft.mode === mode}" data-schedule-mode="${mode}">${uiText(mode === "once" ? "schedule.form.once" : "schedule.form.repeat")}</button>`).join("");
   const when = draft.mode === "repeat" ? `<div data-schedule-recurrence></div>`
-    : `<div class="sch-once">${renderInput({ type: "date", value: draft.date, attrs: { name: "date", "data-mw-date": true, min: localDate(), "aria-label": uiText.text("schedule.form.date") } })}${renderInput({ type: "time", value: draft.time, attrs: { name: "time", "data-mw-time": true, "aria-label": uiText.text("schedule.form.time") } })}</div>`;
-  return `${sideHead(uiText.text(draft.id ? "schedule.form.edit-title" : "schedule.form.new-title"))}<form class="sch-side-body" data-schedule-form novalidate>
+    : `<div class="sch-once">${renderInput({ type: "date", value: draft.date, attrs: { name: "date", "data-mw-date": true, min: localDate(), "aria-label": uiText.text("schedule.form.date") } })}${renderInput({ type: "time", value: draft.time, attrs: { name: "time", "aria-label": uiText.text("schedule.form.time") } })}</div>`;
+  return `${draft.id ? "" : `<h2 class="sch-new-title">${uiText("schedule.form.new-title")}</h2>`}<form class="sch-form" data-schedule-form novalidate>
     <label class="sch-field"><span>${uiText("schedule.form.instructions")}</span><textarea class="mw-input" name="instructions" rows="3" placeholder="${uiText("schedule.form.instructions-placeholder")}">${esc(draft.instructions)}</textarea><small>${uiText("schedule.form.instructions-hint")}</small></label>
     <label class="sch-field"><span>${uiText("schedule.form.name")}</span>${renderInput({ value: draft.title, placeholder: uiText.text("schedule.form.name-placeholder"), attrs: { name: "title", autocomplete: "off" } })}</label>
     <div class="sch-field"><span>${uiText("schedule.detail.when")}</span><span class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("schedule.detail.when")}">${modes}</span></div>
     ${when}
-    </form><footer class="sch-side-foot"><p class="mw-action-status" role="alert" data-schedule-error hidden></p>${renderButton({ label: uiText.text("schedule.form.save"), attrs: { "data-schedule-act": "save" } })}${renderButton({ label: uiText.text("schedule.action.cancel"), variant: "ghost", attrs: { "data-schedule-act": draft.id ? "back" : "close" } })}</footer>`;
+    </form>${problemSlot}<div class="sch-acts">${act("save", uiText.text("schedule.form.save"), "primary")}${act("back", uiText.text("schedule.action.cancel"), "ghost")}</div>`;
 }

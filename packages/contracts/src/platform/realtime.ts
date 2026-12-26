@@ -20,9 +20,6 @@ export type RealtimeEvent =
   | { type: "error"; code: string; id?: string }
   | { type: "disconnected" };
 
-/** A space hint only wakes an authorized incremental pull. */
-export interface RealtimeChangeHint { type: "change-hint" }
-
 /** Scoped to the host's current installation and project. Credentials stay at the host. */
 export interface RealtimeBridge {
   open(room: string, after: number, receive: (event: RealtimeEvent) => void): {

@@ -134,7 +134,13 @@ export interface GitPage {
   operationsCursor: string | null;
   operationsTicket: number;
   summary: SourceSummary | null;
+  /** The message offered while the box is empty: what was handed over with the changes, else one written from what is staged. */
   draft: string;
+  /** The folder this page was opened on for something handed over, until it is read and that is taken; and the message that came along. */
+  handing: string | null;
+  /** The folder this page's tab is for, once something was handed over there: the next one comes to the same tab. */
+  handedTo: string | null;
+  handedMessage: string;
   busy: boolean;
   lastPrepared: Prepared | null;
   /** What waits for the folder to be read: a refresh that takes another's place does it in its stead. */
@@ -162,7 +168,7 @@ export function createPage(host: GitHost, lifetime: GitLifetime): GitPage {
     drafts: null, formDraft: null, conflictDraft: null, viewSignal: undefined, initialRead: true, working: 0, whenIdle: () => {}, opener: null,
     folder: undefined, elsewhere: false, workspace: "", workspaceName: "", generation: 0, resultSelection: { kind: "list" }, reopen: null, view: null,
     changeRows: [], changesCursor: null, picks: { staged: new Set(), changes: new Set() }, landed: new Set(), unshown: new Set(), nextStep: null,
-    records: [], operationsCursor: null, operationsTicket: 0, summary: null, draft: "", busy: false, lastPrepared: null, afterRead: null, asked: null, waiting: null, inPlace: null, indexAttempt: null,
+    records: [], operationsCursor: null, operationsTicket: 0, summary: null, draft: "", handing: null, handedTo: null, handedMessage: "", busy: false, lastPrepared: null, afterRead: null, asked: null, waiting: null, inPlace: null, indexAttempt: null,
     comparison: null, layout: "unified", conflictSides: { ours: ":ours", theirs: ":theirs" },
   };
 }

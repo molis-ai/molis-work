@@ -37,22 +37,22 @@ function overviewProblems(value: unknown, partitionSchema: unknown, owner: TextO
   if (value === undefined) return [];
   // The table lives in the plugin's own partition library, written exactly as the platform gives it, so the platform can read it.
   if (typeof partitionSchema !== "string" || !partitionSchema.includes(OVERVIEW_TABLE_SQL)) {
-    return ["overview_projection 要求 databases.partition（schema 原样写入平台的 OVERVIEW_TABLE_SQL）"];
+    return ["overview_projection requires databases.partition (the schema includes the platform's OVERVIEW_TABLE_SQL as is)"];
   }
-  if (!isRecord(value)) return ["overview_projection 必须为对象"];
+  if (!isRecord(value)) return ["overview_projection must be an object"];
   const extra = only(value, ["kinds", "title_text", "rolling_window", "event_window_days", "refresh"]);
-  if (extra.length) return [`overview_projection 不认这些字段：${extra.join(", ")}（只声明种类，不写列名与 SQL）`];
-  if (!Array.isArray(value.kinds) || value.kinds.length === 0) return [`overview_projection.kinds 至少要声明一种：${OVERVIEW_KINDS.join(", ")}`];
+  if (extra.length) return [`overview_projection does not accept these fields: ${extra.join(", ")} (declare only kinds, not column names or SQL)`];
+  if (!Array.isArray(value.kinds) || value.kinds.length === 0) return [`overview_projection.kinds must declare at least one of: ${OVERVIEW_KINDS.join(", ")}`];
   const problems: string[] = [], seen = new Set<string>();
   if (value.event_window_days !== undefined && (typeof value.event_window_days !== "number" || !Number.isSafeInteger(value.event_window_days) || value.event_window_days < 1)) {
-    problems.push("overview_projection.event_window_days 必须为正整数");
+    problems.push("overview_projection.event_window_days must be a positive integer");
   }
   if (value.rolling_window !== undefined && (value.rolling_window !== true || partitionSchema === undefined)) {
-    problems.push("overview_projection.rolling_window 只接受 true，且须有独立分区库来处理窗口刷新");
+    problems.push("overview_projection.rolling_window only accepts true, and needs its own partition database to refresh the window");
   }
   for (const kind of value.kinds) {
-    if (!(OVERVIEW_KINDS as readonly unknown[]).includes(kind)) problems.push(`overview_projection.kinds 里的 ${String(kind)} 不是平台的总览种类（${OVERVIEW_KINDS.join(", ")}）`);
-    else if (seen.has(kind)) problems.push(`overview_projection.kinds 重复：${kind}`);
+    if (!(OVERVIEW_KINDS as readonly unknown[]).includes(kind)) problems.push(`${String(kind)} in overview_projection.kinds is not a platform overview kind (${OVERVIEW_KINDS.join(", ")})`);
+    else if (seen.has(kind)) problems.push(`overview_projection.kinds is repeated: ${kind}`);
     seen.add(String(kind));
   }
   if (value.title_text !== undefined) {
@@ -65,7 +65,7 @@ function overviewProblems(value: unknown, partitionSchema: unknown, owner: TextO
 function marketProblems(value: unknown): string[] {
   if (value === undefined) return [];
   if (!isRecord(value) || only(value, ["category"]).length || !(PLUGIN_MARKET_CATEGORIES as readonly unknown[]).includes(value.category)) {
-    return [`market 只写 category，取 ${PLUGIN_MARKET_CATEGORIES.join(", ")} 之一`];
+    return [`market only takes category, one of ${PLUGIN_MARKET_CATEGORIES.join(", ")}`];
   }
   return [];
 }
@@ -75,40 +75,40 @@ const textKey = (value: unknown): boolean => isRecord(value) && Object.keys(valu
 
 function dependencyProblems(value: unknown, pluginId: string): string[] {
   if (value === undefined) return [];
-  if (!Array.isArray(value)) return ["dependencies 必须为数组"];
+  if (!Array.isArray(value)) return ["dependencies must be an array"];
   const problems: string[] = [], seen = new Set<string>();
   for (const entry of value) {
     if (!isRecord(entry) || only(entry, ["plugin_uuid", "enable_with", "optional", "reason", "reason_text"]).length || !isPluginUuid(entry.plugin_uuid)) {
-      problems.push("dependencies 的每一项要有合法的 plugin_uuid 与 reason，可选 enable_with、optional、reason_text");
+      problems.push("Each entry of dependencies needs a valid plugin_uuid and reason, with optional enable_with, optional and reason_text");
       continue;
     }
-    if (entry.plugin_uuid === pluginId) problems.push("dependencies 不能写插件自己");
-    if (seen.has(entry.plugin_uuid)) problems.push(`dependencies 重复：${entry.plugin_uuid}`);
+    if (entry.plugin_uuid === pluginId) problems.push("dependencies cannot list the plugin itself");
+    if (seen.has(entry.plugin_uuid)) problems.push(`dependencies is repeated: ${entry.plugin_uuid}`);
     seen.add(entry.plugin_uuid);
-    if (entry.enable_with !== undefined && entry.enable_with !== true) problems.push(`dependencies 里 ${entry.plugin_uuid} 的 enable_with 只能写 true`);
-    if (entry.optional !== undefined && entry.optional !== true) problems.push(`dependencies 里 ${entry.plugin_uuid} 的 optional 只能写 true`);
-    if (typeof entry.reason !== "string" || entry.reason.trim().length === 0) problems.push(`dependencies 里 ${entry.plugin_uuid} 要写一句给本人看的 reason（至多 200 字）`);
-    if (entry.reason_text !== undefined && !textKey(entry.reason_text)) problems.push(`dependencies 里 ${entry.plugin_uuid} 的 reason_text 只能写 { key }，key 是这个插件语言文件里的键`);
+    if (entry.enable_with !== undefined && entry.enable_with !== true) problems.push(`dependencies ${entry.plugin_uuid}: enable_with can only be true`);
+    if (entry.optional !== undefined && entry.optional !== true) problems.push(`dependencies ${entry.plugin_uuid}: optional can only be true`);
+    if (typeof entry.reason !== "string" || entry.reason.trim().length === 0) problems.push(`dependencies ${entry.plugin_uuid} needs a reason written for the person (at most 200 characters)`);
+    if (entry.reason_text !== undefined && !textKey(entry.reason_text)) problems.push(`dependencies ${entry.plugin_uuid}: reason_text can only be { key }, where key is a key in this plugin's locale files`);
   }
   return problems;
 }
 
 function personSettingProblems(value: unknown): string[] {
   if (value === undefined) return [];
-  if (!isRecord(value) || only(value, ["keys"]).length || !Array.isArray(value.keys)) return ["person_settings 只写 keys（数组）"];
-  if (value.keys.length === 0) return [`person_settings.keys 要有 至少一项`];
+  if (!isRecord(value) || only(value, ["keys"]).length || !Array.isArray(value.keys)) return ["person_settings only takes keys (an array)"];
+  if (value.keys.length === 0) return ["person_settings.keys needs at least one entry"];
   const problems: string[] = [], seen = new Set<string>();
   for (const entry of value.keys) {
     if (!isRecord(entry) || only(entry, ["key", "kind", "portable"]).length || typeof entry.key !== "string" || !PERSON_SETTING_KEY_PATTERN.test(entry.key)
       || !(PERSON_SETTING_KINDS as readonly unknown[]).includes(entry.kind)) {
-      problems.push(`person_settings.keys 的每一项要有 key（小写字母开头）与 kind（${PERSON_SETTING_KINDS.join(", ")}），可选 portable`);
+      problems.push(`Each entry of person_settings.keys needs key (starting with a lowercase letter) and kind (${PERSON_SETTING_KINDS.join(", ")}), with optional portable`);
       continue;
     }
-    if (seen.has(entry.key)) problems.push(`person_settings.keys 重复：${entry.key}`);
+    if (seen.has(entry.key)) problems.push(`person_settings.keys is repeated: ${entry.key}`);
     seen.add(entry.key);
-    if (entry.portable !== undefined && entry.portable !== true) problems.push(`person_settings 的 ${entry.key}：portable 只能写 true`);
+    if (entry.portable !== undefined && entry.portable !== true) problems.push(`person_settings ${entry.key}: portable can only be true`);
     else if (entry.portable === true && entry.kind !== "preference") {
-      problems.push(`person_settings 的 ${entry.key} 是 ${String(entry.kind)}，只能留在这台电脑上，不能标 portable（密钥、连接与本机路径不同步）`);
+      problems.push(`person_settings ${entry.key} is ${String(entry.kind)}, which can only stay on this computer and cannot be marked portable (secrets, connections and local paths are not synced)`);
     }
   }
   return problems;
@@ -123,36 +123,36 @@ const PUSH_KIND_FIELDS = ["kind", ...PUSH_ACTIONS.map(([field]) => field), "loca
 
 function pushProblems({ push: value, actions, artifacts }: PartitionDeclarationFields): string[] {
   if (value === undefined) return [];
-  if (!isRecord(value) || only(value, ["kinds"]).length || !Array.isArray(value.kinds) || value.kinds.length === 0) return ["push 只写 kinds（至少一种）"];
+  if (!isRecord(value) || only(value, ["kinds"]).length || !Array.isArray(value.kinds) || value.kinds.length === 0) return ["push only takes kinds (at least one)"];
   const own = declaredActions(actions);
   const problems: string[] = [], seen = new Set<string>();
-  if (!artifacts?.produces?.length) problems.push("push 需要在 artifacts.produces 声明要固定的成果类型");
+  if (!artifacts?.produces?.length) problems.push("push requires declaring the artifact types to pin in artifacts.produces");
   for (const entry of value.kinds) {
     if (!isRecord(entry) || typeof entry.kind !== "string" || !/^[a-z][a-z0-9_]*$/u.test(entry.kind)) {
-      problems.push("push.kinds 每项要有 kind（小写字母开头，只用小写字母、数字和下划线）");
+      problems.push("Each entry of push.kinds needs kind (starting with a lowercase letter; only lowercase letters, digits and underscores)");
       continue;
     }
-    const at = `push 的 ${entry.kind}`;
+    const at = `push ${entry.kind}`;
     const extra = only(entry, PUSH_KIND_FIELDS);
-    if (extra.length) problems.push(`${at} 不认这些字段：${extra.join(", ")}`);
-    if (seen.has(entry.kind)) problems.push(`push.kinds 重复：${entry.kind}`);
+    if (extra.length) problems.push(`${at} does not accept these fields: ${extra.join(", ")}`);
+    if (seen.has(entry.kind)) problems.push(`push.kinds is repeated: ${entry.kind}`);
     seen.add(entry.kind);
     for (const [field, operation, matches] of PUSH_ACTIONS) {
       const id = entry[field];
       const definition = typeof id === "string" ? own.get(id) : undefined;
       if (!definition) {
-        problems.push(`${at}：${field} 要写这个插件自己声明的动作`);
+        problems.push(`${at}: ${field} must be an action this plugin declares`);
       } else if (definition.operation !== operation || !isRecord(definition.action) || !matches(definition.action)) {
-        problems.push(`${at}：${field} 的动作 ${id} 不符合平台的成果动作协议`);
+        problems.push(`${at}: action ${id} in ${field} does not follow the platform's artifact action protocol`);
       } else if (field === "pin_action" && (!Array.isArray(definition.action.subject_kinds) || !definition.action.subject_kinds.includes(entry.kind))) {
-        problems.push(`${at}：pin_action 的 subject_kinds 必须包含 ${entry.kind}`);
+        problems.push(`${at}: pin_action subject_kinds must include ${entry.kind}`);
       }
     }
     if (entry.local_refs !== undefined) {
       if (!Array.isArray(entry.local_refs)
         || entry.local_refs.some(ref => !isRecord(ref) || only(ref, ["path", "on_push"]).length || typeof ref.path !== "string" || !PUSH_POINTER_PATTERN.test(ref.path)
           || (ref.on_push !== "strip" && ref.on_push !== "remap"))) {
-        problems.push(`${at}：local_refs 每项写 path（如 /folder_id）与 on_push（strip 或 remap）`);
+        problems.push(`${at}: each local_refs entry gives path (such as /folder_id) and on_push (strip or remap)`);
       }
     }
   }

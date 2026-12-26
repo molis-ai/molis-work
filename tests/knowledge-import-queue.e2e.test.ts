@@ -87,7 +87,7 @@ test("QEA-06 retry results follow the actual files and selecting during import d
   const b = await openImport(t); if (!b) return;
   const good = join(b.homeDirectory, "good.txt"), large = join(b.homeDirectory, "large.txt"), invalid = join(b.homeDirectory, "invalid.txt"), added = join(b.homeDirectory, "added.txt");
   const whole = "x".repeat(6 * 1024 * 1024) + "\r\n  The final line.";
-  await Promise.all([writeFile(good, "First document."), writeFile(large, whole), writeFile(invalid, Buffer.from([0xff, 0xfe])), writeFile(added, "Added during the first import.")]);
+  await Promise.all([writeFile(good, "First document."), writeFile(large, whole), writeFile(invalid, Buffer.from([0x80, 0x81, 0xff])), writeFile(added, "Added during the first import.")]);
   // Hold a real request before dispatch, then release it to the normal Host. Only timing is controlled; persistence is real.
   await b.evaluate(`(() => {
     const original = window.molisWorkRequest; let held = false;
@@ -271,8 +271,8 @@ for (const rejected of [false, true]) test(`QEA-23 stopping after the current ${
   const b = await openImport(t); if (!b) return;
   const names = ["saved", "current", "remaining", "added"];
   const files = names.map(name => join(b.homeDirectory, `${name}.txt`));
-  // NUL survives the browser's UTF-8 decoder but makes the Host reject the text file as binary.
-  await Promise.all(files.map((file, index) => writeFile(file, rejected && index === 1 ? "\u0000binary" : `Document ${names[index]}.`)));
+  // A byte-order mark with nothing after it is a text file to the browser, and an empty document the Host refuses.
+  await Promise.all(files.map((file, index) => writeFile(file, rejected && index === 1 ? Buffer.from([0xff, 0xfe]) : `Document ${names[index]}.`)));
   // Hold the second actual success/refusal after the Host completes it. No fabricated result or store write.
   await b.evaluate(`(() => {
     const original = window.molisWorkRequest; window.__importCalls = 0;

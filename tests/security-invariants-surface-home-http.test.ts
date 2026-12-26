@@ -12,7 +12,7 @@ import type { SurfaceDescription } from "@molis-ai/molis-work-contracts/services
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { PluginHostExecutor, pluginInstallRecords, readPartitionPrivateValues, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { join } from "node:path";
-import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
+import { PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions, type VersionedPartitionPluginMembership, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { registration as inbox } from "@molis-ai/molis-work-plugin-inbox/registration";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { probePlugin } from "./fixtures/probe-plugin.js";
@@ -221,7 +221,7 @@ test("SCS-07 SCS-08 Catalog hiding, actual member removal and an actual failed s
   assert.deepEqual(rest, {}, "removal gives no stage or summary");
   assert.ok(enable?.kind === "project_membership");
   assert.equal(enable.expected_revision, (await members(f)).revision, "the restore card carries the revision of this same Catalog read");
-  assert.deepEqual(enable.action, { ref: projectPluginActions.set.capability_id, provider_id: PROJECT_WORKSPACE_PROVIDER_ID, primary: true });
+  assert.deepEqual(enable.action, { ref: partitionPluginActions.set.capability_id, provider_id: PROJECT_WORKSPACE_PROVIDER_ID, primary: true });
   assert.equal(findCard(next, "e09bb1cc-e709-492a-a1f8-b27ed89514c8"), undefined);
   assert.equal(findCard(next, f.crashing.id)?.state, "unreadable");
   assert.equal(findCard(next, "4195638c-0ef3-4d89-9f95-e97baad5e8c8"), undefined);
@@ -372,11 +372,11 @@ test("S-surface-composition SCS-12 a restore saved before its Runtime switch fai
   const f = await fixture(t);
   const card = await removedInbox(f), events = memberEvents(f).length;
   fail = true;
-  const answer = await json<{ code: string; details: { committed: boolean; membership?: VersionedProjectPluginMembership } }>(await f.click(INBOX, card), 503);
+  const answer = await json<{ code: string; details: { committed: boolean; membership?: VersionedPartitionPluginMembership } }>(await f.click(INBOX, card), 503);
   assert.equal(answer.code, "host.project_plugins_refresh_failed");
   assert.equal(answer.details.committed, true);
   const saved = await members(f);
-  assert.deepEqual(answer.details.membership, saved);
+  assert.deepEqual(answer.details.membership, { partition_id: f.project.project_id, ...saved });
   assert.ok(saved.plugins.includes(builtinPluginUuid("inbox")), "the choice is saved although the switch did not finish");
   assert.equal(memberEvents(f).length, events + 1);
   await json(await f.click(INBOX, card), 409);

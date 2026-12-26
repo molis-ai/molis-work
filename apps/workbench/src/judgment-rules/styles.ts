@@ -1,6 +1,5 @@
 export const FUNCTIONS_STYLES = `
   .capabilities-system-editor { --plugin-tint: var(--ink-soft); }
-  .capabilities-stage-chrome { pointer-events: auto; }
   .capabilities-editor {
     display: flex; flex-direction: column;
     flex: 1; min-width: 0; min-height: 0;

@@ -37,11 +37,11 @@ export class PersonNotices {
     this.all = new Notifications(db, { changed: () => attentionChanged(null), ...(now ? { now } : {}) });
   }
 
-  /** Says it once: true when the person has not been told this yet. `space` is where it happened, null when it is nowhere in particular. */
-  raise(kind: OwnKind, space: string | null, notice: NewNotice, key: string): boolean {
+  /** Says it once: true when the person has not been told this yet. `space` is where it happened, null when it is nowhere in particular; `stands` for one said each time with all that stands. */
+  raise(kind: OwnKind, space: string | null, notice: NewNotice, key: string, stands = false): boolean {
     const own: { owner: string; recommended: typeof OWN_KINDS[OwnKind]["recommended"]; waits?: true } = OWN_KINDS[kind], { work_id, ...content } = notice;
     const object_id = notice.open?.id ?? work_id ?? notice.place;
-    return this.all.post({ owner_id: own.owner, partition_id: space, channel_id: kind, key, content, recommended: own.recommended, ...(own.waits ? { waits: true } : {}),
+    return this.all.post({ owner_id: own.owner, partition_id: space, channel_id: kind, key, content, recommended: own.recommended, ...(own.waits ? { waits: true } : {}), ...(stands ? { stands } : {}),
       ...(work_id === undefined ? {} : { work_id }), ...(object_id === undefined ? {} : { object_id }) }).outcome !== "same";
   }
 
@@ -54,6 +54,9 @@ export class PersonNotices {
 
   /** Whether the platform ever told this, under whichever of its kinds. */
   told(space: string | null, key: string): boolean { return this.all.told(PLATFORM, space, key); }
+
+  /** Whether something said under this key still stands. */
+  stands(kind: OwnKind, key: string): boolean { return this.all.standing(OWN_KINDS[kind].owner, key).length > 0; }
 
   settle(target: NoticeTarget, state: Exclude<NotificationState, "new">): number {
     return this.all.close("notice_id" in target ? { notification_id: target.notice_id } : { work_id: target.work_id, ...(target.kinds ? { channels: target.kinds } : {}) }, state);

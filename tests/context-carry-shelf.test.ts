@@ -3,7 +3,7 @@ import test, { type TestContext } from "node:test";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import type { CarryPorts } from "../apps/workbench/src/browser/contextual/carry-loader.js";
 import { MOST_ROWS, putIn, putAgain, rowOf, stepIn } from "../apps/workbench/src/browser/contextual/carry-source.js";
-import { assistantBox, messageBox } from "../apps/workbench/src/browser/contextual/carry-box.js";
+import { assistantBox, discussionBox, messageBox } from "../apps/workbench/src/browser/contextual/carry-box.js";
 import { nameOf } from "../apps/workbench/src/browser/contextual/carry-held.js";
 import { carryBox as setup, HOSTILE, lying, type ShelfEntry } from "./fixtures/carry-box.js";
 
@@ -78,7 +78,7 @@ test("into the page in front a picture is attached and text goes as the project'
 
 test("in the discussion text is a quote that knows where it came from; a file waits for the day it takes files", async t => {
   const table: ShelfEntry = { item_id: "table", name: "名单.csv", kind: "file", mime: "text/csv", holds: "嘉宾,到场\n李,18:00" };
-  const s = setup(t, { receiver: "discussion", shelf: [...all, table] }), box = messageBox(lying(note, quote, table), s.ports);
+  const s = setup(t, { dock: true, shelf: [...all, table] }), box = discussionBox(lying(note, quote, table), s.ports);
   assert.equal(await box.refuses(), null);
   assert.deepEqual(s.draft.excerpts, []);
   await box.put();
@@ -87,11 +87,11 @@ test("in the discussion text is a quote that knows where it came from; a file wa
   assert.deepEqual([s.refused, s.draft.text], [["carry.left-out:报价.pdf"], ""]);
   s.undone[0]!();
   assert.deepEqual(s.draft.excerpts, []);
-  for (const item of [plan, quote]) assert.equal(await messageBox(lying(item), s.ports).refuses(), "carry.no-files");
-  const odd: ShelfEntry = { ...note, item_id: "odd", holds: new Uint8Array([0xc4, 0xe3]) }, other = setup(t, { receiver: "discussion", shelf: [odd] });
-  assert.equal(await messageBox(lying(odd), other.ports).refuses(), "shelf.error.convert-to-text", "text of another encoding is not quoted as gibberish");
-  const covered = setup(t, { receiver: "discussion", shelf: all, note: "covers" });
-  assert.equal(await messageBox(lying(note), covered.ports).refuses(), "carry.writing-conclusion");
+  for (const item of [plan, quote]) assert.equal(await discussionBox(lying(item), s.ports).refuses(), "carry.no-files");
+  const odd: ShelfEntry = { ...note, item_id: "odd", holds: new Uint8Array([0x82, 0xb1, 0x82, 0xf1]) }, other = setup(t, { dock: true, shelf: [odd] });
+  assert.equal(await discussionBox(lying(odd), other.ports).refuses(), "shelf.error.convert-to-text", "text of another encoding is not quoted as gibberish");
+  const covered = setup(t, { dock: true, shelf: all, note: "covers" });
+  assert.equal(await discussionBox(lying(note), covered.ports).refuses(), "carry.writing-conclusion");
 });
 
 test("a row brings the others picked with it across a frame, and nothing else that was written on them", () => {
@@ -134,9 +134,9 @@ test("a file that waits in the message already is not put there twice, and takin
 
 test("what has no words in it is no quote, and of what the project keeps the person is told", async t => {
   const blank: ShelfEntry = { ...note, item_id: "blank", name: "空.md", holds: " \n " }, markup: ShelfEntry = { item_id: "rtf", name: "通知.rtf", kind: "file", mime: "text/rtf", holds: "{\\rtf1 x}" };
-  const s = setup(t, { receiver: "discussion", shelf: [blank, markup] });
-  assert.equal(await messageBox(lying(blank), s.ports).refuses(), "carry.no-words:空.md");
-  assert.equal(await messageBox(lying(markup), s.ports).refuses(), "carry.no-files", "markup is a document, whatever its type is called");
+  const s = setup(t, { dock: true, shelf: [blank, markup] });
+  assert.equal(await discussionBox(lying(blank), s.ports).refuses(), "carry.no-words:空.md");
+  assert.equal(await discussionBox(lying(markup), s.ports).refuses(), "carry.no-files", "markup is a document, whatever its type is called");
   const page = setup(t, { receiver: "page", shelf: [note], read: () => ({ revision: "1" }) });
   await messageBox(lying(note), page.ports).put();
   await page.settled();
@@ -162,7 +162,7 @@ async function listed(t: TestContext, focus: SurfaceFocus, options: Parameters<t
 }
 
 test("text that cannot go into the open document says so in the list, and every other place is still there", async t => {
-  const odd: ShelfEntry = { ...note, item_id: "odd", holds: new Uint8Array([0xc4, 0xe3]) }, long: ShelfEntry = { ...note, item_id: "long", holds: "长".repeat(90_000) };
+  const odd: ShelfEntry = { ...note, item_id: "odd", holds: new Uint8Array([0x82, 0xb1, 0x82, 0xf1]) }, long: ShelfEntry = { ...note, item_id: "long", holds: "长".repeat(90_000) };
   for (const [item, why] of [[odd, "shelf.error.convert-to-text"], [long, "carry.too-long-page"]] as const) {
     const { shown, ports, target, put, refused } = await listed(t, lying(item), { shelf: [item] });
     assert.deepEqual(shown.map(({ title, off }) => [title, off]), [["carry.say", false], ["mainline.hold-dialog-title", false], [`carry.way-in:carry.as-text,${why}`, true], ["carry.way-in:指引,放成链接", false]]);

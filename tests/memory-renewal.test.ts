@@ -6,6 +6,7 @@ import { MemoryService, type MemoryCaller } from "@molis-ai/molis-work-service-m
 import { openAccess, memoryServiceHome, observeMemoryBackend } from "./fixtures/memory-service-home.js";
 import { operationStep } from "./fixtures/memory-operation-steps.js";
 import { memoryUses } from "./fixtures/memory-uses.js";
+import { savePrefs } from "./fixtures/memory-prefs.js";
 
 const START = Date.parse("2026-10-24T08:00:00Z"), DAY = 86_400_000;
 const caller = (operation_id: string, extra: Partial<MemoryCaller> = {}): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID,
@@ -152,7 +153,7 @@ for (const failure of ["cancel", "revoke", "expiry"] as const) test(`renewal wai
   const service = new MemoryService({ access: openAccess, ledger: f.ledger(), now: f.now, backend: observeMemoryBackend(f.raw(), bound => ({ ...bound,
     renew: async input => {
       if (failure === "cancel") controller.abort();
-      if (failure === "revoke") f.service.savePrefs(caller("off"), "project", { enabled: false });
+      if (failure === "revoke") savePrefs(f.service, caller("off"), "project", { enabled: false });
       if (failure === "expiry") f.advance(START + 2 * DAY);
       return bound.renew(input);
     } })) });

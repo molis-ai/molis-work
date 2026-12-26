@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { ActionError, collectPagesSync, finishMappedPage, isRecord, mergeUnseenItems, ObjectChanges, pageWindow, sha256Json, spreadsheetCell, stampItems } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, collectPagesSync, finishMappedPage, fromSpreadsheetCell, isRecord, mergeUnseenItems, ObjectChanges, pageWindow, sha256Json, spreadsheetCell, stampItems } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sameCarriedRecord, type WorkflowAppendColumn, type WorkflowAppendInput, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
@@ -416,24 +416,38 @@ export class DatasetStore {
   importCsv(id: string, csv: string): DatasetRecord {
     const parsed = parseCsv(csv);
     if (parsed.columns.length === 0) throw datasetErrors.invalid("The CSV import has no header", { key: "dataset.error.csv-header-required" });
-    return this.update(id, parsed);
+    return this.update(id, { columns: parsed.columns, rows: parsed.rows.map(row => ({ ...row, cells: Object.fromEntries(Object.entries(row.cells).map(([column, value]) => [column, fromSpreadsheetCell(value)])) })) });
+  }
+
+  /**
+   * Runs a write that takes the place of what the table holds (an import, a rollback, a whole rewrite) and first keeps what was there as
+   * a version. `when: "lost"` keeps one only if a row or column of it is gone afterwards. A table with nothing in it keeps none.
+   */
+  replacing(id: string, run: () => DatasetRecord, when: "always" | "lost" = "always"): { dataset: DatasetRecord; replaced_version_id?: string } {
+    return this.atomically(() => {
+      const before = this.get(id), dataset = run();
+      const gone = (were: readonly { id: string }[], now: readonly { id: string }[]) => { const kept = new Set(now.map(one => one.id)); return were.some(one => !kept.has(one.id)); };
+      const keep = when === "always" ? before.columns.length > 0 : gone(before.columns, dataset.columns) || gone(before.rows, dataset.rows);
+      return { dataset, ...(keep ? { replaced_version_id: this.keepVersion(before, "").id } : {}) };
+    });
   }
 
   saveVersion(id: string, note?: string): DatasetVersionRecord {
-    return this.atomically(() => {
-    // A snapshot keeps the table's content: the merge stamps belong to the live table, and a rollback stamps what it puts back.
-    const snapshot = datasetSnapshot(this.get(id));
+    return this.atomically(() => this.keepVersion(this.get(id), (note ?? "").trim()));
+  }
+
+  /** A snapshot keeps the table's content: the merge stamps belong to the live table, and a rollback stamps what it puts back. */
+  private keepVersion(table: DatasetRecord, note: string): DatasetVersionRecord {
     const record: DatasetVersionRecord = {
       id: crypto.randomUUID(),
-      dataset_id: id,
-      note: (note ?? "").trim(),
-      snapshot,
+      dataset_id: table.id,
+      note,
+      snapshot: datasetSnapshot(table),
       created_at: new Date().toISOString(),
     };
     this.db.run("INSERT INTO dataset_versions (id, dataset_id, note, snapshot_json, created_at) VALUES (?, ?, ?, ?, ?)",
       [record.id, record.dataset_id, record.note, JSON.stringify(record.snapshot), record.created_at]);
     return record;
-    });
   }
 
   versionPage(id: string, page: PageRequest): Page<DatasetVersionRecord> {

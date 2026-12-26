@@ -373,13 +373,13 @@ function createAttachmentChips(
   sources: ReturnType<typeof answerSources>, openGiven: (material: AssistantMaterial, trigger: HTMLElement) => void,
   readAgain: (material: AssistantMaterial, title: string) => void, canAsk: () => boolean,
 ) {
-  const materialGlyph = (material: Pick<AssistantMaterial, "kind" | "title" | "object">) => material.kind === "image" ? "image" : material.kind === "method" || material.kind === "capability" ? "zap" : material.kind === "selection" || material.kind === "text" ? "text"
+  const materialGlyph = (material: Pick<AssistantMaterial, "kind" | "title" | "object">) => material.kind === "image" ? "image" : material.kind === "method" ? "zap" : material.kind === "selection" || material.kind === "text" ? "text"
     : material.object ? kit.objectGlyph({ subject: { kind: material.object.kind } }) : FILE_GLYPH.find(([pattern]) => pattern.test(material.title))?.[1] ?? "file";
   const materialTitle = createMaterialTitle(readText);
   const attachmentChip = (material: AssistantMaterial, round: Round) => {
     const title = materialTitle(material);
     const icon = materialGlyph(material), named = material.object;
-    const readable = !material.expired && material.kind !== "method" && material.kind !== "capability" && (!named || !!material.citation);
+    const readable = !material.expired && material.kind !== "method" && (!named || !!material.citation);
     const chip = el(readable || named ? "button" : "span", "assistant-attachment" + (material.draft ? " is-draft" : ""));
     if (readable || named) (chip as HTMLButtonElement).type = "button";
     if (readable) sources.bind(chip, round, round.materials.indexOf(material));

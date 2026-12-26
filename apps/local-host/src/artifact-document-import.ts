@@ -1,3 +1,4 @@
+import { fileText } from "@molis-ai/molis-work-plugin-sdk/file-text";
 import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";
 import fs, { createReadStream } from "node:fs";
@@ -30,14 +31,11 @@ interface OriginalTextOptions { signal?: AbortSignal }
 const nameOnly = (key: string): OriginalText => ({ text: "", warnings: [{ key }] });
 const unreadable = () => nameOnly("workbench.import.warning-unreadable");
 
-/** The bytes as text when they are valid UTF-8 with no NUL (a binary file almost always has one); null otherwise. */
-function utf8Text(bytes: Buffer): string | null {
-  if (!bytes.length || bytes.includes(0)) return null;
-  try {
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    return text.trim() ? text : null;
-  } catch { return null; }
-}
+/** The bytes as text when they are a text file with something in it; null otherwise. */
+const wordsIn = (bytes: Buffer): string | null => {
+  const text = fileText(bytes);
+  return text?.trim() ? text : null;
+};
 
 /** Why the macOS helper gave no text, said as the import's warning (a failure the person can act on keeps its own words). */
 function nativeFailure(error: unknown): OriginalText {
@@ -72,7 +70,7 @@ export async function readOriginalText(file: { filename: string; bytes: Buffer }
     if (type === "image") return await native(within(LIMIT_MS.image), "workbench.import.warning-empty-image");
     if (type !== "pdf") {
       // Any other file that is plain UTF-8 text (a CSV, JSON, YAML, source code) is its own text; anything else keeps only its name.
-      const text = utf8Text(file.bytes);
+      const text = wordsIn(file.bytes);
       return text !== null ? { text, warnings: [] } : unreadable();
     }
     const layer = await extractMaterial(source, { ...within(LIMIT_MS.pdf), pdfMode: "text", textFormat: "markdown" });

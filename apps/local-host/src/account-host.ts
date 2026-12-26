@@ -491,6 +491,18 @@ export class AccountRefreshPages {
     if (this.preparation && (id === undefined || this.preparation.id === id) && this.preparation.lease.signal === lease.signal) this.clear("cancelled");
   }
 
+  /**
+   * A page nobody looks at and with nothing unsaved lets its stream go, so a person's other pages have the connection. Nothing of it can be
+   * lost in an account change: it is not waited for until its stream comes back, and takes part again from then. Refused while a preparation
+   * waits for it.
+   */
+  rest(pageId: string, lease: Lease): void {
+    const page = this.page(pageId, lease);
+    if (this.preparation?.required.has(pageId)) throw refused();
+    page.stale = true;
+    diagnostics.publish({ event: "resting", pageId });
+  }
+
   leave(pageId: string, lease: Lease): void {
     lease.assertCurrent();
     const existing = this.pages.get(pageId);

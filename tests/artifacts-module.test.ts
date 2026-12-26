@@ -91,7 +91,6 @@ function registration(
     schema_version: 1,
     producer: {
       plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4",
-      binding_signature: "publisher-signature-a",
     },
     payload: {
       title: "Sprint report",
@@ -169,17 +168,17 @@ test("Artifacts Module owns exact id + version, opaque content, scope and produc
     await expectCode(
       () => keepLibraryVersion(home, module, registration({
         version: 3,
-        scope: "team_project",
+        scope: "team_project" as never,
         supersedes_version: 1,
       })),
-      "artifacts.artifact.team_share_not_authorized",
+      "artifacts.artifact.scope_invalid",
     );
     // A 成果库 version never keeps its content inline (batch 111-3b): only a process item does.
     await expectCode(
       () => module.commands.registerVersion({ ...processRegistration({ artifact_id: "artifact-inline" }) } as never),
       "artifacts.artifact.content_invalid",
     );
-    // I1-01: conflict, bad digest, unauthorized sharing and inline content leave the version and journal unchanged.
+    // I1-01: conflict, bad digest, another scope and inline content leave the version and journal unchanged.
     assert.deepEqual(module.query.getArtifactVersion("board-artifacts", { version_uuid: first.artifact.version_uuid }), first.artifact);
     assert.equal(module.query.getLineVersion("board-artifacts", "artifact-bad-hash", 1), null);
     assert.equal(module.query.getLineVersion("board-artifacts", "artifact-inline", 1), null);
@@ -189,16 +188,13 @@ test("Artifacts Module owns exact id + version, opaque content, scope and produc
       version: 3,
       producer: {
         plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4",
-        binding_signature: "publisher-signature-a",
       },
       payload: { result: { score: 9 }, extension: [1, 2, 3] },
-      scope: "team_project",
-      team_share_authorized: true,
       supersedes_version: 1,
     });
     const third = await keepLibraryVersion(home, module, thirdInput);
     assert.equal(third.artifact.version, 3);
-    assert.equal(third.artifact.scope, "team_project");
+    assert.equal(third.artifact.scope, "personal");
     assert.equal(third.artifact.supersedes_version, 1);
     assert.deepEqual(module.query.listArtifactVersions("board-artifacts", "artifact-report")
       .map((item) => item.version), [1, 3]);
@@ -217,10 +213,7 @@ test("Artifacts Module owns exact id + version, opaque content, scope and produc
     await expectCode(
       () => keepLibraryVersion(home, module, registration({
         version: 4,
-        producer: {
-          plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4",
-          binding_signature: "different-binding-signature",
-        },
+        producer: { plugin_id: "3fcbfd13-5353-4ea8-8119-111e4bff3529" },
       })),
       "artifacts.artifact.producer_mismatch",
     );

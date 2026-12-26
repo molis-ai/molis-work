@@ -656,14 +656,14 @@ test("S-68 a Manifest declares attention subjects only with attention:write, in 
   assert.deepEqual(parse([A_WRITE], { subjects: [own] }).attention?.subjects[0], own);
   assert.throws(() => parse([], { subjects: [own] }), declarationRefusal(/attention:write/));
   // Batch 44 C8: the platform keeps no list of types; a bare name, a type with no reason, or a reason that asks something else is refused.
-  assert.throws(() => parse([A_WRITE], { subjects: ["goal_decision"] }), declarationRefusal(/type、object_kind/));
-  assert.throws(() => parse([A_WRITE], { subjects: [{ ...own, reasons: [] }] }), declarationRefusal(/至少要声明一个 reason/));
-  assert.throws(() => parse([A_WRITE], { subjects: [{ ...own, reasons: [{ id: "goal_decision", attention: "urgent" }] }] }), declarationRefusal(/attention 只能是/));
-  assert.throws(() => parse([A_WRITE], { subjects: [{ ...own, reasons: [{ id: "goal_decision" }, { id: "goal_decision" }] }] }), declarationRefusal(/reason 重复/));
-  assert.throws(() => parse([A_WRITE], { subjects: [own, own] }), declarationRefusal(/重复/));
-  assert.throws(() => parse([A_WRITE], { subjects: [own, { ...own, type: "another" }] }), declarationRefusal(/同一个 object_kind/));
-  assert.throws(() => parse([A_WRITE], { subjects: [] }), declarationRefusal(/至少/));
-  assert.throws(() => parse([A_WRITE], { subjects: [own], other: 1 }), declarationRefusal(/不认/));
+  assert.throws(() => parse([A_WRITE], { subjects: ["goal_decision"] }), declarationRefusal(/type, object_kind/));
+  assert.throws(() => parse([A_WRITE], { subjects: [{ ...own, reasons: [] }] }), declarationRefusal(/must declare at least one reason/));
+  assert.throws(() => parse([A_WRITE], { subjects: [{ ...own, reasons: [{ id: "goal_decision", attention: "urgent" }] }] }), declarationRefusal(/attention must be one of/));
+  assert.throws(() => parse([A_WRITE], { subjects: [{ ...own, reasons: [{ id: "goal_decision" }, { id: "goal_decision" }] }] }), declarationRefusal(/reason is repeated/));
+  assert.throws(() => parse([A_WRITE], { subjects: [own, own] }), declarationRefusal(/repeated/));
+  assert.throws(() => parse([A_WRITE], { subjects: [own, { ...own, type: "another" }] }), declarationRefusal(/the same object_kind/));
+  assert.throws(() => parse([A_WRITE], { subjects: [] }), declarationRefusal(/at least/));
+  assert.throws(() => parse([A_WRITE], { subjects: [own], other: 1 }), declarationRefusal(/does not accept/));
 });
 
 // RAC-280

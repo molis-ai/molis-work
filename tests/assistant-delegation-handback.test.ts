@@ -287,7 +287,7 @@ test("a refused hand-back tells the person why; after a restart it is taken up o
   await until(async () => (await service.read(children[0]!.work_id)).work.state === "completed", "sub-task done");
   const notice = await until(() => toldNow(store.notices).find(item => item.work_id === parentId && "key" in item.text
     && item.text.key === "workbench.assistant-notice.handoff-blocked" && item.text.failure?.key === "common.error.forbidden"), "the notice");
-  assert.equal(notice.channel_id, "stuck");
+  assert.equal(notice.channel_id, "confirm", "it goes on once they have looked");
   assert.equal(rounds().length, 1, "nothing started");
   assert.equal((await root()).continuation?.state, "eligible", "a refused start leaves the continuation where it was");
   // The Host comes back.

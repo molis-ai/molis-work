@@ -9,7 +9,7 @@ import {
   createAgentSubtaskSource, createSubtaskConversation, createSubtaskQuestions, subtaskDraft,
   type SubtaskActionOutcome, type SubtaskConversationOptions, type SubtaskConversationSource,
 } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
-import { t, type MwSubtaskConversationView, type MwSubtaskDetail, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t, type MwSubtaskConversationView, type MwSubtaskDetail, type StateRingState, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantComposerLabels, subtaskConversationLabels } from "../assistant-composer-labels.js";
 import { accountTransition } from "./account-transition.js";
 import { agentReviews } from "./agent-review/entry.js";
@@ -70,19 +70,6 @@ const SUBTASK_WORD: Record<string, string> = {
   reconcile: "common.conversation.reconcile",
   stop: "common.conversation.stop",
   unknown: "common.conversation.unknown",
-  "phase.awaiting-input": "common.conversation.phase.awaiting-input",
-  "phase.awaiting-review": "common.conversation.phase.awaiting-review",
-  "phase.cancelled": "common.conversation.phase.cancelled",
-  "phase.compacting": "common.conversation.phase.compacting",
-  "phase.completed": "common.conversation.phase.completed",
-  "phase.failed": "common.conversation.phase.failed",
-  "phase.paused": "common.conversation.phase.paused",
-  "phase.pausing": "common.conversation.phase.pausing",
-  "phase.reconcile-required": "common.conversation.phase.reconcile-required",
-  "phase.queued": "workbench.assistant-line.state-queued",
-  "phase.running": "common.conversation.phase.running",
-  "phase.starting": "common.conversation.phase.starting",
-  "phase.stopped": "common.conversation.phase.stopped",
   "receipt.applied": "common.conversation.receipt.applied",
   "receipt.read": "common.conversation.receipt.read",
   "receipt.received": "common.conversation.receipt.received",
@@ -231,7 +218,7 @@ function buildWorkSubtaskView(
     // Why it failed is on record with the round: the word alone would leave the person to look for it elsewhere.
     status: { state, label: phase === "unknown" ? t.text("common.conversation.reconcile")
       : phase === "failed" && last?.stop_reason ? t.text("workbench.assistant-conversation.did-not-finish-reason", { reason: last.stop_reason })
-      : subtaskText("phase." + (parked ? "awaiting-input" : phase)) },
+      : runStateText(parked ? "awaiting-input" : phase) },
     running, ...(unavailable ? { inputUnavailable: unavailable } : {}),
     messages: rounds.flatMap(round => [
       ...round.trigger === "subtask-update" ? [] : [

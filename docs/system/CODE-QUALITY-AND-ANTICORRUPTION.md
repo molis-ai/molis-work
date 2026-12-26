@@ -176,7 +176,7 @@ Review: this falls under category ④ of the single-pass focused review (not dec
 
 ## 8. Hardcoded and inflexible logic: whoever has the say decides
 
-Logic that needs a code change, or quietly goes wrong, when you swap the plugin, language, time zone, model, port, project type or data volume counts as hardcoded. The item-by-item inventory and its batches are in [`specs/hardcoding-remediation/spec.md`](../../specs/hardcoding-remediation/spec.md).
+Logic that needs a code change, or quietly goes wrong, when you swap the plugin, language, time zone, model, port, project type or data volume counts as hardcoded. The item-by-item inventory and its batches are in [`specs/archive/hardcoding-remediation/spec.md`](../../specs/archive/hardcoding-remediation/spec.md).
 
 | Rule | Don't | Do instead |
 | --- | --- | --- |

@@ -54,6 +54,8 @@ export interface MolisWorkWebView {
   pinned_plugins?: readonly string[];
   project_plugin_revision?: string;
   can_manage_project_plugins?: boolean;
+  /** A team's space has no discussion on this computer: its page then offers none. */
+  discussion?: false;
   team_composer_drafts?: true;
   first_run?: import("./project-home.js").FirstRunCard;
   plugin_stages?: readonly string[];

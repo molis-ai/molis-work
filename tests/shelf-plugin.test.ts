@@ -535,7 +535,7 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.equal(english("将生成 pdf.md。原文件保持不变。"), "Creates pdf.md. Your original file stays unchanged.");
   assert.equal(english("整理做法"), "Arrange recipes");
   assert.equal(english("快捷键"), "Shortcuts");
-  assert.equal(english("打开 / 关闭 Shelf"), "Open / close Shelf");
+  assert.equal(english("打开 / 关闭置物架"), "Open / close Shelf");
   assert.equal(english("按下…"), "Press…");
   assert.equal(english("默认"), "Default");
   assert.equal(english("这个组合被占用。"), "This shortcut is already in use.");

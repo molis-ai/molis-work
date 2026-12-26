@@ -60,6 +60,20 @@ test("APR-08: a Git branch checks the original approval after asynchronous repos
   assert.equal(await readFile(path.join(root, "note"), "utf8"), "original\n");
 });
 
+test("the branch others are merged into is the one the remote names, else a local main or master, else nobody says", async t => {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), "git-main-branch-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const git = (...args: string[]) => exec("git", args, { cwd: root });
+  await git("init", "-q", "-b", "trunk"); await git("config", "user.name", "Fixture"); await git("config", "user.email", "fixture@example.invalid");
+  await writeFile(path.join(root, "note"), "one\n"); await git("add", "note"); await git("commit", "-qm", "base");
+  const workspace = { workspace_id: "w", canonical_path: root, realpath_verified: true } as ProjectWorkspaceRef;
+  assert.equal((await readGitSummary(workspace)).main_branch, null);
+  await git("branch", "master");
+  assert.equal((await readGitSummary(workspace)).main_branch, "master");
+  await git("update-ref", "refs/remotes/origin/trunk", "HEAD"); await git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
+  assert.equal((await readGitSummary(workspace)).main_branch, "trunk");
+});
+
 test("decision 91: a commit message goes to Git as written, however long; only its edges are trimmed", async t => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "git-message-")));
   t.after(() => rm(root, { recursive: true, force: true }));

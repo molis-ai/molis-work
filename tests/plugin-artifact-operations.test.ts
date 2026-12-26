@@ -58,7 +58,7 @@ function harness() {
    * A plugin fixes its 成果 with `services.fixedVersions`; these operations only read them.
    */
   const produce = async (input: ReturnType<typeof artifact>, producer = PLUGIN) => (await keepLibraryVersion(directory, api,
-    { ...input, project_id: DEMO_PROJECT_ID, actor_id: ACTOR, producer: { plugin_id: producer, binding_signature: producer } })).artifact;
+    { ...input, project_id: DEMO_PROJECT_ID, actor_id: ACTOR, producer: { plugin_id: producer } })).artifact;
   return { store, api, process, grants, authorized, operations, snapshot, produce, setAuthor(value: string) { author = value; },
     revokeCaller() { callerCurrent = false; },
     close() { store.close(); rmSync(directory, { recursive: true, force: true }); } };
@@ -84,13 +84,12 @@ test("W5-01-D1-01 W5-01-D1-04 W5-01-D1-06: direct owner operations preserve writ
     declaration.process_items!.produces.length = 0;
     assert.deepEqual(actions.registry.discover(caller), directory, "an owner operation does not create an SDK provider");
     const forged = { project_id: "other-project", actor_id: "other-actor", owner_actor_id: "other-owner", scope: "team_project",
-      producer: { plugin_id: "other", plugin_version: "99", binding_signature: "other" }, team_share_authorized: true };
+      producer: { plugin_id: "other", plugin_version: "99" } };
     const cursor = rig.store.eventCursor(DEMO_PROJECT_ID);
     const recorded = ops.process.record({ ...item("step"), ...forged });
     assert.equal(recorded.artifact.project_id, DEMO_PROJECT_ID);
     assert.equal(recorded.artifact.created_by, ACTOR);
     assert.equal(recorded.artifact.producer_plugin_id, PLUGIN);
-    assert.equal(recorded.artifact.producer_binding_signature, PLUGIN);
     assert.equal(recorded.artifact.scope, "personal");
     assert.equal(recorded.artifact.owner_actor_id, ACTOR);
     assert.equal(recorded.replayed, false);
@@ -181,7 +180,7 @@ test("W5-01-D1-03: catalogue lists every consumable fixed version in owner order
     rig.process.commands.archiveVersion({ ...archivedStep, actor_id: ACTOR });
     const unavailableReport = await rig.produce(artifact("unavailable-report"));
     rig.api.commands.markUnavailable({ ...unavailableReport, actor_id: ACTOR, reason: "Missing source" });
-    const producer = { plugin_id: PLUGIN, plugin_version: "1.0.0", binding_signature: PLUGIN };
+    const producer = { plugin_id: PLUGIN, plugin_version: "1.0.0" };
     await rig.produce({ ...artifact("unsupported"), schema_version: 2 });
     rig.process.commands.registerVersion({ ...item("unsupported-step"), artifact_type_id: "other.item", project_id: DEMO_PROJECT_ID, actor_id: ACTOR, producer });
     rig.setAuthor("another-person");
@@ -219,7 +218,7 @@ test("W5-01-D1-03: same-line process items have independent UUIDs even when the 
     const archived = await rig.produce(artifact("collision-archived"));
     rig.api.commands.archiveVersion({ ...archived, actor_id: ACTOR });
     const steps = [active, archived].map(report => rig.process.commands.registerVersion({ ...item(report.artifact_id), project_id: DEMO_PROJECT_ID, actor_id: ACTOR,
-      producer: { plugin_id: PLUGIN, binding_signature: PLUGIN } }).artifact);
+      producer: { plugin_id: PLUGIN } }).artifact);
     const listed = ops.client.listConsumable();
     assert.equal(listed.length, 3);
     assert.deepEqual(listed, [{ version_uuid: active.version_uuid, artifact_id: active.artifact_id, version: 1, artifact_type_id: TYPE, schema_version: 1,
@@ -364,7 +363,7 @@ test("a version another plugin keeps itself is offered to a plugin that consumes
   const rig = harness();
   try {
     const keeper = "4f8f3e0e-1f7a-4c8e-9a43-0c6b9b1b2a10", version_uuid: string = randomUUID();
-    rig.api.commands.reconcileOwnerVersions(DEMO_PROJECT_ID, { plugin_id: keeper, binding_signature: keeper }, { versions: [{ version_uuid, object_kind: "doc", object_id: "doc-1", ordinal: 1,
+    rig.api.commands.reconcileOwnerVersions(DEMO_PROJECT_ID, keeper, { versions: [{ version_uuid, object_kind: "doc", object_id: "doc-1", ordinal: 1,
       source_revision: "1", artifact_type_id: TYPE, schema_version: 1, title: "Kept", media_type: "application/json", sha256: "a".repeat(64), size: 10,
       fixed_at: "2026-12-11T00:00:00.000Z", fixed_by: ACTOR, withdrawn_at: null, local_refs_json: null }] });
     const asked: string[] = [];

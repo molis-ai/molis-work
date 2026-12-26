@@ -59,10 +59,11 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
   await browser.evaluate(`document.dispatchEvent(new CustomEvent('molis:assistant-open',{detail:{work_id:${JSON.stringify(sent.work.work_id)}}}))`);
   const read = () => browser.evaluate<AssistantWorkView>(`fetch(${JSON.stringify(base + "/works/" + sent.work.work_id)}).then(r=>r.json())`);
   let current: AssistantWorkView | undefined;
+  // The parent takes up what its child first handed back before the person writes to the child: it waits for all its parts, one the person went on with included.
   for (const end = Date.now() + 35_000; Date.now() < end;) {
     current = await read();
     for (const review of current.reviews) await browser.evaluate(`fetch(${JSON.stringify(base + "/works/" + sent.work.work_id + "/reviews/" + review.review_id)}, {method:'POST',headers:molisWorkControlHeaders(),body:JSON.stringify({decision:'approve',version:${JSON.stringify(review.version)}})}).then(r=>r.json())`);
-    if (childCalls && (source === "work" ? current.delegated?.some(child => child.state === "completed") : current.sdk_subtasks && "children" in current.sdk_subtasks && current.sdk_subtasks.children.some(child => child.state === "completed"))) break;
+    if (childCalls && (source === "work" ? current.delegated?.some(child => child.state === "completed") && current.rounds.length === 2 && current.work.state === "completed" : current.sdk_subtasks && "children" in current.sdk_subtasks && current.sdk_subtasks.children.some(child => child.state === "completed"))) break;
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   assert.ok(childCalls, JSON.stringify(current));

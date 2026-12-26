@@ -85,10 +85,9 @@ export function isMaterialExcerpt(material: ReadMaterial): boolean {
   return Boolean(material.truncated || material.reading?.excerpt || material.reading?.source === "search-snippet");
 }
 
-/** The same provenance goes to new turns, live supplements and plugin executors. A page's translated capability title stays in the UI. */
+/** The same provenance goes to new turns, live supplements and plugin executors. */
 export function sentMaterial(material: ReadMaterial) {
-  const { kind, explicit, draft, object, source, title, text, reading, capability } = material;
-  if (capability) return { source: "person", kind: "capability", provider_id: capability.provider_id, capability_id: capability.capability_id };
+  const { kind, explicit, draft, object, source, title, text, reading } = material;
   return { source: isExternalSessionMaterial(material) ? "external-session" : material.terminal ? "terminal" : explicit ? "person" : "page",
     kind: material.method?.kind ?? kind, file: chosenFile(material), draft, object, surface: source?.surface, plugin_id: source?.plugin_id, source_title: source?.title,
     ...(material.method?.kind === "skill" ? { ref: material.method.ref } : {}),
@@ -117,7 +116,7 @@ export function sourceMaterials(materials: ReadMaterial[]): ReadMaterial[] {
   // One prefix per send; position names each source (SDK `citationSource`).
   const prefix = citationPrefix();
   return materials.map(({ citation: _untrusted, ...item }, index) => {
-    if (!item.text || item.method || item.capability || item.kind === "image" || item.reading?.source === "search-snippet"
+    if (!item.text || item.method || item.kind === "image" || item.reading?.source === "search-snippet"
       || isExternalSessionMaterial(item) || item.kind === "object" && !item.reading) return item;
     return { ...item, citation: citationSource(prefix, index + 1, item.text) };
   });
@@ -169,7 +168,7 @@ export function afterItsRound(material: ReadMaterial): Pick<AgentTextMaterial, "
   if (isExternalSessionMaterial(material) || material.terminal || material.draft) return { this_round_only: true };
   if (object) return { ...quoting([object]), told_once: true };
   if (file_attachment) return { quotes: [file_attachment], told_once: true };
-  if (material.method || material.capability) return {};
+  if (material.method) return {};
   return source && source.surface !== "assistant" && (source.plugin_id || !material.url) ? { this_round_only: true } : { told_once: true };
 }
 

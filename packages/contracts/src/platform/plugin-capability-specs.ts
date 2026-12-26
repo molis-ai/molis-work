@@ -5,7 +5,7 @@ import type { BlobSource } from "./asset-ref.js";
 import type { DueRepeat } from "./recurrence.js";
 import type { Page, PageRequest } from "./refresh.js";
 import type { PersonSettingRecord } from "../services/person-settings.js";
-import type { TextRef } from "./ui-surface-types.js";
+import type { OwnedTextRef, TextRef } from "./ui-surface-types.js";
 import type { PluginRouteMethod } from "./plugin-core-specs.js";
 import type { WorkExecutorTelling } from "./work-schedule-types.js";
 
@@ -45,6 +45,8 @@ export interface PluginAgentWork {
   state: "running" | "waiting" | "succeeded" | "failed" | "gone";
   /** What was said last, once it runs no more. */
   reply: string | null;
+  /** Why it failed, when the platform knows. */
+  problem?: OwnedTextRef;
   /** What a role with a `result_schema` handed in. */
   submitted_result?: AgentRunView["submitted_result"];
   /** Where the person opens the conversation (`openAgentWork` of the SDK's browser part); `id` is the session's for a role of the plugin's own. */
@@ -271,6 +273,10 @@ export const OVERVIEW_REFRESH_ENTRY_KEY = "overview:refresh";
 export interface PluginDueEntry {
   readonly entry_key: string;
   readonly due_at: string;
+  /** Work is done then with nobody asking for it at that moment: it waits while the person holds such work back (`automatic.hold`). An entry that repeats or watches always is. */
+  readonly work?: true;
+  /** Answered by `register` and `list`: it waits until then because the person held such work back. `due_at` stays its own time. */
+  readonly held_until?: string;
 }
 
 /** What an entry waits for. `quiet_ms` is two minutes and `most_ms` half an hour unless said otherwise. */
@@ -371,10 +377,9 @@ export interface PluginPersonSettingsClient {
   onChange(listener: () => void | Promise<void>): () => void;
   /** Captures this installation's settings under the current reader's authority. The later check discloses only whether that snapshot still holds. */
   snapshot(): { readonly records: readonly PersonSettingRecord[]; current(): boolean };
-  /** Compare revisions and commit all declared keys in a single transaction, including portable and device-only parts of one edit. */
-  setMany(changes: readonly { readonly key: string; readonly value: unknown; readonly expected_revision?: number | null }[]): PersonSettingRecord[];
-  /** With `expected_revision`, refused (`actions.conflict`) when the stored one differs; `null` expects none. */
-  set(key: string, value: unknown, options?: { readonly expected_revision?: number | null }): PersonSettingRecord;
+  /** Commits all declared keys in a single transaction, including portable and device-only parts of one edit. */
+  setMany(changes: readonly { readonly key: string; readonly value: unknown }[]): PersonSettingRecord[];
+  set(key: string, value: unknown): PersonSettingRecord;
   remove(key: string): boolean;
 }
 

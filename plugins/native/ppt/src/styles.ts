@@ -9,7 +9,6 @@ export const PPT_STYLES = `
   }
   [data-ppt-rows]:not([data-has-fixed]) .mw-entry-status[aria-hidden] { display: none; }
   [data-ppt-rows] .mw-stage-entry .mw-entry-status { justify-self: start; }
-  .ppt-stage-chrome { pointer-events: auto; }
   .ppt-placement-line { margin: 2px 0 10px; }
   [data-ppt-empty]:not([hidden]) ~ .ppt-placement-line { display: none; }
   .plugin-stage-list .mw-empty { max-width: min(100%, 30em); padding: 8px 8px 16px; }

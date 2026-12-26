@@ -48,15 +48,14 @@ function packExtras<K extends string>(topRest: Record<string, unknown>, nestedKe
 
 const isIsoDate = (v: unknown): v is string => isIsoTimestamp(v) && new Date(v).toISOString() === v;
 const isSyncId = (v: unknown): v is string => typeof v === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,199}$/u.test(v);
-const projectDataClassOf = (db: ProjectsSqliteDatabase, projectId: string) =>
-  db.prepare("SELECT data_class FROM projects WHERE project_id=?").get(projectId) as { data_class: string } | undefined;
+const projectExists = (db: ProjectsSqliteDatabase, projectId: string) =>
+  Boolean(db.prepare("SELECT 1 FROM projects WHERE project_id=?").get(projectId));
 const isProjectRecycled = (db: ProjectsSqliteDatabase, projectId: string) =>
   Boolean(db.prepare("SELECT 1 FROM project_recycle WHERE project_id=? AND recycled=1").get(projectId));
 
 function applySyncedProjectRecycle(db: ProjectsSqliteDatabase, key: string, recycled: boolean, authorize: () => void): void {
   authorize();
-  const project = projectDataClassOf(db, key);
-  if ((project && project.data_class !== "user") || (!project && !recycled)) {
+  if (!recycled && !projectExists(db, key)) {
     throw catalogErrors.sync_project_scope("Project state cannot be restored by replication", { key: "common.error.forbidden" });
   }
   db.prepare(`INSERT INTO project_recycle(project_id,recycled,generation,observed_at) VALUES(?,?,1,?)
@@ -227,7 +226,7 @@ export function validatePortableProject(key: string, value: unknown, options: Pr
 /** Projects owns the portable projection; Storage supplies only its ordinary journal/transaction machinery. */
 export function projectReplicationOwner(db: ProjectsSqliteDatabase, options: ProjectReplicationOptions) {
   options.authorize();
-  db.prepare("SELECT project_id,display_name,created_at,updated_at,data_class FROM projects LIMIT 0").all();
+  db.prepare("SELECT project_id,display_name,created_at,updated_at FROM projects LIMIT 0").all();
   return {
     authorize: options.authorize,
     ...(options.team ? { authorizeKey(key: string, value?: unknown) { validateProjectSyncKey(key, options); if (value != null) validatePortableProject(key, value, options); } } : {}),
@@ -235,15 +234,14 @@ export function projectReplicationOwner(db: ProjectsSqliteDatabase, options: Pro
     belongsToProject: (key: string, projectId: string) => { options.authorize(); return key === projectId; },
     canUpload: (key: string) => {
       options.authorize();
-      const project = projectDataClassOf(db, key);
-      return !options.excludedProjectIds.includes(key) && (!project || project.data_class === "user");
+      return !options.excludedProjectIds.includes(key);
     },
     read(key: string): PortableProject | null {
       options.authorize();
-      const project = db.prepare("SELECT project_id,display_name,created_at,updated_at,data_class FROM projects WHERE project_id=?")
-        .get(key) as { project_id: string; display_name: string; created_at: string; updated_at: string; data_class: string } | undefined;
+      const project = db.prepare("SELECT project_id,display_name,created_at,updated_at FROM projects WHERE project_id=?")
+        .get(key) as { project_id: string; display_name: string; created_at: string; updated_at: string } | undefined;
       if (!project || isProjectRecycled(db, key)) return null;
-      if (project.data_class !== "user" || options.excludedProjectIds.includes(key)) {
+      if (options.excludedProjectIds.includes(key)) {
         throw catalogErrors.sync_project_scope("Project is outside the replication scope", { key: "common.error.forbidden" });
       }
       const base = validatePortableProject(key, {
@@ -264,8 +262,7 @@ export function projectReplicationOwner(db: ProjectsSqliteDatabase, options: Pro
         return;
       }
       const { value: next, extras } = splitPortableProject(key, value, options);
-      const project = projectDataClassOf(db, key);
-      if (!project || project.data_class !== "user") throw catalogErrors.sync_project_scope("Project was not prepared for replication", { key: "common.error.forbidden" });
+      if (!projectExists(db, key)) throw catalogErrors.sync_project_scope("Project was not prepared for replication", { key: "common.error.forbidden" });
       if (isProjectRecycled(db, key)) {
         if (!options.authorizeLifecycle) throw catalogErrors.sync_project_scope("Project restoration requires lifecycle authorization", { key: "common.error.forbidden" });
         options.authorizeLifecycle(key, false);
@@ -289,6 +286,6 @@ export function projectPluginRequirements(db: ProjectsSqliteDatabase, projectId:
 /** Trusted SQL expressions only; no payload enters trigger SQL. All marks share the owner's business transaction. */
 export function installProjectReplicationJournal(db: ProjectsSqliteDatabase, mark: (key: string, condition: string) => string, team = false): void {
   const membership = team ? ",'project.plugin_added','project.plugin_removed'" : "";
-  db.exec(`CREATE TRIGGER projects_sync_events AFTER INSERT ON project_events BEGIN ${mark("NEW.project_id", `NEW.type IN ('project.created','project.renamed','project.recycled','project.restored'${membership}) AND EXISTS(SELECT 1 FROM projects WHERE project_id=NEW.project_id AND data_class='user')`)} END;`);
-  db.exec(`CREATE TRIGGER projects_sync_delete AFTER DELETE ON projects BEGIN ${mark("OLD.project_id", "OLD.data_class='user'")} END;`);
+  db.exec(`CREATE TRIGGER projects_sync_events AFTER INSERT ON project_events BEGIN ${mark("NEW.project_id", `NEW.type IN ('project.created','project.renamed','project.recycled','project.restored'${membership})`)} END;`);
+  db.exec(`CREATE TRIGGER projects_sync_delete AFTER DELETE ON projects BEGIN ${mark("OLD.project_id", "1")} END;`);
 }

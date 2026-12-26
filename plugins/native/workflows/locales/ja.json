@@ -14,6 +14,8 @@
     "workflows.actions.auto-review.description": "自動で行う内容を一覧にする",
     "workflows.actions.auto-review.title": "オンにする前の確認",
     "workflows.actions.auto-wake.description": "決めた時刻にプラットフォームがワークフローを起動する",
+    "workflows.actions.auto-running.title": "自動で動くワークフローを一覧表示",
+    "workflows.actions.auto-running.description": "自動で動くようにしたワークフローを、実行のタイミング、前回の結果、対応待ちかどうかとともに一覧表示します。",
     "workflows.actions.auto-wake.title": "時刻になった",
     "workflows.actions.carried-adopt.description": "ほかのプロジェクトのワークフローをここに加えます。自動では始まりません。",
     "workflows.actions.carried-adopt.title": "ワークフローを取り込む",

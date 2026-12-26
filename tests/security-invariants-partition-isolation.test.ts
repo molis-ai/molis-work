@@ -424,9 +424,9 @@ test("UPP-34 the overview table: the SDK checks row format and retains every val
   const manifest = (fields: object): PartitionDeclarationFields => JSON.parse(JSON.stringify({ plugin_uuid: OVERVIEW_PLUGIN, ...fields }));
   assert.deepEqual(partitionDeclarationProblems(overviewManifest), []);
   assert.equal(partitionDeclarationProblems(manifest({ overview_projection: { kinds: ["task"] } })).length, 1, "the table lives in the plugin's own partition library");
-  assert.match(partitionDeclarationProblems(manifest({ databases: { partition: overviewDeclaration }, overview_projection: { kinds: ["task"], columns: { title: "name" } } }))[0]!, /不认/u,
+  assert.match(partitionDeclarationProblems(manifest({ databases: { partition: overviewDeclaration }, overview_projection: { kinds: ["task"], columns: { title: "name" } } }))[0]!, /does not accept/u,
     "no column mapping and no SQL");
-  assert.match(partitionDeclarationProblems(manifest({ databases: { partition: overviewDeclaration }, overview_projection: { kinds: ["habit"] } }))[0]!, /不是平台的总览种类/u);
+  assert.match(partitionDeclarationProblems(manifest({ databases: { partition: overviewDeclaration }, overview_projection: { kinds: ["habit"] } }))[0]!, /is not a platform overview kind/u);
   writeTasks(home, a, [{ id: "ok", title: "好的" }]);
   assert.throws(() => writeTasks(home, a, [{ id: "bad", title: "" }]), { code: "actions.input_invalid" });
   assert.throws(() => writeTasks(home, a, [{ id: "bad", title: "x", remind_at: "next tuesday" }]), { code: "actions.input_invalid" });
@@ -1004,9 +1004,7 @@ test("removing a sleeping partition member invalidates the due wake's pending ca
       if (pause) { pause = false; read.resolve(); await resume.promise; }
       return result;
     });
-    const member = (enabled: boolean) => catalog({ homeDirectory: home }, current => current.setProjectPlugin(a, "local-person", {
-      plugin_id: DATASET, enabled, expected_revision: current.projectPluginMembershipWithRevision(a).revision,
-    }));
+    const member = (enabled: boolean) => catalog({ homeDirectory: home }, current => current.setPartitionPlugins(a, "local-person", { changes: [{ plugin_id: DATASET, enabled }], expected_revision: current.projectPluginMembershipWithRevision(a).revision }));
     await member(true);
     const host = existingPartitionPluginHost(home)!;
     assert.equal(host.isPartitionOpen(a), false);
@@ -1701,7 +1699,7 @@ test("UPP-06 S-partition-isolation AP-01 partitionOverviewLibraries, attentionOv
 
 test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced dormant reminders, overview reads dormant installed packages, disabling main-DB plugins clears stale rows, and live recheck/mid-start stop hold", { timeout: 60_000 }, async t => {
   const f = await serveHomeRuntime(t);
-  const a = await f.project("休眠提醒 A", ["todo", "schedule"].map(builtinPluginUuid));
+  const a = await f.project("休眠提醒 A", ["todo", "images"].map(builtinPluginUuid));
   const host = existingPartitionPluginHost(f.home), services = host?.services;
   assert.ok(host && services, "the Host started partition services");
 
@@ -1800,35 +1798,35 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
   });
   assert.deepEqual(liveRecheck?.items, [], "partition removed before recheck delivers zero rows");
 
-  // AP-06: disabling a partition-DB plugin (Schedule) clears its overview_rows in search.db.
-  const { scheduleManifest } = await import("@molis-ai/molis-work-plugin-schedule");
-  const scheduleInstallId = installIdentity(scheduleManifest);
-  const scheduleLib = openScopedLibrary(partitionPluginScope(f.home, a.project_id, scheduleManifest.plugin_uuid, scheduleInstallId), f.home, scheduleManifest.databases!.partition!);
+  // AP-06: disabling a partition-DB plugin (Images) clears its overview_rows in search.db.
+  const { imagesManifest } = await import("@molis-ai/molis-work-plugin-images");
+  const imagesInstallId = installIdentity(imagesManifest);
+  const imagesLib = openScopedLibrary(partitionPluginScope(f.home, a.project_id, imagesManifest.plugin_uuid, imagesInstallId), f.home, imagesManifest.databases!.partition!);
   try {
-    const db = scheduleLib.writer;
+    const db = imagesLib.writer;
     const tx = { get: (sql: string, values: readonly unknown[] = []) => (db.prepare(sql).get(...(values as never[])) ?? null) as never,
       all: (sql: string, values: readonly unknown[] = []) => db.prepare(sql).all(...(values as never[])) as never,
       run: (sql: string, values: readonly unknown[] = []) => db.prepare(sql).run(...(values as never[])), savepoint: () => { throw new Error("unused"); } };
     db.exec("BEGIN");
-    overviewRows(tx as never).upsert("scheduled_run", { row_id: "stale-schedule-1", title: "旧定时运行", due_at: "2026-11-27T09:00:00.000Z", updated_at: "2026-11-26T10:00:00.000Z" });
+    overviewRows(tx as never).upsert("background_task", { row_id: "stale-image-1", title: "旧图片任务", state: "running", waiting: false, updated_at: "2026-11-26T10:00:00.000Z" });
     db.exec("COMMIT");
-  } finally { scheduleLib.close(); }
-  partitionChanged(f.home, a.project_id, scheduleInstallId);
-  const beforeDisable = await overviewRowsFor(overviewSource, localPerson, [{ project_id: a.project_id, display_name: "A" }], () => [], { kinds: ["scheduled_run"], page_size: 50 });
-  assert.ok(beforeDisable?.items.some(row => row.install_id === scheduleInstallId && row.row_id === "stale-schedule-1"));
+  } finally { imagesLib.close(); }
+  partitionChanged(f.home, a.project_id, imagesInstallId);
+  const beforeDisable = await overviewRowsFor(overviewSource, localPerson, [{ project_id: a.project_id, display_name: "A" }], () => [], { kinds: ["background_task"], page_size: 50 });
+  assert.ok(beforeDisable?.items.some(row => row.install_id === imagesInstallId && row.row_id === "stale-image-1"));
   const revision = await projectPluginRevision(web, a.project_id);
   const activeProjects = [{ project_id: a.project_id, display_name: "A" }];
-  const afterDisable = await overviewRowsFor(overviewSource, localPerson, activeProjects, () => [], { kinds: ["scheduled_run"], page_size: 50 }, {
+  const afterDisable = await overviewRowsFor(overviewSource, localPerson, activeProjects, () => [], { kinds: ["background_task"], page_size: 50 }, {
     recheckPartitions: async () => {
-      const result = await f.request(`/api/settings/projects/${encodeURIComponent(a.project_id)}/plugins`, { method: "DELETE", body: { plugin_id: builtinPluginUuid("schedule"), expected_revision: revision } });
+      const result = await f.request(`/api/settings/projects/${encodeURIComponent(a.project_id)}/plugins`, { method: "DELETE", body: { plugin_id: builtinPluginUuid("images"), expected_revision: revision } });
       assert.equal(result.status, 200);
       return activeProjects;
     },
   });
-  assert.ok(afterDisable && !afterDisable.items.some(row => row.install_id === scheduleInstallId), "removing just the installation during the read drops its rows");
+  assert.ok(afterDisable && !afterDisable.items.some(row => row.install_id === imagesInstallId), "removing just the installation during the read drops its rows");
   const verifySearch = openOverviewIndex({ homeDirectory: f.home, partitionRoot });
   try {
-    assert.deepEqual(verifySearch.rows({ partitions: [a.project_id], kinds: ["scheduled_run"], page_size: 50 }).items.filter(row => row.install_id === scheduleInstallId), [],
+    assert.deepEqual(verifySearch.rows({ partitions: [a.project_id], kinds: ["background_task"], page_size: 50 }).items.filter(row => row.install_id === imagesInstallId), [],
       "and clears overview_rows in search.db");
   } finally { verifySearch.close(); }
 

@@ -72,7 +72,7 @@ export async function installStageContext(host: MolisWorkLocalHost, reference: L
     try {
       const pin = async (id: string) => {
         const { artifact } = await keepLibraryVersion(home, artifacts, { project_id, actor_id: "owner", artifact_id: id, version: 1,
-          artifact_type_id, schema_version: 1, producer: { plugin_id, binding_signature: "fixture" }, ...pinnedArtifact("Report " + id),
+          artifact_type_id, schema_version: 1, producer: { plugin_id }, ...pinnedArtifact("Report " + id),
           payload: { private: "not part of the card" } });
         return link(id, artifact.version_uuid);
       };

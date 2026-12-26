@@ -7,9 +7,9 @@ import { ActionError, defineSearchEntriesAction, isSearchEntriesSource, isSubjec
 import { CHARACTER_PLUGIN_ID, characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { PRESENTATION_OVERVIEW_OUTPUT_TYPE } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { TRUSTED_REVIEW_OWNER_INPUT_SCHEMA } from "@molis-ai/molis-work-contracts/services/project-approvals";
+import { TRUSTED_REVIEW_OWNER_INPUT_SCHEMA, trustedReviewActions } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import type { PluginDefinition, PluginManifest, PluginStartContext, UnattendedCoverage, UnattendedUse } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { homeIntegrationRegistry, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
+import { bindStandaloneReviewActions, homeIntegrationRegistry, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
 import { objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import { listActionAccounts, resolveActionAccount, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { WORKFLOWS_PLUGIN_ID, workflowsActions as w, type AutoView, type RunSummary, type RunView } from "@molis-ai/molis-work-plugin-workflows";
@@ -17,7 +17,6 @@ import { withPersonNotices } from "../apps/local-host/dist/notifications/person-
 import { existingPartitionPluginHost } from "../apps/local-host/dist/partition-plugin-hosts.js";
 import { pluginPagesFor } from "../apps/local-host/dist/plugin-page-authority.js";
 import { pluginUnattendedFor } from "../apps/local-host/dist/plugin-unattended.js";
-import { invokeProjectReviewManagement } from "../apps/local-host/dist/project-review-entry.js";
 import { openForReading, readingCaller } from "../apps/local-host/dist/unattended-reading.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
@@ -102,7 +101,7 @@ test("S-unattended-work nothing but the platform's card turns it on: not another
   const approvals = `/projects/${s.projectId}/api/project-approvals`, offer = await s.web.post<{ reference: never }>(approvals + "/request", { action: { capability_id: w.autoOpen.capability_id, provider_id: WORKFLOWS_PLUGIN_ID }, request_id: asks.request_id });
   const decide = { reference: offer.reference, choice_id: "open", request_key: "press-2" };
   await assert.rejects(s.web.post(approvals + "/decide", decide), { code: "actions.forbidden" });
-  await assert.rejects(invokeProjectReviewManagement(s.host, s.project.reference, "decide", decide, randomUUID()), { code: "actions.forbidden", text_key: "workbench.project.error.grant-card-only" });
+  await assert.rejects(bindStandaloneReviewActions(s.host, s.project.reference).invoke(trustedReviewActions.decide, decide), { code: "actions.forbidden", text_key: "workbench.project.error.decide-in-workbench" });
   // What it does changed after the card was read.
   await s.ok("POST", `/workflows/${workflow_id}`, { steps: [deskStep(NOTE), deskStep(SECOND)] });
   assert.notEqual((await s.grantCard(allow)).status, 200);

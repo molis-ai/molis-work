@@ -43,7 +43,7 @@ test("what is put aside is published from its circle, and the project looks befo
   await click(CIRCLE);
   await waitFor(`document.querySelector('${PANEL} ${project(river)}')`);
   assert.equal(await evaluate(`document.querySelectorAll('${PANEL} input:checked').length`), 0, "the first time no project is chosen for the person");
-  assert.match(await text(PANEL), /会一起打开「Pages」/u, "what else it turns on is said before it is sent");
+  assert.match(await text(PANEL), /会一起打开「文档」/u, "what else it turns on is said before it is sent");
   await click(project(river)); await click(project(boat));
   await click("[data-publish=send]");
   await waitFor("document.querySelector('[data-publish=done]')", 30_000);

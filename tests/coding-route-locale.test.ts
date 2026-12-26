@@ -53,7 +53,7 @@ test("VUX-40: a Coding route answers in the language of the page that called it"
     assert.equal(english.body.code, (await budget({})).body.code, "the code is the same in every language");
 
     // A field's name is worded in the same language as the sentence that names it, and so is every route's check.
-    const en = { cookie: "molis_work_locale=en" }, zh = { cookie: "molis_work_locale=zh" };
+    const en = { cookie: "molis_work_locale=en" };
     const rename = (language: Record<string, string>, title = " ") => request(`${coding}/sessions/${id}`, "PATCH", { title }, language);
     for (const locale of ["en", "zh", "ja"] as const) {
       const result = await rename({ cookie: `molis_work_locale=${locale}` });
@@ -63,11 +63,6 @@ test("VUX-40: a Coding route answers in the language of the page that called it"
     const renamed = await rename(en, title);
     assert.equal(renamed.status, 200);
     assert.equal((renamed.body.session as { title: string }).title, title);
-    const delegation = (language: Record<string, string>) => request(`${coding}/sessions/${id}/delegations/missing`, "POST", { action: "accept" }, language);
-    const missing = await delegation(en);
-    assert.equal(missing.status, 400, JSON.stringify(missing.body));
-    refusal(missing.body, "en", "coding.server.delegation-missing");
-    refusal((await delegation(zh)).body, "zh", "coding.server.delegation-missing");
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
     await rm(root, { recursive: true, force: true });

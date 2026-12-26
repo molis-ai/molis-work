@@ -326,7 +326,7 @@ test("the system judgment editor renders without plugin contributions", () => {
   assert.match(stage, /data-functions="workbench"/);
   assert.match(stage, /data-functions-new/);
   assert.match(stage, /plugin-stage-list mw-stage-list mw-stage-tree" data-functions="directory"/);
-  assert.match(stage, /class="mw-btn mw-btn--ghost tree-create"[^>]*data-functions-new/);
+  assert.match(stage, /class="mw-page-head"[\s\S]*mw-btn--primary[^>]*data-functions-new/);
   assert.doesNotMatch(stage, /mw-btn--secondary"[^>]*data-functions-new/);
   assert.match(rulesClient, /mw-stage-entry directory-list-row/);
   assert.match(rulesClient, /plugin-stage-kind/);
@@ -336,7 +336,7 @@ test("the system judgment editor renders without plugin contributions", () => {
   assert.doesNotMatch(rulesClient, /className = "capabilities-row/);
   assert.match(stage, /data-functions-destinations/);
   assert.match(stage, /data-functions-subject-list/);
-  assert.doesNotMatch(stage, /要不要出现「加入 Inbox」/);
+  assert.doesNotMatch(stage, /要不要出现「加入收件箱」/);
   assert.match(stage, /data-functions-sources/);
   assert.match(stage, /data-functions-columns/);
   assert.match(stage, /data-functions-col="look"/);
@@ -400,8 +400,8 @@ test("a TypeSafe key saved from the judgment sentence is never echoed, makes it 
   });
   const listRules = async () => (await (await fetch(`${origin}/api/functions`)).json() as { functions: Array<{ function_key: string; use_id: string | null }> }).functions;
   assert.deepEqual(await listRules(), []);
-  const connections = async () => await (await fetch(`${origin}/settings/connections`)).text();
-  assert.match(await connections(), /data-judgment-settings[\s\S]*href="\/settings\/models"/, "with no model at all the sentence asks for one");
+  const models = async () => await (await fetch(`${origin}/settings/models`)).text();
+  assert.doesNotMatch(await models(), /data-judgment-pick/, "with no model at all there is nothing to pick from: the page asks for one");
   const headers = () => ({
     origin,
     "content-type": "application/json",
@@ -413,10 +413,11 @@ test("a TypeSafe key saved from the judgment sentence is never echoed, makes it 
   const reply = await saved.text();
   assert.equal(saved.status, 200, reply);
   assert.doesNotMatch(reply, /sk-live-secret/);
-  const page = await connections();
+  const page = await models();
   assert.doesNotMatch(page, /sk-live-secret/);
   assert.match(page, /data-judgment-pick[\s\S]*TypeSafe/, "it judges while it is the only model there is");
-  // Connecting an account opens the personal space and registers the uses the Home judges in, without opening a project.
+  // The page of the person's connections opens the personal space, which registers the uses the Home judges in; no project is opened for it.
+  await (await fetch(`${origin}/settings/connections`)).text();
   assert.deepEqual((await listRules()).map(rule => [rule.function_key, rule.use_id]), [[SYSTEM_HOME_DOCK_FUNCTION_KEY, HOME_DOCK_USE_ID]]);
   const catalog = await (await fetch(`${origin}/api/functions/catalog`)).json() as {
     catalog: {

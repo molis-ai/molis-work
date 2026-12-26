@@ -76,7 +76,7 @@
   "permission": "邀请权限",
   "plugin-required": "此成果需要对应插件打开，资产包会保留固定版本。",
   "preview": "交互预览 · 使用示例内容",
-  "private-artifact": "项目中还有私人成果，请先在桌面端共享。",
+  "private-artifact": "项目里选了只属于拥有者本人的成果，不能和其他成员共用。",
   "progress": "这次做到哪里",
   "progress-hint": "写下已完成的事实，以及还没解决的问题",
   "progress-unavailable": "此项目还没有可用的进展记录插件。",

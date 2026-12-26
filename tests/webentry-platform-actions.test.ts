@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -43,11 +42,6 @@ import {
   pluginContextSettingsProvider,
   switchedPlugins,
 } from "../apps/local-host/dist/plugin-context-settings-http.js";
-import {
-  RUNTIME_OVERVIEW_PROVIDER_ID,
-  runtimeOverviewActions,
-  runtimeOverviewWebProvider,
-} from "../apps/local-host/dist/runtime-overview-http.js";
 import {
   bindHomeSyncReadSource,
   syncStatusActionsProvider,
@@ -155,15 +149,11 @@ test("plugin-context settings route writes UPS through ActionService, includes s
 
   const toggleRes = await request("POST", "/api/settings/plugin-context", {
     plugin_uuid: "system.shelf",
-    item: "selection",
     enabled: false,
   });
   assert.equal(toggleRes.status, 200);
   const after = await toggleRes.json() as PluginContextSettings;
-  assert.deepEqual(
-    after.plugins.find(row => row.plugin_uuid === "system.shelf")?.off,
-    ["selection"],
-  );
+  assert.equal(after.plugins.find(row => row.plugin_uuid === "system.shelf")?.enabled, false);
 
   const logged = host.callLog!.list(null).find(
     row => row.provider_id === PLUGIN_CONTEXT_SETTINGS_PROVIDER_ID
@@ -446,36 +436,6 @@ test("memory.conversation.set runs through ActionService, logs in ActionCallLog,
     { code: "actions.forbidden" },
     "mcp caller is refused by user-only audience",
   );
-});
-
-test("overview.expired.seen runs through ActionService, preserves 409 stale response, logs calls, and refuses outside-door callers", { timeout: 60_000 }, async t => {
-  const { home, host, request } = await openServedHome(t, "webentry-runtime-overview-");
-  ensureProvider(t, host, runtimeOverviewWebProvider());
-
-  const staleRes = await request("POST", "/api/runtime/expired/seen", { through: "2026-11-11T09:00:00.000Z" });
-  assert.equal(staleRes.status, 409);
-  const staleBody = await staleRes.json() as { applied?: unknown; code?: string; text_key?: string };
-  assert.equal(staleBody.applied, false);
-  assert.equal(staleBody.code, "runtime.expired_summary_stale");
-  assert.equal(staleBody.text_key, "workbench.runtime-overview.error.summary-stale");
-  assert.equal(existsSync(join(home, "run", "expired-seen.json")), false);
-
-  const logged = host.callLog!.list(null).find(
-    row => row.provider_id === RUNTIME_OVERVIEW_PROVIDER_ID
-      && row.capability_id === runtimeOverviewActions.expiredSeen.definition.capability_id
-      && row.ok === false
-      && row.code === "runtime.expired_summary_stale",
-  );
-  assert.ok(logged, "POST /api/runtime/expired/seen failure is recorded in ActionCallLog");
-
-  const homeClient = host.homeActionClient();
-  const target = {
-    provider_id: RUNTIME_OVERVIEW_PROVIDER_ID,
-    capability_id: runtimeOverviewActions.expiredSeen.definition.capability_id,
-  };
-  await assert.rejects(homeClient.invoke(directUserContext(), target, { through: "2026-11-11T09:00:00.000Z" }), { code: "actions.forbidden" });
-  await assert.rejects(homeClient.invoke(agentContext(), target, { through: "2026-11-11T09:00:00.000Z" }), { code: "actions.forbidden" });
-  await assert.rejects(homeClient.invoke(mcpContext(), target, { through: "2026-11-11T09:00:00.000Z" }), { code: "actions.forbidden" });
 });
 
 test("system.sync read-only actions enforce sync:read permission, personal lease, non-openByDefault, user-only content gates, and secret/hostname redaction", async t => {

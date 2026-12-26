@@ -286,11 +286,11 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
       terminal: false,
       nodes,
     },
-    frozen: { role_id: "writer", execution: "operate", model_id: "m", prompts: [], skills: [], mcp_tools: [], mcp_sources: [], host_tools: [], text_materials: [], budget: null },
+    frozen: { role_id: "builder", execution: "operate", model_id: "m", prompts: [], skills: [], mcp_tools: [], mcp_sources: [], host_tools: [], text_materials: [], budget: null },
   };
   // The steps a stopped round left are the Host's record of it now (tests/agent-continuation-facts.test.ts); Coding offers to go on the same way.
   const cont = codingContinuation({ number: 1, run: sampleRun });
-  assert.equal(cont.intent, "edit", "stopped run produces continuation");
+  assert.equal(cont.intent, "execute", "stopped run produces continuation");
   assert.deepEqual(Object.keys(cont).sort(), ["intent", "line"]);
 
   // CodingRecordedMaterial (material_id = kind:id@rev, material_ref = undefined) pins both inline and overflow subjects.

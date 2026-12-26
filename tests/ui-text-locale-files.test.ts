@@ -43,7 +43,7 @@ test("FSS-35 FSS-38 Artifact title words require a default short line and use th
     { artifact_type_id: "035522cd-33c9-4d5f-ae3e-8fc03e5baf87", schema_version: 1, title: "Original note", title_text: { key }, preview: { capability_id: action.capability_id } },
   ], consumes: [] } }));
   assert.ok(inspectPluginLocales(manifest, reader(GOOD)).some(issue => issue.blocking && issue.file === "locales/en.json"
-    && issue.key === key && issue.code === "ui.locale_directory_word" && issue.reason.includes("默认语言不能缺词")));
+    && issue.key === key && issue.code === "ui.locale_directory_word" && issue.reason.includes("the default language cannot lack it")));
   assert.throws(() => validateAuthorLocales(manifest, reader(GOOD)), {
     code: "plugin.package_invalid", text_key: "common.error.invalid", message: /locales\/en\.json notes\.artifacts\.type-title.*ui\.locale_directory_word/u,
   });

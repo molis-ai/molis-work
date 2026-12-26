@@ -336,7 +336,6 @@ export function createGoalTreeSubmissionApplication(ports: GoalTreeSubmissionPor
           confidence: item.confidence,
           affected_objects: item.affected_objects,
           baseline_versions: baselineVersions,
-          requires_user_confirmation: true,
           state: "pending",
           supersedes_item_id: item.supersedes_item_id,
           created_at: now,

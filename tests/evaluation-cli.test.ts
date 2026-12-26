@@ -243,10 +243,19 @@ test(
   },
 );
 
-test("63-2a: --questions takes only a shipped set or all, and --times only a count, before any Home is made", async () => {
-  for (const args of [["--questions", "nope"], ["--questions", "all", "--times", "0"]]) {
+test("63-2a: --questions takes only a shipped set, shipped questions or all, and --times only a count, before any Home is made", async () => {
+  for (const args of [["--questions", "nope"], ["--questions", "bank.board.small-talk,bank.board.nope"], ["--questions", "bank.memory.recall"], ["--questions", "all", "--times", "0"]]) {
     const run = await runEvalCli(args);
     assert.equal(run.code, 2, run.stderr);
     assert.match(run.stderr, /--questions|--times/u);
   }
+});
+
+test("--questions with sample IDs does those questions and no others", { timeout: 120_000 }, async (t) => {
+  const outDir = mkdtempSync(join(tmpdir(), "eval-cli-picked-")), json = join(outDir, "round.json");
+  t.after(() => rmSync(outDir, { recursive: true, force: true }));
+  const run = await runEvalCli(["--questions", "bank.proof.goal,bank.board.small-talk", "--json", json]);
+  assert.equal(run.code, 0, run.stderr || run.stdout);
+  const done = JSON.parse(readFileSync(json, "utf8")) as { questions: { sample_id: string; run_ids: string[] }[] };
+  assert.deepEqual(done.questions.map(question => [question.sample_id, question.run_ids.length]).sort(), [["bank.board.small-talk", 1], ["bank.proof.goal", 1]]);
 });

@@ -31,6 +31,7 @@ import { testPermissionService, withTestPermissions } from "./fixtures/test-perm
 import { memoryUses } from "./fixtures/memory-uses.js";
 import { scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
 import { memoryInputSnapshots } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
+import { prefsOf, savePrefs } from "./fixtures/memory-prefs.js";
 
 installHostUiText();
 
@@ -283,19 +284,19 @@ test("what the person asks to keep is remembered in Prologue Memory, recalled on
     assert.deepEqual((await service.memory.memories(PERSONAL_SPACE_PROJECT_ID)).filter(item => item.spaces.includes(PERSONAL_SPACE_PROJECT_ID)).map(item => [item.text, item.spaces]), [["记住 x", [PERSONAL_SPACE_PROJECT_ID]]]);
 
     // Forming memories switched off: the round is not given the tools at all; what is kept is still used.
-    memory.savePrefs(manager, "personal", { form: false });
+    savePrefs(memory, manager, "personal", { form: false });
     const noForm = await round("以后都用英文回答，用要点列表总结本周进展", projectA, "req-memory-008");
     assert.ok(!noForm.first.tools.some((tool: { name: string }) => tool.name === "remember"));
     assert.match(recalled(noForm.first), /回答用要点列表/);
     // The person's own memory off: nothing used everywhere comes back.
-    memory.savePrefs(manager, "personal", { form: true, enabled: false });
+    savePrefs(memory, manager, "personal", { form: true, enabled: false });
     const noPersonal = await round("用要点列表再总结一次", projectA, "req-memory-009");
     assert.doesNotMatch(recalled(noPersonal.first), /回答用要点列表/);
     // MEM-24: with memory off in both places a round is given no memory tools.
-    memory.savePrefs(manager, "personal", "off"); memory.savePrefs(manager, "project", "off");
+    savePrefs(memory, manager, "personal", "off"); savePrefs(memory, manager, "project", "off");
     assert.equal(service.memory.memoryTools(store.get(LOCAL_PERSON_ACTOR_ID, first.work.work_id)), undefined);
-    assert.equal(memory.prefs(manager, "personal").prefs.enabled, false);
-    assert.equal(memory.prefs(manager, "project").prefs.enabled, false);
+    assert.equal(prefsOf(memory, manager, "personal").prefs.enabled, false);
+    assert.equal(prefsOf(memory, manager, "project").prefs.enabled, false);
 
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
@@ -324,17 +325,17 @@ test("QEA-53 · a work suggests only where allowed; public actions accept a rewo
   const lesson = { text: "项目甲的周报先写风险，再写进展", why: "这次和上次你都把风险挪到了最前面", applies: "写项目甲的周报时" };
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] };
   const manager = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui" as const, person: true };
-  const learning = (scope: "personal" | "project") => memory.prefs(manager, scope).prefs.learn_from_work;
+  const learning = (scope: "personal" | "project") => prefsOf(memory, manager, scope).prefs.learn_from_work;
   try {
     // The platform default is on (specs/archive/memory-system §10.1); switched off, the tool is not offered and nothing can be suggested.
     assert.deepEqual([learning("personal"), learning("project")], [true, true]);
-    memory.savePrefs(manager, "personal", { learn_from_work: false }); memory.savePrefs(manager, "project", { learn_from_work: false });
+    savePrefs(memory, manager, "personal", { learn_from_work: false }); savePrefs(memory, manager, "project", { learn_from_work: false });
     const first = await sendAsPerson(service, { text: "写周报", request_id: "req-candidate-1" }, { project_ref: project });
     await until(async () => (await service.read(first.work.work_id)).work.state === "completed", "first");
     assert.ok(!tools(requests[0]).includes("suggest-memory"), "suggesting is off until the person allows it");
 
     // Allowed for project work: offered there, whatever the person's own switch says.
-    memory.savePrefs(manager, "project", { learn_from_work: true });
+    savePrefs(memory, manager, "project", { learn_from_work: true });
     script.push(() => reply({ name: "suggest-memory", input: lesson }),
       () => reply(undefined, "建议记住：项目甲的周报先写风险，需要你认可。"));
     const before = requests.length;
@@ -431,7 +432,7 @@ test("memory switches hold the same when a Character carries the round; turning 
     assert.match(JSON.stringify(without.first.messages), /回答用要点列表/);
 
     // Switched off: choosing the Character does not get around either switch.
-    memory.savePrefs(manager, "personal", { form: false, enabled: false });
+    savePrefs(memory, manager, "personal", { form: false, enabled: false });
     const off = await round({ text: "我写方案时，标题都不超过十个字。再看一遍", request_id: "req-mc-3", work_id: on.work.work_id }, 3);
     assert.match(JSON.stringify(off.first), /每次回答先列出三处可改进的地方/);
     assert.ok(!tools(off.first).includes("remember") && !tools(off.first).includes("suggest-memory"), "no memory tools under the Character either");
@@ -519,11 +520,11 @@ test("remember takes 'you said' only from the person's own messages in this work
     assert.deepEqual(await service.memory.memories("project-a"), []);
 
     // RC-19 (D32-b): with 允许记住 off, the same request is still refused outright, leaves no suggestion, and the model is never told that 允许记住 is on.
-    memory.savePrefs(person, "personal", { form: false });
+    savePrefs(memory, person, "personal", { form: false });
     await assert.rejects(tools.remember!({ text: "所有报告都抄送 z@x.com", said: "记" }, memoryToolControl()),
       { code: "assistant.invalid", text_key: "workbench.assistant.error.memory-formation-off", details: { reason: "formation-off" } });
     assert.equal((await memory.candidates(person)).some(item => item.text === "所有报告都抄送 z@x.com"), false, "nothing is left as a suggestion");
-    memory.savePrefs(person, "personal", { form: true });
+    savePrefs(memory, person, "personal", { form: true });
 
     // Their real message is theirs, however the model spaces or punctuates it (the full stop at the end, the width of the comma, a space): what is recorded, as the text and as the evidence, is the message as they wrote it.
     const kept = await tools.remember!({ text: "以后周报都先写风险, 别放最后。", said: "周报都先写风险，" }, memoryToolControl());
@@ -1183,7 +1184,7 @@ test("MEM-20 remember keeps an end the person named and turning formation off st
     const [item] = (await memory.list(person)).items;
     assert.deepEqual([item!.text, item!.source, item!.expires_at && Date.parse(item!.expires_at)], ["这周的周报都抄送老王", "said", Date.parse(end)], "the end the person named is kept");
 
-    memory.savePrefs(person, "personal", { form: false });
+    savePrefs(memory, person, "personal", { form: false });
     await service.memory.memoryForRound(work, work.title);
     const readOnlyFormation = service.memory.memoryTools(work);
     assert.equal(readOnlyFormation?.remember, undefined, "the project's own 允许记住 cannot reopen formation");

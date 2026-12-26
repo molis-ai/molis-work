@@ -76,15 +76,14 @@ for (const order of [[RESEARCH, WRITING], [WRITING, RESEARCH]] as const) {
     assert.deepEqual([RESEARCH, WRITING, READER].map(id => p.supervisor.state(id)?.status), ["running", "running", "running"]);
 
     // Both record; the producer is the one the platform ran, whatever the input says.
-    const forged = { project_id: "forged-project", actor_id: "forged", producer: { plugin_id: READER, plugin_version: "9", binding_signature: "forged" } };
+    const forged = { project_id: "forged-project", actor_id: "forged", producer: { plugin_id: READER, plugin_version: "9" } };
     const research = started.get(RESEARCH)!.processItems!.record({ ...excerpt("research:1", "研究摘录"), ...forged } as Parameters<NonNullable<PluginHostServices["processItems"]>["record"]>[0]);
     const writing = started.get(WRITING)!.processItems!.record({ ...excerpt("writing:1", "写作摘录"), ...forged } as Parameters<NonNullable<PluginHostServices["processItems"]>["record"]>[0]);
     assert.deepEqual([research.artifact.producer_plugin_id, writing.artifact.producer_plugin_id], [RESEARCH, WRITING]);
-    assert.deepEqual([research.artifact.producer_binding_signature, writing.artifact.producer_binding_signature], [RESEARCH, WRITING]);
     assert.deepEqual([research.artifact.project_id, research.artifact.owner_actor_id], [DEMO_PROJECT_ID, ACTOR]);
     // A version another user recorded under the research plugin is personal to that user.
     const foreign = p.versions.processItems.commands.registerVersion({ ...excerpt("research:other-person", "别人的摘录"), project_id: DEMO_PROJECT_ID, actor_id: "someone-else",
-      producer: { plugin_id: RESEARCH, binding_signature: RESEARCH } });
+      producer: { plugin_id: RESEARCH } });
 
     const reader = started.get(READER)!.artifacts!;
     // BL375-02: no filter is everything the reader may read, from both producers, each named by the platform.
@@ -142,7 +141,7 @@ test("BL375-06 S-82 two distinct plugins declaring the same 成果 type both ins
     // A 成果 is a reference to the body the 成果库 keeps in the project's Home (batch 111-3b).
     const pin = (id: string, artifact_id: string) => keepLibraryVersion(p.home, p.versions.artifacts, {
       project_id: DEMO_PROJECT_ID, actor_id: ACTOR, artifact_id, version: 1, artifact_type_id: NOTE, schema_version: 1,
-      producer: { plugin_id: id, binding_signature: id }, payload: { title: artifact_id },
+      producer: { plugin_id: id }, payload: { title: artifact_id },
       origin: { kind: "pinned", subject: { kind: "note", id: artifact_id }, revision: "1" }, title: artifact_id, media_type: "application/json",
     });
     assert.equal((await pin(first, "note-first")).artifact.producer_plugin_id, first);

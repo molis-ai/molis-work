@@ -1,7 +1,6 @@
 import { agentHostNoticeText, isAgentPeerNotice, type AgentPeerNotice, type AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderRichText, type RichTextOptions } from "@molis-ai/molis-work-plugin-sdk/rich-text";
-import { renderCodingReport } from "./cards.js";
 import { codingText } from "../words.js";
 
 const NOTICE_KEYS = {
@@ -69,7 +68,13 @@ export function turnHtml(turn: { kind: string; text: string } & Pick<AgentTurnVi
   return write(turn.kind === "assistant" ? turn.text.replace(COMPACTION_LABELS, "") : turn.text);
 }
 
+/** A round's report: its body goes through the shared Markdown path; this only frames it and says which round it came from. */
 export function reportHtml(report: { title: string; body_markdown: string; run_id: string }) {
-  return renderCodingReport({ title: report.title, run_id: report.run_id, body_html: renderRichText(report.body_markdown),
-    primitives: { escape: value => escapeHtml(String(value)), icon: name => icon(name as Parameters<typeof icon>[0]), text: codingText, formatDate: value => value } });
+  return `<article class="coding-report" data-coding-report="${escapeHtml(report.run_id)}">
+    <header class="coding-report-head">
+      <h1>${escapeHtml(report.title)}</h1>
+      <p class="coding-report-source">${escapeHtml(uiText.text("coding.report.source", { run: report.run_id }))}</p>
+    </header>
+    <div class="coding-report-body mw-prose">${renderRichText(report.body_markdown)}</div>
+  </article>`;
 }

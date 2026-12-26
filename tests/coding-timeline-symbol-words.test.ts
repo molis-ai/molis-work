@@ -35,7 +35,7 @@ test("91-2: the timeline names the child and the execution report distinguishes 
           mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/work", realpath_verified: true } },
         usage: { tokens: { input: 0, output: 0 }, unavailable_reason: "unreported" },
         started_at: "2026-09-21T00:00:00Z", ended_at: "2026-09-21T00:01:00Z" } });
-    const labels = [read("coding.delegation-state.completed"), read("coding.timeline.failed"), read("coding.state.cancelled"),
+    const labels = [read("coding.timeline.completed"), read("coding.timeline.failed"), read("common.run-state.stopped"),
       read("coding.timeline.no-result"), read("coding.timeline.no-result")];
     assert.equal(new Set(labels).size, 4);
     for (const [index, word] of labels.entries()) assert.ok(report.body_markdown.includes(child.verb + " · role-" + index + " · " + word));

@@ -236,7 +236,7 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
       const response = await fetch(`${prefix}/api/stage/${builtinPluginUuid("inbox")}`);
       assert.equal(response.status, 200);
       const stage = (await response.json()).page.data as InboxStageData;
-      assert.equal(stage.judgment?.name, "挑 Inbox 下一步", "the Inbox page uses the registered UI name after MCP configuration");
+      assert.equal(stage.judgment?.name, "挑收件箱下一步", "the Inbox page uses the registered UI name after MCP configuration");
       assert.ok(stage.entries.some(entry => entry.entry_id === inboxEntry.entry_id), "the Web projection retains the original Inbox entry");
       return stage.judgments.find(record => record.subject.id === attentionEntryKey(inboxEntry)) ?? null;
     };

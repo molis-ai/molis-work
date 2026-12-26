@@ -741,13 +741,13 @@ test("UPP-34 parsePluginManifest validates databases.partition SQL safety, overv
 
   // Invalid overview_projection.title_text rejected uniformly.
   assert.throws(() => parsePluginManifest(base({ ui: { contributions: [] }, overview_projection: { kinds: ["task"], title_text: { key: "sample-todo.overview.title" } } })), declarationRefusal(/ui\.locales/u));
-  assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { key: "other.overview.title" } } })), declarationRefusal(/本插件的键/u));
-  assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { key: "sample-todo.overview.title", args: [{ name: "n", kind: "number", number: 1 }] } } })), declarationRefusal(/不接收参数/u));
-  assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { key: "sample-todo.overview.title", fallback: "备选" } } })), declarationRefusal(/不接收参数或另一份后备文字/u));
-  assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { literal: "多行\n标题" } } })), declarationRefusal(/必须为一行/u));
+  assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { key: "other.overview.title" } } })), declarationRefusal(/a key of this plugin/u));
+  assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { key: "sample-todo.overview.title", args: [{ name: "n", kind: "number", number: 1 }] } } })), declarationRefusal(/takes no arguments/u));
+  assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { key: "sample-todo.overview.title", fallback: "备选" } } })), declarationRefusal(/takes no arguments or separate fallback text/u));
+  assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { literal: "多行\n标题" } } })), declarationRefusal(/must be one line/u));
 
   // databases.home is retired under SLIM-05.2; only databases.partition is accepted.
-  assert.throws(() => parsePluginManifest(base({ databases: { partition: todoDb, home: todoDb } })), declarationRefusal(/只能声明 partition/u, "plugin.manifest_invalid"));
+  assert.throws(() => parsePluginManifest(base({ databases: { partition: todoDb, home: todoDb } })), declarationRefusal(/can only declare partition/u, "plugin.manifest_invalid"));
   for (const [why, badSql] of [
     ["DROP TABLE", "CREATE TABLE todos (id TEXT PRIMARY KEY); DROP TABLE other;"],
     ["ATTACH DATABASE", "ATTACH DATABASE ':memory:' AS x; CREATE TABLE todos (id TEXT PRIMARY KEY);"],
@@ -762,7 +762,7 @@ test("UPP-34 parsePluginManifest validates databases.partition SQL safety, overv
 
   // market, dependencies, and push checks.
   assert.throws(() => parsePluginManifest(base({ market: { category: "unknown" } })), declarationRefusal(/market/u));
-  assert.throws(() => parsePluginManifest(base({ dependencies: [{ plugin_uuid: TODO_PLUGIN, reason: "self" }] })), declarationRefusal(/不能写插件自己/u));
+  assert.throws(() => parsePluginManifest(base({ dependencies: [{ plugin_uuid: TODO_PLUGIN, reason: "self" }] })), declarationRefusal(/cannot list the plugin itself/u));
   assert.throws(() => parsePluginManifest(base({ dependencies: [{ plugin_uuid: "fd13733d-67b3-4d9b-a111-ebe0b8febb87", reason: "   " }] })), declarationRefusal(/reason/u));
   for (const push of [null, {}, { kinds: [] }, { kinds: "todo" }]) {
     assert.throws(() => parsePluginManifest(base({ push })), declarationRefusal(/push.*kinds/u));

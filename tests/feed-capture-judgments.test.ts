@@ -238,7 +238,7 @@ test("Feed reports a deleted judgment rule in judgments catalog and re-attaches 
         id: created.id,
         patch: {
           instructions: "判断是否加入收件箱",
-          criteria: [{ key: "inbox.admit", description: "加入收件箱" }, { key: "feed.open", description: "留在 Feed" }],
+          criteria: [{ key: "inbox.admit", description: "加入收件箱" }, { key: "feed.open", description: "留在订阅" }],
           use_id: feedCaptureUse.use_id,
           subject_kinds: ["feed_item"],
           option_map: { "inbox.admit": "inbox.admit", "feed.open": "feed.open" },

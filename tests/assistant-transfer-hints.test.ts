@@ -8,7 +8,7 @@ import { agentToolActivityKind } from "@molis-ai/molis-work-service-agent-host/t
 import { presentActivity } from "../apps/local-host/src/assistant/assistant-service.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 
-// STF-10 (specs/spatial-transfer): what the Assistant did in a plugin says where it went from and to, and the page showing that
+// STF-10 (specs/archive/spatial-transfer): what the Assistant did in a plugin says where it went from and to, and the page showing that
 // conversation draws it, with restraint (D-5).
 
 const TODO = randomUUID(), PAGES = randomUUID();

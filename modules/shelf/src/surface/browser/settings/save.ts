@@ -31,7 +31,6 @@ declare global {
   var molisShelfSettingsBridge: {
     invoke(name: "shelf_hotkey_status" | "shelf_setup_status"): Promise<unknown>;
     refreshPreferences(): Promise<void>;
-    notifyRefresh(): void;
   } | undefined;
 }
 
@@ -386,7 +385,7 @@ export function installRecorder(page: SettingsPage, onDispose: (cleanup: () => v
   onDispose(() => window.removeEventListener("keydown", listener, true));
 }
 
-/** Refreshes the action bar rows and notifies any open Shelf panel after a setting write. */
+/** Reads the settings again after a write and redraws the action bar rows. An open Shelf follows by itself: the write says so. */
 export async function reloadPage(page: SettingsPage, bind: (root: ParentNode) => void, rows: () => string): Promise<void> {
   const scope = document.querySelector<HTMLElement>("[data-shelf-settings]");
   if (!scope) return;
@@ -394,5 +393,4 @@ export async function reloadPage(page: SettingsPage, bind: (root: ParentNode) =>
   const list = scope.querySelector<HTMLElement>("[data-shelf-action-list]");
   if (list) list.innerHTML = rows();
   bind(scope);
-  globalThis.molisShelfSettingsBridge?.notifyRefresh();
 }

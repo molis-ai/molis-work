@@ -15,7 +15,7 @@ import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fix
 import { clientGrants } from "./fixtures/mcp-client-grants.js";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 
-type AccessEntry = { capability_id: string; provider_id: string; status: string; reason?: string; can_enable: boolean; can_revoke: boolean };
+type AccessEntry = { capability_id: string; provider_id: string; status: string; reason?: string; can_enable: boolean; can_revoke: boolean; everywhere?: true };
 type Access = { client_id: string; project_id: string | null; client_switch: boolean | null; actions: Array<{ capability_id: string; availability: { available: boolean } }>; entries: AccessEntry[] };
 
 /**
@@ -87,6 +87,18 @@ test("local management discovers an unknown plugin, turns a client on in one spa
     assert.equal(enabled.client_switch, true);
     assert.equal(enabled.actions.find(row => row.capability_id === id)?.availability.available, true);
     assert.deepEqual([entry(enabled).status, entry(enabled).can_revoke], ["public", true], "an ordinary write passes on the space's default once the client is on");
+    // R-12: what the client reaches beyond this space stands in the same list, marked, and is taken back there; the answer holds in every space.
+    const beyond = (state: Access) => state.entries.filter(row => row.everywhere);
+    const shelf = beyond(enabled).find(row => row.capability_id === "shelf.subject.read")!;
+    assert.deepEqual([shelf.status, shelf.can_revoke], ["public", true], "the Shelf is open to it from any space that is on");
+    assert.equal(entry(enabled).everywhere, undefined);
+    const listed = await fetch(`${endpoint}?client_id=${input.client_id}&project_id=${input.project_id}&format=html`).then(response => response.json()) as { html: string };
+    assert.ok(listed.html.indexOf(id) < listed.html.indexOf("data-mcp-everywhere-group") && listed.html.indexOf("data-mcp-everywhere-group") < listed.html.lastIndexOf("shelf.subject.read"));
+    const taken = await send({ ...input, capability_id: shelf.capability_id, provider_id: shelf.provider_id, enabled: false });
+    assert.equal(taken.status, 200, await taken.clone().text());
+    assert.deepEqual([beyond(await read()).find(row => row.capability_id === shelf.capability_id)!.status, beyond(await read(never.client_id)).find(row => row.capability_id === shelf.capability_id)!.status], ["disabled", "public"]);
+    const everywhereElse = await fetch(`${endpoint}?client_id=${input.client_id}`).then(response => response.json()) as Access;
+    assert.equal(everywhereElse.entries.find(row => row.capability_id === shelf.capability_id)!.status, "disabled");
     connected = false;
     assert.equal(entry(await read()).status, "unavailable");
     assert.equal(entry(await read()).reason, pageText("zh")("common.error.unavailable"),

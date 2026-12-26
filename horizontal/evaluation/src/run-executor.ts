@@ -7,6 +7,7 @@ import {
   type ActionReference,
   type ActionView,
 } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ModelApiFormat } from "@molis-ai/molis-work-contracts/services/models";
 import type {
   EvaluationAnswer,
@@ -43,6 +44,7 @@ import {
 import { evaluateExpectation, type EvaluationJudge } from "./rules.js";
 import { evaluationErrors } from "./schema.js";
 import { attemptsRefusedOnTheWay, countWorkOutcomes, deriveRunCoverageUnknowns, extractObservedConditions, funnelOf, isActionCommandRecord, usageOf } from "./unknown-and-funnel.js";
+import { words } from "./words.js";
 
 /** Everything the rules read about one piece of work, taken out of wherever it was recorded. Plain data: it can come from another process. */
 export interface CollectedWork {
@@ -260,13 +262,13 @@ export async function collectTaskWork(client: ActionClient, caller: ActionCallCo
 const unanswered = (sample: EvaluationSampleView): readonly EvaluationExpectationResult[] =>
   sample.expectations.map(item => ({
     expectation_id: item.expectation_id, stage: item.stage, source: item.source, rule_id: item.expectation_id, rule_version: String(sample.version),
-    automated_verdict: "unknown", effective_verdict: "unknown", verdict_source: "automated", unknown_reasons: ["not_answered"], rationale: "这道题没有做成", evidence_refs: [],
+    automated_verdict: "unknown", effective_verdict: "unknown", verdict_source: "automated", unknown_reasons: ["not_answered"], rationale: words("workbench.evaluation.reason.not-answered"), evidence_refs: [],
   }));
 
 interface Scored {
   readonly results: readonly EvaluationExpectationResult[];
   readonly unknowns: readonly EvaluationUnknownReason[];
-  readonly limitations: readonly string[];
+  readonly limitations: readonly OwnedTextRef[];
   readonly records: readonly ObservationQueriedRecord[];
   readonly funnel: EvaluationRunView["funnel"];
   readonly usage: EvaluationRunView["usage"];
@@ -274,7 +276,7 @@ interface Scored {
 
 async function score(ctx: RunExecutionContext, work: CollectedWork, coverage: ReturnType<typeof deriveRunCoverageUnknowns>, answer?: EvaluationAnswer): Promise<Scored> {
   const { sample, caller } = ctx, { records } = work, funnel = funnelOf(work.totals?.work);
-  const limitations = records.length && !funnel.completed && !answer ? [...coverage.limitations, "本次未读到业务主人确认完成的工作。完成数只计有据可查的交付。"] : coverage.limitations;
+  const limitations = records.length && !funnel.completed && !answer ? [...coverage.limitations, words("workbench.evaluation.limit.no-confirmed-work")] : coverage.limitations;
   // One at a time: each expectation with points is a model call.
   const results: EvaluationExpectationResult[] = [];
   for (const expectation of sample.expectations) {
@@ -331,7 +333,7 @@ export async function executeSampleEvaluationRun(ctx: RunExecutionContext): Prom
   const work = await collectWork(client, readNested, clientFor, sample, records);
   const base = deriveRunCoverageUnknowns(work.coverage, sample, ctx.nowIso());
   let unknownReasons: readonly EvaluationUnknownReason[] = missingPinnedCount > 0 ? [...new Set<EvaluationUnknownReason>([...base.unknownReasons, "evidence_missing"])] : base.unknownReasons;
-  const limitations = missingPinnedCount > 0 ? [...base.limitations, `样本固定的 ${missingPinnedCount} 条工作记录在采集层已缺失`] : base.limitations;
+  const limitations = missingPinnedCount > 0 ? [...base.limitations, words("workbench.evaluation.limit.pinned-missing", { count: missingPinnedCount })] : base.limitations;
   // Only a frozen, fully retained selection proves that a project-wide cleanup affected other records.
   const pinned = sample.pinned_record_ids;
   const retentionGap = (reason: EvaluationUnknownReason) => reason === "coverage_gap_expired" || reason === "coverage_gap_purged";

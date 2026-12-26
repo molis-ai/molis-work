@@ -625,16 +625,16 @@ test("RAC-892 the SDK refuses connection_methods missing, empty, repeated or unk
     assert.throws(() => parsePluginManifest(documents(methods === undefined ? {} : { connection_methods: methods })), declarationRefusal(/connection_methods/u), why);
   }
   assert.throws(() => parsePluginManifest(base({ integration_id: "methods", kind: "source", service_id: "methods", connection_methods: ["token"] })),
-    declarationRefusal(/只有文档导入才写 connection_methods/u));
-  assert.throws(() => parsePluginManifest(documents({ connection_methods: ["token", "cli"] })), declarationRefusal(/没声明的接入方式：cli/u));
+    declarationRefusal(/only document import takes connection_methods/u));
+  assert.throws(() => parsePluginManifest(documents({ connection_methods: ["token", "cli"] })), declarationRefusal(/does not declare: cli/u));
 });
 
 test("BL-690 a document import reads only with ways its service declares", () => {
   const manifest = (methods: readonly string[], declared: PluginConnectionServiceDeclaration["auth"]["methods"] = [{ kind: "token", label: "methods token" }]) => ({
     ...manifestOf("e97974fe-b5b4-40ab-9aa3-ea4fa89ac30d", [service("methods", { auth: { methods: declared } })], []),
     integrations: [{ integration_id: "methods", kind: "document_import", service_id: "methods", document_source: "notes", connection_methods: methods }] });
-  assert.throws(() => parsePluginManifest(manifest(["token", "oauth"])), declarationRefusal(/没声明的接入方式：oauth/u));
-  assert.throws(() => parsePluginManifest(manifest(["mcp"])), declarationRefusal(/没声明的接入方式：mcp/u));
+  assert.throws(() => parsePluginManifest(manifest(["token", "oauth"])), declarationRefusal(/does not declare: oauth/u));
+  assert.throws(() => parsePluginManifest(manifest(["mcp"])), declarationRefusal(/does not declare: mcp/u));
   assert.ok(parsePluginManifest(manifest(["token", "mcp"], [{ kind: "token", label: "methods token" }, { kind: "mcp" }])), "both ways are the service's own");
 });
 
@@ -661,7 +661,7 @@ test("G1 an installed OAuth code method without PKCE is refused and holds nothin
   assert.equal(registry.oauthOwner("asana"), undefined);
   // The bare kind named the platform's table, which is gone (W5-11 slice 4): the Manifest itself is refused, so nothing attaches.
   const bare = manifestOf("d18e1e0a-c270-474b-867d-7b3895deae40", [service("oauth-bare", { auth: { methods: [{ kind: "oauth" } as never] } })], [{ integration_id: "oauth-bare", kind: "source", service_id: "oauth-bare" }]);
-  assert.throws(() => parsePluginManifest(bare), declarationRefusal(/要把授权流程写成数据/u));
+  assert.throws(() => parsePluginManifest(bare), declarationRefusal(/must write the authorization flow as data/u));
   assert.equal(registry.oauthOwner("oauth-bare"), undefined);
   // Keep the same method for both installations. Only the test release's listed package is confirmed.
   const packageWithFlow = (id: string) => fixturePlugin(id, [service("asana", { origins: ["https://app.asana.com"], auth: { methods: [flow] } })], []);
@@ -851,10 +851,10 @@ test("FSS-36 a signed connection service projects only its exact Home and curren
   assert.deepEqual(titles("zh"), ["甲的连接", "乙的连接"]);
   assert.deepEqual(old.declaration, first.manifest.connection_services![0], "projecting words did not write to the declaration");
   const localeRefusal = { code: "plugin.declaration_invalid", text_key: "common.error.invalid", message: /locale files/i };
-  assert.throws(() => localized({ en: {}, zh: {} }, { key }, /默认语言/), localeRefusal);
-  assert.throws(() => localized(words("错误 {value}", "Bad {value}"), { key }, /无参/), localeRefusal);
-  assert.throws(() => localized(words("错误", "Bad"), { key: "other.card.title" }), declarationRefusal(/本插件|文字/u));
-  assert.throws(() => localized(words("错误", "Bad"), { key, args: [{ name: "value", kind: "text", text: "x" }] }), declarationRefusal(/无参键/));
+  assert.throws(() => localized({ en: {}, zh: {} }, { key }, /default language/), localeRefusal);
+  assert.throws(() => localized(words("错误 {value}", "Bad {value}"), { key }, /without arguments/), localeRefusal);
+  assert.throws(() => localized(words("错误", "Bad"), { key: "other.card.title" }), declarationRefusal(/this plugin|text/u));
+  assert.throws(() => localized(words("错误", "Bad"), { key, args: [{ name: "value", kind: "text", text: "x" }] }), declarationRefusal(/without arguments/));
   const next = localized(words("新的连接", "New connection"));
   const bad = pluginLocaleReader(next.manifest, () => null);
   assert.throws(() => homeA.attach(serviceInstance(next.manifest, "same-install"), bad), { code: "plugin.declaration_invalid" });

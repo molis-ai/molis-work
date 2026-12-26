@@ -38,13 +38,14 @@ async function askLeaving(page: PagesPage, error: unknown): Promise<{ readonly l
   required(dialog, "[data-leave-title]").textContent = uiText.text(deleted ? "pages.leave.deleted" : "pages.leave.unsaved");
   required(dialog, "[data-leave-text]").textContent = deleted ? uiText.text("pages.leave.deleted-hint") : molisWorkRequest.text(error, uiText.text("pages.error.save"));
   keep.textContent = uiText.text(deleted ? "pages.leave.keep-new" : "pages.leave.download");
-  let made: PagesRecord | undefined, told = false;
+  let made: PagesRecord | undefined, told = false, file: Awaited<ReturnType<typeof draftFile>> = null;
   const kept = await page.host.confirmBox(dialog, keep, async () => {
     if (deleted) { made = await keepAsNew(page, draft, requestId); return; }
-    // What is given up here is only in this file: it is not given up while the file is missing a picture nobody has mentioned, or was not taken in time.
-    const { blob, name, missing } = await draftFile(page);
-    if (missing && !told) { told = true; throw new Error(uiText.text("pages.leave.pictures-missing", { count: missing })); }
-    await page.host.download(blob, name);
+    // What is given up here is only in this file: it is not given up while the file is missing a picture nobody has mentioned, or was not taken.
+    file ??= await draftFile(page);
+    if (!file) throw new Error(uiText.text("pages.error.save"));
+    if (file.missing && !told) { told = true; throw new Error(uiText.text("pages.leave.pictures-missing", { count: file.missing })); }
+    if (!await page.host.download(file.blob, file.name)) throw new Error(uiText.text("pages.leave.not-taken"));
   });
   return { left: kept || dialog.returnValue === "discard", made };
 }

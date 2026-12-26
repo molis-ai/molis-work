@@ -17,7 +17,7 @@ const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8" as PluginUuid, TALK = "sys
 test("a new Home has the Assistant's cards and Coding's, in the person's language, and what is written says which card it is on", { timeout: 60_000 }, async t => {
   const f = await openTestHome(t), { categories } = await f.web.get<{ categories: MemoryCategory[] }>("/api/memory/board");
   assert.deepEqual(categories.map(one => [one.category_id, one.name, one.from?.name, one.cards.map(card => card.name)]), [
-    [TALK, "会话", "助理", ["写通知", "做事方式", "起名", "出行"]],
+    [TALK, "对话", "助理", ["写通知", "做事方式", "起名", "出行"]],
     [`${CODING}/coding`, "Coding", "Coding", ["项目约定", "回复风格"]]]);
   assert.deepEqual(categories[1]!.cards.map(card => [card.suggests_everywhere, card.everywhere, card.ai_adds]), [[false, false, true], [true, false, true]], "Coding only suggests it; nothing is switched on");
   const saved = await f.web.post<MemoryWriteResult>("/api/memory/items", { text: "通知先写时间和入口", card_id: `${TALK}/notices` });

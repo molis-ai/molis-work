@@ -10,6 +10,7 @@ import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { STORE } from "./fixtures/memory-service-home.js";
 import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
+import { changeMemoryPrefs } from "./fixtures/memory-prefs.js";
 
 type Request = CodingProviderRequest & { tools?: Array<{ name: string; description?: string }> };
 type Fixture = Awaited<ReturnType<typeof codingProductHost>>;
@@ -48,7 +49,7 @@ for (const definition of [memoryActions.list, memoryActions.recall]) test(`C1 ${
   const seen: Request[] = [], f = await codingProductHost(t, scripted(seen, definition)), manager = person(f);
   const kept = await manager.invoke(memoryActions.write, { kind: "fact", text: "EXPLICIT_PAYLOAD: BODY_ONLY_FROM_CONTEXT" });
   assert.ok(kept.memory);
-  await manager.invoke(memoryActions.savePrefs, { scope: "project", prefs: { task_recall: false } });
+  await changeMemoryPrefs(manager, { scope: "project", prefs: { task_recall: false } });
   const handle = await start(f, "核对这个项目的所选能力", definition), view = await f.ended(handle.ref);
   assert.equal(view.phase, "completed", view.stop_reason ?? ""); assert.equal(seen.length, 2);
   assert.doesNotMatch(JSON.stringify(seen[0]), /BODY_ONLY_FROM_CONTEXT/);

@@ -2,6 +2,8 @@
 
 状态：已实现（2026-11-12，路线书第 25 批第 1 项；已随 #2034 于 2026-11-12 合入 main `3d844d493a`。实现时改的地方写在 §10，以那里为准；合后审计的修整见 [第 25 批文件](../post-anticorruption-roadmap/reference/batches/25.md#post-merge-audit-2026-11-12)）。行为以[主动助理](spec.md) §13、PWA-27、PWA-137 与 §18 决策记录为准（11-04 菜单栏面板、桌面是本机服务的主人；11-11 错过的事归各自的主人、Home 里的地址文件），本文只写怎么做。界面照 11-04 定样（[`docs/design/archive/runtime-and-recovery`](../../docs/design/archive/runtime-and-recovery/README.md)「运行状态」），不重新出样。第一片（Dock 重开主窗口、退出项写明后台服务继续运行、BL-645／BL-352 对账）已随 #1815 合入。
 
+> **2026-12-24**（决定 126、审查 R-44）：错过的事不补（用户 12-06），所以「现在做／跳过」、七天到期汇总、错过的首页提示、`runs.overview`／`runs.decide` 两类动作和它们的宿主路由都已删除，`run/presence.json` 与 `run/expired-seen.json` 不再写。下文里这几处是当时的设计，仅供回看；仍在用的是地址文件和睡醒后立刻检查一次。`scheduled_run` 总览行也已删除（R-46）：各家用 `defineSelfRunningAction` 报自己会跑的事，`automatic.read` 汇成一页。
+
 验收编号用 `RES-` 前缀，在 §9 列出；它们细化 PWA-27、PWA-137。
 
 

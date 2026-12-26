@@ -28,6 +28,17 @@ export function readBranchId(id: string): { workspace_id: string; branch: string
   return undefined;
 }
 
+/** Where Git opens for what another page handed over to be committed: one of the project's folders. */
+export const handoverId = (workspaceId: string) => `commit:${JSON.stringify([workspaceId])}`;
+export function readHandoverId(id: string): string | undefined {
+  if (!id.startsWith("commit:")) return undefined;
+  try {
+    const value: unknown = JSON.parse(id.slice("commit:".length));
+    if (Array.isArray(value) && value.length === 1 && typeof value[0] === "string" && value[0]) return value[0];
+  } catch { /* Not one of Git's own. */ }
+  return undefined;
+}
+
 /**
  * A file or pull request of another folder than the project's default one says which: the workbench may open it again in a page that knows
  * nothing of where it was opened.

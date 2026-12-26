@@ -4,10 +4,10 @@ import { isTimeZone, nextRecurrenceTimes, recurrenceProblem, wallClockIn, type R
 import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentActionReviewControl, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { RUN_MISSED_GRACE_MS, assertRunsWindow, withinRunsWindow, type RunDecided, type RunDecision, type RunsOverview, type RunsWindow, type ScheduledRun } from "@molis-ai/molis-work-contracts/platform/actions";
+import { RUN_MISSED_GRACE_MS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assistantRoundOpen, assistantStateUnknown, type AssistantFollowUp, type AssistantSavedText, type AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AddFollowUpInput } from "./assistant-service-shared.js";
 import { assistantErrors, whenThere, assistantWords, savedFailure } from "./assistant-errors.js";
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
@@ -34,6 +34,11 @@ export const ASSISTANT_DUE_OWNER = "system.assistant";
 type ScheduledRequest = Pick<AssistantFollowUp, "text" | "label">;
 
 type DatabaseSync = ReturnType<typeof openHomeSqliteDatabase>;
+
+/** Why a time that came has to wait, as the person is told. */
+const HELD_UP = {
+  busy: "workbench.assistant-followup.busy", "needs-check": "workbench.assistant-followup.needs-check", unreadable: "workbench.assistant-followup.unreadable",
+} as const;
 
 /** The rows of `assistant_followups`: one standing request each, read and written only here. */
 export class AssistantFollowUpRecords {
@@ -83,8 +88,8 @@ export interface AssistantFollowUpPorts<W extends FollowUpWork> {
   /** The work by id; throws when it no longer exists. */
   work(workId: string): W;
   holdWork?(work: W): Promise<{ assertCurrent(): void; release(): void } | undefined>;
-  /** Tells the person one time was missed, once. */
-  tellMissed(work: W, text: OwnedTextRef, key: string): void;
+  /** Tells the person what one time did not come to, once. */
+  tell(work: W, text: OwnedTextRef, key: string): void;
   setting(key: string): string | null;
   setSetting(key: string, value: string): void;
   host(): Promise<AgentHost>;
@@ -107,10 +112,29 @@ const nextOf = (followUp: AssistantFollowUp, after: number): string | undefined 
 export class AssistantFollowUps<W extends FollowUpWork> {
   /** A timed round whose work cannot be read when the Host starts, by the follow-up: written when it starts failing. */
   #unreadableWorks = repeatingFailure("assistant", "followup_work_unreadable");
+  /** Why a time that came has not begun yet, by the follow-up: the registry tries it again, and it is said if it has to be passed over. */
+  readonly #heldUp = new Map<string, AssistantSavedText>();
 
   constructor(private readonly ports: AssistantFollowUpPorts<W>) {}
 
   list(workId?: string): AssistantFollowUp[] { return this.ports.records.list(this.ports.actorId, workId); }
+
+  /** As the person and an Agent read them: the time each really comes next, which a pause of the whole project moves on in the registry alone. */
+  shown(workId?: string): AssistantFollowUp[] {
+    return this.list(workId).map(followUp => {
+      const work = followUp.enabled && followUp.next_at ? whenThere(() => this.ports.work(followUp.work_id)) : null;
+      const next_at = work && this.ports.due.next(work.scope.project_id, followUp.followup_id);
+      return next_at ? { ...followUp, next_at } : followUp;
+    });
+  }
+
+  /** What of them runs by itself in one project, as `automatic.read` lists it. */
+  running(partitionId: string): Array<{ followUp: AssistantFollowUp; work: W; next: string | null }> {
+    return this.list().flatMap(followUp => {
+      const work = followUp.enabled && followUp.next_at ? whenThere(() => this.ports.work(followUp.work_id)) : null;
+      return work && work.scope.project_id === partitionId ? [{ followUp, work, next: this.ports.due.next(partitionId, followUp.followup_id) ?? followUp.next_at! }] : [];
+    });
+  }
 
   /** Whether a follow-up waits for its next time. */
   pending(): boolean { return this.list().some(item => item.enabled && item.next_at); }
@@ -159,7 +183,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
   #keep(followUp: AssistantFollowUp, work: Pick<W, "scope">): void {
     const partition = work.scope.project_id;
     if (followUp.repeat) this.ports.due.repeat(partition, followUp.followup_id, followUp.repeat);
-    else this.ports.due.register(partition, { entry_key: followUp.followup_id, due_at: followUp.next_at! });
+    else this.ports.due.register(partition, { entry_key: followUp.followup_id, due_at: followUp.next_at!, work: true });
   }
 
   #drop(followUp: AssistantFollowUp): void {
@@ -201,7 +225,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
       try { work = whenThere(() => this.ports.work(followUp.work_id)); this.#unreadableWorks.worked(followUp.followup_id); }
       catch (error) { this.#unreadableWorks.failed(followUp.followup_id, error, { followup_id: followUp.followup_id }); continue; }
       if (!work) continue;
-      if (now - Date.parse(followUp.next_at!) > RUN_MISSED_GRACE_MS) this.#miss(followUp, work, followUp.next_at!);
+      if (now - Date.parse(followUp.next_at!) > RUN_MISSED_GRACE_MS && this.ports.due.missedAt(work.scope.project_id, followUp.followup_id, followUp.next_at!)) this.#miss(followUp, work, followUp.next_at!);
       const current = this.list().find(item => item.followup_id === followUp.followup_id);
       if (current?.enabled && current.next_at) this.#keep(current, work);
     }
@@ -218,9 +242,15 @@ export class AssistantFollowUps<W extends FollowUpWork> {
   }
 
   #miss(followUp: AssistantFollowUp, work: W, due: string): void {
-    const { ports } = this;
-    ports.tellMissed(work, assistantWords("workbench.assistant-notice.followup-missed", { label: followUp.label, at: dateArg(due, "datetime-with-seconds", { time_zone: followUp.time_zone }) }), `followup:${followUp.followup_id}:${due}:missed`);
-    this.#settle(followUp, due, "missed", assistantWords("workbench.assistant-followup.missed"));
+    const heldUp = this.#heldUp.get(followUp.followup_id);
+    this.#heldUp.delete(followUp.followup_id);
+    this.#tell(followUp, work, due, heldUp ? "held-up" : "missed");
+    this.#settle(followUp, due, heldUp ? "skipped" : "missed", heldUp ?? assistantWords("workbench.assistant-followup.missed"));
+  }
+
+  #tell(followUp: AssistantFollowUp, work: W, due: string, end: "missed" | "held-up" | "failed"): void {
+    const key = ({ missed: "workbench.assistant-notice.followup-missed", "held-up": "workbench.assistant-notice.followup-held-up", failed: "workbench.assistant-notice.followup-failed" } as const)[end];
+    this.ports.tell(work, assistantWords(key, { label: followUp.label, at: dateArg(due, "datetime-with-seconds", { time_zone: followUp.time_zone }) }), `followup:${followUp.followup_id}:${due}:missed`);
   }
 
   /** What became of one time, and when the next is. False when the follow-up was changed or removed meanwhile. */
@@ -243,12 +273,18 @@ export class AssistantFollowUps<W extends FollowUpWork> {
   }
 
   /**
-   * A time came: a work still busy is skipped; otherwise one round starts (its request id is the due time, so it cannot start twice). The
-   * standing request is read again across every await: deletion stops future work and its final write.
+   * A time came: one round starts (its request id is the due time, so it cannot start twice). While the work is busy, or its state cannot be
+   * read, the registry keeps the time and tries again for as long as it gives a late one (`RUN_MISSED_GRACE_MS`); passed over after that, or
+   * not to be started at all, the person is told. The standing request is read again across every await: deletion stops future work and its final write.
    */
   async #run(followUp: AssistantFollowUp, due: string): Promise<void> {
     const { ports } = this;
     if (!this.#isCurrent(followUp)) return;
+    const waits = (why: keyof typeof HELD_UP): never => {
+      const words = assistantWords(HELD_UP[why]);
+      this.#heldUp.set(followUp.followup_id, words);
+      throw assistantErrors.state("Follow-up waits for the conversation", { key: HELD_UP[why] });
+    };
     let outcome: NonNullable<AssistantFollowUp["last"]>["outcome"] = "started", detail: AssistantSavedText | undefined;
     // Gone is said so. A store that cannot be read writes nothing to the follow-up: it is written to the Host log (once, the same key as at
     // start) and thrown, so the registry keeps this time and tries it again within the grace.
@@ -273,59 +309,24 @@ export class AssistantFollowUps<W extends FollowUpWork> {
         const unreadable = assistantStateUnknown(state) && !await ports.executorGone(work);
         if (!current()) return;
         // A round under way, an interrupted round the person has not checked, or a state that could not be read: a new round would bury what they owe.
-        const skipped = assistantRoundOpen(state) ? "workbench.assistant-followup.busy"
-          : state === "needs-check" ? "workbench.assistant-followup.needs-check"
-            : unreadable ? "workbench.assistant-followup.unreadable" : null;
-        if (skipped) {
-          outcome = "skipped";
-          detail = assistantWords(skipped);
-        } else {
-          try { await ports.send(work, { label: followUp.label, text: followUp.text }, `fu-${followUp.followup_id}-${Date.parse(due)}`, current); }
-          catch (error) {
-            // A human Send may have won the race between the state read and the actual start.
-            const code = (error as { code?: string })?.code;
-            if (code === "assistant.busy" || code === "assistant.needs_check") {
-              outcome = "skipped";
-              detail = assistantWords(code === "assistant.busy" ? "workbench.assistant-followup.busy" : "workbench.assistant-followup.needs-check");
-            } else { outcome = "failed"; detail = savedFailure(error); }
-          }
+        if (assistantRoundOpen(state)) waits("busy");
+        if (state === "needs-check") waits("needs-check");
+        if (unreadable) waits("unreadable");
+        try { await ports.send(work, { label: followUp.label, text: followUp.text }, `fu-${followUp.followup_id}-${Date.parse(due)}`, current); }
+        catch (error) {
+          if (!current()) return;
+          // A human Send may have won the race between the state read and the actual start.
+          const code = (error as { code?: string })?.code;
+          if (code === "assistant.busy") waits("busy");
+          if (code === "assistant.needs_check") waits("needs-check");
+          outcome = "failed"; detail = savedFailure(error);
         }
       }
       if (!current()) return;
+      this.#heldUp.delete(followUp.followup_id);
+      if (work && outcome === "failed") this.#tell(followUp, work, due, "failed");
       this.#settle(followUp, due, outcome, detail, !work || work.archived);
     } finally { held?.release(); }
   }
 
-  /**
-   * The follow-ups as an owner of runs (specs/proactive-assistant/resident-runtime-design.md §2.1): the times queued in the window, each
-   * carrying its work's partition (`project_id` or `PERSONAL_SPACE_PROJECT_ID`).
-   */
-  runsOverview(window: RunsWindow): RunsOverview {
-    return followUpRuns(this.list(), window, workId => whenThere(() => this.ports.work(workId))?.scope.project_id);
-  }
-
-  /** Missed follow-ups are never backfilled (User 2026-12-06 §5.3); any decision finds them gone. */
-  async decideMissed(_decision: RunDecision): Promise<RunDecided> {
-    return { state: "gone" };
-  }
-
 }
-
-/** The follow-ups' runs in a window: queued upcoming times only (missed follow-ups are never backfilled, User 2026-12-06 §5.3). */
-function followUpRuns(all: readonly AssistantFollowUp[], window: RunsWindow, projectOf: (workId: string) => string | undefined): RunsOverview {
-  assertRunsWindow(window);
-  const run = (followUp: AssistantFollowUp, dueAt: string, projectId: string): ScheduledRun => ({ run_id: missedRunId(followUp.followup_id, dueAt), title: followUp.label,
-    due_at: dueAt, project_id: projectId, open: { surface: "assistant", id: followUp.work_id }, needs: ["model"] });
-  const upcoming = all.flatMap(item => {
-    if (!item.enabled || !item.next_at || !withinRunsWindow(item.next_at, window)) return [];
-    const projectId = projectOf(item.work_id);
-    return projectId ? [run(item, item.next_at, projectId)] : [];
-  }).sort((a, b) => a.due_at.localeCompare(b.due_at));
-  // The host page shows this label in the caller's language; a direct call with no text context keeps the Chinese word.
-  let title = "助理定时";
-  try { const word = uiText.text("workbench.runtime-panel.assistant-source"); if (word !== "workbench.runtime-panel.assistant-source") title = word; } catch { /* no text context */ }
-  return { source: { surface: "assistant", title }, upcoming, missed: [], expired: 0 };
-}
-
-/** `followup:<followup id>:<due time in ms>`: stable for one occurrence of one follow-up. */
-function missedRunId(followupId: string, dueAt: string): string { return `followup:${followupId}:${Date.parse(dueAt)}`; }

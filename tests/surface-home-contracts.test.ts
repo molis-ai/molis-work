@@ -41,7 +41,7 @@ test("SSC-18 overview declarations require the common free read protocol and an 
   assert.equal(isPresentationOverviewReader(overview), true);
   assert.deepEqual(validatePresentationDeclaration(manifest), []);
   // One home: a plugin's page does not stand in for it (decision 62). A Manifest that still names one is refused, not read around.
-  assert.match(validatePresentationDeclaration({ ...manifest, presentation: { objects: [], overview: { ...declaration, lead: { view_id: "stage" } } } }).join("\n"), /presentation\.overview 不认这些字段：lead/);
+  assert.match(validatePresentationDeclaration({ ...manifest, presentation: { objects: [], overview: { ...declaration, lead: { view_id: "stage" } } } }).join("\n"), /presentation\.overview does not accept these fields: lead/);
   for (const action of [
     { ...overview.action, execution: undefined },
     { ...overview.action, execution: { cost: "unknown" } },
@@ -56,7 +56,7 @@ test("SSC-18 overview declarations require the common free read protocol and an 
   assert.deepEqual(validatePresentationDeclaration({ ...manifest, actions: [overview, formWith({ ...open, panel: "x".repeat(101) })] }), []);
   for (const route of [{ ...open, view_id: "another-owner" }, { ...open, panel: "" }, { ...open, url: "/external" }]) {
     assert.match(validatePresentationDeclaration({ ...manifest, actions: [overview, formWith(route)] }).join("\n"),
-      /presentation\.overview\.start\[0\] 的 intake\.start\.open/);
+      /presentation\.overview\.start\[0\]: intake\.start\.open/);
   }
   assert.match(validatePresentationDeclaration({ ...manifest, ui: { views: [{ view_id: "stage", slot: "settings" }], locales: NOTES_LOCALES } }).join("\n"), /stage/);
 });

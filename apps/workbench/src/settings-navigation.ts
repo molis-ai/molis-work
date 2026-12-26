@@ -1,6 +1,6 @@
-import { t as uiText, type PluginIconName, renderDirectoryPanel, renderDirectoryRow, escapeHtml, renderSettingsSection, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, type PluginIconName, renderDirectoryPanel, renderDirectoryRow, escapeHtml, renderSettingsSection, renderSettingRow, renderButton, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { listPluginSettingsNavItems } from "./plugin-settings-catalog.js";
-import { listedSettingsSections, settingsGroupLabel, settingsRowLabel, PLATFORM_PROJECT_SETTINGS_REGISTRY, projectSettingsLabel, settingsSectionPath, type ProjectSettingsPage } from "./platform-settings-registry.js";
+import { listedSettingsSections, settingsGroupLabel, settingsPagesUnder, settingsPageTitle, settingsRowLabel, PLATFORM_PROJECT_SETTINGS_REGISTRY, projectSettingsLabel, settingsSectionPath, type ProjectSettingsPage } from "./platform-settings-registry.js";
 import type { DynamicPluginSettingsNavItem, MolisWorkSettingsView, SettingsNotice } from "./settings-view.js";
 import { renderJotOpener } from "./project-home.js";
 import { WORKBENCH_LANGUAGES } from "./language-resource.js";
@@ -37,6 +37,25 @@ export function hostSettingsSectionLabel(id: string): string | undefined {
   const section = listedSettingsSections().find(entry => entry.id === id);
   return section ? settingsRowLabel(section.id) : undefined;
 }
+
+const PAGE_HINT = {
+  sync: "workbench.settings-pages.sync", storage: "workbench.settings-pages.storage", usage: "workbench.settings-pages.usage",
+  diagnostics: "workbench.settings-pages.diagnostics", history: "workbench.settings-pages.history", "work-records": "workbench.settings-pages.work-records",
+  evaluation: "workbench.settings-pages.evaluation", prompts: "workbench.settings-pages.prompts", library: "workbench.settings-pages.library",
+  "judgment-rules": "workbench.settings-pages.judgment-rules",
+} as const satisfies Record<ReturnType<typeof settingsPagesUnder>[number]["id"], string>;
+
+/** One row for each page that opens under a directory row, with what it is for. */
+export function renderPagesUnder(id: string, href: (path: string) => string): string {
+  return renderSettingsSection({ body: settingsPagesUnder(id).map(section => renderSettingRow({ name: settingsPageTitle(section.id), hint: t.text(PAGE_HINT[section.id]),
+    control: renderButton({ label: t.text("common.control.open"), variant: "secondary", size: "sm", href: href(settingsSectionPath(section.id)), attrs: { "aria-label": `${t.text("common.control.open")} ${settingsPageTitle(section.id)}` } }) })).join("") });
+}
+
+/** 「开发与诊断」: a page that only says what is under it. */
+export const renderDeveloperSettings = (href: (path: string) => string): string => `<section class="settings-document" aria-labelledby="settings-title" data-developer-settings>
+    <header class="settings-heading"><h1 id="settings-title">${uiText("workbench.settings-sections.developer")}</h1><p>${uiText("workbench.settings-pages.developer")}</p></header>
+    ${renderPagesUnder("developer", href)}
+  </section>`;
 
 /** Plugin pages past every host page share one group. */
 const HOST_ORDER_END = 100;
@@ -102,9 +121,7 @@ export function groupedGlobalSettingsSections(
 export interface WebProjectNavigation {
   project_id: string;
   display_name: string;
-  data_class?: "user";
   database_path?: string;
-  source?: "created";
   can_delete?: boolean;
   /** Host observation only; never an installation or activation request. */
   plugin_requirements?: readonly { plugin_id: string; installed: boolean }[];

@@ -80,7 +80,7 @@ function notePlugin() {
   };
 }
 
-test("APR-17/18 S-17 the real Web and management MCP reach one original review in a project without the Goals activation", async t => {
+test("APR-17/18 S-17 the real Web and management MCP read one original review in a project without the Goals activation, and only the Web decides it", async t => {
   const fixture = notePlugin(), env = await openTestHome(t, { host: { pluginFixtures: { project: [fixture.definition] } } });
   const project = await env.createProject("Project review fixture"), other = await env.createProject("Other project");
   const pid = project.project_id, ref = project.reference;
@@ -211,25 +211,29 @@ test("APR-17/18 S-17 the real Web and management MCP reach one original review i
   assert.deepEqual(await completed, [{ status: "fulfilled", value: applied }]);
   await assert.rejects(read("web"), { code: "actions.conflict" });
   assert.deepEqual(await mcp<ReviewRequest>("molis_work_v1_review_request", { reference: webReview.reference }), applied);
-  const replay = await mcp<{ record: ProjectTrustedDecision; replayed: boolean }>("molis_work_v1_review_decide", webCommand);
-  assert.deepEqual(replay, { record: web.record, replayed: true });
+  assert.deepEqual(await env.web.post(prefix() + "/decide", webCommand), { record: web.record, replayed: true });
   // W1-b review 4: the offered command carries a field the action does not declare. The review holds the command as the action will
   // get it, so the person's decision commits instead of being refused at the call, and the dropped value is kept nowhere.
   fixture.present(offer => ({ ...offer, commands: { accept: { ...offer.commands.accept as object, smuggled: "smuggled-by-the-offer" } } }));
-  let mcpRecord: ProjectTrustedDecision;
+  let readThroughMcp: ProjectTrustedDecision;
   try {
+    // The management MCP reads this request and cannot decide it: nothing is written and it stays open for the person, who decides in the Web.
     const mcpReview = await mcp<ReviewRequest>("molis_work_v1_review_request", lookup("mcp"));
-    mcpRecord = (await mcp<{ record: ProjectTrustedDecision }>("molis_work_v1_review_decide",
-      { reference: mcpReview.reference, choice_id: "accept", request_key: "management-choice" })).record;
+    const choice = { reference: mcpReview.reference, choice_id: "accept", request_key: "management-choice" }, before = await notes();
+    await assert.rejects(mcp("molis_work_v1_review_decide", choice), { code: "mcp.tool_unknown" });
+    assert.deepEqual(await notes(), before);
+    assert.equal(await env.host.withProject(ref, runtime => projectReviewDecisions(runtime.store.db, pid).forRequest(mcpReview.reference.id)), null, "no decision row");
+    assert.deepEqual(await mcp<ReviewRequest>("molis_work_v1_review_request", { reference: mcpReview.reference }), mcpReview, "the request is still open");
+    readThroughMcp = (await env.web.post<{ record: ProjectTrustedDecision }>(prefix() + "/decide", choice)).record;
   } finally { fixture.present(); }
   assertWrittenNowhere(env.home, "smuggled-by-the-offer", "a field the action does not declare");
-  assert.equal(mcpRecord.source.entry.source, "management");
-  assert.equal(mcpRecord.actor_id, LOCAL_PERSON_ACTOR_ID);
+  assert.equal(readThroughMcp.source.entry.source, "web");
+  assert.equal(readThroughMcp.actor_id, LOCAL_PERSON_ACTOR_ID);
   const reviewHistory = await get("/api/settings/authorizations/reviews?project=" + encodeURIComponent(pid));
   assert.equal(reviewHistory.status, 200);
   const sources = (await reviewHistory.json() as { rows: { id: string; person: string; title: string }[] }).rows;
   assert.ok(sources.some(row => row.id === web.record.decision_id && row.person === LOCAL_PERSON_ACTOR_ID && row.title === "Web note"));
-  assert.ok(sources.some(row => row.id === mcpRecord.decision_id && row.person === LOCAL_PERSON_ACTOR_ID && row.title === "MCP note"));
+  assert.ok(sources.some(row => row.id === readThroughMcp.decision_id && row.person === LOCAL_PERSON_ACTOR_ID && row.title === "MCP note"));
   const limited = await get("/api/settings/authorizations/reviews?project=" + encodeURIComponent(pid) + "&take=1");
   const firstReviews = await limited.json() as { rows: { id: string }[]; omitted: number };
   assert.deepEqual(firstReviews.rows, sources.slice(0, 1));
@@ -350,7 +354,7 @@ function watchWrite(t: TestContext, library: string, hooks: { onUpdate?: () => v
   return () => { run.mock.restore(); exec.mock.restore(); };
 }
 
-test("APR-17/18 S-17 an installed code package commits its review and project write together through real Web and management MCP", {
+test("APR-17/18 S-17 an installed code package commits its review and project write together through the real Web, and neither through the management MCP", {
   timeout: 90_000,
 }, async t => {
   let authorized = true;
@@ -382,8 +386,8 @@ test("APR-17/18 S-17 an installed code package commits its review and project wr
     homeDirectory: env.home, runtimeContext: { runtime_id: "signed-review-fixture", stable_work_context_id: "signed-review", host_declares_stable: true },
   }, env.host, env.origin, async () => undefined);
   t.after(() => management.close());
-  const decide = (review: ReviewRequest, request_key: string) => management.callTool("molis_work_v1_review_decide", {
-    project_id: pid, database_path: project.database_path, reference: review.reference, choice_id: "accept", request_key,
+  const decide = (review: ReviewRequest, request_key: string) => env.web.post<{ record: ProjectTrustedDecision; replayed: boolean }>(prefix + "/project-approvals/decide", {
+    reference: review.reference, choice_id: "accept", request_key,
   });
   await assert.rejects(client.invoke(active, action, offer.commands.accept), { code: "actions.forbidden" });
   const rejected = await webRead("b");
@@ -398,14 +402,15 @@ test("APR-17/18 S-17 an installed code package commits its review and project wr
   } finally { authorized = true; stopWatching(); }
   assert.equal(readyForPermit, true, "the real writer prepared its changes and requested its final permit");
   const approved = await webRead("a");
-  const { record } = JSON.parse(await decide(approved, "exact-choice")) as { record: ProjectTrustedDecision };
-  assert.equal(record.source.entry.source, "management");
-  const repeat = await env.web.post<{ record: ProjectTrustedDecision; replayed: boolean }>(prefix + "/project-approvals/decide", {
-    reference: approved.reference, choice_id: "accept", request_key: "exact-choice",
-  });
-  assert.deepEqual(repeat, { record, replayed: true });
+  // The same answer through the management MCP is refused there; the rows and the ledger read at the end show it left nothing.
+  await assert.rejects(management.callTool("molis_work_v1_review_decide", { project_id: pid, database_path: project.database_path,
+    reference: approved.reference, choice_id: "accept", request_key: "exact-choice" }), { code: "mcp.tool_unknown" });
+  assert.equal(await env.host.withProject(reference, runtime => projectReviewDecisions(runtime.store.db, pid).forRequest(approved.reference.id)), null);
+  const { record, replayed } = await decide(approved, "exact-choice");
+  assert.deepEqual([replayed, record.source.entry.source], [false, "web"]);
+  assert.deepEqual(await decide(approved, "exact-choice"), { record, replayed: true });
   const late = await webRead("d");
-  const recovered = JSON.parse(await decide(late, "lost-plugin-reply")) as { record: ProjectTrustedDecision; replayed: boolean };
+  const recovered = await decide(late, "lost-plugin-reply");
   assert.equal(recovered.replayed, true);
   assert.equal(recovered.record.request_key, "lost-plugin-reply");
   const receiptLater = await webRead("e");

@@ -217,7 +217,6 @@ function detail(model: ArtifactBrowserUiModel, embedded: boolean): string {
     ${!embedded && model.pluginInputs?.length ? renderArtifactPortInputs(model.pluginInputs, { version_uuid: artifact.version_uuid }, p) : ""}
     <dl class="artifact-facts">
       <div><dt>${uiText("common.artifact.result-type")}</dt><dd>${p.escape(typeName(artifact, model.typeTitle))}</dd></div>
-      <div><dt>${uiText("common.artifact.scope")}</dt><dd>${uiText(artifact.scope === "personal" ? "common.artifact.personal" : "common.artifact.shared-team-project")}</dd></div>
       <div><dt>${uiText("common.artifact.published")}</dt><dd>${p.escape(p.formatDate(artifact.created_at))}</dd></div>
     </dl>
     ${embedded ? `<a href="${p.escape(href)}">${uiText("common.artifact.view-version")}</a>` : `

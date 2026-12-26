@@ -90,3 +90,14 @@ test("a helper that cannot be used at all is a helper failure to the round that 
   await assert.rejects(helper.call("snapshot"), { name: "HelperError", code: "computer.missing" });
   assert.notEqual(helper.unsupported()?.name, "HelperError");
 });
+
+test("a helper that keeps failing is started a few times a minute for the platform; a start the person asks for is always tried", async t => {
+  let launched = 0;
+  const helper = new HelperConnection({ appPath: process.execPath, platform: { os: "darwin", darwinMajor: 23 }, launch: () => { launched += 1; }, startTimeoutMs: 5 });
+  t.after(() => helper.close());
+  for (let at = 0; at < 5; at++) await assert.rejects(helper.ensure({ by_person: true }), { code: "computer.start_failed" });
+  for (let at = 0; at < 3; at++) await assert.rejects(helper.ensure(), { code: "computer.start_failed" });
+  await assert.rejects(helper.ensure(), { code: "computer.restarting_too_often" });
+  assert.equal(launched, 8, "the refused one started nothing");
+  await assert.rejects(helper.ensure({ by_person: true }), { code: "computer.start_failed" });
+});

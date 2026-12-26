@@ -26,7 +26,7 @@ export interface WorkflowsPortOptions {
 }
 
 /** The person's grants, the times and the notices, as the platform keeps them for one project; the Host's own have their own tests. */
-export interface AutoPlatform { /** The platform would not have it done just now. */ refuses?: true; readonly grants: Map<string, { version: string; since: string }>; readonly times: Map<string, unknown>; readonly missed: { entry_key: string; due_at: string }[]; readonly notices: PluginNotificationPost[]; /** The workflows whose notices were taken down, each time. */ readonly settled: string[]; /** Says and takes down in place of the two lists above. */ notifications?: PluginNotificationClient }
+export interface AutoPlatform { /** The person holds back what runs by itself until then. */ held?: string; /** The platform would not have it done just now. */ refuses?: true; readonly grants: Map<string, { version: string; since: string }>; readonly times: Map<string, unknown>; readonly missed: { entry_key: string; due_at: string }[]; readonly notices: PluginNotificationPost[]; /** The workflows whose notices were taken down, each time. */ readonly settled: string[]; /** Says and takes down in place of the two lists above. */ notifications?: PluginNotificationClient }
 export const autoPlatform = (): AutoPlatform => ({ grants: new Map(), times: new Map(), missed: [], notices: [], settled: [] });
 
 /** The AI that steps hand work to, as a test has it answer (`agentsOf`). The Host's own, which lets only what the person pressed do so, has its own tests. */
@@ -62,7 +62,7 @@ export function workflowsTestPorts(store: WorkflowsStore, service: ActionClient,
         acting = { actor_id: `workflow:${id}`, project_id: caller().project_id, audience: "workflow", principal: { kind: "workflow", workflow_id: unattendedWorkId(workflowsManifest.plugin_uuid, id) }, permissions: caller().permissions } as ActionCallContext;
         try { return await service.invoke(acting, command, input) as never; } finally { acting = undefined; }
       } },
-    due: { register: entry => { auto.times.set(entry.entry_key, entry.due_at); return entry; }, repeat: (entry_key, timing) => { auto.times.set(entry_key, timing); return { entry_key, due_at: "" }; }, watch: (entry_key, watch) => { auto.times.set(entry_key, watch); }, cancel: key => auto.times.delete(key),
+    due: { register: entry => { auto.times.set(entry.entry_key, entry.due_at); return { ...entry, ...(auto.held && entry.work ? { held_until: auto.held } : {}) }; }, repeat: (entry_key, timing) => { auto.times.set(entry_key, timing); return { entry_key, due_at: "" }; }, watch: (entry_key, watch) => { auto.times.set(entry_key, watch); }, cancel: key => auto.times.delete(key),
       list: () => ({ items: [], next_cursor: null }), missed: page => ({ items: auto.missed.filter(one => one.entry_key === page?.entry_key), next_cursor: null }) },
     notifications: auto.notifications ?? { send: async input => { auto.notices.push(input); return { notification_id: input.key, outcome: "new" }; }, settle: async ({ id }) => { auto.settled.push(id); } },
   };

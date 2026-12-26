@@ -35,7 +35,7 @@ interface Screen {
 
 interface Options {
   island: HTMLElement; session: Session; host: Host; api: Api; say: ReadText; signal: AbortSignal;
-  getWork: () => AssistantWork | null; adoptView: (id: string, next: View) => boolean; discussing: () => boolean;
+  getWork: () => AssistantWork | null; adoptView: (id: string, next: View) => boolean;
   kit: Pick<ReturnType<typeof createSideKit>, "glyph">; showError: (error: unknown) => void; reload: () => Promise<unknown>;
   /** Lay the conversation out again: which tab is in front, or whether there is one, has changed. */
   draw: () => void; render: () => void; input: HTMLTextAreaElement;
@@ -52,7 +52,7 @@ interface Options {
  * beside the conversation, in its place where there is no room, or in a split; those are one terminal, moved. The Assistant reads it
  * when the person says something here and never types in it.
  */
-export function createTerminalPane({ island, session, host, api, say, signal, getWork, adoptView, discussing, kit, showError, reload, draw, render, input, writing, fold, reveal }: Options) {
+export function createTerminalPane({ island, session, host, api, say, signal, getWork, adoptView, kit, showError, reload, draw, render, input, writing, fold, reveal }: Options) {
   const pane = el("section", "assistant-terminal"); pane.id = "assistant-terminal"; pane.setAttribute("role", "tabpanel"); pane.setAttribute("aria-label", say("workbench.assistant-terminal.title")); pane.hidden = true;
   const ask = el("div", "assistant-terminal-ask"), askEnd = el("button", "mw-btn mw-btn--secondary mw-btn--sm", say("workbench.assistant-terminal.stop"));
   ask.setAttribute("role", "alertdialog"); ask.setAttribute("aria-label", say("workbench.assistant-terminal.end")); ask.hidden = true; askEnd.type = "button";
@@ -62,7 +62,7 @@ export function createTerminalPane({ island, session, host, api, say, signal, ge
   const keyNode = island.querySelector<HTMLButtonElement>("[data-assistant-terminal]"), splitNode = island.querySelector<HTMLButtonElement>("[data-assistant-terminal-split]");
   let front = false, opening = false, shownWork: string | null = null, wanted: string | null = null;
 
-  const offered = () => { const work = getWork(); return work && session.view?.work.work_id === work.work_id && !work.archived && work.executor.kind === "assistant" && !work.reply_target && !discussing() && island.dataset.receiver !== "page" ? work : null; };
+  const offered = () => { const work = getWork(); return work && session.view?.work.work_id === work.work_id && !work.archived && work.executor.kind === "assistant" && !work.reply_target && island.dataset.receiver !== "page" ? work : null; };
   const running = () => offered() ? session.view?.terminal?.panel_id : undefined;
   const inSplit = () => Boolean(session.curId && splits.has(session.curId));
   /** Whether the conversation in front shows a terminal of its own, beside it or in its place. */

@@ -37,9 +37,9 @@ const refusedWith = (pattern: RegExp) => (error: unknown) => error instanceof Ac
 test("RAC-899: a service's own origins are only exact public https origins, each written once", () => {
   for (const origin of ["http://api.example-feed.com", "https://api.example-feed.com/", "https://api.example-feed.com/v1", "https://user@api.example-feed.com",
     "https://93.184.216.34", "https://[2606:2800::1]", "https://localhost", "https://feed.localhost", "https://printer.local", "https://intranet", "https://*.example-feed.com"]) {
-    assert.throws(() => parsePluginManifest(manifest({ connection_services: [service("example-feed", { origins: [origin] })] })), (error: unknown) => error instanceof ActionError && /origins|来源/u.test(declarationIssues(error)), origin);
+    assert.throws(() => parsePluginManifest(manifest({ connection_services: [service("example-feed", { origins: [origin] })] })), (error: unknown) => error instanceof ActionError && /: origin /u.test(declarationIssues(error)), origin);
   }
-  assert.throws(() => parsePluginManifest(manifest({ connection_services: [service("example-feed", { origins: ["https://api.example-feed.com", "https://api.example-feed.com"] })] })), declarationRefusal(/重复/u));
+  assert.throws(() => parsePluginManifest(manifest({ connection_services: [service("example-feed", { origins: ["https://api.example-feed.com", "https://api.example-feed.com"] })] })), declarationRefusal(/origins has duplicates/u));
   assert.doesNotThrow(() => parsePluginManifest(manifest({ connection_services: [service("example-feed", { origins: ["https://api.example-feed.com", "https://api.example-feed.com:8443"] })] })));
 });
 
@@ -55,7 +55,7 @@ test("RAC-899: shipped and installed integrations both declare origins in their 
   registry.detach(PLUGIN_ID);
   // Invalid origin is still refused by the registry via parsePluginManifest (C-04).
   const badManifest = manifest({ connection_services: [service("example-feed", { origins: ["http://api.example-feed.com"] })] });
-  await assert.rejects(startFixture(registry, { ...plugin, manifest: badManifest }), refusedWith(/origins|来源/u));
+  await assert.rejects(startFixture(registry, { ...plugin, manifest: badManifest }), refusedWith(/: origin /u));
 });
 
 test("C-04: tenant.gateway.path refuses query, fragment, traversal, double slashes, trailing slash, and whitespace/control characters", () => {

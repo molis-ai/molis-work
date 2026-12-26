@@ -44,7 +44,7 @@ test("tree actions preserve proposals, protected authority, atomic materializati
     project_id: project.project_id, audience: "agent", principal: { kind: "assistant" }, permissions: ["goals:read", "goals:write", "attention:write"] };
   const client = typedActionClient(host.actionClient(ref)), bound = bindActionClient(client, () => caller);
   const trusted: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
-    permissions: ["goals:read", "goals:write", "goals:decide", "attention:write"], user_action: { source: "management", conversation_ref: "conversation://tree",
+    permissions: ["goals:read", "goals:write", "goals:decide", "attention:write"], user_action: { source: "web", conversation_ref: "conversation://tree",
       message_ref: "message://approve", whole_confirmation_prompted: true } };
   const snapshot = () => host.withProject(ref, r => boardSnapshot(r.store, project.project_id));
   const input = proposalInput("original");
@@ -53,22 +53,21 @@ test("tree actions preserve proposals, protected authority, atomic materializati
     const review = webGoalReviews(served.web, project.project_id);
     await initializeBoard(host, ref);
     const empty = await snapshot();
-    // I5-01: real Host submission retains its provenance issue, and rejection writes no facts. (A missing source or reason is no
+    // I5-01: real Host submission retains the item's own issue, and rejection writes no facts. (A missing source or reason is no
     // longer one: BP goals proposal provenance takes such an item, marked.)
-    const invalidItem = { ...input.items[0]!, requires_user_confirmation: false };
+    const invalidItem = { ...input.items[0]!, affected_objects: [{ object_type: "goal" as const, object_id: " " }] };
     const invalidInput = { ...input, items: [invalidItem], idempotency_key: "invalid-provenance" };
     const originalInvalid = structuredClone(invalidInput);
     await assert.rejects(bound.invoke(goalsActions.treeSubmit, invalidInput), (error: unknown) => {
       assert.ok(error instanceof ActionError);
-      assert.equal(error.code, "goals.goal_tree_proposal.user_confirmation_required");
+      assert.equal(error.code, "goals.goal_tree_proposal.affected_object_required");
       assert.equal(error.kind, "invalid");
       assert.equal(actionHttpStatus(error), 400);
-      assert.equal(error.text_key, "goals.error.proposal-confirmation-required");
-      assert.deepEqual(error.text_args, { number: 1 });
-      assert.equal(error.details?.path, "items[0].requires_user_confirmation");
+      assert.equal(error.text_key, "common.error.invalid");
+      assert.equal(error.details?.path, "items[0].affected_objects[0].object_id");
       assert.deepEqual(error.details?.issues, [
-        { code: "goals.goal_tree_proposal.user_confirmation_required", path: "items[0].requires_user_confirmation",
-          message: "Every Goal Tree proposal item must wait for user confirmation and cannot be materialized early", expected: "omit or true" },
+        { code: "goals.goal_tree_proposal.affected_object_required", path: "items[0].affected_objects[0].object_id",
+          message: "items[0].affected_objects[0].object_id must be a non-empty object ID" },
       ]);
       assert.equal(error.details?.recovery, "Fix the listed fields and retry goals.tree.submit; a failed call does not create a proposal.");
       return true;
@@ -113,9 +112,9 @@ test("tree actions preserve proposals, protected authority, atomic materializati
     await assert.rejects(client.invoke({ ...caller, project_id: "foreign" }, goalsActions.treeRead, {}), { code: "actions.scope_mismatch" });
     await assert.rejects(client.invoke({ ...caller, permissions: ["goals:read"] }, goalsActions.treeCheck, check), { code: "actions.forbidden" });
     const decision = { proposal_id, confirm_all_pending: true, reason: "Approve this exact structure", idempotency_key: "approve" };
-    const authority = { actor_id: trusted.actor_id, authority_source: "management" as const,
+    const authority = { actor_id: trusted.actor_id, authority_source: "web" as const,
       conversation_ref: trusted.user_action!.conversation_ref, message_ref: trusted.user_action!.message_ref, whole_confirmation_prompted: true };
-    // The plugin's call carries the caller the Host issued its session, claiming the person's permissions and management entry.
+    // The plugin's call carries the caller the Host issued its session, claiming the person's permissions and page entry.
     const asPlugin = await projectPluginCaller(host, ref, decider, trusted.permissions, { user_action: trusted.user_action });
     for (const audience of ["agent", "workflow", "mcp", "plugin"] as const) {
       const claimed = audience === "plugin" ? asPlugin : { ...trusted, audience };
@@ -130,12 +129,13 @@ test("tree actions preserve proposals, protected authority, atomic materializati
     const untrusted = { code: "goals.goal_tree_proposal.untrusted_actor", text_key: "goals.error.decision-person-only" };
     await assert.rejects(client.invoke({ ...trusted, user_action: undefined }, goalsActions.treeDecide, decision), untrusted);
     await assert.rejects(client.invoke({ ...trusted, user_action: { ...trusted.user_action!, source: "runtime_dialogue" } }, goalsActions.treeDecide, decision), untrusted);
+    await assert.rejects(client.invoke({ ...trusted, user_action: { ...trusted.user_action!, source: "management" } }, goalsActions.treeDecide, decision), { code: "actions.forbidden" }, "no decision comes from a management entry");
     // W3-07-5-01 / W1-b: the reviewed business draft cannot carry a source or an identity. An authority beside it is dropped before the
     // handler: a direct call is answered as the plain one (only the protected entry decides), and a prepared request carries the plain draft.
     const plainDecide = await outcome(client.invoke(trusted, goalsActions.treeDecide, decision));
     assert.ok("code" in plainDecide, JSON.stringify(plainDecide));
     const evidence = { conversation_ref: authority.conversation_ref, message_ref: authority.message_ref, whole_confirmation_prompted: true };
-    for (const forged of [{ ...authority, actor_id: "another-person" }, { ...authority, authority_source: "web" as const }, { ...evidence, actor_kind: "runtime" }, authority]) {
+    for (const forged of [{ ...authority, actor_id: "another-person" }, { ...authority, authority_source: "management" as const }, { ...evidence, actor_kind: "runtime" }, authority]) {
       assert.doesNotMatch(JSON.stringify(await review.prepare(goalsActions.treeDecide, { ...decision, authority: forged } as typeof decision)),
         /another-person|"authority"|"runtime"/u, JSON.stringify(forged));
       assert.deepEqual(await outcome(client.invoke(trusted, goalsActions.treeDecide, { ...decision, authority: forged } as never)), plainDecide, JSON.stringify(forged));

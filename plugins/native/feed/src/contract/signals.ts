@@ -26,9 +26,6 @@ export interface SignalRecord extends SignalDraft {
   signal_id: string;
   revision: number;
   content_hash: string;
-  validation: "accepted";
-  superseded_by: string | null;
-  withdrawn_at: string | null;
   created_at: string;
   updated_at: string;
 }

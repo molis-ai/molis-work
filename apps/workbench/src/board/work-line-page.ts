@@ -437,12 +437,10 @@ function input(options: { readonly over?: string; readonly to?: string } = {}): 
 
 /** Use the same first screen and mounted page composer as the workbench. Only the facts belong to the board. */
 function pageSample(way: ReturnType<typeof catalogBoardSay>) {
-  const mode = { kind: "select", id: "way", label: way("workbench.catalog-board.line.page-way"), value: "look", icon: "message", options: [
-    { value: "look", label: way("workbench.catalog-board.line.page-look") }, { value: "change", label: way("workbench.catalog-board.line.page-change") },
-  ] } as const;
+  const mode = { kind: "toggle", id: "look", label: way("workbench.catalog-board.line.page-look"), icon: "eye", on: true } as const;
   return {
     labels: assistantComposerLabels(uiText.text, true), mode, destination: OWNER.workshop.name,
-    placeholder: way("workbench.catalog-board.line.page-asks"), notice: way("workbench.catalog-board.line.page-holds"),
+    placeholder: way("workbench.catalog-board.line.page-asks"),
     requirement: { text: way("workbench.catalog-board.line.page-model"), label: uiText.text("common.recovery.open-model-settings") },
   };
 }

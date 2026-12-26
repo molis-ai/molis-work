@@ -52,8 +52,7 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
   /** Reads the personal model-stream idle setting when a round starts. */
   modelIdleMinutes?(): number | undefined;
   /**
-   * Reads the person's execution reminder switches (`agent.execution_reminders`, 62-4B-1f): once when the runtime is created, for the
-   * runtime's own repeat notices, and once when each round starts, for the platform's reminders. Absent: every switch at its default.
+   * Which execution reminders rounds are given and from what size on (62-4B-1f), read when each round starts. Absent: all, at the platform's own measure.
    */
   executionReminders?(): import("@molis-ai/molis-work-contracts/services/agent-execution-reminders").AgentExecutionReminders | undefined;
   /** App taxonomy and live memory authority; absent means memory is unavailable. */
@@ -91,6 +90,8 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
     /** The optional configuration file could not be read/validated; the symbol tool reports it instead of starting. */
     readonly problem?: string;
   };
+  /** Told when a write that lets another conversation or step go on did not go through: without it a wait that never ends has no trace. */
+  unwoken?: import("./prologue-wakes.js").UnwokenReport;
   /** App identity Prologue records against this Runtime's work. */
   app: { readonly appId: string; readonly appVersion: string };
   /** Where the Node host keeps its own storage. A Host fact, never surfaced to Plugins. */
@@ -432,7 +433,6 @@ export interface PrologueStartInput {
   subagentGateway?: AgentStartExecution["subagentGateway"];
   actions?: NonNullable<AgentStartRequest["role"]>["actions"];
   action_gateway?: NonNullable<AgentStartRequest["role"]>["action_gateway"];
-  subagent_workspaces?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSubagentWorkspace[];
   subagents?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentFrozenSubagentRole[];
   /** Host provenance, persisted before execution; never credentials or event history. */
   original_input?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput;
@@ -492,7 +492,7 @@ export interface PrologueStartInput {
   /** The Host gave the round the side panel's browser and the computer, for as long as this says so (`AgentFrozenRole.side_panel`). */
   side_panel?: () => boolean;
   /** Who starts the round (`AgentFrozenRole.started_by`). */
-  started_by?: "person" | "job";
+  started_by?: "person" | "job" | "telling";
   /** The pick of a role it was started with at hand (`AgentStartExecution.saw_pick`). */
   saw_pick?: string;
 }

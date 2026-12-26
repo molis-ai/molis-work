@@ -75,7 +75,7 @@ test("RAC-2342: the Module keeps all 18 actions and the platform provider and pr
   // RAC-1047 (PG-077): the id the actions are called by and the identity a version carries are two constants with one value each, pinned.
   assert.equal(module.ARTIFACTS_PROVIDER_ID, "system.artifacts");
   assert.equal(module.ARTIFACTS_PROVIDER_TITLE, "Artifacts");
-  assert.deepEqual({ ...module.ARTIFACT_PRODUCER }, { plugin_id: "system.artifacts", binding_signature: "system.artifacts" });
+  assert.deepEqual({ ...module.ARTIFACT_PRODUCER }, { plugin_id: "system.artifacts" });
   assert.equal(module.ARTIFACTS_PLUGIN_ID, "system.artifacts");
   const version_uuid = "1de46e12-502c-4534-a71a-4e200aab62dc";
   const url = module.artifactVersionPath({ version_uuid });
@@ -95,7 +95,7 @@ test("RAC-2342: a 成果 the module's actions hand out is a reference to its bod
   const valid = compileActionSchema(module.artifactsActions.read.action.output_schema!);
   const version_uuid = "5b4f3f0e-2c1d-4e8a-9b7c-6d5e4f3a2b1c";
   const record = { version_uuid, artifact_id: "report", version: 1, project_id: "project", artifact_type_id: "io.molis.work.document", schema_version: 1,
-    producer_plugin_id: "system.artifacts", producer_binding_signature: "system.artifacts", owner_actor_id: "person",
+    producer_plugin_id: "system.artifacts", owner_actor_id: "person",
     content_kind: "reference", payload: { content: "Body" }, content_ref: module.libraryBodyUuid("project", version_uuid), content_digest: `sha256:${"a".repeat(64)}`,
     size_bytes: 20, metadata: {}, scope: "personal", availability: "available", unavailable_reason: null, lifecycle_state: "active", supersedes_version: null,
     created_by: "person", created_at: "2026-12-18T00:00:00.000Z", archived_at: null, archived_by: null,

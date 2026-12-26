@@ -21,7 +21,7 @@ export const withWriteChecks = <Run extends Pick<AgentRunView, "ref" | "command_
   codingInFlightCaller(beforeWrite));
 
 /** Queries return current projections. Only the activation's observation job persists them (SYS-15-Q1/Q2). */
-export async function readCodingSessions(a: CodingActivation, execution: CodingExecution, beforeWrite: CodingBeforeWrite, persist = false) {
+export async function readCodingSessions(a: CodingActivation, execution: CodingExecution, beforeWrite: CodingBeforeWrite, persist = false, unread?: () => void) {
   const { projectId } = a;
   // Every session's standing in one Host call per runtime, rather than one queued read per session.
   const records = execution.sessions.list(projectId);
@@ -34,6 +34,7 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
     try { for (const status of await actions.invoke(agent.readSessionStatuses, [runtimeId, ids])) statuses.set(`${runtimeId}:${status.session_id}`, status); }
     catch (error) {
       rethrowIfCancelledOrDenied(error);
+      unread?.();
       for (const id of ids) statuses.set(`${runtimeId}:${id}`, { session_id: id, error: codingRefusalText(error, "coding.server.session-unreadable") });
     }
   }
@@ -43,6 +44,7 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
     try { for (const [session, wait] of await a.waits.openWaits(runtimeId)) parked.set(`${runtimeId}:${session}`, wait); }
     catch (error) { rethrowIfCancelledOrDenied(error); waitsUnreadable.add(runtimeId); }
   }
+  if (backgroundUnreadable.size || waitsUnreadable.size) unread?.();
   // One session after the other: each recorded state is its own write, and the writes keep the order the sessions are listed in.
   const describe = async (record: CodingSessionRecord) => {
     const guard = () => {
@@ -101,8 +103,11 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
     const held = status && !("error" in status) && status.unsettled_below && ["done", "failed", "stopped", "cancelled"].includes(record.state) ? { state: "reconcile-required" as const } : {};
     return { ...record, ...held, background_unreadable, ...(status_unreadable ? { status_unreadable: true } : {}), checkpoint_busy: checkpointBusy, ...(steps ? { steps } : {}), ...(priorityOf(a, record.session_id) ? { priority: true } : {}), goal_title: record.goal_id ? execution.goalTitles.known(record.goal_id) ?? null : null };
   };
-  const sessions = [];
-  for (const record of records) sessions.push(await describe(record));
+  const sessions = [], unstarted = execution.sessions.unstarted();
+  for (const record of records) {
+    const begun = unstarted.get(record.session_id);
+    sessions.push({ ...await describe(record), ...(begun ? { unstarted: begun } : {}) });
+  }
   return sessions;
 }
 

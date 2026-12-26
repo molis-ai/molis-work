@@ -93,6 +93,8 @@ test("Skill redo replays the requested check after restarting, never the origina
   const receipt = await host.readCommandOutput({ runtime_id: "prologue", session_id: initial.ref.session_id },
     { run_id: initial.ref.run_id, call_id: activity.call_id });
   assert.equal(receipt.exit_code, 0);
+  const checkInstruction = homeAgentDefinitions(f.home).prompts.inForce(codingManifest.plugin_uuid, "coding.rerun-check").body;
+  assert.ok(!f.requests.some(request => JSON.stringify(request).includes(checkInstruction.trim())), "ordinary edits do not carry a rerun request");
   const previousCheck = { operation: "rerun_checks", run: initial.ref, call_id: receipt.ref.call_id, tool: "run-command", target_summary: activity.target };
   assert.ok(activity.target.includes("node") && activity.target.includes("parser.ts"), activity.target);
   await writeFile(source, "edited-after-check");
@@ -106,6 +108,8 @@ test("Skill redo replays the requested check after restarting, never the origina
   assert.notEqual((await start(f, id, fake.text, { ...rerun, material_notice_offsets: fake.material_notice_offsets })).status, 200);
   assert.equal(f.requests.length, count, "the page cannot substitute a different command");
   const checked = await completed(f, await start(f, id, undefined, rerun));
+  assert.ok(checked.frozen.text_materials.some(item => item.material_id === "rerun-check"));
+  assert.ok(f.requests.slice(count).some(request => JSON.stringify(request.messages).includes(checkInstruction.trim())));
   const check = checked.turns.find(turn => turn.kind === "user" && !turn.steer)!.text;
   assert.ok(check.startsWith(MATERIALS_NOTICE.body + "\n"));
   assert.deepEqual(requestData(check, "previous_check"), previousCheck);
@@ -138,6 +142,8 @@ test("Skill redo replays the requested check after restarting, never the origina
     const messages = request.messages.flatMap(({ content }) => typeof content === "string" ? [content] : content.map(block => block.text ?? ""));
     const system = typeof request.system === "string" ? request.system : request.system!.map(block => block.text).join("\n");
     assert.ok(system.includes(register.inForce(owner, "coding-base").body));
+    assert.ok(messages.some(message => message.includes(checkInstruction)), "redo receives the same check instruction outside the role prompt");
+    assert.deepEqual(calls(owner + "/coding.rerun-check").filter(id => current.includes(id)), current);
     const last = messages.lastIndexOf(check);
     assert.ok(last >= 0);
     const latest = messages.slice(last).join("\n");

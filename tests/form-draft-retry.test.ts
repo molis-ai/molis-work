@@ -78,8 +78,8 @@ function page(replies: Array<() => Promise<unknown>>, locale: "zh" | "en" | "ja"
 }
 
 test("AC-26 the editor explains an unreadable follow-up in the page's language without adding a question", async () => {
-  for (const [locale, text] of [["zh", "这里画不出补充问题，请把要求写得更具体后重试"],
-    ["en", "These follow-up questions cannot be shown here; make the request more specific and try again"]] as const) {
+  for (const [locale, text] of [["zh", "这里无法显示补充问题。请把要求写得更具体后重试。"],
+    ["en", "These follow-up questions can’t be shown here. Be more specific in your request and try again."]] as const) {
     const p = page([async () => ({ status: "needs_input", interaction: { interaction_id: "draft-2" } })], locale);
     await p.draft.start();
     assert.deepEqual(p.line, { text, error: true });

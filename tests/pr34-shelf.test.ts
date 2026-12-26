@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { SHELF_BUTTONS } from "@molis-ai/molis-work-module-shelf";
+import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { randomUUID } from "node:crypto";
 import { build, type Plugin } from "esbuild";
 import { fileURLToPath } from "node:url";
@@ -675,6 +677,37 @@ test("P1-39 bench sample and use-material actions surface failures via molisWork
   assert.equal(shown.length, 1);
   assert.equal(shown[0]!.error, useError);
   assert.equal(hint.hidden, false);
+});
+
+test("the redaction confirmation updates the visible scope for the default and each keyboard choice", async () => {
+  const button = SHELF_BUTTONS.find(row => row.recipe === "redact")!;
+  for (const [locale, all, ids, contact] of [
+    ["zh", "敏感姓名、电话、邮箱、密钥等机密信息和金额", "金额、证件号、账号", "电话、邮箱和通信地址"],
+    ["en", "sensitive names, phone numbers, email addresses, secrets and amounts of money", "ID numbers, account numbers", "phone numbers, email addresses and postal addresses"],
+    ["ja", "機密扱いの氏名、電話番号、メールアドレス、秘密情報、金額", "金額、身分証番号、口座番号", "電話番号、メールアドレス、住所"],
+  ] as const) {
+    const { doc, page, seg } = makeShelfFixture();
+    const scope = doc.createElement("span");
+    scope.setAttribute("data-shelf-choice-hint", "");
+    page.bench.append(scope);
+    Object.assign(page.snapshot.recipes[0]!, button);
+    page.selected = { item_id: "item-1", name: "note.txt", kind: "text", group: "material", status: "ready", relative_path: "note.txt" };
+    page.pending = { recipe: "redact", option: button.default_choice, shortcut: null };
+    const { realm } = makeRealm(doc, async () => ({}));
+    const text = pageTextForPacks(locale, [shippedPagePack("workbench", locale), shippedPagePack("shelf", locale)]);
+    Object.assign(realm, { t: Object.assign(text, { text }) });
+    const { fillConfirm } = await loadShelfModule<{ fillConfirm(p: typeof page): void }>("confirm", realm);
+    fillConfirm(page);
+    const radios = seg.querySelectorAll('button[role="radio"][data-shelf-choice-id]');
+    assert.equal(page.pending.option, "all");
+    assert.ok(scope.textContent.includes(all), scope.textContent);
+    await radios[2]!.dispatch(new FakeEvent("keydown", { key: "ArrowLeft" }));
+    assert.equal(page.pending.option, "ids");
+    assert.ok(scope.textContent.includes(ids), scope.textContent);
+    await radios[1]!.dispatch(new FakeEvent("keydown", { key: "Home" }));
+    assert.equal(page.pending.option, "contact");
+    assert.ok(scope.textContent.includes(contact), scope.textContent);
+  }
 });
 
 test("P1-39 confirm choices render keyboard-usable button[role=radio] with roving tabindex and arrow/Home/End navigation", async () => {

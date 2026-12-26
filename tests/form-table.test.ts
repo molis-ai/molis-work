@@ -60,7 +60,10 @@ test("123-2 answers reach the chosen table under its own columns, each once; not
   await answer("高远", "3", "a-5");
   assert.equal((await status()).waiting, 1);
   assert.equal((await actions.invoke(formActions.linkTable, { id: form.id, target, automatic: true })).waiting, 0);
-  assert.equal((await table()).rows.length, 6);
+  const afterEnable = await table();
+  assert.equal(afterEnable.rows.length, 6);
+  assert.deepEqual(afterEnable.rows.at(-1), ["3", "高远", "", ""], "enabling automatic updates immediately adds the response submitted while updates were off");
+  assert.deepEqual(await actions.invoke(formActions.fillTable, { id: form.id }), { added: 0 });
 });
 
 test("123-2 while the table's plugin is off the form keeps collecting, and afterwards only the missing answers go in", async t => {

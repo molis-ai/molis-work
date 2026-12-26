@@ -26,7 +26,7 @@ test("VUX-40: fillMessage fills named values once and picks the word that agrees
   assert.equal(fillMessage("{count} items", undefined), "{count} items");
 });
 
-const countPacks = ["zh", "en"].flatMap(locale => [projectedLocalePack(catalogBoardText.pack(locale)!, catalogBoardText.textOwner), pagePack("git", locale), pagePack("coding", locale)]);
+const countPacks = ["zh", "en"].flatMap(locale => [projectedLocalePack(catalogBoardText.pack(locale)!, catalogBoardText.textOwner), pagePack("git", locale), pagePack("coding", locale), pagePack("plugin-builder", locale)]);
 
 test("VUX-40 FSS-39 QEA-165: Host and browser fill the same whole sentences; every plural form shows its count", () => withPagePacks("en", countPacks, () => {
   const page = { document: { documentElement: {} }, t: undefined as typeof t | undefined };
@@ -39,11 +39,17 @@ test("VUX-40 FSS-39 QEA-165: Host and browser fill the same whole sentences; eve
     assert.equal(read("workbench.import.remaining-files", { count: 2 }), "2 files remain. Select Import to continue.");
     for (const count of [0, 1, 2]) {
       assert.equal(read("coding.reading.plan-left", { count }), count === 1 ? "1 plan step left" : `${count} plan steps left`);
-      const skills = count === 1 ? "skill" : "skills";
+      const suffix = count === 1 ? "" : "s";
+      assert.equal(read("coding.home-background.n-unclaimed-steps", { n: count }), `${count} unclaimed step${suffix}`);
+      assert.equal(read("coding.round.plan-left", { count }), `Turn ended with ${count} plan step${suffix} left`);
+      assert.equal(read("coding.turns.show-earlier", { count }), `Show ${count} earlier turn${suffix}`);
+      assert.equal(read("plugin-builder.studio.build-has-errors", { count }), `The build reported ${count} error${suffix}. You can still try installing.`);
+      assert.equal(read("plugin-builder.studio.preview-no-client", { count }), `Sandbox started with ${count} registered action${suffix}. Add src/client.ts to preview the interface.`);
       const pages = pagePack("workbench", "en").messages["workbench.assistant-attachments.pages"];
       assert.ok(pages && typeof pages !== "string");
       assert.equal(read("workbench.assistant-attachments.pages", { count }), fillMessage(pages.forms[count === 1 ? "one" : "other"]!, { count }));
-      assert.equal(read("workbench.catalog-skill-packs.count-count-skill-skills-off-choose-which-to", { count }), `${count} ${skills} off. Choose which to use under Skills.`);
+      assert.equal(read("workbench.catalog-skill-packs.count-count-skill-skills-off-choose-which-to", { count }), count === 1
+        ? "1 skill is off. Enable it under Skills." : `${count} skills are off. Choose which to enable under Skills.`);
       // T01-MODEL-COUNT-01, T01-REPOSITORY-COUNT-01.
       assert.equal(read("workbench.settings-models.service-offers-count-count-pick-one-add", { count }),
         `The service offers ${count} ${count === 1 ? "model" : "models"}. Pick one to add it.`);

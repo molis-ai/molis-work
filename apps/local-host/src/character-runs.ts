@@ -14,6 +14,11 @@ import { readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-
 
 /** The Home's Characters, with the prompt register's tables keeping what the roles are told. */
 export const charactersOwner = createCharactersOwner(openOwnPromptTexts);
+/** The person's own roles in use, by name. They are the Home's: no project has to be open for it. */
+export function personRoles(homeDirectory: string, actorId: string): { id: string; title: string }[] {
+  const handle = charactersOwner.open(resolveConfiguredHome(homeDirectory), actorId);
+  try { return handle.service.list().filter(one => one.state === "active").map(({ character_id, title }) => ({ id: character_id, title })); } finally { handle.close(); }
+}
 
 /** The plugins' roles the person turned off in this project, by `characterRefKey`: the Assistant's own list of them leaves these out, and the AI kit says so. */
 export function pluginRolesOff(homeDirectory: string | undefined, actorId: string, projectId: string): ReadonlySet<string> {

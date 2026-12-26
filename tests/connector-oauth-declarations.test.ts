@@ -12,10 +12,11 @@ import {
   oauthPinnedTenant, oauthSecretRequired, oauthTenantOrigin, oauthTokenRequest, publicOAuthFetch, resolveOAuthSettings,
 } from "@molis-ai/molis-work-service-connectors/testing";
 import { oauthEndpointFingerprint } from "@molis-ai/molis-work-service-connectors";
-import { catalogIntegrationManifest, catalogOAuthMethod, catalogWhoami, githubIntegrationManifest, gmailIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
+import { catalogIntegrationManifest, catalogOAuthMethod, githubIntegrationManifest, gmailIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { oauthSettingValueFault } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
+import { catalogWorker } from "./fixtures/catalog-source.js";
 import { chinesePagePacks, withPagePacks } from "./fixtures/page-text-packs.js";
 
 // W5-11 slice 1 (specs/archive/repository-anti-corruption/slices/w511-connector-oauth-declarations.md): the `oauth` method a plugin declares as
@@ -92,6 +93,8 @@ test("RAC-1081 each declaration error fails the whole Manifest before anything i
   refused("slack", method({ quirks: { omit_token_params: ["client_id"] as never } }), /omit_token_params/u);
   refused("slack", method({ pkce: "plain" as never }), /pkce/u);
   refused("slack", method({ grant: "implicit" as never }), /grant/u);
+  refused("slack", method({ granted_scopes: "scopes" }), /granted_scopes/u);
+  assert.ok(parsePluginManifest(manifest("slack", method({ granted_scopes: "/authed_user/scope" }))));
   refused("slack", { ...method(), origin_setting: "x" }, /不认这些字段/u);
   // The tenant is bounded by the platform's table: a service the table keeps on fixed origins cannot take one.
   refused("slack", method({ settings: [{ key: "login", label: "l", use: "tenant" }] }), /use: tenant/u);
@@ -355,7 +358,7 @@ const identities: Record<string, IdentityFixture> = {
   intended: "readIdentity 不接已授权工作区；今天这段由 apiOAuthIdentity 另接，声明里是 account_id 的后两段" },
   x: { identity: { url: "{service}/2/users/me", account_id: [[], ["identity:/data/id"]], label: ["identity:/data/username", "identity:/data/name"], label_prefix: "@",
     keep: [{ key: "user_id", pointer: "/data/id" }] }, response: { data: { id: "x-1", username: "ada", name: "Ada" } }, expected: { account_id: ":x-1", label: "@ada" } },
-  notion: { identity: { url: "{service}/v1/users/me", headers: { "Notion-Version": "2022-06-28" }, account_id: [["context:workspace_id"]],
+  notion: { identity: { url: "{service}/v1/users/me", headers: { "Notion-Version": "2022-06-28" }, account_id: [["context:workspace_id", "identity:/bot/workspace_id", "identity:/id"]],
     label: ["context:workspace_name", "identity:/bot/workspace_name"] },
     keep: [{ key: "workspace_id", pointer: "/workspace_id", required: true }, { key: "workspace_name", pointer: "/workspace_name" }], token: { workspace_id: "w-1", workspace_name: "Acme" },
     response: { object: "user", id: "bot-1", type: "bot", name: "Molis", bot: { workspace_name: "Acme" } },
@@ -365,12 +368,12 @@ const identities: Record<string, IdentityFixture> = {
 /** Compare the token reader where both forms use the same identity endpoint. */
 async function catalogReading(serviceId: string, fixture: IdentityFixture) {
   let seen = "";
-  const fetchImpl = async (url: string | URL | Request) => {
-    seen = String(url);
+  const answer = async (url: string) => {
+    seen = url;
     return new Response(JSON.stringify(fixture.response), { status: 200, headers: { "content-type": "application/json" } });
   };
   const context = { ...fixture.context, ...(fixture.token ? oauthKept(accountScope(serviceId).requestService, fixture.keep, fixture.token) : {}) };
-  const reading = await catalogWhoami({ connectorId: serviceId, token: "access-1", authExtras: context, fetchImpl: fetchImpl as typeof fetch });
+  const reading = await (await catalogWorker(serviceId, { auth_context: context }, answer)).identity();
   return { reading, seen };
 }
 

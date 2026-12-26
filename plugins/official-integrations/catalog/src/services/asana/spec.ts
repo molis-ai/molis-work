@@ -1,12 +1,13 @@
 import { asList, asRecord, bearer, nestedText, text } from "../../http.js";
 import { catalogFallback } from "../../fallback-text.js";
-import { item, mapList, get, nestedTextList, readPages, spec } from "../../catalog-entry.js";
+import { item, mapList, get, nestedTextList, readPages, spec, homeAccount } from "../../catalog-entry.js";
 
 export default spec("asana", "Asana", "work", { key: "asana.connection.summary" }, { key: "asana.connection.inbound" }, {
   token_label: { key: "asana.connection.token-label" },
   token_placeholder: "2/…",
   auth_help: { key: "asana.connection.auth-help" },
   permission_host: "app.asana.com",
+  account_id: homeAccount("/data/gid"),
   identity: {
     request: (ctx) => get("https://app.asana.com/api/1.0/users/me", bearer(ctx)),
     read: (json) => text(nestedText(asRecord(json), ["data", "name"]), nestedText(asRecord(json), ["data", "email"])),

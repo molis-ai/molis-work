@@ -1,4 +1,4 @@
-import { composing, fixedVersionCell, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, composing, fixedVersionCell, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { chosen, closeMove, openMove, paintPicked, reportFocus, togglePicked } from "./context.js";
 import { ICON, make } from "./dom.js";
@@ -339,7 +339,13 @@ export const visibleRecords = (page: PagesPage) => {
   return page.records.filter((record) => String(record.title || "").toLowerCase().includes(needle));
 };
 
+/** A row, or a folder in the open menu, drawn again under a press takes the click with it: the drawing waits for the press to end. */
 export const renderList = (page: PagesPage) => {
+  page.rowsSettled ??= afterPress(target => page.rowsEl.contains(target) || page.moveMenu?.contains(target) === true, page.lifetime?.signal);
+  page.rowsSettled(page.drawRows ??= () => drawList(page));
+};
+
+const drawList = (page: PagesPage) => {
   const top = page.list?.scrollTop || 0;
   const moving = page.movingIds, choosing = moving.length > 0;
   const group = choosing && page.rowsEl.querySelector('[data-pages-move][aria-expanded="true"]')?.closest<HTMLElement>("[data-folder-id]")?.dataset.folderId;

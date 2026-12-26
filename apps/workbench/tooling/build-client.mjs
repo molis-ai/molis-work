@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { AGENT_REVIEW_CLIENT_FACTORY_SCRIPT } from "../dist/scripts/client/agent-review.js";
@@ -218,20 +219,19 @@ const frameProgram = `
 const richTextStubPlugin = {
   name: "rich-text-browser-stubs",
   setup(buildApi) {
-    // Resolve the public subpath using Node's `import` condition while keeping `platform: "browser"` for micromark's DOM entity decoder.
-    buildApi.onResolve({ filter: /^@molis-ai\/molis-work-plugin-sdk\/rich-text$/ }, () => ({
-      path: fileURLToPath(import.meta.resolve("@molis-ai/molis-work-plugin-sdk/rich-text")),
-    }));
+    // The full reader, not the page's own (the `browser` condition), which is the one that asks for this parser.
+    const richText = fileURLToPath(import.meta.resolve("@molis-ai/molis-work-plugin-sdk/rich-text"));
+    buildApi.onResolve({ filter: /^@molis-ai\/molis-work-plugin-sdk\/rich-text$/ }, () => ({ path: richText }));
+    // The SDK ships its parsers built in, for Node as for a page. This asset is a page's alone, so it takes them from where they come:
+    // micromark with its decoder that asks the document, and no sanitizer, which `parseMarkdown` does not use.
+    buildApi.onLoad({ filter: /[\\/]dist[\\/]parsers[\\/]markdown\.js$/ }, ({ path }) => ({ loader: "js", resolveDir: dirname(path),
+      contents: 'export { compile, micromark, parse, postprocess, preprocess } from "micromark"; export { gfm, gfmHtml } from "micromark-extension-gfm";' }));
+    buildApi.onLoad({ filter: /[\\/]dist[\\/]parsers[\\/]html\.js$/ }, () => ({ loader: "js",
+      contents: 'export function sanitizeHtml() { throw new Error("The page\'s Markdown parser cleans nothing"); }' }));
     // `markdown.ts` already disables all GFM footnote syntax tokens; stub the footnote package in the shared browser parser.
     buildApi.onResolve({ filter: /^micromark-extension-gfm-footnote$/ }, () => ({ path: "stub", namespace: "gfm-footnote-stub" }));
     buildApi.onLoad({ filter: /.*/, namespace: "gfm-footnote-stub" }, () => ({
       contents: 'export const gfmFootnote = () => ({}); export const gfmFootnoteHtml = () => ({}); export const defaultBackLabel = () => "";',
-      loader: "js",
-    }));
-    // Only `parseMarkdown` is imported here; sanitize-html is server-only and never runs in the browser parser.
-    buildApi.onResolve({ filter: /^sanitize-html$/ }, () => ({ path: "stub", namespace: "sanitize-html-stub" }));
-    buildApi.onLoad({ filter: /.*/, namespace: "sanitize-html-stub" }, () => ({
-      contents: "export default function sanitizeHtml() { throw new Error('sanitize-html is unavailable in browser parser'); }",
       loader: "js",
     }));
   },

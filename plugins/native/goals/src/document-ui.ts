@@ -14,8 +14,10 @@ export interface GoalsDocumentItem extends GoalsTreeItem {
   input_bindings?: ReadonlyArray<{ state: string; source_type: string }>;
   /** 成果 versions this Goal hands in (artifact-positioning F6); counted in the Goal info entry. */
   artifact_outputs?: number;
+  /** 成果 versions someone else proposed to hand in; the entry says how many wait and never counts them as handed in. */
+  artifact_proposed_outputs?: ReadonlyArray<unknown>;
   /** 成果 versions this Goal fixed as inputs; counted with its followed materials as 「输入」. */
-  artifact_inputs?: ReadonlyArray<unknown>;
+  artifact_inputs?: ReadonlyArray<{ proposed: boolean }>;
 }
 export interface GoalsDocumentContext {
   activeGoalId: string | null;

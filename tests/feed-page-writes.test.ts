@@ -160,7 +160,7 @@ async function feedPage(t: TestContext, controls: Node[]) {
   const globals: Record<string, unknown> = {
     t: words, molisWorkRequest, Node, Element: Node, HTMLElement: Node, HTMLInputElement: class extends Node {}, HTMLTextAreaElement: class extends Node {},
     HTMLSelectElement: SelectNode, HTMLFormElement: FormNode, HTMLDetailsElement: class extends Node {}, InputEvent: class {},
-    CSS: { escape: (value: string) => value }, sessionStorage: webStorage, localStorage: webStorage, window: { setTimeout },
+    CSS: { escape: (value: string) => value }, sessionStorage: webStorage, localStorage: webStorage, window: { setTimeout, addEventListener: () => {} },
     matchMedia: () => ({ matches: true }),
     document: {
       documentElement: { hasAttribute: () => false }, hasFocus: () => false, activeElement: null,
@@ -250,6 +250,13 @@ test("retrying the messages that were not read in asks the pull for them, and on
   await settle();
   await page.click(pull);
   assert.deepEqual(page.underWay("POST", "/sources/source-1/sync").body, {});
+});
+
+test("a pull after the service forgot the position asks for a new one, from the settings and from the header", async t => {
+  const lost = new Node("button", { "data-source-runtime-action": "sync", "data-source-rebuild": "", "data-source-id": "source-1" });
+  const page = await feedPage(t, [lost]);
+  await page.click(lost);
+  assert.deepEqual(page.underWay("POST", "/sources/source-1/sync").body, { mode: "rebuild_cursor" });
 });
 
 test("adding a source still sets how often it pulls after the person moved on", async t => {

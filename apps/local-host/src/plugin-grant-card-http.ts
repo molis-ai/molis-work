@@ -87,7 +87,7 @@ export async function pageGrantCard(context: WebRequestContext, reference: Local
   if (!same(body.shown, shown)) throw new ActionError("actions.conflict", "What this work does changed", { text_key: "workbench.project.error.review-changed" });
   await page.beforeEffect();
   const read: GrantShown = { id, title, version, uses };
-  await decideFromCard({ host, project, request, ...(serverOptions.cloudImLease ? { lease: serverOptions.cloudImLease } : {}),
+  await decideFromCard({ host, project, request,
     ...(serverOptions.assertAccountCurrent ? { accountCurrent: serverOptions.assertAccountCurrent } : {}), pageCurrent: page.assertCurrent }, read,
     { reference: pending.reference, choice_id: pending.choice_id, request_key: body.request_key });
   const coverage: UnattendedCoverage = { plugin_uuid: page.plugin_id, version, uses: listed.flatMap(({ use, view }, index) => "action" in use && view && RUNS.has(view.action.effect)

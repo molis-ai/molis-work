@@ -1,19 +1,27 @@
 import { asRecord, nestedText, text } from "../../http.js";
-import { item, mapList, post, nestedTextList, bareHeaders, spec } from "../../catalog-entry.js";
+import { item, mapList, post, nestedTextList, bareHeaders, spec, homeAccount, closed, readPost } from "../../catalog-entry.js";
+
+const API = "https://api.linear.app/graphql";
+const VIEWER = { query: "{ viewer { id name email } }" };
+const ISSUES = { query: "query Issues($after: String) { issues(first: 50, orderBy: updatedAt, after: $after) { nodes { id identifier title url updatedAt assignee { name } } pageInfo { hasNextPage endCursor } } }" };
 
 export default spec("linear", "Linear", "work", { key: "linear.connection.summary" }, { key: "linear.connection.inbound" }, {
   token_label: { key: "linear.connection.token-label" },
   token_placeholder: "lin_api_…",
   auth_help: { key: "linear.connection.auth-help" },
   permission_host: "api.linear.app",
+  account_id: homeAccount("/data/viewer/id"),
+  read_posts: [readPost(API, VIEWER), readPost(API, ISSUES, { variables: closed({ after: { anyOf: [{ type: "string" }, { type: "null" }] } }) })],
   identity: {
-    request: (ctx) => post("https://api.linear.app/graphql", bareHeaders(ctx), { query: "{ viewer { id name email } }" }),
+    request: (ctx) => post(API, bareHeaders(ctx), VIEWER),
     read: (json) => text(nestedText(asRecord(json), ["data", "viewer", "name"]), nestedText(asRecord(json), ["data", "viewer", "email"])),
   },
   feed: {
-    request: (ctx) => post("https://api.linear.app/graphql", bareHeaders(ctx), {
-      query: "{ issues(first: 20) { nodes { id identifier title url updatedAt assignee { name } } } }",
-    }),
+    request: (ctx, { page }) => post(API, bareHeaders(ctx), { ...ISSUES, variables: { after: page || null } }),
+    next: json => {
+      const info = asRecord(nestedTextList(asRecord(json), ["data", "issues", "pageInfo"]));
+      return info?.hasNextPage === true ? text(info.endCursor) : "";
+    },
     read: (json) => mapList(nestedTextList(asRecord(json), ["data", "issues", "nodes"]), "linear", (row) => item({
       externalId: `linear-${text(row.id)}`,
       title: `${text(row.identifier)} ${text(row.title)}`.trim(),

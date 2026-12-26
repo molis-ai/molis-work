@@ -316,6 +316,7 @@
     "cognia.recheck.blanks": "空白と改行だけが変わりました。文章は同じです。",
     "cognia.reading.version-before": "前のバージョンを見る",
     "cognia.draft.replaces": "保存すると元の結論を更新します。前のバージョンは残ります",
+    "cognia.draft.replaces-changed": "この下書きのあとに元の結論が変更されています。更新すると全体が置き換わり、変更した版は履歴に残ります",
     "cognia.draft.update": "結論を更新",
     "cognia.draft.updated": "「{title}」を更新しました。前のバージョンは残っています",
     "cognia.error.recheck-uncited": "この資料には出典がないため、再確認できません。",

@@ -1,4 +1,4 @@
-import { parse, postprocess, preprocess } from "micromark";
+import { parse, postprocess, preprocess } from "../parsers/markdown.js";
 
 type Extensions = NonNullable<NonNullable<Parameters<typeof parse>[0]>["extensions"]>;
 export type MarkdownEvents = ReturnType<typeof postprocess>;

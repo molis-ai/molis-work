@@ -1,13 +1,10 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import type { IntegrationProviderPort } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { IntegrationSourceBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { createGithubProvider } from "@molis-ai/molis-work-integration-catalog";
-import { createGmailProvider } from "@molis-ai/molis-work-integration-catalog";
 import { homeIntegrationRegistry, IntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
 import { completeApiOAuth, connectorDirectory, startApiOAuth, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { connectorProtocolSecrets, sourceAccountClientFor } from "@molis-ai/molis-work-service-connectors/testing";
-import { catalogConnectorIds, createCatalogProvider } from "@molis-ai/molis-work-integration-catalog";
+import { catalogConnectorIds } from "@molis-ai/molis-work-integration-catalog";
 import { createFileSecretStore } from "@molis-ai/molis-work-storage";
 import { openTestHome } from "./fixtures/test-home.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
@@ -79,15 +76,12 @@ test("RAC-2661 every built-in integration reads through the connector of its own
     const offline = (async (input: RequestInfo | URL) => { calls.push(String(input)); throw new Error("offline"); }) as typeof fetch;
     await withFetch(offline, async () => {
       const registry = await homeIntegrationRegistry(home.directory);
-      const direct = (id: string): IntegrationProviderPort => id === "github" ? createGithubProvider({ allowFixture: false, resolveToken: async () => null })
-        : id === "gmail" ? createGmailProvider({ allowFixture: false, resolveUsableToken: async () => ({ ok: false, status: "none" }) }) : createCatalogProvider({ connectorId: id });
       assert.ok(served(registry).length > 3, "the Host serves github, gmail and several catalog connectors");
       for (const id of served(registry)) {
         const bound = await registry.bind(id, "source", binding({ source_id: `source-${id}` }));
         const driver = await bound.connector_driver.health(connectorControl());
-        const expected = await direct(id).health(connectorControl());
-        assert.equal(driver.ok, expected.ok, `${id}: the same answer as its own connector`);
-        assert.equal(driver.message, expected.message, `${id}: and in its own words`);
+        const name = id === "github" ? "GitHub" : id === "gmail" ? "Gmail" : "Catalog";
+        assert.deepEqual([driver.ok, driver.message], [false, `${name} credentials missing`], `${id}: its own connector answers, in its own words`);
       }
     });
     assert.deepEqual(calls, [], "no request left for the network");
@@ -207,7 +201,7 @@ test("the HubSpot source reads its latest contacts with the read-only search its
     assert.deepEqual(pulled.events.map(event => event.provider_dedupe_id), ["hubspot-1"]);
     // The declared method is not limited to one path by the Host: the source's own requests are these two, with nothing from the account or a person in them.
     assert.deepEqual(sent, [["GET", "https://api.hubapi.com/integrations/v1/me"], ["POST", "https://api.hubapi.com/crm/v3/objects/contacts/search",
-      { sorts: [{ propertyName: "lastmodifieddate", direction: "DESCENDING" }], properties: ["email", "firstname", "lastname", "lastmodifieddate"], limit: 20 }]]);
+      { sorts: [{ propertyName: "lastmodifieddate", direction: "DESCENDING" }], properties: ["email", "firstname", "lastname", "lastmodifieddate"], limit: 50 }]]);
   });
 });
 
@@ -267,9 +261,9 @@ test("Cloudflare and Hugging Face sources read with both OAuth and token connect
       if (url === "https://dash.cloudflare.com/oauth2/userinfo") return Response.json({ sub: "cf-user", email: "ada@example.test" });
       if (url === "https://huggingface.co/oauth/userinfo") return Response.json({ sub: "hf-user", preferred_username: "ada" });
       assert.equal(headerOf(init.headers, "authorization"), "Bearer fixture-access");
-      if (url === "https://api.cloudflare.com/client/v4/zones?per_page=20") return Response.json({ success: true, result: [{ id: "zone", name: "example.org", status: "active" }] });
+      if (url === "https://api.cloudflare.com/client/v4/zones?per_page=50") return Response.json({ success: true, result: [{ id: "zone", name: "example.org", status: "active" }] });
       if (url === "https://huggingface.co/api/whoami-v2") return Response.json({ name: "ada" });
-      if (url === "https://huggingface.co/api/models?author=ada&limit=20") return Response.json([{ id: "ada/demo" }]);
+      if (url === "https://huggingface.co/api/models?author=ada&limit=50&sort=lastModified&direction=-1&expand=lastModified") return Response.json([{ id: "ada/demo" }]);
       throw new Error("unexpected request " + url);
     });
     for (const serviceId of ["cloudflare", "huggingface"]) {

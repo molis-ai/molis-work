@@ -17,9 +17,9 @@ import {
 import {
   catalogConnectorIds,
   catalogIntegrationManifest,
-  catalogWhoami,
 } from "@molis-ai/molis-work-integration-catalog";
 import { startService, tokenCard } from "./fixtures/integration-plugins.js";
+import { catalogHome } from "./fixtures/catalog-source.js";
 import { feedManifest, FEED_PLUGIN_ID, type FeedUiModel } from "@molis-ai/molis-work-plugin-feed";
 import { renderFeedWorkbench } from "../plugins/native/feed/dist/browser/workbench.js";
 import {
@@ -345,7 +345,7 @@ test("RAC-2441: a card without a declaring package shows no source line, while n
   // The directory's own fallback, exercised through the production function: a package whose Manifest gives it no name shows its owner id,
   // so the source line still says where the card comes from instead of reading as the platform's own.
   const declarations = {
-    connectionServices: () => [{ sendRequests: [], verbs: [], declaration: { service_id: "unnamed", title: "Unnamed", group_id: "work" as const, summary: "Short.", auth_kind: "token" as const, auth: { methods: [] }, capabilities: [] }, owner: "54485002-17ff-4c9c-8c04-b7719f9c898a",
+    connectionServices: () => [{ sendRequests: [], actionScopes: {}, verbs: [], declaration: { service_id: "unnamed", title: "Unnamed", group_id: "work" as const, summary: "Short.", auth_kind: "token" as const, auth: { methods: [] }, capabilities: [] }, owner: "54485002-17ff-4c9c-8c04-b7719f9c898a",
       word: (value: PluginConnectionWord) => { assert.ok(typeof value === "string"); return value; }, textOwner: pluginTextOwner({ plugin_uuid: "54485002-17ff-4c9c-8c04-b7719f9c898a" }) }],
     hasSource: () => false,
     integration: () => undefined,
@@ -642,24 +642,13 @@ test("deleting a Feed GitHub source keeps its connection's credential", async ()
   });
 });
 
-test("catalog Slack whoami hits auth.test and appears in Functions only while bound", async () => {
+test("catalog Slack whoami hits auth.test and appears in Functions only while bound", async t => {
   const parsed = parsePluginManifest(catalogIntegrationManifest("slack"));
   assert.equal(parsed.plugin_uuid, "878a410b-41a8-495b-8366-727dc5ad7432");
-  const urls: string[] = [];
-  const result = await catalogWhoami({
-    connectorId: "slack",
-    token: "xoxb-liveTokenABCD",
-    fetchImpl: async (input) => {
-      urls.push(String(input));
-      return new Response(JSON.stringify({ ok: true, user: "molis", team: "Adeptify" }), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      });
-    },
-  });
-  assert.equal(result.ok, true);
-  if (result.ok) assert.equal(result.login, "molis");
-  assert.deepEqual(urls, ["https://slack.com/api/auth.test"]);
+  const home = await catalogHome(t);
+  home.answer(() => Response.json({ ok: true, user: "molis", team: "Adeptify" }));
+  assert.equal((await home.account("slack", "xoxb-liveTokenABCD"))?.account?.login, "molis");
+  assert.deepEqual(home.sent, ["https://slack.com/api/auth.test"]);
   await withIsolatedHome(async (homeDirectory) => {
     assert.equal(agentOptionIds(liveHostJudgmentRuleAuthoringCatalog()).includes("slack.whoami"), false);
     const connection = withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "slack", displayName: "Slack", token: "xoxb-liveTokenABCD" }));

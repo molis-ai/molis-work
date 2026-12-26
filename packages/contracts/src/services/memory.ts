@@ -838,6 +838,8 @@ export interface MemoryChangeRecord extends MemoryChange {
   operation_id?: string;
   /** What kind the memory is after this change; absent on what names none. The store's question names a memory and says nothing of it. */
   memory_kind?: MemoryFormalKind;
+  /** Whose work alone it is for after this change, null for anyone's: on the changes that may say so. */
+  character_id?: string | null;
   /** The formal version this change actually applied; automatic undo never rebases onto a later edit. */
   applied_version?: number;
   actor_id: string;

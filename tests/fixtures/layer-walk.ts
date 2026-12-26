@@ -55,6 +55,9 @@ const pointOf = (selector: string) => `(() => { const el = ${selector};
   el.dataset.ovActive = ''; el.scrollIntoView({ block: 'nearest', behavior: 'instant' }); const box = el.getBoundingClientRect();
   return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)) ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : null; })()`;
 
+/** What the page shows, near enough to tell that it is still changing: its places that open and close, and how much of it is drawn. */
+const DRAWN = `(() => JSON.stringify([[...document.querySelectorAll('[data-expanded]')].map((el) => el.dataset.expanded), [...document.querySelectorAll('button, [role=row], h1, h2')].filter((el) => el.checkVisibility()).length]))()`;
+
 type Trigger = { key: string; label: string; kind: string; shell: boolean };
 type Evaluate = <T = unknown>(expression: string) => Promise<T>;
 export interface LayerWalkBrowser {
@@ -97,6 +100,12 @@ export async function walkLayers(browser: LayerWalkBrowser, screens: Array<[wher
     await command("Page.bringToFront", {}, sessionId);
     await active.waitFor("document.readyState === 'complete'", 20_000);
     await pause(1500);
+    // A page may open what was open in it before, over the list it has already drawn: it is read once it stays as it is.
+    for (let before = "", same = 0, reads = 0; same < 3 && reads < 60; reads++) {
+      const now = await evaluate<string>(DRAWN);
+      same = now === before ? same + 1 : 0; before = now;
+      await pause(200);
+    }
     // A browser's own confirm cannot be read, and would hold the page: it is counted and answered No.
     await evaluate("for (const name of ['confirm', 'alert', 'prompt']) window[name] = () => { (window.__cnNative ??= []).push(name); return name === 'confirm' ? false : null; }");
   };

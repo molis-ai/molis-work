@@ -13,6 +13,6 @@ try {
     process.send({ unexpected_owner: true }); process.disconnect();
   } else { process.send({ ready: true }); setInterval(() => {}, 60_000); }
 } catch (error) {
-  if (!projectId) throw error;
+  // Told, not thrown: ended by an error nobody caught, Node 24.15 now and then waits for its own threads for ever, and never exits.
   process.send({ code: (error as { code?: string }).code }); process.disconnect();
 }

@@ -82,6 +82,7 @@ async function holdAgentRuntime(home: string): Promise<{ release(): Promise<void
   };
   try {
     const [message] = await Promise.race([once(child, "message"), once(child, "exit").then(() => { throw new Error(errors || "the process holding the runtime exited"); })]);
+    if (message.code) throw new Error(message.code);
     assert.deepEqual(message, { ready: true });
   } catch (error) { await release(); throw error; }
   return { release };

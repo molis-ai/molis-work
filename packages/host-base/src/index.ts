@@ -1,3 +1,4 @@
+export * from "./address-records.js";
 export * from "./external-tool-path.js";
 export * from "./file-state.js";
 export * from "./host-log.js";

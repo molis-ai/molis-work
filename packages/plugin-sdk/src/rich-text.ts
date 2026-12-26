@@ -1,12 +1,11 @@
-import { compile } from "micromark";
-import { gfm, gfmHtml } from "micromark-extension-gfm";
+import { compile, gfm, gfmHtml } from "./parsers/markdown.js";
 import { BLOCK_TAG_PATTERN, HELD_CR, frameReading } from "./rich-text/reading.js";
 import { parseEvents, TangledMarkdownError, type MarkdownEvents } from "./rich-text/parse.js";
 import { settledHtml } from "./rich-text/raw-html.js";
 import type { UiFrameBlock } from "@molis-ai/molis-work-contracts/platform/ui";
 import { escapeHtml, mailHref, safeExternalHref } from "./ui/html.js";
 import { citationHtml, citationOf, citedPositionsBy, type CitationSource } from "./ui/citations.js";
-import sanitizeHtml from "sanitize-html";
+import { sanitizeHtml } from "./parsers/html.js";
 import { CONTENT_TAGS as ALLOWED_TAGS, NON_TEXT_TAGS } from "./browser.js";
 
 const LEADING_INVISIBLE_PATTERN = /^[\u200B\u200C\u200D\u200E\u200F\uFEFF]+/u;

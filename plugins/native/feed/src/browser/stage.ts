@@ -185,6 +185,7 @@ export function feedStage(page: FeedPage) {
         const input: Record<string, string> = { page_size: String(more ? FEED_PAGE_SIZE : materialDepth) };
         if (more) input.cursor = more;
         const reply = await host.view.readData({ object: { id: itemId, surface: "persisted-detail" }, input, signal: lifetime });
+        await page.unpressed();
         lifetime.throwIfAborted(); check();
         if (selected !== id || detailRequest !== controller) return;
         detail = new DOMParser().parseFromString(feedDetail(host, reply), "text/html").querySelector<HTMLElement>(detailOf(id));

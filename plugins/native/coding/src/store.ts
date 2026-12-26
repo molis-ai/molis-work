@@ -70,9 +70,12 @@ export const CODING_HISTORY_SCHEMA_SQL=`CREATE TABLE IF NOT EXISTS coding_saved_
 export function readCodingSavedHistory(db:PluginDatabaseReader,sessionId:string,localSource:string|null=null):string[] {
  return db.all('SELECT archive_json FROM coding_saved_history WHERE session_id=? AND (? IS NULL OR source_id<>?) ORDER BY source_id',[sessionId,localSource,localSource]).map(row=>String(row.archive_json));
 }
-/** Refresh immutable derived exports through the trusted execution owner, then recheck the original binding. */
-export async function refreshCodingSavedHistory(db:PluginDatabase,read:(runtimeId:string,runtimeSessionId:string)=>Promise<string>,authorize:()=>void,validate:(json:string)=>{sessionId:string}):Promise<void> {
- authorize();const rows=db.all("SELECT session_id,runtime_id,runtime_session_id FROM coding_sessions WHERE runtime_session_id IS NOT NULL AND state IN ('done','failed','stopped','cancelled')");
+const ENDED_SESSIONS="FROM coding_sessions WHERE runtime_session_id IS NOT NULL AND state IN ('done','failed','stopped','cancelled')";
+/** The conversations whose work has ended: their history is copied out before they are sent. */
+export const endedCodingSessions=(db:PluginDatabase):string[]=>db.all(`SELECT session_id ${ENDED_SESSIONS}`).map(row=>String(row.session_id));
+/** Refresh immutable derived exports through the trusted execution owner, then recheck the original binding, of every ended conversation or of `only`. */
+export async function refreshCodingSavedHistory(db:PluginDatabase,read:(runtimeId:string,runtimeSessionId:string)=>Promise<string>,authorize:()=>void,validate:(json:string)=>{sessionId:string},only?:string):Promise<void> {
+ authorize();const rows=db.all(`SELECT session_id,runtime_id,runtime_session_id ${ENDED_SESSIONS}${only===undefined?'':' AND session_id=?'}`,only===undefined?[]:[only]);
  for(const row of rows){
   authorize();
   const json=await read(String(row.runtime_id),String(row.runtime_session_id));authorize();const source=validate(json).sessionId;

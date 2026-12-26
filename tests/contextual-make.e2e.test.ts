@@ -11,6 +11,12 @@ import { openPagesStore, openTodoStore } from "./fixtures/plugin-home-stores.js"
 // 119-2: words in hand become a to-do (or several, or part of a document) from where they are: shown first, made on one press, taken back whole.
 const PAGES = builtinPluginUuid("pages"), TODO = builtinPluginUuid("todo");
 const LINES = ["17:30 在露台集合，领工作牌和手电筒", "18:00 两位同事去东门"];
+/** The first paragraph's words, selected as a person does: three clicks, one right after the other. */
+async function threeClicks({ command, sessionId }: Pick<NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>, "command" | "sessionId">, frame: Awaited<ReturnType<typeof pluginFrameBrowser>>) {
+  const at = await frame.point("[data-pages-editor] .ProseMirror > p");
+  await Promise.all([1, 2, 3].flatMap(clickCount => ["mousePressed", "mouseReleased"].map(type =>
+    command("Input.dispatchMouseEvent", { type, ...at, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount }, sessionId))));
+}
 const PANEL = "document.querySelector('.mw-make')", CARD = "document.querySelector('.placement-toast')";
 
 test("selected words open what will be made, with what it needs; made on one press, moved, split, added to a document and taken back", { timeout: 180_000 }, async t => {
@@ -44,14 +50,20 @@ test("selected words open what will be made, with what it needs; made on one pre
   };
   const select = async (all: boolean, locale: "zh" | "en" | "ja" = "zh") => {
     await frame.waitFor("document.querySelectorAll('.ProseMirror > p').length >= 2");
-    await frame.click("[data-pages-editor] .ProseMirror > p");
-    await frame.evaluate(`(() => {
-      const editor = document.querySelector('.ProseMirror'), range = document.createRange();
-      editor.focus();
-      ${all ? "range.setStart(editor.firstElementChild, 0); range.setEnd(editor.lastElementChild, editor.lastElementChild.childNodes.length);" : "range.selectNodeContents(editor.firstElementChild);"}
-      const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range);
-      document.dispatchEvent(new Event("selectionchange"));
-    })()`);
+    if (!all) await threeClicks(browser, frame);
+    else {
+      await frame.click("[data-pages-editor] .ProseMirror > p");
+      await frame.evaluate(`(() => {
+        const editor = document.querySelector('.ProseMirror'), range = document.createRange();
+        editor.focus();
+        range.setStart(editor.firstElementChild, 0); range.setEnd(editor.lastElementChild, editor.lastElementChild.childNodes.length);
+        const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range);
+        document.dispatchEvent(new Event("selectionchange"));
+      })()`);
+    }
+    await openPanel(locale);
+  };
+  const openPanel = async (locale: "zh" | "en" | "ja" = "zh") => {
     const entry = "[...document.querySelectorAll('.mw-ctx:not([hidden]) button[data-key^=\"intake.\"]')][0]";
     await waitFor(entry);
     await evaluate(`${entry}.click()`);
@@ -86,7 +98,7 @@ test("selected words open what will be made, with what it needs; made on one pre
   await waitFor("document.querySelector('.mw-ctx:not([hidden]) button[data-key^=\"intake.\"]')");
 
   // An empty name cannot be made. What the person writes is what is made, with where it came from.
-  await select(false);
+  await openPanel();
   await evaluate(`(() => { const field = ${lead}; field.value = ""; field.dispatchEvent(new Event("input", { bubbles: true })); })()`);
   assert.equal(await evaluate(`${PANEL}.querySelector('[data-make=make]').disabled`), true);
   await evaluate(`(() => { const field = ${lead}; field.value = "领工作牌"; field.dispatchEvent(new Event("input", { bubbles: true })); field.focus(); })()`);
@@ -184,6 +196,29 @@ test("selected words open what will be made, with what it needs; made on one pre
     await clean(`the creation panel in ${locale} at ${width}px`);
     assert.ok(await evaluate(`(() => { const at = ${PANEL}.getBoundingClientRect(); return at.left >= 0 && at.right <= innerWidth && at.top >= 0 && at.bottom <= innerHeight; })()`));
     await shot(`one-${locale}-${width}-${theme}`);
+  }
+});
+
+test("the same words selected again bring the bar back after something was made from them, in a page too busy to tell of each click", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { projectPlugins: ["pages", "todo"] });
+  if (!browser) return;
+  const { origin, projectId, homeDirectory, navigate, command, sessionId, waitFor, evaluate } = browser;
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
+  const frame = await pluginFrameBrowser(t, browser, PAGES), store = openPagesStore(homeDirectory, projectId!), words = LINES[0]!;
+  const id = (() => { try { return store.create({ title: "志愿者提醒", body: { type: "doc", content: [{ type: "paragraph", attrs: { id: "p" }, content: [{ type: "text", text: words }] }] } }).id; } finally { store.close(); } })();
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${PAGES}&openItem=${id}` }, sessionId));
+  await frame.waitFor(`document.querySelector('.ProseMirror > p')?.textContent === ${JSON.stringify(words)}`);
+  const entry = "document.querySelector('.mw-ctx:not([hidden]) button[data-key^=\"intake.\"]')", lead = `${PANEL}?.querySelector('.mw-make__lead')`;
+  for (const name of ["first", "second", "third"]) {
+    // All three clicks arrive while the page is still busy with the first press.
+    await frame.evaluate("document.addEventListener('pointerdown', () => { const until = performance.now() + 300; while (performance.now() < until); }, { once: true, capture: true })");
+    await threeClicks(browser, frame);
+    await frame.waitFor(`getSelection().toString().trim() === ${JSON.stringify(words)}`);
+    await waitFor(entry);
+    await evaluate(`${entry}.click()`);
+    await waitFor(`${lead}?.value`);
+    await evaluate(`(() => { const field = ${lead}; field.value = ${JSON.stringify(name)}; field.dispatchEvent(new Event("input", { bubbles: true })); ${PANEL}.querySelector('[data-make=make]').click(); })()`);
+    await waitFor(`${CARD}?.textContent.includes(${JSON.stringify(name)}) && !${PANEL} && !${entry}`, 20_000);
   }
 });
 

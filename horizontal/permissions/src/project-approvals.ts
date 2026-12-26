@@ -326,7 +326,7 @@ export function projectApprovalReplica(db: ReplicaDatabase, projectId: string, s
     }
   }
   return createSqliteReplica(namespacedReplicaDatabase(db, PROJECT_APPROVALS_JOURNAL), {
-    authorize, authorizeKey: scoped, conflictState: createSyncConflictState, belongsToProject: (candidate, id) => candidate === key && id === projectId,
+    authorize, authorizeKey: scoped, conflictState: createSyncConflictState, mergesConcurrent: true, belongsToProject: (candidate, id) => candidate === key && id === projectId,
     read(candidate) {
       scoped(candidate);
       const facts = read();

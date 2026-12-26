@@ -220,6 +220,8 @@ function passiveSyncAdapters(
         if (!replica.hasProjectChanges) throw new ActionError("actions.plugin_unavailable", "Missing project change check", { text_key: "workbench.sync-error.project-check-unsupported" });
         return replica.hasProjectChanges(id);
       }),
+      uploadMark: (key) => use(({ replica }) => replica.uploadMark?.(key) ?? 0),
+      renewUpload: (key, mark) => use(({ replica }) => replica.renewUpload?.(key, mark) ?? false),
       retryWaiting: () => use(({ replica }) => replica.retryWaiting?.()),
       inspectConflict: (key) => use(({ replica }) => replica.inspectConflict?.(key) ?? null),
       recoveries: () => use(({ replica }) => replica.recoveries?.() ?? []),

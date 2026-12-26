@@ -23,6 +23,8 @@ test("Pages: large pictures are drawn in the document itself, also after it is o
   const opened = openPagesStore(homeDirectory, projectId!);
   const doc = (() => { try { return opened.create({ title: "场地资料", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "平面图" }] }, { type: "paragraph" }] } }); } finally { opened.close(); } })();
   const open = async () => {
+    // The page around the document hears a moment later that it is saved; until then it asks before leaving.
+    await browser.waitFor("[...document.querySelectorAll('[data-assistant-context]')].every(root => JSON.parse(root.dataset.assistantContext || '{}').unsaved !== true)", 15_000);
     await browser.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${id}&openItem=${doc.id}` }, sessionId));
     await frame.waitFor("document.querySelector('[data-pages-editor] .ProseMirror')?.textContent.includes('平面图')");
   };

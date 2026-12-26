@@ -44,10 +44,12 @@ function byteCount(value) {
 }
 
 function normalizeManagedRun(value, startedAt) {
-  if (typeof value?.text !== 'string') throw unavailable();
+  // A blank answer is no answer: it fails like any other failed run and is not charged.
+  if (typeof value?.text !== 'string' || !value.text.trim()) throw unavailable();
   const elapsed = Math.max(0, Date.now() - startedAt);
   return {
     text: value.text,
+    truncated: value.truncated === true,
     configuredModel: typeof value.configuredModel === 'string' ? value.configuredModel : null,
     upstreamRequestId: typeof value.upstreamRequestId === 'string' && value.upstreamRequestId
       ? value.upstreamRequestId
@@ -84,10 +86,12 @@ async function localRun(env, payload, signal) {
   let json;
   try { json = JSON.parse(await response.text()); } catch { throw unavailable(); }
   if (json && typeof json === 'object' && json.error) throw unavailable();
-  const message = json?.choices?.[0]?.message;
-  const text = typeof message?.content === 'string' ? message.content : '';
+  const choice = json?.choices?.[0];
+  const message = choice?.message;
+  if (typeof message?.content !== 'string' || !message.content.trim()) throw unavailable();
   return {
-    text,
+    text: message.content,
+    truncated: choice.finish_reason === 'length',
     configuredModel: pricing.logical_model,
     upstreamRequestId: typeof json?.id === 'string' && json.id ? json.id : null,
     usage: json?.usage && typeof json.usage === 'object' && !Array.isArray(json.usage) ? json.usage : null,
@@ -99,7 +103,8 @@ async function localRun(env, payload, signal) {
 /**
  * Private managed inference binding. Neither transport receives the member's session or
  * local provider credentials. Quote returns a canonical decimal amount; run returns the
- * model text and body-free official usage evidence for the shared Work metering contract.
+ * model text, whether it stopped at the output limit (`truncated`), and body-free official usage
+ * evidence for the shared Work metering contract.
  */
 export async function inference(env, action, payload, reference, signal) {
   if (!env.ManagedInference && env.DEEPSEEK_API_KEY) {

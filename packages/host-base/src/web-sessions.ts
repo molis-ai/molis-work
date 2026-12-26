@@ -267,10 +267,19 @@ export function webSocketAuthority(request: IncomingMessage, control: string, pr
 export function webPageToken(request: IncomingMessage): string { return requestSessions.get(request)?.owner.pageToken(request) ?? ""; }
 /** A trusted browser document is fetching a page projection, never an opaque child or a CLI credential. */
 export function shellPageRead(request: IncomingMessage, origin: string): boolean {
+  return request.headers["x-molis-context-page"] === undefined && shellRequest(request, origin);
+}
+
+/** The same document asking for the platform's own card over a plugin page, which it names (`x-molis-context-page`). The card's route has checked that page. */
+export function shellCardRequest(request: IncomingMessage, origin: string): boolean {
+  return request.headers["x-molis-context-page"] !== undefined && shellRequest(request, origin);
+}
+
+function shellRequest(request: IncomingMessage, origin: string): boolean {
   const context = requestSessions.get(request);
   return !!context && context.owner.accepts(context, request.headers[WEB_PAGE_SESSION_HEADER])
     && request.headers[UI_LANGUAGE_PREVIEW_HEADER] === undefined
-    && request.headers["x-molis-plugin-page"] === undefined && request.headers["x-molis-context-page"] === undefined && request.headers["x-molis-home-page"] === undefined
+    && request.headers["x-molis-plugin-page"] === undefined && request.headers["x-molis-home-page"] === undefined
     && (request.headers.origin === undefined || request.headers.origin === origin)
     && (request.headers["sec-fetch-site"] === undefined || request.headers["sec-fetch-site"] === "same-origin");
 }
@@ -307,6 +316,9 @@ export function pageOwnRequest(request: IncomingMessage): boolean {
 export function revokeWebSession(request: IncomingMessage): void { requestSessions.get(request)?.owner.revoke(request); }
 
 export function withWebSessionRequest<T>(request: IncomingMessage, operation: () => T): T { return currentRequest.run(request, operation); }
+
+/** The request being served now, also for what it set going and did not take out of it (`outsideWebSessionRequest`). */
+export function currentWebRequest(): IncomingMessage | undefined { return currentRequest.getStore(); }
 
 /** Leave any inherited HTTP request's web session when starting host-owned background work (search/knowledge refresh). */
 export function outsideWebSessionRequest<T>(operation: () => T): T { return currentRequest.exit(operation); }

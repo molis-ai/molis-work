@@ -27,7 +27,8 @@ import { stageSupplement, runLineage } from "./prologue-subagents.js";
 import type { ModelPrice } from "@molis-ai/molis-work-contracts/services/models";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { matchCommandReceipts, readCommandReceipt } from "./prologue-run-store.js";
-import { conversationBoardPort, GOAL_VERIFIER, type goalVerifier } from "./prologue-board-view.js";
+import { conversationBoardPort, type goalVerifier } from "./prologue-board-view.js";
+import { GOAL_VERIFIER } from "./prologue-goal.js";
 import type { ReviewDecisionStore } from "../review-decisions.js";
 import { readPendingQuestion, QUESTIONNAIRE_OVERRIDES } from "./prologue-questions.js";
 import { readOriginalInput, resolveOriginalInput, originalInputIdByKey, sessionNotifier } from "./prologue-model-switch.js";
@@ -525,7 +526,9 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
       end,
       async remove(ref) {
         const { index } = await open(ref), ended = await end(ref);
-        if (!index.continued_by) await deps.conversationBoards.remove(ref.session_id);
+        if (index.continued_by) return ended;
+        await deps.network.handDown(ref.session_id, await deps.conversationBoards.read(ref.session_id));
+        await deps.conversationBoards.remove(ref.session_id);
         return ended;
       },
       async removeProject(projectId) {

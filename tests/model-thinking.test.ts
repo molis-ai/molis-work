@@ -9,7 +9,8 @@ import { withPageText } from "./fixtures/page-text.js";
 
 import { DatabaseSync } from "node:sqlite";
 import type { ModelProviderRecord, ModelThinking } from "@molis-ai/molis-work-contracts/services/models";
-import { MODEL_PROVIDER_TEMPLATES, ModelProviderStore, createModelProviderTables } from "@molis-ai/molis-work-service-models";
+import { ModelProviderStore, createModelProviderTables } from "@molis-ai/molis-work-service-models";
+import { MODEL_PROVIDER_TEMPLATES } from "@molis-ai/molis-work-service-models/testing";
 import { AgentReviewQueue, createPrologueNodeAdapter, prologueModelConfiguration } from "@molis-ai/molis-work-service-agent-host";
 import { renderModelSettingsDocument as drawModelSettingsDocument, type ModelSettingsPrimitives } from "@molis-ai/molis-work-app-workbench";
 import { sameProjectBoards } from "./fixtures/board-permission.js";

@@ -32,9 +32,9 @@
   },
   "dependencies": {
     "@molis-ai/molis-work-contracts": "workspace:*",
+    "@molis-ai/molis-work-plugin-cli": "workspace:*",
     "@molis-ai/molis-work-plugin-sdk": "workspace:*",
     "@molis-ai/molis-work-storage": "workspace:*",
-    "@molis-ai/molis-work-translation-check": "workspace:*",
-    "esbuild": "^0.28.2"
+    "@molis-ai/molis-work-translation-check": "workspace:*"
   }
 }

@@ -1,4 +1,3 @@
-import type { MemoryToldPort } from "./told.js";
 import type { Stats } from "node:fs";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
@@ -195,8 +194,6 @@ export interface MemoryServicePorts {
   sourceSession?: MemorySourceSession;
   /** The conversations of the person's a session answers to, each by the ids its choice may be kept under (`AgentHandoutsPort.answersTo`). */
   answersTo?(sessionId: string): readonly (readonly string[])[] | undefined;
-  /** What the rounds under way were told by a look-up (`createMemoryTold`). */
-  told?: MemoryToldPort;
 }
 
 /**

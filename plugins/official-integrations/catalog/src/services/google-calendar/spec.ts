@@ -11,6 +11,7 @@ export default spec("google-calendar", "Google Calendar", "mail", { key: "google
   token_placeholder: "ya29.…",
   auth_help: { key: "google-calendar.connection.auth-help" },
   permission_host: "googleapis.com",
+  account_id: [["identity:/sub", "identity:/id"]],
   identity: {
     request: (ctx) => get("https://www.googleapis.com/calendar/v3/calendars/primary", bearer(ctx)),
     read: (json) => text(asRecord(json)?.id, asRecord(json)?.summary),

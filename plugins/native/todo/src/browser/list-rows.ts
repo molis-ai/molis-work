@@ -249,10 +249,10 @@ export function installList(page: TodoPage): void {
   page.showClosed = async open => {
     state.closed = open ? await readClosed(page.host.scope.signal) : null;
     page.renderList();
-    el.rowsEl.querySelector<HTMLElement>("[data-todo-closed-fold]")?.focus({ preventScroll: true });
+    page.settled(() => el.rowsEl.querySelector<HTMLElement>("[data-todo-closed-fold]")?.focus({ preventScroll: true }));
   };
   page.rowOf = id => state.items.find(item => item.id === id) ?? state.closed?.items.find(item => item.id === id);
-  page.renderList = () => {
+  const drawRows = () => {
     const top = el.list.scrollTop;
     const focused = document.activeElement instanceof HTMLElement && el.rowsEl.contains(document.activeElement) ? document.activeElement : null;
     const focusedRow = focused?.closest<HTMLElement>("[data-todo-row]");
@@ -297,6 +297,7 @@ export function installList(page: TodoPage): void {
       (target ?? el.bench.querySelector<HTMLElement>('[data-todo-view][aria-pressed="true"]'))?.focus({ preventScroll: true });
     }
   };
+  page.renderList = () => page.settled(drawRows);
   let lastQuery = "", loadedSize = 0, nextPage: Promise<void> | undefined;
   const readList: TodoPage["loadList"] = async (signal, more = false) => {
     const seq = ++state.listSeq, reviewing = state.view === "review";
@@ -364,7 +365,7 @@ export function installReminders(page: TodoPage): void {
     Object.assign(node.dataset, attrs);
     return node;
   };
-  const renderReminders = () => {
+  const drawReminders = () => {
     el.remindersBox.hidden = state.reminders.length === 0;
     const late = state.reminders.filter(entry => entry.late).length;
     page.$("[data-todo-reminders-title]").textContent = late === state.reminders.length && late > 1 ? uiText.text("todo.reminder.missed-title", { count: late }) : uiText.text("todo.reminder.due-title");
@@ -387,7 +388,7 @@ export function installReminders(page: TodoPage): void {
     }
     page.$("[data-todo-reminder-rows]").replaceChildren(rows);
   };
-  page.renderReminders = renderReminders;
+  page.renderReminders = () => page.settled(drawReminders);
   page.loadReminders = async (signal) => {
     const seq = ++state.reminderSeq;
     const reminders = await readTodoPages<ReminderEntry>(page.request, "/reminders", signal);
@@ -397,6 +398,6 @@ export function installReminders(page: TodoPage): void {
       return previous.item.id === item.id && previous.item.revision === item.revision && previous.late === late;
     })) return;
     state.reminders = reminders;
-    renderReminders();
+    page.renderReminders();
   };
 }

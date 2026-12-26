@@ -44,7 +44,6 @@
     "pages.error.sync-folder-id-invalid": "文書のフォルダー識別子が無効です。",
     "pages.error.sync-folder-pending": "文書の保存先フォルダーの同期を待っています。",
     "pages.error.sync-generation-busy": "文書を生成中です。生成が終わってから、もう一度同期してください。",
-    "pages.error.sync-goal-pending": "関連する目標の同期を待っています。",
     "pages.error.sync-image-depth-limit": "文書内の画像データの入れ子が深すぎます。",
     "pages.error.sync-image-encoding-invalid": "文書内の画像のエンコードが無効です。",
     "pages.error.sync-image-reference-invalid": "文書内の画像参照が無効です。",

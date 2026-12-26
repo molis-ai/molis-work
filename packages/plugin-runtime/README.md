@@ -47,7 +47,7 @@ node scripts/run-tests.mjs tests/plugin-runtime-integration.test.ts tests/plugin
 - Owns: plugin identity, install state, grants integration, quarantine, lifecycle, content replacement, private KV, refusal door and runtime service clients.
 - Does not own: Module business facts, provider protocol implementations, business databases or OS sandboxing (owned by the Host `ExtensionHost`).
 - Public entry: `@molis-ai/molis-work-plugin-runtime` (`src/index.ts`, exported through `dist`, no deep imports into `src/`); contract `@molis-ai/molis-work-contracts/platform/plugin`.
-- Depends on: `@molis-ai/molis-work-contracts` and `@molis-ai/molis-work-plugin-sdk` (manifest parsing and `actionErrorResponse`).
+- Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-kernel` (the reads one listing shares, and calls that do not block) and `@molis-ai/molis-work-plugin-sdk` (manifest parsing and `actionErrorResponse`).
 - Invariants:
   - `resolveActionProviderId` always returns the bare `plugin_id` (`plugin_uuid`); provider registrations carry `plugin_install_id` for grant lookups.
   - `install_id` stays stable for retained private data; `installation_generation` changes on uninstall + reinstall. All runtime services (`privateStorage`, files, DBs, artifacts, ports, events, actions, models, owner files, materials, background, images, projects) must validate through `inPluginInstance` so old-generation handles are refused.

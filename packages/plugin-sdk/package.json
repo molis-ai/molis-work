@@ -126,30 +126,15 @@
   ],
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node tooling/bundle-parsers.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
     "@molis-ai/molis-work-contracts": "workspace:*"
   },
-  "peerDependencies": {
-    "micromark": "^4.0.2",
-    "micromark-extension-gfm": "^3.0.0",
-    "sanitize-html": "^2.18.2"
-  },
-  "peerDependenciesMeta": {
-    "micromark": {
-      "optional": true
-    },
-    "micromark-extension-gfm": {
-      "optional": true
-    },
-    "sanitize-html": {
-      "optional": true
-    }
-  },
   "devDependencies": {
     "@types/sanitize-html": "^2.16.1",
+    "esbuild": "^0.28.2",
     "micromark": "^4.0.2",
     "micromark-extension-gfm": "^3.0.0",
     "sanitize-html": "^2.18.2"

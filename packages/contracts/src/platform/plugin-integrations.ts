@@ -1,3 +1,4 @@
+import type { JsonSchema } from "./json.js";
 import type { UiIconDeclaration, TextRef } from "./ui-surface-types.js";
 
 export type ConnectorAuthKind = "oauth" | "token" | "none";
@@ -223,6 +224,11 @@ export interface PluginOAuthMethodDeclaration {
   readonly issuer?: string;
   /** Joined with spaces; an entry may be `{setting.<key>}`, left out when that setting is empty. */
   readonly scopes: readonly string[];
+  /**
+   * Where the token answer lists what was granted, as a JSON Pointer to a string or a list. Default `/scope`. An answer without it grants what
+   * was asked for (RFC 6749 §5.1).
+   */
+  readonly granted_scopes?: string;
   readonly pkce?: "S256";
   /** Default `post`; `{ setting }` names a setting of `use: "client_auth"`. */
   readonly client_auth?: OAuthClientAuth | { readonly setting: string };
@@ -400,8 +406,10 @@ export interface PluginConnectionDoesDeclaration {
 
 export interface PluginConnectionCredentialDeclaration {
   readonly separator: ":" | "|";
+  readonly exchange?: { readonly url: string; readonly username: string; readonly secret: string; readonly result: string; readonly expires_in: string; readonly as_query?: string;
+    /** How an answer says the exchanged token no longer holds: the field of its JSON body and the codes. The Host then drops the token it kept. */
+    readonly expired?: { readonly field: string; readonly codes: readonly number[] } };
   /** In the order they are joined, 2 to 4. */
-  readonly exchange?: { readonly url: string; readonly username: string; readonly secret: string; readonly result: string; readonly expires_in: string; readonly as_query?: string };
   readonly fields: readonly { readonly role: "site" | "username" | "secret" | { header: "x-api-key"; query: "client_id" };
     readonly label: PluginConnectionWord; readonly type: "text" | "email" | "url" | "password"; readonly placeholder?: string }[];
 }
@@ -441,6 +449,12 @@ export interface SourceSetup<Word = PluginConnectionWord> {
     | { readonly transport: "git"; readonly origin: string; readonly repository_field: string };
 }
 
+/** One read a service takes by POST: its exact address, and the closed shape of its body. A text field named `query` is always the same text. */
+export interface SourceReadPost {
+  readonly url: string;
+  readonly body: JsonSchema;
+}
+
 /** A site reader claims public hostnames. Document and mail readers use a service of their own. */
 export type PluginIntegrationDeclaration = {
   readonly integration_id: string;
@@ -457,6 +471,11 @@ export type PluginIntegrationDeclaration = {
   readonly connection_methods?: readonly ConnectorMethodKind[];
   /** For a source or web search: optional read-only HTTP methods allowed on `control.account.request` (defaults to `["GET", "HEAD"]`). */
   readonly read_methods?: readonly IntegrationSourceReadMethod[];
+  /**
+   * Only `source`, and only on a service this Manifest declares: the reads that service takes by POST. Once an account may write, these are the
+   * only POSTs its sources may still send. `read_methods` must name `POST`.
+   */
+  readonly read_posts?: readonly SourceReadPost[];
   /** Only `web_search`: maximum query length in Unicode code points. */
   readonly max_query_characters?: number;
 } & (

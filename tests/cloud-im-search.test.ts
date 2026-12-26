@@ -24,6 +24,8 @@ test("cloud-im search reads page after page by cursor, the caller choosing the s
   const all = Array.from({ length: 250 }, (_, index) => ({ sequence: index + 1, id: `m-${index + 1}`, roomId: "room", threadId: null,
     authorUserId: "author", authorDisplayName: "Author", body: `match ${index + 1}`, quoteId: null, sharedMessageId: null, subjects: [], clientId: `c-${index + 1}`, createdAt: 1_800_000_000 }));
   const topic = all.slice(0, 3).map(row => ({ ...row, id: "topic-" + row.id, threadId: "topic", body: "topic " + row.sequence }));
+  const newer = { id: "newer", title: "Newer", sourceMessageId: null, createdAt: 1_800_000_001 };
+  const older = { ...newer, id: "older", title: "Older", createdAt: 1_800_000_000 };
   let heldSearch: { arrived: ReturnType<typeof deferred>; release: ReturnType<typeof deferred> } | undefined;
   let retraction: typeof all[number] | undefined;
   const asked: URLSearchParams[] = [];
@@ -34,7 +36,12 @@ test("cloud-im search reads page after page by cursor, the caller choosing the s
     switch (url.pathname) {
       case "/v1/im/shares": return Response.json({ projectId: "remote" });
       case "/v1/im/rooms/ensure": return Response.json(room);
-      case "/v1/im/rooms/room/bootstrap": return Response.json({ room, threads: [], messages: [], reads: [] });
+      // The newest topic comes with the room, the older one on a page of its own.
+      case "/v1/im/rooms/room/bootstrap": return Response.json({ room, threads: [newer], nextThread: "1800000001:newer", messages: [], reads: [] });
+      case "/v1/im/rooms/room/threads": {
+        assert.equal(url.searchParams.get("before"), "1800000001:newer");
+        return Response.json({ threads: [older], nextThread: null });
+      }
       case "/v1/im/rooms/room/changes": {
         const after = Number(url.searchParams.get("afterSequence"));
         const next = retraction && retraction.sequence > after ? retraction : undefined;
@@ -64,6 +71,11 @@ test("cloud-im search reads page after page by cursor, the caller choosing the s
     }
   });
   assert.equal((await runtime.request(base + "/publish", { method: "POST", body: { tenantId: "team" } })).status, 200);
+
+  await t.test("opening a room reads its topics page after page", async () => {
+    const opened = await (await runtime.request(base + "/rooms/room")).json() as { threads: { title: string }[] };
+    assert.deepEqual(opened.threads.map(row => row.title).sort(), ["Newer", "Older"]);
+  });
 
   const seen: string[] = [];
   let cursor: string | null = null, pages = 0;

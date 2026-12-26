@@ -162,7 +162,7 @@ test("W5-01-DELEGATE-01 S-43 only a plugin whose Manifest declares actions:deleg
 });
 
 // LQ-04
-test("S-43 only a user document requests the selected provider's display names, without invoking it", async t => {
+test("S-43 document names respect the provider filter and leave model titles and capabilities intact", async t => {
   const probe = delegateProbe("document"), other = delegateProbe("supplier");
   const service = { ...other, definition: { ...other.definition, manifest: { ...other.definition.manifest, name_text: { literal: "Supplier" } } } };
   const s = await setup(t, [probe, service]);
@@ -175,11 +175,15 @@ test("S-43 only a user document requests the selected provider's display names, 
     assert.ok(document.every(view => view.provider.plugin_id === other.id));
     const entry = document.find(view => view.capability_id === other.action.capability_id);
     assert.ok(entry);
-    return entry.provider.title_locales ?? null;
+    const raw = ordinary.find(view => view.capability_id === other.action.capability_id)!;
+    assert.deepEqual(entry.action, raw.action);
+    assert.equal(entry.provider.title, raw.provider.title);
+    return { labels: entry.provider.title_locales, title: entry.provider.title };
   };
-  const person = await s.run({ op: "discover" });
-  assert.deepEqual(person, { zh: "Supplier", en: "Supplier", ja: "Supplier" });
-  assert.equal(await s.run({ op: "discover" }, { ...s.caller, audience: "agent", principal: { kind: "assistant" } }), null);
+  const labels = { zh: "Supplier", en: "Supplier", ja: "Supplier" };
+  assert.deepEqual(await s.run({ op: "discover" }), { labels, title: "Supplier" });
+  const assistant: ActionCallContext = { ...s.caller, audience: "agent", principal: { kind: "assistant" } };
+  assert.deepEqual(await s.run({ op: "discover" }, assistant), { labels, title: other.definition.manifest.name });
   await s.switchTo(probe, WITHOUT_GRANT);
   await assert.rejects(s.run({ op: "discover" }), { code: "plugin.grant_denied" });
   assert.equal(other.seen.length, 0);

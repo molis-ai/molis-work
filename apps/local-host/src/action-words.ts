@@ -37,7 +37,7 @@ import { grantClientId, grantProjectId, listClientGrants } from "./mcp-action-cl
 import { HOST_SURFACE_REGISTRATIONS } from "./platform-sync-catalog.js";
 import { SYSTEM_LIBRARY_WORDS } from "./system-action-words.js";
 import { actionProviderReaders, manifestWordResolver, resolveActionProviderTitle, workbenchPlatformText } from "./ui-text-provider.js";
-import { currentLocale } from "./web-locale.js";
+import { currentLocale, WEB_LOCALES } from "./web-locale.js";
 
 export type ActionLocaleReaders = Pick<ReadonlyMap<string, PluginTextReader | null>, "get"> & {
   readonly manifests?: readonly PluginManifest[];
@@ -92,6 +92,18 @@ function namedFields<T>(schema: T, say: FieldNames): T {
   return (typeof title === "string" && title_text ? { ...parts, title: say(title, title_text) } : parts) as T;
 }
 
+/** Resolve public display names once per visible plugin, independently of who drafted the document. */
+export function documentProviderNames(views: readonly ActionView[], projectReaders?: ActionLocaleReaders) {
+  const readerForOwner = actionProviderReaders(owner => projectReaders?.get(owner));
+  const names = new Map<string, Readonly<Record<string, string>>>();
+  for (const { provider } of views) {
+    if (provider.kind !== "plugin" || !provider.title_text || names.has(provider.provider_id)) continue;
+    names.set(provider.provider_id, Object.fromEntries(WEB_LOCALES.map(locale =>
+      [locale, resolveActionProviderTitle(provider, { locale, readerForOwner })])));
+  }
+  return names;
+}
+
 /** People read the action's declared display words, including those owned by the system library. */
 export function resolveActionLibraryWords<T extends Omit<ActionView, "availability">>(
   actions: readonly T[],
@@ -102,15 +114,12 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
     readonly locale?: string | null;
     /** Also what a person reads of the blanks an action takes and hands on. */
     readonly fields?: true;
-    /** Include the visible plugins' display names for an offline document. */
-    readonly providerLocales?: readonly string[];
   } = {},
 ): {
   readonly fields: ReadonlyMap<T, Partial<Pick<ActionView["action"], "input_schema" | "output_schema">>>;
   readonly titles: ReadonlyMap<T, string>;
   readonly descriptions: ReadonlyMap<T, string>;
   readonly providers: ReadonlyMap<T, string>;
-  readonly providerNames: ReadonlyMap<string, Readonly<Record<string, string>>>;
   readonly fragments: ReadonlyMap<string, { readonly title: string; readonly hint: string }>;
   readonly verbs: ReadonlyMap<T, DestinationWords>;
   /** What a 「挂到…」 relation's owner calls its other end, by the relation's `list` part. */
@@ -121,7 +130,6 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
   const titles = new Map<T, string>();
   const descriptions = new Map<T, string>();
   const providers = new Map<T, string>();
-  const providerNames = new Map<string, Readonly<Record<string, string>>>();
   const fragments = new Map<string, { title: string; hint: string }>();
   const verbs = new Map<T, DestinationWords>();
   const nouns = new Map<T, string>(), stations = new Map<T, string>();
@@ -169,10 +177,6 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
     }
     if (view.provider.title_text !== undefined) {
       providers.set(view, resolveActionProviderTitle(view.provider, { locale, readerForOwner }));
-      if (kind === "plugin" && options.providerLocales && !providerNames.has(provider_id)) {
-        providerNames.set(provider_id, Object.fromEntries(options.providerLocales.map(tag =>
-          [tag, resolveActionProviderTitle(view.provider, { locale: tag, readerForOwner })])));
-      }
     }
     for (const choice of view.action.fragment_offer_choices ?? []) {
       if (!choice.title_text && !choice.hint_text) continue;
@@ -194,7 +198,7 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
     const file = intakeMaterial(intake, "file"), fileHint = file?.hint_text ? resolveManifestText(owner, file.hint, file.hint_text, resolve) : undefined;
     if (intakeTitle !== undefined || intakeVerb !== undefined || attachVerb !== undefined || needs || fileHint !== undefined) verbs.set(view, { ...(intakeTitle === undefined ? {} : { title: intakeTitle }), ...(fileHint === undefined ? {} : { file: fileHint }), ...(intakeVerb === undefined ? {} : { intake: intakeVerb }), ...(attachVerb === undefined ? {} : { attach: attachVerb }), ...(needs ? { needs } : {}) });
   }
-  return { titles, descriptions, providers, providerNames, verbs, nouns, stations, fragments, fields };
+  return { titles, descriptions, providers, verbs, nouns, stations, fragments, fields };
 }
 
 /** What a station that takes content is called in the reader's language: the words it declares, its plugin's own name where it goes by that, or the title as written. */

@@ -1,5 +1,4 @@
-import { resolveActionLibraryWords, type ActionLocaleReaders } from "./action-words.js";
-import { WEB_LOCALES } from "./web-locale.js";
+import { documentProviderNames, resolveActionLibraryWords, type ActionLocaleReaders } from "./action-words.js";
 import { artifactReadCallers } from "./plugin-callers.js";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -463,16 +462,13 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
   };
   // Project only the person-facing directory: its titles, and the names of an action's blanks. The checked target, what a schema asks for, model
   // descriptions and provider ids stay intact.
-  const present = (views: readonly ActionView[], caller: ActionCallContext, providerLocales?: readonly string[]) => {
+  const present = (views: readonly ActionView[], caller: ActionCallContext) => {
     if (caller.delegated_audience !== "user") return views;
-    const words = resolveActionLibraryWords(views, { projectReaders: options.projectReaders, locale: caller.locale, fields: true, providerLocales });
-    return views.map(view => {
-      const names = words.providerNames.get(view.provider.provider_id);
-      return { ...view,
-        provider: { ...view.provider, title: words.providers.get(view) ?? view.provider.title, ...(names ? { title_locales: names } : {}) },
-        action: { ...view.action, title: words.titles.get(view) ?? view.action.title, description: words.descriptions.get(view) ?? view.action.description, ...words.fields.get(view) },
-      };
-    });
+    const words = resolveActionLibraryWords(views, { projectReaders: options.projectReaders, locale: caller.locale, fields: true });
+    return views.map(view => ({ ...view,
+      provider: { ...view.provider, title: words.providers.get(view) ?? view.provider.title },
+      action: { ...view.action, title: words.titles.get(view) ?? view.action.title, description: words.descriptions.get(view) ?? view.action.description, ...words.fields.get(view) },
+    }));
   };
   return {
     discover: async (of, display) => {
@@ -481,7 +477,14 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
       const views = await awake(scope, undefined, () => options.client.discover(caller));
       source();
       const selected = of ? views.filter(view => view.provider.plugin_id === of.plugin_id) : views;
-      return present(selected, caller, display?.provider_titles === "all-locales" ? WEB_LOCALES : undefined);
+      const listed = present(selected, caller);
+      if (display?.provider_titles !== "all-locales") return listed;
+      // Keep the declared action and model-facing title intact. These names belong only to the document being saved.
+      const names = documentProviderNames(selected, options.projectReaders);
+      return listed.map(view => {
+        const labels = names.get(view.provider.provider_id);
+        return labels ? { ...view, provider: { ...view.provider, title_locales: labels } } : view;
+      });
     },
     discoverOne: async (reference: ActionReference) => {
       const ref = checkedReference(reference), scope = originOf(), { caller, source } = delegate(scope);

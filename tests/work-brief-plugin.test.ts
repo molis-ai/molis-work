@@ -1262,7 +1262,7 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
 });
 
 // LQ-03
-test("WBR-04 WBR-25 publishing and comparing after a source is revoked use the visible brief and preserve the original pin", async t => {
+for (const author of ["user", "agent"] as const) test(`WBR-04 WBR-25 publishing after revocation preserves the original pin and filters the new copy (${author} draft)`, async t => {
   const { host, personal, project } = await serveHomeRuntime(t);
   const source = await personal([WORK_BRIEF_PLUGIN_ID, RISK_ID]);
   const destination = await project("Review", [WORK_BRIEF_PLUGIN_ID]);
@@ -1270,9 +1270,13 @@ test("WBR-04 WBR-25 publishing and comparing after a source is revoked use the v
   const me = bindActionClient(host.homeActionClient(), () => person([PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION]));
   const { risk } = await own.invoke(riskActions.create, { title: "Private supplier", statement: "Delay", impact: "high", likelihood: "medium" });
   const cite = { kind: "risk", id: risk.risk_id };
-  const { brief } = await own.invoke(workBriefActions.save, { request_id: once(), draft: {
+  const writer = author === "user" ? own : bindActionClient(host.actionClient(source.reference), (): ActionCallContext => ({
+    ...person([...WORK_BRIEF_WRITE, ...RISK_WRITE], source.project_id), audience: "agent", principal: { kind: "assistant" },
+  }));
+  const { brief, version } = await writer.invoke(workBriefActions.save, { request_id: once(), draft: {
     claims: [{ text: "Check delivery", cites: [cite] }], attention: [{ subject: cite, why: "Private escalation" }],
   } });
+  assert.ok(version?.sources.every(row => row.names === undefined), "display labels stay out of the writer's result");
   const pin = () => own.invoke(workBriefActions.fix, { brief_id: brief.brief_id });
   const first = await runWithLocale("en", pin);
   const subject = { kind: "brief", id: brief.brief_id };

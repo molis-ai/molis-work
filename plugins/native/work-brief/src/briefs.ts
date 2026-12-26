@@ -106,7 +106,7 @@ async function readBriefSources(directory: BriefDirectory, views: readonly Actio
   const readers = [...overviewReaders(views)].sort(([a], [b]) => compareCodeUnits(a, b));
   return mapLimited(readers, async ([pluginId, matches]): Promise<SourceRow> => {
     const view = matches[0]!, name: OwnedTextRef = view.provider.title_text ?? { literal: view.provider.title }, old = known.get(pluginId);
-    const names = view.provider.title_locales ?? old?.names;
+    const names = view.provider.title_locales;
     const source = { plugin_id: pluginId, name, ...(names ? { names } : {}) };
     const failed = (read: "unreadable" | "unauthorized"): SourceRow => read === "unreadable" && old && (old.read === "ok" || old.read === "stale") && old.read_at
       ? { ...old, ...source, read: "stale", turn: "idle" } : { ...source, read, subjects: [], turn: "idle" };
@@ -298,13 +298,11 @@ const subjectsOf = (version: BriefBody, marks: readonly NextMark[] = []) => [
   ...marks.flatMap(mark => cardSubjects(mark.card)),
 ];
 
-async function briefViewReader(directory: BriefDirectory, bodies: readonly (BriefBody | null | undefined)[],
-  { marks = [], pin = false }: { marks?: readonly NextMark[]; pin?: boolean } = {}) {
-  const views = await directory.discover(undefined, pin ? { provider_titles: "all-locales" } : undefined);
+async function briefViewReader(directory: BriefDirectory, bodies: readonly (BriefBody | null | undefined)[], marks: readonly NextMark[] = []) {
+  const views = await directory.discover();
   const subjects = [...bodies.flatMap(body => body ? subjectsOf(body) : []), ...marks.flatMap(mark => cardSubjects(mark.card))];
   const reads = await readBriefSubjects(directory, views, subjects);
   return {
-    views,
     body: <T extends BriefBody>(body: T) => shownTo(body, views, reads),
     marks: (items: readonly NextMark[], options?: readonly NextOption[]) => shownMarks(items, options, views, reads),
   };
@@ -467,7 +465,7 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
       });
       if (!stored) return { brief: null, version: null, proposal: null, edits: [], marks: [] };
       const { brief, shown, compared, proposal, edits, marks } = stored;
-      const visibleToCaller = await briefViewReader(ports.directory(), [shown, compared, proposal?.body], { marks });
+      const visibleToCaller = await briefViewReader(ports.directory(), [shown, compared, proposal?.body], marks);
       const visible = shown && visibleToCaller.body(shown), before = compared && visibleToCaller.body(compared);
       return { brief, version: visible, edits, marks: visibleToCaller.marks(marks, shown?.next),
         proposal: proposal && { ...proposal, body: visibleToCaller.body(proposal.body) },
@@ -604,9 +602,8 @@ type FixedCite = { kind: string; title: string; revision: string } | { gap: "gon
 interface FixedPayload { title: string; version: number; edition_id: string; as_of: string; claims: Array<{ text: string; cites: FixedCite[]; supplied_by?: "owner" }>;
   sources: Array<{ name: string; names?: Readonly<Record<string, string>>; read: SourceRow["read"]; read_at?: string }>; attention: Array<{ kind: string; why: string }>; next: Array<{ text: string; why: string }> }
 
-function payloadOf(title: string, version: BriefVersion, views: readonly ActionView[], stored: readonly SourceRow[]): FixedPayload {
+function payloadOf(title: string, version: BriefVersion, stored: readonly SourceRow[]): FixedPayload {
   const labels = new Map(stored.map(row => [row.plugin_id, row.names]));
-  const sources = overviewReaders(views);
   return { title, version: version.version, edition_id: version.edition_id, as_of: version.as_of,
     claims: version.claims.map(claim => ({ text: claim.text, cites: claim.cites.map((cite): FixedCite => cite.owner_plugin_id
       ? { kind: cite.subject.kind, title: cite.title, revision: cite.revision } : { gap: cite.gap === "gone" ? "gone" : "unreadable" }),
@@ -614,7 +611,7 @@ function payloadOf(title: string, version: BriefVersion, views: readonly ActionV
     // A receiving project may not have the source plugin. Freeze its public names with the visible facts, independent of the caller's locale.
     sources: version.sources.map(row => {
       const name = "literal" in row.name ? row.name.literal : row.name.fallback ?? say.text(row.name);
-      const names = labels.get(row.plugin_id) ?? (row.read === "unauthorized" ? undefined : sources.get(row.plugin_id)?.[0]?.provider.title_locales);
+      const names = labels.get(row.plugin_id);
       return { name, ...(names ? { names } : {}), read: row.read, ...(row.read_at ? { read_at: row.read_at } : {}) };
     }),
     attention: version.attention.map(item => ({ kind: item.subject.kind, why: item.why })), next: version.next.map(option => ({ text: option.text, why: option.why })) };
@@ -662,9 +659,8 @@ export function createFixHandlers(ports: BriefPorts, versions: PluginFixedVersio
       if (!entry) throw workBriefErrors.not_found("Brief version not found", { key: "work-brief.error.version-not-found" }, { brief_id: id, version });
       return { brief: found, stored: entry };
     });
-    const reader = await briefViewReader(ports.directory(), [stored], { pin: true });
-    const shown = reader.body(stored);
-    return { brief, shown, json: payloadOf(brief.title || "Work Brief", shown, reader.views, stored.sources) };
+    const shown = (await briefReader(ports.directory(), stored))(stored);
+    return { brief, shown, json: payloadOf(brief.title || "Work Brief", shown, stored.sources) };
   };
   return [
     bindActionHandler(workBriefActions.fix, async ({ brief_id, version }, caller) => {

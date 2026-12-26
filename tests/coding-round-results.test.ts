@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { pageText } from "./fixtures/page-text.js";
 import test from "node:test";
 import { applyRunEvent, emptyPrologueStreamState } from "@molis-ai/molis-work-service-agent-host/testing";
 import { roundChecks } from "../plugins/native/coding/src/round-checks.js";
@@ -197,7 +198,7 @@ test("「核对」 asks about that one step, says in place what came of it, and 
   const run = ended([step("cut", "write", "b.ts", "started")], { phase: "reconcile-required" }), at = (answer?: "checking" | "no-word" | "completed" | "failed" | "not-dispatched") => readRound(run, { answers: new Map(answer ? [["cut", answer]] : []) }).unsettled[0]!;
   assert.deepEqual([at().state, at().action?.attrs], ["open", { "data-coding-check-step": "cut" }]);
   assert.equal(at("checking").state, "checking"); assert.equal(at("checking").action, undefined);
-  assert.match(at("no-word").text, /查不到结果/); assert.deepEqual(at("no-word").action?.attrs, { "data-coding-check-step": "cut" }, "it can be asked again");
+  assert.equal(at("no-word").text, pageText("zh")("common.reading.no-word", { what: "写入 b.ts" })); assert.deepEqual(at("no-word").action?.attrs, { "data-coding-check-step": "cut" }, "it can be asked again");
   for (const [answer, words] of [["completed", "做成了"], ["failed", "没做成"], ["not-dispatched", "没有执行"]] as const) {
     assert.equal(at(answer).state, "settled"); assert.match(at(answer).text, new RegExp(words)); assert.equal(at(answer).action, undefined);
   }
@@ -261,9 +262,9 @@ test("「没跑检查」 is said only where it is known", () => {
 });
 
 test("a round that was cut short still says that a command did not pass, and what the AI could not remember is no reading", () => {
-  assert.equal(line(ended([command("t", "pnpm test", 1)], { phase: "stopped", stop_category: "stopped" })), "你停下了，做完的都留着 · 1 条没通过");
+  assert.equal(line(ended([command("t", "pnpm test", 1)], { phase: "stopped", stop_category: "stopped" })), [pageText("zh")("common.reading.stopped"), pageText("zh")("common.reading.unpassed", { n: 1 })].join(" · "));
   const forgot = readRound(ended([step("m", "remember", "", "failed", { error_code: "MEMORY_UNAVAILABLE" })]));
-  assert.doesNotMatch(forgot.process!.text, /没读到/); assert.deepEqual(forgot.results.map(row => row.name), ["记下你的要求"], "in words, never by the tool's name");
+  assert.ok(!forgot.process!.text.includes(pageText("zh")("common.reading.missed", { n: 1 }))); assert.deepEqual(forgot.results.map(row => row.name), ["记下你的要求"], "in words, never by the tool's name");
   // One command line is one command, in the background or not; one still running there speaks for none that ended.
   assert.equal(line(ended([step("s", "start-command", "pnpm test", "completed", { command_end: 1 }), command("t", "pnpm test", 0)])).includes("没通过"), false);
   assert.match(line(ended([command("t", "pnpm dev", 1), step("s", "start-command", "pnpm dev")])), /1 条没通过/);

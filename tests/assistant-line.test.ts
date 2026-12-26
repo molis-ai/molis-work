@@ -1,5 +1,6 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
+import { pageText } from "./fixtures/page-text.js";
 import test from "node:test";
 import { ASSISTANT_LINE_ACTIONS, ASSISTANT_TASK_TABLE_ACTION, ASSISTANT_WORK_KIND, assistantLineRegistration, installHostUiText, type AssistantLineSource } from "@molis-ai/molis-work-app-local-host";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
@@ -98,7 +99,7 @@ test("WLN-37 WLN-39: the Assistant's events and task rows are worded in the read
   const zh = await read("zh"), en = await read("en");
   assert.equal(zh.events.source.title, "助理"); assert.equal(en.events.source.title, "Assistant");
   const step = (answer: typeof en, id: string) => answer.tasks.tasks.find(task => task.subject.id === id)!;
-  assert.equal(step(zh, "errand").step?.text, "正在办"); assert.equal(step(en, "errand").step?.text, "Working on it");
+  assert.equal(step(zh, "errand").step?.text, pageText("zh")("workbench.assistant-line.state-running")); assert.equal(step(en, "errand").step?.text, "Working on it");
   assert.equal(step(en, "tracked").decisions[0]!.why, "This step changes content, so it asks you first, as you set it");
   assert.equal(step(en, "errand").commands[0]!.summary, "Stop “查一下汇率”", "the person's own words stay as written");
   const text = JSON.stringify(en);
@@ -137,7 +138,7 @@ test("a conversation whose round ended with steps left on its board stays on the
   Object.assign(works.find(one => one.work.work_id === "report")!, { in_hand: true });
   const { events } = await runWithLocale("zh", () => invoke<WorkEventCollection>("assistant.events", { from: "2026-11-15T00:00:00.000Z", to: "2026-11-16T00:00:00.000Z", now: "2026-11-15T09:00:00.000Z" }));
   const report = events.find(event => event.subject.id === "report")!;
-  assert.deepEqual([report.placement, report.state, report.event_kind, report.needs_attention, report.summary], ["active", "paused", undefined, false, "还有步骤没做完"]);
+  assert.deepEqual([report.placement, report.state, report.event_kind, report.needs_attention, report.summary], ["active", "paused", undefined, false, pageText("zh")("workbench.assistant-line.steps-left")]);
   assert.equal(events.some(event => event.subject.id === "chat"), false);
 });
 

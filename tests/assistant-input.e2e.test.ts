@@ -182,7 +182,7 @@ test("CUI-17: a free-text question never takes the chat draft, Enter sends a sup
     const result = await waitWork(browser, id, v => v.work.state === "completed");
     assert.ok(result.queued_inputs?.some(item => item.key === "send." + posts[2]!.request_id && item.text === "下一轮再做回归测试"));
     assert.equal(result.rounds[0]!.activity.find(step => step.verb === "ask")?.answer, reply);
-    await browser.waitFor(`${line}?.dataset.state === "ended" && ${line}.querySelector(".mw-process__line").innerText.includes("问了你 1 个问题")`);
+    await browser.waitFor(`${line}?.dataset.state === "ended" && ${line}.querySelector(".mw-process__line").innerText.includes(t.text("workbench.assistant-reading.tally-asked", { n: 1 }))`);
     await browser.command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: false }, browser.sessionId);
     await browser.evaluate(`${steps}.querySelector("summary").focus()`);
     await key(browser, "Enter");

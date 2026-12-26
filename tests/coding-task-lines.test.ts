@@ -5,7 +5,7 @@ import type { AgentBoardTask } from "@molis-ai/molis-work-contracts/services/age
 import { createContext, runInContext } from "node:vm";
 import type { ConversationBoardState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingModule } from "./coding-piece.js";
-import { pageTextScript } from "./fixtures/page-text.js";
+import { pageText, pageTextScript } from "./fixtures/page-text.js";
 
 // specs/conversation-execution-ui CUI-03, CUI-21, CUI-22: what the board says when part of it is folded away, stale or not readable.
 
@@ -291,7 +291,14 @@ test("drawRecords marks task record tabs inert when board is offline, unreadable
 
   // What was done at the step stands at its head; it is read again as the step moves on, and not for every drawing.
   await setImmediate();
-  assert.match(workEl.innerHTML, /谁做的：AI[^]*改了 1 个文件[^]*src\/a\.ts[^]*跑了 1 条命令[^]*npm test[^]*成功/);
+  const zh = pageText("zh");
+  const doer = (who: string) => zh("common.board.work.who", { who });
+  let previous = -1;
+  for (const part of [doer("AI"), zh("common.board.work.files", { count: 1 }), "src/a.ts", zh("common.board.work.commands", { count: 1 }), "npm test", zh("common.board.work.ok")]) {
+    const at = workEl.innerHTML.indexOf(part, previous + 1);
+    assert.ok(at > previous, part);
+    previous = at;
+  }
   assert.equal(reads.at(-1), "/sessions/sess-1/steps?step=t-round");
   const before = reads.length;
   drawRecords(fakePage);
@@ -310,9 +317,9 @@ test("drawRecords marks task record tabs inert when board is offline, unreadable
     drawRecords(fakePage); await setImmediate();
     return workEl.innerHTML;
   };
-  assert.match(await headed("sub-r", { subagent_id: "sub-r", role_id: "reader", role_name: "Reader" }), /谁做的：查资料/);
+  assert.ok((await headed("sub-r", { subagent_id: "sub-r", role_id: "reader", role_name: "Reader" })).includes(doer("查资料")));
   const there = await headed("sub-t", { subagent_id: "sub-t", role_id: "maker", role_name: "Maker", works_in: { title: "画图", session: { kind: "drawing", id: "d-1" } } });
-  assert.match(there, /谁做的：画图[^]*data-step-work-there[^>]*>[^]*在画图里打开/);
+  assert.ok(there.includes(doer("画图"))); assert.match(there, /data-step-work-there[^>]*>[^]*在画图里打开/);
   goThere!(); assert.deepEqual(opened, [["surface:drawing", "d-1", "画按钮"]]);
-  assert.match(await headed("sub-gone"), /谁做的：子任务/, "one that cannot be found any more is called a sub-task");
+  assert.ok((await headed("sub-gone")).includes(doer("子任务")), "one that cannot be found any more is called a sub-task");
 });

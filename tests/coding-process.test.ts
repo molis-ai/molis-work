@@ -124,8 +124,9 @@ test("the AI's own housekeeping is not counted as work, however it went", () => 
 });
 
 test("CUI-10: while one step still runs, one that already failed is said without opening the line", () => {
-  assert.equal(line(round([step("r", "read", "gone.ts", "failed"), step("t", "run-command", "pnpm test", "started")])), "正在运行 pnpm test · 1 项没读到");
-  assert.equal(line(round([step("w", "write", "a.ts", "failed"), step("t", "read", "b.ts", "started")])), "正在读取 b.ts · 1 项没做成");
+  const read = pageTextForPacks("zh", packs);
+  assert.equal(line(round([step("r", "read", "gone.ts", "failed"), step("t", "run-command", "pnpm test", "started")])), "正在运行 pnpm test · " + read("common.reading.missed", { n: 1 }));
+  assert.equal(line(round([step("w", "write", "a.ts", "failed"), step("t", "read", "b.ts", "started")])), "正在读取 b.ts · " + read("common.reading.not-done", { n: 1 }));
 });
 
 test("between two steps the line says what the round really does: writing out a call, or waiting to try the model again", () => {

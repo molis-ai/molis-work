@@ -1503,7 +1503,7 @@ test("a round that moves nothing forward stops there, keeps what it did, says so
     await f.service.outcomes.decide(sent.work.work_id, { review_id: held.reviews[0]!.review_id, version: held.reviews[0]!.version, decision: "approve" });
     const done = await settled(1);
     assert.equal(done.work.state, "failed");
-    assert.match(done.rounds[0]!.stop_reason ?? "", /连着几次都没有进展.*已完成的都保留着/);
+    assert.equal(done.rounds[0]!.stop_reason, pageText("zh")("workbench.assistant-stop.no-progress"));
     assert.equal(f.requests.length, 10, "three replies in a row that changed nothing end it");
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 1, "what it did before it stopped stays");
     assert.ok(done.objects.length === 0 || done.objects.every(object => object.relation !== "result" || object.state !== "missing"));

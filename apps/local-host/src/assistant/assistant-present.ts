@@ -206,7 +206,8 @@ const ACTIVITY_WORDS: Readonly<Record<string, string>> = { "find-capabilities": 
   "suggest-action": "suggest",
   // A professional Agent's own tools, as the person reads them: on files and commands, never a business capability.
   "read": "file-read", "read-file": "file-read", "list": "file-list", "search": "file-search", "edit": "file-change", "edit-file": "file-change",
-  "write": "file-change", "run-command": "command", "command-output": "command-output", "await-commands": "command-output", "find-tools": "lookup-tools",
+  "write": "file-change", "run-command": "command", "find-tools": "lookup-tools",
+  "start-command": "start-command", "command-output": "command-output", "await-commands": "await-commands", "command-stop": "command-stop",
   // Sub-tasks handed to works of their own.
   "delegate-work": "delegate", "check-delegated-work": "delegate-check", "follow-up-delegated-work": "delegate-follow-up", "stop-delegated-work": "delegate-stop", "report-delivery": "deliver",
   // The person's memory.

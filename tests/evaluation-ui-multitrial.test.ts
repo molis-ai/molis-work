@@ -1137,5 +1137,5 @@ test("un-run own question renders not-done-yet cleanly and Chinese locale uses d
   assert.equal(zhBody.querySelector("[data-ev-review-rationale]")?.textContent, "理由：人工核对通过");
   zhBody.querySelector("[data-ev-full]")!.click();
   await flush(4);
-  assert.ok((zhBody.querySelector("[data-ev-board]")?.textContent ?? "").includes("去重报名表 · 办完"));
+  assert.ok((zhBody.querySelector("[data-ev-board]")?.textContent ?? "").includes(`去重报名表 · ${translate("workbench.assistant-board.done")}`));
 });

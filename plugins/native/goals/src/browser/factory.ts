@@ -306,7 +306,7 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
     requestAnimationFrame(() => treeScroll?.focus({ preventScroll: true }));
   };
   const dialogs = dialogsClient({
-    dialog, form, route,
+    dialog, form, route, drafts,
     refreshBoard: refreshBoardSafely,
     updateRelationPreviews: relation.updateRelationPreviews,
     clearCollectionUiState: () => { writeStoredText(storageKey(), null, "session"); },

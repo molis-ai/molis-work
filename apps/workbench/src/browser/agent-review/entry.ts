@@ -27,8 +27,8 @@ export type ShowReviews = (container: HTMLElement, refs: Refs, session: string |
 /** One mounted list, as its handlers use it. */
 export interface ReviewList {
   readonly container: HTMLElement;
-  /** The showing under way now, and whether it is still the one on screen. */
-  showing(): { readonly control: ReviewControl; current(): boolean };
+  /** The showing under way now: whether the page still shows it (`alive`), and whether it still lists the same (`current`). */
+  showing(): { readonly control: ReviewControl; alive(): boolean; current(): boolean };
   refresh(): Promise<void>;
 }
 interface Mounted { readonly lifetime: FrameScope; key: string; ticket: number; more: number; control: ReviewControl; again(): Promise<void> }
@@ -121,17 +121,19 @@ export function agentReviews(host: AgentReviewHost): ShowReviews {
     const row = rowOf(button), note = feedbackOf(row)?.value.trim() || agentReviewReject && agentReviewNote || "";
     if (agentReviewApprove && note) return;
     busy.add(review_id); syncActions(row);
-    const { control, current } = list.showing();
+    const { control, alive, current } = list.showing();
     const remember = Boolean(agentReviewApprove && row.querySelector<HTMLInputElement>("[data-agent-review-remember]")?.checked);
-    let outcome: { receipt: AgentReviewReceipt | null; error: string | null } | null = null;
+    let sent = false, outcome: { receipt: AgentReviewReceipt | null; error: string | null } | null = null;
     try {
-      if (!await host.confirm(button.textContent + "\n" + row.textContent) || !current()) return;
+      // What the person confirmed is sent even if the list has come to hold other runs meanwhile, as when a sub-task starts.
+      if (!await host.confirm(button.textContent + "\n" + row.textContent) || !alive()) return;
+      sent = true;
       const receipt = await requests.decide({ review_id, version: row.dataset.agentReviewVersion!, decision: agentReviewApprove ? "approve" : "reject",
         ...(note ? { note } : {}), ...(remember ? { remember: "permanent" } : {}) }, control);
       outcome = { receipt, error: null };
       if (!receipt.delivery_error) memory.saveNote(review_id, "");
     } catch (error) {
-      outcome = { receipt: null, error: (error as Error).message };
+      if (sent) outcome = { receipt: null, error: (error as Error).message };
       if (current()) molisWorkRequest.show(errorLine(row, "data-review-error", "agent-review-error"), error);
     } finally {
       busy.delete(review_id);
@@ -143,8 +145,8 @@ export function agentReviews(host: AgentReviewHost): ShowReviews {
   const mount = (root: HTMLElement, lifetime: FrameScope, control: ReviewControl): Mounted => {
     const state: Mounted = { lifetime, key: "", ticket: 0, more: 0, control, again: async () => {} };
     const list: ReviewList = { container: root, refresh: () => state.again(), showing() {
-      const { control, key } = state;
-      return { control, current: () => isCurrent(state, control) && key === state.key };
+      const { control, key } = state, alive = () => isCurrent(state, control);
+      return { control, alive, current: () => alive() && key === state.key };
     } };
     const answers = deckAnswers({ host, memory, requests, decks, busy }, list), ime = createImeGuard();
     const deckOf = (node: Element) => { const deck = node.closest<HTMLElement>("[data-agent-review-deck]"); return deck && root.contains(deck) ? deck : null; };

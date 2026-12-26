@@ -28,6 +28,7 @@
     "gmail.source.endpoint": "gmail.googleapis.com · gmail.readonly",
     "gmail.permission.secret.reason": "アカウントごとに分離して保存された Gmail の接続資格情報を使用します",
     "gmail.mail.no-body": "読み取れるメール本文がありません（添付ファイルは読み取られません）。",
+    "gmail.mail.incomplete": "メール本文の一部を読み取れませんでした。元のメールをご確認ください。",
     "gmail.mail.no-subject": "件名なしのメール",
     "gmail.mail.from": "差出人：{from}",
     "gmail.mail.date": "日時：{date}",

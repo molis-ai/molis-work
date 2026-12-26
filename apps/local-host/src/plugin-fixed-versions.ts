@@ -8,7 +8,7 @@ import type { PluginSyncBusinessDatabase } from "@molis-ai/molis-work-contracts/
 import { assertOwnerVersionListable, canonicalArtifactJson, normalizeArtifactPayload } from "@molis-ai/molis-work-module-artifacts";
 import { blobReference } from "@molis-ai/molis-work-module-sync-replication";
 import { publishingReferences } from "@molis-ai/molis-work-service-placement";
-import { ensureStorageSpace, FIXED_VERSIONS_TABLE, fixedVersionRows, type FixedVersionsDatabase, openAssetBlobStore, type PluginSqlExecution, readDatabaseSpace } from "@molis-ai/molis-work-storage";
+import { ensureStorageSpace, fixedVersionRows, type FixedVersionsDatabase, openAssetBlobStore, type PluginSqlExecution, readDatabaseSpace } from "@molis-ai/molis-work-storage";
 import { createSqliteReplica, hasUnsentReplicaChange, queueReplicaChange, type ReplicaDatabase, retainLocalReplicaSnapshot, syncError } from "@molis-ai/molis-work-sync-journal";
 import { openAssetBlob } from "./version-bodies.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
@@ -348,7 +348,7 @@ export function fixedVersionsBinding(home: string, scope: PartitionPluginScope, 
       if (value === null) {
         // A version only ever leaves a partition by moving with its object. Its bytes stay until the partition it went to takes them over
         // (`arrive`): letting go of them here could lose the only copy on this device.
-        db.prepare(`DELETE FROM ${FIXED_VERSIONS_TABLE} WHERE version_uuid = ?`).run(key);
+        rows.remove(key);
         return;
       }
       if (leaving(key)) return;
@@ -357,7 +357,7 @@ export function fixedVersionsBinding(home: string, scope: PartitionPluginScope, 
       if (!existing) rows.insert(version);
       // An older ordinal correction must never undo a withdrawal.
       else if (version.withdrawn_at && (!existing.withdrawn_at || version.withdrawn_at > existing.withdrawn_at)) {
-        db.prepare(`UPDATE ${FIXED_VERSIONS_TABLE} SET withdrawn_at = ? WHERE version_uuid = ?`).run(version.withdrawn_at, key);
+        rows.mergeWithdrawnAt(key, version.withdrawn_at);
       }
       // The replica suppresses tracking during apply. Queue just the corrections, in that same transaction, never an echo of the insert.
       if (!existing || existing.ordinal !== version.ordinal) for (const uuid of rows.renumber(version.object_kind, version.object_id)) queueReplicaChange(db, uuid);

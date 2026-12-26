@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import dns from "node:dns/promises";
 import { syncBuiltinESMExports } from "node:module";
-import { resolveSystemAddressRecords } from "@molis-ai/molis-work-host-base";
+import { resolveHostWithFakeIpFallback, resolveSystemAddressRecords } from "@molis-ai/molis-work-host-base";
 import { resolveModelHostname } from "@molis-ai/molis-work-service-agent-host";
 
 test("D-19 ordinary DNS and private answers do not trigger a second lookup", async () => {
@@ -50,5 +50,12 @@ test("D-19 a missing record family is allowed and a DNS transport failure is rep
       code = failure;
       await assert.rejects(resolveSystemAddressRecords("example.test"), { code });
     }
+    code = "ENOTFOUND";
+    assert.deepEqual(await resolveSystemAddressRecords("example.test", { ignoreNotFound: true }), ["1.1.1.1"]);
+    code = "ESERVFAIL";
+    await assert.rejects(resolveSystemAddressRecords("example.test", { ignoreNotFound: true }), { code: "ESERVFAIL" });
+    assert.deepEqual(await resolveHostWithFakeIpFallback("example.test", {
+      lookup: async () => ["198.18.0.10"], hasProxy: () => true, records: async () => ["1.1.1.1"],
+    }), ["1.1.1.1"]);
   } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
 });

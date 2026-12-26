@@ -218,7 +218,10 @@ export function createPositionPeek(root: HTMLElement, read: ReadPosition, host: 
       if (hit.dataset.homeControl === "close") { close(); return; }
       if (hit.dataset.positionRetry !== undefined) { if (!pending) void refresh(true); return; }
       const target = peekControls.get(hit.dataset.presentationAction ?? "");
-      if (target) { void ports.navigate(target, hit); return; }
+      if (target) {
+        void ports.navigate(target, hit).catch(error => { if (hit.isConnected && ports.visible()) showReadError(error); });
+        return;
+      }
       const id = hit.dataset.positionOffer;
       if (!id || pending || !prepared || !selection) return;
       if (id === "confirm" && confirming) { void execute(selection, prepared, confirming); return; }
@@ -273,13 +276,16 @@ export function createPositionPeek(root: HTMLElement, read: ReadPosition, host: 
       refocusOpen = false;
     } catch (error) {
       if (pending !== task || task.signal.aborted || !ports.visible()) return;
-      setup(); dialog!.setAttribute("aria-label", presentationWord("peek"));
-      content!.innerHTML = '<p role="alert" data-position-error></p>'
-        + renderButton({ label: uiText.text("common.control.retry"), variant: "secondary", attrs: { "data-position-retry": "" } });
-      molisWorkRequest.show(content!.querySelector<HTMLElement>("[data-position-error]")!, error, uiText.text("workbench.position.could-not-read"));
-      drawChoices(); if (!dialog!.open) dialog!.showModal();
-      content!.querySelector<HTMLElement>("[data-position-retry]")?.focus();
+      showReadError(error);
     } finally { if (pending === task) pending = undefined; }
+  }
+  function showReadError(error: unknown) {
+    setup(); dialog!.setAttribute("aria-label", presentationWord("peek"));
+    content!.innerHTML = '<p role="alert" data-position-error></p>'
+      + renderButton({ label: uiText.text("common.control.retry"), variant: "secondary", attrs: { "data-position-retry": "" } });
+    molisWorkRequest.show(content!.querySelector<HTMLElement>("[data-position-error]")!, error, uiText.text("workbench.position.could-not-read"));
+    drawChoices(); if (!dialog!.open) dialog!.showModal();
+    content!.querySelector<HTMLElement>("[data-position-retry]")?.focus();
   }
   return { scrub, refresh, close, showing: () => selection !== undefined,
     open(key: string, original: HTMLElement) { close(); selection = { key, original, source: ports.source() }; void refresh(); },
@@ -713,7 +719,7 @@ export function createPositionViews(host: PositionHost & { shown(): boolean; ope
    * The objects of a position one at a time, for a page that draws them itself where they belong (a conversation's rows and attachments). It reads
    * the position's own list, so what may be looked at, placed or handed over, and with whose authority, is the same as in that list.
    */
-  function objects(root: HTMLElement, read: ReadPosition, source: () => Record<string, unknown>): PositionObjects {
+  function objects(root: HTMLElement, read: ReadPosition, { source, onNavigate }: Pick<PositionOptions, "source" | "onNavigate">): PositionObjects {
     const worded: ReadPosition = async <Result>(body: Record<string, unknown>, signal: AbortSignal) => withAnswerWords(await read<Result>(body, signal), host.words, signal);
     const controls = new Map<string, HomeControl>();
     let data: SurfaceHomeDisplay | undefined, reading: Promise<void> | undefined, stop = new AbortController(), turn = 0;
@@ -736,10 +742,15 @@ export function createPositionViews(host: PositionHost & { shown(): boolean; ope
     const keyOf = (subject: ActionSubject, kind: ObjectAct) => [...controls].find(([, { target }]) => target.kind === kind && "subject" in target && target.subject.kind === subject.kind && target.subject.id === subject.id)?.[0];
     const peek = createPositionPeek(root, worded, host, { source, expanded: () => true, visible: shown, displayed: () => data, lookup: key => controls.get(key),
       async navigate(click, trigger) {
-        const navigate = host.navigationFrom(root);
+        if (trigger.hasAttribute("aria-busy")) return;
+        const navigate = host.navigationFrom(root), { signal } = stop;
         trigger.setAttribute("aria-busy", "true");
-        try { if (navigate(await worded({ ...source(), click, expanded: true }, stop.signal))) peek.close(false); }
-        finally { trigger.removeAttribute("aria-busy"); }
+        try {
+          const result = await worded({ ...source(), click, expanded: true }, signal);
+          // Closing or replacing the peek removes this button, even if the conversation stays open.
+          if (signal.aborted || !trigger.isConnected || !shown()) return;
+          if (navigate(result)) { peek.close(false); onNavigate?.(); }
+        } finally { trigger.removeAttribute("aria-busy"); }
       } });
     const entry = {
       async offers(subject: ActionSubject) { return await settle() ? OBJECT_ACTS.filter(kind => keyOf(subject, kind)) : []; },

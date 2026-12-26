@@ -49,11 +49,9 @@ for (const who of ["Coding", "the Assistant"] as const) test(`a round ${who} goe
   if (who === "the Assistant") await settled();
   ends.push(requests.length);
   await say("Is all done?");
-  // One thing still differs: a round the Host starts is not offered what rests on the person's asking.
-  const same = (request: CodingProviderRequest) => ({ ...request, tools: request.tools!.filter(one => one.name !== "erase-from-memory") });
   assert.equal(JSON.stringify(requests.at(-1)!.messages).split("the wait on your step is over").length, 2, "what the wait brought is told once");
-  goesOn(same(requests[ends[0]! - 1]!), same(requests[ends[0]!]!), "the round it goes on with");
-  goesOn(same(requests[ends[1]! - 1]!), same(requests[ends[1]!]!), "the person's next round");
+  goesOn(requests[ends[0]! - 1]!, requests[ends[0]!]!, "the round it goes on with");
+  goesOn(requests[ends[1]! - 1]!, requests[ends[1]!]!, "the person's next round");
 });
 
 async function until(done: () => unknown, about: () => string): Promise<void> {
@@ -73,17 +71,14 @@ for (const who of ["Coding", "the Assistant"] as const) test(`${who} hands a par
     () => ({ name: "delegate-work", input: { title: "Release notes", brief: "CHECK_THE_NOTES against the change list.", acceptance: "EVERY_FIX_IS_IN", role, materials: [{ title: "Change list", text: "THE_CHANGE_LIST" }] } }),
     () => "The proofreader is checking them.",
     said => ({ name: "follow-up-delegated-work", input: { work_id: /work_id\\*":\\*"([^"\\]+)/.exec(said)?.[1], text: "ADD_IT_TOO" } }), () => "It is adding the fix.",
-    // What came back is still to be finished on the board, a call at a time; the step of the Assistant's work ends with the work. The tools of a
-    // round the Host starts for the Assistant differ (below), so what it thought before one does not go into it.
-    said => who === "Coding" ? finish(script, "The notes are complete.")(said) : "The notes are complete.", () => "Yes."], { ...(who === "Coding" ? { thinking: true } : {}), part: { brief: "CHECK_THE_NOTES", asked: "HAVE_THEM_CHECKED", script: [() => "ONE_FIX_IS_MISSING", () => "NOW_IT_IS_THERE"] } });
+    // What came back is still to be finished on the board, a call at a time; the step of the Assistant's work ends with the work.
+    said => who === "Coding" ? finish(script, "The notes are complete.")(said) : "The notes are complete.", () => "Yes."], { thinking: true, part: { brief: "CHECK_THE_NOTES", asked: "HAVE_THEM_CHECKED", script: [() => "ONE_FIX_IS_MISSING", () => "NOW_IT_IS_THERE"] } });
   role = proofreader(f.home, project);
   await say("HAVE_THEM_CHECKED");
   await until(() => script.length <= 1, () => `it goes on by itself: ${script.length} left, ${parts.length} of the part`);
   await quiet();
   await say("Is all done?");
-  // One thing still differs: a round the Host starts is not offered what rests on the person's asking.
-  const same = (request: CodingProviderRequest) => ({ ...request, tools: request.tools!.filter(one => one.name !== "erase-from-memory") });
-  for (const [whose, all] of [["the conversation", requests], ["the part", parts]] as const) for (const [at, request] of all.slice(1).entries()) goesOn(same(all[at]!), same(request), `request ${at + 2} of ${whose}`);
+  for (const [whose, all] of [["the conversation", requests], ["the part", parts]] as const) for (const [at, request] of all.slice(1).entries()) goesOn(all[at]!, request, `request ${at + 2} of ${whose}`);
   const told = JSON.stringify(requests.at(-1)!.messages), given = JSON.stringify(parts.at(-1)!.messages);
   for (const result of ["ONE_FIX_IS_MISSING", "NOW_IT_IS_THERE"]) assert.equal(told.split(result).length, 2, `${result} came back once`);
   assert.equal(parts.length, 2);
@@ -302,9 +297,7 @@ for (const [who, meanwhile] of [["Coding", "nothing"], ["Coding", "another"], ["
   const on = requests[before]!;
   assert.ok(holds(on, "ONE_FIX_IS_MISSING"));
   assert.deepEqual(said(on), { nothing: ["picked", "none", "picked"], another: ["picked", "other", "none", "picked", "none"], compacted: ["none", "picked"], off: ["none"] }[meanwhile]);
-  // One thing still differs: a round the Host starts is not offered what rests on the person's asking.
-  const same = (request: CodingProviderRequest) => ({ ...request, tools: request.tools!.filter(one => one.name !== "erase-from-memory") });
-  if (meanwhile === "nothing" || meanwhile === "another") goesOn(same(requests[before - 1]!), same(on), "the round it goes on with");
+  if (meanwhile === "nothing" || meanwhile === "another") goesOn(requests[before - 1]!, on, "the round it goes on with");
   await say("Is all done?");
   assert.deepEqual(said(requests.at(-1)!), [...said(on), ...(meanwhile === "off" ? [] : ["none"])], "it was not picked for this one");
 });

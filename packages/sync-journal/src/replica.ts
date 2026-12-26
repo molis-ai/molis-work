@@ -3,7 +3,7 @@ import type { SQLInputValue, SQLOutputValue } from 'node:sqlite';
 import { ActionError, defineErrorCodes, platformErrorKind, type ActionErrorText } from '@molis-ai/molis-work-contracts/platform/actions';
 import { SYNC_ERROR_KINDS, syncWaitsForDependencies, type SyncFailureReason } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { ReplicaDatabase } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
-import type { SyncConflictState, SyncEvent, SyncLocalProtection, SyncMutation, SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
+import { SYNC_ERROR_TEXT_KEYS, syncErrorTextKey, type SyncConflictState, type SyncErrorCode, type SyncEvent, type SyncLocalProtection, type SyncMutation, type SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { canonicalJsonValue, createSyncConflictIndex, syncFailureCode } from '@molis-ai/molis-work-plugin-sdk';
 import { rollbackPreservingError, sqliteErrorName } from '@molis-ai/molis-work-storage';
 import { rememberScopedConflictJournal, registerProtectedConflictPages, registerReplicaConflictPage } from './replica-conflict-page.js';
@@ -23,49 +23,15 @@ const shared = {
   unavailable: 'common.error.unavailable',
 } as const satisfies Record<(typeof SYNC_ERROR_KINDS)[keyof typeof SYNC_ERROR_KINDS], string>;
 
-const journalKeys: Readonly<Record<string, string>> = {
-  'sync.asset_unavailable': 'workbench.sync-error.asset-unavailable',
-  'sync.comparison_changed': 'workbench.sync-error.comparison-changed',
-  'sync.conflict_version_changed': 'workbench.sync-error.conflict-version-changed',
-  'sync.copy_space_changed': 'workbench.sync-error.copy-space-changed',
-  'sync.copy_target_changed': 'workbench.sync-error.copy-target-changed',
-  'sync.copy_target_history': 'workbench.sync-error.copy-target-history',
-  'sync.copy_target_personal': 'workbench.sync-error.copy-target-personal',
-  'sync.deletion_snapshot_too_large': 'workbench.sync-error.deletion-snapshot-too-large',
-  'sync.dependency_pending': 'workbench.sync-error.dependency-pending',
-  'sync.project_copy_unsupported': 'workbench.sync-error.project-copy-unsupported',
-  'sync.publication_pending': 'workbench.sync-error.publication-pending',
-  'sync.recovery_choice_invalid': 'workbench.sync-error.recovery-choice-invalid',
-  'sync.recovery_pending_changes': 'workbench.sync-error.recovery-pending-changes',
-  'sync.remote_rollback': 'workbench.sync-error.remote-rollback',
-  'sync.state_changed': 'workbench.sync-error.state-changed',
-};
-
 export function syncError(kind: SyncFailureReason, reason: string, details?: Readonly<Record<string, unknown>>, text?: ActionErrorText): ActionError {
   const code = `sync_${kind}` as const;
-  const key = Object.hasOwn(journalKeys, reason) ? journalKeys[reason]! : shared[SYNC_ERROR_KINDS[code]];
+  const key = syncErrorTextKey(reason) ?? shared[SYNC_ERROR_KINDS[code]];
   return errors[code]('Sync journal operation refused: ' + reason, text ?? { key },
     { ...details, reason, sync_waiting: syncWaitsForDependencies(kind) });
 }
 
-const actionKeys = {
-  'sync.config_content_invalid': 'workbench.sync-error.config-content-invalid',
-  'sync.config_space_mismatch': 'workbench.sync-error.config-space-mismatch',
-  'sync.config_too_large': 'workbench.sync-error.config-too-large',
-  'sync.declaration_outside_plugin': 'common.error.invalid',
-  'sync.installation_changed': 'workbench.sync-error.installation-changed',
-  'sync.installation_revoked': 'workbench.sync-error.installation-revoked',
-  'sync.instance_replaced': 'workbench.sync-error.instance-replaced',
-  'sync.key_check_missing': 'common.error.forbidden',
-  'sync.read_permission_changed': 'workbench.sync-error.read-permission-changed',
-  'sync.reference_id_invalid': 'common.error.invalid',
-  'sync.reference_result_invalid': 'common.error.invalid',
-  'sync.sections_outside_plugin': 'common.error.invalid',
-  'sync.tracking_outside_plugin': 'common.error.invalid',
-} as const;
-
-export function syncActionError(code: string, reason: keyof typeof actionKeys): ActionError {
-  return new ActionError(code, 'Sync validation failed: ' + reason, { details: { reason }, text_key: actionKeys[reason] });
+export function syncActionError(code: string, reason: SyncErrorCode): ActionError {
+  return new ActionError(code, 'Sync validation failed: ' + reason, { details: { reason }, text_key: SYNC_ERROR_TEXT_KEYS[reason] });
 }
 
 interface ReplicaScopeOwner {
@@ -199,8 +165,14 @@ export function hasReplicaBodies(db:ReplicaDatabase):boolean {
   return !!db.prepare(`SELECT 1 WHERE EXISTS(SELECT 1 FROM replica_outbox) OR
     EXISTS(SELECT 1 FROM replica_conflicts) OR EXISTS(SELECT 1 FROM replica_resolutions)`).get();
 }
+function assertReplicaNamespace(namespace: string): void {
+  if (!/^[a-z][a-z0-9_]{0,40}$/.test(namespace)) {
+    throw new ActionError('sync.invalid_replica_namespace', 'Invalid replica namespace', { kind: 'internal', text_key: 'common.error.internal' });
+  }
+}
+
 export function namespacedReplicaDatabase(db:ReplicaDatabase,namespace:string):ReplicaDatabase {
-  if(!/^[a-z][a-z0-9_]{0,40}$/.test(namespace))throw new ActionError('sync.invalid_replica_namespace', 'Invalid replica namespace', { kind: 'internal', text_key: 'common.error.internal' });
+  assertReplicaNamespace(namespace);
   const sql=(text:string)=>text.replace(/\breplica_/g,namespace+'_replica_');
   return {exec:text=>db.exec(sql(text)),prepare:text=>db.prepare(sql(text))};
 }
@@ -218,8 +190,22 @@ const REPLICA_SCHEMA_SQL = `
   `;
 /** Complete journal fragment, included in its owner's versioned baseline. */
 export function replicaSchemaSql(namespace?:string):string {
- if(namespace&&!/^[a-z][a-z0-9_]{0,40}$/.test(namespace))throw new ActionError('sync.invalid_replica_namespace', 'Invalid replica namespace', { kind: 'internal', text_key: 'common.error.internal' });
+ if(namespace)assertReplicaNamespace(namespace);
  return namespace?REPLICA_SCHEMA_SQL.replace(/\breplica_/g,namespace+'_replica_'):REPLICA_SCHEMA_SQL;
+}
+
+/** Idempotent seed statement for a replica journal's singleton state row, using the same namespace guard as `replicaSchemaSql`. */
+export function seedReplicaStateSql(namespace?: string): string {
+  if (namespace !== undefined) assertReplicaNamespace(namespace);
+  const prefix = namespace ? `${namespace}_` : '';
+  return `INSERT OR IGNORE INTO ${prefix}replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));`;
+}
+
+/** Read-only check that a replica journal's singleton state row has been initialized. */
+export function hasReplicaStateRow(db: ReplicaDatabase, namespace?: string): boolean {
+  if (namespace !== undefined) assertReplicaNamespace(namespace);
+  const prefix = namespace ? `${namespace}_` : '';
+  return !!db.prepare(`SELECT device FROM ${prefix}replica_state WHERE id=1`).get();
 }
 
 /** How long the original of a record the person deleted stays on this device (user decision 2026-12-21). */

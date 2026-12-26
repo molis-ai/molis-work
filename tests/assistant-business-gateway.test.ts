@@ -3694,6 +3694,25 @@ test("decision 61: erase-from-memory runs the person's own memory erase at once,
   assert.equal(erased.length, 1);
 });
 
+test("erase-from-memory where the person did not start the round is refused before anybody is asked to approve it, in work that has each change confirmed too", { timeout: 60_000 }, async t => {
+  const f = await fixture(t, [() => reply(undefined, "Hello."), () => reply({ name: "erase-from-memory", input: { memory_id: "m-router", passage: "Tr0ub4dor" } }), () => reply(undefined, "Nothing was erased.")]);
+  try {
+    const authority = f.ports.authority, effect = { async beforeEffect() {}, assertCurrent() {} };
+    f.ports.authority = async (...scope) => {
+      const original = await authority(...scope);
+      return { ...original, actions: async (...runtime) => ({ ...await original.actions!(...runtime), memory: { list: async () => ({ items: [] }), forget: async () => ({ forgotten: true }), erase_unasked: true as const } }) };
+    };
+    const { work } = await f.service.send({ text: "Hello", request_id: "erase-unasked-1" }, { project_ref: f.project });
+    await until(async () => (await f.service.read(work.work_id)).work.state === "completed", "the first round");
+    const row = (await f.adapter.delegations.list()).find(({ subject }) => subject.kind === "work" && subject.work.id === work.work_id)!;
+    await f.adapter.delegations.grant(row.subject, { expected_version: row.storage_version, mode: "confirm", expires_at: null, scopes: [] }, effect);
+    await f.service.send({ work_id: work.work_id, text: "Go on", request_id: "erase-unasked-2" }, {});
+    await until(async () => { const view = await f.service.read(work.work_id); assert.deepEqual(view.reviews, [], "nobody is asked about it"); return view.rounds.length === 2 && view.work.state === "completed"; }, "the second round");
+    assert.ok(JSON.stringify(f.requests.at(-1)).includes("Nothing was erased. This round did not begin with a message the person typed"));
+    assert.deepEqual(f.queue.list(f.project.project_id), []);
+  } finally { await f.close(); }
+});
+
 test("P2-2d: gateway reviews emit structured value_text for oneOf/anyOf and array i18n choices in background context and render in en/ja/zh", async () => {
   const { assistantReviewHtml, renderAgentReviewSurface } = await import("@molis-ai/molis-work-app-workbench");
   const { assistantReviewDisplay, projectAssistantReview } = await import("../apps/local-host/dist/assistant/assistant-present.js");

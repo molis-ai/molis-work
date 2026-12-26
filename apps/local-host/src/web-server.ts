@@ -40,7 +40,7 @@ import { attachWebAssistant, createLocalWebComposition, createWebStorageResource
 import { resolveWebControlToken, sendWebHealth } from "./web-control-token.js";
 import { authorizeLocalWebRequest, finalizeLocalMutation, isTopLevelNavigation, parseLocalRequestUrl, refuseForeignRequest, refuseLocalWebRequest, requestHeader, sendLocalWebRefusal, sendUnhandledWebError, type LocalMutationState } from "./web-http.js";
 import { htmlLang, isWebLocale, localeSetCookie, resolveWebLocale, safeNextPath } from "./web-locale.js";
-import type { LocalWebCatalogRunner } from "./web-project-settings.js";
+import { PROJECTS_PROVIDER_ID, type LocalWebCatalogRunner } from "./web-project-settings.js";
 import { handleMolisWorkWebRequest } from "./web-request.js";
 import { fixtureWebBoardOptions, installationDiagnostics, type createWebCatalogAccess, type MolisWorkWebViewCache, type ResolvedWebBoardOptions, type WebCoreAttachments, type WebServerOptions } from "./web-routing.js";
 import { serviceProcessId } from "./web-runtime-settings.js";
@@ -96,9 +96,12 @@ function buildWebActionAvailability(
   fixture: ResolvedWebBoardOptions | null,
 ) {
   const catalogAvailability = projectActionAvailability(withCatalog, storageHome);
-  const teamWriteRefusal = (action: object) => serverOptions.teamReadOnly?.() && !("operation" in action && action.operation === "query")
-    ? { available: false as const, kind: "conflict" as const, code: "TEAM_SYNC_READ_ONLY", reason: "Team sync is read-only", text_key: "common.error.sync-read-only" }
-    : undefined;
+  const teamWriteRefusal = (action: Parameters<typeof catalogAvailability>[1]) =>
+    serverOptions.teamReadOnly?.()
+      && !("operation" in action && action.operation === "query")
+      && action.provider.provider_id !== PROJECTS_PROVIDER_ID
+      ? { available: false as const, kind: "conflict" as const, code: "TEAM_SYNC_READ_ONLY", reason: "Team sync is read-only", text_key: "common.error.sync-read-only" }
+      : undefined;
   return Object.assign((...args: Parameters<typeof catalogAvailability>) => {
     const [caller, action] = args;
     const refusal = teamWriteRefusal(action);
@@ -186,10 +189,10 @@ function createCoreRequestHandler(env: CoreRequestEnv): (request: http.IncomingM
           }, controlToken, url.searchParams.get("challenge"));
           return;
         }
-        if (await handleBrowserHttp(request, response, url, { browsers: browserHost, projectExists, sites, decideSite: decision => agents.decideSurfaceSite(decision) })) return;
+        if (await handleBrowserHttp(request, response, url, { browsers: browserHost, projectExists, sites, decideSite: decision => agents.decideSurfaceSite(decision), host: localHost, assertAccountCurrent: serverOptions.assertAccountCurrent })) return;
         if (await handlePluginStudioSandboxPreviewHttp(request, response, url, storageHome, origin(), webPageToken(request))) return;
-        if (await computer.handleHttp(request, response, url)) return;
-        if (await voice.handleHttp(request, response, url)) return;
+        if (await computer.handleHttp(request, response, url, { host: localHost, assertAccountCurrent: serverOptions.assertAccountCurrent })) return;
+        if (await voice.handleHttp(request, response, url, { host: localHost, assertAccountCurrent: serverOptions.assertAccountCurrent })) return;
         if (await im.handle(request, response, url, origin(), () => webRequestAuthenticated(request, controlToken))) return;
         if (await handleActionGatewayHttp(request, response, url, {
           home: storageHome, host: localHost, withCatalog, credentialHome: serverOptions.mcpCredentialHomeDirectory ?? storageHome,

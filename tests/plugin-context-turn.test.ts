@@ -63,6 +63,30 @@ test("PCX-T03 files, materials, role, folder, plan and the turn's settings come 
   assert.equal(context.page, undefined, "only the turn's starter knows the page");
 });
 
+test("PCX-T03b non-Assistant turns can pass starter page, selection, open object and work subject without hardcoding null", async () => {
+  const starterPage = { url: "/projects/p1/plugins/coding", title: "Coding", provenance: "client_reported" as const };
+  const starterSelection = { text: "const x = 1;", truncated: false, unsaved: true };
+  const starterObject = { kind: "file", id: "src/app.ts", title: "app.ts", unsaved: false, cursor: null };
+  const starterSubject = { provider_id: "coding-plugin", kind: "coding_task", id: "task-9" };
+  const context = started([], {}, [], {
+    starter: {
+      page: () => starterPage,
+      selection: () => starterSelection,
+      object: () => starterObject,
+      work_subject: starterSubject,
+    },
+  });
+  assert.deepEqual(await context.page!({}, "p"), starterPage);
+  assert.deepEqual(await context.selection!({}, "p"), starterSelection);
+  assert.deepEqual(await context.object!({}, "p"), starterObject);
+  assert.deepEqual(await context.work!({}, "p"), { title: "整理周报", subject: starterSubject });
+
+  const asyncSubject = started([], {}, [], {
+    starter: { work_subject: async reader => ({ provider_id: "p", kind: "item", id: `for-${reader}` }) },
+  });
+  assert.deepEqual(await asyncSubject.work!({}, "plugin-a"), { title: "整理周报", subject: { provider_id: "p", kind: "item", id: "for-plugin-a" } });
+});
+
 const work = { work_id: "w1", title: "整理周报", scope: { kind: "project", project_id: "p1" }, project_ref: { kind: "project", project_id: "p1" } } as unknown as StoredWork;
 const snapshot: AssistantContextSnapshot = { source: { surface: "pages", title: "周报 · Pages" }, object: { kind: "page", id: "d1", title: "周报" }, selection: { text: "这一段" }, unsaved: true, captured_at: "",
   landing: { plugin_id: "pages", object: { kind: "page", id: "d1" }, position: "cursor", heading_path: ["进展"], before: "前" } };

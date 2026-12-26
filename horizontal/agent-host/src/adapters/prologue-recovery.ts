@@ -1,4 +1,4 @@
-import { attemptPictures, forgetPictures } from "./prologue-pictures.js";
+import { attemptPictures, forgetKept } from "./prologue-pictures.js";
 import { type EnvelopeAttachment, type ExactRef, type Runtime, type QueuedInput, buildExport, readExport, redactText, type SessionExport, type ModelEvent, type PurgePreview, type Effect, type UnknownForHandoff } from "@prologue/sdk";
 import { type PrologueEvent, turnChangeFacts } from "./prologue-stream.js";
 import { originalInputOf } from "./prologue-model-switch.js";
@@ -195,7 +195,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
   };
 
   // Both paths inspect every start and all SDK recovery facts; only transcript replay is selective.
-  const restore = async (id: string, statusOnly = false): Promise<(PrologueRestoredSession & { planned?: AgentRunRef }) | undefined> => {
+  const restore = async (id: string, statusOnly = false): Promise<(PrologueRestoredSession & { planned?: AgentRunRef; goes_on_runs: string[] }) | undefined> => {
     const index = await sessionIndex.read(id);
     if (!index) return undefined;
     const session = await runtime.sessions.open(index.ref);
@@ -251,7 +251,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
         events });
     }
     deps.state.sessions.set(id, index.ref);
-    return { title: index.title, owner: index.owner, runs, ...(index.continues ? { continues: index.continues } : {}), ...(index.forked_from ? { forked_from: index.forked_from } : {}),
+    return { title: index.title, owner: index.owner, runs, goes_on_runs: index.attempts.flatMap(({ run_id, frozen }) => run_id && frozen.goes_on ? [run_id] : []), ...(index.continues ? { continues: index.continues } : {}), ...(index.forked_from ? { forked_from: index.forked_from } : {}),
       ...(planned ? { planned: { session_id: id, run_id: planned.run_id! } } : {}),
       ...(reasons.length ? { recovery: { required: true as const, reason: [...new Set(reasons)].join(tryUiText("workbench.agent-host.recovery.joiner") ?? "; ") } } : {}) };
   };
@@ -480,7 +480,7 @@ export async function purgeConversations(deps: PurgeDeps, indexes: readonly Sess
   const mismatched = handed.find(target => target.preview!.sessionRef.id !== target.ref.id);
   if (mismatched) throw agentErrors.history_invalid(`Stored purge decision belongs to another session: ${mismatched.ref.id}`, { key: "common.error.invalid" });
   if (handed.length) await deps.runtime.sessions.purgeMany(handed.map(target => target.preview!));
-  for (const index of indexes) { await forgetPictures(deps.runtime, index); await deps.index.remove(index.ref.id); }
+  for (const index of indexes) { await forgetKept(deps.runtime, index); await deps.index.remove(index.ref.id); }
   return targets.map(target => target.ref.id);
 }
 
@@ -615,7 +615,7 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
       try {
         const after = receipt.inherited.at(-1);
         await index.save({ schema: SESSION_INDEX_SCHEMA, ref: branch.ref, title: saved.title, owner: saved.owner, attempts: [], ...(await deps.network.switchedOff(saved.ref.id) ? { network_off: true as const } : {}),
-          branch_of: answersTo(index, boards.conversationOf, saved.ref.id).flat(), forked_from: { session: saved.ref.id, ...(after ? { run: after.id } : {}), inherited: receipt.inherited.map(run => run.id), told: toldBefore(saved, receipt.inherited.map(run => run.id)) } });
+          branch_of: answersTo(index, boards.conversationOf, saved.ref.id).flat(), forked_from: { session: saved.ref.id, ...(after ? { run: after.id } : {}), inherited: receipt.inherited.map(run => run.id), told: toldBefore(saved, receipt.inherited.map(run => run.id)).map(({ whole: _whole, ...told }) => told) } });
       } catch (error) {
         // A branch no owner record names is no one's: it goes again with the conversation it copied, as a new session would.
         try { if (!await index.read(branch.ref.id)) await effects.detach(async () => branch.purge(await branch.previewPurge())); }

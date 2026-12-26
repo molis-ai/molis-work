@@ -593,7 +593,7 @@ export async function waitedWith(adapter: AgentRuntimeAdapter, { session, owner 
   return rounds?.length ? rounds : [run_id];
 }
 
-/** A child of an earlier round goes on under what that round was given, its memory recipe included. `pieces_of_work`: whose work it does from here on, where that is not that round's. */
+/** A child of an earlier round of a plugin's conversation goes on under what that round was given, its memory recipe included. `pieces_of_work`: whose work it does from here on, where that is not that round's. */
 export function sessionSubagentExecution(host: AgentHost, authority: AgentStartAuthority, session: AgentSessionView,
   { ref, frozen, memory_scene, memory_spaces }: Pick<AgentRunView, "ref" | "frozen" | "memory_scene" | "memory_spaces">, pieces_of_work?: AgentRoundCalls["pieces_of_work"]): AgentStartExecution {
   // One another plugin took works by that plugin's own rules, as any conversation of it.
@@ -659,9 +659,9 @@ export function subagentExecution(given: AgentStartAuthority, runtimeId: string,
       // `budgetSkills` stays: the child's round gets its own text budget for Skills it picks (D-15), set by the adapter that binds it.
       const { discover, invoke, check, offer, direct, prepareReview, budgetSkills } = granted;
       // It looks up what is kept as its parent does and keeps nothing: the Assistant gives its own look-up, a plugin's is the memory action under
-      // the parent's recipe. A child that goes on after that is gone still has the tool, which then refuses.
+      // the parent's recipe. A child that goes on after that is gone, or with no round to answer for what it is shown, still has the tool, which then refuses.
       const tools = granted.memory ?? (authority.space && memory ? await roundMemory(withinCharacter(await authority.actions(runtimeId, { session, memory, context, ...forWork }), parent.character), owner.project_id || null) : undefined);
-      const kept = tools && (lookups?.through(tools, "sub-task") ?? tools);
+      const kept = tools && lookups?.through(tools, "sub-task");
       // A child's gateway requests changes only where both it and its parent may (C-11: narrowing only, its own folder notwithstanding).
       return { operate: role.execution === "operate" && parent.execution === "operate", client: {
         discover: () => discover.call(granted), invoke: (...args) => invoke.call(granted, ...args),

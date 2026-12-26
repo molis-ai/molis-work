@@ -20,8 +20,6 @@
 
 ## 1. 待你验收
 
-第 123-6 步的报名、工作流、图表、模板、固定版导出与评测记录待一骏试用。[BL-b123-6-acceptance](backlog/BL-b123-6-acceptance.md)
-
 第 91-3 批个人助理待一骏实机体验。用中文、日文输入法在桌面端选词、换行、发送和补话，在触屏上展开过程、核对原文再回来。离开长任务后重开，不展开详情，五秒内判断成果、进展、异常和待决定事项。见[对话验收 CUI-17～19、23](conversation-execution-ui/spec.md#run-and-material-acceptance)。
 
 第 44C 批的置物架真机、服务卡、Google Docs 导入顺序和组件板由一骏体验后逐项登记。[BL-b44c-acceptance](backlog/BL-b44c-acceptance.md)
@@ -32,9 +30,9 @@
 
 第 124-2 步还要试 Google 三项、Tavily 和 Brave 的真实连接，以及服务端撤权后的恢复。[BL-b124-2-acceptance](backlog/BL-b124-2-acceptance.md)
 
-第 38 批场景设置的采用范围、部分成功后继续和撤销见 [BL-b38-settings-adoption-acceptance](backlog/BL-b38-settings-adoption-acceptance.md)。第 40 批治理简化与全产品按需帮助／文案实物见 [BL-b40-governance-help-acceptance](backlog/BL-b40-governance-help-acceptance.md)。第 91 批前置段（`91-0a` / `91-0b`）四套皮肤、F1 字体、共享底座、组件板与设置页实物见 [BL-b91-0b-acceptance](backlog/BL-b91-0b-acceptance.md)。第 91 批 `91-4` 的 Coding 手感、触屏、五秒看懂、引用往返和引用在真实模型下的残留见 [BL-b91-4-acceptance](backlog/BL-b91-4-acceptance.md)。
+第 40 批治理简化与全产品按需帮助／文案实物见 [BL-b40-governance-help-acceptance](backlog/BL-b40-governance-help-acceptance.md)。第 91 批前置段（`91-0a` / `91-0b`）四套皮肤、F1 字体、共享底座、组件板与设置页实物见 [BL-b91-0b-acceptance](backlog/BL-b91-0b-acceptance.md)。第 91 批 `91-4` 的 Coding 手感、触屏、五秒看懂、引用往返和引用在真实模型下的残留见 [BL-b91-4-acceptance](backlog/BL-b91-4-acceptance.md)。
 
-按[第 01 批本人试用单](post-anticorruption-roadmap/reference/acceptance-01.md)逐项试：已有实现与前置条件分别写明。分项记录见[首轮委托验收](../docs/qa/2026-12-26/backlog-acceptance.md)与[第二轮复验](../docs/qa/2026-12-26/second-pass.md)。BL-950 的目录选择和第 36 批的角色停用确认未通过。BL-010 仍需验证完整创作场景，BL-013 仍需真实团队试用，BL-929 留待真实 Home 体验。第 16 批外观/首屏/组件板本人验收见 [BL-b16-appearance-acceptance](backlog/BL-b16-appearance-acceptance.md)；第 19 批 Work Brief 本人验收见 [BL-b19-work-brief-acceptance](backlog/BL-b19-work-brief-acceptance.md)；第 41 批 Skill 选用与自写技能见 [BL-b41-acceptance](backlog/BL-b41-acceptance.md)；第 33 批 Coding 与材料恢复闭环本人验收见 [BL-batch33-acceptance](backlog/BL-batch33-acceptance.md)；第 32 批事项线、交办与结果回流、逐项认可见 [BL-b32-acceptance](backlog/BL-b32-acceptance.md)；第 34 批 Sessions 历史实现本人验收见 [BL-b34-sessions-acceptance](backlog/BL-b34-sessions-acceptance.md)。第 58 批子代理公共对话部件见 [BL-b58-subtask-acceptance](backlog/BL-b58-subtask-acceptance.md)。第 59 批助理与 Coding 的真实入口与恢复体验见 [BL-b59-subtask-acceptance](backlog/BL-b59-subtask-acceptance.md)。第 47 批创作台入口、原处的安装单、已装插件的设置与损坏恢复、同编号两位发布者见 [BL-b47-acceptance](backlog/BL-b47-acceptance.md)。不要把本节整体当作可立即验收或已获认可。
+按[第 01 批本人试用单](post-anticorruption-roadmap/reference/acceptance-01.md)逐项试：已有实现与前置条件分别写明。分项记录见[首轮委托验收](../docs/qa/2026-12-26/backlog-acceptance.md)与[第二轮复验](../docs/qa/2026-12-26/second-pass.md)。[第三轮复验](../docs/qa/2026-12-26/third-pass.md)已核实桌面多目录选择、角色停用确认和 Inbox 详情修复。多目录、场景设置撤销和第 123-6 步已代验通过。角色生效与 Feed 到文稿的完整流程仍保留。BL-010 仍需验证完整创作场景，BL-013 仍需真实团队试用，BL-929 留待真实 Home 体验。第 16 批外观/首屏/组件板本人验收见 [BL-b16-appearance-acceptance](backlog/BL-b16-appearance-acceptance.md)；第 19 批 Work Brief 本人验收见 [BL-b19-work-brief-acceptance](backlog/BL-b19-work-brief-acceptance.md)；第 41 批 Skill 选用与自写技能见 [BL-b41-acceptance](backlog/BL-b41-acceptance.md)；第 33 批 Coding 与材料恢复闭环本人验收见 [BL-batch33-acceptance](backlog/BL-batch33-acceptance.md)；第 32 批事项线、交办与结果回流、逐项认可见 [BL-b32-acceptance](backlog/BL-b32-acceptance.md)；第 34 批 Sessions 历史实现本人验收见 [BL-b34-sessions-acceptance](backlog/BL-b34-sessions-acceptance.md)。第 58 批子代理公共对话部件见 [BL-b58-subtask-acceptance](backlog/BL-b58-subtask-acceptance.md)。第 59 批助理与 Coding 的真实入口与恢复体验见 [BL-b59-subtask-acceptance](backlog/BL-b59-subtask-acceptance.md)。第 47 批创作台入口、原处的安装单、已装插件的设置与损坏恢复、同编号两位发布者见 [BL-b47-acceptance](backlog/BL-b47-acceptance.md)。不要把本节整体当作可立即验收或已获认可。
 
 第 39 批验收见[授权、人审与统一管理页的验收表](agent-approval/spec.md#batch-39-kickoff)和[项目建议的 Skill 使用与撤销](automation-recommender/spec.md#第-39-批证据)：本机 `4207` 真实界面的四条验收动线（授权收窄撤销与审批来源、Coding 内联审查、签名 Skill 建议启用与撤销、逐项认可 APR-15／16）于 2026-11-16 由用户委托主会话实测通过并视作验收通过（未由用户逐项手点）。GitHub 试验 PR `#1` 的两轮 `/approve` 由用户账号发出，GitHub 记录分不清本人手点与会话代发；macOS `Helper.app` 系统授权只有用户自述，未留独立授权记录；合成合并队列仓已按计划删除，缺票拦截/原头证明无法再独立复核。**待你确认 macOS 系统授权或补记录后，本行才能移出「待你验收」。**
 

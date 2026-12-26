@@ -1,0 +1,721 @@
+事项	环节	文件	行	符号	源码定位
+K01	统一模型入口	W:horizontal/agent-host/src/adapters/prologue-run.ts	184	sdkStart	"...(input.childSlot && { admission: ""app"" as const, dispatchAs: DELEGATION_TOOLS.start, childScope: parts.childScope }),"
+K01	统一模型入口	W:horizontal/agent-host/src/adapters/prologue-run.ts	191	sdkStart	subagents: { dispatchAs: DELEGATION_TOOLS.start },
+K01	统一模型入口	W:horizontal/agent-host/src/run-start.ts	551	sessionBinding	export function sessionBinding(host: AgentHost, authority: AgentStartAuthority, { owner, session }: AgentSessionView, role: string) {
+K01	统一模型入口	W:horizontal/agent-host/src/index.ts	611	AgentHost.start	const { delegation, childSlot } = sessionBinding(this, authority, session, role.role_id);
+K01	统一模型入口	W:horizontal/agent-host/src/index.ts	717	AgentHost.start	"const questions: ChildInformation | undefined = back.size && subagents?.length && hostTools.includes(""dispatch-subagent"")"
+K01	统一模型入口	W:horizontal/agent-host/src/dispatch/slots.ts	25	模块级	export class DispatchSlots {
+K01	统一模型入口	W:horizontal/agent-host/src/dispatch/slots.ts	66	DispatchSlots.[...this.#waiting].sort ⊂ DispatchSlots.#fill	const ready = [...this.#waiting].sort(([, a], [, b]) => a.accepted! - b.accepted!);
+K01	统一模型入口	W:horizontal/agent-host/src/dispatch/slots.ts	95	DispatchSlots.slot	slot(session: string, reservation: string, assertCurrent: () => void, parent: string | null) {
+K01	统一模型入口	W:horizontal/agent-host/src/dispatch/slots.ts	129	DispatchSlots.phase	phase(id: string, run: string, phase: AgentRunPhase) {
+K01	统一模型入口	W:apps/local-host/src/agent-host-composition.ts	728	childSlot ⊂ startAuthority	async childSlot(session, subject, grant) {
+K01	统一模型入口	W:apps/local-host/src/system-agent-service.ts	216	slots ⊂ limits ⊂ localHost.ensureAgentService	hands: { slots: () => handedOut().dispatchSlots(LOCAL_PERSON_ACTOR_ID), limits: () => { const { materialsPerSend, followUps } = handedOut().preferences.budgets(LOCAL_PERS
+K01	统一模型入口	P:packages/sdk/src/composition/core/agent-run-recipe.ts	705	toolSpecs ⊂ bindAgentTools	const toolSpecs = (references?: () => ReadonlySet<string>) => {
+K01	统一模型入口	P:packages/sdk/src/composition/core/agent-run-recipe.ts	735	toolSpecs ⊂ bindAgentTools	};
+K01	统一模型入口	P:packages/sdk/src/composition/core/agent-run-recipe.ts	739	bindAgentTools	"const dispatchTool: AgentLaunch[""dispatchTool""] = dispatchAs === undefined ? undefined : {"
+K01	统一模型入口	P:packages/sdk/src/composition/core/agent-run-recipe.ts	753	resolve ⊂ bindAgentTools	// Undeclared fields are normally stripped by the executor. A field from the other
+K01	统一模型入口	P:packages/sdk/src/composition/core/agent-run-recipe.ts	767	bindAgentTools	return { lineageDepth, scoped, runEffects, mutator, visibleCatalog, ceilingTools, splitSpecs, toolSpecs, listedToolNames, dispatchTool };
+K01	统一模型入口	P:packages/sdk/src/agent/core/loop-tools.ts	84	runToolCalls	const dispatch = input.recipe.dispatchTool;
+K01	统一模型入口	P:packages/sdk/src/composition/core/agent-run-tool-runner.ts	594	authorize ⊂ runScript ⊂ wireToolRunner	if (launch.dispatchTool?.name !== call) return;
+K02	检查与职责	W:horizontal/permissions/src/permission-service.ts	547	createPermissionService	export function createPermissionService(options: PermissionServiceOptions): LocalPermissionService {
+K02	检查与职责	W:horizontal/permissions/src/permission-service.ts	571	check ⊂ createPermissionService	const check = (request: PermissionCheckRequest): PermissionDecision => {
+K02	检查与职责	W:horizontal/permissions/src/permission-service.ts	573	check ⊂ createPermissionService	return evaluatePermission(request, options.host, lookup);
+K02	检查与职责	W:horizontal/permissions/src/permission-evaluate.ts	273	evaluatePermission	export function evaluatePermission(request: PermissionCheckRequest, host: PermissionHost, grants: GrantLookup): PermissionDecision {
+K02	检查与职责	W:apps/local-host/src/permission-host.ts	310	createHostPermissions	export function createHostPermissions(home: string | undefined, enabled: HostEnabledPlugins, options?: { readonly register?: boolean } & HostPermissionAnswersOptions): Ho
+K02	检查与职责	W:packages/kernel/src/action-service-access.ts	26	模块级	*/
+K02	检查与职责	W:packages/plugin-runtime/src/model-service.ts	90	createPluginModelClient	export function createPluginModelClient(manifest: PluginManifest, port: PluginModelPort, gate: PluginModelGate): PluginModelClient {
+K02	检查与职责	W:packages/plugin-runtime/src/model-service.ts	142	recheck ⊂ retryFor ⊂ createPluginModelClient	async recheck() {
+K02	检查与职责	W:packages/plugin-runtime/src/model-service.ts	180	complete ⊂ createPluginModelClient	async complete(prompt: PromptCall, request: PluginModelRequest = {}): Promise<PluginModelResult> {
+K02	检查与职责	W:horizontal/permissions/src/project-decisions.ts	235	projectReviewDecisions	export function projectReviewDecisions(db: SqliteDatabase, projectId: string) {
+K02	检查与职责	W:horizontal/agent-host/src/review-helpers.ts	463	projectReviewDecisions	export async function projectReviewDecisions(
+K03	不合并	W:horizontal/models/src/model-provider-setup.ts	374	readModelListBody	export function readModelListBody(body: Record<string, unknown>): { base_url: string; api_format: ModelApiFormat; api_key: string; connection_id: string; keyless: boolean
+K03	不合并	W:horizontal/agent-host/src/model-list.ts	202	readModelListBody	function readModelListBody(response: IncomingMessage, signal: AbortSignal): Promise<string> {
+K03	不合并	P:packages/sdk/src/effect-policy/core/chain.ts	737	enqueue ⊂ createEffectChain	const enqueue = <T>(work: () => Promise<T>): Promise<T> => {
+K03	不合并	P:packages/sdk/src/effect-policy/core/pending.ts	182	enqueue ⊂ createPendingBook	const enqueue = <T>(work: () => Promise<T>): Promise<T> => {
+K03	不合并	P:packages/sdk/src/effect-policy/core/stored-policy.ts	863	queued ⊂ createStoredPolicy	const queued = <T>(work: () => Promise<T>): Promise<T> => {
+K03	不合并	P:packages/sdk/src/orchestration/core/attempt-recovery.ts	104	recordFailure	"function recordFailure(input: Pick<AttemptRecoveryInput, ""ledgerFailures"" | ""noteLedgerFailure"">, entry: Omit<AuditEntry, ""seq"">): void {"
+K03	不合并	P:packages/sdk/src/orchestration/core/run-parking.ts	145	noteFailure ⊂ parkWaitingRuns	"const noteFailure = (entry: Omit<AuditEntry, ""seq"">): void => {"
+P01	运行与收集	P:packages/sdk/src/session/core/run.ts	58	模块级	const TERMINAL_RUN_STATES = [
+P01	运行与收集	P:packages/sdk/src/session/core/run.ts	70	isTerminalRunState	export function isTerminalRunState(state: string): state is TerminalRunState {
+P01	运行与收集	P:packages/sdk/src/session/core/run.ts	83	isTerminalEventType	export function isTerminalEventType(type: string): type is TerminalRunState {
+P01	运行与收集	P:packages/sdk/src/session/core/collect-run.ts	90	run.subscribe ⊂ collectRun	if (isTerminalEventType(event.type)) {
+P01	运行与收集	P:packages/sdk/src/agent/core/loop.ts	54	trip ⊂ driveAgentLoop	"type: ""tripped"","
+P01	运行与收集	P:packages/sdk/src/model/core/types.ts	475	模块级	"type: ""tripped"";"
+P01	运行与收集	P:packages/sdk/src/model/core/event-validation.ts	82	模块级	"tripped: fields({ stage: oneOf(""input"", ""output""), rail: text, why: text, railFailed: boolean }),"
+P01	运行与收集	P:packages/sdk/src/observability/core/audit.ts	275	project	"case ""tripped"":"
+P01	回放和公开面	P:packages/sdk/src/observability/core/fixtures.ts	5	模块级	"export type TerminalClass = ""completed"" | ""failed"" | ""cancelled"";"
+P01	回放和公开面	P:packages/sdk/src/observability/core/fixtures.ts	46	classifyTerminal	export function classifyTerminal(events: readonly ModelEvent[]): TerminalClass | undefined {
+P01	回放和公开面	P:packages/sdk/src/observability/core/fixtures.ts	68	checkReplay	export function checkReplay(fixture: Fixture, events: readonly ModelEvent[]): ReplayOutcome {
+P01	回放和公开面	P:packages/sdk/src/index.ts	179	模块级	"export { collectRun, isTerminalEventType, isTerminalRunState, type RunCompletion } from ""./session/api/index.js"";"
+P01	回放和公开面	P:packages/sdk/src/index.ts	575	模块级	classifyTerminal,
+P01	回放和公开面	P:packages/sdk/src/index.ts	577	模块级	"export type { Fixture, ReplayOutcome, TerminalClass } from ""./observability/api/index.js"";"
+P01	回放和公开面	P:packages/sdk/src/experimental.ts	70	模块级	checkReplay,
+P01	展示与候选旁支	W:horizontal/agent-host/src/adapters/prologue-stream.ts	652	applyTripped	function applyTripped(state: PrologueStreamState, event: PrologueEvent, _at: string | null, readCall?: ApprovalCallReader): boolean {
+P01	展示与候选旁支	W:horizontal/agent-host/src/adapters/prologue-round-lifecycle.ts	44	createPrologueCompactor	export function createPrologueCompactor(input: {
+P01	展示与候选旁支	W:horizontal/agent-host/src/adapters/prologue-round-lifecycle.ts	81	startRun ⊂ create ⊂ sessions	"if (state === ""completed"" || state === ""failed"" || state === ""cancelled"" || state === ""tripped"") {"
+P01	展示与候选旁支	W:horizontal/agent-host/src/adapters/prologue-subagents.ts	345	模块级	interface ChildLedgerFacts {
+P01	展示与候选旁支	W:horizontal/agent-host/src/adapters/prologue-subagents.ts	361	childLedgerFacts	"function childLedgerFacts(attempts: PrologueSubagentProjection[""attempts""]): ChildLedgerFacts {"
+P01	展示与候选旁支	W:horizontal/agent-host/src/adapters/prologue-subagents.ts	367	attempts.map ⊂ childLedgerFacts	"const terminal = [...events].reverse().find(event => event.type === ""completed"" || event.type === ""failed"" || event.type === ""cancelled"")?.type as ChildLedgerFacts[""attem"
+P01	展示与候选旁支	W:horizontal/agent-host/src/adapters/prologue-subagents.ts	368	events.some ⊂ attempts.map ⊂ childLedgerFacts	return { ref, sealed: events.some(event => isTerminalEventType(event.type)), ...(terminal ? { terminal } : {}),
+P01	展示与候选旁支	W:horizontal/agent-host/src/adapters/prologue-subagents.ts	391	}) => ref.id !== child.unstartedRun).map ⊂ childView	"const state: AgentSubagentView[""state""] = terminal ?? (idx === admitted.length - 1 ? child.state : ""failed"");"
+P01	展示与候选旁支	P:packages/sdk/src/model/core/tool-generation.ts	75	withToolPreviews	export function withToolPreviews(emit: (event: ModelEvent) => void): (event: ModelEvent) => void {
+P01	展示与候选旁支	P:packages/sdk/src/model/core/tool-generation.ts	95	withToolPreviews	"if (event.type === ""completed"" || event.type === ""failed"" || event.type === ""cancelled"") {"
+P01	展示与候选旁支	P:packages/sdk/src/composition/core/assemble-domains.ts	257	run.subscribe ⊂ call ⊂ assembleDomains	"event.type === ""completed"" ||"
+P01	展示与候选旁支	P:packages/sdk/src/composition/core/assemble-domains.ts	461	onRunSettled ⊂ sessionDeps ⊂ assembleDomains	"case ""tripped"":"
+P02	权威判定	P:packages/sdk/src/orchestration/core/taskboard-contract.ts	1052	模块级	export const ALLOWED: Readonly<Record<NodeState, readonly NodeState[]>> = {
+P02	权威判定	P:packages/sdk/src/orchestration/core/taskboard-contract.ts	1064	isTerminal	export function isTerminal(state: NodeState): boolean {
+P02	权威判定	P:packages/sdk/src/orchestration/core/taskboard-graph.ts	18	nodes.filter ⊂ prune	const active = nodes.filter((node) => !isTerminal(node.state));
+P02	权威判定	P:packages/sdk/src/orchestration/core/taskboard-graph.ts	29	nodes.filter ⊂ prune	const finished = nodes.filter((node) => isTerminal(node.state) && !waitedOn.has(node.id) && !watched.has(node.id) && !hasActiveAttempt(node));
+P02	权威判定	P:packages/sdk/src/orchestration/core/taskboard-graph.ts	293	moveTo	const ended = isTerminal(to) && atMs !== undefined ? { endedAtMs: atMs } : {};
+P02	权威判定	P:packages/sdk/src/orchestration/core/taskboard-ownership.ts	49	BoardOwnership.serially ⊂ BoardOwnership.handOver	if (isTerminal(node.state)) {
+P02	权威判定	P:packages/sdk/src/orchestration/core/taskboard-ownership.ts	138	BoardOwnership.serially ⊂ BoardOwnership.resume	"const reopen = isTerminal(node.state) || node.state === ""blocked"";"
+P02	转交、恢复及取消	P:packages/sdk/src/orchestration/core/subagent-placement.ts	10	finishedStep	"export function finishedStep(state: TaskNode[""state""]): boolean {"
+P02	转交、恢复及取消	P:packages/sdk/src/orchestration/core/subagent-placement.ts	153	SubagentPlacement.undo ⊂ SubagentPlacement.giveStep	if (current === undefined || finishedStep(current.state)) return;
+P02	转交、恢复及取消	P:packages/sdk/src/orchestration/core/subagent-placement.ts	178	SubagentPlacement.mayPass ⊂ SubagentPlacement.undo ⊂ SubagentPlacement.giveStep	mayPass: (node) => !finishedStep(node.state)
+P02	转交、恢复及取消	P:packages/sdk/src/orchestration/core/subagent-placement.ts	211	mayPass ⊂ handBackStep	"mayPass: (node) => !finishedStep(node.state) && node.assignee?.kind === ""session"" && node.assignee.id === child.id,"
+P02	转交、恢复及取消	P:packages/sdk/src/orchestration/core/index.ts	156	模块级	"export { SubagentPlacement, childStartKey, finishedStep, handBackStep, openDispatchIntent, passSteps } from ""./subagent-placement.js"";"
+P02	转交、恢复及取消	P:packages/sdk/src/orchestration/core/attempt-recovery.ts	116	finished	"const finished = (state: TaskNode[""state""]): boolean => state === ""succeeded"" || state === ""failed"" || state === ""cancelled"";"
+P02	转交、恢复及取消	P:packages/sdk/src/orchestration/core/attempt-recovery.ts	129	handBack	if (node === undefined || finished(node.state)) return;
+P02	转交、恢复及取消	P:packages/sdk/src/composition/core/session-recovery.ts	25	finished	"const finished = (state: string): boolean => state === ""succeeded"" || state === ""failed"" || state === ""cancelled"";"
+P02	转交、恢复及取消	P:packages/sdk/src/composition/core/session-recovery.ts	45	assertStepHeld	if (node === undefined || finished(node.state)) {
+P02	转交、恢复及取消	P:packages/sdk/src/orchestration/core/continuations.ts	695	prepareWaitStepCancellation	"export function prepareWaitStepCancellation(boards: Pick<RunBoard, ""get"" | ""transition"">, subagents: Pick<SubagentRegistry, ""linkForSession"" | ""cancel"">,"
+P02	转交、恢复及取消	P:packages/sdk/src/orchestration/core/continuations.ts	706	terminal ⊂ prepareWaitStepCancellation	"const terminal = (one: TaskNode) => [""succeeded"", ""failed"", ""cancelled""].includes(one.state);"
+P02	工具与投递	P:packages/sdk/src/agent/core/system-tools-collaboration.ts	412	session ⊂ collaborationTools	"if (node === undefined || node.assignee?.kind !== ""session"" || node.assignee.id !== me?.id || [""succeeded"", ""failed"", ""cancelled""].includes(node.state)) {"
+P02	工具与投递	P:packages/sdk/src/orchestration/core/envelope-scope.ts	199	模块级	"const ENDED: readonly string[] = [""succeeded"", ""failed"", ""cancelled""];"
+P02	工具与投递	P:packages/sdk/src/orchestration/core/envelope-scope.ts	208	deriveEnvelopeScope	export function deriveEnvelopeScope(
+P02	工具与投递	P:packages/sdk/src/orchestration/core/envelope-scope.ts	239	rank ⊂ deriveEnvelopeScope	const rank = (one: TaskNode): [number, number] => [ENDED.includes(one.state) ? 0 : 1, one.changedAt ?? 0];
+P02	工具与投递	P:packages/sdk/src/composition/core/answer-continuation.ts	79	[origin.node, child].some ⊂ checkParent ⊂ answerAndContinue	"|| [origin.node, child].some(node => [""succeeded"", ""failed"", ""cancelled"", ""needs-reconciliation""].includes(node.state))"
+P03	装配	P:packages/sdk/src/composition/core/assemble-orchestration.ts	100	newId ⊂ assembleSubagents	newId: () => {
+P03	装配	P:packages/sdk/src/composition/core/assemble-orchestration.ts	309	domainId ⊂ assembleSessionState	const domainId = () => nextDomainId(cells, random);
+P03	装配	P:packages/sdk/src/composition/core/assemble-orchestration.ts	327	newId ⊂ assembleSessionState	newId: () => {
+P03	装配	P:packages/sdk/src/composition/core/assemble-orchestration.ts	491	newId ⊂ assembleDeliveryAndWaits	newId: () => {
+P03	装配	P:packages/sdk/src/composition/core/assemble-orchestration.ts	616	nextDomainId	"function nextDomainId(cells: Pick<RuntimeScope[""cells""], ""nextId"">, random: RuntimeScope[""random""]): string {"
+P03	装配	P:packages/sdk/src/composition/core/assemble-domains.ts	507	newId ⊂ sessionDeps ⊂ assembleDomains	newId: () => {
+P03	装配	P:packages/sdk/src/composition/core/assemble-integrations.ts	436	newId ⊂ assembleModelSurfaces	newId: () => {
+P03	装配	P:packages/sdk/src/composition/core/assemble-storage.ts	239	createManagedResourceStore ⊂ assembleStorage	() => {
+P03	装配	P:packages/sdk/src/composition/core/assemble-storage.ts	270	newId ⊂ assembleStorage	newId: () => {
+P03	装配	P:packages/sdk/src/composition/core/assemble-storage.ts	482	createModelCatalog ⊂ assembleCatalogs	const models = createModelCatalog(() => {
+P03	装配	P:packages/sdk/src/composition/core/assemble-tooling.ts	448	newNonce ⊂ buildInvoker ⊂ assembleToolDeps	newNonce: () => {
+P03	装配	P:packages/sdk/src/composition/core/assemble-tooling.ts	608	newId ⊂ makeMutator ⊂ assembleMutation	newId: () => {
+P04	Node Host	P:packages/sdk/src/host/plugin/node-network.ts	176	模块级	const PROVIDER_SAYS_RETRY: ReadonlySet<number> = new Set([408, 429, 500, 502, 503, 504, 529]);
+P04	Node Host	P:packages/sdk/src/host/plugin/node-network.ts	212	parseRetryAfter	function parseRetryAfter(header: string | null, nowMs: number): number | undefined {
+P04	Node Host	P:packages/sdk/src/host/plugin/node-network.ts	216	parseRetryAfter	const seconds = Number(header.trim());
+P04	Node Host	P:packages/sdk/src/host/plugin/node-network.ts	220	parseRetryAfter	const at = Date.parse(header);
+P04	Node Host	P:packages/sdk/src/host/plugin/node-network.ts	806	NodeNetwork.execute	const retryable = PROVIDER_SAYS_RETRY.has(response.status);
+P04	Node Host	P:packages/sdk/src/host/plugin/node-network.ts	808	NodeNetwork.execute	"? parseRetryAfter(response.headers.get(""retry-after""), this.deps.clock().wallTimeMs)"
+P04	Node Host	P:packages/sdk/src/host/plugin/node-network.ts	820	NodeNetwork.execute	"if (rejection.providerReason !== ""quota-exceeded"") {"
+P04	Tauri 原生及桥	P:crates/prologue-host-tauri/src/network_calls.rs	69	PROVIDER_SAYS_RETRY	const PROVIDER_SAYS_RETRY: [u16; 7] = [408, 429, 500, 502, 503, 504, 529];
+P04	Tauri 原生及桥	P:crates/prologue-host-tauri/src/network_calls.rs	73	RetryVerdict::from_response	pub(crate) fn from_response(status: u16, retry_after: Option<&str>) -> Self {
+P04	Tauri 原生及桥	P:crates/prologue-host-tauri/src/network_calls.rs	78	RetryVerdict::from_response	retry_after.and_then(parse_retry_after)
+P04	Tauri 原生及桥	P:crates/prologue-host-tauri/src/network_calls.rs	98	parse_retry_after	fn parse_retry_after(header: &str) -> Option<f64> {
+P04	Tauri 原生及桥	P:crates/prologue-host-tauri/src/network_calls.rs	100	parse_retry_after	if let Ok(seconds) = text.parse::<f64>() {
+P04	Tauri 原生及桥	P:crates/prologue-host-tauri/src/network_calls.rs	118	http_date_ms	fn http_date_ms(text: &str) -> Option<f64> {
+P04	Tauri 原生及桥	P:crates/prologue-host-tauri/src/network_calls.rs	131	http_date_ms	let (hour, minute, second) = (hms.next()??, hms.next()??, hms.next()??);
+P04	Tauri 原生及桥	P:crates/prologue-host-tauri/src/lib.rs	2164	model_network_execute	RetryVerdict::from_response(
+P04	Tauri 原生及桥	P:crates/prologue-host-tauri/src/lib.rs	2209	model_network_execute	// 429 但对方明确是配额/余额耗尽（insufficient_quota）：不是瞬态限流，不再盲目重试。
+P04	Tauri 原生及桥	P:packages/sdk/src/host/plugin/tauri.ts	190	inspectModelNetwork ⊂ createTauriHost	const retryAfterMs =
+P04	重试决策	P:packages/sdk/src/model/core/attempts.ts	351	sendOnce	? { retryable: said.sendAgain, retryAfterMs: said.afterMs ?? inspected?.retryAfterMs }
+P04	重试决策	P:packages/sdk/src/model/core/attempts.ts	352	sendOnce	: { retryable: inspected?.retryable === true, retryAfterMs: inspected?.retryAfterMs }) };
+P04	重试决策	P:packages/sdk/src/model/core/retry.ts	67	decideRetry	export function decideRetry(input: {
+P04	重试决策	P:packages/sdk/src/model/core/retry.ts	90	decideRetry	const waitMs = signal.retryAfterMs ?? backoffMs(attempt, policy, input.random);
+P04	重试决策	P:packages/sdk/src/model/core/retry.ts	95	decideRetry	if (waitMs >= remainingMs) {
+W01	主交付路径	W:horizontal/agent-host/src/dispatch/parts.ts	56	receiptOf	export const receiptOf = (step: AgentBoardCell) => step.attempt_run ?? step.node_id;
+W01	主交付路径	W:horizontal/agent-host/src/dispatch/returns.ts	12	questionReceipt	"export const questionReceipt = (question: { readonly pending_id: string }) => ""question:"" + question.pending_id;"
+W01	主交付路径	W:horizontal/agent-host/src/dispatch/returns.ts	15	handedTo ⊂ told.flatMap	export const handedTo = (told: readonly AgentHandedBack[]) => new Set(told.flatMap(one => one.delivered));
+W01	主交付路径	W:horizontal/agent-host/src/dispatch/returns.ts	72	DispatchReturns.readItself	private readItself(parent: DispatchConversation, latest: AgentRunView | null): string[] {
+W01	主交付路径	W:horizontal/agent-host/src/dispatch/returns.ts	81	DispatchReturns.back	private async back(parent: DispatchConversation, outstanding: boolean, latest: AgentRunView | null): Promise<Returned[]> {
+W01	主交付路径	W:horizontal/agent-host/src/dispatch/returns.ts	87	DispatchReturns.back	const nodes = await boards.read(parent.board), told = boards.handouts.told(parent.session_id!);
+W01	主交付路径	W:horizontal/agent-host/src/dispatch/returns.ts	101	DispatchReturns.back	if (active.length ? !question || !outstanding && read.has(questionReceipt(question.pending)) : !step.ended_at || read.has(receiptOf(step)) || triedAgain(receiptOf(step)))
+W01	主交付路径	W:horizontal/agent-host/src/dispatch/returns.ts	102	DispatchReturns.back	// A person's next turn may see that their assignment was stopped. No payload or renewed execution right crosses that boundary.
+W01	主交付路径	W:horizontal/agent-host/src/dispatch/returns.ts	128	DispatchReturns.material	async material(parent: DispatchConversation, checks: Array<() => void>, told: HandedBackNow): Promise<AgentTextMaterial[]> {
+W01	主交付路径	W:horizontal/agent-host/src/dispatch/returns.ts	153	DispatchReturns.material	"for (const item of returned) if (""ending"" in item && item.ending) (item.read ? told.delivered : told.unread).push(item.ending);"
+W01	主交付路径	W:horizontal/agent-host/src/dispatch/returns.ts	155	DispatchReturns.[...returned, ...helpers].map ⊂ DispatchReturns.material	"return [planTextMaterial({ told_once: true, material_id: ""handed-back"", title: ""Delegation results"", text: JSON.stringify({ source: ""delegate"", results: [...[...returned,"
+W01	主交付路径	W:horizontal/agent-host/src/adapters/prologue-session-index.ts	328	update ⊂ tell ⊂ createSessionIndexStore	if (back.delivered.length || back.unread.length) await update(id, saved => { (saved.handed_back ??= []).push(structuredClone(back)); });
+W01	按时刻过滤	W:horizontal/agent-host/src/dispatch/returns.ts	137	DispatchReturns.news ⊂ DispatchReturns.material	const news = (at: string | undefined) => at !== undefined && (!latest || at > latest.started_at), project = boards.handouts.session(parent.session_id!)?.owner.project_id;
+W01	按时刻过滤	W:horizontal/agent-host/src/dispatch/returns.ts	138	模块级	const said = project && reviews.list(project).some(({ review_id }) => news(reviews.receipt(review_id)?.reconciliation?.at)) ? (await Promise.all(this.parts(boards, parent
+W01	按时刻过滤	W:horizontal/agent-host/src/dispatch/returns.ts	139	DispatchReturns.material	const writes = toldOf((await writesOf(this.scene, part)).filter(({ at }) => news(at)));
+W01	按时刻过滤	W:horizontal/agent-host/src/dispatch/returns.ts	148	DispatchReturns.back.map ⊂ DispatchReturns.material	const reply = await partReply(this.scene, part, step.attempt_run), facts: DispatchFacts = await this.scene.facts?.(part) ?? {}, writes = toldOf((await writesOf(this.scene
+"W01"	"按时刻过滤"	"W:horizontal/agent-host/src/dispatch/part-writes.ts"	"23"	"writesOf"	"export async function writesOf(scene: Pick<DispatchScene, ""host"">, part: Pick<DispatchConversation, ""session_id"">): Promise<Array<AgentPartWrite & { readonly at?: string "
+W01	按时刻过滤	W:horizontal/agent-host/src/dispatch/part-writes.ts	31	writesOf	const found = host.reviews.list(project).flatMap(({ review_id, document, run }): Array<{ run: NonNullable<typeof run>; write: AgentPartWrite & { at?: string } }> => {
+W01	按时刻过滤	W:horizontal/agent-host/src/dispatch/part-writes.ts	35	writesOf	"return reconciliation ? [{ run, write: { write: kindOf(document), outcome: effect_settled ? ""happened"" : ""not-happened"", at: reconciliation.at } }] : [];"
+W01	按时刻过滤	W:horizontal/agent-host/src/dispatch/part-writes.ts	44	toldOf ⊂ writes.map	export const toldOf = (writes: ReadonlyArray<AgentPartWrite & { readonly at?: string }>): AgentPartWrite[] => writes.map(({ at: _at, ...write }) => write);
+W01	消费者	W:apps/local-host/src/assistant/assistant-round-materials.ts	237	AssistantRoundMaterials.roundMaterials	const deliveredJobs: string[] = [], handedBack: HandedBackNow = { delivered: [], unread: [], returned: [] }, resultChecks: Array<() => void> = [];
+W01	消费者	W:apps/local-host/src/assistant/assistant-round-materials.ts	239	AssistantRoundMaterials.roundMaterials	const [jobs, handed] = await Promise.all([this.link.jobs.material(work, deliveredJobs).catch(() => undefined), this.link.delegations.dispatches.returns.material(conversat
+"W01"	"消费者"	"W:apps/local-host/src/assistant/assistant-dispatch.ts"	"691"	"startFreshAssistantRound"	"try { if (prepared.handedBack && work.session_id) await adapter.collaboration?.boards?.handouts.tell(work.session_id, { delivered: prepared.handedBack.delivered, unread: "
+W01	消费者	W:horizontal/agent-host/src/dispatch/plugin-scene.ts	143	PluginDispatches.round	async round(session: AgentSessionRef, part: boolean, hands: boolean, helpers: () => ChildInformation | undefined): Promise<{ delegate?: AgentDelegation; roles?(): ReturnT
+W01	消费者	W:horizontal/agent-host/src/dispatch/plugin-scene.ts	152	PluginDispatches.round	const materials = await this.dispatches.returns.material(of, checks, told), delegate = hands ? this.dispatches.tools(of) : undefined;
+W01	消费者	W:horizontal/agent-host/src/dispatch/plugin-scene.ts	157	PluginDispatches.roles ⊂ PluginDispatches.check ⊂ PluginDispatches.started	return { ...(delegate ? { delegate: { ...delegate, inform }, roles: () => rolesFor(this.dispatches.scene, of) } : {}), materials, check: () => { for (const check of check
+W02	主运行	W:horizontal/agent-host/src/run-wait.ts	9	runViewVersion	export function runViewVersion(view: AgentRunView): string {
+W02	主运行	W:horizontal/agent-host/src/run-wait.ts	13	view.activity.map ⊂ runViewVersion	"view.activity.map(item => item.state[0] + (item.output?.length ?? 0)).join(""""), view.awaiting_input.length,"
+W02	主运行	W:horizontal/agent-host/src/run-wait.ts	24	waitForRunChange	export function waitForRunChange(adapter: AgentRuntimeAdapter, run: AgentRunRef, since: string | null, timeoutMs: number, signal?: AbortSignal) {
+W02	主运行	W:horizontal/agent-host/src/run-wait.ts	32	finish ⊂ waitForRunChange	const version = runViewVersion(view);
+W02	主运行	W:horizontal/agent-host/src/run-wait.ts	34	finish	adapter.read(run).then(next => resolve({ version, view: next }), () => resolve({ version, view: structuredClone(view) })); };
+W02	主运行	W:horizontal/agent-host/src/run-wait.ts	37	adapter.observe ⊂ waitForRunChange	stop = adapter.observe(run, view => { latest = view; if (runViewVersion(view) !== since && !gather) gather = setTimeout(finish, 40); });
+W02	主运行	W:horizontal/agent-host/src/capability-registration.ts	282	register ⊂ registerRunActions	register(agentHostCapabilities.waitRun, async (context, [session, run, since, timeoutMs]) => {
+W02	主运行	W:horizontal/agent-host/src/capability-registration.ts	290	register ⊂ registerRunActions	}),
+W02	主运行	W:plugins/native/coding/src/start-round.ts	61	followRound ⊂ follow	const waited: { version: string; view: AgentRunView } = await context.services!.actions!.invoke(agent.waitRun, [session, run, since, 25_000],
+W02	主运行	W:plugins/native/coding/src/start-round.ts	68	view.activity.map ⊂ followRound ⊂ follow	"const drawn = [view.phase, view.activity.map(item => item.state).join("",""), view.awaiting_input.length, view.step_board?.version ?? 0].join("":"");"
+W02	子会话	W:horizontal/agent-host/src/run-wait.ts	44	waitForSubagentChange	"export async function waitForSubagentChange(port: Pick<AgentSubagentsCapability, ""conversation"" | ""subscribe"">, run: AgentRunRef, id: string,"
+W02	子会话	W:horizontal/agent-host/src/run-wait.ts	48	port.subscribe ⊂ waitForSubagentChange	const stop = await port.subscribe(run, () => wake());
+W02	子会话	W:horizontal/agent-host/src/run-wait.ts	61	read ⊂ waitForSubagentChange	const version = sha256Json(view);
+W02	子会话	W:horizontal/agent-host/src/capability-registration.ts	226	register ⊂ registerSubagentActions	register(agentHostCapabilities.waitSubagentConversation, async (context, [session, run, id, since, timeoutMs]) => {
+W02	子会话	W:horizontal/agent-host/src/capability-registration.ts	233	register ⊂ registerSubagentActions	return answer;
+W02	子会话	W:plugins/native/coding/src/routes.ts	227	a.route ⊂ subtaskConversationRoutes	return api.invoke(agent.waitSubagentConversation, [session, run, child, request.query.since ?? null, Number(request.query.timeout ?? 25_000)]);
+W02	子会话	W:plugins/native/coding/src/delegation.ts	233	followOne ⊂ codingSubtaskFollow	const waited: { version: string; view: AgentSubagentConversation } = await context.services!.actions!.invoke(agent.waitSubagentConversation,
+W03	项目投影与消费	W:apps/local-host/src/home-overview.ts	335	模块级	export interface HomeScheduledRuns { readonly current?: () => HomeScheduledRuns; readonly refreshing?: readonly string[]; readonly unavailable?: readonly string[]; readon
+W03	项目投影与消费	W:apps/local-host/src/home-overview.ts	340	homeScheduledRuns	export async function homeScheduledRuns(source: HomeOverviewSource, partitions: readonly HomeOverviewPartition[], window: { readonly now: Date; readonly until: Date }): P
+W03	项目投影与消费	W:apps/local-host/src/home-overview.ts	349	scheduledRunsOf	"export function scheduledRunsOf(rows: readonly OverviewIndexRow[], manifests: ReadonlyMap<string, Pick<PluginManifest, ""plugin_uuid"" | ""name"">>,"
+W03	项目投影与消费	W:apps/local-host/src/home-overview.ts	352	scheduledRunsOf	const owners = new Map<string, HomeRunsOwner>(), upcoming: HomeRun[] = [], missed: HomeRun[] = [], expired = new Map<HomeRunsOwner, number>();
+W03	项目投影与消费	W:apps/local-host/src/home-overview.ts	365	scheduledRunsOf	}
+W03	项目投影与消费	W:apps/local-host/src/runtime-overview-http.ts	28	runtimeOverviewPorts	export function runtimeOverviewPorts(host: MolisWorkLocalHost, homeDirectory: string, assertCurrent?: () => void): RuntimeOverviewPorts {
+W03	项目投影与消费	W:apps/local-host/src/runtime-overview-http.ts	31	projectRuns ⊂ runtimeOverviewPorts	projectRuns: async window => {
+W03	项目投影与消费	W:apps/local-host/src/runtime-overview-http.ts	89	handleRuntimeOverviewHttp	const { expired: { owners, ...expired }, ...overview } = await runtimeOverview(runtimeOverviewPorts(host, homeDirectory));
+W03	项目投影与消费	W:apps/local-host/src/runtime-overview.ts	65	runOf	function runOf(value: unknown): ScheduledRun | null {
+W03	项目投影与消费	W:apps/local-host/src/runtime-overview.ts	76	rowsOf	function rowsOf(output: unknown, scopeProjectId: string | null, providerId: string): { upcoming: Array<ScheduledRun & { source: RuntimeRunSource }>; missed: RuntimeMissed
+W03	项目投影与消费	W:apps/local-host/src/runtime-overview.ts	98	untilCancelled	async function untilCancelled<T>(signal: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+W03	项目投影与消费	W:apps/local-host/src/runtime-overview.ts	108	runtimeOverview	export async function runtimeOverview(ports: RuntimeOverviewPorts, signal?: AbortSignal): Promise<RuntimeOverview> {
+W03	项目投影与消费	W:apps/local-host/src/runtime-overview.ts	122	runtimeOverview	ports.projectRuns({ now, until: new Date(now.getTime() + UPCOMING_HOURS * 3_600_000) }),
+W03	项目投影与消费	W:apps/local-host/src/runtime-overview.ts	128	views.map ⊂ ports.within ⊂ runtimeOverview	catch (error) { signal?.throwIfAborted(); unavailable.push({ project_id: null, provider_id: view.provider.provider_id, code: codeOf(error) }); }
+W03	项目投影与消费	W:apps/local-host/src/runtime-overview.ts	140	runtimeOverview	for (const run of projects.missed) if (allowed.has(run.owner.project_id)) missed.push({ run_id: run.run_id, title: run.title, due_at: run.due_at, project_id: run.owner.pr
+W03	项目投影与消费	W:apps/local-host/src/runtime-overview.ts	143	runtimeOverview	for (const [owner, count] of projects.expired) if (allowed.has(owner.project_id)) expired.set(owner.title, (expired.get(owner.title) ?? 0) + count);
+W03	项目投影与消费	W:apps/local-host/src/index.ts	389	模块级	export { backgroundWorkUnderWay, homeBackgroundTaskOf, homeBackgroundTasks, homeOverviewRows, overviewRowsFor, homeScheduledRuns, hostBackgroundTasks, scheduledRunsOf, ty
+W03	既有生产者	W:apps/local-host/src/assistant/assistant-line-actions.ts	454	模块级	"overview: { ...defineRunsOverviewAction(""assistant.runs.overview"", ""Upcoming and missed assistant turns"", [], ""home""), provider_id: ASSISTANT_RULES_PROVIDER },"
+W03	既有生产者	W:apps/local-host/src/assistant/assistant-line-actions.ts	477	bindActionHandler ⊂ registerAssistantRuleActions	bindActionHandler(ASSISTANT_RUNS_ACTIONS.overview, input => service().followUps.runsOverview(input)),
+W03	既有生产者	W:apps/local-host/src/assistant/assistant-line-actions.ts	478	bindActionHandler ⊂ registerAssistantRuleActions	bindActionHandler(ASSISTANT_RUNS_ACTIONS.decide, input => service().followUps.decideMissed(input)),
+W03	既有生产者	W:apps/local-host/src/assistant/assistant-followups.ts	211	模块级	/** Times the registry passed over: each follow-up is told once, by the last time it missed. */
+W03	既有生产者	W:apps/local-host/src/assistant/assistant-followups.ts	303	AssistantFollowUps.runsOverview	runsOverview(window: RunsWindow): RunsOverview {
+W03	既有生产者	W:apps/local-host/src/assistant/assistant-followups.ts	308	AssistantFollowUps.decideMissed	async decideMissed(_decision: RunDecision): Promise<RunDecided> {
+W03	既有生产者	W:apps/local-host/src/assistant/assistant-followups.ts	315	followUpRuns	function followUpRuns(all: readonly AssistantFollowUp[], window: RunsWindow, projectOf: (workId: string) => string | undefined): RunsOverview {
+W03	既有生产者	W:apps/local-host/src/assistant/assistant-followups.ts	327	followUpRuns	"return { source: { surface: ""assistant"", title }, upcoming, missed: [], expired: 0 };"
+W03	既有生产者	W:plugins/native/feed/src/platform-actions.ts	139	模块级	"overview: defineRunsOverviewAction(""feed.runs.overview"", ""Feed 来源的拉取概况"", [""feed:read""], ""project""),"
+W03	既有生产者	W:plugins/native/feed/src/platform-actions.ts	142	feedRunsOverview	export function feedRunsOverview(feed: FeedApplication, projectId: string, window: RunsWindow): RunsOverview {
+W03	既有生产者	W:plugins/native/feed/src/platform-actions.ts	151	feedRunsOverview	return { source: { surface: FEED_PLUGIN_ID, title }, upcoming, missed: [], expired: 0 };
+W03	既有生产者	W:plugins/native/schedule/src/runs-overview.ts	25	bindActionHandler ⊂ createScheduleRunsHandlers	"return { source: { surface: SCHEDULE_PLUGIN_ID, title: t.text(""schedule.runs.source-title"") }, upcoming, missed: [], expired: 0 };"
+W03	既有生产者	W:packages/contracts/src/platform/work-schedule-types.ts	348	模块级	export interface RunsOverview { source: { surface: string; title: string }; upcoming: ScheduledRun[]; missed: MissedRun[]; expired: number }
+W03	既有生产者	W:packages/contracts/src/platform/work-schedule-types.ts	378	defineRunsOverviewAction	export function defineRunsOverviewAction(capabilityId: string, title: string, permissions: string[], scope: RunsOwnerScope): ActionDefinition<RunsWindow, RunsOverview> {
+W03	既有生产者	W:horizontal/mainline/src/index.ts	31	isRunsSource	const isRunsSource = (view: ActionView): boolean => view.action.input_type === RUNS_OVERVIEW_INPUT_TYPE && view.action.output_type === RUNS_OVERVIEW_OUTPUT_TYPE && isProj
+W03	既有生产者	W:horizontal/mainline/src/index.ts	157	untilCancelled	async function untilCancelled<T>(signal: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+W04	入口和数组	W:modules/sync-replication/src/index.ts	348	PersonalSync.r.withReplica ⊂ PersonalSync.registrations.map ⊂ PersonalSync.status	? { selection: r.selection, title: r.title, group, ...followed(r.selection), ...r.withReplica(a => ({ pending: a.counts().pending, ...(readOwnerConflictPage(a) ?? conflic
+W04	入口和数组	W:modules/sync-replication/src/index.ts	349	PersonalSync.registrations.map ⊂ PersonalSync.status	: { selection: r.selection, title: r.title, group, ...followed(r.selection), pending: 0, ...conflictPage([]), failures: [] };
+W04	入口和数组	W:modules/sync-replication/src/index.ts	414	PersonalSync.listConflicts	return this.selected(namespace).withReplica(replica => readOwnerConflictPage(replica, after) ?? conflictPage(replica.conflicts(), after));
+W04	入口和数组	W:modules/sync-replication/src/partitioned-replica.ts	9	readOwnerConflictPage	export function readOwnerConflictPage(replica: SyncReplicaAdapter, after?: ReplicaConflictCursor): ReplicaConflictPage | undefined {
+W04	入口和数组	W:modules/sync-replication/src/partitioned-replica.ts	55	options.withPartition ⊂ readPartitionedConflictPage.set ⊂ partitionedReplica	const result = options.withPartition(partitions[0]!, replica => readReplicaConflictPage(replica, after));
+W04	入口和数组	W:modules/sync-replication/src/progress.ts	10	conflictPage	export function conflictPage(conflicts: Conflict[], after?: ConflictCursor): ReplicaConflictPage {
+W04	入口和数组	W:modules/sync-replication/src/progress.ts	11	[...conflicts].sort ⊂ conflictPage	const ordered = [...conflicts].sort((a, b) => Number(!!a.waiting) - Number(!!b.waiting) || (a.key < b.key ? -1 : Number(a.key > b.key)));
+W04	入口和数组	W:modules/sync-replication/src/progress.ts	14	ordered.map ⊂ conflictPage	const snapshot = after || ordered.length > 100 ? createHash('sha256').update(JSON.stringify(ordered.map(row => [row.key, !!row.waiting]))).digest('base64url') : '';
+W04	入口和数组	W:modules/sync-replication/src/progress.ts	16	ordered.filter ⊂ conflictPage	const remaining = after && !restarted ? ordered.filter(item => Number(!!item.waiting) > Number(after.waiting)
+W04	入口和数组	W:modules/sync-replication/src/progress.ts	18	conflictPage	const items = remaining.slice(0, 100);
+W04	日志与索引	W:packages/sync-journal/src/replica-conflict-page.ts	22	模块级	const pageSize = 100;
+W04	日志与索引	W:packages/sync-journal/src/replica-conflict-page.ts	29	readReplicaConflictPage	export function readReplicaConflictPage(adapter: SyncReplicaAdapter, after?: ReplicaConflictCursor): ReplicaConflictPage | undefined {
+W04	日志与索引	W:packages/sync-journal/src/replica-conflict-page.ts	41	compare	function compare(a: { key: string; waiting?: boolean }, b: { key: string; waiting?: boolean }): number {
+W04	日志与索引	W:packages/sync-journal/src/replica-conflict-page.ts	51	mergeWindow	function mergeWindow(left: Window['conflicts'], right: Window['conflicts']): Window['conflicts'] {
+W04	日志与索引	W:packages/sync-journal/src/replica-conflict-page.ts	61	visibleWindow	function visibleWindow(replica: SyncReplicaAdapter, after?: Position): Window {
+W04	日志与索引	W:packages/sync-journal/src/replica-conflict-page.ts	71	registerPartitionConflictPages	export function registerPartitionConflictPages(adapter: SyncReplicaAdapter, options: {
+W04	日志与索引	W:packages/sync-journal/src/replica-conflict-page.ts	85	options.withPartition ⊂ readers.set ⊂ registerPartitionConflictPages	const part = options.withPartition(id, replica => readers.get(replica)?.(after, wireOrder) ?? replica.conflictWindow?.({ after }) ?? visibleWindow(replica, after));
+W04	日志与索引	W:packages/sync-journal/src/replica-conflict-page.ts	142	registerReplicaConflictPage ⊂ registerProtectedConflictPages	registerReplicaConflictPage(adapter, db, authorize, (snapshot, total) => {
+W04	日志与索引	W:packages/sync-journal/src/replica-conflict-page.ts	181	readWindowRows	function readWindowRows(db: ReplicaDatabase, after: Position | undefined, wireOrder: boolean) {
+W04	日志与索引	W:packages/sync-journal/src/replica-conflict-page.ts	195	registerReplicaConflictPage	export function registerReplicaConflictPage(adapter: SyncReplicaAdapter, db: ReplicaDatabase, authorize: () => void,
+W04	日志与索引	W:packages/sync-journal/src/replica.ts	736	createSqliteReplica	const window = createSyncConflictIndex(adapter.statusRevision);
+W04	日志与索引	W:packages/sync-journal/src/replica.ts	741	createSqliteReplica	registerReplicaConflictPage(adapter, db, owner.authorize);
+W04	日志与索引	W:packages/plugin-sdk/src/sync-document.ts	186	compare	function compare(a: Row | SyncConflictPosition, b: Row | SyncConflictPosition) {
+W04	日志与索引	W:packages/plugin-sdk/src/sync-document.ts	191	createSyncConflictIndex	export function createSyncConflictIndex(revision: () => string | null) {
+W04	日志与索引	W:packages/plugin-sdk/src/sync-document.ts	199	createSyncConflictIndex	const rows = visible().map(row => ({ ...row, key: partition === undefined ? row.key : JSON.stringify([partition, row.key]) })).sort(compare);
+W04	日志与索引	W:packages/plugin-sdk/src/sync-document.ts	201	createSyncConflictIndex	const snapshot = createHash('sha256').update(JSON.stringify([token, partition, rows])).digest('base64url');
+W04	日志与索引	W:packages/plugin-sdk/src/sync-document.ts	215	createSyncConflictIndex	return { conflicts: index.rows.slice(start, start + 101).map(row => ({ ...row })), decisionCount: index.decisions,
+W04	日志与索引	W:packages/plugin-sdk/src/sync-document.ts	285	documentReplica	export function documentReplica<T>(access: DocumentAccess<T>): SyncReplicaAdapter {
+W04	日志与索引	W:packages/plugin-sdk/src/sync-document.ts	295	documentReplica	const window = createSyncConflictIndex(statusRevision);
+W04	实际消费	W:apps/local-host/src/declared-plugin-sync.ts	203	use ⊂ createSyncConflictIndex	if (!hasObserve()) return use(({ replica }) => replica.conflictWindow?.(query) ?? createSyncConflictIndex(() => null)(query, () => replica.conflicts()));
+W04	实际消费	W:apps/local-host/src/declared-plugin-sync.ts	345	createSyncConflictIndex ⊂ passivePartitionSync	const window = createSyncConflictIndex(() => {
+W04	实际消费	W:apps/local-host/src/sync-owner-connections.ts	98	pagedPartitionedReplica	return registerPartitionConflictPages(partitionedReplica(options), {
+W04	实际消费	W:apps/local-host/src/sync-owner-connections.ts	122	versionedSyncRegistration	const read = createSyncConflictIndex(settingsRevision);
+W04	实际消费	W:apps/local-host/src/plugin-sync-database.ts	557	createSyncConflictIndex ⊂ adapter ⊂ pluginSyncLibrary	const window = createSyncConflictIndex(() => {
+W05	异步与同步	W:packages/kernel/src/action-service.ts	135	ActionService.invoke	invoke(context: ActionCallContext, reference: ActionReference, input: unknown): Promise<unknown> {
+W05	异步与同步	W:packages/kernel/src/action-service.ts	140	ActionService.invokeSync	invokeSync(context: ActionCallContext, reference: ActionReference, input: unknown): unknown {
+W05	异步与同步	W:packages/kernel/src/action-service-execution.ts	141	invokeAction	export async function invokeAction(
+W05	异步与同步	W:packages/kernel/src/action-service-execution.ts	151	settleCall ⊂ invokeAction	call.signal?.throwIfAborted();
+W05	异步与同步	W:packages/kernel/src/action-service-execution.ts	153	settleCall ⊂ invokeAction	const definition = resolved = actionDefinition(state.registry, call, reference);
+W05	异步与同步	W:packages/kernel/src/action-service-execution.ts	163	state.registry.invoke ⊂ outsideDirectoryPass ⊂ settleCall	return state.registry.invoke(call, definition, kept, () => outsideDirectoryPass(() => {
+W05	异步与同步	W:packages/kernel/src/action-service-execution.ts	171	invokeActionSync	export function invokeActionSync(
+W05	异步与同步	W:packages/kernel/src/action-service-execution.ts	179	settleCallSync ⊂ invokeActionSync	return settleCallSync(state.effects, bindCall(context), call => describeCall(state.registry, call, reference, resolved), call => {
+W05	异步与同步	W:packages/kernel/src/action-service-execution.ts	180	settleCallSync ⊂ invokeActionSync	state.effects.admitSync?.(call, reference);
+W05	异步与同步	W:packages/kernel/src/action-service-execution.ts	181	settleCallSync ⊂ invokeActionSync	const definition = resolved = actionDefinition(state.registry, call, reference);
+W05	异步与同步	W:packages/kernel/src/action-service-execution.ts	187	settleCallSync ⊂ invokeActionSync	return state.registry.invokeSync(call, definition, kept);
+W05	异步与同步	W:packages/kernel/src/action-settlement.ts	199	settleCall	export async function settleCall<T>(reports: CallReports | undefined, call: CallContext, describe: (call: CallContext) => CallDescription,
+W05	异步与同步	W:packages/kernel/src/action-settlement.ts	213	settleCallSync	export function settleCallSync<T>(reports: CallReports | undefined, call: CallContext, describe: (call: CallContext) => CallDescription, run: (call: CallContext) => T,
+W05	异步与同步	W:packages/kernel/src/action-execution-context.ts	348	registerActionExecution	context.signal?.throwIfAborted(); assertCallerProvenance(definition.action, context);
+W05	异步与同步	W:packages/kernel/src/action-execution-context.ts	378	assertCurrent ⊂ outsideDirectoryPass ⊂ registerActionExecution	context.signal?.throwIfAborted();
+W05	本地入口	W:apps/local-host/src/local-host.ts	65	LocalHost.admitSync	admitSync: (caller, reference) => admitSyncCall(this.syncHost, caller, reference),
+W05	本地入口	W:apps/local-host/src/local-host-calls.ts	54	admitSyncCall	export function admitSyncCall<Runtime>(host: SyncClientHost<Runtime>, caller: ActionCallContext, capability: ActionReference): void {
+W05	本地入口	W:apps/local-host/src/local-host-calls.ts	73	createSyncActionClient	export function createSyncActionClient<Runtime>(host: SyncClientHost<Runtime>, reference: LocalHostProjectReference): SyncActionClient {
+W05	本地入口	W:apps/local-host/src/local-host-calls.ts	82	invokeSync ⊂ createSyncActionClient	return host.actionService.invokeSync(verifiedCaller(snapshotCaller(caller)), capability, input);
+W05	本地入口	W:apps/local-host/src/plugin-callers.ts	117	verifiedCaller	export function verifiedCaller(caller: ActionCallContext): ActionCallContext {
+W06	按能力猜测	W:apps/local-host/src/assistant/assistant-http.ts	246	assistantRoundActions ⊂ authority	"(view, call, step) => service.dispatcher.trackUnsettled(work, view, call, step), service.memory.memoryTools(work, origin?.source === ""host""), () => store.confirmAlways(WE"
+W06	按能力猜测	W:apps/local-host/src/assistant/assistant-http.ts	247	assistantRoundActions ⊂ authority	view => service.dispatcher.noteDispatched(work, view), sent && assistantTurnContext(work, sent), locale, namedSkills, service.delivery(work), autoSkills, (key, automatic)
+W06	按能力猜测	W:apps/local-host/src/assistant/assistant-round-actions.ts	408	invokeRoundAction	async function invokeRoundAction(deps: RoundActionCallBase & {
+W06	按能力猜测	W:apps/local-host/src/assistant/assistant-round-actions.ts	446	invokeRoundAction	"if (view && view.operation === ""command"") dispatched?.(view);"
+W06	按能力猜测	W:apps/local-host/src/assistant/assistant-round-actions.ts	452	accountChoice ⊂ invokeRoundAction	const call = accountChoice(action, input, () => service().invoke({ ...caller, account_visible, reviewed_account: review?.reviewedAccount,
+W06	按能力猜测	W:apps/local-host/src/assistant/assistant-dispatch.ts	418	模块级	readonly #dispatched = new Map<string, Array<{ capability_id: string; at: number }>>();
+W06	按能力猜测	W:apps/local-host/src/assistant/assistant-dispatch.ts	420	模块级	readonly #hostStarted = Date.now();
+W06	按能力猜测	W:apps/local-host/src/assistant/assistant-dispatch.ts	422	AssistantDispatch.noteDispatched	noteDispatched(work: StoredWork, view: ActionView): void {
+W06	按能力猜测	W:apps/local-host/src/assistant/assistant-dispatch.ts	425	AssistantDispatch.noteDispatched	this.#dispatched.set(work.work_id, list.slice(-200));
+W06	按能力猜测	W:apps/local-host/src/assistant/assistant-dispatch.ts	428	AssistantDispatch.settleUnsent	settleUnsent(work: StoredWork, rounds: AssistantRound[]): AssistantRound[] {
+W06	按能力猜测	W:apps/local-host/src/assistant/assistant-dispatch.ts	435	AssistantDispatch.sent.some ⊂ AssistantDispatch.round.activity.map ⊂ AssistantDispatch.rounds.map	"&& !sent.some(entry => entry.capability_id === item.capability_id && entry.at >= began) ? { ...item, state: ""failed"" as const, reason: ""interrupted"" as const } : item);"
+W06	按调用标识与呈现	W:apps/local-host/src/assistant/assistant-dispatch.ts	441	AssistantDispatch.settleSteps	settleSteps(work: StoredWork, run: AgentRunView, steps: readonly AgentStepOutcome[]): void {
+W06	按调用标识与呈现	W:apps/local-host/src/assistant/assistant-dispatch.ts	444	AssistantDispatch.kept.find ⊂ AssistantDispatch.settleSteps	const step = { run_id: run.ref.run_id, call_id }, before = kept.find(change => change.step?.run_id === step.run_id && change.step.call_id === call_id);
+W06	按调用标识与呈现	W:apps/local-host/src/assistant/assistant-dispatch.ts	449	AssistantDispatch.settleSteps	"this.store.saveUnsettled(this.actorId, { ...known, state: outcome === ""not-dispatched"" ? ""not-run"" : outcome, settled_at: this.now().toISOString() });"
+W06	按调用标识与呈现	W:apps/local-host/src/assistant/assistant-dispatch.ts	457	AssistantDispatch.trackUnsettled	"trackUnsettled(work: StoredWork, view: Omit<ActionView, ""availability"">, call: Promise<unknown>, step?: AgentActionStep): void {"
+W06	按调用标识与呈现	W:apps/local-host/src/assistant/assistant-present.ts	267	doubtfulStep	"export function doubtfulStep(item: Pick<AgentToolActivity, ""state"" | ""error_code"">, ended: boolean): boolean {"
+W06	按调用标识与呈现	W:apps/local-host/src/assistant/assistant-present.ts	272	presentActivity	"export function presentActivity(activity: readonly AgentToolActivity[], ended = false, materials?: StoredRound[""materials""]): AssistantActivity[] {"
+W06	按调用标识与呈现	W:apps/local-host/src/assistant/assistant-present.ts	283	activity.flatMap ⊂ presentActivity	"const uncertain = doubtfulStep(item, ended), reason = item.state === ""failed"" && !uncertain ? (item.failure_reason ?? failureReason(item)) : undefined;"
+W06	按调用标识与呈现	W:apps/local-host/src/assistant/assistant-present.ts	297	activity.flatMap ⊂ presentActivity	"const said = state === ""unknown"" && item.settled ? { settled: item.settled.outcome, said_at: item.settled.at } : {};"
+W06	按调用标识与呈现	W:apps/local-host/src/assistant/assistant-service.ts	172	AssistantService.rounds	return { rounds: this.dispatcher.settleUnsent(work, part.rounds), objects: await this.reads.roundObjects(work, part.rounds), ...(part.earlier_rounds ? { earlier_rounds: p
+W06	按调用标识与呈现	W:apps/local-host/src/assistant/assistant-service.ts	312	AssistantService.checkSteps	this.dispatcher.settleSteps(work, run, steps);
+W06	按调用标识与呈现	W:apps/local-host/src/assistant/assistant-work-reads.ts	773	readWorkView	const rounds = link.dispatcher.settleUnsent(work, [...(assistant?.rounds ?? []), ...(plugin?.rounds ?? [])].sort((a, b) => a.started_at.localeCompare(b.started_at)));
+W06	按调用标识与呈现	W:horizontal/agent-host/src/adapters/prologue-unknown-writes.ts	79	settleOnBoard	"if (of) settledRuns.add(of, toolCall ? { call_id: toolCall, settled: { outcome: done ? ""completed"" : ""failed"", at: new Date().toISOString(), by: ""board"" } } : undefined);"
+W06	按调用标识与呈现	W:horizontal/agent-host/src/adapters/prologue-unknown-writes.ts	95	settledOnBoard	"runs.set(origin.run, [...runs.get(origin.run) ?? [], { call_id: origin.toolCall, settled: { outcome: state, at: new Date(preparedAtMs).toISOString(), by: ""board"" } }]);"
+W06	停止后输入归属	W:apps/local-host/src/assistant/assistant-http.ts	483	assistantPanelActions	...(!entry.page && isDirectLocalPerson(caller) && (typed || body.board_go_on === true) ? { own_act: true as const } : {}),
+W06	停止后输入归属	W:apps/local-host/src/assistant/assistant-service.ts	628	executeAssistantSend	const goesOn = lives && caller.own_act === true && await stoppedByPerson(ports, existing);
+W06	停止后输入归属	W:apps/local-host/src/assistant/assistant-service.ts	629	executeAssistantSend	let assertLifetime = lives && !goesOn ? await holdExistingWorkLifetime(ports, existing) : undefined;
+W06	停止后输入归属	W:horizontal/agent-host/src/delegations.ts	566	WorkDelegationStore.#open	"if (this.#closed || this.#blocked.has(key) || this.#unreadable.has(key) || state && state.lifecycle !== ""open"") throw agentErrors.delegation_ended(""Work authorization has"
+W06	原夹具边界	W:tests/assistant-business-gateway.test.ts	1128	stopped round test	"test(""a stopped round's change that was asked for but never handed over reads as not run; one that was sent stays not known"", { timeout: 60_000 }, async t => {"
+W06	原夹具边界	W:tests/assistant-business-gateway.test.ts	1137	stopped round test	"const step = (call_id: string, capability_id: string) => ({ call_id, verb: ""change"" as const, target: ""Notes · Save a note"", state: ""unknown"" as const, capability_id });"
+W06	原夹具边界	W:tests/assistant-business-gateway.test.ts	1142	stopped round test	const [settled] = service.settleUnsent(work, [round]);
+W07	一次性材料	W:apps/local-host/src/assistant/assistant-round-materials.ts	171	AssistantRoundMaterials.roundMaterials	async roundMaterials(work: StoredWork, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, offered: readonly ActionView[], unavailable: readonly Act
+W07	一次性材料	W:apps/local-host/src/assistant/assistant-round-materials.ts	213	AssistantRoundMaterials.roundMaterials	const told = { undos: [] as string[], unsettled: [] as string[] };
+W07	一次性材料	W:apps/local-host/src/assistant/assistant-round-materials.ts	215	AssistantRoundMaterials.roundMaterials	"const since = history.at(-1)?.started_at ?? """";"
+W07	一次性材料	W:apps/local-host/src/assistant/assistant-round-materials.ts	216	AssistantRoundMaterials.roundMaterials	"const handled = this.store.cards(work.work_id).filter(card => card.updated_at > since && [""done"", ""failed"", ""unknown"", ""dismissed"", ""stale""].includes(card.status));"
+W07	一次性材料	W:apps/local-host/src/assistant/assistant-round-materials.ts	220	AssistantRoundMaterials.roundMaterials	"const undone = this.store.undos(this.actorId, work.work_id).filter(item => item.state === ""undone"" && !item.told);"
+W07	一次性材料	W:apps/local-host/src/assistant/assistant-round-materials.ts	227	AssistantRoundMaterials.roundMaterials	"const takenBack = this.store.delegatedBy(this.actorId, work).filter(child => (child.delegated_by?.taken_back_at ?? """") > since);"
+W07	一次性材料	W:apps/local-host/src/assistant/assistant-round-materials.ts	234	AssistantRoundMaterials.roundMaterials	"dynamic.push(...chunked({ title: ""Tasks taken back by the person"", told_once: true }, ""taken-back"", JSON.stringify(taken)));"
+W07	一次性材料	W:apps/local-host/src/assistant/assistant-round-materials.ts	239	AssistantRoundMaterials.roundMaterials	const [jobs, handed] = await Promise.all([this.link.jobs.material(work, deliveredJobs).catch(() => undefined), this.link.delegations.dispatches.returns.material(conversat
+W07	一次性材料	W:apps/local-host/src/assistant/assistant-round-materials.ts	257	AssistantRoundMaterials.roundMaterials	const unsettled = this.store.unsettled(this.actorId, work.work_id, true);
+W07	一次性材料	W:apps/local-host/src/assistant/assistant-round-materials.ts	262	AssistantRoundMaterials.settled.map ⊂ AssistantRoundMaterials.roundMaterials	told.unsettled = settled.map(change => change.change_id);
+W07	一次性材料	W:apps/local-host/src/assistant/assistant-dispatch.ts	687	startFreshAssistantRound	store.markTold(actorId, prepared.told);
+W07	一次性材料	W:apps/local-host/src/assistant/assistant-dispatch.ts	688	startFreshAssistantRound	store.addRound(work.work_id, { ...(intent?.submission_id ? { submission_id: intent.submission_id } : {}), run_id: handle.ref.run_id, ...(intent?.folder ? { folder: intent
+W07	一次性材料	W:apps/local-host/src/assistant/assistant-store.ts	126	模块级	delivered_jobs?: string[];
+W07	一次性材料	W:apps/local-host/src/assistant/assistant-store.ts	345	AssistantStoreEntries.markTold	markTold(actorId: string, told: { undos?: readonly string[]; unsettled?: readonly string[] }): void {
+W07	一次性材料	W:apps/local-host/src/assistant/assistant-jobs.ts	199	AssistantJobs.material	const seen = new Set(this.ports.store.rounds(work.work_id).flatMap(round => round.delivered_jobs ?? []));
+W07	一次性材料	W:apps/local-host/src/assistant/assistant-jobs.ts	203	AssistantJobs.steps.filter ⊂ AssistantJobs.material	const running = steps.filter(step => !step.job.ended), ended = steps.filter(step => step.job.ended && !seen.has(step.node_id));
+W08	Work 三态判断	W:horizontal/agent-host/src/dispatch/parts.ts	19	模块级	"const ENDED: readonly string[] = [""succeeded"", ""failed"", ""cancelled""];"
+W08	Work 三态判断	W:horizontal/agent-host/src/dispatch/parts.ts	29	openSteps ⊂ steps.filter	export const openSteps = (steps: readonly AgentBoardCell[]) => steps.filter(step => !ENDED.includes(step.state));
+W08	Work 三态判断	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	122	模块级	"const ENDED: readonly string[] = [""succeeded"", ""failed"", ""cancelled""];"
+"W08"	"Work 三态判断"	"W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts"	"165"	"unfinished"	"const unfinished = (graph: string) => runtime.boards.get(boardRef(graph)).nodes.filter(node => node.assignee?.kind === ""session"" && !ENDED.includes(node.state)).map(node "
+W08	Work 三态判断	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	190	lookedAt ⊂ createWorkWaits	"return wait?.by === ""app"" && partsOf(graph, wait).every(one => ENDED.includes(stepOf(graph, one)?.state ?? """"));"
+W08	Work 三态判断	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	320	runtime.boards.subscribe ⊂ createWorkWaits	"if (event.type === ""node-state"" && ENDED.includes(event.to)) void partEnded(event.board, event.nodeId).catch(() => undefined);"
+W08	Work 三态判断	W:horizontal/agent-host/src/adapters/prologue-confirmed-plan.ts	62	模块级	"const ENDED = [""succeeded"", ""failed"", ""cancelled""];"
+W08	Work 三态判断	W:horizontal/agent-host/src/adapters/prologue-confirmed-plan.ts	201	claimOf	"if (!alive || node.assignee?.kind !== ""session"" || ![""session"", ""other""].includes(owner.kind) || ENDED.includes(node.state)) return owner;"
+W08	Work 三态判断	W:horizontal/agent-host/src/adapters/prologue-confirmed-plan.ts	258	nodes.filter ⊂ summary	"const open = nodes.filter(node => !node.assignee && (!ENDED.includes(node.state) || Boolean(unknownStepIds?.has(canonicalLocalId(place, node.id) ?? """"))));"
+W08	Work 三态判断	W:horizontal/agent-host/src/adapters/prologue-confirmed-plan.ts	494	recordFact ⊂ run ⊂ progressTool	if (held?.board.id !== place.ref.id || held.node !== node.id || node.generation !== held.generation || ENDED.includes(node.state)
+W08	Work 三态判断	W:horizontal/agent-host/src/adapters/prologue-conversation-board.ts	30	模块级	"export const ENDED_CELL: readonly Node[""state""][] = [""succeeded"", ""failed"", ""cancelled""];"
+W08	Work 三态判断	W:horizontal/agent-host/src/adapters/prologue-conversation-board.ts	169	unfinished ⊂ board.nodes.some ⊂ createConversationBoards	"const unfinished = (board: Board) => board.nodes.some(node => !ENDED_CELL.includes(node.state) && !followedOf(node) && !isWorkRoot(node, node.assignee?.id ?? """"));"
+W08	Work 三态判断	W:horizontal/agent-host/src/adapters/prologue-conversation-board.ts	203	settleCell ⊂ createConversationBoards	if (!node || ENDED_CELL.includes(node.state)) return;
+W08	Work 三态判断	W:horizontal/agent-host/src/adapters/prologue-conversation-board.ts	238	sync ⊂ createConversationBoards	if (cell && !ENDED_CELL.includes(cell.state)) return;
+W08	Work 三态判断	W:horizontal/agent-host/src/adapters/prologue.ts	64	board.nodes.filter ⊂ readOpenStepCounts	"? board.nodes.filter(node => !node.scope_removed && (node.unknown_outcome || ![""succeeded"", ""failed"", ""cancelled""].includes(node.state)))"
+W08	保留更宽的业务状态	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	27	模块级	"const OVER: readonly Node[""state""][] = [""succeeded"", ""failed"", ""cancelled"", ""needs-reconciliation""];"
+W08	保留更宽的业务状态	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	71	view ⊂ createWorkJobs	"const ended = node.state === ""succeeded"" ? ""done"" as const : node.state === ""failed"" ? wait.state === ""expired"" ? ""expired"" as const : ""failed"" as const"
+W08	保留更宽的业务状态	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	958	waitsForOthers ⊂ roundsTogether	// A step this conversation may begin now was waiting for one of these.
+W08	保留更宽的业务状态	W:packages/contracts/src/services/agent-host-runtime.ts	280	isTerminalAgentPhase	export function isTerminalAgentPhase(phase: string): boolean {
+W08	保留更宽的业务状态	W:packages/contracts/src/services/agent-host-runtime.ts	298	isTerminalOrReconcilingAgentPhase	export function isTerminalOrReconcilingAgentPhase(phase: string): boolean {
+W08	保留更宽的业务状态	W:packages/contracts/src/services/agent-host-runtime.ts	309	agentRoundOver	export function agentRoundOver(round: { readonly phase: string; readonly ended_at: string | null }): boolean {
+W09	材料合同和会话	W:packages/contracts/src/services/conversation-attachments.ts	29	模块级	"export const CONVERSATION_ATTACHMENT_IMAGE_TYPES = [""image/png"", ""image/jpeg"", ""image/gif"", ""image/webp""] as const;"
+W09	材料合同和会话	W:packages/contracts/src/services/materials.ts	11	模块级	export { CONVERSATION_ATTACHMENT_IMAGE_TYPES, type ConversationAttachment, type ConversationAttachmentContent, type ConversationAttachmentImageType, type MaterialCoverage
+W09	材料合同和会话	W:packages/contracts/src/services/materials.ts	283	模块级	const shownImageSet = new Set<string>(CONVERSATION_ATTACHMENT_IMAGE_TYPES);
+W09	材料合同和会话	W:packages/contracts/src/services/materials.ts	295	模块级	shown_image_mimes: [...CONVERSATION_ATTACHMENT_IMAGE_TYPES],
+W09	材料合同和会话	W:horizontal/agent-host/src/adapters/prologue-images.ts	17	createPrologueImageIntake	"export function createPrologueImageIntake(runtime: Runtime, storageRoot: string | undefined, itemMaxBytes: number): NonNullable<PrologueRuntimePort[""images""]> {"
+W09	材料合同和会话	W:horizontal/agent-host/src/adapters/prologue-images.ts	50	intake ⊂ createPrologueImageIntake	try {
+W09	材料合同和会话	W:horizontal/agent-host/src/adapters/prologue-images.ts	52	intake ⊂ createPrologueImageIntake	"if (!item.mediaType || !(CONVERSATION_ATTACHMENT_IMAGE_TYPES as readonly string[]).includes(item.mediaType)) throw agentErrors.capability_unavailable(""Unsupported image m"
+W09	材料合同和会话	W:horizontal/agent-host/src/adapters/prologue-images.ts	55	intake ⊂ createPrologueImageIntake	} catch (error) { await batch.cancel(); throw refusal(error, input); }
+W09	材料合同和会话	W:horizontal/agent-host/src/adapters/prologue-images.ts	58	release ⊂ createPrologueImageIntake	"release: async resource => { await runtime.resources.revoke({ kind: ""resource"", id: resource.id, revision: resource.revision } as ExactRef<""resource"">); },"
+W09	一次性推理	W:horizontal/agent-host/src/adapters/prologue-inference.ts	78	withInferenceImages	async function withInferenceImages<T>(runtime: Runtime, images: readonly PrologueInputImage[] | undefined,
+W09	一次性推理	W:horizontal/agent-host/src/adapters/prologue-inference.ts	91	withInferenceImages	"const root = await runtime.workspace.authorize({ path: rootPath, posture: ""read-only"" });"
+W09	一次性推理	W:horizontal/agent-host/src/adapters/prologue-inference.ts	96	withInferenceImages	const item = await batch.add(image.relative_path, image.label);
+W09	一次性推理	W:horizontal/agent-host/src/adapters/prologue-inference.ts	97	withInferenceImages	"if (![""image/png"", ""image/jpeg"", ""image/gif"", ""image/webp""].includes(item.mediaType)) {"
+W09	一次性推理	W:horizontal/agent-host/src/adapters/prologue-inference.ts	103	withInferenceImages	await batch.publish();
+W09	一次性推理	W:horizontal/agent-host/src/adapters/prologue-inference.ts	115	batch.items.map ⊂ batches.map ⊂ withInferenceImages	"if (batch.state === ""published"") await Promise.all(batch.items.map(item => runtime.resources.revoke(item.ref)));"
+W09	一次性推理	W:horizontal/agent-host/src/adapters/prologue-inference.ts	116	batches.map ⊂ withInferenceImages	else await batch.cancel();
+W09	一次性推理	W:horizontal/agent-host/src/adapters/prologue-inference.ts	295	withInferenceImages ⊂ run ⊂ bounded	return withInferenceImages(runtime, input.images, check, async attachments => {
+W09	一次性推理	P:packages/sdk/src/resource/core/intake.ts	69	beginIntake	export function beginIntake(deps: IntakeDeps): IntakeBatch {
+W09	一次性推理	P:packages/sdk/src/resource/core/intake.ts	154	add ⊂ beginIntake	async add(path: string, label?: string): Promise<IntakeItem> {
+W10	普通插件与创作台	W:apps/local-host/src/agent-host-composition.ts	728	childSlot ⊂ startAuthority	async childSlot(session, subject, grant) {
+W10	普通插件与创作台	W:apps/local-host/src/agent-host-composition.ts	729	childSlot ⊂ startAuthority	"const reservation = createHash(""sha256"").update(JSON.stringify([subject, session, grant.version])).digest(""hex"");"
+W10	普通插件与创作台	W:apps/local-host/src/agent-host-composition.ts	730	childSlot ⊂ startAuthority	return localHost.assistantStore!().dispatchSlots(LOCAL_PERSON_ACTOR_ID).slot(session, reservation, () => {
+W10	普通插件与创作台	W:apps/local-host/src/agent-host-composition.ts	732	childSlot ⊂ startAuthority	grant.assertCurrent();
+W10	普通插件与创作台	W:apps/local-host/src/plugin-studio/rounds.ts	284	PluginStudioRounds.childSlot ⊂ PluginStudioRounds.#authority	"sessionInstallation: { generation: ""platform"", childSlot: async (session, subject, grant) => {"
+W10	普通插件与创作台	W:apps/local-host/src/plugin-studio/rounds.ts	285	PluginStudioRounds.childSlot ⊂ PluginStudioRounds.#authority	"const reservation = createHash(""sha256"").update(JSON.stringify([subject, session, grant.version])).digest(""hex"");"
+W10	普通插件与创作台	W:apps/local-host/src/plugin-studio/rounds.ts	286	PluginStudioRounds.childSlot ⊂ PluginStudioRounds.#authority	return hands.slots().slot(session, reservation, () => { this.#assertActive(bound); grant.assertCurrent(); }, null);
+W10	普通插件与创作台	W:apps/local-host/src/system-agent-service.ts	216	slots ⊂ limits ⊂ localHost.ensureAgentService	hands: { slots: () => handedOut().dispatchSlots(LOCAL_PERSON_ACTOR_ID), limits: () => { const { materialsPerSend, followUps } = handedOut().preferences.budgets(LOCAL_PERS
+W10	普通插件与创作台	W:apps/local-host/src/assistant/assistant-store.ts	377	AssistantStore.dispatchSlots	dispatchSlots(person: string) {
+W10	普通插件与创作台	W:apps/local-host/src/assistant/assistant-store.ts	378	AssistantStore.limit ⊂ AssistantStore.dispatchSlots	return this.#slots ??= new DispatchSlots({ limit: () => this.preferences.budgets(person).activeDelegations,
+W10	助理与恢复	W:apps/local-host/src/assistant/assistant-delegation.ts	72	assistantScene	slots: store.dispatchSlots(actorId), host,
+W10	助理与恢复	W:apps/local-host/src/assistant/assistant-dispatch.ts	316	AssistantDispatch.childSlot ⊂ AssistantDispatch.startAuthority ⊂ AssistantDispatch.dispatch	childSlot: (session: string) => this.link.delegations.dispatches.helperSlot(conversationOf(work), session, assertDispatchCurrent),
+W10	助理与恢复	W:apps/local-host/src/assistant/assistant-work-subtasks.ts	639	AssistantSdkSubtasks.this.delegations.dispatches.helperSlot ⊂ AssistantSdkSubtasks.resume	const slot = await this.delegations.dispatches.helperSlot(conversationOf(work), item.child_run.session_id, () => this.current(work));
+W10	助理与恢复	W:apps/local-host/src/assistant/assistant-work-subtasks.ts	790	AssistantSdkSubtasks.childSlot ⊂ AssistantSdkSubtasks.this.delegations.dispatches.helperSlot ⊂ AssistantSdkSubtasks.this.withSubtaskInput	childSlot: session => this.delegations.dispatches.helperSlot(conversationOf(work), session, () => this.current(work)),
+W10	助理与恢复	W:horizontal/agent-host/src/dispatch/dispatch.ts	98	Dispatches.helperSlot	async helperSlot(of: DispatchConversation, session: string, assertCurrent: () => void) {
+W10	助理与恢复	W:horizontal/agent-host/src/dispatch/dispatch.ts	99	Dispatches.helperSlot	"const grant = await this.scene.permission(of), reservation = createHash(""sha256"").update(JSON.stringify([of.id, of.session_id, session, grant.version])).digest(""hex"");"
+W10	助理与恢复	W:horizontal/agent-host/src/dispatch/dispatch.ts	100	Dispatches.this.scene.slots.slot ⊂ Dispatches.helperSlot	return this.scene.slots.slot(session, reservation, () => {
+W10	助理与恢复	W:apps/local-host/src/plugin-subagent-recovery.ts	28	assertActive ⊂ bindPluginDispatches	host.bindDispatches(owner, new PluginDispatches(host, { owner, slots: home.dispatchSlots(LOCAL_PERSON_ACTOR_ID), failures: dispatching, assertActive: () => caller.assertA
+W10	助理与恢复	W:apps/local-host/src/plugin-subagent-recovery.ts	77	started.then ⊂ recoverPluginSubagents	const capacity = store().dispatchSlots(LOCAL_PERSON_ACTOR_ID);
+W10	助理与恢复	W:apps/local-host/src/plugin-subagent-recovery.ts	96	resume ⊂ started.then ⊂ recoverPluginSubagents	const slot = await execution.childSlot?.(child_run.session_id);
+W10	助理与恢复	W:apps/local-host/src/plugin-subagent-recovery.ts	106	childSlot ⊂ resume	...execution, childSlot: async () => slot,
+W10	助理与恢复	W:horizontal/agent-host/src/dispatch/slots.ts	37	DispatchSlots.reserve	reserve(id: string): boolean {
+W10	助理与恢复	W:horizontal/agent-host/src/dispatch/slots.ts	95	DispatchSlots.slot	slot(session: string, reservation: string, assertCurrent: () => void, parent: string | null) {
+W10	SDK 准入与根占用	W:horizontal/agent-host/src/adapters/prologue-round-children.ts	149	watchChild	const slot = await input.childSlot?.(observed.childSession.ref.id);
+W10	SDK 准入与根占用	W:horizontal/agent-host/src/adapters/prologue-round-children.ts	161	watchChild	const permit = slot.enter();
+W10	SDK 准入与根占用	W:horizontal/agent-host/src/adapters/prologue-round-children.ts	162	watchChild	if (slot.waiting()) observed.defer(slot.reservation, permit);
+W10	SDK 准入与根占用	W:horizontal/agent-host/src/adapters/prologue-subagent-continuation.ts	364	continueSubagentAttempt	const slot = await execution?.childSlot?.(child.session.id);
+W10	SDK 准入与根占用	W:horizontal/agent-host/src/adapters/prologue-subagent-continuation.ts	469	resumeQueued ⊂ nodeSubagentsPort	const slot = await execution.childSlot(child.session.id);
+W10	SDK 准入与根占用	P:packages/sdk/src/composition/core/agent-run-admission.ts	102	admitAgentStart	"if (subagentOptions.admission === ""app"" && typeof subagentOptions.onStarted !== ""function"") {"
+W10	SDK 准入与根占用	P:packages/sdk/src/composition/core/agent-run-collaborators.ts	362	wireRunCollaborators	"const appAdmission = subagentOptions?.admission === ""app"" && typeof subagentOptions.onStarted === ""function"";"
+W10	SDK 准入与根占用	P:packages/sdk/src/composition/core/agent-run-collaborators.ts	367	wireRunCollaborators	maxConcurrent: appAdmission ? Number.MAX_SAFE_INTEGER : config.orchestration.subagent.maxConcurrent,
+W10	SDK 准入与根占用	P:packages/sdk/src/orchestration/core/subagent.ts	171	assertCanDispatch ⊂ createSubagentTracker	if (slot.running >= limits.maxConcurrent) {
+W10	SDK 准入与根占用	P:packages/sdk/src/orchestration/core/subagent.ts	702	occupyRoot ⊂ createSubagentRegistry	const occupyRoot = (workspace: SubagentWorkspaceBinding | undefined, owner: string, shared = false): void => {
+W11	工作流发起	W:plugins/native/workflows/src/execute.ts	277	work	const work = async (control: PluginExecutionControl, reach: ActionReach, given: WorkflowRun, index: number, step: AiStep): Promise<Moved> => {
+W11	工作流发起	W:plugins/native/workflows/src/execute.ts	282	reach.hand	"({ id } = await reach.hand({ request_id: `${requestOf(run, run.steps[index]!)}:${run.steps[index]!.started_at ?? """"}`, title, task: step.instructions,"
+W11	工作流发起	W:plugins/native/workflows/src/plugin.ts	60	agents.start	hand: work => agents.start(work, control),
+W11	工作流发起	W:apps/local-host/src/plugin-agent-service.ts	71	start	async start(given, control) {
+W11	工作流发起	W:apps/local-host/src/agent-works.ts	112	AgentWorks.start	async start(caller: HostPluginCaller, asked: AgentWorkAsked, control: AgentWorkControl): Promise<{ id: string }> {
+W11	工作流发起	W:apps/local-host/src/agent-works.ts	120	AgentWorks.start	"const before = this.#rows(""plugin_id = ? AND project_id = ? AND request_id = ?"", whose.plugin_id, whose.project_id, asked.request_id)[0];"
+W11	工作流发起	W:apps/local-host/src/agent-works.ts	127	AgentWorks.start	const accepted = before && await this.#firstRound(before);
+W11	工作流发起	W:apps/local-host/src/agent-works.ts	130	AgentWorks.start	const left = before && await this.#unused(before) ? before : undefined;
+W11	工作流发起	W:apps/local-host/src/agent-works.ts	172	#withPlugin / permitWork	const signals = [caller.signal, control.signal].filter(signal => signal !== undefined);
+W11	工作流发起	W:apps/local-host/src/agent-works.ts	178	#withPlugin / sameAs	const { plugin_id } = taker, opened_for = askedAs(role.role_id, yes.workspace_id, title, task, goal, materials), again = sameAs(before, plugin_id, opened_for), check = ()
+W11	工作流发起	W:apps/local-host/src/agent-works.ts	183	#withPlugin	const { run_id } = await this.#accepted(row, () => takers.start(project_id, { plugin_id, session_id: conversation_id }, { task, original_input: hostWords(task), caller_te
+W11	工作流发起	W:apps/local-host/src/agent-works.ts	201	#accepted	async #accepted(row: Row, start: () => Promise<{ readonly run_id: string }>, undo?: () => Promise<void>): Promise<{ readonly run_id: string }> {
+W11	工作流发起	W:apps/local-host/src/agent-works.ts	212	#firstRound	async #firstRound({ session_id }: Row): Promise<AgentRunRef | undefined> {
+W11	工作流发起	W:apps/local-host/src/agent-works.ts	217	#unused	async #unused({ session_id }: Row): Promise<boolean> {
+W11	工作流发起	W:apps/local-host/src/agent-works.ts	222	#assertNotTheirs	#assertNotTheirs({ session_id }: Row): void {
+W11	工作流发起	W:apps/local-host/src/agent-works.ts	227	read	async read(whose: Whose, id: string): Promise<PluginAgentWork> {
+W11	工作流发起	W:apps/local-host/src/agent-works.ts	248	stop	async stop(whose: Whose, id: string, control: PluginWorkControl): Promise<void> {
+"W11"	"工作流发起"	"W:apps/local-host/src/agent-works.ts"	"283"	"goOn"	"async goOn({ project_id, session_id, wait_id }: AgentContinuationStartRequest, start: () => Promise<AgentContinuationStartAnswer>): Promise<AgentContinuationStartAnswer> "
+W11	工作流发起	W:apps/local-host/src/agent-works.ts	422	#follow	#follow(row: Begun, run: AgentRunRef, over?: () => void): void {
+W11	工作流发起	W:apps/local-host/src/agent-works.ts	466	askedAs	"const askedAs = (...what: readonly unknown[]): string => createHash(""sha256"").update(JSON.stringify(what.map(one => one ?? null))).digest(""hex"");"
+W11	工作流发起	W:apps/local-host/src/agent-works.ts	468	sameAs	const sameAs = (before: Row | undefined, place: string, asked: string): Row | undefined => before?.place === place && before.asked === asked ? before : undefined;
+W11	工作流发起	W:apps/local-host/src/agent-works-store.ts	45	settleAgentWork	"export function settleAgentWork(home: string, { id }: Pick<AgentWorkRow, ""id"">, over: ""done"" | ""ended""): void {"
+W11	Git 交修	W:plugins/native/git/src/pull-fixes.ts	61	takers	const { takers } = await directory().invoke<{ takers: ExecutorTaker[] }>(executorHandedActions.takers, {});
+"W11"	"Git 交修"	"W:plugins/native/git/src/pull-fixes.ts"	"124"	"workOf"	"const { files, ...work } = await directory().invoke<ExecutorHandedWork>(executorHandedActions.read, { request_id: row.request_id }), wrote = new Map(row.earlier.map(file "
+W11	Git 交修	W:plugins/native/git/src/pull-fixes.ts	212	start	try { await directory().invoke(executorHandedActions.run, { request_id: row.request_id, plugin_id: taker.plugin_id, workspace_id: workspaceId, title, text: task, material
+W11	Git 交修	W:plugins/native/git/src/pull-fixes.ts	225	stop	if (row) await directory().invoke(executorHandedActions.stop, { request_id: row.request_id });
+W11	Git 交修	W:apps/local-host/src/assistant/executor-handed.ts	109	run	async run(input: ExecutorHandedRunInput, project: LocalHostProjectReference, caller: ActionExecutionContext): Promise<{ session_id: string; run_id: string }> {
+W11	Git 交修	W:apps/local-host/src/assistant/executor-handed.ts	110	run / request	const request: Request = { by: handingPlugin(caller, handingOver), project_id: project.project_id, request_id: input.request_id }, key = JSON.stringify(request);
+W11	Git 交修	W:apps/local-host/src/assistant/executor-handed.ts	117	run / #find	if (before?.run_id) return { session_id: before.session_id, run_id: before.run_id };
+W11	Git 交修	W:apps/local-host/src/assistant/executor-handed.ts	119	WorkExecutor.bind	const executor = await WorkExecutor.bind(this.ports.person(project, { plugin_id: input.plugin_id, ...(work === undefined ? {} : { alone: true }), ...(caller.pieces_of_wor
+W11	Git 交修	W:apps/local-host/src/assistant/executor-handed.ts	123	run / left	const left = before?.executor === input.plugin_id ? await executor.read(before.session_id, READ_ROUNDS).catch(() => null) : null, theirs = new Set(left?.runs.map(run => r
+W11	Git 交修	W:apps/local-host/src/assistant/executor-handed.ts	125	run / #keep	this.#keep(request, { executor: input.plugin_id, session_id, run_id: null }, work);
+W11	Git 交修	W:apps/local-host/src/assistant/executor-handed.ts	127	executor.start	"const run_id = await executor.start(session_id, { text: input.text }, [], undefined, material && { material_id: ""handed-over"", title: material.title, ...fencedMaterialTex"
+W11	Git 交修	W:apps/local-host/src/assistant/executor-handed.ts	128	#begun	.catch((refused: unknown) => this.#begun(project, input.plugin_id, session_id, theirs, refused));
+W11	Git 交修	W:apps/local-host/src/assistant/executor-handed.ts	143	#begun	async #begun(project: LocalHostProjectReference, pluginId: string, sessionId: string, theirs: ReadonlySet<string>, refused: unknown): Promise<string> {
+W11	Git 交修	W:apps/local-host/src/assistant/executor-handed.ts	144	#begun	const read = await WorkExecutor.bind(this.ports.person(project), pluginId).then(executor => executor.read(sessionId, READ_ROUNDS)).catch(() => null), round = read?.runs.f
+W11	Git 交修	W:apps/local-host/src/assistant/executor-handed.ts	150	#watch	#watch(project: LocalHostProjectReference, work: string): Watched {
+W11	Git 交修	W:apps/local-host/src/assistant/executor-handed.ts	181	read	async read(requestId: string, project: LocalHostProjectReference, caller: ActionExecutionContext): Promise<ExecutorHandedWork> {
+W11	Git 交修	W:apps/local-host/src/assistant/executor-handed.ts	192	stop	async stop(requestId: string, project: LocalHostProjectReference, caller: ActionExecutionContext): Promise<{ stopped: true }> {
+W11	Git 交修	W:apps/local-host/src/assistant/executor-handed.ts	289	executorHandedRegistration	export function executorHandedRegistration(works: ExecutorHandedWorks): { definitions: ActionDefinition[]; handlers: ActionHandlerBinding[] } {
+W11	Git 交修	W:apps/local-host/src/assistant/executor-handed.ts	321	goOnHanded	"export async function goOnHanded(home: string, runtime: Pick<AgentRuntimeAdapter, ""collaboration"">, { project_id, owner, session_id, wait_id }: AgentContinuationStartRequ"
+"W11"	"Git 交修"	"W:apps/local-host/src/assistant/executor-handed.ts"	"333"	"onwardHanded"	"export async function onwardHanded<T>(home: string, runtime: Pick<AgentRuntimeAdapter, ""collaboration"">, project_id: string, pluginId: string, round: AgentRunRef, start: "
+X01	原生所有权	P:packages/sdk/src/orchestration/core/collaboration-host.ts	83	模块级	* 现在不起、过后再说（会话正忙，或这个会话由 App 的另一部分自己起跑）就回 `later`：接续回 `eligible`，不记 `blocked`；那个会话下次
+X01	原生所有权	P:packages/sdk/src/orchestration/core/collaboration-host.ts	91	模块级	startContinuation?(request: ContinuationStartRequest): Promise<ContinuationStartAnswer>;
+X01	原生所有权	P:packages/sdk/src/orchestration/core/collaboration-host.ts	103	模块级	export type ContinuationStartAnswer =
+"X01"	"原生所有权"	"P:packages/sdk/src/orchestration/core/collaboration-host.ts"	"106"	"模块级"	"| { readonly later: { readonly code: string; readonly note?: string; /** Nothing in this session will tell when it is over: the Runtime asks again by itself. */ readonly "
+X01	原生所有权	P:packages/sdk/src/orchestration/core/collaboration-host.ts	108	模块级	| { readonly held: { readonly code: string; readonly note?: string } };
+X01	原生所有权	P:packages/sdk/src/orchestration/core/waits.ts	217	模块级	* What the App answers `startContinuation` by has changed (its starter is there again, a permission came back, the person let
+X01	原生所有权	P:packages/sdk/src/orchestration/core/waits.ts	221	模块级	}
+X01	原生所有权	P:packages/sdk/src/orchestration/core/continuations.ts	12	模块级	const ASK_AGAIN_MS = { first: 2_000, most: 30_000 };
+X01	原生所有权	P:packages/sdk/src/orchestration/core/continuations.ts	115	askLater ⊂ createContinuationDriver	const ms = before === undefined ? ASK_AGAIN_MS.first : Math.min(ASK_AGAIN_MS.most, before.ms * 2);
+X01	原生所有权	P:packages/sdk/src/orchestration/core/continuations.ts	445	askAgain ⊂ createContinuationDriver	askAgain: session => nowPossible(session),
+X01	原生所有权	P:packages/sdk/src/orchestration/core/continuations.ts	517	startWithHost	async function startWithHost(at: StartContext, steps: readonly StartStep[], assertCurrent: () => void): Promise<void> {
+X01	原生所有权	P:packages/sdk/src/orchestration/core/continuations.ts	632	startWithHost	"if (!wake && waiting.has(one)) one.pending.phase = ""held"" in answer ? ""held"" : ""idle-needed"";"
+X01	原生所有权	P:packages/sdk/src/orchestration/core/continuations.ts	636	startWithHost	"if (""later"" in answer && answer.later.again && !wake && stale === undefined) at.askLater(session);"
+X01	原生所有权	P:packages/sdk/src/orchestration/core/continuations.ts	669	readAnswer	const later = reason(one?.later);
+X01	适配与恢复	W:horizontal/agent-host/src/adapters/prologue-collaboration.ts	54	模块级	const AGAIN_MS = { first: 2_000, most: 30_000 };
+X01	适配与恢复	W:horizontal/agent-host/src/adapters/prologue-collaboration.ts	64	createContinuationStarts	export function createContinuationStarts(ownerOf: SessionOwnerOf, standing: (sessionId: string) => Promise<Standing>, hasRun: (sessionId: string, runId: string) => Promis
+X01	适配与恢复	W:horizontal/agent-host/src/adapters/prologue-collaboration.ts	74	createContinuationStarts	"const kept = new Map<string, { readonly next: DueContinuation; readonly why: ""later"" | ""untold"" | Refusal }>();"
+X01	适配与恢复	W:horizontal/agent-host/src/adapters/prologue-collaboration.ts	84	oneAtATime ⊂ createContinuationStarts	"const oneAtATime = async <T>({ session_id, wait_id }: Pick<DueContinuation, ""session_id"" | ""wait_id"">, work: () => Promise<T>): Promise<T> => {"
+X01	适配与恢复	W:horizontal/agent-host/src/adapters/prologue-collaboration.ts	90	askLater ⊂ createContinuationStarts	const askLater = (sessionId: string, pause: number) => {
+X01	适配与恢复	W:horizontal/agent-host/src/adapters/prologue-collaboration.ts	96	ask ⊂ createContinuationStarts	const ask = async (next: DueContinuation, pause: number, together: readonly DueContinuation[] = []): Promise<AgentContinuationStartAnswer> => {
+X01	适配与恢复	W:horizontal/agent-host/src/adapters/prologue-collaboration.ts	102	all.every ⊂ ask ⊂ createContinuationStarts	"if (all.every(one => kinds?.gathering(one) === true)) { keep(""later"", true); return { later: { code: ""agent.gathering"" } }; }"
+X01	适配与恢复	W:horizontal/agent-host/src/adapters/prologue-collaboration.ts	106	ask ⊂ createContinuationStarts	"catch { askLater(session, pause); return { later: { code: ""agent.storage_busy"" } }; }"
+X01	适配与恢复	W:horizontal/agent-host/src/adapters/prologue-collaboration.ts	118	ask ⊂ createContinuationStarts	"answer = { later: { code: ""agent.storage_busy"", again: true } };"
+X01	适配与恢复	W:horizontal/agent-host/src/adapters/prologue-collaboration.ts	125	ask ⊂ createContinuationStarts	"if (""later"" in answer && answer.later.again) askLater(session, pause);"
+"X01"	"适配与恢复"	"W:horizontal/agent-host/src/adapters/prologue-collaboration.ts"	"132"	"takeUp ⊂ createContinuationStarts"	"const takeUp = async (sessionId: string | undefined, of: (owner: { project_id: string; plugin_id: string; install_id: string }) => boolean, pause = AGAIN_MS.first, timer "
+X01	适配与恢复	W:horizontal/agent-host/src/adapters/prologue-collaboration.ts	163	serve ⊂ createContinuationStarts	serve(next: AgentContinuationStarter): () => void {
+X01	适配与恢复	W:horizontal/agent-host/src/adapters/prologue-collaboration.ts	168	ownerRuns ⊂ createContinuationStarts	ownerRuns(owner: { project_id?: string; plugin_id: string; install_id: string }, sessionId?: string): void {
+X01	适配与恢复	W:horizontal/agent-host/src/adapters/prologue-collaboration.ts	175	again ⊂ createContinuationStarts	again(next: DueContinuation): void {
+X01	适配与恢复	W:horizontal/agent-host/src/adapters/prologue-collaboration.ts	185	asked ⊂ createContinuationStarts	async asked(next: DueContinuation, together: readonly DueContinuation[] = []): Promise<AgentContinuationStartAnswer> {
+X01	适配与恢复	W:horizontal/agent-host/src/adapters/prologue-collaboration.ts	238	createCollaborationHost	export function createCollaborationHost(checks: DispatchChecks, starts: ContinuationStarts): CollaborationHost {
+X01	适配与恢复	W:horizontal/agent-host/src/adapters/prologue-collaboration.ts	244	startContinuation ⊂ createCollaborationHost	async startContinuation({ continuation, scope, coalesced }) {
+X01	适配与恢复	W:horizontal/agent-host/src/adapters/prologue-collaboration.ts	249	startContinuation ⊂ createCollaborationHost	"return { later: bounded(""refused"" in answer ? answer.refused : answer.later) };"
+X01	适配与恢复	W:horizontal/agent-host/src/adapters/prologue-collaboration.ts	285	bounded	const bounded = (reason: { code: string }) => ({ code: reason.code.slice(0, 64) });
+X01	适配与恢复	W:horizontal/agent-host/src/adapters/prologue-node-port.ts	145	模块级	const CONTINUE_TOGETHER_MS = 1_500;
+X01	适配与恢复	W:horizontal/agent-host/src/adapters/prologue-node-port.ts	171	createNodeRuntime	collaborationHost: createCollaborationHost(dispatchChecks, starts),
+X01	适配与恢复	W:horizontal/agent-host/src/adapters/prologue-node-port.ts	720	serveStarts ⊂ ownerRuns ⊂ read	} } : {}), serveStarts: starter => deps.starts.serve(starter), ownerRuns: (owner, session) => deps.starts.ownerRuns(owner, session), revise: deps.changeBoard, boards: dep
+X01	适配与恢复	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	1048	continuationOf ⊂ createPrologueWaits	"const reason = continuation.reason ?? (continuation.state === ""eligible"" ? starts.refusal(continuation.requestKey) : undefined);"
+X01	适配与恢复	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	1055	due ⊂ createPrologueWaits	"const next = wait.afterwards === ""end-step"" || together.gathering(wait) ? undefined : continuationOf(wait);"
+X01	适配与恢复	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	1061	gathering ⊂ createPrologueWaits	gathering: next => { const wait = runtime.waits.get(next.wait_id); return !!wait && isStepWait(wait) && together.gathering(wait); },
+X01	业务起点	W:apps/local-host/src/agent-continuation-starts.ts	37	failedStart	"export function failedStart(error: unknown, { owner, project_id, session_id }: Pick<AgentContinuationStartRequest, ""owner"" | ""project_id"" | ""session_id"">): AgentContinuat"
+X01	业务起点	W:apps/local-host/src/agent-continuation-starts.ts	69	agentContinuationStarts	export function agentContinuationStarts(host: ContinuationStartHost): AgentContinuationStarts {
+X01	业务起点	W:apps/local-host/src/agent-continuation-starts.ts	91	startOf ⊂ agentContinuationStarts	const answer = await start(request).catch(error => { if (error instanceof ActionError) return failedStart(error, request); throw error; });
+X01	业务起点	W:apps/local-host/src/agent-continuation-starts.ts	101	gate ⊂ serve	const answer = await gate(request, () => startOf(request));
+X01	业务起点	W:apps/local-host/src/assistant/assistant-continuations.ts	198	AssistantContinuations.startWork	"if (this.busy.has(work.work_id)) return { later: { code: ""assistant.send_in_progress"", again: true } };"
+X01	业务起点	W:apps/local-host/src/partition-plugin-host.ts	309	PartitionPluginHost.continueRound	"if (this.state.installing.has(JSON.stringify([owner.plugin_id, project_id]))) return { later: { code: ""actions.plugin_unavailable"", again: true } };"
+X01	业务起点	W:apps/local-host/src/agent-works.ts	293	AgentWorks.goOn	"} catch { return { later: { code: ""agent.continuation_no_starter"", again: true } }; }"
+X01	业务起点	W:apps/local-host/src/assistant/executor-handed.ts	328	goOnHanded	"} catch { return { later: { code: ""agent.continuation_no_starter"", again: true } }; }"
+X01	115-2A 新接线	W:apps/local-host/src/agent-host-composition.ts	304	agentContinuationStarts.through	agentContinuationStarts(agentHost).through((request, start) => works.goOn(request, start));
+X01	115-2A 新接线	W:apps/local-host/src/partition-plugin-host.ts	319	continueRound	const answered = await agents?.dispatches({ project_id, ...owner })?.goOn(session);
+X01	115-2A 新接线	W:apps/local-host/src/plugin-platform.ts	453	continueRound	queued && contribution?.onContinue ? contribution.onContinue(structuredClone(session), control) : executor.goOn(install_id, session, control));
+X01	115-2A 新接线	W:apps/local-host/src/agent-host-composition.ts	380	goOn	return goOn(agentHost, session, ownerOf(caller), { ...authority, beforeStart: beforeEffect, assertBeforeStart: assertCurrent });
+X01	115-2A 新接线	W:horizontal/agent-host/src/rounds/going-on.ts	16	goOn	export async function goOn(host: AgentHost, { runtime_id, session_id, request_key, wait_id }: PluginContinuation, owner: AgentSessionOwner,
+X01	115-2A 新接线	W:horizontal/agent-host/src/rounds/going-on.ts	30	goOn	"if (code === ""agent.session_busy"") return later(code, true);"
+X01	115-2A 新接线	W:horizontal/agent-host/src/rounds/going-on.ts	41	goOnNow	export function goOnNow(host: AgentHost, session: AgentSessionRef, { wait, continuation }: AgentCollaborationOpenWait, owner: AgentSessionOwner,
+X01	115-2A 新接线	W:horizontal/agent-host/src/rounds/going-on.ts	58	pickedSince	"export async function pickedSince(adapter: Pick<AgentRuntimeAdapter, ""collaboration"">, session_id: string, from: string): Promise<{ chosen: Partial<AgentChosenNow>; saw_p"
+X01	115-2A 新接线	W:horizontal/agent-host/src/rounds/going-on.ts	82	begin	async function begin(host: AgentHost, session: AgentSessionRef, wait: AgentCollaborationWait, owner: AgentSessionOwner, authority: AgentStartAuthority,
+X01	115-2A 新接线	W:plugins/native/coding/src/plugin.ts	70	onContinue	onContinue: surface.startQueued,
+X01	115-2A 新接线	W:plugins/native/coding/src/waits.ts	86	startQueued	const startQueued = async (record: CodingSessionRecord, waitId: string, api: Capabilities, execution: Execution, beforeWrite: CodingBeforeWrite) => {
+X01	115-2A 新接线	W:plugins/native/coding/src/waits.ts	151	collaboration.control	"if (!queued || view.wait.state === ""waiting"") await hostActions().invoke(collaboration.control, { runtime_id: record.runtime_id, kind: ""continue-now"", wait_id: view.wait."
+X02	SDK 等待	P:packages/sdk/src/orchestration/core/run-collaboration.ts	369	armBackgroundWake	export async function armBackgroundWake(input: {
+X02	SDK 等待	P:packages/sdk/src/orchestration/core/run-collaboration.ts	389	armBackgroundWake	"if (step.continuation !== undefined && [""armed"", ""eligible"", ""claimed""].includes(step.continuation.state)) return;"
+X02	SDK 等待	P:packages/sdk/src/orchestration/core/run-collaboration.ts	413	armBackgroundWake	const heard = heardQuestions(input.waits.list({ board: binding.board, node: binding.node }), session.id, binding);
+X02	SDK 等待	P:packages/sdk/src/orchestration/core/run-collaboration.ts	425	armBackgroundWake	await input.waits.arm({
+X02	SDK 等待	P:packages/sdk/src/orchestration/core/run-collaboration.ts	432	armBackgroundWake	"on, mode: ""all"", until: ""settled"", early: true, onFailure: ""continue"", onEarlyContinue: ""keep"","
+X02	SDK 等待	P:packages/sdk/src/orchestration/core/waits.ts	49	模块级	"readonly mode: ""all"" | ""any"";"
+X02	SDK 等待	P:packages/sdk/src/orchestration/core/waits.ts	59	模块级	"readonly onFailure?: ""block"" | ""continue"";"
+X02	SDK 等待	P:packages/sdk/src/orchestration/core/waits.ts	339	judgeWait	"export function judgeWait(mode: WaitArrangement[""mode""], until: WaitArrangement[""until""], statuses: readonly ObservationStatus[]): ""waiting"" | ""satisfied"" | ""failed"" {"
+X02	SDK 等待	P:packages/sdk/src/orchestration/core/wait-observations.ts	201	judgeObserved	export function judgeObserved(wait: HeldWait, observations: readonly ConditionObservation[], externalOnly = false) {
+X02	SDK 等待	P:packages/sdk/src/orchestration/core/wait-observations.ts	213	judgeEarly	"function judgeEarly(statuses: readonly ConditionObservation[""status""][], observations: readonly ConditionObservation[]) {"
+X02	SDK 等待	P:packages/sdk/src/orchestration/core/wait-observations.ts	231	createObserver	"if (early && node.withdrawn && (node.state === ""succeeded"" || node.state === ""failed""))"
+X02	SDK 等待	P:packages/sdk/src/orchestration/core/wait-observations.ts	243	createObserver	"if (early && node.answered) return { status: ""satisfied"", atMs: nowMs, note: ""back with you, its answer is in"" };"
+X02	SDK 等待	P:packages/sdk/src/agent/core/system-tools-collaboration.ts	255	dispatchSubagent ⊂ collaborationTools	waited = await input.waits.arm({
+X02	Work 汇合与投影	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	139	createWorkWaits	"export function createWorkWaits(runtime: Runtime, root: string, again: ContinuationStarts[""again""], index: Pick<SessionIndexStore, ""read"">, together: RoundsTogether) {"
+X02	Work 汇合与投影	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	156	cancelOwn ⊂ createWorkWaits	const cancelOwn = async (graph: string, node: string, note: string) => {
+"X02"	"Work 汇合与投影"	"W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts"	"165"	"unfinished"	"const unfinished = (graph: string) => runtime.boards.get(boardRef(graph)).nodes.filter(node => node.assignee?.kind === ""session"" && !ENDED.includes(node.state)).map(node "
+X02	Work 汇合与投影	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	166	waitForParts ⊂ createWorkWaits	"const waitForParts = async (graph: string, step: { node: string; session: ExactRef<""session"">; generation: number }, reason: string, parts: readonly string[]) => {"
+X02	Work 汇合与投影	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	170	waitForParts ⊂ createWorkWaits	"await runtime.waits.arm({ session: step.session, reason, by: ""app"", arrangement: {"
+X02	Work 汇合与投影	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	181	partEnded ⊂ serially ⊂ createWorkWaits	const partEnded = (graph: string, node: string) => serially(graph, async () => {
+X02	Work 汇合与投影	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	192	askAgain ⊂ createWorkWaits	const askAgain = (graph: string, { id, continuation: last }: Node) => {
+X02	Work 汇合与投影	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	196	createWorkWaits	/** What `goOn` of the port says: the step that handed the part out goes on from the Host's wait it has; with nothing left to wait for, it is asked for again from the las
+X02	Work 汇合与投影	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	298	wakeMixed ⊂ createWorkWaits	"const next = node.continuation, wait = next?.state === ""eligible"" && next.auto ? runtime.waits.get(next.wait.ref.id) : undefined;"
+X02	Work 汇合与投影	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	320	runtime.boards.subscribe ⊂ createWorkWaits	"if (event.type === ""node-state"" && ENDED.includes(event.to)) void partEnded(event.board, event.nodeId).catch(() => undefined);"
+X02	Work 汇合与投影	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	913	returnedChildren	function returnedChildren(runtime: Runtime, wait: StepWait): AgentSubagentReturn[] {
+X02	Work 汇合与投影	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	949	roundsTogether	"export function roundsTogether(runtime: Runtime, handouts: Pick<SessionIndexStore[""handouts""], ""of"">) {"
+X02	Work 汇合与投影	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	954	waitsForOthers ⊂ roundsTogether	const waitsForOthers = (graph: string, session: string, back: readonly string[]): boolean => {
+X02	Work 汇合与投影	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	969	gathering ⊂ roundsTogether	gathering(wait: StepWait): boolean {
+X02	Work 汇合与投影	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	991	waitingRound	function waitingRound(runtime: Runtime, wait: StepWait): string | undefined {
+X02	Work 汇合与投影	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	1029	waitView	by: wait.by, reason: wait.reason, mode: wait.mode, until: wait.until, on_failure: wait.onFailure, ...(wait.deadlineMs === undefined ? {} : { deadline_at: iso(wait.deadlin
+X02	Work 汇合与投影	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	1077	held.flatMap ⊂ sessionView ⊂ createPrologueWaits	"const over = continuationOf(wait), continuation = over && together.gathering(wait) ? { ...over, state: ""armed"" as const } : over;"
+X02	Work 汇合与投影	W:horizontal/agent-host/src/adapters/prologue-collaboration.ts	102	all.every ⊂ ask ⊂ createContinuationStarts	"if (all.every(one => kinds?.gathering(one) === true)) { keep(""later"", true); return { later: { code: ""agent.gathering"" } }; }"
+X03	普通调用	W:horizontal/models/src/managed-models.ts	636	模块级	export const MANAGED_MAX_EXTRA_RETRIES = 2;
+X03	普通调用	W:horizontal/models/src/managed-models.ts	638	模块级	"const MANAGED_RETRY_MARK = Symbol.for(""molis-work.managed-retry-client"");"
+X03	普通调用	W:horizontal/models/src/managed-models.ts	714	模块级	/** Any fee evidence that is not an explicit zero blocks managed retry; unknown fee is not confirmed zero. */
+X03	普通调用	W:horizontal/models/src/managed-models.ts	738	模块级	* Managed-only retry gate: only an explicit gateway `retryable:true`, no fee evidence other than explicit zero,
+X03	普通调用	W:horizontal/models/src/managed-models.ts	741	isManagedRetryableFailure	export function isManagedRetryableFailure(error: unknown, facts: ManagedFailureFacts): boolean {
+X03	普通调用	W:horizontal/models/src/managed-models.ts	753	managedModelRetryControl	export function managedModelRetryControl(): ManagedModelRetryControl {
+X03	普通调用	W:horizontal/models/src/managed-models.ts	775	abortableWait	"function abortableWait(delayMs: number, signal?: AbortSignal, sleep?: ManagedRetryOptions[""sleep""]): Promise<void> {"
+X03	普通调用	W:horizontal/models/src/managed-models.ts	790	progressTracker	const original = input.onProgress;
+X03	普通调用	W:horizontal/models/src/managed-models.ts	801	runManagedWithRetry	export async function runManagedWithRetry<T>(
+X03	普通调用	W:horizontal/models/src/managed-models.ts	832	markManagedRetryClient	export function markManagedRetryClient(client: PrologueInferenceClient): PrologueInferenceClient {
+X03	普通调用	W:horizontal/models/src/host-complete-text.ts	561	lease ⊂ infer ⊂ completeTextRequest	return await runManagedWithRetry(prepared, dispatch, isManagedRetryClient(inference) ? undefined : { lease: () => managedLease });
+X03	普通调用	W:apps/local-host/src/agent-host-composition.ts	877	inferenceClient	return markManagedRetryClient({
+X03	普通调用	W:apps/local-host/src/agent-host-composition.ts	878	completeText ⊂ runManagedWithRetry ⊂ inferenceClient	completeText: input => runManagedWithRetry(input, async attempt => (await get()).completeText(attempt), retry),
+X03	普通调用	W:apps/local-host/src/agent-host-composition.ts	879	completeTextResult ⊂ runManagedWithRetry ⊂ inferenceClient	completeTextResult: input => runManagedWithRetry(input, async attempt => (await get()).completeTextResult(attempt), retry),
+X03	普通调用	W:horizontal/agent-host/src/adapters/prologue-inference.ts	290	completeTextResult ⊂ createPrologueInference	const metadata = input.managed_response_metadata === true ? createManagedResponseMetadata() : undefined;
+X03	普通调用	W:horizontal/agent-host/src/adapters/prologue-inference.ts	445	withInferenceImages ⊂ run ⊂ bounded	failed?.gateway ?? managedGatewayErrorMetadata(currentManagedResponseMetadata()));
+X03	普通调用	W:horizontal/agent-host/src/adapters/prologue-inference.ts	472	completeTextResult ⊂ createPrologueInference	return metadata ? withManagedResponseMetadata(metadata, run).then(result =>
+X03	托管 Agent	W:apps/local-host/src/system-agent-service.ts	164	localHost.ensureAgentService ⊂ ensureSystemAgentService	managedModelRetry: managedModelRetryControl(),
+X03	托管 Agent	W:horizontal/agent-host/src/adapters/prologue-node.ts	358	initializePrologueNodeAdapter	retryUnansweredModelCalls: true,
+X03	托管 Agent	W:horizontal/agent-host/src/adapters/prologue-node.ts	458	initializePrologueNodeAdapter	const receiptBridge = actionDispatchReceipts(withManagedResponseMetadataHost(dispatchedHost, {
+X03	托管 Agent	W:horizontal/agent-host/src/adapters/prologue-node-port.ts	161	createNodeRuntime	// The SDK's own model retry policy, stated so single calls use it too (104-1): a passing failure is sent again a bounded number
+X03	托管 Agent	W:horizontal/agent-host/src/adapters/prologue-node-port.ts	163	createNodeRuntime	defaults: { retry: { maxAttempts: 3, baseDelayMs: 500, maxDelayMs: 20_000 } },
+X03	托管 Agent	W:horizontal/agent-host/src/adapters/prologue-managed-metadata.ts	65	createManagedResponseMetadata	export function createManagedResponseMetadata(): ManagedResponseMetadata {
+X03	托管 Agent	W:horizontal/agent-host/src/adapters/prologue-managed-metadata.ts	93	managedGatewayErrorMetadata	export function managedGatewayErrorMetadata(metadata: ManagedResponseMetadata | undefined): PrologueGatewayErrorMetadata | undefined {
+X03	托管 Agent	W:horizontal/agent-host/src/adapters/prologue-managed-metadata.ts	117	parseGatewayErrorBody	function parseGatewayErrorBody(body: string, metadata: ManagedResponseMetadata): void {
+X03	托管 Agent	W:horizontal/agent-host/src/adapters/prologue-managed-metadata.ts	138	observeManagedRequest	"if (event === ""response"" && args[0] !== null && typeof args[0] === ""object"") {"
+X03	托管 Agent	W:horizontal/agent-host/src/adapters/prologue-managed-metadata.ts	189	observeManagedRequest	"response.on(""error"", release);"
+X03	托管 Agent	W:horizontal/agent-host/src/adapters/prologue-managed-metadata.ts	217	executeManagedAttempts	async function executeManagedAttempts(host: NodeHost, request: ExecuteInput, state: ManagedHandleState, options: { retry?: ManagedModelRetryControl; observer?: ManagedRes
+X03	托管 Agent	W:horizontal/agent-host/src/adapters/prologue-managed-metadata.ts	253	executeManagedAttempts	try {
+X03	托管 Agent	W:horizontal/agent-host/src/adapters/prologue-managed-metadata.ts	279	withManagedResponseMetadataHost	export function withManagedResponseMetadataHost(host: NodeHost, options: { retry?: ManagedModelRetryControl; observer?: ManagedResponseObserver } = {}): NodeHost {
+X03	托管 Agent	W:horizontal/agent-host/src/adapters/prologue-managed-metadata.ts	291	prepareModelNetwork ⊂ withManagedResponseMetadataHost	retry: scopeMetadata === undefined && managedCredential && options.retry !== undefined,
+X03	托管 Agent	W:horizontal/agent-host/src/adapters/prologue-managed-metadata.ts	303	executeModelNetwork ⊂ withManagedResponseMetadataHost	if (state.retry) return executeManagedAttempts(host, request, state, options);
+X03	托管 Agent	W:horizontal/agent-host/src/adapters/prologue-managed-metadata.ts	320	inspectModelNetwork ⊂ withManagedResponseMetadataHost	async inspectModelNetwork(handle) {
+X03	托管 Agent	W:horizontal/agent-host/src/adapters/prologue-managed-metadata.ts	325	inspectModelNetwork ⊂ withManagedResponseMetadataHost	return { ...inspected, retryable: false };
+X03	SDK 尝试	P:packages/sdk/src/composition/core/runtime.ts	1353	模块级	* The App reads named headers and error codes from a provider's answer (its own gateway's), and says whether a rejected
+X03	SDK 尝试	P:packages/sdk/src/composition/core/runtime.ts	1357	模块级	readonly modelAnswers?: ModelAnswerReader;
+X03	SDK 尝试	P:packages/sdk/src/model/core/attempts.ts	53	模块级	export interface ModelAnswerReader {
+X03	SDK 尝试	P:packages/sdk/src/model/core/attempts.ts	54	模块级	/** Which calls it reads: `undefined` reads nothing of that target's answers. */
+X03	SDK 尝试	P:packages/sdk/src/model/core/attempts.ts	60	模块级	*/
+X03	SDK 尝试	P:packages/sdk/src/model/core/attempts.ts	152	sendModelAttempts	export async function sendModelAttempts(call: Call): Promise<CallResult & { target: ModelTarget }> {
+X03	SDK 尝试	P:packages/sdk/src/model/core/attempts.ts	168	sendModelAttempts	for (let attempt = 1; ; attempt++) {
+X03	SDK 尝试	P:packages/sdk/src/model/core/attempts.ts	203	sendModelAttempts	"if (decision.kind === ""retry"") {"
+X03	SDK 尝试	P:packages/sdk/src/model/core/attempts.ts	231	readAnswer	"function readAnswer(reader: ModelAnswerReader | undefined, answer: Parameters<ModelAnswerReader[""read""]>[0]): { readonly sendAgain: boolean; readonly afterMs?: number } |"
+X03	SDK 尝试	P:packages/sdk/src/model/core/attempts.ts	264	sendOnce	async function sendOnce(call: Call, target: ModelTarget, ready: ReturnType<typeof prepareTarget>,
+X03	SDK 尝试	P:packages/sdk/src/model/core/attempts.ts	330	sendOnce	? await call.host.inspectModelNetwork(handle).catch(() => undefined) : undefined;
+X03	SDK 尝试	P:packages/sdk/src/model/core/attempts.ts	352	sendOnce	: { retryable: inspected?.retryable === true, retryAfterMs: inspected?.retryAfterMs }) };
+X03	SDK 尝试	P:packages/sdk/src/model/core/retry.ts	53	canSendAgain	export function canSendAgain(signal: RetrySignal): boolean {
+X03	SDK 尝试	P:packages/sdk/src/model/core/retry.ts	67	decideRetry	export function decideRetry(input: {
+X03	SDK 尝试	P:packages/sdk/src/model/core/retry.ts	90	decideRetry	const waitMs = signal.retryAfterMs ?? backoffMs(attempt, policy, input.random);
+X03	SDK 尝试	P:packages/sdk/src/host/core/contract.ts	308	模块级	* Named parts of a provider's answer an App may read: its own gateway's headers and error codes. At most
+X03	SDK 尝试	P:packages/sdk/src/host/core/contract.ts	314	模块级	export interface ModelAnswerFields {
+X03	SDK 尝试	P:packages/sdk/src/host/core/contract.ts	317	模块级	/** Fields of the JSON body of a rejection, by dotted path (`error.code`), up to three levels deep. */
+X03	SDK 尝试	P:packages/sdk/src/host/core/contract.ts	327	模块级	readonly headers: Readonly<Record<string, string>>;
+X04	本机校验	W:packages/plugin-sdk/src/question-rules.ts	20	questionAnswer	export function questionAnswer(values: unknown):
+X04	本机校验	W:packages/plugin-sdk/src/question-rules.ts	134	realDate	function realDate(text: string): boolean {
+X04	本机校验	W:packages/plugin-sdk/src/question-rules.ts	138	realDate	const date = new Date(Date.UTC(year, month - 1, day));
+X04	本机校验	W:packages/plugin-sdk/src/question-rules.ts	146	momentKey	"function momentKey(type: ""date"" | ""datetime"", text: unknown): Moment | undefined {"
+X04	本机校验	W:packages/plugin-sdk/src/question-rules.ts	152	momentKey	if (!Number.isFinite(wall)) return undefined;
+X04	本机校验	W:packages/plugin-sdk/src/question-rules.ts	160	momentOrder	function momentOrder(a: Moment, b: Moment): number {
+X04	本机校验	W:packages/plugin-sdk/src/question-rules.ts	165	referenceFlaw	function referenceFlaw(question: AgentQuestion, value: unknown): Flaw {
+X04	本机校验	W:packages/plugin-sdk/src/question-rules.ts	182	valueFlaw	function valueFlaw(question: AgentQuestion, value: unknown): Flaw {
+X04	本机校验	W:packages/plugin-sdk/src/question-rules.ts	204	choiceFlaw	"function choiceFlaw(question: AgentQuestion, answer: Pick<AgentQuestionAnswer, ""indexes"" | ""other"" | ""value"">): Flaw {"
+X04	本机校验	W:packages/plugin-sdk/src/question-rules.ts	230	questionProblems	export function questionProblems(questions: readonly AgentQuestion[], answers: readonly AgentQuestionAnswer[]): AgentQuestionProblem[] {
+X04	本机校验	W:packages/plugin-sdk/src/question-rules.ts	302	questionSetFlaw	export function questionSetFlaw(questions: readonly AgentQuestion[]): string | null {
+X04	本机校验	W:packages/plugin-sdk/src/index.ts	80	模块级	"export { questionProblems, questionSetFlaw } from ""./question-rules.js"";"
+X04	本机校验	W:plugins/native/form/src/actions.ts	104	模块级	/** What it asks first, as questions the shared card draws: choice questions only, numbered in order and well formed. */
+X04	本机校验	W:plugins/native/form/src/actions.ts	145	answered ⊂ createFormDrafting	const parsed = questionAnswer(input.interaction!.values);
+X04	本机校验	W:plugins/native/form/src/actions.ts	147	answered ⊂ createFormDrafting	const problems: AgentQuestionProblem[] = questionProblems(row.questions, values);
+X04	运行校验	W:horizontal/agent-host/src/adapters/prologue-questions.ts	56	projectQuestion	export function projectQuestion(question: PendingQuestion): AgentQuestion {
+X04	运行校验	W:horizontal/agent-host/src/adapters/prologue-questions.ts	72	answerProblems	"export function answerProblems(questions: readonly PendingQuestion[], answers: QuestionnaireAnswer[""answers""]): AgentQuestionProblem[] {"
+X04	运行校验	W:horizontal/agent-host/src/adapters/prologue-questions.ts	92	ownedReferences	"questions: readonly PendingQuestion[], answers: QuestionnaireAnswer[""answers""]): Promise<{ answers: QuestionnaireAnswer[""answers""]; refused: AgentQuestionProblem[] }> {"
+X04	运行校验	W:horizontal/agent-host/src/adapters/prologue-questions.ts	193	answerPending	"export function answerPending(deps: QuestionDeps, scope?: QuestionScope): NonNullable<PrologueAdapterOptions[""answerPending""]> {"
+X04	运行校验	W:horizontal/agent-host/src/adapters/prologue-questions.ts	212	answerPending	const problems = answerProblems(pending.questions, owned.answers);
+X04	运行校验	P:packages/sdk/src/index.ts	106	模块级	"export { PENDING_QUESTION_TYPES, QUESTIONNAIRE_LIMITS, validateQuestionnaireAnswer } from ""./effect-policy/api/index.js"";"
+X04	运行校验	P:packages/sdk/src/effect-policy/core/questionnaire.ts	225	isRealDate	function isRealDate(text: string): boolean {
+X04	运行校验	P:packages/sdk/src/effect-policy/core/questionnaire.ts	232	isRealDate	date.setUTCFullYear(year, month - 1, day);
+X04	运行校验	P:packages/sdk/src/effect-policy/core/questionnaire.ts	246	momentOf	"function momentOf(type: ""date"" | ""datetime"", text: unknown): Moment | undefined {"
+X04	运行校验	P:packages/sdk/src/effect-policy/core/questionnaire.ts	260	momentOf	"const nanos = Number((fraction ?? """").padEnd(9, ""0""));"
+X04	运行校验	P:packages/sdk/src/effect-policy/core/questionnaire.ts	273	momentOrder	function momentOrder(a: Moment, b: Moment, wallOnly = false): number {
+X04	运行校验	P:packages/sdk/src/effect-policy/core/questionnaire.ts	288	valueFlaw	function valueFlaw(question: PendingQuestion, value: QuestionnaireValue | undefined, limits: QuestionnaireLimits): Flaw | undefined {
+X04	运行校验	P:packages/sdk/src/effect-policy/core/questionnaire.ts	315	valueFlaw	const key = momentOf(type, value);
+X04	运行校验	P:packages/sdk/src/effect-policy/core/questionnaire.ts	340	referenceFlaw	function referenceFlaw(question: PendingQuestion, value: QuestionnaireValue | undefined, limits: QuestionnaireLimits): Flaw | undefined {
+X04	运行校验	P:packages/sdk/src/effect-policy/core/questionnaire.ts	373	choiceFlaw	function choiceFlaw(question: PendingQuestion, answer: Answer, limits: QuestionnaireLimits): Flaw | undefined {
+X04	运行校验	P:packages/sdk/src/effect-policy/core/questionnaire.ts	403	choiceFlaw	if (question.required !== false && answer.indexes.length < 1 && !answer.other?.trim()) {
+X04	运行校验	P:packages/sdk/src/effect-policy/core/questionnaire.ts	430	validateQuestionnaireAnswer	export function validateQuestionnaireAnswer(
+X05	原生消重	P:packages/sdk/src/orchestration/core/wait-observations.ts	9	heardQuestions	export function heardQuestions(history: Iterable<HeldWait>, session: string, binding: RunBinding) {
+X05	原生消重	P:packages/sdk/src/orchestration/core/wait-observations.ts	14	heardQuestions	"const told = previous.state === ""satisfied"" || previous.early && previous.state === ""failed"";"
+X05	原生消重	P:packages/sdk/src/orchestration/core/wait-observations.ts	16	heardQuestions	"|| scope.kind !== ""board-step"" || scope.board !== binding.board || scope.node !== binding.node || scope.generation !== binding.generation) continue;"
+X05	原生消重	P:packages/sdk/src/orchestration/core/wait-observations.ts	19	previous.on.forEach ⊂ heardQuestions	"if (condition.kind !== ""node"" || !condition.asks || condition.board !== binding.board || !one?.source?.ref || one.status !== ""satisfied"") return;"
+X05	原生消重	P:packages/sdk/src/orchestration/core/wait-observations.ts	142	check ⊂ look ⊂ assess	heard ??= heardQuestions(history.values(), wait.session.id, wait.scope);
+X05	原生消重	P:packages/sdk/src/orchestration/core/wait-observations.ts	143	check ⊂ look ⊂ assess	"if (heard.get(condition.node)?.has(one.source.ref)) return { status: ""pending"", atMs: nowMs };"
+X05	原生消重	P:packages/sdk/src/orchestration/core/wait-observations.ts	213	judgeEarly	"function judgeEarly(statuses: readonly ConditionObservation[""status""][], observations: readonly ConditionObservation[]) {"
+X05	原生消重	P:packages/sdk/src/orchestration/core/run-collaboration.ts	413	armBackgroundWake	const heard = heardQuestions(input.waits.list({ board: binding.board, node: binding.node }), session.id, binding);
+X05	原生消重	P:packages/sdk/src/orchestration/core/run-collaboration.ts	432	armBackgroundWake	"on, mode: ""all"", until: ""settled"", early: true, onFailure: ""continue"", onEarlyContinue: ""keep"","
+X05	消费侧消重	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	221	nativeBack ⊂ createWorkWaits	const nativeBack = async (graph: string, at: string, asking = false) => {
+X05	消费侧消重	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	244	nativeBack ⊂ createWorkWaits	// Match open child questions against durable delivery receipts (SessionIndex attempts and satisfied SDK waits)
+X05	消费侧消重	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	250	nativeBack ⊂ createWorkWaits	for (const id of attempt.delivered_questions ?? []) heard.add(id);
+X05	消费侧消重	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	252	nativeBack ⊂ createWorkWaits	for (const wait of runtime.waits.list({ board: graph, node: at })) {
+X05	消费侧消重	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	253	nativeBack ⊂ createWorkWaits	"if (wait.by !== ""agent"" || wait.state !== ""satisfied"" || wait.session.id !== last.session.id) continue;"
+X05	消费侧消重	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	258	nativeBack ⊂ createWorkWaits	}
+X05	消费侧消重	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	277	nativeBack ⊂ createWorkWaits	"if (notice.type === ""prompt"" && typeof notice.reportedRun === ""string"") settled.delete(notice.reportedRun);"
+X05	消费侧消重	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	361	returned ⊂ createWorkWaits	returned: async (graph: string, asking?: boolean) => stepOf(graph, root) ? nativeBack(graph, root, asking) : (await Promise.all(runtime.boards.get(boardRef(graph)).nodes.
+X05	消费侧消重	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	750	returned ⊂ asking ⊂ createWorkGraphs	returned: graph => waits.returned(graph), asking: graph => waits.returned(graph, true),
+X05	消费侧消重	W:apps/local-host/src/assistant/assistant-dispatch.ts	667	link.delegations.dispatches.placeRound ⊂ startFreshAssistantRound	...(ready.handedBack ? { delivered_questions: askedNow(ready.handedBack) } : {}),
+X05	消费侧消重	W:horizontal/agent-host/src/dispatch/plugin-scene.ts	152	PluginDispatches.round	const materials = await this.dispatches.returns.material(of, checks, told), delegate = hands ? this.dispatches.tools(of) : undefined;
+X05	送达与尝试	W:horizontal/agent-host/src/index.ts	720	AgentHost.start	"const heard = [...authority.delivered_questions ?? [], ...(handing ? askedNow(handing) : []).filter(id => authority.startedBy !== ""person"" || questions?.works.some(({ inf"
+X05	送达与尝试	W:horizontal/agent-host/src/index.ts	811	AgentHost.start	...(heard.length ? { delivered_questions: heard } : {}),
+X05	送达与尝试	W:horizontal/agent-host/src/adapters/prologue-run-start.ts	108	startInput	...(execution?.delivered_questions?.length ? { delivered_questions: [...execution.delivered_questions] } : {}),
+X05	送达与尝试	W:horizontal/agent-host/src/adapters/prologue-run.ts	566	startBoundRound	...(input.delivered_questions?.length ? { delivered_questions: [...input.delivered_questions] } : {}),
+X05	送达与尝试	W:horizontal/agent-host/src/dispatch/returns.ts	130	material	told.returned.push(...await (await boardsOf(this.scene)).boards.asking(parent.board));
+X05	送达与尝试	W:horizontal/agent-host/src/adapters/prologue-work-graphs.ts	253	nativeBack	"if (wait.by !== ""agent"" || wait.state !== ""satisfied"" || wait.session.id !== last.session.id) continue;"
+X06	SDK 解析与结算	P:packages/sdk/src/model/plugin/anthropic-compatible.ts	355	consumeLine ⊂ createAnthropicCompatibleParser	const usage =
+X06	SDK 解析与结算	P:packages/sdk/src/model/plugin/anthropic-compatible.ts	359	consumeLine ⊂ createAnthropicCompatibleParser	"emit({ type: ""usage"", receipt: usage });"
+X06	SDK 解析与结算	P:packages/sdk/src/model/core/attempts.ts	254	call.prepare ⊂ prepareTarget	"if (event.type === ""usage"") response.usage = mergeUsageSnapshot(response.usage, event.receipt);"
+X06	SDK 解析与结算	P:packages/sdk/src/model/core/attempts.ts	258	call.prepare ⊂ prepareTarget	} else call.emit(event);
+X06	SDK 解析与结算	P:packages/sdk/src/model/core/attempts.ts	388	sendOnce	"call.emit({ type: ""usage-recorded"", callId: handle.id, receipt, attempt });"
+X06	SDK 解析与结算	P:packages/sdk/src/model/core/usage.ts	137	mergeUsageSnapshot	export function mergeUsageSnapshot(previous: UsageReceipt | undefined, next: UsageReceipt): UsageReceipt {
+X06	SDK 解析与结算	P:packages/sdk/src/model/core/usage.ts	141	count ⊂ mergeUsageSnapshot	"return before.source === ""reported"" && after.source === ""reported"" && (before.tokens ?? 0) > after.tokens ? before : after;"
+X06	SDK 解析与结算	P:packages/sdk/src/model/core/usage.ts	145	mergeUsageSnapshot	...(prior.total || next.total ? { total: count(prior.total ?? UNKNOWN_COUNT, next.total ?? UNKNOWN_COUNT) } : {}),
+X06	SDK 解析与结算	P:packages/sdk/src/model/core/usage.ts	156	usageTokens	export function usageTokens(receipt: UsageReceipt): number {
+X06	SDK 解析与结算	P:packages/sdk/src/model/core/types.ts	581	模块级	"| Readonly<{ type: ""usage""; receipt: import(""./usage.js"").UsageReceipt }>"
+X06	SDK 解析与结算	P:packages/sdk/src/model/core/types.ts	594	模块级	"| Readonly<{ type: ""usage-recorded""; callId: string; attempt?: ModelAttemptReceipt; toolCallId?: string; receipt: import(""./usage.js"").UsageReceipt }>"
+X06	SDK 解析与结算	P:packages/sdk/src/agent/core/budget.ts	155	record ⊂ budgetWithPendingCharges	tokens += usageTokens(receipt);
+X06	Work 预览与终账	W:horizontal/agent-host/src/adapters/prologue-stream.ts	160	emptyPrologueStreamState	export function emptyPrologueStreamState(): PrologueStreamState {
+X06	Work 预览与终账	W:horizontal/agent-host/src/adapters/prologue-stream.ts	718	模块级	...USAGE_HANDLERS,
+X06	Work 预览与终账	W:horizontal/agent-host/src/adapters/prologue-stream.ts	760	applyRunEvent	export function applyRunEvent(state: PrologueStreamState, event: PrologueEvent, at: string | null, readCall?: ApprovalCallReader): boolean {
+X06	Work 预览与终账	W:horizontal/agent-host/src/adapters/prologue-stream-helpers.ts	21	updateUsage	export function updateUsage(state: PrologueStreamState): void {
+X06	Work 预览与终账	W:horizontal/agent-host/src/adapters/prologue-stream-helpers.ts	72	sameReceipt	function sameReceipt(before: PrologueUsageReceipt, after: PrologueUsageReceipt): boolean {
+X06	Work 预览与终账	W:horizontal/agent-host/src/adapters/prologue-stream-helpers.ts	82	receiptAttemptKey	function receiptAttemptKey(receipt: PrologueUsageReceipt): string | undefined {
+X06	Work 预览与终账	W:horizontal/agent-host/src/adapters/prologue-stream-helpers.ts	107	mergeUsage	function mergeUsage(previous: PrologueUsageReceipt | undefined, next: PrologueUsageReceipt): PrologueUsageReceipt {
+X06	Work 预览与终账	W:horizontal/agent-host/src/adapters/prologue-stream-helpers.ts	110	known ⊂ mergeUsage	"after.source === ""unknown"" || after.tokens === undefined ? before : after;"
+X06	Work 预览与终账	W:horizontal/agent-host/src/adapters/prologue-stream-helpers.ts	123	applyUsage	function applyUsage(state: PrologueStreamState, event: PrologueEvent): boolean {
+X06	Work 预览与终账	W:horizontal/agent-host/src/adapters/prologue-stream-helpers.ts	128	recorded.some ⊂ applyUsage	if (alreadyCounted(state, receipt) || recorded.some(item => sameReceipt(item, merged))) {
+X06	Work 预览与终账	W:horizontal/agent-host/src/adapters/prologue-stream-helpers.ts	139	applyUsageRecorded	function applyUsageRecorded(state: PrologueStreamState, event: PrologueEvent): boolean {
+X06	Work 预览与终账	W:horizontal/agent-host/src/adapters/prologue-stream-helpers.ts	149	applyCompactionUsageRecorded	function applyCompactionUsageRecorded(state: PrologueStreamState, event: PrologueEvent): boolean {
+X06	Work 预览与终账	W:horizontal/agent-host/src/adapters/prologue-inference.ts	346	withInferenceImages ⊂ run ⊂ bounded	const starting = readers.length ? runtime.startAgentRun({
+X06	Work 预览与终账	W:horizontal/agent-host/src/adapters/prologue-inference.ts	350	"false, write: false } },
+        }).then ⊂ withInferenceImages ⊂ run"	}).then(started => started.run) : session.startRun(start);
+X06	Work 预览与终账	W:horizontal/agent-host/src/adapters/prologue-inference.ts	375	onEvent ⊂ withInferenceImages ⊂ run	"} else if (event.type === ""usage-recorded"") {"
+X06	Work 预览与终账	W:horizontal/agent-host/src/inference.ts	252	reportedTokenTotal	"export function reportedTokenTotal(receipts: readonly PrologueUsageReceipt[], direction: ""input"" | ""output""): number | undefined {"
+X06	闲时与轮内摘要的投影边界	W:horizontal/agent-host/src/adapters/prologue-compact-session.ts	69	counted ⊂ reportUsage ⊂ compactConversation	const counted: ContextCompactor = request => compactor({ ...request, reportUsage: async entry => { receipts.push(entry); await request.reportUsage?.(entry); } });
+X06	闲时与轮内摘要的投影边界	W:horizontal/agent-host/src/adapters/prologue-compact-session.ts	72	settle ⊂ compactConversation	try { recordIdleCompaction(deps.options.observeRun?.({ owner: index.owner }), session_id, { provider: model.protocol, model_id: model.model }, outcome, receipts, code); }
+X06	闲时与轮内摘要的投影边界	W:horizontal/agent-host/src/adapters/prologue-compact-session.ts	76	spent ⊂ receipts.reduce ⊂ settle	"const spent = (side: ""input"" | ""output"") => receipts.reduce((sum, { receipt }) => sum + (receipt[side].tokens ?? 0), 0);"
+X06	闲时与轮内摘要的投影边界	W:horizontal/agent-host/src/adapters/prologue-compact-session.ts	79	deps.index.update ⊂ settle ⊂ compactConversation	"saved.compactions = { calls: calls + receipts.length, tokens: { input: tokens.input + spent(""input""), output: tokens.output + spent(""output"") },"
+X06	闲时与轮内摘要的投影边界	W:packages/contracts/src/services/agent-conversations.ts	91	模块级	export interface AgentConversationCompactions {
+X06	闲时与轮内摘要的投影边界	W:horizontal/agent-host/src/adapters/prologue-round-lifecycle.ts	96	createPrologueCompactor	const compact = createSameModelCompactor({
+X06	闲时与轮内摘要的投影边界	P:packages/sdk/src/context/core/summary-run.ts	78	run.subscribe ⊂ collectSummary	"} else if (event.type === ""usage-recorded"" && reportUsage !== undefined) {"
+X06	闲时与轮内摘要的投影边界	P:packages/sdk/src/context/core/summary-run.ts	80	run.subscribe ⊂ collectSummary	const report = (async () => reportUsage({ callId: event.callId, receipt: event.receipt }))();
+X07	项目动作	W:apps/local-host/src/agent-host-composition.ts	323	composeAgentHost	const externalMcp = createExternalMcpDirectory({ localHost: options.localHost, homeDirectory: options.homeDirectory });
+X07	项目动作	W:apps/local-host/src/agent-host-composition.ts	355	refreshExternalMcp ⊂ composeAgentHost	"if (prologue?.mcpLibrary) await externalMcp.refresh(reference, ""prologue"", prologue.mcpLibrary, owner);"
+X07	项目动作	W:apps/local-host/src/agent-host-composition.ts	437	mcpChanged ⊂ registerAgentCompositionActions	mcpChanged: (runtime, runtimeId, library, owner, check) => externalMcp.sync(runtime, runtimeId, library, owner, check),
+X07	项目动作	W:horizontal/connectors/src/outbound-mcp-external.ts	146	registerMcpTool	export function registerMcpTool(options: {
+X07	项目动作	W:horizontal/connectors/src/outbound-mcp-external.ts	165	registerMcpTool	capability_id: capabilityId, operation,
+X07	项目动作	W:horizontal/connectors/src/outbound-mcp-external.ts	184	bindActionHandler ⊂ options.set.ensure ⊂ registerMcpTool	"return options.call(input, { ...caller, signal }, effect === ""read"");"
+X07	项目动作	W:horizontal/connectors/src/outbound-mcp-external.ts	326	externalCapabilityId	"const externalCapabilityId = (tool: ExternalSeen[""tools""][number]) => `${EXTERNAL_MCP_CAPABILITY_PREFIX}${mcpIdPart(tool.server)}.${mcpIdPart(tool.tool)}`;"
+X07	项目动作	W:horizontal/connectors/src/outbound-mcp-external.ts	358	registerExternalServerTools	registerMcpTool({
+X07	项目动作	W:horizontal/connectors/src/outbound-mcp-external.ts	369	invoke ⊂ call ⊂ registerExternalServerTools	library.call!(owner, tool, input, {
+X07	项目动作	W:horizontal/connectors/src/outbound-mcp-external.ts	386	createExternalMcpDirectory	export function createExternalMcpDirectory(options: { localHost: McpDirectoryHost; homeDirectory?: string }) {
+X07	项目动作	W:horizontal/agent-host/src/adapters/prologue-mcp.ts	277	holdMcpTool	async function holdMcpTool(state: McpState, owner: AgentSkillOwner, ref: AgentMcpToolRef, args: Readonly<Record<string, unknown>>): Promise<HeldMcpTool> {
+X07	项目动作	W:horizontal/agent-host/src/adapters/prologue-mcp.ts	692	call ⊂ createPrologueMcpLibrary	call: (...args) => callMcpTool(state, library, prepare, ...args),
+X07	项目动作	W:horizontal/agent-host/src/adapters/prologue-mcp.ts	697	holdTool ⊂ createPrologueMcpLibrary	holdTool: (owner: AgentSkillOwner, ref: AgentMcpToolRef, args: Readonly<Record<string, unknown>>) => holdMcpTool(state, owner, ref, args),
+X07	项目动作	W:horizontal/agent-host/src/adapters/prologue-mcp.ts	713	callMcpTool	async function callMcpTool(state: McpState, library: AgentMcpLibrary,
+X07	项目动作	W:horizontal/agent-host/src/adapters/prologue-mcp.ts	746	withDispatchGuard ⊂ callMcpTool	assertSourceCurrent?.();
+X07	项目动作	W:horizontal/agent-host/src/adapters/prologue-mcp.ts	752	onDispatch ⊂ withDispatchGuard ⊂ callMcpTool	const tool = { ...await holdMcpTool(state, owner, checked!, args), onDispatch: () => {
+X07	项目动作	W:horizontal/agent-host/src/adapters/prologue-mcp.ts	767	withDispatchGuard ⊂ callMcpTool	const run = runtime.createSystemToolRunner(root.ref);
+X07	项目动作	W:horizontal/agent-host/src/adapters/prologue-mcp.ts	769	withDispatchGuard ⊂ callMcpTool	request: { name, args: { ...args } },
+X07	显式选择	W:packages/contracts/src/services/agent-host-capabilities.ts	226	模块级	"const startInput = { type: ""object"", required: [""session"", ""task""], properties: {"
+X07	显式选择	W:packages/contracts/src/services/agent-host-capabilities.ts	254	模块级	"mcp_tools: { type: ""array"", items: { type: ""object"", required: [""server"", ""tool"", ""version"", ""configuration_version""], properties: { ...mcpRef, tool: entryId, version: en"
+X07	显式选择	W:packages/contracts/src/services/agent-host-capabilities.ts	255	模块级	"mcp_sources: { type: ""array"", items: { type: ""object"", required: [""server"", ""configuration_version""], properties: mcpRef } },"
+X07	显式选择	W:packages/contracts/src/services/agent-host-capabilities.ts	503	模块级	startRun: {
+X07	显式选择	W:packages/contracts/src/services/agent-host-capabilities.ts	506	模块级	"input_schema: inputSchemaFor<[runtimeId: string, input: FlatUnion<AgentStartInput>]>()({ type: ""array"", minItems: 2, maxItems: 2, items: [runtimeId, startInput], addition"
+X07	显式选择	W:horizontal/agent-host/src/capability-registration.ts	567	register ⊂ registerAgentHostCapabilities	register(agentHostCapabilities.startRun, async (context, [runtimeId, input]) => {
+"X07"	"显式选择"	"W:horizontal/agent-host/src/capability-registration.ts"	"573"	"register ⊂ registerAgentHostCapabilities"	"const { action_gateway = input.action_tools === undefined && Boolean(authority.actions && ports.agentHost(context).adapter(runtimeId).descriptor.supports_action_tools) } "
+X07	显式选择	W:horizontal/agent-host/src/capability-registration.ts	574	register ⊂ registerAgentHostCapabilities	return ports.agentHost(context).start(runtimeId, { ...input, ...owner, action_gateway }, authority);
+X07	显式选择	W:horizontal/agent-host/src/index.ts	508	AgentHost.mcpLibrary	mcpLibrary(runtimeId: string, authority: AgentStartAuthority) {
+X07	显式选择	W:horizontal/agent-host/src/index.ts	510	AgentHost.mcpLibrary	"if (!authority.manifest.mcp || !authority.mcp_owner || !library) throw agentErrors.capability_unavailable(""Plugin or runtime does not support MCP"", { key: ""common.error.i"
+X07	显式选择	W:horizontal/agent-host/src/index.ts	668	AgentHost.start	"if (request.action_gateway && actionRefs.length) throw agentErrors.capability_unavailable(""Action gateway and individual actions are mutually exclusive"", { key: ""common.e"
+X07	显式选择	W:horizontal/agent-host/src/index.ts	707	AgentHost.frozenMcp ⊂ AgentHost.start	const { mcp, sources } = await frozenMcp(request, execution, character, characterTools, () => this.mcpLibrary(runtimeId, authority));
+X07	显式选择	W:horizontal/agent-host/src/index.ts	773	AgentHost.start	mcp_tools: mcp,
+X07	显式选择	W:horizontal/agent-host/src/run-start.ts	397	frozenMcp	export async function frozenMcp(request: AgentStartRequest, execution: AgentRoleExecution, character: AgentFrozenCharacter | undefined,
+X07	显式选择	W:horizontal/agent-host/src/run-start.ts	403	frozenMcp	const validated = await library.validate(owner, mcp);
+"X07"	"显式选择"	"W:horizontal/agent-host/src/run-start.ts"	"408"	"validated.map ⊂ frozenMcp"	"mcp = validated.map(({ server, tool, version, configuration_version, server_label }) => ({ server, tool, version, configuration_version, ...(server_label === undefined ? "
+X07	显式选择	W:horizontal/agent-host/src/adapters/prologue-round-setup.ts	362	roundCharacter	const resolvedMcpTools = input.mcp_tools?.length ? await mcpLibrary.validate(index.owner, input.mcp_tools) : [];
+X07	显式选择	W:horizontal/agent-host/src/adapters/prologue-round-setup.ts	369	roundCharacter	const adopted = runtime.adoptMcpTools(conn.ref);
+X07	显式选择	W:horizontal/agent-host/src/adapters/prologue-round-setup.ts	374	roundCharacter	const tools = [...systemTools(input, parts.toolOverrides, parts.excludedHostTools), ...mcpTools, ...(parts.actionTools?.names ?? []), ...surface.tools,
+X07	显式选择	W:horizontal/agent-host/src/adapters/prologue-run.ts	240	sdkStart	mcpConnections: [...new Set([...(input.mcp_tools ?? []), ...(input.mcp_sources ?? [])].map(mcpConnectionId))],
+X07	显式选择	W:horizontal/agent-host/src/adapters/prologue-run.ts	378	startBoundRound	const mcp = input.mcp_tools?.length || input.mcp_sources?.length ? roundMcp(runtime, deps.mcpLibrary, index.owner, input, deps.network) : undefined;
+X07	显式选择	W:horizontal/agent-host/src/adapters/prologue-round-gateway.ts	190	handler ⊂ roundGateway	"const trustedRead = await mcp?.prepare(context.origin, context.toolName, context.input), changes = !!actionTools && ""writes"" in actionTools && !!actionTools.writes?.has(c"
+X07	显式选择	W:horizontal/agent-host/src/adapters/prologue-mcp-dispatch.ts	130	roundMcp	export function roundMcp(runtime: Runtime, library: ReturnType<typeof createPrologueMcpLibrary>, owner: AgentSkillOwner, input: PrologueStartInput, network: Pick<RoundNet
+X07	显式选择	W:horizontal/agent-host/src/adapters/prologue-mcp-dispatch.ts	163	prepare ⊂ roundMcp	"if (!name.startsWith(""mcp:"")) return;"
+X07	显式选择	W:horizontal/agent-host/src/adapters/prologue-mcp-dispatch.ts	169	prepare ⊂ roundMcp	const held = await library.holdTool(owner, ref, args as Record<string, unknown>);
+X07	显式选择	W:horizontal/agent-host/src/adapters/prologue-mcp-dispatch.ts	172	prepare ⊂ roundMcp	await held.beforeEffect(); held.assertCurrent();
+X07	独立对象	W:apps/local-host/src/project-host.ts	278	MolisWorkLocalHost.MolisWorkLocalHost	this.connectorMcp = createConnectorMcpDirectory({ localHost: this, homeDirectory: home, permissions: this.permissions?.service });
+X07	独立对象	W:horizontal/connectors/src/outbound-mcp.ts	158	registerConnectorMcpEntry	"const scope = { kind: ""home"" } as const;"
+X07	独立对象	W:horizontal/connectors/src/outbound-mcp.ts	163	registerConnectorMcpEntry	registerMcpTool({
+X07	独立对象	W:horizontal/connectors/src/outbound-mcp.ts	173	observeConnectorCall ⊂ call ⊂ registerConnectorMcpEntry	signal: caller.signal, beforeDispatch: beforeEffect, assertCurrent: caller.assert_authority_current,
+X07	独立对象	W:horizontal/connectors/src/mcp-transport.ts	626	withConnectorRequest ⊂ env.serialized ⊂ runMcpConnectionImpl	const result = await env.pool.use(target, attempt,
+X07	独立对象	W:horizontal/connectors/src/mcp-transport.ts	695	callMcpConnectionTool ⊂ createConnectorMcpHost	const callMcpConnectionTool = (home: string, id: string, name: string, args: Record<string, unknown>, reqOptions: McpToolRequestOptions = {}) =>
+X07	独立对象	W:apps/local-host/src/work-executor.ts	118	WorkExecutor.setup	return { workspace: found ?? null, mcp: { chosen: read.mcp_tools ?? [], servers: state.mcp ?? [] } };
+X07	独立对象	W:plugins/native/coding/src/executor.ts	132	action ⊂ codingExecutor	"mcp: runtime && supports(runtime, ""mcp"") ? await actions.invoke(agent.listMcp, [runtime.runtime_id]) : [] };"
+X07	资源与工具选择	W:plugins/native/coding/src/route-entry.ts	155	mcpSources	export function mcpSources(value: unknown): AgentMcpSourceRef[] {
+X07	资源与工具选择	W:plugins/native/coding/src/route-entry.ts	159	mcpSources	"return {server:text(item.server,""coding.field.mcp-source""),configuration_version:item.configuration_version as number};"
+X07	资源与工具选择	W:plugins/native/coding/src/start-round.ts	330	startRound	const chosenMcpSources = mcpSources(body.mcp_sources ?? []);
+X07	资源与工具选择	W:plugins/native/coding/src/start-round.ts	363	startRound	const start = () => codingActions(a.context, beforeWrite).invoke(agent.startRun, [record.runtime_id, { session, directory,
+X07	资源与工具选择	W:plugins/native/coding/src/start-round.ts	373	startRound	...(model ? { model_selection: model } : {}), ...(effort ? { reasoning_effort: effort } : {}), skills: chosenSkills, ...(body.auto_skills === false ? { auto_skills: false
+X07	资源与工具选择	W:horizontal/agent-host/src/run-start.ts	410	frozenMcp	let sources = request.mcp_sources ?? [];
+X07	资源与工具选择	W:horizontal/agent-host/src/run-start.ts	414	frozenMcp	const {library,owner}=mcpLibrary();
+X07	资源与工具选择	W:horizontal/agent-host/src/adapters/prologue-round-setup.ts	363	roundCharacter	if (input.mcp_sources?.length) await mcpLibrary.validateSources(index.owner, input.mcp_sources);
+X07	资源与工具选择	W:horizontal/agent-host/src/adapters/prologue-round-setup.ts	365	roundCharacter	for (const selected of resolvedMcpTools) {
+X07	资源与工具选择	W:horizontal/agent-host/src/adapters/prologue-mcp-dispatch.ts	131	roundMcp	const refs = new Map(input.mcp_tools?.map(ref => [`mcp:${mcpConnectionId(ref)}/${ref.tool}`, ref]));
+X07	资源与工具选择	W:horizontal/agent-host/src/adapters/prologue-mcp-dispatch.ts	132	roundMcp	const sources = new Map([...(input.mcp_tools ?? []), ...(input.mcp_sources ?? [])].map(ref => [mcpConnectionId(ref), ref]));
+X07	产品实际入参	W:plugins/native/coding/src/route-entry.ts	155	mcpSources	export function mcpSources(value: unknown): AgentMcpSourceRef[] {
+X07	产品实际入参	W:plugins/native/coding/src/start-round.ts	330	startRound	const chosenMcpSources = mcpSources(body.mcp_sources ?? []);
+X07	产品实际入参	W:plugins/native/coding/src/start-round.ts	373	startRound	...(model ? { model_selection: model } : {}), ...(effort ? { reasoning_effort: effort } : {}), skills: chosenSkills, ...(body.auto_skills === false ? { auto_skills: false
+X07	产品实际入参	W:horizontal/agent-host/src/index.ts	707	frozenMcp	const { mcp, sources } = await frozenMcp(request, execution, character, characterTools, () => this.mcpLibrary(runtimeId, authority));
+X07	产品实际入参	W:horizontal/agent-host/src/index.ts	773	AgentHost.start	mcp_tools: mcp,
+X07	产品实际入参	W:horizontal/agent-host/src/rounds/goes-on-like.ts	52	nextRound	mcp_tools: frozen.mcp_tools, mcp_sources: frozen.mcp_sources ?? [],
+X07	产品实际入参	W:tests/agent-capability-acceptance.test.ts	101	reader 显式传 mcp_tools	"task: ""Check the note."", mcp_tools: [tool] }, authority);"

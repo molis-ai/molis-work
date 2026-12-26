@@ -309,6 +309,8 @@ test("spatial transfer in the Workbench: places fall back by what is on screen, 
   const shelfFrame = await pluginFrameBrowser(t, browser, "system.shelf", '[data-side-body="plugin:system.shelf/side"] > iframe[data-side-frame]');
   await shelfFrame.clientReady();
   await shelfFrame.waitFor("typeof window.shelfHost?.transfer?.send === 'function'");
+  // The column has come to rest: where it is measured is where the flight left from.
+  await waitFor("document.querySelector('[data-side-panel]').getAnimations({ subtree: true }).every(one => one.playState !== 'running')");
   const readShelfBox = () => evaluate<{ x: number; y: number; width: number; height: number }>(`(() => {
     const outer = document.querySelector('[data-side-body="plugin:system.shelf/side"] > iframe[data-side-frame]');
     const inner = outer.contentDocument.querySelector('iframe[data-plugin-frame="system.shelf"]');

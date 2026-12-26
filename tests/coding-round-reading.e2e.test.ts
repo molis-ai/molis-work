@@ -120,11 +120,12 @@ test("one round: what it did in a line, then its answer, its files, the commit, 
   await frame.waitFor(`document.querySelector('${more}').checkVisibility()`, 30_000);
   assert.ok(Math.abs(await frame.evaluate<number>(`Math.round(document.querySelector('${more}').getBoundingClientRect().top)`) - top) <= 2, "the round is where the person left it");
 
-  // The report judges the round as the page does.
+  // The report judges the round as the page does, and closing it returns keyboard focus to the round menu button that opened it.
   await frame.evaluate(`document.querySelector('${more}').click()`);
   await frame.click("#coding-round-menu [data-coding-report-open]", 1, "center", 30_000);
   await frame.waitFor("document.querySelector('[data-coding-report-body]')?.innerText.includes('没通过 · 退出 2')", 30_000);
   await frame.click("[data-coding-report-close]", 1, "center", 30_000);
+  await frame.waitFor(`document.activeElement===document.querySelector('${more}')`, 30_000);
 
   // 「每轮成果」 names what the round was given, and leads back to it.
   const later = await start("谢谢", "discuss"); await home.ended(later); await back(conversation);

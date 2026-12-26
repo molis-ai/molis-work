@@ -156,10 +156,14 @@ export const CODING_STYLES = `
 /* Tab and return-to-opener must leave room for the floating jump button. */
 /* What is placed inside it, such as words only a screen reader gets, scrolls with it instead of making the page longer. */
 .coding-turns { position:relative; overflow-anchor:none; overscroll-behavior:contain; scroll-padding-block-end:64px; }
-.mw-layout-primitives .coding-dialogue > [data-coding-turns]:has(+ .mw-turn-index:not([hidden])) { padding-left:max(30px, var(--coding-pad-start, 0px)); }
-@media (max-width:760px),(pointer:coarse) {
-  .mw-layout-primitives .coding-dialogue > [data-coding-turns]:has(+ .mw-turn-index:not([hidden])) { padding-left:max(50px, var(--coding-pad-start, 0px)); }
+.mw-layout-primitives .coding-dialogue > [data-coding-turns]:has(+ .mw-turn-index:not([hidden])) {
+  padding-left:max(calc(var(--index-width, 24px) + 6px), var(--coding-pad-start, 0px));
 }
+@container molis-coding (max-width:760px) {
+  .coding-dialogue { --index-width:44px }
+  .coding-dialogue .mw-turn-index__marks button { height:44px; padding-inline:9px }
+}
+@media (pointer:coarse) { .coding-dialogue { --index-width:44px } }
 /* A long session keeps dozens of rounds in the page. Rounds out of view skip layout and paint, so drawing earlier rounds while
    scrolling does not relayout every round already there. A round is skipped once it has ended and its height is known (round-heights.ts); its
    margins stay inside it either way, so that height is the same skipped or not, and so does the focus ring of a line that starts at its edge. */

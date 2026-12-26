@@ -36,7 +36,7 @@ export const CONVERSATION_READING_STYLES = `
   .mw-turn-index__marks button:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
   .mw-turn-index__preview:not([hidden]) {
     position: absolute; left: calc(100% + 6px); top: 50%; transform: translateY(-50%); box-sizing: border-box;
-    width: min(300px, var(--index-room)); pointer-events: none; user-select: none; padding: 10px 12px;
+    width: min(300px, var(--index-room, 100%)); pointer-events: none; user-select: none; padding: 10px 12px;
     background: var(--popover); border-radius: 12px; box-shadow: var(--lift-3); font-size: 13px; line-height: 1.55;
   }
   .mw-turn-index__preview strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }

@@ -1,32 +1,5 @@
 /** Maximizing leaves the floating sheet and composer mounted. Only this state borrows the frame. */
 export const ASSISTANT_WORKSPACE_STYLES = `
-/* The open page keeps its own editors, popovers and scroll position. Only the space it gets changes. */
-html body.immersive-workbench[data-assistant-paired] {
-  --pair-span:min(round(51vw,1px),764px);
-  --pair-space:clamp(18px,2.3vw,38px);
-  & .immersive-workspace[data-workspace] > .immersive-plugin-stage {
-    --foot:12px; --out:12px; margin:6px 18px 20px var(--pair-span); border-radius:16px;
-    box-shadow:0 0 0 1px var(--line),var(--lift-1);
-  }
-  & .immersive-plugin-stage .tab-pane-body { border-radius:16px; overflow:clip }
-  & .workbench-bar[data-work-bar] .work-line-row { grid-template-columns:var(--pair-space) calc(var(--pair-span) - 2 * var(--pair-space)) minmax(0,1fr) }
-  & .workbench-bar[data-work-bar] .work-line-row .mw-bar-circles { min-width:0 }
-  & .workbench-bar [data-assistant-island] { --capsule-corner:20px }
-  & [data-assistant-island] .assistant-panel[data-paired] {
-    height:var(--assistant-room-y); max-height:var(--assistant-room-y); min-height:0; width:100%;
-    & .assistant-main { border-radius:0; background:none; box-shadow:none; overflow:visible }
-    & .assistant-head { height:48px; padding:0 }
-    & .assistant-head-title { font-size:16px }
-    & .assistant-head button[data-assistant-expand]:not([hidden]) { display:inline-grid }
-    & .assistant-thread { font-size:14px; line-height:1.75; gap:16px; margin-inline:-6px; padding:10px 6px 16px }
-    & .mw-turn-index { --index-left:calc(-1 * var(--pair-space) + 2px); --index-width:min(28px, var(--pair-space) - 4px) }
-    & .assistant-thread::before { margin:0 0 -16px }
-    & .assistant-round { gap:8px }
-    & .assistant-round-time { margin-block:0 2px }
-    & .assistant-msg--assistant { max-width:100% }
-    & .assistant-main > :is(.assistant-strip,.assistant-board,.assistant-placed) { margin-inline:0 }
-  }
-}
 html body.immersive-workbench[data-assistant-max] {
   --conversation-top:var(--workbench-titlebar-bottom,var(--desktop-titlebar-height,var(--arrival-titlebar-h,48px)));
   --conversation-width:clamp(190px,20vw,260px);

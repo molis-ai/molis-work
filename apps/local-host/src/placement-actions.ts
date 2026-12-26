@@ -14,23 +14,23 @@ import {
   type PlacedObject, type PlacementConvertRequest, type PlacementCreateRequest, type PlacementSpaceView,
 } from "@molis-ai/molis-work-contracts/services/placement";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
-import { CONTEXT_LEDGER_HOME_TABLES, createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
+import { CONTEXT_LEDGER_HOME_TABLES, CONTEXT_LEDGER_SCHEMA, createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
-  CarrySettling, PLACEMENT_LEDGER_ACCESS, PlacementService, carryObjectKeptVersions, discoverConvertTargets, placementRelationsFor,
+  CarrySettling, PLACEMENT_HOME_TABLES, PLACEMENT_LEDGER_ACCESS, PLACEMENT_TITLES_SCHEMA_SQL, PlacementService,
+  carryObjectKeptVersions, discoverConvertTargets, placementRelationsFor, placementTitles,
   publishedVersionUuids as readPublishedVersionUuids,
   type KeptVersionLibraryPort, type PlacementPorts, type PublishingService,
 } from "@molis-ai/molis-work-service-placement";
 import {
-  FIXED_VERSIONS_TABLE, fixedVersionRows, openAssetBlobStore, openHomeBlockDatabase, openHomeSqliteFile, registerHomeTables,
-  homeTransaction, scopedMolisWorkHome, type FixedVersionsDatabase,
+  fixedVersionRows, hasFixedVersionsTable, openAssetBlobStore, openHomeBlockDatabase, openHomeSqliteFile, registerHomeTables,
+  homeTransaction, scopedMolisWorkHome, type FixedVersionsDatabase, type SqliteBaseline,
 } from "@molis-ai/molis-work-storage";
 import { raisePublishedNotices } from "./notifications/platform-notices.js";
-import { ledgerDatabase } from "./context-onboarding-store.js";
 import { sameReference } from "./contextual/contextual-service.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
-import { PLACEMENT_BASELINE, PLACEMENT_HOME_TABLES } from "./home-plugin-store.js";
+import { ledgerDatabase } from "./home-stores.js";
 import { homeSlot, homeTable, hostLog, localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { liveObservation } from "./observation-live.js";
 import { assertOwnPartitionFile, partitionPluginScope } from "./partition-plugin-scope.js";
@@ -45,7 +45,8 @@ import { hasPersonalLibrary, onPublishingArrived, publisherOf, withPartitionLibr
 import { homeChanged, homeReference as ref, observeSurfaceCommand, type SurfaceReceiver } from "./surface-home-display.js";
 import { readLocalWebBody as readBody, requestAbortSignal, sendLocalWebJson as sendJson, writeLocalJson } from "./web-http.js";
 
-export { PLACEMENT_BASELINE, PLACEMENT_HOME_TABLES };
+export const PLACEMENT_BASELINE: SqliteBaseline = { version: 1, schema: `${CONTEXT_LEDGER_SCHEMA}${PLACEMENT_TITLES_SCHEMA_SQL}` };
+export { PLACEMENT_HOME_TABLES };
 
 // ---- Placement call lifetime & authority ports ----
 
@@ -201,8 +202,7 @@ function withFixedVersionLibrary<T>(home: string, partitionId: string, pluginId:
       },
       remove(versionUuids) {
         homeTransaction(db, () => {
-          const remove = db.prepare(`DELETE FROM ${FIXED_VERSIONS_TABLE} WHERE version_uuid = ?`);
-          for (const versionUuid of versionUuids) remove.run(versionUuid);
+          rows.remove(versionUuids);
         }, "Kept versions");
       },
     });
@@ -216,10 +216,6 @@ function libraryFile(home: string, partitionId: string, pluginId: string): strin
   const stat = lstatSync(file);
   if (stat.isSymbolicLink() || !stat.isFile()) throw new ActionError("actions.forbidden", "Plugin library is not a regular file", { text_key: "common.error.forbidden" });
   return file;
-}
-
-function hasFixedVersionsTable(db: ReturnType<typeof openHomeSqliteFile>): boolean {
-  return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(FIXED_VERSIONS_TABLE));
 }
 
 function publishedVersionUuids(home: string, versionUuids: readonly string[]): Set<string> {
@@ -252,6 +248,7 @@ export interface PlacementHost {
 export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
   registerHomeTables(CONTEXT_LEDGER_HOME_TABLES);
   const db = openHomeBlockDatabase(ports.homeDirectory, PLACEMENT_HOME_TABLES);
+  const titles = placementTitles(db);
   const ledger = createContextLedger(ledgerDatabase(db), {
     authorize: access => access.actor_id === PLACEMENT_LEDGER_ACCESS.actor_id && access.scope.kind === "personal" && access.scope.id === PLACEMENT_LEDGER_ACCESS.scope.id,
   });
@@ -288,12 +285,11 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
     titles: {
       get: (kind, id) => {
         assertOpen();
-        return (db.prepare("SELECT title FROM placement_titles WHERE kind = ? AND id = ?").get(kind, id) as { title: string } | undefined)?.title ?? null;
+        return titles.get(kind, id);
       },
       set: (kind, id, title) => {
         assertOpen();
-        db.prepare("INSERT INTO placement_titles (kind, id, title, seen_at) VALUES (?, ?, ?, ?) ON CONFLICT(kind, id) DO UPDATE SET title = excluded.title, seen_at = excluded.seen_at")
-          .run(kind, id, title, new Date().toISOString());
+        titles.set(kind, id, title);
       },
     },
     text: (zh, vars) => uiText.text(zh, vars),

@@ -60,3 +60,15 @@ test("a saved usage reason is rendered in the reader's current language", () => 
   assert.notEqual(ja(key), zh(key));
   assert.ok(said({ tokens: { input: 0, output: 0 }, unavailable_reason: "interrupted" }, "ja").includes(ja(key)));
 });
+
+test("non-finite, negative or unknown-coverage placeholders render as unknown instead of known", () => {
+  const invalid = said({ tokens: { input: Number.NaN, output: -1 }, cost_usd: Number.POSITIVE_INFINITY });
+  assert.match(invalid, /输入未知/);
+  assert.match(invalid, /输出未知/);
+  assert.doesNotMatch(invalid, /\$|NaN|-1/);
+
+  const placeholderCost = said({ tokens: { input: 99, output: 88 }, cost_usd: 0.5,
+    coverage: { input: "unknown", output: "unknown", cached_input: "unknown", cache_creation: "unknown", cost_usd: "unknown" } });
+  assert.match(placeholderCost, /输入未知/);
+  assert.doesNotMatch(placeholderCost, /\d/);
+});

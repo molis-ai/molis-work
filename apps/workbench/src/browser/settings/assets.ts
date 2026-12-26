@@ -6,6 +6,8 @@ export const settingsEntries = {
   prompts: "prompts",
   diagnostics: "diagnostics",
   plugins: "plugins/entry",
+  // The trusted sheet over a plugin page is loaded only when a package is offered.
+  packageInstall: "../plugin-frame/install-entry",
   guidance: "project/guidance",
   project: "project/entry",
   crossSpace: "cross-space",

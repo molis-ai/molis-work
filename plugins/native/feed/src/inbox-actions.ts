@@ -33,7 +33,8 @@ export interface FeedAdmitted { owner_plugin_uuid: string; entry_id: string; sta
 
 const read = <O>() => <const S extends ActionSchema>(capability_id: string, title: string, description: string, input: S, output: ActionSchema, subjects: string[] = ["feed_item"]) => {
   return createActionDefinition<InferActionInput<S>, O>(capability_id, "query", { title, description,
-    audiences: [...READERS], permissions: ["feed:read"], subject_kinds: subjects, input_schema: input, output_schema: output });
+    audiences: [...READERS], permissions: ["feed:read"], subject_kinds: subjects, input_schema: input, output_schema: output,
+    ...((input.properties as Readonly<Record<string, unknown>> | undefined)?.item_id ? { input_subject: { id: "item_id" } } : {}) });
 };
 
 const command = <O>() => <const S extends ActionSchema>(capability_id: string, title: string, description: string, input: S, output: ActionSchema) => {

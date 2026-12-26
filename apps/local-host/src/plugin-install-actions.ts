@@ -82,6 +82,10 @@ export const pluginInstallActions = {
       closed_permissions: closedPermissions,
       preview: { type: "object", required: ["plugin_id", "permissions", "declarations", "jobs"], properties: {
         plugin_id: text,
+        dependencies: { type: "array", items: { type: "object", required: ["reason", "optional", "status"], properties: {
+          plugin_id: text, name: text, reason: text, optional: { type: "boolean" }, status: { enum: ["ready", "included", "off", "missing"] } } } },
+        state_machines: { type: "array", items: { type: "object", required: ["machine_id", "version", "states", "initial", "terminal"], properties: {
+          machine_id: text, version: { type: "integer" }, states: { type: "object", additionalProperties: text }, initial: text, terminal: { type: "array", items: text } } } },
         permissions: { type: "array", items: permissionView },
         artifact_reads: { type: "array", items: { type: "object", required: ["kind", "artifact_type_id", "schema_version"], properties: {
           kind: { enum: ["artifact", "process_item"] }, artifact_type_id: text, schema_version: { type: "integer", minimum: 1 } } } },

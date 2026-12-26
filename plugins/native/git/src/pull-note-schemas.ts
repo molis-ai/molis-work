@@ -35,5 +35,5 @@ export type NotesView = InferActionInput<typeof notesOutput>;
 const found = objectSchema({ workspace_id: id, repository: id, account: text, notes: arraySchema(objectSchema({ id, at: text, number: { type: "integer" } })), long: arraySchema({ type: "integer" }) });
 export const notesFindOutput = objectSchema({ found: nullableSchema(found) });
 export type NotesFound = NonNullable<InferActionInput<typeof notesFindOutput>["found"]>;
-export const notesOpenInput = objectSchema({ id, title: text, version: id, uses: { type: "array", items: { type: "object" } }, account: id, executor: id, executor_title: text });
+export const notesOpenInput = objectSchema({ id, title: text, version: id, uses: { type: "array", items: { type: "object" } }, account: id, executor: id, executor_role: id, executor_title: text });
 export const notesOpenOutput = objectSchema({ on: { const: true } }), notesCloseOutput = objectSchema({ on: { const: false } }), notesLookOutput = objectSchema({ looked: { const: true } }), notesCheckOutput = objectSchema({ wake: flag });

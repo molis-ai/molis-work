@@ -79,7 +79,7 @@ const wingOf = (events: Map<string, WorkLineEvent>, id: WorkListId) =>
   [...events.values()].filter(event => groupOf(event) === id).sort((a, b) => Number(a.wing !== id) - Number(b.wing !== id) || a.rank - b.rank);
 function waitingEventsOf(events: Map<string, WorkLineEvent>): WorkLineEvent[] {
   const bySubject = new Map<string, WorkLineEvent>();
-  for (const event of [...events.values()].filter(asksYou).sort((a, b) => Number(a.wing !== "now") - Number(b.wing !== "now") || a.rank - b.rank)) {
+  for (const event of [...events.values()].filter(event => event.waiting).sort((a, b) => Number(a.wing !== "now") - Number(b.wing !== "now") || a.rank - b.rank)) {
     const k = keyOf(event.subject); if (!bySubject.has(k)) bySubject.set(k, event);
   }
   return [...bySubject.values()];
@@ -98,7 +98,7 @@ function readCachedLine(key: string): { at: string; line: WorkLineDisplay } | nu
   catch { return null; }
 }
 const lineDisplaySignature = (result: WorkLineDisplay) => JSON.stringify([
-  result.events.map(ev => [ev.id, ev.title, ev.summary, ev.wing, ev.rank, stateOf(ev), ev.tasks.running, ev.tasks.waiting, Boolean(ev.suggestion)]),
+  result.events.map(ev => [ev.id, ev.title, ev.summary, ev.wing, ev.rank, stateOf(ev), ev.waiting, ev.tasks.running, ev.tasks.waiting, Boolean(ev.suggestion)]),
   result.issues.map(i => i.title),
 ]);
 function workCardParts(event: WorkLineEvent, focused: string) {
@@ -130,19 +130,14 @@ function bindScopeToggle(scopeGroup: HTMLElement | null, onSwitch: () => void): 
 
 function stateOf(event: WorkLineEvent): LineEventState {
   const ring = event.line_state;
-  if (event.waiting || (ring && ASKS.has(ring))) return "wait";
+  if (event.tasks.waiting > 0 || ring && ASKS.has(ring)) return "wait";
   if (!ring) return event.tasks.running > 0 ? "running" : "";
   return FAILED.has(ring) ? "failed" : CHECK.has(ring) ? "verify" : STOPPED.has(ring) ? "stopped" : RUNNING.has(ring) ? "running" : QUEUED.has(ring) ? "queued" : DONE.has(ring) ? "done" : "";
 }
 
-function asksYou(event: WorkLineEvent): boolean {
-  const state = stateOf(event);
-  return state === "wait" || state === "failed" || state === "verify" || event.line_state === "interrupted";
-}
-
 function groupOf(event: WorkLineEvent): WorkListId | "you" {
   const state = stateOf(event);
-  return asksYou(event) ? "you" : state === "done" || event.wing === "done" ? "done" : (state === "running" || state === "queued") && !event.suggestion ? "now" : "next";
+  return event.waiting ? "you" : state === "done" || event.wing === "done" ? "done" : (state === "running" || state === "queued") && !event.suggestion ? "now" : "next";
 }
 
 function viewOf(event: WorkLineEvent, fresh: boolean, focused: string): LineEventView {
@@ -370,7 +365,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   const toLook = () => (host.attention?.() ?? []).filter(subject =>
     (!itemScope() || taskItems[keyOf(subject)]?.item_id === activeItemId)
     && !askingEvents().some(e => keyOf(e.subject) === keyOf(subject)) && !tasks.loose().some(t => keyOf(t.subject) === keyOf(subject)));
-  const waitingCount = () => waitingEvents().length + looseTasks().length + (toLook().length ? 1 : 0);
+  const waitingCount = () => waitingEvents().length + looseTasks().length;
   const renderIssues = () => [...new Set(issues.map(issue => issue.title))].map(renderLineUnreadable).join("");
   const openPressed = (ev: WorkLineEvent, showInfo = true) => {
     if (showInfo) list.show("info");
@@ -453,7 +448,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     if (drawn === shown) return false;
     const first = shown === ""; shown = drawn;
     list.draw(event => !first && !before.has(event.id));
-    const unread = new Set(result.issues.map(issue => issue.source.provider_id)), waiting = result.events.filter(asksYou);
+    const unread = new Set(result.issues.map(issue => issue.source.provider_id)), waiting = result.events.filter(event => event.waiting);
     // What was put off is known: it neither comes while it is off nor again when it is back.
     const fresh = askingSeen.take(waiting.map(event => ({ id: event.id, provider: event.source.provider_id })), unread);
     const arrived = first ? [] : waiting.filter(event => fresh.has(event.id) && !putOffs.has(eventWaiting(event, tasks)));
@@ -544,6 +539,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   const waitingStep = (step: Parameters<MattersLine["passOver"]>[0]) => waitingOf(step.subject, step.title, tasks.asking(step.subject), step.event && eventSaid(step.event));
   const matters: MattersLine = {
     read: () => ({ events: [...events.values(), ...passed], tasks: tasks.all(), putOffs: putOffs.all(), ready: tasksReady }),
+    stopped: () => waitingEvents().filter(event => !event.tasks.waiting).map(event => event.subject),
     quiet: () => [...askingEvents().filter(event => putOffs.has(eventWaiting(event, tasks))).flatMap(event => tasks.asking(event.subject)), ...tasks.loose().filter(task => putOffs.has(taskWaiting(task, tasks)))],
     // Matters are looked at as a whole: the line goes back to what it was read for when their page is out of view.
     whole(on) {

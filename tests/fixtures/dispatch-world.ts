@@ -108,7 +108,7 @@ export async function world(t: TestContext, script: { parent: Array<(body: Body)
       const answered = active ? await dispatches.goOn(request) : undefined;
       if (answered) return answered;
       if (adapter.collaboration!.boards!.handouts.session(request.session_id)?.owner.plugin_id === TAKER) {
-        // As the platform asks for it (`goOnHanded`).
+        // As the platform asks for it (`AgentWorks.goOn`).
         const [view] = await adapter.collaboration!.read(request.project_id, request.session_id, request.wait_id), from = await takenFor(adapter.collaboration!.boards!, request.session_id, view?.wait?.run_id);
         return from?.round ? await onward(from.round, () => theyGoOn(request)) ?? { refused: { code: "agent.continuation_stopped" } } : theyGoOn(request);
       }

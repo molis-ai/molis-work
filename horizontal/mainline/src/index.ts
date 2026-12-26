@@ -1,4 +1,5 @@
-import { rankWorkLineEvents, placedWorkLineEvent, toldOnce, workLineTasksBySubject, WORK_LINE_UNDER_WAY_STATES } from "@molis-ai/molis-work-contracts/services/mainline";
+import type { NotificationPutOff } from "@molis-ai/molis-work-contracts/services/notifications";
+import { eventSaid, stoppedForPerson, taskStopped, waitingMark, rankWorkLineEvents, placedWorkLineEvent, toldOnce, workLineTasksBySubject, WORK_LINE_UNDER_WAY_STATES } from "@molis-ai/molis-work-contracts/services/mainline";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isDeepStrictEqual } from "node:util";
 import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, TASK_SERVES_RELATION, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, assertWorkEventWindow, type ActionCallContext, type ActionClient, type ActionExecutionContext,
@@ -309,7 +310,7 @@ const inScope = (scope: ItemLineScope, subject: ActionSubject) => scope.subjects
 
 export async function readItemTasks(caller: ActionCallContext, client: ActionClient, directory?: readonly ActionView[]) {
   const { tasks } = toldOnce({ tasks: (await readBackgroundTasks(caller, client, directory)).tasks, events: [] });
-  return { tasks: tasks.map(task => ({ subject: task.subject, serves: task.carried_in ? [...task.serves, { kind: task.carried_in.kind, id: task.carried_in.id }] : task.serves, waiting: task.waiting, running: !task.waiting && WORK_LINE_UNDER_WAY_STATES.includes(task.state) })) };
+  return { tasks: tasks.map(task => ({ subject: task.subject, serves: task.carried_in ? [...task.serves, { kind: task.carried_in.kind, id: task.carried_in.id }] : task.serves, waiting: taskStopped(task), running: !taskStopped(task) && WORK_LINE_UNDER_WAY_STATES.includes(task.state) })) };
 }
 
 function suggestionOf(scope: ItemLineScope, window: WorkEventWindow, events: readonly WorkLineEvent[]): WorkLineEvent {
@@ -343,7 +344,7 @@ async function heldEvents(reader: ActionCallContext, client: ActionClient, scope
         if (!waiting && !due && !happened) return [];
         const placement = waiting ? "active" : happened && !due ? "occurred" : "today";
         return [{ event_id: `held:${entry.subject.id}`, subject: entry.subject, title: fieldText(roles.title) ?? entry.subject.id, summary: "", content: "", facts: [],
-          category: "personal", placement, occurred_at: happened ?? due ?? window.now, ...(due ? { scheduled_at: due } : {}), ...(mapping ? { state: mapping.ring } : {}),
+          category: "personal", placement, occurred_at: happened ?? due ?? window.now, ...(due ? { scheduled_at: due } : {}), ...(mapping ? { state: waiting && !stoppedForPerson(mapping.ring) ? "answer" as const : mapping.ring } : {}),
           needs_attention: waiting, open: null, id: JSON.stringify([view.provider.provider_id, view.capability_id, entry.subject.kind, entry.subject.id]),
           source: referenceOf(view), origin: { surface: "mainline", title: kind, icon: "item" } }];
       });
@@ -357,15 +358,18 @@ function timeRoles(declared: OwnedPresentationObject): { title?: string; due?: s
   return { title: role("title"), due: role("due_at"), happened: role("happened_at"), status: declared.status?.field };
 }
 
-export async function readWaiting(caller: ActionCallContext, client: ActionClient, window: WorkEventWindow): Promise<WaitingReadResult> {
-  const line = await readWorkLine(caller, client, window), { tasks, events } = toldOnce({ tasks: line.table.tasks, events: line.events });
-  const waitingTasks = tasks.filter(task => task.waiting), onLine = new Set(events.filter(event => !event.along_the_way).map(event => subjectKey(event.subject)));
-  const items: WaitingItem[] = events.filter(event => event.waiting).map(event => {
+/** `putOffs`: what the person put off here; it waits for them again when its day comes or it stands otherwise (`waitingMark`). `reviews`: as for the line, or a held approval reads otherwise here than where it was put off. */
+export async function readWaiting(caller: ActionCallContext, client: ActionClient, window: WorkEventWindow, putOffs: readonly Pick<NotificationPutOff, "object_id" | "mark">[] = [], reviews?: TaskReviewPorts): Promise<WaitingReadResult> {
+  const line = await readWorkLine(caller, client, window, undefined, reviews), { tasks, events } = toldOnce({ tasks: line.table.tasks, events: line.events });
+  const waitingTasks = tasks.filter(taskStopped), onLine = new Set(events.filter(event => !event.along_the_way).map(event => subjectKey(event.subject)));
+  const asksOf = (subject: ActionSubject) => tasks.filter(task => taskStopped(task) && [task.subject, ...task.serves].some(one => sameSubject(one, subject)));
+  const later = (subject: ActionSubject, said?: readonly string[]) => putOffs.some(one => one.object_id === subject.id && one.mark === waitingMark(asksOf(subject), said));
+  const items: WaitingItem[] = events.filter(event => event.waiting && !later(event.subject, eventSaid(event))).map(event => {
     const task = waitingTasks.find(candidate => candidate.serves.some(served => sameSubject(served, event.subject)));
-    return { subject: event.subject, source: task ? "task" : "event", event_id: event.id, ...(task ? { task: task.subject } : {}), since: task?.updated_at ?? event.occurred_at, open: event.open };
+    return { subject: event.subject, title: event.title, summary: event.summary || event.origin.title, source: task ? "task" : "event", event_id: event.id, ...(task ? { task: task.subject } : {}), since: task?.updated_at ?? event.occurred_at, open: event.open };
   });
   for (const task of waitingTasks) {
-    if (!task.serves.some(served => onLine.has(subjectKey(served)))) items.push({ subject: task.subject, source: "task", task: task.subject, since: task.updated_at, open: task.open });
+    if (!later(task.subject) && !task.serves.some(served => onLine.has(subjectKey(served)))) items.push({ subject: task.subject, title: task.title, summary: task.step?.text || task.origin.title, source: "task", task: task.subject, since: task.updated_at, open: task.open });
   }
   items.sort((a, b) => Date.parse(b.since) - Date.parse(a.since) || compareCodeUnits(subjectKey(a.subject), subjectKey(b.subject)));
   const bySubject = new Map<string, WaitingItem>();

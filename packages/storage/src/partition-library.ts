@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -146,6 +147,9 @@ export function closeHomeLibraryPools(home: string): void {
   for (const key of new Set([resolve(home), canonicalHomePath(home)])) for (const pool of homePools.get(key) ?? []) pool.closeAll();
 }
 
+/** Outside every call: a timer keeps the call it was set in alive for as long as it waits, and a stopped plugin with it (BL-359). */
+const outsideCalls = AsyncLocalStorage.snapshot();
+
 interface Entry<C> {
   readonly connection: C;
   leases: number;
@@ -176,10 +180,10 @@ export function createLibraryPool<K extends string, C extends { close(): void }>
 
   const scheduleIdleClose = (key: K, entry: Entry<C>): void => {
     if (entry.timer !== undefined) clearTimeout(entry.timer);
-    const timer = setTimeout(() => {
+    const timer = outsideCalls(() => setTimeout(() => {
       entry.timer = undefined;
       if (entry.leases === 0 && entries.get(key) === entry) closeEntry(key, entry);
-    }, idleMs);
+    }, idleMs));
     timer.unref();
     entry.timer = timer;
   };

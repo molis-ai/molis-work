@@ -22,6 +22,7 @@ import { readSurfaceValues, startSurfaceRead } from "@molis-ai/molis-work-servic
 import { resolveActionLibraryWords } from "./action-words.js";
 import { picksFolder, projectReviewForTask } from "./agent-review-http.js";
 import { attentionChanged } from "./attention-reader.js";
+import { withPersonNotices } from "./notifications/person-notices.js";
 import { holdPartition, partitionHeldUntil } from "./partition-platform-services.js";
 import type { ComputerRoundHolder } from "@molis-ai/molis-work-service-computer";
 import { hasProtectedWebAction } from "./installed-stage-identity.js";
@@ -109,7 +110,8 @@ export function mainlineProvider(clientFor: (caller: ActionCallContext) => Actio
     handlers: [
       bindActionHandler(mainlineActions.line, (input, caller) => readWorkLine(caller, clientFor(caller), input, items, reviews, slicesFor(caller))),
       bindActionHandler(mainlineActions.contains, (input, caller) => workLineContains(caller, clientFor(caller), input)),
-      bindActionHandler(mainlineActions.waiting, (input, caller) => readWaiting(caller, clientFor(caller), input)),
+      bindActionHandler(mainlineActions.waiting, (input, caller) => readWaiting(caller, clientFor(caller), input,
+        host && withPersonNotices(host.homeDirectory, false, ({ all }) => all.putOffs().filter(one => one.partition_id === caller.project_id)) || undefined, reviews)),
       bindActionHandler(mainlineActions.place, (input, caller) => placeTask(caller, clientFor(caller), input, items)),
       bindActionHandler(mainlineActions.tasks, (_input, caller) => readBackgroundTasks(caller, clientFor(caller), undefined, reviews)),
       bindActionHandler(mainlineActions.command, (input, caller) => runBackgroundTaskCommand(caller, clientFor(caller), input)),

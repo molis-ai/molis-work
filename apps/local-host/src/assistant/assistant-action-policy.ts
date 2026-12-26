@@ -203,8 +203,6 @@ export interface ExecutorHanded {
   scheduled?: true;
   /** The pieces of work it is for (`StoredWork.handed_for`): what the executor changes meanwhile was changed for them. */
   pieces_of_work?: ActionCallContext["pieces_of_work"];
-  /** Work the person let run with nobody there begins it (S-unattended-work): nobody watches what its round does. */
-  alone?: true;
   roles?: { start(): TaskPromptDelivery | undefined; uses: readonly PromptUse[] };
   original?: Omit<HostOfferedOriginalInput, "action">;
   /** What the Assistant itself has a part do that another plugin took: its round there opens with these words, and they are not the person's (S-agent-handover). */
@@ -225,7 +223,6 @@ interface ExecutorDelivery {
   capability_id: string;
   role: "run.start" | "run.control";
   scheduled?: typeof SCHEDULED_REQUEST;
-  alone?: true;
   task?: TaskPromptDelivery;
   supplement?: { text: string; roles: readonly PromptUse[] };
   relayed?: RelayedWords;
@@ -266,7 +263,7 @@ export function executorInputActions(host: HostPersonEntry, project: LocalHostPr
     discoverOne: async reference => client.discoverOne(await current, reference),
     invoke: async (definition, input, control, transport) => {
       const caller = await current, role = workExecutorRoleOf(definition.action);
-      if (role === "run.start" && (skills || handed.scheduled || handed.alone || handed.roles || handed.opened || handed.own_words !== undefined) && !used.start) {
+      if (role === "run.start" && (skills || handed.scheduled || handed.roles || handed.opened || handed.own_words !== undefined) && !used.start) {
         const install_id = await installOf(definition, "Round executor installation mismatch");
         if (used.start) throw new ActionError("actions.forbidden", "Executor already received this round", { text_key: "common.error.forbidden" });
         used.start = true;
@@ -275,7 +272,7 @@ export function executorInputActions(host: HostPersonEntry, project: LocalHostPr
           : { input_id: randomUUID(), text: handed.own_words, written_by: "host", occurred_at: new Date().toISOString(), install_id, action: exact(definition) };
         const context: ExecutorCaller = { ...caller, ...(named ? { named_skills: named } : {}), ...(written ? { original_input: written } : {}),
           [delivery]: { install_id, role, capability_id: definition.capability_id, task: handed.roles?.start(),
-            ...(handed.scheduled ? { scheduled: SCHEDULED_REQUEST } : {}), ...(handed.alone ? { alone: true as const } : {}), ...(handed.opened ? { opened: handed.opened } : {}) } };
+            ...(handed.scheduled ? { scheduled: SCHEDULED_REQUEST } : {}), ...(handed.opened ? { opened: handed.opened } : {}) } };
         return bindActionClient(client, () => context).invoke(definition, input, control, transport);
       }
       if (role !== "run.control" || (input as { kind?: string })?.kind !== "steer") return bindActionClient(client, () => caller).invoke(definition, input, control, transport);

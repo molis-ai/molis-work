@@ -258,10 +258,6 @@
       "types": "./dist/services/assistant-budgets.d.ts",
       "import": "./dist/services/assistant-budgets.js"
     },
-    "./services/executor-handed": {
-      "types": "./dist/services/executor-handed.d.ts",
-      "import": "./dist/services/executor-handed.js"
-    },
     "./services/assistant-scheduled": {
       "types": "./dist/services/assistant-scheduled.d.ts",
       "import": "./dist/services/assistant-scheduled.js"

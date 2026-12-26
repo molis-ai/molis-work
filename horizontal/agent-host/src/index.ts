@@ -110,7 +110,7 @@ import { WORK_POLICIES } from "./run-prompts.js";
 export { WORK_POLICIES };
 export { ASSIGNMENT, TASKBOARD_PROMPT } from "./run-prompts.js";
 export { ROLE_SKILLS_PROMPT } from "./run-prompts.js";
-export { AGENT_RUNTIME, AGENT_TOOLS, SURFACE_TOOLS } from "./tool-catalog.js";
+export { AGENT_RUNTIME, AGENT_TOOLS, changesFiles, SURFACE_TOOLS } from "./tool-catalog.js";
 export { prologueModelConfiguration, prologueProtocolFor, type ModelWireTraits, type ResolvedModelSelection } from "./model-dispatch.js";
 export { listProviderModels, type ListedModel, type ModelListSend } from "./model-list.js";
 export { registerAgentHostCapabilities } from "./capability-registration.js";
@@ -424,6 +424,10 @@ export class AgentHost implements AgentHostApi {
     signal?.addEventListener("abort", () => { if (this.#dispatches.get(key) === dispatches) this.#dispatches.delete(key); }, { once: true });
   }
   dispatches(owner: Installation): PluginDispatches | undefined { return this.#dispatches.get(installationKey(owner)); }
+
+  readonly #hearing = new Set<(run: AgentRunRef) => void>();
+  /** Told of each round a runtime took, whoever's conversation it is in. */
+  hearBegun(listener: (run: AgentRunRef) => void): () => void { this.#hearing.add(listener); return () => { this.#hearing.delete(listener); }; }
 
   get #tree(): ConversationTree {
     const { subagents, collaboration } = this.#adapters.get(PROLOGUE_RUNTIME_ID) ?? {};
@@ -828,6 +832,7 @@ export class AgentHost implements AgentHostApi {
     // Not kept, it is told once more: nothing is lost by it.
     await handing?.started().catch(() => undefined);
     this.dispatches(session.owner)?.began(handle);
+    for (const hear of this.#hearing) hear(handle.ref);
     return handle;
     } catch (error) { kept?.release(); disposeDispatch(); throw error; }
   }

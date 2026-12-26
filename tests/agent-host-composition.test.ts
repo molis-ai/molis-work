@@ -550,7 +550,7 @@ async function roundWorld(t: TestContext, extraPermissions: readonly string[] = 
   const probe: Pick<AgentRuntimeAdapter, "read" | "observe" | "control" | "start"> = {
     async read() { throw new Error("Not used by this fixture"); },
     observe(ref, listener) {
-      queueMicrotask(() => listener({ ref, phase: "completed", turns: [{ kind: "assistant", text: "读完了" }] } as AgentRunView));
+      queueMicrotask(() => listener({ ref, phase: "completed", turns: [{ kind: "assistant", text: "读完了" }], awaiting_input: [] as unknown } as AgentRunView));
       return () => {};
     },
     async control() {},

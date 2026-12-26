@@ -82,6 +82,8 @@ export interface AgentRoleView {
   name: string;
   purpose: string;
   execution: AgentRoleExecution;
+  /** It is given tools that change files of the round's folder. */
+  changes_files: boolean;
   subagent: boolean;
   prompt_keys: string[];
   /** Any of its prompts runs in the person's version. */

@@ -53,10 +53,12 @@ export interface DispatchTaker {
   /** Its name, as the person knows it. */
   readonly title: string;
   /** Its own roles that take work, in the words it has for each; none while it can take no work (no model, no folder, turned off). */
-  readonly roles: readonly { readonly role_id: string; readonly title: string; readonly purpose?: string }[];
+  readonly roles: readonly { readonly role_id: string; readonly title: string; readonly purpose?: string; /** It changes files. */ readonly changes_files?: true }[];
   /** The folders it can work in, and the one it works in when nobody says; none for one that works in no folder. */
   readonly folders: readonly { readonly workspace_id: string; readonly name: string }[];
   readonly folder: string | null;
+  /** Of one that can take no work now, where that was asked for (`why`): its ways as its Manifest has them, and the reason in words for the person. */
+  readonly idle?: { readonly roles: DispatchTaker["roles"]; readonly problem: string };
 }
 
 /** Where a part is to be done in another plugin. */
@@ -68,7 +70,7 @@ export interface DispatchPlace { readonly plugin_id: string; readonly title: str
  */
 export interface DispatchTakers {
   /** Read anew each time: one that was turned off, or lost its model or folder, is given with no roles. */
-  list(space: string): Promise<readonly DispatchTaker[]>;
+  list(space: string, why?: boolean): Promise<readonly DispatchTaker[]>;
   /** The installation that has a part, as long as it is there and takes work: its permission for the part, its name, and what its conversations are to whoever opens one. */
   standing(space: string, plugin_id: string): Promise<DispatchPermission & { readonly title: string; readonly session_kind: string }>;
   /** `assertCurrent` is asked at each of that plugin's own steps, here and in what follows. */

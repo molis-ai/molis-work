@@ -632,7 +632,7 @@ for (const how of ["works", "asks", "waits for its turn", "waits for something o
 });
 
 const helper = (instruction: string) => ({ name: "delegate-work", input: { subagent: { instruction, idempotencyKey: instruction, background: true } } });
-test("S-agent-handover S-executor-handed C-09 no round of a part in another plugin starts by itself once the work it is for was taken back, and the person's own there does", { timeout: 120_000 }, async t => {
+test("S-agent-handover S-agent-works C-09 no round of a part in another plugin starts by itself once the work it is for was taken back, and the person's own there does", { timeout: 120_000 }, async t => {
   const held = Promise.withResolvers<void>();
   t.after(() => held.resolve());
   let working = false;
@@ -658,7 +658,7 @@ test("S-agent-handover S-executor-handed C-09 no round of a part in another plug
   assert.deepEqual([w.worked.length, (await w.dispatches.parts(w.session.session_id))[0]!.works_for], [2, undefined], "what they start themselves is theirs, and goes on by itself when its helper is back");
 });
 
-test("S-agent-handover S-executor-handed C-09 what a part waits for is asked about for the work it is for, whatever the person said there meanwhile: taken back, it does not go on", { timeout: 120_000 }, async t => {
+test("S-agent-handover S-agent-works C-09 what a part waits for is asked about for the work it is for, whatever the person said there meanwhile: taken back, it does not go on", { timeout: 120_000 }, async t => {
   const held = Promise.withResolvers<void>();
   t.after(() => held.resolve());
   const w = await world(t, { parent: [() => step, () => handOut(MAKER), () => "Handed over."], part: [() => helper("CHECK_THE_FIGURES: find the sources"), ...Array.from({ length: 4 }, () => async (body: Body) => {
@@ -678,7 +678,7 @@ test("S-agent-handover S-executor-handed C-09 what a part waits for is asked abo
   assert.deepEqual([(await w.rounds(id)).length, w.worked], [2, [from, from]]);
 });
 
-test("S-agent-handover S-executor-handed C-09 a part for another plugin that waited for its turn while the work was taken back never runs", { timeout: 120_000 }, async t => {
+test("S-agent-handover S-agent-works C-09 a part for another plugin that waited for its turn while the work was taken back never runs", { timeout: 120_000 }, async t => {
   const w = await world(t, { parent: [() => step, () => handOut(MAKER), () => "Handed over.", ...Array.from({ length: 4 }, () => (body: Body) => finishSteps(body.messages as never) ?? "I stop here.")], part: [] }, { taker: true, limit: 0 });
   const { ref: from } = await w.start("WRITE_THE_REPORT");
   await answer(w, "approve");
@@ -688,7 +688,7 @@ test("S-agent-handover S-executor-handed C-09 a part for another plugin that wai
   assert.deepEqual([w.taker.started, w.seen.part.length, (await w.subtasks().list(from))[0]!.error_code], [[], 0, "agent.delegation_ended"]);
 });
 
-for (const [who, role] of [["a role", undefined], ["another plugin", MAKER]] as const) test(`S-agent-handout S-agent-handover S-executor-handed C-09 what ${who} did is called back only while the work it is for may go on, also after the person went on with it, and with room for it at once`, { timeout: 120_000 }, async t => {
+for (const [who, role] of [["a role", undefined], ["another plugin", MAKER]] as const) test(`S-agent-handout S-agent-handover S-agent-works C-09 what ${who} did is called back only while the work it is for may go on, also after the person went on with it, and with room for it at once`, { timeout: 120_000 }, async t => {
   let id = "", codes = "";
   const again = [() => ({ name: "board-open", input: { id: "again", title: "Again", onFailure: "block-for-human" } }), () => ({ name: "follow-up-delegated-work", input: { work_id: id, text: "April is missing." } }), (body: Body) => { codes = last(body); return "Sent back."; }];
   const w = await world(t, { parent: [() => step, () => handOut(role), () => "Handed out.", ...Array.from({ length: 4 }, () => (body: Body) => finishSteps(body.messages as never) ?? "Ready.")], part: [() => "March is right.", () => "May as well.", () => "April too."] }, { taker: true });

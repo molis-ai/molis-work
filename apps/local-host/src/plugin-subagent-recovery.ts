@@ -5,7 +5,6 @@ import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import type { AgentWorks } from "./agent-works.js";
 import { isPlatformAgent } from "./agent-definitions/builtin-agents.js";
 import type { SharedAssistantStore } from "./assistant/assistant-store.js";
-import { onwardHanded } from "./assistant/executor-handed.js";
 import { ownAsksOver, tellPart } from "./notifications/parts.js";
 import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { onPluginChanged } from "./partition-plugin-scope.js";
@@ -31,7 +30,7 @@ export function bindPluginDispatches(caller: HostPluginCaller, project_id: strin
     // One that answers for the work it takes itself (`defineWorkExecutorActions`) keeps its conversations itself, and tells of them.
     ...(caller.declaration.manifest.actions?.some(({ action }) => workExecutorRoleOf(action)) ? {} : { answered: { changed: () => conversationsChanged(homeDirectory, owner) } }),
     atWork: () => works.atWork(owner),
-    onward: (round, start) => works.onward(round, () => onwardHanded(homeDirectory, host.adapter("prologue"), project_id, caller.plugin_id, round, start)),
+    onward: (round, start) => works.onward(round, start),
     limits: () => { const { materialsPerSend, followUps } = home.preferences.budgets(LOCAL_PERSON_ACTOR_ID); return { materials: materialsPerSend, followUps }; } }, caller.signal), caller.signal);
 }
 
@@ -101,7 +100,7 @@ export function recoverPluginSubagents(caller: Pick<HostPluginCaller, "project_i
         // Verify the sealed attempt here. The SDK conditionally replaces it under its board lock.
         // The following fences must keep checking the installation, permission and slot through that replacement.
         port.assertCurrent!(parent_run, subagent_id, child_run);
-        // One that works for what another plugin handed over begins only while that may still go on (S-executor-handed).
+        // One that works for what another plugin handed over begins only while that may still go on (S-agent-works).
         const begun = await host.dispatches(owner)?.onward(parent_run, async () => { await port.resumeQueued!(parent_run, subagent_id, child_run, { actor_id, execution: {
           ...execution, childSlot: async () => slot,
           assertBeforeStart: () => { execution.assertBeforeStart?.(); authority.assertMayStart?.(); check(); fence(); },

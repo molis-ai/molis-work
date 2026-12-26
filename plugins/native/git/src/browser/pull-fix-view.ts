@@ -1,5 +1,5 @@
 import { escapeHtml as esc, icon, renderStateRing, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { checkNameOf, fixBlock, type FixBlock } from "../pull-fix-block.js";
+import { bestTaker, checkNameOf, fixBlock, type FixBlock } from "../pull-fix-block.js";
 import type { PullFix, PullFixes } from "../pull-fix-schemas.js";
 import type { PullDetail, PullMessage } from "../pull-schemas.js";
 import { baseName, type WritesState } from "./pull-writes-view.js";
@@ -10,8 +10,9 @@ const uiText = globalThis.t, format = globalThis.format;
 export interface FixState {
   /** `null` until it is read, and when it cannot be: then nothing is offered. */
   fixes: PullFixes | null;
-  /** Being handed over, by its place. */
+  /** Being handed over, by its place, and to whom the person said, where several can. */
   starting: string | null;
+  startingWith: string | null;
   /** It was refused, could not be stopped, or came to nothing once approved (`said`: in the words of its record): told at its place until the next try. */
   fixTrouble: { readonly place: string; readonly error?: unknown; readonly said?: string } | null;
   /** The commit messages written here, by the fix. */
@@ -31,7 +32,7 @@ const button = (name: string, label: string, value: string, look: "ghost" | "sec
   `<button type="button" class="mw-btn mw-btn--${look} mw-btn--sm" data-pull-do="${name}" data-value="${esc(value)}"${disabled ? " disabled" : ""}><span>${label}</span></button>`;
 
 /** Only the person's own open pull request, and only where a plugin that changes files is on. */
-const offered = (state: FixState, pull: PullDetail) => pull.mine && pull.state === "open" && state.fixes?.taker ? { ...state.fixes, taker: state.fixes.taker } : null;
+const offered = (state: FixState, pull: PullDetail) => pull.mine && pull.state === "open" && state.fixes?.takers.length ? { ...state.fixes, taker: bestTaker(state.fixes.takers, one => one.here)! } : null;
 
 const BLOCKS: Readonly<Record<FixBlock, string>> = { rules: "git.fix.block.rules", unread: "git.fix.block.unread", fork: "git.fix.block.fork", taker: "git.fix.block.taker", folder: "git.fix.block.folder", branch: "git.fix.block.branch", merging: "git.fix.block.merging", behind: "git.fix.block.behind" };
 /** Said once over a list of things to fix, when none of them can be from here now; with the step that makes it possible, where there is one. */
@@ -81,16 +82,19 @@ export function fixPart(state: FixState, pull: PullDetail, kind: PullFix["kind"]
   if (!with_) return { act: "", below: "" };
   // A check is one of a commit: what was done about it on an earlier one is not told of this one, unless it is still to be committed.
   const fix = with_.fixes.find(one => fixPlace(one) === place && one.state !== "gone" && (kind !== "check" || one.head_sha === pull.head_sha || one.left.length > 0)), starting = state.starting === place;
-  const act = !fix || !goes(fix) ? fixBlock(pull, with_) === null && !starting && !(fix && state.card?.place === shipPlace(fix)) ? button("fix", uiText(fix ? "git.fix.again" : "git.fix.start"), place, !fix && kind === "check" ? "primary" : fix ? "ghost" : "secondary", state.starting !== null) : "" : "";
+  const look = !fix && kind === "check" ? "primary" : fix ? "ghost" : "secondary", able = with_.takers.filter(taker => taker.problem === null && taker.here), offer = (!fix || !goes(fix)) && fixBlock(pull, with_) === null && !starting && !(fix && state.card?.place === shipPlace(fix));
+  // Where several can, each by its name: whom the work goes to is the person's to say.
+  const act = !offer ? "" : able.length > 1 ? able.map(({ plugin_id, title }) => button("fix-with", uiText(fix ? "git.fix.again-with" : "git.fix.start-with", { executor: title }), `${plugin_id} ${place}`, look === "primary" ? "secondary" : look, state.starting !== null)).join("")
+    : button("fix", uiText(fix ? "git.fix.again" : "git.fix.start"), place, look, state.starting !== null);
   const trouble = state.fixTrouble?.place === place ? `<p class="pr-hint" role="alert" data-fix-trouble></p>` : "";
-  if (starting) return { act, below: `<p class="pr-hint" role="status" data-pull-anchor="fix:${esc(place)}">${uiText("git.fix.starting", { executor: with_.taker.title })}</p>` };
+  if (starting) return { act, below: `<p class="pr-hint" role="status" data-pull-anchor="fix:${esc(place)}">${uiText("git.fix.starting", { executor: with_.takers.find(one => one.plugin_id === state.startingWith)?.title ?? with_.taker.title })}</p>` };
   if (!fix) return { act, below: trouble };
   const files = fix.files.length && !goes(fix) ? `<ul class="pr-quiet">${fix.files.map(path => `<li>${icon("git-compare")}<button type="button" class="pr-at" data-pull-do="fix-file" data-value="${esc(path)}" title="${esc(path)}" translate="no">${esc(baseName(path))}</button></li>`).join("")}</ul>` : "";
   const mixed = fix.mixed.length && !goes(fix) ? `<p class="pr-hint">${uiText("git.fix.mixed", { files: format.list.text(fix.mixed.map(baseName)) })}</p>` : "";
   const beside = fix.beside.length && !goes(fix) ? `<p class="pr-hint">${uiText(fix.beside.length > 5 ? "git.fix.beside-more" : "git.fix.beside", { files: format.list.text(fix.beside.slice(0, 5).map(baseName)), count: fix.beside.length })}</p>` : "";
   const ship = shipPart(state, pull, fix, inFile), sent = state.card?.place === shipPlace(fix) && state.card.stage === "sent";
   return { act, below: `<div class="pr-work" data-pull-anchor="fix:${esc(place)}"><p role="status">${renderStateRing({ state: RINGS[fix.state], size: 16 })}<span>${sent ? uiText("git.fix.shipped") : told(fix)}</span></p>${files}${mixed}${beside}${ship.above}<div class="pr-acts">${ship.act}${
-    goes(fix) ? button("fix-stop", uiText("git.fix.stop"), fix.id) : ""}${fix.session ? button("fix-open", uiText(fix.state === "waiting" ? "git.fix.answer" : "git.fix.open"), fix.id, fix.state === "waiting" ? "secondary" : "ghost") : ""}</div>${trouble}</div>` };
+    goes(fix) ? button("fix-stop", uiText("git.fix.stop"), fix.id) : ""}${fix.open ? button("fix-open", uiText(fix.state === "waiting" ? "git.fix.answer" : "git.fix.open"), fix.id, fix.state === "waiting" ? "secondary" : "ghost") : ""}</div>${trouble}</div>` };
 }
 
 /** Why a comment that begins with `/molis` is not gone by, for the person whose comment it is or who reads what somebody else tried. */

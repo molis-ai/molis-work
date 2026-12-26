@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { actionErrorFromAvailability, requireSynchronous, type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
+import { requireSynchronous, type ActionCallContext, type ActionExecutionContext, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -140,14 +140,6 @@ export function answersPlugin(store: Pick<AssistantStore, "rounds">, { work_id, 
  * Host makes for a time or a scene, would reach through it everything the person's Assistant may do (C-11), so it is refused.
  */
 export const pressedByPerson = (caller: Pick<ActionCallContext, "principal" | "judgment_use">): boolean => caller.principal.kind === "human" && !caller.judgment_use;
-export const handing = { availability: (caller: ActionCallContext): ActionAvailability => caller.delegated_by && pressedByPerson(caller) ? { available: true }
-  : { available: false, code: "actions.forbidden", reason: "Only what the person started hands work over, through a plugin", text_key: "common.error.forbidden" } };
-/** The plugin that hands it over. */
-export function handingPlugin(caller: ActionExecutionContext, { availability }: { availability(caller: ActionCallContext): ActionAvailability } = handing): string {
-  const answer = availability(caller);
-  if (!answer.available) throw actionErrorFromAvailability(answer);
-  return caller.delegated_by!;
-}
 
 /** A piece of a plugin's work the Assistant, or one of the person's roles, is to do (`services.agents.start`). */
 export interface HostedWork {

@@ -90,9 +90,8 @@ test("a coordinator hands a step to a subtask: only the subtask reports on it, t
     }
     if (turn === 1) {
       system = JSON.stringify(body.system); opening = messages; ({ board, prefix } = placeIn(system));
-      const character = system.match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)![0];
       return response("", { name: "dispatch-subagent", input: { instruction: "CHILD_TWO 改 b.ts，完成条件：b 的测试通过。", tools: ["read", "search"],
-        character, idempotencyKey: "two", background: true, node: `${prefix}.step-2` } });
+        idempotencyKey: "two", background: true, node: `${prefix}.step-2` } });
     }
     // The coordinator handed step-2 away holding no step of its own; it takes up a step only once no subtask it sent runs.
     const open = (step: string) => response("", { name: "board-open", input: { node: `${prefix}.${step}` } });

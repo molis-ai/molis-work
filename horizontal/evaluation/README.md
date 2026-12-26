@@ -23,6 +23,7 @@ The public entry is [src/index.ts](src/index.ts).
 | [src/bank/define.ts](src/bank/define.ts) | Shared question format, recorded actions and scoring checks |
 | [src/words.ts](src/words.ts) | The one shape a stored reason has: a dictionary key and its arguments |
 | [src/bank/documents.ts](src/bank/documents.ts) | Documents and data (123-6). Seven questions cover counting, adding missing entries, checking versions, distinguishing an empty list from a failed lookup, and saying what a refused read leaves unknown. |
+| [src/bank/sources.ts](src/bank/sources.ts) | Sources and connections (124-7). Recorded lookups, attachments, changes to cited material, conversion, denied access and uncertain delivery. |
 | [src/bank/time.ts](src/bank/time.ts) | Calendar, to-dos and reminders (125-5). Six questions cover telling a calendar entry, a timer and a to-do apart, repeats on month ends and quarters, waits on two people of one name, and a missed time that was not made up. |
 
 A holdout (`holdout_ood`) question stays one only while nothing has been tuned on it: once its result has been used to change a prompt or the code, it becomes a `tuning` question under a new version, and a fresh one takes its place.

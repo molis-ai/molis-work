@@ -274,8 +274,24 @@ const init = () => {
   watchTypedInputs();
   const native = document.documentElement.dataset.nativeDesktop === "true";
   const query = new URLSearchParams({ returnTo: location.pathname + location.search + location.hash });
+  let attemptValue = "";
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const stopTimer = () => { if (timer !== undefined) { clearInterval(timer); timer = undefined; } };
+  // Initial load, menu opening and focus refresh account state; only an in-progress login needs a polling loop.
+  const syncTimer = () => {
+    if (attemptValue && document.visibilityState === "visible") {
+      timer ??= setInterval(() => { if (attemptValue && document.visibilityState === "visible") void update(); else stopTimer(); }, 3000);
+    } else {
+      stopTimer();
+    }
+  };
   // An expired login keeps its person here (BLIND-10): signing in again takes the same person's login back and this page stays.
-  const s: SessionState = { loginWindow: null, identity: null, space: "local", configured: true, loaded: false, busy: false, checking: false, attempt: "", loginNonce: "", expires: 0, revocationPending: false, refreshPending: false, expired: false, renewing: false, lastCheck: 0, generation: undefined, leaving: false, retrySpace: "personal" };
+  const s: SessionState = {
+    loginWindow: null, identity: null, space: "local", configured: true, loaded: false, busy: false, checking: false,
+    get attempt() { return attemptValue; },
+    set attempt(value: string) { attemptValue = value; syncTimer(); },
+    loginNonce: "", expires: 0, revocationPending: false, refreshPending: false, expired: false, renewing: false, lastCheck: 0, generation: undefined, leaving: false, retrySpace: "personal",
+  };
   const closeLoginWindow = () => { s.loginWindow?.close(); s.loginWindow = null; };
   const menuController = createAccountMenuController(() => ({ identity: s.identity, space: s.space, configured: s.configured, loaded: s.loaded, busy: s.busy, preparing: transition.preparing, expired: s.expired }), () => void update());
   const { menu, notice, paint, feedback } = menuController;
@@ -376,13 +392,6 @@ const init = () => {
     finally { s.checking = false; if (s.refreshPending) { s.refreshPending = false; void update(true); } }
   };
   void update(registration.pending);
-  // Initial load, menu opening and focus refresh account state; only an in-progress login needs a polling loop.
-  let timer: ReturnType<typeof setInterval> | undefined;
-  const syncTimer = () => {
-    if (document.visibilityState === "visible") { timer ??= setInterval(() => { if (s.attempt && document.visibilityState === "visible") void update(); }, 3000); }
-    else if (timer !== undefined) { clearInterval(timer); timer = undefined; }
-  };
-  syncTimer();
   document.addEventListener("visibilitychange", syncTimer);
   // Coming back to the window checks at most once a minute (a signed-in check asks the account service). With no account service,
   // or with this device offline, it does not check at all: the network coming back, opening the account menu and the other tabs do.
@@ -393,7 +402,7 @@ const init = () => {
     if (s.attempt && event.data?.login === s.loginNonce && !s.renewing) { s.attempt = ""; leaveOldPage(); return; }
     void update(true);
   });
-  observeAccountNavigation(cohort, channel, () => clearInterval(timer), destination, reportRequestFailure);
+  observeAccountNavigation(cohort, channel, stopTimer, destination, reportRequestFailure);
 };
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init, { once: true }); else init();
 

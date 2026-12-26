@@ -680,20 +680,24 @@ test("S-agent-works S-agent-handover C-08 let for good on one card, what waits f
 });
 
 test("S-agent-works S-agent-handover C-08 a plugin that runs in a process of its own asks the same: the person's yes on its page counts, and the work is done", { timeout: 120_000 }, async t => {
-  const f = await openTestHome(t, { host: { completeText: undefined } }), WORKFLOWS = builtinPluginUuid("workflows"), CODING = builtinPluginUuid("coding"), folder = join(f.home, "figures");
+  // A plugin that takes work and brings a child role besides: that one is lent to writing alone.
+  const taker = shop(), checks = agentPrompt("checker", "You check what was made."), agent = taker.manifest.agent!;
+  const workshop: PluginDefinition = { ...taker, prompt_bodies: { ...taker.prompt_bodies, ...bodiesOf([checks]) }, manifest: { ...taker.manifest, prompts: [...taker.manifest.prompts!, ...declarationsOf([checks])],
+    agent: { ...agent, subagents: { parent_role_ids: ["maker"], roles: [{ role_id: "checker", name: "Checker", execution: "read-only", host_tools: ["read-file"] }] } } } };
+  const f = await openTestHome(t, { host: { completeText: undefined, pluginFixtures: { project: [workshop] } } }), WORKFLOWS = builtinPluginUuid("workflows"), CODING = builtinPluginUuid("coding"), folder = join(f.home, "figures");
   await recordingTextModel(t, f.home, body => cogniaModelResponse((body.tools as unknown[] | undefined)?.length ? "March is right." : "Title"), f.withCatalog);
   const { project_id } = await f.createProject("Reports", [WORKFLOWS, CODING]), path = `/projects/${project_id}/api/plugins/${WORKFLOWS}/workflows`, reviews = `/projects/${project_id}/api/agent/reviews`;
   await mkdir(folder);
   await setProjectDefaultFolder(f.web, project_id, folder);
-  // It offers Coding's ways of working for work with tools, and nothing else of Coding's; one saved before that is told in the step, before a run of it begins.
-  const { roles } = await f.web.get<{ roles: Record<"work" | "write", PluginAgentRole[]> }>(`${path}/abilities?page_size=1`), of = (rows: PluginAgentRole[]) => rows.flatMap(({ role, plugin }) => role.kind === "plugin" && role.plugin_id === CODING ? [`${plugin}/${role.role_id}`] : []);
-  assert.ok(["builder", "reviewer"].every(role => of(roles.work).includes(`Coding/${role}`)), JSON.stringify(of(roles.work)));
-  assert.ok(!of(roles.work).includes("Coding/coding-reviewer") && of(roles.write).includes("Coding/coding-reviewer"), "a way of working can still be lent to writing");
-  const save = async (role_id: string, how = "work") => (await f.web.post<{ workflow: { workflow_id: string } }>(path, { title: "Figures", steps: [{ step_id: "step-check", type: "ai", how, instructions: "Check the figures.", uses: [], role: { ref: { kind: "plugin", plugin_id: CODING, role_id }, title: "Coding" } }] })).workflow;
-  const gaps = async ({ workflow_id }: { workflow_id: string }) => (await f.web.get<{ gaps: Record<string, string> }>(`${path}/${workflow_id}`)).gaps, old = await save("coding-reviewer");
-  assert.match((await gaps(old))["step-check"]!, /Coding/u);
+  // It offers a plugin's ways of working for work with tools, and nothing else of that plugin's; one saved before that is told in the step, before a run of it begins.
+  const { roles } = await f.web.get<{ roles: Record<"work" | "write", PluginAgentRole[]> }>(`${path}/abilities?page_size=1`), of = (rows: PluginAgentRole[]) => rows.flatMap(({ role, plugin }) => role.kind === "plugin" ? [`${plugin}/${role.role_id}`] : []);
+  assert.ok(["Coding/builder", "Coding/reviewer", "Workshop/maker"].every(role => of(roles.work).includes(role)), JSON.stringify(of(roles.work)));
+  assert.ok(!of(roles.work).includes("Workshop/checker") && of(roles.write).includes("Workshop/checker"), "a way of working can still be lent to writing");
+  const save = async (role_id: string, how = "work", plugin_id: string = CODING, title = "Coding") => (await f.web.post<{ workflow: { workflow_id: string } }>(path, { title: "Figures", steps: [{ step_id: "step-check", type: "ai", how, instructions: "Check the figures.", uses: [], role: { ref: { kind: "plugin", plugin_id, role_id }, title } }] })).workflow;
+  const gaps = async ({ workflow_id }: { workflow_id: string }) => (await f.web.get<{ gaps: Record<string, string> }>(`${path}/${workflow_id}`)).gaps, old = await save("checker", "work", SHOP, "Workshop");
+  assert.match((await gaps(old))["step-check"]!, /Workshop/u);
   await assert.rejects(f.web.post(`${path}/${old.workflow_id}/runs`, {}), { code: "workflows.not_ready" });
-  assert.deepEqual(await gaps(await save("coding-reviewer", "write")), {});
+  assert.deepEqual(await gaps(await save("checker", "write", SHOP, "Workshop")), {});
   const workflow = await save("builder");
   assert.deepEqual(await gaps(workflow), {});
   const { run: { run_id } } = await f.web.post<{ run: { run_id: string } }>(`${path}/${workflow.workflow_id}/runs`, {});

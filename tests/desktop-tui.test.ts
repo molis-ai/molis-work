@@ -29,6 +29,7 @@ import {
   resolveNvmBinDirectory,
 } from "@molis-ai/molis-work-service-runtime-host";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
+import { workbenchClientSource } from "@molis-ai/molis-work-app-workbench";
 import {
   renderMolisWorkWeb,
   renderMolisWorkWorkbenchClientScript,
@@ -1281,11 +1282,13 @@ test("RAC-1930 each plugin button opens its own surface and Goals displays its n
 });
 
 test("RAC-1931 the workbench's scripts and styles, Goals' own client parts included, say `goal` only as an object kind, never as a surface", () => {
-  const scripts = [renderMolisWorkWorkbenchClientScript(), renderMolisWorkWorkbenchStylesheet()].join("\n");
+  // Check both sides of compaction. It can turn a property access into a computed key.
+  const source = workbenchClientSource();
+  const scripts = [source, renderMolisWorkWorkbenchClientScript(), renderMolisWorkWorkbenchStylesheet()].join("\n");
   const surfaceGoal = /(?:Surface|surface|SURFACE)\b[^;\n]{0,40}"goal"(?!s)|"goal"(?!s)[^;\n]{0,25}(?:Surface|surface)|surface(?:-open)?=\\?"goal\\?"/g;
   assert.deepEqual([...scripts.matchAll(surfaceGoal)].map(([hit]) => hit), []);
   assert.doesNotMatch(scripts, /SURFACE_OVERRIDES|pluginForSurface|(?<!\.)\bpluginSurface\s*(?:\(|=)/);
-  assert.match(scripts, /dataset\.pluginSurface/, "registered surface metadata is distinct from a surface-name mapper");
+  assert.match(source, /dataset\.pluginSurface/, "registered surface metadata is distinct from a surface-name mapper");
 });
 
 test("RAC-1933 a page opened on a Goal starts on the Goals surface", async () => {

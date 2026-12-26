@@ -23,7 +23,7 @@ type ReportBody = { report: { title: string; body_markdown: string; run_id: stri
 
 const run = (run_id: string, role_id: string, turns: Array<{ kind: "user" | "assistant"; text: string }>): AgentRunView => ({
   ref: { session_id: "sdk", run_id }, phase: "completed", started_at: "2026-10-23T00:00:00Z", ended_at: "2026-10-23T00:01:00Z",
-  frozen: { role_id, execution: "read-only", model_id: "fixture-model", prompts: [], skills: [], mcp_tools: [], host_tools: role_id === "writers" ? ["dispatch-subagent"] : [], text_materials: [], budget: null },
+  frozen: { role_id, execution: "read-only", model_id: "fixture-model", prompts: [], skills: [], mcp_tools: [], host_tools: run_id === "handed-out" ? ["dispatch-subagent"] : [], text_materials: [], budget: null },
   turns: turns.map((turn, index) => ({ turn_id: `${run_id}-${index}`, ...turn, at: null })),
   activity: [], usage: { tokens: { input: 0, output: 0 } }, awaiting_input: [],
 });
@@ -37,7 +37,7 @@ test("PG062-05, PG062-06: Coding sends the original words over HTTP and draws sa
   const answer = "[retained current assistant run:4-1ab] [historical assistant run:2-9cd]\n[retained tool-result call:7]\n**完成**：见 [附注] 与 `cart.js`。<script>bad()</script>";
   const runs = [
     run("talk", "builder", [{ kind: "user", text: "请看 **这里**" }, { kind: "assistant", text: answer }]),
-    run("writers", "writers", [{ kind: "user", text: "分给两个子任务" }, { kind: "assistant", text: "正文里的 [retained assistant] 不算开头。" }]),
+    run("handed-out", "builder", [{ kind: "user", text: "分给两个子任务" }, { kind: "assistant", text: "正文里的 [retained assistant] 不算开头。" }]),
   ];
   Object.assign(runs[0]!, { round: { request: "请看 **这里**", origin_task: "请看 **这里**" } });
   runs[0]!.turns.push({ turn_id: "peer", kind: "notice", text: "", notice: "peer-update", at: null },
@@ -80,18 +80,18 @@ test("PG062-05, PG062-06: Coding sends the original words over HTTP and draws sa
     assert.equal(answered!.text, answer);
     assert.equal(turnHtml(answered!), renderRichText("**完成**：见 [附注] 与 `cart.js`。<script>bad()</script>"));
     assert.doesNotMatch(turnHtml(answered!), /retained|historical|<script>/u);
-    const kept = page.runs.find(entry => entry.ref.run_id === "writers")!.turns!.at(-1)!;
+    const kept = page.runs.find(entry => entry.ref.run_id === "handed-out")!.turns!.at(-1)!;
     assert.equal(turnHtml(kept), renderRichText("正文里的 [retained assistant] 不算开头。"), "a label inside the answer stays");
 
     // SAI-07: empty notices become readable in the page locale; action facts keep their machine-readable type.
-    for (const [locale, words] of [["zh", ["收到一条会话更新", "有人向这项子任务补充了输入"]], ["en", ["Conversation update received", "A person added input to this sub-task"]]] as const) {
+    for (const [locale, words] of [["zh", ["收到一条对话更新", "有人向这项子任务补充了输入"]], ["en", ["Conversation update received", "A person added input to this sub-task"]]] as const) {
       const notices = (await read<ReadBody>("", locale)).runs.find(entry => entry.ref.run_id === "talk")!.turns!.slice(-2);
       assert.deepEqual(notices.map(turn => turn.text), ["", ""]);
       assert.deepEqual(runWithLocale(locale, () => runWithRegisteredText(wordsForPage, () => notices.map(turn => turnHtml(turn)))), words.map(renderRichText));
     }
 
     // PG062-06: a subagent's result and a round's report are drawn by Coding too.
-    const [done, quiet] = page.subagents.find(group => group.run_id === "writers")!.children;
+    const [done, quiet] = page.subagents.find(group => group.run_id === "handed-out")!.children;
     assert.equal(done!.result_html, undefined);
     assert.equal(done!.result, children[0]!.result);
     assert.doesNotMatch(renderRichText(done!.result!), /onerror/u);

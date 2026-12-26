@@ -1,4 +1,5 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 // S-16: the side panel's browser surface follows the Home's site policy — every page-changing action asks the person first.
 import { desktopState, surfaceContext } from "./fixtures/surface-target.js";
@@ -91,6 +92,8 @@ const wire = (body: any) => JSON.stringify(body.messages);
 const targetOf = (body: any) => /([A-Za-z0-9_-]+) — browser/u.exec(wire(body))?.[1] ?? "";
 const observationOf = (body: any) => [...wire(body).matchAll(/observation ([A-Za-z0-9_-]+)/gu)].at(-1)?.[1] ?? "";
 
+const PERSON = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: null };
+const site = (origin: string) => ({ scope: { kind: "home" as const }, subjectKey: `browser:${origin}`, capability: capability.operateSurface, origin: "explicit_grant" as const, source: "ui_toggle" as const, subjectLabel: { literal: origin } });
 async function fixture(t: import("node:test").TestContext, script: Array<(body: any) => Response>, decisions: Array<{ scope: string; decision: "allow" | "block" }> = [], start?: string, desk?: HostSurfaceDriver) {
   const home = await mkdtemp(join(tmpdir(), "molis-side-surface-"));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
@@ -104,12 +107,15 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
     requests.push(body);
     return (script[turn++] ?? (() => reply()))(body);
   }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
+  const permissions = testPermissionService(), queue = new AgentReviewQueue({ permissions }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "82822624-1d56-4820-985f-0b476042c6d8", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only",
-    surfaces: { driverFor: owner => owner === "board" && browser.on ? page.driver : null, siteDecisions: () => decisions, ...(desk ? { desktop: () => desk } : {}) } });
+    surfaces: { driverFor: owner => owner === "board" && browser.on ? page.driver : null, ...(desk ? { desktop: () => desk } : {}) } });
   host.register(adapter);
+  // The person's sites, as the browser's settings keep them: a lasting allow or a deny of the site in the permission service.
+  for (const { scope, decision } of decisions) permissions.applySync(PERSON, [{ kind: "store", effect: decision === "allow" ? "allow" : "deny", liftsDeny: true, input: site(scope) }]);
+  const takeBack = (scope: string) => { for (const row of permissions.listGrantsSync({ scopeKey: "home", subjectKey: site(scope).subjectKey, capabilityPrefix: capability.operateSurface })) permissions.applySync(PERSON, [{ kind: "revoke", grantId: row.grantId }]); };
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user"), (offer, views) => service.offers.recordOffer(work, offer, views),
@@ -118,7 +124,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
     projectTitle: async () => "Fixture project", timeZone: "Asia/Shanghai" }, "web-user");
   const send = (text: string, work_id?: string) => service.send({ ...(work_id ? { work_id } : {}), text, request_id: `req-${Math.random().toString(36).slice(2, 10)}`, context: { source: { surface: "home", title: "项目主页" }, captured_at: new Date().toISOString() } }, { project_ref: project });
   const pending = () => until(() => queue.list("board", "pending")[0], "a pending review");
-  return { service, queue, requests, page, browser, send, pending, adapter, home, modelEndpoint, async close() { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); } };
+  return { takeBack, service, queue, requests, page, browser, send, pending, adapter, home, modelEndpoint, async close() { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); } };
 }
 
 test("from a blank page the Assistant looks, then opens a site and clicks only after the person approves each step", { timeout: 60_000 }, async t => {
@@ -278,12 +284,47 @@ test("a site the person allowed is acted on without asking; a blocked one is not
     await until(async () => (await f.service.read(first.work.work_id)).work.state === "completed", "the first round");
     assert.equal(f.queue.list("board", "pending").length, 0);
     assert.deepEqual(f.page.done.map(action => action.what), ["navigate", "pointer"], "the click on the allowed site did not ask");
+    const answered = f.queue.list("board").map(row => f.queue.receipt(row.review_id)!.source).filter(source => source?.kind === "policy");
+    assert.deepEqual(answered.map(source => source.owner), ["agent.browser-site"], "each step it answers is on record, by the allow it rests on");
+    await f.queue.refresh("board");
+    assert.ok(f.queue.recentAuthorizationUses().get(answered[0]!.id), "and the person sees when it was last used");
 
     await f.page.driver.perform({ what: "navigate", url: "https://blocked.test/" }, surfaceContext(null), { identity: "fixture", scope: "about:blank", assertCurrent() {} });
     const looksBefore = f.page.looks();
     const second = await f.send("看看这个页面");
     await until(async () => { const view = await f.service.read(second.work.work_id); return ["completed", "failed"].includes(view.work.state) ? view : undefined; }, "the second round");
     assert.equal(f.page.looks(), looksBefore, "a blocked site is not looked at");
+  } finally { await f.close(); }
+});
+
+test("a step meant for a page that has changed since is told back to the model on an allowed site, which looks again; nobody is asked about it", { timeout: 60_000 }, async t => {
+  const look = (body: any) => reply({ name: "surface-observe", input: { target: targetOf(body), kind: "accessibility-tree" } }), click = (body: any) => reply({ name: "surface-act", input: { observation: observationOf(body), do: "pointer", x: 10, y: 20, button: "left" } });
+  const f = await fixture(t, [
+    () => reply({ name: "surface-list", input: {} }), look,
+    body => { void f.page.driver.perform({ what: "navigate", url: "https://example.com/next" }, surfaceContext(null), { identity: "fixture", scope: "https://example.com", assertCurrent() {} }); return click(body); },
+    () => look(f.requests[1]), click, () => reply(undefined, "点好了。"),
+  ], [{ scope: "https://example.com", decision: "allow" }], "https://example.com");
+  try {
+    const sent = await f.send("点一下 Learn more");
+    await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed", "the round went on by itself");
+    assert.deepEqual([f.queue.list("board", "pending").length, f.page.done.map(action => action.what)], [0, ["navigate", "pointer"]], "only the second click landed");
+    assert.match(wire(f.requests[3]), /observe again|changed|stale/iu, "the model hears why");
+  } finally { await f.close(); }
+});
+
+test("a step that the allow of its site did not answer after all is the person's, and what they see is checked as any card of theirs", { timeout: 60_000 }, async t => {
+  const f = await fixture(t, [
+    () => reply({ name: "surface-list", input: {} }),
+    body => reply({ name: "surface-observe", input: { target: targetOf(body), kind: "accessibility-tree" } }),
+    body => reply({ name: "surface-act", input: { observation: observationOf(body), do: "pointer", x: 10, y: 20, button: "left" } }),
+  ], [{ scope: "https://example.com", decision: "allow" }], "https://example.com");
+  t.mock.method(f.queue, "respondAutomatically", async () => { throw new Error("The decision cannot be kept"); });
+  try {
+    await f.send("点一下 Learn more");
+    const asked = await f.pending();
+    await f.page.driver.perform({ what: "navigate", url: "https://example.com/next" }, surfaceContext(null), { identity: "fixture", scope: "https://example.com", assertCurrent() {} });
+    await assert.rejects(f.queue.respond({ review_id: asked.review_id, version: asked.reference.version, decision: "approve", actor_id: "web-user" }), /surface|target|changed|review/iu);
+    assert.deepEqual(f.page.done.map(action => action.what), ["navigate"], "nothing was clicked");
   } finally { await f.close(); }
 });
 
@@ -302,15 +343,33 @@ test("a site allowed before the runtime started asks again as soon as the person
     assert.equal(f.queue.list("board", "pending").length, 0, "the allowed site did not ask");
     assert.equal(f.page.done.length, 1);
 
-    // 撤销 in the side panel: the saved decision goes, and the running runtime forgets the approval with it.
-    decisions.length = 0;
-    f.adapter.surfaces!.decide({ scope: "https://example.com", decision: "forget" });
+    // 撤销 in the side panel or among the permissions: the same allow goes.
+    f.takeBack("https://example.com");
     await f.send("再点一下");
     const asked = await f.pending();
     assert.equal(asked.document.kind, "tool-operation");
     assert.deepEqual(summaryOf(asked.document), onSite("https://example.com", "pointer"));
     assert.equal(f.page.done.length, 1, "nothing happens before the person answers");
   } finally { await f.close(); }
+});
+
+test("a site taken back while a round rests on it stops that round there", { timeout: 60_000 }, async t => {
+  const thinking = Promise.withResolvers<void>();
+  t.after(() => thinking.resolve());
+  const f = await fixture(t, [
+    () => reply({ name: "surface-list", input: {} }),
+    body => reply({ name: "surface-observe", input: { target: targetOf(body), kind: "accessibility-tree" } }),
+    body => reply({ name: "surface-act", input: { observation: observationOf(body), do: "pointer", x: 10, y: 20, button: "left" } }),
+    (async () => { await thinking.promise; return reply(undefined, "还要再点。"); }) as never,
+  ], [{ scope: "https://example.com", decision: "allow" }], "https://example.com");
+  try {
+    const sent = await f.send("点一下 Learn more");
+    await until(() => f.requests.length === 4, "the click went without asking");
+    f.takeBack("https://example.com");
+    const stopped = await until(async () => { const view = await f.service.read(sent.work.work_id); return ["stopped", "cancelled"].includes(view.rounds[0]!.phase) ? view : undefined; }, "the round that used it stopped");
+    assert.equal(stopped.rounds.length, 1);
+    assert.equal(f.page.done.length, 1);
+  } finally { thinking.resolve(); await f.close(); }
 });
 
 test("waiting on the page is not asked about; the next real action still is", { timeout: 60_000 }, async t => {

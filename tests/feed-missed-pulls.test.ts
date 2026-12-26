@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { feedRunsOverview } from "@molis-ai/molis-work-plugin-feed";
+import { nextPullAt } from "../plugins/native/feed/dist/source-plan.js";
 import { RUN_MISSED_GRACE_MS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createLocalFeedSourceService, listTestFeedSourceCatalog, pullLocalDueSource } from "./fixtures/feed-library.js";
 
@@ -37,8 +37,7 @@ function harness(t: TestContext, outcome?: "failed" | "reconciliation_required" 
       pulls.push(`${source.source_id}:${key}`);
       if (outcome) return { source, run: { phase: "terminal", outcome, error_code: null } } as never;
     }, () => clock.now),
-    overview: () => feedRunsOverview(current.service.feed, DEMO_PROJECT_ID,
-      { now: clock.now.toISOString(), upcoming_until: new Date(clock.now.getTime() + 2 * 86_400_000).toISOString(), expired_after: null }),
+    coming: (sourceId: string) => nextPullAt(current.service.feed.sources.get(DEMO_PROJECT_ID, sourceId), clock.now.getTime()),
     restart() { store.close(); store = new LocalProjectDatabase(databasePath); current = open(); },
   };
 }
@@ -47,8 +46,7 @@ test("User 12-06 §5.3 after a sleep Feed says its next interval is next, and pu
   const h = harness(t), sourceId = await h.source();
   // 09:15 was due; at 10:00 nothing had run for 45 minutes.
   h.clock.now = new Date("2026-11-10T10:00:00.000Z");
-  const view = h.overview();
-  assert.deepEqual([view.missed, view.expired, view.upcoming.map(run => run.due_at)], [[], 0, ["2026-11-10T10:15:00.000Z"]]);
+  assert.equal(h.coming(sourceId), "2026-11-10T10:15:00.000Z");
   h.restart();
   h.clock.now = new Date(Date.parse("2026-11-10T10:15:00.000Z") + RUN_MISSED_GRACE_MS - MINUTE);
   assert.equal(await h.pull(sourceId), "completed");

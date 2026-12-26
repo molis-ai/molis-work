@@ -24,6 +24,7 @@ test("the delegation budget saved in Assistant settings survives a Host restart"
         await page.command("Page.navigate", { url: origin + "/settings/assistant" });
         await page.wait(`document.querySelector('${field}')?.valueAsNumber === ${initial}`);
         if (initial === 999) {
+          await page.click(form + " summary");
           await page.fill(field, "2");
           await page.click(form + " [type=submit]");
           await page.wait(`document.querySelector('${form} [data-inherit]')?.hidden === false`);
@@ -78,6 +79,7 @@ test("a queued survey leaves the conversation usable and returns one question an
     await settings.command("Page.bringToFront");
     await settings.command("Page.navigate", { url: browser.origin + "/settings/assistant" });
     await settings.wait(`document.querySelector('${field}')?.valueAsNumber === ${value === 0 ? 999 : 0}`);
+    await settings.click("[data-assistant-budgets] summary");
     await settings.fill(field, String(value));
     await settings.click("[data-assistant-budgets] [type=submit]");
     await settings.wait(`document.querySelector('[data-assistant-budgets] [data-inherit]')?.hidden === false && !document.querySelector('[data-assistant-budgets] [type=submit]').disabled`);

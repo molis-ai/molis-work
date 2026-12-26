@@ -199,12 +199,16 @@ const stringsOf = (value) => {
   return [];
 };
 
+// Plugin display names that are ordinary Chinese words the platform's own sentences need (a target language, an email subscription):
+// the word alone says nothing about the plugin. Every other identity of these plugins stays counted (user 2026-12-25).
+const ORDINARY_DISPLAY_NAMES = new Set(["目标", "订阅", "简报", "数据表"]);
+
 /** Each plugin's display name per locale: { locale: [names] }. Exported for tests. */
 export const pluginDisplayNames = (files, read) => {
   const byLocale = new Map();
   const locales = new Set();
   const add = (locale, id, value) => {
-    if (!id || GENERIC_PLATFORM_WORDS.has(id) || typeof value !== "string" || !value.trim()) return;
+    if (!id || GENERIC_PLATFORM_WORDS.has(id) || typeof value !== "string" || !value.trim() || ORDINARY_DISPLAY_NAMES.has(value.trim())) return;
     locales.add(locale);
     if (!byLocale.has(locale)) byLocale.set(locale, new Set());
     byLocale.get(locale).add(value.trim());

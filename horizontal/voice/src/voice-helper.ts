@@ -42,7 +42,7 @@ export class VoiceHelperConnection extends NativeHelperConnection<VoiceHelperSta
       ...options, name: "voice",
       unsupported: () => { const problem = this.problemBefore(); return problem && voiceProblem(problem); },
       failures: {
-        closed: () => voiceError("recorder_failed"), startTimedOut: () => voiceError("recorder_failed"), restartingTooOften: () => voiceError("recorder_failed"),
+        closed: () => voiceError("recorder_failed"), startTimedOut: () => voiceError("recorder_failed"),
         exitedDuringRequest: () => voiceError("recorder_failed"), notRunning: () => voiceError("recorder_failed"), requestTimedOut: () => voiceError("recorder_failed"),
         refused: ({ code }) => helperError(code),
       },

@@ -161,15 +161,13 @@ export function listCatalogWorkspaceRoots(
 /** Reads project entries of an installation's catalog before uninstall, without initializing anything. */
 export function listCatalogProjectsForUninstall(db: ProjectsSqliteDatabase, projectsDirectory: string): ProjectRecord[] {
   const rows = db.prepare(`
-    SELECT project_id, display_name, source, data_class, created_at, updated_at
+    SELECT project_id, display_name, created_at, updated_at
     FROM projects ORDER BY created_at, project_id
   `).all() as Row[];
   return rows.map((row) => ({
     project_id: String(row.project_id),
     display_name: String(row.display_name),
     database_path: projectDatabasePath(projectsDirectory, String(row.project_id)),
-    source: "created" as const,
-    data_class: "user",
     created_at: String(row.created_at),
     updated_at: String(row.updated_at),
   }));

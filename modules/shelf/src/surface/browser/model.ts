@@ -39,7 +39,7 @@ interface ShelfLifetime extends UiRequestScope {
   frame(callback: () => void): number;
 }
 
-export interface ShelfHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLElement>, "root" | "scope" | "pickMaterialText" | "pluginRoute" | "pluginId" | "confirm" | "drafts" | "nativeFiles" | "loadMedia"> {
+export interface ShelfHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLElement>, "root" | "scope" | "pickMaterialText" | "pluginRoute" | "pluginId" | "confirm" | "drafts" | "nativeFiles" | "loadMedia" | "downloadAll"> {
   mountPluginClient(root: Element): ShelfLifetime | null;
   readonly onRefresh?: UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLElement>["onRefresh"];
 }

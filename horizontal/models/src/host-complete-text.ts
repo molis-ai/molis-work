@@ -5,13 +5,13 @@ import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ObservationBackgroundOrigin, ObservationDetail } from "@molis-ai/molis-work-contracts/services/observation";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { DEFAULT_PROMPT_CACHE_MODE, MODEL_FAILURE_TEXT_KEYS, TEXT_MODEL_API_FORMATS, modelEndpointUrl, modelProviderCheckErrors, type ModelApiFormat, type ModelPromptCacheMode } from "@molis-ai/molis-work-contracts/services/models";
+import { DEFAULT_PROMPT_CACHE_MODE, MANAGED_CREDENTIAL_REF, MODEL_FAILURE_TEXT_KEYS, TEXT_MODEL_API_FORMATS, modelEndpointUrl, modelProviderCheckErrors, type ModelApiFormat, type ModelPromptCacheMode } from "@molis-ai/molis-work-contracts/services/models";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
 import { checkPrologueLocalStructure, prologueProtocolFor, promptIncludesCache, fitsModelInput, isDispatchRefusal, modelFailureReason, PrologueInferenceError, runtimeFailureClass, usageFactDetail, UNMARKED_IMAGES, READ_MATERIALS, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest, type PrologueUsageReceipt } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionAvailability, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { modelProviderTemplate, type ModelProviderStore } from "./model-provider-store.js";
 import { configuredTextModelSnapshot, modelSendBinding, openConfiguredModels, selectConfiguredTextModel, validateTextModelUrl, type TextModelSelection } from "./configured-models.js";
-import { MANAGED_CREDENTIAL_REF, MANAGED_PROVIDER_ID, managedAccountLease, managedPreferences, isManagedRetryClient, runManagedWithRetry } from "./managed-models.js";
+import { MANAGED_PROVIDER_ID, managedAccountLease, managedPreferences } from "./managed-models.js";
 import { modelHost } from "./model-host.js";
 import { savedModelFallback } from "./model-settings.js";
 import type { ModelFallbackSelection, ModelProviderRecord } from "@molis-ai/molis-work-contracts/services/models";
@@ -541,7 +541,6 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
           prompt: input.prompt, ...(signal ? { signal } : {}), ...(maxOutputTokens !== undefined ? { max_output_tokens: maxOutputTokens } : {}), timeout_ms: timeoutMs,
           ...(config.thinking_off ? { thinking_off: true as const } : {}),
           ...(request.keepPartialOnCancel ? { keep_partial_on_cancel: true } : {}),
-          ...(managedLease ? { managed_response_metadata: true } : {}),
           ...delivery, ...(pageSelection ? { pageSelection } : {}),
           ...(config.context_tokens ? { window_tokens: config.context_tokens } : {}),
           ...(input.text_materials?.length ? { text_materials: input.text_materials } : {}),
@@ -555,11 +554,10 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
           ...(request.onReceipt === undefined ? {} : { onReceipt: execution => reportTextReceipt(request.onReceipt, execution, protocol) }),
           ...((config.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE) === "off" ? {} : { prompt_cache: config.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE }),
         };
-        const dispatch = (attempt: PrologueTextInput) => inference.completeTextResult(attempt);
-        if (!managedLease) return dispatch(prepared);
         try {
-          return await runManagedWithRetry(prepared, dispatch, isManagedRetryClient(inference) ? undefined : { lease: () => managedLease });
+          return await inference.completeTextResult(prepared);
         } catch (error) {
+          if (!managedLease) throw error;
           try { managedLease.assertCurrent(); } catch { throw error; }
           const mapped = mapManagedGatewayError(error, { requestedMaxOutputTokens: maxOutputTokens });
           if (mapped) throw mapped;

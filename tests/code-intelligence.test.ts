@@ -269,15 +269,13 @@ test("A4-1 软链根目录归一相对路径，目录外 URI 只报文件名不�
   }
 });
 
-test("A4-1 Coding 全部 6 个主角色开放 find-symbol，目录模式子角色沿系统工具上限不挂会话包工具且分派不升级越界", { timeout: 45_000 }, async (t) => {
-  for (const roleId of ["reader", "planner", "reviewer", "writers", "builder", "writer"]) {
+test("A4-1 Coding 全部 5 个主角色开放 find-symbol，目录模式子角色沿系统工具上限不挂会话包工具且分派不升级越界", { timeout: 45_000 }, async (t) => {
+  for (const roleId of ["reader", "planner", "reviewer", "builder"]) {
     const role = codingAgentManifest.roles.find((entry) => entry.role_id === roleId);
     assert.ok(role?.host_tools?.includes("find-symbol"), `${roleId} declares find-symbol`);
   }
   const childRoles = codingAgentManifest.subagents?.roles ?? [];
-  for (const childId of ["coding-reviewer", "coding-builder"]) {
-    assert.equal(childRoles.find((entry) => entry.role_id === childId)?.host_tools?.includes("find-symbol"), false, `${childId} stays within system tools`);
-  }
+  assert.equal(childRoles.find((entry) => entry.role_id === "coding-reviewer")?.host_tools?.includes("find-symbol"), false, "coding-reviewer stays within system tools");
 
   const home = workspace();
   const runtimeDir = mkdtempSync(join(tmpdir(), "molis-coding-child-symbol-"));

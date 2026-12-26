@@ -8,7 +8,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createMcpResidentStarter, NATIVE_SESSION_FILE, runtimeContextHostFromEnvironment } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential, createMcpResidentStarter, NATIVE_SESSION_FILE, runtimeContextHostFromEnvironment } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkServer } from "@molis-ai/molis-work-app-desktop";
 
 test("RAC-629-E1: spawned resident receives only OS settings and trusted startup context, not client configuration", async t => {
@@ -250,6 +250,7 @@ test("P1-33 localhost-07 S-inflight-dedupe: cancelling caller A during shared co
   });
 
   await writeFile(join(f.home, NATIVE_SESSION_FILE), randomBytes(32).toString("base64url"), { mode: 0o600 });
+  changeMcpClientCredential(f.home, "runtime:codex", "connect");
   const host = runtimeContextHostFromEnvironment({ MOLIS_WORK_RUNTIME_ID: "codex", MOLIS_WORK_HOME: f.home }, f.home);
   assert.ok(host);
   const server = new MolisWorkServer("runtime", undefined, host, undefined, f.origin);

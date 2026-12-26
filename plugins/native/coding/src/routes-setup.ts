@@ -9,7 +9,7 @@ import { type CodingActivation, runCoalescedRead, selected } from "./route-activ
 import { codingRouteActions } from "./route-actions.js";
 import { bodyOf, codingActions, codingActionControl, projectFolders } from "./route-entry.js";
 import { filled, text } from "./run-inputs.js";
-import { libraryRuntime, limitsCharacters, runtimeDirectory, supports } from "./runtime-choice.js";
+import { libraryRuntime, limitsCharacters, runtimeDirectory } from "./runtime-choice.js";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, type AgentRunView, type AgentMcpServerInput, type AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isDeepStrictEqual } from "node:util";
@@ -269,8 +269,8 @@ const GOAL_ROUTES: RouteMaker[] = [
 /** The Goal-context routes of one activation. */
 export const goalsRoutes = (a: CodingActivation): PluginRouteBinding[] => GOAL_ROUTES.flatMap(make => make(a));
 
-// Merged from routes-writers.ts
-/** Coding routes for parallel writers: their directories, integrating a child's result, and stopping or judging a child. */
+// Merged from routes-worktrees.ts
+/** Coding routes for the separate worktrees a session's rounds may run in and bringing their changes back, and for stopping or judging a subtask. */
 
 /** The files the person picked to bring back, each at the revision they reviewed, and a merge they resolved by hand. */
 function integrationChoice(body: Record<string, unknown>) {
@@ -280,50 +280,35 @@ function integrationChoice(body: Record<string, unknown>) {
   return { operation_id: text(body.operation_id, "coding.field.operation"), files };
 }
 
-/** Git's writer action, refused calmly when Git does not answer in this project: parallel writers need it, serial rounds do not. */
+/** Git's worktree action, refused calmly when Git does not answer in this project: a separate worktree needs it, a round in the project's folder does not. */
 function needGit<T extends { readonly capability_id: string }>(a: CodingActivation, action: T): T {
-  if (!gitAnswers(a.context.services?.actions, action)) throw codingErrors.invalid("Parallel writing needs a Git repository", { key: "coding.server.writers-need-git" });
+  if (!gitAnswers(a.context.services?.actions, action)) throw codingErrors.invalid("Worktrees need a Git repository", { key: "coding.server.worktrees-need-git" });
   return action;
 }
 
-const WRITER_ROUTES: RouteMaker[] = [
-  (a) => a.route("coding.remove-writer-directory", async (request, _api, _execution, beforeWrite) =>
-    a.context.services!.actions!.invoke(needGit(a, GIT_ACTIONS.writersRemove), {
+const WORKTREE_ROUTES: RouteMaker[] = [
+  (a) => a.route("coding.remove-worktree", async (request, _api, _execution, beforeWrite) =>
+    a.context.services!.actions!.invoke(needGit(a, GIT_ACTIONS.worktreeRemove), {
       workspace_id: text(request.params.workspaceId, "coding.field.main-workspace"),
       worktree_id: text(request.params.worktreeId, "coding.field.worktree"),
       operation_id: text(bodyOf(request).operation_id, "coding.field.operation"),
     }, codingActionControl(beforeWrite))),
-  // The writers' directories and integrating a child's result are Git's actions, offered to plugins only (PG-035, batch 109-2). Without
-  // Git there are no directories to list, and a round writes in the main workspace one step after another.
+  // The worktrees and bringing their changes back are Git's actions, offered to plugins only (PG-035, batch 109-2). Without Git there are
+  // none to list, and the session's rounds work in the project's folder.
   (a) => {
     const { context, route } = a;
-    return route("coding.writer-directories", async (request, _api, _execution, beforeWrite) => ({ removed: gitAnswers(context.services?.actions, GIT_ACTIONS.writersRemoved)
-      ? await context.services!.actions!.invoke(GIT_ACTIONS.writersRemoved, { workspace_id: text(request.params.workspaceId, "coding.field.main-workspace") }, codingActionControl(beforeWrite)) : [], available: gitAnswers(context.services?.actions, GIT_ACTIONS.writersList), directories: gitAnswers(context.services?.actions, GIT_ACTIONS.writersList)
-      ? await context.services!.actions!.invoke(GIT_ACTIONS.writersList, { workspace_id: text(request.params.workspaceId, "coding.field.main-workspace") }, codingActionControl(beforeWrite))
-      : [] }));
-  },
-  (a) => {
-    const { context, route } = a;
-    return route("coding.prepare-writer-directory", async (request, _api, _execution, beforeWrite) => context.services!.actions!.invoke(needGit(a, GIT_ACTIONS.writersPrepare),
-      { workspace_id: text(request.params.workspaceId, "coding.field.main-workspace"), operation_id: text(bodyOf(request).operation_id, "coding.field.operation") }, codingActionControl(beforeWrite)));
-  },
-  (a) => {
-    const { context, route } = a;
-    return [false, true].map(prepare => {
-      const binding = route(prepare ? "coding.prepare-integration" : "coding.read-integration", async (request, _api, execution, beforeWrite) => {
-        const record = selected(a, request, execution);
-        // The atomic tasks are a Runtime's sub-agents: its own matrix says whether it has any (PG-054).
-        const runtime = (await codingActions(context, beforeWrite).invoke(agent.listRuntimes, [])).find(entry => entry.runtime_id === record.runtime_id);
-        if (!record.runtime_session_id || !runtime || !supports(runtime, "subagents")) throw codingErrors.invalid("Session has no subtasks to merge", { key: "coding.server.no-subtasks" });
-        const source = { session_id: record.runtime_session_id, run_id: text(request.params.runId, "coding.field.original-run"), subagent_id: text(request.params.childId, "coding.field.subtask") };
-        const actions = context.services!.actions!, control = codingActionControl(beforeWrite);
-        if (!prepare) return actions.invoke(needGit(a, GIT_ACTIONS.integrationRead), source, control);
-        return actions.invoke(needGit(a, GIT_ACTIONS.integrationPrepare), { ...source, ...integrationChoice(bodyOf(request)) }, control);
-      });
-      return prepare ? chunkedJsonRoute(binding) : binding;
+    return route("coding.worktrees", async (request, _api, _execution, beforeWrite) => {
+      const actions = context.services?.actions, input = { workspace_id: text(request.params.workspaceId, "coding.field.main-workspace") }, control = codingActionControl(beforeWrite);
+      const removed = actions && gitAnswers(actions, GIT_ACTIONS.worktreesRemoved) ? await actions.invoke(GIT_ACTIONS.worktreesRemoved, input, control) : [];
+      return { removed, worktrees: actions && gitAnswers(actions, GIT_ACTIONS.worktrees) ? await actions.invoke(GIT_ACTIONS.worktrees, input, control) : [] };
     });
   },
-  // A worktree the session ran in (「用于下一轮」) comes back the same way, from the session's latest round there: the Host reads the
+  (a) => {
+    const { context, route } = a;
+    return route("coding.prepare-worktree", async (request, _api, _execution, beforeWrite) => context.services!.actions!.invoke(needGit(a, GIT_ACTIONS.worktreePrepare),
+      { workspace_id: text(request.params.workspaceId, "coding.field.main-workspace"), operation_id: text(bodyOf(request).operation_id, "coding.field.operation") }, codingActionControl(beforeWrite)));
+  },
+  // What the session changed in a worktree (「用于下一轮」) comes back from its latest round there, reviewed file by file: the Host reads the
   // worktree from that round's frozen record, not from the page.
   (a) => {
     const { context, route } = a;
@@ -387,5 +372,5 @@ const WRITER_ROUTES: RouteMaker[] = [
   },
 ];
 
-/** The writer routes of one activation. */
-export const writersRoutes = (a: CodingActivation): PluginRouteBinding[] => WRITER_ROUTES.flatMap(make => make(a));
+/** The worktree and subtask routes of one activation. */
+export const worktreesRoutes = (a: CodingActivation): PluginRouteBinding[] => WORKTREE_ROUTES.flatMap(make => make(a));

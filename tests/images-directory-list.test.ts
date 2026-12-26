@@ -9,8 +9,7 @@ test("the directory opens jobs newest first and marks only a live generation as 
   const database = memoryPluginDatabase(IMAGES_DATABASE.schema);
   const projectId = "images-test", prompt = "Mountain light\n" + "mist ".repeat(24) + "at dawn";
   const service = new ImagesService({
-    projectId, installationGeneration: "test", database,
-    get connections() { return assert.fail("listing does not need a connection"); },
+    projectId, database,
     get imageGeneration() { return assert.fail("listing must not start a generation"); },
     get files() { return assert.fail("listing does not read image files"); },
     get background() { return assert.fail("listing must not start a job"); },

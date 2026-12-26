@@ -3,7 +3,7 @@ import { emptyMaterials, glyphForKind, SHELF_GLYPH, toneForKind } from "../glyph
 import { escText, escapeAttr, read } from "./dom.js";
 import { chordLabel } from "../../hotkeys.js";
 import { useNote } from "./material-use.js";
-import { batch, clipById, clockLabel, hasFile, isFailed, itemById, items, useOf, type Child, type Clip, type Item, type ShelfPage, type Snapshot } from "./model.js";
+import { batch, clipById, clockLabel, hasFile, isFailed, itemById, items, renderBar, stageBusy, useOf, type Child, type Clip, type Item, type ShelfPage, type Snapshot } from "./model.js";
 import { paintPreview, syncShelfStage } from "./preview.js";
 
 const uiText = globalThis.t;
@@ -174,6 +174,41 @@ export function applySnapshot(page: ShelfPage, next: Snapshot, selectId?: string
   paintLists(page);
   paintPreview(page);
   if (selectId || page.bench.dataset.expanded === "true") syncShelfStage(page);
+}
+
+/** Everything the open part of the page is drawn from. */
+const openPart = (page: ShelfPage): string => JSON.stringify([page.selected, page.selClip, page.compareSourceId && itemById(page, page.compareSourceId),
+  !page.selected && !page.selClip && (page.snapshot.materials || []).length > 0]);
+
+/**
+ * Something changed the Shelf from outside this page: a drop on another page, the assistant, another window. The lists follow
+ * at once. The open part is drawn again only when it is another one now, and never while the person edits, confirms or runs it.
+ */
+export async function followElsewhere(page: ShelfPage): Promise<void> {
+  const { lifetime } = page;
+  let version: number, next: Snapshot;
+  do {
+    version = page.loadVersion;
+    next = await read<Snapshot>(page, "/", uiText.text("shelf.directory.could-not-read-the-shelf"), lifetime.signal);
+    if (!lifetime.alive) return;
+  } while (version !== page.loadVersion);
+  const inHand = page.editing || page.editLoading || stageBusy(page);
+  if (page.wantedId && !inHand) { applySnapshot(page, next, page.wantedId); return; }
+  const before = openPart(page), row = document.activeElement?.closest<HTMLElement>("[data-shelf-item], [data-shelf-clip]");
+  page.directory.querySelector<HTMLElement>("[data-shelf-read-error]")!.hidden = true;
+  page.loadVersion++;
+  page.snapshot = next;
+  if (!inHand) keepSelection(page);
+  paintLists(page);
+  if (row && !row.isConnected) {
+    const { shelfItem, shelfClip } = row.dataset;
+    page.directory.querySelector<HTMLElement>(shelfItem ? `[data-shelf-item="${CSS.escape(shelfItem)}"]` : `[data-shelf-clip="${CSS.escape(shelfClip!)}"]`)?.focus({ preventScroll: true });
+  }
+  if (inHand) return;
+  if (openPart(page) === before) { renderBar(page, page.lastBarKind); return; }
+  page.textVersion++;
+  page.textCache.clear();
+  paintPreview(page);
 }
 
 export async function load(page: ShelfPage, selectId?: string, signal?: AbortSignal): Promise<void> {

@@ -178,7 +178,6 @@ const BROWSER_BUNDLES = [
   },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/owner-unavailable-copy.ts"], outfile: "dist/owner-unavailable-copy-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings-update.ts"], outfile: "dist/settings-update-client.js" },
-  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/runtime-panel.ts"], outfile: "dist/runtime-panel-client.js" },
   {
     ...DEFAULT_BROWSER,
     entryPoints: ["src/browser/language-entry.ts"],

@@ -287,13 +287,14 @@ export interface ComposerHeldMessage { readonly id: string; readonly text: strin
 export type ComposerDelivery = { readonly [Mode in AgentSteerMode]: { available: true } | { available: false; reason: string } };
 
 /**
- * A select's value is one of its options; a toggle's is `"on"` or `"off"`; a button only runs. `disabled` holds a control while
+ * A select's value is one of its options; a toggle's is `"on"` or `"off"`; a button only runs. In the workbench's bar a page's controls stand
+ * over the box, beside who it goes to, always in sight: so few of them, and short. `disabled` holds a control while
  * the page cannot take its change (a send on its way); an option that is `disabled` is listed but cannot be chosen, its label
  * saying why (a way of working this runtime does not offer yet).
  */
 export type ComposerControl =
-  | { kind: "select"; id: string; label: string; icon?: PluginIconName; options: readonly { value: string; label: string; disabled?: boolean }[]; value: string; disabled?: boolean; change?(value: string): void }
-  | { kind: "toggle"; id: string; label: string; on: boolean; disabled?: boolean; change?(on: boolean): void }
+  | { kind: "select"; id: string; label: string; options: readonly { value: string; label: string; disabled?: boolean }[]; value: string; disabled?: boolean; change?(value: string): void }
+  | { kind: "toggle"; id: string; label: string; icon?: PluginIconName; on: boolean; disabled?: boolean; change?(on: boolean): void }
   | { kind: "button"; id: string; label: string; icon?: PluginIconName; title?: string; disabled?: boolean; run(): void };
 
 /**
@@ -339,10 +340,7 @@ export interface ComposerRequirement { text: string; label: string; run(): void 
 /**
  * One line above the box: what holds for the next send, with at most one way out (specs/coding-harness-optimization/batch12-design.md §2).
  * `readonly`: the next send changes nothing, and the box's outline takes the read-only colour; `info`: a plain line. The text is the
- * page's own words; the platform escapes it. In the workbench's one-row input, a page whose only control is one select has the lock on
- * that select for as long as the line is `readonly`; a line marked `lock` (as one with no `icon` is) and without an `action` then takes no
- * line of its own, and its text is read with the box. So the select must be where this is changed, and the box's placeholder should say it
- * too; a page with another lone select gives the line an `action`.
+ * page's own words; the platform escapes it.
  */
 export interface ComposerNotice { text: string; tone: "readonly" | "info"; icon?: PluginIconName; action?: { label: string; run(): void };
   /** A lesser second way out beside `action` (「不带图发」 beside 「换成能看图的模型」), drawn quieter after it; only with an `action`. */

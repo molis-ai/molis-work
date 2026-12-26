@@ -258,7 +258,7 @@ test("W2-18-HANDBACK-ARM-FAILED-01: a hand-out whose wait cannot be armed takes 
     effects: { pendings: { subscribe: () => () => {} } },
     boards: { get: () => ({ nodes }), subscribe: () => () => {} },
     waits: {
-      list: () => waits.filter(wait => wait.state === "waiting"), get: () => undefined,
+      subscribe: () => () => {}, list: () => waits.filter(wait => wait.state === "waiting"), get: () => undefined,
       cancel: async (id: string) => { const held = waits.find(wait => wait.ref.id === id); if (held) held.state = "cancelled"; return held; },
       // The SDK refuses this one (a conflict on the step, say) before it writes anything.
       arm: async ({ reason, arrangement }: { reason: string; arrangement: { on: Array<{ kind: string; node?: string }> } }) => {
@@ -318,6 +318,19 @@ test("WLN-RETURN-01: the work may go on as soon as one part did not get done whi
   await until("the starter is asked for the second", () => ready.length === 2);
 });
 
+test("a stop of the whole work holds what the Host waits for of its parts, and not a wait for helpers, whoever registered it", async () => {
+  for (const [what, by, asks, held] of [["the Host's, for parts", "app", undefined, 1], ["the Host's in the runtime's place, for helpers", "app", {}, 0], ["the runtime's own, for helpers", "agent", {}, 0]] as const) {
+    const session = { kind: "session", id: "s" }, wait = { ref: { id: "w" }, by, state: "satisfied", scope: { kind: "board-step", board: "g", node: "work" }, on: [{ kind: "node", board: "g", node: "part", ...(asks ? { asks } : {}) }], observations: [{ status: "satisfied" }] };
+    const nodes = [{ id: "work", state: "waiting", generation: 1, assignee: session, attempts: [], continuation: { state: "eligible", wait: { ref: wait.ref }, target: { session }, requestKey: "g.w" } }];
+    let handed = 0;
+    const works = createWorkWaits({ readClock: async () => ({ wallTimeMs: 1 }), subagents: { subscribe: () => () => {}, list: () => [] }, effects: { pendings: { subscribe: () => () => {} } },
+      boards: { get: () => ({ nodes }), subscribe: () => () => {}, handOver: async () => { handed++; } }, waits: { subscribe: () => () => {}, list: () => [], get: () => wait } } as never,
+    "work", () => {}, { read: async () => undefined }, { waitsForOthers: () => false, gathering: () => false });
+    await works.hold({ taskboard_id: "g", note: "Stopped" });
+    assert.equal(handed, held, what);
+  }
+});
+
 test("RT-2 restart reconciles the last settled round of a part for every terminal event and preserves the open work root", async () => {
   for (const [type, state] of [["completed", "succeeded"], ["failed", "failed"], ["cancelled", "cancelled"],
     ["tripped", "cancelled"], ["text-delta", "running"]] as const) {
@@ -327,7 +340,7 @@ test("RT-2 restart reconciles the last settled round of a part for every termina
     const reports: string[] = [];
     const runtime = {
       subagents: { subscribe: () => () => {} },
-      effects: { pendings: { subscribe: () => () => {} } },
+      effects: { pendings: { subscribe: () => () => {} } }, waits: { subscribe: () => () => {} },
       sessions: { open: async () => ({ terminalRuns: async () => [run], replay: async () => [{ type }] }) },
       boards: { subscribe: () => () => {}, refs: () => [board], get: () => ({ nodes: [root, part], version: 5 }),
         report: async (input: { nodeId: string; to: string; scope: { generation: number } }) => {
@@ -425,7 +438,7 @@ test("P1-6: nativeBack uses delivery receipts rather than clock comparisons for 
         run: childRun,
         attempts: [childRun],
         state: childState,
-        authority: { board: { kind: "task-board" as const, id: "g", revision: 1 }, node: "n-child", generation: 1 },
+        authority: { board: { kind: "task-board" as const, id: "g", revision: 1 }, node: "n-child", generation: 1, parentNode: "work", parentGeneration: 1 },
       }],
     },
     effects: {
@@ -444,7 +457,7 @@ test("P1-6: nativeBack uses delivery receipts rather than clock comparisons for 
       }),
     },
     boards: { get: () => ({ nodes: [rootNode, childNode] }), subscribe: () => () => {} },
-    waits: { list: () => [], get: () => undefined },
+    waits: { subscribe: () => () => {}, list: () => [], get: () => undefined },
   };
   const works = createWorkWaits(runtime as never, "work", () => {}, {
     read: async () => ({ attempts }) as never,

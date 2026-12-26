@@ -1,10 +1,13 @@
-import { formAggregates, formManifest } from "./manifest.js";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { FORM_PLUGIN_ID } from "./contract.js";
+import { FORM_TELL_JOB, formAggregates, formManifest, TABLE_STOPPED_CHANNEL } from "./manifest.js";
+import type { FormTableNotices } from "./tables.js";
 import { createPartitionStores, createPluginRouteBinder, modelAvailabilityOf } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createFormActionHandlers, formActions, type FormActionPorts } from "./actions.js";
 import { createFormContentHandlers } from "./content-actions.js";
-import { FormStore, type FormStores } from "./store.js";
+import { FormStore, formTitle, type FormStores } from "./store.js";
 import { formUiContribution } from "./ui.js";
 import { promptBodies } from "./native-markdown.js";
 
@@ -29,7 +32,8 @@ export function createFormPlugin(): PluginDefinition {
     };
     const model = context.services?.model;
     const directory = context.services?.actions?.directory;
-    const ports: FormActionPorts = { ...stores, fixed, ...(directory ? { directory } : {}),
+    const notices = tableNotices(context);
+    const ports: FormActionPorts = { ...stores, fixed, ...(directory ? { directory } : {}), ...(notices ? { notices } : {}),
       modelAvailability: () => modelAvailabilityOf(model, "No text model for drafting questions"),
       ...(model ? { complete: async (prompt, { beforeDispatch, ...request }) => {
         await beforeDispatch();
@@ -39,6 +43,21 @@ export function createFormPlugin(): PluginDefinition {
       actions: [...createFormActionHandlers(ports), ...createFormContentHandlers(stores, model)],
       routes: formRoutes(context) };
   } };
+}
+
+/** One notice for a form while its table takes no answers. What could not be told or taken down never holds up the answer that came in. */
+function tableNotices({ services }: PluginStartContext): FormTableNotices | undefined {
+  const notifications = services?.notifications, background = services?.background;
+  if (!notifications || !background) return undefined;
+  const quietly = async (work: () => Promise<unknown>) => { try { await work(); } catch { /* The results page says the same. */ } };
+  return {
+    stopped: ({ id, title }, table, first) => quietly(() => background.keep(FORM_TELL_JOB, async () => {
+      await notifications.send({ channel_id: TABLE_STOPPED_CHANNEL, key: `table-stopped:${id}:${first}`,
+        title: { key: "form.notification.table-stopped" }, body: { key: "form.notification.table-stopped-body", args: textArgs({ form: formTitle({ title }), table: table.title }) },
+        open: { surface: FORM_PLUGIN_ID, id, title: formTitle({ title }) } });
+    }).done),
+    over: id => quietly(() => notifications.settle({ id })),
+  };
 }
 
 /** The routes only map the request to an action; a `project_id` the page sends must be this project's. */

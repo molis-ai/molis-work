@@ -41,7 +41,7 @@ export function givenTo({ state, drafts, view, ensureReady }: DiscussionIntake) 
     const project = projectId(),
       ready = await ensureReady(),
       { room } = state,
-      bridge = view.anyBridge();
+      bridge = view.bridge();
     // Turned to another project meanwhile: nothing of this one is asked about there.
     if (project !== projectId()) return { refused: text("workbench.discussion.request-failed") };
     if (!ready || !room || !bridge)

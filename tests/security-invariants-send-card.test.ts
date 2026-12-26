@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
-import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { bindStandaloneReviewActions, homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
 import { WORKFLOWS_PLUGIN_ID, workflowsActions as w } from "@molis-ai/molis-work-plugin-workflows";
 import { completeApiOAuth, startApiOAuth } from "@molis-ai/molis-work-service-connectors";
-import { invokeProjectReviewManagement } from "../apps/local-host/dist/project-review-entry.js";
+import { trustedReviewActions } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { deskAction, deskRef, deskStep, openWorkflowsHome } from "./fixtures/workflows-home.js";
 
@@ -82,10 +82,10 @@ test("S-plugin-send-card nobody but the platform's card decides a send: not the 
   assert.equal((await c.s.card({ ...send, sends: { ...c.gmail, capability_id: "gmail.message.search" } })).status !== 200, true);
   assert.equal((await c.s.card({ ...send, sends: deskRef(LEAFLET), input: { title: "传单" } })).body.code, "actions.conflict");
   assert.equal((await c.s.card({ ...send, action: w.stop.capability_id })).status !== 200, true);
-  // The plugin's page may read its own request the ordinary way, and still decide nothing by it; neither may a command line or a model behind it.
+  // The plugin's page may read its own request the ordinary way, and still decide nothing by it; a command line, or a model behind it, decides nothing at all.
   const approvals = `/projects/${c.s.projectId}/api/project-approvals`, offer = await c.s.web.post<{ reference: never }>(approvals + "/request", { action: { capability_id: w.send.capability_id, provider_id: WORKFLOWS_PLUGIN_ID }, request_id: c.asks.request_id, draft: { input } });
   const decide = { reference: offer.reference, choice_id: "send", request_key: "press-2" };
   await assert.rejects(c.s.web.post(approvals + "/decide", decide), { code: "actions.forbidden" });
-  await assert.rejects(invokeProjectReviewManagement(c.s.host, c.s.project.reference, "decide", decide, randomUUID()), { code: "actions.forbidden", text_key: "workbench.project.error.send-card-only" });
+  await assert.rejects(bindStandaloneReviewActions(c.s.host, c.s.project.reference).invoke(trustedReviewActions.decide, decide), { code: "actions.forbidden", text_key: "workbench.project.error.decide-in-workbench" });
   assert.deepEqual([c.sent.length, (await c.s.view(c.run)).run.state], [0, "waiting"]);
 });

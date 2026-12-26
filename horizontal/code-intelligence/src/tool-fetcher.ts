@@ -6,14 +6,13 @@
  * scripts (`--ignore-scripts`), writes its completion marker last, and renames into place only when complete.
  */
 
-import { spawn } from "node:child_process";
 import { accessSync, constants, renameSync, statSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import type { AgentRunCodeIntelligence } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { OWN_PROCESS_GROUP, signalProgram } from "@molis-ai/molis-work-host-base";
+import { signalProgram, startProgram } from "@molis-ai/molis-work-host-base";
 import { CheckCauseError, checkCauseOf, type LanguageServerSpec } from "./lsp-client.js";
 
 /**
@@ -209,9 +208,9 @@ async function npmInstall(input: InstallInput, findProgram: FindProgram): Promis
   const env = hostChildEnvironment(process.env);
   input.signal.throwIfAborted();
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(npm, ["install", "--prefix", input.destination, "--no-save", "--ignore-scripts", "--no-audit", "--no-fund",
+    const child = startProgram(npm, ["install", "--prefix", input.destination, "--no-save", "--ignore-scripts", "--no-audit", "--no-fund",
       "--registry", input.registry, `${input.package}@${input.version}`], {
-      ...OWN_PROCESS_GROUP, cwd: input.destination, stdio: "ignore", env,
+      cwd: input.destination, stdio: "ignore", env,
     });
     const stop = () => { signalProgram(child, "SIGKILL"); };
     input.signal.addEventListener("abort", stop, { once: true });

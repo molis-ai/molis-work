@@ -35,13 +35,12 @@ const kept = (objectId: string, ordinal: number, at = `2026-12-11T0${ordinal}:00
   version_uuid: randomUUID(), object_kind: "doc", object_id: objectId, ordinal, source_revision: String(ordinal), artifact_type_id: TYPE, schema_version: 1,
   title: `Doc ${ordinal}`, media_type: "application/json", sha256: "a".repeat(64), size: 10, fixed_at: at, fixed_by: "person", withdrawn_at: null, local_refs_json: null,
 });
-const owner = { plugin_id: OWNER, binding_signature: OWNER };
 
 test("a version the library stores itself is named by what it is, so two devices that registered it apart agree on its UUID", async t => {
   // Each device keeps the body in its own Home; the version is named by the 成果库's own derivation from its line, number and content.
   const register = async (module: ArtifactsModule) => (await keepLibraryVersion(libraryHome(t), module, {
     project_id: PROJECT, actor_id: "person", artifact_id: "line-1", version: 1, artifact_type_id: TYPE, schema_version: 1,
-    producer: { plugin_id: OWNER, binding_signature: OWNER }, payload: { text: "same" },
+    producer: { plugin_id: OWNER }, payload: { text: "same" },
     origin: { kind: "imported", file_name: "a.md" }, title: "A", media_type: "text/markdown",
   })).artifact;
   const a = await register(harness().module), b = await register(harness().module);
@@ -52,7 +51,7 @@ test("a version the library stores itself is named by what it is, so two devices
 test("the index follows what the owner answers: adds what is missing, drops only what the owner no longer has, and reads by UUID", () => {
   const { module } = harness();
   const first = kept("doc-1", 1), second = kept("doc-1", 2), other = kept("doc-2", 1);
-  assert.deepEqual(module.commands.reconcileOwnerVersions(PROJECT, owner, { versions: [first, second, other] }), { added: 3, removed: 0, skipped: 0 });
+  assert.deepEqual(module.commands.reconcileOwnerVersions(PROJECT, OWNER, { versions: [first, second, other] }), { added: 3, removed: 0, skipped: 0 });
   const indexed = module.query.getArtifactVersion(PROJECT, { version_uuid: second.version_uuid });
   assert.equal(indexed?.artifact_id, ownerLineId(OWNER, "doc", "doc-1"));
   assert.equal(indexed?.version, 2);
@@ -60,21 +59,21 @@ test("the index follows what the owner answers: adds what is missing, drops only
   assert.equal(indexed?.payload, null, "the index keeps no content of its own");
   assert.deepEqual(module.commands.keptVersionOwners(PROJECT), [OWNER]);
   // The same answer again changes nothing.
-  assert.deepEqual(module.commands.reconcileOwnerVersions(PROJECT, owner, { versions: [first, second, other] }), { added: 0, removed: 0, skipped: 0 });
+  assert.deepEqual(module.commands.reconcileOwnerVersions(PROJECT, OWNER, { versions: [first, second, other] }), { added: 0, removed: 0, skipped: 0 });
   // The owner no longer has the second document (it moved away): only that line goes.
-  assert.deepEqual(module.commands.reconcileOwnerVersions(PROJECT, owner, { versions: [first, second] }), { added: 0, removed: 1, skipped: 0 });
+  assert.deepEqual(module.commands.reconcileOwnerVersions(PROJECT, OWNER, { versions: [first, second] }), { added: 0, removed: 1, skipped: 0 });
   assert.equal(module.query.getArtifactVersion(PROJECT, { version_uuid: other.version_uuid }), null);
 });
 
 test("an owner that cannot answer drops nothing: its versions stay listed, marked unavailable, and come back when it answers", () => {
   const { module } = harness();
   const version = kept("doc-1", 1);
-  module.commands.reconcileOwnerVersions(PROJECT, owner, { versions: [version] });
-  module.commands.reconcileOwnerVersions(PROJECT, owner, { unavailable: true, reason: "owner_unavailable" });
+  module.commands.reconcileOwnerVersions(PROJECT, OWNER, { versions: [version] });
+  module.commands.reconcileOwnerVersions(PROJECT, OWNER, { unavailable: true, reason: "owner_unavailable" });
   const held = module.query.getArtifactVersion(PROJECT, { version_uuid: version.version_uuid });
   assert.equal(held?.availability, "unavailable");
   assert.equal(held?.unavailable_reason, "owner_unavailable");
-  module.commands.reconcileOwnerVersions(PROJECT, owner, { versions: [version] });
+  module.commands.reconcileOwnerVersions(PROJECT, OWNER, { versions: [version] });
   assert.equal(module.query.getArtifactVersion(PROJECT, { version_uuid: version.version_uuid })?.availability, "available");
 });
 
@@ -82,7 +81,7 @@ test("two versions one number apart from two devices are each listed once, numbe
   const early = kept("doc-1", 2, "2026-12-11T01:00:00.000Z"), late = kept("doc-1", 2, "2026-12-11T02:00:00.000Z"), base = kept("doc-1", 1);
   const numbers = (versions: PluginFixedVersion[]) => {
     const { module } = harness();
-    module.commands.reconcileOwnerVersions(PROJECT, owner, { versions });
+    module.commands.reconcileOwnerVersions(PROJECT, OWNER, { versions });
     return [base, early, late].map(version => module.query.getArtifactVersion(PROJECT, { version_uuid: version.version_uuid })?.version);
   };
   assert.deepEqual(numbers([base, early, late]), [1, 2, 3]);
@@ -92,20 +91,20 @@ test("two versions one number apart from two devices are each listed once, numbe
 test("archiving a kept version in the library survives a rebuild", () => {
   const { module } = harness();
   const version = kept("doc-1", 1);
-  module.commands.reconcileOwnerVersions(PROJECT, owner, { versions: [version] });
+  module.commands.reconcileOwnerVersions(PROJECT, OWNER, { versions: [version] });
   module.commands.archiveVersion({ project_id: PROJECT, actor_id: "person", version_uuid: version.version_uuid });
-  module.commands.reconcileOwnerVersions(PROJECT, owner, { versions: [version] });
+  module.commands.reconcileOwnerVersions(PROJECT, OWNER, { versions: [version] });
   assert.equal(module.query.getArtifactVersion(PROJECT, { version_uuid: version.version_uuid })?.lifecycle_state, "archived");
 });
 
 test("renumbering keeps what the person archived, and each version can still be archived after its number changed hands", () => {
   const { module } = harness();
   const mine = kept("doc-1", 1, "2026-12-11T05:00:00.000Z");
-  module.commands.reconcileOwnerVersions(PROJECT, owner, { versions: [mine] });
+  module.commands.reconcileOwnerVersions(PROJECT, OWNER, { versions: [mine] });
   module.commands.archiveVersion({ project_id: PROJECT, actor_id: "person", version_uuid: mine.version_uuid });
   // An earlier one arrives from another device and takes number 1.
   const earlier = kept("doc-1", 1, "2026-12-11T01:00:00.000Z");
-  module.commands.reconcileOwnerVersions(PROJECT, owner, { versions: [earlier, { ...mine, ordinal: 2 }] });
+  module.commands.reconcileOwnerVersions(PROJECT, OWNER, { versions: [earlier, { ...mine, ordinal: 2 }] });
   const at = (version_uuid: string) => { const row = module.query.getArtifactVersion(PROJECT, { version_uuid }); return [row?.version, row?.lifecycle_state, row?.archived_by]; };
   assert.deepEqual(at(mine.version_uuid), [2, "archived", "person"]);
   assert.deepEqual(at(earlier.version_uuid), [1, "active", null]);
@@ -117,10 +116,10 @@ test("a record the library cannot list is left out and counted; the owner's othe
   const { db, module } = harness();
   const good = kept("doc-1", 1), bad = { ...kept("doc-2", 1), media_type: "text/plain; charset=utf-8" }, dropped = { ...kept("doc-3", 1), schema_version: 7 };
   const answer = { versions: [good, bad, dropped] };
-  assert.deepEqual(module.commands.reconcileOwnerVersions(PROJECT, owner, answer), { added: 2, removed: 0, skipped: 1 });
+  assert.deepEqual(module.commands.reconcileOwnerVersions(PROJECT, OWNER, answer), { added: 2, removed: 0, skipped: 1 });
   assert.deepEqual(module.query.listArtifacts(PROJECT).map(row => row.version_uuid).sort(), [good.version_uuid, dropped.version_uuid].sort());
   const changes = () => Number((db.prepare("SELECT total_changes() AS n").get() as { n: number }).n), before = changes();
-  module.commands.reconcileOwnerVersions(PROJECT, owner, answer);
+  module.commands.reconcileOwnerVersions(PROJECT, OWNER, answer);
   assert.equal(changes(), before);
 });
 
@@ -129,8 +128,8 @@ test("a version the library stores itself keeps its number on an owner's line", 
   const home = libraryHome(t);
   const version = kept("doc-1", 1);
   const stored = (await keepLibraryVersion(home, module, { project_id: PROJECT, actor_id: "person", artifact_id: ownerLineId(OWNER, "doc", "doc-1"), version: 1, artifact_type_id: TYPE, schema_version: 1,
-    producer: owner, payload: { text: "restored" }, origin: { kind: "imported", file_name: "a.md" }, title: "A", media_type: "text/markdown" })).artifact;
-  module.commands.reconcileOwnerVersions(PROJECT, owner, { versions: [version] });
+    producer: { plugin_id: OWNER }, payload: { text: "restored" }, origin: { kind: "imported", file_name: "a.md" }, title: "A", media_type: "text/markdown" })).artifact;
+  module.commands.reconcileOwnerVersions(PROJECT, OWNER, { versions: [version] });
   assert.deepEqual(withBody(home, module.query.getArtifactVersion(PROJECT, { version_uuid: stored.version_uuid }))?.payload, { text: "restored" });
   assert.equal(module.query.getArtifactVersion(PROJECT, { version_uuid: version.version_uuid })?.version, 2);
 });
@@ -139,10 +138,10 @@ test("a version that was archived, moved away and came back can be archived agai
   const { module } = harness();
   const version = kept("doc-1", 1);
   const archive = () => module.commands.archiveVersion({ project_id: PROJECT, actor_id: "person", version_uuid: version.version_uuid }).artifact.lifecycle_state;
-  module.commands.reconcileOwnerVersions(PROJECT, owner, { versions: [version] });
+  module.commands.reconcileOwnerVersions(PROJECT, OWNER, { versions: [version] });
   assert.equal(archive(), "archived");
-  module.commands.reconcileOwnerVersions(PROJECT, owner, { versions: [] });
-  module.commands.reconcileOwnerVersions(PROJECT, owner, { versions: [version] });
+  module.commands.reconcileOwnerVersions(PROJECT, OWNER, { versions: [] });
+  module.commands.reconcileOwnerVersions(PROJECT, OWNER, { versions: [version] });
   assert.equal(module.query.getArtifactVersion(PROJECT, { version_uuid: version.version_uuid })?.lifecycle_state, "active");
   assert.equal(archive(), "archived");
 });
@@ -152,7 +151,7 @@ test("a lookup asks the owners about a version it does not know or lists as unre
   let answer: PluginFixedVersion[] | null = null;
   const { module } = harness((_project, miss) => {
     asked.push({ listed: miss.listed });
-    if (answer) module.commands.reconcileOwnerVersions(PROJECT, owner, { versions: answer });
+    if (answer) module.commands.reconcileOwnerVersions(PROJECT, OWNER, { versions: answer });
     return answer !== null;
   });
   const version = kept("doc-1", 1), read = () => module.query.getArtifactVersion(PROJECT, { version_uuid: version.version_uuid })?.availability;
@@ -160,7 +159,7 @@ test("a lookup asks the owners about a version it does not know or lists as unre
   answer = [version];
   assert.equal(read(), "available");
   assert.equal(read(), "available");
-  module.commands.reconcileOwnerVersions(PROJECT, owner, { unavailable: true, reason: "owner_unreadable" });
+  module.commands.reconcileOwnerVersions(PROJECT, OWNER, { unavailable: true, reason: "owner_unreadable" });
   assert.equal(read(), "available", "its owner answers again");
   assert.deepEqual(asked, [{ listed: false }, { listed: false }, { listed: true }]);
 });

@@ -1,85 +1,44 @@
 import assert from "node:assert/strict";
-import { renderCodingDirectory as drawCodingDirectory, renderCodingContent as drawCodingWorkbench, type CodingUiModel } from "../plugins/native/coding/dist/page/page-content.js";
+import { renderCodingContent as drawCodingWorkbench, renderCodingHome, type CodingUiModel, type CodingUiPrimitives } from "../plugins/native/coding/dist/page/page-content.js";
 import test from "node:test";
 import {
   CODING_STYLES,
   codingRoundTally,
   sessionTitleFor,
   sessionTitleText,
-  toolAvailability,
   type CodingSessionEntry,
   codingRouteActions,
 } from "@molis-ai/molis-work-plugin-coding";
-import { type CodingUiPrimitives } from "../plugins/native/coding/dist/page/session-rows.js";
 import type { PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
-import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { pageText, withPageText } from "./fixtures/page-text.js";
 
 // Screen polish, first round, P4 (specs/screen-polish/p4-coding.md; both halves): the page content. What an ended round says is in
 // coding-round-results.test.ts.
 
-const renderCodingDirectory: typeof drawCodingDirectory = (...args) => withPageText("zh", ["coding"], () => drawCodingDirectory(...args));
 const renderCodingWorkbench: typeof drawCodingWorkbench = (...args) => withPageText("zh", ["coding"], () => drawCodingWorkbench(...args));
 
 const primitives: CodingUiPrimitives = {
   escape: (value) => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"),
   icon: (name) => `<i data-icon="${name}"></i>`,
-  text: pageText("zh", "coding"),
-  formatDate: (value) => value.slice(0, 10),
 };
 
 function model(overrides: Partial<CodingUiModel> = {}): CodingUiModel {
   return {
-    project_id: "p-1", workspace_settings_href: "/projects/p-1/settings/workspaces", face: "sessions", filter: "all", sessions: [],
-    tools: toolAvailability({ capabilities: emptyCapabilityMatrix(), embedded_browser: false }),
+    project_id: "p-1", workspace_settings_href: "/projects/p-1/settings/workspaces", sessions: [],
     workspace_path: "/Users/someone/code/goalboard", primitives, ...overrides,
   };
 }
 
 const plain = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 
-test("POLISH-23 目录行：常态的状态词只留给读屏，等你和失败才出字；列头一个 ＋，「已归档」在列底", () => {
-  const sessions: CodingSessionEntry[] = [
-    { session_id: "s1", title: "把导出改成按周汇总并补上回归用例", state: "running", updated_at: "2026-11-18T08:00:00Z" },
-    { session_id: "s2", title: "等回答的", state: "waiting-answer", updated_at: "2026-11-18T07:00:00Z" },
-    { session_id: "s3", title: "失败的", state: "failed", updated_at: "2026-11-18T06:00:00Z" },
-    { session_id: "s4", title: "结束的", state: "done", updated_at: "2026-11-18T05:00:00Z" },
-  ];
-  const html = renderCodingDirectory(model({ sessions }));
-  const chip = (id: string) => new RegExp(`data-coding-session="${id}"[\\s\\S]*?(<small class="coding-session-state"[\\s\\S]*?</small>)`).exec(html)?.[1] ?? "";
-  for (const id of ["s1", "s4"]) {
-    assert.match(chip(id), /data-quiet="true"/, `${id} 常态只留状态点`);
-    assert.doesNotMatch(chip(id), /data-word/, `${id} 不显示状态词`);
-    assert.match(chip(id), /<span class="mw-sr-only">[^<]+<\/span>/, `${id} 的状态词仍读给读屏`);
-  }
-  assert.match(chip("s2"), /title="等你回答" data-word="等你"><span class="mw-sr-only">等你回答<\/span>/, "等你的状态出一个短词，全称在提示里、读给读屏");
-  assert.match(chip("s3"), /title="失败待处理" data-word="失败"><span class="mw-sr-only">失败待处理<\/span>/);
-  assert.match(CODING_STYLES, /\.coding-session-state\[data-word\]::after \{ content:attr\(data-word\); content:attr\(data-word\) \/ ""; \}/, "短词由样式画出来，替代文字为空：读屏只读全称，不把短词再读一遍");
-  assert.doesNotMatch(chip("s2") + chip("s3"), /data-quiet="true"/);
-  assert.equal((html.match(/data-coding-new/g) ?? []).length, 1, "目录列只有一个新建入口");
-  assert.doesNotMatch(html, /mw-dir__add/, "不再有虚线的「＋ 新建编码会话」");
-  assert.match(html, /<div class="mw-dir__tools"[^>]*>[\s\S]*?<button[^>]*mw-btn--icon-only[^>]*aria-label="新建编码会话"[^>]*data-coding-new=""[^>]*title="新建编码会话"/, "新建是列头的图标键，名字给读屏和提示");
-  assert.ok(html.indexOf("data-coding-archived ") > html.indexOf("data-coding-sessions"), "「已归档」排在会话列表后面，是列底的筛选");
-  assert.match(html, /class="coding-archived-row"[^>]*data-coding-archived aria-pressed="false"/);
-});
-
-test("POLISH-23 图标页签：每个都有名字，样式只让当前项显示出来", () => {
-  const html = renderCodingDirectory(model({ face: "goals" }));
-  const faces = [...html.matchAll(/<button type="button" class="mw-toggle coding-face"[^>]*aria-pressed="(true|false)"[^>]*>[\s\S]*?<span class="coding-face-name">([^<]+)<\/span><\/button>/g)].map(match => [match[2], match[1]]);
-  assert.equal(faces.length, 4);
-  assert.deepEqual(faces.filter(([, pressed]) => pressed === "true").map(([name]) => name), ["目标"]);
-  assert.match(CODING_STYLES, /\.coding-face-name \{ display:none;/);
-  assert.match(CODING_STYLES, /\.coding-face\[aria-pressed=true\] \.coding-face-name \{ display:block; \}/);
-});
-
 test("6.4、POLISH-27 头部：路径只写目录名，「标为优先」在 ⋯ 里（平台的菜单，带勾）", () => {
   const html = renderCodingWorkbench(model());
   const chip = /<p class="coding-workspace-chip"[^>]*>([\s\S]*?)<\/p>/.exec(html)?.[1] ?? "";
   assert.equal(plain(chip), "goalboard", "头部只写目录名");
   assert.match(chip, /title="\/Users\/someone\/code\/goalboard"/, "完整路径在提示里");
-  const more = /<details class="coding-head-more"[\s\S]*?<\/details>/.exec(html)?.[0] ?? "";
-  assert.match(more, /aria-label="更多"/);
+  const more = /<div class="mw-menu[^>]*id="coding-head-more"[\s\S]*?<\/div>/.exec(html)?.[0] ?? "";
+  assert.match(html, /aria-label="更多"[^>]*popovertarget="coding-head-more"/);
   assert.match(more, /role="menuitemcheckbox"[^>]*data-coding-priority/, "「标为优先」是 ⋯ 菜单里的一项");
   assert.doesNotMatch(html.replace(more, ""), /data-coding-priority[ =>]/, "头部不再单独摆一个「标为优先」");
 });
@@ -99,7 +58,6 @@ test("POLISH-26 样式里琥珀只跟着「等你处理」：准备信息的那�
   const prep = CODING_STYLES.split("\n").filter(line => line.includes(".coding-prep"));
   assert.ok(prep.length > 0);
   assert.deepEqual(prep.filter(line => line.includes("--amber")).map(line => line.slice(0, line.indexOf("{")).trim()), [".coding-prep[data-attention=true] > .coding-prep-line"]);
-  assert.match(CODING_STYLES, /\.coding-starter small \{ font-size:11px; color:var\(--faint\); \}/, "建议卡的模式标签是灰色");
 });
 
 test("POLISH-24 增减行只算真正落盘的：被拒的不算，同一文件多次写入用净增减，说不准就不写", () => {
@@ -142,14 +100,9 @@ test("M26: untitled sessions render localized titles from Coding's trilingual di
     withPageText(locale, ["coding"], () => {
       assert.equal(sessionTitleFor(untitled), expected, locale);
       assert.equal(sessionTitleText(untitled, ""), expected, `${locale} browser helper`);
-      assert.equal(
-        sessionTitleFor({ ...untitled, delegated: true }),
-        words("coding.session.delegated-title", { title: expected }),
-        `${locale} delegated`,
-      );
       assert.equal(sessionTitleFor({ title: "新编码会话", untitled: false }), "新编码会话", `${locale} explicit user title kept verbatim`);
-      const html = drawCodingDirectory(model({ sessions: [untitled], primitives: { ...primitives, text: words } }));
-      assert.ok(html.includes(expected), `${locale} directory renders localized untitled label`);
+      const html = renderCodingHome(model({ sessions: [untitled] }));
+      assert.ok(html.includes(expected), `${locale} front page renders localized untitled label`);
     });
   }
 });

@@ -25,13 +25,15 @@ function noticeRow(line: string, text: string, actions: Action[], cause?: unknow
 const copyAction = (words: () => string): Action[] =>
   words() ? [[globalThis.t.text("common.control.copy"), (button) => void window.molisCopy?.(button, words)]] : [];
 
-/** What is said about each kind: on its way, open, not taken, taken, and the way to what it made. */
+/**
+ * What is said about each kind: on its way, not in, in, and the way to what it made. Whether one that did not get an answer is in is not
+ * something the person has to find out: asked again it goes under the same receipt, so it is never there twice.
+ */
 function wordsFor({ ask }: Outgoing) {
   const { t } = globalThis;
   if (ask.kind === "topic")
     return {
       going: t.text("workbench.discussion.topic-creating"),
-      unsure: t.text("workbench.discussion.topic-unconfirmed"),
       refused: t.text("workbench.discussion.topic-not-created"),
       confirmed: t.text("workbench.discussion.topic-created"),
       visit: t.text("workbench.discussion.open-topic"),
@@ -39,7 +41,6 @@ function wordsFor({ ask }: Outgoing) {
   if (ask.kind === "share")
     return {
       going: t.text("workbench.discussion.sharing"),
-      unsure: t.text("workbench.discussion.share-unconfirmed"),
       refused: t.text("workbench.discussion.not-shared"),
       confirmed: t.text("workbench.discussion.shared"),
       visit: t.text("workbench.discussion.view-shared"),
@@ -47,14 +48,12 @@ function wordsFor({ ask }: Outgoing) {
   if (ask.kind === "conclusion")
     return {
       going: t.text("workbench.discussion.conclusion-saving"),
-      unsure: t.text("workbench.discussion.conclusion-unconfirmed"),
       refused: t.text("workbench.discussion.conclusion-not-saved"),
       confirmed: t.text("workbench.discussion.conclusion-saved"),
       visit: t.text("workbench.discussion.view-shared"),
     };
   return {
     going: t.text("workbench.discussion.sending"),
-    unsure: t.text("workbench.discussion.unconfirmed"),
     refused: t.text("workbench.discussion.not-sent"),
     confirmed: t.text("workbench.discussion.checked-sent"),
     visit: "",
@@ -88,24 +87,17 @@ function outgoingRow(entry: Outgoing, settle: Sender["settle"], state: Discussio
           ]
         : [],
     );
-  if (entry.asking || entry.state === "sending") {
+  if (entry.asking || entry.soon || entry.state === "sending") {
     if ((!entry.slow && entry.state === "sending") || entry.watched?.()) return null;
-    return noticeRow((entry.state === "unsure" ? t.text("workbench.discussion.checking") : words.going) + along, text, []);
+    return noticeRow(words.going + along, text, []);
   }
-  const refused = entry.state === "refused";
   return noticeRow(
-    (refused ? words.refused : words.unsure) + along,
+    words.refused + along,
     text,
     [
-      [
-        refused ? t.text("common.control.retry") : t.text("workbench.discussion.check-send"),
-        () => void settle.again(entry),
-      ],
+      [t.text("workbench.discussion.send-again"), () => void settle.again(entry)],
       ...(entry.ask.kind === "share" ? [] : copyAction(() => own)),
-      [
-        refused ? t.text("workbench.discussion.discard") : t.text("workbench.discussion.stop-checking"),
-        () => settle.dismiss(entry),
-      ],
+      [t.text("workbench.discussion.discard"), () => settle.dismiss(entry)],
     ],
     entry.cause,
   );
@@ -137,7 +129,7 @@ const lineOf = (row: HTMLElement | null, what: object) => {
   return row;
 };
 
-/** Beside the box in both places: what is not settled, a message that came back, and words that could not be saved. */
+/** Beside the box: what is not settled, a message that came back, and words that could not be saved. */
 export function paintNotices(state: DiscussionState, drafts: Drafts, settle: Sender["settle"], resume: (name: string) => void): void {
   const { t } = globalThis,
     // Where conclusions cannot be recorded, or the room is closed to this person, there is no way back to one either.
@@ -166,16 +158,12 @@ export function paintNotices(state: DiscussionState, drafts: Drafts, settle: Sen
             DRAFT,
           )
         : null,
-      ...elsewhere.map(({ threadId, refused }) => {
+      ...elsewhere.map((threadId) => {
         const topic = titleOf(state, threadId);
         return lineOf(
-          noticeRow(
-            refused
-              ? t.text("workbench.discussion.elsewhere-not-sent", { topic })
-              : t.text("workbench.discussion.elsewhere-unconfirmed", { topic }),
-            "",
-            [[t.text("workbench.discussion.elsewhere-open"), () => settle.goTo(threadId)]],
-          ),
+          noticeRow(t.text("workbench.discussion.elsewhere-not-sent", { topic }), "", [
+            [t.text("workbench.discussion.elsewhere-open"), () => settle.goTo(threadId)],
+          ]),
           aboutNamed("elsewhere:" + threadId),
         );
       }),
@@ -191,7 +179,7 @@ export function paintNotices(state: DiscussionState, drafts: Drafts, settle: Sen
       const row = [...place.children].find((row) => what && about.get(row) === what),
         steps = row?.querySelectorAll("button");
       if (steps?.length) (steps[at] ?? steps[0]!).focus({ preventScroll: true });
-      else focusBox(state);
+      else focusBox();
     }
   }
 }

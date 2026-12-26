@@ -43,7 +43,7 @@ test("S-unattended-work on its page the person sets a time, says what becomes of
   await until(auto, now => now !== null, "the start is saved");
 
   // What is there already is the person's to say; another answer asks for another card.
-  const ready = () => browser.waitFor(`document.querySelector('${OPEN}') && !document.querySelector('${OPEN}').disabled && !document.querySelector('${CARD}').hasAttribute("data-unready")`, 30_000);
+  const ready = () => browser.waitFor(`document.querySelector('${OPEN}') && !document.querySelector('${OPEN}').matches(":disabled, [aria-disabled=true]") && !document.querySelector('${CARD}').hasAttribute("data-unready")`, 30_000);
   await page.click(SWITCH);
   await page.waitFor("document.querySelector('[data-wf-grant]')", 20_000);
   await ready();
@@ -55,6 +55,7 @@ test("S-unattended-work on its page the person sets a time, says what becomes of
   await browser.evaluate(`document.querySelector('${OPEN}').click()`);
   await new Promise(resolve => setTimeout(resolve, 150));
   assert.equal((await auto())?.on, false, "a script's press turns nothing on");
+  await ready();
   await browser.click(OPEN);
   await page.waitFor(`document.querySelector('${SWITCH}')?.checked === true`, 20_000);
   assert.equal((await auto())?.on, true);

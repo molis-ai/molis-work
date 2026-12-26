@@ -5,6 +5,7 @@ import type { ActionDefinition, ActionReference, ActionAudience, ActionSchema, E
 import { STATE_RING_FAMILIES, type StateRingState } from "./ui-core-types.js";
 import { REVIEW_REFERENCE_SCHEMA, type ReviewOwner, type ReviewReference } from "./placement-review-types.js";
 import type { PartitionId } from "./partition-scope.js";
+import { recurrenceTimingSchema, type RecurrenceTiming } from "./recurrence.js";
 import { MATERIAL_NOTICE_OFFSETS_SCHEMA, type MaterialNotices, type MaterialText } from "./model-prompts.js";
 import type { AgentMcpServerView } from "../services/agent-host-ports.js";
 import type { AgentMcpToolRef } from "../services/agent-host-start.js";
@@ -221,6 +222,50 @@ export function defineBackgroundTasksAction(capabilityId: string, kinds: string[
     input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }), output_schema: BACKGROUND_TASK_COLLECTION_SCHEMA } };
 }
 
+// ── self-running.ts ──
+
+/**
+ * What a project does by itself, with nobody asking for it at that moment: at a time, by a rule, or each time an object changes. Whoever keeps
+ * such work declares one project-scope, read-only query of these types; the platform finds them by the types, asks each once and lists them
+ * together (`automatic.read`), so a person sees in one place what will run. A reminder for a person is no such work.
+ */
+export const SELF_RUNNING_INPUT_TYPE = "molis.self-running.query.v1";
+export const SELF_RUNNING_OUTPUT_TYPE = "molis.self-running.collection.v1";
+export const SELF_RUNNING_STATES = ["on", "off", "waiting"] as const;
+export interface SelfRunning {
+  /** The owner's own id for it, stable while it is kept. */
+  id: string;
+  title: string;
+  /** When it runs: once at a time, by a rule, every so many minutes, or whenever the object called `watches` changes. */
+  when: { at: string } | { rule: RecurrenceTiming } | { every_minutes: number } | { watches: string };
+  /** Its next time; null when it is off, over or waits for a change. */
+  next_at: string | null;
+  /** `off`: it does not run by itself now, whether the person stopped it or it could not go on. `waiting`: it stands still until the person does something. */
+  state: (typeof SELF_RUNNING_STATES)[number];
+  /** How it went the last time. */
+  last?: { at: string; state: "running" | "waiting" | "done" | "failed" };
+  /** Where the person sees and changes it. */
+  open: OpenTarget;
+  /** Ends its running by itself, without deleting anything; an action of the same provider, offered to `workflow` as well. Absent where the person does that at its own place. */
+  stop?: { action: ActionReference; input: Record<string, unknown> };
+}
+export interface SelfRunningCollection { items: SelfRunning[] }
+const minutes = { type: "integer", minimum: 1 } as const;
+export const SELF_RUNNING_SCHEMA = { type: "object", properties: { id: { ...bgId, maxLength: 400 }, title: nonemptyText,
+  when: { anyOf: [{ type: "object", properties: { at: bgInstant }, required: ["at"] }, { type: "object", properties: { rule: recurrenceTimingSchema }, required: ["rule"] },
+    { type: "object", properties: { every_minutes: minutes }, required: ["every_minutes"] }, { type: "object", properties: { watches: nonemptyText }, required: ["watches"] }] },
+  next_at: { anyOf: [{ type: "null" }, bgInstant] }, state: { enum: SELF_RUNNING_STATES },
+  last: { type: "object", properties: { at: bgInstant, state: { enum: ["running", "waiting", "done", "failed"] } }, required: ["at", "state"] }, open: OPEN_TARGET_SCHEMA,
+  stop: { type: "object", properties: { action: ACTION_REFERENCE_SCHEMA, input: { type: "object" } }, required: ["action", "input"] } }, required: ["id", "title", "when", "next_at", "state", "open"] };
+export const SELF_RUNNING_COLLECTION_SCHEMA = { type: "object", properties: { items: { type: "array", items: SELF_RUNNING_SCHEMA } }, required: ["items"] };
+/** The platform asks every owner as the caller. A plugin's page asks for the person (`actions:delegate`), and such a call is held to the `workflow` audience, as `stop` is. */
+export function defineSelfRunningAction(capabilityId: string, title: string, permissions: string[]): ActionDefinition<Record<string, never>, SelfRunningCollection> {
+  return { capability_id: capabilityId, operation: "query", action: { title, description: "List what this source runs by itself in this project: when, how it went last time and whether it waits for the person. Read-only.",
+    kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "agent", "workflow", "mcp"], permissions, subject_kinds: [],
+    input_type: SELF_RUNNING_INPUT_TYPE, output_type: SELF_RUNNING_OUTPUT_TYPE,
+    input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }), output_schema: SELF_RUNNING_COLLECTION_SCHEMA } };
+}
+
 /**
  * Which event a task is done for (specs/work-line §5) is kept by the task's owner. The owner declares these parts on its own
  * actions with `placement_relation` (the relation is `serves`), for the task kinds it names; the mainline service finds them by
@@ -305,97 +350,11 @@ export function withinDueReminderWindow(value: string, window: DueReminderWindow
 // ── scheduled-runs.ts ──
 
 /**
- * Work a Plugin or the Host runs on its own at a set time (a scheduled task, a feed pull, an assistant follow-up), as its owner
- * reports it to the menu-bar panel: what comes next, and what was missed while Molis Work was not running or the computer was
- * asleep (specs/proactive-assistant/resident-runtime-design.md §2). Each owner keeps its own record of what it missed and decides
- * the person's 「现在做」 or 「跳过」 itself; the Host finds the owners by these types and only puts their answers side by side.
- * A project Plugin declares both in project scope, and writes the same runs as `scheduled_run` overview rows, which the Home reads across
- * partitions without opening one (specs/unified-partition-plugins §6.1, V17); a Home-level owner declares them in Home scope and is asked.
- * Either way each run says its project.
- *
- * Missed scheduled runs are never caught up after sleep/shutdown (User 12-06 §5.3).
+ * A time that comes up more than this late was missed: it is recorded, and not made up after sleep or a stop (user, 2026-12-06 §5.3). The same
+ * number for every owner.
  */
-export const RUNS_OVERVIEW_INPUT_TYPE = "molis.runs.window.v1";
-export const RUNS_OVERVIEW_OUTPUT_TYPE = "molis.runs.overview.v1";
-export const RUN_DECISION_INPUT_TYPE = "molis.runs.decision.v1";
-export const RUN_DECISION_OUTPUT_TYPE = "molis.runs.decided.v1";
-
-/** A run that comes due more than this late is missed: it is recorded and not run on its own. The same number for every owner. */
 export const RUN_MISSED_GRACE_MS = 10 * 60 * 1000;
 
-/**
- * `expired_after`: the last moment this owner's summary was told (null: never). An expired run is counted when the person could not
- * have been told about it by then: its seven days ran out after it, or it was written down after it. So a summary is not said twice,
- * and a run an owner writes down late (it was not running) is still said once.
- */
-export interface RunsWindow { now: string; upcoming_until: string; expired_after: string | null }
-/** What one run needs besides Molis Work running; the platform marks a run as waiting when one of them is not there. */
-export type RunNeed = "network" | "model";
-export interface ScheduledRun {
-  /** Stable for this occurrence: the next time the same task comes due is another id. */
-  run_id: string;
-  /** What runs, in the person's words. */
-  title: string;
-  due_at: string;
-  /** The partition it belongs to: a project id, or `PERSONAL_SPACE_PROJECT_ID` for the personal space. */
-  project_id: PartitionId;
-  /** Where the person opens it: the owner's surface and item. */
-  open: { surface: string; id: string } | null;
-  needs: RunNeed[];
-}
-export interface MissedRun extends ScheduledRun { missed_at: string }
-/** `expired`: how many missed runs nobody decided on are expired by `now` and not yet told (`RunsWindow.expired_after`). */
-export interface RunsOverview { source: { surface: string; title: string }; upcoming: ScheduledRun[]; missed: MissedRun[]; expired: number }
-export type RunDecisionChoice = "run_now" | "skip";
-export interface RunDecision { run_id: string; decision: RunDecisionChoice }
-/** `started`: the owner took it and runs it the way it runs at its time (it does not wait for the end); `gone`: no longer there. */
-export interface RunDecided { state: "started" | "skipped" | "gone" }
-
-
-const scheduledId = { type: "string", minLength: 1 } as const;
-const scheduledToken = { ...scheduledId, pattern: "^[a-zA-Z0-9_-]+$" };
-const scheduledInstant = { ...scheduledId, format: "date-time" } as const;
-const runId = scheduledId;
-export const RUNS_WINDOW_SCHEMA = { type: "object", properties: { now: scheduledInstant, upcoming_until: scheduledInstant, expired_after: { anyOf: [{ type: "null" }, scheduledInstant] } },
-  required: ["now", "upcoming_until", "expired_after"] } as const;
-const RUN_PROPERTIES = { run_id: runId, title: scheduledId, due_at: scheduledInstant, project_id: scheduledId,
-  open: { anyOf: [{ type: "null" }, { type: "object", properties: { surface: scheduledToken, id: scheduledId }, required: ["surface", "id"] }] },
-  needs: { type: "array", maxItems: 2, uniqueItems: true, items: { enum: ["network", "model"] } } } as const;
-const RUN_REQUIRED = ["run_id", "title", "due_at", "project_id", "open", "needs"];
-export const SCHEDULED_RUN_SCHEMA = { type: "object", properties: RUN_PROPERTIES, required: RUN_REQUIRED } as const;
-export const MISSED_RUN_SCHEMA = { type: "object", properties: { ...RUN_PROPERTIES, missed_at: scheduledInstant }, required: [...RUN_REQUIRED, "missed_at"] } as const;
-export const RUNS_OVERVIEW_SCHEMA = { type: "object", properties: {
-  source: { type: "object", properties: { surface: scheduledToken, title: scheduledId }, required: ["surface", "title"] },
-  upcoming: { type: "array", items: SCHEDULED_RUN_SCHEMA },
-  missed: { type: "array", items: MISSED_RUN_SCHEMA }, expired: { type: "integer", minimum: 0 } },
-  required: ["source", "upcoming", "missed", "expired"] } as const;
-export const RUN_DECISION_SCHEMA = { type: "object", properties: { run_id: runId, decision: { enum: ["run_now", "skip"] } }, required: ["run_id", "decision"] } as const;
-export const RUN_DECIDED_SCHEMA = { type: "object", properties: { state: { enum: ["started", "skipped", "gone"] } }, required: ["state"] } as const;
-
-/** Where an owner lives: a project Plugin's own instance (`project`), or the Home (`home`: a Home-level Plugin or the Host). */
-export type RunsOwnerScope = "project" | "home";
-
-export function defineRunsOverviewAction(capabilityId: string, title: string, permissions: string[], scope: RunsOwnerScope): ActionDefinition<RunsWindow, RunsOverview> {
-  return { capability_id: capabilityId, operation: "query", action: { title, description: "List upcoming automatic runs and missed runs that still need a decision. Read only.", kind: "query", effect: "read", scope, scheduling: "concurrent",
-    audiences: ["user"], permissions, subject_kinds: [],
-    input_type: RUNS_OVERVIEW_INPUT_TYPE, output_type: RUNS_OVERVIEW_OUTPUT_TYPE, input_schema: inputSchemaFor<RunsWindow>()(RUNS_WINDOW_SCHEMA), output_schema: RUNS_OVERVIEW_SCHEMA } };
-}
-
-export function defineRunDecisionAction(capabilityId: string, title: string, permissions: string[], scope: RunsOwnerScope): ActionDefinition<RunDecision, RunDecided> {
-  return { capability_id: capabilityId, operation: "command", action: { title, description: "Run a missed item once now or skip it.", kind: "operation", scope, effect: "local_write",
-    audiences: ["user"], permissions, subject_kinds: [],
-    input_type: RUN_DECISION_INPUT_TYPE, output_type: RUN_DECISION_OUTPUT_TYPE, input_schema: inputSchemaFor<RunDecision>()(RUN_DECISION_SCHEMA), output_schema: RUN_DECIDED_SCHEMA } };
-}
-
-/** Owners list runs with `now <= due_at < upcoming_until`; the window itself is checked here. */
-export function assertRunsWindow(window: RunsWindow): void {
-  const [now, until] = [window.now, window.upcoming_until].map(Date.parse);
-  const after = window.expired_after === null ? null : Date.parse(window.expired_after);
-  if (!Number.isFinite(now) || !Number.isFinite(until) || now! > until! || (after !== null && !Number.isFinite(after))) throw new ActionError("actions.input_invalid", "Invalid scheduled run time window", { text_key: "common.error.invalid" });
-}
-export function withinRunsWindow(value: string, window: RunsWindow): boolean {
-  const instant = Date.parse(value); return instant >= Date.parse(window.now) && instant < Date.parse(window.upcoming_until);
-}
 /** Whether a run that was due at `dueAt` and comes up at `now` is missed (more than the grace late). */
 export function runIsMissed(dueAt: string | number, now: number): boolean {
   const due = typeof dueAt === "number" ? dueAt : Date.parse(dueAt);
@@ -497,7 +456,7 @@ export interface WorkExecutorRunStart extends MaterialNotices {
   caller_tells?: WorkExecutorTelling[];
   /**
    * Skills the delegating round hands this one, as exact references from the shared catalog (`skills.catalog.list@1`). What to load,
-   * not who named them: a `manual` Skill here is read only if the Host bound it in `ActionCallContext.named_skills` for this call. The executor adds the session's own saved choice (specs/capability-pack/contract-design.md §2.3),
+   * not who named them: a `manual` Skill here is read only if the Host bound it in `ActionCallContext.named_skills` for this call. The executor adds the session's own saved choice (specs/archive/capability-pack/contract-design.md §2.3),
    * freezes the union or refuses the round; it never drops one silently or reads another version.
    */
   skills?: SkillSelection[];

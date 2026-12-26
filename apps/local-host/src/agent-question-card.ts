@@ -109,7 +109,7 @@ export function agentQuestionView(question: AgentPendingQuestion, say: Say, draf
     ];
   return {
     ...(answered ? { layout: "answers" as const } : {}),
-    id: `q-${question.pending_id}`, kicker: say("workbench.agent-question-card.needs-your-answer"), state: closed ? "unavailable" : "answer", title: question.prompt, fields, optionalLabel: say("workbench.agent-question-card.optional"), clearLabel: say("workbench.agent-question-card.clear-choice"),
+    id: `q-${question.pending_id}`, kicker: say("common.run-state.needs-answer"), state: closed ? "unavailable" : "answer", title: question.prompt, fields, optionalLabel: say("workbench.agent-question-card.optional"), clearLabel: say("workbench.agent-question-card.clear-choice"),
     ...(closed ? { banner: { text: question.unavailable_code ? say(AGENT_QUESTION_UNAVAILABLE_KEYS[question.unavailable_code]) : question.unavailable_reason || say("workbench.agent-question-card.this-question-cannot-be-answered-right-now"), tone: "quiet" as const, actions: reask ? [{ id: "reask", label: say("workbench.agent-question-card.ask-again") }] : [] } } : {}),
     footer: { note, keys: "⌘↵", actions: closed ? [] : [{ id: "answer", label: say(answered ? "workbench.agent-question-card.go-ahead" : "workbench.agent-question-card.submit-answer"), variant: "primary", type: "submit" }] },
   };

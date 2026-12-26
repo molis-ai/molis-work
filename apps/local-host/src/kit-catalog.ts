@@ -11,7 +11,7 @@ import { SKILLS_PROVIDER_ID, type SkillSceneChoice } from "@molis-ai/molis-work-
 import { CONNECTOR_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { PLUGIN_INSTALL_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/plugin";
 
-// The AI kit's gatherer (specs/capability-pack/contract-design.md §4.6, §4.7): it finds the owners' reports in the caller's own
+// The AI kit's gatherer (specs/archive/capability-pack/contract-design.md §4.6, §4.7): it finds the owners' reports in the caller's own
 // directory, calls each once, stamps where each entry comes from and which pack it is in, and reads every pack's state from what it
 // holds. Nothing is stored: every call gathers again.
 

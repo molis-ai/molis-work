@@ -4,8 +4,8 @@ import { readFileAsDataUrl, readStoredJson, svgIcon, writeStoredJson } from "@mo
 import { sessionTitle, el, showFailure } from "../dom.js";
 import { codingGoalVersionLabel } from "../../words.js";
 import type { Page } from "./page.js";
-import { api, sessionPath, status, onShow, draftKey, controls } from "./helpers.js";
-import type { GoalChoice, GoalSummary, ArtifactRow, ProgressPreview, Checkpoint, RecoveryReport, RecoveryRun } from "./shapes.js";
+import { api, sessionPath, status, draftKey, controls } from "./helpers.js";
+import type { GoalChoice, GoalSummary, ProgressPreview, Checkpoint, RecoveryReport, RecoveryRun } from "./shapes.js";
 import { CONVERSATION_ATTACHMENT_IMAGE_TYPES, CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/conversation-attachments";
 import type { ComposerMaterial } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { ComposerAttachmentState, ComposerHandle, ComposerNotice } from "@molis-ai/molis-work-plugin-sdk/page-globals";
@@ -129,99 +129,17 @@ export function returnFromChange(page: Page) {
   const { host } = page, { s } = page;
   const fromArtifact = s.changeItem;
   s.changeItem = "";
-  renderArtifacts(page);
   if (fromArtifact) host.openItem(CODING_PLUGIN_ID, s.current, sessionTitle(s.state.sessions.find(item => item.session_id === s.current)));
 }
 
-/** The Goal face: the open session's Goal for the next round, with the way to change it and the way to it. */
-export function renderGoalFace(page: Page) {
-  const { directory } = page, { s } = page;
-  const box = directory.querySelector<HTMLElement>("[data-coding-goal-face-current]"), open = directory.querySelector<HTMLButtonElement>("[data-coding-goal-face-open]");
-  const visit = directory.querySelector<HTMLElement>("[data-coding-goal-face-visit]");
-  if (!box || !open || !visit) return;
-  // The session list may still be on its way when the open session has already been read; the read's own record serves.
-  const session = s.current && onShow(page) ? s.state.sessions.find(item => item.session_id === s.current) || (s.lastData?.session?.session_id === s.current ? s.lastData.session : null) : null;
-  box.replaceChildren();
-  const line = (tag: "strong" | "span", text: string) => box.append(el(tag, text));
-  const label = open.querySelector("[data-slot=button-label]");
-  if (!session) {
-    line("span", uiText.text("coding.goal-face.open-session-first"));
-    open.disabled = true;
-    visit.hidden = true;
-    return;
-  }
-  open.disabled = false;
-  if (session.goal_id) {
-    line("strong", session.goal_title || uiText.text("coding.goal-face.unavailable"));
-    line("span", uiText.text("coding.goal-face.next", { session: sessionTitle(session) }));
-    if (label) label.textContent = uiText.text("coding.goal-face.change");
-    visit.hidden = false;
-    visit.dataset.goalId = session.goal_id;
-    visit.dataset.goalTitle = session.goal_title || "";
-  } else {
-    line("strong", uiText.text("coding.goal-face.none"));
-    line("span", uiText.text("coding.goal-face.session", { session: sessionTitle(session) }));
-    if (label) label.textContent = uiText.text("coding.goal.link");
-    visit.hidden = true;
-  }
-}
-
-// Merged from browser/main/artifacts.ts
-const stamp = (value: string) => {
-  const at = new Date(value), now = new Date();
-  if (Number.isNaN(at.getTime())) return "";
-  return format.date(value, at.toDateString() === now.toDateString() ? "time" : "month-day");
-};
-
-/** One saved result: what it is by its icon, the title, when it was saved, and its version. */
-function artifactRow(page: Page, item: ArtifactRow): HTMLElement {
-  const { s } = page;
-  const row = el("button", "", "mw-dir-row mw-dir-row--meta coding-artifact-row");
-  row.type = "button";
-  row.title = item.title;
-  row.dataset.codingArtifact = item.reference.version_uuid;
-  const open = (s.reportItem || s.changeItem) === item.reference.version_uuid;
-  row.setAttribute("aria-current", String(open));
-  row.classList.toggle("is-selected", open);
-  const icon = el("span", "", "mw-dir-row__icon");
-  icon.innerHTML = svgIcon(item.kind === "changeset" ? "git-compare" : "file");
-  const copy = el("span", "", "mw-dir-row__copy"), headline = el("span", "", "mw-dir-row__headline"), when = el("span", stamp(item.saved_at), "mw-dir-row__count");
-  when.title = format.date(item.saved_at, "datetime-with-seconds");
-  const kind = item.kind === "changeset" ? uiText.text("coding.artifacts.changeset", { count: item.file_count ?? 0 }) : uiText.text("coding.report.label");
-  headline.append(el("strong", item.title), when);
-  copy.append(headline, el("small", kind + " · v" + item.version + (item.archived ? " · " + uiText.text("coding.artifacts.archived") : "")));
-  row.append(icon, copy);
-  return row;
-}
-
-/** Saved results read like the session rows. */
-export function renderArtifacts(page: Page) {
-  const { directory } = page, { s } = page;
-  const list = directory.querySelector("[data-coding-artifact-list]"), search = directory.querySelector<HTMLInputElement>("[data-coding-artifact-search]");
-  if (!list || !search) return;
-  const needle = search.value.trim().toLocaleLowerCase();
-  list.replaceChildren(...s.artifactRows.filter(item => item.title.toLocaleLowerCase().includes(needle)).map(item => artifactRow(page, item)));
-  if (!list.children.length) {
-    const empty = el("div", "", "mw-empty");
-    empty.append(el("p", s.artifactRows.length ? uiText.text("coding.artifacts.no-match") : uiText.text("coding.artifacts.none-yet")));
-    list.append(empty);
-  }
-}
-
-export async function loadArtifacts(page: Page) {
-  const { directory, lifetime } = page, { s } = page;
-  const ticket = ++s.artifactTicket, notice = directory.querySelector("[data-coding-artifact-status]");
-  if (notice) notice.textContent = uiText.text("coding.artifacts.loading");
-  try {
-    const value = await api<{ artifacts: ArtifactRow[] }>(page, "/artifacts");
-    if (ticket !== s.artifactTicket) return;
-    s.artifactRows = value.artifacts;
-    renderArtifacts(page);
-    if (notice) notice.textContent = uiText.text("coding.artifacts.note");
-  } catch (error) {
-    if (!lifetime.alive) return;
-    if (ticket === s.artifactTicket && notice) showFailure(notice, error, uiText.text("coding.artifacts.failed"));
-  }
+/** The goal the next round is for, in the header; pressed, it opens where goals live. */
+export function drawGoal(page: Page, goal_id: string | null | undefined, title: string | undefined): void {
+  const line = page.q("[data-coding-goal-visit]");
+  line.hidden = !goal_id;
+  if (!goal_id) return;
+  line.textContent = uiText.text("coding.goal.next", { title: title || uiText.text("coding.directory.goal-unavailable") });
+  line.dataset.goalId = goal_id;
+  line.dataset.goalTitle = title ?? "";
 }
 
 // Merged from browser/main/images.ts
@@ -546,7 +464,7 @@ export async function readCheckpoints(page: Page) {
     const data = await api<{ checkpoints: readonly Checkpoint[] }>(page, sessionPath(id) + "/checkpoints");
     if (s.current !== id || s.generation !== ticket) return;
     q("[data-coding-checkpoints-list]").replaceChildren(...data.checkpoints.map(item => checkpointRow(page, item)));
-    q("[data-coding-checkpoints-status]").textContent = s.checkpointBusy ? uiText.text("coding.checkpoints.busy-below") : data.checkpoints.length ? uiText.text("coding.checkpoints.preview-first") : uiText.text("coding.checkpoints.none");
+    q("[data-coding-checkpoints-status]").textContent = s.checkpointBusy ? uiText.text("coding.checkpoints.busy") : data.checkpoints.length ? uiText.text("coding.checkpoints.preview-first") : uiText.text("coding.checkpoints.none");
   } catch (error) {
     if (!lifetime.alive) return;
     if (s.current === id && s.generation === ticket) {

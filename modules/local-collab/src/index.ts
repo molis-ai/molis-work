@@ -48,6 +48,7 @@ export function createLocalCollabService(options: LocalCollabServiceOptions): Lo
     const events = new ServerEvents(storage.db);
     const continuity = new ContinuityService(storage.db, identity, events, options.actions ?? unconfiguredActions);
     const im = createImDomain({ db: storage.db, identity, events });
+    im.forgetDeleted();
     let closed = false;
     return {
       identity,

@@ -412,7 +412,7 @@ test("S-47 RAC-79 W5-06-STAGE-01 a project Runtime plugin's stage is its running
     method: "POST", body: { title: "must not be created" }, headers: { "x-molis-plugin-page": page_id },
   })).status, 403, "a page granted before stop cannot write through its stale authority");
   for (const [locale, title, reason, hint] of [
-    ["zh", "Forms 暂不可用", "插件没有在运行", "请检查插件状态后重新打开。"],
+    ["zh", "「问卷」暂不可用", "插件没有在运行", "请检查插件状态后重新打开。"],
     ["en", "Forms is unavailable", "The plugin is not running", "Check the plugin status, then reopen it."],
   ]) {
     const unavailable = await page(locale);

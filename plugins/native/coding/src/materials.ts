@@ -1,5 +1,5 @@
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { materialsActions, type MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND, parseFilePath, workspaceFileSubjectId, workspaceFolderRevision, workspaceReadActions, type WorkspaceFileQuery, type WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -17,8 +17,8 @@ import { isSkippedFolder } from "@molis-ai/molis-work-contracts/services/materia
  * What the person brought into the next round (specs/project-knowledge PMAT-18, materials-ui-contract §2): pieces chosen in the
  * shared picker, and files, folders and definitions named with @, each by its exact reference. A round sends them as they are
  * (`AgentStartInput.materials`) and the Host reads each one as the round starts: a `+` pick as the revision picked (C13), an `@` pick
- * as its file is when the round starts (`changed: "read-latest"`). Before a write of its own that carries them (a queued round, a
- * delegation, an accepted delivery) or a live supplement, Coding has the platform check them (`agent.materials.check`); it reads none itself.
+ * as its file is when the round starts (`changed: "read-latest"`). Before a write of its own that carries them (a queued round)
+ * or a live supplement, Coding has the platform check them (`agent.materials.check`); it reads none itself.
  */
 export type CodingPickedMaterial = AgentPickedMaterial;
 export type CodingMaterial = CodingPickedMaterial;
@@ -54,18 +54,11 @@ export function savedMaterials(context: PluginStartContext, sessionId: string): 
   return typeof value === "string" ? materialSelection(JSON.parse(value)) : [];
 }
 
-/** The 成果 version a material is, when it is one; null for anything else (a live piece, a quote or a snapshot of a folder file). */
-export const materialArtifact = (material: CodingMaterial): ArtifactReference | null => material.ref.pin.mode === "fixed" ? material.ref.pin.version : null;
-
-/** A 成果 version as a material, by its exact reference. */
-export const artifactMaterial = (version: ArtifactReference, title: string): CodingPickedMaterial =>
-  ({ ref: { subject: { kind: "artifact", id: artifactSubjectId(version) }, pin: { mode: "fixed", version } }, title });
-
 type Control = Pick<ActionExecutionContext, "signal" | "beforeEffect" | "assert_authority_current">;
 
 /**
  * Picks Coding carries past this request, checked by the platform as Coding reads them (`agent.materials.check`): before a write of its
- * own that carries them for a later round (a queued round, a delegation, an accepted delivery), the first `inline` with their text as that
+ * own that carries them for a later round (a queued round), the first `inline` with their text as that
  * round will read them; for a live supplement, by their head (`inline` 0), which carries the references returned. An unreadable pick, a file
  * changed since it was picked among them (C13), is refused there with `agent.material_unreadable`. Nothing is asked for no picks.
  */

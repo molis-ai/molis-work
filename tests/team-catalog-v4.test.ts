@@ -14,7 +14,7 @@ function teamCatalog(t:TestContext,member:string,spaceId='team-space'){
   const at='2026-12-11T00:00:00.000Z';
   const projects=new ProjectsModule({db,spaceId,spaceKind:'team',projects_directory:`/private/${member}/projects`,outputs_directory:`/private/${member}/outputs`,
     plugins:{has:id=>id===PAGES_PLUGIN_ID||member==='owner'&&id===otherPackage,companions:()=>[]},now:()=>at});
-  const row=projects.lifecycle.prepareRecord({project_id:'shared',display_name:'Project',data_class:'user'});
+  const row=projects.lifecycle.prepareRecord({project_id:'shared',display_name:'Project'});
   projects.lifecycle.register(row,member==='owner'?'project.created':'project.sync_prepared',member);
   let active=true;
   const authorize=()=>{if(!active)throw new Error('TEAM_SCOPE_REVOKED');};

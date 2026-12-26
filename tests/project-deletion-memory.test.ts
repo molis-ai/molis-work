@@ -13,6 +13,7 @@ import { memoryRuntimePolicy, prologueMemoryBackend, projectDeletedHooksFor, reg
 import { openAccess, observeMemoryBackend } from "./fixtures/memory-service-home.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { savePrefs } from "./fixtures/memory-prefs.js";
 
 /** A real Prologue runtime (its Memory is the store) and the Host ledger, in a scratch Home. */
 async function memoryHome(t: { after(fn: () => Promise<void> | void): void }, beforeCandidatePurge: (id: string) => void = () => {},
@@ -80,7 +81,7 @@ test("deleting a project clears its memories and its Characters' from the store 
   await service.change(person("project-gone"), { memory_id: projectMemory.memory!.memory_id, expected_version: projectMemory.memory!.version, action: "update", text: "周报先写风险和决定" });
   const held = await service.offer(work("project-gone"), { text: "周报用表格", kind: "preference", basis: "inferred", why: "这次看起来喜欢表格", from: "extraction" });
   assert.equal(held.outcome, "candidate");
-  service.savePrefs(person("project-gone"), "project", { learn_from_ui: false });
+  savePrefs(service, person("project-gone"), "project", { learn_from_ui: false });
   assert.ok(ledger.revisions(projectMemory.memory!.memory_id).length > 0);
   assert.deepEqual(characterMemory.memory!.spaces, ["project-gone"]);
   assert.equal((await service.candidates(person("project-gone"), { spaces: ["project-gone"] })).length, 1);
@@ -123,7 +124,7 @@ test("all SDK candidates can be purged before final ledger cleanup fails, then t
   await service.offer(work("project-gone"), { text: "项目中待确认的建议", kind: "convention", basis: "inferred", why: "一次观察", from: "extraction" });
   await characterSuggestion(service, "project-gone", writer, "角色中待确认的建议", "角色观察");
   const originals = ledger.candidates(LOCAL_PERSON_ACTOR_ID).map(one => one.candidate_id).sort();
-  service.savePrefs(person("project-gone"), "project", { learn_from_ui: false });
+  savePrefs(service, person("project-gone"), "project", { learn_from_ui: false });
   let interrupted = false;
   const prepare = DatabaseSync.prototype.prepare;
   const fault = t.mock.method(DatabaseSync.prototype, "prepare", function(this: DatabaseSync, sql: string) {

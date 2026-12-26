@@ -295,18 +295,6 @@ test("a Runtime reports what it really supports, and roles it cannot carry say s
   assert.match(degraded[1].reason, /text-edit, command/u);
 });
 
-test("BL-371 letters between sessions are reported from what the adapter wired, never wider than its own descriptor", () => {
-  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService({ cautious: [BOARD] }) });
-  const letters = { async sendForPeople() { throw new Error("not called"); }, async act() { throw new Error("not called"); } };
-  host.register({ ...adapterFor({ runtimeId: "wired", supported: ["session.message"] }), messages: letters as never });
-  host.register(adapterFor({ runtimeId: "claims-only", supported: ["session.message"] }));
-  host.register({ ...adapterFor({ runtimeId: "half-wired", supported: ["session.message"] }), messages: { sendForPeople: letters.sendForPeople } as never });
-  host.register({ ...adapterFor({ runtimeId: "declines" }), messages: letters as never });
-  const reported = Object.fromEntries(host.descriptors().map(entry => [entry.runtime_id, entry.capabilities["session.message"]]));
-  assert.deepEqual(reported, { "claims-only": "unsupported", declines: "unsupported", "half-wired": "unsupported", wired: "supported" });
-  assert.deepEqual(host.matrix(["claims-only", "wired"]).map(entry => entry.capabilities["session.message"]), ["unsupported", "supported"]);
-});
-
 test("what the Host has to say of one round stands ahead of its task, never in the system part", async () => {
   const seen: AgentStartRequest[] = [], adapter = adapterFor({ runtimeId: "words" }), start = adapter.start;
   const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
@@ -728,7 +716,6 @@ test("Plugins reach the Agent Host only through registered Capabilities", async 
     "without a locale, the directory exposes only the code and the key");
   const [owned] = await registry.invoke(context, agentHostCapabilities.readSessionStatuses, ["prologue", ["session-1"]]) as Array<AgentSessionStatus | { session_id: string; error: string }>;
   assert.ok(owned && !("error" in owned) && owned.session_id === "session-1" && owned.recovery === false, JSON.stringify(owned));
-  await assert.rejects(() => registry.invoke(context, agentHostCapabilities.readSessionStatuses, ["prologue", [""]]), { code: "agent.session_unknown" });
   await assert.rejects(() => registry.invoke(context, agentHostCapabilities.controlRun, [ownedSession,{run_id:"other-run",session_id:"other-session"},{kind:"stop"}]),
     (error:unknown) => (error as {code?:string}).code === "agent.run_unknown");
 

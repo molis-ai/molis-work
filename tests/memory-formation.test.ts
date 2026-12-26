@@ -3,6 +3,7 @@ import test from "node:test";
 import { MemoryService, type MemoryCaller, type MemoryProposal } from "@molis-ai/molis-work-service-memory";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openAccess, memoryServiceHome, observeMemoryBackend, originalMemorySources, scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
+import { savePrefs } from "./fixtures/memory-prefs.js";
 
 // MEM-12/21/34/35: one persistent formation path, exact originals, bounded targets and current-authority recovery.
 const person: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui", person: true };
@@ -12,7 +13,7 @@ async function fixture(t: Parameters<typeof memoryServiceHome>[0]) {
   const originals = originalMemorySources(["project-a"]), extraction = scriptedMemoryExtraction();
   const env = await memoryServiceHome(t, { projects: ["project-a"], sources: originals.port, generate: extraction.generate });
   const memory = await env.open();
-  memory.savePrefs(person, "project", "assisted");
+  savePrefs(memory, person, "project", "assisted");
   return { ...env, memory, originals, extraction };
 }
 
@@ -95,7 +96,7 @@ test("MEM-31 MEM-FORM extraction excludes expired, disabled (whatever the reason
   const contexts: Array<{ ids: string[]; targets: string[] }> = [];
   const env = await memoryServiceHome(t, { projects: ["project-a"], now: () => now, sources: originals.port, generate: extraction.generate });
   const memory = await env.open();
-  memory.savePrefs(person, "project", { auto: false });
+  savePrefs(memory, person, "project", { auto: false });
   const seed = async (text: string, expires_at?: string) => (await memory.write(person, { text, kind: "fact", ...(expires_at ? { expires_at } : {}) })).memory!;
   const expired = await seed("旧短期发布事实", "2026-10-23T11:00:00Z"), disabled = await seed("停用的发布事实"), basisGone = await seed("依据不在的发布事实");
   await env.raw(person).disable({ memory_id: disabled.memory_id, expected_version: disabled.version, operation_id: "disable-context", reason: "person" });
@@ -115,7 +116,7 @@ test("MEM-31 MEM-FORM extraction excludes expired, disabled (whatever the reason
   assert.deepEqual(new Set(contexts[0]!.targets), new Set([active.memory_id]));
   for (const id of [expired.memory_id, disabled.memory_id, basisGone.memory_id, other.memory!.memory_id]) assert.ok(!contexts[0]!.ids.includes(id));
   assert.deepEqual(await env.raw(person).list(), before, "forming a candidate does not clear old states or extend their deadlines");
-  memory.savePrefs(person, "personal", { task_recall: false }); memory.savePrefs(person, "project", { task_recall: false });
+  savePrefs(memory, person, "personal", { task_recall: false }); savePrefs(memory, person, "project", { task_recall: false });
   const next = "以后发布后再归档", source = originals.add("recall-off-source", next); extraction.set([proposal(next, { basis: "inferred" })]);
   const noRecall = await service.learnFromWork(caller("form-without-task-recall"), { said: [next], sources: [source] });
   assert.equal(noRecall.formation.outcome, "completed"); assert.equal(noRecall.learned.length, 1);
@@ -123,7 +124,7 @@ test("MEM-31 MEM-FORM extraction excludes expired, disabled (whatever the reason
 });
 
 test("MEM-FORM asked about each, a guess waits, and a person can accept its actual version", async t => {
-  const env = await fixture(t), text = "以后发布前先整理风险"; env.memory.savePrefs(person, "project", { auto: false });
+  const env = await fixture(t), text = "以后发布前先整理风险"; savePrefs(env.memory, person, "project", { auto: false });
   env.extraction.set([proposal(text, { basis: "inferred" })]);
   const result = await env.memory.learnFromWork(caller("inferred"), { said: [text], sources: [env.originals.add("a", text), env.originals.add("b", text)] });
   assert.equal(result.learned[0]?.outcome, "candidate");
@@ -154,7 +155,7 @@ for (const changed of ["task-permission", "formal-version"] as const) {
     const running = service.learnFromWork(caller(`stale-${changed}`), { said: [text], sources: [originals.add(`source-${changed}`, text)] });
     await Promise.race([entered, running.then(() => { throw new Error("Formation ended before source barrier"); })]);
     try {
-      if (changed === "task-permission") service.savePrefs(person, "project", { task_recall: false });
+      if (changed === "task-permission") savePrefs(service, person, "project", { task_recall: false });
       else await service.change(person, { memory_id: formal.memory_id, expected_version: formal.version, action: "update", text: "本人改为由乙负责发布" });
     } finally { release(); }
     const result = await running;
@@ -198,7 +199,7 @@ test("MEM-FORM later edit and deletion never rebase a replacement or turn its ac
 });
 
 test("MEM-FORM App registration failure retains SDK receipt and reopens the same candidate after restart", async t => {
-  const env = await fixture(t), text = "以后邮件按日期排序"; env.memory.savePrefs(person, "project", { auto: false });
+  const env = await fixture(t), text = "以后邮件按日期排序"; savePrefs(env.memory, person, "project", { auto: false });
   env.extraction.set([proposal(text, { basis: "inferred" })]);
   const source = env.originals.add("registration-source", text);
   const save = env.ledger().saveCandidate.bind(env.ledger());
@@ -248,7 +249,7 @@ test("MEM-FORM a later source failure preserves partial candidates and usage for
     return { drafts: slots.map((slot, index) => { const source = index === 0 ? a : b; return { slot_id: slot.id, text: source.text, suggested_basis: "inferred" as const,
       evidence: [{ source, quote: source.text }] }; }), usage: { input_tokens: 24, output_tokens: 8 } };
   } } });
-  const memory = await env.open(); memory.savePrefs(person, "project", { auto: false });
+  const memory = await env.open(); savePrefs(memory, person, "project", { auto: false });
   const result = await memory.learnFromWork(caller("partial-form"), { said: [a.text, b.text], sources: [a, b] });
   assert.equal(result.formation.outcome, "partial");
   assert.deepEqual(result.formation.items.map(item => item.outcome), ["created", "unknown"]);

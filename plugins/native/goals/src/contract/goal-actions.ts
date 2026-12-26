@@ -81,7 +81,7 @@ const initialize = goalAction<InitializeBoardOutput>()("goals.board.initialize",
   "Initialize a missing goals store for the current project through trusted management. Do not bind a project directory or overwrite an existing store. Reuse the request key for retries.", "local_write",
   initializeInput, object({ project_id: text, replayed: boolean, observed_event_cursor: count }));
 const submit = goalAction<{ proposal: GoalTreeProposalRecord; replayed: boolean; observed_event_cursor: number }>()("goals.tree.submit", "提交结构提案",
-  "Propose new goals and directed parent or dependency links for human approval in the web or management review flow. No goals are created on submission. For five or more changes supply narrative and an explanation per item.", "local_write", treeSubmitInputSchema, treeSubmitResultSchema);
+  "Propose new goals and directed parent or dependency links for human approval in the Molis Work workbench. No goals are created on submission. For five or more changes supply narrative and an explanation per item.", "local_write", treeSubmitInputSchema, treeSubmitResultSchema);
 const treeSubmit: typeof submit = {
   ...submit, action: { ...submit.action, result_view: GOALS_TREE_SUBMIT_RESULT } };
 export type GoalSplitInvalidReply = { json_invalid: true; text: string; truncated?: true };
@@ -133,7 +133,7 @@ function protectedDecision<I, O>(definition: ActionDefinition<I, O>, reader: Pic
 }
 
 /**
- * The Goals actions the platform's own entries call (command line, management MCP, onboarding, Feed promotion, project arrival); the plugin
+ * The Goals actions the platform's own entries call (onboarding, Feed promotion, project arrival); the plugin
  * declares and handles these same objects. Calls still go through the action gateway, which checks the caller and picks the provider.
  */
 export const goalEntryActions = {

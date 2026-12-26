@@ -248,7 +248,7 @@ function projectWebView({ options, webViewCache, localHost, hostReference, shown
     view = { ...view, shown_plugins: shown, project_plugin_revision: revision };
     if (serverOptions.homeDirectory && readStorageSpace(serverOptions.homeDirectory)?.kind === "team") {
       const access = await readCatalogAccess(serverOptions.homeDirectory);
-      view = { ...view, can_manage_project_plugins: access.allows("manageProjectPlugins"),
+      view = { ...view, discussion: false, can_manage_project_plugins: access.allows("manageProjectPlugins"),
         project: view.project && { ...view.project, can_delete: access.allows("deleteProject") } };
     }
     // Each shown plugin's stage reads its own data, as the person and with only that read's permissions (T-133).

@@ -59,7 +59,8 @@ export class LocalActionGatewayClient implements ActionClient {
     const callId = caller.call_id ?? currentCallId() ?? newCallId();
     const reply = await this.request({ operation: "invoke", instance_id: instance, call_id: callId,
       capability: { capability_id: reference.capability_id, ...(reference.provider_id ? { provider_id: reference.provider_id } : {}) }, input }, caller, callId);
-    if (reply.instance_id !== instance) throw new ActionError("actions.host_replaced", "Host replaced without replaying the call", { text_key: "workbench.action-gateway.error.replaced" });
+    // Another Host answered: the one that took the call may have carried it out.
+    if (reply.instance_id !== instance) throw new ActionError("actions.host_replaced", "Host replaced without replaying the call", { text_key: "workbench.action-gateway.error.replaced", recovery: "check_result" });
     return reply.result as Output;
   }
   /** Only a refusal may be returned for an unlisted tool. The resident Host checks the client's current grant. */

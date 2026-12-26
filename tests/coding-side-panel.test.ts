@@ -42,7 +42,7 @@ async function codingWithPanel(t: TestContext, surface: HostSurfaceDriver | null
   let respond: Respond = () => undefined, turn = 0;
   const f = await codingProductHost(t, async request => cogniaScriptedResponse(request.tools?.length ? await respond(request, turn++) : undefined, request.tools?.length ? "好的。" : "{}"), { memoryExtractAside: true });
   // Our page in place of a real Chrome; the person's own switch over the browser is tested below with the product's own wiring.
-  if (surface) t.after(registerBrowserSurfaces(f.host, { driverFor: async () => surface, siteDecisions: () => [] }));
+  if (surface) t.after(registerBrowserSurfaces(f.host, { driverFor: async () => surface }));
   const projectId = f.project.project_id;
   const open = async () => `${base}/sessions/${(await f.call<{ session: { session_id: string } }>(projectId, base + "/sessions", {})).body.session.session_id}`;
   const start = async (url: string, given: Respond, intent: string) => {

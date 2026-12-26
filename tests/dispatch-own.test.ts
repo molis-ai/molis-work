@@ -7,7 +7,7 @@ import { agentConversationActions } from "@molis-ai/molis-work-contracts/service
 import { agentHostCapabilities, type AgentRunRef, type AgentRunView, type AgentSessionListed, type AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { HELPER_ROLE_ID } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { createAgentConversationSource } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
-import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { runStateText, installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { registerAgentHostCapabilities, standing } from "@molis-ai/molis-work-service-agent-host";
 import { handOut, OWNER, step, world, type Body, type Reply } from "./fixtures/dispatch-world.js";
 import { finishSteps } from "./fixtures/board-report.js";
@@ -62,6 +62,20 @@ test("a stop ends the round it was pressed on and what that waits for, and not o
   assert.deepEqual([await w.dispatches.stopOwn(of, first.run_id, control), (await w.adapter.read(second)).ended_at], [false, null]);
   assert.equal(await w.dispatches.stopOwn(of, second.run_id, control), true);
   assert.equal((await w.ended(second)).phase, "stopped");
+});
+
+test("a stop ends the reply alone: the helper it has in the background goes on, and what it finds is taken up here", { timeout: 60_000 }, async t => {
+  const held = Promise.withResolvers<void>(), writing = Promise.withResolvers<void>(), control = { beforeEffect: async () => {}, assertCurrent: () => {} };
+  t.after(() => { held.resolve(); writing.resolve(); });
+  const w = await world(t, { parent: [() => step, () => ({ name: "delegate-work", input: { subagent: { instruction: "CHECK_THE_FIGURES", idempotencyKey: "figures", background: true } } }), async () => { await writing.promise; return "Too late."; }, () => "The figures are right."],
+    part: [async () => { await held.promise; return "Sources listed."; }] }, { answered: true }), by = await w.authority();
+  const of = await w.dispatches.open({ title: "Figures", role_id: "editor" }, by), ref = await w.dispatches.startOwn(of, { task: "WRITE_THE_REPORT" }, by), helper = async () => (await w.adapter.subagents!.list(ref))[0]?.state;
+  await until(async () => w.seen.parent.length === 3 && w.seen.part.length === 1);
+  assert.equal(await w.dispatches.stopOwn(of, ref.run_id, control), true);
+  assert.equal((await w.ended(ref)).phase, "stopped");
+  assert.equal(await helper(), "running");
+  held.resolve();
+  await until(async () => await helper() === "completed");
 });
 
 test("whoever may start no round has one do no more, and can still stop it", { timeout: 60_000 }, async t => {
@@ -392,7 +406,7 @@ for (const [who, role, purpose] of [["a role", undefined, "information"], ["anot
   const listed = async () => ((await ask(agentHostCapabilities.listSessions, ["prologue"])) as { sessions: AgentSessionListed[] }).sessions.find(one => one.session_id === session)!.state;
   const { source, view } = pageOf(ask, session, round => { asked.splice(0, asked.length, ...round.awaiting_input); return []; });
   const { status, running } = await view();
-  assert.deepEqual([asked.map(one => one.prompt), status, running, await listed()], [["Which month counts?"], { state: "answer", label: "phase.awaiting-input" }, false, "waiting-person"]);
+  assert.deepEqual([asked.map(one => one.prompt), status, running, await listed()], [["Which month counts?"], { state: "answer", label: runStateText("awaiting-input") }, false, "waiting-person"]);
   const [question] = asked, answer = { id: "answer", label: "answer", ref: JSON.stringify({ pending_id: question!.pending_id, pending_revision: question!.pending_revision, text: "March, the 3rd" }) }, { signal } = new AbortController();
   // Another plugin's AI takes it as the person's, so a call nobody pressed brings it none.
   if (role) {
@@ -448,8 +462,8 @@ test("an answer that the next round took up stands on the plugin's page as the p
   const answer = { id: "answer", label: "answer", ref: JSON.stringify({ pending_id: question!.pending_id, pending_revision: question!.pending_revision, text: "March, the 3rd" }) };
   assert.deepEqual(await source.act(await view(), answer, "a1", signal), { state: "applied" });
   await until(async () => { const rounds = await w.rounds(of.id); return rounds.length === 2 && rounds[1]!.ended_at; });
-  const shown = (await view()).messages.map(({ role, content }) => [role, "text" in content ? content.text : ""]);
-  assert.deepEqual(shown.filter(([role]) => role !== "notice"), [["user", "March, the 3rd"], ["assistant", "March it is."]]);
+  const shown = (await view()).messages.map(({ role, content }) => [role, "text" in content ? content.text : "html" in content ? content.html : ""]);
+  assert.deepEqual(shown.filter(([role]) => role !== "notice"), [["user", "March, the 3rd"], ["assistant", "<p>March it is.</p>"]]);
   assert.ok(!JSON.stringify(shown).includes("previous run") && !JSON.stringify(shown).includes(question!.pending_id));
 });
 

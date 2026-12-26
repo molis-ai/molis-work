@@ -1,4 +1,4 @@
-import { icon, mountPluginStage } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { icon, mountPluginStage, renderButton, renderPageHead } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installCommands } from "./commands.js";
 import { installEditor } from "./editor.js";
 import { installEvents } from "./events.js";
@@ -14,9 +14,7 @@ function mountDatasetWorkbench(root: HTMLElement): void {
     dataset: "dataset",
     body: `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-dataset="directory">
-      <header class="plugin-stage-chrome dataset-stage-chrome">
-        <button class="mw-btn mw-btn--ghost tree-create" type="button" data-dataset-new>${icon("plus")}<span>${uiText("dataset.action.new")}</span></button>
-      </header>
+      ${renderPageHead({ title: uiText.text("dataset.directory.name"), actions: renderButton({ label: uiText.text("dataset.action.new"), icon: "plus", variant: "primary", attrs: { "data-dataset-new": "" } }), more: { id: "dataset-page-more", help: true } })}
       <div class="mw-empty" data-dataset-empty hidden>
         <span class="mw-empty__mark">${icon("database")}</span>
         <strong>${uiText("dataset.empty.title")}</strong>

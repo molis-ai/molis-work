@@ -24,6 +24,15 @@ export function dataPicture(src: unknown): { readonly media_type: string; readon
   return found && { media_type: found[1]!.toLowerCase(), base64: found[2]! };
 }
 
+/** How the bytes of each kind begin, as Base64 writes them. */
+const PICTURE_BEGINS: Readonly<Record<string, string>> = { "image/png": "iVBORw0KGgo", "image/jpeg": "/9j/", "image/gif": "R0lGOD", "image/webp": "UklGR" };
+
+/** Whether an address carries a picture whole, by its bytes and not only by what it says it is: anything else would be refused when it is kept. */
+export const carriesPicture = (src: unknown): boolean => {
+  const given = dataPicture(src);
+  return given !== null && given.base64.startsWith(PICTURE_BEGINS[given.media_type]!);
+};
+
 /** The body with `change` applied to the address of every picture in it; the same object when nothing changed. */
 export function mapPictures<T>(node: T, change: (src: string) => string): T {
   if (!node || typeof node !== "object") return node;

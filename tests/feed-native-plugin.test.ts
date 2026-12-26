@@ -532,7 +532,7 @@ test("the reader has no promotion button where promotion cannot run, and the oth
   // A rule suggesting promotion does not bring the button back.
   const suggested = render({ ...persistedDetail({ suggested_behavior_ids: ["feed.promote"] }), promote_available: false });
   assert.doesNotMatch(suggested, /data-feed-action="promote"/);
-  assert.match(suggested, /data-feed-action="inbox"[^>]*>手动加入 Inbox/);
+  assert.match(suggested, /data-feed-action="inbox"[^>]*>手动加入收件箱/);
 });
 
 test("Feed suggestions retain an explicit manual Inbox override", () => {
@@ -550,7 +550,7 @@ test("Feed suggestions retain an explicit manual Inbox override", () => {
     surface: "persisted-detail",
     model: persistedDetail({ suggested_behavior_ids: ["feed.open"] }),
   });
-  assert.match(stay, /data-feed-action="inbox"[^>]*>手动加入 Inbox/);
+  assert.match(stay, /data-feed-action="inbox"[^>]*>手动加入收件箱/);
   assert.match(stay, /data-feed-action="save"/);
   assert.match(stay, /data-feed-action="promote"/);
   assert.match(stay, /data-feed-action="archive"/);
@@ -567,7 +567,7 @@ test("Feed suggestions retain an explicit manual Inbox override", () => {
     model: persistedDetail({ suggested_behavior_ids: ["feed.promote"] }),
   });
   assert.match(promote, /data-feed-action="promote"/);
-  assert.match(promote, /data-feed-action="inbox"[^>]*>手动加入 Inbox/);
+  assert.match(promote, /data-feed-action="inbox"[^>]*>手动加入收件箱/);
   assert.doesNotMatch(promote, /data-feed-action="save"/);
   assert.doesNotMatch(promote, /data-feed-action="archive"/);
   assert.match(promote, /打开原文/);
@@ -685,7 +685,7 @@ test("Feed draws only what its model holds: an inbox-bound entry keeps the stage
   assert.match(detail, /mw-status mw-status--quiet mw-status--plain mw-entry-status/);
   assert.doesNotMatch(detail, /mw-status--attention/);
   assert.match(detail, /data-dimmed[^>]*data-feed-entry-id="entry-inbox"/);
-  assert.match(detail, /已加入 Inbox/);
+  assert.match(detail, /已加入收件箱/);
   assert.doesNotMatch(detail, /feed-entry-chevron|feed-entry-origin|feed-stage-entry-copy/);
   assert.doesNotMatch(detail, /class="feed-list-item/);
   assert.match(detail, /data-feed-task="source-a"/);

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -9,7 +9,8 @@ import { STATE_RING_FAMILIES } from "@molis-ai/molis-work-contracts/platform/ui"
 import { KNOWLEDGE_CARD_STATES } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { defineStateMachine } from "@molis-ai/molis-work-plugin-sdk/state-machine";
-import { createPluginProject, runPluginCli } from "@molis-ai/molis-work-plugin-cli";
+import { runPluginCli } from "@molis-ai/molis-work-plugin-cli";
+import { writeSavedResultsPlugin } from "./fixtures/saved-results.js";
 
 const pluginId = "d548d403-af8d-4d35-94f1-9d1c167eac35";
 const data = {
@@ -78,17 +79,17 @@ test("SMP-03 SMP-05 SMP-15 definitions check edges and permit a trigger referenc
   assert.throws(() => defineStateMachine({ ...data, machine_id: "no-dots", transitions }), { code: "state_machines.declaration_invalid" });
 });
 
-test("SMP-04 makes and packs the template for a plugin UUID whose first segment starts with a digit", async t => {
+test("SMP-04 packs a plugin with a machine for a plugin UUID whose first segment starts with a digit", async t => {
   const dir = await mkdtemp(join(tmpdir(), "molis-state-template-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const path = join(dir, "plugin");
   const id = "2f7c4e19-8d3a-4b6e-9c21-5a0d7e3b8f64";
   const messages: string[] = [];
   const output = { stdout: (line: string) => messages.push(line), stderr: (line: string) => messages.push(line) };
-  await createPluginProject({ directory: path, plugin_id: id, publisher_id: "example" });
+  writeSavedResultsPlugin(path, id);
   assert.equal(await runPluginCli(["pack", path, join(dir, "out.json")], output), 0, messages.join("\n"));
-  const created = JSON.parse(await readFile(join(path, "manifest.json"), "utf8")) as PluginManifest;
-  assert.equal(created.state_machines?.[0]?.machine_id, id + ".result");
+  const packed = JSON.parse(messages.pop()!) as Pick<PluginManifest, "state_machines">;
+  assert.equal(packed.state_machines?.[0]?.machine_id, id + ".result");
 });
 
 test("SMP-05 state changes keep CAS and the caller's authority in the write port", async () => {

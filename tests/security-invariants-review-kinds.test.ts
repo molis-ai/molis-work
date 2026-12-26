@@ -146,7 +146,7 @@ test("S-50 PG-009 Git declares exactly review:git-index, review:git-operation, r
 
 test("S-50 PG-009 W5-01-CODING-46 the integration entry refuses a session another installation or another plugin owns, and a call no plugin made", { timeout: 60_000 }, async t => {
   // Git's integration actions (read and prepare) read a finished run of the calling plugin's session (`{ source_run }`): the platform answers
-  // whose session it is from the call, before it reads any run, so no repository or child task is needed. It is the plugin and the
+  // whose session it is from the call, before it reads any run, so no repository is needed. It is the plugin and the
   // installation the Host recorded as the session's owner that may integrate it, never a plugin's name, and never Git's own installation.
   const host = await openHost(t);
   try {
@@ -157,7 +157,7 @@ test("S-50 PG-009 W5-01-CODING-46 the integration entry refuses a session anothe
     const another = await host.session({ ...owner, install_id: "another-installation-of-integrator" });
     // Each call is started only when it is awaited, so a refusal is never left waiting for its handler.
     const asks = (caller: Pick<typeof host.noPlugin, "invoke">, session_id: string) => {
-      const source = { session_id, run_id: "no-such-run", subagent_id: "no-such-child" };
+      const source = { session_id, run_id: "no-such-run" };
       return [() => caller.invoke(gitActions.integrationRead, source), () => caller.invoke(gitActions.integrationPrepare, { ...source, files: [{ path: ["note.txt"], revision: "fixture" }], operation_id: randomUUID() })];
     };
     // Git's words for each refusal, kept as the sentence's key (`details.text`), the same in every language.
@@ -472,8 +472,8 @@ test("PG035-GIT-05 PG035-WRITER-05 a plugin's dependency check asks whether an a
   assert.deepEqual(h.reviews.list(h.projectId).map(review => review.review_id), [staged.review_id], "the refused call left no review");
 });
 
-const childResult = { session_id: "no-such-session", run_id: "no-such-run", subagent_id: "no-such-child" }, choice = { path: ["README.md"], revision: "fixture" };
-const integrate = (operation_id: string) => ({ ...childResult, operation_id, files: [choice] });
+const roundResult = { session_id: "no-such-session", run_id: "no-such-run" }, choice = { path: ["README.md"], revision: "fixture" };
+const integrate = (operation_id: string) => ({ ...roundResult, operation_id, files: [choice] });
 
 test("S-50 S-15 PG035-WRITER-01 PW-6 PW-4 a writer's worktree or integration review is started by Git for a caller the permission service lets through, whatever it holds: one the person denied is refused before Git runs", { timeout: 60_000 }, async t => {
   const h = await openGitHost(t, true);
@@ -516,7 +516,7 @@ test("S-15 PG035-WRITER-02 the writers' actions are offered to plugins only and 
     for (const action of writerActions) assert.ok(!seen.some(row => row.capability_id === action.capability_id), `${audience} does not see ${action.capability_id}`);
     await assert.rejects(gateway.invoke(person, gitActions.writersPrepare, h.worktree(`worktree-${audience}`)), { code: "actions.forbidden" }, audience);
     await assert.rejects(gateway.invoke(person, gitActions.writersList, { workspace_id: h.workspaceId }), { code: "actions.forbidden" }, audience);
-    await assert.rejects(gateway.invoke(person, gitActions.integrationRead, childResult), { code: "actions.forbidden" }, audience);
+    await assert.rejects(gateway.invoke(person, gitActions.integrationRead, roundResult), { code: "actions.forbidden" }, audience);
   }
   // A plugin-audience call without a caller the Host issued.
   const unissued = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: h.projectId, audience: "plugin" as const, principal: { kind: "plugin" as const, plugin_uuid: UNNAMED_TEST_PLUGIN }, permissions: [WORKTREE, INTEGRATION, READ] };
@@ -532,7 +532,7 @@ test("PG035-WRITER-03 the writers' inputs are the actions' schemas: a named plug
   const h = await openGitHost(t, true);
   const holder = await h.start("holder", [READ, VCS]);
   const invalid: Array<[string, (typeof writerActions)[number], unknown]> = [
-    ["an integration with no operation id", gitActions.integrationPrepare, { ...childResult, files: [choice] }],
+    ["an integration with no operation id", gitActions.integrationPrepare, { ...roundResult, files: [choice] }],
     ["a worktree operation id that is too short", gitActions.writersPrepare, h.worktree("short")],
     ["a worktree operation id with a path in it", gitActions.writersPrepare, h.worktree("../../operation")],
   ];
@@ -542,7 +542,7 @@ test("PG035-WRITER-03 the writers' inputs are the actions' schemas: a named plug
   // A plugin or installation named in the input is dropped before the handler (batch 113 W1-b): each call answers as the plain call does.
   const outcome = (call: Promise<unknown>) => call.then(value => ({ value }), (error: { code?: string }) => ({ code: error.code }));
   for (const [label, action, plain, named] of [
-    ["a plugin id in a child's result", gitActions.integrationRead, childResult, { ...childResult, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }],
+    ["a plugin id in a round's result", gitActions.integrationRead, roundResult, { ...roundResult, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }],
     ["a listing naming a plugin", gitActions.writersList, { workspace_id: h.workspaceId }, { workspace_id: h.workspaceId, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }],
     // The writes too: an integration naming another installation, or a file choice with a target of its own, is the declared integration.
     ["an installation id in an integration", gitActions.integrationPrepare, integrate("integration-plain"), { ...integrate("integration-install"), install_id: "another-installation" }],
@@ -561,7 +561,7 @@ test("S-50 PG035-WRITER-03 a large resolution submitted in chunks is reviewed an
   await connectorAssistantModel(t, f.home, () => "Done.", f.withCatalog);
   const projectApi = `/projects/${f.projectId}/api`;
   const coding = `${projectApi}/plugins/${codingManifest.plugin_uuid}`;
-  const writers = `${coding}/workspaces/${f.workspaceId}/writers`;
+  const trees = `${coding}/workspaces/${f.workspaceId}/worktrees`;
   const reviews = f.agent.agentHost.reviews;
   const approve = async (reviewId: string) => {
     const request = reviews.get(reviewId);
@@ -572,10 +572,10 @@ test("S-50 PG035-WRITER-03 a large resolution submitted in chunks is reviewed an
     assert.equal(receipt.effect_settled, true);
   };
 
-  const prepared = await web.post<{ review_id: string; directory: { worktree_id: string } }>(writers, { operation_id: randomUUID() });
+  const prepared = await web.post<{ review_id: string; directory: { worktree_id: string } }>(trees, { operation_id: randomUUID() });
   await approve(prepared.review_id);
-  const { directories } = await web.get<{ directories: PreparedWriterDirectory[] }>(writers);
-  const tree = directories.find(({ worktree_id }) => worktree_id === prepared.directory.worktree_id);
+  const { worktrees } = await web.get<{ worktrees: PreparedWriterDirectory[] }>(trees);
+  const tree = worktrees.find(({ worktree_id }) => worktree_id === prepared.directory.worktree_id);
   assert.ok(tree);
   const target = join(f.repo, "README.md");
   const existing = "Output edit\n";

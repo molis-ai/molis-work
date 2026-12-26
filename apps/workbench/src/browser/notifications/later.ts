@@ -58,9 +58,11 @@ export function openChoices({ from, within, title, groups, numbered = false, inP
 
 const at = (day: string, time: string) => new Date(`${day}T${time}`);
 type Put = (until: NotificationLater) => void;
+/** Tomorrow morning, as every "until the morning" means it. */
+export const nextMorning = (now = new Date()): Date => at(addLocalDays(localDate(now), 1), MORNING);
 const until = (when: Date, label: string, put: Put): Choice => ({ label, note: backAt(when.toISOString()), pick: () => put(when.toISOString()) });
 const inAnHour = (now: Date, put: Put) => until(new Date(now.getTime() + HOUR_MS), t.text("workbench.notification.later-hour"), put);
-const tomorrow = (now: Date, put: Put) => until(at(addLocalDays(localDate(now), 1), MORNING), t.text("workbench.notification.later-morning"), put);
+const tomorrow = (now: Date, put: Put) => until(nextMorning(now), t.text("workbench.notification.later-morning"), put);
 
 /** For a notification: 一小时后, 明早. */
 export const noticeLater = (put: Put, now = new Date()): Choice[] => [inAnHour(now, put), tomorrow(now, put)];

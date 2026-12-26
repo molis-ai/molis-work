@@ -4,7 +4,6 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { assistantTextHtml } from "@molis-ai/molis-work-app-workbench";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
-import { openWork } from "./fixtures/assistant-send-journey.js";
 import { replayWork } from "./fixtures/assistant-stream-replay.js";
 import { pageText } from "./fixtures/page-text.js";
 
@@ -122,35 +121,6 @@ test("CUI-27: two of one name differ in the list, one that is gone or cannot be 
   // Back to the round it came with: that round is in front, and the focus is there.
   await click(`${list} [data-library-turn=case-1]`);
   await waitFor("document.activeElement === one('[data-round=case-1]')");
-});
-
-test("CUI-27: how names open is this person's choice in this project, can be taken back, and changes nothing else", { timeout: 90_000 }, async t => {
-  const page = await open(t); if (!page) return;
-  const { evaluate, waitFor, click } = page;
-  await evaluate(`show([round(1, "写一份", "写好了。", { made: [made("d1", "交接", "created", ["c1"])], activity: [step("c1", 5, "新建文档", "completed", "d1")] })], [doc("d1", "交接")])`);
-  await click("[data-assistant-expand]");
-  await waitFor("document.querySelector('[data-assistant-library-key]')?.checkVisibility()");
-  const list = ".assistant-library[popover]", settings = async () => { await click("[data-assistant-library-key]"); await waitFor(`document.querySelector('${list}').matches(':popover-open')`); await click(`${list} [data-library-settings]`); await waitFor(`document.querySelector('${list} input[name=assistant-opening]:checked')`); };
-  await settings();
-  assert.equal(await evaluate(`document.querySelector('${list} input:checked').value`), "mix");
-  await click(`${list} label:has(input[value=peek])`);
-  await waitFor(`document.querySelector('${list} input:checked').value === "peek" && document.querySelector('${list} [data-library-reset]')`);
-  const kept = await evaluate<string[]>("Object.keys(localStorage).filter(key => key.includes('.opening'))");
-  // Pressing the key of an open list puts it away. Beside a work item it is the same project, and the same choice.
-  await click("[data-assistant-library-key]"); await settle(page);
-  assert.equal(await evaluate(`document.querySelector('${list}').matches(':popover-open')`), false);
-  await evaluate(`document.dispatchEvent(new CustomEvent("molis-work:work-item-changed", { detail: { item_id: "item-1" } })); true`);
-  await openWork(page, page.workId); await waitFor("document.querySelector('[data-assistant-library-key]').checkVisibility()");
-  await settings();
-  assert.equal(await evaluate(`document.querySelector('${list} input:checked').value`), "peek");
-  assert.equal(kept.length, 1); assert.ok(kept[0]!.includes(String(page.projectId)), "kept for this project: " + kept[0]);
-  await shot(page, "case-settings");
-  await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, page.sessionId);
-  await waitFor("document.activeElement === document.querySelector('[data-assistant-library-key]')");
-  await settings();
-  await click(`${list} [data-library-reset]`);
-  await waitFor(`document.querySelector('${list} input:checked').value === "mix" && !document.querySelector('${list} [data-library-reset]')`);
-  assert.deepEqual(await evaluate("Object.keys(localStorage).filter(key => key.includes('.opening') && localStorage.getItem(key))"), [], "back to the default is no choice at all");
 });
 
 test("CUI-29: in a long conversation the round being read stays where it is while the last one goes on, ends and is read again", { timeout: 90_000 }, async t => {

@@ -211,9 +211,9 @@ test("W3-07-7-03 an authorized management action tool still executes through the
 });
 
 // C-05 / C-11: the management port is the person's on this machine. A Runtime's MCP connection that sits beside a running resident, with
-// the resident's address and starter configured the way the installed composition has them, still holds no management port: both
-// review tools are refused before anything is forwarded, and the resident is neither started nor asked.
-test("C-05 C-11 W3-07-7-03 a Runtime's MCP connection beside a running resident gets no management port: the review tools are refused and nothing reaches the resident", async t => {
+// the resident's address and starter configured the way the installed composition has them, still holds no management port: the
+// review tool, and the decision no tool has, are refused before anything is forwarded, and the resident is neither started nor asked.
+test("C-05 C-11 W3-07-7-03 a Runtime's MCP connection beside a running resident gets no management port: the review tool is refused and nothing reaches the resident", async t => {
   const env = await residentManagement(t);
   let forwarded = 0, started = 0;
   env.server.on("request", (request: { url?: string }) => { if (request.url === MANAGEMENT_ROUTE) forwarded += 1; });
@@ -224,11 +224,11 @@ test("C-05 C-11 W3-07-7-03 a Runtime's MCP connection beside a running resident 
     fallbackHost, env.origin, async () => { started += 1; });
   t.after(async () => { await runtime.close(); await fallbackHost.close(); });
   const facts = await env.facts(), rows = env.host.callLog!.list(env.project.project_id).length;
-  for (const name of ["molis_work_v1_review_request", "molis_work_v1_review_decide"]) {
+  for (const [name, code] of [["molis_work_v1_review_request", "mcp.authority_denied"], ["molis_work_v1_review_decide", "mcp.tool_unknown"]] as const) {
     const reply = await runtime.handleMessage({ id: 1, method: "tools/call", params: { name,
       arguments: { database_path: env.project.database_path, project_id: env.project.project_id, request_key: "k" } } }) as { result: McpToolResult };
     assert.equal(reply.result.isError, true, `${name}: ${JSON.stringify(reply.result)}`);
-    assert.equal((JSON.parse(reply.result.content[0]!.text) as { code?: string }).code, "mcp.authority_denied", name);
+    assert.equal((JSON.parse(reply.result.content[0]!.text) as { code?: string }).code, code, name);
   }
   assert.equal(forwarded, 0, "no management request reached the resident");
   assert.equal(started, 0, "the resident was not started for a Runtime");

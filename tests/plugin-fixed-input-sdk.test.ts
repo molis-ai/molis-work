@@ -87,7 +87,7 @@ async function startPlugins(project: ReturnType<typeof openProject>) {
 async function pinSnapshot(project: ReturnType<typeof openProject>, artifactId: string, version: number, text: string) {
   const { artifact } = await keepLibraryVersion(project.home, project.artifacts, { ...pinnedArtifact(artifactId, { kind: "file", id: artifactId }, String(version)),
     project_id: DEMO_PROJECT_ID, actor_id: ACTOR, artifact_id: artifactId, version, ...type,
-    producer: { plugin_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93", binding_signature: "official-files-binding" },
+    producer: { plugin_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93" },
     payload: snapshot(text) });
   return { version_uuid: artifact.version_uuid };
 }
@@ -215,7 +215,7 @@ for (const selected of [
       const { clients } = await startPlugins(project);
       const { artifact } = await keepLibraryVersion(directory, project.artifacts, { ...pinnedArtifact("Saved change"), project_id: DEMO_PROJECT_ID, actor_id: ACTOR,
         artifact_id: "saved-change", version: 1, artifact_type_id: selected.artifactType, schema_version: 1,
-        producer: { plugin_id: "62058baf-5b47-4503-b447-b6c20ce9cb6a", binding_signature: "saved-change-binding" },
+        producer: { plugin_id: "62058baf-5b47-4503-b447-b6c20ce9cb6a" },
         payload: selected.payload });
       const reference = { version_uuid: artifact.version_uuid };
       project.platform.wiring.selectInputGroup(DIFF_PLUGIN_ID, selected.group);

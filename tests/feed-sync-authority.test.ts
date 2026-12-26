@@ -132,7 +132,7 @@ test("BL-feed-precise-wakeup a Feed project idles to sleep with manual or far-fu
   await feedTurnedOn(host);
   // The project has on what it uses: Feed, and the plugin its source is from.
   const plugins = [builtinPluginUuid("feed"), PREINSTALLED_LIST.find(entry => entry.manifest.integrations?.some(one => one.integration_id === "custom-rss"))!.plugin_uuid];
-  const withCatalog = async <T>(_options: unknown, operation: (catalog: { assertCurrentSchema: () => void; catalogDataStamp: () => null; listPartitions: () => Array<{ database_path: string; project_id: string }>; listProjects: () => Array<{ project_id: string; data_class: string }>; projectPluginMembership: () => { plugins: string[] }; disabledPartitionPlugins: () => string[] }) => Promise<T> | T) =>
+  const withCatalog = async <T>(_options: unknown, operation: (catalog: { assertCurrentSchema: () => void; catalogDataStamp: () => null; listPartitions: () => Array<{ database_path: string; project_id: string }>; listProjects: () => Array<{ project_id: string }>; projectPluginMembership: () => { plugins: string[] }; disabledPartitionPlugins: () => string[] }) => Promise<T> | T) =>
     operation({
       assertCurrentSchema: () => {},
       catalogDataStamp: () => null,

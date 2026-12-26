@@ -12,6 +12,7 @@ dialog.sessions-organizer{width:min(578px,calc(100vw - 28px));max-height:min(680
 .sessions-organizer h3{font-size:15px;line-height:1.65;font-weight:var(--weight-title)}
 .sessions-organizer .so-hint{color:var(--muted);font-size:13px;line-height:1.65}
 .sessions-organizer :is(.so-error,[data-draft-error]){color:var(--red);font-size:13px}
+.sessions-organizer [data-draft-error]:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .so-allow,.so-pick,.so-choose,.so-choose label{display:flex;align-items:center;gap:10px;min-width:0}
 .so-allow{flex-wrap:wrap;justify-content:space-between;background:var(--surface-soft);padding:12px 14px;border-radius:var(--r-card)}
 .so-allow>div{flex:1 1 190px;min-width:0}
@@ -33,7 +34,7 @@ dialog.sessions-organizer{width:min(578px,calc(100vw - 28px));max-height:min(680
 .so-item:has([data-keep]:not(:checked)) [data-edit]{color:var(--muted)}
 .so-item textarea{display:block;resize:none;width:100%;min-height:calc(1lh + 6px);padding:3px 4px;background:transparent;border:0;border-radius:var(--r-control);font:inherit;color:var(--ink);line-height:1.65}
 .so-item textarea:is(:hover,:focus){background:var(--wash)}
-.so-item textarea:focus-visible{outline:var(--focus-stroke);outline-offset:1px}
+.so-item textarea:focus-visible{outline:var(--focus-stroke);outline-offset:var(--focus-stroke-inset)}
 .so-content{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .so-cite.mw-btn{font-size:12px;text-align:left;line-height:1.5;max-width:100%;padding:2px 4px;justify-content:flex-start}
 .so-cite>span{min-width:0;overflow-wrap:anywhere;white-space:normal}

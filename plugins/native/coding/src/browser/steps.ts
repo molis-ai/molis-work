@@ -96,7 +96,7 @@ export function stepReports(ports: StepPorts): StepReports {
     message.textContent = uiText.text("coding.step.saving");
     try {
       await api("/sessions/" + encodeURIComponent(id) + "/runs/" + encodeURIComponent(runId) + "/steps/" + encodeURIComponent(stepId), "POST", {
-        action, notes: notes.value, expected_revision: verdict?.revision || 0, taskboard_id: board.taskboard_id, board_version: board.version,
+        action, notes: notes.value, taskboard_id: board.taskboard_id, board_version: board.version,
       });
       if (at !== ticket) return;
       writeStoredText(key(), null, "session");

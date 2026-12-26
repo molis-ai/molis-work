@@ -5,8 +5,6 @@ import { imagesManifest } from "./manifest.js";
 import { IMAGES_FILES_READ, IMAGES_FILES_WRITE } from "./declarations.js";
 import { imagesRoutes } from "./routes.js";
 import { ImagesService } from "./service.js";
-import { ImagesConnections, IMAGES_CONNECTIONS_SETTING } from "./connections.js";
-import { IMAGES_DIRECTORY_TOPIC } from "./constants.js";
 import { imagesUiContribution } from "./ui.js";
 import { imagesCollection, createImagesSyncContent } from "./replication.js";
 
@@ -19,11 +17,10 @@ export function createImagesPlugin(): PluginDefinition {
     },
     async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
-    const { database, ownerFiles, imageGeneration, background, personSettings, due, ui, fixedVersions, artifacts } = context.services ?? {};
-    if (!database || !ownerFiles || !imageGeneration || !background || !personSettings || !fixedVersions || !artifacts) throw new ActionError("actions.unredeemed", "Images is missing required runtime services", { text_key: "common.error.unavailable" });
-    const connections = new ImagesConnections(personSettings);
+    const { database, ownerFiles, imageGeneration, background, due, ui, fixedVersions, artifacts } = context.services ?? {};
+    if (!database || !ownerFiles || !imageGeneration || !background || !fixedVersions || !artifacts) throw new ActionError("actions.unredeemed", "Images is missing required runtime services", { text_key: "common.error.unavailable" });
     if (!context.project_id) throw new ActionError("actions.unredeemed", "Images needs a project at startup", { text_key: "common.error.unavailable" });
-    const current = new ImagesService({ installationGeneration: context.installation_generation, projectId: context.project_id, database, connections, ...(due ? { due } : {}), files: ownerFiles, imageGeneration, background, ui, sync:context.sync, syncClient:context.services?.sync });
+    const current = new ImagesService({ projectId: context.project_id, database, ...(due ? { due } : {}), files: ownerFiles, imageGeneration, background, ui, sync:context.sync, syncClient:context.services?.sync });
     services.set(context, current);
     let recovering = true;
     const control = (...needed: string[]) => {
@@ -46,12 +43,6 @@ export function createImagesPlugin(): PluginDefinition {
       throw error;
     }
     finally { recovering = false; }
-    // The services this instance may use for a caller that may not read them (an Agent's generation): read once now, as the plugin itself.
-    personSettings.onChange(() => {
-      connections.list();
-      ui?.invalidate({ topics: [IMAGES_DIRECTORY_TOPIC], subjects: [{ kind: "person_setting", id: IMAGES_CONNECTIONS_SETTING }] });
-    });
-    try { connections.list(); } catch { /* None to remember: a generation then asks the person to add one. */ }
     return { views: [imagesUiContribution], actions: [
         ...createImagesActionHandlers({ service: () => current, directory: context.services?.actions?.directory }),
         ...bindImagePublications(current, context.project_id, fixedVersions, artifacts),

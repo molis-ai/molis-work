@@ -419,7 +419,7 @@ test("a 成果 port carries a pinned version by selection: exact identity, no co
     // A 成果 under a plugin's identity, as the 成果库 holds one (batch 111-3b): a reference to its body. A plugin fixes its own with `services.fixedVersions`.
     const pin = (producer: string, input: { artifact_id: string; artifact_type_id: string; payload: unknown; title: string }) => keepLibraryVersion(rig.home, rig.artifacts, {
       ...pinnedArtifact(input.title), artifact_id: input.artifact_id, version: 1, artifact_type_id: input.artifact_type_id, schema_version: 1, payload: input.payload,
-      project_id: DEMO_PROJECT_ID, actor_id: "tester", producer: { plugin_id: producer, binding_signature: producer } });
+      project_id: DEMO_PROJECT_ID, actor_id: "tester", producer: { plugin_id: producer } });
     const original = await pin(PRODUCER, { artifact_id: "fixed-report-one", artifact_type_id: REPORT, payload: { note: "不可改写的原报告" }, title: "原报告" });
     const fixed = { version_uuid: original.artifact.version_uuid };
     const count = rig.artifacts.query.listArtifacts(DEMO_PROJECT_ID).length;

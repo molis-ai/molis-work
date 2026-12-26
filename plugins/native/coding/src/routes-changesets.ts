@@ -1,7 +1,7 @@
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { codingArtifacts, CODING_REPORT_TYPE, CODING_CHANGESET_TYPE } from "./artifacts.js";
-import { withRound, roundTask, type CodingRunView } from "./rounds.js";
-import { codingChangeSetLine, codingChangeSetPreview, readCodingChangeSet, createCodingChangeSet, codingChangeFeedback, codingChangeStats } from "./changeset.js";
+import { readRoundStand, withRound, roundTask, type CodingRunView } from "./rounds.js";
+import { codingChangeSetLine, codingChangeSetPreview, readCodingChangeSet, createCodingChangeSet, codingChangeStats } from "./changeset.js";
 import { codingOutputs, codingReportSteps, codingReportEntry, codingReportKept, createCodingExecutionReport, keepCodingReport, readCodingExecutionReport, type CodingSavedReport } from "./report.js";
 import { codingDraft } from "./drafts.js";
 import { codingActions, type CodingBeforeWrite, bodyOf } from "./route-entry.js";
@@ -16,15 +16,8 @@ import { sessionTitleFor, codingErrors, codingText } from "./words.js";
 import type { CodingSessionRecord } from "./store.js";
 import type { PluginRouteBinding, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { GIT_ACTIONS, gitAnswers, type WriterIntegrationResult } from "./git-actions.js";
 import type { CodingChangeSet } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { compareTexts } from "@molis-ai/molis-work-plugin-sdk";
-
-/** The integrations Coding asked Git for, as Git records them now; none without Git (a round then wrote in the main workspace alone). */
-async function integrationResults(a: CodingActivation, beforeWrite: CodingBeforeWrite): Promise<readonly WriterIntegrationResult[]> {
-  if (!gitAnswers(a.context.services?.actions, GIT_ACTIONS.integrationResults)) return [];
-  return codingActions(a.context, beforeWrite).invoke(GIT_ACTIONS.integrationResults, {});
-}
 
 /** Coding routes for what a round fixes: its change set, its report, their outputs, the outputs listed, and a commit message drafted from them. */
 
@@ -105,7 +98,7 @@ const ROUTES: RouteMaker[] = [
       const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]), ref = snapshot.runs.find(run => run.run_id === runId);
       if (!ref) throw codingErrors.invalid("Run does not belong to the session", { key: "coding.server.run-elsewhere" });
       const run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view));
-      const change = createCodingChangeSet(record.session_id, run, await codingActions(a.context, beforeWrite).invoke(agent.readRunReviews, [session, ref]), await integrationResults(a, beforeWrite));
+      const change = createCodingChangeSet(record.session_id, run, await codingActions(a.context, beforeWrite).invoke(agent.readRunReviews, [session, ref]));
       if (stats) return codingChangeStats(change);
       if (!save) return { change, reference: null, saved_at: null, output: context.services!.outputs!.reference("changeset") };
       await beforeWrite(); beforeWrite.assert_current();
@@ -124,16 +117,6 @@ const ROUTES: RouteMaker[] = [
       if (!saved) throw codingErrors.invalid("No fixed change set", { key: "coding.server.change-save-first" });
       context.services!.outputs!.select({ port: "changeset", reference: saved.reference });
       return { ...saved, output: context.services!.outputs!.reference("changeset") };
-    });
-  },
-  (a) => {
-    const { context, route } = a;
-    return route("coding.changeset-feedback", async (request, _api, execution) => {
-      const record = selected(a, request, execution), runId = text(request.params.runId, "coding.field.run");
-      const saved = readCodingChangeSet(context, record.session_id, runId);
-      if (!saved) throw codingErrors.invalid("Line comments require a fixed change set", { key: "coding.server.change-save-for-notes" });
-      const source = `${sessionTitleFor(record)} · fixed change set v${saved.version} · ${saved.saved_at}`;
-      return { task: codingChangeFeedback(saved.change, source, bodyOf(request).comments), reference: saved.reference };
     });
   },
   (a) => {
@@ -171,11 +154,14 @@ const ROUTES: RouteMaker[] = [
       const at = snapshot.runs.findIndex(run => run.run_id === runId);
       if (at < 0) throw codingErrors.invalid("Run does not belong to the session", { key: "coding.server.run-elsewhere" });
       const rounds: Array<{ number: number; run: AgentRunView; change: ReturnType<typeof createCodingChangeSet> }> = [];
-      const integrations = await integrationResults(a, beforeWrite);
       // A session can move between repositories. Only the selected round's execution directory contributes to its commit.
+      // Nor what was committed since: a round that started from another commit had its changes committed, or taken away, before this one.
       let directory: string | undefined;
+      const storage = a.context.services?.storage, stood = readRoundStand(storage, snapshot.runs[at]!)?.commit;
       for (let index = at; index >= 0; index--) {
-        const ref = snapshot.runs[index]!, view = await agents.invoke(agent.readRun, [session, ref]);
+        const ref = snapshot.runs[index]!;
+        if (readRoundStand(storage, ref)?.commit !== stood) break;
+        const view = await agents.invoke(agent.readRun, [session, ref]);
         const place = view.frozen.directories?.execution;
         const path = place?.kind === "worktree" ? `worktree:${place.worktree_id}` : view.frozen.directory?.canonical_path;
         if (index === at) directory = path;
@@ -183,7 +169,7 @@ const ROUTES: RouteMaker[] = [
         const run = withRound(a.context, view);
         if (!isTerminalAgentPhase(run.phase)) continue;
         let change: ReturnType<typeof createCodingChangeSet>;
-        try { change = createCodingChangeSet(record.session_id, run, await agents.invoke(agent.readRunReviews, [session, ref]), integrations); } catch (error) { rethrowIfCancelledOrDenied(error); continue; }
+        try { change = createCodingChangeSet(record.session_id, run, await agents.invoke(agent.readRunReviews, [session, ref])); } catch (error) { rethrowIfCancelledOrDenied(error); continue; }
         if (change.files.some(file => file.review.execution === "applied")) rounds.unshift({ number: index + 1, run, change });
       }
       if (!rounds.length) throw codingErrors.invalid("No saved changes to draft from", { key: "coding.server.no-saved-edits" });
@@ -192,7 +178,8 @@ const ROUTES: RouteMaker[] = [
       const input = commitDraftMaterial({ ...(plan?.confirmed ? { planTitle: plan.content.title } : {}), rounds });
       const draft = await codingDraft(a.context, { prompt: "coding.commit-draft",
         material: input.material, ...(selection ? { model_selection: selection } : {}) }, beforeWrite);
-      return { message: draft.json_invalid ? draft.text : composeCommitMessage(draft.value as CommitMessageDraft), ...(draft.json_invalid ? { json_invalid: true } : {}), truncated: draft.truncated, usage: draft.usage, rounds: input.rounds };
+      return { message: draft.json_invalid ? draft.text : composeCommitMessage(draft.value as CommitMessageDraft), ...(draft.json_invalid ? { json_invalid: true } : {}), truncated: draft.truncated, usage: draft.usage, rounds: input.rounds,
+        paths: [...new Set(rounds.flatMap(({ change }) => change.files.filter(file => file.review.execution === "applied").map(file => file.path)))] };
     });
   },
   (a) => [reportRoute(a, false), reportRoute(a, true), reportOutput(a, false), reportOutput(a, true)],

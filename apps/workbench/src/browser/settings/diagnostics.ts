@@ -1,3 +1,4 @@
+import { runStateRing, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {
   AgentDefinitionSource,
   AgentDefinitionsDiagnostics,
@@ -91,34 +92,6 @@ const HOST: Record<string, string> = {
   absent: "workbench.settings-agent-diagnostics.none-2",
   unavailable: "workbench.settings-agent-diagnostics.unavailable",
   undetermined: "workbench.settings-agent-diagnostics.couldn-t-be-determined-treated-none",
-};
-const PHASE = {
-  starting: "workbench.settings-agent-diagnostics.starting",
-  running: "workbench.settings-agent-diagnostics.progress",
-  "awaiting-review": "workbench.settings-agent-diagnostics.needs-approval",
-  "awaiting-input": "workbench.settings-agent-diagnostics.needs-answer",
-  paused: "workbench.settings-agent-diagnostics.paused",
-  compacting: "workbench.settings-agent-diagnostics.compacting-context",
-  completed: "common.control.done",
-  failed: "workbench.settings-agent-diagnostics.failed",
-  cancelled: "workbench.settings-agent-diagnostics.cancelled",
-  stopped: "workbench.settings-agent-diagnostics.stopped",
-  "reconcile-required": "workbench.settings-agent-diagnostics.review-outcome",
-  unknown: "workbench.settings-agent-diagnostics.not-readable-runtime",
-};
-const PHASE_RING = {
-  starting: "running",
-  running: "running",
-  "awaiting-review": "approval",
-  "awaiting-input": "answer",
-  paused: "paused",
-  compacting: "running",
-  completed: "round-ended",
-  failed: "failed",
-  cancelled: "cancelled",
-  stopped: "stopped",
-  "reconcile-required": "verify",
-  unknown: "verify",
 };
 const MATERIAL: Record<string, string> = {
   selection: "workbench.settings-agent-diagnostics.selection",
@@ -345,9 +318,6 @@ function renderRoundMaterials(materials: AssistantRoundDiagnostics["materials"])
                       ? "@" + material.object.version
                       : "")
                   : "") +
-                (material.capability
-                  ? globalThis.t.text("common.punctuation.clause-separator") + material.capability.capability_id
-                  : "") +
                 (material.method
                   ? globalThis.t.text("common.punctuation.clause-separator") +
                     (material.method.kind === "skill" ? material.method.ref.skill_id : material.method.role_id)
@@ -362,10 +332,10 @@ function renderRoundMaterials(materials: AssistantRoundDiagnostics["materials"])
 function renderRoundItem(round: AssistantRoundDiagnostics) {
   const item = el("li", "prompt-diagnostics-owner");
   const status = diagLine(
-    globalThis.t.text(PHASE[round.phase] ? PHASE[round.phase] : "common.text.unavailable") +
+    runStateText(round.phase) +
       (round.stop_reason ? " · " + round.stop_reason : ""),
   );
-  status.dataset.mwState = PHASE_RING[round.phase] || "verify";
+  status.dataset.mwState = runStateRing(round.phase);
   item.append(
     el(
       "strong",

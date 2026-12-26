@@ -3,7 +3,7 @@ import { PLUGIN_VCS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/p
 import type { ActionAudience, ActionDefinition, ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import type { PluginReviewField, PluginReviewReconcileAnswer, ReviewNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
+import type { PluginReviewField, PluginReviewOutcome, PluginReviewReconcileAnswer, ReviewNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { GitFileMode } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
@@ -47,9 +47,11 @@ export type GitIndexInput = InferActionInput<typeof indexInput>;
 const conflictInput = objectSchema({ path: { ...limited(1000), minLength: 1 }, workspace_id: sId }, ["path"]);
 const saveResultInput = objectSchema({ workspace_id: sId, review_id: sId });
 
-/** Local Git operations a person asks for; each stays on this computer and runs only after review. */
+/** Local Git operations a person asks for; each stays on this computer and runs after review, or by the person's own press (`LOCAL_PRESS`, `changes.ts`). */
 const localOperationSchema = { oneOf: [
   objectSchema({ action: { const: "commit" }, message: sText }),
+  // Take back the last commit while it is only on this computer: its changes are staged again, no file is touched.
+  objectSchema({ action: { const: "commit-undo" }, commit: sId }),
   objectSchema({ action: { const: "branch-create" }, name: limited(200), checkout: sBool }),
   objectSchema({ action: { const: "branch-switch" }, name: limited(200) }),
   // Merge a local branch into the current one; conflicts stop it for resolving, file by file.
@@ -105,22 +107,20 @@ const reconcileInput = { ...sObj, properties: { review_id: sId, operation_id: sI
 const writersListInput = { ...sObj, properties: { workspace_id: sId }, required: ["workspace_id"] } as const;
 const writersRemoveInput = { ...sObj, properties: { workspace_id: sId, worktree_id: sId, operation_id: sOperationId }, required: ["workspace_id", "worktree_id", "operation_id"] } as const;
 const writersPrepareInput = { ...sObj, properties: { workspace_id: sId, operation_id: sOperationId }, required: ["workspace_id", "operation_id"] } as const;
-/** Whose result, in which run of which session (`WriterIntegrationSource`); the child only for a parallel-writers round. */
-const sourceProperties = { session_id: sId, run_id: sId, subagent_id: sId } as const;
+/** Which run of which session worked in the worktree (`WriterIntegrationSource`). */
+const sourceProperties = { session_id: sId, run_id: sId } as const;
 const integrationReadInput = { ...sObj, properties: sourceProperties, required: ["session_id", "run_id"] } as const;
 /** The files a person chose, each at the revision they saw; `resolution` is their finished three-way merge. */
 const integrationChoiceInput = { ...sObj, properties: { path: sPath, revision: sId, resolution: { type: "string" } }, required: ["path", "revision"] } as const;
 const integrationPrepareInput = { ...sObj, properties: { ...sourceProperties, operation_id: sOperationId, files: { type: "array", minItems: 1, items: integrationChoiceInput } },
   required: ["session_id", "run_id", "operation_id", "files"] } as const;
-const integrationResultsInput = { ...sObj, properties: { workspace_id: sId }, required: [] } as const;
 
 type Query = InferActionInput<typeof gitQueryInput>;
 export type WorkspaceGitQuery = { [K in Query["kind"]]: Query & { kind: K } }[Query["kind"]];
 export type WriterPrepareInput = InferActionInput<typeof writersPrepareInput>;
 export type WriterRemoveInput = InferActionInput<typeof writersRemoveInput>;
 /**
- * Where the result to bring back is: a child of a parallel-writers round (`subagent_id`), or, without one, a round that ran in one of the
- * writers' worktrees of the output. The platform resolves the run's frozen place and checks it belongs to the calling installation; the
+ * Where the changes to bring back are: a round that ran in one of the output's separate worktrees. The platform resolves the run's frozen place and checks it belongs to the calling installation; the
  * caller never names a directory, and Coding never names a worktree.
  */
 export type WriterIntegrationSource = InferActionInput<typeof integrationReadInput>;
@@ -159,6 +159,8 @@ export interface WorkspaceGitSummary {
   ahead: number;
   behind: number;
   branches: readonly string[];
+  /** The branch others are merged into, as the remote names it; else a local `main` or `master`. Null when neither says. */
+  main_branch: string | null;
   remotes: readonly { name: string; url: string }[];
   staged: readonly { path: string; status: string }[];
   /** Files changed but not staged, untracked ones included. */
@@ -274,27 +276,15 @@ export interface WriterIntegrationView {
   files: WriterIntegrationFile[];
 }
 
-/** What became of one integration a plugin asked for, from its review (`git.writers.integration.results@1`). */
-export interface WriterIntegrationResult {
-  operation_id: string;
-  review_id: string;
-  source: WriterIntegrationSource | null;
-  outcome: Exclude<GitOperationRecord["outcome"], "unconfirmed">;
-  /** Each file as the person approved it: its text in the main workspace before, and the text written (null: absent / deleted). */
-  files: readonly { path: string; before_text: string | null; after_text: string | null }[];
-  /** Why it failed, as the platform recorded it: a code and the words for a person. */
-  failure?: ReviewNotice;
-  requested_at: string;
-  decided_by: string | null;
-  decided_at: string | null;
-}
 
 // --- Output wire schemas ---
 
-const reviewIdentity = object({ review_id: id });
-/** A staging review, and which of the asked files it covers: the card names the ones it leaves out. */
-const indexReviewIdentity = object({ review_id: id, paths: { type: "array", items: text } });
 const outcomeSchema = { enum: ["pending", "running", "succeeded", "failed", "denied", "cancelled", "unknown"] };
+const reviewIdentity = object({ review_id: id });
+/** `outcome`: what came of one the person's press approved, which has run by the time it is answered. */
+const pressedIdentity = object({ review_id: id, outcome: outcomeSchema }, ["review_id"]);
+/** A staging review, and which of the asked files it covers: the card names the ones it leaves out. */
+const indexReviewIdentity = object({ review_id: id, outcome: outcomeSchema, paths: { type: "array", items: text }, left_out: { type: "array", items: OWNED_TEXT_REF_SCHEMA } }, ["review_id", "paths"]);
 /** Why a review failed, as the platform recorded it (`ReviewNotice`). */
 const failureSchema = object({ code: text, text: OWNED_TEXT_REF_SCHEMA, reason: OWNED_TEXT_REF_SCHEMA }, ["code", "text"]);
 /** What became of one Git operation (`GitOperationRecord`). */
@@ -305,20 +295,14 @@ const result = object({ workspace_id: id, operation_id: id, outcome: { enum: ["s
   review: object({ review_id: id, action: { enum: ["stage", "unstage"] }, paths: { type: "array", items: text }, requested_at: text,
     decided_by: nullable(text), decided_at: nullable(text), failure: failureSchema,
     reconciliation: object({ actor_id: text, at: text, reason: text }) }, ["review_id", "action", "paths", "requested_at", "decided_by", "decided_at"]) });
-// Parallel writers' wire shapes: what Coding calls for a writer's own worktree and to bring a child's result back.
+// The separate worktrees' wire shapes: what Coding calls for a worktree a session works in and to bring its changes back.
 const writerDirectory = object({ worktree_id: id, branch: text, base_commit: text, canonical_path: id, problem: text },
   ["worktree_id", "branch", "base_commit", "canonical_path"]);
-const writerSource = { session_id: id, run_id: id, subagent_id: id };
-const writerSourceRequired = ["session_id", "run_id"] as const;
 const writerIntegrationFile = object({ path: { type: "array", items: text }, target: { enum: ["added", "modified", "deleted"] }, selectable: boolean, reason: text, revision: text,
   before_text: nullable(text), after_text: nullable(text), before_mode: nullable(fileMode), after_mode: nullable(fileMode), before_fingerprint: nullable(text),
   conflict: object({ base_text: nullable(text), merged_text: text, clean: boolean, markers: integer }) }, ["path", "target", "selectable"]);
 const writerIntegrationView = object({ workspace_id: id, worktree_id: id, source_path: id, target_path: id, branch: text, base_commit: text,
   files: { type: "array", items: writerIntegrationFile } });
-const writerIntegrationResult = object({ operation_id: id, review_id: id, source: nullable(object(writerSource, [...writerSourceRequired])), outcome: outcomeSchema,
-  files: { type: "array", items: object({ path: text, before_text: nullable({ type: "string" }), after_text: nullable({ type: "string" }) }, ["path", "before_text", "after_text"]) },
-  failure: failureSchema, requested_at: text, decided_by: nullable(text), decided_at: nullable(text) },
-  ["operation_id", "review_id", "source", "outcome", "files", "requested_at", "decided_by", "decided_at"]);
 
 // --- Action definitions ---
 
@@ -330,6 +314,8 @@ const ACTION_TEXT = {
   "git.summary": ["git.cap.summary.title", "git.cap.summary.description"],
   "git.conflict": ["git.cap.conflict.title", "git.cap.conflict.description"],
   "git.pulls.list": ["git.cap.pulls-list.title", "git.cap.pulls-list.description"],
+  "git.commits.hand-over": ["git.cap.commits-hand-over.title", "git.cap.commits-hand-over.description"],
+  "git.commits.take": ["git.cap.commits-take.title", "git.cap.commits-take.description"],
   "git.pulls.here": ["git.cap.pulls-here.title", "git.cap.pulls-here.description"],
   "git.pulls.read": ["git.cap.pulls-read.title", "git.cap.pulls-read.description"],
   "git.pulls.discussion": ["git.cap.pulls-discussion.title", "git.cap.pulls-discussion.description"],
@@ -370,7 +356,6 @@ const ACTION_TEXT = {
   "git.writers.prepare": ["git.cap.writers-prepare.title", "git.cap.writers-prepare.description"],
   "git.writers.integration.read": ["git.cap.integration-read.title", "git.cap.integration-read.description"],
   "git.writers.integration.prepare": ["git.cap.integration-prepare.title", "git.cap.integration-prepare.description"],
-  "git.writers.integration.results": ["git.cap.integration-results.title", "git.cap.integration-results.description"],
 } as const;
 
 const define = <O>() => <const S extends ActionSchema>(
@@ -399,6 +384,8 @@ const define = <O>() => <const S extends ActionSchema>(
       output_schema,
     },
   );
+const commitHandoverInput = objectSchema({ workspace_id: sId, paths: { type: "array", minItems: 1, items: { ...limited(1000), minLength: 1 } }, message: sText });
+export type CommitHandover = Omit<InferActionInput<typeof commitHandoverInput>, "workspace_id">;
 const read = ["artifact:read", "storage:private"], write = [...read, "artifact:write"];
 /**
  * An action that reads the repository says so: its callers hold `workspace:read` (a declaration never grants what the read needs), and
@@ -419,9 +406,9 @@ const saved = object({ reference, version: integer, result, saved_at: text });
 // Source control: where the repository stands, the operations asked for, and one operation to put under a person's review.
 const count = { type: "integer", minimum: 0 };
 const summary = object({ outcome: { const: "summary" }, branch: nullable(text), head_commit: nullable(text), upstream: nullable(text), ahead: count, behind: count,
-  branches: { type: "array", items: text }, remotes: { type: "array", items: object({ name: text, url: text }) },
+  branches: { type: "array", items: text }, main_branch: nullable(text), remotes: { type: "array", items: object({ name: text, url: text }) },
   staged: { type: "array", items: object({ path: text, status: text }) }, unstaged: count, conflicted: { type: "array", items: text }, merging: boolean, merging_from: text, revision: id },
-  ["outcome", "branch", "head_commit", "upstream", "ahead", "behind", "branches", "remotes", "staged", "unstaged", "conflicted", "merging", "revision"]);
+  ["outcome", "branch", "head_commit", "upstream", "ahead", "behind", "branches", "main_branch", "remotes", "staged", "unstaged", "conflicted", "merging", "revision"]);
 const conflictFile = object({ outcome: { const: "conflict-file" }, path: text, text: { type: "string" }, conflicts: count, ours: text, theirs: text, revision: id });
 /** How the folder stands, as labelled values on the platform's recovery view (`PluginReviewReconcileAnswer.fields`). */
 const standingFields = { type: "array", items: object({ label_text: OWNED_TEXT_REF_SCHEMA, value: text, value_text: OWNED_TEXT_REF_SCHEMA }, ["label_text"]) };
@@ -462,9 +449,9 @@ const notesReview = aboutNotes(forPerson(readingPulls(define<TrustedReviewOffer>
 const gitActionDefinitions = {
   directoryList: readingRepository(defineDirectoryListAction("git.directory.list", read)),
   // Version 2: the view gives the upstream as fields (name, ahead, behind) instead of one sentence (user 2026-10-23 ⑧).
-  state: readingRepository(define<Page<GitListItem> & { workspace: Workspace; elsewhere?: true; view: GitStateView; selected: GitSelected | null }>()("git.state", "读取 Git 状态", "Read repository status and the pinned diff selection. Use the default working folder if the named project folder is missing or no longer linked. Say `elsewhere` when that is not the default one. Leave the index and worktree untouched.", "query", read, stateInput, object({ workspace, elsewhere: { const: true }, view, selected: nullable(selected), items: { type: "array", items: listItem }, next_cursor: nullable(text) }, ["workspace", "view", "selected", "items", "next_cursor"]))),
+  state: readingRepository(define<Page<GitListItem> & { workspace: Workspace; elsewhere?: true; handed: string[]; view: GitStateView; selected: GitSelected | null }>()("git.state", "读取 Git 状态", "Read repository status and the pinned diff selection. Use the default working folder if the named project folder is missing or no longer linked. Say `elsewhere` when that is not the default one, and in `handed` the folders for which files were handed over to be committed and wait to be taken. Leave the index and worktree untouched.", "query", read, stateInput, object({ workspace, elsewhere: { const: true }, handed: { type: "array", items: text }, view, selected: nullable(selected), items: { type: "array", items: listItem }, next_cursor: nullable(text) }, ["workspace", "handed", "view", "selected", "items", "next_cursor"]))),
   selectDiff: readingRepository(define<{ result: WorkspaceGitResult; selected?: GitSelected }>()("git.select-diff", "固定 Git 差异", "Save and select a fixed copy of the specified index or worktree diff without changing the repository.", "operation", write, selectDiffInput, { oneOf: [object({ result: diffResult, selected }), object({ result: failureResult })] })),
-  prepareIndex: define<{ review_id: string; paths: string[] }>()("git.prepare-index", "准备暂存审阅", "Request one review to stage or unstage the named files, or every change on that side when files is omitted, and return the review ID and the files it covers. Include a file's revision from its inspected diff to refuse it if it has changed. Files that cannot be reviewed as text are left out and named on the card. The index changes only after the person approves.", "operation", write, indexInput, indexReviewIdentity),
+  prepareIndex: concurrent(define<{ review_id: string; outcome?: PluginReviewOutcome; paths: string[]; left_out?: OwnedTextRef[] }>()("git.prepare-index", "准备暂存审阅", "Request one review to stage or unstage the named files, or every change on that side when files is omitted, and return the review ID, the files it covers and, in `left_out`, those it leaves alone and why. Include a file's revision from its inspected diff to refuse it if it has changed. Files that cannot be reviewed as text are left out and named on the card. The index changes only after the person approves; what they press for on Git's own page is approved by that press.", "operation", write, indexInput, indexReviewIdentity)),
   results: define<Page<ResultRow> & { workspace: Workspace }>()("git.results", "读取 Git 暂存和取消暂存结果", "Read settled staging and unstaging review results and their saved archives for the selected or default project folder. Reviews with pending, running or unknown outcomes are excluded.", "query", read, resultsInput, historyPage(object({ result, saved: nullable(saved), unavailable: text }, ["result", "saved"]))),
   summary: readingRepository(define<{ workspace: Workspace; summary: WorkspaceGitSummary | null; draft?: string; message?: string }>()("git.summary", "读取提交与分支状态", "Read branch, upstream, ahead and behind counts and staged files for the selected or default project folder, plus a draft commit message based on staged changes. Leave the repository untouched.", "query", read, named, object({ workspace, summary: nullable(summary), draft: text, message: text }, ["workspace", "summary"]))),
   conflict: readingRepository(define<WorkspaceGitResult>()("git.conflict", "读取冲突文件", "Read the current contents of one file left in conflict after a merge or pull, including conflict markers, in the selected or default project folder.", "query", read, conflictInput, { oneOf: [conflictFile, failureResult] })),
@@ -494,6 +481,9 @@ const gitActionDefinitions = {
   signingKnown: readingGithub(define<KeyKnown>()("git.signing.known", "核对 GitHub 上的签名公钥", "Check whether the connected GitHub account lists this public key as a signing key.", "query", [], keyKnownInput, keyKnownOutput)),
   withdrawOperation: forPerson(define<{ withdrawn: boolean }>()("git.withdraw-operation", "撤回等你批准的 Git 操作", "Take back a Git operation that still waits for the person's decision. A decided one is left as it is.", "operation", ["storage:private"], withdrawInput, objectSchema({ withdrawn: { type: "boolean" } }))),
   pullsList: readingPulls(define<PullsAnswer>()("git.pulls.list", "读取仓库的 PR", "Read the open and recently merged pull requests of the folder's GitHub repository, and whose turn each one is.", "query", [], pullsInput, pullOutputs.list)),
+  // From another plugin's page, on the person's press: Git opens on what is to be committed, and nothing is staged or committed by it.
+  commitsHandOver: define<{ surface: string; item_id: string }>()("git.commits.hand-over", "把一轮改动交给 Git", "Keep the files of one round of work and a message for them, for Git's page to open on. Nothing is staged or committed.", "operation", ["storage:private"], commitHandoverInput, object({ surface: text, item_id: text }), ["user", "plugin"]),
+  commitsTake: forPerson(define<{ handed: CommitHandover | null }>()("git.commits.take", "接下交来的改动", "Take the files and the message another page handed over for this folder. They are given once.", "operation", ["storage:private"], objectSchema({ workspace_id: sId }), object({ handed: nullable(object({ paths: { type: "array", items: text }, message: { type: "string" } })) }))),
   // For another plugin's page in the same folder: GitHub is not asked, so it takes no account.
   pullsHere: readingRepository(define<{ pull: PullHere | null }>()("git.pulls.here", "读取当前分支的 PR", "Read which open pull request the folder's branch belongs to and where it stood when Git last read it. GitHub is not asked again.", "query", [], pullsInput, pullHereOutput, ["user", "plugin"])),
   pullsRead: readingPulls(define<PullDetail>()("git.pulls.read", "读取一个 PR", "Read one pull request of the folder's repository: checks, files, commits, reviewers and deployments.", "query", [], pullInput, pullOutputs.read)),
@@ -502,7 +492,7 @@ const gitActionDefinitions = {
   pullsFile: readingPulls(define<PullFile>()("git.pulls.file", "读取 PR 里一个文件的改动", "Read the patch of one file of a pull request.", "query", [], pullFileInput, pullOutputs.file)),
   pullsCheck: readingGithub(define<PullCheck>()("git.pulls.check", "读取一项检查的结果", "Read why one check of a pull request ended as it did.", "query", [], pullCheckInput, pullOutputs.check)),
   operations: withResultItems(define<Page<GitOperationRecord> & { workspace: Workspace }>()("git.operations", "读取 Git 操作记录", "Read staging, commit, branch and push review results and outputs for the selected or default project folder. Do not count pending or unknown outcomes as successful.", "query", read, operationsInput, historyPage(operationRecord)), { list: "items", id: "review_id" }),
-  prepareOperation: define<{ review_id: string }>()("git.prepare-operation", "准备本地提交、分支或合并的审阅", "Prepare a review for a local Git operation (commit, branch-create, branch-switch, merge, resolve, or merge-abort) against the inspected repository state. Runs only after the person approves and is refused if the repository changes during review.", "operation", read, localOperationInput, reviewIdentity),
+  prepareOperation: concurrent(define<{ review_id: string; outcome?: PluginReviewOutcome }>()("git.prepare-operation", "准备本地提交、分支或合并的审阅", "Prepare a review for a local Git operation (commit, commit-undo, branch-create, branch-switch, merge, resolve, or merge-abort) against the inspected repository state. Runs only after the person approves and is refused if the repository changes during review. A commit they press for on Git's own page is approved by that press.", "operation", read, localOperationInput, pressedIdentity)),
   prepareRemoteOperation: external(define<{ review_id: string }>()("git.prepare-remote-operation", "准备推送、拉取或提交并推送的审阅", "Prepare a review for a remote Git operation (push, pull, or commit-push) against the inspected repository state. Runs only after the person approves and is refused if the repository changes during review. A pull request is not opened here: use github.pull.create once the branch is pushed.", "operation", read, remoteOperationInput, reviewIdentity)),
   // The Host's word that an operation ended reaches Git outside any call: what it means for the person is told from this one, Git's own.
   pushesFollow: concurrent(readingRepository(define<{ followed: true }>()("git.pushes.follow", "跟进推送结果", "Tell the person that a push they approved did not go through, and take that down once the branch was pushed or is gone. What happened is what Git itself recorded; the caller only names the operation that ended.", "operation", ["storage:private", "notifications:write"], pushesFollowInput, object({ followed: { const: true } }), pluginOnly))),
@@ -513,21 +503,20 @@ const gitActionDefinitions = {
   reconcileIndex: define<GitIndexObservation>()("git.reconcile-index", "核对暂存审查结果", "Read the current index for files in a staging or unstaging review. Report whether it matches the before or after state without running the operation again.", "query", ["workspace:read"], reconcileInput, observation, ["user", "plugin"]),
   // How the folder, and the remote a push went to, stand after any other operation of Git's whose outcome is not known.
   reconcileOperation: define<Required<PluginReviewReconcileAnswer>>()("git.reconcile-operation", "核对 Git 操作结果", "Read how the folder stands after a Git operation whose result is unknown, and for a push, ask the remote where the branch is. Report whether it matches the state before or after the operation. Never run the operation again.", "query", ["workspace:read"], reconcileInput, operationObservation, ["user"]),
-  // Parallel writers, for a plugin that runs rounds (Coding) only: a writer's worktree and bringing a child's result back (were projects.workspace.writers.*, 109-2).
-  writersList: define<PreparedWriterDirectory[]>()("git.writers.list", "列出独立工作树", "List worktrees created by this installation for the default workspace. Include unavailable trees and reasons. Trees with a changed branch or missing source cannot be assigned or integrated. Return an empty list outside a repository.", "query", ["workspace:read"], writersListInput, { type: "array", items: writerDirectory }, pluginOnly),
+  // Separate worktrees, for a plugin that runs rounds (Coding) only: one a session works in, and bringing its changes back (were projects.workspace.writers.*, 109-2).
+  writersList: define<PreparedWriterDirectory[]>()("git.writers.list", "列出独立工作树", "List worktrees created by this installation for the default workspace. Include unavailable trees and reasons. Trees with a changed branch or missing source cannot be worked in or integrated. Return an empty list outside a repository.", "query", ["workspace:read"], writersListInput, { type: "array", items: writerDirectory }, pluginOnly),
   writersRemoved: define<string[]>()("git.writers.removed", "读取已移除工作树", "Read successful worktree removal receipts for this installation.", "query", ["storage:private"], writersListInput, { type: "array", items: id }, pluginOnly),
   writersRemove: define<{ review_id: string }>()("git.writers.remove", "审查移除独立工作树", "Request approval to remove this installation's worktree. Reject removal while it is in use. Uncommitted files will be lost and the branch retained.", "operation", ["workspace:read"], writersRemoveInput, object({ review_id: id }), pluginOnly),
   writersPrepare: define<{ review_id: string; directory: Omit<PreparedWriterDirectory, "canonical_path"> }>()("git.writers.prepare", "发起独立工作树的审查", "Request a review to create a separate worktree beside the default workspace and a local branch. Return the review ID and planned branch. Creation requires human approval and unchanged repository state and permissions.", "operation", ["workspace:read"], writersPrepareInput, object({ review_id: id, directory: object({ worktree_id: id, branch: text, base_commit: text }) }), pluginOnly),
-  integrationRead: define<WriterIntegrationView>()("git.writers.integration.read", "读取独立工作树里的成果", "Read a finished subtask's changes within the caller's own session or use this round's worktree if unspecified. Compare each file to the default workspace, explain eligibility and provide a three-way merge for text changed on both sides.", "query", ["workspace:read"], integrationReadInput, writerIntegrationView, pluginOnly),
-  integrationPrepare: define<{ review_id: string }>()("git.writers.integration.prepare", "发起独立工作树成果整合的审查", "Request a review to integrate selected files from the subtask or current worktree into the default workspace using the inspected revisions. Return the review ID. Write only after human approval and refuse if either side has changed.", "operation", ["workspace:read"], integrationPrepareInput, reviewIdentity, pluginOnly),
-  integrationResults: define<readonly WriterIntegrationResult[]>()("git.writers.integration.results", "读取成果整合的结果", "Read current outcomes of this installation's integration reviews, including pending, running, successful, failed, refused and unresolved operations. Pending or unknown outcomes do not establish success.", "query", ["workspace:read"], integrationResultsInput, { type: "array", items: writerIntegrationResult }, pluginOnly),
+  integrationRead: define<WriterIntegrationView>()("git.writers.integration.read", "读取独立工作树里的成果", "Read what a finished round of the caller's own session changed in its worktree. Compare each file to the default workspace, explain eligibility and provide a three-way merge for text changed on both sides.", "query", ["workspace:read"], integrationReadInput, writerIntegrationView, pluginOnly),
+  integrationPrepare: define<{ review_id: string }>()("git.writers.integration.prepare", "发起独立工作树成果整合的审查", "Request a review to integrate selected files from the round's worktree into the default workspace using the inspected revisions. Return the review ID. Write only after human approval and refuse if either side has changed.", "operation", ["workspace:read"], integrationPrepareInput, reviewIdentity, pluginOnly),
 };
 
 /**
  * Git's actions that run git (or gh) through the platform, besides those `readingRepository` marks: each names `vcs:run`, so its caller holds
  * it itself (总规范 §5.9 统筹口径二十四; 统筹 12-05 security review). Reading a result or an operation record already kept runs nothing.
  */
-const RUNS_GIT = ["inspect", "reconcileIndex", "reconcileOperation", "prepareIndex", "prepareOperation", "prepareRemoteOperation", "writersList", "writersPrepare", "writersRemove", "integrationRead", "integrationPrepare", "integrationResults"] as const;
+const RUNS_GIT = ["inspect", "reconcileIndex", "reconcileOperation", "prepareIndex", "prepareOperation", "prepareRemoteOperation", "writersList", "writersPrepare", "writersRemove", "integrationRead", "integrationPrepare"] as const;
 const runsGit = <D extends ActionDefinition>(definition: D) =>
   ({ ...definition, action: { ...definition.action, permissions: [...new Set([...definition.action.permissions, PLUGIN_VCS_PERMISSION])] } });
 export const gitActions: typeof gitActionDefinitions = { ...gitActionDefinitions,

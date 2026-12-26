@@ -1,11 +1,12 @@
+import type { AgentReviewRemember } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { Review } from "./types.js";
 import type { createSideKit } from "./side-kit.js";
 
 type Decision = "approve" | "reject";
 interface ReviewControl<T> {
   current(): boolean;
-  /** `remember`: the person also keeps this allowed for good, where the review offers it (`remember_tool`). `folder`: where they picked on the card. */
-  decide(decision: Decision, version: string, more: { remember?: "permanent"; folder?: string }): Promise<T>;
+  /** `remember`: the person also keeps this allowed for good, as one of the ways the review offers (`decisions.keep`). `folder`: where they picked on the card. */
+  decide(decision: Decision, version: string, more: { remember?: AgentReviewRemember; folder?: string }): Promise<T>;
   refresh(next: T): void;
   error(error: unknown): void;
   permission?(trigger: HTMLElement, reviewId: string, version: string): void;
@@ -64,7 +65,7 @@ export function createReview({ kit, bindReviewCode }: Options) {
       bindReviewCode(card);
       const row = card.querySelector<HTMLElement>(".assistant-card-actions")!;
       const buttons = () => row.querySelectorAll<HTMLElement>("[data-assistant-decision]");
-      const decide = async (decision: Decision, remember?: "permanent") => {
+      const decide = async (decision: Decision, remember?: AgentReviewRemember) => {
         if (!current() || row.ariaBusy === "true") return;
         row.ariaBusy = "true";
         buttons().forEach((button) => { button.ariaDisabled = "true"; });
@@ -82,7 +83,7 @@ export function createReview({ kit, bindReviewCode }: Options) {
       row.addEventListener("click", event => {
         if (!event.isTrusted || !current()) return;
         const button = (event.target as Element).closest<HTMLElement>('[data-assistant-decision]');
-        if (button && button.ariaDisabled !== "true") void decide(button.dataset.assistantDecision as Decision, button.dataset.assistantRemember !== undefined ? "permanent" : undefined);
+        if (button && button.ariaDisabled !== "true") void decide(button.dataset.assistantDecision as Decision, button.dataset.assistantRemember as AgentReviewRemember | undefined);
         const permission = (event.target as Element).closest<HTMLElement>('[data-assistant-permission-open]');
         if (permission) control.permission?.(permission, review.review_id, review.version);
       });

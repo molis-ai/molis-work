@@ -23,9 +23,12 @@ export async function newsHere(adapter: Pick<AgentRuntimeAdapter, "readSession" 
   if (wait) return wait.held && !wait.decided ? { run: { session_id, run_id: wait.run_id ?? run.run_id }, at: wait.settled_at ?? at, news: { what: "held", key: `held:${wait.wait_id}` } } : undefined;
   // Another round began meanwhile: it is heard of its own. One the person stopped is no news to them; one the Host stopped is.
   if (open || stoppedByPerson(latest_run) || endedOnUnknownWrite(latest_run)) return undefined;
-  const handouts = adapter.collaboration?.boards?.handouts;
+  const boards = adapter.collaboration?.boards, handouts = boards?.handouts;
   await handouts?.load(session_id);
-  if ((handouts?.session(session_id)?.rounds.at(-1)?.given_up ?? "") > at) return undefined;
+  const of = handouts?.session(session_id);
+  if ((of?.rounds.at(-1)?.given_up ?? "") > at) return undefined;
+  // As a round ends, its step says that it waits a moment before there is a wait to read.
+  if (of?.board && (await boards!.read(of.board)).some(step => step.attempt_run === run.run_id && step.continuation?.state === "armed")) return undefined;
   return { run, at, news: { what: phase === "completed" ? "done" : "unfinished", key: `round-done:${run.run_id}` } };
 }
 

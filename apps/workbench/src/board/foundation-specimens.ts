@@ -277,8 +277,8 @@ const select = (label: string, options: readonly string[]) =>
 function settingRows(): string {
   return renderSettingsSection({ title: text("workbench.settings-assistant.assistant"), body:
     renderSettingRow({ name: text("workbench.settings-assistant.let-assistant-use-computer"), hint: text("workbench.settings-row-specimens.switch-hint"), label: true, control: renderSwitch({ checked: true }) })
-    + renderSettingRow({ name: text("workbench.settings-assistant.report-frequency"), hint: text("workbench.settings-assistant.report-effect"),
-      control: select("workbench.settings-assistant.report-frequency", [text("workbench.settings-assistant.report-daily"), text("workbench.settings-assistant.report-weekly")]) })
+    + renderSettingRow({ name: text("workbench.settings-assistant.lookback-unit"), hint: text("workbench.settings-assistant.lookback"),
+      control: select("workbench.settings-assistant.lookback-unit", [text("workbench.settings-assistant.hours"), text("workbench.settings-assistant.days")]) })
     + renderSettingRow({ name: text("workbench.settings-assistant.memory-in-use"), hint: text("workbench.settings-row-specimens.button-hint"), control: renderButton({ label: text("workbench.settings-assistant.open-personal-memories"), variant: "secondary" }) }) });
 }
 

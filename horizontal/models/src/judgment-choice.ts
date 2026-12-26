@@ -1,5 +1,5 @@
 import type { JudgmentModelOption, JudgmentModelStatus } from "@molis-ai/molis-work-contracts/modules/functions";
-import type { JudgmentModelSelection } from "@molis-ai/molis-work-contracts/services/models";
+import type { ModelChoice } from "@molis-ai/molis-work-contracts/services/models";
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { configuredModelChoices, configuredTypeSafeModels, openConfiguredModels, selectConfiguredTextModel, type ConfiguredTypeSafe } from "./configured-models.js";
 import { environmentTextModelId } from "./host-complete-text.js";
@@ -12,21 +12,21 @@ import { savedJudgmentModel } from "./model-settings.js";
  * itself is asked by the Host (`apps/local-host/src/judgment-model.ts`).
  */
 
-const optionKey = ({ provider_id, model_id }: JudgmentModelSelection) => JSON.stringify([provider_id, model_id]);
+const optionKey = ({ provider_id, model_id }: ModelChoice) => JSON.stringify([provider_id, model_id]);
 const typeSafeOption = ({ provider, model_id }: ConfiguredTypeSafe): JudgmentModelOption => ({ provider_id: provider.provider_id, model_id, label: provider.display_name, probabilities: true });
 
 export interface JudgmentTarget {
   readonly option: JudgmentModelOption;
   readonly connection_id: string | null;
   /** The person's pick; absent asks the default text model as every Host call does, with its backup. */
-  readonly selection?: JudgmentModelSelection;
+  readonly selection?: ModelChoice;
   readonly typesafe?: true;
 }
 
 interface JudgmentTargets { readonly target: JudgmentTarget | null; readonly status: JudgmentModelStatus }
 
 /** The person's pick, or none when it cannot be read: judgments then follow the default model, as they do for a pick that is gone. */
-function pickOf(home: string): JudgmentModelSelection | null {
+function pickOf(home: string): ModelChoice | null {
   try { return savedJudgmentModel(home); } catch { return null; }
 }
 

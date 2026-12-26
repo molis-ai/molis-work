@@ -75,12 +75,14 @@ export function pluginNotificationsFor(manifest: PluginManifest, context: Plugin
       check(currentPluginInvocation(), true);
       if (!filled(input.key)) throw invalid("key");
       const channel = declaredChannel(manifest, input.channel_id);
+      // Only what is about an object can be taken down, and what waits stands until it is.
+      if (input.waits !== undefined && (input.waits !== true || input.open === undefined)) throw invalid("waits");
       const content = { text: words(input.title, "title"), ...(input.body === undefined ? {} : { detail: words(input.body, "body") }), ...target(input.open) };
       const one: { readonly about: string | undefined; readonly key: string; over?: true } = { about: input.open?.id, key: input.key }, earlier = [...taking].filter(({ about }) => about === one.about);
       telling.add(one);
       try {
         const { notification_id, outcome } = await write(true, () => withPersonNotices(home, true, notices => {
-          const receipt = notices.say({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, partition_id: projectId }, channel, content, OWN_KEY + input.key);
+          const receipt = notices.say({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, partition_id: projectId }, channel, content, OWN_KEY + input.key, input.waits);
           if (one.over) notices.all.close({ notification_id: receipt.notification_id }, "over");
           // The same said again is not news: it goes with what was said before.
           if (receipt.outcome !== "same") for (const { keep } of earlier) keep.push(receipt.notification_id);

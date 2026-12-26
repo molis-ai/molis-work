@@ -3,8 +3,6 @@ export const SHELF_STYLES = `
   [data-shelf-material-dialog] { width: min(720px, calc(100vw - 32px)); }
   .shelf-material-body { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 45vh; overflow: auto; color: var(--ink); }
   [data-shelf-material-status] { white-space: pre-wrap; overflow-wrap: anywhere; }
-  [data-shelf-chrome] { flex-wrap: wrap; }
-
   [data-shelf] {
     --da-side: var(--content-side);
     --da-panel: var(--content-paper);
@@ -279,8 +277,11 @@ export const SHELF_STYLES = `
   }
   [data-shelf] .plugin-stage-workspace > .shelf-chrome[hidden] { display: none; }
   [data-shelf] .shelf-chrome-title {
-    min-width: 72px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
+  /* One line at every width: in the side panel what kind of thing it is gives way, the name is cut, and the buttons stay. */
+  [data-shelf] .shelf-chrome .mw-btn { flex: none; }
+  @container shelf (max-width: 440px) { [data-shelf] .shelf-chrome > [data-shelf-chrome-tag] { display: none; } }
   [data-shelf] .shelf-chrome-tag {
     margin-left: auto; flex: none; font-size: 11px; color: var(--da-muted);
   }

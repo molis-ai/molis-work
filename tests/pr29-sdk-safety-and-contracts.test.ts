@@ -315,9 +315,13 @@ test("P2-26: SDK tolerates evolution fields, validates nullableSchema, clamps di
     command: (async () => ({ state: "applied" })) as never,
     check: (async () => ({ state: "applied" })) as never,
   });
-  const viewed = await subtask.read("c", new AbortController().signal);
-  assert.equal(viewed.state, "available");
-  if (viewed.state === "available") assert.equal(viewed.view.status.label, "phase.pausing");
+  const restoreStates = installTextForTest({ locale: "en", packs: [{ owner: "workbench", locale: "en", format_version: 1, messages: { "common.run-state.pausing": "Pausing" } }] });
+  try {
+    const viewed = await subtask.read("c", new AbortController().signal);
+    assert.equal(viewed.state === "available" && viewed.view.status.label, "Pausing");
+  } finally {
+    restoreStates();
+  }
 });
 
 test("3C #13: manifest.ui.help ignores unknown extension keys tolerantly", () => {

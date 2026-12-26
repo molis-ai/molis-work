@@ -222,7 +222,7 @@ function validateDecision(row: ApprovalRow) {
     || typeof value.choice_fingerprint !== "string" || !/^[a-f0-9]{64}$/u.test(value.choice_fingerprint)
     || !isRecord(ref) || ref.id !== row.request_id || !idText(ref.version) || !isRecord(source) || source.kind !== "person"
     || !text(value.actor_id) || source.actor_id !== value.actor_id || !isRecord(source.entry)
-    || (source.entry.source !== "management" && source.entry.source !== "web")
+    || source.entry.source !== "web"
     || !text(source.entry.conversation_ref) || !text(source.entry.message_ref)) throw invalidReplica();
   assertDecisionReview(value.review, value.presentation, decisionOwner(ref.owner, row.project_id), value.decision, value.actor_id);
 }

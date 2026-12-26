@@ -42,19 +42,19 @@ test("SPC-C06: public role inspection accepts package and draft content without 
 
 test("SPC-C06: the caller selects the text mode and package owner for every reference", () => {
   for (const field of ["title", "materials", "outputs"]) {
-    assertProblem({ ...packageRole, [field]: { literal: "Hard-coded" } }, `$.${field}`, /不收 literal/u, pack);
-    assertProblem({ ...draftRole, [field]: { key: "weekly.role.editor" } }, `$.${field}`, /不收键/u);
-    assertProblem({ ...packageRole, [field]: { key: "notes.role.editor" } }, `$.${field}`, /本包的文字前缀/u, pack);
+    assertProblem({ ...packageRole, [field]: { literal: "Hard-coded" } }, `$.${field}`, /does not take literal/u, pack);
+    assertProblem({ ...draftRole, [field]: { key: "weekly.role.editor" } }, `$.${field}`, /does not take a key/u);
+    assertProblem({ ...packageRole, [field]: { key: "notes.role.editor" } }, `$.${field}`, /this pack's text prefix/u, pack);
   }
-  assertProblem(packageRole, "$", /插件 UUID/u, { source: "package", owner: platformTextOwner("weekly") });
-  assertProblem({ ...packageRole, title: { key: "weekly.role.editor", owner: pack.owner.owner } }, "$.title", /不能写 owner/u, pack);
+  assertProblem(packageRole, "$", /plugin UUID/u, { source: "package", owner: platformTextOwner("weekly") });
+  assertProblem({ ...packageRole, title: { key: "weekly.role.editor", owner: pack.owner.owner } }, "$.title", /cannot write owner/u, pack);
 });
 
 test("SPC-C06: TextRef keeps its shared exclusivity and argument rules and accepts long literals", () => {
-  assertProblem({ ...packageRole, title: { key: "weekly.role.editor", literal: "Both" } }, "$.title", /只能写一个/u, pack);
-  assertProblem({ ...packageRole, materials: { key: "weekly.role.materials", args: [{ name: "count", kind: "number" }] } }, "$.materials", /有限的数字/u, pack);
+  assertProblem({ ...packageRole, title: { key: "weekly.role.editor", literal: "Both" } }, "$.title", /Only one of key and literal/u, pack);
+  assertProblem({ ...packageRole, materials: { key: "weekly.role.materials", args: [{ name: "count", kind: "number" }] } }, "$.materials", /finite number/u, pack);
   const count = { name: "count", kind: "number", number: 1 };
-  assertProblem({ ...packageRole, outputs: { key: "weekly.role.outputs", args: [count, count] } }, "$.outputs", /重复的 name/u, pack);
+  assertProblem({ ...packageRole, outputs: { key: "weekly.role.outputs", args: [count, count] } }, "$.outputs", /repeated name/u, pack);
   assert.deepEqual(inspectRoleTemplate({ ...draftRole, title: { literal: "🧪".repeat(1001) } }, draft), []);
   assert.deepEqual(inspectRoleTemplate({ ...packageRole, title: { key: "weekly.role.editor", literal: undefined } }, pack), []);
 });
@@ -63,8 +63,8 @@ test("SPC-C06: role instructions allow empty text and long text, and must be a s
   assert.deepEqual(inspectRoleTemplate(draftRole, draft), []);
   // Long instructions are kept as written (A7).
   assert.deepEqual(inspectRoleTemplate({ ...draftRole, instructions: `${"🧪".repeat(10_000)}x` }, draft), []);
-  assertProblem({ title: draftRole.title }, "$.instructions", /字符串/u);
-  assertProblem({ instructions: "" }, "$.title", /对象/u);
+  assertProblem({ title: draftRole.title }, "$.instructions", /string/u);
+  assertProblem({ instructions: "" }, "$.title", /must be an object/u);
 });
 
 test("SPC-C06: tool lists preserve inheritance, explicit emptiness and Host name checks", () => {
@@ -94,26 +94,26 @@ test("SPC-C06: action tools reuse exact parser rules and refuse extra fields", (
   ]) {
     assertProblem({ ...draftRole, action_tools: [reference] }, "$.action_tools", /exact identity/u);
   }
-  assertProblem({ ...draftRole, action_tools: [{ ...action, version: 1 }] }, "$.action_tools[0].version", /不认识字段/u);
-  assertProblem({ ...draftRole, action_tools: [{ ...action, approval: true }] }, "$.action_tools[0].approval", /不认识字段/u);
+  assertProblem({ ...draftRole, action_tools: [{ ...action, version: 1 }] }, "$.action_tools[0].version", /Unknown field/u);
+  assertProblem({ ...draftRole, action_tools: [{ ...action, approval: true }] }, "$.action_tools[0].approval", /Unknown field/u);
 });
 
 test("SPC-C06: Skill references use package and token rules across packs, and collaborators are locally unique IDs", () => {
   const skills = Array.from({ length: 129 }, (_, index) => ({ ...skill, source: { kind: "plugin" as const, plugin_id: `8ef17da7-fb38-4e2a-8c1f-${index.toString(16).padStart(12, "0")}` } }));
   assert.deepEqual(inspectRoleTemplate({ ...draftRole, skills, works_with: ["writer", "not-looked-up-here"] }, draft), []);
   assertProblem({ ...draftRole, skills: [{ ...skill, source: { kind: "system", plugin_id: "notes" } }] }, "$.skills[0].source", /kind: "plugin"/u);
-  assertProblem({ ...draftRole, skills: [{ ...skill, skill_id: "Draft_Summary" }] }, "$.skills[0].skill_id", /Skill 标识/u);
-  assertProblem({ ...draftRole, skills: [{ ...skill, version: 1 }] }, "$.skills[0].version", /不认识字段/u);
-  assertProblem({ ...draftRole, works_with: [" "] }, "$.works_with[0]", /非空/u);
-  assertProblem({ ...draftRole, works_with: ["writer", "writer"] }, "$.works_with[1]", /重复/u);
+  assertProblem({ ...draftRole, skills: [{ ...skill, skill_id: "Draft_Summary" }] }, "$.skills[0].skill_id", /Skill id/u);
+  assertProblem({ ...draftRole, skills: [{ ...skill, version: 1 }] }, "$.skills[0].version", /Unknown field/u);
+  assertProblem({ ...draftRole, works_with: [" "] }, "$.works_with[0]", /non-empty/u);
+  assertProblem({ ...draftRole, works_with: ["writer", "writer"] }, "$.works_with[1]", /repeated/u);
 });
 
 test("SPC-C06: the template rejects injected authority and undeclared fields", () => {
   for (const field of ["actor_id", "project_id", "member_id", "install_id", "source", "origin", "owner", "approval", "extra"]) {
-    assertProblem({ ...draftRole, [field]: "forged" }, `$.${field}`, /不认识字段/u);
+    assertProblem({ ...draftRole, [field]: "forged" }, `$.${field}`, /Unknown field/u);
   }
-  assertProblem(Object.create(draftRole), "$", /对象/u);
-  assertProblem([draftRole], "$", /对象/u);
+  assertProblem(Object.create(draftRole), "$", /must be an object/u);
+  assertProblem([draftRole], "$", /must be an object/u);
 });
 
 test("the shared JSON validators bound JSON and use the caller's error adapter through the SDK root", () => {

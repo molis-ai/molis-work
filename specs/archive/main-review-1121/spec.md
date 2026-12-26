@@ -16,10 +16,10 @@
 | --- | --- | --- |
 | MR21-01 | 定时任务的一轮只发起各项目的 tick、不等它们结束：一个项目长时间的唤醒不挡别的项目下一轮；tick 还在跑的项目不被放去休眠，等它最后一个 tick 结束再问（第 103 批休眠）；停止时仍等所有在跑的 tick | `tests/project-scheduler-retry.test.ts`「MR21-01」 |
 | MR21-02 | 待核对插件事件的确认可以不写理由；工作台不再把界面译文当理由存进记录；写了理由才存（去空白，最多 2000 字） | `tests/plugin-event-recovery.test.ts`「MR21-02」 |
-| MR21-03 | 个人同步云端清理后的本机最终清理接上生产调用方 | 归档时未做，原记 `BL-mr21-personal-purge-finalize`（2026-12-14 已由 [bl-next-1214](../../bl-next-1214/spec.md) 补通，见[移除记录](../../../docs/backlog-removed.md)） |
+| MR21-03 | 个人同步云端清理后的本机最终清理接上生产调用方 | 归档时未做，原记 `BL-mr21-personal-purge-finalize`（2026-12-14 已由 [bl-next-1214](../bl-next-1214/spec.md) 补通，见[移除记录](../../../docs/backlog-removed.md)） |
 | MR21-04 | 一次放置同时改归属与事项时，先在主线核对事项（目标归属、可见性、排列权限），核不过就整次拒绝，主人那边什么都不写 | `tests/mainline-items.test.ts` B36F-06 里的 MR21-04 断言 |
 | MR21-05 | 页面资源预算只许收紧：已有路由不能少计任何资源，新路由只能列确切资源（不能用前缀、后缀兜住一片） | `tests/page-assets-budget.test.ts` 的 MR21-05 段 |
-| MR21-06 | 资料的阅读位置只读调用者自己的；删除项目不再接管没有回执的暂存目录，原样保留 | `tests/system-materials-actions.test.ts`「MR21-06」、`tests/project-deletion-processes.test.ts`「ARF-1/MR21-06」；[ARF-1](../../architecture-review-fixes/spec.md) 同步改 |
+| MR21-06 | 资料的阅读位置只读调用者自己的；删除项目不再接管没有回执的暂存目录，原样保留 | `tests/system-materials-actions.test.ts`「MR21-06」、`tests/project-deletion-processes.test.ts`「ARF-1/MR21-06」；[ARF-1](../architecture-review-fixes/spec.md) 同步改 |
 | MR21-07 | 外壳与画框里 Feed/Inbox 的名字分支彻底泛化，不写死 `/api/stage/feed/objects/` | 外壳一侧随 #2219（H4）搬走；`frame-assets.ts` 与 Goals 画框（`frame-stage.ts`/`frame-blocks.ts`/`frame-container.ts`）于 2026-11-22 改走通用 `data-frame-reading-surface`/`data-frame-reading-object` 与动态 `pluginTitle`（`tests/goals-host-private-paths.test.ts`「MR21-07」、`tests/workbench-frame-container.e2e.test.ts`） |
 | MR21-08 | AGENTS.md 的页面资源规则与决定 58 一致（预算表、只许收紧、调高或移出路由先问） | 文档 |
 | MR21-09 | 补回丢失的证据：PWA-137 由托盘的「已停止」状态承担，两种语言下都不与运行中、重连中同词；EVD-13 标注；EVD-16 一份报告里多项引用同一轮同一组命令只问平台一次（随 #2155 退化，已修）；EVD-18 随 `acceptance.reports.submit@1` 去掉幂等键而失效，记入后续 | `apps/desktop/adapters/tauri/src/native_language.rs`「pwa137」、`tests/acceptance-requirements.test.ts`「EVD-13」「EVD-16 / MR21-09」 |

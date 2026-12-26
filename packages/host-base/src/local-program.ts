@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 
 /**
  * A local program the Host starts, and stopping it with everything it started itself. Killing only the direct child leaves its children
@@ -10,6 +10,8 @@ import { spawn, type ChildProcess } from "node:child_process";
 const GROUPS = process.platform !== "win32";
 const POLL_MS = 50;
 const KILL_SETTLE_MS = 500;
+/** How often a group whose program has ended is looked at for what that left running. */
+const GROUP_LEFT_MS = 1_000;
 /** How long a program has after SIGTERM before SIGKILL. */
 export const PROGRAM_STOP_GRACE_MS = 2_000;
 
@@ -17,8 +19,25 @@ export const PROGRAM_STOP_GRACE_MS = 2_000;
 const drained = new WeakSet<ChildProcess>();
 const poll = () => new Promise<void>(resolve => { setTimeout(resolve, POLL_MS).unref(); });
 
-/** The spawn options that make the program the leader of a process group of its own, so stopping it reaches what it started. */
-export const OWN_PROCESS_GROUP = Object.freeze({ shell: false, detached: GROUPS, windowsHide: true } as const);
+/** Ends a process group with this process, also when that is killed outright and has no moment to stop anything itself. */
+export interface ProgramWarden { watch(group: number): boolean; forget(group: number): void }
+let warden: ProgramWarden | undefined;
+/** The Host says who watches, before it starts a program. One started without a warden is stopped as the Host stops, and not when it is killed. */
+export function programsEndWithHost(who: ProgramWarden): void { warden = who; }
+
+/**
+ * Starts a program that stays (a language server, the Codex app server) or that its caller reads itself: the leader of a process group of its own, so stopping
+ * it reaches what it started, and ended with the Host however that ends.
+ */
+export function startProgram<Child extends ChildProcess = ChildProcess>(program: string, argv: readonly string[], options: Omit<SpawnOptions, "shell" | "detached" | "windowsHide">): Child {
+  const child = spawn(program, [...argv], { ...options, shell: false, detached: GROUPS, windowsHide: true }), group = child.pid;
+  if (group !== undefined && warden?.watch(group)) {
+    // Its number may belong to someone else once nothing of the group is left, which may be after the program itself.
+    const over = () => { if (programRunning(child)) setTimeout(over, GROUP_LEFT_MS).unref(); else warden!.forget(group); };
+    child.once("exit", over);
+  }
+  return child as Child;
+}
 
 /** Whether any process of the group `pid` leads is still there. */
 export function processGroupRunning(pid: number): boolean {
@@ -88,9 +107,7 @@ export class ProgramStopped extends Error {
 export function runProgram(request: ProgramRun): Promise<ProgramResult> {
   if (request.signal?.aborted) return Promise.reject(new ProgramStopped("cancelled"));
   return new Promise((resolve, reject) => {
-    const child = spawn(request.program, [...request.argv], {
-      ...OWN_PROCESS_GROUP, cwd: request.cwd, env: { ...request.env }, stdio: ["pipe", request.stdout_fd ?? "pipe", "pipe"],
-    });
+    const child = startProgram(request.program, request.argv, { cwd: request.cwd, env: { ...request.env }, stdio: ["pipe", request.stdout_fd ?? "pipe", "pipe"] });
     let stopped: ProgramStopped | undefined;
     let stopping: Promise<void> | undefined;
     let settled = false;

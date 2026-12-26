@@ -1435,6 +1435,7 @@ test("pageModal restores and recomputes aside inert nodes on reparent without ma
     setAttribute(k: string, v: string) { this.attrs.set(k, v); }
     removeAttribute(k: string) { this.attrs.delete(k); }
     hasAttribute(k: string) { return this.attrs.has(k); }
+    get classList() { return { contains: (name: string) => this.className.split(" ").includes(name) }; }
 
     closest(sel: string): MockElement | null {
       for (let cur: MockElement | null = this; cur; cur = cur.parentElement) {

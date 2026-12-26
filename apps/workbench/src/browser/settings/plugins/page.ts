@@ -216,7 +216,7 @@ export function restoreChoices(page: PluginPage, refresh: Refresh) {
         } catch (error) {
           pending.delete(key);
           const failure = error as UiRequestFailure;
-          if (failure?.recovery === "check_result" || failure?.status === 0) unknown.add(key);
+          if (failure?.recovery === "check_result") unknown.add(key);
           else molisWorkRequest.show(note, failure);
           if (failure?.code === "plugin.package_invalid") {
             action.remove();

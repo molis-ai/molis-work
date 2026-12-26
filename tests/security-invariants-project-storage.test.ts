@@ -13,7 +13,7 @@ import { projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
 const insertRow = (home: string, projectId: string) => {
   const db = openTestSqlite(join(home, "projects", "catalog.db"));
   try {
-    db.prepare("INSERT INTO projects (project_id, display_name, source, data_class, created_at, updated_at) VALUES (?, 'x', 'created', 'user', 't', 't')").run(projectId);
+    db.prepare("INSERT INTO projects (project_id, display_name, created_at, updated_at) VALUES (?, 'x', 't', 't')").run(projectId);
   } finally { db.close(); }
 };
 const guarded = { code: "catalog.project_storage_invalid" };

@@ -1,8 +1,7 @@
-import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { heldForPerson, openWaits, queuedByPerson, type AgentCollaborationSessionView, type AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentActionReviewControl, AgentRunRef, AgentRuntimeAdapter, AgentSessionOwner, AgentTurnChanges } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { cameOf, type DispatchConversation } from "@molis-ai/molis-work-service-agent-host";
+import { cameOf, endLeftGoing, type DispatchConversation } from "@molis-ai/molis-work-service-agent-host";
 import { stopOriginalRun } from "./assistant-work-permissions.js";
 import { RUNTIME } from "./assistant-service-shared.js";
 
@@ -63,7 +62,7 @@ async function stopRound(runtime: ConversationRuntime, run: AgentRunRef): Promis
  * The one way a piece of work is ended, in whichever place it is done.
  */
 export async function endRounds(runtime: ConversationRuntime, at: At, rounds: readonly AgentRunRef[], keeper: RoundsKeeper | undefined): Promise<void> {
-  const { collaboration: graphs, subagents, background } = runtime, { project_id, session_id, actor_id } = at;
+  const { collaboration: graphs } = runtime, { project_id, session_id, actor_id } = at;
   const failures: unknown[] = [], attempt = async (work: () => Promise<unknown>) => { try { await work(); } catch (error) { failures.push(error); } };
   await attempt(async () => keeper?.stopping?.(rounds));
   // One that is stopped is waited for: only then is it known what it leaves.
@@ -82,15 +81,7 @@ export async function endRounds(runtime: ConversationRuntime, at: At, rounds: re
   await attempt(async () => keeper?.end(session_id, DECIDED, rounds));
   const all = [...rounds];
   await attempt(async () => { const parts = await handedOn(runtime, at, rounds, keeper, true); await stopped(parts); all.push(...parts); });
-  // One list that cannot be read leaves none of the others running.
-  for (const run of all) await attempt(async () => {
-    for (const { subagent_id, child_run, state, queue_unconfirmed } of await subagents?.list(run) ?? [])
-      if (child_run && subagents?.command && (state === "running" || queue_unconfirmed)) await attempt(() => subagents.command!(run, subagent_id, { kind: "stop", child_run, request_id: randomUUID() }, { actor_id, execution: {} }));
-  });
-  const ended = new Set(all.map(run => run.run_id));
-  for (const session of new Set([session_id, ...all.map(run => run.session_id)])) await attempt(async () => {
-    for (const { task_id, run_id, state } of await background?.read(project_id, session) ?? []) if (state === "running" && run_id && ended.has(run_id)) await attempt(() => background!.stop(project_id, task_id));
-  });
+  failures.push(...await endLeftGoing(runtime, at, all));
   if (failures.length) throw failures[0];
 }
 

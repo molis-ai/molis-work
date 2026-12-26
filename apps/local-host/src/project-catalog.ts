@@ -230,7 +230,6 @@ export class MolisWorkProjectCatalog {
   private readonly projectFiles: ManagedProjectFiles;
   readonly projectDeletion: ManagedProjectDeletion;
   readonly recycle: ProjectsModule["recycle"];
-  readonly setProjectPlugin: ProjectsModule["commands"]["setProjectPlugin"];
   readonly setPartitionPlugins: ProjectsModule["commands"]["setPartitionPlugins"];
   private readonly projects: ProjectsModule;
   private readonly runtimeContexts: ReturnType<typeof createRuntimeContextModule>;
@@ -308,7 +307,6 @@ export class MolisWorkProjectCatalog {
     this.personalProjects = new PersonalProjectProvisioner(homeDirectory, this.projectFiles, this.projects);
     this.recycle = this.projects.recycle;
     this.projectPluginRemovals = this.projects.query.projectPluginRemovals;
-    this.setProjectPlugin = (projectId, actorId, input) => bumpAnd(this, () => this.projects.commands.setProjectPlugin(projectId, actorId, input));
     this.setPartitionPlugins = (partitionId, actorId, input) => bumpAnd(this, () => this.projects.commands.setPartitionPlugins(partitionId, actorId, input));
     this.ensureSyncedProject = this.personalProjects.ensureSyncedProject.bind(this.personalProjects);
     this.stageHiddenProject = this.personalProjects.stageHiddenProject.bind(this.personalProjects);

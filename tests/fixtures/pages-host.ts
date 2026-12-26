@@ -1,11 +1,14 @@
 import { buildSync } from "esbuild";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { chinesePagePacks, pageTextForPacks } from "./page-text-packs.js";
 import { pageRequest } from "./page-request.js";
 import type { fakeLifetime } from "./fake-client-lifetime.js";
 
 export const PAGES_PLUGIN_ID = "94020ba8-1177-4976-a21a-f2ee58b702e2";
 
-const zh = pageTextForPacks("zh", chinesePagePacks("pages"));
+const packs = chinesePagePacks("pages"), zh = pageTextForPacks("zh", packs);
+// The page reads its words through the SDK's own context too, as the frame installs it.
+installTextForTest({ locale: "zh", packs });
 
 /**
  * The host a Pages client is given, over a fake mount scope: the page's real request helper (`molisWorkRequest`) sends through the

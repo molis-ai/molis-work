@@ -20,7 +20,7 @@ const titleDraft = (title: string): DraftReply => ({ value: { title } });
 const FIRST = "## 修复 `login` 重试\nnpm test 现在是失败的。请找出原因并修复，细节在下面……";
 
 /**
- * A project with one session, started by its round route the way the page, a queued round or a delegation's first round starts it.
+ * A project with one session, started by its round route the way the page, a queued round starts it.
  * The model answers the title draft with `reply`; `gate` holds that answer until the test releases it.
  */
 async function harness(title: string | null, reply: DraftReply, gate: Promise<void> = Promise.resolve()) {
@@ -97,7 +97,7 @@ test("decision 91: once a round starts, Coding itself names an untitled session 
   try {
     const started = await h.send(FIRST);
     assert.equal(started.status, 200, JSON.stringify(started.body));
-    // Nobody asks the page's way: the round's own follower names it, so a queued round or a delegation's first round is named too.
+    // Nobody asks the page's way: the round's own follower names it, so a queued round is named too.
     assert.equal(await h.titleAfter(""), "修复登录重试导致的测试失败", "the title field of the model's answer, whole");
     assert.equal(h.sessions.get(DEMO_PROJECT_ID, "app").untitled, false);
     assert.equal(h.titled().length, 1);
@@ -183,13 +183,13 @@ test("M26 follow-up: overview rows localize untitled sessions without leaking se
     await lib.sessions.setState(noEffect, DEMO_PROJECT_ID, "sess-no-ctx", "running", at);
     assert.equal(readOverviewTitle("sess-no-ctx"), "sess-no-ctx");
 
-    // Inside a Host UI text locale scope, untitled sessions project their localized label (and delegated mark) instead of raw session_id.
+    // Inside a Host UI text locale scope, untitled sessions project their localized label instead of raw session_id.
     installHostUiText();
     const words = pluginPackageText(codingManifest);
     assert.ok(words);
-    await lib.sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "sess-zh", title: "", untitled: true, delegated: true, runtime_id: "prologue", at });
+    await lib.sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "sess-zh", title: "", untitled: true, runtime_id: "prologue", at });
     await runWithLocale("zh", () => runWithRegisteredText(words, () => lib.sessions.setState(noEffect, DEMO_PROJECT_ID, "sess-zh", "running", at)));
-    const expectedZh = runWithLocale("zh", () => runWithRegisteredText(words, () => sessionTitleFor({ title: "", untitled: true, delegated: true })));
+    const expectedZh = runWithLocale("zh", () => runWithRegisteredText(words, () => sessionTitleFor({ title: "", untitled: true })));
     assert.equal(readOverviewTitle("sess-zh"), expectedZh);
     assert.notEqual(readOverviewTitle("sess-zh"), "sess-zh");
 

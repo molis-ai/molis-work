@@ -15,9 +15,9 @@ function localized<I, O>(definition: ActionDefinition<I, O>, titleKey: string, d
  */
 const rawExecutorActions = defineWorkExecutorActions({
   state: role("state", "Coding 执行方概况", "Inspect available modes, the current workspace folder, and MCP servers when Coding takes on a task.", ["artifact:read"]),
-  "session.open": role("session.open", "为工作新建编码会话", "Create a new coding session, optionally with its mode or role, its folder or a worktree of it, and what counts as done. No model is called before the first turn starts.", ["storage:private"]),
-  "session.read": role("session.read", "读取工作的编码会话", "Read where the whole session stands, its next-turn mode, recent turns, and any pauses needing your check in Coding.", ["artifact:read"]),
-  "session.update": role("session.update", "改编码会话的方式", "Change the session's mode for the next turn. The Coding page shows the same choice.", ["storage:private"]),
+  "session.open": role("session.open", "为工作新建 Coding 对话", "Create a new coding session, optionally with its mode or role, its folder or a worktree of it, and what counts as done. No model is called before the first turn starts.", ["storage:private"]),
+  "session.read": role("session.read", "读取工作的 Coding 对话", "Read where the whole session stands, its next-turn mode, recent turns, and any pauses needing your check in Coding.", ["artifact:read"]),
+  "session.update": role("session.update", "改 Coding 对话的方式", "Change the session's mode for the next turn. The Coding page shows the same choice.", ["storage:private"]),
   "run.start": role("run.start", "为工作开始一轮编码", "Start a turn in an authorized workspace with the session settings or Coding defaults. The host checks permissions and requests review when required.",
     ["artifact:read", "storage:private"], { scheduling: "concurrent", execution: { cost: "metered" } }),
   "run.control": role("run.control", "控制工作的编码轮次", "Answer questions, add or withdraw follow-ups, or pause, resume, and stop an active turn.", []),

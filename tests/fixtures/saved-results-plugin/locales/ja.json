@@ -1,0 +1,20 @@
+{
+  "format_version": 1,
+  "owner": "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40",
+  "locale": "ja",
+  "messages": {
+    "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.main.saved": "保存済みの結果：{count}",
+    "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.main.saved-count": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "{count} 件の結果を保存しました"
+      }
+    },
+    "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.main.source": "出典：{names}",
+    "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.error.result-missing": "このサンプル結果は見つかりません。もう一度保存してからお試しください。",
+    "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.main.title": "保存した結果",
+    "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.permission.artifact-read.reason": "保存済みのサンプル結果バージョンを読み取ります。",
+    "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.permission.artifact-write.reason": "サンプルの結果を成果ライブラリに保存します。",
+    "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.permission.storage-private.reason": "このサンプルプラグイン専用のカウントデータをローカルに保存します。"
+  }
+}

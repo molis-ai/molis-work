@@ -674,7 +674,7 @@ test("EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unhe
   });
   assert.equal(comparison.comparable, true);
   assert.deepEqual(comparison.verdict_change, { from: "failed", to: "passed" });
-  assert.equal(comparison.incomparable_differences.some((d) => d.includes("Skill 变化")), true);
+  assert.equal(comparison.incomparable_differences.some((d) => d.includes("Skills changed")), true);
   const skillStageDiff = comparison.stage_diffs.find((s) => s.stage === "skill");
   assert.equal(skillStageDiff?.baseline_verdict, "failed");
   assert.equal(skillStageDiff?.candidate_verdict, "passed");
@@ -1068,7 +1068,13 @@ test("OCL-08 PWA-55: a coverage gap in scope makes the run unknown even when eve
   assert.equal(run.expectation_results[0]?.automated_verdict, "passed");
   assert.equal(run.effective_verdict, "unknown");
   assert.equal(run.unknown_reasons.includes("coverage_gap_expired"), true);
-  assert.equal(run.coverage_limitations.length > 0, true);
+  // Stored as a key and its facts (decision 97), never as a sentence.
+  assert.deepEqual(run.coverage_limitations, [
+    { owner: "workbench", key: "workbench.evaluation.limit.gap-expired", args: [{ name: "owner", kind: "text", text: "observation" }, { name: "fact", kind: "text", text: "*" }, { name: "count", kind: "number", number: 1 }] },
+    { owner: "workbench", key: "workbench.evaluation.limit.no-confirmed-work" },
+  ]);
+  assert.deepEqual(run.expectation_results[0]!.rationale, { owner: "workbench", key: "workbench.evaluation.reason.sources-isolated",
+    args: [{ name: "count", kind: "number", number: run.observed_conditions.record_count }, { name: "sources", kind: "list", items: ["real"] }] });
 });
 
 test("OCL-08 PWA-55: empty matches do not pass absence or self-certifying checks", async (t) => {
@@ -1103,6 +1109,7 @@ test("OCL-08 PWA-55: empty matches do not pass absence or self-certifying checks
   const run = await fx.service.invoke(person(), evaluationActions.runsExecute, { sample_id: "empty-match-not-success" });
   assert.equal(run.observed_conditions.record_count, 0);
   assert.equal(run.effective_verdict, "unknown");
+  assert.deepEqual(run.expectation_results.map(item => item.rationale), Array(2).fill({ owner: "workbench", key: "workbench.evaluation.reason.no-records" }));
   assert.equal(run.unknown_reasons.includes("no_matching_records"), true);
   assert.equal(run.expectation_results.every((item) => item.automated_verdict === "unknown"), true);
   assert.equal(run.expectation_results.every((item) => item.unknown_reasons.includes("no_matching_records")), true);

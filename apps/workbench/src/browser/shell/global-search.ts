@@ -18,6 +18,8 @@ import {
   type SearchResults,
 } from "./global-search-locate.js";
 import type { SearchHost } from "./ports.js";
+import type { MemoryPageResponse } from "@molis-ai/molis-work-contracts/services/memory";
+import { openSide as openMemory } from "../memory/open.js";
 
 /** Drop repeated plugin records before the result cap, so a second copy cannot crowd out a different record. */
 export function takeSearchHits<T extends { plugin?: string; kind?: string; id?: string; search?: string }>(
@@ -154,6 +156,22 @@ const searchRequest = <T>(s: SearchState, path: string, body: unknown) =>
     readOnly: true,
     fallback: globalThis.t.text("workbench.global-search.search-unavailable-right-now-try-again-shortly"),
   });
+
+const MEMORIES = 5;
+/** Found where they are kept, and opened beside the page; a page without that place lists none. */
+async function findMemories(s: SearchState, query: string): Promise<SearchResults["memories"]> {
+  if (!document.querySelector("[data-side-memory]")) return [];
+  const input = { query, limit: MEMORIES, ...(s.scope === "project" && s.host.projectId ? { spaces: [s.host.projectId] } : {}) };
+  try {
+    const { items } = await molisWorkRequest<MemoryPageResponse>(
+      s.host.route("/api/memory/page?input=" + encodeURIComponent(JSON.stringify(input))),
+    );
+    const plugin = globalThis.t.text("workbench.memory-page.title");
+    return items.map(({ memory_id, text }) => ({ kind: "memory", id: memory_id, title: text, plugin }));
+  } catch {
+    return "failed";
+  }
+}
 
 const openMobileDoc = (host: SearchHost) => {
   if (matchMedia("(max-width: 600px)").matches) host.setMobileView("document");
@@ -362,6 +380,12 @@ async function runQuery(s: SearchState, append = false) {
     renderPalette(s);
   }
   try {
+    if (!append)
+      void findMemories(s, query).then((memories) => {
+        if (seq !== s.seq || !s.dlg.open) return;
+        s.res = { ...s.res, memories };
+        renderPalette(s);
+      });
     const result = await searchRequest<SearchQueryResponse>(s, "/api/search/query", {
       query,
       scope: s.scope,
@@ -375,6 +399,7 @@ async function runQuery(s: SearchState, append = false) {
       hits: append
         ? [...s.res.hits, ...result.hits.filter((hit) => !s.res.hits.some((known) => known.hit_id === hit.hit_id))]
         : result.hits,
+      memories: s.res.memories,
       sources: result.sources || [],
       projects: result.projects || [],
       next: result.next_cursor,
@@ -410,6 +435,7 @@ async function activateItem(s: SearchState, item: PaletteItem) {
     requestAnimationFrame(() => {
       if (item.kind === "work_item")
         document.dispatchEvent(new CustomEvent("molis-work:work-item-switch", { detail: { item_id: item.id } }));
+      else if (item.kind === "memory") openMemory({ view: "one", id: item.id });
       else if (item.kind === "plugin") {
         host.openPlugin?.(item.id);
         openMobileDoc(host);

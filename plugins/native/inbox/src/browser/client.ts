@@ -347,7 +347,6 @@ function createStageController(ctx: ClientContext, compose: ReturnType<typeof cr
   const evaluate = async (button: HTMLButtonElement) => {
     const check = guard(), one = button.dataset.inboxEvaluate;
     const keys = one ? [one] : rows().filter(row => inView(row.dataset.inboxStatus, "open")).slice(0, 20).map(keyOf);
-    if (!one) q<HTMLDetailsElement>(".inbox-more")?.removeAttribute("open");
     try {
       await window.molisBusy!(button, async () => { await api("/judgment/evaluate", "POST", { entry_keys: keys }); check(); await page.refreshEntries(keys); });
       check();
@@ -417,7 +416,7 @@ export function inboxClient(host: InboxHost): void {
   listen("click", event => {
     const target = event.target instanceof Element ? event.target : null; if (!target || target.closest("[data-inbox-rows], [data-inbox-batch]")) return;
     void (async () => {
-      if (target.closest("[data-inbox-functions]")) { q<HTMLDetailsElement>(".inbox-more")?.removeAttribute("open"); const link = document.createElement("a"); link.setAttribute("href", "/settings/judgment-rules?project=" + encodeURIComponent(document.body.dataset.projectId || "")); root.append(link); link.click(); link.remove(); return; }
+      if (target.closest("[data-inbox-functions]")) { const link = document.createElement("a"); link.setAttribute("href", "/settings/judgment-rules?project=" + encodeURIComponent(document.body.dataset.projectId || "")); root.append(link); link.click(); link.remove(); return; }
       if (target.closest("[data-inbox-collapse]")) { stage.collapse(true); return; }
       const stepper = target.closest<HTMLButtonElement>("[data-inbox-step]"); if (stepper) { stage.step(Number(stepper.dataset.inboxStep)); return; }
       const view = target.closest<HTMLElement>("[data-inbox-view], [data-inbox-empty-go]");

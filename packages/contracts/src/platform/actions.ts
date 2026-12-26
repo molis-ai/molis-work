@@ -23,12 +23,12 @@ export { requireSynchronous, type ActionClient, type ActionClientControl, action
 export type { ActionDelegationTarget, ActionDelegationOperation, ActionDelegationDeclaration, ActionDelegationEffect, ActionDelegationExtraction } from "./action-types-meta.js";
 export { ACTION_ERROR_CODE, ACTION_ERROR_KIND_NAMES, ACTION_ERROR_KINDS, ACTION_RECOVERY_NAMES, ACTION_RECOVERY_SETTINGS, ActionError, type ActionErrorKind, type ActionErrorOptions, type ActionErrorText, type ActionRecovery, asActionError, defineErrorCodes, type ErrorCodeRaisers, isActionErrorKind, isActionRecovery, PLATFORM_REFUSAL_REF, platformErrorKind, platformErrorRecovery } from "./action-errors-and-client.js";
 export { delegationPersonEntry } from "./action-types-meta.js";
-export { BACKGROUND_TASK_COLLECTION_SCHEMA, BACKGROUND_TASK_DECISION_SCHEMA, BACKGROUND_TASK_DONE_STATES, BACKGROUND_TASK_SCHEMA, BACKGROUND_TASKS_INPUT_TYPE, BACKGROUND_TASKS_OUTPUT_TYPE, type BackgroundTask, type BackgroundTaskAnswer, type BackgroundTaskCollection, type BackgroundTaskCommand, type BackgroundTaskDecision, type BackgroundTaskExecutor, type BackgroundTaskPhrase, defineBackgroundTasksAction, defineTaskServesAction, TASK_SERVES_RELATION, type TaskServesBindInput, type TaskServesInput, type TaskServesResult, type TaskServesRole } from "./work-schedule-types.js";
+export { BACKGROUND_TASK_COLLECTION_SCHEMA, BACKGROUND_TASK_DECISION_SCHEMA, BACKGROUND_TASK_DONE_STATES, BACKGROUND_TASK_SCHEMA, BACKGROUND_TASKS_INPUT_TYPE, BACKGROUND_TASKS_OUTPUT_TYPE, type BackgroundTask, type BackgroundTaskAnswer, type BackgroundTaskCollection, type BackgroundTaskCommand, type BackgroundTaskDecision, type BackgroundTaskExecutor, type BackgroundTaskPhrase, defineBackgroundTasksAction, defineSelfRunningAction, defineTaskServesAction, SELF_RUNNING_COLLECTION_SCHEMA, SELF_RUNNING_INPUT_TYPE, SELF_RUNNING_OUTPUT_TYPE, SELF_RUNNING_SCHEMA, SELF_RUNNING_STATES, type SelfRunning, type SelfRunningCollection, TASK_SERVES_RELATION, type TaskServesBindInput, type TaskServesInput, type TaskServesResult, type TaskServesRole } from "./work-schedule-types.js";
 export { defineResumeSummaryAction, isResumeSummaryAction, RESUME_SUMMARY_INPUT_TYPE, RESUME_SUMMARY_OUTPUT_TYPE, RESUME_SUMMARY_SCHEMAS, type ResumeItem, type ResumeProgressItem, type ResumeSummary, type ResumeSummaryInput } from "./placement-review-types.js";
 export { assertWorkEventWindow, defineWorkEventsAction, OPEN_TARGET_SCHEMA, type OpenTarget, withinWorkEventWindow, WORK_EVENT_COLLECTION_SCHEMA, WORK_EVENT_SCHEMA, WORK_EVENT_SOURCE_SCHEMA, WORK_EVENT_WINDOW_SCHEMA, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, type WorkEvent, type WorkEventCollection, type WorkEventView, type WorkEventWindow } from "./work-schedule-types.js";
 export * from "./object-link.js";
 export { assertDueReminderWindow, defineDueRemindersAction, DUE_REMINDER_COLLECTION_SCHEMA, DUE_REMINDER_SCHEMA, DUE_REMINDER_WINDOW_SCHEMA, DUE_REMINDERS_INPUT_TYPE, DUE_REMINDERS_OUTPUT_TYPE, type DueReminder, type DueReminderCollection, type DueReminderWindow, withinDueReminderWindow } from "./work-schedule-types.js";
-export { assertRunsWindow, defineRunDecisionAction, defineRunsOverviewAction, MISSED_RUN_SCHEMA, type MissedRun, RUN_DECIDED_SCHEMA, RUN_DECISION_INPUT_TYPE, RUN_DECISION_OUTPUT_TYPE, RUN_DECISION_SCHEMA, RUN_MISSED_GRACE_MS, type RunDecided, type RunDecision, type RunDecisionChoice, runIsMissed, type RunNeed, RUNS_OVERVIEW_INPUT_TYPE, RUNS_OVERVIEW_OUTPUT_TYPE, RUNS_OVERVIEW_SCHEMA, RUNS_WINDOW_SCHEMA, type RunsOverview, type RunsOwnerScope, type RunsWindow, SCHEDULED_RUN_SCHEMA, type ScheduledRun, withinRunsWindow } from "./work-schedule-types.js";
+export { RUN_MISSED_GRACE_MS, runIsMissed } from "./work-schedule-types.js";
 export { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, defineSubjectOffersAction, SUBJECT_OFFER_SCHEMA, SUBJECT_OFFERS_INPUT_SCHEMA, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_SCHEMA, SUBJECT_OFFERS_OUTPUT_TYPE, type SubjectActionOffer, type SubjectOfferChoice, type SubjectOffersInput } from "./action-types-meta.js";
 export { ACTION_USAGE_SCHEMA, ACTION_USAGES_INPUT_SCHEMA, ACTION_USAGES_INPUT_TYPE, ACTION_USAGES_OUTPUT_SCHEMA, ACTION_USAGES_OUTPUT_TYPE, type ActionUsage, type ActionUsagesInput, defineActionUsagesAction, referencesAction } from "./action-types-meta.js";
 export { actionInputRevision, actionInputSubject, actionResultSubject, type ActionSubject, type ActionSubjectContext, type ActionSubjectCurrentState, type ActionSubjectState, defineSubjectContextAction, ENTITY_REF_SCHEMA, type EntityRef, findSubjectReader, findSubjectReaders, isSubjectReader, type RetainedSubjectState, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, SUBJECT_STATE_TYPE, subjectContext, type SubjectContextRequest, type SubjectReaderLookup, type SubjectReaderOwnerFilter, type SubjectStateCapture } from "./action-presentation.js";
@@ -95,8 +95,9 @@ export type ActionLocale = UiLanguageTag;
 
 /**
  * Which protected entry a person's operation came through, and where to find it: audit locators that grant nothing on their own (PG-029).
- * Only the entry gives it (a page route: `web`; a management command: `management`). A call made inside a running handler carries the one
- * that handler was given, or none: the dispatcher refuses a nested call that brings its own. Never copied from tool or business input.
+ * Only the entry gives it (a page route: `web`; a management command: `management`, which never records a person's decision). A call made
+ * inside a running handler carries the one that handler was given, or none: the dispatcher refuses a nested call that brings its own. Never
+ * copied from tool or business input.
  */
 export interface ActionUserAction {
   readonly source: string;
@@ -717,6 +718,8 @@ export interface ActionProvider {
    * its answers (a page, the Host, another plugin) binds their words to it without its Manifest (batch 113 W1-c2).
    */
   readonly text_prefix?: string;
+  /** The picture a plugin goes by in the shell (`PLUGIN_ICON_NAMES`), set only by the Plugin Runtime's registration from the Manifest; none where it ships its own drawing. */
+  readonly icon?: string;
   readonly kind: "system" | "plugin" | "mcp";
   /** A project activation cannot accidentally service another project's calls. */
   readonly project_id?: string;

@@ -164,7 +164,7 @@ interface Options {
   getWork: () => AssistantWork | null; isLive: (state: string) => boolean;
   choices: ReturnType<typeof createChoosers>;
   externalMentions: () => { id: string; title: string }[];
-  addFiles: (files: File[]) => void; toAssistant: () => void; pickFile: () => void;
+  addFiles: (files: File[]) => void; pickFile: () => void;
   conversation: ReturnType<typeof createConversation>;
   stripPending: () => { kind: AssistantMaterial["kind"]; title: string }[];
   api: Api; blocks: Record<string, HTMLElement>; kit: ReturnType<typeof createSideKit>;
@@ -269,7 +269,7 @@ function collectStripItems(params: {
 
 export function createMaterials(options: Options) {
   const {
-    getWork, isLive, choices, externalMentions, addFiles, toAssistant, pickFile, conversation, stripPending, api, blocks, kit,
+    getWork, isLive, choices, externalMentions, addFiles, pickFile, conversation, stripPending, api, blocks, kit,
     usageBox, panel, openRelated, input, heading, island, readText, session, settled, tray,
   } = options;
   let contextStrip: ReturnType<typeof createContextStrip> | null = null, lastSurface: HTMLElement | null = null;
@@ -351,12 +351,10 @@ export function createMaterials(options: Options) {
     const page = pageObject();
     if (!page?.externalSession || !isNodeVisible(lastSurface)) return;
     if (runningRoundNow()) { paintMats(); return; }
-    toAssistant();
     pageToAdd(page)?.add();
     input.focus({ preventScroll: true });
   }, { signal: session.signal });
-  // The discussion sends none of these, so none is shown as going with its next message.
-  const materialsNow = () => island.dataset.receiver === "discussion" ? [] : collectStripItems({ ctx: pageCtx(), page: pageObject(), pageToAdd, live: runningRoundNow(), readText, tray, session, objectKey, relatedWorks, forgetRelated, kindIssue, loadKinds, conversation, externalMentions, paintMats });
+  const materialsNow = () => collectStripItems({ ctx: pageCtx(), page: pageObject(), pageToAdd, live: runningRoundNow(), readText, tray, session, objectKey, relatedWorks, forgetRelated, kindIssue, loadKinds, conversation, externalMentions, paintMats });
   const dropMaterial = (item: StripItem) => {
     const page = item.key === "object" ? pageObject() : null;
     if (page && tray.joined.has(objectKey(page.object))) tray.joined.delete(objectKey(page.object));

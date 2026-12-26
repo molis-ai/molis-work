@@ -16,13 +16,11 @@ import { isKnowledgeOrganize, organizedCardFor } from "./fixtures/knowledge-orga
 import { titleReply } from "./fixtures/background-calls.js";
 import { isWorkTitle } from "./fixtures/work-title.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
+import { asked, changeMemoryPrefsByPage } from "./fixtures/memory-prefs.js";
 
 // These checks count every non-organizer request. Background memory learning uses the same provider.
 async function setLearningFromWork(f: Awaited<ReturnType<typeof codingProductHost>>, enabled: boolean) {
-  for (const scope of ["project", "personal"]) {
-    const saved = await f.call(f.project.project_id, "/api/memory/prefs", { scope, prefs: { learn_from_work: enabled } });
-    assert.equal(saved.status, 200);
-  }
+  for (const scope of ["project", "personal"] as const) await changeMemoryPrefsByPage(asked(f, f.project.project_id), scope, { learn_from_work: enabled });
 }
 
 // Original red evidence is retained in the frozen handoff. This exercises the same real dispatch boundary.

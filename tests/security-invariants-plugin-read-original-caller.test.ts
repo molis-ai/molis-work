@@ -150,10 +150,10 @@ test("BL-read-check-generation a project membership change invalidates the same 
     runInPluginAction({ ...instance, definition: origin, caller }, () => {
       assertPluginReadCurrent(instance);
       // No await here. A later turn would recheck even if the membership writer never invalidated the first read.
-      const removed = catalog.setProjectPlugin(project_id, LOCAL_PERSON_ACTOR_ID, { plugin_id, enabled: false });
+      const removed = catalog.setPartitionPlugins(project_id, LOCAL_PERSON_ACTOR_ID, { changes: [{ plugin_id, enabled: false }] });
       assert.ok(!removed.plugins.includes(plugin_id));
       assert.throws(() => assertPluginReadCurrent(instance), { code: "actions.plugin_disabled" });
-      catalog.setProjectPlugin(project_id, LOCAL_PERSON_ACTOR_ID, { plugin_id, enabled: true });
+      catalog.setPartitionPlugins(project_id, LOCAL_PERSON_ACTOR_ID, { changes: [{ plugin_id, enabled: true }] });
       assertPluginReadCurrent(instance);
     });
   });

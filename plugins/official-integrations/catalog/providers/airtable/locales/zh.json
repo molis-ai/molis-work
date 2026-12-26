@@ -10,7 +10,7 @@
     "airtable.record.read": "Airtable · 读取记录",
     "airtable.record.read.help": "按 ID 读取一条 Airtable 记录。",
     "airtable.connection.auth-help": "Airtable PAT，需要 schema.bases:read。",
-    "airtable.connection.inbound": "Feed 读取 Base 列表",
+    "airtable.connection.inbound": "订阅读取 Base 列表",
     "airtable.connection.summary": "表格与记录。",
     "airtable.connection.token-label": "Airtable Personal Access Token",
     "airtable.guide.mcp-link": "查看 Airtable 官方 MCP",

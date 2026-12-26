@@ -116,10 +116,10 @@ export function viewPage(items: readonly ViewItem[], view: ListView, today: stri
  * within a week, then what has no date yet, each in its view's own order. The undated ones close the list so that a person who sets no
  * dates sees their to-dos too, and so that dating one does not make the others vanish. What none of these views holds stays off.
  */
-export function homeItems(items: readonly ViewItem[], today: string, limit: number): string[] {
-  const first = (rows: readonly ViewItem[], view: TodoView) => viewPage(rows, view, today, { page_size: limit }).items;
+export function homeItems(items: readonly ViewItem[], today: string): string[] {
+  const of = (rows: readonly ViewItem[], view: TodoView) => viewPage(rows, view, today, { page_size: Math.max(1, rows.length) }).items;
   const overdue = items.filter(item => todoFlags(item, today).includes("overdue"));
-  return [...new Set([...first(overdue, "today"), ...first(items, "today"), ...first(items, "upcoming"), ...first(items, "unscheduled")])].slice(0, limit);
+  return [...new Set([...of(overdue, "today"), ...of(items, "today"), ...of(items, "upcoming"), ...of(items, "unscheduled")])];
 }
 
 /** Counts behind the view list, so each view can say how much is in it. */

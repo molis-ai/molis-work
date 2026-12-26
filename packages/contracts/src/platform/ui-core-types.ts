@@ -1,6 +1,5 @@
 import type { JsonSchema } from "./json.js";
 import { type TextRef, type UiMessage, TEXT_REF_SCHEMA } from "./ui-surface-types.js";
-import type { PluginImageTarget } from "./plugin-host-specs.js";
 import { inputSchemaFor } from "./action-types-meta.js";
 import type { ActionDefinition } from "./actions.js";
 import type { FormKind } from "./presentation.js";
@@ -44,19 +43,16 @@ export type UiConnectionSlotRequest<Element = unknown> = {
 } & ({ readonly mode: "read" } | { readonly mode: "choose"; readonly anchor: Element });
 
 /**
- * Where a page needs an account (specs/assistant-service-connections/spec.md §13.5). `slot`: one of this installation's Manifest
+ * Where a page needs an account (specs/assistant-service-connections/spec.md §13.5): one of this installation's Manifest
  * `connections.slots`, granted `connections:use`; a `per_record` slot names its record (`isPluginConnectionRecordKey`), an
- * installation slot names none. `image`: the image generation target of a plugin that declares `image_generation` and holds its
- * write permission; the card says the key goes only to the origin the shell derives from `base_url`. The service, installation,
- * project and every word on the card come from the Manifest, the page's authority and the shell, never from the page.
+ * installation slot names none. The service, installation, project and every word on the card come from the Manifest, the page's
+ * authority and the shell, never from the page.
  */
-export type UiConnectionNeedTarget =
-  | { readonly kind: "slot"; readonly slot_id: string; readonly record_key?: string }
-  | ({ readonly kind: "image" } & PluginImageTarget);
+export interface UiConnectionNeedTarget { readonly kind: "slot"; readonly slot_id: string; readonly record_key?: string }
 
 /**
  * What the page learns: the account's display name once an account is connected to the target and usable (never which connection,
- * its state or a credential; an image target can then be read with `inspect`), or that the person cancelled.
+ * its state or a credential), or that the person cancelled.
  */
 export type UiConnectionNeedOutcome =
   | { readonly status: "connected"; readonly account: { readonly label: string } }
@@ -584,7 +580,8 @@ export type StateRingState = typeof STATE_RING_FAMILIES[number]["states"][number
  * `readInstructions` commit from the folders the dialog was built from: changed elsewhere before the person confirmed, they reject with status
  * 409 and a sentence saying so, nothing is changed, and asking again shows the folders as they are now. */
 export interface UiPageWorkspaces {
-  add(path: string): Promise<{ workspace_id: string }>;
+  /** The Host opens the system's folder window and confirms the folder chosen there; the page never names a path. Null when the person closed either. */
+  add(): Promise<{ workspace_id: string } | null>;
   /** For the 「改成可读写」 beside a refusal that the folder is read-only (`projects.directory_read_only`); the Host's dialog names it as the Host reads it. */
   setReadWrite(workspaceId: string): Promise<void>;
   /** For the rules menu's 「读取这个文件夹的说明文件」: turns reading on and confirms the current default directory, after the Host's dialog; a "no" there rejects without a status, a refusal with one. Answers the project's instructions as they are now. */

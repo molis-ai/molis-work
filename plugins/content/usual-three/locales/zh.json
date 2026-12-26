@@ -5,16 +5,16 @@
   "messages": {
     "usual-three.title": "常用的三样",
     "usual-three.audience": "还没想好要做什么，想先用起来的人",
-    "usual-three.work": "打开 Pages、待办和 Jelly，写东西、记要做的事、排时间。",
+    "usual-three.work": "打开「文档」、待办和 Jelly，写东西、记要做的事、排时间。",
     "usual-three.inputs": "不用准备",
     "usual-three.outputs": "打开了三个插件的空间",
     "usual-three.first-result": "一篇可以接着写的文稿",
-    "usual-three.plugin.pages": "Pages",
+    "usual-three.plugin.pages": "文档",
     "usual-three.plugin.todo": "待办",
     "usual-three.plugin.jelly": "Jelly",
     "usual-three.step": "打开这三样",
     "usual-three.task.title": "开始第一件事",
     "usual-three.task.input": "帮我把今天要做的事理一理，写成一页。",
-    "usual-three.task.location": "Pages 里的一篇新文稿"
+    "usual-three.task.location": "「文档」里的一篇新文稿"
   }
 }

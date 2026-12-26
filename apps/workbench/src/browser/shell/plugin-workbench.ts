@@ -152,9 +152,7 @@ function filterMarketCatalog(m: MarketCtx) {
       item.type = "button";
       item.className = "plugin-market-installed-item";
       item.dataset.marketFocus = id;
-      item.title = name;
-      item.setAttribute("aria-label", name);
-      item.append(card.querySelector<HTMLElement>(".plugin-market-icon")!.cloneNode(true));
+      item.append(card.querySelector<HTMLElement>(".plugin-market-icon")!.cloneNode(true), name);
       return [item];
     }),
   );

@@ -24,7 +24,7 @@ const RUNTIME_FIELDS = new Set(["scope"]);
 
 const LOCAL_ACCESS_FIELDS = new Set(["files", "network", "reason_text"]);
 
-const IMAGE_FIELDS = new Set(["read_permission", "write_permission", "generate_permission"]);
+const IMAGE_FIELDS = new Set(["generate_permission"]);
 
 export function imageGenerationDeclarationProblems(value: unknown, permissions: ReadonlySet<string>): string[] {
   if (value === undefined) return [];
@@ -32,10 +32,8 @@ export function imageGenerationDeclarationProblems(value: unknown, permissions: 
   const problems: string[] = [];
   const unknown = Object.keys(value).filter(field => !IMAGE_FIELDS.has(field));
   if (unknown.length > 0) problems.push(`Unknown fields in image_generation: ${unknown.join(", ")}`);
-  for (const field of ["read_permission", "write_permission", "generate_permission"] as const) {
-    const permission = value[field];
-    if (typeof permission !== "string" || !permissions.has(permission)) problems.push(`image_generation.${field} must name a permission declared in permissions`);
-  }
+  const permission = value.generate_permission;
+  if (typeof permission !== "string" || !permissions.has(permission)) problems.push("image_generation.generate_permission must name a permission declared in permissions");
   if (!permissions.has("model:invoke")) problems.push("image_generation requires declaring model:invoke in permissions");
   return problems;
 }
@@ -240,19 +238,19 @@ export function inspectPortDeclarations(ports: PluginPortsDeclaration | undefine
   const inputs = new Set<string>();
   for (const input of ports.inputs ?? []) {
     if (!isValidPortName(input.port)) {
-      problems.push("输入端口名不合法");
+      problems.push("Invalid input port name");
       continue;
     }
     if (inputs.has(input.port)) {
-      problems.push(`输入端口重复：${input.port}`);
+      problems.push(`Input port is repeated: ${input.port}`);
       continue;
     }
     if (typeof input.artifact_type_id !== "string" || input.artifact_type_id.trim() === "") {
-      problems.push(`输入端口 ${input.port} 缺少成果类型`);
+      problems.push(`Input port ${input.port} is missing its artifact type`);
       continue;
     }
     if (!Number.isSafeInteger(input.schema_version) || input.schema_version < 1) {
-      problems.push(`输入端口 ${input.port} 的 schema_version 无效`);
+      problems.push(`Input port ${input.port}: invalid schema_version`);
       continue;
     }
     const source = input.default_source;
@@ -261,7 +259,7 @@ export function inspectPortDeclarations(ports: PluginPortsDeclaration | undefine
     if (source !== undefined && (typeof source !== "object" || source === null || typeof source.plugin_id !== "string"
       || (system ? !system.outputs.some(output => output.port === source.port) : !isPluginUuid(source.plugin_id))
       || source.plugin_id === pluginId || !isValidPortName(source.port))) {
-      problems.push(`输入端口 ${input.port} 的默认来源要写另一个插件的 UUID 与输出端口名，或平台资料服务（system.materials）的输出端口`);
+      problems.push(`Input port ${input.port}: the default source must give another plugin's UUID and output port name, or an output port of the platform materials service (system.materials)`);
     }
     inputs.add(input.port);
   }
@@ -269,19 +267,19 @@ export function inspectPortDeclarations(ports: PluginPortsDeclaration | undefine
   const outputs = new Set<string>();
   for (const output of ports.outputs ?? []) {
     if (!isValidPortName(output.port)) {
-      problems.push("输出端口名不合法");
+      problems.push("Invalid output port name");
       continue;
     }
     if (outputs.has(output.port)) {
-      problems.push(`输出端口重复：${output.port}`);
+      problems.push(`Output port is repeated: ${output.port}`);
       continue;
     }
     if (typeof output.artifact_type_id !== "string" || output.artifact_type_id.trim() === "") {
-      problems.push(`输出端口 ${output.port} 缺少成果类型`);
+      problems.push(`Output port ${output.port} is missing its artifact type`);
       continue;
     }
     if (!Number.isSafeInteger(output.schema_version) || output.schema_version < 1) {
-      problems.push(`输出端口 ${output.port} 的 schema_version 无效`);
+      problems.push(`Output port ${output.port}: invalid schema_version`);
       continue;
     }
     outputs.add(output.port);
@@ -290,26 +288,26 @@ export function inspectPortDeclarations(ports: PluginPortsDeclaration | undefine
   const groups = new Set<string>();
   for (const group of ports.input_groups ?? []) {
     if (typeof group.group_id !== "string" || group.group_id.trim() === "") {
-      problems.push("输入组缺少 ID");
+      problems.push("An input group is missing its ID");
       continue;
     }
     if (groups.has(group.group_id)) {
-      problems.push(`输入组重复：${group.group_id}`);
+      problems.push(`Input group is repeated: ${group.group_id}`);
       continue;
     }
     groups.add(group.group_id);
-    if (group.default !== undefined && typeof group.default !== "boolean") problems.push(`输入组 ${group.group_id} 的 default 必须是布尔值`);
+    if (group.default !== undefined && typeof group.default !== "boolean") problems.push(`Input group ${group.group_id}: default must be a boolean`);
     if (!Array.isArray(group.ports) || group.ports.length === 0) {
-      problems.push(`输入组 ${group.group_id} 必须至少包含一个端口`);
+      problems.push(`Input group ${group.group_id} must contain at least one port`);
       continue;
     }
     for (const port of group.ports) {
       if (!inputs.has(port)) {
-        problems.push(`输入组 ${group.group_id} 引用了未声明的输入端口 ${port}`);
+        problems.push(`Input group ${group.group_id} refers to undeclared input port ${port}`);
       }
     }
   }
-  if ((ports.input_groups ?? []).filter(group => group.default === true).length > 1) problems.push("最多一个输入组是默认组");
+  if ((ports.input_groups ?? []).filter(group => group.default === true).length > 1) problems.push("At most one input group can be the default group");
   return problems;
 }
 
@@ -327,68 +325,68 @@ export function inspectEventDeclarations(
   const published = new Set<string>();
   for (const item of events.publishes ?? []) {
     if (!isValidEventTypeId(item.event_type_id)) {
-      problems.push("发布事件缺少合法类型 ID");
+      problems.push("A published event is missing a valid type ID");
       continue;
     }
     if (!isValidEventTypeVersion(item.type_version)) {
-      problems.push(`发布事件 ${item.event_type_id} 的版本无效`);
+      problems.push(`Published event ${item.event_type_id}: invalid version`);
       continue;
     }
     if (isReservedEventType(item.event_type_id)) {
-      problems.push(`不能发布宿主保留事件 ${item.event_type_id}`);
+      problems.push(`Cannot publish host reserved event ${item.event_type_id}`);
       continue;
     }
     if (!ownsEventType(pluginId, item.event_type_id)) {
-      problems.push(`事件 ${item.event_type_id} 不属于 ${pluginId} 的命名空间`);
+      problems.push(`Event ${item.event_type_id} is not in the namespace of ${pluginId}`);
       continue;
     }
     const key = eventTypeKey(item.event_type_id, item.type_version);
-    if (published.has(key)) problems.push(`发布事件重复：${key}`);
+    if (published.has(key)) problems.push(`Published event is repeated: ${key}`);
     published.add(key);
   }
 
   const subscribed = new Set<string>();
   for (const item of events.subscribes ?? []) {
     if (!isValidEventTypeId(item.event_type_id)) {
-      problems.push("订阅事件缺少合法类型 ID");
+      problems.push("A subscribed event is missing a valid type ID");
       continue;
     }
     if (!isValidEventTypeVersion(item.type_version)) {
-      problems.push(`订阅事件 ${item.event_type_id} 的版本无效`);
+      problems.push(`Subscribed event ${item.event_type_id}: invalid version`);
       continue;
     }
     // A host event (X-6) has one source, the Host, so its subscription names none; a reserved type the Host does not publish
     // is no subscription at all.
     const host = isReservedEventType(item.event_type_id);
     if (host && item.from_plugin_ids !== undefined) {
-      problems.push(`订阅宿主事件 ${item.event_type_id} 不写来源插件：它只由宿主发出`);
+      problems.push(`Subscription to host event ${item.event_type_id} takes no source plugin: only the host emits it`);
       continue;
     }
     const hostType = host ? hostEventType(item.event_type_id, item.type_version) : undefined;
     if (host && !hostType) {
-      problems.push(`宿主没有事件 ${eventTypeKey(item.event_type_id, item.type_version)}`);
+      problems.push(`The host has no event ${eventTypeKey(item.event_type_id, item.type_version)}`);
       continue;
     }
     // A broadcast goes to every subscriber that holds its permission (S-54), so the author declares it up front; the Host still
     // checks the grant at delivery.
     if (hostType?.permission && !declaredPermissions.has(hostType.permission)) {
-      problems.push(`订阅宿主事件 ${eventTypeKey(item.event_type_id, item.type_version)} 要声明权限 ${hostType.permission}`);
+      problems.push(`Subscribing to host event ${eventTypeKey(item.event_type_id, item.type_version)} requires declaring permission ${hostType.permission}`);
       continue;
     }
     if (!host && (!Array.isArray(item.from_plugin_ids) || item.from_plugin_ids.length === 0)) {
-      problems.push(`订阅 ${item.event_type_id} 必须显式限定来源插件`);
+      problems.push(`Subscription to ${item.event_type_id} must name its source plugins explicitly`);
       continue;
     }
     const sources = new Set<string>();
     let ok = true;
     for (const source of item.from_plugin_ids ?? []) {
       if (typeof source !== "string" || source.trim() === "" || source.includes("*")) {
-        problems.push(`订阅 ${item.event_type_id} 的来源声明无效`);
+        problems.push(`Subscription to ${item.event_type_id}: invalid source declaration`);
         ok = false;
         break;
       }
       if (sources.has(source)) {
-        problems.push(`订阅 ${item.event_type_id} 的来源重复：${source}`);
+        problems.push(`Subscription to ${item.event_type_id}: source is repeated: ${source}`);
         ok = false;
         break;
       }
@@ -396,7 +394,7 @@ export function inspectEventDeclarations(
     }
     if (!ok) continue;
     const key = eventTypeKey(item.event_type_id, item.type_version);
-    if (subscribed.has(key)) problems.push(`订阅事件重复：${key}`);
+    if (subscribed.has(key)) problems.push(`Subscribed event is repeated: ${key}`);
     subscribed.add(key);
   }
   return problems;
@@ -418,7 +416,7 @@ export function workExecutorDeclarationProblems(key: string, action: Record<stri
   const openToUser = Array.isArray(action.audiences) && (action.audiences as unknown[]).includes("user");
   if (!contract || operation !== contract.operation || action.kind !== (contract.operation === "query" ? "query" : "operation") || action.scope !== "project" || !openToUser
     || !fits(action.input_schema, contract.input_schema as Record<string, unknown>, true) || !fits(action.output_schema, contract.output_schema as Record<string, unknown>, false)) {
-    return [`能力 ${key} 没有兑现工作执行方协议 v1：需要同一角色的输入输出类型与规范 schema、与角色一致的查询或命令、项目范围，并对本机用户开放`];
+    return [`Action ${key} does not satisfy work executor protocol v1: it needs input and output types and canonical schemas of the same role, a query or command matching the role, project scope, and openness to the local user`];
   }
   return [];
 }
@@ -430,5 +428,5 @@ export function workExecutorSetProblems(actions: readonly { readonly action: Rec
   const missing = WORK_EXECUTOR_ROLES.filter(name => !roles.includes(name));
   const twice = WORK_EXECUTOR_ROLES.filter(name => roles.filter(entry => entry === name).length > 1);
   if (!missing.length && !twice.length) return [];
-  return [`工作执行方要一次发布全部角色，每个角色一个动作：${[...missing.map(name => `缺 ${name}`), ...twice.map(name => `${name} 重复`)].join("、")}`];
+  return [`A work executor must publish all roles at once, one action per role: ${[...missing.map(name => `missing ${name}`), ...twice.map(name => `${name} repeated`)].join(", ")}`];
 }

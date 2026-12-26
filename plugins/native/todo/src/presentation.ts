@@ -36,9 +36,6 @@ export const todoPresentation = {
   overview: { capability_id: overview.capability_id },
 } as const satisfies PresentationDeclaration;
 
-/** The home opens a plugin's section with five rows. Every to-do is on the Todo page. */
-const HOME_ROWS = 5;
-
 /** The counts are the page's own view counts, so the home and the page say the same numbers. */
 function summaryOf(active: readonly ViewItem[], today: string): PresentationOverview["summary"] {
   const counts = viewCounts(active, today), number = (name: string, value: number) => ({ name, kind: "number" as const, number: value });
@@ -71,7 +68,7 @@ export function createTodoPresentationHandlers(read: TodoStores["read"], today: 
     // Todo has nothing that starts from empty input: a new to-do needs its title.
     bindPresentationOverviewHandler(overview, 50, () => read(store => {
       const active = store.active(), day = today();
-      return { summary: summaryOf(active, day), subjects: homeItems(active, day, HOME_ROWS).map(id => ({ kind: TODO_SUBJECT_KIND, id })), start: [] };
+      return { summary: summaryOf(active, day), subjects: homeItems(active, day).map(id => ({ kind: TODO_SUBJECT_KIND, id })), start: [] };
     })),
   ];
 }

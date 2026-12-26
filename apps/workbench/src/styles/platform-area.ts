@@ -80,7 +80,7 @@ export const CONNECTION_NEED_AREA_STYLES = `
 .connection-need-area .mw-field{display:grid;gap:4px;margin:0}
 .connection-need-area__key{display:flex;align-items:end;gap:8px}.connection-need-area__key>.mw-field{flex:1;min-width:0}
 .connection-need-area__accounts{display:grid;gap:4px}.connection-need-area__accounts .mw-choice{min-width:0;min-height:40px;text-align:left}.connection-need-area__accounts .mw-choice__label{white-space:normal;overflow-wrap:anywhere}
-.connection-need-area__scope,.connection-need-area__hint{margin:0;color:var(--muted);font-size:12px;line-height:18px;overflow-wrap:anywhere}
+.connection-need-area__scope{margin:0;color:var(--muted);font-size:12px;line-height:18px;overflow-wrap:anywhere}
 .mw-platform-area__head>.connection-need-area__scope{flex:1 0 100%;min-width:0}
 .connection-need-area__more{display:flex;justify-content:flex-start;min-width:0}
 .connection-need-area__note{margin:0;color:var(--muted);font-size:12px;line-height:18px}.connection-need-area__note:empty{display:none}
@@ -104,9 +104,9 @@ export const LETTER_AREA_STYLES = `
 body .letter-area.mw-platform-area .letter-area__field:is(input,textarea){box-sizing:border-box;display:block;width:100%;min-width:0;margin:0;padding:0;border:0;outline:0;border-radius:0;background:transparent;box-shadow:none;color:var(--ink);font:inherit;font-size:15px;line-height:24px}
 .letter-area .letter-area__field::placeholder{color:var(--muted);font-weight:400}
 .letter-area__head{display:flex;align-items:flex-start;gap:8px;min-width:0;min-height:28px;line-height:24px;color:var(--muted);font-size:13px}.letter-area__head>label{flex:none}
-.letter-area__head:focus-within{box-shadow:0 1px 0 var(--accent)}
+.letter-area__head:focus-within{box-shadow:0 1px 0 var(--control-ring)}
 .letter-area__body{display:grid;grid-template-rows:auto minmax(72px,1fr);gap:2px;min-height:0;overflow:auto;overscroll-behavior:contain;padding:8px 12px;border-radius:var(--r-card);background:var(--paper);box-shadow:inset 0 0 0 1px var(--line)}
-.letter-area__body:focus-within{box-shadow:inset 0 0 0 1px var(--accent)}
+.letter-area__body:focus-within{box-shadow:inset 0 0 0 1px var(--control-ring)}
 .letter-area .letter-area__subject{font-weight:500}
 body .letter-area.mw-platform-area .letter-area__text:is(textarea){height:100%;min-height:72px;resize:none;line-height:1.75}
 .letter-area__foot{display:grid;gap:6px;min-width:0}
@@ -271,6 +271,7 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-rows { display: grid; min-inline-size: 0; }
   .home-recent-row { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 12px; padding-block: 10px; }
   .home-recent-row time, .home-recent-row small { color: var(--muted); font-size: var(--type-note-size, 12px); }
+  .home-recent-row time { white-space: nowrap; }
   .home-recent-row small { display: block; margin-block-start: 3px; }
   .home-recent-row button { max-inline-size: 100%; text-align: start; overflow-wrap: anywhere; }
   @media (max-width: 480px) { .home-recent-row { grid-template-columns: 68px minmax(0, 1fr); gap: 8px; } }
@@ -310,7 +311,7 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .jot { margin: 0; }
   .jot--line { margin-block: 18px 0; }
   .jot__row { display: flex; align-items: flex-end; gap: 4px; padding: 6px 8px 6px 16px; border-radius: var(--r-card); background: var(--control-fill); transition: background-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-hover) var(--ease-quint); }
-  .jot__row:has(.jot__text:focus) { background: var(--paper); box-shadow: 0 0 0 1.35px color-mix(in srgb, var(--accent) 50%, transparent); }
+  .jot__row:has(.jot__text:focus) { background: var(--paper); box-shadow: inset 0 0 0 1px var(--control-ring); }
   .jot .jot__text { display: block; box-sizing: border-box; flex: 1; inline-size: 100%; min-inline-size: 0; min-block-size: 38px; margin: 0; padding: 8px 0; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: 15px; line-height: 22px; }
   /* The whole field says where the caret is. */
   body.immersive-workbench .jot .jot__text:focus-visible { outline: 0; }

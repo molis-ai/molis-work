@@ -15,6 +15,8 @@ export interface McpAccessEntry {
   reason?: string;
   can_enable: boolean;
   can_revoke: boolean;
+  /** In a chosen space: not this space's own but one of the Home's (the Shelf, the connections), the same in every space. Its answer holds everywhere. */
+  everywhere?: true;
 }
 export interface McpAccessModel {
   client_id: string | null;
@@ -37,7 +39,7 @@ export function renderMcpAccessRows(model: Pick<McpAccessModel, "entries" | "que
   const entries = model.entries.filter(row => (!needle || `${row.title} ${row.description} ${row.provider_title} ${row.capability_id}`.toLocaleLowerCase().includes(needle))
     && (model.filter !== "granted" || row.can_revoke) && (model.filter !== "attention" || row.status === "unavailable"));
   // One capability is one row: what it is, its state, the one thing to do; who provides it and what it needs open in place.
-  return `<p class="mw-settings-section__note mcp-access-count" role="status">${uiText("workbench.mcp-access.count-count", { count: entries.length })}</p>${entries.length ? entries.map(row => {
+  const render = (row: McpAccessEntry) => {
     const key = mcpAccessEntryKey(row);
     const action = (enabled: boolean, label: string) => `<button type="button" class="mw-btn mw-btn--secondary" data-mcp-grant="${e(key)}" data-grant-enabled="${enabled}">${uiText(label)}</button>`;
     return `<article class="mcp-access-row" data-grant-row="${e(key)}">${renderObjectRow({
@@ -51,7 +53,11 @@ export function renderMcpAccessRows(model: Pick<McpAccessModel, "entries" | "que
         { question: uiText.text("workbench.mcp-access.capabilities"), answer: `<code>${e(row.capability_id)}</code>` },
       ] }),
     })}</article>`;
-  }).join("") : `<div class="settings-empty"><strong>${uiText("workbench.mcp-access.no-matching-capabilities")}</strong><span>${uiText("workbench.mcp-access.adjust-search-filters-select-another-scope")}</span></div>`}`;
+  };
+  const here = entries.filter(row => !row.everywhere), everywhere = entries.filter(row => row.everywhere);
+  const count = `<p class="mw-settings-section__note mcp-access-count" role="status">${uiText("workbench.mcp-access.count-count", { count: entries.length })}</p>`;
+  return `${count}${entries.length ? `${here.map(render).join("")}${everywhere.length
+    ? `<div data-mcp-everywhere-group><p class="mw-settings-section__note"><strong>${uiText("workbench.mcp-access.everywhere")}</strong><br>${uiText("workbench.mcp-access.everywhere-note")}</p>${everywhere.map(render).join("")}</div>` : ""}` : `<div class="settings-empty"><strong>${uiText("workbench.mcp-access.no-matching-capabilities")}</strong><span>${uiText("workbench.mcp-access.adjust-search-filters-select-another-scope")}</span></div>`}`;
 }
 /**
  * An outside client's one switch in the chosen space (batch 113 BLIND-14): on, it reads and makes ordinary changes here; a send out or a

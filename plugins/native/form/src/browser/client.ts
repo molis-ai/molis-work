@@ -3,7 +3,7 @@ import { isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { itemsForSave, withItemBack } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { Reflow } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { icon as stageIcon, mountPluginStage } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { icon as stageIcon, mountPluginStage, renderButton, renderPageHead } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { usesOptions } from "../pagination.js";
 import type { FormQuestionType, FormRecord } from "../contract.js";
 import { formDraft } from "./draft.js";
@@ -110,7 +110,7 @@ const exportFile = async (page: FormPage, tail: string, type: string, format: (f
   await save(page);
   const sel = open(page);
   const file = await page.request<FormFile>("GET", formPath(sel.id, tail));
-  await page.host.download(new Blob([file.content], { type }), file.filename);
+  if (!await page.host.download(new Blob([file.content], { type }), file.filename)) return;
   placed({ verb: "exported", title: formTitle(sel), file: { name: file.filename, format: format(file) } });
 };
 
@@ -300,9 +300,7 @@ function mountFormWorkbench(root: HTMLElement): void {
     dataset: "form",
     body: `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-form="directory">
-      <header class="plugin-stage-chrome form-stage-chrome">
-        <button class="mw-btn mw-btn--ghost tree-create" type="button" data-form-new>${stageIcon("plus")}<span>${uiText("form.action.new")}</span></button>
-      </header>
+      ${renderPageHead({ title: uiText.text("form.directory.name"), actions: renderButton({ label: uiText.text("form.action.new"), icon: "plus", variant: "primary", attrs: { "data-form-new": "" } }), more: { id: "form-page-more", help: true } })}
       <div class="mw-empty" data-form-empty hidden>
         <span class="mw-empty__mark">${stageIcon("clipboard")}</span>
         <strong>${uiText("form.empty.title")}</strong>

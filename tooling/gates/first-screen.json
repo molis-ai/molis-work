@@ -5,7 +5,6 @@
   {"page": "chooser", "locale": "both", "entry": "/api/projects/<project>/brief", "document": "/", "owner": "projects"},
   {"page": "chooser", "locale": "both", "entry": "/projects/<project>/api/assistant/surface-kinds", "document": "/", "owner": "local-host"},
   {"page": "chooser", "locale": "both", "entry": "/projects/<project>/api/assistant/works", "document": "/", "owner": "local-host"},
-  {"page": "chooser", "locale": "both", "entry": "/api/runtime/overview", "document": "/", "owner": "local-host"},
   {"page": "chooser", "locale": "both", "entry": "/projects/<project>/api/attention?surface=&view=home", "document": "/", "owner": "attention-resumption"},
   {"page": "chooser", "locale": "both", "entry": "/im/api/session", "document": "/", "owner": "im"},
   {"page": "chooser", "locale": "both", "entry": "/projects/<project>/api/assistant/executors", "document": "/", "owner": "local-host"},

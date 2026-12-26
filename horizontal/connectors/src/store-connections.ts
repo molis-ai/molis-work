@@ -665,16 +665,6 @@ export function cliConnectionRevisions(db: ConnectorsDatabase, serviceId: string
   return new Map(rows.map(row => [row.connection_id, row.updated_at]));
 }
 
-/** Every binding under one plugin name of one scope; the accounts stay. */
-export function forgetPluginBindings(db: ConnectorsDatabase, scopeId: string, pluginId: string, onBindingChange?: (binding: ConnectorBindingKey) => void): number {
-  return forgetBindings(db, { where: "scope_id = ? AND plugin_id = ?", parameters: [scopeId, pluginId] }, onBindingChange);
-}
-
-/** Whether a scope holds any binding of the plugin's slots; reads only. */
-export function hasPluginBindings(db: ConnectorsDatabase, scopeId: string, pluginId: string): boolean {
-  return db.prepare("SELECT 1 FROM connector_bindings WHERE scope_id = ? AND plugin_id = ? LIMIT 1").get(scopeId, pluginId) !== undefined;
-}
-
 /** Deletes the bindings `match` selects and tells `onBindingChange` about each one that went. */
 function forgetBindings(db: ConnectorsDatabase, match: { readonly where: string; readonly parameters: readonly (string | number)[] } | null,
   onBindingChange?: (binding: ConnectorBindingKey) => void): number {

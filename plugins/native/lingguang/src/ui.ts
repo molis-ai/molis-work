@@ -14,7 +14,6 @@ export const lingguangUiContribution: UiPageContribution = definePrimaryPageCont
 
 export const LINGGUANG_STYLES = `
   [data-work-surface="${LINGGUANG_PLUGIN_ID}"] { --plugin-tint: var(--ink-soft); }
-  .lingguang-stage-chrome { pointer-events: auto; }
   .lingguang-placement-line { margin: 2px 0 10px; }
   [data-lingguang-empty]:not([hidden]) ~ .lingguang-placement-line { display: none; }
   .plugin-stage-list .mw-empty { max-width: min(100%, 30em); padding: 8px 8px 16px; }

@@ -120,7 +120,8 @@ function importedFolderSkill(skill: CharacterImportSkill, suggested: SkillApplie
     const reasons = problems.map(problem => problem.path ? readWorkbenchText("workbench.skill-import.error.problem-at", undefined, [
       { name: "file", kind: "text", text: problem.path }, { name: "reason", kind: "text", text: problem.reason },
     ]) : problem.reason);
-    return reasons.length === 1 ? reasons[0]! : readWorkbenchText("workbench.skill-import.error.problems", undefined, [{ name: "problems", kind: "list", items: reasons }]);
+    // The reasons are the parser's own, in English, for whoever wrote the file: the sentence around them says what they are about.
+    return readWorkbenchText("workbench.skill-import.error.problems", undefined, [{ name: "problems", kind: "list", items: reasons }]);
   }
 }
 

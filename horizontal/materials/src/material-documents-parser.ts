@@ -1,7 +1,7 @@
 import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import { checkOfficeXml } from "./ooxml-extract.js";
 import { OFFICE_ARCHIVE_LIMITS } from "./ooxml-archive.js";
-import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
+import { CONVERSATION_ATTACHMENT_IMAGE_TYPES, materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { inflateRawSync } from "node:zlib";
 import { unzipSync, zipSync } from "fflate";
 import mammoth from "mammoth";
@@ -10,6 +10,9 @@ import { decodeMaterialText, isMaterialFailure, materialErrors } from "./materia
 
 /** R8 / L5-02: the document import holds the entire batch and its converted text in memory. */
 const DOCUMENT_IMPORT_BYTES = 20 * 1024 * 1024;
+
+/** The kinds of picture a page shows as they are. */
+const PAGE_PICTURES: ReadonlySet<string> = new Set(CONVERSATION_ATTACHMENT_IMAGE_TYPES);
 
 export type DocumentWorkerWarning =
   | { kind: "nested-archive"; name: string }
@@ -179,7 +182,8 @@ function unpackArchive(data: Buffer, source: string, budget: ImportBudget): Arra
 }
 
 export async function parseMaterialDocuments(sources: readonly MaterialBytes[]): Promise<RawMaterialDocumentBatch> {
-  let archiveOutputBytes = 0;
+  // Pictures have a budget of their own, as large as the text's: a document full of photos still comes in with its words.
+  let archiveOutputBytes = 0, archivePictureChars = 0;
   const result: RawMaterialDocumentBatch = { documents: [], warnings: [] };
   const budget: ImportBudget = { expandedBytes: 0, entries: 0 };
 
@@ -202,20 +206,27 @@ export async function parseMaterialDocuments(sources: readonly MaterialBytes[]):
           checkOfficeXml(entry.name, entry.data);
           safeEntries[entry.name] = entry.data;
         }
-        let imageCount = 0;
+        let imageCount = 0, pictureChars = 0;
         const html = await mammoth.convertToHtml({ buffer: Buffer.from(zipSync(safeEntries, { level: 0 })) }, {
           externalFileAccess: false,
           styleMap: ["u => u"],
-          convertImage: mammoth.images.imgElement(async () => {
-            imageCount++;
-            return { src: "" };
+          // A picture a page can show comes along in the HTML itself; any other kind, or one past the budget, leaves its description.
+          convertImage: mammoth.images.imgElement(async image => {
+            const type = image.contentType.toLowerCase();
+            // One kept outside the file is never fetched: reading it fails.
+            const data = PAGE_PICTURES.has(type) ? await image.readAsBase64String().catch(() => "") : "";
+            if (!data || archivePictureChars + pictureChars + data.length > DOCUMENT_IMPORT_BYTES) { imageCount++; return { src: "" }; }
+            pictureChars += data.length;
+            return { src: `data:${type};base64,${data}` };
           }),
         });
         if (imageCount) warnings.push({ kind: "docx-images", count: imageCount });
         for (const message of html.messages) warnings.push({ kind: "word-note", message: message.message });
         content = html.value; documentFormat = "html";
+        archivePictureChars += pictureChars;
+        archiveOutputBytes -= pictureChars;
       } else {
-        content = decodeMaterialText(data, { allowUtf16Bom: true }); documentFormat = format;
+        content = decodeMaterialText(data); documentFormat = format;
       }
       if (fromArchive || format === "word") {
         archiveOutputBytes += Buffer.byteLength(content);

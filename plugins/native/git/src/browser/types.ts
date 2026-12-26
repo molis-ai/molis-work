@@ -29,7 +29,7 @@ export interface GitFactoryHost extends Pick<UiPluginClientHost, "onRefresh" | "
 /** Own-page requests and the review list bound to this view. */
 export interface GitHost extends Pick<GitFactoryHost, "root" | "pluginId" | "drafts" | "onRefresh" | "workspaces" | "recordSelected" | "connectionNeed" | "sendCard" | "grantCard" | "surfaceFor" | "openBeside"> {
   /** One request to Git's routes (a failure is an Error). */
-  request(path: string, method?: "GET" | "POST", body?: unknown, signal?: AbortSignal): Promise<unknown>;
+  request(path: string, method?: "GET" | "POST", body?: unknown, signal?: AbortSignal, pressed?: boolean): Promise<unknown>;
   /** Diff reads the exact version Git published. The browser draws the structured comparison. */
   diffState(reference: ArtifactReference, signal?: AbortSignal): Promise<unknown>;
   /** What waits in this folder, with the last settled one unless `only` that is wanted. */
@@ -54,7 +54,7 @@ export interface View {
 
 /** A diff that was read and kept (a fixed version in the diff plugin). */
 export type Selected = GitSelected;
-export interface StateAnswer extends Page<ListItem> { readonly workspace: { readonly workspace_id: string; readonly name?: string }; readonly elsewhere?: true; readonly view: View }
+export interface StateAnswer extends Page<ListItem> { readonly workspace: { readonly workspace_id: string; readonly name?: string }; readonly elsewhere?: true; readonly handed: readonly string[]; readonly view: View }
 export interface DiffAnswer { readonly result: { readonly outcome: string; readonly message?: string }; readonly selected: Selected }
 export type HistoryPage<T> = Page<T> & { readonly workspace: { readonly workspace_id: string } };
 
@@ -76,6 +76,7 @@ export interface SourceSummary {
   readonly merging: boolean;
   readonly merging_from?: string;
   readonly branches: readonly string[];
+  readonly main_branch: string | null;
   readonly revision: string;
 }
 export interface SummaryAnswer { readonly summary: SourceSummary | null; readonly workspace: { readonly workspace_id: string }; readonly draft?: string; readonly message?: string }

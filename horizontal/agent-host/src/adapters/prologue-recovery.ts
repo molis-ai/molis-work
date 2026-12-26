@@ -13,7 +13,7 @@ import type { PrologueAdapterPorts, RoundState, SettledStep } from "./prologue-n
 import { recordRecoveredRun } from "./prologue-effects.js";
 import { restorePrologueRun, type CommandEnd } from "./prologue-run-store.js";
 import { applyToolFailures, nameCapabilitySteps, replaceActivity, type ToolFailureRecords } from "./prologue-stream-helpers.js";
-import { type createPrologueCheckpoints, inspectReviewEffect, readReviewEffect } from "./prologue-checkpoints.js";
+import { type createPrologueCheckpoints, inspectReviewEffect } from "./prologue-checkpoints.js";
 import { claimsRun, type SessionIndex, type SessionIndexStore, latestPlan, SESSION_INDEX_SCHEMA, validRunTiming } from "./prologue-session-index.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
@@ -553,7 +553,7 @@ function writeState(effect: Effect | undefined) {
 }
 
 export async function readHandoffWrite(runtime: Runtime, effect_id: string) {
-  return { effect_id, state: writeState(await readReviewEffect(runtime, effectRef(effect_id))) };
+  return { effect_id, state: writeState(runtime.effects.get(effectRef(effect_id))) };
 }
 
 /** Use the same original receipt and in-flight settlement as the review queue. Never invoke the tool here. */

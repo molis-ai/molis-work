@@ -89,7 +89,7 @@ export function drawWelcomePrep(page: Page, readiness: Readiness, matches: boole
   const line = readiness.status === "unavailable" || attention > 0
     ? uiText.text("coding.env.title") + " · " + asks(readiness, attention)
     : [limits.length ? uiText.text("coding.env.title") : uiText.text("coding.prep.env-ready"), workspaceName(readiness), ...limits].filter(Boolean).join(" · ");
-  draw(fold, line, attention, limits.length > 0, [["codingEnvChecklist", "coding-env-checklist", html]]);
+  draw(fold, line, attention, limits.length > 0 || readiness.status === "unavailable", [["codingEnvChecklist", "coding-env-checklist", html]]);
 }
 
 /** Whether the environment read for the session is the one this round ran in. */
@@ -112,8 +112,9 @@ export function roundPrepLine(run: RunView, shown: Readiness | null, later: read
     ...(clipped && isTerminalOrReconcilingAgentPhase(run.phase) ? [uiText.text("coding.prep.clipped", { count: clipped })] : [])];
   const parts = [...(facts ? [uiText.text(facts.is_git_repo ? "coding.prep.repo" : "coding.prep.folder")] : []), ...(count ? [uiText.text("coding.prep.materials", { count })] : []),
     ...(run.skill_picks?.length ? [uiText.text("coding.prep.skills", { count: run.skill_picks.length })] : [])];
-  const had = shown && environment > 0 ? [asks(shown, environment)] : parts.length ? [format.list.text(parts)] : ready ? [uiText.text("coding.code-intel.ready", { count: ready })] : [];
-  return { text: uiText.text("coding.prep.title", { details: [...had, ...limits].join(" · ") }), limited: limits.length > 0 };
+  const unread = shown?.status === "unavailable";
+  const had = shown && (unread || environment > 0) ? [asks(shown, environment)] : parts.length ? [format.list.text(parts)] : ready ? [uiText.text("coding.code-intel.ready", { count: ready })] : [];
+  return { text: uiText.text("coding.prep.title", { details: [...had, ...limits].join(" · ") }), limited: unread || limits.length > 0 };
 }
 
 /** What a round was prepared with, for its line: in words, its cards behind them, and whether it is worth a line on its own. `asks`: something in it waits on the person. */

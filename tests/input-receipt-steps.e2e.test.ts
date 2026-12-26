@@ -151,9 +151,9 @@ test("120-3: a Goal lists the conversations that worked on it, how each stands, 
   const live = pluginPagesFor(b.homeDirectory), owner = live.refreshOwner(GOALS_PLUGIN_ID, project_id)!.owner, moved = () => live.events.invalidate(owner, { topics: ["view:stage"], subjects: [{ kind: "goal", id: "FIRST" }] });
   const first = `${section}.querySelector("[data-goal-conversation='w1']").innerText`;
   await goals.evaluate("window.shownArticle = document.querySelector('[data-goal-event-document]'); window.works[0].state = 'waiting-review'"); moved();
-  await goals.waitFor(`${first}.includes('等你确认')`);
+  await goals.waitFor(`${first}.includes('等你决定')`);
   await goals.evaluate("window.works[0].state = 'completed'"); moved();
-  await goals.waitFor(`${first}.includes('已结束')`);
+  await goals.waitFor(`${first}.includes('本轮结束')`);
   assert.equal(await goals.evaluate("window.shownArticle.isConnected"), true);
   // Read again with nothing new, the row a person may be pressing stays the same row.
   const answered = await goals.evaluate<number>("(window.shownRow = document.querySelector(\"[data-goal-conversation='w1']\"), window.answers.length)"); moved();
@@ -219,12 +219,12 @@ test("120-3: a Goal the Assistant made and then changed lists that conversation 
   await goals.click(`.tree-node[data-select-goal="${goal_id}"]`);
   const row = `document.querySelector('[data-goal-conversations] [data-goal-conversation="${first.work}"]')`;
   const stands = (run: string, word: string) => goals.waitFor(`${row}?.checkVisibility() && ${row}.dataset.run === ${JSON.stringify(run)} && ${row}.innerText.includes(${JSON.stringify(word)})`, 20_000);
-  await stands(first.run, "已结束");
+  await stands(first.run, "本轮结束");
   // It goes on while the Goal is on show: no reload, and nobody told the page but the platform.
   const second = await say("记一条：票价改成 60 元", first.work);
-  await stands(first.run, "等你确认");
+  await stands(first.run, "等你决定");
   await approve(second.work, second.run);
-  await stands(second.run, "已结束");
+  await stands(second.run, "本轮结束");
   await goals.click(`[data-goal-conversation="${first.work}"]`);
   await page.waitFor(`document.querySelector('[data-assistant-head]')?.dataset.about === '${first.work}'`, 15_000);
   await page.waitFor(`(() => { const round = document.querySelector('[data-round="${second.run}"]')?.getBoundingClientRect(), thread = document.querySelector('[data-assistant-thread]').getBoundingClientRect(); return round && round.top >= thread.top - 1 && round.top < thread.bottom; })()`, 15_000);

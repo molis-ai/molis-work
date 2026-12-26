@@ -188,15 +188,16 @@ function compareProjected(left: Projected, right: Projected): number {
 interface RuleAnswer { item?: PresentationValueItem; denied?: true }
 interface FallbackAnswer { revision: string; canOpen: boolean }
 
-async function readFallbacks(read: ComposeRead, jobs: readonly { subject: ActionSubject; plugin: SurfacePlugin; reader: ActionView }[]) {
+async function readFallbacks(read: ComposeRead, jobs: readonly { subject: ActionSubject; plugin: SurfacePlugin; reader: ActionView }[], late: Set<string>) {
   const answers = new Map<string, FallbackAnswer>();
   const { current, deadline, ports } = read;
-  await deadline.read(jobs, current, ({ reader, subject }, signal) => readSurfaceSubject(reader, subject, ports.subject, signal, current), (job, result) => {
+  const unanswered = await deadline.read(jobs, current, ({ reader, subject }, signal) => readSurfaceSubject(reader, subject, ports.subject, signal, current), (job, result) => {
     if ("value" in result && result.value) {
       const proof = { ...job, ...result.value };
       answers.set(subjectKey(job.subject), { revision: proof.revision, canOpen: ports.keepFallback?.(proof) === true && proof.open !== undefined });
     }
   });
+  for (const { subject } of unanswered) late.add(subjectKey(subject));
   return answers;
 }
 
@@ -236,8 +237,9 @@ function renderCandidate(candidate: Candidate, answer: RuleAnswer | undefined, f
     projectId: plugin.scope === "home" ? null : ports.caller.project_id, simpler: Boolean(readable && display.form !== chosenForm) };
 }
 
-export function groupState(projected: readonly Projected[], unreadable: boolean): Pick<SurfaceGroup, "state" | "read_at"> {
+export function groupState(projected: readonly Projected[], unreadable: boolean, reading = false): Pick<SurfaceGroup, "state" | "read_at"> {
   if (unreadable) return { state: "unreadable" };
+  if (reading) return { state: "reading" };
   if (projected.length && projected.every(row => row.item.state === "stale" && row.item.read_at)) {
     return { state: "stale", read_at: projected.map(row => row.item.read_at!).sort((a, b) => Date.parse(a) - Date.parse(b))[0] };
   }
@@ -276,17 +278,19 @@ export async function composeObjects(read: ComposeRead, sources: readonly Object
   const readers = candidates.filter(candidate => candidate.object && (request.slot.kind !== "home" || candidate.values)
     || fallbackKeys.has(subjectKey(candidate.subject)));
   retain(readViews(readers));
+  const late = new Set<string>();
   const answers = await readRuleValues(candidates.flatMap(candidate => candidate.values && candidate.object
-    ? [{ subject: candidate.subject, action: candidate.values, object: candidate.object }] : []), ports, deadline, current);
-  const fallbackAnswers = await readFallbacks(read, fallbackJobs);
-  let unreadable = false, unreadableAttention = false;
-  const unreadableOwners = new Set<string>();
+    ? [{ subject: candidate.subject, action: candidate.values, object: candidate.object }] : []), ports, deadline, current, late);
+  const fallbackAnswers = await readFallbacks(read, fallbackJobs, late);
+  let unreadable = false, unreadableAttention = false, readingAttention = false;
+  const unreadableOwners = new Set<string>(), readingOwners = new Set<string>();
   const rendered = candidates.flatMap(candidate => {
     const key = subjectKey(candidate.subject), answer = answers.get(key), fallback = fallbackAnswers.get(key);
     if (!fallback && stateFor(candidate, answer) === "stale" && !answer?.item?.read_at) {
+      const reading = deadline.progressive && late.has(key);
       unreadable = true;
-      if (candidate.entries.length) unreadableAttention = true;
-      if ((candidate.inOverview || candidate.inOutline) && (candidate.values || !candidate.object)) unreadableOwners.add(candidate.plugin.plugin_id);
+      if (candidate.entries.length) { if (reading) readingAttention = true; else unreadableAttention = true; }
+      if ((candidate.inOverview || candidate.inOutline) && (candidate.values || !candidate.object)) (reading ? readingOwners : unreadableOwners).add(candidate.plugin.plugin_id);
     }
     const projection = renderCandidate(candidate, answer, fallback, read);
     return projection ? [projection] : [];
@@ -319,7 +323,7 @@ export async function composeObjects(read: ComposeRead, sources: readonly Object
     ? readers.filter(candidate => renderedKeys.has(subjectKey(candidate.subject))) : readers);
   const facts = { declarations, authority: exposed.sort((a, b) => compareCodeUnits(viewKey(a), viewKey(b))).map(viewRevision),
     values: readable.map(row => [row.item.subject, row.revision, row.attention?.entry]), relations: used };
-  return { visible, readable, excluded, unreadable, unreadableAttention, unreadableOwners, unproved, facts,
+  return { visible, readable, excluded, unreadable, unreadableAttention, readingAttention, unreadableOwners, readingOwners, unproved, facts,
     forDiscussion(subjects: readonly ActionSubject[]) {
       const bySubject = new Map(readable.map(row => [subjectKey(row.item.subject), row]));
       return merge(subjects.flatMap(subject => {

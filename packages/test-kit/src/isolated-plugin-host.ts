@@ -1,20 +1,19 @@
 import { callFieldsFor } from "@molis-ai/molis-work-contracts/platform/action-call-fields";
-import { isDeepStrictEqual } from "node:util";
 import {
   ActionError,
-  actionErrorFromAvailability,
-  actionReachesAudience,
   actionViewFor,
   bindActionClient,
-  isReadOnlyEffects,
   LOCAL_PERSON_ACTOR_ID,
+  type ActionAvailability,
   type ActionCallContext,
   type ActionClient,
+  type ActionProvider,
   type ActionReference,
   type ActionView,
   type BoundActionClient,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_CONTEXT_ITEM_IDS, PLUGIN_CONTEXT_PROVIDER_ID, pluginContextActions, pluginTurnAction, type PluginContextItem, type PluginContextValue, type PluginTurnFacts } from "@molis-ai/molis-work-contracts/platform/plugin-context";
+import { ActionService, compileActionSchema } from "@molis-ai/molis-work-kernel";
 
 /** A lightweight plugin definition mounted inside `createIsolatedPluginHarness` with zero unrelated built-in plugins. */
 export interface IsolatedPluginDefinition {
@@ -100,13 +99,8 @@ export class IsolatedHostBoundaryError extends Error {
   }
 }
 
-const baseKey = (ref: Pick<ActionReference, "capability_id">) => `${ref.capability_id}`;
-const exactKey = (ref: ActionReference) => (ref.provider_id ? `${ref.provider_id}:${baseKey(ref)}` : baseKey(ref));
-const viewProviderId = (view: ActionView): string | undefined => view.provider?.provider_id ?? view.provider_id;
-const exactKeyForView = (view: ActionView) => {
-  const providerId = viewProviderId(view);
-  return providerId ? `${providerId}:${baseKey(view)}` : baseKey(view);
-};
+const providerIdOf = (view: ActionView): string | undefined => view.provider?.provider_id ?? view.provider_id;
+const keyOf = (provider_id: string | undefined, capability_id: string) => (provider_id ? `${provider_id}:${capability_id}` : capability_id);
 
 const DEFAULT_CALLER: ActionCallContext = {
   actor_id: LOCAL_PERSON_ACTOR_ID,
@@ -115,237 +109,6 @@ const DEFAULT_CALLER: ActionCallContext = {
   audience: "user",
   permissions: [],
 };
-
-const isPlainObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-function resolveJsonPointer(root: unknown, ref: string): unknown {
-  if (!ref.startsWith("#/")) return undefined;
-  const segments = ref.slice(2).split("/").map(part => part.replace(/~1/g, "/").replace(/~0/g, "~"));
-  let current: unknown = root;
-  for (const segment of segments) {
-    if (Array.isArray(current)) {
-      const index = Number(segment);
-      if (!Number.isInteger(index) || index < 0 || index >= current.length) return undefined;
-      current = current[index];
-    } else if (isPlainObject(current) && Object.hasOwn(current, segment)) {
-      current = current[segment];
-    } else {
-      return undefined;
-    }
-  }
-  return current;
-}
-
-function matchesSchemaType(type: string, value: unknown): boolean {
-  switch (type) {
-    case "string": return typeof value === "string";
-    case "number": return typeof value === "number" && Number.isFinite(value);
-    case "integer": return typeof value === "number" && Number.isInteger(value);
-    case "boolean": return typeof value === "boolean";
-    case "null": return value === null;
-    case "array": return Array.isArray(value);
-    case "object": return isPlainObject(value);
-    default: return true;
-  }
-}
-
-function validateSchemaNode(
-  schema: unknown,
-  value: unknown,
-  root: unknown,
-  path: string,
-  seen: WeakMap<object, WeakSet<object>>,
-): string | null {
-  if (schema === true || schema === undefined) return null;
-  if (schema === false) return `${path} is disallowed`;
-  if (!isPlainObject(schema)) return null;
-
-  if (typeof schema.$ref === "string") {
-    const target = resolveJsonPointer(root, schema.$ref);
-    if (target !== undefined) {
-      if (isPlainObject(value) || Array.isArray(value)) {
-        const active = seen.get(schema) ?? new WeakSet<object>();
-        if (active.has(value)) return null;
-        active.add(value);
-        seen.set(schema, active);
-        try {
-          const refError = validateSchemaNode(target, value, root, path, seen);
-          if (refError) return refError;
-        } finally {
-          active.delete(value);
-        }
-      } else {
-        const refError = validateSchemaNode(target, value, root, path, seen);
-        if (refError) return refError;
-      }
-    }
-  }
-
-  if (schema.nullable === true && value === null) return null;
-
-  if (Array.isArray(schema.allOf)) {
-    for (const branch of schema.allOf) {
-      const error = validateSchemaNode(branch, value, root, path, seen);
-      if (error) return error;
-    }
-  }
-  if (Array.isArray(schema.anyOf) && schema.anyOf.length > 0) {
-    if (!schema.anyOf.some(branch => validateSchemaNode(branch, value, root, path, seen) === null)) {
-      return `${path} does not match any allowed schema`;
-    }
-  }
-  if (Array.isArray(schema.oneOf) && schema.oneOf.length > 0) {
-    const matches = schema.oneOf.filter(branch => validateSchemaNode(branch, value, root, path, seen) === null).length;
-    if (matches !== 1) return `${path} must match exactly one allowed schema (matched ${matches})`;
-  }
-  if (schema.not !== undefined && validateSchemaNode(schema.not, value, root, path, seen) === null) {
-    return `${path} matches a disallowed schema`;
-  }
-  if (schema.if !== undefined) {
-    const cond = validateSchemaNode(schema.if, value, root, path, seen) === null;
-    if (cond && schema.then !== undefined) {
-      const error = validateSchemaNode(schema.then, value, root, path, seen);
-      if (error) return error;
-    } else if (!cond && schema.else !== undefined) {
-      const error = validateSchemaNode(schema.else, value, root, path, seen);
-      if (error) return error;
-    }
-  }
-
-  if (Object.hasOwn(schema, "const") && !isDeepStrictEqual(schema.const, value)) {
-    return `${path} must equal ${JSON.stringify(schema.const)}`;
-  }
-  if (Array.isArray(schema.enum) && !schema.enum.some(entry => isDeepStrictEqual(entry, value))) {
-    return `${path} must be one of the declared enum values`;
-  }
-
-  if (schema.type !== undefined) {
-    const types = Array.isArray(schema.type) ? schema.type : [schema.type];
-    if (!types.some(type => typeof type === "string" && matchesSchemaType(type, value))) {
-      return `${path} must match type ${types.join("|")}`;
-    }
-  }
-
-  if (typeof value === "string") {
-    const length = Array.from(value).length;
-    if (typeof schema.minLength === "number" && length < schema.minLength) return `${path} is shorter than minLength ${schema.minLength}`;
-    if (typeof schema.maxLength === "number" && length > schema.maxLength) return `${path} exceeds maxLength ${schema.maxLength}`;
-    if (typeof schema.pattern === "string" && !new RegExp(schema.pattern).test(value)) return `${path} does not match pattern ${schema.pattern}`;
-  }
-
-  if (typeof value === "number" && Number.isFinite(value)) {
-    if (typeof schema.minimum === "number") {
-      if (schema.exclusiveMinimum === true ? value <= schema.minimum : value < schema.minimum) {
-        return `${path} must be ${schema.exclusiveMinimum === true ? ">" : ">="} ${schema.minimum}`;
-      }
-    }
-    if (typeof schema.exclusiveMinimum === "number" && value <= schema.exclusiveMinimum) {
-      return `${path} must be > ${schema.exclusiveMinimum}`;
-    }
-    if (typeof schema.maximum === "number") {
-      if (schema.exclusiveMaximum === true ? value >= schema.maximum : value > schema.maximum) {
-        return `${path} must be ${schema.exclusiveMaximum === true ? "<" : "<="} ${schema.maximum}`;
-      }
-    }
-    if (typeof schema.exclusiveMaximum === "number" && value >= schema.exclusiveMaximum) {
-      return `${path} must be < ${schema.exclusiveMaximum}`;
-    }
-  }
-
-  if (Array.isArray(value)) {
-    if (typeof schema.minItems === "number" && value.length < schema.minItems) return `${path} has fewer than minItems ${schema.minItems}`;
-    if (typeof schema.maxItems === "number" && value.length > schema.maxItems) return `${path} exceeds maxItems ${schema.maxItems}`;
-    const prefixItems = Array.isArray(schema.prefixItems) ? schema.prefixItems : Array.isArray(schema.items) ? schema.items : undefined;
-    const restSchema = prefixItems
-      ? (Array.isArray(schema.prefixItems) ? schema.items : schema.additionalItems)
-      : schema.items;
-    for (let i = 0; i < value.length; i++) {
-      const itemSchema = prefixItems && i < prefixItems.length ? prefixItems[i] : restSchema;
-      if (itemSchema !== undefined) {
-        const error = validateSchemaNode(itemSchema, value[i], root, `${path}[${i}]`, seen);
-        if (error) return error;
-      }
-    }
-  }
-
-  if (isPlainObject(value)) {
-    const keys = Object.keys(value);
-    if (typeof schema.minProperties === "number" && keys.length < schema.minProperties) return `${path} has fewer than minProperties ${schema.minProperties}`;
-    if (typeof schema.maxProperties === "number" && keys.length > schema.maxProperties) return `${path} exceeds maxProperties ${schema.maxProperties}`;
-    if (Array.isArray(schema.required)) {
-      for (const req of schema.required) {
-        if (typeof req === "string" && !Object.hasOwn(value, req)) {
-          return `${path} is missing required property "${req}"`;
-        }
-      }
-    }
-    const properties = isPlainObject(schema.properties) ? schema.properties : {};
-    const patternProperties = isPlainObject(schema.patternProperties)
-      ? Object.entries(schema.patternProperties).map(([pattern, sub]) => [new RegExp(pattern), sub] as const)
-      : [];
-    for (const key of keys) {
-      const childPath = path === "$" ? `$.${key}` : `${path}.${key}`;
-      let matched = false;
-      if (Object.hasOwn(properties, key)) {
-        matched = true;
-        const error = validateSchemaNode(properties[key], value[key], root, childPath, seen);
-        if (error) return error;
-      }
-      for (const [regex, sub] of patternProperties) {
-        if (regex.test(key)) {
-          matched = true;
-          const error = validateSchemaNode(sub, value[key], root, childPath, seen);
-          if (error) return error;
-        }
-      }
-      if (!matched && schema.additionalProperties !== undefined) {
-        const error = validateSchemaNode(schema.additionalProperties, value[key], root, childPath, seen);
-        if (error) return error;
-      }
-    }
-  }
-
-  return null;
-}
-
-function assertMatchesSchema(schema: unknown, value: unknown, side: "input" | "output"): void {
-  if (schema === undefined) return;
-  const error = validateSchemaNode(schema, value, schema, "$", new WeakMap());
-  if (!error) return;
-  throw new ActionError(`actions.${side}_invalid`, `Action ${side} failed validation: ${error}`, {
-    text_key: side === "input" ? "common.error.invalid" : "common.error.internal",
-  });
-}
-
-function isQueryOnlyAllowed(view: ActionView): boolean {
-  return view.operation === "query" && view.action.effect === "read" && view.action.execution?.cost !== "metered";
-}
-
-function matchesAllowedAction(list: readonly ActionReference[], view: ActionView): boolean {
-  const providerId = viewProviderId(view);
-  const system = view.provider?.kind === "system";
-  return list.some(ref => ref.capability_id === view.capability_id && (ref.provider_id ? ref.provider_id === providerId : system));
-}
-
-function assertAllowedEffects(caller: ActionCallContext, view: ActionView): void {
-  const allowed = caller.allowed_effects;
-  if (!allowed) return;
-  const effect = view.action.effect;
-  if (!effect || !allowed.includes(effect) || (isReadOnlyEffects(allowed) && view.action.execution?.cost === "metered")) {
-    throw new ActionError("actions.forbidden", "Read-only callback attempted a write or a metered action", { text_key: "common.error.forbidden" });
-  }
-}
-
-function isVisibleToCaller(view: ActionView, caller: ActionCallContext): boolean {
-  if (!caller.actor_id) return false;
-  if (view.provider?.project_id && view.provider.project_id !== caller.project_id) return false;
-  if (!actionReachesAudience(view.action, caller.audience)) return false;
-  if ((view.action.permissions ?? []).some(permission => !caller.permissions.includes(permission))) return false;
-  if (caller.query_only && !isQueryOnlyAllowed(view)) return false;
-  if (caller.allowed_actions && !matchesAllowedAction(caller.allowed_actions, view)) return false;
-  return true;
-}
 
 function derivePluginCaller(plugin: IsolatedPluginDefinition, caller: ActionCallContext): ActionCallContext {
   // The plugin calls as itself, with its own declared permissions: what the Host proved about the person's own act stays behind,
@@ -360,6 +123,30 @@ function derivePluginCaller(plugin: IsolatedPluginDefinition, caller: ActionCall
   };
 }
 
+/** One action as it is offered here: whose it is, and what runs when it is called. */
+interface MountedAction {
+  readonly view: ActionView & { readonly provider: ActionProvider };
+  readonly availability: (caller: ActionCallContext) => ActionAvailability;
+  readonly run: (input: unknown, caller: ActionCallContext) => unknown;
+}
+
+const OWNER_MISMATCH: ActionAvailability = {
+  available: false, code: "actions.owner_mismatch", reason: "Caller is not the owner of this plugin's local data", text_key: "common.error.owner-only",
+};
+
+/**
+ * The Host hands on an answer that does not fit its `output_schema` and only notes it in its call log: the work is done and may have been
+ * paid for (decision 70). Nobody reads that log in a test, so here the same check, by the Host's own compiler, fails the call.
+ */
+function assertFitsOutput(view: ActionView, output: unknown): void {
+  const schema = view.action.output_schema;
+  if (!schema) return;
+  const fits = compileActionSchema(schema);
+  if (fits(output)) return;
+  const detail = (fits.errors ?? []).map(error => `${error.instancePath || "/"} ${error.keyword}`).join(", ");
+  throw new ActionError("actions.output_invalid", `Action output failed validation: ${view.capability_id}: ${detail}`, { text_key: "common.error.internal" });
+}
+
 /**
  * Decision 85 zero-builtin-plugin in-memory host harness for fast, physically isolated plugin & module unit tests.
  *
@@ -367,8 +154,10 @@ function derivePluginCaller(plugin: IsolatedPluginDefinition, caller: ActionCall
  * Any invocation targeting an unmounted plugin or unstubbed action fails immediately with `ISOLATED_HOST_CROSS_PLUGIN_DENIED`,
  * preventing cross-plugin test breakage ("edit A breaks B").
  *
- * Enforces ActionService contract checks by default: caller identity, availability, project scope, audiences, permissions,
- * `owner_only`, input/output schemas, construct-time duplicate action view rejection, and Host-derived plugin principal on `runtime.actions`.
+ * What is mounted runs on the Host's own `ActionService` (`packages/kernel`), so declarations, visibility, audiences, permissions, read-only
+ * calls, availability, project scope and input are judged by the code that judges them in the app, and a green test means the same there.
+ * Three things stand in for parts of the Host that are not here: the plugin's `permissions` for the permission service, `ownerActorId` for the
+ * person who installed it, and a call to anything not mounted, which this harness refuses itself.
  */
 export function createIsolatedPluginHarness(options: IsolatedPluginHarnessOptions = {}): IsolatedPluginHarness {
   const plugins = options.plugins ?? [];
@@ -378,9 +167,16 @@ export function createIsolatedPluginHarness(options: IsolatedPluginHarnessOption
   const mountedIds = new Set<string>();
   const stores = new Map<string, Map<string, unknown>>();
   const emitted: Array<{ readonly pluginId: string; readonly event: string; readonly payload: unknown }> = [];
+  const mounted = new Map<string, MountedAction>();
   const views: ActionView[] = [];
-  const pluginHandlers = new Map<string, { plugin: IsolatedPluginDefinition; view: ActionView }>();
-  const stubHandlers = new Map<string, IsolatedActionStub>();
+
+  const mount = (action: MountedAction) => {
+    const key = keyOf(action.view.provider.provider_id, action.view.capability_id);
+    if (mounted.has(key)) throw new Error(`Duplicate isolated action view: ${key}`);
+    mounted.set(key, action);
+    views.push(action.view);
+  };
+  const availabilityOf = (view: ActionView): ActionAvailability => view.availability ?? { available: true };
 
   for (const plugin of plugins) {
     if (mountedIds.has(plugin.id)) {
@@ -388,91 +184,50 @@ export function createIsolatedPluginHarness(options: IsolatedPluginHarnessOption
     }
     mountedIds.add(plugin.id);
     stores.set(plugin.id, new Map<string, unknown>());
-    for (const rawView of plugin.actions) {
-      const providerId = viewProviderId(rawView) ?? plugin.id;
-      const view: ActionView = rawView.provider?.provider_id
-        ? rawView
-        : { ...rawView, provider: { provider_id: providerId, title: providerId, kind: "plugin", plugin_id: plugin.id } };
-      const kExact = exactKeyForView(view);
-      if (pluginHandlers.has(kExact) || stubHandlers.has(kExact)) {
-        throw new Error(`Duplicate isolated action view: ${kExact}`);
-      }
-      views.push(view);
-      pluginHandlers.set(kExact, { plugin, view });
+    const ownerActorId = plugin.ownerActorId ?? options.ownerActorId;
+    for (const declared of plugin.actions) {
+      const provider_id = providerIdOf(declared) ?? plugin.id;
+      const view = { ...declared, provider: declared.provider?.provider_id ? declared.provider : { provider_id, title: provider_id, kind: "plugin" as const, plugin_id: plugin.id } };
+      mount({ view,
+        availability: caller => view.action.owner_only && (!ownerActorId || caller.actor_id !== ownerActorId) ? OWNER_MISMATCH : availabilityOf(view),
+        run: (input, caller) => plugin.invoke({ capability_id: view.capability_id, provider_id }, input, callFieldsFor(caller, "plugin"), runtimeFor(plugin, caller)) });
     }
   }
-
   for (const stub of stubs) {
-    const kExact = exactKeyForView(stub.view);
-    if (pluginHandlers.has(kExact) || stubHandlers.has(kExact)) {
-      throw new Error(`Duplicate isolated action view: ${kExact}`);
-    }
-    views.push(stub.view);
-    stubHandlers.set(kExact, stub);
+    mount({ view: stub.view, availability: () => availabilityOf(stub.view), run: (input, caller) => stub.invoke(input, caller) });
   }
 
-  const actions: ActionClient = fakeActionClient({
-    discover: async caller => views.filter(view => isVisibleToCaller(view, caller)).map(view => ({ ...view })),
+  // In the app the permission service answers whether a plugin may call an action; here the permissions its test gave it do.
+  const service = new ActionService(undefined, {
+    pluginPermits: (caller, definition) => definition.action.permissions.every(permission => caller.permissions.includes(permission)),
+  });
+  for (const providerId of new Set(views.map(view => view.provider.provider_id))) {
+    const actions = [...mounted.values()].filter(action => action.view.provider.provider_id === providerId);
+    service.registerProvider({
+      provider: actions[0]!.view.provider,
+      definitions: actions.map(({ view }) => ({ capability_id: view.capability_id, operation: view.operation, action: view.action })),
+      handlers: actions.map(({ view, availability, run }) => ({ capability_id: view.capability_id, availability,
+        handle: async (caller, input) => {
+          const output = await run(input, caller);
+          assertFitsOutput(view, output);
+          return output;
+        } })),
+    });
+  }
+
+  const actions: ActionClient = {
+    discover: async caller => service.discoverAsync(caller),
+    discoverOne: async (caller, reference) => service.discoverOneAsync(caller, reference),
     invoke: async (caller, reference, input) => {
-      caller.signal?.throwIfAborted();
-      const selected = actionViewFor(views, reference);
-      const kExact = selected ? exactKeyForView(selected) : exactKey(reference);
-      const mounted = selected && pluginHandlers.get(kExact);
-      const stub = selected && stubHandlers.get(kExact);
-      if (!selected || (!mounted && !stub)) {
+      if (!actionViewFor(views, reference)) {
         throw new IsolatedHostBoundaryError(
-          `Isolated plugin harness refused unmounted action ${kExact}. Mounted plugins: [${[...mountedIds].join(", ")}]. ` +
+          `Isolated plugin harness refused unmounted action ${keyOf(reference.provider_id, reference.capability_id)}. Mounted plugins: [${[...mountedIds].join(", ")}]. ` +
             `Pass an explicit stub in createIsolatedPluginHarness({ stubs }) if this boundary call is intentional.`,
         );
       }
-
-      if (!caller.actor_id) {
-        throw new ActionError("actions.unauthenticated", "Missing trusted caller identity", { text_key: "common.error.forbidden" });
-      }
-      if (selected.availability && !selected.availability.available) {
-        throw actionErrorFromAvailability(selected.availability);
-      }
-      if (selected.provider?.project_id && selected.provider.project_id !== caller.project_id) {
-        throw new ActionError("actions.scope_mismatch", "Action outside the current project scope", { text_key: "common.error.forbidden" });
-      }
-      if (!actionReachesAudience(selected.action, caller.audience)) {
-        throw new ActionError("actions.forbidden", "Action not visible to caller", { text_key: "common.error.forbidden" });
-      }
-      if ((selected.action.permissions ?? []).some(permission => !caller.permissions.includes(permission))) {
-        throw new ActionError("actions.forbidden", "Caller lacks required permissions", { text_key: "common.error.forbidden" });
-      }
-      if (caller.query_only && !isQueryOnlyAllowed(selected)) {
-        throw new ActionError("actions.forbidden", "Action not visible to caller", { text_key: "common.error.forbidden" });
-      }
-      if (caller.allowed_actions && !matchesAllowedAction(caller.allowed_actions, selected)) {
-        throw new ActionError("actions.forbidden", "Action not visible to caller", { text_key: "common.error.forbidden" });
-      }
-      assertAllowedEffects(caller, selected);
-      if (selected.action.scope === "project" && !caller.project_id) {
-        throw new ActionError("actions.project_required", "Project scope required", {
-          text_key: "workbench.project-navigation.choose-molis-work-project-first",
-        });
-      }
-      if (selected.action.owner_only) {
-        const ownerActorId = mounted?.plugin.ownerActorId ?? options.ownerActorId;
-        if (!ownerActorId || caller.actor_id !== ownerActorId) {
-          throw new ActionError("actions.owner_mismatch", "Caller is not the owner of this plugin's local data", {
-            text_key: "common.error.owner-only",
-          });
-        }
-      }
-
-      assertMatchesSchema(selected.action.input_schema, input, "input");
-      caller.signal?.throwIfAborted();
-
-      const output = mounted
-        ? await mounted.plugin.invoke(reference, input, caller, runtimeFor(mounted.plugin, caller))
-        : await stub!.invoke(input, caller);
-
-      assertMatchesSchema(selected.action.output_schema, output, "output");
-      return output;
+      return service.invoke(caller, reference, input);
     },
-  });
+  };
 
   const runtimeFor = (plugin: IsolatedPluginDefinition, caller: ActionCallContext): IsolatedPluginRuntime => {
     const pluginCaller = derivePluginCaller(plugin, caller);

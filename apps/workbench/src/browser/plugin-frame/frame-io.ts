@@ -1,9 +1,10 @@
-import { MATERIAL_PASTED_FIELD_HEADER, type UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
+import { MATERIAL_PASTED_FIELD_HEADER, PAGE_PRESS_HEADER, PLUGIN_PAGE_PRESS_HEADER, type UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
 import { editedInputs, watchTypedInputs } from "@molis-ai/molis-work-design-system/unsaved-inputs";
 import { escapeHtml as escape } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FramePageSource } from "../../declared-stages.js";
 import { appearanceRef, type AppearanceProjection } from "../appearance-view.js";
 import { flushTypedDrafts, pageDraftStore } from "../browser-utils.js";
+import type { TakeInteractionCredential } from "./interaction-credential.js";
 import type { FrameAnswer, FrameDown, FrameFetch, FramePack, FrameRequest, FrameScope, FrameUp } from "./types.js";
 
 /* ─── Document & CSP policy ─── */
@@ -95,7 +96,7 @@ interface PendingFetch {
   stream?: ReadableStreamDefaultController<Uint8Array<ArrayBuffer>>;
 }
 /** A fetch-shaped IPC client. Network access is disabled by the child document's CSP. */
-export function createFrameFetch(port: MessagePort, origin: string): typeof fetch {
+export function createFrameFetch(port: MessagePort, origin: string, takeCredential?: TakeInteractionCredential): typeof fetch {
   const pending = new Map<number, PendingFetch>(); let sequence = 0;
   const finish = (id: number, error?: Error) => {
     const entry = pending.get(id); if (!entry) return;
@@ -121,13 +122,15 @@ export function createFrameFetch(port: MessagePort, origin: string): typeof fetc
   return async (input, init) => {
     const request = new Request(input instanceof Request ? input : new URL(String(input), origin), init);
     request.signal.throwIfAborted();
+    const credential = request.headers.has(PAGE_PRESS_HEADER) ? takeCredential?.() : undefined;
+    request.headers.delete(PAGE_PRESS_HEADER);
     const body = ["GET", "HEAD"].includes(request.method) ? null : await request.arrayBuffer();
     request.signal.throwIfAborted();
     return new Promise<Response>((resolve, reject) => {
       const id = ++sequence, abort = () => { port.postMessage({ type: "abort", id }); finish(id, request.signal.reason || new DOMException("Cancelled", "AbortError")); };
       pending.set(id, { resolve, reject, signal: request.signal, abort });
       request.signal.addEventListener("abort", abort, { once: true });
-      port.postMessage({ type: "fetch", id, url: request.url, method: request.method, headers: [...request.headers], body } satisfies FrameFetch, body ? [body] : []);
+      port.postMessage({ type: "fetch", id, url: request.url, method: request.method, headers: [...request.headers], body, ...(credential === undefined ? {} : { credential }) } satisfies FrameFetch, body ? [body] : []);
     });
   };
 }
@@ -183,7 +186,7 @@ function dispatchPluginAnnouncement(stage: PresentationStage, method: string, ur
 }
 
 export function frameRequests(port: MessagePort, pageId: string, scope: FrameScope,
-  stage: PresentationStage, takePasted?: (text: string) => boolean, refused?: (failure: unknown) => void) {
+  stage: PresentationStage, takePasted?: (text: string) => boolean, refused?: (failure: unknown) => void, pressed?: (credential: unknown) => boolean) {
   const active = new Map<number, ActiveFetch>();
   const send = (message: FrameAnswer, transfer: Transferable[] = []) => port.postMessage(message, transfer);
   const fail = (id: number, error: unknown) => { stop(id); if (scope.alive) send({ type: "fetch-error", id, message: error instanceof Error ? error.message : "Request failed" }); };
@@ -231,6 +234,8 @@ export function frameRequests(port: MessagePort, pageId: string, scope: FrameSco
         const value = (payload.body as Record<string, unknown>)[pastedField];
         if (typeof value === "string" && takePasted?.(value.trim())) headers[MATERIAL_PASTED_FIELD_HEADER] = pastedField;
       }
+      // Only this shell can prove a press in the frame; what a page says of itself under this name is not passed on.
+      if (method === "POST" && message.credential !== undefined && pressed?.(message.credential)) headers[PLUGIN_PAGE_PRESS_HEADER] = "1";
       const response = await molisWorkRequest<Response>(url.href, { method: method as "GET" | "POST" | "PUT" | "PATCH" | "DELETE", headers,
         ...payload, key, as: "response", signal: AbortSignal.any([scope.signal, entry.controller.signal]) });
       scope.assertCurrent();

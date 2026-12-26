@@ -1,58 +1,40 @@
 import assert from "node:assert/strict";
-import { renderCodingDirectory as drawCodingDirectory, renderCodingContent as drawCodingWorkbench, type CodingUiModel } from "../plugins/native/coding/dist/page/page-content.js";
+import { renderCodingHome as drawCodingHome, renderCodingContent as drawCodingWorkbench, type CodingUiModel, type CodingUiPrimitives } from "../plugins/native/coding/dist/page/page-content.js";
 import test from "node:test";
 import { renderCodingSettings } from "../plugins/native/coding/dist/browser/settings/document.js";
-import { pageText, withPageText } from "./fixtures/page-text.js";
+import { withPageText } from "./fixtures/page-text.js";
 
 import {
-  toolAvailability,
   type CodingSessionEntry,
 } from "@molis-ai/molis-work-plugin-coding";
-import { type CodingUiPrimitives } from "../plugins/native/coding/dist/page/session-rows.js";
-import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 
-const renderCodingDirectory: typeof drawCodingDirectory = (...args) => withPageText("zh", ["coding"], () => drawCodingDirectory(...args));
+const renderCodingHome: typeof drawCodingHome = (...args) => withPageText("zh", ["coding"], () => drawCodingHome(...args));
 const renderCodingWorkbench: typeof drawCodingWorkbench = (...args) => withPageText("zh", ["coding"], () => drawCodingWorkbench(...args));
 
 const primitives: CodingUiPrimitives = {
   escape: (value) => String(value)
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"),
   icon: (name) => `<i data-icon="${name}"></i>`,
-  text: pageText("zh", "coding"),
-  formatDate: (value) => value.slice(0, 10),
 };
 
 function model(overrides: Partial<CodingUiModel> = {}): CodingUiModel {
   return {
     project_id: "p-1", workspace_settings_href: "/projects/p-1/settings/workspaces",
-    face: "sessions",
-    filter: "all",
     sessions: [],
-    tools: toolAvailability({ capabilities: emptyCapabilityMatrix(), embedded_browser: false }),
     workspace_path: "/Users/someone/code/goalboard",
     primitives,
     ...overrides,
   };
 }
 
-test("目录栏顶部有四个导航面，当前面被标记", () => {
-  const html = renderCodingDirectory(model({ face: "goals" }));
-  for (const face of ["sessions", "goals", "artifacts", "files"]) {
-    assert.match(html, new RegExp(`data-coding-face="${face}"`));
-  }
-  assert.match(html, /data-coding-face="goals" aria-pressed="true"/);
-});
-
-// Every face draws in the directory column, hidden until it is chosen. The conversation's tasks are not one of them: they
-// belong to the open conversation and stand beside it (conversation-execution-ui 91-4).
-test("每个导航面都在左栏有自己的面板；任务板不在目录里", () => {
-  const directory = renderCodingDirectory(model());
-  assert.doesNotMatch(directory, /data-coding-face="taskboard"/);
-  assert.match(directory, /<section class="coding-face-panel" data-coding-goal-face hidden/);
-  assert.match(directory, /data-coding-goal-face-open/);
-  assert.match(directory, /<section class="coding-face-panel" data-coding-artifact-directory hidden/);
-  const workbench = renderCodingWorkbench(model());
-  assert.match(workbench, /data-coding-results-index/);
+test("首页就是对话列表：找一条在页头，设置、加文件夹、帮助在「更多」，归档和存下的结果在列表下面", () => {
+  const html = renderCodingHome(model());
+  assert.match(html, /<h1>Coding/);
+  assert.match(html, /type="search"[^>]*data-coding-search/);
+  assert.match(html, /id="coding-home-more"[\s\S]*data-coding-workspace-open[\s\S]*href="[^"]*\/settings\/[^"]*project=p-1"[\s\S]*data-mw-help-trigger/);
+  assert.deepEqual([...html.matchAll(/data-coding-home-fold="([^"]+)"/g)].map(match => match[1]), ["archived", "saved"]);
+  assert.ok(html.indexOf("data-coding-sessions") < html.indexOf("data-coding-home-fold="));
+  assert.doesNotMatch(html, /data-coding-new|data-coding-face/, "没有另一个新建入口，也没有自己的目录列");
 });
 
 test("会话标题里的标记被转义，不会变成页面上的标签", () => {
@@ -62,20 +44,9 @@ test("会话标题里的标记被转义，不会变成页面上的标签", () =>
     state: "running",
     updated_at: "2026-09-19T14:00:00Z",
   };
-  const html = renderCodingDirectory(model({ sessions: [nasty] }));
+  const html = renderCodingHome(model({ sessions: [nasty] }));
   assert.equal(html.includes("<img src=x"), false, "模型/用户内容不能原样进入标记");
   assert.match(html, /&lt;img src=x/);
-});
-
-test("不可用的工具页保留标签但禁用，并带上理由", () => {
-  const html = renderCodingWorkbench(model());
-  // 终端：命令未接审批；浏览器：这个构建没有内嵌浏览器
-  assert.match(html, /data-coding-tool="terminal"[^>]*disabled/);
-  assert.match(html, /data-coding-tool="browser"[^>]*disabled/);
-  assert.match(html, /data-coding-tool-panel="terminal"[^>]*>[\s\S]*?命令记录/);
-  assert.match(html, /is-unavailable/);
-  // 结果页与 Canvas 不该被禁用
-  assert.doesNotMatch(html, /data-coding-tool="result"[^>]*disabled/);
 });
 
 test("项目没绑定工作区时如实说明，不显示一个猜出来的路径", () => {
@@ -87,23 +58,6 @@ test("项目没绑定工作区时如实说明，不显示一个猜出来的路�
   assert.match(html, /还没有绑定项目目录/);
   assert.doesNotMatch(html, /data-coding-workspace="/);
   assert.match(html, /data-coding-workspace-open/);
-});
-
-test("会话按 Goal 分组渲染，未关联目标是一个真实分组", () => {
-  const sessions: CodingSessionEntry[] = [
-    { session_id: "s1", title: "带目标的", state: "running", updated_at: "2026-09-19T14:00:00Z", goal_id: "g1", goal_title: "让首次使用不再卡住" },
-    { session_id: "s2", title: "没目标的", state: "done", updated_at: "2026-09-18T14:00:00Z" },
-  ];
-  const html = renderCodingDirectory(model({ sessions }));
-  assert.match(html, /data-coding-goal="g1"/);
-  assert.match(html, /让首次使用不再卡住/);
-  // The group with no Goal is named as the page's live list names it (VUX-39: the first paint read 未关联目标, untranslated).
-  assert.match(html, /<h2 class="mw-dir__heading" data-slot="directory-heading">未关联目标<\/h2>/);
-  // Each row carries its state in words and its state ring, as the live list draws it (VUX-39: the first paint had no ring).
-  // The word is the chip's title too. Expected change (screen-polish P4, POLISH-23): a state that asks nothing of the person
-  // shows only its ring at every width, not just in a narrow column (P0), so its word is in the row for a screen reader only.
-  assert.match(html, /<small class="coding-session-state" data-state="running" data-mw-state="running" title="执行中" data-quiet="true"><span class="mw-sr-only">执行中<\/span><\/small>/);
-  assert.match(html, /<small class="coding-session-state" data-state="done" data-mw-state="idle" title="[^"]+" data-quiet="true">/);
 });
 
 // screen-polish P0: the settings page drew 「配置模型与凭据 · 返回工作台」 under its lede; both are the settings shell's own (its

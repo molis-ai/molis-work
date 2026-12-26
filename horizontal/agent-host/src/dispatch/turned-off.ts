@@ -1,4 +1,4 @@
-import { agentRoundOver, type AgentRunRef, type AgentRuntimeAdapter, type AgentSessionOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentRuntimeAdapter, type AgentSessionOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { stopThere } from "./hand-over.js";
 import { checked, inHandoutEffect, openSteps, partSteps, unsent } from "./parts.js";
 import { within } from "../within.js";
@@ -50,18 +50,9 @@ async function endPart(adapter: AgentRuntimeAdapter, { giver, part, node_id }: T
   if (!handedOut && !taken) return;
   if (handedOut) over(owner, { title: of.title }, { id: part, title: at.title });
   // One that is off has nothing left running that could be asked to stop.
-  if (!taken) {
-    let stopped: AgentRunRef | undefined;
-    await stopThere(adapter, { takers, actor_id: owner.actor_id }, { space: owner.project_id, session_id: part, taken: { plugin_id: at.owner.plugin_id, session_id: at.handed_from.taken_as } }, control, "part", run => { stopped = run; });
-    if (stopped) await ended(adapter, stopped);
-  }
+  if (!taken) await stopThere(adapter, { takers, actor_id: owner.actor_id }, { space: owner.project_id, session_id: part, taken: { plugin_id: at.owner.plugin_id, session_id: at.handed_from.taken_as } }, control, "part", undefined, null);
   for (const step of openSteps(partSteps(await boards.read(board), node_id)))
     await inHandoutEffect(adapter, control, () => boards.end({ taskboard_id: board, node_id: step.node_id, note: "This subtask was stopped", ...(handedOut ? { actor_id: owner.actor_id } : { failed: true as const }) }));
   const waiting = handouts.of(giver).find(one => one.node_id === node_id && one.pending);
   if (waiting) await handouts.write(giver, waiting.part_id, now => now && unsent(now));
 }
-
-const ended = (adapter: Pick<AgentRuntimeAdapter, "observe">, run: AgentRunRef) => new Promise<void>(resolve => {
-  let off = () => {};
-  off = adapter.observe(run, view => { if (agentRoundOver(view)) { resolve(); queueMicrotask(() => off()); } });
-});

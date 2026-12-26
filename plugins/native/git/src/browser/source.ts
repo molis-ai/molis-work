@@ -2,7 +2,7 @@ import { paintResigning } from "./signing.js";
 import { createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { postChunkedJson } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { changeId, readChangeId } from "../changes.js";
+import { changeId, LOCAL_PRESS, readChangeId } from "../changes.js";
 import { openConflict, paintIndexAction, paintResolve } from "./diff.js";
 import { forgetUnsentOperation, loadForm, reconcileEdits, rememberForm, rememberOperation } from "./form-drafts.js";
 import { drawHistory, recordTitle, recordWords } from "./history.js";
@@ -90,7 +90,7 @@ export async function loadSource(page: GitPage, epoch: number): Promise<boolean>
     if (!active(page, epoch)) return false;
     page.summary = value.summary;
     if (!value.summary) { sayFailure(page, target => molisWorkRequest.show(target, value, uiText.text("git.error.status-unreadable"), { retry: () => void refresh(page) })); paintSource(page); return true; }
-    page.draft = value.draft || "";
+    page.draft = page.handedMessage || value.draft || "";
     if (!await loadForm(page, page.workspace, epoch)) return false;
     const prepared = page.lastPrepared, record = await loadOperations(page, epoch);
     if (!active(page, epoch)) return false;
@@ -192,6 +192,7 @@ export function remember(page: GitPage, prepared: Prepared, workspace: string): 
   page.lastPrepared = prepared;
   // What an earlier one still had to say is over: this one is on its way.
   page.afterRead = null;
+  if (prepared.from) return true;
   page.waiting = { reviewId: prepared.reviewId, title: prepared.title, outcome: "pending" };
   tell(page, uiText.text("git.op.review", { op: prepared.title }), true);
   return true;
@@ -211,10 +212,10 @@ export async function openReview(page: GitPage, source?: HTMLElement | null, bac
   }
 }
 
-type Asked = [page: GitPage, operation: { action: string } & Record<string, unknown>, title: string, source?: HTMLElement | null, revision?: string];
+type Asked = [page: GitPage, operation: { action: string } & Record<string, unknown>, title: string, source?: HTMLElement | null, revision?: string, byPress?: boolean];
 export async function prepare(...asked: Asked): Promise<void> { await ask(...asked); }
-/** Answers what refused it, which is on the page by then. */
-export async function ask(...[page, operation, title, source, revision = page.summary?.revision]: Asked): Promise<{ readonly error: unknown } | null> {
+/** Answers what refused it, which is on the page by then. `byPress`: whether it is what the person just pressed for, and not something that follows from it. */
+export async function ask(...[page, operation, title, source, revision = page.summary?.revision, byPress = true]: Asked): Promise<{ readonly error: unknown } | null> {
   if (!page.summary || page.busy || page.waiting || !page.lifetime.visible) return null;
   const workspace = page.workspace, operationId = crypto.randomUUID(), form = page.formDraft, signal = page.viewSignal, back = placeOf(page);
   let selection = page.resultSelection;
@@ -225,19 +226,23 @@ export async function ask(...[page, operation, title, source, revision = page.su
   clearOutcome(page);
   paintSource(page);
   const following = operation.action === "resolve" ? followingOf(page, changeId(String(operation.path).split("/"), "worktree")) : undefined;
-  const asked = (reviewId: string): Prepared => ({ operationId, action: operation.action, reviewId, title, back, ...(following ? { following } : {}) });
-  let dispatched = false, refused: { error: unknown } | null = null, shown = false;
+  const asked = (reviewId: string, done = false): Prepared => ({ operationId, action: operation.action, reviewId, title, back, ...(following ? { following } : {}), ...(done ? { from: selection } : {}) });
+  let dispatched = false, refused: { error: unknown } | null = null, shown = false, pressed = false;
   try {
     await rememberOperation(page, operationId, operation);
     dispatched = true;
     const answer = await postChunkedJson({ workspace_id: workspace, operation_id: operationId, revision, operation },
-      body => request<{ review_id: string }>(page, "/operations", "POST", body));
-    shown = remember(page, asked(answer.review_id), workspace) && stillShowing();
+      body => request<{ review_id: string; outcome?: string }>(page, "/operations", "POST", body, byPress && LOCAL_PRESS.has(operation.action)));
+    pressed = answer.outcome !== undefined && answer.outcome !== "pending";
+    if (operation.action === "commit" && pressed) page.committing = String(operation.message);
+    shown = remember(page, asked(answer.review_id, pressed), workspace) && stillShowing();
     page.asked = { reviewId: answer.review_id, operation, title };
   } catch (error) {
     const none = !dispatched || wasRefused(error), made = none ? null : await reviewAsked(page, operationId);
     if (made) {
-      shown = remember(page, asked(made.review_id), workspace) && stillShowing();
+      pressed = made.outcome !== "pending";
+      if (operation.action === "commit" && pressed) page.committing = String(operation.message);
+      shown = remember(page, asked(made.review_id, pressed), workspace) && stillShowing();
       page.asked = { reviewId: made.review_id, operation, title };
     } else {
       if (none) forgetUnsentOperation(page, form, operationId);
@@ -248,6 +253,7 @@ export async function ask(...[page, operation, title, source, revision = page.su
     paintSource(page);
     end();
   }
+  if (pressed) { await refreshPrepared(page); return null; }
   if (shown) await (page.inPlace ? page.inPlace.show() : openReview(page, source, back));
   if (shown || !refused) return null;
   if (page.inPlace) {
@@ -289,7 +295,7 @@ function arrival(page: GitPage, prepared: Prepared, record: OperationRecord): ()
   if (record.outcome === "succeeded") page.landed = new Set(prepared.rows?.map(otherSide));
   return () => {
     // Where the person is by then, or is on the way to: a file they picked while the folder was read stays theirs.
-    const here = page.resultSelection.kind === "review" && !page.directoryItem, place = page.reopen;
+    const here = (prepared.from ? page.resultSelection === prepared.from : page.resultSelection.kind === "review") && !page.directoryItem, place = page.reopen;
     page.reopen = null;
     arrive(page, prepared, record, here);
     if (!here) { page.reopen = place; settlePlace(page); }
@@ -334,6 +340,7 @@ function arrive(page: GitPage, prepared: Prepared, record: OperationRecord, here
   }
   const finishes = action === "commit" || action === "push";
   if (finishes) finish(page, action, words);
+  else if (action === "commit-undo") takenBack(page);
   if (here && (staging || action === "resolve")) goOn(page, prepared);
   else if (here) {
     const conflict = action === "merge" || action === "pull" ? page.changeRows.find(row => row.kind === "conflicts") : undefined;
@@ -341,6 +348,7 @@ function arrive(page: GitPage, prepared: Prepared, record: OperationRecord, here
   }
   const shown = finishes || staging || action === "resolve" || Boolean(page.summary?.conflicted.length);
   tell(page, shown ? uiText.text("git.op.done", { op: title }) : words, shown);
+  if (prepared.leftOut) tell(page, prepared.leftOut);
   if (here && !inItem(page)) settleFocus(page);
 }
 
@@ -360,18 +368,34 @@ export function settleFocus(page: GitPage): void {
   next.find(target => target?.checkVisibility() && !(target as HTMLButtonElement).disabled)?.focus({ preventScroll: true });
 }
 
-function useDraft(page: GitPage): void {
+export function useDraft(page: GitPage): void {
   page.message.value = page.draft;
   rememberForm(page);
   window.molisFit?.(page.message);
   paintFoot(page);
 }
 
+/** The last commit is taken back: what it held is staged again, and the words written for it are in the box unless others were written since. */
+function takenBack(page: GitPage): void {
+  const { committed, message } = page;
+  page.committed = null;
+  if (!committed || message.value.trim()) return;
+  message.value = committed.message;
+  rememberForm(page);
+  window.molisFit?.(message);
+  paintFoot(page);
+}
+
 export function finish(page: GitPage, action: "commit" | "push" | "pr", words: string): void {
-  const { summary } = page, next = page.q("[data-git-good-next]"), main = summary?.branch === "main" || summary?.branch === "master";
+  const { summary } = page, next = page.q("[data-git-good-next]");
+  if (action === "commit") {
+    page.handedMessage = "";
+    page.committed = page.committing !== null && summary?.head_commit ? { commit: summary.head_commit, message: page.committing } : null;
+    page.committing = null;
+  }
   page.q("[data-git-good-title]").textContent = action === "commit" ? uiText.text("git.done.commit") : action === "push" ? uiText.text("git.done.push") : uiText.text("git.done.pr");
   page.q("[data-git-good-what]").replaceChildren(...linked(page, words));
-  page.nextStep = action === "commit" && standing(page).next === "push" ? "push" : action === "push" && summary?.branch && !main && summary.branches.length > 1 && !hasPull(page) ? "pr" : null;
+  page.nextStep = action === "commit" && standing(page).next === "push" ? "push" : action === "push" && summary?.main_branch && summary.branch && summary.branch !== summary.main_branch && !hasPull(page) ? "pr" : null;
   next.replaceChildren();
   if (page.nextStep) {
     const step = page.nextStep, button = document.createElement("button");
@@ -379,6 +403,13 @@ export function finish(page: GitPage, action: "commit" | "push" | "pr", words: s
     button.textContent = step === "pr" ? uiText.text("git.pr.open") : summary?.upstream && summary.ahead ? uiText.text("git.op.push-count", { count: summary.ahead }) : uiText.text("git.op.push");
     page.lifetime.listen(button, "click", () => { if (step === "pr") { clearOutcome(page); void page.hooks.openPullRequest(); } else void push(page, button); });
     next.append(button);
+  }
+  const { committed } = page;
+  if (action === "commit" && committed) {
+    const undo = document.createElement("button");
+    undo.type = "button"; undo.className = "mw-btn mw-btn--ghost mw-btn--sm"; undo.textContent = uiText.text("git.op.commit-undo");
+    page.lifetime.listen(undo, "click", () => void prepare(page, { action: "commit-undo", commit: committed.commit }, uiText.text("git.op.commit-undo"), undo));
+    next.append(undo);
   }
   page.q("[data-git-good]").hidden = false;
   paintSource(page);

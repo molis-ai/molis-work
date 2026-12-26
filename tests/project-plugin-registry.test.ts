@@ -29,7 +29,6 @@ function openProjects(directory: string, plugins: ProjectPluginRegistry = shippe
 function createProject(projects: ProjectsModule, _directory: string, name: string) {
   const draft = projects.lifecycle.prepareRecord({
     display_name: name,
-    data_class: "user",
   });
   projects.lifecycle.register(draft, "project.created", "tester");
   return draft;

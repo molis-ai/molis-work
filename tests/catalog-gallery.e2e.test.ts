@@ -187,29 +187,26 @@ test("the work-line gallery keeps examples in place and exposes the full convers
   assert.ok(await evaluate(`${active}.clientWidth > 100`), "the line must leave space to type");
   await press('[aria-controls="wl-line-3"]');
   const page = get("#wl-line-3");
-  const aligned = `(() => {
+  // What the person sets for the next words stands in the line over the box, between who they go to and what is missing; on a phone what is missing takes its place.
+  const look = "[data-composer-control=look]", aligned = `(() => {
     const root = ${page}, rect = sel => root.querySelector(sel)?.getBoundingClientRect();
     const to = rect("[data-composer-receiver]"), hint = rect(".mw-composer-requirement"), box = rect(".mw-composer__box");
-    const mode = rect(".mw-select-picker__trigger"), clock = rect("[data-work-state]");
-    if (!to?.width || !hint?.width || !mode?.width || !clock?.width) return false;
+    const mode = rect(${JSON.stringify(look)}), clock = rect("[data-work-state]");
+    if (!to?.width || !hint?.width || !clock?.width) return false;
     const chip = root.querySelector("[data-composer-receiver]").parentElement.getBoundingClientRect();
     return Math.abs(chip.top - hint.top) < 1 && Math.abs(chip.bottom - hint.bottom) < 1
       && chip.right < hint.left && hint.bottom < box.top && Math.abs(chip.left - box.left) < 1 && Math.abs(hint.right - box.right) < 1
-      && Math.abs(mode.width - mode.height) < 1 && Math.abs(mode.height - clock.height) < 1
-      && Math.abs(mode.top - clock.top) < 1 && clock.right < mode.left;
+      && clock.top > box.top && clock.bottom < box.bottom
+      && (!mode.width || Math.abs(mode.top - chip.top) < 1 && chip.right < mode.left && mode.right < hint.left);
   })()`;
   await waitFor(aligned);
   const field = get("#wl-line-3 textarea");
   const described = `(${field}.getAttribute("aria-describedby") || "").split(" ").map(id => ${doc}.getElementById(id)?.textContent).join(" ")`;
-  assert.match(await evaluate<string>(described), /这一次不改文件/u);
-  assert.match(await evaluate<string>(described), /请先选择可用的模型/u);
-  assert.equal(await evaluate(`${get("#wl-line-3 .mw-composer__choice > svg use")}.getAttribute("href")`), "#icon-message");
-  await press("#wl-line-3 .mw-select-picker__trigger");
-  const change = ".mw-select-picker__menu:popover-open [data-value=change]";
-  await waitFor(visible(change));
-  await press(change);
-  await waitFor(`${get("#wl-line-3 .mw-composer__choice > svg use")}?.getAttribute("href") === "#icon-edit"`);
-  assert.doesNotMatch(await evaluate<string>(described), /这一次不改文件/u);
+  const pressed = `${get("#wl-line-3 " + look)}.getAttribute("aria-pressed")`;
+  assert.equal(await evaluate(visible("#wl-line-3 " + look)), true);
+  assert.equal(await evaluate(pressed), "true");
+  await press("#wl-line-3 " + look);
+  await waitFor(`${pressed} === "false"`);
   assert.match(await evaluate<string>(described), /请先选择可用的模型/u);
   await press('[data-wl-specimen=wl-dialog] [data-wl-choice="1"]');
   await waitFor(visible("#wl-dialog-1 [data-info-tab=done]"));

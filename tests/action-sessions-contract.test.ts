@@ -61,7 +61,7 @@ const scope: ExternalSessionScopeView = { project_ai_reads: [permit], scope_revi
 test("SRB-11: Sessions declares these actions, and control is a permission and an audience apart from reading", () => {
   assert.deepEqual(definitions.map(reference), ["sessions.list", "sessions.history.read", "sessions.text.search", "sessions.history.authorize", "sessions.scope.read", "sessions.scope.set", "sessions.project_ai_read.set", "sessions.discovery.run",
     "sessions.attribution.set", "sessions.attribution.suggest", "sessions.search.entries", "sessions.subject.read", "sessions.tool.search", "sessions.connector.usages",
-    "sessions.control.read", "sessions.control.open", "sessions.control.send", "sessions.control.message.check", "sessions.control.answer", "sessions.control.stop",
+    "sessions.control.read", "sessions.control.open", "sessions.control.send", "sessions.control.message.check", "sessions.control.stop",
     "sessions.handoff.read", "sessions.handoff.prepare", "sessions.handoff.begin", "sessions.handoff.settle", "sessions.handoff.retry", "sessions.handoff.cancel", "sessions.follow.read", "sessions.follow.set", "sessions.directory.list"]);
   assert.equal(SESSIONS_PROVIDER_ID, "system.sessions");
   assert.deepEqual([...SESSIONS_PERMISSIONS], ["sessions:read", "sessions:history", "sessions:manage", "sessions:control"]);

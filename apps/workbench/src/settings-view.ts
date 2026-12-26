@@ -48,8 +48,6 @@ export type AgentDisplayModel = Record<string, { source: AgentDefinitionSource;
   prompts: Record<string, { hash: string; title: string; purpose: string; used_by?: string[] }> }>;
 export interface WebSettingsProject extends WebProjectNavigation {
   database_path: string;
-  source: "created";
-  data_class: "user";
   created_at: string;
 }
 
@@ -152,8 +150,6 @@ export interface MolisWorkSettingsView {
   agent_display_model?: AgentDisplayModel;
   section: WebSettingsSection | string;
   capabilities?: import("./settings-capability-library.js").CapabilitiesView;
-  /** Which model judges, and the rules that share a name; the connections page says it in one sentence. */
-  judgment?: JudgmentSettingsView;
   characters?: Omit<import("./characters/ui.js").CharactersUiModel, "primitives">;
   settings_frame?: SettingsFrame;
   settings_notice?: SettingsNotice;

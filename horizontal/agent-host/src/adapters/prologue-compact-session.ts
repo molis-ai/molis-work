@@ -9,7 +9,6 @@ import { dispatchParts } from "../model-dispatch.js";
 import { modelIdleMsOf, runModelParams } from "./prologue-common.js";
 import { recordIdleCompaction } from "./prologue-effects.js";
 import { effectiveCompactionAboveTokens, effectiveContextWindow } from "./prologue-frozen.js";
-import { markManagedCredentialRef } from "./prologue-managed-metadata.js";
 import type { DispatchControl } from "./prologue-node-kit.js";
 import type { RunDeps } from "./prologue-node-port.js";
 import { createPrologueCompactor } from "./prologue-round-lifecycle.js";
@@ -44,7 +43,6 @@ export async function compactConversation(deps: RunDeps, { session_id }: AgentSe
   const context = window && { ...window, ...(model.compact_at_percent === undefined ? {} : { compact_at_percent: model.compact_at_percent }) };
   const { maxOutputTokens } = runModelParams(model, undefined, undefined, window?.window_tokens);
   const target = { protocol: model.protocol, endpoint: model.endpoint, model: model.model, credentialRef: await deps.credentials.modelRefFor(model.credential_ref) };
-  if (model.managed_response_metadata === true) markManagedCredentialRef(target.credentialRef);
 
   const done = new AbortController();
   const withdrawn = [execution.revocationSignal, pluginRevocationSignal(deps.options.permissions, index.owner, done.signal)].filter(signal => signal !== undefined);

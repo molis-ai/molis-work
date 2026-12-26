@@ -1,6 +1,7 @@
 import { cardCover, covered, crosses, drawn, FRAMED_AREA_STEADY_MS, LOOK_EVERY, LOOK_MS, rect, TOAST, UNSEEN_MS, type Rect } from "./card-cover.js";
 import { childPlaces, frameLayout, overFrame, type PlaceBox } from "./over-frame.js";
 import type { FrameScope, Translate } from "./types.js";
+import { statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 export { FRAMED_AREA_STEADY_MS };
 
 /** Narrower than this the area is not drawn; a page narrower than it hides the area. */
@@ -403,6 +404,9 @@ export function watchDecisions(scope: FrameScope, root: HTMLElement, frame: HTML
 
 /* ─── Shared parent press gate & child slot request bridge for framed areas ─── */
 
+/** What was sent from a card may have gone out: the failure says to look at the result, or the Host never worded a refusal. */
+export const maybeDone = (error: unknown): boolean => stepOf(error) === "check_result" || !((statusOf(error) ?? 0) >= 400);
+
 export function gateFramedAreaPress(
   event: MouseEvent,
   area: FramedArea,
@@ -436,15 +440,14 @@ export function childFramedAreaRequest<Target, Outcome, Up extends { type: strin
     readonly makeOpen: (id: number, target: Target) => Up;
     readonly makeLayout: (id: number, box: PlaceBox | null) => Up;
     readonly makeClose: (id: number) => Up;
-    readonly onShown: (element: HTMLElement, message: Record<string, unknown>, isImage: boolean) => void;
-    readonly isImage?: (target: Target) => boolean;
+    readonly onShown: (element: HTMLElement, message: Record<string, unknown>) => void;
     readonly restoreLabel?: boolean;
     readonly normalizeOutcome: (outcome: Outcome) => Outcome;
   },
 ) {
   const closed = () => new DOMException(config.closedMessage, "AbortError");
   let sequence = 0;
-  type Waiting = { element: HTMLElement; image: boolean; restoreLabel?: () => void; settle?: { resolve(outcome: Outcome): void; reject(error: Error): void }; stop?: () => void };
+  type Waiting = { element: HTMLElement; restoreLabel?: () => void; settle?: { resolve(outcome: Outcome): void; reject(error: Error): void }; stop?: () => void };
   const entries = new Map<number, Waiting>();
   const up = (message: Up) => port.postMessage(message);
   const close = (id: number, error: Error = closed()) => {
@@ -472,7 +475,7 @@ export function childFramedAreaRequest<Target, Outcome, Up extends { type: strin
           }
         };
       }
-      config.onShown(element, said, entry.image);
+      config.onShown(element, said);
     } else if (kind !== "done") return;
     else if (said.error) close(message.id, said.error === "AbortError" ? closed() : new Error(config.unavailable));
     else if (said.outcome) {
@@ -487,7 +490,7 @@ export function childFramedAreaRequest<Target, Outcome, Up extends { type: strin
     for (const [id, entry] of entries) if (config.replaceAll || entry.element === place) close(id);
     const id = ++sequence;
     return new Promise((resolve, reject) => {
-      const entry: Waiting = { element: place, image: config.isImage?.(target) ?? false, settle: { resolve, reject } };
+      const entry: Waiting = { element: place, settle: { resolve, reject } };
       entries.set(id, entry);
       if (signal) {
         const abort = () => close(id);

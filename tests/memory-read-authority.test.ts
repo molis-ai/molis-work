@@ -5,6 +5,7 @@ import { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { memoryServiceHome, observeMemoryBackend } from "./fixtures/memory-service-home.js";
 import { memoryUses } from "./fixtures/memory-uses.js";
+import { savePrefs } from "./fixtures/memory-prefs.js";
 
 const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "ui" as const, person: true };
 const worker = { ...person, consumer: "agent" as const, person: false, current_scene: "common", purpose: "task" as const };
@@ -27,7 +28,7 @@ test("switching memory off during the pending-count wait does not return the alr
   }));
   const service = new MemoryService({ backend, ledger: f.ledger(), access });
   const pending = service.list(worker, { spaces: ["*"] });
-  await reached.promise; original.savePrefs(person, "personal", closed); release.resolve();
+  await reached.promise; savePrefs(original, person, "personal", closed); release.resolve();
   await assert.rejects(pending, { code: "memory.forbidden" });
   assert.equal((await original.page(person, { spaces: ["*"] })).items.length, 1, "management and the persisted entry remain intact");
 });
@@ -36,7 +37,7 @@ test("switching memory off during the pending-count wait does not return the alr
 test("pending candidates while memory is off do not contribute task list counts or candidate bodies", async t => {
   const f = await memoryServiceHome(t, { projects: [] }), service = await f.open();
   await service.propose({ ...person, operation_id: "person-pending" }, { text: "每次发布先验证清单", kind: "convention", basis: "inferred", why: "等待本人决定", from: "gate" });
-  service.savePrefs(person, "personal", closed);
+  savePrefs(service, person, "personal", closed);
   assert.equal((await service.list(worker, { spaces: ["*"] })).counts.pending, 0);
   assert.deepEqual(await service.candidates(worker), []);
   assert.equal((await service.candidates(person, { spaces: ["personal"] })).length, 1);
@@ -77,7 +78,7 @@ for (const boundary of ["backend", "beforeEffect"] as const) {
     const pending = service.recall(worker, {}, { beforeEffect: async () => {
       if (boundary === "beforeEffect") { reached.resolve(); await release.promise; }
     } });
-    await reached.promise; original.savePrefs(person, "personal", closed); release.resolve();
+    await reached.promise; savePrefs(original, person, "personal", closed); release.resolve();
     await assert.rejects(pending, { code: "memory.forbidden", text_key: "workbench.memory.error.access-changed" });
     assert.deepEqual(memoryUses(f.home), []);
     assert.equal((await original.page(person, { spaces: ["*"] })).items[0]?.memory_id, saved.memory.memory_id);
@@ -96,7 +97,7 @@ test(`synchronous ${phase} reentry changing ${mutation} refuses every collected 
   const rows = persisted.map((entry, index) => index !== 1 ? entry : { ...entry, get [field]() {
     if (armed && !changed) {
       changed = true;
-      if (mutation === "preferences") original.savePrefs(person, "personal", closed);
+      if (mutation === "preferences") savePrefs(original, person, "personal", closed);
       else f.ledger().forgetting.accept({ actor_id: person.actor_id,
         operation_id: `reentrant-${phase}`, selection_mode: "exact-identities",
         memories: [{ memory_id: persisted[0]!.memory_id, version: persisted[0]!.version }], candidates: [], source_event_ids: [] });

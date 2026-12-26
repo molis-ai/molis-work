@@ -161,7 +161,7 @@ test("the default wiring leaves a 成果 version the person gave an input in pla
     assert.equal(changeset().source?.source_plugin_id, "4195638c-0ef3-4d89-9f95-e97baad5e8c8", "an input that reads nothing follows the default source");
     // A 成果 version references its body, which the 成果库 keeps in this Home's asset store (batch 111-3b).
     const { artifact } = await keepLibraryVersion(directory, artifacts, { ...pinnedArtifact("固定的修改"), project_id: DEMO_PROJECT_ID, actor_id: "tester", artifact_id: "changes-1", version: 2,
-      artifact_type_id: "workspace.run-changeset.v1", schema_version: 1, producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
+      artifact_type_id: "workspace.run-changeset.v1", schema_version: 1, producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
       payload: { scope: "run-frozen", run_id: "run", applied: true, coverage: "text-reviews", origin: { session_id: "s", runtime_session_id: "r", workspace_id: "w", workspace_name: "w" }, files: [{ path: "a.ts", kind: "modified", added_lines: 1, removed_lines: 1,
         review: { review_id: "review", before_text: "original\r\n", after_text: "fixed\n", decision: "approved", execution: "applied" } }] } });
     const pinned = { version_uuid: artifact.version_uuid };

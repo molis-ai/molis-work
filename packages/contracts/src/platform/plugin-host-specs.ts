@@ -4,8 +4,7 @@ import type { InvalidateTarget } from "./refresh.js";
 import type { PluginArtifactClient, PluginProcessItemClient, PluginExecutionControl } from "./plugin-capability-specs.js";
 import type { PluginEventsClient } from "./plugin-events.js";
 import type { PluginInputsClient, PluginOutputsClient } from "./plugin-wiring.js";
-import type { ImageModelApiFormat, ImageModelTemplate, ModelProviderCheckReason } from "../services/models.js";
-import type { ConnectorConnectionView } from "../services/connector-host.js";
+import type { ImageModelApiFormat, ModelProviderCheckReason } from "../services/models.js";
 import type { InteractionOperationView, InteractionQuestionView, InteractionStepRow } from "./ui-surface-types.js";
 import type { AgentPendingQuestion } from "../services/agent-interaction.js";
 import type { AssistantCard } from "../services/assistant-parts.js";
@@ -152,7 +151,7 @@ export interface PluginHostServices {
    * availability) or `model:invoke` (batch 113 P3); requests only from its own concurrent actions that declare `model:invoke`.
    */
   readonly model?: PluginModelClient;
-  /** Image inference and connection binding, only for a trusted Home entry declaring this consumer. 2026-10-18 改: by Manifest declaration (PG-102). */
+  /** Pictures made with the person's image models, by Manifest declaration (`image_generation`, PG-102). */
   readonly imageGeneration?: import("./plugin-host-specs.js").PluginImageGenerationClient;
   /** Which of the Manifest's `local_tools` this machine has (PG-112); only for a plugin the Host runs itself that declares them, with `local-tools:read`. */
   readonly localTools?: import("./plugin-capability-specs.js").PluginLocalToolsClient;
@@ -241,49 +240,59 @@ export interface PluginTerminalClient {
 
 // ── plugin-image-generation.ts ──
 
-/** A business slot in this installation's trusted Home connection namespace. */
-export interface PluginImageTarget {
-  readonly slot_id: string;
-  readonly base_url: string;
+/** An image model the person saved in Settings › Models, by the ids a generation names it with. */
+export interface PluginImageModelSelection {
+  readonly provider_id: string;
+  readonly model_id: string;
 }
-export interface PluginImageConnectionState {
-  readonly connection_id: string | null;
+/** One of those models as a plugin sees it: what to show and pick, never the service's address, key or connection. */
+export interface PluginImageModel extends PluginImageModelSelection {
+  /** The service's name as the person gave it. */
+  readonly provider_name: string;
+  readonly model_name: string;
+  readonly api_format: ImageModelApiFormat;
+  /** The sizes (`openai-images`) or aspect ratios (`gemini-images`) the model is known to take; absent when only its service knows. */
+  readonly sizes?: readonly string[];
+  /** False while its service has no usable key or no HTTPS address: still listed, and a generation with it is refused. */
   readonly available: boolean;
-  readonly has_key: boolean;
-  readonly reason?: string;
-  /** Opaque snapshot used before dispatch. Editing account metadata can change it. */
+  /** What a generation is made with when the person names none: their pick in Settings › Models, else the first available one. */
+  readonly is_default: boolean;
+}
+/** Where a generation with one model stands now. Both values are opaque and tell nothing of the key or the address. */
+export interface PluginImageModelState {
+  readonly available: boolean;
+  /** Everything a request would be sent by. Read it before a generation and hand it over as `expected_revision`. */
   readonly revision: string;
-  /** Identifies the current use of this bound account. Cancellation by the connector invalidates it, including across a rebind to the same account. */
+  /**
+   * The current use of the service's key, or null without one. Disabling, removing or replacing the key or the service changes it for good;
+   * renaming the service or editing its models does not. Compare it before keeping pictures: another value means they may not be kept.
+   */
   readonly authorization_id: string | null;
 }
-export interface PluginImageGenerationRequest extends PluginImageTarget {
+export interface PluginImageGenerationRequest {
+  readonly model: PluginImageModelSelection;
   readonly expected_revision: string;
-  readonly protocol: ImageModelApiFormat;
-  readonly model: string;
   readonly prompt: string;
+  /** `openai-images` models only. */
   readonly size?: string;
+  /** `gemini-images` models only. */
   readonly aspect_ratio?: string;
 }
+/**
+ * Pictures made with the image models of Settings › Models, the only place an image service is set up. The platform keeps the address and
+ * the key and sends the request; a plugin names a model. Listing and `inspect` need `model:read` or `model:invoke`, as the text model's list
+ * does; `generate()` needs the declared permission and `model:invoke`, inside one of the plugin's own concurrent actions.
+ */
 export interface PluginImageGenerationClient {
-  templates(): readonly ImageModelTemplate[];
-  connections(): readonly ConnectorConnectionView[];
-  /** Read-only: inspecting an address never pins a connection to it. */
-  inspect(target: PluginImageTarget): PluginImageConnectionState;
-  bind(target: PluginImageTarget, connection_id: string): Promise<void>;
-  unbind(slot_id: string): Promise<void>;
+  /** Every image model of the services that are on, the unavailable ones included. No request, no key read. */
+  models(): readonly PluginImageModel[];
+  inspect(model: PluginImageModelSelection): PluginImageModelState;
   generate(request: PluginImageGenerationRequest, options?: { readonly signal?: AbortSignal }): Promise<{
     readonly images: readonly { readonly bytes: Uint8Array; readonly mime?: string }[];
-    /** Connection revision used to send this request. Later edits to its metadata do not invalidate the pictures. */
-    readonly revision: string;
   }>;
 }
-/**
- * What a plugin's Manifest declares (`image_generation`, PG-102), like any plugin's: the permissions that read, bind and generate.
- * Its slots are bound under a namespace the Host derives from the plugin's UUID (`pluginImageNamespace`); the plugin names none.
- */
+/** What a plugin's Manifest declares (`image_generation`, PG-102), like any plugin's: the permission of its own that starts a generation. */
 export interface PluginImageGenerationDeclaration {
-  readonly read_permission: string;
-  readonly write_permission: string;
   readonly generate_permission: string;
 }
 

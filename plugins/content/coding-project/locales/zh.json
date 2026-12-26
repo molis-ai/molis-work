@@ -11,7 +11,7 @@
     "coding-project.first-result": "读懂这份代码，列出能先做的事",
     "coding-project.plugin.coding": "Coding",
     "coding-project.plugin.git": "Git",
-    "coding-project.plugin.diff": "Diff",
+    "coding-project.plugin.diff": "差异对比",
     "coding-project.plugin.todo": "待办",
     "coding-project.connection": "GitHub 等代码托管账号（让助理查看和处理 Issue、PR）",
     "coding-project.step.understand": "读懂代码",
@@ -19,6 +19,6 @@
     "coding-project.step.share": "推送和开 PR",
     "coding-project.task.title": "读懂这份代码",
     "coding-project.task.input": "看一遍代码，列出能先做的三件事；文件夹还是空的，就先问我想做什么。",
-    "coding-project.task.location": "Coding 里的一次会话"
+    "coding-project.task.location": "Coding 里的一次对话"
   }
 }

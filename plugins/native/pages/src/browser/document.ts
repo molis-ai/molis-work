@@ -3,7 +3,7 @@ import { pageTail } from "./page.js";
 import type { PagesPage } from "./page.js";
 import type { ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InvalidateTarget, Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { PRESS_HOLDS_MS, readAllPages, statusOf } from "./dom.js";
+import { readAllPages, statusOf } from "./dom.js";
 import type { ArtifactPinResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { DocumentAnswer, Draft, PagesFolder, PagesRecord, PlacedDetail } from "./dom.js";
 import { renderList } from "./list.js";
@@ -326,7 +326,6 @@ export function fillEditor(page: PagesPage, record: PagesRecord) {
   const roomKey = page.host.realtime && JSON.stringify([page.host.projectId(), record.id]);
   const sameRoom = Boolean(roomKey && page.roomKey === roomKey);
   if (!sameRoom) leaveRoom(page);
-  page.prepared = undefined;
   clearTimeout(page.saveTimer);
   page.saveTimer = 0;
   page.filling = true;
@@ -520,59 +519,36 @@ function outputDraft(page: PagesPage) {
 async function writtenDocument(page: PagesPage, format: string) {
   const draft = outputDraft(page);
   if (!draft) return null;
-  const { title } = draft, markdown = format === "md", key = JSON.stringify([page.sel?.id, markdown, title, draft.body]);
-  let ready = page.prepared?.key === key ? page.prepared : undefined;
-  if (!ready) {
-    const { body, missing } = await page.pictures.whole(draft.body);
-    ready = { key, missing, html: markdown ? "# " + title + "\n\n" + page.Editor.toMarkdown(body) : htmlDocument(page, title, body) };
-  }
-  return { ...ready, title, markdown };
+  const { title } = draft, markdown = format === "md", { body, missing } = await page.pictures.whole(draft.body);
+  return { title, markdown, missing, html: markdown ? "# " + title + "\n\n" + page.Editor.toMarkdown(body) : htmlDocument(page, title, body) };
 }
 
-type Written = NonNullable<Awaited<ReturnType<typeof writtenDocument>>>;
-
-const fileOf = ({ html, title, markdown }: Written) => ({
+const fileOf = ({ html, title, markdown }: NonNullable<Awaited<ReturnType<typeof writtenDocument>>>) => ({
   blob: new Blob([html], { type: markdown ? "text/markdown;charset=utf-8" : "text/html;charset=utf-8" }),
   name: safeName(title) + (markdown ? ".md" : ".html"), format: markdown ? "Markdown" : uiText.text("pages.export.web"),
 });
 
-
-/** Reads the pictures for a press. When that took longer than the press holds, what was read is kept and the person is asked to press again. */
-async function forPress(page: PagesPage, format: string): Promise<Written | null> {
-  const pressed = performance.now(), written = await writtenDocument(page, format);
-  page.prepared = undefined;
-  if (!written || performance.now() - pressed < PRESS_HOLDS_MS) return written;
-  page.prepared = written;
-  showNote(page, uiText.text("pages.export.press-again"), false);
-  return null;
-}
-
-/** The open document as a Markdown file for this press, for words that cannot be stored. What it answers also serves the next press. */
+/** The open document as a Markdown file, for words that cannot be stored. */
 export async function draftFile(page: PagesPage) {
-  const written = await forPress(page, "md");
-  if (!written) throw new Error(uiText.text("pages.export.press-again"));
-  page.prepared = written;
-  return { ...fileOf(written), missing: written.missing };
+  const written = await writtenDocument(page, "md");
+  return written && { ...fileOf(written), missing: written.missing };
 }
 
 const leftOut = (missing: number) => missing ? { note: uiText.text("pages.export.pictures-left-out", { count: missing }) } : {};
 
 export async function exportDocument(page: PagesPage, wanted: string) {
   try {
-    const written = await forPress(page, wanted);
+    const written = await writtenDocument(page, wanted);
     if (!written) return;
     const { blob, name, format } = fileOf(written);
-    await page.host.download(blob, name);
-    placed({ verb: "exported", title: written.title, file: { name, format }, ...leftOut(written.missing) });
+    if (await page.host.download(blob, name)) placed({ verb: "exported", title: written.title, file: { name, format }, ...leftOut(written.missing) });
   } catch (error) { noteFailure(page, error, uiText.text("pages.error.save")); }
 }
 
 export async function printDocument(page: PagesPage) {
   try {
-    const written = await forPress(page, "html");
-    if (!written) return;
-    page.host.printDocument(written.html);
-    placed({ verb: "printed", title: written.title, ...leftOut(written.missing) });
+    const written = await writtenDocument(page, "html");
+    if (written && await page.host.printDocument(written.html)) placed({ verb: "printed", title: written.title, ...leftOut(written.missing) });
   } catch (error) { noteFailure(page, error, uiText.text("pages.error.save")); }
 }
 

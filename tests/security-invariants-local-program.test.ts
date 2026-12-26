@@ -7,7 +7,7 @@ import { spawn } from "node:child_process";
 import { access, chmod, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { endProgram, OWN_PROCESS_GROUP, PROGRAM_STOP_GRACE_MS, programRunning, ProgramStopped, runProgram, signalProgram } from "@molis-ai/molis-work-host-base";
+import { endProgram, PROGRAM_STOP_GRACE_MS, programRunning, ProgramStopped, runProgram, signalProgram, startProgram } from "@molis-ai/molis-work-host-base";
 import { spawnVcsProcess } from "@molis-ai/molis-work-app-local-host";
 import { connectLanguageServer } from "@molis-ai/molis-work-service-code-intelligence";
 import { ensureTool } from "@molis-ai/molis-work-service-code-intelligence/testing";
@@ -61,7 +61,7 @@ test("C-09 cancelling a version-control run ends what git started", posix, async
 
 test("a program that ignores SIGTERM is killed after its grace, with what it started", posix, async t => {
   const n = await nested(t);
-  const child = spawn("/bin/sh", ["-c", `trap '' TERM; ${n.script}; wait`], { ...OWN_PROCESS_GROUP, cwd: n.dir, env, stdio: "ignore" });
+  const child = startProgram("/bin/sh", ["-c", `trap '' TERM; ${n.script}; wait`], { cwd: n.dir, env, stdio: "ignore" });
   const pid = await n.started();
   await endProgram(child, 300);
   assert.deepEqual([await gone(child.pid!), await gone(pid)], [true, true]);
@@ -77,7 +77,7 @@ test("a run that ends by itself keeps its answer, its exit code and its input; o
 
 test("C-09 a language server that will not leave is ended with its helpers", posix, async t => {
   const n = await nested(t);
-  const child = spawn("/bin/sh", ["-c", n.script], { ...OWN_PROCESS_GROUP, cwd: n.dir, env, stdio: ["pipe", "pipe", "pipe"] });
+  const child = startProgram("/bin/sh", ["-c", n.script], { cwd: n.dir, env, stdio: ["pipe", "pipe", "pipe"] });
   const client = connectLanguageServer(child), pid = await n.started();
   await client.close();
   assert.ok(await gone(pid));
@@ -136,11 +136,11 @@ test("C-09 P2-1c(b) runProgram awaits endProgram before settling on close when a
 });
 
 test("C-09 P2-1c(c) drained dead ChildProcess handle never probes or signals a recycled PID", posix, async t => {
-  const dead = spawn("/bin/sh", ["-c", "exit 0"], { ...OWN_PROCESS_GROUP, cwd: tmpdir(), env, stdio: "ignore" });
+  const dead = startProgram("/bin/sh", ["-c", "exit 0"], { cwd: tmpdir(), env, stdio: "ignore" });
   await new Promise<void>(resolve => dead.once("close", () => resolve()));
   assert.equal(programRunning(dead), false, "dead child with empty group is drained");
 
-  const bystander = spawn("/bin/sh", ["-c", "sleep 60"], { ...OWN_PROCESS_GROUP, cwd: tmpdir(), env, stdio: "ignore" });
+  const bystander = startProgram("/bin/sh", ["-c", "sleep 60"], { cwd: tmpdir(), env, stdio: "ignore" });
   t.after(async () => { await endProgram(bystander, 100); });
   assert.ok(bystander.pid !== undefined);
   assert.equal(programRunning(bystander), true);
@@ -155,4 +155,21 @@ test("C-09 P2-1c(c) drained dead ChildProcess handle never probes or signals a r
 
   await endProgram(bystander, 100);
   assert.ok(await gone(bystander.pid!));
+});
+
+test("C-09 what the Host started ends with it when the Host itself is killed and has no moment to stop anything", posix, async t => {
+  const n = await nested(t), file = join(n.dir, "host.mjs"), run = { program: "/bin/sh", argv: ["-c", n.script], cwd: n.dir, env, output_limit: 1_000 };
+  await writeFile(file, `
+    const { MolisWorkLocalHost } = await import(${JSON.stringify(import.meta.resolve("@molis-ai/molis-work-app-local-host"))});
+    const { runProgram } = await import(${JSON.stringify(import.meta.resolve("@molis-ai/molis-work-host-base"))});
+    new MolisWorkLocalHost();
+    await runProgram({ ...${JSON.stringify(run)}, argv: ["-c", "exit 0"] });
+    void runProgram(${JSON.stringify(run)}).catch(() => undefined);
+    setInterval(() => undefined, 1_000);
+  `);
+  const host = spawn(process.execPath, [file], { stdio: "ignore" });
+  t.after(() => { host.kill("SIGKILL"); });
+  const pid = await n.started();
+  host.kill("SIGKILL");
+  assert.deepEqual([await gone(host.pid!), await gone(pid)], [true, true]);
 });

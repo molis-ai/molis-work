@@ -8,7 +8,10 @@ import { join } from "node:path";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginPersonSettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { personSettingsInstallations } from "@molis-ai/molis-work-app-local-host";
+import { personalConfigRegistrations, personSettingsInstallations } from "@molis-ai/molis-work-app-local-host";
+import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { ownerFilesProbe } from "./fixtures/plugin-owner-files.js";
 import { partitionDeclarationProblems, type PartitionDeclarationFields } from "@molis-ai/molis-work-plugin-sdk";
 import { assertPersonSettingsCaller, openPersonSettings, personSettingsConfigReplica } from "@molis-ai/molis-work-app-local-host";
 
@@ -78,7 +81,7 @@ test("UPP-15 S-person-settings-private the SDK refuses a secret, a connection or
   for (const kind of ["secret_ref", "connection_ref", "local_path"]) {
     const problems = partitionDeclarationProblems(manifest([{ key: "x", kind, portable: true }]));
     assert.equal(problems.length, 1, kind);
-    assert.match(problems[0]!, /不能标 portable/u, kind);
+    assert.match(problems[0]!, /cannot be marked portable/u, kind);
   }
   await withSettings(settings => {
     const forged = JSON.parse(JSON.stringify({ keys: [{ key: "api_key", kind: "secret_ref", portable: true }] })) as PluginPersonSettingsDeclaration;
@@ -93,7 +96,7 @@ test("UPP-15 person settings are kept per installation and key, incrementing rev
   const first = settings.set(person, owner, declarations, "default_service", { provider: "fal" });
   assert.equal(first.revision, 1);
   assert.equal(first.portable, true);
-  assert.equal(settings.set(person, owner, declarations, "default_service", { provider: "stale-ok" }, { expected_revision: 0 }).revision, 2);
+  assert.equal(settings.set(person, owner, declarations, "default_service", { provider: "newer" }).revision, 2);
   assert.equal(settings.set(person, owner, declarations, "default_service", { provider: "other" }).revision, 3);
   assert.throws(() => settings.set(person, owner, declarations, "undeclared", 1), { code: "actions.input_invalid" }, "only a declared key");
   assert.throws(() => settings.set(person, owner, declarations, "default_service", { folder: "/Users/someone/Pictures" }), { code: "actions.input_invalid" },
@@ -217,7 +220,7 @@ test("PersonSettings set succeeds without expected_revision and with stale expec
   const psDecl: PluginPersonSettingsDeclaration = { keys: [{ key: "theme", kind: "preference", portable: true }] };
   const psOwner = { install_id: "inst-1", plugin_id: "plugin-1" };
   assert.equal(personSettings.set(psCaller, psOwner, psDecl, "theme", "light").revision, 1);
-  assert.equal(personSettings.set(psCaller, psOwner, psDecl, "theme", "dark", { expected_revision: 0 }).revision, 2);
+  assert.equal(personSettings.set(psCaller, psOwner, psDecl, "theme", "dark").revision, 2);
 });
 
 test("PR-09 / P0-17: read-only, aborted, or revoked callers cannot write person settings", async t => {
@@ -234,4 +237,40 @@ test("PR-09 / P0-17: read-only, aborted, or revoked callers cannot write person 
   assert.throws(() => store.set({ ...baseCaller, signal: aborted.signal }, owner, declarations, "default_service", { provider: "aborted" }), { code: "actions.cancelled" });
   assert.throws(() => store.set({ ...baseCaller, assert_authority_current: () => { throw new Error("REVOKED"); } }, owner, declarations, "default_service", { provider: "revoked" }), /REVOKED/);
   assert.equal(store.list(person, INSTALL).length, 0);
+});
+
+test("B2R-06 a setting that arrives by sync tells the plugin's running instance once it is stored, and one failing listener does not stop the others", async t => {
+  const probe = ownerFilesProbe("settinglistener", "project"), definition = probe.withoutFiles(), heard: string[][] = [];
+  const declaration: PluginPersonSettingsDeclaration = { keys: [{ key: "choice", kind: "preference", portable: true }] };
+  probe.behavior.start = context => {
+    const settings = context.services!.personSettings!;
+    settings.onChange(async () => { throw new Error("listener failed"); });
+    settings.onChange(() => { heard.push(settings.list().map(row => row.key)); });
+  };
+  // The Home belongs to the person's own space before it is opened, as one that syncs does.
+  const home = await mkdtemp(join(tmpdir(), "setting-listener-"));
+  const space = ensureStorageSpace(home, personalStorageSpace("https://auth.example.test", "molis-work", "setting-owner"));
+  const { host, project } = await serveHomeRuntime(t, { homeDirectory: home, pluginFixtures: { project: [{ ...definition, manifest: { ...definition.manifest, person_settings: declaration } }] } });
+  const { reference, project_id } = await project("Setting listener");
+  await host.actionClient(reference).discover(probe.caller(project_id));
+  const install = probe.contexts.at(-1); assert.ok(install, "the plugin runs in the project");
+  const selections: ReturnType<typeof personalConfigRegistrations>[number]["selection"][] = [];
+  const registration = personalConfigRegistrations({ home, spaceId: space.spaceId, actor: space.ownerUserId!, authorize() {},
+    catalog: async () => { throw new Error("person settings do not read the project catalog"); },
+    selected: () => ({ revision: 1, selections }), personSettings: () => ({ install_id: install.install_id, declarations: declaration }),
+  }).find(row => row.selection.collection_id === "person_settings")!;
+  selections.push(registration.selection);
+  const event = { key: `${probe.id}/choice`, base: 0, revision: 1, operationId: "remote-setting-1", value: { space_id: space.spaceId, data: { value: { picked: "one" } } } };
+  const store = openPersonSettings(home), told = () => new Promise<void>(resolve => setImmediate(resolve));
+  try {
+    store.db.exec("CREATE TRIGGER fail_settings_cursor BEFORE UPDATE OF cursor ON person_settings_replica_state BEGIN SELECT RAISE(ABORT,'rollback test'); END");
+    assert.throws(() => registration.withReplica(replica => replica.receive(event)), /rollback test/u);
+    await told();
+    assert.deepEqual(heard, [], "nothing was stored, so nothing is told");
+    store.db.exec("DROP TRIGGER fail_settings_cursor");
+    registration.withReplica(replica => replica.receive(event));
+    await told();
+    assert.deepEqual(heard, [["choice"]]);
+    assert.equal(registration.withReplica(replica => replica.cursor()), event.revision);
+  } finally { store.close(); }
 });

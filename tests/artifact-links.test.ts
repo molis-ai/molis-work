@@ -38,7 +38,7 @@ test("RAC-2080: a Goal's proposed input, deliverable and confirmed ones are each
   // The bodies the 成果库 keeps (batch 111-3b) need a Home; nothing here reads them.
   const home = libraryHome(t);
   const register = (artifactId: string) => keepLibraryVersion(home, artifacts, { project_id: projectId, actor_id: "web-user", artifact_id: artifactId, version: 1,
-    artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1, producer: { plugin_id: "io.example", binding_signature: "s" },
+    artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1, producer: { plugin_id: "io.example" },
     payload: { title: artifactId }, ...pinnedArtifact(artifactId) });
   const versions = new Map<string, string>();
   for (const id of ["input-proposed", "output-proposed", "input-confirmed", "output-confirmed"]) versions.set(id, (await register(id)).artifact.version_uuid);
@@ -98,7 +98,7 @@ test("RAC-420: with no Plugin declaring link kinds (Goals absent) the links and 
   const ledger = createContextLedger(db, { authorize: () => true });
   const at = { actor_id: "web-user", scope: { kind: "personal" as const, id: projectId } };
   const { artifact } = await keepLibraryVersion(libraryHome(t), artifacts, { project_id: projectId, actor_id: "web-user", artifact_id: "a", version: 1, artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
-    producer: { plugin_id: "io.example", binding_signature: "s" }, payload: { title: "a" }, ...pinnedArtifact("a") });
+    producer: { plugin_id: "io.example" }, payload: { title: "a" }, ...pinnedArtifact("a") });
   ledger.commands.put(at, { key: "goal.input:G1:a@1", type: "goal.input", cause: "reason", source: { module: "plugins", plugin_id: GOALS, object_type: "goal", id: "G1", version: null, scope: at.scope },
     target: { module: "artifacts", id: artifact.version_uuid, version: null, scope: at.scope } });
   const actions = new ActionService();
@@ -123,7 +123,7 @@ async function linkedVersion(t: { after(fn: () => void): void }, sources: readon
   const ledger = createContextLedger(db, { authorize: () => true });
   const at = { actor_id: "web-user", scope: { kind: "personal" as const, id: projectId } };
   const { artifact } = await keepLibraryVersion(libraryHome(t), artifacts, { project_id: projectId, actor_id: "web-user", artifact_id: "a", version: 1, artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
-    producer: { plugin_id: "io.example", binding_signature: "s" }, payload: { title: "a" }, ...pinnedArtifact("a") });
+    producer: { plugin_id: "io.example" }, payload: { title: "a" }, ...pinnedArtifact("a") });
   const actions = new ActionService();
   actions.registerProvider({
     provider: { provider_id: ARTIFACTS_PROVIDER_ID, plugin_id: ARTIFACTS_PROVIDER_ID, title: ARTIFACTS_PROVIDER_TITLE, kind: "plugin", project_id: projectId },

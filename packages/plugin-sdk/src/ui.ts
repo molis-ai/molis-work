@@ -5,11 +5,13 @@
 export * from "./ui/svg-sanitize.js";
 export * from "./ui/recovery-parts.js";
 export * from "./ui/on-demand-help.js";
+export * from "./ui/run-state.js";
 export * from "./ui/reading.js";
 export { renderOutcomes, type MwOutcome, type MwOutcomeItem, type MwOutcomesOptions } from "./ui/outcomes.js";
 export { cx, escapeHtml, NO_FAVICON_LINK, renderAttrs, safeExternalHref, safeJsonScriptLiteral, type AttrValue } from "./ui/html.js";
 export { icon, PLUGIN_ICON_NAMES, STATE_RING_FAMILIES, STATE_RING_ICON_STATES, STATE_RING_LABELS, stateRingFamily, ringSegmentPath, stateRingGeometry, renderStateRing, STATE_RING_CORES, renderButton, type PluginIconName, type StateRingFamily, type StateRingState, type StateRingOptions, type MwButtonOptions, type MwButtonVariant, type MwControlSize } from "./ui/state-ring.js";
-export { mountPluginStage, prefixLocalLinks, renderList, renderCard, renderCollapsible, renderFrame, renderGroup, renderScrollArea, renderSidebar, renderTable, renderAgentDot, renderPageHead, renderRails, renderWell, renderComposer, renderComposerStrip, type RailGroup, type RailRow, type MwComposerAiLabels, type MwComposerDeliveryWords, type MwComposerLabels, type MwComposerOptions, type MwComposerReceiver, type MwComposerStatus, type ComposerFill, type ComposerStripItem } from "./ui/composer.js";
+export { renderPageHead } from "./ui/page-head.js";
+export { mountPluginStage, prefixLocalLinks, renderList, renderCard, renderCollapsible, renderFrame, renderGroup, renderScrollArea, renderSidebar, renderTable, renderAgentDot, renderRails, renderWell, renderComposer, renderComposerStrip, type RailGroup, type RailRow, type MwComposerAiLabels, type MwComposerDeliveryWords, type MwComposerLabels, type MwComposerOptions, type MwComposerReceiver, type MwComposerStatus, type ComposerFill, type ComposerStripItem } from "./ui/composer.js";
 export { isProjectReference, renderArtifactReading, renderArtifactReference, renderArtifactSourceLink, renderSubjectArtifacts, citationAnchor, citationHeader, citationHtml, citationLines, citationOf, citationPrefix, citationSource, citedLineRange, citedPositionsBy, type Citation, type CitationSource } from "./ui/citations.js";
 export { renderAlert, renderAvatar, renderBadge, renderEmpty, renderKbd, renderKept, renderNote, renderProgress, renderSeparator, renderSeverityGrid, renderSkeleton, renderSpinner, renderStatusMark, renderStepDot, renderToast, renderMenu, renderMenuItem, renderPopover, renderPreviewCard, renderSheet, renderReturnBar, renderResumePrompt, renderNotice, renderNoticeBell, renderNoticeList, disclosureHeight, type MwStatusTone, type MwTone, type ReturnBarState, type NoticeLevel } from "./ui/feedback.js";
 export { boardGoesOn, boardHand, carryFit, keepHand, renderBoardFoot, renderBoardSaid, renderStepChange, renderStepWork, saidUnder, type BoardHand, type BoardNow } from "./ui/board-hand.js";

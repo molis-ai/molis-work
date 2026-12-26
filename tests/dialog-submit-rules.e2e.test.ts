@@ -380,7 +380,7 @@ test("VUX-29: Tab and Shift+Tab go round inside every modal dialog of the projec
     for (const one of direct) await readDirect(browser, viewFor(one[1]), one, read);
     // Audit keyboard traversal through the import picker without choosing a file or starting an import.
     const pages = `/projects/${browser.projectId}/?openPlugin=${builtinPluginUuid("pages")}`;
-    await readDirect(browser, viewFor(pages), ["pages 「导入」", pages, ["[data-pages-import].pages-import-trigger"]], read);
+    await readDirect(browser, viewFor(pages), ["pages 「导入」", pages, ["#pages-page-more-button", "[data-pages-import]"]], read);
     assert.ok(seen.dialogs.some(line => line.startsWith("pages 「导入」")), "the import dialog received keyboard focus");
   } finally { await requests.stop(); }
   t.diagnostic(`dialogs: ${seen.dialogs.length}; Tab presses: ${seen.presses}`);

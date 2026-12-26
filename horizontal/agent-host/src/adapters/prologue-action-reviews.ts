@@ -13,16 +13,6 @@ import type { WorkDelegationPermission } from "../delegations.js";
 import type { WorkDelegationStore } from "../delegations.js";
 
 type AutomaticSource = Extract<ReviewDecisionSource, { kind: "delegation" | "policy" }>;
-type OriginalActionOutcome = "completed" | "not-dispatched";
-
-const unsentActions = new WeakMap<ActionError, AgentActionReviewControl>();
-
-/** The original Host client can prove that it never called the ActionService. */
-export function actionCancelledBeforeDispatch(_message: string, review?: AgentActionReviewControl): ActionError {
-  const error = new ActionError("actions.cancelled", "Action cancelled before dispatch", { text_key: "common.error.cancelled" });
-  if (review) unsentActions.set(error, review);
-  return error;
-}
 
 interface HeldActionReview {
   readonly mcp_tool?: AgentMcpToolFacts & { confirmationRequired(): boolean };
@@ -32,7 +22,6 @@ interface HeldActionReview {
   readonly control: AgentActionReviewControl;
   readonly choice?: AgentDelegationActionChoice;
   readonly assertChoiceCurrent: () => void;
-  keepLateResult?(result: Promise<unknown>): void;
   automatic(policy: PolicySnapshot): { source: AutomaticSource; assertCurrent(): void; activate(): void } | undefined;
 }
 
@@ -50,11 +39,6 @@ function choiceFor(view: ActionView, input: unknown): AgentDelegationActionChoic
 export class PrologueActionReviews {
   readonly #calls = new Map<string, HeldActionReview>();
   readonly #refusedQueries = new Set<string>();
-  #end!: () => void;
-  readonly #ended = new Promise<void>(resolve => { this.#end = resolve; });
-  readonly #listeners = new Set<() => void>();
-  #hasReconciledResult = false;
-  #unverifiedResults = 0;
   #run?: string;
   #assertRunCurrent?: () => void;
   constructor(readonly session: string, assertRunCurrent: () => void,
@@ -165,31 +149,6 @@ export class PrologueActionReviews {
     return this.forCall(origin.toolCall, subject.name, JSON.parse(subject.input));
   }
 
-  /** A successful response or the original client's proof of no dispatch can settle the original effect. */
-  bindReceipt(effect: Effect, settle: (outcome: OriginalActionOutcome) => Promise<boolean>): void {
-    const held = this.forEffect(effect);
-    held.keepLateResult = result => {
-      delete held.keepLateResult;
-      this.#unverifiedResults++;
-      const save = async (outcome: OriginalActionOutcome) => {
-        await this.#ended;
-        if (!await settle(outcome)) return;
-        this.#unverifiedResults--;
-        this.#hasReconciledResult = true;
-        for (const listener of this.#listeners) listener();
-      };
-      void result.then(() => save("completed"), error => {
-        if (error instanceof ActionError && unsentActions.get(error) === held.control) return save("not-dispatched");
-      }).catch(() => { /* An unverifiable receipt stays unknown. */ });
-    };
-  }
-
-  get hasReconciledResult(): boolean { return this.#hasReconciledResult && this.#unverifiedResults === 0; }
-  observeReconciliation(listener: () => void): () => void {
-    this.#listeners.add(listener);
-    return () => { this.#listeners.delete(listener); };
-  }
-
   release(id: string | undefined): void { if (id) this.#calls.delete(id); }
   releaseEffect(effect: Effect | undefined) {
     const origin = effect?.proposal.origin;
@@ -200,6 +159,6 @@ export class PrologueActionReviews {
   }
   releaseRun(id: string): boolean {
     if (this.#run !== undefined && this.#run !== id) return false;
-    this.#calls.clear(); this.#refusedQueries.clear(); this.#assertRunCurrent = undefined; this.#end(); return true;
+    this.#calls.clear(); this.#refusedQueries.clear(); this.#assertRunCurrent = undefined; return true;
   }
 }

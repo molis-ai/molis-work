@@ -46,13 +46,13 @@ test("PG-036 a role action that does not keep its role's contract is refused", (
     // Half a role: one type of `state`, the other of `session.read`.
     { ...state, action: { ...state.action, output_type: WORK_EXECUTOR_PROTOCOL["session.read"].output_type } },
   ];
-  for (const action of broken) assert.match(inspectActionDeclarations([action], undefined).join("\n"), /没有兑现工作执行方协议 v1/, JSON.stringify(action).slice(0, 200));
+  for (const action of broken) assert.match(inspectActionDeclarations([action], undefined).join("\n"), /does not satisfy work executor protocol v1/, JSON.stringify(action).slice(0, 200));
 });
 
 test("PG-036 an executor publishes every role once: half a set or a role twice is refused", () => {
   const actions = whole();
-  assert.match(inspectActionCrossReferences(actions.slice(0, 4)).join("\n"), /缺 run\.start、缺 run\.control/);
-  assert.match(inspectActionCrossReferences([...actions, { ...actions[0]!, capability_id: "fixture.executor.state-again" }]).join("\n"), /state 重复/);
+  assert.match(inspectActionCrossReferences(actions.slice(0, 4)).join("\n"), /missing run\.start, missing run\.control/);
+  assert.match(inspectActionCrossReferences([...actions, { ...actions[0]!, capability_id: "fixture.executor.state-again" }]).join("\n"), /state repeated/);
 });
 
 test("SLIM-20-L1m a work executor chooses its modes, session window and number of answers", () => {

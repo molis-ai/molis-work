@@ -93,7 +93,7 @@ test("streaming text-delta does not resend unchanged fact collections or empty l
       startAgentRun: async input => roundHandle({ effects: {}, state: createRoundState() } as never, input, {
         started,
         session: { ref: { id: session.session_id } },
-        actionReviews: { observeReconciliation: () => () => {} },
+        actionReviews: {},
         hostStop: () => undefined,
       } as never),
     },
@@ -242,7 +242,7 @@ test("CUI-02: only SDK publication advances a page past a control or tool bounda
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://fixture.invalid", model: "offline", credential_ref: "fixture" }),
     runtime: { sessions: { create: async () => ({ ref: { id: session.session_id } }) }, shutdown: async () => {},
       startAgentRun: async input => roundHandle({ effects: {}, state: createRoundState() } as never, input, { started, session: { ref: { id: session.session_id } },
-        actionReviews: { observeReconciliation: () => () => {} }, hostStop: () => undefined } as never) },
+        actionReviews: {}, hostStop: () => undefined } as never) },
   });
   const grant = page(), { output, frames } = response();
   t.after(async () => { grant.life.abort(); await adapter.close(); });

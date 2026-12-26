@@ -45,12 +45,12 @@ test("IM-09 a selected sentence in the open Shelf can be dragged to the discussi
   const b = await withShelf(t, [file("复测.md", "第一轮通过。\n\n仅引用这一句。\n\n其他说明。")]);
   if (!b) return;
   const { evaluate, waitFor, side, mouse, carry } = b;
-  await evaluate("molisWorkDiscussion.dockRight()");
-  await waitFor("document.querySelector('[data-discussion-dock-name-form]')?.checkVisibility()");
-  await evaluate(`{ const form = document.querySelector('[data-discussion-dock-name-form]'), input = form.querySelector('input');
+  await evaluate("document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'discussion', focus: false } })); molisWorkDiscussion.open()");
+  await waitFor("document.querySelector('[data-discussion-name-form]')?.checkVisibility()");
+  await evaluate(`{ const form = document.querySelector('[data-discussion-name-form]'), input = form.querySelector('input');
     input.value = 'Lee'; input.dispatchEvent(new Event('input', { bubbles: true })); form.requestSubmit(); }`);
-  const input = "document.querySelector('[data-discussion-dock-input]')", draft = "[data-discussion-dock-form] .mw-disc-excerpt";
-  await waitFor(`document.querySelector('[data-discussion-dock-name-gate]').hidden && ${input}?.checkVisibility()`);
+  const input = "document.querySelector('[data-discussion-input]')", draft = "[data-discussion-form] .mw-disc-excerpt";
+  await waitFor(`document.querySelector('[data-discussion-name-gate]').hidden && ${input}?.checkVisibility()`);
   await side.click("[data-shelf-list=materials] [data-shelf-entry] .shelf-name");
   const line = "[...document.querySelectorAll('[data-shelf-preview] p')].find(p => p.textContent.trim() === '仅引用这一句。')";
   await side.waitFor(`${line}?.getClientRects().length`);
@@ -79,7 +79,7 @@ test("IM-09 a selected sentence in the open Shelf can be dragged to the discussi
   await waitFor("document.querySelector('.placement-toast button')");
   await evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === t.text('common.control.undo')).click()");
   await waitFor(`!document.querySelector('${draft}')`);
-  assert.equal(await evaluate("document.querySelectorAll('[data-discussion-dock-messages] [data-message]').length"), 0);
+  assert.equal(await evaluate("document.querySelectorAll('[data-discussion-messages] [data-message]').length"), 0);
 });
 
 test("a picture and several rows of the Shelf go into the message box as files, by a drag, a button or a key; a folder says why it cannot", { timeout: 180_000 }, async t => {

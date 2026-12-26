@@ -132,7 +132,7 @@ async function linkedRepository(t: import("node:test").TestContext, folder: stri
   await git("init", "-q", "-b", "main"); await git("config", "user.name", "Fixture"); await git("config", "user.email", "fixture@example.invalid");
   await put("HEAD-TEXT\n"); await git("add", "."); await git("commit", "-qm", "base");
   await put("INDEX-TEXT\n"); await git("add", ".");
-  const folders = { w: root }, vcs = testVcs({ folders, source_runs: { "s/r/": { workspace_id: "w", derived: "run" } } });
+  const folders = { w: root }, vcs = testVcs({ folders, source_runs: { "s/r": { workspace_id: "w", derived: "run" } } });
   t.after(() => vcs.close());
   return { root, git, vcs, context: testReadContext(vcs, folders) };
 }

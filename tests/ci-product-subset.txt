@@ -20,7 +20,7 @@ tests/characters-module.test.ts
 tests/cli-protocol.test.ts
 tests/client-literals.test.mjs
 tests/coding-continuation.test.ts
-tests/coding-delegation.test.ts
+tests/coding-errors.test.ts
 tests/cognia-ai.test.ts
 tests/connector-oauth-choice.test.ts
 tests/context-materialization.test.ts

@@ -40,7 +40,7 @@ test("PAS-15 S-24: review summaries and every field remain text, including code 
   assert.match(html, /data-mw-state="approval"/);
   assert.match(html, /data-assistant-review-glyph="terminal"/);
   const english = assistantReviewHtml(review, pageText("en"), display);
-  assert.match(english, /Confirm before running[\s\S]*Run a command[\s\S]*Allow once/);
+  assert.match(english, /Needs your decision[\s\S]*Run a command[\s\S]*Allow once/);
   assert.match(english, /<dt><span translate="no">&lt;script&gt;evil\(\)&lt;\/script&gt; &amp; &quot;quoted&quot;<\/span><\/dt>/);
   const originals = assistantReviewHtml(review, pageText("en"));
   assert.match(originals, /<dt><span translate="no">命令<\/span><\/dt>.*<dt><span translate="no">完整参数<\/span><\/dt>/s);

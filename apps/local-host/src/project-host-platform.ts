@@ -1,4 +1,5 @@
 import { SESSIONS_HISTORY_PERMISSION, SESSIONS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/sessions";
+import { spaceName } from "./personal-space.js";
 import { bindLocalWebProjectAiActions, LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
 import { projectGuidanceEntries } from "./project-guidance-actions.js";
 import { hostArrangement } from "./arrangement-host.js";
@@ -14,6 +15,7 @@ import { pluginStudioActionProvider } from "@molis-ai/molis-work-plugin-studio";
 import { accountActionProvider } from "@molis-ai/molis-work-service-account";
 import { resolveHostProjectReference } from "./acceptance-http.js";
 import { acceptanceProvider } from "./acceptance-review.js";
+import { lettersProvider } from "./page-letters.js";
 import { accountSessionForHost } from "./account-host.js";
 import type { ActionCallLog } from "./action-call-log.js";
 import { actionUsagesProvider } from "./action-words.js";
@@ -73,7 +75,6 @@ import { refreshRunningProjectPlugins } from "./project-plugins.js";
 import { projectApprovalsProvider } from "./project-review-entry.js";
 import { projectPluginMembershipActionProvider, type ProjectCatalogOwner } from "./project-workspace-actions.js";
 import { overviewReadProvider } from "./scope-installations.js";
-import { runtimeOverviewWebProvider } from "./runtime-overview-http.js";
 import type { HostSessions } from "./sessions-actions.js";
 import type { ShelfPart } from "./shelf-part.js";
 import { syncStatusActionsProvider } from "./space-sync-http.js";
@@ -197,7 +198,7 @@ export function buildHostPlatformProviders(parts: {
     ...(home ? [notificationsProvider(home, async () => { const catalog = catalogRunner(); return catalog ? await installedPagesPort(catalog, home)() : []; })] : []),
     agentReviewProvider(), assistantPanelProvider(), authorizationManagementProvider(), projectApprovalsProvider(), pluginContextProvider(), commandTierProvider(), agentNetworkProvider(), voiceInputProvider(localHost),
     browserSettingsProvider(), computerSettingsProvider(), voiceSettingsProvider(), promptsActionProvider(), connectorWebDoorProvider(), modelWebSettingsProvider(),
-    pluginContextSettingsProvider(), personalAccessSettingsProvider(), projectSettingsProvider(), runtimeOverviewWebProvider(),
+    pluginContextSettingsProvider(), personalAccessSettingsProvider(), projectSettingsProvider(),
     mainlineProvider(callerClient, home ? mainlineHost(home, plugins) : undefined, taskReviews),
     ...kitProviders({ clientFor: callerClient, library: async () => agents()?.mcpLibrary(), plugins, home, permissions: () => localHost.permissions?.service }),
     overviewReadProvider({ source: () => hostOverviewSource(localHost), partitions: () => localHost.partitions() }),
@@ -210,6 +211,7 @@ export function buildHostPlatformProviders(parts: {
   if (home) {
     platform.push(
       acceptanceProvider(callerClient, localHost, resolveProject),
+      lettersProvider(home, localHost, callerClient, resolveProject),
       pluginDataActionProvider({ homeDirectory: home, resolveProject }),
       appearanceForHome(home).provider(),
       modelSettingsProvider(home),
@@ -225,7 +227,7 @@ export function buildHostPlatformProviders(parts: {
             reference => localHost.withProject(reference, runtime => installedPluginManifest(runtime.store.db, installId)),
             projectId == null ? undefined : host.projects().find(project => project.project_id === projectId) ?? null),
           projectNames: async () => new Map(catalogRunner()
-            ? await catalogRunner()!({ homeDirectory: home }, catalog => catalog.listPartitions().map(project => [project.project_id, project.display_name] as const))
+            ? await catalogRunner()!({ homeDirectory: home }, catalog => catalog.listPartitions().map(project => [project.project_id, spaceName(project)] as const))
             : []),
         }, localHost.permissions?.service), home, plugins),
       hostArrangement(home, {

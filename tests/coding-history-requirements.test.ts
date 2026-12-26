@@ -38,7 +38,7 @@ async function twoRounds(t: TestContext, summary: "model" | "error" | "empty") {
   const id = session.body.session.session_id;
   const start = async (task: string) => {
     const started = await f.call<{ run: { ref: AgentRunRef } }>(project, CODING + `/sessions/${id}/runs`, {
-      task, intent: "edit", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
+      task, intent: "execute", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
     assert.equal(started.status, 200, JSON.stringify(started.body));
     return started.body.run.ref;
   };

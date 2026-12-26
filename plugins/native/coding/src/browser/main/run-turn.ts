@@ -30,10 +30,9 @@ function renderKeyOf(turn: TurnView, run: RunView, writing: boolean, cites: stri
 /** How each reply being written is drawn, so each update parses only its open end; a finished reply is drawn whole and forgets it. */
 const writers = new WeakMap<HTMLElement, { readonly cites: string; readonly write: (text: string) => string }>();
 
-/** Puts a turn's words in its node: a writer split as its own card, otherwise sanitized Markdown (streamed while it is being written). */
+/** Puts a turn's words in its node as sanitized Markdown, streamed while it is being written. */
 function drawText(page: Page, node: HTMLElement, run: RunView, turn: TurnView, writing: boolean, cites: string) {
-  const { growCode, writerDirectories } = page.refs;
-  if (writerDirectories.renderTurn(node, run, turn)) return;
+  const { growCode } = page.refs;
   // An answer's links to the lines its round addressed become markers (CUI-11); no other turn cites.
   const options = turn.kind === "assistant" ? citationOptions(page, run) : {};
   if (!writing) writers.delete(node);

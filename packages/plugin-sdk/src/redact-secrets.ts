@@ -19,6 +19,9 @@ function tokenPattern(label: string, body: string): SecretTokenPattern {
 /**
  * Single source of truth for high-confidence vendor and platform secret token shapes (C-02).
  * Shared across SDK redaction, onboarding secret holds/stripping, and portable config guards.
+ *
+ * The runtime has the same list for what it hides itself (`SECRET_TOKEN_SHAPES` of the Prologue SDK, which a plugin's code cannot reach); a kind added to one is
+ * added to the other (`tests/secret-shapes.test.ts`). This one asks for a longer key after a short prefix, because here a hit also holds back a document.
  */
 export const SECRET_TOKEN_PATTERNS: readonly SecretTokenPattern[] = Object.freeze([
   tokenPattern("GITHUB_PAT", String.raw`github_pat_[A-Za-z0-9_]{20,}`),
@@ -26,7 +29,7 @@ export const SECRET_TOKEN_PATTERNS: readonly SecretTokenPattern[] = Object.freez
   tokenPattern("HUGGINGFACE_TOKEN", String.raw`hf_[A-Za-z0-9]{16,}`),
   tokenPattern("SLACK_TOKEN", String.raw`xox[baprs]-[A-Za-z0-9-]{8,}`),
   tokenPattern("GOOGLE_OAUTH_TOKEN", String.raw`ya29\.[A-Za-z0-9._-]{20,}`),
-  tokenPattern("API_TOKEN", String.raw`sk-(?:proj|ant)-[A-Za-z0-9._-]{8,}|sk-[A-Za-z0-9_-]{20,}`),
+  tokenPattern("API_TOKEN", String.raw`sk-(?:proj|ant)-[A-Za-z0-9._-]{8,}|sk-[A-Za-z0-9_-]{20,}|(?:pk|rk|tvly)-(?=[A-Za-z_-]*[0-9])[A-Za-z0-9_-]{20,}`),
   tokenPattern("AWS_ACCESS_KEY_ID", String.raw`(?:AKIA|ASIA)[0-9A-Z]{16}`),
   tokenPattern("GOOGLE_API_KEY", String.raw`AIza[0-9A-Za-z_-]{20,}`),
   tokenPattern("STRIPE_LIVE_KEY", String.raw`[srp]k_live_[0-9A-Za-z]{20,}`),

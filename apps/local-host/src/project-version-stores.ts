@@ -16,7 +16,7 @@ export interface ProjectVersionStores {
  * One version a work-assets bundle brings, as the bundle recorded it, with its body kept by the 成果库 in the project it is restored into: a
  * reference to that body (`libraryBodyUuid`), or the `unavailable://` placeholder for a body the bundle did not bring.
  */
-export type RestoredArtifactVersion = Omit<RegisterArtifactVersionInput, "project_id" | "actor_id" | "team_share_authorized"> & {
+export type RestoredArtifactVersion = Omit<RegisterArtifactVersionInput, "project_id" | "actor_id"> & {
   version_uuid: string; owner_actor_id: string; availability: "available" | "unavailable"; lifecycle_state: "active" | "archived";
   unavailable_reason?: string;
 };
@@ -24,9 +24,12 @@ export type RestoredArtifactVersion = Omit<RegisterArtifactVersionInput, "projec
 /** A local restore's identity belongs to the Host, never to the incoming bundle. */
 export const WORK_ASSET_RESTORE_ACTOR_ID = "continuity:local-restore";
 
-/** A bundle carries history, not permission to publish into a team. Check before creating its destination as well as before writing. */
+/**
+ * A bundle carries history, not permission to share: a version that names any scope but its owner's own is refused. Check before creating
+ * the bundle's destination as well as before writing.
+ */
 export function assertRestorableArtifactVersions(assets: readonly Pick<RestoredArtifactVersion, "scope">[]): void {
-  if (assets.some(asset => asset.scope === "team_project")) throw new ActionError("actions.forbidden", "Restore cannot grant team sharing", { text_key: "workbench.project.error.restore-sharing" });
+  if (assets.some(asset => (asset.scope ?? "personal") !== "personal")) throw new ActionError("actions.forbidden", "Restore cannot grant team sharing", { text_key: "workbench.project.error.restore-sharing" });
 }
 
 /**
@@ -55,7 +58,7 @@ export function restoreArtifactVersions(store: LocalProjectDatabase, projectId: 
     assertOnlyBrought(artifacts, projectId, assets);
     return assets.map(asset => {
       const { owner_actor_id, availability, lifecycle_state, unavailable_reason, ...record } = asset;
-      const result = artifacts.commands.registerVersion({ ...record, project_id: projectId, actor_id: WORK_ASSET_RESTORE_ACTOR_ID, team_share_authorized: false,
+      const result = artifacts.commands.registerVersion({ ...record, project_id: projectId, actor_id: WORK_ASSET_RESTORE_ACTOR_ID,
         metadata: { ...normalizeArtifactMetadata(record.metadata), restore_source_owner_actor_id: owner_actor_id } });
       const version = { version_uuid: result.artifact.version_uuid };
       let current = result.artifact;

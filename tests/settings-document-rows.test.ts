@@ -147,18 +147,17 @@ test("助理: what needs more than one choice opens in place, not a wall of chec
   assert.equal(boxes(html), (html.match(/role="switch"/g) ?? []).length, "what is left is switches in setting rows");
 });
 
-test("通知: each kind is one choice of four with the recommended one named, a switched-off plugin's cannot be changed, and a quiet time keeps the person's own words", () => {
+test("通知: kinds stand in four groups by what they do, a switched-off plugin's cannot be changed, and a quiet time keeps the person's own words", () => {
   const kind = (channel_id: string, recommended: "strong" | "gentle") => ({ channel_id, name: channel_id, description: "说明", recommended });
   const html = documentOf(page({ ...settings("notifications"), notifications: {
     groups: [{ owner_id: "system.platform", name: "平台", kinds: [kind("confirm", "strong"), kind("done", "gentle")] }, { owner_id: "off", name: "停用的", plugin: "off", kinds: [kind("reminder", "strong")] }],
     choices: [{ owner_id: "system.platform", channel_id: "done", level: "off" }], pages: [{ page_id: "home", label: "项目主页" }],
     quiet: [{ rule_id: "r1", kind: "places", surfaces: ["home"], except: [{ owner_id: "system.platform", channel_id: "confirm" }], label: "写 <文档> 时别吵我", enabled: true, created_at: "2026-12-01T00:00:00.000Z" }],
   } }));
-  const rows = [...html.matchAll(/data-kind data-owner="([^"]+)" data-channel="([^"]+)"[\s\S]*?role="radiogroup"[^>]*>([\s\S]*?)<\/div>/g)].map(([, owner, channel, dots]) => ({ owner, channel,
-    dots: [...dots!.matchAll(/data-level="(\w+)" aria-checked="(\w+)" tabindex="(-?\d)"( data-recommended)?( disabled)?/g)].map(([, level, checked, tab, recommended, disabled]) => ({ level, checked, tab, recommended: Boolean(recommended), disabled: Boolean(disabled) })) }));
-  assert.deepEqual(rows.map(row => [row.channel, row.dots.length, row.dots.find(dot => dot.checked === "true")!.level, row.dots.find(dot => dot.recommended)!.level]), [["confirm", 4, "strong", "strong"], ["done", 4, "off", "gentle"], ["reminder", 4, "strong", "strong"]]);
-  assert.deepEqual(rows.map(row => row.dots.filter(dot => dot.tab === "0").length), [1, 1, 0], "one stop for a row, none for what cannot be changed");
-  assert.equal(rows[2]!.dots.every(dot => dot.disabled), true);
+  const tiers = [...html.matchAll(/<section class="notice-tier" data-tier="(\w+)"[^>]*>([\s\S]*?)<\/section>/g)].map(([, level, body]) => [level, [...body!.matchAll(/data-channel="([^"]+)"/g)].map(match => match[1])]);
+  assert.deepEqual(tiers, [["strong", ["confirm", "reminder"]], ["gentle", []], ["silent", []], ["off", ["done"]]], "each kind stands under what it does now");
+  assert.match(html, /<button type="button" class="notice-kind" data-kind data-owner="system.platform" data-channel="confirm" aria-haspopup="menu"/);
+  assert.match(html, /<div class="notice-kind" data-kind data-owner="off" data-channel="reminder" data-off>/, "a switched-off plugin's kind offers nothing");
   assert.equal((html.match(/data-notice-recommended/g) ?? []).length, 1, "only a group that was changed goes back to recommended");
   assert.match(html, /data-quiet-rule="r1"[\s\S]*?写 &lt;文档&gt; 时别吵我/);
 });

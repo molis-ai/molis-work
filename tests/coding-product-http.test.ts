@@ -95,7 +95,7 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     const draft='保留需求、证据与未解决问题\n不要假装已经执行。';
     const configuration={intent:'execute',provider_id:'saved-provider',model_id:'saved-model',workspace_id:'saved-workspace'};
     const question_drafts={ '["run-1","question-1",1]': { answers: [{question:1,indexes:[2],other:'保留原输入'}] } };
-    // Coding's own Skills are offered as exact references to this installation (specs/capability-pack §2.2, 9-4).
+    // Coding's own Skills are offered as exact references to this installation (specs/archive/capability-pack §2.2, 9-4).
     const ownSkill=(await request(a+'/state')).body.skills.find((item:{ref:{skill_id:string}})=>item.ref.skill_id==='coding-review-change').ref;
     assert.equal((await request(a+'/sessions/'+session,'PATCH',{draft,question_drafts,expected_input_revision:0,configuration,mcp_sources:[{server:'docs-service',configuration_version:3}],skills:[ownSkill]})).status,200);
     // D6 / S-117: local draft saves without expected_input_revision or with a stale revision succeed LWW and return previous_inputs for undo.
@@ -112,7 +112,7 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     assert.equal((await request(b+'/sessions/'+session+'/recovery')).status,404);
     assert.equal((await request(b+'/sessions/'+session+'/runs/other/recover','POST',{expected_version:1})).status,404);
     assert.equal((await request(a+'/sessions/'+session+'/runs/other/recover','POST',{expected_version:1},false)).status,403);
-    for (const suffix of ['/changeset', '/changeset/output', '/changeset/feedback']) {
+    for (const suffix of ['/changeset', '/changeset/output']) {
       assert.equal((await request(a+'/sessions/'+session+'/runs/other'+suffix,'POST',{},false)).status,403);
       assert.equal((await request(b+'/sessions/'+session+'/runs/other'+suffix,'POST',{})).status,404);
     }
@@ -134,7 +134,6 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     const settingsHtml = runWithLocale("zh", () => runWithRegisteredText(pluginPackageText(codingManifest)!, () => renderCodingSettings(initial)));
     assert.match(settingsHtml, /data-coding-settings/);
     for (const runtime of state.body.runtimes) assert.ok(settingsHtml.includes(runtime.display_name));
-    assert.match(settingsHtml, /主任务只读；已分配子目录逐笔审查写入/);
     assert.ok(settingsHtml.includes('/projects/' + projects[0] + '/'));
     const modelSettingsHtml = await (await fetch(origin + '/settings/models?project=' + projects[0])).text();
     assert.ok(modelSettingsHtml.includes(`/settings/${builtinPluginUuid("coding")}`));

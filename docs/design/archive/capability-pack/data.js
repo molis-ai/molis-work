@@ -1,5 +1,5 @@
 // Example data for the capability pack ("能力包", code `kit`) catalog prototype — invented, read from no Home.
-// Shape follows specs/capability-pack/spec.md §4: every entry has a kind, where it comes from, a version, a state that is the owner's
+// Shape follows specs/archive/capability-pack/spec.md §4: every entry has a kind, where it comes from, a version, a state that is the owner's
 // (never the pack's own), what usage can be read and its range, and where it is used. A skill entry carries the batch-08
 // `SkillCatalogEntry` fields as they are (the `skill` object), with the pack's usage count outside it.
 window.KIT_DATA = (() => {

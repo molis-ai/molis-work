@@ -264,24 +264,23 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   assert.ok(sampleSection, "MolisWorkServer context_resolve includes third-party sample resume.summary section");
   assert.equal(sampleSection.focus?.subject.id, made.note.id);
 
-  // P1-4: full trusted decision flow (review_request -> review_decide) redeems notes.clear atomically in SQLite.
+  // P1-4: full trusted decision flow (the management MCP reads the request, the person reads and decides it in the workbench) redeems notes.clear
+  // atomically in SQLite.
   const management = new MolisWorkServer("management", { databasePath: project.database_path, projectId: project.project_id, webBaseUrl: home.origin }, undefined, home.host);
   t.after(() => management.close());
   const clearView = view("notes.clear");
-  const reviewRequest = JSON.parse(await management.callTool("molis_work_v1_review_request", {
-    database_path: project.database_path,
-    project_id: project.project_id,
-    action: { capability_id: clearView.capability_id, provider_id: clearView.provider.provider_id },
-    request_id: "clear-all",
-  })) as ReviewRequest;
-  assert.equal(reviewRequest.choices[0]?.id, "clear");
-  const decided = JSON.parse(await management.callTool("molis_work_v1_review_decide", {
-    database_path: project.database_path,
-    project_id: project.project_id,
+  const lookup = { action: { capability_id: clearView.capability_id, provider_id: clearView.provider.provider_id }, request_id: "clear-all" };
+  const approvals = `/projects/${encodeURIComponent(project.project_id)}/api/project-approvals`;
+  const throughMcp = JSON.parse(await management.callTool("molis_work_v1_review_request", { database_path: project.database_path, project_id: project.project_id, ...lookup })) as ReviewRequest;
+  assert.equal(throughMcp.choices[0]?.id, "clear");
+  // The sample words its summary in the reader's language, and what was read is part of the version: the person decides the one their page read.
+  const reviewRequest = await home.web.post<ReviewRequest>(approvals + "/request", lookup);
+  assert.equal(reviewRequest.reference.id, throughMcp.reference.id, "one request, whoever reads it");
+  const decided = await home.web.post<{ record?: { decision?: string }; replayed?: boolean }>(approvals + "/decide", {
     reference: reviewRequest.reference,
     choice_id: "clear",
     request_key: "sample-clear-1",
-  })) as { record?: { decision?: string }; replayed?: boolean };
+  });
   assert.equal(decided.record?.decision, "clear");
   assert.equal(decided.replayed, false);
   const afterClear = await call<{ focus: unknown }>("resume.summary", {});

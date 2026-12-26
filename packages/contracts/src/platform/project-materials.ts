@@ -126,7 +126,6 @@ export const MATERIALS_PORTS = /* @__PURE__ */ Object.freeze({ files: "files", b
 export const SYSTEM_MATERIALS_SOURCE: SystemOutputSource = /* @__PURE__ */ (() => Object.freeze({
   plugin_id: MATERIALS_PROVIDER_ID,
   name: "Materials",
-  signature: "molis-work:system.materials",
   process_items: Object.freeze([
     Object.freeze({ artifact_type_id: FILES_COLLECTION_TYPE, schema_version: FILES_COLLECTION_SCHEMA_VERSION }),
     Object.freeze({ artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION }),

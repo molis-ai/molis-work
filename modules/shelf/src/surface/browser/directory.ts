@@ -4,7 +4,7 @@ import { admitFiles, copyShelfItem, joinClips, makeClipCurrent, shelveClipboard,
 import { listKey, pick, selectChild, selectClip, selectItem } from "./controls.js";
 import { closest, post } from "./dom.js";
 import { hasFile, itemById, items, renderBar, type ShelfPage, type SnapshotAnswer } from "./model.js";
-import { download, showProblem } from "./preview.js";
+import { showProblem } from "./preview.js";
 import { putClick } from "./put.js";
 import { applySnapshot, paintLists, setMultiMode } from "./rows.js";
 
@@ -70,6 +70,7 @@ async function rowOperation(page: ShelfPage, event: Event, action: HTMLElement, 
   const what = action.dataset.shelfRowAction;
   if (what === "delete" && !await page.host.confirm({
     title: shelfItem ? uiText.text("shelf.rows.delete-copy-prompt", { name: row.dataset.shelfName! }) : uiText.text("shelf.rows.delete-clips", { count: 1 }),
+    ...(shelfItem ? { body: uiText.text(row.dataset.shelfGroup === "result" ? "shelf.rows.delete-copy-result" : "shelf.rows.delete-copy-material") } : {}),
     tone: "danger", confirmLabel: action.getAttribute("aria-label")!,
   })) return;
   const change = async (path: string) => applySnapshot(page, (await post<SnapshotAnswer>(page, path)).snapshot);
@@ -118,10 +119,7 @@ function openItem(page: ShelfPage, id: string): void {
   const opened = page.host.nativeFiles?.open(item.relative_path);
   if (opened) { opened.catch((error) => showAdmissionError(page, error)); return; }
   const detail = { tab: "files", target: { subject: { kind: "shelf_item", id: item.item_id }, title: item.name }, focus: true };
-  if (!document.dispatchEvent(new CustomEvent("molis:side-open", { detail, cancelable: true }))) return;
-  // A frame asks its page; with no page around it, the copy downloads.
-  if (window.parent !== window) window.parent.postMessage({ type: "molis:side-open", ...detail }, location.origin);
-  else download(page, item);
+  document.dispatchEvent(new CustomEvent("molis:side-open", { detail, cancelable: true }));
 }
 
 async function directoryDoubleClick(page: ShelfPage, event: Event): Promise<void> {

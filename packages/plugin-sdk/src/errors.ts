@@ -171,7 +171,8 @@ export function actionErrorKind(error: unknown): ActionErrorKind {
   if (!failure) return "internal";
   if (isActionErrorKind(failure.kind)) return failure.kind;
   if (failure.code === TEAM_POLICY_DENIED) return "forbidden";
-  return platformErrorKind(failure.code) ?? "invalid";
+  // An owner's own `<owner>.not_found` says the same without its kind, as a code that crossed a boundary may come.
+  return platformErrorKind(failure.code) ?? (failure.code.endsWith(".not_found") ? "not_found" : "invalid");
 }
 
 export function actionHttpStatus(error: unknown): number {

@@ -131,7 +131,7 @@ test("a fresh Home opens in the personal space: one card, put off for good, and 
   const { root } = await command<{ root: { nodeId: number } }>("DOM.getDocument", { depth: 0 }, sessionId);
   const { nodeId } = await command<{ nodeId: number }>("DOM.querySelector", { nodeId: root.nodeId, selector: "[data-jot-pick]" }, sessionId);
   await command("DOM.setFileInputFiles", { nodeId, files }, sessionId);
-  await waitFor("document.querySelector('[data-jot-note]').textContent.startsWith('没放进 Shelf：预算表.csv、场地照片.txt。')");
+  await waitFor("document.querySelector('[data-jot-note]').textContent.startsWith('没放进置物架：预算表.csv、场地照片.txt。')");
   assert.equal(await evaluate(`${CARDS}.some(words => words.includes('Shelf'))`), false);
 
   // The to-dos' own page has it, and the next visit remembers where the last one went.

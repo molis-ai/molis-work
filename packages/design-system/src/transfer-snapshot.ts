@@ -2,7 +2,7 @@
 import { UI_TRANSFER_LIMITS, type UiTransferBox, type UiTransferLayout, type UiTransferLook, type UiTransferPoint, type UiTransferVisualSnapshot } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
 
 /**
- * What a transfer's source looks like, read from the element in this document (spatial transfer, specs/spatial-transfer §4.2).
+ * What a transfer's source looks like, read from the element in this document (spatial transfer, specs/archive/spatial-transfer §4.2).
  * The source is the whole card or row: the nearest ancestor marked `data-mw-transfer-source`, or the element itself. Its title
  * is `data-mw-transfer-title` when given, else its heading's text; its picture is the element marked `data-mw-transfer-thumb`,
  * else the first loaded `<img>` or drawn `<canvas>`; its icon is the first sprite icon it shows. Everything is read, nothing is

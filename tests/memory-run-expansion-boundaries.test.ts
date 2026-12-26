@@ -20,6 +20,7 @@ import { serveTestHost } from "./fixtures/test-home.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { openAccess, STORE } from "./fixtures/memory-service-home.js";
 import { inspectMemoryForgetting } from "./fixtures/memory-forgetting.js";
+import { changeMemoryPrefs } from "./fixtures/memory-prefs.js";
 
 type Request = CodingProviderRequest & { tools?: Array<{ name: string; description?: string }> };
 /** Selection and session naming run alongside the scripted conversation. */
@@ -107,7 +108,7 @@ test("C1 actual Assistant HTTP list returns ids and text as tool output, without
   });
   const manager = bindActionClient(f.host.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
   await manager.invoke(memoryActions.write, { spaces: ["*"], kind: "fact", text: "ASSISTANT_BODY_ONLY_CONTEXT" });
-  await manager.invoke(memoryActions.savePrefs, { scope: "personal", prefs: { task_recall: false } });
+  await changeMemoryPrefs(manager, { scope: "personal", prefs: { task_recall: false } });
   const sent = await f.web.post<AssistantSendResult>("/api/assistant/send", { text: "查看已经保存的资料", request_id: randomUUID() });
   assert.ok(sent.work.session_id && sent.run_id);
   const view = await f.ended({ session_id: sent.work.session_id, run_id: sent.run_id });
@@ -132,7 +133,7 @@ test("C1 actual generic gateway Memory Action uses the same body-free expansion 
   const reference = molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: f.project.project_id });
   const service = f.host.actionClient(reference), manager = bindActionClient(service, () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
   await manager.invoke(memoryActions.write, { kind: "convention", text: "GATEWAY_BODY_ONLY_CONTEXT" });
-  await manager.invoke(memoryActions.savePrefs, { scope: "project", prefs: { task_recall: false } });
+  await changeMemoryPrefs(manager, { scope: "project", prefs: { task_recall: false } });
   const system = ensureSystemAgentService(f.host, f.home); await system.ready; const adapter = system.agentHost.adapter("prologue");
   const ledger = openMemoryLedger({ homeDirectory: f.home });
   try {
@@ -248,7 +249,7 @@ test("C1 what is kept for everywhere and what is kept for the project are listed
     project_id: f.project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
   for (const [scope, spaces, text] of [["personal", ["*"], texts.everywhere], ["project", [f.project.project_id], texts.this_project]] as const) {
     await manager.invoke(memoryActions.write, { spaces: [...spaces], kind: "fact", text });
-    await manager.invoke(memoryActions.savePrefs, { scope, prefs: { task_recall: false } });
+    await changeMemoryPrefs(manager, { scope, prefs: { task_recall: false } });
   }
   const sent = await f.web.post<AssistantSendResult>(`/projects/${f.project.project_id}/api/assistant/send`, { scope: f.project.project_id, text: "查看已保存资料，并仅忘掉项目那条", request_id: randomUUID() });
   const view = await f.ended({ session_id: sent.work.session_id!, run_id: sent.run_id! });
@@ -279,7 +280,7 @@ test("A2-M1 C1 Assistant remember proposes replacing the target returned by list
   const manager = bindActionClient(f.host.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null,
     audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
   await manager.invoke(memoryActions.write, { spaces: ["*"], kind: "preference", text: oldText });
-  await manager.invoke(memoryActions.savePrefs, { scope: "personal", prefs: { task_recall: false } });
+  await changeMemoryPrefs(manager, { scope: "personal", prefs: { task_recall: false } });
   const sent = await f.web.post<AssistantSendResult>("/api/assistant/send", { text: newText, request_id: randomUUID() });
   const view = await f.ended({ session_id: sent.work.session_id!, run_id: sent.run_id! });
   assert.equal(view.phase, "completed", view.stop_reason ?? ""); assert.equal(seen.length, 3); assert.ok(modelTarget);
@@ -369,7 +370,7 @@ function memory35Context(actual: Awaited<ReturnType<Awaited<ReturnType<typeof me
 for (const business of ["coding", "assistant"] as const) test(`MEM-35 ${business}: a person's correction reaches independent task Context before and after Home/Host reopen`, { timeout: 60_000 }, async t => {
   const f = await memory35Business(t, business, () => cogniaScriptedResponse(undefined, "已核对。"));
   const kind = "fact", topic = `MEM35_${business}_AUDIENCE`;
-  for (const scope of ["personal", "project"] as const) await f.manager().invoke(memoryActions.savePrefs, { scope, prefs: { learn_from_work: false } });
+  for (const scope of ["personal", "project"] as const) await changeMemoryPrefs(f.manager(), { scope, prefs: { learn_from_work: false } });
   const oldText = `${topic}项目服务于独立设计师`, newText = `${topic}项目服务于小型设计工作室`, task = `根据 ${topic} 项目的服务对象写产品介绍。`;
   const saved = await f.manager().invoke(memoryActions.write, { kind, text: oldText,
     classification: { scenes: [business], lifecycle: "long-term" } }); assert.ok(saved.memory);
@@ -410,9 +411,9 @@ for (const business of ["coding", "assistant"] as const) test(`MEM-35 ${business
     if (remember && !remembered) { remembered = true; return cogniaScriptedResponse({ name: "remember", input: { kind, text, said: text } }); }
     return cogniaScriptedResponse(undefined, "已核对。");
   });
-  for (const scope of ["personal", "project"] as const) await f.manager().invoke(memoryActions.savePrefs, { scope,
+  for (const scope of ["personal", "project"] as const) await changeMemoryPrefs(f.manager(), { scope,
     ...(scope === "project" ? { preset: "reviewed" as const } : { prefs: { learn_from_work: false } }) });
-  if (business === "assistant") await f.manager().invoke(memoryActions.savePrefs, { scope: "project", prefs: { learn_from_work: false } });
+  if (business === "assistant") await changeMemoryPrefs(f.manager(), { scope: "project", prefs: { learn_from_work: false } });
   const keep = async (inputId: ReturnType<typeof randomUUID>) => {
     remembered = false; remember = business === "assistant";
     const run = await f.start(text, inputId);
@@ -460,7 +461,7 @@ for (const business of ["coding", "assistant"] as const) test(`MEM-35 ${business
   assert.notEqual(fresh.memory.memory_id, old.memory.memory_id, "new explicit authorization creates a new identity instead of reviving the forgotten one");
   assert.deepEqual(inspectMemoryForgetting(f.home), facts, "new authorization does not rewrite the accepted old forgetting decision");
   remember = false;
-  await f.manager().invoke(memoryActions.savePrefs, { scope: "project", prefs: { learn_from_work: false } });
+  await changeMemoryPrefs(f.manager(), { scope: "project", prefs: { learn_from_work: false } });
   const next = await f.start(`根据 ${topic} 项目的服务对象写产品介绍。`);
   memory35Context(next, fresh.memory);
   assert.ok(!next.requests.flatMap(canonical).some(entry => entry.memory?.id === old.memory.memory_id));

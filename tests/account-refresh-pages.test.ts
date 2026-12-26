@@ -272,3 +272,21 @@ test('ASR-04 V2U-07 a first event delivery failure is still a disconnect, not a 
   assert.equal(pages.acknowledge('owner', a.lease, retry.id).ready, true, 'the failed page is not required forever after its delivery failed');
   a.lease.assertCurrent();
 });
+
+test('R-17 a page out of sight with nothing unsaved lets its stream go and is not waited for until it is back', t => {
+  const pages = new AccountRefreshPages(), a = account(); t.after(() => pages.close());
+  pages.register('owner', a.lease); const binding = pages.register('resting', a.lease);
+  const unsubscribe = pages.subscribe('resting', () => {});
+  pages.rest('resting', a.lease); unsubscribe();
+  const alone = pages.start('owner', a.lease, 'switch');
+  assert.equal(pages.acknowledge('owner', a.lease, alone.id).ready, true, 'it owes nothing at once, not only after the reconnect window');
+  pages.cancel('owner', a.lease, alone.id);
+  // Looked at again: the same registration takes part as before.
+  assert.equal(pages.register('resting', a.lease), binding);
+  pages.connection('resting', a.lease, binding);
+  pages.subscribe('resting', () => {});
+  const both = pages.start('owner', a.lease, 'switch');
+  assert.equal(pages.acknowledge('owner', a.lease, both.id).ready, false);
+  assert.throws(() => pages.rest('resting', a.lease), forbidden, 'a page a preparation waits for cannot leave it');
+  assert.equal(pages.acknowledge('resting', a.lease, both.id).ready, true);
+});

@@ -16,7 +16,7 @@ The platform's own words and languages belong to the Workbench, which this packa
 
 `pinned-http.ts` chooses the system proxy for a site and pins a connection to an address already checked. It has its own entry, `@molis-ai/molis-work-host-base/pinned-http`, because the network forwarder's process needs only this and must not load the rest of the package.
 
-`local-program.ts` starts a local program and stops it with everything it started itself: `runProgram` for a run with an answer (Git, the read-only commands of outside sessions and of connectors), `OWN_PROCESS_GROUP` with `endProgram` or `signalProgram` for a program that stays (language servers, the Codex app server, local MCP servers). What such a program may inherit is not decided here: that list is `contracts/platform/local-process` (C-06).
+`local-program.ts` starts a local program and stops it with everything it started itself: `runProgram` for a run with an answer (Git, the read-only commands of outside sessions and of connectors), `startProgram` with `endProgram` or `signalProgram` for a program that stays (language servers, the Codex app server, the tools of controlled outside sessions). The Host names who ends them when it is itself killed (`programsEndWithHost`). What such a program may inherit is not decided here: that list is `contracts/platform/local-process` (C-06).
 
 `native-helper.ts` holds the connection to one of the product's macOS helper applications (`NativeHelperConnection`): the private Unix socket, the start through LaunchServices, the token of each start, requests, events and restarts. A service that has a helper (`horizontal/computer`, `horizontal/voice`) gives its own systems, codes and words.
 

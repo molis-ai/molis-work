@@ -64,6 +64,8 @@
     "notes.permission.agent-run.reason": "让示例的便笺助手办你交代的事",
     "notes.action.notes-from-file.title": "把文件变成便笺",
     "notes.action.notes-from-file.description": "读出 PDF、Word、Excel、网页或文本文件里的文字，存成一张示例便笺",
+    "notes.action.notes-remind.title": "提醒我看一张便笺",
+    "notes.action.notes-remind.description": "到你定的时间，通知你看这张示例便笺",
     "notes.permission.materials-read.reason": "读取你要变成便笺的文件里的文字",
     "notes.permission.notifications-write.reason": "示例定的时间到了告诉你",
     "notes.notification.time-came": "到点了",

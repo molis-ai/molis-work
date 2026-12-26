@@ -5,7 +5,7 @@ import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
 import type { MolisWorkSettingsView } from "./workbench-renderer-fixture.js";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { connectorDirectory } from "@molis-ai/molis-work-service-connectors";
-import { connectionLineState, renderJudgmentSentence } from "../apps/workbench/dist/settings-connection-lines.js";
+import { connectionLineState } from "../apps/workbench/dist/settings-connection-lines.js";
 import { withIntegrationHome } from "./fixtures/integration-home.js";
 
 type ConnectorSettingsConnection = NonNullable<MolisWorkSettingsView["connector_connections"]>[number];
@@ -47,18 +47,4 @@ test("124-2: only a line the person must act on is marked, and each state offers
   assert.deepEqual(state({ status: status({ state: "failed", retry_at: new Date(Date.now() + 60_000).toISOString() }) }), [false, undefined], "waiting out a rate limit is not the person's work");
   assert.deepEqual(state({ enabled: false, state: "reauth_required" }), [false, "on"]);
   assert.deepEqual(state({ project_id: "p1", source: "external", auth_method: "mcp", state: "disconnected" }), [false, undefined], "a project's server is reached when a session uses it");
-});
-
-test("124-3: with nothing judging, a model that can be picked is offered in place; without one the way to the model settings is", () => {
-  const own = { provider_id: "own", model_id: "own-model", label: "我的 · own-model", probabilities: false };
-  const say = (current: typeof own | null, options: readonly (typeof own)[]) => runWithLocale("zh", () => renderJudgmentSentence({
-    status: { current, follows_default: current !== null, default_label: current?.label ?? null }, options, typesafe: null, namesakes: [] }));
-  const offered = say(null, [own]);
-  assert.match(offered, /现在没有判断用的模型/);
-  assert.match(offered, /data-judgment-pick/);
-  assert.match(offered, /<option value="" disabled selected>选一个模型<\/option>/, "nothing is shown as chosen");
-  assert.ok(offered.includes("我的 · own-model"));
-  assert.doesNotMatch(say(null, []), /data-judgment-pick/);
-  assert.match(say(null, []), /href="\/settings\/models"/);
-  assert.doesNotMatch(say(own, [own]), /disabled selected/);
 });

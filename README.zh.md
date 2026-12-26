@@ -14,45 +14,11 @@ Molis Work 把这份记录放在本地。Codex、Claude Code、OpenCode 或其�
 
 更完整的推导见公众号文章（链接待发布）：*[placeholder — 公众号文章待发布]*。草稿：[从对话态事实到账本态事实](https://github.com/adeptify/article/blob/main/AI%E9%95%BF%E7%A8%8B%E4%BB%BB%E5%8A%A1-%E4%BB%8E%E5%AF%B9%E8%AF%9D%E6%80%81%E4%BA%8B%E5%AE%9E%E5%88%B0%E8%B4%A6%E6%9C%AC%E6%80%81%E4%BA%8B%E5%AE%9E.md)。
 
-## 三种使用方式
+## 在哪里用
 
-同一份项目，三种界面。
+**应用或浏览器里。** macOS 应用和本机浏览器打开的是同一个工作台、同一份数据（`~/.molis-work`）。要有账号：第一次启动先登录，这一次需要联网。
 
-### 桌面端
-
-独立的 macOS 窗口：聚焦一条 Goal，再打开始终属于它的终端。
-
-<p align="center">
-  <img src="docs/screenshots/showcase/desktop-focus-zh-dark.jpg" width="32%" alt="Molis Work 桌面端：在 Goal 导航旁聚焦一条 Goal">
-  <img src="docs/screenshots/showcase/harness-runtime-zh-dark.jpg" width="32%" alt="Molis Work：绑定到当前 Goal 的终端">
-</p>
-
-<p align="center">
-  <sub><b>Goal 工作台</b> · 历史 Goal 界面，不是当前事件正文 &nbsp;·&nbsp; <b>Goal 绑定 TUI</b> · 终端属于这条 Goal</sub>
-</p>
-
-### Harness 里
-
-把 Molis Work 放在 Harness 的侧边浏览器里，对话继续在同一个窗口里进行。窄：Goal 列表。宽：当前 Goal 和它的 TUI。
-
-<p align="center">
-  <a href="docs/screenshots/showcase/harness-narrow-zh-dark.jpg"><img src="docs/screenshots/showcase/harness-narrow-zh-dark.jpg" width="32%" alt="Harness 侧栏：Goal 列表"></a>
-  <a href="docs/screenshots/showcase/harness-runtime-zh-dark.jpg"><img src="docs/screenshots/showcase/harness-runtime-zh-dark.jpg" width="65%" alt="Harness 侧栏：当前 Goal 与绑定 TUI"></a>
-</p>
-
-<p align="center">
-  <sub><b>窄版</b> · 对话旁边的 Goal 列表 &nbsp;·&nbsp; <b>宽版</b> · 当前 Goal 和绑定到它的 TUI</sub>
-</p>
-
-### Web
-
-同一份本地项目也可以在浏览器里打开。Web 和桌面端共用 `~/.molis-work` 里的数据。
-
-![Molis Work Web：Goal Tree（历史工作台界面）](docs/screenshots/showcase/web-workspace-zh-dark.jpg)
-
-以上截图展示的是工作台、Goal 列表、历史绑定终端和 macOS 状态栏。它们是历史产品界面，不是当前 Goal 事件正文。当前 Goal 以文档打开：标题、预期结果、当前状态说明、要求和时间线，事件在时间线里就地展开；历史截图中的 Goal 绑定终端已按决定 77 退役，当前工作终端为平台与助理能力（插件经 `services.terminal` 使用）。
-
-内置启动配方覆盖 Codex、Claude Code、OpenCode、Pi Agent、Grok Build。其他 Harness 可以通过 Molis Work 的 MCP 与已授权动作工具读写同一项目。
+**外部 AI 工具里。** Codex、Claude Code、OpenCode、Pi Agent 和 Grok Build 可以在「设置 › 外部 AI 工具」里接入，每个工具只能读写你在那里为它打开的空间。其他工具目前没有接入入口。
 
 ### 现在的工作台
 
@@ -90,7 +56,7 @@ Molis Work 把这份记录放在本地。Codex、Claude Code、OpenCode 或其�
 
 ### 改题要你点头
 
-Runtime 可以把新工作和新依赖写成结构提案，也可以记下阻塞完成的问题，但不能悄悄替换已经约定的结果或降低要求，也不能自填 user 身份。可信用户决定由 Host Web 或管理入口记录。决定卡片列出问题、作决定的原因、建议依据和每个选择的影响。
+Runtime 可以把新工作和新依赖写成结构提案，也可以记下阻塞完成的问题，但不能悄悄替换已经约定的结果或降低要求，也不能自填 user 身份。可信用户决定只在工作台里记录。决定卡片列出问题、作决定的原因、建议依据和每个选择的影响。
 
 ### 有子 Goal 不等于父目标完成
 
@@ -146,7 +112,7 @@ pnpm build
 
 工作台要先登录，所以从源码运行需要一个账号环境：`dev` 用本机的 Auth（`http://127.0.0.1:8787`），`test` 用测试 Auth。第一次使用前，按[账号环境启动](docs/cli-and-development.md#account-environment-startup)填好配置。`pnpm install:local` 只安装命令和页面，不带账号配置，装出来的工作台会停在登录页。
 
-打开 `http://127.0.0.1:4207` 登录后，新建或打开一个项目。然后在“设置 → AI 与执行工具”中预览并确认所需接入，再**新开一个 Runtime Session**：
+打开 `http://127.0.0.1:4207` 登录后，新建或打开一个项目。然后在“设置 → 外部 AI 工具”中预览并确认所需接入，在同一页打开它能用的空间，再**新开一个 Runtime Session**：
 
 > 使用 Molis Work 连接当前项目，告诉我现在在做什么、已经做成了什么、下一步是什么。
 

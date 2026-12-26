@@ -391,7 +391,7 @@ function envelope(read: AgentPickRead, body: MaterialText, meta: { delivery: "fu
 }
 
 /**
- * The shared Skill catalog for one round, bound by the Host (`system.skills`, specs/capability-pack/contract-design.md §3.1). The Host
+ * The shared Skill catalog for one round, bound by the Host (`system.skills`, specs/archive/capability-pack/contract-design.md §3.1). The Host
  * reads it as the plugin starting the round, except the references its own delegation named, which it reads as the delegating person;
  * each reader is asked at most once per call, and the round calls `list` and `readBodies` once each, never per reference (§3.4).
  */

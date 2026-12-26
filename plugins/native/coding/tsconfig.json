@@ -4,7 +4,7 @@
     "rootDir": "src",
     "outDir": "dist"
   },
-  "files": ["src/browser/settings/document.ts", "src/browser/cards.ts", "src/browser/rich-text.ts", "src/browser/change-view.ts", "src/browser/run-parts.ts"],
+  "files": ["src/browser/settings/document.ts", "src/browser/rich-text.ts", "src/browser/change-view.ts", "src/browser/run-parts.ts"],
   "include": [
     "src/**/*.ts"
   ],

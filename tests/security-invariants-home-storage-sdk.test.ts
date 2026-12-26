@@ -35,7 +35,7 @@ test("RAC-105-A-07: the real SDK borrows its parent's lock, and initialization f
   assert.deepEqual(await peer.request("acquire"), { code: "storage.owner.busy" });
   let afterRuntime = false;
   await assert.rejects(createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app, storageRoot: root, storageOwner: owner, modelConfiguration: noModel,
-    reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }), surfaces: { driverFor: () => null, siteDecisions: () => { afterRuntime = true; throw failure; } },
+    reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }), get resolveCredential(): never { afterRuntime = true; throw failure; },
   }), error => error === failure);
   assert.equal(afterRuntime, true, "the second failure is after the real Runtime and its check subscriptions exist");
   assert.deepEqual(await peer.request("acquire"), { code: "storage.owner.busy" });

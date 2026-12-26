@@ -36,9 +36,9 @@ function childComposerReadiness(send: (message: ReadyRequest) => void, id: numbe
 }
 
 function control(item: ComposerControl): BridgedControl {
-  if (item.kind === "select") return { kind: "select", id: item.id, label: item.label, ...(item.icon ? { icon: item.icon } : {}), value: item.value, options: item.options.map(({ value, label, disabled }) => ({ value, label, ...(disabled ? { disabled } : {}) })), ...(item.disabled ? { disabled: true } : {}) };
-  if (item.kind === "toggle") return { kind: "toggle", id: item.id, label: item.label, on: item.on, ...(item.disabled ? { disabled: true } : {}) };
-  return { kind: "button", id: item.id, label: item.label, ...(item.title ? { title: item.title } : {}), ...(item.disabled ? { disabled: true } : {}) };
+  if (item.kind === "select") return { kind: "select", id: item.id, label: item.label, value: item.value, options: item.options.map(({ value, label, disabled }) => ({ value, label, ...(disabled ? { disabled } : {}) })), ...(item.disabled ? { disabled: true } : {}) };
+  if (item.kind === "toggle") return { kind: "toggle", id: item.id, label: item.label, ...(item.icon ? { icon: item.icon } : {}), on: item.on, ...(item.disabled ? { disabled: true } : {}) };
+  return { kind: "button", id: item.id, label: item.label, ...(item.icon ? { icon: item.icon } : {}), ...(item.title ? { title: item.title } : {}), ...(item.disabled ? { disabled: true } : {}) };
 }
 
 function bridgedNotice(notice: ComposerNotice | null): ComposerSnapshot["notice"] {

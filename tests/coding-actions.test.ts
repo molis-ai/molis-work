@@ -38,7 +38,7 @@ test("Coding's business surface is redeemed by the project Runtime, owner-bound,
 
     const noKnowledge = await client.discover({ ...owner, permissions: owner.permissions.filter(id => id !== KNOWLEDGE_READ_PERMISSION) });
     assert.ok(!noKnowledge.some(row => row.capability_id === "coding.sources.read"), "no cited original without knowledge access");
-    const remove = find("coding.remove-writer-directory");
+    const remove = find("coding.remove-worktree");
     assert.deepEqual(remove.action.audiences, ["user"]);
     for (const missing of ["workspace:read", "vcs:run"]) {
       const limited = { ...owner, permissions: owner.permissions.filter(permission => permission !== missing) };

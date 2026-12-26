@@ -12,6 +12,20 @@ export type Page = Awaited<ReturnType<ChromeHarness["page"]>>;
 
 export const homes = new WeakMap<Page, Awaited<ReturnType<typeof serveHomeRuntime>>>(), browsers = new WeakMap<Page, ChromeHarness>();
 
+/** In the page, `openDiscussion()` shows the discussion on the right when it is not there, and reads it again. */
+export async function withOpener(page: Page) {
+  await page.command("Page.enable");
+  await page.command("Page.addScriptToEvaluateOnNewDocument", { source: `globalThis.openDiscussion = () => {
+    if (!document.querySelector("[data-discussion-pane]")?.checkVisibility()) document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "discussion", focus: false } }));
+    return molisWorkDiscussion.open();
+  };
+  // An answer that went missing is asked for again after a while (1.5, 6 and 20 seconds): here at once, so what is left to the person comes soon.
+  // A line said here is as tall as a few: what is in view is a page of messages, whatever the discussion's own spacing.
+  document.addEventListener("DOMContentLoaded", () => document.head.insertAdjacentHTML("beforeend", "<style>.mw-disc-msg{min-height:62px}</style>"));
+  const later = globalThis.setTimeout;
+  globalThis.setTimeout = (run, ms, ...rest) => later(run, [1500, 6000, 20000].includes(ms) ? 30 : ms, ...rest);` });
+}
+
 /** Opens a new project's discussion on the right as Lee. `named: false` stops where the name is asked for. */
 export async function discussion(t: TestContext, goal?: string, plugins: readonly string[] = [], { named = true } = {}) {
   // Hooks run in the order they are registered, and one that fails stops the rest: the browser goes before the Home it writes in.
@@ -30,14 +44,15 @@ export async function discussion(t: TestContext, goal?: string, plugins: readonl
   const page = await browser.page();
   homes.set(page, f);
   browsers.set(page, browser);
+  await withOpener(page);
   await page.command("Page.navigate", { url: f.origin + "/projects/" + project_id + "/" });
   await page.wait("globalThis.molisWorkDiscussion && document.querySelector('[data-side-tool=discussion]')");
-  await page.evaluate("molisWorkDiscussion.dockRight()");
-  await page.wait("document.querySelector('[data-discussion-dock-name-form]')?.checkVisibility()");
+  await page.evaluate("openDiscussion()");
+  await page.wait("document.querySelector('[data-discussion-name-form]')?.checkVisibility()");
   if (!named) return page;
-  await page.fill("[data-discussion-dock-name-form] input", "Lee");
-  await page.click("[data-discussion-dock-name-form] button");
-  await page.wait("molisWorkDiscussion.memberCount() === 1");
+  await page.fill("[data-discussion-name-form] input", "Lee");
+  await page.click("[data-discussion-name-form] button");
+  await page.wait(ready);
   await connect(page);
   return page;
 }
@@ -51,26 +66,30 @@ export async function connect(page: Awaited<ReturnType<ChromeHarness["page"]>>) 
     globalThis.roomPath = '/im/api/rooms/' + room.id;
     globalThis.readMessages = async () => (await request(roomPath + '/messages?limit=50')).messages.map(m => m.body);
     globalThis.imRequest = request;
-    globalThis.discussionDraft = () => molisWorkDiscussion.draftAdapter().read();
+    globalThis.discussionDraft = () => document.querySelector('[data-discussion-input]').value;
   })()`);
 }
 
-export const bottomInput = "[data-assistant-composer] .mw-composer__input";
+export const railInput = "[data-discussion-input]", assistantInput = "[data-assistant-composer] .mw-composer__input";
 
-export const railInput = "[data-discussion-dock-input]";
+export const rail = "[data-discussion-pane]", stepTitle = "[data-discussion-topic-title]", stepFirst = "[data-discussion-topic-body]";
 
-export async function returnToBottom(page: Awaited<ReturnType<typeof discussion>>) {
-  await page.click("[data-discussion-return-bottom]");
-  await page.wait(`document.querySelector('[data-assistant-island]').dataset.receiver === 'discussion' &&
-    document.querySelector('${bottomInput}')?.checkVisibility() && !document.querySelector('[data-discussion-side]').hidden`);
-  if (!await page.evaluate("document.querySelector('[data-discussion-search]').checkVisibility()")) {
-    await page.click("[data-assistant-side-toggle]");
-  }
-}
+export const stepSend = "[data-discussion-step] button[type=submit]", noticeButton = " [data-discussion-notices] button";
 
-export const notice = (place: string) => `document.querySelector('${place} [data-discussion-notices]')`;
+export const topicTitles = "imRequest(roomPath).then(r => r.threads.map(t => t.title))";
 
-export const railNotice = notice("[data-discussion-dock]"), bottomNotice = notice("[data-discussion-bottom]");
+export const railNotice = `document.querySelector('${rail} [data-discussion-notices]')`;
+
+/** The room is open to this person: it has their name and takes words. */
+export const ready = "document.querySelector('[data-discussion-form]')?.checkVisibility() && document.querySelector('[data-discussion-name-gate]').hidden";
+
+/** What the menu beside a message offers, by its words in the dictionary. */
+export const MORE = { revise: "workbench.discussion.conclusion-revise", topic: "workbench.discussion.start-topic", share: "workbench.discussion.share-main", edit: "workbench.discussion.edit", delete: "common.control.delete", copy: "common.control.copy", ask: "workbench.discussion.ask-assistant" };
+
+/** Presses one of a message's buttons, or a line of its menu. `row` is an expression of the message. */
+export const pressAct = (row: string, name: string) => name in MORE
+  ? `(() => { const row = ${row}; row.querySelector('[data-discussion-act=more]').click(); const line = [...row.querySelectorAll('[data-choice]')].find(node => node.textContent.trim() === t.text('${MORE[name as keyof typeof MORE]}')); line.click(); })()`
+  : `${row}.querySelector('[data-discussion-act=${name}]').click()`;
 
 /** Loses the answer to what is written next after the service has taken it: a message, or the topic or shared reply that ends so. */
 export const loseAnswer = (ending = "/messages") => `globalThis.sentIds = []; globalThis.answered = false; globalThis.molisWorkRequest = Object.assign(async (path, options) => {
@@ -88,19 +107,25 @@ export const saveDrafts = (page: Page) => page.evaluate(`(() => {
   return Promise.all(writes).then(() => {});
 })()`);
 
+/** Looks for words, from the button that opens the finder when it is folded. */
+export async function seek(page: Page, words: string) {
+  if (!await page.evaluate("document.querySelector('[data-discussion-search]').checkVisibility()")) await page.click("[data-discussion-find]");
+  await page.fill("[data-discussion-search]", words);
+}
+
+/** Opens a topic from the list, which makes way for its messages; `""` is the main discussion. */
+export async function pickTopic(page: Page, id: string) {
+  if (!await page.evaluate("document.querySelector('[data-discussion-topics]').checkVisibility()")) await page.click("[data-discussion-topics-toggle]");
+  await page.click(`[data-discussion-topics] [data-discussion-topic="${id || "main"}"]`);
+}
+
 export async function reload(page: Page) {
   await page.command("Page.navigate", { url: await page.evaluate<string>("(window.beforeReload = true, location.href)") });
   await page.wait("!window.beforeReload && globalThis.molisWorkDiscussion && document.readyState === 'complete'");
-  await page.evaluate("molisWorkDiscussion.dockRight()");
-  await page.wait("molisWorkDiscussion.memberCount() === 1");
+  await page.evaluate("openDiscussion()");
+  await page.wait(ready);
   await connect(page);
 }
-
-export const rail = "[data-discussion-dock]", below = "[data-discussion-bottom]", stepTitle = "[data-discussion-topic-title]", stepFirst = "[data-discussion-topic-body]";
-
-export const stepSend = "[data-discussion-step] button[type=submit]", noticeButton = " [data-discussion-notices] button";
-
-export const topicTitles = "imRequest(roomPath).then(r => r.threads.map(t => t.title))";
 
 /** A second member. This machine's room admits one person, so their words go straight into its store. */
 export async function colleague(t: TestContext, page: Page) {
@@ -120,7 +145,7 @@ export async function colleague(t: TestContext, page: Page) {
 
 export const numbered = (label: string, count: number) => Array.from({ length: count }, (_, index) => `${label} ${index + 1}`);
 
-export const side = "[data-discussion-dock-messages]", bottom = "[data-discussion-messages]", fold = "[data-side-block=discussion] [data-side-fold]";
+export const side = "[data-discussion-messages]", fold = "[data-side-block=discussion] [data-side-fold]";
 
 /** Reads what a person sees: the first message in view, how far it sits from the top edge, and the last one fully in view. */
 export const view = (page: Page, stream: string) => page.evaluate<{ first: string; offset: number; last: string; lastId: string }>(`(() => {
@@ -165,7 +190,7 @@ export async function easeToEnd(page: Page) {
     assert.ok(now <= near + 60, `never thrown back: ${near} px from the end, then ${now}`);
     near = now;
   }
-  assert.deepEqual(await page.evaluate(`(() => { const s = document.querySelector('${side}'); return [s.scrollHeight - s.scrollTop - s.clientHeight <= 1, s.dataset.follow, document.querySelector('[data-discussion-dock-latest]').hidden]; })()`), [true, "following", true]);
+  assert.deepEqual(await page.evaluate(`(() => { const s = document.querySelector('${side}'); return [s.scrollHeight - s.scrollTop - s.clientHeight <= 1, s.dataset.follow, document.querySelector('[data-discussion-latest]').hidden]; })()`), [true, "following", true]);
 }
 
 /** What is loaded is one unbroken run of the conversation. */
@@ -189,8 +214,8 @@ export async function live(page: Page) {
   await page.command("Page.enable");
   await page.command("Page.navigate", { url: await page.evaluate<string>("location.href") });
   await page.wait("globalThis.molisWorkDiscussion && window.molisComposerProgram && document.readyState === 'complete'");
-  await page.evaluate("molisWorkDiscussion.dockRight()");
-  await page.wait("molisWorkDiscussion.memberCount() === 1 && document.querySelector('[data-discussion-dock]').checkVisibility()");
+  await page.evaluate("openDiscussion()");
+  await page.wait(`${ready} && document.querySelector('[data-discussion-pane]').checkVisibility()`);
   await page.evaluate(`(async () => {
     globalThis.imRequest = globalThis.molisWorkRequest;
     const {room} = await imRequest('/im/api/projects/' + document.body.dataset.projectId + '/room', {body:{}});
@@ -218,12 +243,12 @@ export async function decided(page: Page, kim: Awaited<ReturnType<typeof colleag
   const [asked] = kim.say(["Do we ship mobile too?"]);
   const topic = await page.evaluate<string>(`imRequest(roomPath + '/threads', {body:{client_id:crypto.randomUUID(),title:'Mobile',source_message_id:'${asked}'}}).then(r => r.thread.id)`);
   const [tested, agreed] = kim.say(["Two of three runs lost the draft.", "Desktop first, then."], topic);
-  await page.evaluate(`molisWorkDiscussion.openInBottom('${topic}').then(() => molisWorkDiscussion.dockRight())`);
+  await page.evaluate(`molisWorkDiscussion.openThread('${topic}')`);
   await page.wait(`${said(side, agreed!)}?.checkVisibility()`);
   return { asked: asked!, topic, tested: tested!, agreed: agreed! };
 }
 
-export const act = (page: Page, id: string, name: string, stream = side) => page.evaluate(`${said(stream, id)}.querySelector('[data-discussion-act=${name}]').click()`);
+export const act = (page: Page, id: string, name: string, stream = side) => page.evaluate(pressAct(said(stream, id), name));
 
 /** Holds the answer to a conclusion back until the page says so, after the service has taken it. */
 export const holdAnswer = `globalThis.gate = Promise.withResolvers(); globalThis.saves = []; globalThis.molisWorkRequest = Object.assign(async (path, options) => {
@@ -250,7 +275,7 @@ export const unreadableAfter = (ending: string) => `globalThis.written = false; 
 }, imRequest)`;
 
 // What follows uses the discussion the way hands do: a mouse over a message, the keyboard alone, and a finger on a phone.
-export const dockLists = "document.querySelector('[data-discussion-dock-drawer]')", dockOpen = "document.querySelector('[data-discussion-dock]').checkVisibility()";
+export const dockLists = "document.querySelector('[data-discussion-drawer]')", dockOpen = "document.querySelector('[data-discussion-pane]').checkVisibility()";
 
 /** The middle of it, once it has stood still for a moment (a panel can yet begin to move) and nothing else covers it there. */
 export const pointOf = (page: Page, selector: string) => page.evaluate<{ x: number; y: number }>(`(async () => {
@@ -267,14 +292,14 @@ export const pointOf = (page: Page, selector: string) => page.evaluate<{ x: numb
   throw Error("Nothing to press at " + ${JSON.stringify(selector)} + ": " + seen);
 })()`);
 
-/** Turns this page into a phone someone holds, with the conversation at the bottom. */
+/** Turns this page into a phone someone holds, with the conversation open. */
 export async function onPhone(page: Page) {
   await page.command("Emulation.setDeviceMetricsOverride", { width: 390, height: 780, mobile: true, deviceScaleFactor: 2 });
   await page.command("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
   await reload(page);
   assert.ok(await page.evaluate("matchMedia('(pointer: coarse)').matches"));
-  await page.evaluate("document.dispatchEvent(new CustomEvent('molis:discussion-return-bottom', { detail: { threadId: '' } }))");
-  await page.wait(`document.querySelector('${bottom}').checkVisibility()`);
+  await page.evaluate("openDiscussion()");
+  await page.wait(`document.querySelector('${side}').checkVisibility()`);
 }
 
 export async function tap(page: Page, selector: string) {
@@ -286,10 +311,11 @@ export async function tap(page: Page, selector: string) {
 /** The same discussion in a second window of the same browser. */
 export async function secondWindow(page: Page) {
   const other = await browsers.get(page)!.page();
+  await withOpener(other);
   await other.command("Page.navigate", { url: await page.evaluate<string>("location.href") });
   await other.wait("globalThis.molisWorkDiscussion && document.readyState === 'complete'");
-  await other.evaluate("molisWorkDiscussion.dockRight()");
-  await other.wait("molisWorkDiscussion.memberCount() === 1");
+  await other.evaluate("openDiscussion()");
+  await other.wait(ready);
   await connect(other);
   // Both are in view side by side: neither is put to sleep behind the other.
   for (const each of [page, other]) await each.command("Emulation.setFocusEmulationEnabled", { enabled: true });

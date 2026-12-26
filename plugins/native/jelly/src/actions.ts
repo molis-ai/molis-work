@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
-import { ActionError, bindActionHandler, bindWorkflowContentHandlers, defineSearchEntriesAction, defineSubjectContextAction, defineWorkflowContentActions, searchRevisionOf, searchText, type ActionDefinition, type ActionHandlerBinding, type ActionMetadata, type ActionSchema, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, bindWorkflowContentHandlers, defineFragmentOffersAction, defineSearchEntriesAction, defineSubjectContextAction, defineWorkflowContentActions, FRAGMENT_ANY_OBJECT, searchRevisionOf, searchText, type ActionDefinition, type ActionHandlerBinding, type ActionMetadata, type ActionSchema, type FragmentActionOffer, type FragmentOffersInput, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pageSize, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { arraySchema as array, bindDirectoryListHandler, canonicalJsonText, compareCodeUnits, createActionDefinition, liveMarks, mergeLine, mergeLines, nullableSchema as nullable, objectSchema as object, pageCaller, pageCursor, recurrenceRuleSchema as rule, subjectContextPage, workflowListCursor, type ActionShape, type InferActionInput, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, bindDirectoryListHandler, canonicalJsonText, compareCodeUnits, createActionDefinition, liveMarks, localDate, mergeLine, mergeLines, nullableSchema as nullable, objectSchema as object, pageCaller, pageCursor, recurrenceRuleSchema as rule, subjectContextPage, workflowListCursor, type ActionShape, type InferActionInput, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { safeExternalHref, t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assertJellyDateRange, changeJellySeries, isJellyFailure, JELLY_UNCATEGORIZED_ID, jellyAddDays, jellyAssert, jellyDaysBetween, jellyErrors, pickOccurrence } from "./calendar.js";
 import { JELLY_PLUGIN_ID, type JellyCategory, type JellyItem, type JellyNote, type JellyOccurrence, type JellyRestoreReceipt, type JellyRestoreRows, type JellySeries } from "./contract.js";
@@ -166,7 +166,7 @@ export function createJellyContentHandlers(stores: JellyStores, ui: JellyRefresh
 export const JELLY_READ = ["jelly:read"];
 /** A command returns what it changed, so write permission alone would disclose rows: every command needs read too. */
 export const JELLY_WRITE = ["jelly:read", "jelly:write"];
-type Extra = Partial<Pick<ActionMetadata, "result_subject" | "input_subject" | "undo" | "effect" | "invalidates" | "intake">>;
+type Extra = Partial<Pick<ActionMetadata, "result_subject" | "input_subject" | "undo" | "effect" | "invalidates" | "intake" | "audiences">>;
 /** `define<Output>()("name", …)`: the input type comes from the schema. Curried because TypeScript cannot infer `S` while `Output` is written. */
 const define = <O>() => <const S extends ActionSchema>(name: string, actionTitle: string, description: string, operation: ActionShape, subject: string, input: S, output: ActionSchema, extra: Extra = {}) =>
   createActionDefinition<InferActionInput<S>, O>(`jelly.${name}`, operation, { title: actionTitle, description, scope: "project", audiences: ["user", "workflow", "agent", "mcp"],
@@ -179,6 +179,10 @@ const changed = (key: "item" | "series" | "note") => ({ result_subject: { id: `$
 const rowDigest = (row: JellyRows[JellyRowKind]) => createHash("sha256").update(canonicalJsonText(row, "null")).digest("hex");
 const undoGuard = (rowKind: "item" | "series", row: JellyItem | JellySeries) => ({ kind: rowKind, id: row.id, digest: rowDigest(row) });
 
+/** Words the person wrote or selected, kept as they are in today's notes; `jelly.fragment.offers` computes the whole input without a model. */
+const JELLY_NOTE_INTAKE = { intake_id: "note", item_kind: JELLY_NOTE_SUBJECT_KIND, title: "随手记", title_text: { key: "jelly.intake.note.title" }, verb: "记到随手记", verb_text: { key: "jelly.intake.note.verb" }, material_field: "body",
+  describe: "Keep words as they are in today's notes, beside the calendar. Use other destinations for a task to complete or an event with a time.",
+  examples: ["Called the landlord, he will send someone on Monday.", "The blue sample looked better in daylight.", "Lunch with Sam, talked about the trip."], prepare: { capability_id: "jelly.fragment.offers" } } as const;
 /** 「新建日程」 as a creation entry, so what it makes is known to be new. */
 const JELLY_ENTRY_INTAKE = { intake_id: "entry", item_kind: JELLY_ITEM_SUBJECT_KIND, title: "日程", title_text: { key: "jelly.intake.entry.title" }, verb: "New", verb_text: { key: "common.intake.new" },
   describe: "Create a calendar entry", accepts: [], examples: [] } as const;
@@ -230,6 +234,13 @@ export const jellyActions = {
   saveNote: define<{ note: JellyNote }>()("note.save", "写随手记",
     "Create or edit plain text or Markdown, optionally attached to a day. For edits, pass read_revision, read_title and read_body as read. Concurrent edits merge by line. Conflicting lines follow the submitted lines and are marked in body_marks. A conflicting title is kept in other_title until the next title edit. Without read_body, deleted lines can reappear. Without read_revision, submitted text replaces existing text without merging. A missing ID creates a note unless read_revision was supplied, in which case a deleted note returns jelly.not_found.", "local_write", JELLY_NOTE_SUBJECT_KIND,
     object({ id, title: text, body: text, day: nullable(date), ...readRev, read_title: text, read_body: text }, []), object({ note: noteSchema }), { ...changed("note"), ...readSubject, invalidates: noteTopics }),
+  // 「记一句」 and a selected passage: a note of its own on today's page, taken back while it is as it was made.
+  createNote: define<{ note: JellyNote; creation_token: string }>()("note.create", "记一篇随手记", "Save words the person wrote or selected as a new note on a day, exactly as given. Keep the single-use creation_token to undo it while the note is unchanged.", "local_write", JELLY_NOTE_SUBJECT_KIND,
+    object({ body: title, day: date }), object({ note: noteSchema, creation_token: creationToken }),
+    { ...changed("note"), audiences: ["user"], invalidates: noteTopics, intake: JELLY_NOTE_INTAKE, undo: { capability_id: "jelly.note.discard", input: { id: "note.id", creation_token: "creation_token" } } }),
+  discardNote: define<{ ok: true }>()("note.discard", "撤销记随手记", "Undo creation of an unchanged note using its ID and the single-use creation_token from jelly.note.create. Changed notes and requests with invalid or spent tokens are refused.", "local_write", JELLY_NOTE_SUBJECT_KIND,
+    object({ id, creation_token: creationToken }), object({ ok: { const: true } }), { effect: "local_write", audiences: ["user"], invalidates: noteTopics }),
+  fragmentOffers: defineFragmentOffersAction("jelly.fragment.offers", [FRAGMENT_ANY_OBJECT], "选中的内容可以记到随手记", JELLY_READ, []),
   deleteNote: define<{ restore: JellyRestoreRows }>()("note.delete", "删除随手记", "Delete a note and keep its restore receipt for jelly.restore.", "local_write", JELLY_NOTE_SUBJECT_KIND,
     object({ id }), object({ restore: rowsSchema }), { effect: "local_write", undo: restoreUndo, invalidates: noteTopics }),
   restore: define<{ rows: Required<JellyRestoreRows>; skipped: string[] }>()("restore", "撤销删除",
@@ -240,6 +251,15 @@ export const JELLY_ACTIONS: readonly ActionDefinition[] = [...Object.values(jell
 export const JELLY_ACTION_PERMISSIONS = [...new Set(JELLY_ACTIONS.flatMap(definition => definition.action.permissions))];
 
 const homeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+const newNote = (now: string, noteId: string = randomUUID()): JellyNote => ({ id: noteId, title: "", body: "", day: null, revision: 1, created_at: now, updated_at: now, other_title: null, body_marks: [] });
+
+/** The complete `jelly.note.create` input for a passage; pure. The words stay as they were written (decision 91). */
+export function prepareJellyFragmentOffers(input: FragmentOffersInput, now = new Date()): FragmentActionOffer[] {
+  const body = input.fragment.targets.map(target => target.text).join("\n").trim();
+  if (!body) return [];
+  return [{ offer_id: "note", title: t.text("jelly.intake.note.verb"), action: { capability_id: "jelly.note.create" }, input: { body, day: localDate(now) },
+    summary: t.text("jelly.offer.note-summary", { text: body.split("\n")[0]!.trim() }), editable: ["body"] }];
+}
 /** Moving only the start of an entry moves its end with it. */
 const shiftEnd = (before: { start_date: string; end_date: string }, patch: { start_date?: string; end_date?: string }) =>
   patch.start_date === undefined || patch.end_date !== undefined ? {} : { end_date: jellyAddDays(before.end_date, jellyDaysBetween(before.start_date, patch.start_date)) };
@@ -334,7 +354,7 @@ function createCalendarWriteHandlers(ui: JellyRefreshUi, write: WriteRunner): Ac
   return [
     bindActionHandler(jellyActions.createItem, ({ item: input }) => write((store, now) => {
       const created = store.insert("item", { ...newEntryBase(input, now), completed_at: input.completed ? now : null });
-      return { item: created, creation_token: store.keepItemCreation(created) };
+      return { item: created, creation_token: store.keepCreation(created) };
     })),
     bindActionHandler(jellyActions.updateItem, (input) => write((store, now) => {
       const before = store.require("item", input.id);
@@ -344,9 +364,18 @@ function createCalendarWriteHandlers(ui: JellyRefreshUi, write: WriteRunner): Ac
       return { item: store.replace("item", updated, before.revision) };
     })),
     bindActionHandler(jellyActions.discardItem, (input) => write(store => {
-      store.discardItem(input.id, input.creation_token);
+      store.discardCreated("item", input.id, input.creation_token);
       return { ok: true as const };
     })),
+    bindActionHandler(jellyActions.createNote, ({ body, day }) => write((store, now) => {
+      const note = store.insert("note", { ...newNote(now), body, day });
+      return { note, creation_token: store.keepCreation(note) };
+    })),
+    bindActionHandler(jellyActions.discardNote, (input) => write(store => {
+      store.discardCreated("note", input.id, input.creation_token);
+      return { ok: true as const };
+    })),
+    bindActionHandler(jellyActions.fragmentOffers, input => ({ offers: prepareJellyFragmentOffers(input) })),
     bindActionHandler(jellyActions.deleteItem, (input) => write(store => {
       const before = store.require("item", input.id);
       store.delete("item", before.id, before.revision);
@@ -413,7 +442,7 @@ function createCategoryNoteHandlers(ui: JellyRefreshUi, write: WriteRunner): Act
       const before = input.id ? store.get("note", input.id) : null;
       if (!before) {
         jellyAssert(!input.read_revision, "jelly.error.note-gone-elsewhere", jellyErrors.not_found);
-        return { note: store.insert("note", { id: input.id ?? randomUUID(), title: input.title ?? "", body: input.body ?? "", day: input.day ?? null, revision: 1, created_at: now, updated_at: now, other_title: null, body_marks: [] }) };
+        return { note: store.insert("note", { ...newNote(now, input.id), title: input.title ?? "", body: input.body ?? "", day: input.day ?? null }) };
       }
       // A save on an older read merges what another writer changed since (roadmap item 75); `replace` only meets a changed row on concurrent processes (C-12).
       const stale = input.read_revision !== undefined && input.read_revision !== before.revision;

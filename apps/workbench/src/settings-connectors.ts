@@ -4,7 +4,7 @@ import { credentialInputs, recommendedMethod, type ConnectorPrimitives, connecto
 import type { ConnectorSettingsCardView, ConnectorSettingsConnection, MolisWorkSettingsView } from "./settings-view.js";
 import { PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { connectorMarkFallback, renderConnectionProgress } from "./service-connection-parts.js";
-import { checkable, connectionLineState, renderConnectionBox, renderConnectionLine, renderJudgmentSentence, renderWebSearchSentence } from "./settings-connection-lines.js";
+import { checkable, connectionLineState, renderConnectionBox, renderConnectionLine, renderWebSearchSentence } from "./settings-connection-lines.js";
 import { renderPluginSlots } from "./settings-plugins.js";
 import { WEB_SEARCH_BUILTIN_SOURCE } from "@molis-ai/molis-work-contracts/services/web-search";
 import { RuntimePluginDirectory } from "./plugin-catalog.js";
@@ -304,7 +304,7 @@ function renderPanelDialog(options: { id: string; title: string; body: string; a
 }
 
 export function renderConnectorsSettings(
-  view: Pick<MolisWorkSettingsView, "connectors" | "connector_connections" | "connector_setup" | "capabilities" | "judgment" | "plugin_slots" | "context_project" | "plugin_directory" | "web_search">,
+  view: Pick<MolisWorkSettingsView, "connectors" | "connector_connections" | "connector_setup" | "capabilities" | "plugin_slots" | "context_project" | "plugin_directory" | "web_search">,
   primitives: ConnectorsSettingsPrimitives,
 ): string {
   const { readText, escapeHtml: e } = primitives;
@@ -336,7 +336,7 @@ export function renderConnectorsSettings(
     <div class="settings-body" data-connectors-list>
       ${lines ? `<ul class="connection-lines">${lines}</ul>` : `<p class="connection-say">${uiText(view.web_search?.default_source === WEB_SEARCH_BUILTIN_SOURCE && !view.web_search.default_unusable ? "workbench.connection-lines.none-yet" : "workbench.connection-lines.none-yet-plain")}</p>`}
       ${slots ? `<p class="connection-say connection-say--quiet">${uiText("workbench.connection-lines.plugins-choose", { count: view.plugin_slots?.length ?? 0 })}<button class="connection-say__link" type="button" data-source-dialog-open="slots">${uiText("workbench.connection-lines.plugins-look")}</button></p>` : ""}
-      <div class="connection-says">${renderJudgmentSentence(view.judgment)}${renderWebSearchSentence(view.web_search, cards)}</div>
+      <div class="connection-says">${renderWebSearchSentence(view.web_search, cards)}</div>
       ${renderConnectionBox(cards, connected, flows)}
     </div>
     ${dialogs}${orphans}

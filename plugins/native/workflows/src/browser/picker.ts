@@ -39,7 +39,7 @@ const place = (one: Ability) => one.unconnected ? 3 : one.from === "plugin" ? 0 
 const providers = (abilities: readonly Ability[]) => [...new Map(abilities.map(one => [`${one.owner}\0${one.group}`, one])).values()];
 /** The picture a plugin's own things go by. */
 const glyphOf = (ui: Ui, owner: string, kind?: string) => { const kinds = ui.sources.find(source => source.owner === owner)?.kinds; return (kinds?.find(one => one.kind === kind) ?? kinds?.[0])?.glyph; };
-const providerRow = (ui: Ui, one: Ability) => row(one.group, { wf: "within", owner: one.owner, group: one.group }, { glyph: glyphOf(ui, one.owner) ?? (one.from === "service" ? "link" : "workflow") });
+const providerRow = (ui: Ui, one: Ability) => row(one.group, { wf: "within", owner: one.owner, group: one.group }, { glyph: one.icon ?? glyphOf(ui, one.owner) ?? (one.from === "service" ? "link" : "workflow") });
 const back = (label: string) => `<button type="button" class="wf-pick wf-pick--back" data-wf="within-none">${icon("chevron-left")}<span>${esc(label)}</span></button>`;
 
 /** Not everything there is has been looked through yet. */

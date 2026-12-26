@@ -168,7 +168,7 @@ const affected = object({ object_type: enumeration(["goal", "relation"]), object
 const explanation = object({ problem: text, expected_effect: text, non_goals: strings, depends_on_item_ids: strings }, []);
 export const treeNarrativeSchema = object({ why_now: text, problem: text, main_path: strings, expected_effect: text, non_goals: strings }, []);
 const provenance = { item_id: text, source_refs: strings, reason: text, explanation: nullable(explanation),
-  confidence: { type: "number", minimum: 0, maximum: 1 }, affected_objects: array(object({ object_type: enumeration(["goal", "relation"]), object_id: text })), requires_user_confirmation: boolean, supersedes_item_id: maybeText } as const;
+  confidence: { type: "number", minimum: 0, maximum: 1 }, affected_objects: array(object({ object_type: enumeration(["goal", "relation"]), object_id: text })), supersedes_item_id: maybeText } as const;
 const endpoints = { from_goal_id: text, to_goal_id: text, type: { ...enumeration(["part_of", "depends_on"]), description: "For part_of, link child to parent. For depends_on, link the dependent goal to its prerequisite." }, reason: text } as const;
 const item = <const K extends string, const O extends string, const P extends ActionSchema>(kind: K, operation: O, payload: P) => object({ ...provenance,
   kind: { const: kind }, operation: { const: operation }, payload }, ["kind", "operation", "payload", "confidence"]);
@@ -186,7 +186,7 @@ export const treeItemDecisionSchema = object({ item_id: text, decision: enumerat
   revised_item: treeItemInputSchema }, ["item_id", "decision"]);
 const treeDecision = object({ decision_id: text, project_id: text, proposal_id: text, item_id: text,
   decision: enumeration(["confirmed", "rejected", "revised", "conflict"]), actor_id: text,
-  authority_source: enumeration(["runtime_dialogue", "web", "management"]), runtime_actor_id: maybeText,
+  authority_source: enumeration(["runtime_dialogue", "web"]), runtime_actor_id: maybeText,
   conversation_ref: text, message_ref: text, reason: text, revision_proposal_id: maybeText,
   materialized_objects: array(affected), created_at: text });
 const storedItem = object({ item_id: text, proposal_id: text, project_id: text, ordinal: count,
@@ -194,7 +194,7 @@ const storedItem = object({ item_id: text, proposal_id: text, project_id: text, 
   operation: enumeration(["create", "deactivate"]), payload: record, source_refs: strings, reason: text,
   explanation: nullable(explanation), confidence: { type: "number" }, affected_objects: array(affected),
   baseline_versions: array(object({ ...affected.properties, exists: boolean, version: text })),
-  requires_user_confirmation: boolean, state: enumeration(["pending", "conflict", "superseded", "approved", "applied", "rejected", "dismissed"]),
+  state: enumeration(["pending", "conflict", "superseded", "approved", "applied", "rejected", "dismissed"]),
   conflict: nullable(record), decision: nullable(treeDecision), materialized_objects: array(affected),
   revision_proposal_id: maybeText, supersedes_item_id: maybeText, created_at: text, updated_at: text });
 export const treeProposalSchema: ActionSchema = object({ proposal_id: text, project_id: text,

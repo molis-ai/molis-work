@@ -33,14 +33,10 @@ export interface FeedRuntimeServices {
 export interface FeedRuntimePorts extends Pick<FeedAssemblyPorts, "sql" | "attention" | "ledger" | "deferCapture" | "appendEvent" | "subscribeInboxCreated"> {
   /**
    * Runs `body` with every port bound to the plugin's current write transaction, so rows, Attention entries (`molis_attention_entries`),
-   * ledger edges (`context_edges`), overview rows (`overview_rows`), and journal events commit together in Feed's own WAL DB.
+   * ledger edges (`context_edges`) and journal events commit together in Feed's own WAL DB.
    * Capture rules matched during `body` are returned in `pendingCaptures`, to be kept as fixed versions after commit (`113-4`, batch 111).
    */
   within<T>(transaction: PluginDatabaseTransaction, actorId: string, body: () => T, changed?: FeedChange, captures?: PendingFeedCapture[]): T;
-  /**
-   * Rebuild Feed's `overview_rows` at the end of a transaction that changed its projection. Set after the application is assembled.
-   */
-  summarizeWith(summarize: (transaction: PluginDatabaseTransaction) => void): void;
 }
 
 interface Bound {
@@ -96,7 +92,6 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
   const reader = fromPluginReader(services.database);
   let bound: Bound | null = null;
   let inboxCreated: (entry: { project_id: string; owner_plugin_uuid: string; entry_id: string }) => void = () => {};
-  let summarize: ((transaction: PluginDatabaseTransaction) => void) | undefined;
   const current = (): FeedSql => bound?.sql ?? reader;
   const writing = (): Bound => bound ?? notBound();
   const inProject = (projectId: string): void => {
@@ -238,17 +233,8 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
     subscribeInboxCreated: listener => { inboxCreated = listener; },
     within: (transaction, actorId, body, collect, captures = []) => {
       if (bound) throw new ActionError("actions.execution_failed", "Feed's ports are already bound to a transaction", { text_key: "common.error.internal" });
-      let overviewChanged = false;
-      bound = { transaction, sql: fromPluginTransaction(transaction), actorId, captures, ledgerOverlay: new Map(), changed(kind, id, topics, became) {
-        overviewChanged ||= topics.includes("overview");
-        collect?.(kind, id, topics, became);
-      } };
-      try {
-        const result = body();
-        if (overviewChanged) summarize?.(transaction);
-        return result;
-      } finally { bound = null; }
+      bound = { transaction, sql: fromPluginTransaction(transaction), actorId, captures, ledgerOverlay: new Map(), changed: (kind, id, topics, became) => { collect?.(kind, id, topics, became); } };
+      try { return body(); } finally { bound = null; }
     },
-    summarizeWith: value => { summarize = value; },
   };
 }

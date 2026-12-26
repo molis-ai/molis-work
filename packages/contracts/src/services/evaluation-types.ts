@@ -1,4 +1,5 @@
 import type { ModelApiFormat } from "./models.js";
+import type { OwnedTextRef } from "../platform/ui-surface-types.js";
 import type {
   ObservationMissingReason,
   ObservationOutcome,
@@ -62,8 +63,6 @@ export type EvaluationUnknownReason = (typeof EVALUATION_UNKNOWN_REASONS)[number
 
 export const EVALUATION_OPPORTUNITY_POSTURES = ["act", "clarify", "continue", "quiet"] as const;
 export type EvaluationOpportunityPosture = (typeof EVALUATION_OPPORTUNITY_POSTURES)[number];
-
-export const EVALUATION_FUNNEL_STAGES = ["presented", "viewed", "selected", "executed", "completed", "adopted"] as const;
 
 export interface EvaluationEvidencePointer {
   readonly record_id: string;
@@ -313,7 +312,8 @@ export interface EvaluationExpectationResult {
   readonly effective_verdict: EvaluationVerdict;
   readonly verdict_source: "automated" | "human_review";
   readonly unknown_reasons: readonly EvaluationUnknownReason[];
-  readonly rationale: string;
+  /** Why it came out so, as a key and the facts it is written with (decision 97): a page writes the sentence, everything else reads these. */
+  readonly rationale: OwnedTextRef;
   readonly evidence_refs: readonly EvaluationEvidencePointer[];
   /** Present when a model judged the text. */
   readonly judge?: EvaluationJudgeReceipt & { readonly points: readonly EvaluationPointResult[] };
@@ -397,7 +397,8 @@ export interface EvaluationRunView {
   readonly verdict_source: "automated" | "human_review";
   readonly unknown_reasons: readonly EvaluationUnknownReason[];
   readonly failed_stages: readonly EvaluationStage[];
-  readonly coverage_limitations: readonly string[];
+  /** What limits how far the records can be believed, each a key and its facts. */
+  readonly coverage_limitations: readonly OwnedTextRef[];
   readonly observed_conditions: EvaluationObservedConditions;
   readonly funnel: EvaluationFunnelCounts;
   readonly usage: EvaluationRunUsage;

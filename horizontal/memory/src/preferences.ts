@@ -5,7 +5,7 @@ import type { SettingLayer, SettingsDeclaration } from "@molis-ai/molis-work-con
 import {
   MEMORY_CONFIGURE_PERMISSION, MEMORY_EVERYWHERE, MEMORY_PROVIDER_ID, isCompleteMemoryPrefs,
   type MemoryCandidate, type MemoryConsumer, type MemoryLedgerPort, type MemoryPrefs,
-  type MemoryPrefsChange, type MemoryPrefsView, type MemoryPreset, type MemoryScope,
+  type MemoryPrefsChange, type MemoryScope,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import {
   bindSettingsHandlers, defineSettingsActions, type SettingSnapshot, type SettingsOwner, type SettingsOwnerScope,
@@ -13,14 +13,14 @@ import {
 } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { switchesOf } from "./spaces.js";
-import { memoryErrors, personOnly, type MemoryCaller } from "./support.js";
+import { memoryErrors } from "./support.js";
 
 export { isCompleteMemoryPrefs as isCompletePrefs } from "@molis-ai/molis-work-contracts/services/memory";
 
-/** The switches a new Home starts with: it notes things by itself (decision 122). `reviewed` is the choice to be asked about each. */
-export function defaultPrefs(preset: "reviewed" | "assisted" = "assisted"): MemoryPrefs {
+/** The switches a new Home starts with: it notes things by itself (decision 122). */
+export function defaultPrefs(): MemoryPrefs {
   return {
-    enabled: true, task_recall: true, form: true, auto: preset === "assisted", learn_from_work: true, learn_from_ui: true,
+    enabled: true, task_recall: true, form: true, auto: true, learn_from_work: true, learn_from_ui: true,
     // R8 product preset (F1/Q4): preserve automatic duplicate merging until the person chooses review.
     auto_merge: true,
   };
@@ -60,12 +60,6 @@ const CONSUMER_LABEL_KEYS: Record<MemoryConsumer, string> = {
 
 export const consumerLabel = (consumer: MemoryConsumer): string =>
   tryUiText(CONSUMER_LABEL_KEYS[consumer]) ?? CONSUMER_LABELS[consumer];
-
-/** A person's chosen recipe changes only its four controls, preserving the learning choices. */
-function presetPrefs(current: MemoryPrefs, preset: MemoryPreset): MemoryPrefs {
-  if (preset === "off") return { ...current, enabled: false };
-  return { ...current, enabled: true, task_recall: preset !== "manual", form: preset !== "manual", auto: preset === "assisted" };
-}
 
 /* ---- Preference layers ---- */
 
@@ -207,8 +201,6 @@ export interface MemoryPreferencesApi {
   prefsFor(actorId: string, scope: MemoryScope, projectId: string | null): MemoryPrefs;
   /** The switches a space is under: the person's own for everywhere and the personal space, else that project's. */
   prefsIn(actorId: string, space: string): MemoryPrefs;
-  prefs(caller: MemoryCaller, scope?: MemoryScope): MemoryPrefsView;
-  savePrefs(caller: MemoryCaller, scope: MemoryScope | undefined, input: MemoryPrefsChange | MemoryPreset): MemoryPrefsView;
   formAllowed(actorId: string, space: string): boolean;
   assertFormation(actorId: string, space: string, from: MemoryCandidate["from"], gate: boolean): void;
   /** A memory can be written and edited while memory is on in at least one of the spaces it is used in. */
@@ -233,29 +225,9 @@ export function createMemoryPreferences(ledger: MemoryLedgerPort): MemoryPrefere
     if (!spaces.some(space => prefsIn(actorId, space).enabled))
       throw memoryErrors.off("Memory is disabled in this scope", { key: "workbench.memory.error.memory-off" });
   };
-  const viewed = (caller: MemoryCaller, scope: MemoryScope | undefined) => {
-    const target = scope ?? switchesOf(caller.project_id ?? MEMORY_EVERYWHERE).scope;
-    if (target !== "project") return { scope: target, project_id: null };
-    const project_id = switchesOf(caller.project_id ?? MEMORY_EVERYWHERE).project_id;
-    if (!project_id) throw memoryErrors.scope("Project memory requires a project", { key: "workbench.memory.error.no-project" });
-    return { scope: target, project_id };
-  };
   return {
     prefsFor,
     prefsIn,
-    prefs: (caller, scope) => {
-      const where = viewed(caller, scope);
-      return { ...where, prefs: prefsFor(caller.actor_id, where.scope, where.project_id) };
-    },
-    savePrefs: (caller, scope, input) => {
-      personOnly(caller, "Only the person can change memory settings");
-      if (typeof input === "string" && !["off", "manual", "reviewed", "assisted"].includes(input))
-        throw memoryErrors.invalid("Unknown memory preset", { key: "common.error.invalid" });
-      const where = viewed(caller, scope), current = prefsFor(caller.actor_id, where.scope, where.project_id);
-      const next = typeof input === "string" ? presetPrefs(current, input) : completePrefs(current, input);
-      savePreferenceLayer(ledger, caller.actor_id, where.project_id ? projectPrefsKey(where.project_id) : PERSONAL_PREFS_KEY, next, true);
-      return { ...where, prefs: next };
-    },
     formAllowed,
     assertFormation: (actorId, space, from, gate) => {
       assertEnabled(actorId, [space]);

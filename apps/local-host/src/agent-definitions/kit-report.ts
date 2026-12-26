@@ -23,7 +23,7 @@ import { agentDisplayModel, agentSourceTitle } from "./display-words.js";
 import { pluginRolesOff } from "../character-runs.js";
 import { homeAgentDefinitions, promptEditor } from "./instructions.js";
 
-// ── Prompt overrides export / preview / confirm (specs/capability-pack §4.9) ─
+// ── Prompt overrides export / preview / confirm (specs/archive/capability-pack §4.9) ─
 
 /** `default_changed`: written against another default than this Home ships. It can be brought back all the same, and then shows as “default updated”. */
 type OverrideStatus = "applicable" | "default_changed" | "prompt_missing" | "same";
@@ -145,7 +145,7 @@ export function promptOverrideHandlers(prompts: () => PromptRegister, permission
   ];
 }
 
-// ── Prompts and roles AI kit report (specs/capability-pack §4.2, §4.8) ──────
+// ── Prompts and roles AI kit report (specs/archive/capability-pack §4.2, §4.8) ──────
 
 export const agentDefinitionsKitReport = defineKitReportAction("agent-definitions.kit.report",
   "提示词与角色的能力包条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.agent-definitions.title" } });

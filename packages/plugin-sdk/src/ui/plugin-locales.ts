@@ -18,9 +18,9 @@ const BRACED = /\{([^{}]*)\}/gu;
 // C-05: reject tag openers in code-package copy. Renderers still escape the entire resolved string.
 const MARKUP = /<(?:\/?[a-z][\w:.-]*(?=[\s/>])|[!?])/i;
 
-const MARKUP_FIX = "请用纯文字描述，标记示例可作为字符串参数传入";
+const MARKUP_FIX = "Describe it in plain text; markup examples can be passed in as string arguments";
 
-const MARKUP_REASON = "界面文字里不许有 HTML 标记";
+const MARKUP_REASON = "Interface text cannot contain HTML markup";
 
 export interface LocalePackOptions {
   /**
@@ -38,12 +38,12 @@ export interface LocalePackOptions {
 
 function textProblems(sink: ProblemSink, path: string, text: unknown, contentPack: boolean): void {
   if (typeof text !== "string" || text === "") {
-    sink.add(path, "ui.locale_text", `文字必须是非空字符串`, "改成一句不为空的文字");
+    sink.add(path, "ui.locale_text", `Text must be a non-empty string`, "Change it to a non-empty sentence");
     return;
   }
   for (const [, inner] of text.matchAll(BRACED)) {
-    if (inner!.includes("|")) sink.add(path, "ui.locale_old_plural", `{${inner}} 是旧的单复数写法，语言文件不收`, `写成 { "plural_arg": "<参数名>", "forms": { "one": "…", "other": "…" } }，每种形式写整句`);
-    else if (!ARG_NAME.test(inner!)) sink.add(path, "ui.locale_placeholder", `占位符 {${inner}} 不合规`, "参数名用英文字母、数字和下划线，以字母或下划线开头");
+    if (inner!.includes("|")) sink.add(path, "ui.locale_old_plural", `{${inner}} is the old singular/plural syntax, which locale files do not accept`, `Write it as { "plural_arg": "<argument name>", "forms": { "one": "…", "other": "…" } }, with a whole sentence in each form`);
+    else if (!ARG_NAME.test(inner!)) sink.add(path, "ui.locale_placeholder", `Placeholder {${inner}} is not valid`, "Argument names use English letters, digits and underscores, starting with a letter or underscore");
   }
   if (!contentPack && MARKUP.test(text)) sink.add(path, "ui.locale_markup", MARKUP_REASON, MARKUP_FIX);
 }
@@ -55,7 +55,7 @@ function messageProblems(sink: ProblemSink, path: string, message: unknown, cont
   }
   const plural = readObject(sink, message, path, ["plural_arg", "forms"]);
   if (plural === null) return;
-  if (typeof plural.plural_arg !== "string" || !ARG_NAME.test(plural.plural_arg)) sink.add(childPath(path, "plural_arg"), "ui.locale_placeholder", "plural_arg 必须是参数名", "写这句话按哪个数字选形式，如 count");
+  if (typeof plural.plural_arg !== "string" || !ARG_NAME.test(plural.plural_arg)) sink.add(childPath(path, "plural_arg"), "ui.locale_placeholder", "plural_arg must be an argument name", "Write which number chooses the form of this sentence, such as count");
   const forms = readObject(sink, plural.forms, childPath(path, "forms"), ["other"], [...PLURAL_FORMS].filter((form) => form !== "other"));
   for (const [form, text] of Object.entries(forms ?? {})) if (PLURAL_FORMS.has(form)) textProblems(sink, childPath(childPath(path, "forms"), form), text, contentPack);
 }
@@ -63,23 +63,23 @@ function messageProblems(sink: ProblemSink, path: string, message: unknown, cont
 function keyProblems(sink: ProblemSink, path: string, key: string, words: TextOwner): void {
   const name = words.prefix;
   if (!STABLE_KEY.test(key)) {
-    sink.add(path, "ui.locale_key", `键的形状是 <主人>.<区域>.<名称>（小写，2～5 段）`, "按这个形状改");
+    sink.add(path, "ui.locale_key", `A key has the shape <owner>.<area>.<name> (lowercase, 2-5 segments)`, "Change it to this shape");
     return;
   }
   const prefix = key.split(".")[0];
-  if (!keyBelongsTo(key, words)) sink.add(path, "ui.locale_key_owner", `键要以主人的名字 ${name} 开头`, prefix === SHARED_OWNER ? `${SHARED_OWNER} 的词归 ${PLATFORM_TEXT_OWNER}，直接用，不要自己写` : `改成 ${name}.…`);
+  if (!keyBelongsTo(key, words)) sink.add(path, "ui.locale_key_owner", `The key must start with the owner's name ${name}`, prefix === SHARED_OWNER ? `Words under ${SHARED_OWNER} belong to ${PLATFORM_TEXT_OWNER}; use them directly and do not write your own` : `Change it to ${name}.…`);
 }
 
 function packFieldProblems(sink: ProblemSink, pack: Record<string, unknown>, owner: TextOwner): void {
-  if (typeof pack.owner !== "string" || pack.owner === "") sink.add("$.owner", "ui.locale_owner", `owner 必须是非空字符串`, "写 plugin_uuid，平台主人写它的名字");
-  else if (pack.owner !== owner.owner) sink.add("$.owner", "ui.locale_owner", `owner 是 ${pack.owner.slice(0, 80)}，这份文件应是 ${owner.owner} 的`, `把 owner 改成 ${owner.owner}`);
+  if (typeof pack.owner !== "string" || pack.owner === "") sink.add("$.owner", "ui.locale_owner", `owner must be a non-empty string`, "Write plugin_uuid; a platform owner writes its name");
+  else if (pack.owner !== owner.owner) sink.add("$.owner", "ui.locale_owner", `owner is ${pack.owner.slice(0, 80)}, but this file should belong to ${owner.owner}`, `Change owner to ${owner.owner}`);
   else {
     const problem = keyOwnerProblem(owner);
-    if (problem !== null) sink.add("$.owner", "ui.locale_owner", problem, "改了以后键的第一段跟着改");
+    if (problem !== null) sink.add("$.owner", "ui.locale_owner", problem, "After changing it, change the first segment of the keys too");
   }
-  if (typeof pack.locale !== "string" || !LOCALE_TAG.test(pack.locale)) sink.add("$.locale", "ui.locale_tag", "locale 不是语言标记", "写 zh、en、zh-Hant、pt-BR 这样的标记");
-  if (pack.direction !== undefined && pack.direction !== "ltr" && pack.direction !== "rtl") sink.add("$.direction", "ui.locale_direction", "direction 只能是 ltr 或 rtl", "改成其中一个，从左到右可以不写");
-  if (pack.revision !== undefined && (!Number.isSafeInteger(pack.revision) || (pack.revision as number) < 1)) sink.add("$.revision", "ui.locale_revision", "revision 必须是正整数", "随包的文件不写它");
+  if (typeof pack.locale !== "string" || !LOCALE_TAG.test(pack.locale)) sink.add("$.locale", "ui.locale_tag", "locale is not a language tag", "Write a tag such as zh, en, zh-Hant or pt-BR");
+  if (pack.direction !== undefined && pack.direction !== "ltr" && pack.direction !== "rtl") sink.add("$.direction", "ui.locale_direction", "direction can only be ltr or rtl", "Change it to one of them; left to right can be left out");
+  if (pack.revision !== undefined && (!Number.isSafeInteger(pack.revision) || (pack.revision as number) < 1)) sink.add("$.revision", "ui.locale_revision", "revision must be a positive integer", "Files shipped in a package do not write it");
 }
 
 /** One language file of `options.owner`. `pack.owner` is what the file says of itself: it is held to the owner from the trusted catalog, and grants nothing. */
@@ -92,7 +92,7 @@ export function parseLocalePack(source: string, options: LocalePackOptions): UiF
   const pack = readObject(sink, value, "$", ["owner", "locale", "messages"], ["format_version", "direction", "revision"]);
   if (pack === null) return finishFile(sink, value);
   packFieldProblems(sink, pack, options.owner);
-  if (pack.messages !== undefined && !isRecord(pack.messages)) sink.add("$.messages", "ui.file_wrong_type", "messages 必须是对象", "写成 { \"<键>\": \"<文字>\" }");
+  if (pack.messages !== undefined && !isRecord(pack.messages)) sink.add("$.messages", "ui.file_wrong_type", "messages must be an object", "Write it as { \"<key>\": \"<text>\" }");
   for (const [key, message] of isRecord(pack.messages) ? Object.entries(pack.messages) : []) {
     const path = childPath("$.messages", key);
     keyProblems(sink, path, key, options.owner);
@@ -134,9 +134,9 @@ function messageSetProblems(message: UiMessage, locale: string, contentPack: boo
   if (!contentPack && textsOf(message).some(text => MARKUP.test(text))) problems.push({ code: "ui.locale_markup", reason: MARKUP_REASON, fix: MARKUP_FIX, blocking: true });
   if (typeof message === "string") return problems;
   const missing = new Intl.PluralRules(locale).resolvedOptions().pluralCategories.filter((form) => message.forms[form] === undefined);
-  if (missing.length > 0) problems.push({ code: "ui.locale_plural_forms", reason: `${locale} 还缺 ${missing.join("、")} 这几种形式，缺的会用 other`, fix: "补上这几种形式", blocking: false });
+  if (missing.length > 0) problems.push({ code: "ui.locale_plural_forms", reason: `${locale} is still missing the forms ${missing.join(", ")}; other is used for the missing ones`, fix: "Add these forms", blocking: false });
   const hidden = Object.entries(message.forms).filter(([, text]) => !text.includes(`{${message.plural_arg}}`)).map(([form]) => form);
-  if (hidden.length > 0) problems.push({ code: "ui.hidden_number", reason: `${hidden.join("、")} 这几种形式没有写出 {${message.plural_arg}}，读的人看不到数字`, fix: `每种形式都写出 {${message.plural_arg}}`, blocking: false });
+  if (hidden.length > 0) problems.push({ code: "ui.hidden_number", reason: `The forms ${hidden.join(", ")} do not include {${message.plural_arg}}, so the reader does not see the number`, fix: `Include {${message.plural_arg}} in every form`, blocking: false });
   return problems;
 }
 
@@ -149,21 +149,21 @@ export function inspectLocaleSet(packs: readonly UiLocalePack[], options: Locale
   const file = (locale: string) => `${options.directory ?? "locales"}/${locale}.json`;
   const problems: LocaleSetProblem[] = [];
   const base = packs.find((pack) => pack.locale === options.default);
-  if (base === undefined) problems.push({ file: file(options.default), code: "ui.locale_default_missing", locale: options.default, key: null, reason: `没有默认语言 ${options.default} 的语言文件`, fix: `加上 ${file(options.default)}`, blocking: true });
+  if (base === undefined) problems.push({ file: file(options.default), code: "ui.locale_default_missing", locale: options.default, key: null, reason: `There is no locale file for the default language ${options.default}`, fix: `Add ${file(options.default)}`, blocking: true });
   for (const pack of packs) {
     const add = (key: string | null, problem: Pick<LocaleSetProblem, "code" | "reason" | "fix" | "blocking">) => problems.push({ file: file(pack.locale), locale: pack.locale, key, ...problem });
-    if (base !== undefined && pack.owner !== base.owner) add(null, { code: "ui.locale_owner", reason: `owner 是 ${pack.owner}，默认语言的文件写的是 ${base.owner}`, fix: "同一个主人的语言文件 owner 要相同", blocking: true });
+    if (base !== undefined && pack.owner !== base.owner) add(null, { code: "ui.locale_owner", reason: `owner is ${pack.owner}, but the default language file says ${base.owner}`, fix: "Locale files of one owner must have the same owner", blocking: true });
     for (const [key, message] of Object.entries(pack.messages)) {
       for (const problem of messageSetProblems(message, pack.locale, options.contentPack === true)) add(key, problem);
       if (base === undefined || pack === base) continue;
       const original = Object.hasOwn(base.messages, key) ? base.messages[key] : undefined;
-      if (original === undefined) add(key, { code: "ui.locale_extra_key", reason: `默认语言 ${base.locale} 没有这个键`, fix: `在 ${file(base.locale)} 加上它，或删掉这一行`, blocking: true });
+      if (original === undefined) add(key, { code: "ui.locale_extra_key", reason: `The default language ${base.locale} does not have this key`, fix: `Add it to ${file(base.locale)}, or delete this line`, blocking: true });
       // Either side can be the mistake, so the reason names both files and which is the default; the problem sits on the other language's file.
-      else if (localeMessageArguments(original).join() !== localeMessageArguments(message).join()) add(key, { code: "ui.locale_args", reason: `参数和默认语言不一样：${file(pack.locale)} 用 ${localeMessageArguments(message).join("、") || "没有参数"}，默认语言 ${base.locale} 的 ${file(base.locale)} 用 ${localeMessageArguments(original).join("、") || "没有参数"}`, fix: `两个文件写一样的参数，改写错的那一边；代码里 t 传的参数名以默认语言 ${file(base.locale)} 为准`, blocking: true });
+      else if (localeMessageArguments(original).join() !== localeMessageArguments(message).join()) add(key, { code: "ui.locale_args", reason: `Arguments differ from the default language: ${file(pack.locale)} uses ${localeMessageArguments(message).join(", ") || "no arguments"}, while ${file(base.locale)} of the default language ${base.locale} uses ${localeMessageArguments(original).join(", ") || "no arguments"}`, fix: `Write the same arguments in both files by changing the wrong side; argument names passed to t in code follow the default language ${file(base.locale)}`, blocking: true });
     }
     if (base === undefined || pack === base) continue;
     for (const key of Object.keys(base.messages)) {
-      if (!Object.hasOwn(pack.messages, key)) add(key, { code: "ui.locale_missing_key", reason: `${pack.locale} 还没有这个键，会显示默认语言的文字`, fix: "补上译文", blocking: false });
+      if (!Object.hasOwn(pack.messages, key)) add(key, { code: "ui.locale_missing_key", reason: `${pack.locale} does not have this key yet, so the default language text is shown`, fix: "Add the translation", blocking: false });
     }
   }
   return problems;
@@ -222,7 +222,7 @@ const fields = (manifest: DirectoryWordManifest) => [
   ["name_text", manifest.name_text],
   ["summary_text", manifest.summary_text],
   ...(manifest.ui?.views ?? []).flatMap(view => {
-    const place = "视图 " + view.view_id + " 的 ";
+    const place = "view " + view.view_id + " ";
     const toolbarRefs = (Array.isArray(view.toolbar_actions) ? view.toolbar_actions : []).flatMap((item, index) =>
       item && typeof item === "object" && typeof item.label_text === "object" && item.label_text !== null
         ? [[`${place}toolbar_actions[${index}].label_text`, item.label_text as TextRef] as const]
@@ -236,18 +236,18 @@ const fields = (manifest: DirectoryWordManifest) => [
   ...(manifest.actions ?? []).flatMap(({ action, capability_id }) => {
     const intake = action.intake as { title_text?: TextRef; verb_text?: TextRef; start?: { title_text?: TextRef; hint_text?: TextRef }; needs?: readonly { field: string; title_text?: TextRef; blank_text?: TextRef }[]; accepts?: readonly { kind: string; hint_text?: TextRef }[] } | undefined;
     const attach = action.attach as { verb_text?: TextRef } | undefined;
-    const place = "动作 " + capability_id + " 的 intake.";
+    const place = "action " + capability_id + " intake.";
     return [
       ...(intake ? [[place + "title_text", intake.title_text], [place + "verb_text", intake.verb_text], [place + "start.title_text", intake.start?.title_text], [place + "start.hint_text", intake.start?.hint_text],
         ...(intake.accepts ?? []).map(material => [place + "accepts." + material.kind + ".hint_text", material.hint_text] as const),
         ...(intake.needs ?? []).flatMap(need => [[place + "needs." + need.field + ".title_text", need.title_text], [place + "needs." + need.field + ".blank_text", need.blank_text]] as const)] as const : []),
-      ...(attach ? [["动作 " + capability_id + " 的 attach.verb_text", attach.verb_text]] as const : []),
+      ...(attach ? [["action " + capability_id + " attach.verb_text", attach.verb_text]] as const : []),
     ];
   }),
   ...(manifest.actions ?? []).flatMap(({ action, capability_id }) => action.workflow_content?.title_text === undefined ? []
     : [["动作 " + capability_id + " 的 workflow_content.title_text", action.workflow_content.title_text] as const]),
   ...(manifest.actions ?? []).flatMap(({ action, capability_id }) => action.composer_source?.title_text === undefined ? []
-    : [["动作 " + capability_id + " 的 composer_source.title_text", action.composer_source.title_text] as const]),
+    : [["action " + capability_id + " composer_source.title_text", action.composer_source.title_text] as const]),
 ] satisfies ReadonlyArray<readonly [string, TextRef | undefined]>;
 
 const memoryGuideTexts = (place: string, guide: Pick<MemoryCardDeclaration, "name_text" | "keeps_text" | "open_when_text">) =>
@@ -255,15 +255,15 @@ const memoryGuideTexts = (place: string, guide: Pick<MemoryCardDeclaration, "nam
 
 const localizedDeclarationFields = (manifest: DirectoryWordManifest) => [
   ...(manifest.permissions ?? []).flatMap(({ permission, reason_text }) =>
-    reason_text === undefined ? [] : [[`权限 ${permission} 的 reason_text`, reason_text] as const]),
-  ...(manifest.connections?.slots ?? []).flatMap(slot => slot.reason_text === undefined ? [] : [[`连接槽 ${slot.slot_id ?? slot.service_kind} 的 reason_text`, slot.reason_text] as const]),
+    reason_text === undefined ? [] : [[`permission ${permission} reason_text`, reason_text] as const]),
+  ...(manifest.connections?.slots ?? []).flatMap(slot => slot.reason_text === undefined ? [] : [[`connection slot ${slot.slot_id ?? slot.service_kind} reason_text`, slot.reason_text] as const]),
   ...(manifest.read_groups ?? []).flatMap(({ group_id, title_text, description_text }) => [
-    ...(title_text === undefined ? [] : [[`读取分组 ${group_id} 的 title_text`, title_text] as const]),
-    ...(description_text === undefined ? [] : [[`读取分组 ${group_id} 的 description_text`, description_text] as const]),
+    ...(title_text === undefined ? [] : [[`read group ${group_id} title_text`, title_text] as const]),
+    ...(description_text === undefined ? [] : [[`read group ${group_id} description_text`, description_text] as const]),
   ]),
   ...(manifest.notifications?.channels ?? []).flatMap(({ channel_id, name_text, description_text }) => [
-    ...(name_text === undefined ? [] : [[`通知种类 ${channel_id} 的 name_text`, name_text] as const]),
-    ...(description_text === undefined ? [] : [[`通知种类 ${channel_id} 的 description_text`, description_text] as const]),
+    ...(name_text === undefined ? [] : [[`notification channel ${channel_id} name_text`, name_text] as const]),
+    ...(description_text === undefined ? [] : [[`notification channel ${channel_id} description_text`, description_text] as const]),
   ]),
   ...(manifest.memory?.categories ?? []).flatMap(({ cards, ...category }) => [
     ...memoryGuideTexts(`记忆分类 ${category.category_id}`, category),
@@ -272,18 +272,18 @@ const localizedDeclarationFields = (manifest: DirectoryWordManifest) => [
   ...(manifest.memory?.reads ?? []).flatMap(({ provider_id, category_id, reason_text }) =>
     reason_text === undefined ? [] : [[`要读的记忆分类 ${provider_id}/${category_id} 的 reason_text`, reason_text] as const]),
   ...(manifest.judgment_uses ?? []).flatMap(({ use_id, title_text, options, default_rule }) => [
-    ...(title_text === undefined ? [] : [[`判断用途 ${use_id} 的 title_text`, title_text] as const]),
-    ...(options ?? []).flatMap(option => option.title_text === undefined ? [] : [[`判断用途 ${use_id} 的 ${option.key}.title_text`, option.title_text] as const]),
-    ...(default_rule?.name_text === undefined ? [] : [[`判断用途 ${use_id} 的 default_rule.name_text`, default_rule.name_text] as const]),
-    ...(default_rule?.description_text === undefined ? [] : [[`判断用途 ${use_id} 的 default_rule.description_text`, default_rule.description_text] as const]),
+    ...(title_text === undefined ? [] : [[`judgment use ${use_id} title_text`, title_text] as const]),
+    ...(options ?? []).flatMap(option => option.title_text === undefined ? [] : [[`judgment use ${use_id} ${option.key}.title_text`, option.title_text] as const]),
+    ...(default_rule?.name_text === undefined ? [] : [[`judgment use ${use_id} default_rule.name_text`, default_rule.name_text] as const]),
+    ...(default_rule?.description_text === undefined ? [] : [[`judgment use ${use_id} default_rule.description_text`, default_rule.description_text] as const]),
   ]),
   ...(manifest.actions ?? []).flatMap(({ capability_id, action }) => [
-    ...(action.title_text === undefined ? [] : [[`动作 ${capability_id} 的 title_text`, action.title_text] as const]),
-    ...(action.description_text === undefined ? [] : [[`动作 ${capability_id} 的 description_text`, action.description_text] as const]),
-    ...(action.press_text === undefined ? [] : [[`动作 ${capability_id} 的 press_text`, action.press_text] as const]),
+    ...(action.title_text === undefined ? [] : [[`action ${capability_id} title_text`, action.title_text] as const]),
+    ...(action.description_text === undefined ? [] : [[`action ${capability_id} description_text`, action.description_text] as const]),
+    ...(action.press_text === undefined ? [] : [[`action ${capability_id} press_text`, action.press_text] as const]),
     ...(action.fragment_offer_choices ?? []).flatMap(choice => [
-      [`动作 ${capability_id} 的 ${choice.offer_id}.title_text`, choice.title_text] as const,
-      [`动作 ${capability_id} 的 ${choice.offer_id}.hint_text`, choice.hint_text] as const,
+      [`action ${capability_id} ${choice.offer_id}.title_text`, choice.title_text] as const,
+      [`action ${capability_id} ${choice.offer_id}.hint_text`, choice.hint_text] as const,
     ]),
   ]),
   ...(typeof manifest.overview_projection === "object" && manifest.overview_projection !== null && manifest.overview_projection.title_text !== undefined
@@ -305,11 +305,11 @@ export function staticDirectoryTextRefProblem(field: string, input: unknown, own
   const ref = tryOwnedTextRef(input, owner);
   // Without ui.locales there is no text prefix, so no key can be the plugin's own yet: name the missing declaration.
   const key = typeof input === "object" && input !== null && "key" in input ? (input as { key: unknown }).key : undefined;
-  if (!ref && !hasLocales && typeof key === "string" && !key.startsWith("common.")) return `${field} 引用本插件的词须声明 ui.locales`;
-  if (!ref) return `${field} 必须是本插件的键、通用键或原文`;
-  if ("literal" in ref) return oneLine(ref.literal) ? null : `${field} 必须为一行`;
-  if (ref.args !== undefined || ref.fallback !== undefined) return `${field} 不接收参数或另一份后备文字`;
-  if (!ref.key.startsWith("common.") && !hasLocales) return `${field} 引用本插件的词须声明 ui.locales`;
+  if (!ref && !hasLocales && typeof key === "string" && !key.startsWith("common.")) return `${field} refers to this plugin's words, so ui.locales must be declared`;
+  if (!ref) return `${field} must be a key of this plugin, a shared key or literal text`;
+  if ("literal" in ref) return oneLine(ref.literal) ? null : `${field} must be one line`;
+  if (ref.args !== undefined || ref.fallback !== undefined) return `${field} takes no arguments or separate fallback text`;
+  if (!ref.key.startsWith("common.") && !hasLocales) return `${field} refers to this plugin's words, so ui.locales must be declared`;
   return null;
 }
 
@@ -320,14 +320,14 @@ function artifactTitleProblems(manifest: PluginManifest, owner: TextOwner): stri
   return artifactTitleFields(manifest).flatMap(({ field, input }) => {
     const ref = tryOwnedTextRef(input, owner);
     return ref && "key" in ref && !ref.key.startsWith("common.") && Object.hasOwn(input, "key") && Object.keys(input).length === 1 && manifest.ui.locales
-      ? [] : [`${field} 只能写本插件在 ui.locales 声明的无参 { key }`];
+      ? [] : [`${field} can only be a { key } without arguments that this plugin declares in ui.locales`];
   });
 }
 
 export function directoryWordProblems(manifest: PluginManifest): string[] {
   const owner = pluginTextOwner(manifest);
   const problems = artifactTitleProblems(manifest, owner);
-  if (manifest.summary_text !== undefined && manifest.summary === undefined) problems.push("summary_text 须同时保留 summary 原文");
+  if (manifest.summary_text !== undefined && manifest.summary === undefined) problems.push("summary_text must be given together with the literal summary");
   const hasLocales = Boolean(manifest.ui.locales);
   for (const [field, input] of [...fields(manifest), ...localizedDeclarationFields(manifest)]) {
     if (input === undefined) continue;
@@ -336,7 +336,7 @@ export function directoryWordProblems(manifest: PluginManifest): string[] {
   }
   const deletion = deletionRef(manifest);
   if (deletion && "key" in deletion && (!tryOwnedTextRef(deletion, owner) || deletion.key.startsWith("common.") || !manifest.ui.locales)) {
-    problems.push(`${deletionField} 须引用本插件在 ui.locales 声明的无参词`);
+    problems.push(`${deletionField} must refer to a word without arguments that this plugin declares in ui.locales`);
   }
   return problems;
 }
@@ -354,8 +354,8 @@ function artifactTitlePackProblems(manifest: DirectoryWordManifest, pack: UiLoca
     const value = staticUiMessage(present ? pack.messages[key] : undefined);
     return value !== null && oneLine(value) ? [] : [{
       file, locale: pack.locale, key, code: "ui.locale_directory_word",
-      reason: `${field} 要取一行的无参短句，默认语言不能缺词`,
-      fix: "在默认语言文件里声明这条短句；不写参数或复数", blocking: true,
+      reason: `${field} needs a one-line short sentence without arguments, and the default language cannot lack it`,
+      fix: "Declare this short sentence in the default language file, without arguments or plurals", blocking: true,
     }];
   });
 }
@@ -370,8 +370,8 @@ export function directoryPackProblems(manifest: DirectoryWordManifest, pack: UiL
     const value = staticUiMessage(present ? pack.messages[ref.key] : undefined);
     return value !== null && oneLine(value) ? [] : [{
       file, locale: pack.locale, key: ref.key, code: "ui.locale_directory_word",
-      reason: `${field} 要取一行的无参短句，默认语言不能缺词`,
-      fix: "在默认语言文件里声明这条短句；不写参数或复数", blocking: true,
+      reason: `${field} needs a one-line short sentence without arguments, and the default language cannot lack it`,
+      fix: "Declare this short sentence in the default language file, without arguments or plurals", blocking: true,
     }];
   });
   const declared = localizedDeclarationFields(manifest).flatMap(([field, ref]) => {
@@ -383,14 +383,14 @@ export function directoryPackProblems(manifest: DirectoryWordManifest, pack: UiL
     const value = staticUiMessage(present ? pack.messages[ref.key] : undefined);
     return value !== null && oneLine(value) ? [] : [{
       file, locale: pack.locale, key: ref.key, code: "ui.locale_directory_word",
-      reason: `${field} 要取一行的无参短句，默认语言不能缺词`,
-      fix: "在默认语言文件里声明这条短句；不写参数或复数", blocking: true,
+      reason: `${field} needs a one-line short sentence without arguments, and the default language cannot lack it`,
+      fix: "Declare this short sentence in the default language file, without arguments or plurals", blocking: true,
     }];
   });
   const documents = (manifest.integrations ?? []).flatMap(item => [
     item.title, ...item.setup?.fields.map(field => field.label) ?? [],
     ...item.setup?.presets?.flatMap(preset => [preset.label, preset.group, ...preset.limitations ?? []]) ?? [],
-  ].map(ref => ["集成 " + item.integration_id, ref] as const));
+  ].map(ref => ["integration " + item.integration_id, ref] as const));
   const connector = [...(manifest.connection_services ?? []).flatMap(connectionFields), ...documents].flatMap(([field, ref]) => {
     if (!ref || typeof ref !== "object" || !("key" in ref)) return [];
     const shared = ref.key.startsWith("common.");
@@ -399,7 +399,7 @@ export function directoryPackProblems(manifest: DirectoryWordManifest, pack: UiL
     if (!own && pack.locale !== (shared ? sharedDefault : manifest.ui?.locales?.default)) return [];
     if (own && staticUiMessage(pack.messages[ref.key]) !== null) return [];
     return [{ file, locale: pack.locale, key: ref.key, code: "ui.locale_connector_word",
-      reason: `${field} 要取本插件无参短句，默认语言不能缺词`, fix: "在默认语言文件里声明这条短句；不写参数或复数", blocking: true }];
+      reason: `${field} needs a short sentence of this plugin without arguments, and the default language cannot lack it`, fix: "Declare this short sentence in the default language file, without arguments or plurals", blocking: true }];
   });
   const words = [...ordinary, ...declared, ...connector, ...artifactTitlePackProblems(manifest, pack, file)];
   const label = deletionRef(manifest);
@@ -407,15 +407,15 @@ export function directoryPackProblems(manifest: DirectoryWordManifest, pack: UiL
     const present = Object.hasOwn(pack.messages, label.key), message = staticUiMessage(pack.messages[label.key]);
     if ((present || pack.locale === manifest.ui?.locales?.default) && (message === null || !projectDeletionLine(message))) {
       return [...words, { file, locale: pack.locale, key: label.key, code: "ui.locale_directory_word",
-        reason: `${deletionField} 要取一行的无参短句，默认语言不能缺词`,
-        fix: "在默认语言文件里声明这条短句；不写参数或复数", blocking: true }];
+        reason: `${deletionField} needs a one-line short sentence without arguments, and the default language cannot lack it`,
+        fix: "Declare this short sentence in the default language file, without arguments or plurals", blocking: true }];
     }
   }
   return words;
 }
 
 function connectionFields(service: PluginConnectionServiceDeclaration): readonly (readonly [string, PluginConnectionWord | undefined])[] {
-  const at = `连接服务 ${service.service_id} 的 `;
+  const at = `connection service ${service.service_id} `;
   return [
     [at + "title", service.title], [at + "summary", service.summary], [at + "auth_help", service.auth_help],
     [at + "outbound_note", service.outbound_note], ...service.capabilities.map(item => [at + "capability label", item.label] as const),
@@ -447,19 +447,19 @@ export function parseUiLanguageCatalog(source: string, file = "languages.json"):
   const { value, sink } = read, catalog = readObject(sink, value, "$", ["default", "languages"], ["format_version"]);
   if (!catalog) return finishFile(sink, value);
   const tags = new Set<string>(), html = new Set<string>();
-  if (!Array.isArray(catalog.languages) || !catalog.languages.length) sink.add("$.languages", "ui.language_list", "语言清单必须是非空数组", "至少登记默认语言");
+  if (!Array.isArray(catalog.languages) || !catalog.languages.length) sink.add("$.languages", "ui.language_list", "The language list must be a non-empty array", "Register at least the default language");
   for (const [index, raw] of (Array.isArray(catalog.languages) ? catalog.languages : []).entries()) {
     const path = "$.languages[" + index + "]", row = readObject(sink, raw, path, ["tag", "html_lang", "intl", "direction", "name"]);
     if (!row) continue;
-    if (!language(row.tag) || tags.has(row.tag)) sink.add(childPath(path, "tag"), "ui.language_tag", "语言标记无效或重复", "写唯一的 BCP 47 语言标记");
+    if (!language(row.tag) || tags.has(row.tag)) sink.add(childPath(path, "tag"), "ui.language_tag", "Language tag is invalid or repeated", "Write a unique BCP 47 language tag");
     else tags.add(row.tag);
-    if (!language(row.html_lang) || html.has(row.html_lang)) sink.add(childPath(path, "html_lang"), "ui.language_tag", "HTML 语言无效或重复", "写唯一的 BCP 47 语言标记");
+    if (!language(row.html_lang) || html.has(row.html_lang)) sink.add(childPath(path, "html_lang"), "ui.language_tag", "HTML language is invalid or repeated", "Write a unique BCP 47 language tag");
     else html.add(row.html_lang);
-    if (!supportedIntl(row.intl)) sink.add(childPath(path, "intl"), "ui.language_intl", "Intl 不支持这个语言标记", "写可用于日期、数字的语言标记");
-    if (row.direction !== "ltr" && row.direction !== "rtl") sink.add(childPath(path, "direction"), "ui.language_direction", "文字方向无效", "写 ltr 或 rtl");
-    if (!safeLabel(row.name)) sink.add(childPath(path, "name"), "ui.language_name", "语言名称不能为空、过长或含标记", "写语言自己的可读名称");
+    if (!supportedIntl(row.intl)) sink.add(childPath(path, "intl"), "ui.language_intl", "Intl does not support this language tag", "Write a language tag usable for dates and numbers");
+    if (row.direction !== "ltr" && row.direction !== "rtl") sink.add(childPath(path, "direction"), "ui.language_direction", "Invalid text direction", "Write ltr or rtl");
+    if (!safeLabel(row.name)) sink.add(childPath(path, "name"), "ui.language_name", "A language name cannot be empty, too long or contain markup", "Write the language's own readable name");
   }
-  if (!language(catalog.default) || !tags.has(catalog.default)) sink.add("$.default", "ui.language_default", "默认语言不在清单中", "从 languages 中选择一个 tag");
+  if (!language(catalog.default) || !tags.has(catalog.default)) sink.add("$.default", "ui.language_default", "The default language is not in the list", "Choose a tag from languages");
   const checked = finishFile<UiLanguageCatalog>(sink, value);
   if (!checked.ok) return checked;
   return { ok: true, value: Object.freeze({ ...checked.value, languages: Object.freeze(checked.value.languages.map(row => Object.freeze(row))) }) };
@@ -503,7 +503,7 @@ export function pluginLocaleFilePaths(manifest: Pick<PluginLocaleManifest, "ui">
 
 const fileProblem = ({ file, path, code, reason, fix, line, column }: UiFileProblem, locale: string): LocaleSetProblem => ({
   file, locale, code, fix, key: null, blocking: true,
-  reason: `${path}${line === undefined ? "" : `（第 ${line} 行第 ${column} 列）`}：${reason}`,
+  reason: `${path}${line === undefined ? "" : ` (line ${line}, column ${column})`}: ${reason}`,
 });
 
 /** One language's file, with everything a single file can be wrong about: not there, not a language pack, or saying it is someone else's or another language's. */
@@ -511,11 +511,11 @@ function readLocaleFile(manifest: PluginLocaleManifest, owner: TextOwner, locale
   const file = pluginLocaleFilePath(locale);
   const blocked = (code: string, reason: string, fix: string): LocaleSetProblem => ({ file, code, locale, key: null, reason, fix, blocking: true });
   const source = read(file);
-  if (source === null) return { pack: null, problems: [blocked("ui.locale_file_missing", `Manifest 声明了 ${locale}，包里没有 ${file}`, `加上 ${file}，或从 ui.locales.available 去掉 ${locale}`)] };
+  if (source === null) return { pack: null, problems: [blocked("ui.locale_file_missing", `The Manifest declares ${locale}, but the package has no ${file}`, `Add ${file}, or remove ${locale} from ui.locales.available`)] };
   const parsed = parseLocalePack(source, { owner, file, contentPack: declaresOnly(manifest) });
   if (!parsed.ok) return { pack: null, problems: parsed.problems.map((problem) => fileProblem(problem, locale)) };
   const problems = [
-    ...(parsed.value.locale === locale ? [] : [blocked("ui.locale_file_mismatch", `文件名是 ${locale}，文件里写的 locale 是 ${parsed.value.locale}`, `把 locale 改成 ${locale}`)]),
+    ...(parsed.value.locale === locale ? [] : [blocked("ui.locale_file_mismatch", `The file name says ${locale}, but locale in the file says ${parsed.value.locale}`, `Change locale to ${locale}`)]),
     ...directoryPackProblems(manifest, parsed.value, file),
   ];
   return { pack: problems.length > 0 ? null : parsed.value, problems };

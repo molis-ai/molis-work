@@ -68,11 +68,15 @@ export function renderNoticeBanner(banner: { readonly from: string; readonly tex
   return `${banner.sample ? `<div class="notice-banner__main">${said}</div>` : `<button type="button" class="notice-banner__main" data-banner-open>${said}</button>`}<button type="button" class="notice-banner__close" data-banner-close aria-label="${t("common.control.close")}">${icon("x")}</button>`;
 }
 
-export interface ChoiceView { readonly label: string; readonly note?: string; readonly glyph?: PluginIconName }
+export interface ChoiceView {
+  readonly label: string; readonly note?: string; readonly glyph?: PluginIconName;
+  /** One of a set of which one holds now. */
+  readonly checked?: boolean;
+}
 /** A short menu of choices in groups; a digit picks the one it stands before when `numbered`. */
 export function renderChoices(title: string, groups: readonly (readonly ChoiceView[])[], numbered = false): string {
   let at = 0;
   return renderMenu({ className: "notice-menu", attrs: { popover: "manual", "aria-label": title }, items: `<div class="mw-menu__label" aria-hidden="true">${escapeHtml(title)}</div>${
-    groups.filter(group => group.length).map(group => group.map(({ label, note, glyph }) => `<button type="button" class="mw-menu__item" role="menuitem" tabindex="-1" data-choice="${at++}"${numbered ? ` aria-keyshortcuts="${at}"` : ""}>${
-      glyph ? icon(glyph) : ""}<span data-slot="menu-item-label">${escapeHtml(label)}</span>${note ? `<small>${escapeHtml(note)}</small>` : ""}${numbered ? `<kbd aria-hidden="true">${at}</kbd>` : ""}</button>`).join("")).join("<hr>")}` });
+    groups.filter(group => group.length).map(group => group.map(({ label, note, glyph, checked }) => `<button type="button" class="mw-menu__item" ${checked === undefined ? 'role="menuitem"' : `role="menuitemradio" aria-checked="${checked}"`} tabindex="-1" data-choice="${at++}"${numbered ? ` aria-keyshortcuts="${at}"` : ""}>${
+      checked !== undefined ? `<span class="notice-menu__mark"${checked ? "" : " data-empty"}>${icon("check")}</span>` : glyph ? icon(glyph) : ""}<span data-slot="menu-item-label">${escapeHtml(label)}</span>${note ? `<small>${escapeHtml(note)}</small>` : ""}${numbered ? `<kbd aria-hidden="true">${at}</kbd>` : ""}</button>`).join("")).join("<hr>")}` });
 }

@@ -10,7 +10,7 @@ import { el, isMacPlatform, keyed, moveFocusByArrow, placer, readCursorPages, se
 import type { createLayout } from "./strip.js";
 import type { createStarters } from "./catalog.js";
 import { createTalk } from "./talk.js";
-import type { Api, Display, Editor, Host, Problem, ReadText, Selection, Session, Store } from "./types.js";
+import type { Api, Editor, Host, Problem, ReadText, Selection, Session, Store } from "./types.js";
 import { workUrl, type readingPlaces } from "./work-stream.js";
 
 interface Options {
@@ -66,9 +66,11 @@ export function createWorks({
     failure = undefined;
     if (session.curId && session.curId !== current && !found.has(session.curId)) { void loadWorks(true); return; }
     const drafts = new Map(session.works.map((work) => [work.work_id, { draft: work.draft, draft_revision: work.draft_revision }]));
-    const states = (list: AssistantWork[]) => list.map((work) => work.work_id + ":" + work.state).join(" "), was = states(session.works);
-    session.works = [...found.values()].map((work) => {
-      const draft = drafts.get(work.work_id);
+    const states = (list: AssistantWork[]) => list.map((work) => work.work_id + ":" + work.state + ":" + (work.pending_control ?? "")).join(" "), was = states(session.works);
+    // The open conversation tells its own state as it changes: a list asked for before that does not take it back.
+    const told = streaming() && session.view?.work.work_id === session.curId ? session.view.work : null;
+    session.works = [...found.values()].map((listed) => {
+      const work = told?.work_id === listed.work_id && told.revision >= listed.revision ? told : listed, draft = drafts.get(work.work_id);
       return draft && (work.work_id === session.curId || draft.draft_revision >= work.draft_revision) ? { ...work, ...draft } : work;
     });
     for (const id of drafts.keys()) if (id !== session.curId && !found.has(id)) release(id);
@@ -77,7 +79,7 @@ export function createWorks({
     const about = !session.curId && session.curEvent && !String(input.value || "").trim() ? heading.aboutEvent(heading.eventOf()!.subject) : null;
     if (about) { session.curId = about.work_id; remember(); queueMicrotask(() => { if (session.curId === about.work_id && !session.view) reload().then(poll); }); }
     const currentWork = session.curId ? session.works.find((work) => work.work_id === session.curId) : null;
-    if (!streaming() && currentWork && session.view && session.view.work.work_id === session.curId && (currentWork.revision !== session.view.work.revision || currentWork.state !== session.view.work.state || currentWork.updated_at !== session.view.work.updated_at)) {
+    if (!streaming() && currentWork && session.view && session.view.work.work_id === session.curId && (currentWork.revision !== session.view.work.revision || currentWork.state !== session.view.work.state || currentWork.pending_control !== session.view.work.pending_control || currentWork.updated_at !== session.view.work.updated_at)) {
       queueMicrotask(() => { if (session.curId === currentWork.work_id) void reload().then(poll); });
     }
     paintList(); paintAim(); info.paintSum(); heading.drawHead();
@@ -86,14 +88,14 @@ export function createWorks({
 }
 
 interface WorkItemOptions {
-  display: Display; readText: ReadText; compose: HTMLElement; choices: ReturnType<typeof createChoosers>;
+  readText: ReadText; compose: HTMLElement; choices: ReturnType<typeof createChoosers>;
   targeting: Selection; store: Store; scoped: (name: string) => string;
   showWork: (id: string | null, about?: string | null) => Promise<void>;
   session: Session; editorState: Editor; heading: ReturnType<typeof createHead>; input: HTMLTextAreaElement;
 }
 
 export function createWorkItem({
-  display, readText, compose, choices, targeting, store, scoped, showWork, session, editorState, heading, input,
+  readText, compose, choices, targeting, store, scoped, showWork, session, editorState, heading, input,
 }: WorkItemOptions) {
   const pill = document.createElement("span");
   pill.className = "work-item-pill"; pill.dataset.workItemPill = ""; pill.dataset.composerContext = ""; pill.hidden = true;
@@ -102,7 +104,7 @@ export function createWorkItem({
   pill.append(pillLabel, pillClear);
   pillClear.addEventListener("click", (event) => { event.preventDefault(); event.stopPropagation(); editorState.itemScopeDismissed = true; paintItemPill(); input.focus(); });
   function paintItemPill() {
-    const wi = !editorState.boundPage && !display.discussionMode && session.project && !editorState.itemScopeDismissed ? session.currentWorkItem : null;
+    const wi = !editorState.boundPage && session.project && !editorState.itemScopeDismissed ? session.currentWorkItem : null;
     const clearText = readText("workbench.assistant-composer.clear-work-item");
     pillClear.setAttribute("aria-label", clearText); pillClear.title = clearText;
     if (!wi) { pill.hidden = true; const row = pill.parentElement; pill.remove(); if (row && !row.childElementCount) row.remove(); return; }
@@ -360,7 +362,7 @@ interface PresentationOptions {
   island: HTMLElement; panel: HTMLElement; signal: AbortSignal; layout: ReturnType<typeof createLayout>;
   reading: ReturnType<typeof readingPlaces>; directory: ReturnType<typeof conversationDirectory>;
   say: ReadText; glyph(name: string): HTMLElement; refresh(): void; placeReferences(before: HTMLElement | null): void;
-  session: Session; display: Display; starters: ReturnType<typeof createStarters>; input: HTMLTextAreaElement; render(): void;
+  session: Session; starters: ReturnType<typeof createStarters>; input: HTMLTextAreaElement; render(): void;
 }
 
 const focusStops = (root: HTMLElement) =>
@@ -399,7 +401,7 @@ function bindPresentationKeys(
   }, { signal });
 }
 
-export function createPresentation({ island, panel, signal, layout, reading, directory, say, glyph, refresh, placeReferences, session, display, starters, input, render }: PresentationOptions) {
+export function createPresentation({ island, panel, signal, layout, reading, directory, say, glyph, refresh, placeReferences, session, starters, input, render }: PresentationOptions) {
   const expand = island.querySelector<HTMLElement>("[data-assistant-expand]")!, retract = island.querySelector<HTMLElement>("[data-assistant-retract]")!;
   const workspace = island.closest<HTMLElement>("[data-workspace]") ?? document.body;
   const header = workspace.querySelector<HTMLElement>(".immersive-titlebar, .arrival-titlebar"), pane = workspace.querySelector<HTMLElement>("[data-directory-pane]");
@@ -422,7 +424,7 @@ export function createPresentation({ island, panel, signal, layout, reading, dir
   let on = false, docked = true, drawer = false;
   // What waits for the person here belongs in sight of the words. The floating sheet keeps it under Details.
   const attention = panel.querySelector<HTMLElement>("[data-assistant-block=attention]")!, attentionHome = document.createComment("attention"), infoPane = panel.querySelector<HTMLElement>("[data-info-pane]")!;
-  const talk = createTalk({ island, panel, workspace, session, display, signal, starters, input, say, glyph, restore: () => set(false), paintSide: layout.paintSide });
+  const talk = createTalk({ island, panel, workspace, session, signal, starters, input, say, glyph, restore: () => set(false), paintSide: layout.paintSide });
   const place = () => {
     const position = small.matches ? (drawer ? "over" : "closed") : (docked ? "open" : "closed");
     if (on) workspace.dataset.assistantDirectory = position;
@@ -444,7 +446,7 @@ export function createPresentation({ island, panel, signal, layout, reading, dir
     if (on) { attention.before(attentionHome); infoPane.prepend(attention); } else attentionHome.replaceWith(attention);
     if (on) { (pane ?? workspace).append(directory.nav); if (left === fallback) header?.prepend(fallback, ...chooserHistory); if (dismiss === shade) workspace.append(shade); header?.insertBefore(tab, header.querySelector(".desktop-titlebar-drag, .arrival-spacer")); header?.append(right); }
     else { directory.reset(); directory.nav.remove(); tab.remove(); right.remove(); fallback.remove(); shade.remove(); chooserHistory.forEach(button => button.remove()); }
-    place(); talk.set(on); if (signal.aborted) return; layout.paintLayout(); globalThis.molisWorkDiscussion?.markLists(); placeReferences(on ? panel.querySelector("[data-info-context]") : null); reading.show(); if (on) { directory.paint(); refresh(); }
+    place(); talk.set(on); if (signal.aborted) return; layout.paintLayout(); placeReferences(on ? panel.querySelector("[data-info-context]") : null); reading.show(); if (on) { directory.paint(); refresh(); }
   };
   const restore = () => { set(false); (layout.spacious() ? expand : island.querySelector<HTMLElement>("[data-assistant-more]"))?.focus({ preventScroll: true }); };
   const maximize = () => { set(true); (talk.start ? input : retract).focus({ preventScroll: true }); };

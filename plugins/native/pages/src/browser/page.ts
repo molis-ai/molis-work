@@ -46,8 +46,6 @@ export interface PagesPage {
   readonly readText: Translate;
   readonly api: PagesRequest;
   readonly pictures: PagePictures;
-  /** A file or print whose pictures took longer to read than a press holds: the next press for the same thing takes it. */
-  prepared?: { readonly key: string; readonly html: string; readonly missing: number };
   readonly Editor: PagesEditorApi;
   readonly bench: HTMLElement;
   readonly el: <T extends HTMLElement = HTMLElement>(selector: string) => T | null;

@@ -348,7 +348,7 @@ export function resolvePortInput(input: {
   port: string;
   repository: PluginWiringRepository;
   artifacts: PluginArtifactReaderPort;
-  /** The platform's producers: a version on their output must be one they wrote, under the signature they hold now. */
+  /** The platform's producers: a version on their output must be one they wrote. */
   systemSources?: readonly SystemOutputSource[];
 }): { scope: string | null; record: FixedVersionRecord | null; reason?: PluginUpstreamUnavailableReason & { text_key?: string } } {
   const { projectId, manifest, port, repository, artifacts } = input;
@@ -379,8 +379,8 @@ export function resolvePortInput(input: {
       fixed ? { text_key: "workbench.plugin-runtime.error.version-unavailable" } : { text_key: "workbench.plugin-runtime.error.input-unavailable" });
   }
   // A platform source's version carries its registration and, when it is someone's own, its owner (BSH-05): a record another producer
-  // wrote, under an old signature, or of a type the port does not read is not this source's output, whatever the output row says.
-  if (system && (record.producer_plugin_id !== system.plugin_id || record.producer_binding_signature !== system.signature
+  // wrote, or of a type the port does not read, is not this source's output, whatever the output row says.
+  if (system && (record.producer_plugin_id !== system.plugin_id
     || !declared || record.artifact_type_id !== declared.artifact_type_id || record.schema_version !== declared.schema_version
     || !system.process_items.some(type => type.artifact_type_id === record.artifact_type_id && type.schema_version === record.schema_version))) {
     return unavailable("content_unavailable", `Input ${port} does not match its registered producer`, { text_key: "workbench.plugin-runtime.error.input-unavailable" });

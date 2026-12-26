@@ -9,6 +9,12 @@ import { requiredHeadlessTestBrowser } from "../../tests/fixtures/dedicated-head
 import { cloudFixture } from "../../apps/sync-worker/testing.mjs";
 import { openGoalBrowser } from "../../tests/fixtures/goal-browser.ts";
 
+/** In the page: shows the discussion on the right, as its tool does, and reads it again. */
+const OPEN = `(() => {
+  document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "discussion", focus: false } }));
+  return molisWorkDiscussion.open();
+})()`;
+
 async function listen(t, server) {
   await new Promise((resolve, reject) => {
     server.once("error", reject);
@@ -117,14 +123,14 @@ test("two desktop Homes share discussions, refresh on demand, recover offline se
       b.command("Page.navigate", { url: b.origin + "/projects/" + b.projectId + "/" }, b.sessionId),
     );
     await b.waitFor("globalThis.molisWorkRequest && globalThis.molisWorkDiscussion && document.querySelector('[data-side-tool=discussion]')");
-    await b.evaluate("molisWorkDiscussion.dockRight()");
-    await b.waitFor("document.querySelector('[data-discussion-dock-name-form]')?.checkVisibility()");
+    await b.evaluate(OPEN);
+    await b.waitFor("document.querySelector('[data-discussion-name-form]')?.checkVisibility()");
     await b.evaluate(`(() => {
-      const form = document.querySelector('[data-discussion-dock-name-form]');
+      const form = document.querySelector('[data-discussion-name-form]');
       form.querySelector('input').value = ${JSON.stringify(user)};
       form.requestSubmit();
     })()`);
-    await b.waitFor("molisWorkDiscussion.memberCount() === 1");
+    await b.waitFor("document.querySelector('[data-discussion-form]')?.checkVisibility() && document.querySelector('[data-discussion-name-gate]').hidden");
 
     // The unified composer is local. Cloud operations go through this browser's authenticated Host request client.
     async function cloud(path, body, expected = 200) {
@@ -174,7 +180,7 @@ test("two desktop Homes share discussions, refresh on demand, recover offline se
   await b.evaluate("document.querySelector('[data-side-tool=discussion]').click()");
   await b.waitFor("document.body.dataset.sideOpen === 'false'");
   await receiveLater("sent with the sidebar closed");
-  await b.evaluate("molisWorkDiscussion.dockRight()");
+  await b.evaluate(OPEN);
   await b.waitFor("document.body.dataset.sideOpen === 'true'");
   await refresh(b);
   assert.deepEqual(await history(b), expected);
@@ -209,13 +215,12 @@ test("two desktop Homes share discussions, refresh on demand, recover offline se
   assert.equal(await copies(body), 1);
 
   const draft = "keep this private draft";
-  const input = "document.querySelector('[data-discussion-dock-input]')";
+  const input = "document.querySelector('[data-discussion-input]')";
   await b.evaluate(`(() => {
     const el = ${input};
     el.value = ${JSON.stringify(draft)};
     el.dispatchEvent(new Event("input", { bubbles: true }));
   })()`);
-  assert.equal(await b.evaluate("molisWorkDiscussion.draftAdapter().read()"), draft);
   online = false;
   const unsent = "unsent when access was lost";
   await send(b, unsent, 503);
@@ -231,7 +236,6 @@ test("two desktop Homes share discussions, refresh on demand, recover offline se
   await b.cloud(base + "/messages", undefined, 403);
   assert.equal(calls.length, afterRevoke, "revoked rooms cannot make further requests");
   assert.equal(await b.evaluate(input + ".value"), draft);
-  assert.equal(await b.evaluate("molisWorkDiscussion.draftAdapter().read()"), draft);
   assert.equal(await copies(draft), 0);
   assert.equal(await copies(unsent), 0);
   const cache = new DatabaseSync(join(b.homeDirectory, "home", "home.db"), { readOnly: true });

@@ -27,7 +27,7 @@ import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 /**
  * The platform's materials service (Files retirement, specs/batch-06-shared-tools §3, materials-ui-contract §1, §5): the reading, fixing and
  * reading-back the Files plugin used to do, as a system provider every plugin and page calls the same way. It is the one producer of the
- * process items it writes: every version carries `SYSTEM_MATERIALS_SOURCE`'s id and signature, stamped here and never taken from input,
+ * process items it writes: every version carries `SYSTEM_MATERIALS_SOURCE`'s id, stamped here and never taken from input,
  * and what a port hands on is committed with its version in one transaction (BSH-05). Project, person and calling plugin come from the call.
  */
 export interface SystemMaterialsPorts {
@@ -70,7 +70,7 @@ const POSITION_KEY = "reading-position";
 /** The folder ports last carried, project-wide: reading another folder withdraws what they hand on (as Files did). */
 const LAST_FOLDER_KEY = "last-workspace";
 const POSITION_MAX = 16_384;
-const producer = { plugin_id: MATERIALS_PROVIDER_ID, binding_signature: SYSTEM_MATERIALS_SOURCE.signature };
+const producer = { plugin_id: MATERIALS_PROVIDER_ID };
 const SNAPSHOT_TYPES = new Set([`${FILE_SNAPSHOT_TYPE}@${FILE_SNAPSHOT_SCHEMA_VERSION}`, `${FILE_TEXT_SELECTION_TYPE}@${FILE_TEXT_SELECTION_SCHEMA_VERSION}`]);
 
 const shown = (folder: ProjectDirectory): MaterialsWorkspace => ({ workspace_id: folder.workspace_id, name: folder.display_name, handle: folder.workspace_id });
@@ -144,7 +144,7 @@ function materialsCore(projectId: string, ports: SystemMaterialsPorts) {
     const artifact_id = `${MATERIALS_PROVIDER_ID}:${port}`;
     const previous = ports.processItems.query.latestArtifactVersion(projectId, artifact_id)?.version ?? 0;
     const saved = ports.processItems.commands.registerVersion({ project_id: projectId, actor_id: actorId, artifact_id, version: previous + 1, ...type,
-      content: { kind: "inline", payload }, ...(metadata ? { metadata } : {}), supersedes_version: previous === 0 ? null : previous, producer, scope: "personal" });
+      content: { kind: "inline", payload }, ...(metadata ? { metadata } : {}), supersedes_version: previous === 0 ? null : previous, producer });
     graph.publish({ plugin_id: MATERIALS_PROVIDER_ID, port, reference: { version_uuid: saved.artifact.version_uuid }, scope_key: projectId });
     return saved.artifact;
   }
@@ -207,7 +207,7 @@ function materialsCapture({ projectId, ports, cursors, folderOf, read, handOn, s
       if (!graph || !port) {
         const artifact_id = `${MATERIALS_PROVIDER_ID}:capture:${randomUUID()}`;
         return ports.processItems.commands.registerVersion({ project_id: projectId, actor_id: caller.actor_id, artifact_id, version: 1, ...type,
-          content: { kind: "inline", payload }, metadata, supersedes_version: null, producer, scope: "personal" }).artifact;
+          content: { kind: "inline", payload }, metadata, supersedes_version: null, producer }).artifact;
       }
       switchFolder(graph, folder.workspace_id, caller.locale);
       return handOn(graph, port, type, payload, caller.actor_id, metadata);
@@ -221,17 +221,17 @@ function materialsCapture({ projectId, ports, cursors, folderOf, read, handOn, s
 }
 
 /**
- * A pinned version read back exactly. A snapshot must be one this service wrote under its current signature; a fixed version is the
+ * A pinned version read back exactly. A snapshot must be one this service wrote; a fixed version is the
  * 成果库's, under its own rules. Either must be available, the caller's own, and name the same file as the reference. What a credential file
  * held is read back by the person acting directly and by no one else, as the file itself is (C-03, `workspacePathAuthorizer`).
  */
 export function pinnedFile(caller: Pick<ActionExecutionContext, "actor_id"> & PermissionCaller, record: FixedVersionRecord | null, subjectId: string | null, system: boolean) {
   if (!record || record.availability !== "available" || record.lifecycle_state !== "active") throw new ActionError("actions.subject_unavailable", "Snapshot missing or inactive", { text_key: "workbench.materials-stage.error.snapshot-missing" });
   const file = SNAPSHOT_TYPES.has(`${record.artifact_type_id}@${record.schema_version}`);
-  if (system && (record.producer_plugin_id !== MATERIALS_PROVIDER_ID || record.producer_binding_signature !== SYSTEM_MATERIALS_SOURCE.signature || !file)) {
+  if (system && (record.producer_plugin_id !== MATERIALS_PROVIDER_ID || !file)) {
     throw new ActionError("actions.subject_incompatible", "Not a platform material snapshot", { text_key: "common.error.invalid" });
   }
-  if (record.scope === "personal" && record.owner_actor_id !== caller.actor_id) throw new ActionError("actions.forbidden", "Cannot read another person's snapshot", { text_key: "workbench.materials-stage.error.private" });
+  if (record.owner_actor_id !== caller.actor_id) throw new ActionError("actions.forbidden", "Cannot read another person's snapshot", { text_key: "workbench.materials-stage.error.private" });
   if (!file) return { record, content: null, selection: undefined };
   const selection = record.artifact_type_id === FILE_TEXT_SELECTION_TYPE;
   const content = selection ? parseFileTextSelection(record.payload) : parseFileSnapshot(record.payload);

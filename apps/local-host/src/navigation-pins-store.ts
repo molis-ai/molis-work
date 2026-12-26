@@ -1,11 +1,8 @@
-import { mkdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_STATEMENT_SQLITE_VERSION } from "@molis-ai/molis-work-plugin-runtime";
-import { atomicWriteFileSync, openExistingHomeBlockDatabase, openHomeBlockDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
+import { openExistingHomeBlockDatabase, openHomeBlockDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { directoryRegistry, placedDirectoryViews, type PluginDirectory } from "@molis-ai/molis-work-ui-host";
 import { hostLog } from "@molis-ai/molis-work-host-base";
-import { RUN_DIRECTORY } from "./host-endpoint.js";
 
 const PIN_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
 
@@ -154,46 +151,6 @@ export function reorderNavigationPins(home: string, pluginIds: readonly string[]
  */
 export function developerMode(env: Readonly<Record<string, string | undefined>> = process.env): boolean {
   return env.MOLIS_WORK_DEVELOPER_MODE === "1";
-}
-
-/**
- * How far the person has been told about missed runs skipped on their own (scheduled-runs.ts, seven days from `due_at`), owner by
- * owner: the panel says once how many were skipped, and 「知道了」 moves the mark of each owner that answered that summary to the moment
- * it was made. An owner that did not answer (its project was closed, it timed out) keeps its mark, so what ran out there meanwhile is
- * still said once. Owners count only what is expired and not told since (`RunsWindow.expired_after`), so the same summary is not said
- * again after a restart. One instant per owner in `run/expired-seen.json`; a missing or unreadable file means nothing was told yet.
- */
-const EXPIRED_SEEN_FILE = "expired-seen.json";
-const EXPIRED_SEEN_SCHEMA_VERSION = 1;
-
-export type ExpiredSeen = Readonly<Record<string, string>>;
-
-/** One owner of runs: the project its provider runs in (null: the Home) and the provider. */
-export const expiredOwnerKey = (scopeProjectId: string | null, providerId: string) => `${scopeProjectId ?? ""}\u0000${providerId}`;
-
-const isInstant = (value: unknown): value is string => typeof value === "string" && Number.isFinite(Date.parse(value));
-
-export function expiredSeen(homeDirectory: string): ExpiredSeen {
-  try {
-    const record = JSON.parse(readFileSync(join(homeDirectory, RUN_DIRECTORY, EXPIRED_SEEN_FILE), "utf8")) as { schema_version?: unknown; seen?: unknown } | null;
-    if (record?.schema_version !== EXPIRED_SEEN_SCHEMA_VERSION || !record.seen || typeof record.seen !== "object" || Array.isArray(record.seen)) return {};
-    return Object.fromEntries(Object.entries(record.seen).filter((entry): entry is [string, string] => isInstant(entry[1])));
-  } catch { return {}; /* nothing told yet, or a torn file: counted again once */ }
-}
-
-/**
- * The person has read the summary made at `through`, which these owners answered: their marks move there, never back and never past
- * `now`. Returns the marks kept.
- */
-export function markExpiredSeen(homeDirectory: string, through: string, owners: readonly string[], now: Date): ExpiredSeen {
-  const at = Math.min(Date.parse(through), now.getTime()), seen: Record<string, string> = { ...expiredSeen(homeDirectory) };
-  for (const owner of owners) {
-    const previous = seen[owner];
-    if (previous === undefined || Date.parse(previous) < at) seen[owner] = new Date(at).toISOString();
-  }
-  mkdirSync(join(homeDirectory, RUN_DIRECTORY), { recursive: true, mode: 0o700 });
-  atomicWriteFileSync(join(homeDirectory, RUN_DIRECTORY, EXPIRED_SEEN_FILE), `${JSON.stringify({ schema_version: EXPIRED_SEEN_SCHEMA_VERSION, seen })}\n`, { mode: 0o600 });
-  return seen;
 }
 
 /**

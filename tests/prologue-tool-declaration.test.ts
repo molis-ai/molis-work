@@ -53,15 +53,15 @@ test("PA-12: a tool find-tools hands over is declared from the next request on a
 });
 
 /*
- * A role that does not name find-tools: Coding's `writers` holds 11 Host tools and no find-tools, so with 22 action tools a
+ * A role that does not name find-tools: the fixture's `plain` holds 11 Host tools and no find-tools, so with 22 action tools a
  * round passes 32 and defers them. Before Prologue #30 the roster went with find-tools: the model was offered the 11 and never
  * saw the rest. Now find-tools is offered with the roster whenever a round defers, whatever the role names.
  */
-const WRITER_LOOKUPS = 22;
-const LOOKUPS = WORDS.slice(0, WRITER_LOOKUPS).map(word => `Lookup ${word}`);
+const PLAIN_LOOKUPS = 22;
+const LOOKUPS = WORDS.slice(0, PLAIN_LOOKUPS).map(word => `Lookup ${word}`);
 const ranOnly = (lookups: Record<string, number>, title: string) => assert.deepEqual(lookups, { [title]: 1 }, `only ${title} ran, once`);
 
-test("PA-12: a writers round given 22 lookups is offered find-tools with all 22 on its roster though the role does not name it; found, a lookup is declared next and the call runs", { timeout: 60_000 }, async t => {
+test("PA-12: a plain round given 22 lookups is offered find-tools with all 22 on its roster though the role does not name it; found, a lookup is declared next and the call runs", { timeout: 60_000 }, async t => {
   let first: readonly OfferedTool[] = [], second: readonly OfferedTool[] = [];
   const f = await externalChecks(t, (turn, _messages, tools) => {
     if (turn === 1) first = tools;
@@ -69,23 +69,23 @@ test("PA-12: a writers round given 22 lookups is offered find-tools with all 22 
     return turn === 1 ? { tool: "find-tools", input: { query: "Lookup charlie" } }
       : turn === 2 ? { tool: toolTitled(tools, "Lookup charlie"), input: { job: "j-1" } }
       : { text: "查到了。" };
-  }, undefined, { lookups: WRITER_LOOKUPS, eagerToolSchemas: DEFER_BEYOND });
-  await f.start("查一下 j-1", { role_id: "writers", action_tools: f.refs.lookups, subagent_workspaces: f.writerWorkspaces });
+  }, undefined, { lookups: PLAIN_LOOKUPS, eagerToolSchemas: DEFER_BEYOND });
+  await f.start("查一下 j-1", { role_id: "plain", action_tools: f.refs.lookups });
   assert.ok(first.length > DEFER_BEYOND, `the round has more than ${DEFER_BEYOND} tools (${first.length})`);
-  assert.ok(first.some(tool => tool.name === "find-tools" && tool.schema), "find-tools is declared though writers does not name it");
+  assert.ok(first.some(tool => tool.name === "find-tools" && tool.schema), "find-tools is declared though the role does not name it");
   for (const title of LOOKUPS) assert.ok(listedOnly(first).includes(toolTitled(first, title)), `${title} is on the roster`);
   const charlie = toolTitled(second, "Lookup charlie");
   assert.ok(second.find(tool => tool.name === charlie)?.schema, "the next request declares the found lookup's shape");
   ranOnly(f.calls.lookups, "Lookup charlie");
 });
 
-test("PA-12: a writers round given 22 lookups lists them on find-tools' roster, and the model's call of one by that name runs without finding it first", { timeout: 60_000 }, async t => {
+test("PA-12: a plain round given 22 lookups lists them on find-tools' roster, and the model's call of one by that name runs without finding it first", { timeout: 60_000 }, async t => {
   let first: readonly OfferedTool[] = [];
   const f = await externalChecks(t, (turn, _messages, tools) => {
     if (turn === 1) first = tools;
     return turn === 1 ? { tool: toolTitled(tools, "Lookup delta"), input: { job: "j-1" } } : { text: "查到了。" };
-  }, undefined, { lookups: WRITER_LOOKUPS, eagerToolSchemas: DEFER_BEYOND });
-  await f.start("查一下 j-1", { role_id: "writers", action_tools: f.refs.lookups, subagent_workspaces: f.writerWorkspaces });
+  }, undefined, { lookups: PLAIN_LOOKUPS, eagerToolSchemas: DEFER_BEYOND });
+  await f.start("查一下 j-1", { role_id: "plain", action_tools: f.refs.lookups });
   const delta = toolTitled(first, "Lookup delta");
   assert.ok(listedOnly(first).includes(delta), "Lookup delta is only listed by name");
   assert.equal(first.find(tool => tool.name === delta)?.schema, undefined, "its shape is not in the request");
@@ -97,8 +97,8 @@ test("PA-12: with the default budget a round of more than 32 tools declares ever
   const f = await externalChecks(t, (turn, _messages, tools) => {
     if (turn === 1) first = tools;
     return { text: "好。" };
-  }, undefined, { lookups: WRITER_LOOKUPS });
-  await f.start("查一下 j-1", { role_id: "writers", action_tools: f.refs.lookups, subagent_workspaces: f.writerWorkspaces });
+  }, undefined, { lookups: PLAIN_LOOKUPS });
+  await f.start("查一下 j-1", { role_id: "plain", action_tools: f.refs.lookups });
   assert.ok(first.length > DEFER_BEYOND, `the round has more than ${DEFER_BEYOND} tools (${first.length})`);
   for (const title of LOOKUPS) assert.ok(first.find(tool => tool.name === toolTitled(first, title))?.schema, `${title} is declared with its shape`);
   assert.deepEqual(listedOnly(first), []);

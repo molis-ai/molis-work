@@ -1,4 +1,4 @@
-import { t as uiText, icon, renderAlert } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, icon, renderAlert, renderButton, renderPageHead } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export interface FunctionsUiPrimitives {
   escape(value: unknown): string;
@@ -13,10 +13,7 @@ interface FunctionsUiModel {
 export function renderFunctionsWorkbench(_model: FunctionsUiModel): string {
   return `<section class="capabilities-system-editor plugin-stage-shell" data-functions="workbench" data-expanded="false">
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-functions="directory">
-      <header class="plugin-stage-chrome capabilities-stage-chrome">
-        <h1>${uiText("workbench.ui.judgment-rules")}</h1>
-        <button class="mw-btn mw-btn--ghost tree-create" type="button" data-functions-new>${icon("plus")}<span>${uiText("workbench.ui.new-judgment")}</span></button>
-      </header>
+      ${renderPageHead({ title: uiText.text("workbench.ui.judgment-rules"), actions: renderButton({ label: uiText.text("workbench.ui.new-judgment"), icon: "plus", variant: "primary", attrs: { "data-functions-new": "" } }) })}
       <p class="capabilities-note" data-functions-list-note role="status" hidden></p>
       <div class="capabilities-undo" data-functions-undo role="status"></div>
       <div class="mw-empty" data-functions-empty>

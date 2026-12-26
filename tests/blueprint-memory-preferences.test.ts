@@ -5,12 +5,12 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, bindActionClient, type ActionCallCo
 import type { BlueprintPart } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import { blueprintActions } from "@molis-ai/molis-work-contracts/services/blueprints";
 import type { SettingsWriteInput } from "@molis-ai/molis-work-contracts/platform/settings";
-import { memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { blueprintProvider } from "@molis-ai/molis-work-service-blueprints";
 import { memorySettingActions, memorySettingHandlers, MEMORY_SETTING_KEYS, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { openTestHome } from "./fixtures/test-home.js";
+import { readMemoryPrefs } from "./fixtures/memory-prefs.js";
 
 test("SPC-04/ONB-22/23: memory adoption preserves per-plugin inheritance and undo returns the project to its live default", async t => {
   const env = await openTestHome(t), project = await env.createProject("Writing"), other = await env.createProject("Research");
@@ -47,7 +47,7 @@ test("SPC-04/ONB-22/23: memory adoption preserves per-plugin inheritance and und
   const local = await read(here);
   assert.deepEqual(local.setting.layers?.project, value);
   assert.deepEqual(local.value, value);
-  const { prefs } = await here.invoke(memoryActions.prefs, { scope: "project" });
+  const { prefs } = await readMemoryPrefs(here, { scope: "project" });
   assert.deepEqual([prefs.auto, prefs.auto_merge, prefs.learn_from_ui], [true, false, false]);
   assert.deepEqual((await read(there)).value, base);
   const incoming = await here.invoke(blueprintActions.preview, { source: draft.source, target: { kind: "new_project", display_name: "Editing" }, part_ids: ["rules"] });

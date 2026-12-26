@@ -1,4 +1,4 @@
-import { bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, ActionError, WORK_PROGRESS_CONTINUITY_PROTOCOL, defineArtifactLinkSubjectsAction, defineSearchEntriesAction, defineSubjectContextAction, searchText, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type ActionUserAction, ActionError, WORK_PROGRESS_CONTINUITY_PROTOCOL, defineArtifactLinkSubjectsAction, defineSearchEntriesAction, defineSubjectContextAction, searchText, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import { object, count, boolean, text, enumeration, goalRecordSchema, goalAction, affectsGoalSlices, goalPolicySchema, goalRelationSchema, identifier, goalPluginActions, goalConfigSchema, goalStateSchema, goalReportEventSchema, progress, concern, decisionRequest, decision, reason, closure, agreement, goalEntryActions, goalArchiveResultSchema, goalTrashResultSchema, planningImpactSchema, planningGraphIssueSchema, goalEventSchema, goalEventPageSchema, goalTimelineSchema, goalHistoryItemSchema, goalHistoryPageSchema } from "./contract/goal-actions.js";
 import { acknowledgeInput, addRelationInput, deactivateRelationInput, configureInput, reportInput, concernInput, requestDecisionInput, citeDecisionInput, agreeInput, closeInput, resumeInput, archiveInput, trashInput, eventsInput, historyInput, latestEventsInput, noteInput } from "./action-schema.js";
 import type { GoalEventAcknowledgementsApi, GoalEventAcknowledgementBy, GoalEventMutationResult, GoalPolicy, GoalRelationRecord, GoalsCommandApi, GoalsQueryApi, GoalAcceptanceReading, ConfigureGoalEventsResult, ReportGoalEventsResult, GoalEventConcernResult, GoalEventDecisionRequestResult, GoalEventDecisionResult, GoalEventAgreementResult, GoalEventClosureResult, GoalEventResumeResult, GoalsLifecycleApi, GoalRecord, GoalsPlanningApi, GoalEventHistoryPage, GoalEventListPage, GoalEventTimelinePage, GoalWorkEventRecord, GoalContractView } from "./contract/goals.js";
@@ -279,12 +279,17 @@ export const goalsTreeActions = {
   treeDecide: usingServices(goalEntryActions.treeDecide, [ATTENTION_WRITE_PERMISSION]),
 } as const;
 
-function authority(caller: ActionCallContext): GoalTreeProposalDecisionAuthority {
+const untrustedDecision = () => new ActionError("goals.goal_tree_proposal.untrusted_actor", "Proposal approval lacks a verified user action", { text_key: "goals.error.decision-person-only" });
+/** Whether the decision is open to this caller. A management entry reads the request, which asks this as well, and decides nothing (`authority`). */
+function requirePersonAct(caller: ActionCallContext): ActionUserAction {
   const p = caller.user_action;
   if (!isDirectGoalHuman(caller) || !caller.actor_id.trim()
-    || !p?.conversation_ref.trim() || !p.message_ref.trim() || (p.source !== "web" && p.source !== "management")) {
-    throw new ActionError("goals.goal_tree_proposal.untrusted_actor", "Proposal approval lacks a verified user action", { text_key: "goals.error.decision-person-only" });
-  }
+    || !p?.conversation_ref.trim() || !p.message_ref.trim() || !["web", "management"].includes(p.source)) throw untrustedDecision();
+  return p;
+}
+function authority(caller: ActionCallContext): GoalTreeProposalDecisionAuthority {
+  const p = requirePersonAct(caller);
+  if (p.source !== "web") throw untrustedDecision();
   return { actor_id: caller.actor_id, actor_kind: "user", authority_source: p.source,
     conversation_ref: p.conversation_ref, message_ref: p.message_ref,
     whole_confirmation_prompted: p.whole_confirmation_prompted,
@@ -300,7 +305,7 @@ export function createGoalsTreeActionHandlers(tree: GoalTreeApplicationApi, proj
     bindActionHandler(goalsTreeActions.treeDecide, (input, caller) => tree.decideGoalTreeProposal({
       ...input, project_id: projectId, authority: authority(caller), runtime_actor_id: caller.audit_actor_id }), {
       availability(caller) {
-        try { authority(caller); return { available: true }; }
+        try { requirePersonAct(caller); return { available: true }; }
         catch (error) { if (error instanceof ActionError) return { available: false, code: error.code, reason: error.message, text_key: error.text_key, text_args: error.text_args }; throw error; }
       },
     }),
@@ -432,7 +437,7 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
     bindActionHandler(goalsActions.subject, (input, caller) => {
       const id = input.subject_id;
       const goal = readGoal(id);
-      if (!goal || !events.readDirectoryItem(projectId, id)) throw new ActionError("actions.subject_unavailable", "Goal is missing or archived", { text_key: "goals.error.goal-unavailable" });
+      if (!goal || !events.readDirectoryItem(projectId, id)) throw new ActionError("actions.subject_unavailable", "Goal is missing or archived", { ...(goal ? { kind: "conflict" as const } : {}), text_key: "goals.error.goal-unavailable" });
       const state = events.readState(projectId, id);
       return subjectContextPage({ subject: { kind: "goal", id }, revision: `${goal.updated_at}:${state.goal_event_cursor}`, title: goal.title,
         content: goalSubjectText(goal, state), open: { surface: GOALS_PLUGIN_ID, id } }, input, caller);

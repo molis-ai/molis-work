@@ -10,15 +10,13 @@ export const scheduleErrors = defineErrorCodes("schedule", {
   /** The title, the words, the time or the repeat rule cannot be used, or the request does not suit what it is about. */
   invalid: "invalid",
   not_found: "not_found",
-  /** The plugin that owns a timed operation is not running, or no longer has it. */
-  plugin_unavailable: "unavailable",
 });
 
 export type ScheduleReader = Pick<PluginDatabaseReader, "get" | "all">;
 export type ScheduleWriter = Pick<PluginDatabaseTransaction, "get" | "all" | "run">;
 export type Row = PluginSqlRow;
 
-/** When a task or operation runs: exactly one of the two is set. */
+/** When a task runs: exactly one of the two is set. */
 export interface ScheduleTiming { readonly run_at: string | null; readonly repeat: RecurrenceTiming | null }
 
 /** The timing a call names, checked. Null when it names none (a change that leaves the time as it is). */

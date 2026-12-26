@@ -196,16 +196,14 @@ export function artifactLinkKinds(sources: readonly ArtifactProducerSource[] = a
   return kinds;
 }
 
-type ArtifactDisplayIdentity = Pick<ArtifactVersionRecord, "producer_plugin_id" | "producer_binding_signature" | "artifact_type_id" | "schema_version">;
+type ArtifactDisplayIdentity = Pick<ArtifactVersionRecord, "producer_plugin_id" | "artifact_type_id" | "schema_version">;
 type ArtifactDisplayWords = { readonly title?: string; readonly pluginTitle?: string };
 export type ReadArtifactDisplay = (versions: readonly ArtifactDisplayIdentity[]) => Promise<(version: ArtifactDisplayIdentity) => ArtifactDisplayWords | undefined>;
 
-const producerKey = (version: ArtifactDisplayIdentity) => JSON.stringify([version.producer_plugin_id, version.producer_binding_signature]);
-const typeKey = (version: ArtifactDisplayIdentity) => JSON.stringify([producerKey(version), version.artifact_type_id, version.schema_version]);
+const typeKey = (version: ArtifactDisplayIdentity) => JSON.stringify([version.producer_plugin_id, version.artifact_type_id, version.schema_version]);
 
 function hostImportedVersion(version: ArtifactDisplayIdentity): boolean {
-  return version.producer_plugin_id === ARTIFACT_PRODUCER.plugin_id
-    && version.producer_binding_signature === ARTIFACT_PRODUCER.binding_signature && isImportedDocumentVersion(version);
+  return version.producer_plugin_id === ARTIFACT_PRODUCER.plugin_id && isImportedDocumentVersion(version);
 }
 
 /** Imports bind their own text keys. */
@@ -245,8 +243,6 @@ export function readArtifactDisplayFor({ store, localHost, hostReference, homeDi
     if (!versions.length) return () => undefined;
     const running = runningPluginTextIn({ store, localHost, projectId });
     const sourceFor = async (version: ArtifactDisplayIdentity): Promise<RunningPluginText | null> => {
-      // The platform binds every version to its producer's plugin UUID; one bound otherwise is no producer's, and borrows no words (PG-107).
-      if (version.producer_binding_signature !== version.producer_plugin_id) return null;
       // A producer that does not run here still names its types in its installation's package's words, the same for every plugin, for as
       // long as that package can be read (user decision 2026-12-18, 129.md 「用户已定」; S-running-plugin-text).
       return await running({ plugin_id: version.producer_plugin_id }) ?? installedPluginWords(version.producer_plugin_id, homeDirectory);
@@ -257,7 +253,7 @@ export function readArtifactDisplayFor({ store, localHost, hostReference, homeDi
       if (words.has(key)) continue;
       const own = hostWords(version);
       if (own) { words.set(key, own); continue; }
-      const producer = producerKey(version);
+      const producer = version.producer_plugin_id;
       let source = sources.get(producer);
       if (!source) { source = sourceFor(version); sources.set(producer, source); }
       words.set(key, pluginWords(await source, version));

@@ -26,11 +26,6 @@ export function shippedParts(): readonly ShippedPart[] {
   return [...PREINSTALLED_LIST, SHELF_SURFACE];
 }
 
-/** The shipped part a Manifest id names: a catalog plugin or Shelf. */
-export function shippedPartByManifestId(pluginId: string): ShippedPart | undefined {
-  return shippedParts().find(entry => entry.manifest.plugin_uuid === pluginId);
-}
-
 /** Check all Manifest identities together, then verify the catalog's dependencies. */
 export function catalogProblems(
   catalog: readonly { manifest: PluginManifest }[],

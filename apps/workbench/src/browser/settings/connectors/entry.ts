@@ -3,7 +3,6 @@ import { bindBox } from "./box.js";
 import { bindLines } from "./lines.js";
 import { installAnchoredMenu } from "@molis-ai/molis-work-design-system/browser";
 import type { SettingsPage } from "../elements.js";
-import { bindJudgmentModel } from "../judgment-model.js";
 import { mount as mountWebSearch } from "../web-search.js";
 import { bindAccounts, bindSwitching } from "./accounts.js";
 import { bindAuthorization, createConnectionPage, type Connected, type ConnectionPage, type Field, type Notice } from "./page.js";
@@ -275,7 +274,6 @@ export function mount(box: HTMLElement, page: SettingsPage) {
   installAnchoredMenu();
   bindLines(context);
   bindBox(context);
-  bindJudgmentModel(box, () => context.readPage(""));
   mountWebSearch(box.querySelector<HTMLElement>("[data-web-search-settings]"), (id, service, message) => context.reload(service, { id, message }));
   click("[data-connector-open]", (button) => {
     button.closest("dialog")?.close();

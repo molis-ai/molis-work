@@ -72,11 +72,11 @@ test("124-3a a rule of the person's own with the declared rule's name can stand 
   const declared = withFunctionsService(home.home, service => service.getByKey("system_admit_inbox"))!, saved = structuredClone(declared);
   let mine = withFunctionsService(home.home, service => {
     // The name the person reads for the shipped rule in their language, not the English one it is stored with.
-    const own = service.createChoice({ name: "是否进 Inbox", function_key: "my_admit" });
+    const own = service.createChoice({ name: "是否进收件箱", function_key: "my_admit" });
     return service.update(own.id, { instructions: "只有要我本人做的才进", subject_kinds: ["feed_item"], use_id: "feed.capture", use_owner: builtinPluginUuid("feed"),
       criteria: [{ key: "inbox.admit", description: "要我做" }, { key: "feed.open", description: "其余" }] });
   });
-  assert.deepEqual(await namesakes(), [{ function_key: "system_admit_inbox", name: "是否进 Inbox", own_id: mine.id, choice: "undecided" }]);
+  assert.deepEqual(await namesakes(), [{ function_key: "system_admit_inbox", name: "是否进收件箱", own_id: mine.id, choice: "undecided" }]);
   const ask = async () => { await actions.invoke({ capability_id: "functions.rule.system_admit_inbox", provider_id: "system.functions" } as never, { content: "一条消息" } as never); return asked.at(-1); };
   assert.equal(await ask(), declared.instructions, "nothing changes until the person says so");
   const choose = (use_own: boolean) => home.web.post("/api/functions/namesakes", { function_key: "system_admit_inbox", own_id: mine.id, use_own });
@@ -97,7 +97,7 @@ test("124-3a a rule of the person's own with the declared rule's name can stand 
   assert.equal(await ask(), instructions);
   await choose(false);
   assert.deepEqual(await namesakes(), []);
-  withFunctionsService(home.home, service => service.update(mine.id, { name: "是否进 Inbox" }));
+  withFunctionsService(home.home, service => service.update(mine.id, { name: "是否进收件箱" }));
   assert.equal((await namesakes())[0]!.choice, "declared");
   assert.equal(await ask(), declared.instructions);
   assert.deepEqual(withFunctionsService(home.home, service => service.getByKey("system_admit_inbox")), saved, "the shipped rule itself was never touched");

@@ -101,7 +101,7 @@ test("125-4b schedule goes to the model settings from its one line and returns t
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${id}` }, b.sessionId));
   await b.surfaceReady(id);
   await click(page, '[data-schedule-act="new"]');
-  await settingsAndBack(b, page, '.sch-nomodel [data-schedule-act="model"]', "[data-schedule-form] input[name=title]");
+  await settingsAndBack(b, page, '.sch-notice [data-schedule-act="model"]', "[data-schedule-form] input[name=title]");
 });
 
 test("project knowledge keeps the setting action clear of the pending import notice", async t => {

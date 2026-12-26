@@ -1,235 +1,188 @@
-import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginPermissionDeclaration, StateMachineDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { defineArtifactPreviewAction } from "@molis-ai/molis-work-plugin-sdk";
+/**
+ * What `plugin create` writes: the smallest plugin that is of use, a page with one list, one read and one write. An author reads all of it
+ * before changing any of it, so nothing goes in here to show that it exists; `examples/plugin-sample` shows what else a plugin can declare.
+ */
+import type { ActionDefinition, ActionMetadata, ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { createActionDefinition, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
 
-/** The 成果 type the sample pins, and the name and preview action every pinned type must declare (specs/artifact-positioning A1/A7). */
-export function sampleArtifactType(pluginId: string): { artifact_type_id: string; schema_version: number; title: string; preview: { capability_id: string } } {
-  return { artifact_type_id: `${pluginId}.result`, schema_version: 1, title: "Sample result", preview: { capability_id: `${pluginId}.results.preview` } };
+export interface SampleIdentity {
+  readonly plugin_id: string;
+  readonly publisher_id: string;
+  /** The name exactly as it was typed. */
+  readonly name: string;
+  /** The first segment of the plugin's keys and action names. No two installed plugins may share one, so it carries a piece of the UUID. */
+  readonly prefix: string;
 }
 
-/** The generated Manifest reads the same keys as its language files. */
-export function sampleManifestWords() {
-  const permissions: PluginPermissionDeclaration[] = [
-    { permission: "storage:private", reason: "Save private counter data for this sample plugin", reason_text: { key: "notes.permission.storage-private.reason" } },
-    { permission: "artifact:write", reason: "Save sample results into the artifact library", reason_text: { key: "notes.permission.artifact-write.reason" } },
-    { permission: "artifact:read", reason: "Read previously saved versions of sample results", reason_text: { key: "notes.permission.artifact-read.reason" } },
-  ];
-  return { name: { key: "notes.main.title" }, helper: { key: "notes.agent-prompt.helper.title" }, permissions };
-}
-
-/** Serialized once into the generated manifest; handlers read these same definitions. */
-export function samplePluginActions(pluginId: string): ActionDefinition[] {
-  const result = { type: "object", properties: { ...ARTIFACT_REFERENCE_SCHEMA.properties, version: { type: "integer", minimum: 1 },
-    payload: { type: "object", properties: { title: { type: "string" }, sequence: { type: "integer", minimum: 1 } }, required: ["title", "sequence"] } },
-    required: ["version_uuid", "version", "payload"] };
-  const define = (name: string, title: string, description: string, permissions: string[], output_schema: Record<string, unknown>, command = false, external = false, result_view?: ActionDefinition["action"]["result_view"]): ActionDefinition => ({
-    capability_id: `${pluginId}.${name}`, operation: command ? "command" : "query", action: {
-      ...(name === "results.read" || name === "results.publish" ? { owner_only: true } : {}),
-      // A fix waits for its bytes to be kept: the action that fixes is one that may wait (\`services.fixedVersions\`).
-      ...(name === "results.publish" ? { scheduling: "concurrent" as const } : {}),
-      title, description, kind: command ? "operation" : "query", effect: command ? "local_write" : "read", scope: "project", audiences: external ? ["user", "workflow", "mcp"] : ["user"],
-      permissions, subject_kinds: [], input_schema: { type: "object", properties: {} }, output_schema, ...(result_view ? { result_view } : {}),
+export function sampleManifest({ plugin_id, publisher_id, name, prefix }: SampleIdentity): PluginManifest {
+  const notes = objectSchema({ notes: { type: "array", items: objectSchema({ id: { type: "string" }, text: { type: "string" } }) } });
+  const action = (id: "list" | "add", shape: "query" | "local_write", title: string, description: string, input_schema: ActionSchema, more: Partial<ActionMetadata> = {}): ActionDefinition =>
+    createActionDefinition(`${prefix}.${id}`, shape, { title, title_text: { key: `${prefix}.action.${id}` }, description, description_text: { key: `${prefix}.action.${id}-about` },
+      audiences: ["user"], permissions: ["storage:private"], subject_kinds: [], input_schema, output_schema: notes, ...more });
+  const contribution = `${plugin_id}.main`;
+  return {
+    plugin_uuid: plugin_id,
+    name, name_text: { key: `${prefix}.name` },
+    publisher: { publisher_id },
+    entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+    permissions: [{ permission: "storage:private", reason: "Keep the notes you add", reason_text: { key: `${prefix}.permission.storage` } }],
+    actions: [
+      action("list", "query", "List notes", "Read every note, the newest first.", objectSchema({})),
+      action("add", "local_write", "Add a note", "Keep one note. Returns every note, the newest first.",
+        objectSchema({ text: { type: "string", description: "The note, exactly as the person wrote it." } }), { invalidates: ["self"] }),
+    ],
+    artifacts: { produces: [], consumes: [] },
+    ui: {
+      contributions: [contribution],
+      views: [{ view_id: "main", slot: "navigator", title: name, title_text: { key: `${prefix}.name` }, icon: "note", stage_data: { action: `${prefix}.list` } }],
+      locales: { default: "en", available: Object.keys(SAMPLE_WORDS), text_prefix: prefix },
     },
-  });
-  const selfCalled = (definition: ActionDefinition): ActionDefinition => ({ ...definition, action: { ...definition.action, audiences: [...definition.action.audiences, "plugin"] } });
-  const preview = defineArtifactPreviewAction(`${pluginId}.results.preview`, "sample result", ["artifact:read"]);
-  return [
-    define("health", "Sample health", "Read the sample connector's health without accessing private results.", [], {
-      type: "object", properties: { ok: { type: "boolean" }, status: { enum: ["connected"] }, message: { type: "string" } }, required: ["ok", "status", "message"],
-    }, false, true),
-    define("results.read", "Read my sample results", "Read the startup owner's private count and latest personal Artifact.", ["storage:private", "artifact:read"], {
-      type: "object", properties: { count: { type: "integer", minimum: 0 }, latest: { anyOf: [result, { type: "null" }] } }, required: ["count", "latest"],
-    }),
-    // The plugin saves a result from its own polling, outside any caller, so it is open to the plugin's own calls too (the `plugin` audience).
-    selfCalled(define("results.publish", "Save my sample result", "Publish the next personal Artifact version and update the original private counter.",
-      ["storage:private", "artifact:read", "artifact:write"], result, true, false, { summary: "Sample result saved", title_pointer: "/payload/title" })),
-    { ...preview, action: { ...preview.action, title: "Preview a sample result", description: "Show one saved version of a sample result as readable text; changes nothing." } },
-  ];
+  };
 }
 
-/** The first saved result moves the counter from empty to saved. */
-export function sampleStateMachine(pluginId: string): StateMachineDeclaration<"empty" | "saved"> {
-  return { machine_id: pluginId + ".result", version: 1, states: { empty: "idle", saved: "done" }, initial: "empty", terminal: [] };
-}
+/** The sample's words by their key without the prefix, one file per language. */
+export const SAMPLE_WORDS = {
+  en: {
+    "name": "Notes",
+    "page.new": "New note",
+    "page.add": "Add",
+    "page.empty": "No notes yet",
+    "page.empty-about": "What you add is kept here.",
+    "error.blank": "Write something before you add the note.",
+    "action.list": "List notes",
+    "action.list-about": "Read every note, the newest first.",
+    "action.add": "Add a note",
+    "action.add-about": "Keep one note.",
+    "permission.storage": "Keep the notes you add",
+  },
+  zh: {
+    "name": "笔记",
+    "page.new": "新笔记",
+    "page.add": "添加",
+    "page.empty": "还没有笔记",
+    "page.empty-about": "添加的笔记会留在这里。",
+    "error.blank": "先写点内容，再添加笔记。",
+    "action.list": "列出笔记",
+    "action.list-about": "读取全部笔记，新的在前。",
+    "action.add": "添加笔记",
+    "action.add-about": "保存一条笔记。",
+    "permission.storage": "保存你添加的笔记",
+  },
+  ja: {
+    "name": "メモ",
+    "page.new": "新しいメモ",
+    "page.add": "追加",
+    "page.empty": "メモはまだありません",
+    "page.empty-about": "追加したメモはここに残ります。",
+    "error.blank": "内容を書いてからメモを追加してください。",
+    "action.list": "メモの一覧",
+    "action.list-about": "すべてのメモを新しい順に読み取ります。",
+    "action.add": "メモを追加",
+    "action.add-about": "メモを 1 件保存します。",
+    "permission.storage": "追加したメモを保存します",
+  },
+} as const;
 
-/** The package ships this module to the page frame. Only the frame sees host.root. */
-export const samplePageSource = `import { format, listArg, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+export const sampleEntry = ({ prefix }: SampleIdentity) => `import { bindActionHandler, defineErrorCodes, definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import manifest from "./manifest.json" with { type: "json" };
 
-export default function mount(host) {
-  const { count } = host.view.initial.data;
-  const names = listArg(["Tom's R&D notes", "Team digest"]);
-  host.root.innerHTML = "<section><h2>" + t("notes.main.title") + "</h2><p>" + t("notes.main.saved", { count })
-    + "</p><p>" + t("notes.main.saved-count", { count }) + "</p><p>" + t("notes.main.source", { names })
-    + "</p><p>" + format.list(manifest.ui.locales.available) + "</p></section>";
-}
-`;
-
-/** Uses only the packed public SDK, never repository implementation paths. */
-export const samplePluginSource = `import { definePlugin, defineAction, defineErrorCodes, pollingSource, bindActionHandler, bindOwnerPluginAction, bindArtifactPreview } from "@molis-ai/molis-work-plugin-sdk";
-import { defineStateMachine } from "@molis-ai/molis-work-plugin-sdk/state-machine";
-import manifest from "./manifest.json" with { type: "json" };
-
-/** The sample's own error codes. A refusal a person may see names its words (\`key\`); the message is English, for developers to debug. */
-const sampleErrors = defineErrorCodes("sample", { result_missing: "not_found" });
-const resultType = manifest.artifacts.produces[0];
-const resultMachine = defineStateMachine({
-  ...manifest.state_machines[0],
-  transitions: { save: { from: ["empty", "saved"], to: "saved" } },
-});
+const [listNotes, addNote] = manifest.actions;
+// A refusal names the words a person reads by their key. The message is for developers, in English.
+const errors = defineErrorCodes("notes", { note_blank: "invalid" });
 
 export default definePlugin({
   manifest,
-  async start(context) {
-    const services = context.services;
-    if (!services?.storage || !services.actions) throw new Error("This sample requires the Molis Work application Host");
-    const storage = services.storage;
-    // A result is one fixed version of the sample's counter: the plugin keeps it itself (\`services.fixedVersions\`), and the 成果库 lists it.
-    const counter = { object_kind: "counter", object_id: "sample" };
-    function fixedVersions() {
-      if (!services.fixedVersions) throw new Error("Saving a result requires a Molis Work Home partition");
-      return services.fixedVersions;
-    }
-    const definition = name => manifest.actions.find(action => action.capability_id === manifest.plugin_uuid + "." + name);
-    const healthAction = definition("health"), readAction = definition("results.read"), publishAction = definition("results.publish"), previewAction = definition("results.preview");
-    function savedResult() {
-      const value = storage.get("saved-result");
-      if (value === null) return null;
-      const saved = JSON.parse(value);
-      if (!Number.isSafeInteger(saved?.count) || saved.count < 1 || typeof saved.version_uuid !== "string") throw new Error("Invalid saved result");
-      return saved;
-    }
-    async function resultAt(version_uuid) {
-      const fixed = fixedVersions(), result = fixed.get(version_uuid);
-      if (!result) throw sampleErrors.result_missing("Published result could not be read", { key: "notes.error.result-missing" });
-      return { version_uuid, version: result.ordinal, payload: await fixed.readJson(version_uuid, resultType.artifact_type_id) };
-    }
-    async function publishResult() {
-      const count = savedResult()?.count ?? 0;
-      resultMachine.assert(count === 0 ? "empty" : "saved", "save");
-      const sequence = count + 1, payload = { title: "Local sample result", sequence };
-      // The platform keeps the bytes first and the record second; the same content fixed again answers the version it already has.
-      const { version } = await fixedVersions().fix({ ...counter, artifact_type_id: resultType.artifact_type_id, schema_version: resultType.schema_version,
-        title: payload.title, content: { json: payload }, source_revision: String(sequence) });
-      // Fix first: if interrupted before this write, fixing the same content again answers the same version.
-      storage.set("saved-result", JSON.stringify({ count: sequence, version_uuid: version.version_uuid }));
-      return { version_uuid: version.version_uuid, version: version.ordinal, payload };
-    }
-    const provider = {
-      type: "local-sample",
-      async health() { return { ok: true, status: "connected", message: "Local sample is ready" }; },
-      async sync() {
-        const result = await services.actions.invoke(publishAction, {});
-        return { ok: true, mode: "live", cursor: { version_uuid: result.version_uuid }, items: [{
-          externalId: result.version_uuid, title: "Local sample result", kind: "update",
-          summary: "Saved personal Artifact version " + result.version,
-        }] };
-      },
-    };
-    const source = manifest.integrations?.find(entry => entry.kind === "source");
-    const statusAction = definition("status");
-    const scheduleAction = definition("reminders.schedule");
-    const readStatus = () => {
-      const count = Number(storage.get("delivered-count") ?? "0");
-      return {
-        delivered_count: Number.isSafeInteger(count) && count >= 0 ? count : 0,
-        last_entry_key: storage.get("last-entry-key"),
-      };
-    };
+  async start({ services }) {
+    // Text by key, this plugin's alone, under the permission \`storage:private\`.
+    const { storage } = services;
+    const readNotes = () => JSON.parse(storage.get("notes") ?? "[]");
+
     return {
-      ...(source ? { sources: { [source.integration_id]: pollingSource({ manifest, createProvider: () => provider }) } } : {}),
-      state_machines: [resultMachine.describe()],
       views: [{ descriptor: {
         contribution_id: manifest.ui.contributions[0], kind: "primary-page", label: manifest.name, slots: [],
         surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }],
       } }],
-      async onDue(delivery, dueContext) {
-        dueContext.beforeEffect();
-        const current = readStatus();
-        storage.set("delivered-count", String(current.delivered_count + 1));
-        storage.set("last-entry-key", delivery.entry_key);
-        const title = storage.get("reminder-title:" + delivery.entry_key) ?? delivery.entry_key;
-        return { reminder: { title } };
-      },
+      // The Host has checked the caller and the input against manifest.json before a handler runs.
       actions: [
-        bindActionHandler(statusAction, () => readStatus()),
-        bindActionHandler(scheduleAction, input => {
-          const entry = services.due.register({ entry_key: input.entry_key, due_at: input.due_at });
-          if (input.title?.trim()) {
-            storage.set("reminder-title:" + entry.entry_key, input.title.trim());
-          }
-          return entry;
+        bindActionHandler(listNotes, () => ({ notes: readNotes() })),
+        bindActionHandler(addNote, input => {
+          const text = input.text.trim();
+          if (!text) throw errors.note_blank("A note needs text", { key: "${prefix}.error.blank" });
+          const notes = [{ id: crypto.randomUUID(), text }, ...readNotes()];
+          storage.set("notes", JSON.stringify(notes));
+          return { notes };
         }),
-        defineAction(healthAction, () => provider.health()).handler,
-        bindOwnerPluginAction(context, readAction, async () => { const saved = savedResult(); return { count: saved?.count ?? 0, latest: saved ? await resultAt(saved.version_uuid) : null }; }),
-        bindOwnerPluginAction(context, publishAction, () => publishResult()),
-        // The owner's half of the preview the 成果库 and the side panel show: this plugin's own type, as text, read from the version it keeps.
-        bindArtifactPreview(previewAction, resultType.artifact_type_id, (_artifact, result) => ({
-          media_type: "text/markdown", text: "# " + result.title + "\\n\\nResult " + result.sequence + "\\n",
-        }), version_uuid => fixedVersions().readJson(version_uuid, resultType.artifact_type_id)),
       ],
     };
   },
 });
 `;
 
-export function reminderActions(pluginId: string): ActionDefinition[] {
-  return [
-    {
-      capability_id: `${pluginId}.status`,
-      operation: "query",
-      action: {
-        title: "Read reminder status",
-        description: "Read the last delivered reminder and total count recorded by this plugin.",
-        kind: "query",
-        effect: "read",
-        scope: "project",
-        audiences: ["user", "agent", "workflow", "mcp"],
-        permissions: ["storage:private"],
-        subject_kinds: [],
-        input_schema: { type: "object", properties: {} },
-        output_schema: {
-          type: "object",
-          properties: {
-            delivered_count: { type: "integer", minimum: 0 },
-            last_entry_key: { anyOf: [{ type: "string" }, { type: "null" }] },
-          },
-          required: ["delivered_count", "last_entry_key"],
-        },
-      },
-    },
-    {
-      capability_id: `${pluginId}.reminders.schedule`,
-      operation: "command",
-      action: {
-        title: "Schedule a reminder",
-        description: "Remind the person at a time: the plugin is woken then and tells them.",
-        kind: "operation",
-        effect: "local_write",
-        scope: "project",
-        // The helper and every other AI may schedule one too.
-        audiences: ["user", "agent"],
-        permissions: ["storage:private"],
-        subject_kinds: [],
-        input_schema: {
-          type: "object",
-          properties: {
-            entry_key: { type: "string", minLength: 1, maxLength: 120, description: "A name of your own for this reminder. The same one again replaces it." },
-            due_at: { type: "string", minLength: 1, maxLength: 64, description: "When it is due, in ISO 8601 with the time zone." },
-            title: { type: "string", minLength: 1, description: "The words to show then." },
-          },
-          required: ["entry_key", "due_at"],
-        },
-        output_schema: {
-          type: "object",
-          properties: {
-            entry_key: { type: "string" },
-            due_at: { type: "string" },
-          },
-          required: ["entry_key", "due_at"],
-        },
-      },
-    },
-  ];
+export const samplePage = ({ prefix }: SampleIdentity) => `import { escapeHtml, renderButton, renderEmpty, renderInput, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+
+// The workbench calls this once, in this plugin's own frame. \`host.root\` is the page.
+export default function mount(host) {
+  const label = t.text("${prefix}.page.new");
+  host.root.innerHTML = '<div class="notes"><h1>' + t("${prefix}.name") + "</h1><form>"
+    + renderInput({ name: "text", placeholder: label, attrs: { "aria-label": label, autocomplete: "off" } })
+    + renderButton({ label: t.text("${prefix}.page.add"), type: "submit" })
+    + '</form><p class="mw-field__error" role="alert"></p><div data-list></div></div>';
+  const form = host.root.querySelector("form"), field = form.elements.text, add = form.querySelector("button");
+  const failure = host.root.querySelector("[role=alert]"), list = host.root.querySelector("[data-list]");
+
+  // What a person wrote is escaped before it goes into HTML.
+  function show({ notes }) {
+    list.innerHTML = notes.length
+      ? "<ul>" + notes.map(note => "<li>" + escapeHtml(note.text) + "</li>").join("") + "</ul>"
+      : renderEmpty({ title: t.text("${prefix}.page.empty"), body: t.text("${prefix}.page.empty-about") });
+  }
+  // The answer of the read action that manifest.json names in \`stage_data\`.
+  show(host.view.initial.data);
+  // The notes changed somewhere else, in another window say: read them again.
+  host.onRefresh(async ({ signal }) => show((await host.view.readData({ signal })).data));
+
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const text = field.value;
+    add.disabled = true;
+    failure.textContent = "";
+    try {
+      show(await host.invokeAction({ capability_id: "${prefix}.add" }, { text }));
+      if (field.value === text) field.value = "";
+    } catch (error) {
+      // Says why in the person's language. What they wrote stays in the field.
+      if (host.scope.alive) molisWorkRequest.show(failure, error);
+    } finally {
+      add.disabled = false;
+    }
+  };
 }
+`;
+
+export const SAMPLE_STYLE = `.notes { box-sizing: border-box; height: 100%; overflow: auto; padding: 32px max(24px, 50% - 320px); }
+.notes form { display: flex; gap: 8px; margin-bottom: 8px; }
+.notes [role=alert]:empty { display: none; }
+.notes .mw-empty { padding-inline: 0; }
+.notes ul { margin: 16px 0; padding: 0; list-style: none; }
+/* Line breaks and spaces stay as they were written. */
+.notes li { padding: 8px 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+`;
+
+export const sampleReadme = ({ name, prefix }: SampleIdentity) => `# ${name}
+
+A Molis Work plugin: a page with a list of notes, a field and an Add button.
+
+| File | What is in it |
+| --- | --- |
+| \`manifest.json\` | What the plugin is and what it may do: one permission, the actions \`${prefix}.list\` and \`${prefix}.add\`, the page and its languages |
+| \`index.mjs\` | What runs in the Host: a handler for each action |
+| \`client.mjs\`, \`client.css\` | What runs in the page |
+| \`locales/\` | Every word a person reads, one file per language, under the prefix \`${prefix}\` |
+
+\`molis-work plugin dev .\` checks the files, starts the plugin and stops it again. \`molis-work plugin install .\` installs it, and the page is in the
+workbench. \`molis-work plugin pack .\` makes the one file to hand to someone else.
+
+The plugin handbook (docs/platform/PLUGIN-DEVELOPMENT.md in the Molis Work repository) covers the rest. Its full sample, examples/plugin-sample, has
+timed reminders and notifications, an Agent, saved versions in the Artifacts library, a source, a database and settings.
+`;

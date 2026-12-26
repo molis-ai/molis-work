@@ -47,81 +47,55 @@ const PAGE_TITLE = {
   runtimes: "workbench.settings-sections.external-ai-tools",
   authorizations: "workbench.settings-sections.permissions-and-allowances",
   evaluation: "workbench.settings-evaluation.title",
+  developer: "workbench.settings-sections.developer",
   projects: "workbench.settings-renderer.project-settings",
 } as const;
 const ROW_LABEL = {
-  appearance: "workbench.settings-sections.appearance-and-language",
-  update: "workbench.settings-sections.running-and-updates",
-  diagnostics: "workbench.settings-sections.diagnostics",
-  storage: "workbench.settings-storage.title",
-  notifications: "workbench.account-bar.notices",
-  sync: "workbench.settings-sections.sync",
-  memory: "workbench.settings-sections.memory",
-  "work-records": "workbench.settings-sections.work-records",
-  usage: "workbench.settings-usage.title",
   models: "workbench.settings-sections.models",
+  notifications: "workbench.account-bar.notices",
+  appearance: "workbench.settings-sections.appearance-and-language",
   assistant: "workbench.settings-sections.assistant",
   characters: "workbench.settings-sections.characters",
   kit: "workbench.kit.title",
-  evaluation: "workbench.settings-sections.evaluation",
+  memory: "workbench.settings-sections.memory",
   connections: "workbench.settings-sections.service-connections",
   runtimes: "workbench.settings-sections.external-ai-tools",
   authorizations: "workbench.settings-sections.permissions-and-allowances",
+  update: "workbench.settings-sections.updates-sync-storage",
+  developer: "workbench.settings-sections.developer",
 } as const;
 
 const ROW_GROUP = {
-  appearance: "workbench.settings-sections.this-device",
-  update: "workbench.settings-sections.this-device",
-  diagnostics: "workbench.settings-sections.this-device",
-  storage: "workbench.settings-sections.this-device",
+  models: "workbench.settings-sections.personal",
   notifications: "workbench.settings-sections.personal",
-  sync: "workbench.settings-sections.personal",
-  memory: "workbench.settings-sections.personal",
-  "work-records": "workbench.settings-sections.personal",
-  usage: "workbench.settings-sections.personal",
-  models: "workbench.settings-sections.ai",
+  appearance: "workbench.settings-sections.personal",
   assistant: "workbench.settings-sections.ai",
   characters: "workbench.settings-sections.ai",
   kit: "workbench.settings-sections.ai",
-  evaluation: "workbench.settings-sections.ai",
-  connections: "workbench.settings-sections.tools-and-access",
-  runtimes: "workbench.settings-sections.tools-and-access",
-  authorizations: "workbench.settings-sections.permissions",
+  memory: "workbench.settings-sections.ai",
+  connections: "workbench.settings-sections.access",
+  runtimes: "workbench.settings-sections.access",
+  authorizations: "workbench.settings-sections.access",
+  update: "workbench.settings-sections.this-device",
+  developer: "workbench.settings-sections.rarely",
 } as const;
 export const settingsGroupLabel = (id: keyof typeof ROW_GROUP) => t.text(ROW_GROUP[id]);
 export const settingsPageTitle = (id: keyof typeof PAGE_TITLE) => t.text(PAGE_TITLE[id]);
 export const settingsRowLabel = (id: keyof typeof ROW_LABEL) => t.text(ROW_LABEL[id]);
 
 const SECTIONS = /* @__PURE__ */ (() => [
-  // 本机: the look, the program (运行 and 更新 in one page; its two desktop switches show only in the desktop app), what went wrong and what takes space.
-  { id: "appearance", title: PAGE_TITLE.appearance, row: { label: ROW_LABEL.appearance, icon: "sun", group: ROW_GROUP.appearance, order: 10 } },
-  { id: "update", title: PAGE_TITLE.update, row: { label: ROW_LABEL.update, icon: "refresh", group: ROW_GROUP.update, order: 11 } },
-  // diagnostics: the Host's web-mcp-action-settings.ts reads call.
-  { id: "diagnostics", title: PAGE_TITLE.diagnostics, query: "call", hash: "#agent-diagnostics", row: { label: ROW_LABEL.diagnostics, icon: "bug", group: ROW_GROUP.diagnostics, order: 12 } },
-  { id: "storage", title: PAGE_TITLE.storage, row: { label: ROW_LABEL.storage, icon: "save", group: ROW_GROUP.storage, order: 13 } },
-  // 调用记录 has no row: diagnostics links to it. web-mcp-action-settings.ts reads project/q/kind for it.
-  { id: "history", title: PAGE_TITLE.history, help: "call-history", query: "q kind", under: "diagnostics" },
+  // 个人: what is changed most. models: the Host's page data reads setup/template/provider (modelTemplatePageData reads new with template once the shell opens it).
+  { id: "models", title: PAGE_TITLE.models, query: "setup template provider new", row: { label: ROW_LABEL.models, icon: "key", group: ROW_GROUP.models, order: 10 } },
   // notifications (125-3a): how each kind reaches the person, and their quiet times. The Host's notifications/http.ts gives its data and takes its changes.
-  { id: "notifications", title: PAGE_TITLE.notifications, row: { label: ROW_LABEL.notifications, icon: "bell", group: ROW_GROUP.notifications, order: 14 } },
-  { id: "sync", title: PAGE_TITLE.sync, row: { label: ROW_LABEL.sync, icon: "network", group: ROW_GROUP.sync, order: 15 } },
-  { id: "memory", title: PAGE_TITLE.memory, row: { label: ROW_LABEL.memory, icon: "bookmark", group: ROW_GROUP.memory, order: 16 } },
-  { id: "work-records", title: PAGE_TITLE["work-records"], row: { label: ROW_LABEL["work-records"], icon: "database", group: ROW_GROUP["work-records"], order: 17 } },
-  { id: "usage", title: PAGE_TITLE.usage, row: { label: ROW_LABEL.usage, icon: "activity", group: ROW_GROUP.usage, order: 18 } },
-  // models: the Host's page data reads setup/template/provider (modelTemplatePageData reads new with template once the shell opens it).
-  { id: "models", title: PAGE_TITLE.models, query: "setup template provider new", row: { label: ROW_LABEL.models, icon: "key", group: ROW_GROUP.models, order: 20 } },
+  { id: "notifications", title: PAGE_TITLE.notifications, row: { label: ROW_LABEL.notifications, icon: "bell", group: ROW_GROUP.notifications, order: 11 } },
+  { id: "appearance", title: PAGE_TITLE.appearance, row: { label: ROW_LABEL.appearance, icon: "sun", group: ROW_GROUP.appearance, order: 12 } },
   { id: "assistant", title: PAGE_TITLE.assistant, hash: "#contributions", row: { label: ROW_LABEL.assistant, icon: "message", group: ROW_GROUP.assistant, order: 30 } },
+  // 用量 has no row: the Assistant's page says what it used today and leads there.
+  { id: "usage", title: PAGE_TITLE.usage, under: "assistant" },
   { id: "characters", row: { label: ROW_LABEL.characters, icon: "user", group: ROW_GROUP.characters, order: 35 } },
-  { id: "kit", row: { label: ROW_LABEL.kit, icon: "sparkles", group: ROW_GROUP.kit, order: 45 } },
-  // 评测: how the Assistant does on prepared questions and on the person's own (63-2). It mounts the evaluation the first time it opens (BLIND-26);
-  // draft is a reply to make a question of (project:work:run), from the reply's 「…」.
-  { id: "evaluation", title: PAGE_TITLE.evaluation, query: "draft", row: { label: ROW_LABEL.evaluation, icon: "clipboard", group: ROW_GROUP.evaluation, order: 46 } },
-  // Prompts, every capability and the judgment rules have no row of their own: they open under 能力包.
-  // prompts: settings-capability-tabs.ts reads role (and project/desktop from the defaults).
-  { id: "prompts", title: PAGE_TITLE.prompts, query: "role", under: "kit" },
-  // library (全部能力): web-mcp-action-settings.ts reads project/q/kind/action/version.
-  { id: "library", title: PAGE_TITLE.library, help: "capabilities", query: "q kind action version", under: "kit" },
-  // judgment-rules: the rules editor (apps/workbench/src/browser/settings/judgment/entry.ts) reads rule/key.
-  { id: "judgment-rules", title: PAGE_TITLE["judgment-rules"], query: "rule key", under: "kit" },
+  { id: "kit", row: { label: ROW_LABEL.kit, icon: "sparkles", group: ROW_GROUP.kit, order: 40 } },
+  { id: "memory", title: PAGE_TITLE.memory,
+    row: { label: ROW_LABEL.memory, icon: "bookmark", group: ROW_GROUP.memory, order: 45 } },
   // connections (with 网页搜索 in it): the Host's web-catalog-settings.ts reads setup; browser/settings/connectors/entry.ts reads connector.
   { id: "connections", page: "connectors", title: PAGE_TITLE.connections, query: "setup connector",
     moved: { connectors: {}, functions: { connector: "model-api" } }, row: { label: ROW_LABEL.connections, icon: "link", group: ROW_GROUP.connections, order: 50 } },
@@ -131,6 +105,26 @@ const SECTIONS = /* @__PURE__ */ (() => [
   // settings-authorizations.ts lists local directory grants in the Folders group.
   { id: "authorizations", title: PAGE_TITLE.authorizations, query: "view plugin",
     row: { label: ROW_LABEL.authorizations, icon: "lock", group: ROW_GROUP.authorizations, order: 60 } },
+  // 本机: the program (运行 and 更新 in one page; its two desktop switches show only in the desktop app), with sync and what takes space under it.
+  { id: "update", title: PAGE_TITLE.update, row: { label: ROW_LABEL.update, icon: "system", group: ROW_GROUP.update, order: 70 } },
+  { id: "sync", title: PAGE_TITLE.sync, under: "update" },
+  { id: "storage", title: PAGE_TITLE.storage, under: "update" },
+  // 开发与诊断: what is needed when something broke, or to compare models. It stands last, below the plugins' own pages, and only lists the pages under it.
+  { id: "developer", title: PAGE_TITLE.developer, row: { label: ROW_LABEL.developer, icon: "bug", group: ROW_GROUP.developer, order: Number.POSITIVE_INFINITY } },
+  // diagnostics: the Host's web-mcp-action-settings.ts reads call.
+  { id: "diagnostics", title: PAGE_TITLE.diagnostics, query: "call", hash: "#agent-diagnostics", under: "developer" },
+  // 调用记录: diagnostics links to it. web-mcp-action-settings.ts reads project/q/kind for it.
+  { id: "history", title: PAGE_TITLE.history, help: "call-history", query: "q kind", under: "developer" },
+  { id: "work-records", title: PAGE_TITLE["work-records"], under: "developer" },
+  // 评测: how the Assistant does on prepared questions and on the person's own (63-2). It mounts the evaluation the first time it opens (BLIND-26);
+  // draft is a reply to make a question of (project:work:run), from the reply's 「…」.
+  { id: "evaluation", title: PAGE_TITLE.evaluation, query: "draft", under: "developer" },
+  // prompts: settings-capability-tabs.ts reads role (and project/desktop from the defaults).
+  { id: "prompts", title: PAGE_TITLE.prompts, query: "role", under: "developer" },
+  // library (全部能力): web-mcp-action-settings.ts reads project/q/kind/action/version.
+  { id: "library", title: PAGE_TITLE.library, help: "capabilities", query: "q kind action version", under: "developer" },
+  // judgment-rules: the rules editor (apps/workbench/src/browser/settings/judgment/entry.ts) reads rule/key.
+  { id: "judgment-rules", title: PAGE_TITLE["judgment-rules"], query: "rule key", under: "developer" },
   // Every project on this machine: reached from its links (onboarding, a page with no project), not listed as a category.
   { id: "projects", title: PAGE_TITLE.projects },
 ] as const satisfies readonly PlatformSettingsSection[])();
@@ -168,12 +162,10 @@ export const MOVED_SETTINGS_ADDRESSES: Readonly<Record<string, { readonly path: 
   /* @__PURE__ */ (() => Object.fromEntries(PLATFORM_SETTINGS_REGISTRY.flatMap(section => Object.entries(section.moved ?? {})
     .map(([from, query]) => [`/settings/${from}`, { path: settingsSectionPath(section.id), query }] as const))))();
 
-/**
- * The pages the bar's 能力包 key opens: 能力包 and the pages that sit under it. While one of them is up, that key (not 设置) is the
- * cover's opener, and 设置 does not reopen on one of them.
- */
-export const KIT_SETTINGS_SECTIONS: readonly string[] = /* @__PURE__ */ (() => PLATFORM_SETTINGS_REGISTRY
-  .filter(section => section.id === "kit" || section.under === "kit").map(section => section.id))();
+/** The page the bar's 能力包 key opens. While it is up, that key (not 设置) is the cover's opener, and 设置 does not reopen on it. */
+export const KIT_SETTINGS_SECTIONS: readonly string[] = ["kit"];
+/** The pages that open under one of the directory's rows, in their order. */
+export const settingsPagesUnder = (id: string) => SECTIONS.filter((section): section is Extract<Declared, { readonly under: string }> => "under" in section && section.under === id);
 
 /** The row the directory shows for a page it has no row for: pages reached from links. */
 export const UNLISTED_SETTINGS_ROWS: Readonly<Record<string, string>> = /* @__PURE__ */ (() => Object.fromEntries(PLATFORM_SETTINGS_REGISTRY

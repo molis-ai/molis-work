@@ -90,6 +90,7 @@ async function stays<T>(what: string, read: () => T | Promise<T>): Promise<NonNu
 const person = (project_id: string): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["agent:run"] });
 const step: Call = { name: "board-open", input: { id: "figures", title: "Check the figures", onFailure: "block-for-human" } };
 const hand = (role = MAKER): Call => ({ name: "delegate-work", input: { title: "Figures", brief: "Check the figures of the draft.", acceptance: "Each figure has a source.", role } });
+const HANDS = ["delegate-work", "follow-up-delegated-work"];
 const finish = (body: ModelWire, words: string) => finishSteps(body.messages as never) ?? words;
 
 /** One project with both plugins. `desk` and `shop`: what each one's rounds answer their model calls with, in order. */
@@ -97,13 +98,19 @@ async function world(t: TestContext, script: { desk?: Reply[]; shop?: Reply[] } 
   problems.length = 0;
   // The replies are used up as they are given.
   const replies = { desk: [...script.desk ?? []], shop: [...script.shop ?? []] };
+  let handing: PromiseWithResolvers<void> | undefined;
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-takes-work-"))), folder = join(home, "work"), seen = { desk: [] as string[], shop: [] as string[] };
   await recordingTextModel(t, home, async body => {
     if (!(body.tools as unknown[] | undefined)?.length) return "Title";
     const who = systemTextOf(body as never).includes("You make what is asked.") ? "shop" as const : "desk" as const, said = JSON.stringify(body.messages);
+    // Done before the round that handed it over has ended, a part is told to that same round, and no other begins: here it answers once that one has gone on.
+    const part = said.includes("What counts as done");
+    if (part) await handing?.promise;
     seen[who].push(said);
     let next: string | Call = "Done.";
     try { next = await replies[who].shift()?.(said, body) ?? finish(body, "Done."); } catch (error) { problems.push(error); }
+    if (!part && typeof next !== "string" && HANDS.includes(next.name)) handing ??= Promise.withResolvers<void>();
+    else if (!part) { handing?.resolve(); handing = undefined; }
     return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
   });
   await mkdir(folder);

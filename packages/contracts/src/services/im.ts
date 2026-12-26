@@ -35,14 +35,19 @@
  * POST /rooms/:room/conclusions and .../threads/:thread/conclusions take
  * ImRecordConclusionInput -> { message: ImMessage }: a new message at the end of that
  * conversation, holding the first version of a conclusion or the next one. Search,
- * quotes, read cursors, events and `share` treat it as any other message; it cannot be
- * deleted. A version saved meanwhile from another window never refuses this one: both stay.
+ * quotes, read cursors, events and `share` treat it as any other message. A version saved meanwhile
+ * from another window never refuses this one: both stay.
  * GET /rooms/:room/conclusions?page_size=n&cursor=c -> ImConclusionPage: the newest
- * version of each conclusion in the room, the last saved first (default page_size 50).
+ * version of each conclusion in the room, open questions first, then the last saved (default page_size 50).
  * These are routes of their own so that a server without them answers 404 instead of
  * keeping a conclusion as an ordinary message. The local service has them. On a server
  * without them, the team's among them, `conclusions` is absent from ImRoomState, and a
  * page offers recording only where it is present.
+ * POST /rooms/:room/messages/:message/edit { body } -> { message: ImMessage }; .../delete and
+ * .../restore { } -> { message: ImMessage }. Only its author may. A conclusion is revised, not edited.
+ * A deleted message leaves every list, search and count; what quotes, shares or rests on it says
+ * `deleted` and has no words. Restore brings it back until the service starts again: then its words,
+ * quotes and object references are gone from the store too, and restore answers im.message_forgotten.
  * GET /rooms/:room/search?q=text&page_size=n&cursor=c -> ImSearchPage, matching
  * message bodies, quoted words or topic titles within this room, newest first. The caller picks
  * page_size (default 50); next_cursor, passed back as cursor, reads the next page.
@@ -130,9 +135,13 @@ export interface ImMessage {
   author: ImMember;
   body: string;
   created_at: string;
+  /** When its author last changed the words; absent when they never did. */
+  edited_at?: string;
+  /** Its author took it back: only its place is left, no words. Seen from what quotes it, rests on it, or answers its deletion. */
+  deleted?: true;
   /** Quoted from outside the chat, in order; absent when nothing is. `body` is empty when the message holds only these. Not a reply: that is `quoted_message`. */
   excerpts?: ImExcerpt[];
-  quoted_message: null | { id: string; body: string; excerpts?: ImExcerpt[]; author: ImMember; thread_id: string | null };
+  quoted_message: null | { id: string; body: string; deleted?: true; excerpts?: ImExcerpt[]; author: ImMember; thread_id: string | null };
   /** Present when the message holds a version of a conclusion. */
   conclusion?: ImConclusion;
   /** A group message sharing a real reply; original content is not copied. */
@@ -142,6 +151,7 @@ export interface ImMessage {
     thread_title: string;
     author: ImMember;
     body: string;
+    deleted?: true;
     excerpts?: ImExcerpt[];
     /** Present when the reply holds a version of a conclusion: the one that was shared, whatever came after it. */
     conclusion?: ImConclusionVersion;

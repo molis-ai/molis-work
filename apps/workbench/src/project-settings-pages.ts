@@ -197,14 +197,6 @@ export function createWorkbenchProjectSettingsPages(ports: ProjectSettingsPagePo
   const folds = createProjectSettingsFolds({ readText, escapeHtml, icon, projectDeletionLabels: ports.projectDeletionLabels });
   const renderGuidance = createProjectGuidanceDocumentRenderer({ escapeHtml, icon, formatDate: ports.formatDate });
 
-  function hubProject(view: MolisWorkWebView) {
-    const project = view.project!;
-    return {
-      ...project,
-      data_class: "user" as const,
-    };
-  }
-
   function renderHubSection(view: MolisWorkWebView, guidance: ProjectGuidanceView | undefined, section: ProjectSettingsFoldId): string {
     const raw = renderHubSectionBody(view, guidance, section);
     return withSettingsHelp(section, raw);
@@ -212,7 +204,7 @@ export function createWorkbenchProjectSettingsPages(ports: ProjectSettingsPagePo
 
   function renderHubSectionBody(view: MolisWorkWebView, guidance: ProjectGuidanceView | undefined, section: ProjectSettingsFoldId): string {
     if (section === "workspaces") return renderProjectDirectoriesSection(readText, view.route_prefix || `/projects/${encodeURIComponent(view.project!.project_id)}`);
-    if (section === "general") return renderProjectGeneralSection(folds, hubProject(view));
+    if (section === "general") return renderProjectGeneralSection(folds, view.project!);
     if (section === "guidance") return renderGuidance(guidance ?? { entries: [], inactive_entries: [], proposals: [], revisions: [] });
     if (section === "memory") return renderMemorySettings({ scope: "project", projectId: view.project!.project_id, projects: view.projects });
     if (section === "knowledge") return renderKnowledgeSettings({ readText, projectId: escapeHtml(view.project!.project_id) });

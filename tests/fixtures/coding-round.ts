@@ -14,7 +14,7 @@ export const round = (activity: readonly Step[], more: object = {}) => ({
 }) as Partial<RunView> as RunView;
 export const ended = (activity: readonly Step[], more: object = {}) => round(activity, { phase: "completed", ...more });
 
-const CONTEXT: ReadContext = { goesOn: true, planOpen: false, writing: false, children: new Map(), answers: new Map(), lines: null };
+const CONTEXT: ReadContext = { goesOn: true, planOpen: false, commits: true, writing: false, children: new Map(), answers: new Map(), lines: null };
 /** Reads with the shipped words of a language, or does something else in it. */
 export const inWords = <T>(locale: "zh" | "en" | "ja", job: (reading: ReturnType<typeof createRoundReading>) => T): T => {
   const packs = ["workbench", "coding"].map(owner => shippedPagePack(owner, locale));

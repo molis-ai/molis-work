@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import test from "node:test";
 
 import type { AssistantPluginMessage } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -138,7 +139,8 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
     timers.add(timer);
     return timer;
   }) as typeof setTimeout;
-  const restoreText = installPageClientText("zh", chinesePagePacks("lingguang"));
+  const packs = chinesePagePacks("lingguang"), restoreWords = installPageClientText("zh", packs), restoreParts = installTextForTest({ locale: "zh", packs });
+  const restoreText = () => { restoreParts(); restoreWords(); };
   const css = { escape: (value: string) => value.replace(/["\\]/gu, "\\$&") };
   const factory = Function("CSS", "Element", `return (${pageClientScript("lingguang")})`)(css, Row) as (host: ReturnType<typeof lingguangHost>) => void;
   const delivery = createRefreshHandlers(new AbortController().signal, () => {}, error => { throw error; });
@@ -811,7 +813,7 @@ test("P1-73 annotateFates retries after a transient describe failure instead of 
     await page.elapse();
     assert.equal(describeCalls, 2);
     const fate = rowsEl.children[0]!.children[0]!.children[2]!;
-    assert.equal(fate.textContent, "已转到 Pages");
+    assert.equal(fate.textContent, "已转到「Pages」");
     assert.equal(fate.hidden, false);
   } finally { page.restore(); }
 });

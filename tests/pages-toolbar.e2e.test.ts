@@ -161,8 +161,8 @@ test("Pages touch targets include version actions, save retry and list controls 
   await page.waitFor("document.querySelector('[data-pages-editor-status]')?.dataset.mwState === 'saved'");
   assert.ok((await web.get<{ document: { title: string } }>(endpoint)).document.title.includes("改訂"));
   await page.click("[data-pages-back]");
-  await page.waitFor("document.querySelector('.pages-stage-chrome [data-mw-help-auto]')?.checkVisibility()");
-  const controls = ["[data-pages-new]", "[data-pages-create-more]", "[data-pages-import]", ".pages-stage-chrome [data-mw-help-auto]"];
+  await page.waitFor("document.querySelector('#pages-page-more-button')?.checkVisibility()");
+  const controls = ["[data-pages-new]", "[data-pages-create-more]", "#pages-page-more-button"];
   await checkTargets(controls);
   await browser.setViewport(340, 820);
   await page.waitFor("innerWidth <= 340 && matchMedia('(pointer: coarse)').matches");

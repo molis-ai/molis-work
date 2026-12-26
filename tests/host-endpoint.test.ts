@@ -29,11 +29,9 @@ test("RES-07 the installation's server writes the address file once it listens a
   assert.doesNotMatch(written, new RegExp(token, "u"));
   assert.equal(readHostEndpoint(directory)?.port, address.port);
   assert.equal(homeHostUrl(directory), `http://127.0.0.1:${address.port}`);
-  assert.ok(existsSync(join(directory, "run", "presence.json")), "the presence record starts with it");
   server.closeAllConnections();
   await new Promise<void>(resolve => server.close(() => resolve()));
   assert.equal(existsSync(join(directory, "run", "endpoint.json")), false, "removed on a clean close");
-  assert.notEqual(JSON.parse(readFileSync(join(directory, "run", "presence.json"), "utf8")).stopped_at, null, "and the stop is written");
 });
 
 test("RES-07 the address is MOLIS_WORK_WEB_URL, then the address file, then 4173; a file whose process is gone or that is not this version's is none", async t => {

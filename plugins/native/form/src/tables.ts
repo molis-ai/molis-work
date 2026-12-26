@@ -48,8 +48,15 @@ export interface FormTables {
   follow(formId: string): Promise<void>;
 }
 
+/** What the person is told outside the page: that answers asked to go in by themselves no longer do, and when that is over. */
+export interface FormTableNotices {
+  /** `first`: the answer that has waited longest, which is what tells one time it stopped from the next. */
+  stopped(form: Pick<FormRecord, "id" | "title">, table: FormTable, first: string): Promise<void>;
+  over(formId: string): Promise<void>;
+}
+
 /** The table's plugin is asked as the person who asked this one, so a table they may not write stays as it is. */
-export function createFormTables(stores: FormStores, directory: PluginActionDirectory | undefined): FormTables {
+export function createFormTables(stores: FormStores, directory: PluginActionDirectory | undefined, notices?: FormTableNotices): FormTables {
   const { read, write } = stores;
   const stations = async () => directory ? tableStations(directory) : [];
   const itemsOf = async (station: TableStation, caller: ActionExecutionContext) => {
@@ -71,6 +78,7 @@ export function createFormTables(stores: FormStores, directory: PluginActionDire
     if (!station) throw formErrors.table_unavailable("The table's plugin cannot be asked now", { key: "form.table.stopped" });
     const added = await put(station, link.item_id, form, submissions);
     await recorded(formId, store => store.answersInTable(formId, link, submissions.map(submission => submission.id)));
+    await notices?.over(formId);
     return { added };
   };
   return {
@@ -107,6 +115,7 @@ export function createFormTables(stores: FormStores, directory: PluginActionDire
         next = { ...target, title: table.title, automatic };
       }
       await recorded(formId, store => store.linkTable(formId, next));
+      if (!same || !next?.automatic) await notices?.over(formId);
       if (next?.automatic) await this.follow(formId);
     },
     async make(formId, { provider_id, title, request_id }) {
@@ -123,8 +132,14 @@ export function createFormTables(stores: FormStores, directory: PluginActionDire
       return { table, kind: made.subject.kind, added };
     },
     async follow(formId) {
-      try { if (read(store => store.tableLink(formId)?.automatic)) await fill(formId); }
-      catch { /* The answer is in. The results page says how many wait for the table and offers to put them in. */ }
+      const link = read(store => store.tableLink(formId));
+      if (!link?.automatic) return;
+      try { await fill(formId); }
+      // The answer is in. The results page says how many wait for the table and offers to put them in; nobody watches that page, so it is told too.
+      catch {
+        const { form, submissions: [first] } = read(store => store.waitingAnswers(formId));
+        if (first) await notices?.stopped(form, link, first.id);
+      }
     },
   };
 }

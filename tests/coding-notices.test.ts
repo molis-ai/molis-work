@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import { ensureSystemAgentService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentHostCapabilities as agent, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
+import { countsOnBadge, type PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { CODING_DATABASE, CodingSessionStore } from "@molis-ai/molis-work-plugin-coding";
@@ -75,9 +75,10 @@ test("a question is told as an interruption and taken down once answered; how th
   const page = await f.call<{ notifications: PersonNotifications }>(f.project.project_id, "/api/attention");
   const shown = page.body.notifications.items.find(item => item.owner_id === CODING)!;
   assert.deepEqual([shown.kind, shown.text, shown.detail], ["问你一句", { literal: "「改登录」有一句要问你" }, { literal: "用密码还是验证码？" }]);
-  // Looked at and not answered: it no longer counts, and the session is still marked as waiting for the person.
+  // Looked at and not answered: it still waits for the person and counts, as the session is still marked.
   withPersonNotices(f.home, false, notices => notices.settle({ notice_id: shown.notification_id }, "seen"));
-  assert.equal(said(f)[0]!.state, "seen");
+  const looked = (await f.call<{ notifications: PersonNotifications }>(f.project.project_id, "/api/attention")).body.notifications.items.find(item => item.owner_id === CODING);
+  assert.deepEqual([said(f)[0]!.state, looked?.unseen, looked && countsOnBadge(looked)], ["seen", false, true]);
   assert.equal(await listed(f, id), "waiting-answer");
 
   await answer(f, id, run);

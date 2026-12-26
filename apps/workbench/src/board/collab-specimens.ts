@@ -323,7 +323,7 @@ const later = (seconds: number) => new Date(Date.parse(AT) + seconds * 1000).toI
 
 function reviewRow(run: string, id: string, document: AgentReviewDocument, requested_at: string): AgentReviewRow {
   return {
-    decisions: { approve: { available: true }, reject: { available: true } },
+    decisions: { approve: { available: true }, reject: { available: true }, ...(document.kind === "command" && !document.grants ? { keep: ["permanent"] as const } : {}) },
     request: { review_id: `${run}:${id}`, reference: { owner: { kind: "agent-review", project_id: "board-sample", plugin_id: "board-plugin", install_id: "board-install" }, id: `${run}:${id}`, version: "sample-1" },
       run: { run_id: run, session_id: "board-session" }, project_id: "board-sample", plugin_id: "board-plugin", kind: document.kind, document, requested_at },
   } as AgentReviewRow;

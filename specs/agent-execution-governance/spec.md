@@ -83,7 +83,7 @@
 - **独立宏观镜头评审 & 阶段轻熵减**：将「微观贴 diff 找 BUG」与「宏观拉远查平行机制和边界腐烂」拆成两个独立视角；阶段性只读扫描近期累计改动，只报最刺眼的 2–3 处重复。
 
 ### 3.5 TaskBoard 极简骨架、宽深度防走歪与 5 秒纠偏
-严格承接 [taskboard-refactor/spec.md](../taskboard-refactor/spec.md)（一对话一板 `molis-conversation:<id>` + 项目常驻板每对话一格 + 子任务一律上板）：
+严格承接 [taskboard-refactor/spec.md](../archive/taskboard-refactor/spec.md)（一对话一板 `molis-conversation:<id>` + 项目常驻板每对话一格 + 子任务一律上板）：
 - **格保持极简骨架**：一格 = 一个可独立验证的交付边界（不按「读→改→测」机械动词拆）；模型只填一句交付目标、可选依赖/父子、推进时一句自由人话 `note`；真实改动文件与命令回执由 Host 自动关联到 `attempt`。
 - **锁宽度**：执行中顺手发现的无关旧债或延伸需求，严禁当场直接动手改，先旁挂记录，本格收口后再决定是否新开格。
 - **锁深度**：局部同一问题连续修改多轮仍无客观进展时（复接 Prologue `repeatNotice` 与窗口 B3 多信号 `progressed`/`stalledTurns`），触发一次自然「抬头看路」反思；仍卡死则主动 `park` 交人，给出已排除路径、当前卡点与换路建议。

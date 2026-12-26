@@ -14,13 +14,7 @@ export function imagesRoutes(context: PluginStartContext): PluginRouteBinding[] 
   const image = route(imagesActions.image, imageInput);
   const start = route(imagesActions.start, body);
   const paged = (request: PluginRouteRequest) => ({ cursor: null, ...page(request) });
-  const connections = route(imagesActions.connections, paged);
-  return [{ ...connections, async handle(request) {
-    const result = await connections.handle(request);
-    if (result.status !== 200 || request.query.cursor) return result;
-    return { ...result, body: { ...result.body as object, templates: context.services!.imageGeneration!.templates() } };
-  } }, route(imagesActions.saveConnection, body), route(imagesActions.deleteConnection, id),
-    route(imagesActions.list, paged), route(imagesActions.get, id), route(imagesActions.cancel, id), route(imagesActions.delete, id),
+  return [route(imagesActions.models, () => ({})), route(imagesActions.list, paged), route(imagesActions.get, id), route(imagesActions.cancel, id), route(imagesActions.delete, id),
     route(imagesActions.editCopy, (request, input) => ({ id: request.params.id, prompt: input.prompt })),
     { ...start, async handle(request) { const result = await start.handle(request); return result.status === 200 ? { ...result, status: 202 } : result; } },
     { ...image, async handle(request) {

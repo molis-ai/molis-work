@@ -106,4 +106,4 @@ export const cogniaManifest: PluginManifest = {
           { id: "advanced", heading: { key: "common.help.section-advanced" }, collapsible: true, summary: { key: "cognia.help.advanced-summary" }, body: { key: "cognia.help.advanced" } },
         ],
       }],
-    }, search_row: { selector: "[data-cognia-id]", id_dataset: "cogniaId" }, contributions: [COGNIA_UI_CONTRIBUTION_ID], views: [{ view_id: "cognia", refresh: {}, slot: "navigator", title: "Cognia", contribution_id: COGNIA_UI_CONTRIBUTION_ID, icon: "book", order: 36, group: "personal", accepts_objects: true }] } };
+    }, search_row: { selector: "[data-cognia-id]", id_dataset: "cogniaId" }, contributions: [COGNIA_UI_CONTRIBUTION_ID], views: [{ view_id: "cognia", refresh: {}, slot: "navigator", title: "Cognia", title_text: { key: "cognia.directory.name" }, contribution_id: COGNIA_UI_CONTRIBUTION_ID, icon: "book", order: 36, group: "personal", accepts_objects: true }] } };

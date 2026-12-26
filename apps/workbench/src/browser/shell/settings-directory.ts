@@ -186,6 +186,8 @@ async function fetchSettingsSection(panel: SettingsPanelState, section: string, 
   status.setAttribute("role", "status");
   status.textContent = globalThis.t.text("workbench.settings-directory.loading-settings");
   panel.showNode(status);
+  // The directory is on the page that was asked for from the start, not on the one it had before while this one is read.
+  panel.markNav(section);
   try {
     const path = fetchPath || options.sectionPath(section);
     while (panel.loading === request) {

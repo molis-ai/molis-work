@@ -309,7 +309,7 @@ test("X1-09 the home returns after three seconds and hands off a late unversione
   const displayed: string[] = [];
   const first = deadline.read(["overview"], () => {}, () => read(a, () => slow.promise, () => !deadline.active),
     (_job, result) => { if ("value" in result) displayed.push(result.value.value); });
-  t.mock.timers.tick(3000); await first;
+  t.mock.timers.tick(3000); assert.deepEqual(await first, ["overview"], "it says which owner it had not heard from");
   assert.deepEqual(displayed, []); assert.equal(a.current(), true);
   slow.resolve({ value: "project answer" }); await new Promise<void>(resolve => setImmediate(resolve));
   await new Promise<void>(resolve => setImmediate(resolve));
@@ -321,6 +321,13 @@ test("X1-09 the home returns after three seconds and hands off a late unversione
   assert.equal((await read(a, async () => ({ value: "project", revision: "r" }))).value, "project");
   assert.equal((await read(b, () => assert.fail("same revision"))).value, "personal");
   assert.equal(calls, 4);
+  // R-01: a read that fails after the page was drawn is heard of too: the page still says it is being read, and reads again to learn why.
+  const failing = Promise.withResolvers<{ value: string }>();
+  pages.events.slices.invalidate(a, { topics: ["home"] });
+  const failed = read(a, () => failing.promise, () => true);
+  failing.reject(new Error("the owner failed")); await assert.rejects(failed, /the owner failed/);
+  await new Promise<void>(resolve => setImmediate(resolve)); await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(frames.splice(1).length, 1);
   const blocked = Promise.withResolvers<{ value: string }>();
   pages.events.slices.invalidate(a, { topics: ["home"] });
   const outstanding = read(a, () => blocked.promise, () => true);

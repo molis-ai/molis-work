@@ -243,30 +243,6 @@ export function registerMessageActions<C extends Call>(register: Register<C>, po
       await fresh(context);
       return adapter.messages.prioritize(caller.project_id, sessionId, caller.actor_id);
     }),
-    register(agentHostCapabilities.sendPeopleMessage, async (context, [runtimeId, input]) => {
-      const caller = callerOf(context);
-      const adapter = ports.agentHost(context).adapter(runtimeId);
-      const scope = messageScope(adapter, runtimeId, caller);
-      await scope.require(input.from_session);
-      await scope.require(input.to_session);
-      if (!adapter.messages?.sendForPeople) throw agentErrors.capability_unavailable("Runtime cannot send session messages", { key: "common.error.invalid" });
-      if (input.in_reply_to !== undefined) {
-        const parent = (await adapter.messages.read(caller.project_id)).find(letter => letter.message_id === input.in_reply_to);
-        if (!parent || !(await scope.ownsLetter(parent))) throw agentErrors.session_unknown("Session message not found in this project", { key: "workbench.agent-host.error.message-missing" });
-      }
-      await fresh(context);
-      return adapter.messages.sendForPeople(caller.project_id, input, caller.actor_id);
-    }),
-    register(agentHostCapabilities.actOnPeopleMessage, async (context, [runtimeId, messageId, action, detail]) => {
-      const caller = callerOf(context);
-      const adapter = ports.agentHost(context).adapter(runtimeId);
-      if (!adapter.messages?.act) throw agentErrors.capability_unavailable("Runtime cannot act on session messages", { key: "common.error.invalid" });
-      const scope = messageScope(adapter, runtimeId, caller);
-      const letter = (await adapter.messages.read(caller.project_id)).find(entry => entry.message_id === messageId);
-      if (!letter || !(await scope.ownsLetter(letter))) throw agentErrors.session_unknown("Session message not found in this project", { key: "workbench.agent-host.error.message-missing" });
-      await fresh(context);
-      return adapter.messages.act(caller.project_id, messageId, action, detail ?? {}, caller.actor_id);
-    }),
     register(agentHostCapabilities.cancelMessage, async (context, [runtimeId, messageId]) => {
       const caller = callerOf(context);
       const adapter = ports.agentHost(context).adapter(runtimeId);

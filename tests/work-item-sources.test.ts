@@ -31,12 +31,12 @@ test("MLC-09 a declaration naming another's action, a hand-made shape, another k
   const loose = { ...create, action: { ...create.action, input_schema: { type: "object" } } };
   const asQuery = { ...related, operation: "command" };
   const problems = (item: unknown, actions?: unknown[]) => validatePresentationDeclaration(declaration(item, actions));
-  assert.deepEqual(problems({ create: "goals.items.create" }), ["presentation.objects[0].item.create 要是本插件自己声明的动作"]);
-  assert.deepEqual(problems({ create: "notes.items.create@1" }), ["presentation.objects[0].item.create 要写成有效的 capability_id"]);
-  assert.deepEqual(problems({ create: "notes.items.create" }, [values, loose]), ["presentation.objects[0].item.create 要用 platform/work-items 的定义器定义（create），并以 note 为对象种类"]);
-  assert.deepEqual(problems({ related: "notes.items.related" }, [values, asQuery]), ["presentation.objects[0].item.related 要用 platform/work-items 的定义器定义（related），并以 note 为对象种类"]);
-  assert.deepEqual(problems({ create: "notes.memos.create" }), ["presentation.objects[0].item.create 要用 platform/work-items 的定义器定义（create），并以 note 为对象种类"], "a memo's create is not a note's");
-  assert.deepEqual(problems({ next: "notes.items.related" }), ["presentation.objects[0].item.next 要用 platform/work-items 的定义器定义（next），并以 note 为对象种类"], "a part used as another");
+  assert.deepEqual(problems({ create: "goals.items.create" }), ["presentation.objects[0].item.create must be an action this plugin declares"]);
+  assert.deepEqual(problems({ create: "notes.items.create@1" }), ["presentation.objects[0].item.create must be a valid capability_id"]);
+  assert.deepEqual(problems({ create: "notes.items.create" }, [values, loose]), ["presentation.objects[0].item.create must be defined with the platform/work-items definers (create) and have note as its object kind"]);
+  assert.deepEqual(problems({ related: "notes.items.related" }, [values, asQuery]), ["presentation.objects[0].item.related must be defined with the platform/work-items definers (related) and have note as its object kind"]);
+  assert.deepEqual(problems({ create: "notes.memos.create" }), ["presentation.objects[0].item.create must be defined with the platform/work-items definers (create) and have note as its object kind"], "a memo's create is not a note's");
+  assert.deepEqual(problems({ next: "notes.items.related" }), ["presentation.objects[0].item.next must be defined with the platform/work-items definers (next) and have note as its object kind"], "a part used as another");
   assert.equal(problems({ start: "notes.items.next" }).length, 1, "only the parts there are");
   assert.equal(problems("notes.items.create").length, 1);
 });

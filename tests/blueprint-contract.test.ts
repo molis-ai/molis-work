@@ -92,8 +92,8 @@ test("SPC-C03: structural objects are closed to installation identity, credentia
     rejectAt(blueprint, path);
     Reflect.deleteProperty(target, key);
   }
-  rejectAt(null, "$", /对象/);
-  rejectAt({ ...blueprint, parts: [] }, "$.parts", /至少/);
+  rejectAt(null, "$", /Must be an object/);
+  rejectAt({ ...blueprint, parts: [] }, "$.parts", /at least/);
   rejectAt({ ...blueprint, purpose: {} }, "$.purpose.first_result");
   rejectAt({ ...blueprint, steps: Array(1) }, "$.steps[0]");
   rejectAt({ ...blueprint, example_task: null }, "$.example_task");
@@ -146,41 +146,41 @@ test("SPC-C03: all declared parts and steps can be referenced", () => {
 test("SPC-C03: ids and references are unique and resolve within their declared sets", () => {
   const { blueprint, editor } = fixture();
   blueprint.parts[1].part_id = "publication";
-  rejectAt(blueprint, "$.parts[1].part_id", /重复/);
+  rejectAt(blueprint, "$.parts[1].part_id", /repeated/);
   blueprint.parts[1].part_id = "search";
   blueprint.steps[1].step_id = "prepare";
-  rejectAt(blueprint, "$.steps[1].step_id", /重复/);
+  rejectAt(blueprint, "$.steps[1].step_id", /repeated/);
   blueprint.steps[1].step_id = "publish";
 
   blueprint.steps[0].part_ids.push("home", "unknown");
-  rejectAt(blueprint, "$.steps[0].part_ids[4]", /重复/);
-  rejectAt(blueprint, "$.steps[0].part_ids[5]", /找不到/);
+  rejectAt(blueprint, "$.steps[0].part_ids[4]", /repeated/);
+  rejectAt(blueprint, "$.steps[0].part_ids[5]", /was not found/);
   blueprint.steps[0].part_ids.splice(4);
   blueprint.example_task.step_ids.push("prepare", "unknown");
-  rejectAt(blueprint, "$.example_task.step_ids", /多于/);
-  rejectAt(blueprint, "$.example_task.step_ids[1]", /重复/);
-  rejectAt(blueprint, "$.example_task.step_ids[2]", /找不到/);
+  rejectAt(blueprint, "$.example_task.step_ids", /cannot be more/);
+  rejectAt(blueprint, "$.example_task.step_ids[1]", /repeated/);
+  rejectAt(blueprint, "$.example_task.step_ids[2]", /was not found/);
   blueprint.example_task.step_ids.splice(1);
 
   editor.works_with = ["editor"];
-  rejectAt(blueprint, "$.parts[2].proposal.template.works_with[0]", /自己/);
+  rejectAt(blueprint, "$.parts[2].proposal.template.works_with[0]", /itself/);
   editor.works_with = ["publication"];
-  rejectAt(blueprint, "$.parts[2].proposal.template.works_with[0]", /另一个角色/);
+  rejectAt(blueprint, "$.parts[2].proposal.template.works_with[0]", /another role/);
   editor.works_with = ["reviewer", "unknown"];
-  rejectAt(blueprint, "$.parts[2].proposal.template.works_with", /多于/);
-  rejectAt(blueprint, "$.parts[2].proposal.template.works_with[1]", /另一个角色/);
+  rejectAt(blueprint, "$.parts[2].proposal.template.works_with", /cannot be more/);
+  rejectAt(blueprint, "$.parts[2].proposal.template.works_with[1]", /another role/);
   editor.works_with = ["reviewer", "reviewer"];
-  rejectAt(blueprint, "$.parts[2].proposal.template.works_with[1]", /重复/);
+  rejectAt(blueprint, "$.parts[2].proposal.template.works_with[1]", /repeated/);
 });
 
 test("SPC-C03: the example result must be a plugin or content used by a selected step", () => {
   const { blueprint } = fixture();
   blueprint.example_task.result.part_id = "editor";
-  rejectAt(blueprint, "$.example_task.result.part_id", /plugin 或 content/);
+  rejectAt(blueprint, "$.example_task.result.part_id", /plugin or content/);
   blueprint.example_task.result.part_id = "unknown";
-  rejectAt(blueprint, "$.example_task.result.part_id", /存在/);
+  rejectAt(blueprint, "$.example_task.result.part_id", /existing/);
   blueprint.example_task.result.part_id = "publication";
-  rejectAt(blueprint, "$.example_task.result.part_id", /所选步骤/);
+  rejectAt(blueprint, "$.example_task.result.part_id", /steps chosen/);
 });
 
 test("SPC-C05: TextRef mode and key ownership come from the caller", () => {
@@ -189,11 +189,11 @@ test("SPC-C05: TextRef mode and key ownership come from the caller", () => {
   rejectAt(blueprint, "$.parts[2].proposal.template.title", /literal/);
   editor.title = { key: "notes.role.editor" };
   connection.purpose = { key: "another.connection.use" };
-  rejectAt(blueprint, "$.parts[5].proposal.purpose", /本包/);
+  rejectAt(blueprint, "$.parts[5].proposal.purpose", /this pack's/);
   connection.purpose = { key: "common.connect" };
   assert.deepEqual(inspectBlueprint(blueprint, packageOptions), []);
   Reflect.set(blueprint.title, "owner", packageOptions.owner.owner);
-  rejectAt(blueprint, "$.title", /不能写 owner/);
+  rejectAt(blueprint, "$.title", /cannot write owner/);
   assert.deepEqual(inspectBlueprint(blueprint, { source: "package", owner: platformTextOwner("notes") }).map(problem => problem.path), ["$"]);
 
   const draft = fixture(draftOptions).blueprint;

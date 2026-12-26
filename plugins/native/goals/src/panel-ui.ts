@@ -166,6 +166,7 @@ export function createDialogsRenderer(primitives: GoalsDialogPrimitives) {
         <p class="goal-trash-target"><strong data-goal-trash-target-title>${uiText("goals.dialogs-ui.no-goal-selected")}</strong><small data-goal-trash-target-id></small></p>
         <p class="goal-trash-note" data-goal-trash-note>${uiText("goals.dialogs-ui.can-be-undone-goal-history-kept-currently-active")}</p>
         <label class="mw-field"><span class="mw-field__label" data-goal-trash-reason-label>${uiText("goals.dialogs-ui.why-move")}</span><textarea class="mw-textarea" name="reason" rows="3" placeholder="${uiText("goals.dialogs-ui.say-why-goal-should-leave-everyday-list-now")}"></textarea></label>
+        <p data-form-status role="status" hidden></p>
         <p class="form-error mw-alert mw-alert--danger" data-goal-trash-error role="alert" hidden></p>
       </div>
       <footer class="mw-form__footer"><button class="mw-btn mw-btn--secondary" type="button" data-close-goal-trash>${uiText("goals.dialogs-ui.cancel")}</button><button class="mw-btn mw-btn--danger" type="submit" data-goal-trash-submit>${uiText("goals.dialogs-ui.move-trash")}</button></footer>
@@ -188,6 +189,7 @@ export function createDialogsRenderer(primitives: GoalsDialogPrimitives) {
           <p class="create-compose-example" data-create-example>${uiText("goals.dialogs-ui.example-new-user-knows-what-do-next-right")}</p>
           <textarea class="create-compose-outcome" data-plain-field data-fit name="outcome" rows="2" placeholder="${uiText("goals.dialogs-ui.what-will-be-different-once-done-can-leave")}" aria-label="${uiText("goals.dialogs-ui.result-want")}"></textarea>
         </div>
+        <p data-form-status role="status" hidden></p>
         ${renderCollapsible({ summary: uiText.text("goals.dialogs-ui.notes-placement-priority"), className: "form-disclosure create-more", body: `
         <section class="create-more-group">
           <label class="mw-field"><span class="mw-field__label">${uiText("goals.dialogs-ui.why-do")}</span><textarea class="mw-textarea" name="why" rows="2" placeholder="${uiText("goals.dialogs-ui.why-problem-worth-solving-now")}"></textarea></label>

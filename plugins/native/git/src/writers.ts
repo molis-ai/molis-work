@@ -5,14 +5,14 @@ import { parseFilePath } from "@molis-ai/molis-work-contracts/modules/workspace-
 import type { PluginFileChangesReviewDocument } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { PluginVcsClient, PluginVcsDirectory, PluginVcsScratch, PluginVcsSourceRun, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
-import type { GitFileMode, IntegrationPrepareInput, PreparedWriterDirectory, WriterFileTarget, WriterIntegrationFile, WriterIntegrationResult, WriterIntegrationSource, WriterIntegrationView, WriterPrepareInput, WriterRemoveInput, WriterWorktree } from "./action-definitions.js";
+import type { GitFileMode, IntegrationPrepareInput, PreparedWriterDirectory, WriterFileTarget, WriterIntegrationFile, WriterIntegrationSource, WriterIntegrationView, WriterPrepareInput, WriterRemoveInput, WriterWorktree } from "./action-definitions.js";
 import { hasConflictBlock } from "./conflict-blocks.js";
 import { gitChanged, gitErrors, gitFailureText, gitRefusal, gitSays, gitText, gitWorktreeErrors, gitWriterErrors, vcsUnavailable, writerSourceRefusal } from "./errors.js";
 import { coreAutocrlf, currentBranch, folder, GIT_OPERATION_META_KEY, gitRunFailed, inBatches, operationMetaKey, optionalGit, orUncertain, proposalFingerprint, repoTopLevel, runFailure, runGit, scratchArgument, uncertainGitResult, wasNotDispatched, type GitPlatform, type GitReadContext, type OperationMeta } from "./vcs.js";
 
 /**
- * Parallel writers: isolated worktrees (`git-worktree`, `git-worktree-remove`), three-way integration preview/execution (`git-integration`),
- * and the plugin-only writer actions called by round orchestrators (Coding).
+ * Separate worktrees a session may work in (`git-worktree`, `git-worktree-remove`), three-way integration preview/execution of their
+ * changes (`git-integration`), and the plugin-only actions a plugin that runs rounds (Coding) calls for them.
  */
 
 // --- Worktree management ---
@@ -252,7 +252,7 @@ async function mergeThreeWay(vcs: PluginVcsClient, workspaceId: string, current:
   await Promise.all([scratch.write("current", current), scratch.write("base", base), scratch.write("other", other)]);
   const result = await vcs.run({
     program: "git", directory: folder(workspaceId),
-    args: ["merge-file", "-p", "--diff3", "-L", "workspace", "-L", "base", "-L", "subtask",
+    args: ["merge-file", "-p", "--diff3", "-L", "workspace", "-L", "base", "-L", "worktree",
       scratchArgument(scratch, "current"), scratchArgument(scratch, "base"), scratchArgument(scratch, "other")],
     stdout_to: { scratch_id: scratch.scratch_id, name: output },
   });
@@ -262,7 +262,7 @@ async function mergeThreeWay(vcs: PluginVcsClient, workspaceId: string, current:
   return { text, clean: result.exit_code === 0, conflicts: result.exit_code };
 }
 
-/** A live read, not a historical child-run artifact. No write occurs here. */
+/** A live read of the worktree. No write occurs here. */
 export async function readWriterIntegration(context: GitReadContext, selection: WriterIntegrationSelection): Promise<WriterIntegrationView> {
   return (await inspectIntegration(context, selection)).view;
 }
@@ -393,11 +393,11 @@ async function outputFolder(platform: GitPlatform) {
 }
 
 const sourceRun = (source: WriterIntegrationSource): PluginVcsSourceRun => ({
-  session_id: source.session_id, run_id: source.run_id, ...(source.subagent_id === undefined ? {} : { subagent_id: source.subagent_id }),
+  session_id: source.session_id, run_id: source.run_id,
 });
 
-async function fromSource<T>(source: WriterIntegrationSource, step: () => Promise<T>): Promise<T> {
-  try { return await step(); } catch (error) { throw writerSourceRefusal(error, source); }
+async function fromSource<T>(step: () => Promise<T>): Promise<T> {
+  try { return await step(); } catch (error) { throw writerSourceRefusal(error); }
 }
 
 export async function listWriters(platform: GitPlatform, workspaceId: string): Promise<PreparedWriterDirectory[]> {
@@ -469,6 +469,7 @@ export async function prepareWriterRemoval(platform: GitPlatform, input: WriterR
       await createGitWorktreePort(vcs, input.workspace_id).remove(vcs, tree, Boolean(status));
     },
   });
+  // Write metadata only after `reviews().prepare` accepts the proposal (S-50): a colliding `operation_id` from another plugin cannot hijack ownership.
   platform.rememberOnce(GIT_OPERATION_META_KEY, operationMetaKey("git-worktree-remove", input.operation_id), {
     tool: "git-worktree-remove", worktree_id: tree.worktree_id,
     ...(caller.calling_install_id ? { caller_install_id: caller.calling_install_id } : {}),
@@ -479,16 +480,16 @@ export async function prepareWriterRemoval(platform: GitPlatform, input: WriterR
 export async function readIntegration(platform: GitPlatform, source: WriterIntegrationSource) {
   const output = await outputFolder(platform), vcs = platform.vcs();
   if (!vcs) throw vcsUnavailable();
-  return fromSource(source, () => readWriterIntegration(platform.readContext(vcs), { workspace_id: output.workspace_id, source_run: sourceRun(source) }));
+  return fromSource(() => readWriterIntegration(platform.readContext(vcs), { workspace_id: output.workspace_id, source_run: sourceRun(source) }));
 }
 
 export async function prepareIntegration(platform: GitPlatform, input: IntegrationPrepareInput, beforeWrite: () => Promise<void>, caller: ActionExecutionContext) {
   const output = await outputFolder(platform);
   const { client } = await platform.writableFolder(output.workspace_id);
-  const prepared = await fromSource(input, () => prepareWriterIntegration(platform.readContext(client), { workspace_id: output.workspace_id, source_run: sourceRun(input), files: input.files }));
+  const prepared = await fromSource(() => prepareWriterIntegration(platform.readContext(client), { workspace_id: output.workspace_id, source_run: sourceRun(input), files: input.files }));
   await beforeWrite();
   const source = sourceRun(input);
-  const ticket = await fromSource(input, () => platform.reviews().prepare({
+  return fromSource(() => platform.reviews().prepare({
     kind: "git-integration", operation_id: input.operation_id, workspace_id: output.workspace_id, document: prepared.document,
     proposal_fingerprint: proposalFingerprint([input, caller.calling_install_id ?? null, prepared.view.target_path, prepared.view.source_path, prepared.view.branch, prepared.view.base_commit, prepared.files]),
     source_run: source,
@@ -503,25 +504,6 @@ export async function prepareIntegration(platform: GitPlatform, input: Integrati
       await prepared.execute(vcs);
     },
   }));
-  // Write metadata only after `reviews().prepare` accepts the proposal (S-50): a colliding `operation_id` from another plugin cannot hijack ownership.
-  platform.rememberOnce(GIT_OPERATION_META_KEY, operationMetaKey("git-integration", input.operation_id), {
-    tool: "git-integration", ...(caller.calling_install_id ? { caller_install_id: caller.calling_install_id } : {}), source,
-  } satisfies OperationMeta);
-  return ticket;
-}
-
-export async function readIntegrationResults(platform: GitPlatform, workspaceId: string | undefined, caller: ActionExecutionContext): Promise<WriterIntegrationResult[]> {
-  if (!caller.calling_install_id) return [];
-  const meta = platform.readJson<OperationMeta>(GIT_OPERATION_META_KEY);
-  const records = await platform.reviews().list({ kind: "git-integration", ...(workspaceId ? { workspace_id: workspaceId } : {}) });
-  return records.filter(record => meta[operationMetaKey("git-integration", record.operation_id)]?.caller_install_id === caller.calling_install_id).map(record => {
-    const detail = meta[operationMetaKey("git-integration", record.operation_id)];
-    return {
-      operation_id: record.operation_id, review_id: record.review_id, source: detail?.source ?? null, outcome: record.outcome,
-      files: record.document.shape === "file-changes" ? record.document.files.map(file => ({ path: file.path, before_text: file.before_text, after_text: file.after_text })) : [],
-      ...(record.failure ? { failure: record.failure } : {}), requested_at: record.requested_at, decided_by: record.decided_by, decided_at: record.decided_at,
-    };
-  });
 }
 
 export async function removedWriters(platform: GitPlatform, workspaceId: string, caller: ActionExecutionContext): Promise<string[]> {

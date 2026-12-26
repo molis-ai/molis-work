@@ -50,7 +50,7 @@ async function fixture(t: test.TestContext) {
   t.after(async () => { await search.close(); index.close(); db.close(); close(); await rm(home, { recursive: true, force: true }); });
   const line = (artifactId: string, title: string) => ({
     project_id: projectId, actor_id: person.actor_id, artifact_id: artifactId, version: 1, artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
-    producer: { plugin_id: "6585578e-2fe1-4d62-923e-0d5a179a6f5a", binding_signature: "binding" }, ...pinnedArtifact(title),
+    producer: { plugin_id: "6585578e-2fe1-4d62-923e-0d5a179a6f5a" }, ...pinnedArtifact(title),
   });
   // A version whose body the 成果库 keeps in the Home.
   const publish = async (artifactId: string, title: string, payload: unknown) => (await keepLibraryVersion(home, artifacts, { ...line(artifactId, title), payload })).artifact;

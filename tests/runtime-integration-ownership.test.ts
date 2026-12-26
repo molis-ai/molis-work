@@ -122,7 +122,7 @@ for (const header of ['[mcp_servers."molis-work"]', "[ 'mcp_servers' . 'molis-wo
     const after = await readFile(f.config, "utf8");
     const expected = `${prefix}[mcp_servers.molis-work]\ncommand = ${JSON.stringify(f.launcher)}\n\n`
       + `[mcp_servers.molis-work.env]\nMOLIS_WORK_HOME = ${JSON.stringify(f.home)}\n`
-      + `MOLIS_WORK_MCP_AUDIENCE = "runtime"\nMOLIS_WORK_RUNTIME_ID = "codex"\nMOLIS_WORK_CLIENT_AUTH = "independent"\n${suffix}`;
+      + `MOLIS_WORK_MCP_AUDIENCE = "runtime"\nMOLIS_WORK_RUNTIME_ID = "codex"\n${suffix}`;
     assert.equal(after, expected);
     assert.equal((await runtime.detect("codex")).connection_state, "connected");
   });

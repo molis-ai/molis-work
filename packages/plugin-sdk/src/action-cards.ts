@@ -265,11 +265,6 @@ function preparedInput(card: ActionCard, values: Record<string, string>, refuse:
   return prepared;
 }
 
-/**
- * Platform codes after which the call may have landed: delivery was not confirmed, or the Host was replaced mid-call (it
- * does not resend), or the owner failed after its effect (W2-18-CARD-UNKNOWN-01).
- */
-const OUTCOME_UNKNOWN: ReadonlySet<string> = new Set(["actions.outcome_unknown", "actions.delivery_unknown", "actions.host_replaced"]);
 const CANCELLED_OR_REVOKED_CODES: ReadonlySet<string> = new Set(["actions.cancelled", "actions.forbidden", "actions.unauthenticated", "actions.plugin_disabled", "actions.stopped"]);
 
 /**
@@ -295,11 +290,11 @@ function refusalWords({ text_key, text_args }: Pick<ActionErrorBody, "text_key" 
   return owner && tryOwnedTextRef({ key: text_key, ...(text_args && { args: textArgs(text_args) }) }, owner);
 }
 
-/** How a run that threw reads, by the failure's code and kind alone, never by its wording (specs/ai-interaction-experience D26). */
+/** How a run that threw reads, by the failure's next step and kind alone, never by its wording (specs/ai-interaction-experience D26). One whose next step is to look at the result may have been done (W2-18-CARD-UNKNOWN-01). */
 function settled(error: unknown, view: ActionView): Partial<ActionCard> {
   const failure = actionErrorBody(error), kind = actionErrorKind(error);
   const failure_code = failure.code, words = refusalWords(failure, view);
-  if (OUTCOME_UNKNOWN.has(failure_code)) return { status: "unknown", failure_code, outcome: words ?? said("common.action-card.unknown") };
+  if (failure.recovery === "check_result") return { status: "unknown", failure_code, outcome: words ?? said("common.action-card.unknown") };
   // The data moved on since the suggestion: say so, and let the person ask for a fresh one; never re-aim it quietly.
   if (kind === "conflict") return { status: "stale", failure_code, outcome: words ?? said("common.action-card.data-changed") };
   return { status: "failed", failure_code, outcome: words ?? said(ACTION_ERROR_TEXT_KEYS[kind]) };

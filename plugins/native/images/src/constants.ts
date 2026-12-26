@@ -1,6 +1,6 @@
 import type { InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
 
-/** Default size of a page of services or generation history. */
+/** Default size of a page of the generation history. */
 export const IMAGES_PAGE_SIZE = 30;
 
 export const IMAGES_DIRECTORY_TOPIC = "view:directory";

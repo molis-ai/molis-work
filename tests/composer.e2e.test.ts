@@ -1360,14 +1360,14 @@ test("UIV-18 UIV-21 UIV-22 UIV-23 S-composer-source-call item 5: a framed page's
       [0, "undefined"], "roles loaded without a retry action and the page's markup never ran");
   } finally { await roles.close(); }
   assert.deepEqual(await browser.evaluate(`[[...${MENU}.querySelectorAll('.mw-menu__label')].map(node => node.textContent).filter(label => label !== ${JSON.stringify(LINE)}), ${rowsOutsideLine}.map(item => item.getAttribute('aria-checked') + ':' + item.querySelector('[data-slot=menu-item-label] > span').textContent), ${MENU}.querySelectorAll('img').length]`),
-    [["这一页", "现在", "「Molis Work 示例项目」的讨论", "别的会话"], ["true:" + RECEIVER_PROBE_LABEL, "false:助理", "false:主讨论", "false:另一个探针"], 0], "the page's names are text in the menu too");
+    [["这一页", "现在", "别的对话"], ["true:" + RECEIVER_PROBE_LABEL, "false:助理", "false:另一个探针"], 0], "the page's names are text in the menu too");
   await pick("助理");
   await browser.waitFor(`!${RECEIVER_BAR}.dataset.receiver && !${MENU}.matches(':popover-open') && globalThis.molisBarReceivers.front() !== null`);
   await browser.evaluate(`(() => { const box = ${RECEIVER_BOX}; box.value = '给助理的字'; box.dispatchEvent(new InputEvent('input', { bubbles: true, data: '字', inputType: 'insertText' })); })()`);
   await new Promise(resolve => setTimeout(resolve, 300));
   assert.equal(await child.evaluate("seen.drafts.at(-1)"), "", "the Assistant's words are not the page's draft");
   await openMenu();
-  assert.deepEqual(await browser.evaluate(`${rowsOutsideLine}.map(item => item.getAttribute('aria-checked'))`), ["false", "true", "false", "false"]);
+  assert.deepEqual(await browser.evaluate(`${rowsOutsideLine}.map(item => item.getAttribute('aria-checked'))`), ["false", "true", "false"]);
   await pick(RECEIVER_PROBE_LABEL);
   await browser.waitFor(`${RECEIVER_BAR}.dataset.receiver === 'page' && ${RECEIVER_BOX}.value === ''`);
   await openMenu();

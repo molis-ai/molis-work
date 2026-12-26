@@ -308,8 +308,8 @@ test("an author's published kind compares kept content and only continues from t
       return true;
     },
   );
-  assert.equal(publishedCopyId("p1", uuid, "copy"), publishedCopyId("p1", uuid2, "copy"));
-  assert.notEqual(publishedCopyId("p1", uuid, "copy"), publishedCopyId("p1", uuid, "other"));
+  assert.equal(publishedCopyId("p1", "copy"), publishedCopyId("p1", "copy"));
+  assert.notEqual(publishedCopyId("p1", "copy"), publishedCopyId("p1", "other"));
   // A failed first save releases the claim so a subsequent call with another version_uuid succeeds.
   failSave = true;
   await assert.rejects(save("retry-after-fail", artifact), { message: "save failed" });

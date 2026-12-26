@@ -8,7 +8,7 @@ import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 
 // horizontal/agent-host README「开发要求」: a round's tool pack is registered once per id in the SDK's process-wide catalog, so its id covers
-// everything the pack declares. Coding's 执行 (builder) role may change things and suggest, 修改 (writer) only reads through the gateway: two
+// everything the pack declares. Coding's builder role may change things and suggest, the reader's only reads through the gateway: two
 // packs that shared an id refused the second round (SCENARIO_PACK_INVALID).
 
 const roles = Object.fromEntries(codingManifest.actions!.flatMap(row => {
@@ -17,7 +17,7 @@ const roles = Object.fromEntries(codingManifest.actions!.flatMap(row => {
 })) as Record<WorkExecutorRole, ActionDefinition>;
 type Session = { session_id: string; mode: string | null; runs: AgentRunView[] };
 
-test("a session that ran 执行 runs 修改 next in the same Home: the two rounds' gateways do not collide", { timeout: 90_000 }, async t => {
+test("a conversation that made changes only looks next in the same Home: the two rounds' gateways do not collide", { timeout: 90_000 }, async t => {
   const f = await codingProductHost(t, async () => cogniaModelResponse("好的。"));
   const project = f.project.project_id;
   const owner: ActionCallContext = { actor_id: "web-user", project_id: project, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private"] };
@@ -34,21 +34,21 @@ test("a session that ran 执行 runs 修改 next in the same Home: the two round
     return current()!;
   };
 
-  const { session_id } = await invoke<{ session_id: string }>("session.open", { title: "先执行再修改" });
+  const { session_id } = await invoke<{ session_id: string }>("session.open", { title: "先改再看" });
   const executed = await round(session_id, "把登录改到新接口");
   assert.equal(executed.phase, "completed", JSON.stringify({ phase: executed.phase, stop_reason: executed.stop_reason }));
   assert.equal((await invoke<Session>("session.read", { session_id })).mode, "execute");
 
-  await invoke("session.update", { session_id, mode: "edit" });
-  const edited = await round(session_id, "再改一下登录的提示");
-  assert.equal(edited.phase, "completed", JSON.stringify({ phase: edited.phase, stop_reason: edited.stop_reason }));
+  await invoke("session.update", { session_id, mode: "discuss" });
+  const looked = await round(session_id, "再看看登录的提示");
+  assert.equal(looked.phase, "completed", JSON.stringify({ phase: looked.phase, stop_reason: looked.stop_reason }));
 
-  // The case itself: both rounds go through the gateway, and only 执行 is offered changing and suggesting.
-  assert.deepEqual([executed.frozen.action_gateway, edited.frozen.action_gateway], [true, true]);
+  // The case itself: both rounds go through the gateway, and only the one that makes changes is offered changing and suggesting.
+  assert.deepEqual([executed.frozen.action_gateway, looked.frozen.action_gateway], [true, true]);
   const offered = f.requests.filter(request => request.tools?.length).map(request => new Set(request.tools!.map(tool => tool.name)));
   assert.equal(offered.length, 2);
   assert.deepEqual(offered.map(names => ["find-capabilities", "read-capability", "change-capability", "suggest-action"].filter(name => names.has(name))),
     [["find-capabilities", "read-capability", "change-capability", "suggest-action"], ["find-capabilities", "read-capability"]]);
-  assert.ok(executed.frozen.host_tools.includes("suggest-action"), "执行 may suggest");
-  assert.ok(!edited.frozen.host_tools.includes("suggest-action"), "修改 may not");
+  assert.ok(executed.frozen.host_tools.includes("suggest-action"), "the builder may suggest");
+  assert.ok(!looked.frozen.host_tools.includes("suggest-action"), "the reader may not");
 });

@@ -105,7 +105,7 @@ function runtimeStage(
     const upgrade = homeDirectory && upgradeRefusal ? describePluginTablesRefusal(homeDirectory, pluginId, store.path, upgradeRefusal) : undefined;
     if (upgrade) return { ...unavailableStage(state, entry, "", stageLabel), restart: null,
       upgrade: { title: stageLabel, reason: upgrade.reason, diagnostic_id: upgrade.diagnostic_id, reload_href: partitionCode && upgrade.reason === "structure_mismatch" ? objectLinkAt(options.routePrefix ?? ".", { surface: entry.manifest.plugin_uuid }) : null } };
-    return unavailableStage(state, entry, projectPluginProblem(state, store, pluginId)?.reason
+    return unavailableStage(state, entry, projectPluginProblem(state, pluginId)?.reason
       ?? uiText.text(active?.status === "starting" ? "workbench.project-plugin-stages.starting" : running
         ? "workbench.project-plugin-stages.plugin-running-but-has-not-provided-page" : "workbench.project-plugin-stages.plugin-not-running"), stageLabel);
   }

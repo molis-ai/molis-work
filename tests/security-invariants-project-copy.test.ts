@@ -127,8 +127,8 @@ async function fixture(t:import('node:test').TestContext){
  const root=m_images_copy_mkdtempSync(m_images_copy_join(m_images_copy_tmpdir(),'images-copy-'));const source=m_images_copy_join(root,'local'),target=m_images_copy_join(root,'personal'),local=m_images_copy_ensureStorageSpace(source),personal=m_images_copy_ensureStorageSpace(target,m_images_copy_personalStorageSpace('https://auth.example.test','work','alice'));
  let calls=0,active=true;const authorize=()=>{if(!active)throw new Error('ACCOUNT_CHANGED');};
  const runtime=await imageRuntimeFixture(t,{home:source,respond:(_input,response)=>{calls++;response.writeHead(200,{'content-type':'application/json'});response.end(JSON.stringify({data:[{b64_json:png.toString('base64')}]}));}});
- const {connection}=await runtime.connection('only-in-source-secret-store',{name:'Saved source label'});
- const {job}=await runtime.client('original').invoke(imagesActions.start,{request_id:'original-request',connection_id:connection.id,prompt:'Keep literal original source ID'});
+ const {model}=await runtime.service('only-in-source-secret-store',{name:'Saved source label'});
+ const {job}=await runtime.client('original').invoke(imagesActions.start,{request_id:'original-request',model,prompt:'Keep literal original source ID'});
  const saved=await imageTerminal(runtime.client('original'),job.id);m_images_copy_assert.equal(saved.status,'succeeded');const targetRuntime=await imageRuntimeFixture(t,{home:target});t.after(()=>m_images_copy_rmSync(root,{recursive:true,force:true}));
 
  const maps=projectCopyIdentities({operationId:'same-copy-request',sourceSpaceId:local.spaceId,targetSpaceId:personal.spaceId,projects:[{id:'original',title:'Independent copy'}]}),identity=maps.forProject('original');

@@ -63,7 +63,6 @@ function artifactRecord(): ArtifactVersionRecord {
     artifact_type_id: PROJECT_TYPE,
     schema_version: 1,
     producer_plugin_id: PROJECTS,
-    producer_binding_signature: "sig",
     owner_actor_id: "actor",
     content_kind: "reference",
     payload: null,

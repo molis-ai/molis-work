@@ -20,7 +20,7 @@ const malformed = (part: string) => new ActionError("actions.output_invalid", `I
 
 const GROUP_KINDS = ["attention", "continue", "plugin", "slot", "outline"] as const;
 const GROUP_KEYS = ["kind", "owner_plugin_id", "state", "read_at", "excluded", "hidden_above", "overflow", "plugin_card", "outline", "title", "items"] as const;
-const GROUP_STATES = ["ok", "unreadable", "stale", "disabled", "undeclared"] as const;
+const GROUP_STATES = ["ok", "reading", "unreadable", "stale", "disabled", "undeclared"] as const;
 
 function closed(value: unknown, part: string, keys: readonly string[]): Record<string, unknown> {
   if (!isRecord(value) || Object.keys(value).some(key => !keys.includes(key))) throw malformed(part);
@@ -227,9 +227,11 @@ function checkCardEnable(value: unknown, at: string): void {
 
 function checkedPluginCard(value: SurfacePluginCard, owner: string | undefined, state: SurfaceGroup["state"], at: string): SurfacePluginCard {
   if (!owner) throw malformed(at);
-  const card = closed(value, at, ["summary", "note", "start", "open", "enable", "lede"]);
+  const card = closed(value, at, ["revision", "summary", "note", "start", "open", "enable", "lede", "rest"]);
   if ((state === "disabled" || state === "undeclared") && (card.summary !== undefined || card.start !== undefined || card.lede !== undefined)) throw malformed(at);
   if ((card.start !== undefined || card.lede !== undefined) && card.summary === undefined) throw malformed(at);
+  if (card.rest !== undefined && (!Number.isSafeInteger(card.rest) || (card.rest as number) < 1 || card.summary === undefined)) throw malformed(`${at}.rest`);
+  if (card.revision !== undefined) text(card.revision, `${at}.revision`);
   if (card.lede !== undefined) checkCardLede(card.lede, owner, `${at}.lede`);
   if (card.summary !== undefined) cardWord(card.summary, owner, `${at}.summary`, true);
   if (card.note !== undefined) cardWord(card.note, owner, `${at}.note`, false);

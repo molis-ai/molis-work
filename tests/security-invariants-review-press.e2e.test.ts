@@ -9,7 +9,7 @@ import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { browserExport } from "./fixtures/workbench-browser-module.js";
 import { reviewPrimitives, row } from "./fixtures/agent-review-row.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { gitEditor } from "./fixtures/git-edit-drafts.js";
+import { askUnpressed, gitEditor } from "./fixtures/git-edit-drafts.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { cardBroke, cardStands } from "./fixtures/review-card.js";
@@ -34,7 +34,8 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
   await frame.waitFor("document.querySelector('[data-git-path]') && !document.querySelector('[data-git-refresh]').disabled", 30_000);
   await frame.click("[data-git-path]");
   await frame.waitFor("!document.querySelector('[data-git-index-action]').hidden && !document.querySelector('[data-git-index-action]').disabled", 30_000);
-  await frame.click("[data-git-index-action]");
+  // The person's own press there is done at once: what brings the card is a change the page asks for by itself.
+  await askUnpressed(ctx, "[data-git-index-action]");
   await browser.waitFor(`document.querySelector('${APPROVE}')?.checkVisibility({ visibilityProperty: true })`, 30_000);
   // Decisions are counted and answered here, so the same card is pressed again and again.
   await browser.evaluate(`(() => { const send = window.fetch; window.decided = 0; window.fetch = (...given) => String(given[0]?.url ?? given[0]).includes("/api/agent/reviews/decide")

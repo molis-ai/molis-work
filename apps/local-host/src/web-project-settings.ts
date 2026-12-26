@@ -2,7 +2,7 @@ import { lstatSync, readdirSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { PLATFORM_PROJECT_SETTINGS_REGISTRY, type WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
-import { projectPluginActions, type ProjectPluginMembership, type SetProjectPluginInput, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
+import { partitionPluginActions, type ProjectPluginMembership, type SetPartitionPluginsInput, type VersionedPartitionPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { captureWebSessionAuthority, hostErrors, readText } from "@molis-ai/molis-work-host-base";
@@ -39,7 +39,7 @@ export { ownerLabel };
 export const PROJECT_SETTINGS_SECTIONS = new Map(PLATFORM_PROJECT_SETTINGS_REGISTRY.map(({ id }) => [`/settings/${id}` as string, id] as const)).set("/settings", "general");
 
 export type LocalWebCatalogRunner = <T>(options: MolisWorkProjectCatalogOptions, operation: (catalog: MolisWorkProjectCatalog) => T | Promise<T>) => Promise<T>;
-export type SetProjectPluginFromWeb = (projectId: string, input: SetProjectPluginInput, signal: AbortSignal, sessionCurrent: () => void) => Promise<VersionedProjectPluginMembership>;
+export type SetProjectPluginFromWeb = (projectId: string, input: SetPartitionPluginsInput, signal: AbortSignal, sessionCurrent: () => void) => Promise<VersionedPartitionPluginMembership>;
 
 /** GET display projection only. Availability, commands and content routes must use the strict Catalog methods. */
 export function projectPluginMembershipForPage(catalog: MolisWorkProjectCatalog, projectId: string) {
@@ -213,7 +213,7 @@ async function listRecycledProjectsCore(
       return [itemFor(projectId)];
     }
     const ids = [
-      ...catalog.listProjects().filter(project => project.data_class === "user").map(project => project.project_id),
+      ...catalog.listProjects().map(project => project.project_id),
       ...catalog.recycle.list().map(project => project.project_id),
     ].filter(id => !unpublished.has(id) && !catalog.recycle.isStagedCopy(id));
     return ids.map(itemFor);
@@ -667,10 +667,10 @@ export function createProjectDeletionHttp(withMolisWorkProjectCatalog: LocalWebC
   };
 }
 
-// The wire shape of a membership change is the action's own input schema, so the transport keeps no second field list: it adds only
-// the value the URL carries (POST enables, DELETE removes) and refuses anything the action would refuse.
-const acceptsSetProjectPlugin = compileActionSchema(projectPluginActions.set.action.input_schema);
-const isSetProjectPluginInput = (value: unknown): value is SetProjectPluginInput => acceptsSetProjectPlugin(value);
+// This route changes one plugin: the body names it and the revision seen, and the URL carries the value (POST enables, DELETE removes). What
+// is sent on is the action's own input, refused here by the action's schema where the action would refuse it.
+const acceptsPluginChange = compileActionSchema(partitionPluginActions.set.action.input_schema);
+const isPluginChange = (value: unknown): value is SetPartitionPluginsInput => acceptsPluginChange(value);
 
 function sendProjectSettingsFailure(response: ServerResponse, error: unknown) {
   respondLocalWebRefusal({ respond: (status, body) => writeLocalJson(response, status,
@@ -855,15 +855,15 @@ async function handlePluginSettings(withMolisWorkProjectCatalog: LocalWebCatalog
     sessionCurrent();
     abort.signal.throwIfAborted();
     const body = await readBody(request);
-    // The transport owns `enabled` (POST enables, DELETE removes): a client value is not an input, and the old envelope refused
-    // every field but `plugin_id`/`expected_revision`. The action schema alone would accept `enabled`, so refuse it here.
+    // The transport owns `enabled` (POST enables, DELETE removes): a client value is not an input, so it is refused, never overridden.
     if (body !== null && typeof body === "object" && Object.hasOwn(body, "enabled")) throw new ActionError("actions.input_invalid", "Membership body cannot override the HTTP method", { text_key: "workbench.project-settings.invalid-plugin-membership" });
-    const candidate = { ...body, ...(typeof body?.plugin_id === "string" ? { plugin_id: body.plugin_id.trim() } : {}), enabled: request.method === "POST" };
-    if (!isSetProjectPluginInput(candidate)) throw new ActionError("actions.input_invalid", "Invalid plugin membership request", { text_key: "workbench.project-settings.invalid-plugin-membership" });
+    const change = { plugin_id: typeof body?.plugin_id === "string" ? body.plugin_id.trim() : body?.plugin_id, enabled: request.method === "POST" };
+    const candidate = { changes: [change], ...(body?.expected_revision === undefined ? {} : { expected_revision: body.expected_revision }) };
+    if (!isPluginChange(candidate)) throw new ActionError("actions.input_invalid", "Invalid plugin membership request", { text_key: "workbench.project-settings.invalid-plugin-membership" });
     let projectId: string;
     try { projectId = decodeURIComponent(pluginMatch[1]); }
     catch { throw hostErrors.request_path_invalid("Invalid project address encoding", { key: "workbench.project-settings.invalid-project-address" }); }
-    const membership = await setProjectPlugin(projectId, candidate, abort.signal, sessionCurrent);
+    const { partition_id: _space, ...membership } = await setProjectPlugin(projectId, candidate, abort.signal, sessionCurrent);
     sendJson(response, 200, { project_id: projectId, ...membership });
   } catch (error) {
     sendLocalWebRefusal(response, error);

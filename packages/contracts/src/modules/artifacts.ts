@@ -32,7 +32,8 @@ export type ArtifactJsonValue =
   | { [key: string]: ArtifactJsonValue };
 
 export type ArtifactMetadata = Record<string, ArtifactJsonValue>;
-export type ArtifactScope = "personal" | "team_project";
+/** Every version is its owner's own. Data from outside (a bundle, another device) that names any other scope is refused. */
+export type ArtifactScope = "personal";
 export type ArtifactAvailability = "available" | "unavailable";
 export type ArtifactLifecycleState = "active" | "archived";
 
@@ -92,9 +93,9 @@ export function parseArtifactSubjectId(subjectId: string): ArtifactReference | n
   return isUuid(subjectId) ? { version_uuid: subjectId } : null;
 }
 
+/** Who produced a version: an installed plugin's UUID or a platform provider's id, stamped by the Host and never taken from a plugin's input. */
 export interface ArtifactProducerIdentity {
   plugin_id: string;
-  binding_signature: string;
 }
 
 export interface InlineArtifactContent {
@@ -120,7 +121,6 @@ export interface ArtifactIdentityRecord {
   artifact_id: string;
   owner_actor_id: string;
   producer_plugin_id: string;
-  producer_binding_signature: string;
   created_at: string;
 }
 
@@ -133,7 +133,6 @@ export interface FixedVersionRecord extends ArtifactReference {
   artifact_type_id: string;
   schema_version: number;
   producer_plugin_id: string;
-  producer_binding_signature: string;
   owner_actor_id: string;
   content_kind: ArtifactContentInput["kind"];
   payload: ArtifactJsonValue | null;
@@ -207,8 +206,6 @@ export interface RecordFixedVersionInput {
   expected_digest?: string | null;
   metadata?: ArtifactMetadata;
   scope?: ArtifactScope;
-  /** Required only when the user or Team authority explicitly publishes this version. */
-  team_share_authorized?: boolean;
   supersedes_version?: number | null;
 }
 
@@ -249,13 +246,12 @@ export interface ArtifactListQuery {
   offset?: number;
   artifact_type_id?: string;
   schema_version?: number;
-  scope?: ArtifactScope;
   lifecycle_state?: ArtifactLifecycleState;
   availability?: ArtifactAvailability;
   /** A declaration set is filtered inside the owner, before paging or reading content. */
   supported_types?: readonly ArtifactConsumerType[];
-  /** Only personal versions are narrowed; platform consumers supply their trusted actor. */
-  personal_owner_actor_id?: string;
+  /** Only versions that belong to this person; platform consumers supply their trusted actor. */
+  owner_actor_id?: string;
   /** Only versions of lines the platform recorded this plugin as producing. */
   producer_plugin_id?: string;
 }
@@ -315,7 +311,7 @@ export interface KeptVersionsReconciled { readonly added: number; readonly remov
 export interface KeptVersionIndexApi {
   /** The owners whose kept versions this project indexes now. */
   keptVersionOwners(projectId: string): string[];
-  reconcileOwnerVersions(projectId: string, owner: { plugin_id: string; binding_signature: string }, answer: KeptVersionsAnswer): KeptVersionsReconciled;
+  reconcileOwnerVersions(projectId: string, ownerPluginId: string, answer: KeptVersionsAnswer): KeptVersionsReconciled;
 }
 
 export type ArtifactsQueryApi = FixedVersionQueryApi<ArtifactVersionRecord>;

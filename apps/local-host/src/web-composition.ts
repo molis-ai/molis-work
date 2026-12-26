@@ -211,7 +211,6 @@ export function createWebStorageResources(options: {
   const projectExists = async (id: string) => Boolean(fixture && id === fixture.projectId)
     || await withCatalog({ homeDirectory: home }, catalog => projectOrNull(catalog, id) !== null);
   const unregister = registerBrowserSurfaces(localHost, {
-    siteDecisions: () => sites.list(),
     driverFor: async projectId => {
       if (!sites.enabled || !locateBrowser() || !await projectExists(projectId)) return null;
       let driver = drivers.get(projectId);

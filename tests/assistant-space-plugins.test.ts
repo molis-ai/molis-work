@@ -38,19 +38,19 @@ async function ask(t: TestContext, script: Parameters<typeof scriptedModelServer
 
 test("a round is told the plugins of its space in their own words, and which others could be added", { timeout: 120_000 }, async t => {
   const { done, requests } = await ask(t, (body, turn) => turn === 1
-    ? { name: "find-capabilities", input: { provider_id: (roundMaterial(JSON.stringify(body), "space") as { in_use: Listed }).in_use.find(row => row.name === pagesManifest.name)!.provider_id } }
+    ? { name: "find-capabilities", input: { provider_id: (roundMaterial(JSON.stringify(body), "space") as { in_use: Listed }).in_use.find(row => row.name === "文档")!.provider_id } }
     : "这里能写文档。", { turns: ["这里能帮我做什么？"], plugins: [pagesManifest.plugin_uuid], capabilities: [{ capability_id: "signups.read", provider_id: SIGNUPS, provider_title: "报名表", title: "读取报名", description: "Read signups.",
       effect: "read", input_schema: { type: "object", properties: {} }, answers: [{ output: { signups: 206 } }] }] });
   assert.equal(done.answer.ended, "finished");
 
   const raw = JSON.stringify(requests[0]);
   const space = roundMaterial(raw, "space") as { in_use: Listed; can_be_added: Listed; also_here: OtherSources; platform: string[] };
-  const words = (manifest: { name: string; summary?: string }) => ({ name: manifest.name, summary: manifest.summary });
-  const has = (list: Listed, manifest: { name: string }) => list.some(row => row.name === manifest.name);
-  const { provider_id, ...pages } = space.in_use.find(row => row.name === pagesManifest.name)!;
-  assert.deepEqual(pages, words(pagesManifest), "a plugin that is on, in its Manifest's words");
-  assert.deepEqual(space.can_be_added.find(row => row.name === todoManifest.name), words(todoManifest), "one the person could add");
-  assert.ok(!has(space.can_be_added, pagesManifest) && !has(space.in_use, todoManifest), "each is listed once, where it stands");
+  // The names the person sees in this language, so both mean the same plugin by the same word.
+  const [PAGES, TODO] = ["文档", "待办"], has = (list: Listed, name: string) => list.some(row => row.name === name);
+  const { provider_id, ...pages } = space.in_use.find(row => row.name === PAGES)!;
+  assert.deepEqual(pages, { name: PAGES, summary: pagesManifest.summary }, "a plugin that is on, as the person sees it and in its Manifest's words");
+  assert.deepEqual(space.can_be_added.find(row => row.name === TODO), { name: TODO, summary: todoManifest.summary }, "one the person could add");
+  assert.ok(!has(space.can_be_added, PAGES!) && !has(space.in_use, TODO!), "each is listed once, where it stands");
   assert.ok([...space.in_use, ...space.can_be_added].every(row => row.summary), "nothing is listed without saying what it is for");
   assert.deepEqual(space.also_here.find(row => row.provider_id === SIGNUPS), { name: "报名表", provider_id: SIGNUPS }, "one with actions and no page of its own is not left out");
   assert.ok(!space.also_here.some(row => ["GitHub", "Gmail", "Slack"].includes(row.name)), "a service nobody connected is not said to be here");

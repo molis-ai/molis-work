@@ -56,26 +56,26 @@ export function compareEvaluationRuns(baseline: EvaluationRunView, candidate: Ev
     }
   };
   const pair = (label: string, before: string, after: string, diffLabel: string) =>
-    check(before === after, `${label}=${before}`, `${diffLabel}：${before} -> ${after}`);
+    check(before === after, `${label}=${before}`, `${diffLabel}: ${before} -> ${after}`);
 
   check(baseline.sample_id === candidate.sample_id, `sample_id=${baseline.sample_id}`,
-    `样本不同：${baseline.sample_id} vs ${candidate.sample_id}`, true);
+    `Different samples: ${baseline.sample_id} vs ${candidate.sample_id}`, true);
   check(baseline.sample_version === candidate.sample_version, `sample_version=${baseline.sample_version}`,
-    `样本预期版本不同：v${baseline.sample_version} vs v${candidate.sample_version}`, true);
+    `Different versions of the sample: v${baseline.sample_version} vs v${candidate.sample_version}`, true);
   if (baseline.funnel.execution_basis !== candidate.funnel.execution_basis) {
     comparable = false;
-    differences.push("执行与完成的统计单位发生变化，历史记录条数与业务工作数无法直接比较");
+    differences.push("Runs and completions are counted in different units, so history rows and pieces of work cannot be compared");
   }
   check(baseline.sample_purpose === candidate.sample_purpose, `purpose=${baseline.sample_purpose}`,
-    `样本用途不同（调优与独立验证不可混比）：${baseline.sample_purpose} vs ${candidate.sample_purpose}`, true);
-  pair("execution_kind", baseline.execution_kind, candidate.execution_kind, "运行方式变化");
+    `Different sample purposes (tuning and independent validation are not comparable): ${baseline.sample_purpose} vs ${candidate.sample_purpose}`, true);
+  pair("execution_kind", baseline.execution_kind, candidate.execution_kind, "Execution kind changed");
   pair("platform", baseline.observed_conditions.platform_versions.join(",") || "none",
-    candidate.observed_conditions.platform_versions.join(",") || "none", "平台版本变化");
-  pair("model", formatModels(baseline), formatModels(candidate), "模型条件变化");
-  pair("skills", formatIds(baseline.observed_conditions.skills), formatIds(candidate.observed_conditions.skills), "Skill 变化");
-  pair("plugins", formatIds(baseline.observed_conditions.plugins), formatIds(candidate.observed_conditions.plugins), "插件版本变化");
+    candidate.observed_conditions.platform_versions.join(",") || "none", "Platform version changed");
+  pair("model", formatModels(baseline), formatModels(candidate), "Model changed");
+  pair("skills", formatIds(baseline.observed_conditions.skills), formatIds(candidate.observed_conditions.skills), "Skills changed");
+  pair("plugins", formatIds(baseline.observed_conditions.plugins), formatIds(candidate.observed_conditions.plugins), "Plugin versions changed");
   if (baseline.coverage_limitations.length > 0 || candidate.coverage_limitations.length > 0) {
-    differences.push(`覆盖限制：baseline(${baseline.coverage_limitations.length}) / candidate(${candidate.coverage_limitations.length})`);
+    differences.push(`Coverage limits: baseline(${baseline.coverage_limitations.length}) / candidate(${candidate.coverage_limitations.length})`);
   }
 
   const stage_diffs = EVALUATION_STAGES.map(stage => {
@@ -85,8 +85,8 @@ export function compareEvaluationRuns(baseline: EvaluationRunView, candidate: Ev
     const candMap = new Map(candidate.expectation_results.filter(r => r.stage === stage).map(r => [r.expectation_id, r.effective_verdict]));
     const changed = Array.from(new Set([...baseMap.keys(), ...candMap.keys()])).sort().filter(id => baseMap.get(id) !== candMap.get(id));
     const summary = baseVerdict === candVerdict && changed.length === 0
-      ? `阶段 ${stage} 保持 ${candVerdict}`
-      : `阶段 ${stage} 由 ${baseVerdict} 变为 ${candVerdict}（变更预期：${changed.join(", ") || "无"}）`;
+      ? `Stage ${stage} stays ${candVerdict}`
+      : `Stage ${stage} went from ${baseVerdict} to ${candVerdict} (expectations changed: ${changed.join(", ") || "none"})`;
     return { stage, baseline_verdict: baseVerdict, candidate_verdict: candVerdict, changed_expectation_ids: changed, summary };
   });
 

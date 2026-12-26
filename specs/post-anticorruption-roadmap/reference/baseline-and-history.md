@@ -107,7 +107,7 @@
 | [proactive-assistant](../../proactive-assistant/spec.md)及 [#1730 增量][PAEXT]（未合入） | 主对话、连续交办、后台可视化、场景 Skill 与工作记忆；新增逐项交付／返工、准备与通知分开判断、观察试用 | 1·A/D 设计、C 核公共能力；2·A 在 32 交明确任务和 PWA-144～147、57 验真实闭环；3·A/C 在 64 交 PWA-141～143、76 验效果。记忆沿原暂停，明确交办不等完整采集与评测 |
 | [coding-harness-optimization](../../coding-harness-optimization/spec.md) | Coding 可靠性与性能：A 批 P0、B 批闭环、C 批渲染与 Dataset、D 批 Computer Use 与 Git/PR/CI、E 批评测、F 批效率实验 | A、C 批 1·B（Dataset 那半 2·E）；B 批 2·B；D 批与 R12 3·B；R11 并进创作台重做；F 批阶段 4 |
 | [agent-approval](../../agent-approval/spec.md) | 有效授权持续执行，明确需人审的范围按人员和版本校验；Coding 可选低风险 AI 审批单独记录来源 | 0 对齐新旧要求，1·C 设计公共边界，2·C 接通审查合同及 BL-359、BL-360；3·B 接 Coding 专项，不作为所有功能的共同前置 |
-| [subagent-interaction](../../subagent-interaction/spec.md) | 助理与 Coding 里固定的子代理入口、直接对话、父任务获知变化 | Prologue 那半进换包窗口一（2·C）；产品那半 3·A、3·B |
+| [subagent-interaction](../../archive/subagent-interaction/spec.md) | 助理与 Coding 里固定的子代理入口、直接对话、父任务获知变化 | Prologue 那半进换包窗口一（2·C）；产品那半 3·A、3·B |
 | [coding-quality-assurance](../../coding-quality-assurance/spec.md) | 自检、交叉评审、对抗评审、安全评审、批准门、有界迭代 | 3·B |
 | [automation-recommender](../../automation-recommender/spec.md) | 读项目，推荐值得加的 hooks、技能包、连接、角色、命令；保持只读推荐、不自动安装 | 引导需要的读取/推荐片提前到 2·C；完整能力仍为 3·C |
 | [code-modernization](../../code-modernization/spec.md) | 评估 → 地图 → 业务规则 → 计划批准 → 增量改造 → 行为等价证明 | 4·B |

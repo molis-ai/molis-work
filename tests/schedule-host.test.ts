@@ -4,17 +4,15 @@ import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import test, { type TestContext } from "node:test";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantWork, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { pluginInstallRecords, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { SCHEDULE_PLUGIN_ID, scheduleActions, scheduledOperationActions, type ScheduleItem } from "@molis-ai/molis-work-plugin-schedule";
-import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
+import { SCHEDULE_PLUGIN_ID, scheduleActions, type ScheduleItem } from "@molis-ai/molis-work-plugin-schedule";
 import { existingPartitionPluginHost, startPartitionPeer } from "../apps/local-host/dist/partition-plugin-hosts.js";
 import { asideReply } from "./fixtures/background-calls.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
-import { fireScheduleDue, scheduleRuntimeFixture } from "./fixtures/schedule-runtime.js";
+import { fireScheduleDue } from "./fixtures/schedule-runtime.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
@@ -104,54 +102,11 @@ test("SYS-15-S7: settings stop Schedule here, keep what is set, and give it back
   await until(async () => entries().length === 1, "its time is waited for again");
 });
 
-test("SYS-15-D1/N1: a plugin's own timed action survives reopening, runs once, and the person is told its result once", { timeout: 60_000 }, async t => {
-  const f = await scheduleRuntimeFixture(t), at = new Date(Date.now() + 86_400_000).toISOString();
-  assert.deepEqual(runningPartitionPlatformServices(f.home)!.due.entries({ partition_id: f.project.project_id }).items.filter(entry => entry.plugin_id === FEED_PLUGIN_ID), []);
-  await assert.rejects(f.sdk.invoke(scheduledOperationActions.add, { at, operation: "summarize", input: { unexpected: true } }), { code: "actions.input_invalid" });
-  const { scheduleId } = await f.sdk.invoke(scheduledOperationActions.add, { at, operation: "summarize", input: { text: "今天的汇总" }, notify_done: true });
-  const installation = await f.record();
-  await f.reopen();
-  assert.equal((await f.record()).installation_generation, installation.installation_generation);
-  assert.deepEqual([await f.tick(at), (await f.tick(at)).invoked, f.calls()], [{ invoked: 1, failed: 0, skipped: 0 }, 0, 1]);
-  const [notice, ...more] = f.told();
-  assert.deepEqual([notice!.channel_id, notice!.level, notice!.content.detail, notice!.content.open, more.length],
-    ["done", "gentle", { literal: "今天的汇总" }, { surface: SCHEDULE_PLUGIN_ID, id: scheduleId, title: "汇总", project_id: f.project.project_id }, 0]);
-  assert.deepEqual([(await f.item(scheduleId)).state, (await f.item(scheduleId)).runs[0]!.state], ["ended", "succeeded"]);
-});
-
-for (const outcome of ["failed", "unknown"] as const) test(`SYS-15-D2: a real scheduled dependency ${outcome} keeps its outcome and never replays unknown work`, { timeout: 60_000 }, async t => {
-  const f = await scheduleRuntimeFixture(t);
-  f.execute(async () => { throw new ActionError(outcome === "unknown" ? "actions.outcome_unknown" : "actions.execution_failed", "External failure", { text_key: "" }); });
-  const { scheduleId } = await f.sdk.invoke(scheduledOperationActions.add, { operation: "summarize", input: { text: "run" }, repeat: { rule: { unit: "day", every: 1 }, start: "2026-12-01", time: "08:30", time_zone: "UTC" } });
-  const due = (await f.item(scheduleId)).next_at!;
-  await f.tick(due);
-  const item = await f.item(scheduleId);
-  assert.deepEqual([item.runs[0]!.state, item.state, f.told().length], outcome === "unknown" ? ["unknown", "review", 1] : ["failed", "on", 1]);
-  await f.tick(new Date(Date.parse(due) + 86_400_000).toISOString());
-  assert.equal(f.calls(), outcome === "unknown" ? 1 : 2);
-});
-
-test("125-4b C-09 a sleeping plugin is started for its operation; one the project does not enable is refused, never started", { timeout: 60_000 }, async t => {
-  const f = await scheduleRuntimeFixture(t), { project_id } = f.project, at = new Date(Date.now() + 3_600_000).toISOString();
-  await f.sdk.invoke(scheduledOperationActions.add, { at, operation: "summarize", input: { text: "睡着时" } });
-  // Nobody has the project open: only the clock runs.
-  await f.host.closeProject(f.project.reference);
-  const running = (id: string) => existingPartitionPluginHost(f.home)!.platform(id, project_id) !== undefined;
-  assert.equal(running(f.id), false);
-  assert.deepEqual([await fireScheduleDue(f.home, project_id, at), f.calls(), running(f.id)], [{ invoked: 1, failed: 0, skipped: 0 }, 1, true]);
-  const off = builtinPluginUuid("ppt");
-  await assert.rejects(startPartitionPeer(f.home, project_id, off), { code: "actions.plugin_unavailable" });
-  assert.equal(running(off), false);
-});
-
-test("125-4b C-08 on a real Host, an operation whose plugin is turned off while it runs is left for the person, not called a failure", { timeout: 60_000 }, async t => {
-  const f = await scheduleRuntimeFixture(t), at = new Date(Date.now() + 3_600_000).toISOString(), entered = Promise.withResolvers<void>();
-  f.execute(async caller => { await caller.beforeEffect(); entered.resolve(); return new Promise((_resolve, reject) => { const stop = caller.execution_signal ?? caller.signal!; stop.addEventListener("abort", () => reject(stop.reason), { once: true }); }); });
-  const { scheduleId } = await f.sdk.invoke(scheduledOperationActions.add, { at, operation: "summarize", input: { text: "做到一半" } });
-  const fired = fireScheduleDue(f.home, f.project.project_id, at);
-  await entered.promise;
-  await existingPartitionPluginHost(f.home)!.platform(f.id, f.project.project_id)!.runtime.stop((await f.record()).install_id);
-  await fired;
-  const item = await f.item(scheduleId);
-  assert.deepEqual([item.state, item.runs.map(run => run.state), f.told().map(row => (row.content.text as { key: string }).key)], ["review", ["unknown"], ["schedule.notification.operation-unsure"]]);
+test("125-4b C-09 a plugin the project does not enable is refused, never started for a time of its own", { timeout: 60_000 }, async t => {
+  const f = await openTestHome(t), project = await f.createProject("没启用的插件", ["schedule"].map(builtinPluginUuid)), off = builtinPluginUuid("ppt");
+  await f.host.actionClient(project.reference).discover(personOf(project.project_id));
+  // An open project runs what it enables already; asked for while it is closed, only what it enables is started.
+  await f.host.closeProject(project.reference);
+  await assert.rejects(startPartitionPeer(f.home, project.project_id, off), { code: "actions.plugin_unavailable" });
+  assert.equal(existingPartitionPluginHost(f.home)!.platform(off, project.project_id), undefined);
 });

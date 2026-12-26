@@ -9,7 +9,7 @@ import type { MemoryConversationState } from "@molis-ai/molis-work-service-memor
 import { MEMORY_EVERYWHERE, memoryLine, type MemoryConversation, type MemoryItem, type MemoryCandidate } from "@molis-ai/molis-work-contracts/services/memory";
 import { type MemoryCaller, type MemoryService, formationAllowed, memoryDuplicateState, memoryErrors, spaceOf, switchesOf, theirMessage, usedIn, type MemoryServicePorts } from "@molis-ai/molis-work-service-memory";
 import { lastSaid, memoryInputSnapshots, memoryInputSource } from "../memory/memory-plugin-scene.js";
-import { repeatingFailure } from "@molis-ai/molis-work-host-base";
+import { hostLog, repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { hasExternalSessionContext } from "./assistant-external-sessions.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
@@ -36,6 +36,8 @@ export type AssistantMemoryBridgeLinks = Pick<AssistantWorkReads, "assistantPart
  */
 export class AssistantMemoryBridge {
   constructor(private readonly store: Pick<AssistantStore, "get" | "rounds" | "update">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly chosenMemory: Map<string, Awaited<ReturnType<MemoryService["forRun"]>>>, private readonly memorySourceWithdrawals: Set<(eventId: string) => void>, private readonly link: AssistantMemoryBridgeLinks) {}
+  /** The works whose memory could not be read for the round being prepared: not the same as memory being off. */
+  private readonly unread = new Set<string>();
   private readonly candidateReads = repeatingFailure("assistant", "memory_candidates_unavailable");
 
   /** The platform memory (specs/archive/memory-system): the Assistant reads and writes it like every other consumer. */
@@ -125,7 +127,7 @@ export class AssistantMemoryBridge {
     if (remembering) this.keepRemembering(workId, remembering);
   }
 
-  /** The round's memory tools, or none when forming memories is off. `hostStarted`: a round the Host started itself, not on the person's words; it is given nothing that rests on their asking (erase). */
+  /** The round's memory tools, or none when forming memories is off. `hostStarted`: a round the Host started itself, not on the person's words; its erase tool only refuses, since that rests on their asking. */
   memoryTools(work: StoredWork, hostStarted = false): AgentMemoryTools | undefined {
     const memory = work.arrangement ? undefined : this.ports.memory?.();
     if (!memory) return undefined;
@@ -162,10 +164,15 @@ export class AssistantMemoryBridge {
     // A part that is called back is at what the work it belongs to is at now.
     const for_plugin = answersPlugin(this.store, work.delegated_by && !from && this.link.delegations.parentOf(work) || work, from);
     const chosen = await memory.forRun({ ...this.memoryCaller(work, null), ...(for_plugin ? { for_plugin } : {}) }, { query: task === work.title ? task : `${task} ${work.title}`,
-      ...(Object.keys(situation).length ? { situation } : {}) }).catch(() => null);
+      ...(Object.keys(situation).length ? { situation } : {}) })
+      .catch((error: unknown) => { hostLog.warn("assistant", "memory_unread", error, { work_id: work.work_id }); this.unread.add(work.work_id); return null; });
+    if (chosen) this.unread.delete(work.work_id);
     this.chosenMemory.set(work.work_id, chosen);
     return chosen && structuredClone(chosen);
   }
+
+  /** Whether the memory of the round being prepared could not be read. */
+  memoryUnread(work: StoredWork): boolean { return this.chosenMemory.get(work.work_id) === null && this.unread.has(work.work_id); }
 
   /** The plugin whose reader reads `kind` in the work's scope, preferring the page's own plugin when multiple plugins declare `kind`. */
   private async objectOwner(work: StoredWork, kind: string, preferredPluginId?: string): Promise<string | null> {
@@ -380,9 +387,9 @@ export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMem
       finally { invocation.dispose(); }
     } }),
     // The person asking is the consent (user decision 61, their answer of 2026-12-05 「助理直接抹」), so only a round their own input started
-    // has it: not a delegated work, and not one the Host started itself, whose words may be anyone's. The same erase as the directory's
+    // has it: a delegated work has none, and one the Host started itself, whose words may be anyone's, has the tool only refuse. The same erase as the directory's
     // memory.erase, and the same one permission check (`memoryEditCheck` for the Assistant's own call): only their own space, nothing else.
-    ...(lent || !mayRead || input.hostStarted ? {} : { erase: async (request: { memory_id: string; passage: string }, call: ToolControl) => {
+    ...(lent || !mayRead ? {} : input.hostStarted ? { erase_unasked: true as const } : { erase: async (request: { memory_id: string; passage: string }, call: ToolControl) => {
       const invocation = await memoryInvocation(input, call, false, undefined, false, true);
       try {
         const result = await invocation.memory.change({ ...invocation.caller, context_selection: true }, { memory_id: request.memory_id, action: "erase", passage: request.passage });

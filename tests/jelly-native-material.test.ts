@@ -27,7 +27,7 @@ test("uploaded UTF8 and HTML become traceable text without evaluating scripts", 
 test("path names, invalid base64, empty, unsupported and non-UTF8 inputs fail", async () => {
   const directory = home();
   try {
-    for (const input of [upload("../private.txt", "safe"), upload("C:\\private.txt", "safe"), upload("program.exe", "binary"), upload("empty.txt", ""), { file_name: "bad.txt", data_base64: "%%%" }, upload("binary.txt", Buffer.from([0xFF, 0xFE]))]) await assert.rejects(extractUpload(input), isMaterialFailure);
+    for (const input of [upload("../private.txt", "safe"), upload("C:\\private.txt", "safe"), upload("program.exe", "binary"), upload("empty.txt", ""), { file_name: "bad.txt", data_base64: "%%%" }, upload("binary.txt", Buffer.from([0x80, 0x81, 0x00, 0x01]))]) await assert.rejects(extractUpload(input), isMaterialFailure);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 test("missing native helper and unsupported host return explicit unavailable errors and leave no copy of the upload", async () => {

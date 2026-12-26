@@ -1,7 +1,10 @@
 
-/** Scope identity is supplied by the authenticated host, not inferred from an object ID. */
+/**
+ * Scope identity is supplied by the authenticated host, not inferred from an object ID. Every relation is its owner's own; a reference from
+ * outside (another device's history) that names any other kind is refused.
+ */
 export interface ContextScope {
-  kind: "personal" | "team_project";
+  kind: "personal";
   id: string;
 }
 

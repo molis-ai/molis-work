@@ -10,9 +10,9 @@ import { renderMolisWorkProjectIndex, renderMolisWorkArrivalStylesheet } from ".
 const NOW = "2026-10-01T10:00:00";
 const hoursAgo = (n: number) => new Date(Date.parse(NOW) - n * 3_600_000).toISOString();
 const projects = [
-  { project_id: "local-1", display_name: "工作台", data_class: "user" as const },
-  { project_id: "demo-1", display_name: "Molis Work 示例项目", data_class: "user" as const },
-  { project_id: "local-2", display_name: "另一份项目", data_class: "user" as const },
+  { project_id: "local-1", display_name: "工作台" },
+  { project_id: "demo-1", display_name: "Molis Work 示例项目" },
+  { project_id: "local-2", display_name: "另一份项目" },
 ];
 const arrival = (extra: Partial<Parameters<typeof renderMolisWorkProjectIndex>[2] & object> = {}) =>
   ({ now: NOW, last_project_id: null, opened: {}, ...extra });
@@ -95,7 +95,7 @@ test("a project list that could not be read says so in the line, with the way to
 });
 
 test("what a person named a project is text, never markup", () => {
-  const hostile = [{ project_id: "x1", display_name: `<img src=x onerror="alert(1)"> & "引号"`, data_class: "user" as const }];
+  const hostile = [{ project_id: "x1", display_name: `<img src=x onerror="alert(1)"> & "引号"` }];
   const html = renderMolisWorkProjectIndex(hostile, "", arrival());
   assert.doesNotMatch(html, /<img src=x/);
   assert.match(html, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt; &amp; &quot;引号&quot;/);

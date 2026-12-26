@@ -70,14 +70,14 @@ test("SPC-C01: settings inputs and observations are checked at the action schema
 });
 
 test("SPC-C01: a declaration must name the exact local action, schema and write audience", () => {
-  assertProblem({ settings_entries: { ...declaration, write: { capability_id: "fixture.settings.unknown" } } }, "settings_entries.write", /本主人唯一声明/u);
-  assertProblem({ settings_entries: { ...declaration, write: { ...declaration.write, version: 2 } } }, "settings_entries.write.version", /不认识字段/u);
-  assertProblem({ settings_entries: { ...declaration, write: { ...declaration.write, provider_id: "another-owner" } } }, "settings_entries.write.provider_id", /不认识字段/u);
-  assertProblem({ actions: [actions.read, { ...actions.write, action: { ...actions.write.action, input_schema: {} } }] }, "settings_entries.write", /固定的输入输出/u);
-  assertProblem({ actions: [actions.read, { ...actions.write, action: { ...actions.write.action, output_type: "another.type" } }] }, "settings_entries.write", /固定的输入输出/u);
-  assertProblem({ actions: [actions.read, { ...actions.write, action: { ...actions.write.action, audiences: ["user", "agent"] } }] }, "settings_entries.write", /受众/u);
-  assertProblem({ actions: [actions.read, { ...actions.write, action: { ...actions.write.action, effect: "external_send" } }] }, "settings_entries.write", /效果/u);
-  assertProblem({ actions: [actions.read, { ...actions.write, action: { ...actions.write.action, scope: "home" } }] }, "settings_entries.write", /同一个 scope/u);
+  assertProblem({ settings_entries: { ...declaration, write: { capability_id: "fixture.settings.unknown" } } }, "settings_entries.write", /this owner declares exactly once/u);
+  assertProblem({ settings_entries: { ...declaration, write: { ...declaration.write, version: 2 } } }, "settings_entries.write.version", /Unknown field/u);
+  assertProblem({ settings_entries: { ...declaration, write: { ...declaration.write, provider_id: "another-owner" } } }, "settings_entries.write.provider_id", /Unknown field/u);
+  assertProblem({ actions: [actions.read, { ...actions.write, action: { ...actions.write.action, input_schema: {} } }] }, "settings_entries.write", /fixed input and output/u);
+  assertProblem({ actions: [actions.read, { ...actions.write, action: { ...actions.write.action, output_type: "another.type" } }] }, "settings_entries.write", /fixed input and output/u);
+  assertProblem({ actions: [actions.read, { ...actions.write, action: { ...actions.write.action, audiences: ["user", "agent"] } }] }, "settings_entries.write", /audiences/u);
+  assertProblem({ actions: [actions.read, { ...actions.write, action: { ...actions.write.action, effect: "external_send" } }] }, "settings_entries.write", /effects/u);
+  assertProblem({ actions: [actions.read, { ...actions.write, action: { ...actions.write.action, scope: "home" } }] }, "settings_entries.write", /the same scope/u);
 
   for (const narrowed of [["user"], ["user", "agent"], ["user", "plugin"], ["user", "plugin", "agent"]] as const) {
     const custom = defineSettingsActions({ scope: "project", readAudiences: narrowed, read, write: { ...write, effect: "local_write" } });
@@ -85,17 +85,17 @@ test("SPC-C01: a declaration must name the exact local action, schema and write 
     assert.deepEqual(validateSettingsDeclaration({ ...manifest, actions: [custom.read, custom.write] }), [], JSON.stringify(narrowed));
   }
   for (const invalid of [[], ["plugin"], ["agent"], ["user", "mcp"], ["user", "workflow"], ["user", "user"]] as const) {
-    assertProblem({ actions: [{ ...actions.read, action: { ...actions.read.action, audiences: [...invalid] } }, actions.write] }, "settings_entries.read", /受众/u);
+    assertProblem({ actions: [{ ...actions.read, action: { ...actions.read.action, audiences: [...invalid] } }, actions.write] }, "settings_entries.read", /audiences/u);
   }
 });
 
 test("SPC-C01: entries reject duplicate keys, bad layers and consequences, malformed schemas and foreign text", () => {
-  assertProblem({ settings_entries: { ...declaration, entries: [entry, entry] } }, "settings_entries.entries[1].key", /重复/u);
+  assertProblem({ settings_entries: { ...declaration, entries: [entry, entry] } }, "settings_entries.entries[1].key", /repeated/u);
   for (const [field, value, reason] of [
-    ["key", " ", /非空/u], ["layers", [], /写入层/u], ["layers", ["project", "project"], /不重复/u],
-    ["layers", ["provider_default"], /写入层/u], ["consequence", ["permission"], /设置后果/u],
-    ["title", { literal: "Hard-coded" }, /不收 literal/u], ["summary", { key: "foreign.summary" }, /本主人的前缀/u],
-    ["owner_id", "another-owner", /不认识字段/u],
+    ["key", " ", /non-empty/u], ["layers", [], /write layers/u], ["layers", ["project", "project"], /distinct/u],
+    ["layers", ["provider_default"], /write layers/u], ["consequence", ["permission"], /Setting consequences/u],
+    ["title", { literal: "Hard-coded" }, /does not take literal/u], ["summary", { key: "foreign.summary" }, /this owner's prefix/u],
+    ["owner_id", "another-owner", /Unknown field/u],
   ] as const) assertProblem({ settings_entries: { ...declaration, entries: [{ ...entry, [field]: value }] } }, `settings_entries.entries[0].${field}`, reason);
 });
 

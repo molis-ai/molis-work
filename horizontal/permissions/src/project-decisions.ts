@@ -201,7 +201,7 @@ const fingerprint = (input: TrustedReviewCommand, actorId: string, frozenChoice:
 const isValidPersonSource = (actorId: string, source: ProjectTrustedDecision["source"]) =>
   source.kind === "person" && actorId === source.actor_id && Boolean(actorId.trim())
   && Boolean(source.entry.conversation_ref.trim()) && Boolean(source.entry.message_ref.trim())
-  && ["web", "management"].includes(source.entry.source);
+  && source.entry.source === "web";
 
 const buildDecisionRecord = (input: TrustedReviewCommand, person: Person, frozenChoice: unknown,
   review: Pick<ProjectTrustedDecision, "review" | "presentation">, at: string, originalId: string): ProjectTrustedDecision => ({

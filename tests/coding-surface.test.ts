@@ -64,7 +64,7 @@ test("W5-01-CODING-20 面板来自运行中的插件，会话来自它自己的�
     const panel = await codingView(host);
     assert.doesNotMatch(panel, CODING_UNAVAILABLE, "插件跑起来了就该给出面板");
     assert.match(panel, CODING_OPENED, "面板是 Coding 自己的页");
-    assert.match(panel, /data-coding-directory/);
+    assert.match(panel, /data-coding-home/);
     assert.match(panel, /修好 runtime 连接提示/);
     // 第一次读取目录时还没有 Goal 标题，先显示 Goal 的 id。
     assert.doesNotMatch(panel, /让首次使用不再卡住/);
@@ -116,11 +116,11 @@ test("会话标题里的标记不会原样进页面", async () => {
   }
 });
 
-test("没有会话时给出插件自己的空状态，而不是一段空白", async () => {
+test("没有对话时首屏照样是 Coding 自己的页；怎么开始由页面读到文件夹后说", async () => {
   const directory = mkdtempSync(join(tmpdir(), "coding-surface-"));
   try {
     const store = project(directory);
-    assert.match(await codingView(ports(store, directory)), /还没有编码会话/);
+    assert.match(await codingView(ports(store, directory)), CODING_OPENED);
     await releaseProjectPlugins(store, DEMO_PROJECT_ID);
     store.close();
   } finally {

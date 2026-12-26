@@ -12,7 +12,7 @@
     "linear.task.comment": "Linear · 评论任务",
     "linear.task.comment.help": "在指定的 Linear 任务下发表评论。",
     "linear.connection.auth-help": "使用 Linear 个人 API 密钥连接账号。",
-    "linear.connection.inbound": "Feed 读取 Issue",
+    "linear.connection.inbound": "订阅读取 Issue",
     "linear.connection.summary": "Issue、项目与周期。",
     "linear.connection.token-label": "Linear API Key",
     "linear.guide.mcp-link": "查看 Linear 官方 MCP",

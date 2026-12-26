@@ -893,7 +893,6 @@
         "version": "absent"
        }
       ],
-      "requires_user_confirmation": true,
       "state": "pending",
       "conflict": null,
       "decision": null,
@@ -6858,7 +6857,7 @@
      "plugin_id": "04e96c4f-993a-405f-8b01-d65d1b47ef51",
      "capability_id": "feed.sources.wake",
      "object_ref": "sources",
-     "title": "拉取到期的 Feed 来源",
+     "title": "拉取到期的 订阅来源",
      "recurrence": {
       "kind": "interval",
       "interval_ms": 30000

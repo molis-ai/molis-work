@@ -1,6 +1,6 @@
 import { capabilityStepName, isMiswrittenCall, isTerminalOrReconcilingAgentPhase, type AgentRunView, type AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { readTurn, renderTurn, type ReadingOutcome, type ReadingParts, type ReadingStep, type ReadingTurn } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
-import { dateArg, escapeHtml, format, listArg, renderMenuItem, t as uiText, type MwMadeRow, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg, escapeHtml, format, listArg, renderMenuItem, t as uiText, type MwMadeRow, type PluginIconName, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { childStepLabel, materialLabel, type FailureFacts } from "../words.js";
 import type { RoundCommits } from "../rounds.js";
 import { checkWords, commandEnd, didNotPass, endWords, leftRunning, namesItsObject, roundChecks, writeCheckWords, type CommandCheck, type WriteCheck, type WriteRun } from "../round-checks.js";
@@ -39,6 +39,8 @@ export interface ReadContext {
   readonly goesOn: boolean;
   /** An earlier round whose unfinished plan is still the session's latest: only the plan can be gone on with. */
   readonly planOpen: boolean;
+  /** The latest round that changed files, with nobody having committed since (`waitsForCommit`): its line offers to. */
+  readonly commits: boolean;
   /** The model is writing its answer. */
   readonly writing: boolean;
   /** What the round was prepared with, as one step; `alone`: it is worth a line though the round did nothing else. */
@@ -112,7 +114,7 @@ export const toldSince = ({ phase, stop_category }: Pick<ReadRun, "phase" | "sto
 export function createRoundReading(words: ReturnType<typeof codingTimelineWords>) {
   const { kindOf, toolHint, tally } = words;
   const RETRY = { "rate-limited": "coding.live.retry-limited", unavailable: "coding.live.retry-unavailable", "not-sent": "coding.live.retry-not-sent" } as const;
-  const BETWEEN: Readonly<Record<string, string>> = { starting: "coding.phase.starting", compacting: "coding.phase.compacting", pausing: "coding.live.pausing" };
+  const BETWEEN: Readonly<Record<string, () => string>> = { starting: () => runStateText("starting"), compacting: () => runStateText("compacting"), pausing: () => uiText.text("coding.live.pausing") };
   const REASON = { "not-authorized": "coding.reading.not-authorized", interrupted: "coding.reading.interrupted", unavailable: "coding.reading.unavailable" } as const;
   const WRITE_MARK = { failed: { mark: "failed", attention: true }, unknown: { mark: "verify", attention: true }, unchecked: { mark: "idle" }, passed: { mark: "done" } } as const;
   const CHECKED = { completed: "coding.reading.checked-done", failed: "coding.reading.checked-failed", "not-dispatched": "coding.reading.checked-not-run" } as const;
@@ -182,7 +184,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
   const between = (run: ReadRun): string | undefined => {
     if (run.retry_wait) return uiText.text(RETRY[run.retry_wait.reason], { time: dateArg(run.retry_wait.until, "time-with-seconds") });
     const draft = run.phase === "running" ? run.tool_previews?.at(-1) : undefined;
-    return draft ? [kindOf(draft).doing, draft.target].filter(Boolean).join(" ") : BETWEEN[run.phase] ? uiText.text(BETWEEN[run.phase]!) : undefined;
+    return draft ? [kindOf(draft).doing, draft.target].filter(Boolean).join(" ") : BETWEEN[run.phase]?.();
   };
 
   const rowKey = (run: ReadRun, part: string) => ({ attrs: { "data-reading-key": `${part}:${run.ref.run_id}` } });
@@ -193,7 +195,8 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     return [...(edited.length ? [{ verb: uiText.text("coding.reading.changed"), icon: "code" as const, name: edited.length === 1 ? names[0]! : uiText.text("coding.reading.files", { count: edited.length }),
       ...(edited.length > 1 ? { meta: names.length > 3 ? uiText.text("coding.reading.and-more", { names: listArg(names.slice(0, 3)), count: names.length }) : format.list.text(names) } : {}),
       ...(context.lines ? { counts: context.lines } : {}),
-      ...(acts ? { changes: { id: `changes:${id}@${writes}`, label: uiText.text("coding.reading.see-changes"), closeLabel: uiText.text("coding.reading.hide-changes") }, more: { label: uiText.text("coding.reading.more"), attrs: { "data-coding-round-more": id } } } : {}), ...rowKey(run, "made") }] : []),
+      ...(acts ? { changes: { id: `changes:${id}@${writes}`, label: uiText.text("coding.reading.see-changes"), closeLabel: uiText.text("coding.reading.hide-changes") }, more: { label: uiText.text("coding.reading.more"), attrs: { "data-coding-round-more": id } },
+        ...(context.commits ? { actions: [{ variant: "secondary" as const, label: uiText.text("coding.round.commit"), attrs: { "data-coding-commit-round": id } }] } : {}) } : {}), ...rowKey(run, "made") }] : []),
     ...(run.commits ? [{ icon: "git-branch" as const, name: uiText.text("coding.reading.commits", { count: run.commits.count }),
       ...(acts ? { changes: { id: `commits:${id}@${run.commits.to}`, label: uiText.text("coding.reading.see-commits"), closeLabel: uiText.text("coding.reading.hide-commits"), html: commitsHtml(run.commits) } } : {}), ...rowKey(run, "commits") }] : [])];
   };
@@ -203,7 +206,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     const files = (kinds: readonly string[]) => writeCheckWords(writes).filter(({ kind }) => kinds.includes(kind)).map(({ kind, text }): MwMadeRow => ({ name: text, ...WRITE_MARK[kind], ...rowKey(run, `write-check:${kind}`) }));
     return [...failed.map(check => row(check, { mark: check.stale ? "stale" : "failed", attention: true })), ...files(["failed", "unknown"]),
       ...(passed ? [row(passed, { mark: passed.stale ? "stale" : "done", ...(passed.stale ? { attention: true } : {}), ...(rerun && !context.passive ? { actions: [{ variant: "secondary", label: uiText.text("coding.round.card.rerun-check"), attrs: { "data-coding-rerun-checks": run.ref.run_id, "data-coding-check-call": rerun } }] } : {}) })] : []), ...files(["unchecked", "passed"]),
-      ...(none ? [{ name: uiText.text("coding.round.no-check"), mark: "idle" as const, ...rowKey(run, "write-check:none") }] : [])];
+      ...(none ? [{ name: uiText.text("coding.round.no-check"), mark: "idle" as const, ...(context.goesOn && !context.passive ? { actions: [{ variant: "secondary" as const, label: uiText.text("coding.round.run-check"), attrs: { "data-coding-run-check": "" } }] } : {}), ...rowKey(run, "write-check:none") }] : [])];
   };
 
   /** Why it did not come to its end, and the way on. Only the newest round can be gone on from; one that was cut off is closed first. */
@@ -248,11 +251,11 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
   return { read, draw, explainFailure };
 }
 
-/** What else can be done with what a round changed. `git`: the page has somewhere to hand a commit's message to; without it the item says why it cannot. */
-export function roundMenuHtml(run: { readonly ref: { readonly run_id: string }; readonly phase: string; readonly turn_changes?: readonly unknown[] }, git: boolean): string {
+/** What else can be done with what a round changed. `onLine`: its line offers the commit already. */
+export function roundMenuHtml(run: { readonly ref: { readonly run_id: string }; readonly phase: string; readonly commits?: unknown; readonly turn_changes?: readonly unknown[] }, onLine: boolean): string {
   const id = run.ref.run_id;
   return [renderMenuItem({ label: uiText.text("coding.reading.compare"), iconName: "columns", attrs: { "data-coding-change-open": id } }),
-    ...(run.phase === "completed" ? [renderMenuItem({ label: uiText.text("coding.round.commit"), iconName: "git-branch", disabled: !git, ...(git ? {} : { description: uiText.text("coding.commit.git-unavailable") }), attrs: { "data-coding-commit-round": id } })] : []),
+    ...(run.phase === "completed" && !onLine ? [renderMenuItem({ label: uiText.text("coding.round.commit"), iconName: "git-branch", attrs: { "data-coding-commit-round": id } })] : []),
     renderMenuItem({ label: uiText.text("coding.report.label"), iconName: "file", attrs: { "data-coding-report-open": id } }),
     ...(run.turn_changes?.length ? [renderMenuItem({ label: uiText.text("coding.reading.rewind"), iconName: "history", attrs: { "data-coding-round-rewind": id } })] : [])].join("");
 }

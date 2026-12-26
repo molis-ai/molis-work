@@ -27,6 +27,7 @@ import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { currentMemoryOptions } from "./fixtures/current-memory.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { changeMemoryPrefs } from "./fixtures/memory-prefs.js";
 
 type Request = import("./fixtures/coding-product-host.js").CodingProviderRequest & { tools?: Array<{ name: string; description?: string }> };
 const recalledTexts = (request: Request) => request.messages.flatMap(message => typeof message.content === "string" ? [message.content]
@@ -376,7 +377,7 @@ test("MEM-V0-A4-L nonempty task memory stays current after start returns and the
   const row = f.project, reference = molisWorkHostProjectReference({ databasePath: row.database_path, projectId: row.project_id });
   const manager = bindActionClient(f.host.actionClient(reference), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: row.project_id,
     audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
-  await manager.invoke(memoryActions.savePrefs, { scope: "project", preset: "reviewed" });
+  await changeMemoryPrefs(manager, { scope: "project", preset: "reviewed" });
   const saved = await manager.invoke(memoryActions.write, { kind: "convention", text: "Release checklist A4_L_NONEMPTY_ORIGINAL: keep rollback instructions." });
   assert.ok(saved.memory);
   const classified = await manager.invoke(memoryActions.change, { action: "reclassify", memory_id: saved.memory.memory_id, expected_version: saved.memory.version,

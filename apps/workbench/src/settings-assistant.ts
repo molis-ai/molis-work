@@ -20,7 +20,7 @@ const BUDGET_WORD = {
   instructionChars: "workbench.settings-assistant.budget-instruction-chars",
 } as const;
 
-function savePreference(kind: "lookback" | "report" | "model-idle" | "budgets"): string {
+function savePreference(kind: "lookback" | "model-idle" | "budgets"): string {
   const reset = renderButton({ label: t.text("workbench.settings-assistant.use-default"), variant: "ghost", size: "sm", attrs: { "data-inherit": true, hidden: true } });
   const save = renderButton({ label: t.text("common.control.save"), variant: "secondary", size: "sm", type: "submit", disabled: true });
   return `${renderSettingRow({ name: "", nameAttrs: { [`data-${kind}-source`]: true }, control: `${reset}${save}` })}
@@ -38,18 +38,6 @@ export function renderAssistantPreferenceForms(): string {
           <option value="hours">${t("workbench.settings-assistant.hours")}</option><option value="days">${t("workbench.settings-assistant.days")}</option><option value="weeks">${t("workbench.settings-assistant.weeks")}</option></select>` })}
       ${savePreference("lookback")}</form>`,
   });
-  const report = renderSettingsSection({
-    title: text("workbench.settings-assistant.report-schedule"), id: "assistant-report-title",
-    body: `<form data-assistant-report>
-      ${renderSettingRow({ name: text("workbench.settings-assistant.report-enabled"), hint: text("workbench.settings-assistant.report-effect"), label: true, control: renderSwitch({ name: "enabled" }) })}
-      ${renderSettingRow({ name: text("workbench.settings-assistant.report-frequency"), label: true, control: `<select class="mw-select" name="frequency">
-        <option value="daily">${t("workbench.settings-assistant.report-daily")}</option><option value="weekly">${t("workbench.settings-assistant.report-weekly")}</option><option value="monthly">${t("workbench.settings-assistant.report-monthly")}</option></select>` })}
-      ${renderSettingRow({ name: text("workbench.settings-assistant.report-weekday"), label: true, attrs: { "data-report-week": true, hidden: true }, control: '<select class="mw-select" name="weekday"></select>' })}
-      ${renderSettingRow({ name: text("workbench.settings-assistant.report-month-day"), label: true, attrs: { "data-report-month": true, hidden: true }, control: '<input class="mw-input" type="number" name="month_day" min="1" max="31" step="1" value="1">' })}
-      ${renderSettingRow({ name: text("workbench.settings-assistant.report-time"), label: true, control: '<input class="mw-input" type="time" name="time" required>' })}
-      ${renderSettingRow({ name: text("workbench.settings-assistant.report-timezone"), label: true, control: '<input class="mw-input" name="time_zone" list="assistant-report-zones" required><datalist id="assistant-report-zones"></datalist>' })}
-      ${savePreference("report")}</form>`,
-  });
   const idle = renderSettingsSection({
     title: text("workbench.settings-assistant.model-idle"), id: "assistant-model-idle-title",
     body: `<form data-assistant-model-idle>
@@ -57,17 +45,21 @@ export function renderAssistantPreferenceForms(): string {
         control: `<input class="mw-input" type="number" name="minutes" min="${MODEL_IDLE_MINUTES_SCHEMA.minimum}" max="${MODEL_IDLE_MINUTES_SCHEMA.maximum}" step="1" required>` })}
       ${savePreference("model-idle")}</form>`,
   });
+  const budgetRow = (field: (typeof assistantBudgetFields)[number], hint?: string) => renderSettingRow({
+    name: text(BUDGET_WORD[field]), ...(hint ? { hint } : {}), label: true,
+    control: `<input class="mw-input" type="number" name="${field}" min="${budgetMinimum(field)}" step="1" required>`,
+  });
+  const fold = (label: string, body: string) => `<details class="mw-collapsible" data-slot="collapsible"><summary>${label}</summary><div class="mw-collapsible__body">${body}</div></details>`;
+  // The one number a person meets in use stands in sight; the others keep their defaults until someone goes looking for them.
   const budgets = renderSettingsSection({
     title: text("workbench.settings-assistant.budgets"), id: "assistant-budgets-title",
     body: `<form data-assistant-budgets>
-      ${assistantBudgetFields.map(field => renderSettingRow({
-        name: text(BUDGET_WORD[field]), label: true,
-        control: `<input class="mw-input" type="number" name="${field}" min="${budgetMinimum(field)}" step="1" required>`,
-      })).join("")}
-      <p class="mw-settings-section__note">${t("workbench.settings-assistant.budgets-effect")}</p>
+      ${budgetRow("autoRounds", text("workbench.settings-assistant.budget-auto-rounds-hint"))}
+      ${fold(t("workbench.settings-assistant.more-limits"), assistantBudgetFields.filter(field => field !== "autoRounds").map(field => budgetRow(field)).join("")
+        + `<p class="mw-settings-section__note">${t("workbench.settings-assistant.budgets-effect")}</p>`)}
       ${savePreference("budgets")}</form>`,
   });
-  return lookback + report + idle + budgets;
+  return budgets + fold(t("workbench.settings-assistant.lookback-and-idle"), lookback + idle);
 }
 
 /**
@@ -77,7 +69,7 @@ export function renderAssistantPreferenceForms(): string {
  * Written like every settings page (specs/screen-polish/p5-settings.md): a title, then one card of rows, one control to a row.
  * A row that needs more than one choice, such as the capabilities, opens in place under itself and closes again.
  */
-export function renderAssistantSettings({ projectId }: { readText(text: string): string; projectId: string | null }): string {
+export function renderAssistantSettings({ projectId, usageHref }: { readText(text: string): string; projectId: string | null; usageHref: string }): string {
   const text = uiText.text;
   return `<section class="settings-document assistant-settings" aria-labelledby="settings-title" data-assistant-settings data-project="${projectId ? projectId.replace(/[^a-zA-Z0-9_.:-]/g, "") : ""}">
     <header class="settings-heading"><h1 id="settings-title">${uiText("workbench.settings-assistant.assistant")}</h1>
@@ -92,7 +84,8 @@ export function renderAssistantSettings({ projectId }: { readText(text: string):
     }) : ""}
     ${renderSettingsSection({
       title: text("workbench.assistant-side-context.usage"), id: "assistant-usage-title", attrs: { "data-assistant-usage": true },
-      body: renderSettingRow({ name: text("workbench.settings-assistant.used-today"), hint: text("workbench.settings-assistant.loading"), hintAttrs: { "data-assistant-usage-today": true } }),
+      body: renderSettingRow({ name: text("workbench.settings-assistant.used-today"), hint: text("workbench.settings-assistant.loading"), hintAttrs: { "data-assistant-usage-today": true },
+        control: renderButton({ label: text("workbench.settings-usage.title"), variant: "secondary", size: "sm", href: usageHref }) }),
     })}
     ${renderSettingsSection({
       title: text("workbench.settings-assistant.capabilities"), id: "assistant-capabilities-title",

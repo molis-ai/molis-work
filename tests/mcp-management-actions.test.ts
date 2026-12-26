@@ -9,12 +9,12 @@ import { LocalMcpServer, MolisWorkLocalHost, molisWorkHostProjectReference } fro
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { GoalEventDecisionResult } from "@molis-ai/molis-work-plugin-goals/contract";
 import { goalsActions, type GoalTreeProposalDecisionResult, type GoalTreeApplicationApi } from "@molis-ai/molis-work-plugin-goals";
-import { trustedReviewActions, type ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
+import { trustedReviewActions } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { dispatchMcpProjectTool, mcpWebUrl, type McpToolResult } from "@molis-ai/molis-work-app-mcp";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
 import { goalApplicationOf, boardSnapshot } from "./fixtures/goal-application.js";
-import { mcpGoalReviews, prepareGoalReview } from "./fixtures/project-review-entry.js";
+import { hostGoalReviews, mcpGoalReviews, prepareGoalReview } from "./fixtures/project-review-entry.js";
 import { initializeBoard } from "./fixtures/goals-board.js";
 
 const PROJECT = "management-actions", FORGED = "11111111-2222-4333-8444-555555555555";
@@ -60,25 +60,17 @@ async function message(server: LocalMcpServer, name: string, input: Record<strin
 const recordCount = (host: MolisWorkLocalHost) => host.callLog!.list(PROJECT).reduce((count, row) => count + (row.count ?? 1), 0);
 
 /**
- * The rows one tool message leaves under its own operation number: the original Goals command, and for a review tool the platform's
- * review action that carried it (it is settled like the page's: the person's decision, then the owner's command under it).
+ * The rows one refused tool message leaves under its own operation number: the platform's review read, and the owner's read under it when
+ * the call got that far.
  */
-function oneAction(host: MolisWorkLocalHost, id: unknown, capability: string | readonly string[], ok: boolean, before: number) {
+function oneAction(host: MolisWorkLocalHost, id: unknown, capability: string | readonly string[], before: number) {
   assert.equal(typeof id, "string"); assert.match(String(id), UUID); assert.notEqual(id, FORGED);
   const rows = host.callLog!.find(String(id)), capabilities = [capability].flat();
   assert.equal(rows.length, capabilities.length, "a tool message identifies its actual settlements and no typed one");
   assert.deepEqual(rows.map(row => [(row as { path?: string }).path ?? "action", row.capability_id, row.actor_id, row.audience, row.ok]).sort(),
-    capabilities.map(name => ["action", name, LOCAL_PERSON_ACTOR_ID, "user", ok]).sort());
+    capabilities.map(name => ["action", name, LOCAL_PERSON_ACTOR_ID, "user", false]).sort());
   assert.equal(recordCount(host) - before, capabilities.length, "one settlement each, including when the log folds a repeated outcome");
   assert.deepEqual(host.callLog!.find(FORGED), [], "the client cannot choose a recorded operation number");
-}
-
-async function success<Output>(host: MolisWorkLocalHost, server: LocalMcpServer, name: string, input: Record<string, unknown>, capability: string | readonly string[]): Promise<Output> {
-  const before = recordCount(host);
-  const result = await message(server, name, input);
-  assert.equal(result.isError, false, JSON.stringify(result));
-  oneAction(host, result._meta?.["molis-work/callId"], capability, true, before);
-  return JSON.parse(result.content[0]!.text) as Output;
 }
 
 /** A proposal the person submits as the management caller (the CLI's `goal-tree-propose` was removed, PEQ-15). */
@@ -88,7 +80,7 @@ async function propose(host: MolisWorkLocalHost, databasePath: string, input: { 
   return await managementGoals(host.actionClient(reference), project_id).invoke(goalsActions.treeSubmit, proposal as never) as ReturnType<GoalTreeApplicationApi["submitGoalTreeProposal"]>;
 }
 
-test("W3-07-4-01 / W3-07-4-02: management MCP shares Goals actions and the person's proposals across a real Host close/restart", async t => {
+test("W3-07-4-01 / W3-07-4-02: management MCP reads the person's proposals across a real Host close/restart, and the workbench alone decides them", async t => {
   const fixture = await setup(t), host = fixture.host(), management = fixture.server(host);
   await initializeBoard(host, fixture.reference, { actor_id: LOCAL_PERSON_ACTOR_ID });
   const proposalInput = { project_id: PROJECT, summary: "首个目标", idempotency_key: "propose",
@@ -102,39 +94,47 @@ test("W3-07-4-01 / W3-07-4-02: management MCP shares Goals actions and the perso
   assert.deepEqual(fixture.closed, [PROJECT], "the original project's real runtime closed before a new Host opened it");
   const restarted = fixture.host(), afterRestart = fixture.server(restarted);
   assert.deepEqual(await fixture.facts(restarted), before, "the new Host reads the persisted pending proposal");
-  const reviews = mcpGoalReviews(afterRestart, PROJECT, fixture.databasePath);
+  const reviews = mcpGoalReviews(afterRestart, PROJECT, fixture.databasePath), workbench = hostGoalReviews(restarted, fixture.reference);
   const decision = await reviews.prepare(goalsActions.treeDecide, { proposal_id: proposed.proposal.proposal_id, reason: "确认首个目标",
     confirm_all_pending: true, idempotency_key: "decide" });
-  const decided = await success<{ record: ProjectTrustedDecision; result: GoalTreeProposalDecisionResult }>(restarted, afterRestart,
-    "molis_work_v1_review_decide", fixture.args(decision), [trustedReviewActions.decide.capability_id, "goals.tree.decide"]);
-  assert.deepEqual(decided.result.applied_item_ids, ["first"]);
+  // The management MCP has no tool that answers what it read: nothing is written or settled, and the request stays open.
+  const settledBefore = recordCount(restarted), answered = await message(afterRestart, "molis_work_v1_review_decide", fixture.args(decision));
+  assert.equal(answered.isError, true);
+  assert.equal((JSON.parse(answered.content[0]!.text) as { code: string }).code, "mcp.tool_unknown");
+  assert.equal(recordCount(restarted), settledBefore);
+  assert.deepEqual(await fixture.facts(restarted), before);
+  assert.equal(await restarted.withProject(fixture.reference, runtime => projectReviewDecisions(runtime.store.db, PROJECT).forRequest(decision.reference.id)), null, "no decision row");
+  assert.equal((await reviews.read({ reference: decision.reference })).decision, undefined, "the request is still open");
+  const decided = await workbench.submit<GoalTreeProposalDecisionResult>(decision);
+  assert.deepEqual(decided.result?.applied_item_ids, ["first"]);
   const act = decided.record.source.entry;
-  assert.equal(act.conversation_ref, `management:${PROJECT}`);
-  assert.match(act.message_ref, /^management:[0-9a-f-]+$/u);
-  assert.deepEqual(decided.result.proposal.decisions.map(item => [item.actor_id, item.authority_source, item.runtime_actor_id, item.conversation_ref, item.message_ref]),
-    [[LOCAL_PERSON_ACTOR_ID, "management", null, act.conversation_ref, act.message_ref]]);
+  assert.equal(act.source, "web");
+  assert.match(act.message_ref, /^web:[0-9a-f-]+$/u);
+  assert.deepEqual(decided.result?.proposal.decisions.map(item => [item.actor_id, item.authority_source, item.runtime_actor_id, item.conversation_ref, item.message_ref]),
+    [[LOCAL_PERSON_ACTOR_ID, "web", null, act.conversation_ref, act.message_ref]]);
+  assert.equal((await reviews.read({ reference: decision.reference })).decision?.decision_id, decided.record.decision_id, "the management MCP reads what was decided");
   const after = await fixture.facts(restarted);
   assert.deepEqual(after.snapshot.goals.map(goal => goal.goal_id), ["first"]);
-  assert.deepEqual(await reviews.submit(decision), { record: decided.record, replayed: true });
+  assert.deepEqual(await workbench.submit(decision), { record: decided.record, replayed: true });
   assert.deepEqual(await fixture.facts(restarted), after, "replay saves no second decision or Goal");
   const next = await propose(restarted, fixture.databasePath, { ...proposalInput, idempotency_key: "propose-defaults",
     items: [{ ...proposalInput.items[0], item_id: "default", payload: { goal_id: "default", title: "默认出处" } }] });
   const plainInput = await reviews.prepare(goalsActions.treeDecide, { proposal_id: next.proposal.proposal_id, decisions: [{ item_id: "default", decision: "confirm" }],
     reason: "逐项确认", idempotency_key: "tree-defaults" });
-  const plain = await reviews.submit<GoalTreeProposalDecisionResult>(plainInput);
+  const plain = await workbench.submit<GoalTreeProposalDecisionResult>(plainInput);
   assert.deepEqual(plain.result?.proposal.decisions.map(item => [item.actor_id, item.authority_source, item.runtime_actor_id, item.conversation_ref, item.message_ref]),
-    [[LOCAL_PERSON_ACTOR_ID, "management", null, `management:${PROJECT}`, plain.record.source.entry.message_ref]]);
+    [[LOCAL_PERSON_ACTOR_ID, "web", null, act.conversation_ref, plain.record.source.entry.message_ref]]);
   const event = await reviews.prepare(goalsActions.decide, { goal_id: "first", idempotency_key: "accept-event", conclusion: "确认执行前的业务范围",
     effects: [{ kind: "authorize_action", action: "publish" }], scope: { action: "publish" } });
-  const receipt = await reviews.submit<GoalEventDecisionResult>(event);
+  const receipt = await workbench.submit<GoalEventDecisionResult>(event);
   const recorded = receipt.result!;
-  assert.deepEqual([recorded.recorded, recorded.replayed, recorded.decision.actor_id, recorded.decision.authority_source], [true, false, LOCAL_PERSON_ACTOR_ID, "management"]);
+  assert.deepEqual([recorded.recorded, recorded.replayed, recorded.decision.actor_id, recorded.decision.authority_source], [true, false, LOCAL_PERSON_ACTOR_ID, "web"]);
   const stored = await restarted.withProject(fixture.reference, runtime => projectReviewDecisions(runtime.store.db, PROJECT).read(recorded.decision.governance_decision_id));
   assert.deepEqual(stored, receipt.record);
   assert.deepEqual([receipt.record.actor_id, receipt.record.source.kind, receipt.record.source.entry.source, receipt.record.source.entry.conversation_ref],
-    [LOCAL_PERSON_ACTOR_ID, "person", "management", `management:${PROJECT}`]);
+    [LOCAL_PERSON_ACTOR_ID, "person", "web", act.conversation_ref]);
   const afterEvent = await fixture.facts(restarted);
-  assert.deepEqual(await reviews.submit(event), { record: receipt.record, replayed: true });
+  assert.deepEqual(await workbench.submit(event), { record: receipt.record, replayed: true });
   assert.deepEqual(await fixture.facts(restarted), afterEvent, "event replay saves no second owner fact");
 });
 
@@ -147,21 +147,21 @@ test("W3-07-4-01 / W3-07-4-02: pre-action refusals have no number or row; each a
     assert.equal(result.isError, true, JSON.stringify(result)); assert.equal(result._meta?.["molis-work/callId"], undefined);
     const body = JSON.parse(result.content[0]!.text) as { code: string; call_id?: string; details?: { fields?: string[] } };
     assert.equal(body.code, code);
-    if (action) { oneAction(host, body.call_id, action, false, count); assert.deepEqual(host.callLog!.find(body.call_id!).map(row => row.refused), [action].flat().map(() => refused ? true : undefined)); }
+    if (action) { oneAction(host, body.call_id, action, count); assert.deepEqual(host.callLog!.find(body.call_id!).map(row => row.refused), [action].flat().map(() => refused ? true : undefined)); }
     else { assert.equal(body.call_id, undefined); assert.deepEqual(host.callLog!.list(PROJECT), rows); }
     assert.deepEqual(host.callLog!.find(FORGED), []);
     assert.deepEqual(await fixture.facts(host), before, "refusal saves no Goal, event or governance decision");
     return body;
   };
-  for (const name of ["molis_work_v1_review_request", "molis_work_v1_review_decide"]) {
-    await refusal(runtime, name, {}, "mcp.authority_denied");
+  await refusal(runtime, "molis_work_v1_review_request", {}, "mcp.authority_denied");
+  // 44B: no plugin declares management tools; Goals' former `initialize` is unknown like every tool that once decided for the person.
+  for (const name of ["molis_work_v1_initialize", "molis_work_v1_event_decide", "molis_work_v1_goal_tree_decide", "molis_work_v1_review_decide"]) {
+    for (const server of [management, runtime]) await refusal(server, name, { reference: null, request_key: "tree", choice_id: "apply" }, "mcp.tool_unknown");
   }
-  // 44B: no plugin declares management tools; Goals' former `initialize` is unknown like the retired decision tools.
-  for (const name of ["molis_work_v1_initialize", "molis_work_v1_event_decide", "molis_work_v1_goal_tree_decide"]) await refusal(management, name, {}, "mcp.tool_unknown");
   const event = prepareGoalReview(goalsActions.decide, { goal_id: "absent", conclusion: "确认", idempotency_key: "event" });
-  // A review tool's input is the platform's review action's: the kernel refuses it against that contract, inside the settled call, so the
+  // The review tool's input is the platform's review action's: the kernel refuses it against that contract, inside the settled call, so the
   // refusal has the operation number and one refused row of that action (AGENTS: one diagnostic row).
-  const [read, decide] = [trustedReviewActions.read.capability_id, trustedReviewActions.decide.capability_id];
+  const read = trustedReviewActions.read.capability_id;
   // W1-b: an actor or authority beside the request is dropped before the handler, so each is answered as the plain request (the Goal is
   // absent): the review read and the Goal's own review read each settle once, and no facts change.
   const ran = [read, goalsActions.eventReview.capability_id];
@@ -169,11 +169,8 @@ test("W3-07-4-01 / W3-07-4-02: pre-action refusals have no number or row; each a
   for (const extra of [{ actor_id: "forged" }, { authority: { conversation_ref: "conversation://forged" } }]) {
     await refusal(management, "molis_work_v1_review_request", { ...event, ...extra }, plain.code, ran, false);
   }
-  // The same fields beside a decision are dropped too; what is refused here is the missing approved reference.
-  await refusal(management, "molis_work_v1_review_decide", { proposal_id: "absent", request_key: "tree", runtime_actor_id: "forged" }, "actions.input_invalid", decide);
-  await refusal(management, "molis_work_v1_review_decide", { proposal_id: "absent", request_key: "tree", authority: { actor_id: "forged" } }, "actions.input_invalid", decide);
   await refusal(management, "molis_work_v1_review_request", { ...event, request_id: "" }, "actions.input_invalid", read);
-  await refusal(management, "molis_work_v1_review_decide", { reference: null, request_key: "tree", choice_id: "apply" }, "actions.input_invalid", decide);
+  await refusal(management, "molis_work_v1_review_request", { reference: null }, "actions.input_invalid", read);
 });
 
 
@@ -191,27 +188,27 @@ test("R-MCP-OWNER-01: MCP presentation and Runtime approval refusals keep their 
   assert.equal(mcpWebUrl("/projects/example", "http://127.0.0.1:4173", createError), "http://127.0.0.1:4173/projects/example");
   let invoked = 0;
   await assert.rejects(dispatchMcpProjectTool({ project_id: "example", invoke: async () => { invoked++; throw new Error("must not dispatch"); } },
-    "molis_work_v1_review_decide", { project_id: "example" }, { audience: "runtime", createError }), error => {
+    "molis_work_v1_review_request", { project_id: "example" }, { audience: "runtime", createError }), error => {
       assert.ok(error instanceof ActionError);
       assert.equal(error.code, "mcp.authority_denied");
-      assert.match(error.message, /protected management entry or the Web/u);
+      assert.match(error.message, /only the person decides it, in the workbench/u);
       assert.equal(actionHttpStatus(error), 403);
       return true;
     });
   assert.equal(invoked, 0);
 });
 
-// 44B: no plugin declares management tools. The transport serves the platform's two review tools on the bound project; any other name is
+// 44B: no plugin declares management tools. The transport serves the platform's review read on the bound project; any other name is
 // unknown and reaches no action, whatever port the Host handed it.
-test("44B PEQ-15 the management transport serves only the platform's review tools and names no plugin action", async () => {
+test("44B PEQ-15 the management transport serves only the platform's review read and names no plugin action", async () => {
   const createError = (code: string, message: string) => new ActionError(code, message, { text_key: "" });
   const calls: unknown[] = [];
   const port = { project_id: "p-1", invoke: async <Output>(reference: unknown, input: Record<string, unknown>) => { calls.push([reference, input]); return { ok: true } as Output; } };
   const ports = { audience: "management" as const, createError };
   assert.deepEqual(JSON.parse(await dispatchMcpProjectTool(port, "molis_work_v1_review_request", { database_path: "/tmp/x.db", project_id: "p-1", request_id: "r" }, ports)), { ok: true });
   assert.deepEqual(calls, [[trustedReviewActions.read, { request_id: "r" }]], "the transport fields are not passed on");
-  // The retired decision tools (each once recorded a Goals decision outside the protected review) are unknown like any other name.
-  for (const name of ["molis_work_v1_initialize", "molis_work_v1_example_prepare", "molis_work_v1_goal_tree_decide", "molis_work_v1_event_decide"]) {
+  // The retired decision tools are unknown like any other name.
+  for (const name of ["molis_work_v1_initialize", "molis_work_v1_example_prepare", "molis_work_v1_goal_tree_decide", "molis_work_v1_event_decide", "molis_work_v1_review_decide"]) {
     await assert.rejects(dispatchMcpProjectTool(port, name, { project_id: "p-1", idempotency_key: "k" }, ports), { code: "mcp.tool_unknown" }, name);
   }
   await assert.rejects(dispatchMcpProjectTool(port, "molis_work_v1_review_request", { project_id: "p-2" }, ports),

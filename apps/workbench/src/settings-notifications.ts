@@ -1,7 +1,7 @@
 import { NOTIFICATION_LEVELS, type NotificationLevel } from "@molis-ai/molis-work-contracts/platform/notifications";
 import type { NotificationKindGroup, NotificationKindRef, NotificationQuietRule, NotificationSettings } from "@molis-ai/molis-work-contracts/services/notifications";
-import { escapeHtml, format, listArg, renderAlert, renderButton, renderChoice, renderSettingRow, renderSettingsSection, renderSwitch, t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { LEVEL_WORD } from "./notification-parts.js";
+import { escapeHtml, format, icon, listArg, renderAlert, renderButton, renderChoice, renderSettingRow, renderSettingsSection, renderSwitch, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { backAt, LEVEL_WORD } from "./notification-parts.js";
 import { NOTIFICATION_SETTINGS_STYLES } from "./styles/notifications.js";
 
 const LEVEL_ABOUT = {
@@ -15,23 +15,20 @@ export const levelOf = ({ choices }: Pick<NotificationSettings, "choices">, owne
   choices.find(one => sameKind(one, { owner_id, channel_id: kind.channel_id }))?.level ?? kind.recommended;
 export const kindName = (group: NotificationKindGroup, kind: Kind): string => `${group.name} · ${kind.name}`;
 
-/** The kinds, group by group: one line each, with the four levels as one choice. The person's level is filled in, the recommended one has a ring. */
+/** The kinds under what they do now: each group is one level, the one that interrupts first. Pressed, a kind offers the other groups. */
 export function renderNotificationKinds(settings: Pick<NotificationSettings, "groups" | "choices">): string {
-  const row = (group: NotificationKindGroup, kind: Kind) => {
-    const now = levelOf(settings, group.owner_id, kind), off = group.plugin === "off", of = `data-owner="${escapeHtml(group.owner_id)}" data-channel="${escapeHtml(kind.channel_id)}"`;
-    const dot = (level: NotificationLevel) => { const word = t.text(LEVEL_WORD[level]);
-      return `<button type="button" class="notice-dot" role="radio" data-level="${level}" aria-checked="${level === now}" tabindex="${level === now && !off ? 0 : -1}"${level === kind.recommended ? " data-recommended" : ""}${off ? " disabled" : ""} title="${escapeHtml(word)}" aria-label="${
-        level === kind.recommended ? t("workbench.notification.level-recommended", { level: word }) : escapeHtml(word)}"><span class="mw-sr-only" aria-hidden="true">${escapeHtml(word)}</span></button>`; };
-    return `<div class="notice-kind" data-kind ${of}${off ? " data-off" : ""}><div class="notice-kind__words"><div><strong>${escapeHtml(kind.name)}</strong>${
-      off ? "" : `<button type="button" class="notice-try" data-notice-try aria-label="${t("workbench.notification.try-named", { kind: kind.name })}">${t("workbench.notification.try")}</button>`}</div><p>${escapeHtml(kind.description)}</p></div>
-      <div class="notice-kind__levels" role="radiogroup" aria-label="${escapeHtml(kindName(group, kind))}">${NOTIFICATION_LEVELS.map(dot).join("")}</div></div>`;
+  const all = settings.groups.flatMap(group => group.kinds.map(kind => ({ group, kind, now: levelOf(settings, group.owner_id, kind) })));
+  const row = ({ group, kind }: (typeof all)[number]) => {
+    const off = group.plugin === "off", from = [group.name, off ? t.text("workbench.notification.plugin-off") : group.added ? t.text("workbench.notification.added") : ""].filter(Boolean).join(" · ");
+    const words = `<span class="notice-kind__words"><strong>${escapeHtml(kind.name)}</strong><span>${escapeHtml(kind.description)}</span></span><span class="notice-kind__from">${escapeHtml(from)}</span>`;
+    const of = `class="notice-kind" data-kind data-owner="${escapeHtml(group.owner_id)}" data-channel="${escapeHtml(kind.channel_id)}"`;
+    return off ? `<div ${of} data-off>${words}</div>` : `<button type="button" ${of} aria-haspopup="menu" aria-expanded="false">${words}${icon("chevron-down")}</button>`;
   };
-  return `<div class="notice-kinds__head" aria-hidden="true">${NOTIFICATION_LEVELS.map(level => `<span>${t(LEVEL_WORD[level])}</span>`).join("")}</div>${settings.groups.map(group => {
-    const changed = group.plugin !== "off" && group.kinds.some(kind => levelOf(settings, group.owner_id, kind) !== kind.recommended);
-    return `<div class="notice-kinds__group" data-kind-group="${escapeHtml(group.owner_id)}"><div><h3>${escapeHtml(group.name)}</h3>${group.added ? `<small>${t("workbench.notification.added")}</small>` : ""}${
-      group.plugin === "off" ? `<small>${t("workbench.notification.plugin-off")}</small>` : ""}${changed ? renderButton({ variant: "ghost", size: "sm", label: t.text("workbench.notification.use-recommended"), attrs: { "data-notice-recommended": true } }) : ""}</div></div>${
-      group.kinds.map(kind => row(group, kind)).join("")}`;
-  }).join("")}`;
+  const changed = all.some(({ group, kind, now }) => group.plugin !== "off" && now !== kind.recommended);
+  return NOTIFICATION_LEVELS.map(level => {
+    const here = all.filter(one => one.now === level);
+    return `<section class="notice-tier" data-tier="${level}" aria-label="${t(LEVEL_WORD[level])}"><h2>${t(LEVEL_WORD[level])}<small>${t(LEVEL_ABOUT[level])}</small></h2>${here.length ? here.map(row).join("") : `<p>${t("workbench.notification.tier-none")}</p>`}</section>`;
+  }).join("") + (changed ? renderButton({ variant: "ghost", size: "sm", label: t.text("workbench.notification.use-recommended"), attrs: { "data-notice-recommended": true } }) : "");
 }
 
 /** What a quiet time does, in words; the person's own wording, when they gave one, is its name. */
@@ -51,13 +48,20 @@ const clock = (time: string) => format.date(`2026-01-01T${time}`, "time");
 export const currentQuiet = (rules: readonly NotificationQuietRule[], now = Date.now()): NotificationQuietRule[] => rules.filter(rule => !rule.until || Date.parse(rule.until) > now);
 
 export function renderQuietTimes(settings: Pick<NotificationSettings, "groups" | "pages" | "quiet">): string {
-  const rules = currentQuiet(settings.quiet), pause = rules.find(rule => rule.kind === "pause" && rule.enabled && !rule.label);
+  const rules = currentQuiet(settings.quiet), pause = pauseOf(rules);
   return rules.filter(rule => rule !== pause).map(rule => { const { name, about } = quietWords(rule, settings);
     return renderSettingRow({ name, ...(about ? { hint: about } : {}), attrs: { "data-quiet-rule": rule.rule_id },
       control: `${renderSwitch({ checked: rule.enabled, attrs: { "data-quiet-enabled": true, "aria-label": t.text("workbench.notification.quiet-on", { name }) } })}${
-        renderButton({ variant: "ghost", size: "sm", icon: "trash", iconOnly: true, label: t.text("workbench.notification.quiet-remove", { name }), attrs: { "data-quiet-remove": true } })}` }); }).join("")
-    + renderSettingRow({ name: t.text("workbench.notification.mute-hour"), hint: t.text("workbench.notification.mute-about"),
-      control: renderButton({ variant: "secondary", size: "sm", label: pause ? t.text("workbench.notification.muted-end", { until: format.date(pause.until!, "time") }) : t.text("workbench.notification.mute-now"), attrs: { "data-quiet-mute": pause?.rule_id ?? "" } }) });
+        renderButton({ variant: "ghost", size: "sm", icon: "trash", iconOnly: true, label: t.text("workbench.notification.quiet-remove", { name }), attrs: { "data-quiet-remove": true } })}` }); }).join("");
+}
+
+const pauseOf = (rules: readonly NotificationQuietRule[]) => rules.find(rule => rule.kind === "pause" && rule.enabled && !rule.label);
+/** Quiet from now on for a while, or the end of it. */
+export function renderQuietNow(settings: Pick<NotificationSettings, "quiet">): string {
+  const pause = pauseOf(currentQuiet(settings.quiet)), button = (label: string, attrs: Record<string, string>) => renderButton({ variant: "secondary", size: "sm", label, attrs });
+  return renderSettingRow({ name: t.text("workbench.notification.quiet-now"), hint: t.text("workbench.notification.mute-about"),
+    control: pause ? button(t.text("workbench.notification.muted-end", { until: backAt(pause.until!) }), { "data-quiet-end": pause.rule_id })
+      : button(t.text("workbench.notification.quiet-hour"), { "data-quiet-mute": "hour" }) + button(t.text("workbench.notification.quiet-until-morning"), { "data-quiet-mute": "morning" }) });
 }
 
 const chips = (attribute: string, items: readonly { readonly id: string; readonly label: string }[]) => items.map(({ id, label }) => renderChoice({ label, attrs: { [attribute]: id } })).join("");
@@ -91,9 +95,8 @@ export function renderNotificationSettings(settings: NotificationSettings): stri
     <script type="application/json" data-notification-data>${JSON.stringify(settings).replaceAll("<", "\\u003c")}</script>
     <header class="settings-heading"><h1 id="settings-title">${t("workbench.account-bar.notices")}</h1><p>${t("workbench.notification.settings-about")}</p></header>
     <div data-system-off hidden>${renderSystemNoticesOff()}</div>
-    <dl class="notice-levels">${NOTIFICATION_LEVELS.map(level => `<div><dt>${t(LEVEL_WORD[level])}</dt><dd>${t(LEVEL_ABOUT[level])}</dd></div>`).join("")}</dl>
+    <div data-quiet-now>${renderQuietNow(settings)}</div>
     <div class="notice-kinds" data-notice-kinds>${renderNotificationKinds(settings)}</div>
-    <p class="notice-keys">${t("workbench.notification.settings-keys")}</p>
     ${renderSettingsSection({ title: t.text("workbench.notification.quiet"), id: "notice-quiet-title", lead: `<p class="mw-settings-section__note">${t("workbench.notification.quiet-about")}</p>`,
       body: `<div data-system-quiet hidden>${renderSystemQuiet()}</div><div data-quiet-rules>${renderQuietTimes(settings)}</div>${quietForms(settings)}<p class="settings-form-error" role="alert" data-quiet-error hidden></p>` })}
   </section>`;

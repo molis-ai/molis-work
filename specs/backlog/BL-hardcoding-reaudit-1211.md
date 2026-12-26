@@ -4,9 +4,9 @@
 
 | 编号 | 事项 | 来源 | 类型 | 为什么还没做 | 依赖 | 优先级 | 负责人 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| BL-hardcoding-reaudit-1211 | 写死整改收尾时，按[附录 B](../hardcoding-remediation/spec.md#附录-b写死逻辑审查-prompt) 对 main 复查。查出的中、低影响项逐条见下表 | 2026-12-11 复查 main `41cbbc1d8f`（#3013 合入后） | 已知缺口 | 高影响的 4 项已在收尾 PR 里修好，12-12 复查补修了 C-05 的繁体与日文句式。下表都不会让安全检查失守或丢数据，按影响排在后续批次 | 无 | 中 | 待排批次 |
+| BL-hardcoding-reaudit-1211 | 写死整改收尾时，按[附录 B](../archive/hardcoding-remediation/spec.md#附录-b写死逻辑审查-prompt) 对 main 复查。查出的中、低影响项逐条见下表 | 2026-12-11 复查 main `41cbbc1d8f`（#3013 合入后） | 已知缺口 | 高影响的 4 项已在收尾 PR 里修好，12-12 复查补修了 C-05 的繁体与日文句式。下表都不会让安全检查失守或丢数据，按影响排在后续批次 | 无 | 中 | 待排批次 |
 
-复查分三路：R1/R5、R2/R3、R4/R6/R7。每条都打开前后文核实过；已在[盘点清单](../hardcoding-remediation/inventory.md)、第 127 批和其他 backlog 登记的条目不重复列出。
+复查分三路：R1/R5、R2/R3、R4/R6/R7。每条都打开前后文核实过；已在[盘点清单](../archive/hardcoding-remediation/inventory.md)、第 127 批和其他 backlog 登记的条目不重复列出。
 
 收尾 PR 已修好的 4 项高影响：
 
@@ -15,7 +15,7 @@
 - C-05 记忆防注入名单不认日文；
 - 首页「下一步」的默认规则只收自带插件的 `joins`。
 
-2026-12-13 的集成范围和复验方式见[12-13 规范](../archive/bl-next-1213/spec.md)；2026-12-14 的独立子项修复（`M10`、`M19`、`M20`、`M26`、`M28`、`L7`）与主线复核（`M16`、`M22`、`M29`）见[12-14 规范](../bl-next-1214/spec.md)。下表区分已有主线修复和本分支补充。
+2026-12-13 的集成范围和复验方式见[12-13 规范](../archive/bl-next-1213/spec.md)；2026-12-14 的独立子项修复（`M10`、`M19`、`M20`、`M26`、`M28`、`L7`）与主线复核（`M16`、`M22`、`M29`）见[12-14 规范](../archive/bl-next-1214/spec.md)。下表区分已有主线修复和本分支补充。
 
 ## 中影响
 
@@ -30,11 +30,11 @@
 | M7 | `plugins/native/coding/src/session-source.ts` | 会话引用只写最近 3 轮并截掉回答文末 | 本分支保留三轮预览，回答全文走正文分页。更早的轮数和 `coding.runs.list` 翻页起点随会话给出。 |
 | M8 | `apps/local-host/src/sessions-ports.ts:49-52` | 读外部工具会话的命令 15 秒就强行结束；8 MiB 缓冲没有在 §4 登记 | 本分支已修。外部会话命令和版本探测随调用方取消，关闭标准输入。8 MiB 和 256 KiB 整块缓冲已登记到 L5-16。 |
 | M9 | `packages/storage/src/adapters/file-secret-store.ts:151,204` | 读钥匙串 3 秒就杀进程，本人来不及点允许 | 本分支已修。钥匙串读取密码及写入时不再用 3 秒时限，保留不读取密码的元数据探测期限。 |
-| M10 | `apps/local-host/src/browser/browser-page.ts:652-660` | 侧栏浏览器的出错说明写死中文，存进 `problem.message`，en/ja 用户也看到中文 | 2026-12-14 本分支已修。`BrowserPageState.problem` 改存结构化 `code` 与参数（`detail`/`scheme`/`engine`/`error_text`），删除写死中文 `problem.message`，工作台侧栏浏览器经三语 `t()` 呈现（见 [bl-next-1214](../bl-next-1214/spec.md)）。 |
+| M10 | `apps/local-host/src/browser/browser-page.ts:652-660` | 侧栏浏览器的出错说明写死中文，存进 `problem.message`，en/ja 用户也看到中文 | 2026-12-14 本分支已修。`BrowserPageState.problem` 改存结构化 `code` 与参数（`detail`/`scheme`/`engine`/`error_text`），删除写死中文 `problem.message`，工作台侧栏浏览器经三语 `t()` 呈现（见 [bl-next-1214](../archive/bl-next-1214/spec.md)）。 |
 | M11 | `horizontal/agent-host/src/adapters/prologue-waits.ts:24-37` | 「在等什么」的标签写死中文，存进合同字段；会话名靠正则从标题里切出来 | 合同存 `kind` 和参数，界面用 `t()` 拼 |
 | M12 | `apps/workbench/src/browser/characters/import-client.ts:295` | 角色任务只能交给进程内的自带 Coding，外装插件找不到也收不到 | Manifest 声明「接受角色任务」，经插件框桥转发 |
 | M13 | `apps/local-host/src/project-deleted-owners.ts:106` | 删除项目的确认框不列外装插件的分区库 | 已修。删除确认展示分区的已安装插件及卸载后保留的库。 |
-| M14 | `apps/local-host/src/installer/runtime-config-adapters.ts` | 安装器写死 `~/.codex` 和 `~/.config` | 本分支与角色导入共用工具目录登记，按 `CODEX_HOME`、`XDG_CONFIG_HOME` 探测、预览、连接和移除。见 [验证范围](../bl-next-1212/spec.md)。 |
+| M14 | `apps/local-host/src/installer/runtime-config-adapters.ts` | 安装器写死 `~/.codex` 和 `~/.config` | 本分支与角色导入共用工具目录登记，按 `CODEX_HOME`、`XDG_CONFIG_HOME` 探测、预览、连接和移除。见 [验证范围](../archive/bl-next-1212/spec.md)。 |
 | M15 | `apps/local-host/src/system-materials-actions.ts:270-276` | 另抄一份扩展名对应 MIME 的表，.docx 被标成 `text/plain` | 本分支已修。沿用 #3130 的材料目录和 Office 类型识别。本分支补验列表与读取的 Office、PDF、文本、图片及未知扩展名。 |
 | M16 | `apps/local-host/src/plugin-notification-delivery.ts:46-50` | 手写「自带加外装」合并，自带接收方永远排在前面 | 已合 #3180（2026-12-14 复核：`projectNotificationSources` 已改用 `effectivePluginManifests(projectId, home)`）。 |
 

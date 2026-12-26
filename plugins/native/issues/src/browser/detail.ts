@@ -411,7 +411,7 @@ async function organizeCapture(page: IssuesPage, item: Pending, prepared?: () =>
   } catch (error) {
     if (isAbort(error) || !live()) return;
     // The answer was lost on the way back: the record may be there already.
-    if (codeOf(error) === "ui_host.outcome_unknown" || codeOf(error) === "ui_host.invalid_response") {
+    if (stepOf(error) === "check_result") {
       const already = await page.read(item.id).catch(() => null);
       if (already) { showSavedCapture(page, item, already); return; }
     }

@@ -1,5 +1,5 @@
 import { GOALS_PLUGIN_ID } from "../identity.js";
-import { t as uiText, escapeHtml, icon, renderHelpButton, renderHelpDeclarationScript, activeUiLocale, format, prefixLocalLinks, renderArtifactReference, renderList, renderSubjectArtifacts } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, escapeHtml, icon, renderButton, renderHelpDeclarationScript, renderPageHead, activeUiLocale, format, prefixLocalLinks, renderArtifactReference, renderList, renderSubjectArtifacts } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { buildGoalCollectionModel } from "../collection-model.js";
 import { renderGoalDetailsAside, renderImmersiveGoalHeader } from "./documents.js";
 import { renderGoalFrameStage } from "./frame-stage.js";
@@ -67,13 +67,15 @@ export function createGoalsWorkbenchStage<TView extends GoalsPageView>(
       ${stageList}
       ${renderMomentumPlaceholder()}
       ${renderGoalKanban(view, selected?.goal.goal_id || "", view.goals)}
-      <div class="goal-stage-chrome" data-goal-stage-chrome>${goalsTreeRenderer.renderTreeChrome(view)}
+      ${renderPageHead({ title: uiText.text("goals.directory.name"), className: "goal-stage-chrome", attrs: { "data-goal-stage-chrome": "" },
+        actions: renderButton({ label: uiText.text("goals.tree-ui.new-goal"), icon: "plus", variant: "primary", attrs: { "data-open-create": "" } }),
+        more: { id: "goals-page-more", help: true, items: `<a class="mw-menu__item" role="menuitem" href="__PROJECT_RULES_SETTINGS__" data-goals-rules>${icon("shield")}<span data-slot="menu-item-label">${uiText("goals.workbench-stage.work-rules")}</span></a>` },
+        views: `${goalsTreeRenderer.renderTreeChrome(view)}
       <div class="mw-toggle-group goal-board-switch" data-slot="toggle-group" data-board-switch role="group" aria-label="${uiText("goals.workbench-stage.list")} / ${uiText("goals.workbench-stage.canvas")} / ${uiText("goals.workbench-stage.board")}">
         <button class="mw-toggle is-current" type="button" data-board-view-tab="list" aria-pressed="true" aria-current="page" aria-label="${uiText("goals.workbench-stage.list")}" title="${uiText("goals.workbench-stage.list")}">${icon("rows")}<span class="goal-board-switch-label">${uiText("goals.workbench-stage.list")}</span></button>
         <button class="mw-toggle" type="button" data-board-view-tab="canvas" aria-pressed="false" aria-label="${uiText("goals.workbench-stage.canvas")}" title="${uiText("goals.workbench-stage.canvas")}">${icon("network")}<span class="goal-board-switch-label">${uiText("goals.workbench-stage.canvas")}</span></button>
         <button class="mw-toggle" type="button" data-board-view-tab="kanban" aria-pressed="false" aria-label="${uiText("goals.workbench-stage.board")}" title="${uiText("goals.workbench-stage.board")}">${icon("columns")}<span class="goal-board-switch-label">${uiText("goals.workbench-stage.board")}</span></button>
-      </div>
-      <a class="mw-btn mw-btn--ghost goal-work-planning-toggle" href="__PROJECT_RULES_SETTINGS__" data-craft-tip="${uiText("goals.workbench-stage.work-rules")}">${icon("shield")}<span>${uiText("goals.workbench-stage.work-rules")}</span></a>${renderHelpButton({ topic: "page", label: uiText.text("common.help.title"), size: "sm", className: "goal-work-planning-toggle", attrs: { "data-craft-tip": uiText.text("common.help.title") } })}</div>
+      </div>` })}
       ${goalWorkspace}
       ${renderHelpDeclarationScript(GOALS_UI_HELP)}
     </div>` : `<div class="goal-collection-shell" data-goal-collection-shell data-surface-stage data-record-owner="${GOALS_PLUGIN_ID}">${collection.visibleGoals.length ? "" : `<div class="goal-collection-empty">${goalsDocumentRenderer.renderEmptyGoalCollection(trashView, true)}</div>`}${stageList}${goalWorkspace}</div>`;

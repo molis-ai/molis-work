@@ -27,7 +27,7 @@ test("a round that got nowhere is said under its answer alone; one that broke is
   const said = (stop_category?: string) => {
     const status = { textContent: "-", dataset: {} as Record<string, string> }, run = { ref: { run_id: "r" }, phase: "failed", usage: { tokens: {} }, turns: [], activity: [], frozen: { model_id: "m", role_id: "builder", skills: [], text_materials: [], directory: null }, stop_category };
     renderFacts({ q: (selector: string) => selector === "[data-coding-status]" ? status : node(), lifetime: { alive: true }, readText: String, refs: { roundView: { explainFailure: () => ({ title: "这一轮没有完成" }) } },
-      s: { phases: {}, state: {}, lastRun: run } }, [run]);
+      s: { phases: {}, state: {}, lastRun: run, sessionOnShow: true } }, [run]);
     return [status.textContent, status.dataset.error];
   };
   assert.deepEqual(said("no-progress"), ["", "false"]);

@@ -119,10 +119,9 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // upload confirmed, never the setting's key or value (batch 108).
   { owner: "service:home", fact: "home.person_settings_sync", entries: ["background"], state: "complete" },
   { owner: "service:automation", fact: "automation.adoption", entries: ["workbench"], state: "complete" },
-  // Grants whose owner keeps no history: a folder grant's row is deleted, an MCP grant is written over. Given by the person (in Settings, at the
-  // folder chooser, through a task's categories) or taken by the Host after an uninstall or a folder that changed.
-  { owner: "service:grants", fact: "grants.directory", entries: ["workbench", "host"], state: "complete" },
-  { owner: "service:grants", fact: "grants.mcp", entries: ["workbench", "plugin", "host"], state: "complete" },
+  // Every lasting grant given or taken back, told by the permission service once it is written: its row is deleted or written over. By the person, or by the
+  // Host for a workflow that ended by itself. What an install's consent opened is the install's own record.
+  { owner: "service:grants", fact: "grants.lasting", entries: ["workbench", "host"], state: "complete" },
   // Consents keep their own history (granted_at, revoked_at, never deleted); the call that changed one is the action exit's record.
   { owner: "service:grants", fact: "grants.consent", entries: ["workbench", "host"], state: "by_rule", reason: "owner_keeps_history" },
   // A pull from a bound account, classed by what it read (§5): first read without a cursor, catch-up on a rebuilt one. The provider's work

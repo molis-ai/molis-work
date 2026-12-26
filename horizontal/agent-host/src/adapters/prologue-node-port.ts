@@ -1,6 +1,6 @@
 import type { ChildPromptDispatch } from "../model-dispatch.js";
 import { childSetup } from "./prologue-round-children.js";
-import { type Runtime, type PriceEstimator, DEFAULT_CONTEXT_WINDOW_TOKENS, createRuntime, type ConditionCheckers, type ExactRef, type MemoryPolicyConfig, type ModelRequestObserved, type QueuedTask, type QueueWorkResult } from "@prologue/sdk";
+import { type Runtime, type PriceEstimator, DEFAULT_CONTEXT_WINDOW_TOKENS, createRuntime, type ConditionCheckers, type ExactRef, type MemoryPolicyConfig, type ModelAnswerReader, type ModelRequestObserved, type QueuedTask, type QueueWorkResult } from "@prologue/sdk";
 import type { PrologueApprovalBridge, PrologueCredentialBridge } from "./prologue-approvals.js";
 import type { createPrologueCheckpoints } from "./prologue-checkpoints.js";
 import { type PrologueEffects, assertJudgedRuntimeHost } from "./prologue-effects.js";
@@ -128,11 +128,6 @@ async function openSessionOf(deps: PortDeps, sessionId: string) {
 
 /** The Prologue runtime on the Node host, with the Host's limits, posture and the rules every round runs under. */
 
-/**
- * The person switched the runtime's repeat notices off (`agent.execution_reminders`, 62-4B-1f): the SDK's way to say "never" for each
- * kind. Its own note is the only one the model gets; the platform adds no second.
- */
-
 // Decision 88: retain the envelope TTL and the upper bound for explicitly timed waits.
 const UNBOUNDED_WAIT_HORIZON_MS = 100 * 365 * 24 * 60 * 60 * 1000;
 
@@ -153,7 +148,7 @@ const CONTINUE_TOGETHER_MS = 1_500;
  */
 export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: Pick<PrologueEffects, "runtimeHost" | "storageGuard">, runScheduled: (task: QueuedTask, signal: AbortSignal) => Promise<void | QueueWorkResult>, surfaceHost: () => PrologueSurfaces | undefined, dispatchChecks: DispatchChecks, conditionCheckers: ConditionCheckers, memoryAccess: ReturnType<typeof createPrologueMemoryAuthority>, modelRequests: RoundState["modelRequests"], starts: ContinuationStarts,
   boardAccess: NonNullable<Parameters<typeof createRuntime>[0]["boardAccess"]>, sessionsReach: (from: ExactRef<"session">, to: ExactRef<"session">) => boolean,
-  checkGoal: ReturnType<typeof goalVerifier>) {
+  checkGoal: ReturnType<typeof goalVerifier>, modelAnswers: ModelAnswerReader) {
   assertJudgedRuntimeHost(effects?.runtimeHost);
   const budgets = options.budgets ?? DEFAULT_ASSISTANT_BUDGETS;
   return createRuntime({
@@ -161,6 +156,7 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: 
     // The SDK's own model retry policy, stated so single calls use it too (104-1): a passing failure is sent again a bounded number
     // of times before a call gives up or the person's backup takes over. Agent rounds already followed it.
     defaults: { retry: { maxAttempts: 3, baseDelayMs: 500, maxDelayMs: 20_000 } },
+    modelAnswers,
     host: effects.runtimeHost,
     storageGuard: effects.storageGuard,
     memoryAuthority: memoryAccess.authority,
@@ -692,26 +688,6 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
         await assertEnvelopeSameOwner(project, id);
         return messages.cancel(project, id);
       },
-      sendForPeople: async (project, input, actorId) => {
-        const from = await deps.index.read(input.from_session).catch(() => undefined);
-        const to = await deps.index.read(input.to_session).catch(() => undefined);
-        if (!from || !to || from.owner.project_id !== project || from.parent_run || to.parent_run || !sameSessionOwner(from.owner, to.owner)) {
-          throw agentErrors.message_refused("Session messages require two sessions in the same project", { key: "workbench.prologue.error.message-project" });
-        }
-        if (input.in_reply_to) {
-          const parent = readEnvelope(input.in_reply_to);
-          const parentFrom = parent && await ownerOfSession(parent.from.id);
-          const parentTo = parent && await ownerOfSession(parent.to.id);
-          if (!parent || !parentFrom || !parentTo || !sameSessionOwner(from.owner, parentFrom) || !sameSessionOwner(from.owner, parentTo)) {
-            throw agentErrors.session_unknown("Message owner does not match the session", { key: "common.error.invalid" });
-          }
-        }
-        return messages.sendForPeople(project, input, actorId);
-      },
-      act: async (project, id, action, detail, actorId) => {
-        await assertEnvelopeSameOwner(project, id);
-        return messages.act(project, id, action, detail, actorId);
-      },
       prioritize: prioritize(deps),
     },
     collaboration: { ...deps.waitsPort.collaboration, ...(queue ? { async read(project, ...which) {
@@ -819,8 +795,7 @@ export function directoriesIdle(runtime: Runtime, index: SessionIndexStore) {
       const run = item.kind === "run" ? item.id : item.kind === "pending" ? item.origin.run : undefined;
       if (run && session === saved.ref.id && attempts.find(attempt => attempt.run_id === run)?.frozen.directories?.review_each_change
         && await onlyAsksThePerson(runtime, session, run)) continue;
-      if (!attempts.length || attempts.some(attempt => attempt.frozen.execution !== "read-only" && attempt.frozen.directory && paths.includes(attempt.frozen.directory.canonical_path)
-        || attempt.subagent_roots?.some(root => paths.includes(root.path)))) throw agentErrors.directory_busy("Directory still has pending writes or unverified effects", { key: "workbench.prologue.error.folder-busy", args: { title: saved.title } });
+      if (!attempts.length || attempts.some(attempt => attempt.frozen.execution !== "read-only" && attempt.frozen.directory && paths.includes(attempt.frozen.directory.canonical_path))) throw agentErrors.directory_busy("Directory still has pending writes or unverified effects", { key: "workbench.prologue.error.folder-busy", args: { title: saved.title } });
     }
   };
   return { assertDirectoriesIdle, trackTextRun };

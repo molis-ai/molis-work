@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { openPartitionPluginDatabase, partitionOverviewLibraries, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
-import { defineBackgroundTasksAction, defineRunsOverviewAction } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineBackgroundTasksAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
-import { inspectActionDeclarations, isProjectReadQuery, overviewRows } from "@molis-ai/molis-work-plugin-sdk";
+import { isProjectReadQuery, overviewRows } from "@molis-ai/molis-work-plugin-sdk";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { openOverviewIndex } from "@molis-ai/molis-work-service-search";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -74,8 +74,8 @@ test("S-49 UPP-37 partition overviewRows writes are atomic with the transaction,
   await assert.rejects(write(rows => rows.upsert("made-up" as never, ROW as never)), { code: "actions.input_invalid" });
   await assert.rejects(write(rows => rows.upsert("background_task", { ...ROW, state: "made-up" } as never)), { code: "actions.input_invalid" });
 
-  // A kind the Manifest does not declare (`scheduled_run`) is ignored by the overview index even if written directly to the library.
-  await write(rows => rows.upsert("scheduled_run", { row_id: "undeclared-run", title: "r", due_at: ROW.updated_at, updated_at: ROW.updated_at }));
+  // A kind the Manifest does not declare (`brief`) is ignored by the overview index even if written directly to the library.
+  await write(rows => rows.upsert("brief", { row_id: "undeclared", title: "r", summary: "s", updated_at: ROW.updated_at }));
   const descriptors = partitionOverviewLibraries(home.home, [{ partition_id: project.project_id, plugins: [{ install_id: installId, manifest: codingManifest }] }]);
   assert.equal(descriptors.length, 1);
   const index = openOverviewIndex({ homeDirectory: home.home, partitionRoot });
@@ -89,7 +89,7 @@ test("S-49 UPP-37 partition overviewRows writes are atomic with the transaction,
   // SLIM-20-L1s: prefix deletion handles astral characters and literal SQL wildcard characters.
   await write(rows => {
     rows.remove("background_task", "s1");
-    rows.remove("scheduled_run", "undeclared-run");
+    rows.remove("brief", "undeclared");
     for (const row_id of ["🙂%/a", "🙂%/b", "🙂_/a"]) rows.upsert("background_task", { ...ROW, row_id });
     rows.removePrefix("background_task", "🙂%");
   });
@@ -123,9 +123,5 @@ test("S-49 a project's panels call only read-only project queries: a provider th
   assert.ok(!isProjectReadQuery({ ...tasks, action: { ...tasks.action, permissions: ["model:invoke"] } }));
   assert.ok(!isProjectReadQuery({ ...tasks, action: { ...tasks.action, execution: { cost: "metered" } } } as never));
   assert.ok(!isProjectReadQuery({ ...tasks, action: { ...tasks.action, scope: "home" } }));
-  const runs = defineRunsOverviewAction("example.runs.overview", "示例", [], "project");
-  assert.deepEqual(inspectActionDeclarations([runs], undefined), []);
-  assert.ok(inspectActionDeclarations([{ ...runs, action: { ...runs.action, effect: "local_write" } }], undefined).some(problem => problem.includes("runs overview query")),
-    "a project runs list that writes fails the Manifest check");
-  assert.ok(!("home_aggregate" in runs.action) && !("home_aggregate" in tasks.action), "no action declares a cross-project read any more");
+  assert.ok(!("home_aggregate" in tasks.action), "no action declares a cross-project read any more");
 });

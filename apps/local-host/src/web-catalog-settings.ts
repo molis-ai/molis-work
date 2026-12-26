@@ -1,4 +1,4 @@
-import { managedPreferences, managedSettingsView, withModelChecks, modelTemplatePageData, modelAddressFromTemplate, modelKeyHint, modelTemplateIdForAddress, typeSafeSetup, judgmentModelOptions, judgmentModelStatus, selectConfiguredTextModel } from "@molis-ai/molis-work-service-models";
+import { managedPreferences, managedSettingsView, withModelChecks, modelTemplatePageData, modelAddressFromTemplate, modelKeyHint, modelTemplateIdForAddress, typeSafeSetup, judgmentModelOptions, judgmentModelStatus, imageModelStatus, savedDefaultModel, selectConfiguredTextModel } from "@molis-ai/molis-work-service-models";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { manifestSettingsViews, platformSettingsAt, type CapabilitySection, type DynamicPluginSettingsNavItem, type MolisWorkSettingsView, type PlatformSettingsPage, type WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
 import { TEXT_MODEL_API_FORMATS } from "@molis-ai/molis-work-contracts/services/models";
@@ -136,10 +136,6 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
     plugin_directory: mergePluginDirectories(await projectDirectory(localHost, contextProject, homeDirectory), pagePluginDirectory(homeDirectory)),
     ...await connectorSettingsView(localHost, homeDirectory, url, contextProject
       ? molisWorkHostProjectReference({ databasePath: contextProject.database_path, projectId: contextProject.project_id }) : undefined),
-    ...(homeDirectory ? {
-      judgment: { status: judgmentModelStatus(homeDirectory), options: judgmentModelOptions(homeDirectory), typesafe: typeSafeSetup(homeDirectory),
-        namesakes: withFunctionsService(homeDirectory, service => service.namesakes()) },
-    } : {}),
     ...homeDirectory ? { web_search: await webSearchSettingsView(localHost) } : {},
   }),
   diagnostics: ({ ctx: { localHost, url, composition, serverOptions: { homeDirectory } } }) => ({
@@ -172,7 +168,12 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
       }};
     });
     const managed = homeDirectory ? await managedSettingsView(homeDirectory, { preferences: read.preferences }) : undefined;
-    return { model_settings: { ...read.model_settings, ...(managed ? { managed } : {}) } };
+    return { model_settings: { ...read.model_settings, ...(managed ? { managed } : {}), ...(homeDirectory ? {
+      default_model: savedDefaultModel(homeDirectory),
+      image_model: imageModelStatus(homeDirectory),
+      judgment: { status: judgmentModelStatus(homeDirectory), options: judgmentModelOptions(homeDirectory), typesafe: typeSafeSetup(homeDirectory),
+        namesakes: withFunctionsService(homeDirectory, service => service.namesakes()) },
+    } : {}) } };
   },
   prompts: ({ ctx: { serverOptions: { homeDirectory } } }) => homeDirectory && inLanguagePreview()
     ? { agent_display_model: agentDisplayModel(openedAgentDefinitions(homeDirectory)?.registrations() ?? [], currentLocale() ?? undefined) } : {},

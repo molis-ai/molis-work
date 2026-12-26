@@ -215,16 +215,16 @@ export function createGovernanceGoalTreeRecords(db: GovernanceSqliteDatabase, jo
     db.prepare(`INSERT INTO goal_tree_proposal_items (
       item_id, proposal_id, ordinal, kind, operation, payload_json,
       source_refs_json, reason, explanation_json, confidence, affected_objects_json,
-      baseline_versions_json, requires_user_confirmation, state, conflict_json,
+      baseline_versions_json, state, conflict_json,
       materialized_objects_json, revision_proposal_id, supersedes_item_id,
       created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, '[]', NULL, ?, ?, ?)`)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, '[]', NULL, ?, ?, ?)`)
       .run(
         item.item_id, item.proposal_id, item.ordinal, item.kind,
         item.operation, json(item.payload), json(item.source_refs), item.reason,
         item.explanation == null ? null : json(item.explanation), item.confidence,
         json(item.affected_objects), json(item.baseline_versions),
-        item.requires_user_confirmation ? 1 : 0, item.state,
+        item.state,
         item.supersedes_item_id, item.created_at, item.updated_at,
       );
   },

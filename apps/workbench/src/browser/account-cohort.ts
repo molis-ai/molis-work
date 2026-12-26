@@ -1,5 +1,6 @@
 import { declaredUnsaved, editedInputs, watchTypedInputs } from "@molis-ai/molis-work-design-system/unsaved-inputs";
 import { accountTransition } from "./account-transition.js";
+import { REST_AFTER_MS } from "./browser-utils.js";
 import { prepareOutcome } from "./page-dialog.js";
 
 export interface AccountPreparation { id: string; ownerPageId: string; intent: "switch" | "logout"; ready: boolean }
@@ -11,7 +12,7 @@ export function accountEventStream(
   disconnected: () => void,
   revoked: () => void,
 ) {
-  let binding = "", source: EventSource | null = null, closed = false, delay = 500;
+  let binding = "", source: EventSource | null = null, closed = false, resting = false, delay = 500;
   let retry: ReturnType<typeof setTimeout> | undefined, watchdog: ReturnType<typeof setTimeout> | undefined;
   const stop = () => { source?.close(); source = null; clearTimeout(watchdog); };
   const close = () => { closed = true; stop(); clearTimeout(retry); };
@@ -21,7 +22,7 @@ export function accountEventStream(
   };
   const alive = () => { clearTimeout(watchdog); watchdog = setTimeout(lost, 35_000); };
   const open = () => {
-    if (closed || source || !binding) return;
+    if (closed || resting || source || !binding) return;
     const stream = source = new EventSource("/api/personal/events?" + new URLSearchParams({ page: pageId, binding }));
     alive();
     stream.onmessage = event => {
@@ -39,8 +40,12 @@ export function accountEventStream(
     connect(value?: string) {
       if (closed || !value) return;
       if (binding && binding !== value) { close(); revoked(); return; }
-      binding = value; if (!retry) open();
+      binding = value; resting = false; if (!retry) open();
     },
+    /** Lets the connection go without a word to the page; `wake` takes it up again under the same binding. */
+    rest() { resting = true; stop(); clearTimeout(retry); retry = undefined; },
+    wake() { if (resting) { resting = false; open(); } },
+    get connected() { return source !== null; },
     close,
   };
 }
@@ -106,6 +111,32 @@ export function accountCohort(prepare: (signal: AbortSignal, intent: AccountPrep
     observe(value.preparation);
   }, () => { if (current) void cancel().catch(failure); }, () => { settle(); revoked(); });
   let registered = false;
+  // The browser has six connections for all the tabs of this address together. A tab nobody has looked at for a while gives its one back,
+  // unless it holds something unsaved an account change has to ask about. One of the tabs out of sight keeps its own for all of them: a
+  // connected page counts as in use (S-account-refresh), so a sign-in does not run out behind tabs that were left open.
+  let resting: ReturnType<typeof setTimeout> | undefined, away: AbortController | undefined;
+  const HOLDER = "molis-work-account-stream";
+  const rest = async ({ signal }: AbortController) => {
+    if (!navigator.locks || !events.connected || current || declaredUnsaved(document) || editedInputs(document)) return;
+    const untilSeen = () => new Promise<void>(resolve => { if (signal.aborted) resolve(); else signal.addEventListener("abort", () => resolve(), { once: true }); });
+    const holds = await new Promise<boolean>(answer => {
+      void navigator.locks.request(HOLDER, { ifAvailable: true }, lock => { answer(lock !== null); return lock ? untilSeen() : undefined; }).catch(() => answer(true));
+    });
+    if (holds || signal.aborted) return;
+    let mine = false;
+    // The next in line when the one that holds it is looked at or closed.
+    void navigator.locks.request(HOLDER, { signal }, () => { mine = true; events.wake(); return untilSeen(); }).catch(() => {});
+    try { await request("rest"); } catch { return; /* It keeps its place, and its connection. */ }
+    if (!signal.aborted && !mine && !current) events.rest();
+  };
+  const onVisibility = () => {
+    clearTimeout(resting); away?.abort(); away = undefined;
+    if (!document.hidden) { events.wake(); return; }
+    const left = away = new AbortController();
+    resting = setTimeout(() => void rest(left), REST_AFTER_MS);
+  };
+  document.addEventListener("visibilitychange", onVisibility);
+  onVisibility();
   const connect = (binding?: string) => events.connect(binding);
   const detach = transition.changed(() => { if (current) void cancel().catch(failure); });
   return {
@@ -125,6 +156,7 @@ export function accountCohort(prepare: (signal: AbortSignal, intent: AccountPrep
     },
     close() {
       preparationAbort?.abort(); preparationAbort = null;
+      clearTimeout(resting); away?.abort(); document.removeEventListener("visibilitychange", onVisibility);
       events.close(); detach();
       if (!registered) return;
       void molisWorkRequest("/api/personal/prepare?" + new URLSearchParams({ action: "leave", page: pageId }), { method: "POST", body: {}, keepalive: true })

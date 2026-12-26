@@ -162,7 +162,7 @@ test("a read-only Agent round can follow a browser observation reference through
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
     app: { appId: "io.molis.browser-observation-test", appVersion: "1.0.0" }, storageRoot: root,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }),
-    resolveCredential: () => "fixture-only", surfaces: { driverFor: () => f.surface, siteDecisions: () => [] },
+    resolveCredential: () => "fixture-only", surfaces: { driverFor: () => f.surface },
   });
   try {
     const owner = { project_id: "project", plugin_id: "fixture", install_id: "test", actor_id: "reader" };

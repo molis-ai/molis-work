@@ -1,5 +1,5 @@
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { memoryActions, MEMORY_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/memory";
 import { acquireStorageOwner, homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { defaultPrefs, MEMORY_LEDGER_STORE, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import assert from "node:assert/strict";
@@ -15,6 +15,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { writeMolisWorkBuildManifest } from "@molis-ai/molis-work-service-installer";
 import { hostInstaller, readHostEndpoint, MolisWorkLocalHost, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { pageText } from "./fixtures/page-text.js";
+import { readMemoryPrefs } from "./fixtures/memory-prefs.js";
 
 const execFileAsync = promisify(execFile);
 const zh = pageText("zh");
@@ -475,7 +476,7 @@ test("the embedded Web launcher finishes a program-only install without reinstal
         if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
         await closed;
       }
-      const edited = { ...defaultPrefs("reviewed"), auto: true, form: false };
+      const edited = { ...defaultPrefs(), auto: true, form: false };
       const saved = openMemoryLedger({ homeDirectory: home });
       try {
         assert.equal(saved.prefs(LOCAL_PERSON_ACTOR_ID, "personal")?.form, true);
@@ -556,7 +557,7 @@ test("a new Home notes by itself from the start, and an interrupted install pres
         await ensureSystemAgentService(host, home).ready;
         const actions = bindActionClient(host.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID,
           project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
-        assert.equal((await actions.invoke(memoryActions.prefs, { scope: "personal" })).prefs.auto, true);
+        assert.equal((await readMemoryPrefs(actions, { scope: "personal" })).prefs.auto, true);
       } finally { await host.close(); }
     }
   });

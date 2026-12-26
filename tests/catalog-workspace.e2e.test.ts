@@ -227,9 +227,9 @@ test("The developer board draws the owners' row examples in the browser, includi
       const doc = ${rows}, count = selector => [...doc.querySelectorAll(selector)].filter(e => e.checkVisibility()).length;
       return [count('[data-coding-session]'), count('[data-shelf-item]'), count('[data-shelf-item].is-failed'),
         doc.querySelector('[data-board-specimen=shelf-media] figcaption')?.innerText.includes(${JSON.stringify(read("shelf.board-specimens.media-rows-image-video-audio-failed-result"))}),
-        doc.querySelector('[data-state=running]')?.title, count('[data-change-index]'), doc.querySelector('.mw-diff-rows')?.innerText.includes('readCookie'),
-        doc.querySelector('[data-board-specimen=diff-files] figcaption')?.innerText.includes(${JSON.stringify(read("diff.board.files"))})];
-    })()`), [7, 5, 1, true, read("coding.state.running"), 3, true, true]);
+        [...doc.querySelectorAll('[data-board-specimen=coding-sessions] .mw-rails__label')].map(label => label.firstChild.textContent)[1], count('[data-change-index]'), doc.querySelector('.mw-diff-rows')?.innerText.includes('readCookie'),
+        doc.querySelector('[data-board-specimen=diff-files] figcaption')?.innerText.includes(${JSON.stringify(read("diff.board.files"))}), doc.body.innerText.includes(${JSON.stringify(read("common.text.unavailable"))})];
+    })()`), [7, 5, 1, true, read("coding.home.under-way"), 3, true, true, false]);
   };
   await shown("zh", "白板照片.png");
   await choose("lang", "en");

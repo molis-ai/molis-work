@@ -10,10 +10,7 @@ export const ARTIFACTS_PLUGIN_ID = "system.artifacts";
 export const ARTIFACTS_PROVIDER_ID = "system.artifacts";
 export const ARTIFACTS_PROVIDER_TITLE = "Artifacts";
 /** The identity a version imported through the 成果库 carries: what is stored on the version, whatever registers the actions. */
-export const ARTIFACT_PRODUCER = {
-  plugin_id: ARTIFACTS_PLUGIN_ID,
-  binding_signature: ARTIFACTS_PLUGIN_ID,
-} as const;
+export const ARTIFACT_PRODUCER = { plugin_id: ARTIFACTS_PLUGIN_ID } as const;
 
 /**
  * One kind of ledger edge from a Plugin's object to an exact 成果 version, as the Plugin's Manifest declares it (`artifacts.links`).

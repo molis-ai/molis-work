@@ -15,7 +15,7 @@ import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { AgentReviewQueue, reviewText } from "@molis-ai/molis-work-service-agent-host";
-import { createRoundState, restoreReviewHistory } from "@molis-ai/molis-work-service-agent-host/testing";
+import { createRoundState, restoreReviewHistory, saidSinceLastRound } from "@molis-ai/molis-work-service-agent-host/testing";
 import { finishSteps } from "./fixtures/board-report.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
@@ -346,4 +346,12 @@ for (const tool of ["keep-note", "remember"]) test(`a write nobody was asked abo
   assert.deepEqual(proofs, ["person-confirmed-happened"]);
   assert.equal(queue.receipt(card.review_id)!.holds_session, undefined);
   assert.equal((indexes.root!.settled_writes as Record<string, { actor_id: string }>)["e-1"]!.actor_id, "me", "kept with the conversation the write held back");
+});
+
+test("what the person said of a write is told to the next round only where it is what became of it: the write's own outcome may have come first", () => {
+  const effect = (id: string, state: string) => [id, { state, proposal: { summary: id, subject: { what: "tool", name: "send-letter", input: `{"to":"${id}"}` } } }] as const;
+  const effects = new Map([effect("arrived", "completed"), effect("agreed", "failed"), effect("open", "reconcile-required")]), said = (at: string) => ({ happened: false, actor_id: "me", at });
+  const told = saidSinceLastRound({ effects: { get: ({ id }: { id: string }) => effects.get(id) } } as never, { attempts: [{ run_id: "r-1", started_at: "2026-12-26T01:00:00.000Z" }],
+    settled_writes: { arrived: said("2026-12-26T02:00:00.000Z"), agreed: said("2026-12-26T02:00:01.000Z"), open: said("2026-12-26T02:00:02.000Z") } } as never);
+  assert.deepEqual(told, [{ tool: "send-letter", input: '{"to":"agreed"}', happened: false, said_at: "2026-12-26T02:00:01.000Z" }]);
 });

@@ -19,6 +19,7 @@ interface ConvertedPagesImport {
 
 /** Bound parser work independently of the existing serialized document limit. */
 export const MAX_IMPORT_CONTENT_BYTES = 1_000_000;
+const WHOLE_PICTURES = /data:image\/[a-z]+;base64,[a-z0-9+/=]+/giu;
 const MAX_NODES = 30_000;
 const MAX_DEPTH = 80;
 
@@ -28,7 +29,8 @@ export function convertImportContent(input: { name: string; format: PagesImportF
   const name = input.name || "Markdown";
   if (typeof input.content !== "string" || !input.content.trim()) throw pagesErrors.invalid("Empty import body", { key: "pages.error.import-empty", args: { name } });
   // Document mode relies on the action's Unicode character limit and `parsePagesBody`'s serialized body limit.
-  if (mode === "import" && new TextEncoder().encode(input.content).length > MAX_IMPORT_CONTENT_BYTES) {
+  // A picture that came along whole is kept apart from the text, and is not measured as it.
+  if (mode === "import" && new TextEncoder().encode(input.content.replace(WHOLE_PICTURES, "")).length > MAX_IMPORT_CONTENT_BYTES) {
     throw pagesErrors.invalid("Import body exceeds the byte limit", { key: "pages.error.import-too-large", args: { name, limit: MAX_IMPORT_CONTENT_BYTES / 1_000_000 } });
   }
   const warnings = new Set<string>();

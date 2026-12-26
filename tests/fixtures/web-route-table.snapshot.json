@@ -655,15 +655,6 @@
       "next_cursor"
     ]
   },
-  "GET <project>/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/connections": {
-    "status": 200,
-    "type": "application/json",
-    "keys": [
-      "connections",
-      "next_cursor",
-      "templates"
-    ]
-  },
   "GET <project>/api/ppt": {
     "status": 404,
     "type": "application/json",

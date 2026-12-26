@@ -19,7 +19,7 @@
     "outlook.message.reply": "回复 Outlook 邮件",
     "outlook.message.reply.description": "向指定邮件的回复地址发送回复。",
     "outlook.connection.auth-help": "使用 Microsoft Graph 委托令牌，需要 Mail.Read。Outlook / OneDrive / Teams / SharePoint 可共用同一 Graph 令牌（需对应 scope）。",
-    "outlook.connection.inbound": "Feed 读取邮件",
+    "outlook.connection.inbound": "订阅读取邮件",
     "outlook.connection.summary": "邮件与日历。",
     "outlook.connection.token-label": "Microsoft Graph 访问令牌（Mail.Read）",
     "outlook.guide.cli-link": "查看 Microsoft Graph PowerShell",

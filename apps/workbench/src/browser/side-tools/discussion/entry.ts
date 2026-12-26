@@ -8,19 +8,19 @@ import { createDrafts, sweepDrafts, type Drafts } from "./drafts.js";
 import { createConclusionList } from "./conclusions.js";
 import { createNotes } from "./notes.js";
 import { createOutgoing, createSender, type Sender } from "./outgoing.js";
+import type { ImMessage } from "@molis-ai/molis-work-contracts/services/im";
 import {
   createRoom,
   createState,
-  headOf,
   imApi,
   projectId,
-  spaceName,
   titleOf,
-  writeHint,
+  wordsOf,
   type DiscussionState,
   type Room,
 } from "./room.js";
-import { createSteps, focusBox, onPhone, setDrawer, type Steps } from "./steps.js";
+import { createOwn } from "./own.js";
+import { createSteps, drawerFor, focusBox, onPhone, pane, setDrawer, showMessages, type Steps } from "./steps.js";
 import { sortDiscussionTopics as sortTopics } from "./topics.js";
 import { createTrail, type Trail } from "./trail.js";
 import {
@@ -33,24 +33,23 @@ declare global {
   var molisWorkDiscussion: ReturnType<typeof createDiscussion>["api"] | undefined;
 }
 
-function bindDockComposer(
+function bindComposer(
   state: DiscussionState,
   { draftKey, writeText }: Drafts,
   setError: DiscussionView["setError"],
   sendMessage: Sender["sendMessage"],
 ): void {
-  const dockForm = document.querySelector<HTMLFormElement>("[data-discussion-dock-form]");
-  const dockInput = document.querySelector<HTMLTextAreaElement>("[data-discussion-dock-input]");
-  if (!dockForm || !dockInput || dockForm.dataset.bound) return;
-  dockForm.dataset.bound = "1";
-  // The same rule as the bottom's box: the Enter that picks a word in an input method sends nothing.
+  const form = document.querySelector<HTMLFormElement>("[data-discussion-form]");
+  const field = document.querySelector<HTMLTextAreaElement>("[data-discussion-input]");
+  if (!form || !field) return;
+  // The Enter that picks a word in an input method sends nothing.
   const ime = createImeGuard();
-  ime.bind(dockInput);
+  ime.bind(field);
   const taking = new Set<string>();
   // Kept as it is typed, unfinished words of an input method too. So nothing is left to save when the page is about to reload, and an
   // older copy in this window never goes over what another one wrote since.
-  dockInput.addEventListener("input", () => writeText(dockInput.value));
-  dockInput.addEventListener("keydown", (event) => {
+  field.addEventListener("input", () => writeText(field.value));
+  field.addEventListener("keydown", (event) => {
     if (ime.isActive(event)) {
       // It breaks no line either. With Shift a line is what they ask for.
       if (event.key === "Enter" && !event.shiftKey) event.preventDefault();
@@ -58,14 +57,14 @@ function bindDockComposer(
     }
     if (composerKey(event) !== "send") return;
     event.preventDefault();
-    dockForm.requestSubmit();
+    form.requestSubmit();
   });
   const noFiles = globalThis.t.text("workbench.discussion.no-files");
-  refuseFiles(dockForm, () => true, () => window.molisToast?.(noFiles, { tone: "error" }));
-  markNoFiles(dockForm, noFiles);
-  dockForm.addEventListener("submit", async (event) => {
+  refuseFiles(form, () => true, () => window.molisToast?.(noFiles, { tone: "error" }));
+  markNoFiles(form, noFiles);
+  form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    const text = dockInput.value,
+    const text = field.value,
       target = state.target,
       key = draftKey();
     // Pressed again before the room has opened: still the same message.
@@ -93,113 +92,95 @@ function createBindings(
   trail: Trail,
   objects: ObjectPicker,
 ) {
-  const { paintAll, setError, emitState } = view;
+  const { paintAll, setError } = view;
   const { ensureReady } = room;
   let naming = false;
+  const one = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector);
+  const giveName = async (form: HTMLFormElement) => {
+    const field = form.querySelector("input"),
+      submitted = field?.value ?? "",
+      name = submitted.trim();
+    if (naming) return;
+    if (!name) {
+      setError(globalThis.t.text("workbench.discussion.name-first"));
+      return field?.focus();
+    }
+    naming = true;
+    try {
+      setError("");
+      // The form may have stood here while the person came in from another browser or the desktop app: ask again who they are.
+      state.booted = false;
+      await ensureReady();
+      if (state.booted && !state.member) {
+        await imApi("/session", { display_name: name, client_id: crypto.randomUUID() });
+        // The hidden name field also counts as an unsaved edit on a language change.
+        if (field?.value === submitted) field.value = "";
+        state.booted = false;
+        await ensureReady();
+      }
+      paintAll();
+      // The name is given and its field is gone: on to what they came to write.
+      if (state.member && !document.activeElement?.closest("input, textarea")?.checkVisibility()) focusBox();
+      // Not reached: the form waits behind the way to try again.
+      else if (!state.member && !form.checkVisibility()) one("[data-discussion-status] button")?.focus();
+    } catch (error) {
+      setError({ cause: error });
+    } finally {
+      naming = false;
+    }
+  };
 
   return function bindDom() {
-    for (const prefix of ["", "dock-"])
-      reading.watch(
-        document.querySelector<HTMLElement>("[data-discussion-" + prefix + "messages]"),
-        document.querySelector<HTMLElement>("[data-discussion-" + prefix + "latest]"),
-      );
-    for (const form of document.querySelectorAll<HTMLFormElement>(
-      "[data-discussion-name-form], [data-discussion-dock-name-form]",
-    )) {
-      if (form.dataset.bound) continue;
-      form.dataset.bound = "1";
-      form.addEventListener("submit", async (event) => {
+    const host = pane();
+    if (!host || host.dataset.discussionBound) return;
+    host.dataset.discussionBound = "1";
+    reading.watch(one("[data-discussion-messages]"), one("[data-discussion-latest]"));
+    const form = one<HTMLFormElement>("[data-discussion-name-form]");
+    form?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void giveName(form);
+    });
+    one("[data-discussion-quote-clear]")?.addEventListener("click", () => {
+      state.quote = null;
+      drafts.saveAttached();
+      paintAll();
+      focusBox();
+    });
+    one("[data-discussion-jump-source]")?.addEventListener("click", () => {
+      if (state.sourceMessage?.id) trail.follow("", state.sourceMessage.id, { message: "", act: "source" });
+    });
+    one("[data-discussion-quote-copy]")?.addEventListener("click", () => {
+      if (state.quote) trail.follow(state.target.threadId, state.quote.id, { message: "", act: "draft-quote" });
+    });
+    one("[data-discussion-new-topic]")?.addEventListener("click", () => void steps.topic());
+    const people = one("[data-discussion-people-toggle]"),
+      members = one("[data-discussion-members]");
+    const showPeople = (on: boolean) => {
+      if (members) members.hidden = !on;
+      people?.setAttribute("aria-expanded", String(on));
+    };
+    people?.addEventListener("click", () => {
+      setDrawer(null);
+      showPeople(members?.hidden === true);
+    });
+    for (const [selector, to] of [["[data-discussion-topics-toggle]", "topics"], ["[data-discussion-find]", "find"]] as const)
+      one(selector)?.addEventListener("click", () => {
+        const on = drawerFor() !== to;
+        showPeople(false);
+        setDrawer(on ? to : null);
+        if (on) one(to === "find" ? "[data-discussion-search]" : "[data-discussion-topics] [aria-current]")?.focus();
+      });
+    // These buttons stand in the title bar, outside the discussion itself: Escape there folds what they opened before the side block goes.
+    for (const selector of ["[data-discussion-topics-toggle]", "[data-discussion-find]", "[data-discussion-people-toggle]"])
+      one(selector)?.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape" || !(drawerFor() || members?.hidden === false)) return;
+        setDrawer(null);
+        showPeople(false);
         event.preventDefault();
-        const field = form.querySelector("input"),
-          submitted = field?.value ?? "",
-          name = submitted.trim();
-        if (naming) return;
-        if (!name) {
-          setError(globalThis.t.text("workbench.discussion.name-first"));
-          return field?.focus();
-        }
-        naming = true;
-        try {
-          setError("");
-          // The form may have stood here while the person came in from another browser or the desktop app: ask again who they are.
-          state.booted = false;
-          await ensureReady();
-          if (state.booted && !state.member) {
-            await imApi("/session", { display_name: name, client_id: crypto.randomUUID() });
-            // The hidden name field also counts as an unsaved edit on a language change.
-            if (field?.value === submitted) field.value = "";
-            state.booted = false;
-            await ensureReady();
-          }
-          paintAll();
-          // The name is given and its field is gone: on to what they came to write.
-          if (state.member && !document.activeElement?.closest("input, textarea")?.checkVisibility()) focusBox(state);
-          // Not reached: the form waits behind the way to try again.
-          else if (!state.member && !form.checkVisibility())
-            [...document.querySelectorAll<HTMLElement>("[data-discussion-status] button, [data-discussion-dock-status] button")]
-              .find((button) => button.checkVisibility())
-              ?.focus();
-        } catch (error) {
-          setError({ cause: error });
-        } finally {
-          naming = false;
-        }
+        event.stopPropagation();
       });
-    }
-    for (const btn of document.querySelectorAll<HTMLElement>(
-      "[data-discussion-quote-clear], [data-discussion-dock-quote-clear]",
-    )) {
-      if (btn.dataset.bound) continue;
-      btn.dataset.bound = "1";
-      btn.addEventListener("click", () => {
-        state.quote = null;
-        drafts.saveAttached();
-        paintAll();
-        focusBox(state);
-      });
-    }
-    for (const btn of document.querySelectorAll<HTMLElement>(
-      "[data-discussion-jump-source], [data-discussion-dock-jump-source]",
-    )) {
-      if (btn.dataset.bound) continue;
-      btn.dataset.bound = "1";
-      btn.addEventListener("click", () => {
-        if (state.sourceMessage?.id) trail.follow("", state.sourceMessage.id, { message: "", act: "source" });
-      });
-    }
-    for (const btn of document.querySelectorAll<HTMLElement>(
-      "[data-discussion-quote-copy], [data-discussion-dock-quote-copy]",
-    )) {
-      if (btn.dataset.bound) continue;
-      btn.dataset.bound = "1";
-      btn.addEventListener("click", () => {
-        if (state.quote) trail.follow(state.target.threadId, state.quote.id, { message: "", act: "draft-quote" });
-      });
-    }
-    for (const btn of document.querySelectorAll<HTMLElement>("[data-discussion-new-topic]")) {
-      if (btn.dataset.bound) continue;
-      btn.dataset.bound = "1";
-      btn.addEventListener("click", () => void steps.topic());
-    }
     trail.bind();
-    const dockToggle = document.querySelector<HTMLElement>("[data-discussion-dock-topics-toggle]"),
-      dockDrawer = document.querySelector<HTMLElement>("[data-discussion-dock-drawer]");
-    if (dockToggle && dockDrawer && !dockToggle.dataset.bound) {
-      dockToggle.dataset.bound = "1";
-      dockToggle.addEventListener("click", () => setDrawer(dockDrawer.hidden));
-    }
-    const returnBtn = document.querySelector<HTMLElement>("[data-discussion-return-bottom]");
-    if (returnBtn && !returnBtn.dataset.bound) {
-      returnBtn.dataset.bound = "1";
-      returnBtn.addEventListener("click", () => {
-        state.dockedRight = false;
-        document.dispatchEvent(
-          new CustomEvent("molis:discussion-return-bottom", { detail: { threadId: state.target.threadId } }),
-        );
-        emitState();
-      });
-    }
-    bindDockComposer(state, drafts, setError, sendMessage);
+    bindComposer(state, drafts, setError, sendMessage);
     objects.bind();
   };
 }
@@ -207,10 +188,21 @@ function createBindings(
 function createDiscussion(discussionObjects?: DiscussionObjects) {
   const state = createState();
   const drafts = createDrafts(state, () => view.paintNotices());
+  /** The words go to the person's own assistant below, as a quote of the message they came from. */
+  const ask = (message: ImMessage) =>
+    document.dispatchEvent(
+      new CustomEvent("molis:assistant-open", {
+        detail: {
+          ask: true,
+          source: { surface: "discussion", title: titleOf(state, message.thread_id ?? "") },
+          materials: [{ kind: "text", title: globalThis.t.text("workbench.discussion.said-by", { name: message.author.display_name }), text: wordsOf(message) }],
+        },
+      }),
+    );
   const reading = createReading(state, {
     changed: () => {
       view.paintTopics();
-      view.emitState();
+      view.markLists();
     },
     loadOlder: () => room.loadOlder(),
     loadNewer: () => room.loadNewer(),
@@ -231,12 +223,14 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       trail: () => trail,
       notes: () => notes,
       conclusions: () => conclusions,
+      own: () => own,
+      ask,
     },
     reading,
     discussionObjects,
   );
   const room = createRoom(state, drafts, view, reading);
-  const sender: Sender = createSender(state, drafts, createOutgoing(state, () => sender.recheck()), view, reading, room);
+  const sender: Sender = createSender(state, drafts, createOutgoing(state, () => sender.unanswered()), view, reading, room);
   const trail = createTrail(state, reading, room, () => steps);
   const steps = createSteps(state, drafts, {
     submit: sender.submit,
@@ -270,12 +264,12 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
     recheck: room.scheduleRefresh,
     leaveStep: () => steps.leave(),
   });
-  const conclusions = createConclusionList(state, room, () => trail);
+  const conclusions = createConclusionList(state, room, { trail: () => trail, notes: () => notes, ask });
+  const own = createOwn(state, () => room, () => view.paintAll());
   const objects = createObjectPicker(state, drafts.saveAttached, view, room.ensureReady);
   const bindDom = createBindings(state, drafts, view, room, reading, sender, steps, trail, objects);
-  const { draftKey, draftAdapter } = drafts;
   const { ensureReady, selectTarget, refreshMessages, closeEvents } = room;
-  const { syncPrimaryYield, emitState, paintAll, totalUnreadCount, markLists } = view;
+  const { syncPrimaryYield, paintAll } = view;
   /**
    * The conversation that has something new when the one that opens has nothing: the main discussion, then the topics as they are listed.
    * Someone who was writing a conclusion, was in a step or was led to an old message comes back to that.
@@ -300,100 +294,48 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       const to = stays || chose || (!opened && reading.news()) ? undefined : elsewhere();
       if (to === undefined) await refreshMessages();
       else await selectTarget(to);
+      sender.takeUp();
     } catch (error) {
       room.readFailed(error);
     }
   };
-  const shown = (): DiscussionState => (held() ? state : { ...state, members: [], threads: [], target: { kind: "main", threadId: "" } });
-  /** The bottom hears this and goes back to the assistant with its own draft. */
-  const goRight = () => {
-    bindDom();
-    state.dockedRight = true;
-    if (!state.bottomActive) return;
-    state.bottomActive = false;
-    emitState();
-  };
   const api = {
-    bind: () => {
-      bindDom();
-      syncPrimaryYield();
-    },
     ensureReady,
-    openInBottom: async (threadId = "", messageId = "") => {
+    /** `pressed`: the person pressed the discussion's own button, which has a dot for something new and leads there; then they write. */
+    open: async (pressed = false) => {
       bindDom();
-      state.bottomActive = true;
-      state.dockedRight = false;
-      // One conversation, one place to write in it.
-      document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "discussion", close: true } }));
-      if (messageId) await trail.follow(threadId, messageId, { message: "", act: "" });
-      else await selectTarget(threadId);
+      // The lists it was closed under do not stand in the way when it comes back.
+      setDrawer(null);
+      if (pressed && !onPhone() && !state.note && !steps.open()) focusBox();
+      await show(pressed);
     },
-    leaveBottom: () => {
-      state.bottomActive = false;
-      emitState();
+    /** Opens it on one conversation, from wherever that was told of. */
+    openThread: async (threadId = "") => {
+      bindDom();
+      steps.leave();
+      showMessages();
+      await selectTarget(threadId);
     },
-    dockRight: async () => {
-      goRight();
-      document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "discussion" } }));
-      // What was being written has moved here, and so has whoever writes it. A conclusion takes the place of the box.
-      if (onPhone()) setDrawer(false);
-      notes.paint();
-      const note = document.querySelector<HTMLElement>("[data-discussion-dock] [data-discussion-note-text]");
-      if (note) note.focus();
-      else {
-        drafts.bringCaret();
-        focusBox(state);
-      }
-      await show();
-    },
-    /** `toNew`: the person pressed the discussion's own button, which has a dot for something new and leads there. */
-    openInSide: async (toNew = false) => {
-      goRight();
-      await show(toNew);
-    },
-    /** One message, from what it was put into: the discussion opens beside the page, at that message, with the way back it always has. */
+    /** One message, from what it was put into: the discussion opens at that message, with the way back it always has. */
     openPlace: async (place: string) => {
       const { thread_id, message_id } = readDiscussionPlace(place);
-      goRight();
       document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "discussion" } }));
+      bindDom();
+      steps.leave();
+      showMessages();
       if (!(await ensureReady())) return paintAll();
-      if (message_id) trail.follow(thread_id, message_id, { message: "", act: "" });
+      if (message_id) await trail.follow(thread_id, message_id, { message: "", act: "" });
       else await selectTarget(thread_id);
     },
     closeEvents,
-    // The bottom's box stays in use beside a step; what is sent from it is seen among the messages.
-    send: (text: string, taken?: () => void) =>
-      sender.sendMessage(text, () => {
-        steps.leave();
-        taken?.();
-      }),
-    addObject: objects.open,
-    /** Something is attached that goes with the next message, with or without words. */
-    carrying: () => state.subjects.length + state.excerpts.length > 0,
     /** For what is brought from outside the discussion into the open conversation's draft (`given.ts`). */
     intake: { state, drafts, view, ensureReady } satisfies DiscussionIntake,
-    activeTitle: () => titleOf(shown(), shown().target.threadId),
-    memberCount: () => shown().members.length,
-    space: spaceName,
-    head: () => headOf(shown()),
-    /** The open conversation as one line, for the bar it is written in. */
-    address: () => [spaceName(), titleOf(shown(), shown().target.threadId)].filter(Boolean).join(" · "),
-    writeHint: () => writeHint(shown()),
-    topics: () => {
-      const room = shown();
-      return sortTopics(room.threads, state.unread).map(topic => ({ ...topic, label: titleOf(room, topic.id) }));
-    },
-    unread: () => (held() ? state.unread : {}),
-    totalUnread: totalUnreadCount,
-    /** Spread over the page, the assistant's panel has a button of its own for the lists, which comes and goes with that. */
-    markLists,
+    activeTitle: () => titleOf(state, held() ? state.target.threadId : ""),
     target: () => state.target,
     showingPlace: (place: string) => {
       const { thread_id, message_id } = readDiscussionPlace(place);
       return held() && state.target.threadId === thread_id && reading.showing(message_id);
     },
-    draftKey,
-    draftAdapter,
     syncPrimaryYield,
   };
   return { api, bindDom };

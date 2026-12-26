@@ -1,3 +1,4 @@
+import { fileText } from "@molis-ai/molis-work-plugin-sdk/file-text";
 import { bindFileEntriesHandler, bindSearchEntriesHandler, blobFromBytes, createActionDefinition, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import {
   ActionError, bindActionHandler, defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction,
@@ -60,10 +61,8 @@ export function shelfTextMaterial(file: { item: ShelfItemRecord; bytes: Buffer }
     const format = materialFormatOf(readerName(item));
     throw shelfErrors.not_text("Project material needs an extracted text copy", { key: format?.extractor || format?.office ? "shelf.error.extract-first" : "shelf.error.convert-to-text" });
   }
-  let text: string;
-  try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); }
-  catch { throw shelfErrors.not_text("Material is not UTF-8 text", { key: "shelf.error.convert-to-text" }); }
-  if (text.includes("\0")) throw shelfErrors.not_text("Material contains binary data", { key: "shelf.error.convert-to-text" });
+  const text = fileText(bytes);
+  if (text === null) throw shelfErrors.not_text("Material is not text", { key: "shelf.error.convert-to-text" });
   const payload: ShelfTextMaterial = {
     title: item.name,
     text,

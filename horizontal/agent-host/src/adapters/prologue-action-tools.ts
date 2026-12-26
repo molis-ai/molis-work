@@ -6,8 +6,8 @@ import { compareCodeUnits, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { actionSchemaForModel, ActionError, type ActionSubject, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { knowledgeRefFromDigestHex, knowledgeSubjectHashInput } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { AgentFrozenRole, AgentTextMaterial, AgentRunSkillRead } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { changeExecutor, changeTool } from "./prologue-action-gateway.js";
-import { assertPinnedMaterialResult, withPinnedKnowledgeRevision } from "./prologue-action-invocation.js";
+import { changeExecutor, changeTool, fitsContract, inputRefusal, reviewRefusal } from "./prologue-action-gateway.js";
+import { assertPinnedMaterialResult, openParameters, withPinnedKnowledgeRevision } from "./prologue-action-invocation.js";
 import { capabilityInput, capabilityInputSchema, actionClientFailure, currentAction, rethrowFixedFailure, runActionTool, toolFeedback, type RoundReadResults, actionReads, actionDescription, actionEffect } from "./prologue-action-invocation.js";
 import { offerWords, roundOfferRecord } from "./prologue-gateway-review.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
@@ -123,7 +123,7 @@ export function prologueActionTools(
     const schema = actionSchemaForModel(view.action.input_schema);
     return {
       description: actionDescription(view),
-      parameters: schema.type !== "object" ? { type: "object", properties: { input: schema }, required: ["input"] } : schema,
+      parameters: openParameters(schema),
       ...(actionReads(view)
         ? repeatableRead(view.action.scheduling === "concurrent")
         : { effectKind: "external_send" as const }),
@@ -146,7 +146,8 @@ export function prologueActionTools(
       await currentAction(actions!.client, view, feedback);
       const rawInput = wrapped ? call.args.input : call.args;
       const preparedInput = withPinnedKnowledgeRevision(reference, rawInput, pinnedRevisions, feedback);
-      const { value: result, assertReadCurrent } = await execution.invoke(actions!.client, view, preparedInput, held);
+      const { value: result, assertReadCurrent } = await execution.invoke(actions!.client, view, preparedInput, held)
+        .catch(async (error: unknown) => { throw await inputRefusal(feedback, error, view, fitsContract(actions!.client, view, () => preparedInput)); });
       assertPinnedMaterialResult(reference, preparedInput, result, pinnedRevisions, feedback);
       return results && actionReads(view) ? results.encode(result, actions!.client, view, preparedInput, { callId: call.callId, signal: execution.signal, assertReadCurrent }) : JSON.stringify(result) ?? "null";
     }, feedback, reviews).catch(rethrowFixedFailure).finally(() => reviews?.release(call.callId));
@@ -165,7 +166,7 @@ export function prologueActionTools(
     if (!view || !reviews || actionReads(view)) return;
     const input = view.action.input_schema.type === "object" ? args : (args as Record<string, unknown>).input;
     try { await reviews.prepare(origin, name, args, view, input, actions!.client); }
-    catch (error) { throw actionClientFailure(view, error); }
+    catch (error) { throw reviewRefusal(feedback, actionClientFailure(view, error), view); }
   };
   return { tools: roundTools, executors, names: toolNames, scope, prepareReview, writes, effects };
 }

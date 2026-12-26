@@ -31,11 +31,13 @@ export function createSubtaskEntry({ readText, side, reviews, permissions, islan
   let subtaskLifetime = new AbortController(), subtaskTicket = 0, releaseSubtaskAccount: (() => void) | undefined;
   const subtaskEntryId = (...target: string[]) => 'assistant-child-' + encodeURIComponent(JSON.stringify([address(), ...target]));
   const closeSubtask = () => { subtaskTicket++; subtaskLifetime.abort(); subtaskLifetime = new AbortController(); };
-  const loadSubtasks = () => new Promise<void>((resolve, reject) => {
-    let script = document.querySelector<HTMLScriptElement>('script[data-assistant-subtasks]');
+  // What an AI says there is drawn by the platform's Markdown reader, which the shell needs nowhere else.
+  const loadSubtasks = () => Promise.all(['assistant-subtasks', 'rich-text'].map(loadPart));
+  const loadPart = (part: string) => new Promise<void>((resolve, reject) => {
+    let script = document.querySelector<HTMLScriptElement>(`script[data-page-part="${part}"]`);
     if (script?.dataset.loaded === 'true') { resolve(); return; }
     const added = !script;
-    if (!script) { script = document.createElement('script'); script.dataset.assistantSubtasks = ''; script.src = '/assets/molis-work-assistant-subtasks.js'; }
+    if (!script) { script = document.createElement('script'); script.dataset.pagePart = part; script.src = `/assets/molis-work-${part}.js`; }
     const loaded = () => { cleanup(); script.dataset.loaded = 'true'; resolve(); };
     const failed = () => { cleanup(); script.remove(); reject(new Error(readText('workbench.subtask-conversation.not-available'))); };
     const cleanup = () => { script.removeEventListener('load', loaded); script.removeEventListener('error', failed); };

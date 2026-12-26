@@ -7,7 +7,7 @@ import { renderBarCircles, renderToggleGroup } from "@molis-ai/molis-work-design
 import { renderAssistantDock } from "./assistant-dock.js";
 import { renderJotPanel } from "./project-home.js";
 import { renderWorkLine } from "./work-line-parts.js";
-import { renderSideTools, type SideTab } from "./side-panel.js";
+import { renderSideTools, type SideTab, type SideViews } from "./side-panel.js";
 import { PLATFORM_NAVIGATION, platformNavigationHint } from "./platform-surfaces.js";
 
 export interface ImmersiveShellPrimitives {
@@ -232,7 +232,7 @@ export interface BottomBarNavigation {
  * conversation opens above it) with the circle that says how things stand; right of it the tools that open a block beside the
  * work (side-panel.ts). A circle's panel is drawn here, closed, and opened by browser/shell/bar-menus.ts.
  */
-export function renderWorkbenchBar(primitives: ImmersiveShellPrimitives, parts: { sideTabs?: readonly SideTab[]; nav?: BottomBarNavigation } = {}): string {
+export function renderWorkbenchBar(primitives: ImmersiveShellPrimitives, parts: { sideTabs?: readonly SideTab[]; sideViews?: SideViews; nav?: BottomBarNavigation } = {}): string {
   const { icon } = primitives, { nav } = parts;
   const opens = (panel: string) => ({ "data-bar-menu": panel, "aria-expanded": "false", "aria-controls": `bar-panel-${panel}` });
   const you = uiText.text("workbench.bar.you"), project = uiText.text("workbench.bar.project"), plugins = uiText.text("workbench.bar.plugins"), publish = uiText.text("workbench.publishing.waiting");
@@ -252,7 +252,7 @@ export function renderWorkbenchBar(primitives: ImmersiveShellPrimitives, parts: 
       <p class="plugin-panel-head" data-plugin-panel-head><span>${uiText("workbench.plugin-panel.in-use")}</span><small>${uiText("workbench.plugin-panel.beside-hint")}</small></p>${nav.rail}<p class="plugin-panel-none" data-plugin-panel-none role="status" hidden>${uiText("workbench.immersive-shell.no-matching-plugins")}</p>${
       renderPickerExtend(primitives, nav.enabled, nav.hostSurfaces, nav.directory)}`, " data-plugin-panel")}${nav.personalSpace ? panel("publish", uiText("workbench.publishing.waiting"), "") : ""}` : "";
   return `<div class="workbench-bar" data-work-bar aria-label="${uiText("workbench.immersive-shell.bottom-bar")}">${
-    renderWorkLine({ before: circles, slot: renderAssistantDock(primitives), after: renderSideTools(parts.sideTabs ?? []) })}${panels}</div>`;
+    renderWorkLine({ before: circles, slot: renderAssistantDock(primitives), after: renderSideTools(parts.sideTabs ?? [], parts.sideViews) })}${panels}</div>`;
 }
 
 /**

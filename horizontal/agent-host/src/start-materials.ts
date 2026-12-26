@@ -13,11 +13,10 @@ import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/se
 import { skillCatalogActions, type SkillBodyReadAnswer, type SkillBodyReadResult, type SkillCatalogEntry, type SkillConnectionBinding, type SkillResourceContent, type SkillReadRefusal } from "@molis-ai/molis-work-contracts/services/skills";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import type { AgentReviewQueue } from "./reviews.js";
-import { agentTool } from "./tool-catalog.js";
+import { agentTool, handsOut } from "./tool-catalog.js";
 import { fencedByDigest } from "./rounds/openings.js";
 import { CHOSEN_SKILL } from "./run-prompts.js";
 import { within } from "./within.js";
-import { handsOut } from "./run-start.js";
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
 import type { AgentStartAuthority } from "./index.js";
 

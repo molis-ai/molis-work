@@ -26,7 +26,7 @@ import { withPickedMaterials, type AgentMaterialReaders } from "./start-material
 import { type ChildInformation, childInformation } from "./delegation-facts.js";
 export { deliverSubagentAnswer, factualQuestion, questionInformation, verifiedAnswer } from "./delegation-facts.js";
 export * from "./dispatch/index.js";
-import { backgroundReturnGuard, handsOut, sessionBinding, subagentExecution, waitedWith } from "./run-start.js";
+import { backgroundReturnGuard, sessionBinding, subagentExecution, waitedWith } from "./run-start.js";
 import { keptFor, type PartKeeper } from "./dispatch/kept.js";
 import { conversationAbove, conversationsAbove, type ConversationTree } from "./above.js";
 import { PROLOGUE_RUNTIME_ID } from "./adapters/prologue.js";
@@ -70,7 +70,7 @@ import type {
 import type { CharacterChoiceRef, CharacterRoleRef } from "@molis-ai/molis-work-contracts/modules/characters";
 
 import { AgentReviewQueue } from "./reviews.js";
-import { freezeExecutionPlan, STEP_TOOLS } from "./tool-catalog.js";
+import { freezeExecutionPlan, handsOut, STEP_TOOLS } from "./tool-catalog.js";
 import {
   assertKnownRoleTools, assertMaySuggest, checkStartRole, checkStartSession, composeRolePrompts, missingRuntimeCapabilities,
   frozenActions, frozenGateway, frozenMcp, frozenCompaction, frozenSubagents, projectLayer, runDirectoriesOf, selectStartCharacter, startGuards, widensFrozen, worktreesFor,

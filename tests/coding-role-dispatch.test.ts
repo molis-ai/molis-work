@@ -148,7 +148,8 @@ test("the reviewer Coding's AI hands the check to runs it itself: the command wa
   assert.equal(reviewer.length, 1, "it waits for the person's yes");
   assert.equal((await f.call(projectId, "/api/agent/reviews/decide", { review_id: asked.review_id, version: asked.reference.version, decision: "approve" })).status, 200);
   await until(() => reviewer.length === 2);
-  assert.match(JSON.stringify(reviewer[1]!.messages.at(-1)), /passed: 42/u, "it reads what its own command said");
+  const output = JSON.stringify(reviewer[1]!.messages.at(-1));
+  assert.ok(output.includes("passed: 42") && /exit(?:ed with)?(?: code)?:? 3\b/iu.test(output), `it reads what its own command said, and how it ended: ${output}`);
   const runs = async () => (await f.call<{ runs: AgentRunView[] }>(projectId, `${at}/runs`)).body.runs;
   const next = await until(async () => { const all = await runs(); return all.length === 2 && all[1]!.ended_at ? all[1] : undefined; });
   assert.equal(next.phase, "completed", next.stop_reason);

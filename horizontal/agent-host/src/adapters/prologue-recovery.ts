@@ -596,11 +596,15 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
         throw error;
       });
       const ids = checkFirst.map(item => item.effect.id);
-      if (!await index.read(next.id)) await index.save({ schema: SESSION_INDEX_SCHEMA, ref: next, title: saved.title, owner: saved.owner, attempts: [], conversation, continues: saved.ref.id, ...(saved.branch_of ? { branch_of: saved.branch_of } : {}), ...(saved.item_id === undefined ? {} : { item_id: saved.item_id }),
-        earlier_plan: latestPlan(saved), ...(saved.step_pause_mode ? { step_pause_mode: saved.step_pause_mode } : {}), ...(saved.network_off ? { network_off: true as const } : {}), ...(ids.length ? { handoff_effects: ids } : {}),
-        ...(saved.handed_out ? { handed_out: saved.handed_out } : {}), ...(saved.handed_back ? { handed_back: saved.handed_back } : {}), ...(saved.handed_from ? { handed_from: saved.handed_from } : {}) });
-      await boards.moved(saved.ref.id, next.id);
-      await index.update(saved.ref.id, held => { held.continued_by = next.id; });
+      // Serialize the transfer with network changes. In particular, deletion of a conversation we took work from
+      // may have switched us off while the SDK was handing over. Publish the successor only with the latest switch.
+      await index.update(saved.ref.id, async held => {
+        if (!await index.read(next.id)) await index.save({ schema: SESSION_INDEX_SCHEMA, ref: next, title: held.title, owner: held.owner, attempts: [], conversation, continues: held.ref.id, ...(held.branch_of ? { branch_of: held.branch_of } : {}), ...(held.item_id === undefined ? {} : { item_id: held.item_id }),
+          earlier_plan: latestPlan(held), ...(held.step_pause_mode ? { step_pause_mode: held.step_pause_mode } : {}), ...(held.network_off ? { network_off: true as const } : {}), ...(ids.length ? { handoff_effects: ids } : {}),
+          ...(held.handed_out ? { handed_out: held.handed_out } : {}), ...(held.handed_back ? { handed_back: held.handed_back } : {}), ...(held.handed_from ? { handed_from: held.handed_from } : {}) });
+        await boards.moved(held.ref.id, next.id);
+        held.continued_by = next.id;
+      });
       state.sessions.set(next.id, next);
       return { ...ref, session_id: next.id };
     },

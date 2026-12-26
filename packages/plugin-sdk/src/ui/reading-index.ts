@@ -73,7 +73,7 @@ export function mountReadingIndex(scroll: HTMLElement, options: ReadingIndexOpti
   const choices = turns ? marks : panel;
   const row = (at: number) => choices.children[at] as HTMLButtonElement | undefined;
   const center = (container: HTMLElement, at: number) => {
-    const item = container.children[at];
+    const item = turns && marks.contains(doc.activeElement) ? doc.activeElement : container.children[at];
     if (item instanceof HTMLElement) container.scrollTop = item.offsetTop - (container.clientHeight - item.offsetHeight) / 2;
   };
   const emphasis = (at: number, prior: number) => {
@@ -271,6 +271,8 @@ export function mountReadingIndex(scroll: HTMLElement, options: ReadingIndexOpti
       return item.level !== prior.level || item.title !== prior.title || item.target !== prior.target || item.sidebar !== prior.sidebar;
     });
     if (changed) {
+      // Earlier turns can arrive while the keyboard is on a mark. Match the same element, never a position in the next session.
+      const focused = turns && marks.contains(doc.activeElement) ? items.find((_, i) => row(i) === doc.activeElement)?.target : undefined;
       close();
       current = -1;
       anchor = undefined;
@@ -284,6 +286,7 @@ export function mountReadingIndex(scroll: HTMLElement, options: ReadingIndexOpti
       else items.forEach(addItem);
       size.disconnect();
       if (items.length >= 2) {
+        if (focused) row(items.findIndex(item => item.target === focused))?.focus({ preventScroll: true });
         if (pane !== scroll) size.observe(pane);
         size.observe(scroll);
         for (const content of scroll.children) size.observe(content);

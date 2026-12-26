@@ -5,7 +5,7 @@ import { mountReadingIndex } from "../ui/reading-index.js";
 
 type TurnIndex = {
   label: string;
-  name: (n: number) => string;
+  name: (n: number, round: HTMLElement) => string;
   round: string;
   prompt: string;
   reply: string;
@@ -37,7 +37,7 @@ export function mountTurnIndex(thread: HTMLElement, options: TurnIndex): () => v
     const items = Array.from(thread.querySelectorAll<HTMLElement>(options.round));
     if (items.length === rounds.length && items.every((item, i) => item === rounds[i])) return;
     rounds = items;
-    index.update(items.map((target, i) => ({ target, title: options.name(i + 1) })));
+    index.update(items.map((target, i) => ({ target, title: options.name(i + 1, target) })));
   };
   const changes = new MutationObserver(refresh);
   changes.observe(thread, { childList: true });

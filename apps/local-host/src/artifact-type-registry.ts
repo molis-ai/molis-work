@@ -1,5 +1,5 @@
 import { isImportedDocumentVersion, type ArtifactConsumerType, type ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { intakeMaterial, isArtifactLinkSubjectsAction, isArtifactReferrersAction, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { intakeMaterial, isArtifactLinkSubjectsAction, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ArtifactFileDeclaration, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ARTIFACT_PRODUCER, ARTIFACTS_HOST_PRODUCER, artifactLinkKindKey, type ArtifactLinkKind, type ArtifactLinkKinds } from "@molis-ai/molis-work-module-artifacts";
@@ -121,12 +121,6 @@ export function artifactContinuers(version: ArtifactConsumerType, sources: reado
     break;
   }
   return continuers;
-}
-
-/** The plugins that can say which of their objects link to a 成果 version (「被谁引用」, artifact-positioning 五.1). */
-export function artifactReferrerActions(sources: readonly ArtifactProducerSource[] = artifactProducerSources()): readonly ArtifactContinuer[] {
-  return sources.flatMap(source => source.actions.filter(action => isArtifactReferrersAction(action.action))
-    .map(action => ({ plugin_id: source.plugin_id, plugin_title: source.name, action })));
 }
 
 /** The plugins that name their own objects behind the link kinds they declare (「被谁引用」, BL-646), by plugin id. */

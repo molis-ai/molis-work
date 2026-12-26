@@ -280,13 +280,13 @@ export { planVcsRun } from "./plugin-vcs-arguments.js";
 export { derivedNamespace as vcsDerivedNamespace } from "./plugin-vcs-files.js";
 export { pluginPageRequest, pluginPagesFor } from "./plugin-page-authority.js";
 export { readProjectGuidance, projectGuidanceActionProvider } from "./project-guidance-actions.js";
-// Trusted embedders compile declared baselines and bind their existing account/copy lease.
+// Declared baselines, compiled and bound to an account or copy lease the way the Host does it.
 export {
   pluginSyncAuthority, sweepDeletedOriginals, withPluginSyncAuthority, bindPluginSyncProject, pluginSyncDatabaseDeclaration, pluginSyncNamespace,
   pluginSyncTriggers,
 } from "./plugin-sync-database.js";
 export { declaredActivationSync, declaredSyncBinding } from "./declared-plugin-sync.js";
-/** Space-isolated HTTP dispatcher for embedders that supply their own Host surface lifecycle. */
+/** The dispatcher in front of every space, for a test that supplies its own surfaces. */
 export { createSpaceWebServer } from "./space-web-server.js";
 export { SkillCatalog, type CatalogSkill } from "./agent-definitions/skill-catalog.js";
 export { exportPluginData } from "./plugin-data-export.js";

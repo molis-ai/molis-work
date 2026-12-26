@@ -31,8 +31,8 @@ export function attentionIn(main: AttentionMainDatabase, home: string | undefine
 const HIDDEN_STATES: ReadonlySet<PluginInstanceRecord["state"]> = new Set(["disabled", "quarantined", "uninstalled"]);
 
 /**
- * The owners of a partition's Attention, in `owner_plugin_uuid` order. `home` is the Home the partition is in; without one (a library
- * that is no Home's) only the shared-library owners are read. A plugin the Home's catalog has switched off in this partition is
+ * The owners of a partition's Attention, in `owner_plugin_uuid` order. `home` is the Home the partition is in; a library that is no
+ * Home's has none, since each owner keeps its entries in a library of that Home. A plugin the Home's catalog has switched off in this partition is
  * left out; one the catalog does not list (an installed package) counts where it is installed.
  */
 function attentionOwnersOf(connection: PluginRuntimeDatabase, home: string | undefined, projectId: string): AttentionOwnerSource[] {

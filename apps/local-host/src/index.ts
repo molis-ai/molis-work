@@ -1,4 +1,5 @@
 // What the product takes from the Host: the desktop, the command line, the MCP entry and their packing. What only a test or a bench takes is in `testing.ts`.
+// One name is no product's: `BUILTIN_PLUGIN_IDS`, which the first-screen measurement loads by path from whichever checkout it measures.
 import "./connector-host.js";
 import "./model-host.js";
 export { runtimeContextHostFromEnvironment, type MolisWorkRuntimeContextHost } from "./runtime-context.js";

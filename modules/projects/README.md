@@ -18,6 +18,7 @@ Public entry: [src/index.ts](src/index.ts). Never deep-import into `src/`.
 | [src/project-service.ts](src/project-service.ts) | Project catalog records, plugin membership/versioning, removal history, and default plugin IDs |
 | [src/workspace.ts](src/workspace.ts) | Project directory records, memberships, access checks, repair, and source links |
 | [src/project-guidance.ts](src/project-guidance.ts) | Project guidance entries, revisions, proposals, and device-to-device replica sync |
+| [src/runtime-settings.ts](src/runtime-settings.ts) | Which Agent runtime a project uses, with the receipt of each change (`project_runtime_settings`, `project_runtime_setting_receipts`) |
 | [src/replication.ts](src/replication.ts) | Portable project and partition enablement sync owners and journal triggers |
 | [src/recycle.ts](src/recycle.ts) | Project recycle bin state machine and idempotency receipts |
 | [src/deletions.ts](src/deletions.ts) | Project deletion receipts and per-owner clean-up steps |
@@ -43,7 +44,7 @@ node scripts/run-tests.mjs tests/project-guidance-store.test.ts tests/project-gu
 
 ## Development requirements
 
-- Owns: project catalog records, project guidance state, and project-level directory/reference metadata.
+- Owns: project catalog records, project guidance state, the Agent runtime each project uses, and project-level directory/reference metadata.
 - Does not own: plugin databases, model runtime state, permission grants, or UI shell rendering.
 - Public entry: `@molis-ai/molis-work-module-projects` (`dist/`).
 - Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`, `@molis-ai/molis-work-sync-journal` per [docs/system/PACKAGE-BOUNDARIES.md](../../docs/system/PACKAGE-BOUNDARIES.md).

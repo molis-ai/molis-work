@@ -489,8 +489,8 @@ test("RAC-416 S-81 a restored version stays its producer's when another plugin d
 });
 
 test("RAC-416 S-81 only the restore from a work-assets bundle calls the restore entry", () => {
-  // The entry that takes a version from an uninstalled producer: defined with the stores, exported by the Host, called by the restore.
-  const allowed = new Set(["apps/local-host/src/project-version-stores.ts", "apps/local-host/src/index.ts", "apps/local-host/src/work-assets.ts"]);
+  // The entry that takes a version from an uninstalled producer: defined with the stores, handed to tests alone, called by the restore.
+  const allowed = new Set(["apps/local-host/src/project-version-stores.ts", "apps/local-host/src/testing.ts", "apps/local-host/src/work-assets.ts"]);
   const root = join(import.meta.dirname, "..");
   const users = ["apps", "packages", "modules", "plugins", "server", "horizontal"].flatMap(top => productSources(join(root, top)))
     .map(file => relative(root, file)).filter(path => !allowed.has(path) && /restoreArtifactVersions/u.test(readFileSync(join(root, path), "utf8")));

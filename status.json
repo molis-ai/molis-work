@@ -1,6 +1,6 @@
 {
-  "revision": "fff6e13821d19400fbd75abe9a18560c947311e4",
-  "generatedAt": "2026-12-26T03:40:12Z",
+  "revision": "8268193358ea0c3f40389046122d06a43f4426a5",
+  "generatedAt": "2026-12-26T03:57:13Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -8962,7 +8962,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/fff6e13821d19400fbd75abe9a18560c947311e4/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/8268193358ea0c3f40389046122d06a43f4426a5/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10099,10 +10099,6 @@
       "title": "「不让 AI 读」管住每条入口：搜索、对象读取、插件转手和命令都一样"
     },
     {
-      "number": 4054,
-      "title": "目标页：再次提议的成果看得见；没有新内容时不再重画"
-    },
-    {
       "number": 4060,
       "title": "拖动：点过别处再回来，仍选着的文字还能拖；修好 Mac 上全红的拖动用例"
     },
@@ -10111,16 +10107,8 @@
       "title": "议题、工作流、风险的列表：人按住一行时不重画，松手后再画"
     },
     {
-      "number": 4071,
-      "title": "docs: repair broken links, BL tombstones, and 2026-12-24 architecture/Skill trims"
-    },
-    {
       "number": 4072,
       "title": "Coding：问题还没记下就重启、再停下的，通知也撤掉"
-    },
-    {
-      "number": 4073,
-      "title": "fix(gmail): handle needs_auth on full-message attachment reads and reuse body data"
     },
     {
       "number": 4074,
@@ -10193,6 +10181,10 @@
     {
       "number": 4098,
       "title": "124-7 · 修复 GitHub Blog 预设同步失败，保留跨域拦截"
+    },
+    {
+      "number": 4099,
+      "title": "测试用的 Chrome 不再把资料写进要删的目录，测试进程不再卡住"
     }
   ]
 }

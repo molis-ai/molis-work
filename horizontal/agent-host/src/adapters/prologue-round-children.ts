@@ -62,6 +62,7 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
   readonly dispatches: ChildDispatches;
   readonly root: { ref: ExactRef<"authorized-root"> } | undefined;
   readonly isRevoked: () => boolean;
+  readonly revocationSignal?: AbortSignal;
   /** What the round's sends are checked by stays for as long as this run does. */
   readonly holds: (run: Awaited<ReturnType<Runtime["startAgentRun"]>>["run"]) => void;
   /** Holds a rule the child used on the round itself: every later dispatch of either checks it. */
@@ -76,6 +77,7 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
     children.dispatches.prepared.delete(observed.childSession.ref.id);
     if (dispatch) children.dispatches.runs.set(observed.run.ref.id, dispatch.sent);
     children.holds(observed.run);
+    children.work?.follow(observed.run);
     let subagentDone = false;
     let unsubSubagent: (() => void) | undefined;
     const outputs: ExactRef<"resource">[] = [];
@@ -94,7 +96,7 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
     state.sessionRuns.add(observed.run.ref.id); state.liveSessions.set(observed.childSession.ref.id, observed.run.ref.id);
     const parentWork = children.work;
     const assertAuthority = () => {
-      if (children.isRevoked() || input.revocationSignal?.aborted) throw agentErrors.review_not_permitted("Run authority revoked", { key: "workbench.prologue.error.run-revoked" });
+      if (children.isRevoked() || children.revocationSignal?.aborted || input.revocationSignal?.aborted) throw agentErrors.review_not_permitted("Run authority revoked", { key: "workbench.prologue.error.run-revoked" });
       requireSynchronous(input.assertBeforeDispatch?.(), "Final authorization check must be synchronous");
     };
     // What the person allowed answers a sub-task as it answers its conversation (user 2026-12-21): the parent's checks hold every rule it uses, and
@@ -129,6 +131,7 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
     if (childController) {
       state.childActionControllers.delete(observed.childSession.ref.id);
       state.actionControllers.set(observed.run.ref.id, childController);
+      if (children.isRevoked() || children.revocationSignal?.aborted) childController.abort();
       const scope = state.replyScopes.get(observed.childSession.ref.id);
       if (scope) scope.task = caller;
       watchReplyIds(state, observed.run);
@@ -155,7 +158,7 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
       held.push({ ...fact, ...(slot && { reservation: slot.reservation }) });
     });
     if (slot) {
-      observeChildSlot(state, observed.childSession.ref.id, observed, slot, input.revocationSignal);
+      observeChildSlot(state, observed.childSession.ref.id, observed, slot, children.revocationSignal ?? input.revocationSignal);
       const permit = slot.enter();
       if (slot.waiting()) observed.defer(slot.reservation, permit);
       else (await permit)();

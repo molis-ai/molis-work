@@ -1,5 +1,5 @@
 import type { GatewayFeedback } from "../gateway-prompts.js";
-import type { HookContext, HookVerdict, Run } from "@prologue/sdk";
+import { isTerminalEventType, type HookContext, type HookVerdict, type Run } from "@prologue/sdk";
 import { LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { permissionScopeKey, subjectKeyOf, type PermissionGrantRecord, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { WorkDelegationPermission } from "../delegations.js";
@@ -137,8 +137,16 @@ function createWorkDelegation(store: WorkDelegationStore, permission: WorkDelega
     project_id: permission.subject.project_id, executor: permission.subject.executor });
   // `ended`: the person ended the work (its stop); `withdrawn`: its permission changed or was revoked. Only the first lets a
   // stopped round still record its step's end (S-subtask-stop-record).
-  let active: Run | undefined, invalidated = false, ended = false, withdrawn = false;
+  const active = new Set<Run>();
+  let invalidated = false, ended = false, withdrawn = false;
   const done = new AbortController();
+  const track = (run: Run) => {
+    active.add(run);
+    let settled = false, unsub: (() => void) | undefined;
+    const drop = () => { if (settled) return; settled = true; active.delete(run); queueMicrotask(() => { unsub?.(); }); };
+    unsub = run.subscribe(event => { if (isTerminalEventType(event.type)) drop(); });
+    if (settled) unsub();
+  };
   const assertCurrent = () => {
     if (invalidated) throw agentErrors.delegation_changed("Work permissions changed after delegation", { key: "workbench.agent-host.error.restart-permission-changed" });
     permission.assertCurrent();
@@ -148,16 +156,15 @@ function createWorkDelegation(store: WorkDelegationStore, permission: WorkDelega
     if (key !== workKey && key !== ongoingKey) return;
     invalidated = true;
     if (change.reason === "ending") ended = true; else withdrawn = true;
-    const original = active;
-    return original && change.reason === "selection" ? { settle: () => stopSdkRun(original) } : undefined;
+    const targets = [...active];
+    return targets.length && change.reason === "selection" ? { settle: async () => { await Promise.all(targets.map(run => stopSdkRun(run))); } } : undefined;
   });
   if (store.permissions) {
     const scopeKey = permissionScopeKey(delegationScopeOf(permission.subject));
     const subjectKey = subjectKeyOf(delegationPermissionSubject(permission.subject));
     const onAbort = () => {
       invalidated = true; withdrawn = true;
-      const original = active;
-      if (original) void stopSdkRun(original).catch(() => undefined);
+      for (const run of [...active]) void stopSdkRun(run).catch(() => undefined);
     };
     for (const key of [workKey, ongoingKey]) {
       const signal = store.permissions.revocationSignal({ scopeKey, subjectKey, capability: delegationCapability(key) }, done.signal);
@@ -167,8 +174,10 @@ function createWorkDelegation(store: WorkDelegationStore, permission: WorkDelega
   return { store, permission, assertCurrent,
     /** The person ended this work, and nothing withdrew or changed its permission (S-subtask-stop-record). */
     endedByPerson: () => ended && !withdrawn,
-    accept(run: Run) { assertCurrent(); active = run; },
-    release() { active = undefined; done.abort(); release(); },
+    accept(run: Run) { assertCurrent(); track(run); },
+    /** Track a helper run sharing this work's delegation so revoking or narrowing stops it immediately. */
+    follow(run: Run) { if (invalidated) { void stopSdkRun(run).catch(() => undefined); return; } track(run); },
+    release() { active.clear(); done.abort(); release(); },
   };
 }
 

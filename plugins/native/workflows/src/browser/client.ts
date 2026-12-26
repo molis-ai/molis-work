@@ -10,7 +10,7 @@ import type { RunItem, Workflow } from "../run.js";
 import { isStepValue, namesOnly, resultName, TEST_OPERATORS, type AbilityStep, type EachStep, type JsonValue, type JudgeStep, type TestOperator, type ValueSource, type WorkflowStart, type WorkflowStep } from "../shape.js";
 import type { RunSummary, WorkflowSummary } from "../store.js";
 import { changeInside, changeList, changeOne, flatSteps, insideOf, listsIn, stepsBefore } from "../tree.js";
-import { drawFlow, drawList, foldKey, isLive, isOver, needsPerson, sameSteps } from "./draw.js";
+import { drawFlow, drawList as drawRows, foldKey, isLive, isOver, needsPerson, sameSteps } from "./draw.js";
 import { abilityFor, createPage, loadAbilities, loadObjects, seekObjects, loadRules, mountWorkflows, type Menu, type WorkflowsHost, type WorkflowsPage } from "./page.js";
 import { answersMenu, doingMenu, howMenu, moreMenu, onlyMenu, otherwiseMenu, outMenu, passMenu, pickerHtml, pickerRows, startMenu, stepMenu, valueMenu, whoMenu } from "./picker.js";
 import { settleStart, startPressed, type StartHands } from "./start.js";
@@ -18,6 +18,8 @@ import { answersLeft, heldBy, listFor } from "./words.js";
 
 const PAGE = 50;
 const placeKey = (page: WorkflowsPage) => "molis-workflows:" + page.host.route("/");
+const drawList = (page: WorkflowsPage) => page.settled(page.drawRows ??= () => drawRows(page));
+const drawRun = (page: WorkflowsPage) => page.settled(page.drawOpen ??= () => drawOpen(page));
 const draw = (page: WorkflowsPage) => { drawList(page); drawRun(page); tell(page); };
 
 /** What waits for the person, thing by thing, in the order they are done. */
@@ -33,7 +35,7 @@ function openNext(page: WorkflowsPage): void {
 }
 
 /** Draws the run, and brings what has just come to need the person into view. What they have already seen stays where they scrolled it. */
-function drawRun(page: WorkflowsPage): void {
+function drawOpen(page: WorkflowsPage): void {
   openNext(page);
   const { ui } = page, run = isLive(ui) ? ui.run?.run : undefined, thing = run && ui.opened?.asked ? ui.opened : undefined, step = run?.steps.find(one => ["waiting", "checking", "held", "failed"].includes(one.state));
   const asks = thing ? `${run!.run_id}:${thing.step}:${thing.item}` : step ? `${run!.run_id}:${step.step_id}:${step.state}` : null, came = asks !== null && asks !== page.asks;
@@ -369,7 +371,7 @@ async function nothingMissing(page: WorkflowsPage): Promise<boolean> {
   await page.saving.catch(() => undefined);
   if (!Object.keys(ui.gaps).length) return true;
   ui.asked = true; draw(page);
-  page.view.querySelector(".wf-steps [data-wf-step] .wf-problem")?.closest(".wf-step")?.scrollIntoView({ block: "center", behavior: "smooth" });
+  page.settled(() => page.view.querySelector(".wf-steps [data-wf-step] .wf-problem")?.closest(".wf-step")?.scrollIntoView({ block: "center", behavior: "smooth" }));
   return false;
 }
 
@@ -465,9 +467,9 @@ function pressed(page: WorkflowsPage, button: HTMLElement): unknown {
   if (button.dataset.wfOpen) return run(openFlow(page, button.dataset.wfOpen));
   if (startPressed(page, button, handsOf(page))) return;
   switch (wf) {
-    case "new": return run(page.api<{ workflow: Workflow }>("", { title: "", steps: [] }).then(async ({ workflow }) => { await readList(page); await openFlow(page, workflow.workflow_id); page.view.querySelector<HTMLElement>("[data-wf-query]")?.focus(); }));
+    case "new": return run(page.api<{ workflow: Workflow }>("", { title: "", steps: [] }).then(async ({ workflow }) => { await readList(page); await openFlow(page, workflow.workflow_id); page.settled(() => page.view.querySelector<HTMLElement>("[data-wf-query]")?.focus()); }));
     case "more-list": return run(readList(page, true).then(() => drawList(page)));
-    case "more-runs": return run(readRuns(page, ui.flow!.workflow_id, true).then(() => drawFlow(page)));
+    case "more-runs": return run(readRuns(page, ui.flow!.workflow_id, true).then(() => drawRun(page)));
     case "start": return run(start(page));
     case "stop": return run(act(page, () => page.api<RunView>(`/runs/${encodeURIComponent(ui.run!.run.run_id)}/stop`, {})));
     case "model": return goForModel(page);
@@ -488,7 +490,7 @@ function pressed(page: WorkflowsPage, button: HTMLElement): unknown {
       if (nav !== page.nav) return;
       ui.run = found; ui.past = true; ui.opened = null; page.asks = null; drawRun(page);
       // What waits for the person was brought into view; without it the run is read from its beginning.
-      if (!page.asks) page.space.scrollTo({ top: 0 });
+      page.settled(() => { if (!page.asks) page.space.scrollTo({ top: 0 }); });
     }));
     case "back": ui.past = false; ui.opened = null; return run(openFlow(page, ui.flow!.workflow_id));
     case "undo": if (ui.undo) { const before = ui.undo; ui.undo = null; change(page, before, { undo: false }); } return;

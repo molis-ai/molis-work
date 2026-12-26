@@ -54,9 +54,9 @@ export function homeSearchHost(parts: HomeServicesParts): SearchHost {
       : parts.host().projects().find(row => row.project_id === projectId && row.state !== "closing"),
     projectClient: reference => parts.local.actionClient(reference), homeClient: () => parts.local.homeActionClient(),
     ownerContext,
-    sameContent: (projectId, subject) => {
+    sameContent: projectId => {
       const open = parts.host().openRuntimes().find(runtime => runtime.project_id === projectId);
-      return open ? sameAttentionContent(open.store.db, home, projectId, subject) : () => false;
+      return open && sameAttentionContent(open.store.db, home, projectId);
     },
     // A project is gone only when the catalog no longer has it and no runtime of it is open (deletion closes it first).
     knownProjects: async () => parts.catalog.runner

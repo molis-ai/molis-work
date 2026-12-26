@@ -20,7 +20,7 @@ import { localizeActionErrorResponse, outsideWebSessionRequest } from "@molis-ai
 import {
   aiReadingAuthority, KnowledgeCards, KnowledgeOrganizer, KnowledgeService, knowledgeCardSource, knowledgeCatalog,
   knowledgeCutPieces, knowledgeErrors, knowledgeLocateData, knowledgeReader, locateSections, openKnowledgeCards,
-  type KnowledgeAccess, type KnowledgeCatalogSnapshot, type KnowledgeDraft, type KnowledgeLocateDraft,
+  type KnowledgeAccess, type KnowledgeCatalogSnapshot, type KnowledgeDraft, type KnowledgeLocateDraft, type KnowledgeOrganizerOptions,
   type KnowledgeLocator, type KnowledgeSource, type KnowledgeSourceState, type KnowledgeWriter,
 } from "@molis-ai/molis-work-service-knowledge";
 import type { SearchService } from "@molis-ai/molis-work-service-search";
@@ -53,7 +53,7 @@ export interface KnowledgeHostPorts {
   writer?(): KnowledgeWriter | null;
   locator?(): KnowledgeLocator | null;
   quota?: { pieces: number; chars: number };
-  sameContent?(projectId: string, subject: ActionSubject): (other: ActionSubject) => boolean;
+  sameContent?: KnowledgeOrganizerOptions["sameContent"];
   onError?(error: unknown, where: string): void;
 }
 

@@ -344,6 +344,24 @@ test("a message and the matter it stands as are kept from AI together, whichever
     assert.deepEqual([...(await cards(entry, item)).values()], [false, false], "and either gives both back");
   }
   assert.ok((await read()).includes(SECRET));
+  // One that stands in the Inbox twice, put there by a rule and again by the person.
+  await run(person, "feed.rules.create", { name: "工资", match: { contains: "两件" }, admission: "inbox" });
+  const twice = (await run<{ subject: { kind: string; id: string } }>(person, "feed.content.receive", { title: "两件", body: SECRET, request_id: randomUUID() })).subject;
+  await run(person, "feed.items.admit", { item_id: twice.id });
+  // Another arrival makes the Inbox list itself again.
+  await run(person, "inbox.capture", { title: "又一件", body: "又一件", request_id: randomUUID() });
+  const matters = (await run<{ items: { entry_key: string; subject_id: string }[] }>(person, "inbox.list", {})).items.filter(row => row.subject_id === twice.id).map(row => ({ kind: "inbox_entry", id: row.entry_key }));
+  assert.equal(matters.length, 2);
+  const all = async () => (await untilSetup(async () => {
+    const found = (await client.invoke(person, knowledgeManageActions.cards, { subjects: [twice, ...matters] }) as { cards: Card[] }).cards;
+    return found.length === 3 ? found : undefined;
+  }, "all three are listed")).map(card => card.excluded);
+  await all();
+  await exclude(matters[0]!, true);
+  assert.deepEqual(await all(), [true, true, true]);
+  await exclude(matters[1]!, false);
+  assert.deepEqual(await all(), [false, false, false]);
+  await exclude(twice, true);
   // One admitted to the Inbox only after it was set aside.
   const late = (await run<{ subject: { kind: string; id: string } }>(person, "feed.content.receive", { title: "后来的", body: SECRET, request_id: randomUUID() })).subject;
   await cards(late);

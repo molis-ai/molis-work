@@ -141,8 +141,8 @@ export interface KnowledgeOrganizerOptions {
   writer(): KnowledgeWriter | null;
   /** An explicitly configured daily allowance. Without one, usage is recorded and organizing continues. */
   quota?: { pieces: number; chars: number };
-  /** Which other pieces of the project are the same content as this one (a message, and the matter it stands as): the person keeps them from AI together. */
-  sameContent?(projectId: string, subject: ActionSubject): (other: ActionSubject) => boolean;
+  /** Which pieces of a project are the same content as another (a message, and the matters it stands as): the person keeps them from AI together. Nothing while the project is closed. */
+  sameContent?(projectId: string): ((subject: ActionSubject) => (other: ActionSubject) => boolean) | undefined;
   clock?: () => Date;
   onError?(error: unknown, where: string): void;
 }
@@ -303,10 +303,13 @@ export class KnowledgeOrganizer {
     const { pieces, unsettled } = catalog;
     const cards = new Map(store.list(projectId).map(card => [subjectKey(card.subject), card]));
     const kept = [...cards.values()].filter(card => card.excluded);
+    let same: ReturnType<NonNullable<KnowledgeOrganizerOptions["sameContent"]>> | null = null;
     /** A piece that comes in later is kept from AI too when it is the content of one that is. */
     const keptWith = (subject: ActionSubject) => {
-      const others = kept.filter(card => card.subject.kind !== subject.kind), same = others.length ? this.options.sameContent?.(projectId, subject) : undefined;
-      return same !== undefined && others.some(card => same(card.subject));
+      if (!kept.length) return false;
+      if (same === null) same = this.options.sameContent?.(projectId);
+      const is = same?.(subject);
+      return is !== undefined && kept.some(card => is(card.subject));
     };
     // The search index inserts sources concurrently. Its row order is not a stable order for new card IDs.
     for (const piece of [...pieces].sort((left, right) =>
@@ -333,7 +336,7 @@ export class KnowledgeOrganizer {
     return yielded ? null : catalog;
   }
 
-  sameContent(projectId: string, subject: ActionSubject): ((other: ActionSubject) => boolean) | undefined { return this.options.sameContent?.(projectId, subject); }
+  sameContent(projectId: string, subject: ActionSubject): ((other: ActionSubject) => boolean) | undefined { return this.options.sameContent?.(projectId)?.(subject); }
 
   /**
    * Named pieces are organized again from their text now. Without names, the ones that did not get done (failed, or stopped at

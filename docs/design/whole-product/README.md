@@ -80,7 +80,7 @@
 | 91-0c 列表、多选和 @ | 左边的目录、整页列表、分组、筛、键盘（上下走、回车开、X 勾上、Esc 回整页）。@ 一张表分两组：交给谁、带上什么。勾上几份后，动作收进输入框。目录由 91B-1 落地 | `dirc-off` `dirc` `dir` `list-full` `list-status` `list-fold` `list-todo` `pages` `mention` `tagged` `long` `slash` `many` |
 | 91-2T 任务板（用户 2026-12-15 定稿，[需求](../../../specs/conversation-execution-ui/spec.md#conversation-board-placement)） | 只讲办到哪了：一行一件，只有字和一列记号，办完的灰、在办的深、等你的一个橙点；没有总数、结果、下一步和按钮。办完的和没轮到的段各收成一行，只展开在办的。助理的板在对话旁边，Coding 的在右边那一列撑满；旁边放不下时，对话末尾留一句，点它看板。点一件，在这条对话自己的标签里看它的过程，左上角是路径；交给 Coding 的也先在这里看，再分屏打开；等你的去原来那张卡。进展只在板上说一遍，对话正文不再抄一份清单；框里的状态圆和事项清单也只算眼前这段对话 | `tb` `tb-live` `tb-talk` `tb-run` `tb-code` `tb-split` `tb-deep` `tb-coding` `tb-coding-open` `tb-you` `tb-long` `tb-long-deep` `tb-none` `tb-narrow` `tb-tab` `tb-bad` `tb-odd` `tb-off` `tb-err` |
 | 111-3a 空间、发布与引用（2026-12-17 按[决定 105](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-105) 重做，[做法](#space-publish)） | 个人空间排第一，第一次打开直接进去；一行随手记，后面选存到哪。个人空间看到想发的点「＋」，输入框那一行就多出一个「待发布」圆圈，点开选一次项目、一起发；项目里的引用是目录里单独一组，正文只读，先看改了什么再换，想改就另存 | `me-first` `me` `switch` `jot` `pick-pub` `pick-far` `publish` `publish-many` `publish-part` `publish-lost` `uses` `withdraw` `ref` `ref-look` `ref-copy` `ref-gone` `ref-away` `ref-bad` `library` `disk` `disk-load`；骨架：`shell` `plug` `plug-open` `plug-find` `pack-add` `plus` `layout` `rail` `floats` `floats-fold` `side-files` `side-idea` `side-talk` `split` `stack` |
-| 114-2 创作台 | 一句话开始，最多问两句，三个样子挑一个；谁在搭哪块看得见，搭好的先能点；试用时要真做的事只列出来；验收分「行的、修过的、要你试的」 | `studio` `studio-ask` `studio-pick` `studio-make` `studio-qa` `studio-code` `studio-install` |
+| 114-2 创作台（**待用户确认**，2026-12-26 接着初版细化；[怎么做](#studio-114)，[源码](b-studio.js)） | 你的一句话变成几条「要做到的」，问你、挑方案、搭、验、装都围着这几条走，验收结果直接写在原来那几条上。三种用法不同的方案用同一份样例数画出来，点一个就开工。右边是能点的插件，试用只列出正式会做什么；装上后同一页换成真的数 | `studio` `studio-ask` `studio-pick` `studio-full` `studio-make` `studio-add` `studio-watch` `studio-fix` `studio-qa` `studio-hear` `studio-try` `studio-point` `studio-code` `studio-install` `studio-in` `studio-edit` `studio-c` `studio-bad` `studio-resume` `studio-browser` `studio-sample` `studio-nomodel` `studio-set` |
 | 115-1 Coding 日常（**已确认**，2026-12-21，[体检](../../../specs/post-anticorruption-roadmap/reference/batches/115.md#batch-115-review)） | 四个入口为标准／Goal、联网、旁问和分叉。点任务看回执，暂停时可收结果，恢复后再返修。项目和任务分别断网。比较仅本次、精确命令和同类测试并撤销。项目外写入逐条决定，缺少沙箱先知情再审命令。外发结果不明先核对，不自动补发。接管、交接和回执均为模拟。 | `coding` `goal` `recover` `net` `coding-rule` `approve-out` `approve-box` `hooks` `coding-hooks-change` `browser` `browser-ai` `computer-ask` `computer` `fork` `btw` `outside` `handoff` `coding-no-ack` `coding-readonly` `coding-empty` `coding-load` `coding-error` `coding-denied` |
 | 115-6 外部会话的真实状态（**已确认**，用户 2026-12-21，[说明](../../../specs/post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-6-sample)，[源码](b-sessions-115.js)） | 接着 115-1 的外部会话、交接和只读来源细化。状态和「恢复、停止、交接」固定在页头。输入框默认给助理，恢复后才改成发给外部工具，随时能切回。没回执先对原记录，不重发。停不了的不放「停止」。交接写一句接着做什么，每一条能回看原话，「并行交接」和「停止并交接」各写清后果，两边的结果分开写。全部是模拟数据 | `ses-idle` `ses-linked` `ses-run` `ses-ask` `ses-lost` `ses-unsent` `ses-stuck` `ses-away` `ses-unknown` `ses-view` `ses-fail` `hand-prep` `hand-pick` `hand-nomodel` `hand-stop` `hand-stuck` `hand-failed` `hand-par` `hand-away` `hand-paste` `hand-took` |
 | 115-10 Coding 第二波 | 计划页把主张、代码、要你定的放一起，能批注后送回；老代码一片一片换，对不上只停那一片；深查前先说开几路、花多少 | `plan` `modern` `modern-diff` `review` `ci` `deep` |
@@ -197,6 +197,63 @@
 - **键盘**：回车走主按钮；在第一问里 Shift+回车换行；Esc 回上一步；Tab 走遍所有选项。
 - **没画的**：三套官方场景包每套里的具体角色提示词和技能，在 118-3、118-5 各自定。
 - **动手前补问、存成一套**挪到了 [118-4](#saved-setups-118)。
+
+<a id="studio-114"></a>
+
+## 114-2 怎么做
+
+**待用户确认（2026-12-26）。** `b-studio.js` 一组 23 屏，三语写全，接着初版细化。照[已定的做法](../../../specs/post-anticorruption-roadmap/reference/batches/114.md#batch-114-decisions)和 [114-2 的范围](../../../specs/post-anticorruption-roadmap/reference/batches/114.md#batch-114-item-2)画，全部是模拟数据，快慢是演示用的。从 `studio` 打一句话，或者从 `studio-make`、`studio-watch` 进，都会自己往下走。
+
+| 在哪 | 做法 | 为什么 |
+| --- | --- | --- |
+| 开始 | 一句「想做个什么？」，下面是输入框，中间只放没做完的和三个样例 | 一屏一件事。回来的人先看见自己没做完的 |
+| 问清楚 | 你的原话原样留着；助理把它写成一句带空的话，一次填一个空，最多两问。可以说「你定」，也可以不问了直接做 | 看着空就知道还差什么，不用回头翻问答 |
+| 要做到的 | 填完变成四五条，助理替你定的标「我定的」。带下划线的词随时能点着换 | 这几条就是验收的依据，和 124-3 的一步一句话是同一种点法 |
+| 挑方案 | 三张卡差在怎么用：放在首页、自己有一页、没有页面。用同一份样例数画，能切到「快满时」比较；用到什么写在卡上，助理说选哪个、为什么 | 比的是真实样子和要紧的那一刻，不是灰色线框 |
+| 搭起来 | 点的那张卡长成右边这一页，一块块落下来。左边是任务板，右上角只写做到哪了。「挑方案」点得回去，中途说一句就多一条 | 不用盯着。离开这页时做好了会叫你 |
+| 验一遍 | 右边「看它验」：指针当着你的面用这个插件，做到一条，左边勾一条；不对就停在那条，改完再验。点「自己试」互不影响 | 看得见它真的用过，不用读报告 |
+| 验好了 | 每条后面写「修过」「要你试」或「怎么验的」，点开看依据。验不了的说清为什么，当场试 | 结论和要求在同一行 |
+| 自己试 | 点一下就动。正式用时会做的列在下面，写明「这里没真发」。「指着改」点中一块再说，只动那一块，能改回去 | 局部修改不碰别的，对应 11-03 复现的 B14 |
+| 装上 | 就在原处确认，前面的退后一步，不弹窗。内容照 114-3a 的安装确认单，能换空间，缺必需的写明装不了 | 不离开正在看的东西 |
+| 装上以后 | 还是那一页，样例数换成报名表里真的数。助理马上能问它 | 从试用到能用，中间没有换页 |
+| 再改 | 换一个词，只重做、重验受影响的几条，别的写「没动」。点「换上新的」之前，装着的照常用 | 同一份草稿反复装，覆盖的是同一个插件 |
+
+**其他情况**：没有页面的插件画它什么时候做什么 `studio-c`；有一条没做到时写清试过什么，照样能装 `studio-bad`；关掉又打开停在原处，点了才接着做 `studio-resume`；没有能用的浏览器先问一次，不下载也能往下走 `studio-browser`；没连模型时样例照常能用 `studio-nomodel`。
+
+**动效**：七个都用产品里留下的名字，各对应一件真在发生的事。
+
+| 动效 | 什么时候 |
+| --- | --- |
+| `as-shimmer` | 这一块还没搭 |
+| `as-arrive` | 一块搭好、一条要求写出来、方案卡出来 |
+| `as-wiring` | 正在接别的插件的数据 |
+| `as-wired` | 接上了，字亮一下就走 |
+| `as-click` | 验收时按下去 |
+| `as-pop` | 一条做到了 |
+| `as-rise` | 多了一条正式会做的事 |
+
+另有三处移动：点的卡长成右边那页，填的词落进空里，数和进度条接着上一次的值走。减少动态效果时都直接切换。
+
+**和初版不一样的**
+
+1. 初版在预览和步骤里标出谁在搭。这版照已定的「对话里不提成员」拿掉，成员、模型和标准都放进高级设置 `studio-set`。
+2. 初版三个样子只差图表。这版差在怎么用。
+3. 初版试用时直接显示真的报名数。沙箱读不到项目数据，这版试用一律是样例数，装上才换。
+4. 初版的安装确认是弹窗，看代码另开一页。这版都在原处。
+
+**做进产品前底座要补的**（对照 114-1 合入后的代码）
+
+| 界面要用的 | 现在有什么 | 要补 |
+| --- | --- | --- |
+| 能点着换的要求 | `plugin_builder.requirements.save` 只存两段文字 | 句子里哪几个词能换、有哪些选项，作为字段存 |
+| 方案卡 | 没有 | 方案存成数据，「用到什么」和真正声明的是同一份（B3） |
+| 样例数、正式会做的事 | 沙箱只给界面和自己的库，调不到别的插件 | 别的插件的替身数据，和一份只记不做的清单 |
+| 看它验 | QA 的浏览器只回文字 | 画面和指针位置传到页面 |
+| 修过、没动 | 读取只给最新构建的结论，旧记录都留着 | 把上一次没过、这次沿用的一起给出来 |
+| 你试过 | 只有 QA 能记结论 | 本人的结论另记，不算 QA 验过 |
+| 发一条给我看看 | 沙箱不发通知 | 本人点了，由平台发一条测试通知 |
+| 改回去 | 草稿不留旧版本 | 每次改之前留一份能退回的 |
+| 高级设置 | 读写动作都有 | 还没有界面 |
 
 <a id="saved-setups-118"></a>
 
@@ -550,7 +607,7 @@
 
 **别的**：
 
-- 日文界面：外观页里有选项，111-3a、116-1、117-1、118-1、124-1 和 126-1 的屏写了日文，其余各批只有中文和英文。
+- 日文界面：外观页里有选项，111-3a、114-2、116-1、117-1、118-1、124-1 和 126-1 的屏写了日文，其余各批只有中文和英文。
 - 评测、用量、同步、更新和备份的数字都是编的，只看摆法。
 - 91-0c 的开发示例和评审指引是文档，不在原型里。
 - 128-1 选了六种有代表性的去处，没有把 31 个场景逐个画出。

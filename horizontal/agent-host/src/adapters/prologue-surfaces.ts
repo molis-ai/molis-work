@@ -52,10 +52,13 @@ interface SurfaceBinding {
   shotOf(bytes: Uint8Array): string | undefined;
 }
 
+/** Whether the round's model reads pictures, as its settings say now, and whether it was given one of the page: it keeps that until the round ends. */
+export interface RoundSight { reads: boolean; given: boolean }
+
 /** One SDK target holds one exact context. Cleanup may outlive it, but cannot act on the next binding. */
 function createSurfaceBinding(surfaces: SurfaceRuntime["surfaces"], driver: HostSurfaceDriver,
   session: ExactRef<"session">, sessionId: string, control: ReviewDecisionControl, whose: Pick<HostSurfaceContext, "plugin_id" | "withdrawn">,
-  readResourceText: (ref: ExactRef<"resource">) => Promise<string>, selectPrompt?: SelectPrompt): SurfaceBinding {
+  readResourceText: (ref: ExactRef<"resource">) => Promise<string>, sight: RoundSight, selectPrompt?: SelectPrompt): SurfaceBinding {
   let live = true, ended: HostSurfaceRoundEnd | undefined, released = false;
   let releasing: Promise<void> | undefined;
   let target: ExactRef<"ui-target"> | undefined;
@@ -113,6 +116,8 @@ function createSurfaceBinding(surfaces: SurfaceRuntime["surfaces"], driver: Host
       if (kind === "screenshot") shots.set(bytes, expected.scope);
       return bytes;
     },
+    // Of a page only, and to the round's own model only: the computer hands a picture over with a step where its tree is not enough.
+    showsModel: ({ session: by }) => driver.kind === "browser" && by === session.id && sight.reads && (sight.given = true),
     async perform(action, expected) {
       try {
         let dispatch: HostSurfaceExpectedTarget = expected;
@@ -233,6 +238,7 @@ export interface SurfaceAttachment {
   readonly readObservationText?: (id: string, offset: number, length?: number) => Promise<TextRange | undefined>;
   /** The desk's target id when the desktop is attached, so the round's record knows its calls are desktop steps. */
   readonly desktop_target?: string;
+  readonly sight?: RoundSight;
   /** Bound to this exact attachment, not the session's later current round. */
   noteRun(runId: string): void;
   release(ended?: HostSurfaceRoundEnd): Promise<void>;
@@ -244,7 +250,7 @@ export interface PrologueSurfaces {
    * only looks. Attaching takes neither: the driver gives its page or computer to the first round that looks, until that round
    * ends, and tells any other that it is taken. `allowed` is asked again before each look and act.
    */
-  attach(session: { readonly ref: ExactRef<"session"> }, owner: string, sessionId: string, options: { readonly readOnly: boolean; readonly allowed: () => boolean; readonly pluginId?: string; readonly control: ReviewDecisionControl; readonly goal?: string; readonly projectId?: string | null; readonly selectPrompt?: SelectPrompt }): Promise<SurfaceAttachment>;
+  attach(session: { readonly ref: ExactRef<"session"> }, owner: string, sessionId: string, options: { readonly readOnly: boolean; readonly allowed: () => boolean; readonly pluginId?: string; readonly control: ReviewDecisionControl; readonly goal?: string; readonly vision?: boolean; readonly projectId?: string | null; readonly selectPrompt?: SelectPrompt }): Promise<SurfaceAttachment>;
   /** Capture the SDK's original plan and its exact attached driver once for this card. */
   review(runId: string, sessionRefId: string, effect: ExactRef<"effect">,
     subject: { readonly surface: "browser" | "desktop"; readonly scope: string; readonly action: string }): SurfaceReviewTarget;
@@ -276,6 +282,7 @@ export interface SurfaceLook { readonly run_id: string; readonly call_id: string
 interface SurfaceRound extends ReviewDecisionControl {
   readonly session: string;
   look?: SurfaceLook;
+  readonly sight: RoundSight;
   readonly bindings: SurfaceBinding[];
   readonly run: string | undefined;
   current(): boolean;
@@ -284,13 +291,13 @@ interface SurfaceRound extends ReviewDecisionControl {
 }
 
 /** Session serialization belongs to the adapter; this holds only that round's attached SDK targets. */
-function surfaceRound(session: string, control: ReviewDecisionControl,
+function surfaceRound(session: string, control: ReviewDecisionControl, sight: RoundSight,
   named: (round: SurfaceRound) => void, retired: (round: SurfaceRound) => void, settled: (round: SurfaceRound) => void): SurfaceRound {
   let live = true, run: string | undefined, releasing: Promise<void> | undefined;
   let authority: ReviewDecisionControl | undefined = control;
   const bindings: SurfaceBinding[] = [];
   const round: SurfaceRound = {
-    session, bindings, get run() { return run; },
+    session, sight, bindings, get run() { return run; },
     assertCurrent() {
       if (!live || !authority) throw agentErrors.review_not_permitted("Round surface released", { key: "workbench.prologue.error.surface-released" });
       requireSynchronous(authority.assertCurrent());
@@ -377,7 +384,7 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
       },
     };
     const binding = createSurfaceBinding(runtime().surfaces, driver, session, sessionId, control,
-      { ...(pluginId ? { plugin_id: pluginId } : {}), withdrawn: () => refused() !== undefined }, readText, selectPrompt);
+      { ...(pluginId ? { plugin_id: pluginId } : {}), withdrawn: () => refused() !== undefined }, readText, round.sight, selectPrompt);
     round.bindings.push(binding);
     return binding;
   };
@@ -388,7 +395,7 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
       const round = surfaceRound(session.ref.id, {
         assertCurrent() { requireOpen(); requireSynchronous(options.control.assertCurrent()); },
         beforeEffect: () => options.control.beforeEffect(),
-      }, item => { runs.set(item.run!, item); }, item => {
+      }, { reads: options.vision === true, given: false }, item => { runs.set(item.run!, item); }, item => {
         if (sessions.get(item.session) === item) sessions.delete(item.session);
         if (item.run && runs.get(item.run) === item) runs.delete(item.run);
       }, item => { rounds.delete(item); });
@@ -412,7 +419,7 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
         return { tools: !present.length ? [] : options.readOnly ? SURFACE_TOOL_NAMES.filter(name => name !== "surface-act") : SURFACE_TOOL_NAMES,
           notices, surfaces: present, ...(desk ? { desktop_target: desk.target.id } : {}),
           ...(readObservationText ? { readObservationText } : {}),
-          noteRun: round.noteRun, release: round.release };
+          sight: round.sight, noteRun: round.noteRun, release: round.release };
       } catch (error) {
         try { await round.release("failed"); } catch (cleanup) { throw new AggregateError([error, cleanup], "Surface binding and cleanup failed"); }
         throw error;

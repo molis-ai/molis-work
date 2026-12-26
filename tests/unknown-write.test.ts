@@ -308,17 +308,20 @@ for (const who of ["Coding", "the Assistant"] as const) test(`${who}: the Host d
   held.reject(new Error("cut off")); await w.f.close();
   await rm(w.f.home, { recursive: true }); await cp(image, w.f.home, { recursive: true });
   await w.f.restart();
-  // The round has no end of its own, and the runtime closes it only once nothing of it is unknown: the person says first, then closes it.
-  const cut = async () => (await w.recovery()).find(round => round.operations.length)!;
+  // The round has no end of its own. The person closes it without knowing yet: the letter stays unknown, is still asked about, and holds every write.
+  const round = (await w.recovery()).find(round => round.operations.length)!;
   assert.equal(await w.state(), WAITS[who]);
-  assert.equal((await cut()).can_close, false);
+  assert.deepEqual([round.can_close, round.operations.map(({ outcome }) => outcome), round.blockers.length], [true, ["unknown"], 1]);
+  await w.close(round);
+  assert.equal(await w.state(), WAITS[who]);
+  const looked = await w.say("What became of it?", w.mail.call("desk.log", {}), send("Once more."), "Nobody knows yet.");
+  assert.equal((await looked.over()).phase, "completed");
+  assert.match(w.answers(looked.from), /EFFECT_PAUSED_FOR_RECONCILE/);
   const { open: [card, ...more] } = await w.cards();
   assert.ok(card && !more.length);
   assert.equal((await w.answer(card.request.review_id, "happened")).status, 200);
-  const round = await cut();
-  assert.equal(round.can_close, true);
-  await w.close(round);
-  const next = await w.say("What became of it?", w.mail.call("desk.log", {}), "It was sent.");
+  assert.notEqual(await w.state(), WAITS[who]);
+  const next = await w.say("And now?", w.mail.call("desk.log", {}), "It was sent.");
   assert.equal((await next.over()).phase, "completed");
   assert.deepEqual(w.mail.sent, ["The hall opens at nine."]);
 });

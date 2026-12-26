@@ -7,7 +7,7 @@ import type { AgentStartExecution, AgentWriteChecks, AgentImageMaterial, AgentRo
 import type { ActionView, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentErrors } from "../errors.js";
 import type { HostMcpConnection, SaveMcpConnection } from "./prologue-mcp-dispatch.js";
-import type { PrologueSurfacePorts } from "./prologue-surfaces.js";
+import type { PrologueSurfacePorts, RoundSight } from "./prologue-surfaces.js";
 import type { AgentReviewQueue } from "../reviews.js";
 import type { ReplyScope } from "./prologue-reply-ids.js";
 import { agentTool } from "../tool-catalog.js";
@@ -407,6 +407,8 @@ export interface PrologueControlPort extends RoundInputs {
   pause(): void;
   resume(): void;
   /** Revalidate the original invocation after model-selection waits. */ beforeModelSwitch?(): Promise<void>;
+  /** What this round's model may look at in the side panel (`RoundSight`): another model takes over what it was given. */
+  readonly sight?: RoundSight;
   /** Later model calls of this Run go to this target, from its next model boundary. Absent where the runtime cannot. */
   switchModel?(target: Pick<PrologueModelConfiguration, "protocol" | "endpoint" | "model" | "credential_ref" | "managed_response_metadata"> & { provider_id: string }, beforeAccept: () => void): Promise<void>;
   subscribe(listener: () => void): () => void;

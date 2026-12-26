@@ -532,8 +532,9 @@ export interface AgentRunSkillRead {
 
 /**
  * A picture of a page the round took for the person (`surface-observe` with `screenshot`, in the side-panel browser), password, card and
- * one-time-code fields covered. The view says that there is one; its bytes are the person's alone to read (`AgentRuntimeAdapter.readPicture`):
- * no action, Agent or other plugin is handed them, and they go when the conversation is deleted.
+ * one-time-code fields covered. The view says that there is one; its bytes are the person's alone to read back (`AgentRuntimeAdapter.readPicture`):
+ * no action, other Agent or other plugin is handed them, and they go when the conversation is deleted. The round's own model was shown
+ * it with that step if it reads pictures.
  */
 export interface AgentRunPicture {
   readonly picture_id: string;

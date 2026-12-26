@@ -1,6 +1,6 @@
 {
   "revision": "e379c83167efb1b574b6f9aba777aaabbf264584",
-  "generatedAt": "2026-12-26T14:20:55Z",
+  "generatedAt": "2026-12-26T14:23:51Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10158,6 +10158,10 @@
     {
       "number": 4150,
       "title": "docs(skill): 提纯代码审查盲区与反误杀直觉入 molis-code-review 分册"
+    },
+    {
+      "number": 4152,
+      "title": "审查技能：结合实际操作核对三语文案和模型指令"
     }
   ]
 }

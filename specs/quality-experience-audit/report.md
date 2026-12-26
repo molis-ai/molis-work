@@ -983,7 +983,7 @@ QF-58 实施和验收记录。`apps/local-host/src/installed-plugin-lifecycle.ts
 
 最终生命周期构建 `613991fcd1` 再走五种页面、两种语言、冷热共 20 次浏览。12 个项目工作台样本都只有一次 Placement 读取且响应 200，已退役的 Home Events POST 仍为零。选择页的任务 GET、SSE 及项目 Goal 集合的 20 条请求观测与第 62 批字节一致，同一口径的 HTML 原始体积和静态资源一致。实际首屏登记仍待许可。证据 `quality-audit-final-first-screen-browser/{audit,browser,http}.json`。
 
-第 62 批本地验收完成。Placement、其真实页面消费者和 Workbench 必跑的 22 文件、194 项全部通过。第 62 批浏览器记录含两种语言、三种项目工作台、冷热共 12 次真实打开，每次关联资料 GET 一次并响应 200。所有 20 个样本中旧 Home Events 路径为零。可在最终组合验收完成后结算重复请求 BL。隐藏的 Issues 侧栏文档仍在首屏取走完整 HTML，沿 [BL-first-screen-hidden-side-doc](../backlog/BL-first-screen-hidden-side-doc.md) 保留，报告未纳入本片改行为的范围。
+第 62 批本地验收完成。Placement、其真实页面消费者和 Workbench 必跑的 22 文件、194 项全部通过。第 62 批浏览器记录含两种语言、三种项目工作台、冷热共 12 次真实打开，每次关联资料 GET 一次并响应 200。所有 20 个样本中旧 Home Events 路径为零。可在最终组合验收完成后结算重复请求 BL。当时隐藏的 Issues 侧栏文档仍在首屏取走完整 HTML，后续实测见 [BL-first-screen-hidden-side-doc](../../docs/qa/2026-12-26/backlog-acceptance.md)。
 
 本地审查分支已快进至代码检查点 `6df79f442d`，相对 main 有 480 个文件的差异，含代码、测试、快照与文档。该树完整构建通过，准确版本的包边界、健康与密钥检查通过，密钥检查覆盖 14,320 行。已在该代码树启动原 `pnpm test:security`（`quality-audit-current-security.log`）。当前安全状态和 Full CI 以各自最终结果为准。
 
@@ -1006,7 +1006,7 @@ Home 签名包 6/6、沙箱开关 5/5、签名表单 3/3 通过。Home 签名表
 
 ### 隐藏问题收集的首屏取舍
 
-`apps/workbench/src/side-panel.ts:487` 按声明的组合键预载文档，触发真实首屏观测中的 Issues iframe。路由、文档和录入由工作台与 Issues 各自负责。现有 ISSUE-35 明确要求第一次按键前已经预载，项目测试也会查已加载的 iframe，再发送真实按键。`BL-first-screen-hidden-side-doc` 提议首开才取，两者的时点要求需要统一。可先量出能否缩减预载文档，同时保留首次按键后立即录入与原稿恢复。到达页、项目选择页和工作台分别实测。当前保留该 BL 与已验快捷键约定。[ISSUE-35](../archive/issue-home-v0/spec.md#首期体验重构issue-35-至-issue-412026-10-12) · [首屏事项](../backlog/BL-first-screen-hidden-side-doc.md)
+`apps/workbench/src/side-panel.ts:487` 按声明的组合键预载文档，触发真实首屏观测中的 Issues iframe。路由、文档和录入由工作台与 Issues 各自负责。现有 ISSUE-35 明确要求第一次按键前已经预载，项目测试也会查已加载的 iframe，再发送真实按键。`BL-first-screen-hidden-side-doc` 提议首开才取，两者的时点要求需要统一。可先量出能否缩减预载文档，同时保留首次按键后立即录入与原稿恢复。到达页、项目选择页和工作台分别实测。2026-12-26 补记，#2343 已改为首次打开时加载，三个入口的首屏、输入焦点与草稿恢复已复验。[ISSUE-35](../archive/issue-home-v0/spec.md#首期体验重构issue-35-至-issue-412026-10-12) · [首屏事项](../../docs/qa/2026-12-26/backlog-acceptance.md)
 
 ### QF-70 / P1 当时的启用状态阻碍同一已保存安装的确认回执
 

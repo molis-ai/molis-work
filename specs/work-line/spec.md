@@ -593,7 +593,7 @@
 
 ### 助理最大化对话界面
 
-**2026-12-21 一骏确认[交互稿](../../docs/design/assistant-maximized/README.md)，只改助理最大化后的界面，普通浮窗保持不变。** [133-1](../post-anticorruption-roadmap/reference/batches/133.md#batch-133-item-1) 已按稿实现，待本人验收。以下定样更新最大化后的排版、输入位置、右栏默认状态和未发提示。其余行为沿用 [#3552](https://github.com/molis-ai/molis-work/pull/3552) 与 [#3628](https://github.com/molis-ai/molis-work/pull/3628)。
+**2026-12-21 一骏确认[交互稿](../../docs/design/assistant-maximized/README.md)，只改助理最大化后的界面，普通浮窗保持不变。** [133-1](../post-anticorruption-roadmap/reference/batches/133.md#batch-133-item-1) 已按稿实现，[WLN-41～45 已在隔离工作台代验](../../docs/qa/2026-12-26/backlog-acceptance.md)。以下定样更新最大化后的排版、输入位置、右栏默认状态和未发提示。其余行为沿用 [#3552](https://github.com/molis-ai/molis-work/pull/3552) 与 [#3628](https://github.com/molis-ai/molis-work/pull/3628)。
 
 普通对话放大后，原来仍像一张悬起的大卡片。没有资料也占着右栏，第一次发送失败时，原因在页首，原文却留在最下方。按[定样](../../docs/design/assistant-maximized/index.html)把读、写和当下需要处理的事放在一起。
 

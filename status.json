@@ -1,6 +1,6 @@
 {
   "revision": "4d02d72769456c6943f9c50a774c610c62474019",
-  "generatedAt": "2026-12-26T11:59:56Z",
+  "generatedAt": "2026-12-26T12:12:50Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -10149,6 +10149,18 @@
     {
       "number": 4137,
       "title": "目标页：没发出去的表单，换目标再回来或刷新网页都还在"
+    },
+    {
+      "number": 4138,
+      "title": "refactor(structure): clear anti-fragmentation barrels/thin classes/micro-files and sync guardrails/docs"
+    },
+    {
+      "number": 4139,
+      "title": "refactor: split 9 P1 giant units into cohesive 200-600L modules"
+    },
+    {
+      "number": 4140,
+      "title": "修复主链轮询与静态缓存缺陷，清理零调用死代码并统一 JSON 辅助"
     }
   ]
 }

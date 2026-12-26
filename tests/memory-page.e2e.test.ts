@@ -12,6 +12,8 @@ import { openCharacters } from "./fixtures/characters-store.js";
 import { person } from "./fixtures/home-runtime.js";
 import { pageText } from "./fixtures/page-text.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { readMemoryPrefs } from "./fixtures/memory-prefs.js";
+import { openGlobalSearch } from "./fixtures/workbench-bar.js";
 
 // The 「记忆」 page, the block beside it and 「设置 › 记忆」 as a person uses them (116-3): real page, real Home, no model.
 const zh = pageText("zh"), say = (key: string, args?: Record<string, string>) => zh(`workbench.memory-page.${key}`, args as never);
@@ -87,6 +89,24 @@ test("one memory is changed beside the page: its words where they stand, where i
   // The block is put back by a reload with what it showed.
   await f.page.command("Page.reload");
   await f.until(`document.readyState === "complete" && ${f.at(field)}?.textContent === "通知先写时间和 <入口>"`);
+});
+
+test("the search finds a memory by its words and opens it beside whatever is in front; once forgotten it is not found", { timeout: 120_000 }, async t => {
+  const f = await opened(t), kept = await f.write("河岸通知先写入口再写时间"), hits = '[data-global-search-kind="memory"]';
+  await f.page.viewport(1440, 1000); await f.page.command("Page.navigate", { url: `${f.env.origin}/projects/${f.project.project_id}/` }); await f.until("document.querySelector('.mw-bar-circles')");
+  const look = async () => {
+    // The keys are pressed until the shell has its program: on a slow computer the bar is drawn before that.
+    await f.until(`(() => { const dialog = document.querySelector('[data-global-search-dialog]'); if (!dialog.open) ${openGlobalSearch}; return dialog.open; })()`);
+    await f.page.evaluate("(() => { const input = document.querySelector('[data-global-search]'); input.value = '先写入口'; input.dispatchEvent(new Event('input', { bubbles: true })); })()");
+  };
+  await look(); await f.until(`document.querySelectorAll('${hits}').length === 1`);
+  assert.match(await f.page.evaluate<string>(`${f.at(hits)}.textContent`), /河岸通知先写入口再写时间/);
+  await f.page.click(hits);
+  await f.until(`!document.querySelector('[data-global-search-dialog]').open && ${f.at(f.beside("forget", kept.memory_id))}?.checkVisibility()`);
+  assert.equal(await f.page.evaluate(`${f.at('[data-side-memory] [data-memory-edit="text"]')}.textContent`), "河岸通知先写入口再写时间");
+  await f.own.invoke(memoryActions.forget, { memory_ids: [kept.memory_id] });
+  await look(); await f.until("document.querySelector('[data-global-search-ask]')");
+  assert.equal(await f.page.evaluate(`document.querySelectorAll('${hits}').length`), 0);
 });
 
 test("forgotten from the list it stays in place with a minute to take it back; the keyboard walks, marks and forgets", { timeout: 120_000 }, async t => {
@@ -281,7 +301,7 @@ test("the settings hold the switches, who may use them, and taking them out or f
   t.after(() => rm(downloads, { recursive: true, force: true }));
   await f.write("只在河岸"); await f.write("到处都用", { spaces: ["*"] }); await f.write("个人的", { spaces: [PERSONAL_SPACE_PROJECT_ID] });
   await f.page.viewport(1440, 1000); await f.page.command("Page.navigate", { url: `${f.env.origin}/settings/memory` });
-  const pref = (key: string) => `[data-memory-pref="${key}"]`, prefs = async () => (await f.own.invoke(memoryActions.prefs, { scope: "personal" })).prefs;
+  const pref = (key: string) => `[data-memory-pref="${key}"]`, prefs = async () => (await readMemoryPrefs(f.own, { scope: "personal" })).prefs;
   await f.until(`${f.at(pref("auto"))}?.disabled === false && ${f.at('[data-memory-reader="assistant"]')}`);
   const before = await f.page.evaluate<boolean>(`${f.at(pref("auto"))}.checked`);
   await f.page.evaluate(`${f.at(pref("auto"))}.click()`);

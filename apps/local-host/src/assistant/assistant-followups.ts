@@ -4,10 +4,10 @@ import { isTimeZone, nextRecurrenceTimes, recurrenceProblem, wallClockIn, type R
 import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentActionReviewControl, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { RUN_MISSED_GRACE_MS, assertRunsWindow, withinRunsWindow, type RunDecided, type RunDecision, type RunsOverview, type RunsWindow, type ScheduledRun } from "@molis-ai/molis-work-contracts/platform/actions";
+import { RUN_MISSED_GRACE_MS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assistantRoundOpen, assistantStateUnknown, type AssistantFollowUp, type AssistantSavedText, type AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AddFollowUpInput } from "./assistant-service-shared.js";
 import { assistantErrors, whenThere, assistantWords, savedFailure } from "./assistant-errors.js";
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
@@ -119,6 +119,23 @@ export class AssistantFollowUps<W extends FollowUpWork> {
 
   list(workId?: string): AssistantFollowUp[] { return this.ports.records.list(this.ports.actorId, workId); }
 
+  /** As the person and an Agent read them: the time each really comes next, which a pause of the whole project moves on in the registry alone. */
+  shown(workId?: string): AssistantFollowUp[] {
+    return this.list(workId).map(followUp => {
+      const work = followUp.enabled && followUp.next_at ? whenThere(() => this.ports.work(followUp.work_id)) : null;
+      const next_at = work && this.ports.due.next(work.scope.project_id, followUp.followup_id);
+      return next_at ? { ...followUp, next_at } : followUp;
+    });
+  }
+
+  /** What of them runs by itself in one project, as `automatic.read` lists it. */
+  running(partitionId: string): Array<{ followUp: AssistantFollowUp; work: W; next: string | null }> {
+    return this.list().flatMap(followUp => {
+      const work = followUp.enabled && followUp.next_at ? whenThere(() => this.ports.work(followUp.work_id)) : null;
+      return work && work.scope.project_id === partitionId ? [{ followUp, work, next: this.ports.due.next(partitionId, followUp.followup_id) ?? followUp.next_at! }] : [];
+    });
+  }
+
   /** Whether a follow-up waits for its next time. */
   pending(): boolean { return this.list().some(item => item.enabled && item.next_at); }
 
@@ -166,7 +183,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
   #keep(followUp: AssistantFollowUp, work: Pick<W, "scope">): void {
     const partition = work.scope.project_id;
     if (followUp.repeat) this.ports.due.repeat(partition, followUp.followup_id, followUp.repeat);
-    else this.ports.due.register(partition, { entry_key: followUp.followup_id, due_at: followUp.next_at! });
+    else this.ports.due.register(partition, { entry_key: followUp.followup_id, due_at: followUp.next_at!, work: true });
   }
 
   #drop(followUp: AssistantFollowUp): void {
@@ -208,7 +225,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
       try { work = whenThere(() => this.ports.work(followUp.work_id)); this.#unreadableWorks.worked(followUp.followup_id); }
       catch (error) { this.#unreadableWorks.failed(followUp.followup_id, error, { followup_id: followUp.followup_id }); continue; }
       if (!work) continue;
-      if (now - Date.parse(followUp.next_at!) > RUN_MISSED_GRACE_MS) this.#miss(followUp, work, followUp.next_at!);
+      if (now - Date.parse(followUp.next_at!) > RUN_MISSED_GRACE_MS && this.ports.due.missedAt(work.scope.project_id, followUp.followup_id, followUp.next_at!)) this.#miss(followUp, work, followUp.next_at!);
       const current = this.list().find(item => item.followup_id === followUp.followup_id);
       if (current?.enabled && current.next_at) this.#keep(current, work);
     }
@@ -312,36 +329,4 @@ export class AssistantFollowUps<W extends FollowUpWork> {
     } finally { held?.release(); }
   }
 
-  /**
-   * The follow-ups as an owner of runs (specs/proactive-assistant/resident-runtime-design.md §2.1): the times queued in the window, each
-   * carrying its work's partition (`project_id` or `PERSONAL_SPACE_PROJECT_ID`).
-   */
-  runsOverview(window: RunsWindow): RunsOverview {
-    return followUpRuns(this.list(), window, workId => whenThere(() => this.ports.work(workId))?.scope.project_id);
-  }
-
-  /** Missed follow-ups are never backfilled (User 2026-12-06 §5.3); any decision finds them gone. */
-  async decideMissed(_decision: RunDecision): Promise<RunDecided> {
-    return { state: "gone" };
-  }
-
 }
-
-/** The follow-ups' runs in a window: queued upcoming times only (missed follow-ups are never backfilled, User 2026-12-06 §5.3). */
-function followUpRuns(all: readonly AssistantFollowUp[], window: RunsWindow, projectOf: (workId: string) => string | undefined): RunsOverview {
-  assertRunsWindow(window);
-  const run = (followUp: AssistantFollowUp, dueAt: string, projectId: string): ScheduledRun => ({ run_id: missedRunId(followUp.followup_id, dueAt), title: followUp.label,
-    due_at: dueAt, project_id: projectId, open: { surface: "assistant", id: followUp.work_id }, needs: ["model"] });
-  const upcoming = all.flatMap(item => {
-    if (!item.enabled || !item.next_at || !withinRunsWindow(item.next_at, window)) return [];
-    const projectId = projectOf(item.work_id);
-    return projectId ? [run(item, item.next_at, projectId)] : [];
-  }).sort((a, b) => a.due_at.localeCompare(b.due_at));
-  // The host page shows this label in the caller's language; a direct call with no text context keeps the Chinese word.
-  let title = "助理定时";
-  try { const word = uiText.text("workbench.runtime-panel.assistant-source"); if (word !== "workbench.runtime-panel.assistant-source") title = word; } catch { /* no text context */ }
-  return { source: { surface: "assistant", title }, upcoming, missed: [], expired: 0 };
-}
-
-/** `followup:<followup id>:<due time in ms>`: stable for one occurrence of one follow-up. */
-function missedRunId(followupId: string, dueAt: string): string { return `followup:${followupId}:${Date.parse(dueAt)}`; }

@@ -1,6 +1,6 @@
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, t as uiText, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readStoredJson, writeStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { isValidFibonacciStoryPoints, submittedPlan, type CodingPlanContent } from "../active-steps.js";
 import { el, showFailure } from "./dom.js";
@@ -312,7 +312,7 @@ function drawProgress(state: Plans, plan: PlanDraft, active: boolean) {
   const confirmed = plan.confirmed;
   const execution = confirmed ? runs.find(run => run.frozen.text_materials.some(item => item.source_version_uuid === confirmed.version_uuid)) : null;
   if (execution) {
-    const names: Readonly<Record<string, string>> = { completed: uiText.text("coding.plan.run.completed"), failed: uiText.text("coding.plan.run.failed"), stopped: uiText.text("coding.plan.run.stopped"), cancelled: uiText.text("coding.state.cancelled"), "awaiting-review": uiText.text("coding.plan.run.awaiting-review"), "awaiting-input": uiText.text("coding.phase.awaiting-input"), "reconcile-required": uiText.text("coding.plan.run.reconcile") };
+    const names: Readonly<Record<string, string>> = { completed: uiText.text("coding.plan.run.completed"), failed: uiText.text("coding.plan.run.failed"), stopped: uiText.text("coding.plan.run.stopped"), cancelled: runStateText("cancelled"), "awaiting-review": runStateText("awaiting-review"), "awaiting-input": runStateText("awaiting-input"), "reconcile-required": uiText.text("coding.plan.run.reconcile") };
     region.append(el("p", names[execution.phase] || uiText.text("coding.plan.run.running")));
     region.append(button(state, uiText.text("coding.plan.view-run"), () => showRound(execution.ref.run_id)));
   } else if (confirmed) {

@@ -273,6 +273,10 @@ export const OVERVIEW_REFRESH_ENTRY_KEY = "overview:refresh";
 export interface PluginDueEntry {
   readonly entry_key: string;
   readonly due_at: string;
+  /** Work is done then with nobody asking for it at that moment: it waits while the person holds such work back (`automatic.hold`). An entry that repeats or watches always is. */
+  readonly work?: true;
+  /** Answered by `register` and `list`: it waits until then because the person held such work back. `due_at` stays its own time. */
+  readonly held_until?: string;
 }
 
 /** What an entry waits for. `quiet_ms` is two minutes and `most_ms` half an hour unless said otherwise. */

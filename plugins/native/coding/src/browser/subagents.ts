@@ -1,6 +1,6 @@
 import { type FailureFacts, codingComposerLabels } from "../words.js";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
-import { listArg, format, renderTaskAttemptBudget, t as uiText, t, renderInteractionQuestion, type MwSubtaskConversationLabels } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, format, renderTaskAttemptBudget, t as uiText, t, renderInteractionQuestion, type MwSubtaskConversationLabels, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readStoredText, setContentHtml, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { AgentActivityKind, AgentRunUsage, AgentSubagentBudgetView, AgentSubagentView, AgentSubagentConversation, AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { el, type FailureExplanation, type PagePorts, type Lifetime } from "./dom.js";
@@ -105,7 +105,7 @@ const button = (panel: Panel, label: string, action: () => unknown, disabled?: b
 const column = (panel: Panel, child: Child) => {
   const box = el("article");
   box.className = "coding-compare-column";
-  box.append(el("h4", heading(panel, child)), el("p", child.queued ? text("coding.subtask.phase.queued") : panel.stateText(child.state)));
+  box.append(el("h4", heading(panel, child)), el("p", child.queued ? runStateText("queued") : panel.stateText(child.state)));
   const files = edits(child);
   box.append(el("p", files.length ? text("coding.sub.files", { files: listArg(files) }) : text("coding.sub.no-files")));
   const tokens = child.usage?.tokens;
@@ -269,7 +269,7 @@ function outcome(panel: Panel, row: HTMLElement, child: Child) {
 }
 
 function childRow(panel: Panel, id: string, group: SubagentGroup, child: Child, opened: ReadonlySet<string | undefined>) {
-  const resultState = child.queued ? text("coding.subtask.phase.queued") : child.state === "completed" && child.verdict ? (child.verdict.status === "accepted" ? text("coding.sub.state.accepted") : text("coding.sub.state.needs-work")) : panel.stateText(child.state);
+  const resultState = child.queued ? runStateText("queued") : child.state === "completed" && child.verdict ? (child.verdict.status === "accepted" ? text("coding.sub.state.accepted") : text("coding.sub.state.needs-work")) : panel.stateText(child.state);
   const row = el("details"), summary = el("summary", heading(panel, child) + " · " + resultState);
   row.dataset.child = child.subagent_id;
   row.open = opened.has(child.subagent_id);
@@ -289,8 +289,8 @@ export function subagentGroups(ports: SubagentPorts): SubagentGroups {
   const { q } = ports, region = q("[data-coding-subagents]");
   let key = "", lastGroups: readonly SubagentGroup[] = [], lastId = "";
   const compare: string[] = [], pending = new Set<string>();
-  const stateKeys: Readonly<Record<string, string>> = { running: "coding.state.running", completed: "coding.sub.state.completed", failed: "coding.phase.failed", cancelled: "coding.phase.stopped", "reconcile-required": "coding.plan.run.reconcile" };
-  const stateText = (state: string) => stateKeys[state] ? text(stateKeys[state]!) : state;
+  // A finished subtask is only said to have ended, with its result still to be looked at.
+  const stateText = (state: string) => state === "completed" ? text("coding.sub.state.completed") : runStateText(state);
   const panel: Panel = { ports, region, compare, pending, stateText, redraw: () => update(lastId, lastGroups), stale: () => { key = ""; } };
   const update = (id: string, groups: readonly SubagentGroup[]) => {
     lastGroups = groups;
@@ -353,19 +353,6 @@ const words: Readonly<Record<string, (values?: Parameters<typeof text>[1]) => st
   "notice.subagent-input": () => text("coding.subtask.notice.subagent-input"),
   "notice.task-unavailable": () => text("coding.subtask.notice.task-unavailable"),
   "parent": () => text("coding.subtask.parent"),
-  "phase.awaiting-input": () => text("coding.subtask.phase.awaiting-input"),
-  "phase.awaiting-review": () => text("coding.subtask.phase.awaiting-review"),
-  "phase.cancelled": () => text("coding.subtask.phase.cancelled"),
-  "phase.compacting": () => text("coding.subtask.phase.compacting"),
-  "phase.completed": () => text("coding.subtask.phase.completed"),
-  "phase.failed": () => text("coding.subtask.phase.failed"),
-  "phase.paused": () => text("coding.subtask.phase.paused"),
-  "phase.pausing": () => text("coding.subtask.phase.pausing"),
-  "phase.reconcile-required": () => text("coding.subtask.phase.reconcile-required"),
-  "phase.queued": () => text("coding.subtask.phase.queued"),
-  "phase.running": () => text("coding.subtask.phase.running"),
-  "phase.starting": () => text("coding.subtask.phase.starting"),
-  "phase.stopped": () => text("coding.subtask.phase.stopped"),
   "process": () => text("coding.subtask.process"),
   "read-failed": () => text("coding.subtask.read-failed"),
   "receipt.applied": () => text("coding.subtask.receipt.applied"),

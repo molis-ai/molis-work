@@ -90,7 +90,7 @@ export const codingPresentation = {
     fields: [{ key: "title", role: "title" }, { key: "status", role: "status" }, { key: "updated_at", role: "updated_at" }, { key: "created_at", role: "happened_at" }],
     status: { field: "status", map: { idle: { ring: "idle" }, running: { ring: "running" }, paused: { ring: "paused" },
       "waiting-answer": { ring: "answer", attention: "needs_decision" }, "waiting-approval": { ring: "approval", attention: "needs_decision" },
-      failed: { ring: "failed", attention: "failed" }, stopped: { ring: "stopped", label: { key: "coding.phase.stopped" } }, cancelled: { ring: "cancelled" },
+      failed: { ring: "failed", attention: "failed" }, stopped: { ring: "stopped" }, cancelled: { ring: "cancelled" },
       "reconcile-required": { ring: "verify" }, queued: { ring: "queued" }, done: { ring: "done" } } },
     forms: { chip: { fields: ["title"] }, row: { fields: ["title", "status", "updated_at"] },
       card: { fields: ["title", "status", "created_at", "updated_at"] }, peek: { fields: ["title", "status", "created_at", "updated_at"] } },

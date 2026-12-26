@@ -1,5 +1,5 @@
 import type { PromptDeclaration } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { ATTENTION_TABLE_SQL, OVERVIEW_TABLE_SQL, type PartitionPluginDatabaseDeclaration, type PluginManifest, type PluginPermissionDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ATTENTION_TABLE_SQL, type PartitionPluginDatabaseDeclaration, type PluginManifest, type PluginPermissionDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { HOST_CONNECTION_CHANGED_EVENT, HOST_CONNECTIONS_OBSERVE_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import { PLUGIN_EVIDENCE_COLLECT_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
@@ -47,7 +47,6 @@ export const FEED_DATABASE: PartitionPluginDatabaseDeclaration = {
     SIGNALS_SCHEMA_SQL,
     LISTENER_SCHEMA_SQL,
     ATTENTION_TABLE_SQL,
-    OVERVIEW_TABLE_SQL,
   ].join("\n"),
   read_permission: "storage:private",
   write_permission: "storage:private",
@@ -56,6 +55,7 @@ export const FEED_DATABASE: PartitionPluginDatabaseDeclaration = {
 const FEED_PERMISSIONS: PluginPermissionDeclaration[] = [
   { permission: "feed:read", reason: "读取订阅里的来源、消息和捕捉规则", reason_text: { key: "feed.permission.feed-read.reason" } },
   { permission: "feed:write", reason: "管理订阅来源、捕捉规则和消息去向", reason_text: { key: "feed.permission.feed-write.reason" } },
+  { permission: "feed:sources", reason: "看有哪些来源在自动拉取、多久一次，并能停下，看不到消息", reason_text: { key: "feed.permission.feed-sources.reason" } },
   { permission: "goals:read", reason: "可选：读取与目标关联的消息正文或把消息转为目标", reason_text: { key: "feed.permission.goals-read.reason" } },
   { permission: "goals:write", reason: "可选：把订阅消息转为项目目标", reason_text: { key: "feed.permission.goals-write.reason" } },
   { permission: "model:invoke", reason: "在筛选和整理订阅消息时调用模型", reason_text: { key: "feed.permission.model-invoke.reason" } },
@@ -107,7 +107,6 @@ export const feedManifest: PluginManifest = {
   dependencies: [{ plugin_uuid: INBOX_PLUGIN_ID, enable_with: true, reason: "订阅把值得处理的消息放进收件箱", reason_text: { key: "feed.dependency.inbox.reason" } }],
   sync: feedSync,
   databases: { partition: FEED_DATABASE },
-  overview_projection: { kinds: ["scheduled_run"], refresh: { revalidate_on_visible: true, revalidate_on_focus: true } },
   home: { refresh: { revalidate_on_visible: true } },
   mainline: { refresh: { revalidate_on_visible: true } },
   attention: {

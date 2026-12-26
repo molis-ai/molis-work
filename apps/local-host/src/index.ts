@@ -384,7 +384,7 @@ export { onPlatformChange, platformChanged } from "./platform-sync-catalog.js";
 export { handleBrowserHttp } from "./browser/browser-http.js";
 export { attachMolisWorkBrowserSocket } from "./browser/browser-http.js";
 export { attentionOwnersOf, attentionReader, attentionSurfaceEntries, type AttentionOwnerSource, type AttentionReader } from "./attention-reader.js";
-export { backgroundWorkUnderWay, homeBackgroundTaskOf, homeBackgroundTasks, homeOverviewRows, overviewRowsFor, homeScheduledRuns, hostBackgroundTasks, scheduledRunsOf, type HomeScheduledRuns, hostOverviewSource, REPORTED_ENDED_SHOWN_MS, type HomeOverviewPartition, type HomeOverviewSource, type HomeRun, type HomeRunsOwner } from "./home-overview.js";
+export { backgroundWorkUnderWay, homeBackgroundTaskOf, homeBackgroundTasks, homeOverviewRows, overviewRowsFor, hostBackgroundTasks, hostOverviewSource, REPORTED_ENDED_SHOWN_MS, type HomeOverviewPartition, type HomeOverviewSource } from "./home-overview.js";
 export type { HomeBackgroundTaskRow } from "@molis-ai/molis-work-contracts/services/mainline";
 export { startWebProjectSchedulers } from "./web-composition.js";
 export { reportSqliteVersion, sqliteVersionNotice } from "./navigation-pins-store.js";
@@ -442,9 +442,7 @@ export { SkillCatalog, type CatalogSkill, type SkillCatalogPorts } from "./agent
 
 export { restoreWorkAssets, readRestoredAssets, type WorkAssetRestoreWarning } from "./work-assets.js";
 export { exportPluginData, pluginDataActionProvider, type PluginDataExportPorts } from "./plugin-data-export.js";
-export { runtimeOverview, decideRuntimeRun, runtimeExpiredSeenRequest, runtimeRunDecisionRequest, type RuntimeOverview, type RuntimeOverviewPorts, type RunsClient } from "./runtime-overview.js";
-export { expiredOwnerKey, expiredSeen, markExpiredSeen, type ExpiredSeen } from "./navigation-pins-store.js";
-export { HostPresence, currentHostPresence, PRESENCE_HEARTBEAT_MS, PRESENCE_SLEEP_AFTER_MS, type RuntimeGap } from "./host-endpoint.js";
+export { HostSleepWatch, SLEEP_AFTER_MS } from "./host-endpoint.js";
 export { attachHostPresence, homeHostUrl, HOST_CANDIDATE_PORTS, HOST_PORT_SPAN, isLoopbackPortAvailable, readHostEndpoint, removeHostEndpoint, selectAvailableHostPort, SPARE_HOST_PORT_MAX, SPARE_HOST_PORT_MIN, writeHostEndpoint } from "./host-endpoint.js";
 export { residentHostAddress } from "./resident-host-request.js";
 export { webEntryDoor, webEntryProvider, type WebEntryDoor, type WebEntryCall } from "./web-entry-actions.js";

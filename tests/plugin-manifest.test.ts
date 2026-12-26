@@ -12,7 +12,7 @@ import { declarationManifest, declarationIssues, declarationRefusal } from "./fi
 // An earlier import of the package root can hide an initialization cycle in these handlers.
 test("ARCV-08 plugin action and sync handlers load before their manifest is imported", () => {
   for (const file of [
-    "../plugins/native/schedule/dist/runs-overview.js",
+    "../plugins/native/schedule/dist/directory.js",
     "../plugins/native/coding/dist/onboarding-take.js",
   ]) {
     execFileSync(process.execPath, ["--input-type=module", "--eval", "await import(process.argv[1])", new URL(file, import.meta.url).href]);

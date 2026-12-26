@@ -1,4 +1,4 @@
-import { t as uiText, format } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, format, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitle, el, type PagePorts } from "./dom.js";
 
 /** The other end of a message: a session. */
@@ -122,7 +122,7 @@ const mailStates = (): Readonly<Record<string, string>> => ({ queued: uiText.tex
   rejected: uiText.text("coding.mail.rejected"), cancelled: uiText.text("coding.mail.cancelled"), expired: uiText.text("coding.mail.expired") });
 const mailEndNotes = (): Readonly<Record<string, string>> => ({ "mail.recipient_failed": uiText.text("coding.mail.ended-failed"), "mail.recipient_tripped": uiText.text("coding.mail.ended-tripped") });
 const taskStates = (): Readonly<Record<string, string>> => ({ running: uiText.text("coding.background.running"), succeeded: uiText.text("coding.background.succeeded"), failed: uiText.text("coding.timeline.failed"),
-  stopped: uiText.text("coding.phase.stopped"), interrupted: uiText.text("coding.background.interrupted") });
+  stopped: runStateText("stopped"), interrupted: uiText.text("coding.background.interrupted") });
 const MAIL_TONE: Readonly<Record<string, string>> = { queued: "attention", delivered: "progress", accepted: "progress", completed: "done", rejected: "blocked", cancelled: "idle", expired: "idle" };
 const MAIL_RING: Readonly<Record<string, string>> = { queued: "queued", delivered: "waiting", accepted: "ready", completed: "round-ended", rejected: "cancelled", cancelled: "cancelled", expired: "stale" };
 const TASK_TONE: Readonly<Record<string, string>> = { running: "progress", succeeded: "done", failed: "blocked", stopped: "idle", interrupted: "attention" };
@@ -181,7 +181,7 @@ function mailItem(sections: Sections, message: Mail) {
   item.dataset.state = message.state;
   const ending = message.state === "cancelled" ? message.history?.find(entry => entry.event === "failed" || entry.event === "stopped") : undefined;
   const failed = ending?.event === "failed", stopped = ending?.event === "stopped";
-  const chip = el("span", failed ? uiText.text("coding.mail.failed") : stopped ? uiText.text("coding.phase.stopped") : (mailStates()[message.state] || message.state), "mw-status mw-status--plain");
+  const chip = el("span", failed ? uiText.text("coding.mail.failed") : stopped ? runStateText("stopped") : (mailStates()[message.state] || message.state), "mw-status mw-status--plain");
   chip.dataset.tone = failed ? "blocked" : (MAIL_TONE[message.state] || "idle");
   chip.dataset.mwState = failed ? "failed" : stopped ? "stopped" : MAIL_RING[message.state] || "verify";
   const kind = mailKinds()[message.kind] || message.kind, { peer } = message;

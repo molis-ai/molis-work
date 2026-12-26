@@ -806,7 +806,7 @@ test("Schedule’s model hint opens settings and returns to the same draft", { t
   const { browser, source } = at;
   const draft = "Daily status · unsaved 4051";
   const field = "[data-schedule-form] input[name=title]";
-  const link = '.sch-nomodel [data-schedule-act="model"]';
+  const link = '.sch-notice [data-schedule-act="model"]';
   const add = '[data-schedule-act="new"]';
   await source.waitFor(`document.querySelector('${add}')?.getClientRects().length > 0`, 20_000);
   // The hint is there once something waits for a model: one task is set first.

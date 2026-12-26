@@ -194,7 +194,7 @@ test("purge needs a second exact home and user-project-count confirmation", asyn
       "agent-runtime/storage.key", "agent-runtime/records/run/one.json", "security/secrets.json", "security/evidence/blobs/one", "browser/sites.json",
       "browser/profile/Cookies", "cache/research-library/one/HEAD", "directory-access/bookmarks.json",
       "runtime-integration-attempts/plan-one.json", "config/onboarding.json", "config/project-arrival.json", "config/ui-locale.json",
-      "config/desktop.json", "run/presence.json", "run/expired-seen.json",
+      "config/desktop.json", "run/endpoint.json",
       // SSC-23: the files the person left in the default output directories when projects were deleted.
       "outputs/a-deleted-project/report.md"];
     for (const file of registered) {

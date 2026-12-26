@@ -88,7 +88,7 @@ async function stoppedByPerson(ports: Pick<AssistantServicePorts, "host">, exist
 }
 
 const noDue = (): never => { throw assistantErrors.unsupported("Follow-up scheduler missing", { key: "common.error.unavailable" }); };
-const NO_DUE: NonNullable<AssistantServicePorts["due"]> = { register: noDue, repeat: noDue, cancel: () => undefined, attach: () => () => undefined };
+const NO_DUE: NonNullable<AssistantServicePorts["due"]> = { register: noDue, repeat: noDue, next: () => null, missedAt: () => true, cancel: () => undefined, attach: () => () => undefined };
 
 export class AssistantService {
   /** The maps a round being started keeps until it is recorded, shared by the collaborators that prepare it. */

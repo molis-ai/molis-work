@@ -48,7 +48,7 @@ function facts(session: HomeSession, all: readonly HomeSession[]): string[] {
 }
 
 const row = (session: HomeSession, _at: number, all: readonly HomeSession[]): RailRow => {
-  const said = facts(session, all), state = session.checkpoint_busy ? "verify" : session.archived ? undefined : CODING_SESSION_MARKS[session.state as CodingSessionState]?.ring;
+  const said = facts(session, all), state = session.checkpoint_busy ? "verify" : session.archived ? undefined : CODING_SESSION_MARKS[session.state as CodingSessionState];
   const back = session.archived || session.execution_state === "archived", restore = uiText.text("coding.session.restore");
   return {
     ...(state && state !== "idle" ? { state: state as RailRow["state"] } : {}), name: sessionTitleFor(session), open: { "data-coding-session": session.session_id, title: sessionTitleFor(session) },

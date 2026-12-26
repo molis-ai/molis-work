@@ -4,6 +4,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import type { MemoryPageRequest, MemoryPageResponse } from "@molis-ai/molis-work-contracts/services/memory";
 import { MemoryService, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { openAccess, memoryServiceHome, observeMemoryBackend, STORE } from "./fixtures/memory-service-home.js";
+import { savePrefs } from "./fixtures/memory-prefs.js";
 
 const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui", person: true, purpose: "management" } satisfies MemoryCaller;
 const meta = { kind: "convention", source: "manual", classification: { scenes: ["common"], lifecycle: "long-term" }, applies_when: { spaces: ["*"] } };
@@ -120,7 +121,7 @@ test("MEM-15 off management preserves actual expired state and all six kinds wit
   for (const kind of ["preference", "convention", "fact", "experience", "habit", "project-decision"]) await f.raw().write({ operation_id: kind, text: `Managed ${kind}`, origin: "person", meta: { ...meta, kind } });
   const expiring = await f.raw().write({ operation_id: "expiring", text: "Expiring active rule", origin: "person",
     meta: { ...meta, classification: { scenes: ["common"], lifecycle: "short-term" }, expires_at_ms: now + 1000 } });
-  now += 2000; service.savePrefs(person, "personal", "off");
+  now += 2000; savePrefs(service, person, "personal", "off");
   const result = await service.page(person, { spaces: ["*"] });
   assert.equal(result.items.length, 7); assert.deepEqual(result.total, { kind: "exact", value: 7 });
   assert.deepEqual(new Set(result.items.map(item => item.kind)), new Set(["preference", "convention", "fact", "experience", "habit", "project-decision"]));

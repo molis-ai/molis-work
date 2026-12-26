@@ -1,5 +1,5 @@
 import { CODING_PLUGIN_ID } from "../../contract.js";
-import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, t as uiText, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { commandsClient, type Command as CommandItem } from "../draft.js";
 import { refreshState, startRound, mountReturns, chooseIntent } from "./configuration.js";
 import { holdExamples, newTalk, refreshFold } from "./home.js";
@@ -18,7 +18,7 @@ function mountCommands(page: Page) {
   const { readText, host, input, lifetime, refs, s } = page;
   refs.commandsUi = commandsClient({
     lifetime, translate: readText, q: page.q, input: () => input, status: s.ports.status, commands: () => codingCommands(page), current: () => s.current,
-    sessions: () => s.state.sessions.map(session => ({ ...session, state_label: s.SESSION_STATE[session.state] || "" })),
+    sessions: () => s.state.sessions.map(session => ({ ...session, state_label: runStateText(session.state) })),
     openSession: (id, title) => { host.openItem(CODING_PLUGIN_ID, id, title || ""); return select(page, id); },
   });
   lifetime.listen(input, "input", () => holdExamples(page));

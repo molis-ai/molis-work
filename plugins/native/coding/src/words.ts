@@ -1,5 +1,5 @@
 import { ActionError, defineErrorCodes, pluginMayNameTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
-import { t, tryUiText, t as uiText, type MwComposerAiLabels } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t, tryUiText, t as uiText, type MwComposerAiLabels, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { CodingSessionState } from "./projection.js";
 import { STOPPED_ROUND_MATERIAL_PREFIX, type AgentFrozenSkill, type AgentRunUsage, type AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
@@ -14,7 +14,7 @@ export const codingText = t.text;
 export function childStepLabel(step: { state: string; error_code?: string }): string {
   return t.text(step.state === "completed" ? "coding.timeline.completed"
     : step.state !== "failed" ? "coding.timeline.no-result"
-    : step.error_code === "CANCELLED" ? "coding.state.cancelled" : "coding.timeline.failed");
+    : step.error_code === "CANCELLED" ? "common.run-state.stopped" : "coding.timeline.failed");
 }
 
 /** Some successful replies include a refusal (for example, an accepted answer whose next round could not start). */
@@ -43,38 +43,25 @@ export const sessionTitleFor = (session: SessionTitleSource): string =>
   session.untitled ? uiText.text("coding.session.new-title") : session.title || uiText.text("coding.session.untitled");
 
 // Merged from session-marks.ts
-const SESSION_WORD = {
-  idle: "coding.state.idle",
-  running: "coding.state.running",
-  paused: "coding.state.paused",
-  "waiting-answer": "coding.state.waiting-answer",
-  "waiting-approval": "coding.state.waiting-approval",
-  failed: "coding.state.failed",
-  stopped: "coding.phase.stopped",
-  cancelled: "coding.state.cancelled",
-  "reconcile-required": "coding.session.reconcile",
-  queued: "coding.state.queued",
-  done: "coding.state.done",
-} as const;
-export const sessionLabel = (state: CodingSessionState) => t.text(SESSION_WORD[state]);
+export const sessionLabel = (state: CodingSessionState) => runStateText(state);
 
 /**
  * How a session's state reads in the directory: its words (a message key) and its state ring (`data-mw-state`). One table for
  * the Host's first paint (ui.ts) and the page's live list (client.ts), so the row the page draws over the first paint is the
  * same row (specs/visual-ui-experience VUX-31, VUX-39).
  */
-export const CODING_SESSION_MARKS: Record<CodingSessionState, { readonly label: string; readonly ring: string }> = {
-  "idle": { label: SESSION_WORD.idle, ring: "idle" },
-  "running": { label: SESSION_WORD.running, ring: "running" },
-  "paused": { label: SESSION_WORD.paused, ring: "paused" },
-  "waiting-answer": { label: SESSION_WORD["waiting-answer"], ring: "answer" },
-  "waiting-approval": { label: SESSION_WORD["waiting-approval"], ring: "approval" },
-  "failed": { label: SESSION_WORD.failed, ring: "failed" },
-  "stopped": { label: SESSION_WORD.stopped, ring: "stopped" },
-  "cancelled": { label: SESSION_WORD.cancelled, ring: "cancelled" },
-  "reconcile-required": { label: SESSION_WORD["reconcile-required"], ring: "verify" },
-  "queued": { label: SESSION_WORD.queued, ring: "idle" },
-  "done": { label: SESSION_WORD.done, ring: "idle" },
+export const CODING_SESSION_MARKS: Record<CodingSessionState, string> = {
+  "idle": "idle",
+  "running": "running",
+  "paused": "paused",
+  "waiting-answer": "answer",
+  "waiting-approval": "approval",
+  "failed": "failed",
+  "stopped": "stopped",
+  "cancelled": "cancelled",
+  "reconcile-required": "verify",
+  "queued": "idle",
+  "done": "idle",
 };
 
 // Merged from goal-versions.ts

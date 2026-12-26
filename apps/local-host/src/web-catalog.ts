@@ -28,7 +28,7 @@ import type { ProjectDeletionPorts } from "./project-deletion-service.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
 import { runningHomePluginText } from "./running-plugin-text.js";
-import { handleRuntimeOverviewHttp } from "./runtime-overview-http.js";
+import { handleOverviewReadHttp } from "./overview-read-http.js";
 import { handleSearchHttp } from "./search-actions.js";
 import { redirectSettingsAddress } from "./web-appearance.js";
 import { handleComponentBoardHttp } from "./web-catalog-board.js";
@@ -152,7 +152,7 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
     sendJson(response, 200, { status: "ok", process_id: process.pid, service_process_id: serviceProcessId(), project_count: projectCount, desktop_tui: true });
     return true;
   } },
-  { id: "runtime-overview", handle: ({ request, response, url, serverOptions, localHost }) => handleRuntimeOverviewHttp(request, response, url, localHost, serverOptions.homeDirectory, serverOptions.assertAccountCurrent) },
+  { id: "overview-read", handle: ({ request, response, url, serverOptions, localHost }) => handleOverviewReadHttp(request, response, url, localHost, serverOptions.homeDirectory, serverOptions.assertAccountCurrent) },
   { id: "project-index", handle: async ({ request, response, url, serverOptions, projects, projectCount, controlToken, composition }) => {
     if (!(request.method === "GET" && url.pathname === "/")) return false;
     const onboarding = molisWorkOnboardingStatus(serverOptions.homeDirectory, projectCount);

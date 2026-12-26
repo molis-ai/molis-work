@@ -14,6 +14,8 @@
     "workflows.actions.auto-review.description": "列出它自己会做什么",
     "workflows.actions.auto-review.title": "打开前看一眼",
     "workflows.actions.auto-wake.description": "平台到点叫醒工作流",
+    "workflows.actions.auto-running.title": "列出会自己跑的工作流",
+    "workflows.actions.auto-running.description": "列出打开了「自己跑」的工作流，写明什么时候跑、上次怎样、有没有停下来等你。",
     "workflows.actions.auto-wake.title": "到点了",
     "workflows.actions.carried-adopt.description": "把别处带来的工作流放进这个项目。它不会自己开始跑。",
     "workflows.actions.carried-adopt.title": "带入工作流",

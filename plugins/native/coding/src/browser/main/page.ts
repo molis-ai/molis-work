@@ -28,7 +28,6 @@ import type {
 /** Everything the page remembers between one event and the next. */
 export interface State {
   ROLE_NAMES: Record<string, string>;
-  SESSION_STATE: Record<string, string>;
   allRuns: RunView[];
   answeredQuestions: Set<string>;
   /** The saved results, once read for the fold on the front page. */
@@ -123,7 +122,6 @@ export interface State {
   olderViews: Map<string, RunView>;
   pageLoading: boolean;
   paintFrame: number;
-  phases: Record<string, string>;
   planEntries: PlanEntry[];
   ports: PagePorts;
   progressSaving: boolean;

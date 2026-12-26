@@ -210,32 +210,16 @@ test("W4-05-02 due reminders are told once each occurrence; the same item at a n
     [["personal", 'reminder:overview:"task:r1"@2026-10-15T07:58:00.000Z'], ["personal", 'reminder:overview:"task:r1"@2026-10-16T07:58:00.000Z'], ["project-a", 'reminder:overview:"task:r1"@2026-10-15T07:58:00.000Z']]);
 });
 
-test("RES-04 User 12-06 §5.3: missed follow-ups are never backfilled; upcoming times advance to the next slot and decideMissed returns gone", async () => {
+test("RES-04 User 12-06 §5.3: a follow-up whose time went by is not made up; a daily one goes on to its next time", async () => {
   const h = harness("2026-11-11T08:00:00.000Z");
   const daily = await h.followUps.save({ work_id: "w1", text: "汇总今天的工作", at: "2026-11-11T10:00:00.000Z", label: "每日汇总", repeat: EVERY_DAY });
   const once = await h.followUps.save({ work_id: "w1", text: "看一眼合同", at: "2026-11-11T11:00:00.000Z", label: "看合同" });
-  const window = (now: string, hours = 48) => ({ now, upcoming_until: new Date(Date.parse(now) + hours * 3_600_000).toISOString(), expired_after: null });
-  let view = h.followUps.runsOverview(window("2026-11-11T08:00:00.000Z"));
-  assert.deepEqual(view.upcoming.map(run => [run.title, run.due_at, run.needs, run.project_id]), [
-    ["每日汇总", "2026-11-11T10:00:00.000Z", ["model"], PERSONAL_SPACE_PROJECT_ID], ["看合同", "2026-11-11T11:00:00.000Z", ["model"], PERSONAL_SPACE_PROJECT_ID]]);
-  assert.deepEqual(view.missed, []);
-  assert.equal(view.expired, 0);
-  assert.deepEqual(h.followUps.runsOverview(window("2026-11-11T08:00:00.000Z", 1)).upcoming, [], "nothing outside the window");
-
-  // Molis Work was off past both times: each is recorded as missed on `last`, nothing is sent, and neither enters a 7-day backfill queue.
+  // Molis Work was off past both times: each is recorded as missed on `last`, and nothing is sent.
   await h.at("2026-11-11T12:00:00.000Z");
   assert.equal(h.sent.length, 0);
-  view = h.followUps.runsOverview(window("2026-11-11T12:00:00.000Z"));
-  assert.deepEqual(view.missed, [], "missed follow-ups are never queued for backfill");
-  assert.equal(view.expired, 0);
-  assert.deepEqual(view.upcoming.map(run => [run.title, run.due_at]), [["每日汇总", "2026-11-12T10:00:00.000Z"]], "the daily one goes on to tomorrow");
-  const list = h.followUps.list("w1");
-  assert.equal(list.find(item => item.followup_id === daily.followup_id)?.last?.outcome, "missed");
-  assert.equal(list.find(item => item.followup_id === once.followup_id)?.last?.outcome, "missed");
-  assert.equal(list.find(item => item.followup_id === once.followup_id)?.enabled, false, "one-off follow-up disables once missed");
-  assert.deepEqual(await h.followUps.decideMissed({ run_id: `followup:${daily.followup_id}:${Date.parse("2026-11-11T10:00:00.000Z")}`, decision: "run_now" }), { state: "gone" });
-  assert.deepEqual(await h.followUps.decideMissed({ run_id: "followup:nothing:1", decision: "skip" }), { state: "gone" });
-  assert.equal(h.sent.length, 0);
+  const find = (id: string) => h.followUps.list("w1").find(item => item.followup_id === id)!;
+  assert.deepEqual([find(daily.followup_id).last?.outcome, find(daily.followup_id).next_at], ["missed", "2026-11-12T10:00:00.000Z"], "the daily one goes on to tomorrow");
+  assert.deepEqual([find(once.followup_id).last?.outcome, find(once.followup_id).enabled], ["missed", false], "a single one is over");
 });
 
 test("a follow-up waits while the conversation is busy, unchecked or unreadable: it begins once that is over, and is told with its reason when it has to be passed over", async () => {

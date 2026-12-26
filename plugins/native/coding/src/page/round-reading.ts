@@ -1,6 +1,6 @@
 import { capabilityStepName, isMiswrittenCall, isTerminalOrReconcilingAgentPhase, type AgentRunView, type AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { readTurn, renderTurn, type ReadingOutcome, type ReadingParts, type ReadingStep, type ReadingTurn } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
-import { dateArg, escapeHtml, format, listArg, renderMenuItem, t as uiText, type MwMadeRow, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg, escapeHtml, format, listArg, renderMenuItem, t as uiText, type MwMadeRow, type PluginIconName, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { childStepLabel, materialLabel, type FailureFacts } from "../words.js";
 import type { RoundCommits } from "../rounds.js";
 import { checkWords, commandEnd, didNotPass, endWords, leftRunning, namesItsObject, roundChecks, writeCheckWords, type CommandCheck, type WriteCheck, type WriteRun } from "../round-checks.js";
@@ -114,7 +114,7 @@ export const toldSince = ({ phase, stop_category }: Pick<ReadRun, "phase" | "sto
 export function createRoundReading(words: ReturnType<typeof codingTimelineWords>) {
   const { kindOf, toolHint, tally } = words;
   const RETRY = { "rate-limited": "coding.live.retry-limited", unavailable: "coding.live.retry-unavailable", "not-sent": "coding.live.retry-not-sent" } as const;
-  const BETWEEN: Readonly<Record<string, string>> = { starting: "coding.phase.starting", compacting: "coding.phase.compacting", pausing: "coding.live.pausing" };
+  const BETWEEN: Readonly<Record<string, () => string>> = { starting: () => runStateText("starting"), compacting: () => runStateText("compacting"), pausing: () => uiText.text("coding.live.pausing") };
   const REASON = { "not-authorized": "coding.reading.not-authorized", interrupted: "coding.reading.interrupted", unavailable: "coding.reading.unavailable" } as const;
   const WRITE_MARK = { failed: { mark: "failed", attention: true }, unknown: { mark: "verify", attention: true }, unchecked: { mark: "idle" }, passed: { mark: "done" } } as const;
   const CHECKED = { completed: "coding.reading.checked-done", failed: "coding.reading.checked-failed", "not-dispatched": "coding.reading.checked-not-run" } as const;
@@ -184,7 +184,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
   const between = (run: ReadRun): string | undefined => {
     if (run.retry_wait) return uiText.text(RETRY[run.retry_wait.reason], { time: dateArg(run.retry_wait.until, "time-with-seconds") });
     const draft = run.phase === "running" ? run.tool_previews?.at(-1) : undefined;
-    return draft ? [kindOf(draft).doing, draft.target].filter(Boolean).join(" ") : BETWEEN[run.phase] ? uiText.text(BETWEEN[run.phase]!) : undefined;
+    return draft ? [kindOf(draft).doing, draft.target].filter(Boolean).join(" ") : BETWEEN[run.phase]?.();
   };
 
   const rowKey = (run: ReadRun, part: string) => ({ attrs: { "data-reading-key": `${part}:${run.ref.run_id}` } });

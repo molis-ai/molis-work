@@ -514,7 +514,7 @@
 | WLN-06 | `assistant-process-info.e2e`、`assistant-send-intent.e2e`、`assistant-work-per-project.e2e` |
 | WLN-07、13、14 | `work-line-event-tab.e2e` |
 | WLN-08、09 | `work-line-event-tab.e2e`、`work-line-specimens`、`assistant-delegation`（09） |
-| WLN-10 | `assistant-line`、`mainline-background-tasks`、`mainline-missed-runs` |
+| WLN-10 | `assistant-line`、`mainline-background-tasks` |
 | WLN-11 | `object-link`、`work-line-done-card.e2e`、`work-line-specimens` |
 | WLN-12、15、33 | `assistant-conversations`（12 另有 `work-line-event-tab.e2e`） |
 | WLN-16 | `bottom-bar-zones.e2e`、`desktop-tui`、`goals-page-golden` |

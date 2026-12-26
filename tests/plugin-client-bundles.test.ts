@@ -187,7 +187,7 @@ const BUNDLES: readonly BundleSpec[] = [
     dir: "plugins/native/schedule",
     script: readFileSync("plugins/native/schedule/dist/client.mjs", "utf8"),
     module: true,
-    marks: ["data-assistant-context", "data-schedule-row", "molis:assistant-open", "schedule.operations.recover", "schedule.no-model.ready"],
+    marks: ["data-assistant-context", "data-schedule-row", "molis:assistant-open", "schedule.no-model.ready"],
     forbiddenBundle: /molisWorkControlHeaders|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/u,
     checkEsbuildVersion: true,
     checkTypecheckScript: true,

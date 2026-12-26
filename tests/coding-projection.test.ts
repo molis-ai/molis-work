@@ -32,8 +32,8 @@ test("只有本人能了结的才算等你：失败和暂停都不算", () => {
 
 test("一行只说它所在的组没说的：在做和做完的不重复状态，失败、等什么、暂停写出来", () => {
   const html = draw(SESSIONS);
-  assert.doesNotMatch(line(html, "s1"), /执行中/); assert.match(line(html, "s1"), /让首次使用不再卡在连接/, "关联了目标的写目标名");
-  assert.match(line(html, "s2"), /data-tone="waiting"[^>]*>.*等你审查/s);
+  assert.doesNotMatch(line(html, "s1"), /进行中/); assert.match(line(html, "s1"), /让首次使用不再卡在连接/, "关联了目标的写目标名");
+  assert.match(line(html, "s2"), /data-tone="waiting"[^>]*>.*等你决定/s);
   assert.doesNotMatch(line(html, "s3"), /mw-rails__fact/);
   assert.match(line(html, "s4"), /data-tone="failed"[^>]*>.*失败/s);
   assert.match(line(html, "s5"), /已暂停/);

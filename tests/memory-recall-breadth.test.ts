@@ -25,7 +25,7 @@ const person = { ...caller, consumer: "ui", person: true, purpose: "management" 
 test("the project memory that fits the task is found behind a thousand personal ones, and the model reads at most a hundred", { timeout: 180_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-memory-breadth-")), ledger = openMemoryLedger({ homeDirectory: home }), sent: string[] = [];
   const endpoint = await loopbackModel(t, (_url, init) => { sent.push(String(init.body)); return cogniaModelResponse("Ready."); });
-  for (const key of ["personal", "project-default"]) ledger.savePrefs(caller.actor_id, key, defaultPrefs("reviewed"));
+  for (const key of ["personal", "project-default"]) ledger.savePrefs(caller.actor_id, key, { ...defaultPrefs(), auto: false });
   let service!: MemoryService, offered: { position: number; text: string }[] = [];
   const owner: MemoryRuntimePolicyOwner = { alive: () => true, forgettingPhase: () => service.forgettingPhase(),
     prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(caller.actor_id, scope, project_id); },

@@ -1,3 +1,4 @@
+import { runStateRing, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_WORK_STATE_TRAITS, type AssistantSendInput, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -45,26 +46,8 @@ import { conversationDirectory, createPresentation, createWorkItem, createWorks 
 let windows: OpenWindows | undefined;
 const WORK_KIND = "assistant_work", MAX_EVENTS = 6;
 const WAITING = new Set(Object.entries(ASSISTANT_WORK_STATE_TRAITS).flatMap(([state, traits]) => traits.waits_on_person ? [state] : []));
-const STATE_LABELS: Record<string, string> = {
-  idle: "workbench.assistant-island.not-started", running: "workbench.assistant-island.progress",
-  "waiting-input": "workbench.assistant-island.needs-answer", "waiting-review": "workbench.assistant-island.needs-approval",
-  paused: "workbench.assistant-island.paused", pausing: "workbench.assistant-island.pausing", stopping: "workbench.assistant-island.stopping",
-  completed: "common.conversation.phase.completed", failed: "workbench.assistant-island.not-finished",
-  stopped: "workbench.assistant-island.stopped", "needs-check": "workbench.assistant-island.needs-checking",
-  queued: "workbench.assistant-line.state-queued", unreadable: "workbench.assistant-island.unreadable",
-};
-const SUB_RING: Record<string, string> = { completed: "round-ended", "reconcile-required": "verify", cancelled: "stopped", "awaiting-input": "answer", "awaiting-review": "approval", compacting: "running", pausing: "paused" };
-const SUBTASK_PHASE: Record<string, string> = {
-  "awaiting-input": "common.conversation.phase.awaiting-input", "awaiting-review": "common.conversation.phase.awaiting-review",
-  cancelled: "common.conversation.phase.stopped", compacting: "common.conversation.phase.compacting",
-  completed: "common.conversation.phase.completed", failed: "common.conversation.phase.failed",
-  paused: "common.conversation.phase.paused", pausing: "common.conversation.phase.pausing",
-  "reconcile-required": "common.conversation.phase.reconcile-required", running: "common.conversation.phase.running",
-  starting: "common.conversation.phase.starting", stopped: "common.conversation.phase.stopped",
-};
-const ringState = (state: string) => ({ "waiting-input": "answer", "waiting-review": "approval", "needs-check": "verify", unreadable: "unavailable", completed: "round-ended" } as Record<string, string>)[state] || state;
 const isLive = (state: string) => state === "queued" || state === "running" || state === "waiting-input" || state === "waiting-review" || state === "paused";
-const subtaskPhaseLabel = (state: string) => globalThis.t.text(SUBTASK_PHASE[state]);
+const ringState = (state: string): string => runStateRing(state), subtaskPhaseLabel = (state: string) => runStateText(state);
 
 function createIslandStore(): Store {
   return {
@@ -237,7 +220,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const tray: Tray = { files: [], sel: null, background: null, materialRevision: 0, joined: new Set(), removed: new Set(), delegatedMaterials: new WeakSet() };
   const keyless = window.matchMedia ? window.matchMedia("(hover: none), (max-width: 600px)") : null;
   const { inPartition, workAddress, request, api, claimOrder } = createIslandApi(host, session, readText);
-  const stateLabel = (state: string) => STATE_LABELS[state] ? readText(STATE_LABELS[state]) : state || "";
+  const stateLabel = subtaskPhaseLabel;
   const workLabel = (work: AssistantWork) => stateLabel(work.pending_control ?? work.state);
   const scopeLabel = (scope: AssistantWork["scope"], title?: string) => !scope ? "" : scope.project_id === personalSpaceId ? readText("workbench.assistant-island.personal")
     : title || (session.project && scope.project_id === session.project.id ? (session.project.title || readText("workbench.assistant-island.project")) : readText("workbench.assistant-island.another-project"));
@@ -460,9 +443,9 @@ export function createAssistant(host: Host) {
     subtasks: () => {
       const sdk = session.view && session.view.work.work_id === session.curId && session.view.sdk_subtasks && session.view.sdk_subtasks.children || [];
       return [...session.works.filter((work) => work.delegated_by && !work.delegated_by.taken_back_at && !work.archived).map((work) => ({ parent: { kind: WORK_KIND, id: work.delegated_by!.work_id }, subject: { kind: WORK_KIND, id: work.work_id },
-        key: JSON.stringify([work.work_id]), title: work.title, ring: ringState(work.state), step: mounted.session.works.find(w => w.work_id === work.work_id) ? (STATE_LABELS[work.pending_control ?? work.state] ? readText(STATE_LABELS[work.pending_control ?? work.state]) : (work.pending_control ?? work.state) || "") : "" })),
+        key: JSON.stringify([work.work_id]), title: work.title, ring: ringState(work.state), step: mounted.session.works.find(w => w.work_id === work.work_id) ? subtaskPhaseLabel(work.pending_control ?? work.state) : "" })),
         ...sdk.map((child) => ({ parent: { kind: WORK_KIND, id: session.curId }, key: JSON.stringify([session.curId, child.parent_run.run_id, child.subagent_id]), title: child.role_name || child.role_id, 
-          ring: child.queued ? ringState("queued") : SUB_RING[child.state] || child.state, step: child.queued ? globalThis.t.text("workbench.assistant-line.state-queued") : subtaskPhaseLabel(child.state) }))];
+          ring: ringState(child.queued ? "queued" : child.state), step: subtaskPhaseLabel(child.queued ? "queued" : child.state) }))];
     },
     openSubtask: (key: string) => { try { const [work, run, child] = JSON.parse(key); if (typeof work === "string") void mounted.subtasks.openSubtask(work, run, child); } catch { /* not a key of this page */ } },
     toNow: (quiet?: boolean) => { void mounted.switchTo(null).then(() => { if (!quiet) nodes.input.focus(); }); },

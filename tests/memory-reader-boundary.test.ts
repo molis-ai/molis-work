@@ -6,6 +6,7 @@ import { memoryServiceHome } from "./fixtures/memory-service-home.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { person } from "./fixtures/home-runtime.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
+import { savePrefs } from "./fixtures/memory-prefs.js";
 
 // MEM-24, MEM-32: kept from coming up by itself, a memory is still read when the person or their AI asks for it; off, only the person's page shows it.
 test("what is kept from coming up by itself is left out of the opening and still read when asked for", async t => {
@@ -14,12 +15,12 @@ test("what is kept from coming up by itself is left out of the opening and still
   const worker = { ...owner, consumer: "agent" as const, person: false, current_scene: "common" };
   const saved = await service.write(owner, { spaces: ["*"], text: "每次发布先核对发布清单", kind: "convention" });
   assert.ok(saved.memory);
-  service.savePrefs(owner, "personal", { task_recall: false });
+  savePrefs(service, owner, "personal", { task_recall: false });
   assert.equal((await service.forRun(worker, { query: "发布清单" }))?.task, false);
   assert.deepEqual((await service.recall({ ...worker, purpose: "task" }, { query: "发布清单" }, { readMode: "task" })).items, []);
   assert.equal((await service.recall({ ...worker, context_selection: true }, { query: "发布清单" }, { readMode: "explicit" })).items[0]?.memory_id, saved.memory.memory_id);
   assert.equal((await service.recall(owner, { query: "发布清单" }, { readMode: "explicit" })).items[0]?.memory_id, saved.memory.memory_id);
-  service.savePrefs(owner, "personal", { enabled: false });
+  savePrefs(service, owner, "personal", { enabled: false });
   assert.deepEqual((await service.recall({ ...worker, context_selection: true }, { query: "发布清单" }, { readMode: "explicit" })).items, []);
   assert.equal((await service.page(owner, { spaces: ["*"] })).items[0]?.memory_id, saved.memory.memory_id);
   await service.change({ ...owner, operation_id: "person-remove-after-off" }, { memory_id: saved.memory.memory_id, expected_version: saved.memory.version, action: "remove" });
@@ -51,13 +52,4 @@ test("an outside tool reads the person's own memories only after they open them 
   assert.deepEqual(await recall(), []);
   // Who may use them is the person's to change, not a reader's.
   await assert.rejects(typedActionClient(f.host.homeActionClient()).invoke(external, memoryActions.saveReader, { scope: "personal", reader: "mcp_clients", allowed: true }), { code: "actions.forbidden" });
-});
-
-// MEM-23: preference actions are versionless (SLIM-08); unknown preference action IDs are rejected before changing persisted choices.
-test("unknown preference actions are rejected before changing the saved profile", async t => {
-  const f = await openTestHome(t), human = person(MEMORY_PERMISSIONS), client = typedActionClient(f.host.homeActionClient());
-  const before = await client.invoke(human, memoryActions.prefs, { scope: "personal" });
-  await assert.rejects(client.invoke(human, { ...memoryActions.prefs, capability_id: "memory.prefs.legacy" } as never, { scope: "personal" }), { code: "actions.missing" });
-  await assert.rejects(client.invoke(human, { ...memoryActions.savePrefs, capability_id: "memory.prefs.save.legacy" } as never, { scope: "personal", prefs: { form: false } }), { code: "actions.missing" });
-  assert.deepEqual(await client.invoke(human, memoryActions.prefs, { scope: "personal" }), before);
 });

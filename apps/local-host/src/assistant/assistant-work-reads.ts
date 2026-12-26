@@ -739,7 +739,7 @@ type WorkViewLinks = {
   continuations: Pick<AssistantContinuations, "state">;
   delegations: Pick<AssistantDelegations, "parts" | "dispatches">;
   sdkSubtasks: Pick<AssistantSdkSubtasks, "list">;
-  followUps: Pick<AssistantFollowUps<StoredWork>, "list">;
+  followUps: Pick<AssistantFollowUps<StoredWork>, "shown">;
   jobs: Pick<AssistantJobs, "views">;
   memory: Pick<AssistantMemoryBridge, "memoryCandidates" | "memoryTrail" | "remembering">;
   usage: Pick<AssistantUsageStats, "forWork">;
@@ -795,7 +795,7 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
     if (sdk_subtasks && "children" in sdk_subtasks) {
       for (const round of rounds) round.activity = assistantChildActivity(round, sdk_subtasks.children);
     }
-    const scheduled = link.followUps.list(work.work_id);
+    const scheduled = link.followUps.shown(work.work_id);
     const unsettled = store.unsettled(actorId, work.work_id, true).map(({ action: _action, failure, ...view }) =>
       failure ? { ...view, detail: readWorkbenchRef(failure) } : view);
     const jobs = await link.jobs.views(work);

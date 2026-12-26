@@ -22,7 +22,7 @@ import { CONNECTOR_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/c
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { PLUGIN_CONSENT_PERMISSIONS, PLUGIN_CONSENT_PROVIDER_ID } from "./installed-plugin-consent-actions.js";
 import { NOTIFICATIONS_PROVIDER, QUIET_ACTIONS } from "./notifications/quiet.js";
-import { ASSISTANT_RULES_PROVIDER, ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_RUNS_ACTIONS, assistantThreadActions } from "./assistant/assistant-line-actions.js";
+import { ASSISTANT_RULES_PROVIDER, ASSISTANT_FOLLOW_UP_ACTIONS, assistantThreadActions } from "./assistant/assistant-line-actions.js";
 import { FUNCTIONS_PROVIDER_ID, functionsActions, functionAuthoringActions, functionContextActions, functionNamesakeActions } from "@molis-ai/molis-work-module-judgment-rules";
 import { projectRuntimeSettingOwner, runtimeSettingsActions } from "./project-guidance-actions.js";
 import { materialOriginActions, materialRecentActions, partitionPluginActions, PROJECT_WORKSPACE_PROVIDER_ID, projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -96,7 +96,7 @@ function ownerProviders(): ReadonlyMap<string, readonly string[]> {
     // The platform's materials service reads the person's own project folders, as Files did for them (Files retirement, BSH-08).
     [MATERIALS_PROVIDER_ID, [...MATERIALS_OWNER_PERMISSIONS, ...asks([materialsActions.open, materialsActions.capture])]],
     [CHARACTER_PLUGIN_ID, CHARACTER_ACTION_PERMISSIONS],
-    [ASSISTANT_RULES_PROVIDER, asks([...Object.values(ASSISTANT_FOLLOW_UP_ACTIONS), ...Object.values(ASSISTANT_RUNS_ACTIONS), ...Object.values(assistantThreadActions)])],
+    [ASSISTANT_RULES_PROVIDER, asks([...Object.values(ASSISTANT_FOLLOW_UP_ACTIONS), ...Object.values(assistantThreadActions)])],
     [NOTIFICATIONS_PROVIDER, asks(Object.values(QUIET_ACTIONS))],
     [SEARCH_PROVIDER_ID, SEARCH_PERMISSIONS],
     // Platform directory: these two providers also expose model-backed actions to the person.

@@ -42,6 +42,7 @@ const ACTION_TEXT = {
   "workflows.auto.review": ["workflows.actions.auto-review.title", "workflows.actions.auto-review.description"],
   "workflows.auto.open": ["workflows.actions.auto-open.title", "workflows.actions.auto-open.description"],
   "workflows.auto.close": ["workflows.actions.auto-close.title", "workflows.actions.auto-close.description"],
+  "workflows.auto.running": ["workflows.actions.auto-running.title", "workflows.actions.auto-running.description"],
   "workflows.auto.wake": ["workflows.actions.auto-wake.title", "workflows.actions.auto-wake.description"],
   "workflows.runs.begin": ["workflows.actions.runs-begin.title", "workflows.actions.runs-begin.description"],
   "workflows.runs.carry-on": ["workflows.actions.runs-carry-on.title", "workflows.actions.runs-carry-on.description"],
@@ -118,8 +119,6 @@ export const workflowsManifest: PluginManifest = {
     { channel_id: "cut", name: "没跑完", name_text: { key: "workflows.auto.kind.cut" }, description: "自己跑的工作流跑到一半断了", description_text: { key: "workflows.auto.kind.cut-about" }, recommended: "gentle" },
     { channel_id: "off", name: "自己关上了", name_text: { key: "workflows.auto.kind.off" }, description: "自己跑的工作流没法再跑，已经关上", description_text: { key: "workflows.auto.kind.off-about" }, recommended: "gentle" },
   ] },
-  // When each workflow that starts by itself starts next, beside everything else that is to come.
-  overview_projection: { kinds: ["scheduled_run"] },
   background: { jobs: [{ job_id: WORKFLOWS_RECHECK_JOB, reason: "启动时核对打开过的工作流和上次中断的运行", permissions: ["storage:private", "workflows:read", "workflows:write", "notifications:write"] }] },
   observation: {
     coverage: [

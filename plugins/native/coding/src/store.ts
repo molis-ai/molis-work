@@ -8,7 +8,7 @@ import type { CodingPlanDraft } from "./plans.js";
 import type { nextConfiguration } from "./run-inputs.js";
 import { defineErrorCodes, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CODING_PLUGIN_ID } from "./contract.js";
-import { t as uiText, tryUiText, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, tryUiText, type StateRingState, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentHostCapabilities } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /**
@@ -608,9 +608,9 @@ const PENDING_REVIEW_SESSIONS_PER_QUERY = 500;
 const rawCodingBackgroundTasks = defineBackgroundTasksAction("coding.background.tasks", ["coding_session"], "Coding 后台任务", ["artifact:read"]);
 export const codingBackgroundTasks = { ...rawCodingBackgroundTasks, action: { ...rawCodingBackgroundTasks.action, owner_only: true as const, title_text: { key: "coding.action.background-tasks.title" }, description: "Read active or waiting Coding session states in this project for the background tasks list.", description_text: { key: "coding.action.background-tasks.description" } } };
 
-/** The standing of a session whose round is under way or waiting, in the words the page has translations for. */
-export const CODING_STANDING: Readonly<Record<string, string>> = { running: "coding.home-background.in-progress", paused: "coding.home-background.paused", "waiting-answer": "coding.home-background.waiting-for-your-answer", "waiting-approval": "coding.home-background.waiting-for-your-review", "reconcile-required": "coding.home-background.needs-checking", queued: "coding.home-background.queued" };
-export const codingStanding = (state: string) => CODING_STANDING[state] ? uiText.text(CODING_STANDING[state]!) : undefined;
+/** The states of a session whose round is under way or waiting. */
+const STANDING: ReadonlySet<string> = new Set(["running", "paused", "waiting-answer", "waiting-approval", "reconcile-required", "queued"]);
+export const codingStanding = (state: string) => STANDING.has(state) ? runStateText(state) : undefined;
 /** The standings in which the session waits on the person, not on the model. */
 const WAITING = new Set(["paused", "waiting-answer", "waiting-approval", "reconcile-required", "queued"]);
 /** The state ring's value for each standing; a round that ended with steps still held shows as ended. */

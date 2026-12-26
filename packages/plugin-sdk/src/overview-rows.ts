@@ -1,6 +1,6 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assertAttentionTransition, attentionErrors, isAttentionId, isAttentionName, type AttentionOwnedEntry, type AttentionStatus, type AttentionSubjectType } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
-import { ATTENTION_ENTRIES_TABLE, ATTENTION_ENTRY_COLUMNS, type PluginAttentionDeclaration, type PluginAttentionEntriesWriter, type PluginAttentionEntryInput, type PluginDatabaseTransaction, type PluginSqlValue, OVERVIEW_KINDS, OVERVIEW_NOTIFICATION_LEVELS, OVERVIEW_RUN_NEEDS, OVERVIEW_TABLE, OVERVIEW_TASK_STATUSES, type OverviewKind, type OverviewRowByKind, type PluginOverviewProjectionDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ATTENTION_ENTRIES_TABLE, ATTENTION_ENTRY_COLUMNS, type PluginAttentionDeclaration, type PluginAttentionEntriesWriter, type PluginAttentionEntryInput, type PluginDatabaseTransaction, type PluginSqlValue, OVERVIEW_KINDS, OVERVIEW_NOTIFICATION_LEVELS, OVERVIEW_TABLE, OVERVIEW_TASK_STATUSES, type OverviewKind, type OverviewRowByKind, type PluginOverviewProjectionDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { STATE_RING_FAMILIES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isTimeZone } from "./card-values.js";
 
@@ -312,13 +312,6 @@ export function checkOverviewRow(kind: unknown, row: unknown): OverviewRowCheck 
     if (reportsTo !== null && reportsTo !== "assistant") fail("Background task reports_to can only be assistant");
     columns = { ...base, state: fields.state as string, waiting: fields.waiting === true ? 1 : 0, started_at: instant(fields.started_at, "started_at"),
       reports_to: reportsTo as string | null, ...open(fields.open) };
-  } else if (kind === "scheduled_run") {
-    const needs = fields.needs ?? [];
-    const needsValid = Array.isArray(needs) && needs.length <= OVERVIEW_RUN_NEEDS.length && new Set(needs).size === needs.length
-      && needs.every(need => (OVERVIEW_RUN_NEEDS as readonly unknown[]).includes(need));
-    if (!needsValid) fail("Scheduled run needs can only be network and model, without duplicates");
-    const dueAt = instant(fields.due_at, "due_at", true), missedAt = instant(fields.missed_at, "missed_at");
-    columns = { ...base, due_at: dueAt, missed_at: missedAt, needs_json: needsValid && (needs as unknown[]).length ? JSON.stringify(needs) : null, ...open(fields.open) };
   } else {
     columns = { ...base, summary: text(fields.summary, "summary") };
   }

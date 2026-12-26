@@ -1,8 +1,9 @@
 import type { MwSubtaskConversationLabels } from "../ui/boards.js";
 import type { MwComposerAiLabels } from "../ui/composer.js";
+import { runStateText } from "../ui/run-state.js";
 import { t } from "../ui/text.js";
 
-/** What `createAgentConversationSource` says of a conversation, each by its whole key. */
+/** What `createAgentConversationSource` says of a conversation, each by its whole key; how it stands is said by `runStateText`. */
 const TEXT: Readonly<Record<string, string>> = {
   "action-failed": "common.conversation.action-failed",
   "unknown": "common.conversation.unknown",
@@ -18,21 +19,6 @@ const TEXT: Readonly<Record<string, string>> = {
   "answer-needed": "common.conversation.answer-needed",
   "answer-accepted": "common.conversation.answer-accepted",
   "draft-unsaved": "common.conversation.draft-unsaved",
-  "phase.awaiting-input": "common.conversation.phase.awaiting-input",
-  "phase.awaiting-review": "common.conversation.phase.awaiting-review",
-  "phase.cancelled": "common.conversation.phase.cancelled",
-  "phase.compacting": "common.conversation.phase.compacting",
-  "phase.completed": "common.conversation.phase.completed",
-  "phase.failed": "common.conversation.phase.failed",
-  "phase.idle": "common.conversation.phase.idle",
-  "phase.waiting": "common.conversation.phase.waiting",
-  "phase.held": "common.conversation.phase.held",
-  "phase.paused": "common.conversation.phase.paused",
-  "phase.pausing": "common.conversation.phase.pausing",
-  "phase.reconcile-required": "common.conversation.phase.reconcile-required",
-  "phase.running": "common.conversation.phase.running",
-  "phase.starting": "common.conversation.phase.starting",
-  "phase.stopped": "common.conversation.phase.stopped",
   "receipt.applied": "common.conversation.receipt.applied",
   "receipt.read": "common.conversation.receipt.read",
   "receipt.received": "common.conversation.receipt.received",
@@ -74,5 +60,5 @@ const frame = (): MwSubtaskConversationLabels => ({
  * `createAgentConversationSource`, `frame` for `createSubtaskConversation`. A page with words of its own passes those instead. `mac`: how keys are written.
  */
 export function agentConversationWords(mac = /Mac/iu.test(navigator.platform)): { readonly labels: MwComposerAiLabels; readonly frame: MwSubtaskConversationLabels; readonly text: typeof t.text } {
-  return { labels: input(mac), frame: frame(), text: (key, values) => t.text(TEXT[key]!, values) };
+  return { labels: input(mac), frame: frame(), text: (key, values) => key.startsWith("phase.") ? runStateText(key.slice(6)) : t.text(TEXT[key]!, values) };
 }

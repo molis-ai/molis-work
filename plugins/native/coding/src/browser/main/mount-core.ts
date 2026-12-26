@@ -1,7 +1,7 @@
 import { renderCodingContent } from "../../page/page-content.js";
 import { escapeHtml, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readStoredText, writeStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { CODING_SESSION_MARKS, codingUsageSummary } from "../../words.js";
+import { codingUsageSummary } from "../../words.js";
 import { roleNames, subagentGroups } from "../subagents.js";
 import { codingHistoryFolds, mountResultsIndex, mountRoundHeights } from "./results-index.js";
 import { type CodingHost, api, status, controls, sessionPath, drawComposer, draftKey, showReviews } from "./helpers.js";
@@ -27,20 +27,10 @@ import { codingMentions } from "../mentions.js";
 import { mountCodingComposer } from "./composer-mount.js";
 import { renderRuns, select } from "./select.js";
 
-/** The words of a round's state, as the header, the directory and the facts name it. */
-function phaseWords(_L: Page["readText"]): Record<string, string> {
-  return {
-    starting: uiText.text("coding.phase.starting"), running: uiText.text("coding.state.running"), compacting: uiText.text("coding.phase.compacting"), pausing: uiText.text("coding.phase.pausing"),
-    paused: uiText.text("coding.state.paused"), "awaiting-input": uiText.text("coding.phase.awaiting-input"), "awaiting-review": uiText.text("coding.phase.awaiting-review"),
-    completed: uiText.text("coding.state.done"), failed: uiText.text("coding.phase.failed"), stopped: uiText.text("coding.phase.stopped"), cancelled: uiText.text("coding.state.cancelled"),
-    "reconcile-required": uiText.text("coding.phase.reconcile-required"),
-  };
-}
-
 /** Everything the page remembers, empty: no session is chosen and nothing is read. `ports`, `follow`, `earlierWatch` and `roundSizes` are made by the caller. */
-function emptyState(readText: Page["readText"]): Omit<State, "ports" | "follow" | "earlierWatch" | "roundSizes"> {
+function emptyState(): Omit<State, "ports" | "follow" | "earlierWatch" | "roundSizes"> {
   return {
-    ROLE_NAMES: roleNames(), SESSION_STATE: sessionStateWords(readText),
+    ROLE_NAMES: roleNames(),
     allRuns: [], answeredQuestions: new Set(), artifactRows: null, artifactTicket: 0,
     board: null, boardAsk: null, boardBeside: false, boardOffered: new Set(), keyboardDue: null, taskPress: null, changeItem: "", characterSelections: new Map(), characterSkills: new Map(), characterTitles: new Map(),
     checkpointBusy: false, unsettledWrite: false, answeredAfter: "", checkpointKey: "", checkpointLoading: false,
@@ -52,7 +42,7 @@ function emptyState(readText: Page["readText"]): Omit<State, "ports" | "follow" 
     indexSignature: "", intent: "execute", writes: null, indexed: [], itemTicket: 0, lastData: null, lastRun: null, live: null, liveCuts: 0, loading: false, readAgain: false, reading: Promise.resolve("gone"),
     materialSelections: new Map(), materialTicket: 0, mcpSourceChoices: [], mcpSourceSelections: new Map(),
     methodChoices: [], methodSelections: new Map(), offeredApprovals: new Set(), offsets: new Map(), drawn: "",
-    olderPlanEntries: [], olderSubagents: [], olderViews: new Map(), pageLoading: false, paintFrame: 0, phases: phaseWords(readText), planEntries: [],
+    olderPlanEntries: [], olderSubagents: [], olderViews: new Map(), pageLoading: false, paintFrame: 0, planEntries: [],
     progressSaving: false, progressTicket: 0, progressView: null, questionDrafts: new Map(), queuedInputs: undefined, queuedKey: "",
     records: [], record: "", stepWork: null, talkPlace: null, recovery: false, recoveryBusy: false, recoveryKey: "", recoveryLoading: false, renderedText: new WeakMap(),
     reportItem: "", reportOutput: null, reportRun: "", reportSaving: false, reportTicket: 0, reportTrigger: undefined, read: null, reviewsOf: "",
@@ -92,7 +82,7 @@ export function createPage(host: CodingHost): Page | null {
     sessions: initial.sessions, workspace_path: null, primitives: { escape: escapeHtml, icon: name => icon(name as Parameters<typeof icon>[0]) },
   });
   const readText = uiText.text, q: Page["q"] = <Found extends Element = HTMLElement>(selector: string) => part<Found>(root, selector);
-  const s = emptyState(readText) as State, refs = {} as Refs;
+  const s = emptyState() as State, refs = {} as Refs;
   // What the page was drawn with stands until the project's state is read.
   s.state.sessions = [...initial.sessions];
   const page: Page = { host, readText, root, lifetime, q, turns: q("[data-coding-turns]"), input: q<HTMLTextAreaElement>("[data-coding-input] .mw-composer__input"), s, refs };
@@ -111,14 +101,6 @@ export function mountFoundations(page: Page) {
   page.refs.historyFolds = codingHistoryFolds(() => s.follow.release());
   lifetime.own(() => page.refs.historyFolds.reset());
   mountRoundHeights(page);
-}
-
-/** Use the same state keys on first paint and during updates. */
-function sessionStateWords(readText: Page["readText"]): Record<keyof typeof CODING_SESSION_MARKS, string> {
-  return { idle: readText("coding.state.idle"), running: readText("coding.state.running"), paused: readText("coding.state.paused"),
-    "waiting-answer": readText("coding.state.waiting-answer"), "waiting-approval": readText("coding.state.waiting-approval"), failed: readText("coding.state.failed"),
-    stopped: readText("coding.phase.stopped"), cancelled: readText("coding.state.cancelled"), "reconcile-required": readText("coding.session.reconcile"),
-    queued: readText("coding.state.queued"), done: readText("coding.state.done") };
 }
 
 // Merged from browser/main/mount-forms.ts

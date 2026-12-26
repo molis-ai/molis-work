@@ -15,6 +15,7 @@ import { testProjectReference, openTestHome, type TestHome } from "./fixtures/te
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { person } from "./fixtures/home-runtime.js";
+import { savePrefs } from "./fixtures/memory-prefs.js";
 
 const memoryToolControl = () => ({ operation_id: crypto.randomUUID(), signal: new AbortController().signal });
 
@@ -164,16 +165,16 @@ test("Assistant memory tools keep Memory's forbidden and pending-limit kinds wit
     const project = await home.createProject("记忆错误分类");
     const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "写周报", scope: project.project_id, origin: null, project_ref: project.reference });
     const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, consumer: "ui" as const, person: true };
-    memory.savePrefs(person, "project", { learn_from_work: true });
+    savePrefs(memory, person, "project", { learn_from_work: true });
     await service.memory.memoryForRound(work, work.title);
     const tools = service.memory.memoryTools(work); assert.ok(tools?.propose);
     const propose = (text: string) => tools.propose!({ text, applies: "", why: "工作里的偏好" }, memoryToolControl());
     // Switched off while the round holds the tool: the switch is asked again at the call.
-    memory.savePrefs(person, "project", { learn_from_work: false });
+    savePrefs(memory, person, "project", { learn_from_work: false });
     await assert.rejects(propose("项目周报先列风险"), error => error instanceof ActionError && error.code === "memory.forbidden" && error.kind === "forbidden" && error.text_key === "workbench.assistant.error.project-learning-off"
       && error.details?.reason === "suggestion-off");
     assert.deepEqual(await memory.candidates(person), []);
-    memory.savePrefs(person, "project", { learn_from_work: true });
+    savePrefs(memory, person, "project", { learn_from_work: true });
     for (const text of ["周报先列风险", "邮件保持正式语气", "表格金额保留两位小数"]) await propose(text);
     const before = await memory.candidates(person);
     await assert.rejects(propose("发布总结用英文"), error => error instanceof ActionError && error.code === "memory.limit" && error.kind === "conflict" && error.text_key === "workbench.memory.error.suggestion-limit" && error.text_args?.count === 3);

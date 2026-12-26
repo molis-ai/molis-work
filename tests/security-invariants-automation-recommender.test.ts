@@ -7,15 +7,27 @@ import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { automationRecommendationActions, type AutomationPreferences, type AutomationReport } from "@molis-ai/molis-work-contracts/services/automation-recommender";
-import { packageAuthor } from "./fixtures/code-package.js";
+import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
+import { codeBundle, packageAuthor } from "./fixtures/code-package.js";
 import { attachAutomationWorkspace } from "./fixtures/automation-workspace.js";
 import { automationFitModel, fitsSkills } from "./fixtures/automation-fit-model.js";
 import { contentBundle } from "./fixtures/content-package.js";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
 
 const pathFor = (project: TestProject) => `/projects/${project.project_id}/api/automation/recommendations`;
-/** Coding's child role by the name a report shows: a role is suggested on the model's verdict, while every installed Skill is in use already. */
+/** The child role of `installReviewer`, by the name a report shows: a role is suggested on the model's verdict, while every installed Skill is in use already. */
 const ROLE = "独立评审";
+/** A small signed plugin of the test's own, with that child role. */
+async function installReviewer(fixture: TestHome, base: string) {
+  const prompts = [agentPrompt("lead", "Lead the work."), agentPrompt("coding-reviewer", "Check each change.")];
+  const bundle = codeBundle(packageAuthor(), (files, manifest) => {
+    for (const { prompt_id, body } of prompts) files[`prompts/${prompt_id}.md`] = body;
+    return { ...manifest, prompts: declarationsOf(prompts), agent: { roles: [{ role_id: "lead", name: "Lead", prompts: ["lead"] }],
+      subagents: { parent_role_ids: ["lead"], roles: [{ role_id: "coding-reviewer", name: ROLE, execution: "read-only", host_tools: ["read-file"] }] } } };
+  });
+  const preview = await fixture.web.post<{ preview_id: string }>(base + "/api/plugin-trust/install/preview", { bundle });
+  await fixture.web.post(base + "/api/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true });
+}
 const preferencesPath = (home: string) => join(home, "config", "automation-recommendations.json");
 
 function scan(fixture: TestHome, project: TestProject): Promise<AutomationReport> {
@@ -142,6 +154,7 @@ test("AUT-02–07: only actual role matches, an installed Skill is never suggest
   const bundle = contentBundle(packageAuthor(), { skills: [{ id: "review-tests" }] });
   const preview = await fixture.web.post<{ preview_id: string }>(base + "/api/plugin-trust/install/preview", { bundle });
   await fixture.web.post(base + "/api/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true });
+  await installReviewer(fixture, base);
   const first = await scan(fixture, project);
   assert.equal(first.groups.find(group => group.category === "skills")?.suggestions.length ?? 0, 0, "an installed Skill that fits is in use already");
   const suggestions = first.groups.find(group => group.category === "roles")?.suggestions ?? [];
@@ -244,6 +257,7 @@ test("M19: project instruction and rule files derived from EXTERNAL_TOOLS (GEMIN
   await writeFile(join(workspace, ".github", "copilot-instructions.md"), copilot);
   await writeFile(join(workspace, "package.json"), JSON.stringify({ devDependencies: { vitest: "*" } }));
   await attachAutomationWorkspace(fixture, project, workspace);
+  await installReviewer(fixture, base);
   await fixture.web.post(base + "/api/skills/list", {}); // the project is open, so its plugins run
   const report = await scan(fixture, project);
   const suggestions = report.groups.find(group => group.category === "roles")?.suggestions ?? [];

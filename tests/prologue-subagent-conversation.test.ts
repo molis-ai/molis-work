@@ -1,3 +1,4 @@
+import { codingWithChild } from "./fixtures/coding-child.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { pageText } from "./fixtures/page-text.js";
 import { WORKBENCH_LANGUAGES } from "@molis-ai/molis-work-app-workbench";
@@ -21,7 +22,6 @@ import { appStore } from "./fixtures/sdk-app-store.js";
 import { createRequire } from "node:module";
 import { AgentHost, AgentReviewQueue, PARKED_ANSWER, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { waitForSubagentChange } from "@molis-ai/molis-work-service-agent-host/testing";
-import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { CONVERSATION_CHILD_HOST_TOOLS, CONVERSATION_HOST_TOOLS, HELPER_ROLE_ID, SUBAGENT_HOST_TOOLS, type AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { AgentConversationBoardView, AgentSubagentCommand, AgentSubagentControl, AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -348,8 +348,7 @@ test("subtask original requests deliver once, continue the same child and surviv
     return reply(undefined, "Parent finished.");
   });
   try {
-    const manifest = structuredClone(codingAgentManifest);
-    manifest.subagents!.roles = manifest.subagents!.roles.filter(one => one.role_id === "coding-reviewer");
+    const manifest = codingWithChild();
     const directory = { canonical_path: f.root, realpath_verified: true };
     const session = await f.adapter.createSession({ ...owner, title: "SAI parent" });
     const parent = await f.host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Dispatch one child." }, { manifest, prompts: codingPrompts, authorizedDirectories: [f.root] });
@@ -751,7 +750,7 @@ for (const scenario of ["live", "parked"] as const) test(`child original questio
     const directory = { canonical_path: output, realpath_verified: true };
     const session = await f.adapter.createSession({ ...owner, title: "Original question parent" });
     const parent = await f.host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Dispatch the question child." },
-      { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [output] });
+      { manifest: codingWithChild(), prompts: codingPrompts, authorizedDirectories: [output] });
     const port = () => f.adapter.subagents!;
     await f.until(() => childCalls === 1);
     const [child] = await port().list(parent.ref); assert.ok(child?.child_run); assert.equal(child.workspace_path, output);
@@ -899,7 +898,7 @@ test("stopping or failing to read one SDK child leaves its sibling able to recei
     return reply(undefined,"Parent finished its original turn.");
   });
   try{
-    const manifest=structuredClone(codingAgentManifest);manifest.subagents!.roles=manifest.subagents!.roles.filter(one=>one.role_id === "coding-reviewer");
+    const manifest=codingWithChild();
     const directory={canonical_path:f.root,realpath_verified:true};
     const session=await f.adapter.createSession({...owner,title:"Independent siblings"});
     const parent=await f.host.start("prologue",{...owner,session,directory,role_id: "builder",task:"Dispatch A and B."},{manifest,prompts:codingPrompts,authorizedDirectories:[f.root]});

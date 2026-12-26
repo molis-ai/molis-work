@@ -294,6 +294,8 @@ export const wayNow = (page: Page): CodingWay => roundActive(page) ? wayOfRole(p
 /** The empty box asks for what the round is for, and says first when it changes no files. */
 export function promptOf(page: Page): string {
   const way = wayNow(page);
+  // A review runs commands, so nothing says of one under way that it changes no files.
+  if (way === "review" && roundActive(page)) return page.readText("coding.composer.placeholder");
   return page.readText(way === "execute" ? page.s.sessionOnShow && page.s.allRuns.length ? "coding.composer.placeholder" : "coding.composer.placeholder-first"
     : roundActive(page) ? "coding.composer.placeholder-readonly-round" : READ_ONLY_PROMPTS[way]);
 }

@@ -1,3 +1,4 @@
+import { codingWithChild } from "./fixtures/coding-child.js";
 import assert from "node:assert/strict";
 import { channel } from "node:diagnostics_channel";
 import { once } from "node:events";
@@ -11,7 +12,6 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/services/models";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -304,8 +304,7 @@ test("P1-19: subagent initial run, subagent continuation, and on-demand material
   const agentHost = new AgentHost({ prompts: declaredPrompts, reviews: queue }); agentHost.register(adapter);
   const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install", actor_id: "owner" };
   const directory = { canonical_path: home, realpath_verified: true };
-  const manifest = structuredClone(codingAgentManifest);
-  manifest.subagents!.roles = manifest.subagents!.roles.filter(role => role.role_id === "coding-reviewer");
+  const manifest = codingWithChild();
   const session = await adapter.createSession({ ...owner, title: "Subagent longevity" });
   const parent = await agentHost.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Dispatch long child" },
     { manifest, prompts: codingPrompts, authorizedDirectories: [home] });

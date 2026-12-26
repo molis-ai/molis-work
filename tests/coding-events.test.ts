@@ -36,11 +36,12 @@ test("每个角色都在 Manifest 里，并且各自的 Prompt 都声明过", ()
   }
 });
 
-test("只有构建者能把活分出去，自己声明的帮手不拿写文件的工具", () => {
+test("只有构建者能把活分出去；评审者能跑命令，不拿写文件的工具", () => {
   const handsOut = codingAgentManifest.roles.filter(role => role.host_tools?.includes("dispatch-subagent")).map(role => role.role_id);
   assert.deepEqual(handsOut, ["builder"]);
-  assert.deepEqual(codingAgentManifest.subagents?.parent_role_ids, ["builder"]);
-  for (const child of codingAgentManifest.subagents!.roles) assert.ok(!child.host_tools?.some(tool => tool === "write" || tool === "edit-file"), child.role_id);
+  assert.equal(codingAgentManifest.subagents, undefined, "the helpers are the platform's, and a review is handed to the reviewer");
+  const reviewer = codingAgentManifest.roles.find(role => role.role_id === "reviewer")!;
+  assert.deepEqual(["run-command", "write", "edit-file", "dispatch-subagent"].filter(tool => (reviewer.host_tools as readonly string[]).includes(tool)), ["run-command"]);
 });
 
 test("只读角色拿不到会写的 Prompt", () => {

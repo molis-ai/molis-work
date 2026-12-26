@@ -26,7 +26,7 @@ import { withPickedMaterials, type AgentMaterialReaders } from "./start-material
 import { type ChildInformation, childInformation } from "./delegation-facts.js";
 export { deliverSubagentAnswer, factualQuestion, questionInformation, verifiedAnswer } from "./delegation-facts.js";
 export * from "./dispatch/index.js";
-import { backgroundReturnGuard, handsOut, sessionBinding, subagentExecution, waitedWith } from "./run-start.js";
+import { backgroundReturnGuard, sessionBinding, subagentExecution, waitedWith } from "./run-start.js";
 import { keptFor, type PartKeeper } from "./dispatch/kept.js";
 import { conversationAbove, conversationsAbove, type ConversationTree } from "./above.js";
 import { PROLOGUE_RUNTIME_ID } from "./adapters/prologue.js";
@@ -70,7 +70,7 @@ import type {
 import type { CharacterChoiceRef, CharacterRoleRef } from "@molis-ai/molis-work-contracts/modules/characters";
 
 import { AgentReviewQueue } from "./reviews.js";
-import { freezeExecutionPlan, STEP_TOOLS } from "./tool-catalog.js";
+import { freezeExecutionPlan, handsOut, STEP_TOOLS } from "./tool-catalog.js";
 import {
   assertKnownRoleTools, assertMaySuggest, checkStartRole, checkStartSession, composeRolePrompts, missingRuntimeCapabilities,
   frozenActions, frozenGateway, frozenMcp, frozenCompaction, frozenSubagents, projectLayer, runDirectoriesOf, selectStartCharacter, startGuards, widensFrozen, worktreesFor,
@@ -651,7 +651,7 @@ export class AgentHost implements AgentHostApi {
     }
     // A round going on from where an earlier one stopped is given the Host's own record of that round (continuation-facts.ts).
     if (request.resume === "from-stop") {
-      const record = await stoppedRoundMaterial({ adapter, reviews: this.reviews, manifest: authority.manifest }, request, session, characterTools.includes(SUBMIT_RESULT_TOOL) && Boolean(role.result_schema));
+      const record = await stoppedRoundMaterial({ adapter, reviews: this.reviews }, request, session, characterTools.includes(SUBMIT_RESULT_TOOL) && Boolean(role.result_schema));
       resolvedTextMaterials.push(planTextMaterial({ ...record, ...led(STOPPED_ROUND, { text: record.text }, record.material_id) }));
     }
     // A round without a plan of its own keeps the board tools its role grants: it reads the project's board, and reads and

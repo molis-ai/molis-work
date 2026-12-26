@@ -18,11 +18,9 @@ function handsOut(answer: string, child: () => Promise<string>) {
   return async (request: CodingProviderRequest) => {
     if (!request.tools?.some(tool => tool.name === "delegate-work")) return cogniaModelResponse(await child());
     if (dispatched) return cogniaModelResponse(answer);
-    const character = JSON.stringify(request.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)?.[0];
-    assert.ok(character);
     dispatched = true;
     return cogniaScriptedResponse({ name: "delegate-work", input: { subagent: {
-      instruction: "Count the steps of the release checklist", character, tools: ["read", "search", "context-remaining"], idempotencyKey: "release-checklist",
+      instruction: "Count the steps of the release checklist", tools: ["read", "search", "context-remaining"], idempotencyKey: "release-checklist",
     } } });
   };
 }
@@ -85,7 +83,7 @@ test("stopping the reply leaves its sub-task going and says so; the person stops
     if (dispatched) { replies++; await writing.promise; return cogniaModelResponse("I assigned the checklist."); }
     dispatched = true;
     return cogniaScriptedResponse({ name: "delegate-work", input: { subagent: { instruction: "Count the steps of the release checklist",
-      character: JSON.stringify(request.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)?.[0], tools: ["read"], idempotencyKey: "release-checklist", background: true } } });
+      tools: ["read"], idempotencyKey: "release-checklist", background: true } } });
   });
   const { side } = await work("Ask a subtask to count the steps of the release checklist.");
   await side.waitFor("document.querySelector('[data-coding-tasks] [data-task][data-state=running]')", 30_000);

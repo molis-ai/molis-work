@@ -12,7 +12,7 @@ import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES } from "../platform/refresh
 // ── evaluation-tasks.ts ──
 
 /** The sets the platform ships. A person's own questions belong to none. */
-export const EVALUATION_SETS = ["board", "report", "tool", "proof", "documents", "time"] as const;
+export const EVALUATION_SETS = ["board", "report", "tool", "proof", "documents", "time", "sources"] as const;
 export type EvaluationSetId = (typeof EVALUATION_SETS)[number];
 
 /** Text the question hands the Assistant with the person's first words, as if the person had added it. */

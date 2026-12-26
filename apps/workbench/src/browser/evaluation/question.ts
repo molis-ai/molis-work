@@ -51,6 +51,7 @@ export const SET_NAMES: Readonly<Record<EvaluationSetId, { readonly name: string
   proof: { name: "workbench.settings-evaluation.set-proof", about: "workbench.settings-evaluation.set-proof-about" },
   documents: { name: "workbench.settings-evaluation.set-documents", about: "workbench.settings-evaluation.set-documents-about" },
   time: { name: "workbench.settings-evaluation.set-time", about: "workbench.settings-evaluation.set-time-about" },
+  sources: { name: "workbench.settings-evaluation.set-sources", about: "workbench.settings-evaluation.set-sources-about" },
 };
 
 /** A question's title: a shipped one's in the reader's language, the person's own as they wrote it. */

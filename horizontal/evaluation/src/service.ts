@@ -312,11 +312,12 @@ export class EvaluationService {
   /** Scored once, from what the runs hold now: later clean-up or a new judge does not change what this change was decided on. */
   async recordExperiment(caller: ActionExecutionContext, input: EvaluationExperimentRecordInput): Promise<EvaluationExperimentView> {
     assertPersonCaller(caller);
-    const score = scoreExperiment(this.store.getRuns(input.baseline_run_ids), this.store.getRuns(input.candidate_run_ids));
+    const baseline_run_ids = [...new Set(input.baseline_run_ids)], candidate_run_ids = [...new Set(input.candidate_run_ids)];
+    const score = scoreExperiment(this.store.getRuns(baseline_run_ids), this.store.getRuns(candidate_run_ids));
     await confirmCaller(caller);
     const view: EvaluationExperimentView = {
       experiment_id: `evalexp-${randomUUID()}`, title: input.title, hypothesis: input.hypothesis, changes: input.changes, project_id: input.project_id ?? null,
-      baseline_run_ids: input.baseline_run_ids, candidate_run_ids: input.candidate_run_ids, ...score, decision: "undecided", created_at: this.nowIso(),
+      baseline_run_ids, candidate_run_ids, ...score, decision: "undecided", created_at: this.nowIso(),
     };
     this.store.putExperiment(view);
     return view;

@@ -97,8 +97,7 @@ async function readBatch(spec: CatalogServiceSpec, ctx: CatalogAuthContext, http
   const { feed } = spec;
   await spec.prepare?.(ctx, http);
   // A mark kept over a long break may be unknown to the service by now. What was read is stored, and the rest is found again from the first page.
-  const paged = async (read: (page: string) => ReturnType<CatalogHttp["json"]>) => {
-    const page = progress.page ?? "";
+  const paged = async (page: string, read: (page: string) => ReturnType<CatalogHttp["json"]>) => {
     try { return { page, ...await read(page) }; }
     catch (error) {
       if (!page || !(error instanceof CatalogLiveError) || error.kind !== "provider" || ![200, 400, 404, 410].includes(error.status ?? 0)
@@ -108,7 +107,7 @@ async function readBatch(spec: CatalogServiceSpec, ctx: CatalogAuthContext, http
   };
   if ("collect" in feed) return { items: await feed.collect(ctx, http), progress: {} };
   if ("list" in feed) {
-    const { page, json } = await paged(page => http.json(feed.list.request(ctx, page)));
+    const { page, json } = await paged(progress.page ?? "", page => http.json(feed.list.request(ctx, page)));
     const next = feed.list.next(json, page);
     if (next && next === page) throw new CatalogLiveError("provider", undefined, "Catalog pagination returned a repeated page");
     return { items: feed.list.read(json, ctx), progress: next ? { page: next, more: true } : {} };
@@ -129,7 +128,17 @@ async function readBatch(spec: CatalogServiceSpec, ctx: CatalogAuthContext, http
   }
 
   const since = progress.since ?? feed.start?.(now);
-  const { page, json, headers } = await paged(page => http.json(feed.request(ctx, { page, ...(since ? { since } : {}) })));
+  const at = since ? { since } : {};
+  let page = progress.page ?? "", answer: Awaited<ReturnType<CatalogHttp["json"]>> | undefined;
+  while (!answer) {
+    try { ({ page, ...answer } = await paged(page, page => http.json(feed.request(ctx, { page, ...at })))); }
+    catch (error) {
+      const smaller = error instanceof CatalogLiveError && error.tooLarge && feed.smaller?.(page, { ...at, now });
+      if (!smaller) throw error;
+      page = smaller;
+    }
+  }
+  const { json, headers } = answer;
   // The service's clock, not this computer's. An entry dated ahead of it must not hide what comes in until then.
   const clock = Date.parse(headers.get("date") ?? "") || now.getTime();
   const items = feed.read(json, ctx);

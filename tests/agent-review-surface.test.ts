@@ -493,7 +493,7 @@ test("A4-2: the file card's check line, the fix-first refusal and the text as wr
   assert.match(errors, /TS2322<\/b><span>第 18 行 · string 不能赋给 number/);
   assert.match(errors, /已格式化 · 2 处/);
   // 105-1b scheme D: handing the errors back is the card's first answer and its default; writing as it is stays an answer, not the default.
-  assert.match(errors, /<button type="button" class="agent-review-op" data-deck-choice="fix" [^>]*data-agent-review-reject="r1" data-agent-review-fix data-agent-review-note="写入前的检查发现 2 个新错误，先修好再写这个文件：\napps\/local-host\/src\/connect.ts:18 TS2322 string 不能赋给 number"[^>]*aria-keyshortcuts="1">[\s\S]*?先让它修好/);
+  assert.match(errors, /<button type="button" class="agent-review-op" data-deck-choice="fix" [^>]*data-agent-review-reject="r1" data-agent-review-fix data-agent-review-note="写入前的检查发现 2 个新错误，先修好再写这个文件：\napps\/local-host\/src\/connect.ts:18 TS2322 string 不能赋给 number"[^>]*aria-keyshortcuts="1">[\s\S]*?先让 AI 修复/);
   assert.match(errors, /data-deck-default="fix"/);
   assert.match(errors, /data-deck-choice="approve" [^>]*data-agent-review-approve="r1"[^>]*aria-keyshortcuts="2"/, "writing as it is stays possible, no longer the default");
   assert.ok(errors.indexOf("data-agent-review-checks") < errors.indexOf("data-deck-more-body"), "the check line stays under the file's name, outside the folded change");

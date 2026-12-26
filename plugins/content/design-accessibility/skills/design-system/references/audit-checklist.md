@@ -29,7 +29,7 @@ Check category by category. "What to search" gives a starting point — verify e
 - `window.alert`, `window.confirm`, `window.prompt`;
 - Unstyled native `type="range"`, checkboxes, or radio inputs.
 
-Keeping a native control underneath for form values and keyboard behavior is fine; the visible UI should come from the component library.
+Treat these as places to check against the project's design system. Report a mismatch only when the control violates the project's rules or accessibility requirements. Preserve native form semantics and keyboard behavior.
 
 ## Missing states
 

@@ -9,11 +9,11 @@
     "plugin-builder.workbench.plugin-studio": "Plugin Studio",
     "plugin-builder.help.title": "Plugin Studio",
     "plugin-builder.help.what": "Describe a custom tool in plain language to design, build, test safely, and install only when you’re happy with it.",
-    "plugin-builder.help.example-1": "Describe a recurring checklist or tracker and review the proposed design",
+    "plugin-builder.help.example-1": "Describe a form or board your team uses often and review the proposed design.",
     "plugin-builder.help.example-2": "Try it with sample data in preview before installing to your project or personal space",
     "plugin-builder.help.scope": "Design and generation use your connected text model (billed by the provider); generated plugins run in an isolated environment with only the permissions you approve.",
     "plugin-builder.help.advanced-summary": "Plugin permissions and updates",
-    "plugin-builder.help.advanced": "Preview runs never alter live project data; later revisions upgrade cleanly on your confirmation while keeping stored data.",
+    "plugin-builder.help.advanced": "Previewing won’t change live project data. When you revise a plugin, you confirm the update and keep your existing data.",
     "plugin-builder.agent-role.plugin-builder.name": "Plugin builder",
     "plugin-builder.agent-role.plugin-builder.purpose": "Talks with you, writes the plugin in its draft folder and checks it in the isolated sandbox",
     "plugin-builder.agent-role.designer.name": "Designer",
@@ -21,7 +21,7 @@
     "plugin-builder.agent-role.frontend.name": "Front end",
     "plugin-builder.agent-role.frontend.purpose": "Writes the pages and the words on them",
     "plugin-builder.agent-role.backend.name": "Back end",
-    "plugin-builder.agent-role.backend.purpose": "Writes the actions, the data and the permissions",
+    "plugin-builder.agent-role.backend.purpose": "Writes the actions, data definitions and permission declarations",
     "plugin-builder.agent-role.migration.name": "Migration",
     "plugin-builder.agent-role.migration.purpose": "Writes how existing data moves when the plugin changes",
     "plugin-builder.agent-role.qa.name": "QA",
@@ -48,15 +48,27 @@
     "plugin-builder.studio.delete-draft": "Delete draft",
     "plugin-builder.studio.delete-confirm": "Delete “{title}” along with its source files and sandbox data? This cannot be undone.",
     "plugin-builder.studio.build-ok": "Build succeeded.",
-    "plugin-builder.studio.build-has-errors": "This build reported {count} error(s). You can still try installing if you choose.",
+    "plugin-builder.studio.build-has-errors": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "The build reported {count} error. You can still try installing.",
+        "other": "The build reported {count} errors. You can still try installing."
+      }
+    },
     "plugin-builder.studio.package-unbuilt": "Build the draft once before installing.",
     "plugin-builder.studio.package-build-warning": "The latest build reported errors. You can review the install sheet or fix them first.",
-    "plugin-builder.studio.install-done": "Installed in this project.",
-    "plugin-builder.studio.install-cancelled": "Kept for later.",
+    "plugin-builder.studio.install-done": "Plugin installed.",
+    "plugin-builder.studio.install-cancelled": "Installation canceled.",
     "plugin-builder.studio.install-failed": "Install did not finish.",
     "plugin-builder.studio.preview-heading": "Isolated sandbox preview",
-    "plugin-builder.studio.preview-empty": "Choose Sandbox preview to load the plugin in an isolated frame. Actions touch sandbox data only.",
-    "plugin-builder.studio.preview-no-client": "Sandbox started with {count} action(s). Add src/client.ts to render a live view here.",
+    "plugin-builder.studio.preview-empty": "Choose Sandbox preview to try the plugin. All actions read and write only temporary sandbox data.",
+    "plugin-builder.studio.preview-no-client": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Sandbox started with {count} registered action. Add src/client.ts to preview the interface.",
+        "other": "Sandbox started with {count} registered actions. Add src/client.ts to preview the interface."
+      }
+    },
     "plugin-builder.studio.preview-ready": "Sandbox preview is live. Actions run in the isolated sandbox only.",
     "plugin-builder.studio.preview-failed": "Sandbox preview could not start: {reason}",
     "plugin-builder.studio.sandbox-reset-done": "Sandbox cleared. The next run starts empty.",

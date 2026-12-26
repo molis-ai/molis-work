@@ -1,6 +1,6 @@
 import { AGENT_QUESTION_UNAVAILABLE_KEYS } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { listArg, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isRoundDirectory, materialLabels, methodLabel, explainCodingFailure, codingUsageSummary, codingGoalVersionLabel, childStepLabel, codingErrors, codingText } from "./words.js";
+import { roleNames, isRoundDirectory, materialLabels, methodLabel, explainCodingFailure, codingUsageSummary, codingGoalVersionLabel, childStepLabel, codingErrors, codingText } from "./words.js";
 import { capabilityStepName, isTerminalAgentPhase, type AgentCommandOutput, type AgentRunView, type AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { roundRequest, type CodingRunView, personalSupplement } from "./rounds.js";
 import { checkWords, delegated, roundChecks, writeCheckWords, type WriteCheck } from "./round-checks.js";
@@ -195,7 +195,7 @@ export function createCodingExecutionReport(input: {
       ...(frozen.subagent_workspaces?.length ? [section(codingText("coding.report.doc.subagent-heading"), `${literal(frozen.subagent_workspaces.map(item => item.directory.canonical_path).join("\n"))}\n${codingText("coding.report.doc.subagent-note")}`)] : []),
       section(codingText("coding.report.doc.config-heading"), literal([
         codingText("coding.report.doc.config-model", { model: frozen.model_id }),
-        codingText("coding.report.doc.config-role", { role: frozen.role_id }),
+        codingText("coding.report.doc.config-role", { role: roleNames()[frozen.role_id] ?? frozen.role_id }),
         codingText("coding.report.doc.config-prompts", { prompts: listArg(frozen.prompts.map(p => `${p.layer}: ${p.prompt_id}${p.user_revision === undefined ? "" : ` r${p.user_revision}`}`)) }),
         codingText("coding.report.doc.config-skills", { skills: listed(frozen.skills.map(methodLabel)) }),
         codingText("coding.report.doc.config-mcp-sources", { sources: listed((frozen.mcp_sources ?? []).map(s => `${s.server} ${codingText("coding.report.doc.config-version", { version: String(s.configuration_version) })}`)) }),

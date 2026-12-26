@@ -46,8 +46,9 @@ function paintChoices(page: ShelfPage, recipe: ConfirmRecipe): void {
   wrap.hidden = list.length === 0;
   if (!list.length) { seg.innerHTML = ""; return; }
   setText(bench, "[data-shelf-choice-label]", recipe.choice_label ?? "");
-  setText(bench, "[data-shelf-choice-hint]", recipe.choice_hint ?? "");
   const current = pending ? pending.option : recipe.default_choice;
+  const selected = list.find(choice => choice.id === current);
+  setText(bench, "[data-shelf-choice-hint]", selected?.hint ?? recipe.choice_hint ?? "");
   const languages = bench.querySelector<HTMLSelectElement>("[data-shelf-ocr-language]")!;
   languages.hidden = !imageText;
   seg.hidden = imageText;

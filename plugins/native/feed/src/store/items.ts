@@ -72,7 +72,8 @@ function createFeedDispositions(records: FeedRecords, attention: FeedAttentionPo
             disposition, at, itemId);
         }
         settleActiveAttention(attention, projectId, itemId, disposition === "archived" ? "dismissed" : "done");
-        records.appendEvent(projectId, itemId, `feed_item.${disposition}`, `feed_item.${disposition}`, journalReason("feed.journal.item-marked", { disposition }), {}, at);
+        records.appendEvent(projectId, itemId, `feed_item.${disposition}`, `feed_item.${disposition}`, journalReason(disposition === "archived"
+          ? "feed.journal.item-ignored" : disposition === "promoted" ? "feed.journal.item-promoted" : "feed.journal.item-saved"), {}, at);
         return records.get(projectId, itemId);
       }),
     restore: (projectId: string, itemId: string): FeedItemRecord =>

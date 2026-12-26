@@ -219,7 +219,12 @@ export function installRecipeEditor(page: SettingsPage, root: HTMLElement, host:
   listen(box, "input", event => {
     const open = entryOf(state.slot), target = event.target as HTMLElement;
     if (!open) return;
-    if (target instanceof HTMLSelectElement) { state.options.set(open.slot, target.value); return; }
+    if (target instanceof HTMLSelectElement) {
+      state.options.set(open.slot, target.value);
+      const hint = open.button?.choices.find(choice => choice.id === target.value)?.hint;
+      if (hint) said("[data-shelf-try-scope]", uiText.text(hint.key));
+      return;
+    }
     const item = target.dataset.shelfTryItem;
     if (item) { if ((target as HTMLInputElement).checked) state.ticked.add(item); else state.ticked.delete(item); return; }
     const kinds = target.dataset.shelfRecipeKind !== undefined;

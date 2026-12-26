@@ -4,10 +4,10 @@
   "locale": "ja",
   "messages": {
     "daily-work.directory.name": "日報と仕事の続き",
-    "daily-work.directory.summary": "日報・週報・節目の振り返りを書き、進行中の仕事の現状と、次にどれから続けるかを整理します。確かめられた変化だけを書き、読めなかった部分はそう伝えます。",
+    "daily-work.directory.summary": "日報・週報・節目の振り返りを書き、進行中の仕事の状況と次に取り組む順番を整理します。確認できた変化だけを記載し、読めなかった箇所を明示します。",
     "daily-work.skill.work-report.name": "日報と週報",
     "daily-work.skill.work-report.description": "ある期間に実際に変わったことを短い報告にまとめます。成果、決まったこと、残っていることや待っていること、次にできることを書きます。日報、週報、月報、節目の振り返り、ここ数日の振り返りに対応し、対象は1つのプロジェクトでも個人スペースでもかまいません。",
-    "daily-work.skill.work-report.when-to-use": "日報や週報、ブリーフを書くとき、直近の数時間や数日を振り返るとき、節目の振り返りや前の期間との比較をするとき。",
+    "daily-work.skill.work-report.when-to-use": "日報・週報や簡単な報告を書くとき、直近の数時間や数日を振り返るとき、節目の振り返りや前の期間との比較をするとき。",
     "daily-work.skill.work-report.when-not-to-use": "1つの項目の状態だけを知りたいとき、議事録を作るとき、新しい仕事の計画を立てるとき、今どれから始めるかを選びたいとき。",
     "daily-work.skill.work-report.argument-hint": "期間、対象、読む人（すべて省略可）",
     "daily-work.skill.resume-work.name": "続きから進める",

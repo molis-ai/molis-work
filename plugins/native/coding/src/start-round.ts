@@ -334,6 +334,10 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   // Validate the session's Goal and reask source before listing project knowledge.
   const goal = await resolveGoalContext(context, record.session_id, record.goal_id ?? null, beforeWrite);
   const text_materials: AgentTextMaterial[] = [];
+  // Only the verified check and its replays get these instructions. Quoted commands and role prompts carry no such request.
+  if (receipt.replay?.rerun_check) text_materials.push({
+    material_id: "rerun-check", title: "Previous check", instruction_prompt_id: "coding.rerun-check", text: "", this_round_only: true,
+  });
   if (plan) text_materials.push(planMaterial(plan));
   if (goal) text_materials.push(goal.material);
   if (typeof body.done_when === "string") text_materials.push(planTextMaterial({ material_id: "done-when", title: "What counts as done", text: body.done_when }));

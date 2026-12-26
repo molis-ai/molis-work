@@ -106,10 +106,12 @@ export function renderRecipeTry(entry: RecipeEntry, usable: readonly ShelfItemRe
   if (!usable.length) return `${title}<p class="settings-hint">${uiText("shelf.recipes.try-empty")}</p>`;
   const choices = method ? `<label class="shelf-field"><span>${say({ owner: SHELF_PLUGIN_ID, ...method.choice_label })}</span><select class="mw-select" data-shelf-try-option>${method.choices.map(choice =>
     `<option value="${escapeHtml(choice.id)}"${choice.id === option ? " selected" : ""}>${say({ owner: SHELF_PLUGIN_ID, ...choice.title })}</option>`).join("")}</select></label>` : "";
+  const hint = method?.choices.find(choice => choice.id === option)?.hint;
   return `${title}
       <div class="shelf-try-materials" role="group" aria-label="${uiText("shelf.recipes.try-title")}">${usable.map(item =>
         `<label class="mw-check-row"><input class="mw-check" type="checkbox" data-shelf-try-item="${escapeHtml(item.item_id)}"${ticked.has(item.item_id) ? " checked" : ""}><span translate="no">${escapeHtml(item.name)}</span></label>`).join("")}</div>
       ${choices}
+      ${hint ? `<p class="settings-hint" data-shelf-try-scope aria-live="polite">${say({ owner: SHELF_PLUGIN_ID, ...hint })}</p>` : ""}
       <p class="settings-hint">${uiText("shelf.recipes.try-note")}</p>
       <div class="shelf-form-actions">
         <button class="shelf-paper" type="button" data-shelf-try-run>${uiText("shelf.recipes.try-run")}</button>

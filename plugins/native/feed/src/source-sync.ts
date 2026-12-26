@@ -196,8 +196,11 @@ async function commitPublicResult(
       last_outcome: result.outcome, last_error_code: errorCode, updated_at: completedAt,
     });
     feed.sources.upsertRun(terminal);
-    ports.appendEvent(projectId, latest.source_id, "feed_source.sync_completed",
-      journalReason("feed.journal.sync-finished", { outcome: result.outcome, created, deduped }),
+    const reason = consumable
+      ? journalReason(result.outcome === "completed" ? "feed.journal.sync-finished" : "feed.journal.sync-partial", { created, deduped })
+      : journalReason(result.outcome === "cancelled" ? "feed.journal.sync-cancelled"
+        : result.outcome === "failed" ? "feed.journal.sync-failed" : "feed.journal.sync-incomplete");
+    ports.appendEvent(projectId, latest.source_id, "feed_source.sync_completed", reason,
       { operation_id: running.operation_id, outcome: result.outcome, created, deduped });
     if (consumable) resolveSourceFaults(feed, projectId, entrySource.source_id);
     else if (result.recovery && errorCode) recordSourceFault(feed, projectId, durableSource.source_id, {

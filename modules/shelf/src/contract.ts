@@ -237,6 +237,7 @@ export type ShelfRecipeTone = "slate" | "blue" | "ochre" | "plum" | "clay";
 
 export interface ShelfRecipeChoice<Words = TextRef> {
   readonly id: string;
+  readonly hint?: Words;
   readonly title: Words;
 }
 

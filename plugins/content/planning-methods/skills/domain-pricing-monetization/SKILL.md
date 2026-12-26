@@ -42,7 +42,7 @@ For: Product pricing, Plan design, Subscription and usage billing.
 
 - Payer and user's value and decision evidence
 - Entitlement and state-transition contract
-- A real or sandbox end-to-end charge
+- A sandbox check of billing behavior, with evidence of actual payment recorded separately for commercial rollout. Planning a check grants no authority to charge anyone.
 
 ## Closeout checks
 

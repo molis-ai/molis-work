@@ -275,16 +275,28 @@ test("settings line up with the assistant input and leave room for the directory
   await b.click("[data-bar-you]");
   await b.click('#mw-account-menu [data-directory-open="settings"]');
   await b.click('[data-directory-panel="settings"] [data-settings-section="models"]');
-  const models = `${current}[data-settings-panel=models] .model-templates--cloud`;
-  await b.waitFor(`document.querySelector('${models}')?.checkVisibility()`);
+  // The provider card follows the input. Its choices share the inset column with the heading.
+  const models = `${current}[data-settings-panel=models] .model-custom-track`;
+  const cloud = `${models} .model-templates--cloud`;
+  const checkChoices = async () => {
+    const card = await b.box(models), heading = await b.box(`${models} .model-custom-head`), choices = await b.box(cloud);
+    assert.ok(choices.width > 0 && choices.height > 0 && choices.left > card.left && choices.right < card.right,
+      `model choices occupy ${choices.left}–${choices.right}, card occupies ${card.left}–${card.right}`);
+    assert.ok(Math.abs(choices.left - heading.left) <= 1 && Math.abs(choices.right - heading.right) <= 1,
+      `model choices occupy ${choices.left}–${choices.right}, heading occupies ${heading.left}–${heading.right}`);
+  };
+  await b.waitFor(`document.querySelector('${cloud}')?.checkVisibility()`);
   await aligned(models);
+  await checkChoices();
   const desktop = await b.box(models);
   assert.ok(Math.abs(desktop.left - 560) <= 1 && Math.abs(desktop.right - 1240) <= 1);
   await b.click('[data-side-tools] [data-side-tool="plugin:system.shelf/side"]');
   await b.waitFor("document.body.dataset.sideOpen === 'true'");
   await aligned(models);
+  await checkChoices();
   await b.setViewport(1024, 850);
   await b.settle();
+  await checkChoices();
   const column = await b.box(models);
   assert.ok(column.width > 0 && column.left >= (await b.box("[data-plugin-stage]")).left);
   assert.ok(column.right <= (await b.box("[data-plugin-stage]")).right);

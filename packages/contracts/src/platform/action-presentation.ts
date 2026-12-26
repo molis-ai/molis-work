@@ -223,7 +223,9 @@ export function actionFieldValue(key: string, value: unknown, declared?: unknown
   if (value && typeof value === "object" && (value as { type?: unknown }).type === "doc") {
     const inline = (node: unknown): string => !node || typeof node !== "object" ? "" : typeof (node as { text?: unknown }).text === "string" ? (node as { text: string }).text
       : (node as { type?: unknown }).type === "hard_break" ? "\n"
-      : Array.isArray((node as { content?: unknown }).content) ? ((node as { content: unknown[] }).content).map(inline).join("") : "";
+      : Array.isArray((node as { content?: unknown }).content) ? joined((node as { content: unknown[] }).content) : "";
+    // Blocks inside a block (a list's items, a table's cells) each keep a line of their own.
+    const joined = (nodes: readonly unknown[]): string => nodes.map(inline).join(nodes.some(node => Array.isArray((node as { content?: unknown } | null)?.content)) ? "\n" : "");
     return ((value as { content?: unknown[] }).content ?? []).map(inline).join("\n");
   }
   if (Array.isArray(value) && value.every(item => typeof item === "string")) {

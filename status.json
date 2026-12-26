@@ -1,6 +1,6 @@
 {
   "revision": "0adda36389f38323f0691b9f2e87d95ce82da4de",
-  "generatedAt": "2026-12-26T07:17:58Z",
+  "generatedAt": "2026-12-26T07:26:25Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -8227,19 +8227,21 @@
       "batch": "134",
       "title": "两端连续操作与实物验收",
       "kind": "验收运维",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [
-        "4094"
+        "4094",
+        "4104"
       ],
       "openPrs": [
-        "4094"
+        "4094",
+        "4104"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#4094 lane/134-6-acceptance",
+      "note": "开放 PR：#4094 lane/134-6-acceptance、#4104 lane/134-6-quoted-md",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

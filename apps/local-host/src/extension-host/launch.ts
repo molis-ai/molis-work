@@ -377,7 +377,9 @@ export function seatbeltProfile(paths: {
         `(allow file-read* ${systemLibraryDirectories.map(root => `(subpath "${root}")`).join(" ")} (literal "/dev/urandom") (literal "/dev/random") (literal "/"))`,
         "(allow file-read-metadata)",
         "(deny file-write*)",
-        ...(paths.scratch ? [`(allow file-read* file-write* (subpath ${JSON.stringify(canonicalRoot(paths.scratch))}))`] : []),
+        // No link may be made in it: the Host, which nothing holds, removes the folder by path while something the program left could still be there.
+        ...(paths.scratch ? [canonicalRoot(paths.scratch)].map(own => `(allow file-read* file-write* (subpath ${JSON.stringify(own)}))
+(deny file-write-create (require-all (vnode-type SYMLINK) (subpath ${JSON.stringify(own)})))`) : []),
       ].join("\n");
   let networkRules = "(deny network*)";
   if (paths.localAccess?.network) {

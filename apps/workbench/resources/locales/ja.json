@@ -14786,6 +14786,7 @@
     "workbench.side-panel-review.allow-once": "今回のみ許可",
     "workbench.side-panel-review.answer-not-sent": "回答は送信されませんでした",
     "workbench.side-panel-review.asks-confirm": "{who}から確認の依頼があります",
+    "workbench.side-panel-review.take-back": "ずっと許可すると、以後は確認しません。「設定 › {place}」で取り消せます",
     "workbench.side-panel-review.dont-allow": "許可しない",
     "workbench.account.error.provider-url-missing": "外部サインインページを開けませんでした。少し待ってからもう一度お試しください。",
     "workbench.context-bar.model-basis": "モデル判定",

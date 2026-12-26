@@ -24,6 +24,8 @@ export interface MwOutcomesOptions {
   readonly found?: string;
   /** What the person may do now, as trusted markup: check again, or say how it stands. Doing it over is never among them. */
   readonly actions?: string;
+  /** Under the actions, as trusted markup: a way that needs the person's words first. */
+  readonly after?: string;
   readonly className?: string;
   readonly attrs?: Readonly<Record<string, AttrValue>>;
 }
@@ -33,7 +35,7 @@ const WORD = { completed: "common.outcomes.completed", failed: "common.outcomes.
 
 /**
  * What became of something that was cut off: the one part the Assistant, a plugin's page and an approval's card show it with. What is not
- * known comes first, with where to look; what the receipts do say is apart from it, each with how it came out.
+ * known comes first, with where to look unless that was read already (`found`); what the receipts do say is apart from it, each with how it came out.
  */
 export function renderOutcomes(options: MwOutcomesOptions): string {
   const row = ({ outcome, text, verbatim }: MwOutcomeItem) => `<li data-outcome="${outcome}">${renderStateRing({ state: RING[outcome], size: 14 })}<span${verbatim ? ' translate="no"' : ""}>${escapeHtml(text)}</span>${outcome === "unknown" ? "" : `<small>${t(WORD[outcome])}</small>`}</li>`;
@@ -41,9 +43,9 @@ export function renderOutcomes(options: MwOutcomesOptions): string {
   const lines = (list: readonly string[] | undefined) => (list ?? []).map(one => `<p>${escapeHtml(one)}</p>`).join("");
   return `<section class="${cx("mw-outcomes", options.className)}" data-slot="outcomes"${renderAttrs(options.attrs ?? {})}>`
     + (options.title ? `<h4>${escapeHtml(options.title)}</h4>` : "") + lines(options.notes)
-    + group(false, options.items.filter(one => one.outcome === "unknown"), `<p>${t("common.outcomes.look-first")}</p>`)
+    + group(false, options.items.filter(one => one.outcome === "unknown"), options.found ? "" : `<p>${t("common.outcomes.look-first")}</p>`)
     + group(true, options.items.filter(one => one.outcome !== "unknown"))
     + (options.items.length || options.found ? "" : `<p>${t("common.outcomes.none")}</p>`)
     + lines(options.blockers) + (options.found ?? "")
-    + (options.actions ? `<div class="mw-outcomes__actions">${options.actions}</div>` : "") + `</section>`;
+    + (options.actions ? `<div class="mw-outcomes__actions">${options.actions}</div>` : "") + (options.after ?? "") + `</section>`;
 }

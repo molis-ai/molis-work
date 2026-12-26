@@ -16093,6 +16093,7 @@
     "workbench.side-panel-review.allow-once": "Allow this once",
     "workbench.side-panel-review.answer-not-sent": "Your answer was not sent",
     "workbench.side-panel-review.asks-confirm": "{who} asks you to confirm",
+    "workbench.side-panel-review.take-back": "Once allowed for good, you are not asked again. Take it back in Settings › {place}",
     "workbench.side-panel-review.dont-allow": "Don’t allow",
     "workbench.account.error.provider-url-missing": "Could not open the sign-in page right now. Please try again.",
     "workbench.context-bar.model-basis": "Model ranking",

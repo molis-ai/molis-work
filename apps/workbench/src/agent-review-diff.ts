@@ -144,13 +144,12 @@ export function renderAgentReviewRecovery(view: AgentReviewRecoveryView, escape:
     items: open ? [{ outcome: "unknown", text: said, ...(typeof message === "string" ? { verbatim: true as const } : {}) }] : [],
     found: (open ? "" : `<p role="status"${typeof message === "string" ? ' translate="no"' : ""}>${escape(said)}</p>`)
       + renderReviewFields(observation?.fields ?? [], escape)
-      + (observation ? `<p>${t("workbench.agent-review.recovery-observed", { at: date(observation.observed_at, "datetime") })}</p>` : "")
-      + (open ? `<p>${t("workbench.agent-review.recovery-hint")}</p>
-      <label class="mw-field"><span class="mw-field__label">${t("workbench.agent-review.recovery-reason")}</span><textarea class="mw-textarea" data-slot="textarea" data-review-recovery-reason aria-label="${t("workbench.agent-review.recovery-reason")}" rows="3"${view.can_confirm_not_happened ? "" : " disabled"}></textarea></label>` : "")
+      + (observation ? `<p>${t("workbench.agent-review.recovery-observed", { at: date(observation.observed_at, "datetime") })}</p>` : ""),
+    actions: button(t.text("workbench.agent-review.recheck"), "recheck") + (open && !receipt.acknowledged ? button(t.text("workbench.agent-review.acknowledge"), "acknowledge", view.can_acknowledge) : ""),
+    after: (open ? `<p>${t("workbench.agent-review.recovery-hint")}</p>
+      <label class="mw-field"><span class="mw-field__label">${t("workbench.agent-review.recovery-reason")}</span><textarea class="mw-textarea" data-slot="textarea" data-review-recovery-reason aria-label="${t("workbench.agent-review.recovery-reason")}" rows="3"${view.can_confirm_not_happened ? "" : " disabled"}></textarea></label>
+      <div class="mw-outcomes__actions">${button(t.text("workbench.agent-review.close-not-happened"), "confirm-not", view.can_confirm_not_happened)}</div>` : "")
       + `<p data-review-recovery-error role="alert"></p>`,
-    actions: button(t.text("workbench.agent-review.recheck"), "recheck")
-      + (!open ? "" : (receipt.acknowledged ? "" : button(t.text("workbench.agent-review.acknowledge"), "acknowledge", view.can_acknowledge))
-        + button(t.text("workbench.agent-review.close-not-happened"), "confirm-not", view.can_confirm_not_happened)),
   });
 }
 

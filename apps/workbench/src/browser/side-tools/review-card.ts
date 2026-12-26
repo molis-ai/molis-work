@@ -50,7 +50,9 @@ function cardHtml(tool: ReviewCardTool, row: SurfaceReview, held: string, summar
   const title = `side-${tool.tab}-approval-title`;
   return `<h2 id="${title}" tabindex="-1">${esc(globalThis.t.text("workbench.side-panel-review.asks-confirm", { who: aiName(row.request.plugin_id) }))}</h2>`
     + `<div class="side-review-copy" role="group" aria-labelledby="${title}" tabindex="0">${note ? `<p class="side-review-note">${esc(note)}</p>` : ""}<p>${esc(summary)}</p><dl>${facts.join("")}</dl></div>`
-    + `<div class="side-review-answers">${answers.join("")}</div>`;
+    + `<div class="side-review-answers">${answers.join("")}</div>`
+    // How long the lasting answer holds, and where it is taken back: said before it is given, as on every other approval card.
+    + (lasting ? `<p class="side-review-note">${esc(globalThis.t.text("workbench.side-panel-review.take-back", { place: globalThis.t.text("workbench.settings-sections.permissions-and-allowances") }))}</p>` : "");
 }
 
 /**

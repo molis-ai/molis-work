@@ -14926,6 +14926,7 @@
     "workbench.side-panel-review.allow-once": "仅允许本次",
     "workbench.side-panel-review.answer-not-sent": "确认没有提交",
     "workbench.side-panel-review.asks-confirm": "{who} 请你确认",
+    "workbench.side-panel-review.take-back": "长期允许以后不再问你，可在「设置 › {place}」里撤销",
     "workbench.side-panel-review.dont-allow": "不允许",
     "workbench.account.error.provider-url-missing": "暂时无法打开外部登录页面，请稍后再试。",
     "workbench.context-bar.model-basis": "智能排序",

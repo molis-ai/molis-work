@@ -251,15 +251,15 @@ export class EvaluationRounds {
     return had.includes("failed") ? "failed" : had.includes("unknown") ? "unknown" : "passed";
   }
 
-  private view(stored: StoredRound): EvaluationRoundView {
-    const { questions, ...round } = stored, verdicts = this.verdicts(stored);
+  private view(stored: StoredRound, verdicts = this.verdicts(stored)): EvaluationRoundView {
+    const { questions, ...round } = stored;
     const results = questions.flatMap(question => { const verdict = this.verdictOf(stored, question, verdicts); return verdict === undefined ? [] : [verdict]; });
     const orphaned = round.state === "running" && !this.live.has(round.round_id);
     return { ...round, ...(orphaned ? { state: "stopped" as const, stopped_by: "host_closed" as const } : {}), tally: tallyOf(results), usage: addUsage(questions.flatMap(question => question.runs.map(run => run.usage))) };
   }
 
-  private questions(round: StoredRound): readonly EvaluationRoundQuestion[] {
-    const verdicts = this.verdicts(round), { store } = this.options;
+  private questions(round: StoredRound, verdicts = this.verdicts(round)): readonly EvaluationRoundQuestion[] {
+    const { store } = this.options;
     return round.questions.flatMap((question): EvaluationRoundQuestion[] => {
       const sample = store.getSample(question.sample_id, question.sample_version), verdict = this.verdictOf(round, question, verdicts);
       if (!sample || verdict === undefined) return [];
@@ -300,16 +300,20 @@ export class EvaluationRounds {
   }
 
   private compare(round: StoredRound, questions: readonly EvaluationRoundQuestion[], other: StoredRound) {
-    const before = new Map(this.questions(other).map(question => [question.sample_id, question]));
+    const verdicts = this.verdicts(other);
+    const before = new Map(this.questions(other, verdicts).map(question => [question.sample_id, question]));
     const pairs = questions.flatMap(after => {
       const was = before.get(after.sample_id);
-      return was && was.sample_version === after.sample_version && was.verdict && after.verdict ? [{ sample_id: after.sample_id, set_id: after.set_id, before: was.verdict, after: after.verdict, before_run_id: was.run_ids[0]! }] : [];
+      if (!was || was.sample_version !== after.sample_version || !was.verdict || !after.verdict) return [];
+      // Open the trial that determined the verdict, using the same human reviews as the tally.
+      const before_run_id = was.run_ids.find(id => verdicts.get(id) === was.verdict)!;
+      return [{ sample_id: after.sample_id, set_id: after.set_id, before: was.verdict, after: after.verdict, before_run_id }];
     });
     const sameQuestions = questions.length === before.size && questions.every(question => before.get(question.sample_id)?.sample_version === question.sample_version);
     const sameJudgeModel = round.judge?.model?.provider_id === other.judge?.model?.provider_id
       && round.judge?.model?.model_id === other.judge?.model?.model_id;
     const comparison: EvaluationRoundComparison = {
-      round: this.view(other), compared: comparedOver(pairs),
+      round: this.view(other, verdicts), compared: comparedOver(pairs),
       differences: [
         ...(round.model.provider_id !== other.model.provider_id || round.model.model_id !== other.model.model_id ? ["model" as const] : []),
         ...(round.times !== other.times ? ["times" as const] : []),

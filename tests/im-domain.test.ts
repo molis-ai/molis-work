@@ -369,6 +369,9 @@ test("IM search pages through every match at the size the caller asks, newest fi
     const whole = await search("");
     assert.equal(whole.next_cursor, null, "one page holds them all at the default size");
     assert.deepEqual(whole.items.map(m => m.id), found);
+    assert.equal((await f.call(person.session, "GET", `/rooms/${room.id}/search?q=match&page_size=100`)).status, 200);
+    const tooWide = await f.call(person.session, "GET", `/rooms/${room.id}/search?q=match&page_size=101`);
+    assert.deepEqual([tooWide.status, tooWide.body.code], [400, "im.invalid_cursor"]);
   } finally { await f.close(); }
 });
 
@@ -471,8 +474,21 @@ test("IM-11 IM-12 a refused conclusion writes nothing: its sources, who recorded
     await refused(alice.session, topic, { excerpts: [{ text: "外面的话", source: { kind: "none" } }] }, 400, "im.invalid_input");
     await refused(alice.session, topic, { subjects: [{ kind: "note", id: "1" }] }, 400, "im.invalid_subjects");
     await refused(alice.session, topic, { source_ids: [] }, 400, "im.conclusion_source_required");
+    await refused(alice.session, topic, { source_ids: Array.from({ length: 101 }, () => tested.id) }, 400, "im.invalid_input");
     await refused(alice.session, topic, { source_ids: [tested.id, hidden.id] }, 404, "im.message_not_found");
     for (const id of [mine.id, shared.id]) await refused(alice.session, topic, { source_ids: [tested.id, id] }, 400, "im.invalid_conclusion_source");
+    assert.equal(c.count(), before);
+    // Sources must belong to the target conversation (or a topic's captured context).
+    const laterMain = await c.say(alice.session, "会后补充");
+    const otherTopicId = (await f.post(bob.session, `${path}/threads`, { title: "另一个话题", body: "别的话题开头" })).body.thread.id as string;
+    const otherReply = await c.say(bob.session, "别的话题回复", `${path}/threads/${otherTopicId}`);
+    const countAfterExtra = c.count();
+    await refused(alice.session, path, { source_ids: [tested.id] }, 400, "im.invalid_conclusion_source");
+    await refused(alice.session, topic, { source_ids: [laterMain.id] }, 400, "im.invalid_conclusion_source");
+    await refused(alice.session, topic, { source_ids: [otherReply.id] }, 400, "im.invalid_conclusion_source");
+    assert.equal((await f.call(alice.session, "GET", `${path}/conclusions?page_size=100`)).status, 200);
+    const tooWideConclusions = await f.call(alice.session, "GET", `${path}/conclusions?page_size=101`);
+    assert.deepEqual([tooWideConclusions.status, tooWideConclusions.body.code], [400, "im.invalid_cursor"]);
     await refused(bob.session, topic, { revises_id: mine.id }, 403, "im.revision_forbidden");
     await refused(alice.session, path, { revises_id: mine.id }, 400, "im.invalid_revision");
     await refused(alice.session, topic, { revises_id: tested.id }, 400, "im.invalid_revision");
@@ -483,7 +499,7 @@ test("IM-11 IM-12 a refused conclusion writes nothing: its sources, who recorded
     f.db.prepare("DELETE FROM mw_access WHERE member_id=?").run(bob.member.id);
     await refused(bob.session, topic, {}, 403, "im.forbidden");
     assert.equal((await f.call(bob.session, "GET", `${path}/conclusions`)).status, 403);
-    assert.equal(c.count(), before);
+    assert.equal(c.count(), countAfterExtra);
     assert.equal((f.db.prepare("SELECT count(*) AS n FROM im_conclusions").get() as { n: number }).n, 1);
     assert.deepEqual(f.db.pragma("foreign_key_check"), []);
   } finally { await f.close(); }

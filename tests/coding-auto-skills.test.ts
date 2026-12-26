@@ -20,7 +20,7 @@ import { packageAuthor } from "./fixtures/code-package.js";
 
 import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
-// SKP-10 (specs/skill-packs/spec.md §7, specs/capability-pack/contract-design.md §2.3/§3.1): the platform lists the automatic Skills in the
+// SKP-10 (specs/skill-packs/spec.md §7, specs/archive/capability-pack/contract-design.md §2.3/§3.1): the platform lists the automatic Skills in the
 // round's `methods` directory, each by a handle of that round; the model reads one through the gateway — where the Host writes `skill_round` —
 // and an unnamed `manual` Skill stays `not_named`. SKP-03: who a Skill was written for only orders the list; one nobody chose about is automatic.
 

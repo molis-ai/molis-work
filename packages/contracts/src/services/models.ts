@@ -22,16 +22,6 @@ export const TEXT_MODEL_API_FORMATS: readonly ModelApiFormat[] = textFormats;
 export const PRICED_MODEL_API_FORMATS: readonly ModelApiFormat[] = [...textFormats, ...TRANSCRIPTION_MODEL_API_FORMATS];
 export const ALL_MODEL_API_FORMATS: readonly ModelApiFormat[] = [...textFormats, ...IMAGE_MODEL_API_FORMATS, ...TRANSCRIPTION_MODEL_API_FORMATS, "typesafe"];
 
-/** Public choices from the model-provider templates. A custom service specifies its own model and sizes. */
-export interface ImageModelTemplate {
-  readonly template_id: string;
-  readonly display_name: string;
-  readonly api_format: ImageModelApiFormat;
-  readonly base_url: string;
-  readonly model: string;
-  readonly sizes: readonly string[];
-}
-
 // R8 (A2#35): the person can adjust this provider-stream idle guard independently of any round budget.
 export const DEFAULT_MODEL_IDLE_MINUTES = 10;
 export const MODEL_IDLE_SETTING = "model.idle_minutes";
@@ -65,11 +55,21 @@ export function isModelFallbackSetting(value: unknown): value is ModelFallbackSe
  * default text model; so does a choice that is switched off or gone, and the settings sentence says so.
  */
 export const JUDGMENT_MODEL_SETTING = "model.judgment_selection";
-export interface JudgmentModelSelection { provider_id: string; model_id: string }
-export type JudgmentModelSetting = JudgmentModelSelection | { [K in keyof JudgmentModelSelection]?: never };
-export const JUDGMENT_MODEL_SCHEMA = { type: "object", required: [] as string[], properties: {
+/**
+ * The model that writes and works when nothing names one: the Assistant, Coding, drafts. `{}`, the default, is the first of the person's
+ * services that can be used; so is a choice that is switched off or gone. While the platform's models are in use, theirs answers instead.
+ */
+export const DEFAULT_MODEL_SETTING = "model.default_selection";
+/**
+ * The model that makes pictures when nothing names one. `{}`, the default, is the first of the person's image models that can be used; so is
+ * a choice that is switched off or gone. The platform's models make no pictures, so this holds while they are in use too.
+ */
+export const IMAGE_MODEL_SETTING = "model.image_selection";
+export interface ModelChoice { provider_id: string; model_id: string }
+export type ModelChoiceSetting = ModelChoice | { [K in keyof ModelChoice]?: never };
+export const MODEL_CHOICE_SCHEMA = { type: "object", required: [] as string[], properties: {
   provider_id: { type: "string", minLength: 1 }, model_id: { type: "string", minLength: 1 } } } as const;
-export function isJudgmentModelSetting(value: unknown): value is JudgmentModelSetting {
+export function isModelChoice(value: unknown): value is ModelChoiceSetting {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
   const { provider_id, model_id, ...rest } = value as Record<string, unknown>;
   if (Object.keys(rest).length) return false;
@@ -411,4 +411,6 @@ export interface ModelTemplateChoice {
   readonly fills_model: boolean;
   /** A model served on this machine, reached without a key (D-30): the form asks for none. */
   readonly no_key?: true;
+  /** A service that makes pictures and writes nothing: offered under its own heading, and never as the first model of a new Home. */
+  readonly makes_images?: true;
 }

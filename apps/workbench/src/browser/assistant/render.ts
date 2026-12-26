@@ -152,7 +152,7 @@ function appendPathSteps(opts: SidePathOptions, work: AssistantWork | null,
       const row = el("div", "assistant-subtask"), mark = el("span", "assistant-subtask-mark"); mark.append(kit.spinner(child.queued ? "queued" : child.state === "completed" ? "round-ended" : child.state === "reconcile-required" ? "verify" : child.state));
       const name = el("button", "assistant-subtask-name", child.role_name || child.role_id); name.type = "button"; name.title = child.task; name.id = subtasks.subtaskEntryId(work!.work_id, child.parent_run.run_id, child.subagent_id);
       name.addEventListener("click", event => { event.stopPropagation(); subtasks.openSubtask(work!.work_id, child.parent_run.run_id, child.subagent_id); });
-      row.append(mark, name, el("span", "assistant-subtask-state", child.queued ? globalThis.t.text("workbench.assistant-line.state-queued") : subtaskPhaseLabel(child.state))); return row;
+      row.append(mark, name, el("span", "assistant-subtask-state", child.queued ? subtaskPhaseLabel("queued") : subtaskPhaseLabel(child.state))); return row;
     });
     step("workflow", separate.some(child => child.state === "running") ? "attention" : "", globalThis.t.text("workbench.assistant-side-path.sub-tasks-handed-out"), ...rows);
   }
@@ -370,7 +370,7 @@ export function createRender(options: Options) {
     acts.sync();
     if (work) {
       const index = session.works.findIndex((row) => row.work_id === work.work_id);
-      if (index >= 0) session.works[index] = Object.assign({}, session.works[index], work, { draft: session.works[index].draft, draft_revision: session.works[index].draft_revision });
+      if (index >= 0) session.works[index] = Object.assign({}, work, { draft: session.works[index].draft, draft_revision: session.works[index].draft_revision });
       else session.works.unshift(work);
     }
     const memoryButton = island.querySelector<HTMLElement>("[data-assistant-memory]");

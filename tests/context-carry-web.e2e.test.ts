@@ -21,7 +21,7 @@ test("a link in a page goes by itself: to the message box with its address, into
   if (!b) return;
   const { left, right, goals, pages, id, projectId, homeDirectory, evaluate, waitFor, frameAt, mouse, pressWords, carry, chip, undo, box, place } = b, address = "https://example.com/signup?day=1";
   // What a page of a plugin shows of somebody's writing: a link to the web, and one to an object of this project.
-  await left.evaluate(`document.querySelector('[data-assistant-context] h1').insertAdjacentHTML('afterend', '<p><a id="web" href="${address}">报名说明</a> · <a id="object" href="/projects/${projectId}/?openObject=pages_document&openItem=${id}">看指引</a> · <a id="settings" href="/settings/models">设置</a> · <a id="badge" href="https://example.com/badge" style="display:inline-block"><img alt="报名状态" width="30" height="20" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></a></p>')`);
+  await left.evaluate(`document.querySelector('[data-assistant-context] [id^=goal-title-]').insertAdjacentHTML('afterend', '<p><a id="web" href="${address}">报名说明</a> · <a id="object" href="/projects/${projectId}/?openObject=pages_document&openItem=${id}">看指引</a> · <a id="settings" href="/settings/models">设置</a> · <a id="badge" href="https://example.com/badge" style="display:inline-block"><img alt="报名状态" width="30" height="20" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></a></p>')`);
   const at = async (link: string): Promise<Point> => {
     const [frame, inside] = [await frameAt(goals), await left.evaluate<Point>(`(() => { const r = document.getElementById('${link}').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`)];
     return { x: frame.left + inside.x, y: frame.top + inside.y };
@@ -82,7 +82,7 @@ test("a link in a page goes by itself: to the message box with its address, into
   await left.frameCommand("Input.dispatchKeyEvent", { type: "rawKeyDown", key: ".", code: "Period", windowsVirtualKeyCode: 190, modifiers: 2 });
   await waitFor("document.querySelector('.mw-carry-ways')");
   const ways = await evaluate<string[]>("[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].map(item => item.textContent)");
-  assert.ok(ways.includes("说给助理") && ways.includes("Shelf") && ways.includes("入场指引 · 放成链接"), ways.join(" | "));
+  assert.ok(ways.includes("说给助理") && ways.includes("置物架") && ways.includes("入场指引 · 放成链接"), ways.join(" | "));
   await evaluate("[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].find(item => item.textContent === '说给助理').click()");
   await waitFor(`${taken} === 1`);
   await undo();
@@ -182,10 +182,10 @@ test("what is on the page in the side panel's browser goes where it is let go: a
   const shelf = await place("shelf");
   await carry(box, shelf);
   await mouse("mouseReleased", shelf.x, shelf.y);
-  await waitFor(said("放上 Shelf 了"));
+  await waitFor(said("放上置物架了"));
   assert.ok((await evaluate<string[]>("molisWorkRequest('/api/platform/shelf/', { method: 'GET' }).then(shelf => shelf.materials.map(item => item.name))")).some(name => name.startsWith("map") && name.endsWith(".png")));
   await evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === '撤销').click()");
-  await waitFor(`!${said("放上 Shelf 了")}`);
+  await waitFor(`!${said("放上置物架了")}`);
 
   // Out of a frame of another site, and that frame hears the person afterwards.
   await page.evaluate("getSelection().removeAllRanges()");

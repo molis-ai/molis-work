@@ -12,10 +12,10 @@ import type { CarryPorts } from "./carry-loader.js";
 import { asWords, linkedPage } from "./carry-web.js";
 
 /**
- * The message box as a place to put things (119-5). It has one receiver at a time — the Assistant, the page in front (a Coding session), or
- * the discussion — and what is let go there goes to that one, never to another: a page gets references only, which its target reads again at
- * send; the discussion gets words as a quote, and says where they came from only to who may read that. Somebody else's words never go into
- * the text (S-13), and nothing is sent. The discussion open on the right has a box of its own.
+ * The message box as a place to put things (119-5). It has one receiver at a time — the Assistant, or the page in front (a Coding session) —
+ * and what is let go there goes to that one, never to another: a page gets references only, which its target reads again at send. The
+ * discussion on the right has a box of its own: it gets words as a quote, and says where they came from only to who may read that.
+ * Somebody else's words never go into the text (S-13), and nothing is sent.
  */
 export interface MessageBox {
   /** Whether it is the Assistant's: it then needs no place of its own beside it. */
@@ -43,7 +43,6 @@ const refusing = (name: string, title: string, why: string, current: () => boole
 
 export function messageBox(carried: Carried, ports: CarryPorts): MessageBox {
   const receiver = receiverNow();
-  if (receiver === "discussion") return discussionBox(carried, ports, () => receiverNow() === "discussion", "[data-assistant-composer]");
   if (receiver !== "page") return assistantBox(carried, ports);
   const page = globalThis.molisBarReceivers?.front(), box = page?.box?.();
   // The box still says a page's while the workbench turns to another one: what is let go then is nobody else's.
@@ -100,10 +99,11 @@ const FILES = ["workspace_file", "workspace_folder"];
 /** Text that can be read as text. */
 const quotable = async (item: OnShelf) => item.words ? item.text().then(said => said.trim() ? "" : globalThis.t.text("workbench.carry.no-words", { name: item.name }), error => reasonOf(error, globalThis.t.text("workbench.desktop-shelf.file-read-failed"))) : globalThis.t.text("workbench.carry.no-files");
 /** The box of the discussion on the right. */
-export const DOCK = "[data-discussion-dock-form]";
+export const DOCK = "[data-discussion-form]";
 
-/** The conversation open in the discussion. `mine`: whether the box it is written in is still the discussion's; `field`: that box. */
-export function discussionBox(carried: Carried, ports: CarryPorts, mine = () => Boolean(document.querySelector(DOCK)?.checkVisibility()), field = "[data-discussion-dock-input]"): MessageBox {
+/** The conversation open in the discussion. */
+export function discussionBox(carried: Carried, ports: CarryPorts): MessageBox {
+  const mine = () => Boolean(document.querySelector(DOCK)?.checkVisibility());
   const text = globalThis.t.text, room = globalThis.molisWorkDiscussion, name = room?.activeTitle() || text("workbench.discussion.main-title");
   const files = carried === "files" || Boolean(objectsOf(carried)?.some(object => FILES.includes(object.kind))), shelf = offShelf(carried);
   const quotes = shelf && (async () => {
@@ -113,7 +113,7 @@ export function discussionBox(carried: Carried, ports: CarryPorts, mine = () => 
   const what: DiscussionBrings | null = files ? null : quotes ?? given(carried as SurfaceFocus), box = what && room && givenTo(room.intake)(what);
   if (!box) return refusing(name, giveTo(name), files ? text("workbench.carry.no-files") : text("workbench.carry.not-taken", { name }), mine, ports);
   // While a conclusion is written in its place, what is put there would not be seen. Gone to look something up, or with the panel away, the box is there.
-  const covered = () => room!.intake.state.note && !document.querySelector(field)?.checkVisibility() ? text("workbench.carry.writing-conclusion") : null;
+  const covered = () => room!.intake.state.note && !document.querySelector("[data-discussion-input]")?.checkVisibility() ? text("workbench.carry.writing-conclusion") : null;
   const plain = { assistant: false, name, title: giveTo(name), current: () => mine() && box.current() };
   if (shelf) return shelfBox(plain, shelf, { why: quotable, ready: async () => covered() ?? box.refuses(),
     take: async () => { const why = covered(); return why ? { added: 0, refused: why, undo: () => undefined } : box.put(); } }, ports);

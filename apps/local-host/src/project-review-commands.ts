@@ -192,12 +192,13 @@ export interface SendShown { readonly action: ExactActionReference; readonly inp
 /** What the platform's card for work with nobody there was read from: the frozen command, as it names the work and what it uses. */
 export interface GrantShown { readonly id: string; readonly title: string; readonly version: string; readonly uses: readonly UnattendedUse[] }
 
+/** The person's own act on a workbench page. A command line or a management MCP may have a model at its other end, so neither decides. */
 export interface ProtectedReviewEntry {
   /** What the platform's own card showed when the person pressed there; only a command decided on one (`trusted_send`, `trusted_grant`) needs it, and only that card gives it. */
   readonly shown?: SendShown | GrantShown;
   readonly onSaved?: ProjectReviewCommit["onSaved"];
   readonly caller: ActionCallContext;
-  readonly action: ActionUserAction & { readonly source: "web" | "management" };
+  readonly action: ActionUserAction & { readonly source: "web" };
   assertCurrent(): void;
 }
 
@@ -292,14 +293,17 @@ function presentReview(held: Awaited<ReturnType<typeof loadOffer>>, record: Proj
     ...(record ? { decision: { reference: record.reference, decision_id: record.decision_id } } : {}) };
 }
 
-/** The operation is the same for Web and management MCP. Only either authenticated transport supplies entry authority. */
+export const decideInWorkbench = () => new ActionError("actions.forbidden", "A person decides in the workbench only", { text_key: "workbench.project.error.decide-in-workbench" });
+
+/** Records the person's decision and applies it, for an act on a workbench page (the platform's own cards included) and nothing else. */
 export async function decideProjectReview(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostProjects, project: LocalHostProjectReference, input: unknown, entry: ProtectedReviewEntry) {
+  if (entry.action.source !== "web") throw decideInWorkbench();
   const command = structuredClone(assertActionInput(TRUSTED_REVIEW_COMMAND_SCHEMA, input)) as TrustedReviewCommand;
   if (command.reference.owner.project_id !== project.project_id) throw missing();
   const space = await host.withProject(project, ({ store }) => readDatabaseSpace(store.db));
   entry.assertCurrent();
   const vote = space?.kind === "team" ? workbenchVote(() => entry.assertCurrent(), entry.shown !== undefined) : undefined;
-  if (space?.kind === "team" && (!space.teamId || !vote || entry.action.source !== "web" || entry.caller.audience !== "user"
+  if (space?.kind === "team" && (!space.teamId || !vote || entry.caller.audience !== "user"
     || !isDirectHuman(entry.caller) || entry.caller.principal.kind !== "human" || entry.caller.principal.entry !== "workbench" || entry.caller.host_plugin))
     throw new ActionError("actions.forbidden", "Team approval requires a direct workbench vote", { text_key: "workbench.project.error.workbench-vote" });
   const locator = reviewLookup(command.reference);
@@ -315,9 +319,9 @@ export async function decideProjectReview(host: HostActionClients & HostActionDi
     || !Object.hasOwn(held.commands, command.choice_id)) throw stale();
   if (held.view.approver.actor_id && held.view.approver.actor_id !== entry.caller.actor_id) throw new ActionError("actions.forbidden", "Approval requires the designated person", { text_key: "workbench.project.error.approver-required" });
   const frozenChoice = structuredClone(held.commands[command.choice_id]);
-  // A command that sends, or lets work run by itself, is decided on the platform's own card alone, for exactly what that card showed: not on a page's word, a command line's or a model's.
+  // A command that sends, or lets work run by itself, is decided on the platform's own card alone, for exactly what that card showed: not on another page's word.
   const read = onItsCard(held.definition.action, frozenChoice);
-  if (read && (entry.action.source !== "web" || !entry.shown || !same(entry.shown, read))) {
+  if (read && (!entry.shown || !same(entry.shown, read))) {
     throw new ActionError("actions.forbidden", "This is approved on the platform's own card", { text_key: held.definition.action.trusted_send ? "workbench.project.error.send-card-only" : "workbench.project.error.grant-card-only" });
   }
   const minimum = held.view.approver.minimum_people ?? 1;

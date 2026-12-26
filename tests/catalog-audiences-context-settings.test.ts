@@ -11,8 +11,8 @@ import {
   acceptanceActions, acceptanceRequestId, type AcceptanceReadResult, type AcceptanceSubject, type AcceptanceView,
 } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import {
-  PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions, projectPluginActions,
-  type VersionedPartitionPluginMembership, type VersionedProjectPluginMembership,
+  PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions,
+  type VersionedPartitionPluginMembership,
 } from "@molis-ai/molis-work-contracts/modules/projects";
 import {
   LOCAL_PERSON_ACTOR_ID, bindActionClient, bindActionHandler, type ActionCallContext, type ActionDefinition,
@@ -209,15 +209,13 @@ test("#3 skills: MCP reads auto skills and declared resources with skills:read, 
   }), { code: "actions.forbidden" });
 });
 
-test("#3 projects.plugins.get & partitions.plugins.get allow mcp and workflow while .set stays user-only", async t => {
+test("#3 partitions.plugins.get allows mcp and workflow while .set stays user-only", async t => {
   const service = new ActionService();
   const pluginUuid = "94020ba8-1177-4976-a21a-f2ee58b702e2";
   t.after(service.registerProvider({
     provider: { provider_id: PROJECT_WORKSPACE_PROVIDER_ID, title: "Workspaces", kind: "system" },
-    definitions: [projectPluginActions.get, projectPluginActions.set, partitionPluginActions.get, partitionPluginActions.set],
+    definitions: [partitionPluginActions.get, partitionPluginActions.set],
     handlers: [
-      bindActionHandler(projectPluginActions.get, () => ({ plugins: [pluginUuid], revision: "rev-1" })),
-      bindActionHandler(projectPluginActions.set, () => ({ plugins: [pluginUuid], revision: "rev-2" })),
       bindActionHandler(partitionPluginActions.get, (_input, caller) => ({ partition_id: caller.project_id!, plugins: [pluginUuid], revision: "rev-1" })),
       bindActionHandler(partitionPluginActions.set, (_input, caller) => ({ partition_id: caller.project_id!, plugins: [pluginUuid], revision: "rev-2" })),
     ],
@@ -228,9 +226,7 @@ test("#3 projects.plugins.get & partitions.plugins.get allow mcp and workflow wh
     ["workflow", { kind: "workflow", workflow_id: "wf-1" }],
   ] as const) {
     const caller: ActionCallContext = { actor_id: `${audience}:caller`, project_id: "p1", audience, principal, permissions: ["projects:settings"] };
-    assert.deepEqual(await service.invoke(caller, projectPluginActions.get, {}) as VersionedProjectPluginMembership, { plugins: [pluginUuid], revision: "rev-1" });
     assert.deepEqual(await service.invoke(caller, partitionPluginActions.get, {}) as VersionedPartitionPluginMembership, { partition_id: "p1", plugins: [pluginUuid], revision: "rev-1" });
-    await assert.rejects(service.invoke(caller, projectPluginActions.set, { plugin_id: pluginUuid, enabled: false }), { code: "actions.forbidden" });
     await assert.rejects(service.invoke(caller, partitionPluginActions.set, { changes: [{ plugin_id: pluginUuid, enabled: false }] }), { code: "actions.forbidden" });
   }
 });
@@ -383,8 +379,8 @@ test("#4 pluginPageActions and project-plugin-http inject page + workspace conte
   assert.deepEqual(fromRoute.page, { url: `/projects/${project.project_id}/plugins/${PLUGIN_ID}`, title: "Context Probe", provenance: "client_reported" });
   assert.deepEqual(fromRoute.workspace, fromPageAction.workspace);
 
-  // 4. Turning off page context via UPS immediately blocks page while keeping workspace readable (`S-plugin-context`).
-  await switchPluginContext(f.host.permissions!.service, [{ plugin_uuid: PLUGIN_ID }], { plugin_uuid: PLUGIN_ID, item: "page", enabled: false });
+  // 4. Turned off for this plugin, all of it is blocked at once (`S-plugin-context`: one switch for one plugin).
+  await switchPluginContext(f.host.permissions!.service, [{ plugin_uuid: PLUGIN_ID }], { plugin_uuid: PLUGIN_ID, enabled: false });
   const afterOffRes = await f.request(`/projects/${project.project_id}/api/host/plugin-page-actions`, {
     method: "POST",
     headers: { "x-molis-plugin-page": page_id, referer },
@@ -392,8 +388,7 @@ test("#4 pluginPageActions and project-plugin-http inject page + workspace conte
   });
   assert.equal(afterOffRes.status, 200);
   const afterOff = await afterOffRes.json() as { page?: unknown; workspace: { name: string; path: string } | null };
-  assert.equal(afterOff.page, undefined, "readPluginContext returns undefined when page switch is off");
-  assert.deepEqual(afterOff.workspace, fromPageAction.workspace);
+  assert.deepEqual([afterOff.page ?? null, afterOff.workspace ?? null], [null, null], "nothing is read once the plugin's switch is off");
 });
 
 test("#4 pluginPageActions fallback workspace option injects workspace when request.context_reader omits it", async () => {
@@ -491,7 +486,7 @@ test("#4 pluginUnattendedFor and workspaceContextReader inject workspace context
     project_id: "p1", permissions: [], call_id: newCallId(), context_reader: reader,
   }));
   assert.deepEqual(await readPluginContext(asPlugin, "workspace"), { name: "bound-project", path: "/work/bound" });
-  await switchPluginContext(permissions, [{ plugin_uuid: WORKFLOW_PLUGIN_ID }], { plugin_uuid: WORKFLOW_PLUGIN_ID, item: "workspace", enabled: false });
+  await switchPluginContext(permissions, [{ plugin_uuid: WORKFLOW_PLUGIN_ID }], { plugin_uuid: WORKFLOW_PLUGIN_ID, enabled: false });
   assert.equal(await readPluginContext(asPlugin, "workspace"), undefined, "UPS switch off blocks workspace read");
   // MCP and workflow callers still cannot invoke system.context directly (`S-plugin-context` PCX-04).
   for (const [audience, principal] of [

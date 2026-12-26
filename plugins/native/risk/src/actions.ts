@@ -126,7 +126,7 @@ export interface RiskActionPorts {
 // --- Scheduled reviews (one-off Schedule tasks about a risk) ------------------------------------------------------------------
 
 /**
- * A risk's review is a one-off Schedule task about the risk (specs/risk-plugin/implementation.md §4.5): Schedule keeps when, and each time
+ * A risk's review is a one-off Schedule task about the risk that this plugin set (specs/risk-plugin/implementation.md §4.5): Schedule keeps when, and each time
  * opens a conversation with the Assistant, which holds what came of it; the risk only asks Schedule, as its own caller (`actions:delegate`),
  * and shows what Schedule says. Nothing about a review is written in the risk's own tables. The task's title and words are the person's (the risk's title, the focus they gave), so
  * nothing translated is stored in Schedule.
@@ -141,7 +141,7 @@ const SCHEDULE_TASKS = {
 
 /** The part of a Schedule task the review reads; Schedule's own type stays Schedule's. Runs come newest first. */
 interface ScheduleTask {
-  id: string; instructions: string; run_at: string | null; next_at: string | null; state: "on" | "paused" | "review" | "ended";
+  id: string; set_by: string | null; instructions: string; run_at: string | null; next_at: string | null; state: "on" | "paused" | "review" | "ended";
   runs: { due_at: string; state: string; work_id: string | null; reply: string | null; problem?: RiskReview["problem"] }[];
 }
 
@@ -191,8 +191,9 @@ async function ask<T>(ports: RiskReviewPorts, reference: ActionReference, input:
   }
 }
 
+/** The reviews this plugin set. Others may set a task about the same risk (the person, the Assistant): that one is theirs, never changed or shown as a review. */
 const reviewTasks = async (ports: RiskReviewPorts, riskId: string): Promise<ScheduleTask[]> =>
-  (await ask<{ items: ScheduleTask[] }>(ports, SCHEDULE_TASKS.list, { subject: { kind: RISK_KIND, id: riskId } })).items;
+  (await ask<{ items: ScheduleTask[] }>(ports, SCHEDULE_TASKS.list, { subject: { kind: RISK_KIND, id: riskId } })).items.filter(task => task.set_by === RISK_PLUGIN_ID);
 const reviewTask = async (ports: RiskReviewPorts, riskId: string): Promise<ScheduleTask | null> => (await reviewTasks(ports, riskId))[0] ?? null;
 
 export function toRiskReview(task: ScheduleTask): RiskReview {

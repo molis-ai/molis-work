@@ -36,7 +36,7 @@ Preview, compare and save as a copy read by UUID through `fixedVersions.readJson
 
 For the development contract see [Plugin development](../../../docs/platform/PLUGIN-DEVELOPMENT.md#the-molis-work-mcp-server). The matching verification is `tests/dataset-actions.test.ts` and `tests/dataset-mcp.test.ts`. This migration does not mean that system-wide workflows, client authorization or other plugins have been migrated.
 
-The dataset list, the editor, CSV import and the version history are all drawn by the browser inside the isolated frame. At build time esbuild bundles `src/browser/factory.ts` into `dist/client.mjs`, and `tsconfig.browser.json` checks the types. Requests go through the shared `molisWorkRequest`, the path comes from `host.pluginRoute`, and browser code never contains the plugin id.
+The dataset list, the editor, CSV import and the version history are all drawn by the browser inside the isolated frame. At build time esbuild bundles `src/browser/factory.ts` into `dist/client.mjs`, and `tsconfig.browser.json` checks the types. Requests go through the shared `molisWorkRequest`, the path comes from `host.pluginRoute`, and browser code never contains the plugin id. A CSV import and going back to an earlier version replace the whole table, so both first keep the table as it was as a version (`replaced_version_id` in the answer) and the page offers Undo instead of asking beforehand.
 
 UI text uses stable `dataset.*` keys; the Manifest's `ui.locales` declares the [Chinese](locales/zh.json), [English](locales/en.json) and [Japanese](locales/ja.json) dictionaries, shared by the server and the browser.
 

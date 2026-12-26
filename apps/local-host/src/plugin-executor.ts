@@ -26,9 +26,8 @@ import { observationPluginDataCleared } from "./observation-host.js";
 import { forgetAttentionHandlingEverywhere, forgetInstallationPlatformRecords, forgetPartitionAttentionHandling, forgetRetainedPlatformRecords } from "./partition-platform-services.js";
 import { partitionPluginScope } from "./partition-plugin-scope.js";
 import type { PluginDependencyCheck } from "./plugin-actions-client.js";
-import { installedIn, type InstallHolders, type InstallScope, pluginHeldElsewhereExcluding, readHolders, sameInstallScope } from "./plugin-callers.js";
+import { type InstallHolders, type InstallScope, pluginHeldElsewhereExcluding, readHolders, sameInstallScope } from "./plugin-callers.js";
 import { type HostSession, openHostSession } from "./plugin-host-services.js";
-import { forgetPluginImageBindings, hasPluginImageBindings } from "./plugin-image-generation-service.js";
 import { forgetPluginAgentDefinitions } from "./plugin-instructions.js";
 import { type PluginOwnerFilesScope, removePluginOwnerFiles } from "./plugin-owner-files.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
@@ -100,40 +99,12 @@ function forgetInstallationRules(home: string, record: PluginInstanceRecord, pro
   if (forgotten?.kept.length) noteRetained(projectId, record.install_id, { kind: "declared_rule", reason: "other_holder" });
 }
 
-/**
- * What a plugin keeps in the Home that every partition it is enabled in shares: its image slots (by plugin UUID, RAC-2631). An uninstall that
- * keeps no data takes them once the installation is installed nowhere (a Home that cannot be read keeps them); the person's accounts and models
- * stay. `holders` is the uninstall's one read. The plugin's files are not decided here: its owner's go everywhere at once (S-64).
- */
-export function forgetHomeChoicesOf(scope: PluginOwnerFilesScope, record: Pick<PluginInstanceRecord, "install_id" | "plugin_id">, holders: InstallHolders): void {
-  if (!scope.home) return;
-  if (scope.project_id !== null && (holders === null || installedIn(holders).has(record.install_id))) {
-    // Kept because the Home could not be read: said to the person taking it off when there is an image slot to keep (user 2026-12-02). Another place
-    // that still has it installed shares them; that is not said.
-    if (holders === null && hasImageSlots(scope.home.directory, record)) noteRetained(scope.project_id, record.install_id, { kind: "image_slot", reason: "inventory_unavailable" });
-    return;
-  }
-  forgetPluginImageBindings(scope.home.directory, record.plugin_id);
-}
-
-/** Whether the plugin has an image slot bound. A check that cannot tell counts as having one: what is kept is said. */
-function hasImageSlots(home: string, record: Pick<PluginInstanceRecord, "install_id" | "plugin_id">): boolean {
-  try {
-    return hasPluginImageBindings(home, record.plugin_id);
-  } catch (error) {
-    hostLog.warn("plugins", "image_slots_unreadable", error, { install_id: record.install_id });
-    return true;
-  }
-}
-
 /** The synchronous install boundary: verify the KV owner is available before touching files, then finish the person's non-retaining cleanup. */
 export function discardInstallationOwnerData(scope: PluginOwnerFilesScope, record: PluginInstanceRecord, cleanup: PluginInstallationCleanup, deleteInstallationData?: (installId: string) => void): void {
   if (!record.retain_private_data && !deleteInstallationData) throw pluginErrors.state_invalid("Cannot reinstall without installation storage cleanup", { key: "workbench.plugin-install.error.cleanup-unavailable" });
   if (scope.home) {
     // The folder named for its UUID only when it is this installation's (S-64, `cleanup.owner_files`), in the Home and every partition.
     if (cleanup.owner_files) removePluginOwnerFiles(scope.home.directory, record.plugin_id);
-    // An uninstallation is installed nowhere (the Home's one install row), so its image slots in the Home go in any scope.
-    forgetPluginImageBindings(scope.home.directory, record.plugin_id);
   }
   if (!record.retain_private_data) deleteInstallationData?.(record.install_id);
   // This discard's one read of the Home, for every decision its clean-up makes (B27-UN-02).
@@ -241,11 +212,7 @@ export class PluginHostExecutor implements PluginExecutor {
     }
     // Local directory grants live in UPS keyed by `plugin_uuid` and survive uninstall/reinstall (Decision 70).
     // The installation owns its files by UUID across partitions. A data-discarding uninstall clears those roots (S-64).
-    if (!record.retain_private_data) {
-      if (this.options.home && cleanup.owner_files) removePluginOwnerFiles(this.options.home.directory, record.plugin_id);
-      // Its image slots are the plugin's, in the Home: they go once no project has it installed (RAC-2631).
-      forgetHomeChoicesOf({ home: this.options.home, project_id: this.options.project_id }, record, holders);
-    }
+    if (!record.retain_private_data && this.options.home && cleanup.owner_files) removePluginOwnerFiles(this.options.home.directory, record.plugin_id);
     // Original-file registrations and account bindings are lasting authorizations (Decision 70 / SLIM-03) and survive uninstall/reinstall.
     // Runtime records, live MCP sessions (C-09), Skill settings, and (when `!retain_private_data`) retained data are cleared here.
     forgetInstallationRecords({ home: this.options.home, project_id: this.options.project_id }, record, holders);
@@ -506,10 +473,9 @@ async function developPlugin(input: PluginDevelopmentInput, options: Parameters<
     const pages = (contribution.views ?? []).flatMap(({ descriptor }) => (descriptor.surfaces ?? []).map(surface => ({
       contribution_id: descriptor.contribution_id, surface: surface.surface_id,
     })));
-    // A personal 成果 belongs to the Home's person, so the run's own versions are told apart by who produced them, not by owner.
+    // A 成果 belongs to the Home's person, so the run's own versions are told apart by who produced them, not by owner.
     result = { health, poll, locale, pages, artifacts: options.artifacts.query.listArtifacts(options.project_id)
-      .filter(value => value.producer_plugin_id === definition.manifest.plugin_uuid
-        && value.producer_binding_signature === definition.manifest.plugin_uuid && value.created_by === options.actor_id) };
+      .filter(value => value.producer_plugin_id === definition.manifest.plugin_uuid && value.created_by === options.actor_id) };
   } finally {
     ended.abort();
     try { await runtime.uninstall(id, { retain_private_data: true }); }

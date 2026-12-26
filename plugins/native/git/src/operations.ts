@@ -296,13 +296,14 @@ async function conflictFingerprint(context: GitReadContext, workspaceId: string,
 /** Where committing, branching, pushing or opening a PR starts from, with the fingerprint an operation is held to. */
 export async function readGitSummary(context: GitReadContext, workspaceId: string): Promise<WorkspaceGitSummary> {
   const { vcs } = context;
-  const [porcelain, headOrUnborn, refs, remotes, mergeHead, index] = await Promise.all([
+  const [porcelain, headOrUnborn, refs, remotes, mergeHead, index, remoteMain] = await Promise.all([
     statusWithoutHelpers(vcs, workspaceId, ["--porcelain=v1", "-z", "--branch", "--untracked-files=all"]),
     headCommit(vcs, workspaceId),
     text(vcs, workspaceId, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]),
     effectivePushTargets(vcs, workspaceId),
     optional(vcs, workspaceId, ["rev-parse", "-q", "--verify", "--end-of-options", "MERGE_HEAD"]),
     text(vcs, workspaceId, ["diff", "--cached", "--raw", "--no-abbrev", "-z"]),
+    optional(vcs, workspaceId, ["rev-parse", "-q", "--verify", "--abbrev-ref", "--end-of-options", "refs/remotes/origin/HEAD"]),
   ]);
   const status = parsePorcelainStatus({ stdout: porcelain });
   const branch = status.head.kind === "detached" ? null : status.head.name;
@@ -318,7 +319,7 @@ export async function readGitSummary(context: GitReadContext, workspaceId: strin
   const revision = createHash("sha256").update(JSON.stringify([head, branch, status.upstream ?? null, index, merging, remotes, conflicts])).digest("hex");
   return {
     outcome: "summary", branch, head_commit: head, upstream: status.upstream?.name ?? null, ahead: status.upstream?.ahead ?? 0, behind: status.upstream?.behind ?? 0,
-    branches, remotes, staged, unstaged: status.unstaged.length + status.untracked.length, conflicted: status.conflicted.map(change => change.path.join("/")), merging, ...(from ? { merging_from: from } : {}), revision,
+    branches, main_branch: remoteMain?.replace(/^(?:remotes\/)?origin\//, "") || (["main", "master"].find(name => branches.includes(name)) ?? null), remotes, staged, unstaged: status.unstaged.length + status.untracked.length, conflicted: status.conflicted.map(change => change.path.join("/")), merging, ...(from ? { merging_from: from } : {}), revision,
   };
 }
 
@@ -340,7 +341,7 @@ const field = (label: string, value: string): PluginReviewField => ({ label_text
 const worded = (label: string, value_text: OwnedTextRef): PluginReviewField => ({ label_text: gitText(label), value_text });
 
 const ACTION_TOOL: Record<GitOperation["action"], string> = {
-  commit: "git-commit", "branch-create": "git-branch-create", "branch-switch": "git-branch-switch", push: "git-push",
+  commit: "git-commit", "commit-undo": "git-commit-undo", "branch-create": "git-branch-create", "branch-switch": "git-branch-switch", push: "git-push",
   merge: "git-merge", pull: "git-pull", resolve: "git-resolve", "merge-abort": "git-merge-abort", "commit-push": "git-commit-push",
 };
 
@@ -477,6 +478,7 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
   const env: OperationEnv = { context, workspaceId, root, summary, where, check, clean, authorship };
   switch (operation.action) {
     case "commit": return prepareCommit(env, operation);
+    case "commit-undo": return prepareCommitUndo(env, operation);
     case "branch-create": return prepareBranchCreate(env, operation);
     case "branch-switch": return prepareBranchSwitch(env, operation);
     case "push": return preparePush(env, operation);
@@ -506,6 +508,28 @@ function prepareCommit({ workspaceId, summary, where, check, authorship }: Opera
       // Committed: when it cannot be read back any more, it is named by what the person wrote.
       const head = await runGit(writer, dir, ["log", "-1", "--format=%h %s"]).then(line => line.trim(), () => message.split("\n", 1)[0]!);
       return gitText("git.host.done-commit", { head });
+    },
+  };
+}
+
+/** Takes back the last commit while it is only here: what it held is staged again, and no file changes. */
+async function prepareCommitUndo({ context, workspaceId, summary, where, check }: OperationEnv, op: Extract<GitOperation, { action: "commit-undo" }>): Promise<PreparedGitOperation> {
+  const dir = folder(workspaceId);
+  if (summary.head_commit !== op.commit) throw gitChanged("Another commit was made since", { key: "git.error.undo.moved" });
+  if (summary.merging) throw gitRefusal("A merge is in progress", { key: "git.error.merge-in-progress" });
+  if (summary.upstream && !summary.ahead) throw gitRefusal("The commit is already at the remote", { key: "git.error.undo.pushed" });
+  const [parents = "", subject = ""] = (await runGit(context.vcs, dir, ["log", "-1", "--format=%P%n%s"])).split("\n");
+  // The first commit has nothing before it, and a merge taken back this way would leave the other side's changes as if they were made here.
+  if (parents.trim().split(" ").filter(Boolean).length !== 1) throw gitRefusal("The commit has no single parent", { key: "git.error.undo.first-or-merge" });
+  return {
+    tool: ACTION_TOOL["commit-undo"], action_text: gitText("git.host.sum-commit-undo", { subject }), boundary_text: gitText("git.review.boundary.commit-undo"), check,
+    fields: [...where, field("git.review.field.message", subject)],
+    async execute(writer) {
+      await check(writer);
+      return runLocalGitOperation({ ...context, vcs: writer }, workspaceId, async () => {
+        await runGit(writer, dir, ["reset", "--soft", "HEAD^"]);
+        return gitText("git.host.done-commit-undo", { subject });
+      }, "git.error.uncertain-commit-undo", after => after.head_commit === parents.trim() ? gitText("git.host.done-commit-undo", { subject }) : undefined);
     },
   };
 }

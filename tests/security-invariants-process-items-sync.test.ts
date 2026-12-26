@@ -38,7 +38,7 @@ function fixture(t: TestContext, projectId = 'project-shared') {
   const replication = createProcessItemReplication(borrowed, context, options);
   const publish = (version = 1, text = 'Fixed plan', id = 'coding-plan:session:1') => owner.commands.registerVersion({
     project_id: projectId, artifact_id: id, version, actor_id: `plugin:${builtinPluginUuid("coding")}`, artifact_type_id: 'coding.plan.v1', schema_version: 1,
-    producer: { plugin_id: '4195638c-0ef3-4d89-9f95-e97baad5e8c8', binding_signature: '4195638c-0ef3-4d89-9f95-e97baad5e8c8' },
+    producer: { plugin_id: '4195638c-0ef3-4d89-9f95-e97baad5e8c8' },
     content: { kind: 'inline', payload: { text } }, ...(version > 1 ? { supersedes_version: version - 1 } : {}),
   });
   return { db, borrowed, owner, context, options, replication, publish, revoke: () => { active = false; } };
@@ -65,7 +65,7 @@ test('process identity remains independent from a library identity with the same
   const home = libraryHome(t);
   const report = await keepLibraryVersion(home, library, { project_id: b.context.projectId, artifact_id: 'coding-plan:session:1', version: 1,
     actor_id: 'alice', artifact_type_id: 'd91a8c21-a846-4afb-8463-25cf375569c2', schema_version: 1, origin: { kind: 'imported', file_name: 'report.json' }, title: 'Unrelated report', media_type: 'application/json',
-    producer: { plugin_id: 'd91a8c21-a846-4afb-8463-25cf375569c2', binding_signature: 'report-signature' }, payload: { report: true } });
+    producer: { plugin_id: 'd91a8c21-a846-4afb-8463-25cf375569c2' }, payload: { report: true } });
   b.replication.apply(a.replication.read('coding-plan:session:1'));
   assert.deepEqual(withBody(home, library.query.getArtifactVersion(b.context.projectId, { version_uuid: report.artifact.version_uuid }))!.payload, { report: true });
   assert.deepEqual(b.owner.query.getArtifactVersion(b.context.projectId, { version_uuid: plan.artifact.version_uuid })!.payload, { text: 'Fixed plan' });
@@ -133,7 +133,7 @@ test('S-140 PCSYNC-01 a process id owned by another project cannot be rebound', 
   b.db.prepare('INSERT INTO project_root VALUES (?)').run('another-project');
   const foreign = b.owner.commands.registerVersion({ project_id: 'another-project', artifact_id: 'coding-plan:session:1', version: 1,
     artifact_type_id: 'coding.plan.v1', schema_version: 1, actor_id: `plugin:${builtinPluginUuid("coding")}`,
-    producer: { plugin_id: '4195638c-0ef3-4d89-9f95-e97baad5e8c8', binding_signature: '4195638c-0ef3-4d89-9f95-e97baad5e8c8' },
+    producer: { plugin_id: '4195638c-0ef3-4d89-9f95-e97baad5e8c8' },
     content: { kind: 'inline', payload: { text: 'belongs to another project' } } });
   const before = b.owner.query.getArtifactVersion('another-project', { version_uuid: foreign.artifact.version_uuid });
   const incoming = a.replication.read('coding-plan:session:1')!;

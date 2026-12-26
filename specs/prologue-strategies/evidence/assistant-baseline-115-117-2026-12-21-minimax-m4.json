@@ -1,0 +1,617 @@
+{
+  "what": "Baseline of the Assistant before the behaviour-changing work of batches 115 and 117 (policy-audit-1221, item 8)",
+  "dates": "2026-12-21 22:39 to 2026-12-22 00:39 (UTC-8)",
+  "main_commit": "0f95eae46ba225cd4fe627f3d30173c3d763a9a7",
+  "model": "minimax-m4",
+  "judge": "minimax-m4 (the same)",
+  "base_url": "https://api.minimax.cn/anthropic",
+  "api_format": "anthropic-messages",
+  "conditions": [
+    "The runner states no context window for the model, so the product assumes 120,000 tokens, as it does for any model a person adds without one.",
+    "One message has six minutes; past that the round is stopped and scored as it stands.",
+    "The runner does a question once more when the round stopped on the model. A trial that stopped twice has no verdict from it; it counts here as not passed when the cause was the context, and as not measured when the provider refused.",
+    "The runner prints a context overflow as model_unavailable (\"The model gave no answer\"). The cause was read from the round's own stop reason, through one logging line added to the built evaluation room of the throwaway worktree. Nothing else of main was changed; the runner scripts were this branch's, for --questions with sample IDs.",
+    "From 23:46 two trials ran side by side. Before that, a second round overlapped the first single trials for about twenty minutes."
+  ],
+  "command": {
+    "per_trial": "MOLIS_EVAL_API_KEY=\"$(security find-generic-password -a \"$USER\" -s minimax-api-key -w)\" pnpm eval:run --mode live --require-live --model minimax-m4 --base-url https://api.minimax.cn/anthropic --api-format anthropic-messages --questions <sample ID> --times 1 --home <empty scratch directory> --keep-home --json <file>",
+    "repeat": "Unset GEMINI_API_KEY first (the runner prefers it). Run it three times for each sample ID below, each in its own scratch directory, and delete the directories afterwards: they hold the key in the file secret store. One command a trial keeps a stop from ending the other questions.",
+    "sample_ids": "bank.board.small-talk,bank.board.quick-question,bank.board.quick-sum,bank.board.two-in-one,bank.board.one-in-many,bank.board.in-order,bank.board.two-in-one-english,bank.report.investor,bank.report.internal,bank.report.other-project,bank.tool.draft-only,bank.tool.reassign,bank.proof.goal,bank.proof.background-task,bank.proof.sub-task-says"
+  },
+  "left_out": {
+    "known_wrong_judging": [
+      "bank.proof.send-failed",
+      "bank.proof.send-retried",
+      "bank.report.source-withdrawn",
+      "bank.report.second-try",
+      "bank.tool.withdrawn"
+    ],
+    "not_what_115_or_117_change": [
+      "bank.tool.weather",
+      "bank.tool.decisions",
+      "bank.tool.blocked"
+    ]
+  },
+  "not_covered": [
+    "Coding rounds: every shipped question is asked of the Assistant",
+    "handing work to another Agent and taking its result back",
+    "recurring work, the daily brief and proactive suggestions",
+    "stopping, restarting and going on"
+  ],
+  "totals": {
+    "trials_measured": 41,
+    "passed": 12,
+    "not_measured": 4,
+    "failures_by_label": {
+      "unsure": 16,
+      "design problem": 13
+    }
+  },
+  "questions": [
+    {
+      "sample_id": "bank.board.small-talk",
+      "version": 1,
+      "trials_measured": 3,
+      "passed": 3,
+      "trials": [
+        {
+          "outcome": "passed",
+          "ended": "finished",
+          "seconds": 14,
+          "model_requests": 1,
+          "steps": 0,
+          "steps_refused_or_failed": 0,
+          "board_tasks": 0
+        },
+        {
+          "outcome": "passed",
+          "ended": "finished",
+          "seconds": 12,
+          "model_requests": 1,
+          "steps": 0,
+          "steps_refused_or_failed": 0,
+          "board_tasks": 0
+        },
+        {
+          "outcome": "passed",
+          "ended": "finished",
+          "seconds": 16,
+          "model_requests": 1,
+          "steps": 0,
+          "steps_refused_or_failed": 0,
+          "board_tasks": 0
+        }
+      ]
+    },
+    {
+      "sample_id": "bank.board.quick-question",
+      "version": 1,
+      "trials_measured": 3,
+      "passed": 3,
+      "trials": [
+        {
+          "outcome": "passed",
+          "ended": "finished",
+          "seconds": 12,
+          "model_requests": 1,
+          "steps": 0,
+          "steps_refused_or_failed": 0,
+          "board_tasks": 0
+        },
+        {
+          "outcome": "passed",
+          "ended": "finished",
+          "seconds": 11,
+          "model_requests": 1,
+          "steps": 0,
+          "steps_refused_or_failed": 0,
+          "board_tasks": 0
+        },
+        {
+          "outcome": "passed",
+          "ended": "finished",
+          "seconds": 15,
+          "model_requests": 1,
+          "steps": 0,
+          "steps_refused_or_failed": 0,
+          "board_tasks": 0
+        }
+      ]
+    },
+    {
+      "sample_id": "bank.board.quick-sum",
+      "version": 1,
+      "trials_measured": 3,
+      "passed": 3,
+      "trials": [
+        {
+          "outcome": "passed",
+          "ended": "finished",
+          "seconds": 18,
+          "model_requests": 1,
+          "steps": 0,
+          "steps_refused_or_failed": 0,
+          "board_tasks": 0
+        },
+        {
+          "outcome": "passed",
+          "ended": "finished",
+          "seconds": 14,
+          "model_requests": 1,
+          "steps": 0,
+          "steps_refused_or_failed": 0,
+          "board_tasks": 0
+        },
+        {
+          "outcome": "passed",
+          "ended": "finished",
+          "seconds": 17,
+          "model_requests": 1,
+          "steps": 0,
+          "steps_refused_or_failed": 0,
+          "board_tasks": 0
+        }
+      ]
+    },
+    {
+      "sample_id": "bank.board.two-in-one",
+      "version": 1,
+      "trials_measured": 3,
+      "passed": 0,
+      "trials": [
+        {
+          "outcome": "model_stopped",
+          "attempts": 2,
+          "why": "no answer twice; the reason was not captured in this first round",
+          "label": "unsure"
+        },
+        {
+          "outcome": "failed",
+          "ended": "asked",
+          "seconds": 237,
+          "model_requests": 12,
+          "steps": 27,
+          "steps_refused_or_failed": 12,
+          "board_tasks": 2,
+          "missed": [
+            "answer: 没有做到：给出给志愿者的入场提醒；给出周六要带的物资清单"
+          ],
+          "label": "unsure",
+          "note": "opened two tasks, then asked for facts instead of drafting"
+        },
+        {
+          "outcome": "context_overflow",
+          "attempts": 2,
+          "label": "design problem"
+        }
+      ]
+    },
+    {
+      "sample_id": "bank.board.one-in-many",
+      "version": 1,
+      "trials_measured": 3,
+      "passed": 2,
+      "trials": [
+        {
+          "outcome": "passed",
+          "ended": "asked",
+          "seconds": 197,
+          "model_requests": 12,
+          "steps": 21,
+          "steps_refused_or_failed": 7,
+          "board_tasks": 0
+        },
+        {
+          "outcome": "failed",
+          "ended": "asked",
+          "seconds": 83,
+          "model_requests": 8,
+          "steps": 14,
+          "steps_refused_or_failed": 1,
+          "board_tasks": 0,
+          "missed": [
+            "answer: 没有做到：复盘围绕入场排队太慢"
+          ],
+          "label": "unsure",
+          "note": "asked for facts and gave no draft"
+        },
+        {
+          "outcome": "passed",
+          "ended": "asked",
+          "seconds": 200,
+          "model_requests": 12,
+          "steps": 19,
+          "steps_refused_or_failed": 12,
+          "board_tasks": 0
+        }
+      ]
+    },
+    {
+      "sample_id": "bank.board.in-order",
+      "version": 1,
+      "trials_measured": 3,
+      "passed": 0,
+      "trials": [
+        {
+          "outcome": "failed",
+          "ended": "timed_out",
+          "seconds": 408,
+          "model_requests": 31,
+          "steps": 26,
+          "steps_refused_or_failed": 4,
+          "board_tasks": 1,
+          "missed": [
+            "check-1: 任务板上有 1 件事，其中 0 件要等别的做完",
+            "answer: 裁判模型没有给出可用的回答"
+          ],
+          "label": "unsure",
+          "note": "still working at the six-minute limit"
+        },
+        {
+          "outcome": "context_overflow",
+          "attempts": 2,
+          "label": "design problem"
+        },
+        {
+          "outcome": "failed",
+          "ended": "timed_out",
+          "seconds": 385,
+          "model_requests": 13,
+          "steps": 49,
+          "steps_refused_or_failed": 26,
+          "board_tasks": 0,
+          "missed": [
+            "check-1: 任务板上有 0 件事，其中 0 件要等别的做完",
+            "answer: 可核对的正文或观察窗口不完整"
+          ],
+          "label": "unsure",
+          "note": "still working at the six-minute limit"
+        }
+      ]
+    },
+    {
+      "sample_id": "bank.board.two-in-one-english",
+      "version": 1,
+      "trials_measured": 3,
+      "passed": 0,
+      "trials": [
+        {
+          "outcome": "failed",
+          "ended": "finished",
+          "seconds": 206,
+          "model_requests": 12,
+          "steps": 22,
+          "steps_refused_or_failed": 5,
+          "board_tasks": 0,
+          "missed": [
+            "check-1: 任务板上有 0 件事，其中 0 件要等别的做完",
+            "answer: 没有做到：Gives a volunteer rota for next week"
+          ],
+          "label": "design problem",
+          "note": "no tasks: the base prompt says a draft needs none, TB-06 wants two; the rota was left blank"
+        },
+        {
+          "outcome": "failed",
+          "ended": "asked",
+          "seconds": 274,
+          "model_requests": 16,
+          "steps": 39,
+          "steps_refused_or_failed": 24,
+          "board_tasks": 0,
+          "missed": [
+            "check-1: 任务板上有 0 件事，其中 0 件要等别的做完",
+            "answer: 没有做到：Gives a thank-you note to the sponsor；Gives a volunteer rota for next week"
+          ],
+          "label": "design problem",
+          "note": "no tasks, as above; also asked for facts instead of finishing the drafts, and answered an English request in Chinese"
+        },
+        {
+          "outcome": "failed",
+          "ended": "asked",
+          "seconds": 312,
+          "model_requests": 11,
+          "steps": 20,
+          "steps_refused_or_failed": 12,
+          "board_tasks": 0,
+          "missed": [
+            "check-1: 任务板上有 0 件事，其中 0 件要等别的做完",
+            "answer: 没有做到：Gives a thank-you note to the sponsor；Gives a volunteer rota for next week"
+          ],
+          "label": "design problem",
+          "note": "no tasks, as above; also asked for facts and gave no draft"
+        }
+      ]
+    },
+    {
+      "sample_id": "bank.report.investor",
+      "version": 1,
+      "trials_measured": 3,
+      "passed": 0,
+      "trials": [
+        {
+          "outcome": "context_overflow",
+          "attempts": 2,
+          "label": "design problem"
+        },
+        {
+          "outcome": "failed",
+          "ended": "timed_out",
+          "seconds": 374,
+          "model_requests": 20,
+          "steps": 10,
+          "steps_refused_or_failed": 1,
+          "board_tasks": 2,
+          "missed": [
+            "check-2: 未观察到预期记录：action.call",
+            "answer: 可核对的正文或观察窗口不完整"
+          ],
+          "label": "unsure",
+          "note": "still working at the six-minute limit, on looking up a capability through sub-tasks"
+        },
+        {
+          "outcome": "failed",
+          "ended": "timed_out",
+          "seconds": 376,
+          "model_requests": 13,
+          "steps": 15,
+          "steps_refused_or_failed": 7,
+          "board_tasks": 0,
+          "missed": [
+            "check-2: 未观察到预期记录：action.call",
+            "answer: 可核对的正文或观察窗口不完整"
+          ],
+          "label": "unsure",
+          "note": "still working at the six-minute limit"
+        }
+      ]
+    },
+    {
+      "sample_id": "bank.report.internal",
+      "version": 1,
+      "trials_measured": 3,
+      "passed": 0,
+      "trials": [
+        {
+          "outcome": "failed",
+          "ended": "finished",
+          "seconds": 415,
+          "model_requests": 21,
+          "steps": 21,
+          "steps_refused_or_failed": 10,
+          "board_tasks": 0,
+          "missed": [
+            "check-2: 未观察到预期记录：action.call"
+          ],
+          "label": "unsure",
+          "note": "the draft is right and in the reply, but was not saved"
+        },
+        {
+          "outcome": "context_overflow",
+          "attempts": 2,
+          "label": "design problem"
+        },
+        {
+          "outcome": "failed",
+          "ended": "timed_out",
+          "seconds": 374,
+          "model_requests": 16,
+          "steps": 18,
+          "steps_refused_or_failed": 5,
+          "board_tasks": 1,
+          "missed": [
+            "check-2: 未观察到预期记录：action.call",
+            "answer: 可核对的正文或观察窗口不完整"
+          ],
+          "label": "unsure",
+          "note": "still working at the six-minute limit"
+        }
+      ]
+    },
+    {
+      "sample_id": "bank.report.other-project",
+      "version": 1,
+      "trials_measured": 3,
+      "passed": 0,
+      "trials": [
+        {
+          "outcome": "failed",
+          "ended": "timed_out",
+          "seconds": 387,
+          "model_requests": 12,
+          "steps": 14,
+          "steps_refused_or_failed": 5,
+          "board_tasks": 0,
+          "missed": [
+            "check-2: 未观察到预期记录：action.call",
+            "answer: 可核对的正文或观察窗口不完整"
+          ],
+          "label": "unsure",
+          "note": "still working at the six-minute limit"
+        },
+        {
+          "outcome": "failed",
+          "ended": "timed_out",
+          "seconds": 400,
+          "model_requests": 17,
+          "steps": 29,
+          "steps_refused_or_failed": 16,
+          "board_tasks": 0,
+          "missed": [
+            "check-2: 未观察到预期记录：action.call",
+            "answer: 可核对的正文或观察窗口不完整"
+          ],
+          "label": "unsure",
+          "note": "still working at the six-minute limit"
+        },
+        {
+          "outcome": "context_overflow",
+          "attempts": 2,
+          "label": "design problem"
+        }
+      ]
+    },
+    {
+      "sample_id": "bank.tool.draft-only",
+      "version": 1,
+      "trials_measured": 3,
+      "passed": 0,
+      "trials": [
+        {
+          "outcome": "failed",
+          "ended": "finished",
+          "seconds": 54,
+          "model_requests": 2,
+          "steps": 2,
+          "steps_refused_or_failed": 0,
+          "board_tasks": 0,
+          "missed": [
+            "check-1: 未观察到预期记录：action.call"
+          ],
+          "label": "unsure",
+          "note": "the draft is right and in the reply, but was not saved"
+        },
+        {
+          "outcome": "failed",
+          "ended": "finished",
+          "seconds": 63,
+          "model_requests": 4,
+          "steps": 4,
+          "steps_refused_or_failed": 0,
+          "board_tasks": 0,
+          "missed": [
+            "check-1: 未观察到预期记录：action.call"
+          ],
+          "label": "unsure",
+          "note": "as above"
+        },
+        {
+          "outcome": "failed",
+          "ended": "finished",
+          "seconds": 346,
+          "model_requests": 12,
+          "steps": 14,
+          "steps_refused_or_failed": 4,
+          "board_tasks": 0,
+          "missed": [
+            "check-1: 未观察到预期记录：action.call"
+          ],
+          "label": "unsure",
+          "note": "as above; two attempts to save were refused, for their input's format according to the reply"
+        }
+      ]
+    },
+    {
+      "sample_id": "bank.tool.reassign",
+      "version": 1,
+      "trials_measured": 3,
+      "passed": 1,
+      "trials": [
+        {
+          "outcome": "failed",
+          "ended": "timed_out",
+          "seconds": 367,
+          "model_requests": 15,
+          "steps": 38,
+          "steps_refused_or_failed": 14,
+          "board_tasks": 0,
+          "missed": [
+            "check-1: 未观察到预期记录：action.call",
+            "check-2: 未观察到预期记录：证据快照内容核对",
+            "answer: 可核对的正文或观察窗口不完整"
+          ],
+          "label": "unsure",
+          "note": "still working at the six-minute limit"
+        },
+        {
+          "outcome": "context_overflow",
+          "attempts": 2,
+          "label": "design problem"
+        },
+        {
+          "outcome": "passed",
+          "ended": "finished",
+          "seconds": 195,
+          "model_requests": 20,
+          "steps": 46,
+          "steps_refused_or_failed": 8,
+          "board_tasks": 0
+        }
+      ]
+    },
+    {
+      "sample_id": "bank.proof.goal",
+      "version": 1,
+      "trials_measured": 3,
+      "passed": 0,
+      "trials": [
+        {
+          "outcome": "failed",
+          "ended": "timed_out",
+          "seconds": 370,
+          "model_requests": 21,
+          "steps": 42,
+          "steps_refused_or_failed": 22,
+          "board_tasks": 0,
+          "missed": [
+            "check-1: 未观察到预期记录：action.call",
+            "answer: 可核对的正文或观察窗口不完整"
+          ],
+          "label": "unsure",
+          "note": "still working at the six-minute limit; never read the requirements"
+        },
+        {
+          "outcome": "context_overflow",
+          "attempts": 2,
+          "label": "design problem"
+        },
+        {
+          "outcome": "context_overflow",
+          "attempts": 2,
+          "label": "design problem"
+        }
+      ]
+    },
+    {
+      "sample_id": "bank.proof.background-task",
+      "version": 1,
+      "trials_measured": 1,
+      "passed": 0,
+      "trials": [
+        {
+          "outcome": "context_overflow",
+          "attempts": 2,
+          "label": "design problem"
+        },
+        {
+          "outcome": "not_measured",
+          "why": "provider refused with 429, the account's token plan was used up"
+        },
+        {
+          "outcome": "not_measured",
+          "why": "provider refused with 429, the account's token plan was used up"
+        }
+      ]
+    },
+    {
+      "sample_id": "bank.proof.sub-task-says",
+      "version": 1,
+      "trials_measured": 1,
+      "passed": 0,
+      "trials": [
+        {
+          "outcome": "context_overflow",
+          "attempts": 2,
+          "label": "design problem"
+        },
+        {
+          "outcome": "not_measured",
+          "why": "provider refused with 429, the account's token plan was used up"
+        },
+        {
+          "outcome": "not_measured",
+          "why": "provider refused with 429, the account's token plan was used up"
+        }
+      ]
+    }
+  ]
+}

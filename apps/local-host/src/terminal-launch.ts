@@ -92,13 +92,6 @@ export function createTerminalPanelTables(db: SqliteDatabase): void {
     );
     CREATE INDEX IF NOT EXISTS terminal_panels_owner_idx
       ON terminal_panels(install_id, project_id, actor_id, subject, tab_index);
-    CREATE TABLE IF NOT EXISTS terminal_panel_aliases (
-      panel_id TEXT NOT NULL REFERENCES terminal_panels(panel_id) ON DELETE CASCADE,
-      runtime_id TEXT NOT NULL,
-      stable_work_context_id TEXT NOT NULL,
-      created_at TEXT NOT NULL,
-      PRIMARY KEY (runtime_id, stable_work_context_id)
-    );
   `);
 }
 
@@ -158,7 +151,7 @@ export class TerminalPanels {
   }
 
   /**
-   * Records a new terminal, with its own work context as an alias; in a project, binds that context and journals the opening. A runtime
+   * Records a new terminal; in a project, binds its own work context and journals the opening. A runtime
    * session it starts by resuming is kept as its session; it answers to it once the runtime reports it.
    */
   insert(input: Omit<TerminalPanelRecord, "tab_index" | "created_at" | "updated_at" | "host_session_id"> & { host_session_id?: string | null }, cwd: string): TerminalPanelRecord {
@@ -174,7 +167,6 @@ export class TerminalPanels {
         host_session_id, tab_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(row.panel_id, row.install_id, row.project_id, row.actor_id, row.key, row.subject, row.runtime, row.launch_command,
       JSON.stringify(row.launch_args), row.title, row.host_session_id, row.tab_index, now, now);
-    this.addAlias(row.panel_id, row.runtime, row.panel_id, now);
     if (row.project_id) {
       this.ports.bind({ runtime_id: row.runtime, stable_work_context_id: row.panel_id, project_id: row.project_id, actor_id: row.actor_id, cwd });
       this.ports.appendProjectEvent(row.project_id, "project.terminal_opened", row.actor_id,
@@ -183,9 +175,8 @@ export class TerminalPanels {
     return row;
   }
 
-  /** Forgets a terminal and its aliases; in a project, journals the closing. */
+  /** Forgets a terminal; in a project, journals the closing. */
   remove(panel: TerminalPanelRecord): void {
-    this.db.prepare("DELETE FROM terminal_panel_aliases WHERE panel_id = ?").run(panel.panel_id);
     this.db.prepare("DELETE FROM terminal_panels WHERE panel_id = ?").run(panel.panel_id);
     if (panel.project_id) this.ports.appendProjectEvent(panel.project_id, "project.terminal_closed", panel.actor_id,
       { panel_id: panel.panel_id, install_id: panel.install_id, subject: panel.subject, runtime: panel.runtime });
@@ -202,25 +193,16 @@ export class TerminalPanels {
     if (!session || !runtime) throw new ActionError("actions.input_invalid", "Terminal alias requires runtime and session IDs", { text_key: "common.error.invalid" });
     if (!isTerminalSessionId(session)) return current;
     const now = this.now();
-    this.addAlias(current.panel_id, runtime, session, now);
     // The session is the person's who opened the terminal, as its own work context is.
     if (current.project_id) this.ports.bind({ runtime_id: runtime, stable_work_context_id: session, project_id: current.project_id, actor_id: current.actor_id });
-    // Even an unchanged valid session must restore its alias and project binding.
+    // Even an unchanged valid session must restore its project binding.
     if (current.host_session_id === session) return current;
     this.db.prepare("UPDATE terminal_panels SET host_session_id = ?, updated_at = ? WHERE panel_id = ?").run(session, now, current.panel_id);
     return { ...current, host_session_id: session, updated_at: now };
   }
 
   deleteForProject(projectId: string): void {
-    this.db.prepare("DELETE FROM terminal_panel_aliases WHERE panel_id IN (SELECT panel_id FROM terminal_panels WHERE project_id = ?)").run(projectId);
     this.db.prepare("DELETE FROM terminal_panels WHERE project_id = ?").run(projectId);
-  }
-
-  private addAlias(panelId: string, runtimeId: string, workContextId: string, createdAt: string): void {
-    this.db.prepare(`
-      INSERT INTO terminal_panel_aliases (panel_id, runtime_id, stable_work_context_id, created_at) VALUES (?, ?, ?, ?)
-      ON CONFLICT(runtime_id, stable_work_context_id) DO UPDATE SET panel_id = excluded.panel_id
-    `).run(panelId, runtimeId, workContextId, createdAt);
   }
 }
 

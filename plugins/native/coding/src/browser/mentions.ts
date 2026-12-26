@@ -23,8 +23,8 @@ const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1).toLower
 /**
  * What `@` names in Coding's composer (unified-input-voice K4, the composer's `mentions`): a workspace file or folder, ranked by its
  * base name first, or one definition in a file, found by typing `path#name`. That split only narrows the menu: nothing typed is kept
- * or sent. The list of files is read once per workspace and each file's definitions once; a read that failed is tried again on the
- * next look. Choosing a row takes its exact reference (`take`): a file or folder pinned to what it is now, read through the session; a
+ * or sent. The list of files is read once per workspace and each file's definitions once, until a round ends (`forget`); a read that failed
+ * is tried again on the next look. Choosing a row takes its exact reference (`take`): a file or folder pinned to what it is now, read through the session; a
  * definition pinned to the file revision its definitions were read at, with the whole lines it spans and its name. The person's text
  * gets the row's plain label (`src/a.ts`, `src/lib/`, `currentStreak`), sent exactly as written and never read back.
  */
@@ -76,7 +76,7 @@ export function codingMentions({ translate: readText, workspace, files, symbols,
       );
     });
   };
-  return async (query: string, signal: AbortSignal): Promise<readonly ComposerMention[]> => {
+  const mentions = async (query: string, signal: AbortSignal): Promise<readonly ComposerMention[]> => {
     const at = workspace();
     if (!at) throw new Error(readText("coding.palette.choose-workspace"));
     // Chinese punctuation mode may type `＃` for `#`.
@@ -109,4 +109,6 @@ export function codingMentions({ translate: readText, workspace, files, symbols,
           take: async (taking: AbortSignal): Promise<ComposerMentionPick> => ({ ref: (await pick(at, entry, taking)).ref, title: label, label }) };
       });
   };
+  /** The files may have changed (a round ended): the next look reads the lists again. A read still under way keeps its readers. */
+  return Object.assign(mentions, { forget: () => { fileLists.clear(); symbolLists.clear(); } });
 }

@@ -1,4 +1,5 @@
 import type { HostAuthorizationAccess, HostPluginReach } from "./project-host-ports.js";
+import { spaceName } from "./personal-space.js";
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, requireSynchronous, BACKGROUND_TASK_DONE_STATES, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { STATE_RING_FAMILIES, type StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -266,7 +267,7 @@ export async function homeBackgroundTasks(source: HomeOverviewSource, partitions
 async function collectBackgroundTasks(host: MolisWorkLocalHost): Promise<CollectedBackgroundTasks> {
   const source = hostOverviewSource(host);
   if (!source) return { tasks: [], issues: [] };
-  const partitions = await host.partitions(), names = new Map(partitions.map(partition => [partition.project_id, partition.display_name]));
+  const partitions = await host.partitions(), names = new Map(partitions.map(partition => [partition.project_id, spaceName(partition)]));
   const opened = host.projects().filter(row => row.state !== "closing");
   const readable = new Set(host.overviewReadable(overviewPerson, opened.map(row => row.project_id)));
   const [overview, own] = await Promise.all([homeBackgroundTasks(source, partitions), Promise.all(opened.filter(row => readable.has(row.project_id)).map(async (reference): Promise<HomeBackgroundTasksReadResult> => {
@@ -325,41 +326,4 @@ export function backgroundTaskAttention(host: MolisWorkLocalHost) {
 export async function backgroundWorkUnderWay(source: HomeOverviewSource, partition: HomeOverviewPartition): Promise<boolean> {
   const { tasks, updating } = await homeBackgroundTasks(source, [partition]);
   return updating === true || tasks.some(task => UNDER_WAY.has(familyOf.get(task.state) ?? ""));
-}
-
-/** One owner of scheduled runs in one partition, as the runs panel names it: the plugin, and where its rows open. */
-export interface HomeRunsOwner { readonly project_id: string; readonly plugin_id: string; readonly surface: string; readonly title: string }
-export interface HomeRun { readonly run_id: string; readonly title: string; readonly due_at: string; readonly missed_at?: string; readonly needs: Array<"network" | "model">;
-  readonly open: { surface: string; id: string } | null; readonly owner: HomeRunsOwner }
-
-export interface HomeScheduledRuns { readonly current?: () => HomeScheduledRuns; readonly refreshing?: readonly string[]; readonly unavailable?: readonly string[]; readonly updating?: boolean; readonly upcoming: HomeRun[]; readonly missed: HomeRun[]; readonly expired: ReadonlyMap<HomeRunsOwner, number>; readonly owners: readonly HomeRunsOwner[] }
-
-/**
- * The partitions' scheduled runs (V17): upcoming runs before `until` (missed runs are never backfilled, User 2026-12-06 §5.3).
- */
-export async function homeScheduledRuns(source: HomeOverviewSource, partitions: readonly HomeOverviewPartition[], window: { readonly now: Date; readonly until: Date }): Promise<HomeScheduledRuns | null> {
-  const read = await homeOverviewRows(source, partitions, ["scheduled_run"]);
-  if (!read) return null;
-  const summarize = (rows: readonly OverviewIndexRow[]) => ({ ...scheduledRunsOf(rows, read.manifests, window), ...(read.unavailable && { unavailable: read.unavailable }),
-    ...(read.refreshing && { updating: true, refreshing: read.refreshing }) });
-  return { ...summarize(allOverviewRows(read, read)), current: () => summarize(allOverviewRows(read, read.currentPage())) };
-}
-
-/** The same, from rows already read: each owner is a (partition, plugin), named by its Manifest. */
-export function scheduledRunsOf(rows: readonly OverviewIndexRow[], manifests: ReadonlyMap<string, Pick<PluginManifest, "plugin_uuid" | "name">>,
-  window: { readonly now: Date; readonly until: Date }): HomeScheduledRuns {
-  const now = window.now.getTime(), until = window.until.getTime();
-  const owners = new Map<string, HomeRunsOwner>(), upcoming: HomeRun[] = [], missed: HomeRun[] = [], expired = new Map<HomeRunsOwner, number>();
-  for (const row of rows) {
-    const manifest = manifests.get(row.plugin_id), title = stringField(row, "title"), dueAt = stringField(row, "due_at");
-    if (row.kind !== "scheduled_run" || !manifest || !title || !dueAt) continue;
-    const open = openOf(row), key = `${row.partition_id}\u0000${row.plugin_id}`;
-    let owner = owners.get(key);
-    if (!owner) owners.set(key, owner = { project_id: row.partition_id, plugin_id: row.plugin_id, surface: open?.surface ?? manifest.plugin_uuid, title: manifest.name });
-    const needs = (Array.isArray(row.fields.needs) ? row.fields.needs : []).filter((need): need is "network" | "model" => need === "network" || need === "model");
-    const run = { run_id: row.row_id, title, due_at: dueAt, needs, open: open ? { surface: open.surface, id: open.id } : null, owner };
-    const missedAt = stringField(row, "missed_at"), due = Date.parse(dueAt);
-    if (missedAt === undefined && due >= now && due < until) upcoming.push(run);
-  }
-  return { upcoming, missed, expired, owners: [...owners.values()] };
 }

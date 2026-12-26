@@ -26,7 +26,7 @@ import { goalsSqlite, governanceSqlite, withLibraryPartition } from "./governanc
 const approvalOwner = { kind: "plugin", plugin_id: GOALS_PLUGIN_ID } as const;
 type TestDecisionSubject = { kind: "goal" | "goal-tree-proposal"; id: string };
 
-/** Unit fixtures compose the owners directly. The Web and management tests exercise the real protected dispatch. */
+/** Unit fixtures compose the owners directly. The Web tests exercise the real protected dispatch. */
 export function fixtureApprovals(store: LocalProjectDatabase, clock: () => Date, goalsStore: LocalSqliteStorage = store) {
   let current: ProjectTrustedDecision | undefined;
   const history = (project: string) => projectReviewDecisions(store.db, project);
@@ -72,9 +72,9 @@ export function fixtureApprovals(store: LocalProjectDatabase, clock: () => Date,
       read(project: string, id: string) { return history(project).findCommitted(id); },
     },
     tree<T>(project: string, id: string, key: string, raw: GoalTreeProposalDecisionAuthority, input: unknown, run: () => T): T {
-      if (raw?.authority_source !== "web" && raw?.authority_source !== "management") return run();
+      if (raw?.authority_source !== "web") return run();
       const execute = () => goalsStore.db.transaction(() => {
-        const authority = provenance.validateEventDecisionAuthority({ ...raw, authority_source: raw.authority_source as "web" | "management" });
+        const authority = provenance.validateEventDecisionAuthority({ ...raw, authority_source: "web" });
         current = commit(project, { kind: "goal-tree-proposal", id }, authority, key, input);
         try {
           const result = run();

@@ -68,7 +68,7 @@ export { fillMessage } from "./json-value.js";
  */
 export { redactSecrets, SECRET_TOKEN_PATTERNS, type SecretTokenPattern } from "./redact-secrets.js";
 export { questionAnswer } from "./question-rules.js";
-export { spreadsheetCell } from "./spreadsheet-cell.js";
+export { fromSpreadsheetCell, spreadsheetCell } from "./spreadsheet-cell.js";
 export { QUESTION_REASK, questionDraftMaterial } from "./question-rules.js";
 /** A whole-page save of a list (questions, slides, columns, rows) that keeps what the page had not seen, instead of refusing or overwriting it. */
 export { mergeUnseenItems, stampItems, type BothChanged, type ItemMergeInput, type ItemMergeResult, type StampedItem } from "./item-merge.js";
@@ -109,7 +109,7 @@ export type { SubjectOffersInput, SubjectActionOffer, SubjectOfferChoice } from 
 export type { ActionIntake, PersonIntake, DeliveredIntake, IntakeNeed, IntakeStart, ItemMaterial, PersonMaterial, DeliveredMaterial, ActionAttach, AttachedObject, AttachMaterial, ItemAttachPosition } from "@molis-ai/molis-work-contracts/platform/actions";
 export { defineWorkEventsAction, withinWorkEventWindow, assertWorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 /** A project's background tasks: a read-only project query its panel and line ask; the Home reads `background_task` overview rows instead (V17). */
-export { defineBackgroundTasksAction, defineTaskServesAction, TASK_SERVES_RELATION } from "@molis-ai/molis-work-contracts/platform/actions";
+export { defineBackgroundTasksAction, defineSelfRunningAction, defineTaskServesAction, TASK_SERVES_RELATION } from "@molis-ai/molis-work-contracts/platform/actions";
 export { definePlacementRelationAction, type PlacementRelationCandidates, type PlacementRelationCreateInput, type PlacementRelationOptions,
   type PlacementRelationResult, type PlacementRelationSubjectInput, type PlacementRelationTargetInput } from "@molis-ai/molis-work-contracts/platform/actions";
 /** System search: list what your plugin can find (by version) and read it through your subject reader. */
@@ -282,8 +282,7 @@ export { defineResumeSummaryAction } from "@molis-ai/molis-work-contracts/platfo
  */
 export { defineDueRemindersAction, assertDueReminderWindow, withinDueReminderWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { DueReminderWindow, DueReminder, DueReminderCollection } from "@molis-ai/molis-work-contracts/platform/actions";
-export { defineRunsOverviewAction, defineRunDecisionAction, assertRunsWindow, withinRunsWindow, runIsMissed, RUN_MISSED_GRACE_MS } from "@molis-ai/molis-work-contracts/platform/actions";
-export type { RunsWindow, ScheduledRun, MissedRun, RunsOverview, RunDecision, RunDecided, RunDecisionChoice, RunNeed, RunsOwnerScope } from "@molis-ai/molis-work-contracts/platform/actions";
+export { runIsMissed, RUN_MISSED_GRACE_MS } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /**
  * Fragment offers: what your plugin can do with a selected word, range or blocks. Declare the finite choices statically and

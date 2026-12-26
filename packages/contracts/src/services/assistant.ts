@@ -246,10 +246,8 @@ export interface AssistantMaterial {
    * addresses a 1-based line in that edition. Neither field confers read access. */
   citation?: { anchor: string; lines: number };
   material_id: string;
-  kind: "selection" | "object" | "text" | "file" | "image" | "capability" | "method";
+  kind: "selection" | "object" | "text" | "file" | "image" | "method";
   title: string;
-  /** For `capability`: the one the person picked with “/” to be used this round (its exact identity). */
-  capability?: { capability_id: string; provider_id: string; title: string };
   /**
    * For an object the person picked: with “@” from the system search, the hit it came from; from the project knowledge
    * picker (specs/project-knowledge PMAT-17), the piece itself. Either is only a pointer: the Host checks it again with its
@@ -761,7 +759,7 @@ export interface AssistantUsage {
 }
 
 /**
- * What the person chose with “/” for one round (specs/capability-pack/contract-design.md §2.2): a Skill of the shared catalog by its exact
+ * What the person chose with “/” for one round (specs/archive/capability-pack/contract-design.md §2.2): a Skill of the shared catalog by its exact
  * reference, or a running Plugin's role material by the Plugin's id (its `plugin_uuid`) and the role's id. Nothing else names a method.
  */
 export type AssistantMethodSelection =
@@ -892,7 +890,7 @@ export interface AssistantRoundDiagnostics {
   } | null;
   /** What the round was given, and whether the person added it or it came from the page. */
   materials: Array<{ kind: AssistantMaterial["kind"]; title: string; explicit: boolean; draft?: boolean; object?: AssistantObjectRef;
-    capability?: { capability_id: string; provider_id: string }; method?: AssistantMaterial["method"] }>;
+    method?: AssistantMaterial["method"] }>;
   usage: AssistantTokenUsage | null;
   /** Calls that failed or whose outcome is not known, with the tool's own name and summary. */
   failures: Array<{ tool: string; target: string; state: "failed" | "unknown"; summary: string;

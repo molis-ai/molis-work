@@ -490,7 +490,7 @@ export const directoryRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
   // A project's plugins: what is installed with what it asked for, installing a package, taking an agreement back (ac-trust T7), as the person.
   { id: "plugin-trust", handle: ({ request, response, url, localHost, hostReference }) =>
     handleSkillSettingsHttp(request, response, url, localHost, hostReference).then(handled => handled || handlePluginTrustHttp(request, response, url, { localHost, projectRef: hostReference })) },
-  // The 「能力包」 page (specs/capability-pack §4.7, §4.9): the kit, its exports and prompt edits brought back, as the person in this project.
+  // The 「能力包」 page (specs/archive/capability-pack §4.7, §4.9): the kit, its exports and prompt edits brought back, as the person in this project.
   { id: "kit", handle: ({ request, response, url, localHost, hostReference }) => handleKitSettingsHttp(request, response, url, localHost, hostReference) },
   // The project's guidance in its settings (specs/plugin-equal-standing/contract-design.md §9), as the person.
   { id: "project-guidance", handle: ({ request, response, url, localHost, hostReference }) => handleProjectGuidanceHttp(request, response, url, localHost, hostReference) },

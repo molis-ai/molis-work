@@ -271,7 +271,7 @@ test("ARCV-18 S-protected-position-commands IUI-07 IUI-08 IUI-10 IUI-13: a discu
   assert.deepEqual(source, { object: { ...subject, project_id: project.project_id }, moved: false });
 
   const all = await prepare("hand_off");
-  assert.ok(all.choices.some(choice => choice.label === "Pages") && all.choices.length > 1, "the default project keeps multiple real stations");
+  assert.ok(all.choices.some(choice => choice.label === "文档") && all.choices.length > 1, "the default project keeps multiple real stations");
   assert.ok(!all.choices.some(choice => /数据表|Data table/u.test(choice.label)), "a card is not a table: " + all.choices.map(choice => choice.label).join());
   const dataset = f.host.inspectActionMetadata({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: [] }, project.reference)
     .find(view => view.capability_id === "dataset.content.receive");
@@ -285,15 +285,15 @@ test("ARCV-18 S-protected-position-commands IUI-07 IUI-08 IUI-10 IUI-13: a discu
   };
   const ambiguous = extraStation("pages");
   try {
-    await read(await surfaces(issue(all, "Pages")), 409);
+    await read(await surfaces(issue(all, "文档")), 409);
     const eligible = await prepare("hand_off");
-    assert.ok(eligible.choices.length > 0 && eligible.choices.every(choice => choice.label !== "Pages"), "only the ambiguous station is withheld");
+    assert.ok(eligible.choices.length > 0 && eligible.choices.every(choice => choice.label !== "文档"), "only the ambiguous station is withheld");
     await read(await surfaces({ ...request, offer: { intent: "cancel", prepared: eligible.prepared } }));
   } finally { ambiguous(); }
   for (const change of ["same", "consequence"] as const) {
     const held = await prepare("hand_off").catch(cause => { throw new Error(JSON.stringify(declared), { cause }); });
     swap(change);
-    await read(await surfaces(issue(held, "Pages")), 409);
+    await read(await surfaces(issue(held, "文档")), 409);
   }
   swap("same");
   const pages = openPagesStore(f.home, project.project_id);
@@ -307,7 +307,7 @@ test("ARCV-18 S-protected-position-commands IUI-07 IUI-08 IUI-10 IUI-13: a discu
   };
   t.after(() => { log.record = record; });
   const selected = await prepare("hand_off"), unrelatedStation = extraStation("dataset-extra");
-  const converted = await read<{ result: PlacementConvertResponse; title: string; request_id: string }>(await surfaces(issue(selected, "Pages")))
+  const converted = await read<{ result: PlacementConvertResponse; title: string; request_id: string }>(await surfaces(issue(selected, "文档")))
     .catch(cause => { throw new Error(JSON.stringify({ calls, stored: pages.list().map(page => page.id) }), { cause }); })
     .finally(unrelatedStation);
   assert.equal(converted.result.location.project_id, project.project_id);
@@ -324,7 +324,7 @@ test("ARCV-18 S-protected-position-commands IUI-07 IUI-08 IUI-10 IUI-13: a discu
     assert.equal(pages.list().length, 2, "the receiver has already written its second document");
     serverDb.prepare("UPDATE im_messages SET quote_id=? WHERE id=?").run(unrelated.id, quote.id);
   });
-  const late = issue(await prepare("hand_off"), "Pages");
+  const late = issue(await prepare("hand_off"), "文档");
   const refusal = await read<{ code: string }>(await surfaces(late), 500);
   assert.equal(refusal.code, "actions.outcome_unknown");
   assert.match(receivedRequest, /^placement:[a-f0-9-]{36}$/u);

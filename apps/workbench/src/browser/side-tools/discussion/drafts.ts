@@ -119,11 +119,7 @@ export function createStore() {
   };
 }
 
-const dockField = () => document.querySelector<HTMLTextAreaElement>("[data-discussion-dock-input]");
-const bottomField = () =>
-  document.querySelector<HTMLTextAreaElement>(
-    "[data-assistant-island][data-receiver=discussion] [data-assistant-composer] .mw-composer__input",
-  );
+const box = () => document.querySelector<HTMLTextAreaElement>("[data-discussion-input]");
 
 /**
  * What was written for a project that is no longer in the Home goes, as the shared input's drafts do (`composer-sweep.ts`). The Host is
@@ -155,22 +151,12 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
     DRAFTS + (projectId() || "home") + ":" + (threadId || "main");
   const readDraft = (key = draftKey()): Draft => parse(store.read(key));
 
-  /**
-   * The box the person writes this conversation in now. The bottom's stays in use while its messages are folded away, so it goes
-   * by which box is bound to the discussion, not by what is on screen.
-   */
+  /** The box, while it shows this conversation's draft. */
   const fieldFor = (key: string) => {
-    const bottom = state.dockedRight ? null : bottomField();
-    if (bottom) return key === draftKey() ? bottom : null;
-    const dock = dockField();
-    return dock?.dataset.draftFor === key ? dock : null;
+    const field = box();
+    return field?.dataset.draftFor === key ? field : null;
   };
-  const showKept = (key: string) => {
-    const kept = !store.onlyHere(key),
-      dock = dockField();
-    if (dock?.dataset.draftFor === key) dock.toggleAttribute("data-draft-kept", kept);
-    if (key === draftKey()) bottomField()?.toggleAttribute("data-draft-kept", kept);
-  };
+  const showKept = (key: string) => void fieldFor(key)?.toggleAttribute("data-draft-kept", !store.onlyHere(key));
   /** What a draft says and brings along, whoever holds it. */
   const content = (draft: Pick<Draft, "text" | "subjects" | "excerpts"> & { quote: { id: string } | null }) =>
     JSON.stringify([draft.text, draft.quote?.id, draft.subjects.map((s) => [s.kind, s.id]), draft.excerpts.map((e) => e.id)]);
@@ -185,7 +171,6 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
     // What is only in this window can be copied away once there are words to copy.
     if (was !== store.onlyHere(key) || before.sent !== next.sent || (was && worded)) changed();
   };
-  // The bottom writes its words a little later, when the person may already be in another conversation.
   let caret: { key: string; text: string; range: Range } | null = null;
   const rangeOf = (key: string, text: string): Range | null => {
     const field = fieldFor(key);
@@ -199,13 +184,13 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
     if (draft.range) field.setSelectionRange(...draft.range);
     window.molisFit?.(field);
   };
-  /** Puts the open conversation's draft into the box on the right. */
-  const showInDock = () => {
-    const dock = dockField(),
+  /** Puts the open conversation's draft into the box. */
+  const showDraft = () => {
+    const field = box(),
       key = draftKey();
-    if (!dock || dock.dataset.draftFor === key) return;
-    dock.dataset.draftFor = key;
-    show(dock, readDraft(key));
+    if (!field || field.dataset.draftFor === key) return;
+    field.dataset.draftFor = key;
+    show(field, readDraft(key));
     showKept(key);
   };
   /** Takes up what was attached to the open conversation's draft. */
@@ -231,8 +216,8 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
     const kept = readDraft(key).text;
     save(key, kept.trim() === text.trim() ? EMPTY : { quote: null, subjects: [], excerpts: [] });
     if (key === draftKey()) load();
-    const dock = dockField();
-    if (dock?.dataset.draftFor === key && dock.value === text) show(dock, EMPTY);
+    const field = fieldFor(key);
+    if (field?.value === text) show(field, EMPTY);
   };
   /** Gives a refused message back to be changed or sent again. False when the person has begun another one. */
   const giveBack = (key: string, draft: Draft): boolean => {
@@ -241,13 +226,7 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
     if (now.text.trim() || now.quote || now.subjects.length || now.excerpts.length || field?.value.trim()) return false;
     save(key, draft);
     if (key === draftKey()) load();
-    const dock = dockField();
-    if (dock?.dataset.draftFor === key) show(dock, draft);
-    if (field && field !== dock) {
-      show(field, draft);
-      // The bottom composer learns of words it did not see typed the way it learns of typing.
-      field.dispatchEvent(new InputEvent("input", { bubbles: true }));
-    }
+    if (field) show(field, draft);
     return true;
   };
 
@@ -287,25 +266,6 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
     return store.write(key, Object.keys(notes).length ? JSON.stringify(notes) : "");
   };
 
-  const draftAdapter = (threadId?: string) => {
-    const key = draftKey(threadId);
-    return {
-      read: async () => {
-        queueMicrotask(() => showKept(key));
-        return readDraft(key).text;
-      },
-      // Storage that refuses is said beside the messages, the same in both places, with a way to copy the words.
-      write: async (text: string) => {
-        writeText(text, key);
-        const dock = dockField();
-        if (dock?.dataset.draftFor === key && dock.value !== text) show(dock, readDraft(key));
-      },
-      sent: async () => {
-        /* Sending clears the draft itself. */
-      },
-    };
-  };
-
   const keepCaret = () => {
     const key = draftKey(),
       draft = readDraft(key),
@@ -318,17 +278,6 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
   document.addEventListener("selectionchange", () => {
     if (document.activeElement === fieldFor(draftKey())) keepCaret();
   });
-  document.addEventListener(
-    "molis-work:composer-draft-restored",
-    (event) => {
-      const { text, range } = readDraft(),
-        field = bottomField();
-      if (range && field && event.target === field && field.value === text) field.setSelectionRange(...range);
-      changed();
-    },
-    true,
-  );
-
   return {
     topicKey,
     readTopic,
@@ -340,14 +289,7 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
     draftKey,
     readDraft,
     writeText,
-    draftAdapter,
-    showInDock,
-    /** The box on the right takes over with the caret where it was. Words still on their way there bring it themselves. */
-    bringCaret: () => {
-      const dock = dockField(),
-        { text, range } = readDraft();
-      if (range && dock?.dataset.draftFor === draftKey() && dock.value === text) dock.setSelectionRange(...range);
-    },
+    showDraft,
     load,
     saveAttached,
     attach,

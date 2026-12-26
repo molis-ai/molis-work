@@ -3,7 +3,7 @@ import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codingText } from "./words.js";
 import type { ReaskRef } from "./interaction-data.js";
-import type { AgentImageMaterial, AgentPickedMaterial, AgentRunView, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentImageMaterial, AgentPickedMaterial, AgentRunView, AgentStepOutcome, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /**
  * How Coding put a round's text together, kept when the round starts (decision 90). The model reads one text, the
@@ -45,8 +45,6 @@ export interface CodingRound {
   /** Original reply when the Host could not validate the title drafted during this round. */
   readonly title_draft_reply?: string;
   readonly title_draft_truncated?: boolean;
-  /** A parallel-writers round: the split the person confirmed, one row per granted directory, in grant order. */
-  readonly writers?: readonly { readonly directory: string; readonly task: string; readonly branch: string; readonly base_commit: string }[];
 }
 
 /** Use the same completed activity for the report card and the subsequent check. */
@@ -70,6 +68,9 @@ export function lastSuccessfulCheck(activity: readonly CheckActivity[]) {
 
 /** A run as the Agent Host returned it, with Coding's record of how its text was put together when Coding started it. */
 export type CodingRunView = AgentRunView & { readonly round?: CodingRound };
+
+/** What became of a round's steps that ended without a known result, each by its own receipt (`GET …/runs/<run>/outcomes`). */
+export interface RoundOutcomes { readonly steps: readonly AgentStepOutcome[] }
 
 /** The commits a round's folder gained while the round ran, whoever made them; the newest of them by name. */
 export interface RoundCommits { readonly from: string; readonly to: string; readonly count: number; readonly commits: readonly { readonly commit: string; readonly subject: string }[] }

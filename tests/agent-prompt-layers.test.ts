@@ -1,8 +1,8 @@
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { declaredPrompts, agentPrompt, declarationsOf, guidanceEntry } from "./fixtures/agent-prompts.js";
-import { pageText, withPageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { unreadMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { readPackagedPrompts } from "@molis-ai/molis-work-plugin-sdk";
 import { createRequire } from "node:module";
 
@@ -14,13 +14,8 @@ import type { ProjectGuidancePromptEntry } from "@molis-ai/molis-work-service-pr
 import type { AgentFrozenRole, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentHost, WORK_POLICIES } from "@molis-ai/molis-work-service-agent-host";
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
-import { renderCodingIdentity as drawCodingIdentity } from "../plugins/native/coding/dist/browser/cards.js";
-import { codingAgentManifest, projectCodingIdentity } from "@molis-ai/molis-work-plugin-coding";
+import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 
-const renderCodingIdentity: typeof drawCodingIdentity = (...args) => withPageText("zh", ["coding"], () => drawCodingIdentity(...args));
-
-// Coding's renderers word stable keys; the page words them through the shipped table (the default language, Chinese, here).
-const zh = pageText("zh", "coding");
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
@@ -30,7 +25,7 @@ const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json"
  * 一轮执行的指令来自四个不同的主人：产品、角色、项目、用户。
  *
  * 以前四段塞在一个拼接字符串里，顺序是唯一的区分——于是哪一段都换不掉、看不见、测不了。
- * 这里立的是：分层、顺序、谁不能声明成谁，以及用户看得见但改不了。
+ * 这里立的是：分层、顺序，以及谁不能声明成谁。
  */
 
 test("层级顺序是固定的：后面的那层在前面那层搭好的场景里说话", () => {
@@ -104,7 +99,7 @@ test("SDK 的工具说明里有 Coding 提示词不再重复的三句", async t 
   assert.ok(children.description.includes("never wider") && allowance.includes("never gets"));
 });
 
-function hostFor(guidance: readonly ProjectGuidancePromptEntry[]) {
+function hostFor(guidance: readonly ProjectGuidancePromptEntry[] | null) {
   const read: string[] = [];
   const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService(),
     projectGuidance: async projectId => { read.push(projectId); return guidance; } });
@@ -116,9 +111,10 @@ function hostFor(guidance: readonly ProjectGuidancePromptEntry[]) {
   return { host, authority, read };
 }
 
-test("项目那一层由 Agent Host 按这一轮的项目自己读，排在包的层之后，标成 project", async () => {
-  const { host, authority, read } = hostFor([guidanceEntry("这个仓库先跑 typecheck")]);
-  const captured: Array<{ prompt_id: string; layer?: string }> = [];
+/** Starts one round against a runtime that only writes down what it was given. */
+async function probeRound(guidance: readonly ProjectGuidancePromptEntry[] | null) {
+  const { host, authority, read } = hostFor(guidance);
+  const captured: Array<{ prompt_id: string; layer?: string }> = [], materials: Array<{ material_id: string; text?: string }> = [];
   const capabilities = Object.fromEntries(
     ["session.create", "session.read", "run.start", "run.observe", "run.control"]
       .map((key) => [key, "supported"]),
@@ -141,6 +137,7 @@ test("项目那一层由 Agent Host 按这一轮的项目自己读，排在包�
         title: "probe", runs: [], latest_run: null };
     },
     async start(request: AgentStartRequest & { role: AgentFrozenRole }) {
+      materials.push(...((request as { text_materials?: typeof materials }).text_materials ?? []));
       for (const prompt of request.role.prompts) {
         captured.push({ prompt_id: prompt.prompt_id, layer: prompt.layer });
       }
@@ -172,7 +169,12 @@ test("项目那一层由 Agent Host 按这一轮的项目自己读，排在包�
     role_id: "reader",
     directory: { canonical_path: "/tmp/ws", realpath_verified: true },
   } as never, authority as never);
+  return { captured, materials, read };
+}
 
+test("项目那一层由 Agent Host 按这一轮的项目自己读，排在包的层之后，标成 project", async () => {
+  const { captured, materials, read } = await probeRound([guidanceEntry("这个仓库先跑 typecheck")]);
+  assert.equal(materials.some(material => material.material_id.startsWith("project-guidance")), false);
   assert.deepEqual(captured.map((entry) => entry.prompt_id),
     ["coding-base", ...WORK_POLICIES.map(policy => policy.prompt_id), "coding-reader", "project-guidance"],
     "顺序应当是 base → role → project");
@@ -180,93 +182,11 @@ test("项目那一层由 Agent Host 按这一轮的项目自己读，排在包�
   assert.deepEqual(read, ["board-1"], "读的是这一轮自己的项目，调用方不用带");
 });
 
-test("项目没确认过指引时，这一层是空的而不是塞一句「没有指引」", async () => {
-  // 组合的结果只有包自己那两段——空的项目层不会变成一条指令。
-  const layers = projectCodingIdentity({
-    frozen: {
-      role_id: "reader", execution: "read-only", model_id: "m",
-      prompts: [
-        { prompt_id: "coding-base", hash: "h", layer: "base" },
-        { prompt_id: "coding-reader", hash: "h", layer: "role" },
-      ],
-      skills: [], mcp_tools: [], host_tools: ["read-file"], text_materials: [], budget: null,
-      directory: { canonical_path: "/tmp/ws", realpath_verified: true },
-    },
-    role_name: "阅读者",
-    task: "看看这个仓库",
-  }).layers;
-  const project = layers.find((layer) => layer.layer === "project");
-  assert.deepEqual(project?.entries, []);
-  assert.match(project?.absent_reason ?? "", /还没有确认过项目指引/,
-    "空着要说清为什么空，不然读起来像「这里没东西可看」");
-});
-
-test("四层都出现，任务排在最后，而且任务不是包里带的", () => {
-  const view = projectCodingIdentity({
-    frozen: {
-      role_id: "reader", execution: "read-only", model_id: "m",
-      prompts: [{ prompt_id: "coding-base", hash: "h", layer: "base" }],
-      skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null,
-      directory: { canonical_path: "/tmp/ws", realpath_verified: true },
-    },
-    role_name: "阅读者",
-    task: "  看看这个仓库  ",
-  });
-  assert.deepEqual(view.layers.map((layer) => layer.layer), ["base", "role", "project", "task"]);
-  assert.equal(view.layers[3]?.entries[0]?.body, "看看这个仓库");
-  assert.equal(view.layers[3]?.owner, "你");
-});
-
-test("这一轮不能调工具时，说出来而不是画一个空列表", () => {
-  const view = projectCodingIdentity({
-    frozen: {
-      role_id: "reader", execution: "read-only", model_id: "m",
-      prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null,
-      directory: { canonical_path: "/tmp/ws", realpath_verified: true },
-    },
-    role_name: "阅读者",
-    task: "",
-  });
-  const html = renderCodingIdentity({
-    identity: view,
-    primitives: {
-      escape: (value) => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;"),
-      icon: (name) => `<i data-icon="${name}"></i>`,
-      text: zh,
-      formatDate: (value) => value,
-    },
-  });
-  assert.match(html, /不能调用任何工具/);
-  assert.match(html, /这一轮没有带任务文本/);
-});
-
-test("身份面是只读的：渲染出来不含任何控件", () => {
-  const view = projectCodingIdentity({
-    frozen: {
-      role_id: "writer", execution: "text-edit", model_id: "m",
-      prompts: [{ prompt_id: "coding-writer", hash: "h", layer: "role" }],
-      skills: [], mcp_tools: [], host_tools: ["edit-file"], text_materials: [], budget: null,
-      directory: { canonical_path: "/tmp/ws", realpath_verified: true },
-    },
-    role_name: "改写者",
-    task: "改一下",
-    bodies: new Map([["coding-writer", "这一轮你可以改文件"]]),
-  });
-  assert.equal(view.editable, false);
-  const html = renderCodingIdentity({
-    identity: view,
-    primitives: {
-      escape: (value) => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;"),
-      icon: (name) => `<i data-icon="${name}"></i>`,
-      text: zh,
-      formatDate: (value) => value,
-    },
-  });
-  for (const control of ["<button", "<input", "<textarea", "<select", "contenteditable"]) {
-    assert.equal(html.includes(control), false,
-      `身份面上不该有 ${control}：能改就等于绕过了冻结`);
-  }
-  assert.match(html, /data-editable="false"/);
+test("R-28 a round whose project guidance could not be read starts, and is told that it lacks it; one with none is told nothing", async () => {
+  const unread = await probeRound(null), none = await probeRound([]);
+  assert.equal(unread.captured.some(entry => entry.prompt_id === "project-guidance"), false);
+  assert.equal(unread.materials.find(material => material.material_id === "project-guidance:unread")?.text, unreadMaterial("project-guidance", "Project guidance").text);
+  assert.equal(none.materials.some(material => material.material_id.startsWith("project-guidance")), false);
 });
 
 test("a packaged prompt keeps one complete body independent of the display language", () => {

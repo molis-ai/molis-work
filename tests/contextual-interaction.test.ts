@@ -89,9 +89,9 @@ test("the More menu has a heading in every UI language for all ordered intents a
 test("fragment offers: declarations are checked at registration; the real Pages declaration passes", () => {
   assert.deepEqual(inspectActionDeclarations([pagesActions.fragmentOffers], undefined), []);
   const bad = defineFragmentOffersAction("x.fragment.offers", ["doc"], "x", [], [choice("a", "understand", "x.run"), choice("a", "question", "x.run")]);
-  assert.match(inspectActionDeclarations([bad], undefined).join("\n"), /片段动作选项/);
+  assert.match(inspectActionDeclarations([bad], undefined).join("\n"), /fragment offer choices/);
   const unknownIntent = defineFragmentOffersAction("y.fragment.offers", ["doc"], "y", [], [{ ...choice("b", "understand", "y.run"), intent: "invent" as never }]);
-  assert.match(inspectActionDeclarations([unknownIntent], undefined).join("\n"), /片段动作选项/);
+  assert.match(inspectActionDeclarations([unknownIntent], undefined).join("\n"), /fragment offer choices/);
   assert.equal(new Set(PAGES_FRAGMENT_CHOICES.map(item => item.offer_id)).size, PAGES_FRAGMENT_CHOICES.length);
 });
 

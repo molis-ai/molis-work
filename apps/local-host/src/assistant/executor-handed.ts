@@ -15,24 +15,18 @@ import type { HandedConversation } from "./handed-conversation.js";
 
 /**
  * What each plugin handed over and where it went: only that plugin may ask how it goes. Of what was begun with nobody there, by which work: that ends with
- * its permission. And what was stopped before it had come to its end, which nothing goes on with by itself.
+ * its permission. And what was stopped before it had come to its end, which nothing goes on with by itself: that can be said before it is known where it went.
  */
 export const EXECUTOR_HANDED_HOME_TABLES: HomeTables = {
   block: "home",
   owner: "apps/local-host",
   schema: `CREATE TABLE IF NOT EXISTS executor_handed (
-    handed_by TEXT NOT NULL, project_id TEXT NOT NULL, request_id TEXT NOT NULL, executor TEXT NOT NULL, session_id TEXT NOT NULL, run_id TEXT, handed_at TEXT NOT NULL,
-    PRIMARY KEY (handed_by, project_id, request_id)
-  );
-  CREATE TABLE IF NOT EXISTS executor_handed_alone (
-    handed_by TEXT NOT NULL, project_id TEXT NOT NULL, request_id TEXT NOT NULL, work TEXT NOT NULL,
-    PRIMARY KEY (handed_by, project_id, request_id)
-  );
-  CREATE TABLE IF NOT EXISTS executor_handed_stopped (
-    handed_by TEXT NOT NULL, project_id TEXT NOT NULL, request_id TEXT NOT NULL,
-    PRIMARY KEY (handed_by, project_id, request_id)
+    handed_by TEXT NOT NULL, project_id TEXT NOT NULL, request_id TEXT NOT NULL, executor TEXT, session_id TEXT, run_id TEXT, handed_at TEXT,
+    work TEXT, stopped_at TEXT,
+    PRIMARY KEY (handed_by, project_id, request_id),
+    CHECK (executor IS NOT NULL AND session_id IS NOT NULL AND handed_at IS NOT NULL OR stopped_at IS NOT NULL)
   );`,
-  forgetProject: { id: "executor-handed", label: null, forget: (db, projectId) => { for (const table of ["executor_handed", "executor_handed_alone", "executor_handed_stopped"]) db.prepare(`DELETE FROM ${table} WHERE project_id = ?`).run(projectId); } },
+  forgetProject: { id: "executor-handed", label: null, forget: (db, projectId) => { db.prepare("DELETE FROM executor_handed WHERE project_id = ?").run(projectId); } },
 };
 
 interface Handed { readonly executor: string; readonly session_id: string; readonly run_id: string | null }
@@ -170,7 +164,7 @@ export class ExecutorHandedWorks {
   }
   /** It was stopped before it had come to its end: whatever comes of the rest, it goes on by itself no more. */
   #stopped({ by, project_id, request_id }: Request): void {
-    withHomeDatabase<void>(this.ports.homeDirectory, EXECUTOR_HANDED_HOME_TABLES, ({ writer }) => { writer.prepare("INSERT OR IGNORE INTO executor_handed_stopped (handed_by, project_id, request_id) VALUES (?, ?, ?)").run(by, project_id, request_id); });
+    withHomeDatabase<void>(this.ports.homeDirectory, EXECUTOR_HANDED_HOME_TABLES, ({ writer }) => { writer.prepare("INSERT INTO executor_handed (handed_by, project_id, request_id, stopped_at) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET stopped_at = COALESCE(stopped_at, excluded.stopped_at)").run(by, project_id, request_id, new Date().toISOString()); });
   }
   async #end(request: Request, { session_id }: Handed, { executor, conversation }: Found, rounds: readonly AgentRunView[]): Promise<void> {
     this.#stopped(request);
@@ -247,14 +241,13 @@ export class ExecutorHandedWorks {
 
   #find({ by, project_id, request_id }: Request): Kept | undefined {
     return withHomeDatabase<Kept | undefined>(this.ports.homeDirectory, EXECUTOR_HANDED_HOME_TABLES, ({ writer }) =>
-      writer.prepare(`SELECT executor, session_id, run_id, handed_at, work, ended.request_id AS stopped FROM executor_handed LEFT JOIN executor_handed_alone USING (handed_by, project_id, request_id)
-        LEFT JOIN executor_handed_stopped AS ended USING (handed_by, project_id, request_id) WHERE handed_by = ? AND project_id = ? AND request_id = ?`).get(by, project_id, request_id) as unknown as Kept | undefined);
+      writer.prepare("SELECT executor, session_id, run_id, handed_at, work, stopped_at AS stopped FROM executor_handed WHERE handed_by = ? AND project_id = ? AND request_id = ? AND executor IS NOT NULL").get(by, project_id, request_id) as unknown as Kept | undefined);
   }
   #keep({ by, project_id, request_id }: Request, { executor, session_id, run_id }: Handed, work?: string): void {
     withHomeDatabase<void>(this.ports.homeDirectory, EXECUTOR_HANDED_HOME_TABLES, ({ writer }) => {
-      writer.prepare("INSERT OR REPLACE INTO executor_handed (handed_by, project_id, request_id, executor, session_id, run_id, handed_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-        .run(by, project_id, request_id, executor, session_id, run_id, new Date().toISOString());
-      if (work !== undefined) writer.prepare("INSERT OR REPLACE INTO executor_handed_alone (handed_by, project_id, request_id, work) VALUES (?, ?, ?, ?)").run(by, project_id, request_id, work);
+      writer.prepare(`INSERT INTO executor_handed (handed_by, project_id, request_id, executor, session_id, run_id, handed_at, work) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET
+        executor = excluded.executor, session_id = excluded.session_id, run_id = excluded.run_id, handed_at = excluded.handed_at, work = COALESCE(excluded.work, work)`)
+        .run(by, project_id, request_id, executor, session_id, run_id, new Date().toISOString(), work ?? null);
     });
   }
 }

@@ -20,7 +20,7 @@ const malformed = (part: string) => new ActionError("actions.output_invalid", `I
 
 const GROUP_KINDS = ["attention", "continue", "plugin", "slot", "outline"] as const;
 const GROUP_KEYS = ["kind", "owner_plugin_id", "state", "read_at", "excluded", "hidden_above", "overflow", "plugin_card", "outline", "title", "items"] as const;
-const GROUP_STATES = ["ok", "unreadable", "stale", "disabled", "undeclared"] as const;
+const GROUP_STATES = ["ok", "reading", "unreadable", "stale", "disabled", "undeclared"] as const;
 
 function closed(value: unknown, part: string, keys: readonly string[]): Record<string, unknown> {
   if (!isRecord(value) || Object.keys(value).some(key => !keys.includes(key))) throw malformed(part);

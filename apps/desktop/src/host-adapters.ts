@@ -31,5 +31,5 @@ export class MolisWorkServer extends LocalMcpServer {
 }
 
 export function createDesktopUninstallService(options: Parameters<typeof createLocalUninstallService>[0] = {}) {
-  return createLocalUninstallService(options, withMolisWorkProjectCatalog);
+  return createLocalUninstallService(options);
 }

@@ -827,7 +827,7 @@ async function openStage(t: TestContext, documents: Map<string, Stored>, options
   };
   part("[data-pages-leave]").querySelector = part as unknown as FakeNode["querySelector"];
   mountPagesClient(pagesHost(fakeLifetime(), { root: workbench, mountPluginClient: undefined, confirmBox,
-    download: async (blob: Blob, name: string) => { downloads.push({ name, blob }); } }));
+    download: async (blob: Blob, name: string) => { downloads.push({ name, blob }); return true; } }));
   await flush();
   return {
     part, posts, workbench, windowEvents, unreadable, questions, downloads, options, title: part("[data-pages-title]"), body: () => editorBody,

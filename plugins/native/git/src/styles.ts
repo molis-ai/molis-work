@@ -209,6 +209,8 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 /* The message and the commit stay at hand however many files there are. */
 .git-foot { position: sticky; bottom: 0; z-index: 3; flex: none; margin-top: auto; padding: 8px 0 36px; background: var(--paper); }
 .git-foot::before { content: ""; position: absolute; inset: auto 0 100%; height: 20px; background: linear-gradient(transparent, var(--paper)); pointer-events: none; }
+/* In a low window it would stand over the list it belongs to: there it comes after it. */
+@media (max-height: 480px) { .git-foot { position: static; } .git-foot::before { content: none; } }
 .git-foot textarea { display: block; width: 100%; min-height: 40px; max-height: 180px; font-size: 13px; line-height: 20px; }
 .git-foot-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 8px; }
 .git-foot-actions > [data-git-commit] { margin-left: auto; flex: none; }

@@ -207,7 +207,7 @@
 | P2-16 | #2013 新增开发/账号环境脚本与 V1 删除无评审复核 | `package.json:36-38`、`scripts/start-account-environment.mjs`、`scripts/account-environments.mjs` | 补一次只读评审抽查 V1 残留 |
 | P2-17 | main nightly 近 6 次 4 红，偶发未登记 quarantine | `tests/code-scale.e2e.test.ts`（11-08 两次失败）、`tests/home-restore-cli.test.ts` RAC-2915（11-10 两次 30s 超时）；`tests/quarantine.json` 为空 | 修超时或按规矩登记 owner/到期日；nightly 重跑 |
 | P2-18 | AGENTS 的 SDK 共用工具清单两种做法 | `/skill-ref` 由 #2019 直接改 AGENTS；`hostBoundSession`（`packages/plugin-sdk/src/index.ts:60`）未加，PR 说等评论稿 | 按第 14 批规矩补 AGENTS 文字并补记授权 |
-| P2-19 | 09 批「旧存储全删」表述与合同稿冲突 | `batches/09.md:40`、#2015 body；`specs/capability-pack/contract-design.md:245-248,161` | 改成「旧键不再读取，存量不清理（已知遗留）」并改旧键名 |
+| P2-19 | 09 批「旧存储全删」表述与合同稿冲突 | `batches/09.md:40`、#2015 body；`specs/archive/capability-pack/contract-design.md:245-248,161` | 改成「旧键不再读取，存量不清理（已知遗留）」并改旧键名 |
 | P2-20 | version-exceptions 的 entry 例外 28→41，依赖「登记后删」自律 | `tooling/gates/version-exceptions.json`；stale 双向检查仅 `tests/version-source.test.ts:65-66` | 按批次列出到期清单，批次完成即清 |
 
 ### P3（约 12，摘要）

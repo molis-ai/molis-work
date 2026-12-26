@@ -117,6 +117,8 @@ export function createBarMenus(bar: HTMLElement): BarMenus {
   };
 }
 
+/** Six stand in the bar, as drawn; what plugins add after them is in the menu beside them, with its name. */
+const SHOWN = 6;
 /** The tools at the right end of the bar, as many as there is room for (docs/design/whole-product). */
 export function createBarTools() {
   const tools = document.querySelector<HTMLElement>("[data-side-tools]"),
@@ -148,7 +150,7 @@ export function createBarTools() {
     const { paddingLeft, paddingRight } = getComputedStyle(tools),
       room = tools.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight) + 1,
       each = (all[0]?.offsetWidth ?? 34) + 1;
-    const n = phone.matches ? 0 : all.length * each <= room ? all.length : Math.max(0, Math.floor(room / each) - 1);
+    const n = phone.matches ? 0 : all.length <= SHOWN && all.length * each <= room ? all.length : Math.min(SHOWN, Math.max(0, Math.floor(room / each) - 1));
     all.forEach((tool, index) => tool.toggleAttribute("data-tucked", index >= n));
     const tucked = all.slice(n);
     more.toggleAttribute("hidden", !tucked.length);

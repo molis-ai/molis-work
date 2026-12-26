@@ -31,7 +31,7 @@ type SandboxAnswer = { ok: boolean; output?: unknown; error?: { code: string; te
 const REPORTS: ReadonlySet<FrameUp["type"]> = new Set<FrameUp["type"]>(["interaction", "interaction-claim", "context", "modal", "announce", "storage", "invalidate",
   "frame-asset-layout", "placement-slots", "placement-materials-sync", "character-run-target", "context-report", "context-key", "on-closing", "transfer-pressed",
   "transfer-anchor-set", "replace-own-url", "shortcut", "draft-flushed"]);
-const SHELL_NOTES: ReadonlySet<string> = new Set(["setTitle", "status", "setItemView", "recordGone", "recordSelected", "hideDirectory"]);
+const SHELL_NOTES: ReadonlySet<string> = new Set(["setTitle", "status", "recordGone", "recordSelected", "hideDirectory"]);
 
 /**
  * The page around Plugin Studio's sandbox preview: the parent end of the frame's port, with the draft's isolated sandbox as its only

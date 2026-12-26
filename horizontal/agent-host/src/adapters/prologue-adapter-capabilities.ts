@@ -44,7 +44,6 @@ export function prologueDescriptor(options: PrologueAdapterOptions): AgentRuntim
   if (options.runtime.inlineMethods) capabilities.skills = "partial";
   if (options.runtime.subagents) capabilities.subagents = "partial";
   if (options.runtime.sessions.restore) capabilities["session.resume"] = "partial";
-  if (options.runtime.messages?.sendForPeople && options.runtime.messages.act) capabilities["session.message"] = "supported";
   const rank = { unsupported: 0, partial: 1, supported: 2 };
   for (const key of Object.keys(options.capabilities ?? {}) as Array<keyof AgentRuntimeCapabilityMatrix>) {
     const requested = options.capabilities![key];
@@ -66,7 +65,6 @@ export function guardedSubagents(subagents: NonNullable<PrologueRuntimePort["sub
     return store.withSessionHeld(sessionId, work);
   };
   return {
-    ...(subagents.workspaces ? { workspaces: true as const } : {}),
     list: async run => { await read(run); return subagents.list(run); },
     ...(subagents.listForRuns ? { listForRuns: parents => subagents.listForRuns!(parents, read) } : {}),
     ...(subagents.admission ? { admission: async (parent, child) => { await read(parent); return subagents.admission!(parent, child); } } : {}),

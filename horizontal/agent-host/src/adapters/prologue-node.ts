@@ -86,7 +86,7 @@ function createNodeConversationBoards(options: PrologueNodeAdapterOptions, host:
 }
 
 /** Messages between sessions, waits and background commands, and the rounds' step boards. */
-function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, state: RoundState, boards: ConversationBoards, leavesOffline: RoundNetwork["leavesOffline"], starts: ContinuationStarts) {
+function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, state: RoundState, boards: ConversationBoards, leavesOffline: RoundNetwork["leavesOffline"], starts: ContinuationStarts, unwoken: PrologueNodeAdapterOptions["unwoken"]) {
   /** Tell a session's main round that is running now; false when it has none. */
   const steer = async (sessionId: string, text: string, prompt: OwnedPrompt, facts: NoteFacts) => {
     const run = state.liveSessions.get(sessionId), active = run ? state.activeRuns.get(run) : undefined;
@@ -97,11 +97,11 @@ function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, stat
   const messages = createSessionMessages(runtime, {
     async owner(sessionId) {
       const saved = await index.read(sessionId).catch(() => undefined);
-      if (saved) return { project: saved.owner.project_id, ref: saved.ref, subtask: Boolean(saved.parent_run) };
+      if (saved) return { project: saved.owner.project_id };
       // A subtask with nothing for the Host to review keeps no index of its own: it is its parent's.
       const child = runtime.subagents.list().find(one => one.session.id === sessionId);
       const parent = child && await index.read(child.parentSession.id).catch(() => undefined);
-      return parent ? { project: parent.owner.project_id, ref: child!.session, subtask: true } : undefined;
+      return parent ? { project: parent.owner.project_id } : undefined;
     },
     // The conversation's latest round names it as its plugin does now; the session's own title is the one it was made with.
     async title(project, sessionId) {
@@ -125,7 +125,7 @@ function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, stat
       if (active) active.assertAuthority();
       else if (state.sessionRuns.has(runId)) throw agentErrors.message_closed("Cannot send session messages after the round ended", { key: "workbench.prologue.error.round-ended" });
     },
-  });
+  }, unwoken);
   /** The project's waits and continuations, and background commands (the SDK hands a wait that is over to a live round). */
   const waitsPort = createPrologueWaits(runtime, {
     project: async sessionId => (await index.read(sessionId).catch(() => undefined))?.owner.project_id,
@@ -489,7 +489,6 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   // The board rule needs the boards, and the boards need the runtime: the rule reads them once they exist, and refuses before.
   let checkGoal: ReturnType<typeof goalVerifier> | undefined;
   let boardRule: ((who: { session: import("@prologue/sdk").ExactRef<"session"> }, board: string, action: "read" | "write") => boolean) | undefined;
-  // Repeat notices are passed per round on `startAgentRun` (`AgentStartInput.repeatNotice`) so toggles take effect on the next round.
   runtime = await createNodeRuntime(options, effects, (task, signal) => dispatchGuards.exit(() => schedule.run(task, signal)), () => surfaceHost, {
     selectPrompt,
     forRun: runId => state.dispatchChecks.get(runId),
@@ -584,13 +583,13 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   if (options.reviewQueue) registerStepPause({ runtime, index, conversationBoards, state, queue: options.reviewQueue });
   registerStepResume({ runtime, index, conversationBoards, state });
   registerHandedOutPutDown({ runtime, state });
-  const workGraphs = createWorkGraphs(runtime, index, conversationBoards, starts.again);
+  const workGraphs = createWorkGraphs(runtime, index, conversationBoards, starts.again, undefined, options.unwoken);
   handedOut = workGraphs.port;
   registerWorkSteps({ runtime, conversationBoards, state });
   // Recover the owner’s own steps now. Cross-session work waits for its owner to recheck the assignment (§6.0n).
   await workGraphs.reconcile();
   await settleOnBoard({ runtime, state }, workGraphs.port);
-  const { messages, waitsPort, stepBoards, changeBoard } = createNodeCoordination(runtime, index, state, conversationBoards, roundNetwork.leavesOffline, starts);
+  const { messages, waitsPort, stepBoards, changeBoard } = createNodeCoordination(runtime, index, state, conversationBoards, roundNetwork.leavesOffline, starts, options.unwoken);
   const closeMessages = onFailureClose(() => messages.close());
   const closeStepBoards = onFailureClose(() => stepBoards.close());
   const reviews = { runtime, host, state, index, options, surfaces, conversationBoards, decisions };

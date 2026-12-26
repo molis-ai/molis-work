@@ -120,6 +120,17 @@ test("G1 guardrail: a platform dictionary word that names a plugin by its displa
     ["apps/workbench/resources/locales/en.json names a plugin 1 time", "apps/workbench/resources/locales/zh.json names a plugin 1 time"]);
 });
 
+test("G1 guardrail: a display name that is an ordinary Chinese word is no plugin name by itself; the same plugin's English name and ids stay counted", () => {
+  const words = (messages: Record<string, string>) => JSON.stringify({ owner: "workbench", messages });
+  const demo = { "plugins/native/demo/locales/en.json": words({ "demo.directory.name": "Demo Studio" }), "plugins/native/demo/locales/zh.json": words({ "demo.directory.name": "目标" }) };
+  const problems = platformPluginNameProblems(tree({ ...demo,
+    "apps/workbench/resources/locales/en.json": words({ "workbench.a": "Continue in Demo Studio" }),
+    "apps/workbench/resources/locales/zh.json": words({ "workbench.a": "译成支持的目标语言" }),
+    "packages/alpha/src/named.ts": "export const id = 'io.molis.work.demo';\n" }), isSource);
+  assert.deepEqual(problems.map(problem => problem.split(";")[0]).sort(),
+    ["apps/workbench/resources/locales/en.json names a plugin 1 time", "packages/alpha/src/named.ts names a plugin 1 time"]);
+});
+
 test("G1 guardrail: official-integration provider display names and plugin-studio/shelf platform dictionaries are checked; workbench catalog samples stay excluded", () => {
   const words = (owner: string, messages: Record<string, string>) => JSON.stringify({ owner, messages });
   const providers = {

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { assertActionInput, compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { createIsolatedPluginHarness, IsolatedHostBoundaryError } from "../dist/index.js";
 
 const makeView = (capability_id, _version, provider_id) => ({
@@ -33,7 +34,10 @@ test("D85 isolated plugin harness mounts only the target plugin and refuses unmo
     plugins: [
       {
         id: "plugin-alpha",
-        actions: [makeView("alpha.items.create", 1, "plugin-alpha")],
+        actions: [{
+          ...makeView("alpha.items.create", 1, "plugin-alpha"),
+          action: { ...makeView("alpha.items.create", 1, "plugin-alpha").action, input_schema: { type: "object", properties: { title: { type: "string" } } } },
+        }],
         invoke: async (_ref, input, _caller, runtime) => {
           const id = `item-${runtime.storage.size + 1}`;
           runtime.storage.set(id, input);
@@ -384,7 +388,7 @@ test("P2-6 isolated plugin harness enforces query_only, allowed_effects, allowed
     () => harness.actions.invoke(onlyAlphaRead, { capability_id: "alpha.write", provider_id: "plugin-a" }, {}),
     { code: "actions.forbidden" },
   );
-  const systemSharedOnly = { ...user, allowed_actions: [{ capability_id: "shared.read" }] };
+  const systemSharedOnly = { ...user, allowed_actions: [{ capability_id: "shared.read" }, { capability_id: "alpha.read" }] };
   assert.deepEqual(
     (await harness.actions.discover(systemSharedOnly)).map(v => `${v.provider.provider_id}:${v.capability_id}`),
     ["system.shared:shared.read"],
@@ -394,8 +398,13 @@ test("P2-6 isolated plugin harness enforces query_only, allowed_effects, allowed
     { source: "system" },
   );
   await assert.rejects(
-    () => harness.actions.invoke(systemSharedOnly, { capability_id: "shared.read", provider_id: "plugin-a" }, {}),
+    () => harness.actions.invoke(systemSharedOnly, { capability_id: "alpha.read", provider_id: "plugin-a" }, {}),
     { code: "actions.forbidden" },
+  );
+  // A name the platform holds is the platform's alone: the plugin's action of that name is withdrawn, as in the app.
+  await assert.rejects(
+    () => harness.actions.invoke(user, { capability_id: "shared.read", provider_id: "plugin-a" }, {}),
+    { code: "actions.missing" },
   );
 
   // 4. signal?.aborted rejects before entering the handler.
@@ -411,7 +420,7 @@ test("P2-6 isolated plugin harness enforces query_only, allowed_effects, allowed
   // 5. derivePluginCaller strips human caller permissions instead of inheriting them; explicit plugin permissions work.
   await assert.rejects(
     () => harness.actions.invoke(user, { capability_id: "alpha.call-admin-stub" }, {}),
-    { code: "actions.forbidden" },
+    { code: "actions.plugin_permission" },
   );
   assert.deepEqual(
     await harness.actions.invoke(user, { capability_id: "beta.call-granted" }, {}),
@@ -419,6 +428,66 @@ test("P2-6 isolated plugin harness enforces query_only, allowed_effects, allowed
   );
   await assert.rejects(
     () => harness.actions.invoke(user, { capability_id: "beta.call-admin" }, {}),
-    { code: "actions.forbidden" },
+    { code: "actions.plugin_permission" },
   );
+});
+
+const REFUSED = Symbol("refused");
+const text = { type: "string" }, item = { type: "object", properties: { id: text, tags: { type: "array", items: { type: "string", minLength: 2 } } }, required: ["id"] };
+/** `[what, schema of the whole input, input, what the handler gets or REFUSED]`; the last column is written out so that both sides being wrong alike shows too. */
+const JUDGED = [
+  ["a declared field", { type: "object", properties: { a: text } }, { a: "x" }, { a: "x" }],
+  ["a wrong type", { type: "object", properties: { a: text } }, { a: 1 }, REFUSED],
+  ["a whole number", { type: "object", properties: { a: { type: "integer" } } }, { a: 1.5 }, REFUSED],
+  ["a number JSON cannot write", { type: "object", properties: { a: { type: "integer" } } }, { a: Infinity }, REFUSED],
+  ["one of several types", { type: "object", properties: { a: { type: ["string", "null"] } } }, { a: null }, { a: null }],
+  ["not an object", { type: "object", properties: {} }, "x", REFUSED],
+  ["a missing required field", { type: "object", properties: { a: text }, required: ["a"] }, {}, REFUSED],
+  ["an undeclared field, dropped", { type: "object", properties: { a: text } }, { a: "x", b: 1 }, { a: "x" }],
+  ["an undeclared field, refused", { type: "object", properties: { a: text }, additionalProperties: false }, { a: "x", b: 1 }, REFUSED],
+  ["an undeclared field the schema describes", { type: "object", properties: { a: text }, additionalProperties: { type: "number" } }, { a: "x", b: 1 }, { a: "x", b: 1 }],
+  ["an undeclared field of the wrong type", { type: "object", properties: { a: text }, additionalProperties: { type: "number" } }, { a: "x", b: "y" }, REFUSED],
+  ["an undeclared field inside a list", { type: "object", properties: { items: { type: "array", items: item } } }, { items: [{ id: "1", extra: 1 }] }, { items: [{ id: "1" }] }],
+  ["text long enough", { type: "object", properties: { a: { type: "string", minLength: 2 } } }, { a: "ab" }, { a: "ab" }],
+  ["text too short", { type: "object", properties: { a: { type: "string", minLength: 2 } } }, { a: "a" }, REFUSED],
+  ["one character outside the basic plane", { type: "object", properties: { a: { type: "string", minLength: 2 } } }, { a: "🟢" }, REFUSED],
+  ["text that fits the pattern", { type: "object", properties: { a: { type: "string", pattern: "\\S" } } }, { a: " x" }, { a: " x" }],
+  ["blank text against a pattern", { type: "object", properties: { a: { type: "string", pattern: "\\S" } } }, { a: "  " }, REFUSED],
+  ["a format", { type: "object", properties: { a: { type: "string", format: "date-time" } } }, { a: "tomorrow" }, REFUSED],
+  ["a value of the enum", { type: "object", properties: { a: { enum: ["on", 1, null] } } }, { a: null }, { a: null }],
+  ["a value outside the enum", { type: "object", properties: { a: { enum: ["on", 1, null] } } }, { a: "1" }, REFUSED],
+  ["nested lists", { type: "object", properties: { rows: { type: "array", items: { type: "array", items: { type: "integer" } } } } }, { rows: [[1, 2], []] }, { rows: [[1, 2], []] }],
+  ["a wrong value deep in nested lists", { type: "object", properties: { rows: { type: "array", items: { type: "array", items: { type: "integer" } } } } }, { rows: [[1], ["2"]] }, REFUSED],
+  ["a short text deep in a list", { type: "object", properties: { items: { type: "array", items: item } } }, { items: [{ id: "1", tags: ["ab", "c"] }] }, REFUSED],
+  ["a list repeating itself", { type: "object", properties: { a: { type: "array", uniqueItems: true } } }, { a: [1, 1] }, REFUSED],
+  ["a reference", { type: "object", properties: { a: { $ref: "#/definitions/name" } }, definitions: { name: { type: "string", minLength: 1 } } }, { a: "x" }, { a: "x" }],
+  ["a value the referenced schema refuses", { type: "object", properties: { a: { $ref: "#/definitions/name" } }, definitions: { name: { type: "string", minLength: 1 } } }, { a: "" }, REFUSED],
+  ["the first of two shapes", { anyOf: [{ type: "object", properties: { id: text }, required: ["id"] }, { type: "object", properties: { url: text }, required: ["url"] }] }, { id: "1" }, { id: "1" }],
+  ["neither shape", { anyOf: [{ type: "object", properties: { id: text }, required: ["id"] }, { type: "object", properties: { url: text }, required: ["url"] }] }, { name: "1" }, REFUSED],
+  ["one shape with a field of the other", { anyOf: [{ type: "object", properties: { id: text }, required: ["id"] }, { type: "object", properties: { url: text }, required: ["url"] }] }, { id: "1", url: "u" }, REFUSED],
+  ["one shape with a field of neither, dropped", { anyOf: [{ type: "object", properties: { id: text }, required: ["id"] }, { type: "object", properties: { url: text }, required: ["url"] }] }, { id: "1", extra: 1 }, { id: "1" }],
+];
+
+test("R-58 the harness judges input and output exactly as the Host does", async () => {
+  const outcome = async run => { try { return { got: await run() }; } catch (error) { return { code: error.code, text_key: error.text_key, text_args: error.text_args, details: error.details }; } };
+  for (const [what, schema, value, expected] of JUDGED) {
+    let received = REFUSED;
+    const view = makeView("judged.write", 1, "plugin-judged");
+    const input = createIsolatedPluginHarness({ plugins: [{ id: "plugin-judged",
+      actions: [{ ...view, action: { ...view.action, input_schema: schema } }],
+      invoke: (_reference, given) => { received = given; return {}; } }] });
+    const harness = await outcome(async () => { await input.boundActions.invoke({ capability_id: "judged.write" }, structuredClone(value)); return received; });
+    const host = await outcome(() => assertActionInput(schema, structuredClone(value)));
+    assert.deepEqual(harness, host, what);
+    if (expected === REFUSED) {
+      assert.equal(harness.code, "actions.input_invalid", what);
+      assert.equal(received, REFUSED, `${what}: the handler is not entered`);
+    } else assert.deepEqual(harness, { got: expected }, what);
+
+    // An answer is never trimmed: a field the schema does not name goes to the caller as it is.
+    const output = createIsolatedPluginHarness({ plugins: [{ id: "plugin-judged",
+      actions: [{ ...view, action: { ...view.action, output_schema: schema } }], invoke: () => structuredClone(value) }] });
+    const answered = await outcome(() => output.boundActions.invoke({ capability_id: "judged.write" }, {}));
+    assert.deepEqual(answered.code === undefined ? answered : answered.code, compileActionSchema(schema)(value) ? { got: value } : "actions.output_invalid", `${what}, as an answer`);
+  }
 });

@@ -211,7 +211,7 @@ export interface ExecutorHanded {
   own_words?: string;
   /** Words a page wrote for the person, for the executor's steer: what its round shows instead of the text the model gets. */
   relayed?: RelayedWords;
-  /** The delegating round's frozen named list (specs/capability-pack/contract-design.md §2.3, `from: "host"`). */
+  /** The delegating round's frozen named list (specs/archive/capability-pack/contract-design.md §2.3, `from: "host"`). */
   skills?: readonly SkillSelection[];
   /** Told the Runtime conversation the round is about to begin in, before anything is given to it. */
   opened?(conversationId: string): void;

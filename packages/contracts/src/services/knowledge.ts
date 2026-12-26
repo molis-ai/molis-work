@@ -221,6 +221,7 @@ export type KnowledgeCardState = keyof typeof STATE_VOCABULARIES.knowledgeCard.s
 export const KNOWLEDGE_CARD_STATES = ["pending", "ready", "listed", "failed", "over_quota", "missing"] as const satisfies readonly KnowledgeCardState[];
 export type KnowledgeEditableField = "title" | "brief" | "keywords";
 export interface KnowledgeCardFields { title: string; brief: string; keywords: string[] }
+/** `summary` is empty for a section of a long piece that was not summarized. */
 export interface KnowledgeSectionNote { anchor: string; title: string; summary: string }
 /**
  * One piece's card. It is a pointer for finding the piece, never its content. Fields a person edited (`edited`) are the

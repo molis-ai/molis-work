@@ -17,8 +17,6 @@ export type WorkItem = { id: string; name: string };
 export interface ConversationKey {
   /** The assistant answered while the conversation was away. */
   unread?: true;
-  /** The bar is set to the discussion, and whether the open conversation there has something new; null when it is set to the assistant. */
-  discussion?: boolean | null;
 }
 export type Project = { id: string; title?: string };
 export interface LineEvent { subject: Subject; title: string; mark: string; owner?: string; group?: string }
@@ -134,7 +132,7 @@ export interface PresentationHandle {
   readonly on: boolean;
 }
 export interface Display {
-  drawerOpen: boolean; discussionMode: boolean; discussionThreadId: string;
+  drawerOpen: boolean;
   presentation?: PresentationHandle; stepRow?: StepRowHandle | null;
 }
 export type SelectedText = { text: string; surface: HTMLElement | null; externalSession: boolean };

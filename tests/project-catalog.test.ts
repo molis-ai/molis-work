@@ -161,7 +161,6 @@ test("managed projects have immutable identities, duplicate names, and isolated 
       const second = await catalog.createProject({ display_name: "同名项目", actor_id: "user" });
       assert.notEqual(first.project_id, second.project_id);
       assert.notEqual(first.database_path, second.database_path);
-      assert.equal(first.data_class, "user");
       assert.deepEqual(catalog.listProjects().map(project => project.project_id).sort(),
         [first.project_id, second.project_id].sort());
 
@@ -871,17 +870,7 @@ test("RAC-2834 RAC-2836 S-103 invalid sessions leave no alias or binding, includ
       await assert.rejects(catalog.commit(() => catalog.terminalPanels.aliasSession({ panel_id: panel.panel_id, runtime_id: " ", host_session_id: "valid" })), { code: "actions.input_invalid" });
       await assert.rejects(catalog.commit(() => catalog.terminalPanels.aliasSession({ panel_id: "missing", runtime_id: "codex", host_session_id: "valid" })), { code: "actions.missing" });
     } finally { catalog.close(); }
-    const db = openTestSqlite(join(home, "projects", "catalog.db"), { readonly: true });
-    try {
-      const aliases = [...invalid, prebound].map(session => ({ session,
-        row: db.prepare("SELECT panel_id FROM terminal_panel_aliases WHERE runtime_id = ? AND stable_work_context_id = ?").get("codex", session) ?? null }));
-      // One independent expected state reports both illegal alias writes and binding changes on the original input.
-      assert.deepEqual({ aliases, observed }, {
-        aliases: [...invalid, prebound].map(session => ({ session, row: null })),
-        observed: [...invalid.map(session => ({ session, project: null })), { session: prebound, project: projectA }],
-      });
-      assert.deepEqual(db.prepare("SELECT panel_id FROM terminal_panel_aliases WHERE runtime_id = ? AND stable_work_context_id = ?").get("codex", "invalid-session-panel"), { panel_id: "invalid-session-panel" });
-    } finally { db.close(); }
+    assert.deepEqual(observed, [...invalid.map(session => ({ session, project: null })), { session: prebound, project: projectA }]);
     const reopened = await openMolisWorkProjectCatalog({ homeDirectory: home });
     try {
       for (const session of invalid) {
@@ -925,10 +914,6 @@ test("RAC-2835 S-103 a legal same session rebinds B after A and preserves the pa
       assert.equal(catalog.resolveRuntimeContext(stableContext("codex", session)).project?.project_id, b.project_id);
       assert.equal(catalog.listRuntimeContextBindings().find(row => row.runtime_id === "codex" && row.stable_work_context_id === session)?.bound_by, "owner-b");
     } finally { catalog.close(); }
-    const db = openTestSqlite(join(home, "projects", "catalog.db"), { readonly: true });
-    try {
-      assert.deepEqual(db.prepare("SELECT panel_id FROM terminal_panel_aliases WHERE runtime_id = ? AND stable_work_context_id = ?").get("codex", session), { panel_id: "legal-panel-b" });
-    } finally { db.close(); }
     const reopened = await openMolisWorkProjectCatalog({ homeDirectory: home });
     try {
       assert.equal(reopened.resolveRuntimeContext(stableContext("codex", session)).project?.project_id, projectB);
@@ -976,7 +961,7 @@ test("Projects directory change, plugin membership, and rename succeed without o
         change: { kind: "set_instructions", off: true },
       });
       assert.equal(dirs2.instructions.off, true);
-      const mem1 = catalog.setProjectPlugin(project.project_id, LOCAL_PERSON_ACTOR_ID, { plugin_id: builtinPluginUuid("todo"), enabled: true });
+      const mem1 = catalog.setPartitionPlugins(project.project_id, LOCAL_PERSON_ACTOR_ID, { changes: [{ plugin_id: builtinPluginUuid("todo"), enabled: true }] });
       assert.ok(mem1.plugins.includes(builtinPluginUuid("todo")));
       const mem2 = catalog.setPartitionPlugins(project.project_id, LOCAL_PERSON_ACTOR_ID, {
         expected_revision: "stale-revision",

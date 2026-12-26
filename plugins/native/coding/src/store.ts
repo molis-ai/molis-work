@@ -8,7 +8,7 @@ import type { CodingPlanDraft } from "./plans.js";
 import type { nextConfiguration } from "./run-inputs.js";
 import { defineErrorCodes, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CODING_PLUGIN_ID } from "./contract.js";
-import { t as uiText, tryUiText, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, tryUiText, type StateRingState, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentHostCapabilities } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /**
@@ -25,8 +25,6 @@ export interface CodingSessionRecord {
   session_id: string;
   title: string;
   untitled: boolean;
-  /** Made to take on another session's delegation: shown with a delegation mark beside its title, never written into it. */
-  delegated: boolean;
   state: CodingSessionState;
   archived: boolean;
   /** Null when the user did not attach a Goal. Attaching one is optional by design. */
@@ -48,8 +46,6 @@ export interface CreateCodingSessionInput {
   runtime_id: string;
   goal_id?: string | null;
   untitled?: boolean;
-  /** Made for a delegation (`delegation-dispatch.ts`). */
-  delegated?: boolean;
   at: string;
 }
 
@@ -95,8 +91,6 @@ export const CODING_SCHEMA_SQL = `
       session_id TEXT PRIMARY KEY,
       title TEXT NOT NULL,
       untitled INTEGER NOT NULL DEFAULT 0 CHECK (untitled IN (0, 1)),
-      -- Made to take on another session's delegation: a fact of its own, so the title stays the untitled marker or the name it was given.
-      delegated INTEGER NOT NULL DEFAULT 0 CHECK (delegated IN (0, 1)),
       state TEXT NOT NULL,
       archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1)),
       goal_id TEXT,
@@ -144,7 +138,6 @@ function mapSession(row: Row, projectId: string): CodingSessionRecord {
     session_id: String(row.session_id),
     title: String(row.title),
     untitled: Number(row.untitled) === 1,
-    delegated: Number(row.delegated) === 1,
     state: String(row.state) as CodingSessionState,
     archived: Number(row.archived) === 1,
     goal_id: row.goal_id === null || row.goal_id === undefined ? null : String(row.goal_id),
@@ -211,7 +204,7 @@ async function notifyAfterWrite<T>(changed: (sessionId: string, indexed: boolean
 
 /** Writes the session's overview row, or removes it when the list of background work has nothing to show for it, in the session's transaction. */
 function syncOverviewRow(tx: PluginDatabaseTransaction, sessionId: string): void {
-  const row = tx.get("SELECT session_id, runtime_session_id, title, untitled, delegated, state, updated_at, steps_json, background_json, archived FROM coding_sessions WHERE session_id = ?", [sessionId]);
+  const row = tx.get("SELECT session_id, runtime_session_id, title, untitled, state, updated_at, steps_json, background_json, archived FROM coding_sessions WHERE session_id = ?", [sessionId]);
   const session = row && Number(row.archived) === 0 ? backgroundSessionsOf([row])[0] : undefined;
   const rows = overviewRows(tx);
   if (!session) {
@@ -328,9 +321,9 @@ export class CodingSessionStore {
       }
       tx.run(`
         INSERT INTO coding_sessions
-          (session_id, title, untitled, delegated, state, goal_id, runtime_id, runtime_session_id, created_at, updated_at)
-        VALUES (?, ?, ?, ?, 'idle', ?, ?, NULL, ?, ?)
-      `, [input.session_id, input.title, input.untitled ? 1 : 0, input.delegated ? 1 : 0, input.goal_id ?? null, input.runtime_id, input.at, input.at]);
+          (session_id, title, untitled, state, goal_id, runtime_id, runtime_session_id, created_at, updated_at)
+        VALUES (?, ?, ?, 'idle', ?, ?, NULL, ?, ?)
+      `, [input.session_id, input.title, input.untitled ? 1 : 0, input.goal_id ?? null, input.runtime_id, input.at, input.at]);
       return sessionIn(tx, input.project_id, input.session_id);
     }, { before: beforeEffect }));
   }
@@ -348,6 +341,20 @@ export class CodingSessionStore {
   /** Newest first, which is the order the directory shows. */
   list(projectId: string): CodingSessionRecord[] {
     return this.db.all("SELECT * FROM coding_sessions WHERE archived = 0 ORDER BY updated_at DESC, session_id").map(row => mapSession(row, projectId));
+  }
+
+  /** The conversations somebody began, newest first: what a list of them shows. */
+  begun(projectId: string): CodingSessionRecord[] {
+    const unstarted = this.unstarted();
+    return this.list(projectId).filter(record => !unstarted.has(record.session_id));
+  }
+
+  /** The ones nobody has begun: no name, no round, no goal. `words`: there is something written in it that was never sent. */
+  unstarted(): Map<string, "empty" | "words"> {
+    return new Map(this.db.all(`SELECT s.session_id, i.draft FROM coding_sessions s LEFT JOIN coding_inputs i ON i.session_id = s.session_id
+      WHERE s.archived = 0 AND s.untitled = 1 AND s.state = 'idle' AND s.runtime_session_id IS NULL AND s.goal_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM coding_saved_history h WHERE h.session_id = s.session_id)`)
+      .map(row => [String(row.session_id), String(row.draft ?? "").trim() ? "words" : "empty"]));
   }
 
   /** The owner's directory one page at a time (50 unless asked); its cursor binds scope, archive choice and the ordering position. */
@@ -379,7 +386,7 @@ export class CodingSessionStore {
 
   /** The sessions the person may have to come back to, newest first (the Home's background tasks, `home-background.ts`). */
   backgroundSessions(): CodingBackgroundSession[] {
-    return backgroundSessionsOf(this.db.all(`SELECT session_id, runtime_id, runtime_session_id, title, untitled, delegated, state, updated_at, steps_json, background_json FROM coding_sessions
+    return backgroundSessionsOf(this.db.all(`SELECT session_id, runtime_id, runtime_session_id, title, untitled, state, updated_at, steps_json, background_json FROM coding_sessions
       WHERE archived = 0 AND (state IN (${sqlPlaceholders(CODING_ACTIVE_STATES.length)}) OR steps_json IS NOT NULL OR background_json IS NOT NULL)
       ORDER BY updated_at DESC, session_id`, [...CODING_ACTIVE_STATES]));
   }
@@ -509,7 +516,6 @@ export interface CodingBackgroundSession {
   runtime_session_id?: string;
   title: string;
   untitled?: true;
-  delegated?: true;
   state: CodingSessionState;
   updated_at: string;
   /** A round is under way or waiting (the state is one of CODING_ACTIVE_STATES). */
@@ -533,7 +539,7 @@ function backgroundSessionsOf(rows: readonly Row[]): CodingBackgroundSession[] {
     const state = String(row.state) as CodingSessionState;
     const active = (CODING_ACTIVE_STATES as readonly string[]).includes(state);
     if (!active && !steps?.mine && !commands?.length) continue;
-    sessions.push({ session_id: String(row.session_id), runtime_id: String(row.runtime_id), title: String(row.title), ...(Number(row.untitled) === 1 ? { untitled: true as const } : {}), ...(Number(row.delegated) === 1 ? { delegated: true as const } : {}), state, updated_at: String(row.updated_at), active,
+    sessions.push({ session_id: String(row.session_id), runtime_id: String(row.runtime_id), title: String(row.title), ...(Number(row.untitled) === 1 ? { untitled: true as const } : {}), state, updated_at: String(row.updated_at), active,
       ...(typeof row.runtime_session_id === "string" ? { runtime_session_id: row.runtime_session_id } : {}),
       ...(steps ? { steps } : {}), ...(commands?.length ? { commands } : {}) });
   }
@@ -555,7 +561,6 @@ export function toDirectoryEntries(
     session_id: record.session_id,
     title: record.title,
     ...(record.untitled ? { untitled: true } : {}),
-    ...(record.delegated ? { delegated: true } : {}),
     state: record.state,
     updated_at: record.updated_at,
     ...(record.goal_id === null
@@ -603,9 +608,9 @@ const PENDING_REVIEW_SESSIONS_PER_QUERY = 500;
 const rawCodingBackgroundTasks = defineBackgroundTasksAction("coding.background.tasks", ["coding_session"], "Coding 后台任务", ["artifact:read"]);
 export const codingBackgroundTasks = { ...rawCodingBackgroundTasks, action: { ...rawCodingBackgroundTasks.action, owner_only: true as const, title_text: { key: "coding.action.background-tasks.title" }, description: "Read active or waiting Coding session states in this project for the background tasks list.", description_text: { key: "coding.action.background-tasks.description" } } };
 
-/** The standing of a session whose round is under way or waiting, in the words the page has translations for. */
-export const CODING_STANDING: Readonly<Record<string, string>> = { running: "coding.home-background.in-progress", paused: "coding.home-background.paused", "waiting-answer": "coding.home-background.waiting-for-your-answer", "waiting-approval": "coding.home-background.waiting-for-your-review", "reconcile-required": "coding.home-background.needs-checking", queued: "coding.home-background.queued" };
-export const codingStanding = (state: string) => CODING_STANDING[state] ? uiText.text(CODING_STANDING[state]!) : undefined;
+/** The states of a session whose round is under way or waiting. */
+const STANDING: ReadonlySet<string> = new Set(["running", "paused", "waiting-answer", "waiting-approval", "reconcile-required", "queued"]);
+export const codingStanding = (state: string) => STANDING.has(state) ? runStateText(state) : undefined;
 /** The standings in which the session waits on the person, not on the model. */
 const WAITING = new Set(["paused", "waiting-answer", "waiting-approval", "reconcile-required", "queued"]);
 /** The state ring's value for each standing; a round that ended with steps still held shows as ended. */
@@ -619,10 +624,7 @@ export const CODING_RING: Readonly<Record<string, StateRingState>> = { running: 
  */
 export function codingOverviewRow(session: CodingBackgroundSession): OverviewBackgroundTaskRow {
   const mine = session.steps?.mine ?? 0;
-  const base = session.untitled
-    ? tryUiText("coding.session.new-title")
-    : session.title.trim() || tryUiText("coding.session.untitled");
-  const title = (base && session.delegated ? tryUiText("coding.session.delegated-title", { title: base }) ?? base : base) || session.session_id;
+  const title = (session.untitled ? tryUiText("coding.session.new-title") : session.title.trim() || tryUiText("coding.session.untitled")) || session.session_id;
   return { row_id: session.session_id, title, state: mine && session.state !== "running" ? "answer" : CODING_RING[session.state] ?? "round-ended",
     waiting: WAITING.has(session.state) || mine > 0, updated_at: session.updated_at,
     ...(/^[A-Za-z0-9._:-]{1,200}$/.test(session.session_id) ? { open: { surface: CODING_PLUGIN_ID, id: session.session_id } } : {}) };

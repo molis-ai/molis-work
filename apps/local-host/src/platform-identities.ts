@@ -9,12 +9,13 @@ import {
   ASSISTANT_FOLLOW_UP_ACTIONS,
   ASSISTANT_LINE_ACTIONS,
   ASSISTANT_METHOD_ACTIONS,
-  ASSISTANT_RUNS_ACTIONS,
   ASSISTANT_TASK_TABLE_ACTION,
   assistantRelatedAction,
   assistantThreadActions,
 } from "./assistant/assistant-line-actions.js";
 import { ASSISTANT_CONVERSATION_ACTIONS, ASSISTANT_WORK_LINE_ACTIONS } from "./assistant/assistant-work-line.js";
+import { assistantRunningActions } from "./assistant/assistant-running.js";
+import { assistantSearchAction } from "./assistant/assistant-search.js";
 import { assistantSettingOwner } from "./assistant/assistant-setting-records.js";
 import { computerRecordActions } from "./computer/computer-record-source.js";
 import { HOME_PROVIDER_DEFINITIONS, HOME_JUDGMENT_USES } from "./home-actions.js";
@@ -46,7 +47,7 @@ export const platformActions = (): readonly Identity[] => [
   ...SURFACE_ACTION_DEFINITIONS, ...RUNTIME_SETTING_DEFINITIONS, ...PROJECT_WORKSPACE_DEFINITIONS, ...ARTIFACT_ACTIONS, ...SYSTEM_MATERIALS_DEFINITIONS,
   ...PROJECT_GUIDANCE_DEFINITIONS, ...CHARACTERS_ACTIONS, ...HOME_PROVIDER_DEFINITIONS,
   ...Object.values(ASSISTANT_FOLLOW_UP_ACTIONS), ...Object.values(ASSISTANT_METHOD_ACTIONS),
-  ...Object.values(ASSISTANT_RUNS_ACTIONS), ...Object.values(assistantThreadActions), ...Object.values(assistantScheduledActions), ...Object.values(executorHandedActions), assistantRelatedAction,
+  ...Object.values(assistantThreadActions), ...Object.values(assistantScheduledActions), ...Object.values(executorHandedActions), assistantRelatedAction, assistantSearchAction, ...Object.values(assistantRunningActions),
   ...Object.values(ASSISTANT_LINE_ACTIONS), ASSISTANT_TASK_TABLE_ACTION, ...Object.values(ASSISTANT_WORK_LINE_ACTIONS), ...Object.values(ASSISTANT_CONVERSATION_ACTIONS), ...Object.values(computerRecordActions),
 ];
 

@@ -89,7 +89,7 @@ function rememberSwitch(source: ProjectPluginHost, projectId: string): ((pluginI
         access.require("manageProjectPlugins");
         const current = catalog.projectPluginMembershipWithRevision(projectId);
         if (!current.plugins.includes(pluginId))
-          catalog.setProjectPlugin(projectId, LOCAL_PERSON_ACTOR_ID, { plugin_id: pluginId, enabled: true, expected_revision: current.revision });
+          catalog.setPartitionPlugins(projectId, LOCAL_PERSON_ACTOR_ID, { changes: [{ plugin_id: pluginId, enabled: true }], expected_revision: current.revision });
       }
       catalog.setPartitionPluginDisabled(projectId, pluginId, LOCAL_PERSON_ACTOR_ID, off);
     });
@@ -114,7 +114,7 @@ function enableInPartition(source: ProjectPluginHost, projectId: string, compani
         if (newInstallation) catalog.setPartitionPluginDisabled(projectId, pluginId, LOCAL_PERSON_ACTOR_ID, false);
         return null;
       }
-      const saved = catalog.setProjectPlugin(projectId, LOCAL_PERSON_ACTOR_ID, { plugin_id: pluginId, enabled: true, expected_revision: current.revision });
+      const saved = catalog.setPartitionPlugins(projectId, LOCAL_PERSON_ACTOR_ID, { changes: [{ plugin_id: pluginId, enabled: true }], expected_revision: current.revision });
       return { before: current.plugins, after: saved.plugins };
     });
     // The package and what it enables with it (`dependencies[].enable_with`) are members now, as a membership action would have made them.
@@ -141,7 +141,7 @@ function leaveOtherPartitions(source: ProjectPluginHost, projectId: string): ((p
       for (const { project_id: other } of catalog.listPartitions()) {
         if (other === projectId) continue;
         const current = catalog.projectPluginMembershipWithRevision(other);
-        if (current.plugins.includes(pluginId)) catalog.setProjectPlugin(other, LOCAL_PERSON_ACTOR_ID, { plugin_id: pluginId, enabled: false, expected_revision: current.revision });
+        if (current.plugins.includes(pluginId)) catalog.setPartitionPlugins(other, LOCAL_PERSON_ACTOR_ID, { changes: [{ plugin_id: pluginId, enabled: false }], expected_revision: current.revision });
       }
     });
   };

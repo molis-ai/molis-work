@@ -1,5 +1,5 @@
 import { stageObjectAction } from "@molis-ai/molis-work-app-workbench";
-import type { UiSurfaceDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
+import { PLUGIN_PAGE_PRESS_HEADER, type UiSurfaceDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import { runRefreshAction } from "./shell-events.js";
 import { refreshCapability } from "./plugin-route-operations.js";
 import { ShellEvents, type RefreshOwner } from "./shell-events.js";
@@ -16,7 +16,7 @@ import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionReference, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_RUN_PICTURE_PATH } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { stageOpeningView, type PluginImageGenerationDeclaration, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { stageOpeningView, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { homeConnectionSlot } from "./plugin-local-tools-service.js";
 import { pluginActivationOpen, pluginRouteMatcher, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
@@ -126,8 +126,6 @@ interface Activation {
   readonly project_id: string | null;
   readonly actor_id: string;
   readonly release?: PageRelease;
-  /** The image connections this instance was given (`services.imageGeneration`): its Manifest's, or the one a sandboxed package's effects derive. */
-  readonly image_generation?: PluginImageGenerationDeclaration;
   assertCurrent(permission?: string): void;
   invoke?(request: PageActionRequest): Promise<unknown>;
   resolveFiles?(paths: readonly string[]): readonly string[];
@@ -632,6 +630,8 @@ export function pluginPageRequest(request: IncomingMessage) {
   authority.check();
   return { actor_id: authority.page.activation.actor_id, install_id: authority.page.activation.install_id,
     origin_page: authority.page.origin_page, partition_id: authority.page.activation.project_id,
+    /** The shell checked that the person pressed inside this page for this request (`PLUGIN_PAGE_PRESS_HEADER`, set by no frame). */
+    pressed: request.headers[PLUGIN_PAGE_PRESS_HEADER] === "1",
     plugin_id: authority.page.activation.manifest.plugin_uuid, plugin_name: authority.page.activation.manifest.name, project_id: authority.page.project_id,
     realtime: authority.page.activation.manifest.realtime?.rooms === true,
     refreshOwner: authority.page.refreshOwner,
@@ -680,7 +680,7 @@ export function pluginPageRequest(request: IncomingMessage) {
     connectionInstallation() {
       authority.check();
       const { activation } = authority.page;
-      return { install_id: activation.install_id, plugin_id: activation.manifest.plugin_uuid, manifest: activation.manifest, image_generation: activation.image_generation,
+      return { install_id: activation.install_id, plugin_id: activation.manifest.plugin_uuid, manifest: activation.manifest,
         granted(permission: string) { authority.check(); try { activation.assertCurrent(permission); return true; } catch { return false; } } };
     },
     ownedObject(object: {kind: string; id: string; project_id?: string | null}) {

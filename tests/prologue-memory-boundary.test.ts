@@ -28,7 +28,7 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
   const bodies: string[] = [];
   const storageOwner = acquireStorageOwner(join(root, "agent-runtime"));
   const ledger = openMemoryLedger({ homeDirectory: root, storageOwner });
-  ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", defaultPrefs("reviewed"));
+  ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", { ...defaultPrefs(), auto: false });
   let alive = true;
   let service!: MemoryService;
   let adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined;

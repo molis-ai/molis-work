@@ -157,8 +157,8 @@ function renderUnsandboxedConsent(): string {
 }
 
 /**
- * 「插件能看到的工作内容」 (62-4B-2c, the person's decision of 2026-12-20): on for every plugin until the person turns it off, for all of them,
- * for one, or for one item. Under it, for each plugin that asks for it, whether its AI may use the side panel's browser and the computer
+ * 「插件能看到的工作内容」 (62-4B-2c, the person's decision of 2026-12-20): on for every plugin until the person turns it off, for all of them
+ * or for one. Under it, for each plugin that asks for it, whether its AI may use the side panel's browser and the computer
  * (`agent:side-panel`). Drawn once; the client (`browser/settings/authorizations/plugin-context.ts`) fills in the switches and the last reads.
  */
 function renderPluginContextSection(): string {

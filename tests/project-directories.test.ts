@@ -31,7 +31,7 @@ function withHome(run: (env: Env) => void, { sameMillisecond = false } = {}): vo
     createProjectsSchema(db);
     const projects = moduleOver(db, home, sameMillisecond);
     const create = (name: string) => {
-      const record = projects.lifecycle.prepareRecord({ display_name: name, data_class: "user" });
+      const record = projects.lifecycle.prepareRecord({ display_name: name });
       projects.lifecycle.register(record, "project.created", "user-1");
       return record.project_id;
     };
@@ -111,7 +111,7 @@ test("SSC-20 a new project has its default output directory: no path in the cata
 
 test("SSC-20 a project id with a colon still has its own default output directory", () => {
   withHome(env => {
-    const record = env.projects.lifecycle.prepareRecord({ project_id: "personal:notes", display_name: "带冒号", data_class: "user" });
+    const record = env.projects.lifecycle.prepareRecord({ project_id: "personal:notes", display_name: "带冒号" });
     env.projects.lifecycle.register(record, "project.created", "user-1");
     assert.equal(env.projects.query.defaultDirectory(record.project_id).canonical_path, join(env.outputs, record.project_id));
   });

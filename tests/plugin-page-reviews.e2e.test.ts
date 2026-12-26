@@ -12,6 +12,7 @@ import { recordingTextModel } from "./fixtures/recording-text-model.js";
 
 const chrome = sharedGoalChrome();
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
+import { askUnpressed } from "./fixtures/git-edit-drafts.js";
 import { cardBroke, cardStands } from "./fixtures/review-card.js";
 
 // Installed before `startChild` calls `hardenFramePort(port)` (BLIND-22 / C-05) so the test can deterministically
@@ -133,7 +134,10 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + prefix + `/?openPlugin=${builtinPluginUuid("git")}` }, browser.sessionId));
   // The page starts at its list of changes; the one file is opened from it.
   await browser.surfaceReady(builtinPluginUuid("git")); await child.waitFor("document.querySelector('[data-git-path]')?.checkVisibility() && !document.querySelector('[data-git-refresh]').disabled"); await child.click("[data-git-path]");
-  await child.waitFor("!document.querySelector('[data-git-index-action]').hidden"); await child.click("[data-git-index-action]");
+  await child.waitFor("!document.querySelector('[data-git-index-action]').hidden");
+  // Asked for by the page with nobody pressing there: what the person's own press on Git's page would approve waits on a card (decision 126 ③).
+  const ask = (selector: string) => askUnpressed({ browser, frame: child }, selector);
+  await ask("[data-git-index-action]");
   await browser.waitFor("document.querySelector('[data-host-review-slot] [data-agent-review-approve]')?.getClientRects().length");
   assert.equal(await child.evaluate("document.querySelector('[data-agent-review-approve]')"), null, "the review DOM never enters the child");
   const reviewId = await browser.evaluate<string>("document.querySelector('[data-agent-review-approve]').dataset.agentReviewApprove");
@@ -176,7 +180,7 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
   // With nothing left to stage, the page is back at its list, where the staged file stands in its new group.
   await child.waitFor("document.querySelector('[data-git-group=staged] [data-git-path]')?.checkVisibility()"); await child.click("[data-git-group=staged] [data-git-path]");
   await child.waitFor("!document.querySelector('[data-git-refresh]').disabled && document.querySelector('[data-git-index-action]').textContent==='取消暂存' && !document.querySelector('[data-git-index-action]').hidden && !document.querySelector('[data-git-index-action]').disabled");
-  try { await child.click("[data-git-index-action]"); } catch(error){t.diagnostic(await child.evaluate("document.querySelector('[data-git-notice]').textContent"));throw error;}
+  try { await ask("[data-git-index-action]"); } catch(error){t.diagnostic(await child.evaluate("document.querySelector('[data-git-notice]').textContent"));throw error;}
   await browser.waitFor("document.querySelector('[data-host-review-slot] [data-agent-review-reject]')?.getClientRects().length");
   await pressCard("[data-agent-review-reject]");
   await browser.waitFor("!document.querySelector('[data-host-review-slot] [data-agent-review-reject]')");
@@ -197,7 +201,7 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
   if (!holdLayout) {
     // Requesting a review while covered by settings waits until the frame returns to view, and hiding/showing again restores an active slot.
     await child.evaluate(`window.__reviewGate.held.length = 0; window.__reviewGate.reviewShownHeld = 0; window.__reviewGate.mode = "hold-all";`);
-    await child.click("[data-git-commit]");
+    await ask("[data-git-commit]");
     // The commit's own review has opened the result region. A held review-show alone does not say so: a refresh still running
     // shows the workspace's reviews too, and a page covered before the Host answers the commit leaves its result closed (#2429's
     // merge-queue run, shard 2/8).
@@ -220,7 +224,7 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
     await child.evaluate("closePersistentSlot()");
     await browser.waitFor("!document.querySelector('[data-host-review-slot=\"7\"]')");
   } else {
-    await child.click("[data-git-commit]");
+    await ask("[data-git-commit]");
   }
   if (holdLayout) {
     await browser.waitFor("Boolean(document.querySelector('[data-host-review-slot] [data-agent-review-approve]'))");

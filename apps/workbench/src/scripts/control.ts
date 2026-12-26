@@ -17,6 +17,5 @@ export const ONBOARDING_DISMISS_CLIENT_SCRIPT = readDist("onboarding-dismiss.js"
 
 /** Bundled browser programs for owner-unavailable copy, runtime panel, and automation/capability loaders. */
 export const OWNER_UNAVAILABLE_COPY_CLIENT_SCRIPT = readDist("owner-unavailable-copy-client.js");
-export const RUNTIME_PANEL_CLIENT_SCRIPT = readDist("runtime-panel-client.js");
 export const AUTOMATION_RECOMMENDATIONS_LOADER = readDist("automation-open.js", true);
 export const CAPABILITY_ASSET_LOADER = readDist("capabilities-loader.js", true);

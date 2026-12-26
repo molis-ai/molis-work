@@ -3,6 +3,7 @@ import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMemoryCaller, AgentMemoryExecutionControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { memoryServiceHome, STORE } from "./fixtures/memory-service-home.js";
+import { savePrefs } from "./fixtures/memory-prefs.js";
 
 // MEM-CLASS-02 / MEM-34: the real SDK's canonical check must be the final asynchronous boundary before Host commit.
 for (const entrance of ["explicit", "outer"] as const) for (const revoke of ["switch", "authority", "cancel"] as const)
@@ -15,7 +16,7 @@ for (const entrance of ["explicit", "outer"] as const) for (const revoke of ["sw
     const control: AgentMemoryExecutionControl = {
       beforeEffect: async () => {
         checks++;
-        if (revoke === "switch") service.savePrefs(person, "personal", { form: false });
+        if (revoke === "switch") savePrefs(service, person, "personal", { form: false });
         if (revoke === "authority") current = false;
         if (revoke === "cancel") cancelled.abort(new Error("cancelled original invocation"));
       },

@@ -125,7 +125,7 @@ export function verifiedCaller(caller: ActionCallContext): ActionCallContext {
  * the action is the Host's permission service, asked by the ActionService (`pluginPermits`, batch 113 P 0a), never the permission strings it
  * holds.
  */
-export function admitPluginCall(caller: ActionCallContext, _action: Pick<ActionMetadata, "effect" | "plugin" | "audiences" | "permissions">): void {
+export function admitPluginCall(caller: ActionCallContext): void {
   if (caller.audience !== "plugin" && !caller.host_plugin) return;
   issuedTo(caller);
 }
@@ -216,12 +216,6 @@ export function readHolders(home: string, installId: string | null): InstallHold
   }
 }
 
-/** The identities installed (state not `uninstalled`) in what was read, but for `without`. */
-export function installedIn(holders: readonly HeldInstall[], without?: InstallRef): Set<string> {
-  return new Set(holders.filter(held => held.record.state !== "uninstalled"
-    && !(without !== undefined && held.record.install_id === without.install_id && sameInstallScope(held.scope, without.scope))).map(held => held.record.install_id));
-}
-
 export const sameInstallScope = (a: InstallScope, b: InstallScope): boolean => a.kind === b.kind && (a.kind === "home" || (b.kind === "project" && a.project_id === b.project_id));
 
 /**
@@ -306,12 +300,13 @@ export function pluginModelValue(structured: PrologueStructuredRequest | undefin
  * request, made by the Host's entry and carried into every call the route makes), while that route runs. Host-only, never read from input
  * or written anywhere.
  */
-const pageCommands = new Map<string, string>();
+const pageCommands = new Map<string, { readonly plugin_id: string; readonly pressed: boolean }>();
 
-/** Notes that the request with this act came from this plugin's own page, until `end` is called. */
-export function notePageCommand(messageRef: string, pluginId: string): () => void {
-  pageCommands.set(messageRef, pluginId);
-  return () => { if (pageCommands.get(messageRef) === pluginId) pageCommands.delete(messageRef); };
+/** Notes that the request with this act came from this plugin's own page, and whether for a press the shell saw there, until `end` is called. */
+export function notePageCommand(messageRef: string, pluginId: string, pressed = false): () => void {
+  const noted = { plugin_id: pluginId, pressed };
+  pageCommands.set(messageRef, noted);
+  return () => { if (pageCommands.get(messageRef) === noted) pageCommands.delete(messageRef); };
 }
 
 /**
@@ -322,7 +317,16 @@ export function notePageCommand(messageRef: string, pluginId: string): () => voi
  * call (`commandFromPluginPage` in plugin-actions-client.ts, X1).
  */
 export function setOffByPluginPage(caller: Pick<ActionCallContext, "user_action">): string | undefined {
-  return caller.user_action ? pageCommands.get(caller.user_action.message_ref) : undefined;
+  return caller.user_action ? pageCommands.get(caller.user_action.message_ref)?.plugin_id : undefined;
+}
+
+/**
+ * The plugin on whose own page the person pressed for this call's request, as the shell proved it (the frame's interaction credential). It
+ * is their word for what a press alone may approve (`local_press`), and makes the call no more trusted anywhere else.
+ */
+export function pressedOnPluginPage(caller: Pick<ActionCallContext, "user_action">): string | undefined {
+  const noted = caller.user_action && pageCommands.get(caller.user_action.message_ref);
+  return noted?.pressed ? noted.plugin_id : undefined;
 }
 
 /**

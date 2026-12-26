@@ -26,7 +26,7 @@ import { createLocalFeedSourceService, createLocalFeedApplication, pullLocalDueS
 import { readFeedFrame } from "./workbench-renderer-fixture.js";
 import { renderSourceWorkbench } from "../plugins/native/feed/dist/browser/workbench.js";
 import { buildFeedStageUiModel } from "../plugins/native/feed/dist/browser/stage-ui.js";
-import { createFeedInboxHandlers, feedInboxActions, feedManifest, feedRunsOverview, type FeedMaterial } from "@molis-ai/molis-work-plugin-feed";
+import { createFeedInboxHandlers, feedInboxActions, feedManifest, type FeedMaterial } from "@molis-ai/molis-work-plugin-feed";
 import { WEB_SEARCH_QUOTA_EXHAUSTED } from "@molis-ai/molis-work-contracts/services/web-search";
 import type { SourcePullResult } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
@@ -520,9 +520,6 @@ test("a timed pull spends its slot, goes on from the next interval however late 
         interval_minutes: 15,
         next_pull_at: "2026-08-30T09:15:00.000Z",
       });
-      const overview = feedRunsOverview(service.feed, DEMO_PROJECT_ID, { now: now.toISOString(), upcoming_until: "2026-08-30T10:00:00.000Z", expired_after: null });
-      assert.deepEqual(overview.upcoming.map(run => [run.open?.id, run.due_at, run.needs]), [[source.source_id, "2026-08-30T09:15:00.000Z", ["network"]]], "RES-03 the next pull, needing the network");
-
       const keys: string[] = [];
       now = new Date("2026-08-30T09:15:00.000Z");
       assert.equal(await pullLocalDueSource(store.db, DEMO_PROJECT_ID, source.source_id, async (_candidate, key) => { keys.push(key); }, () => now), "completed");
@@ -789,7 +786,7 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
     assert.match(feedPage, new RegExp(`data-source-runtime-action="resume" data-source-id="${registeredBody.source.source_id}"`));
     const realPage = await readFeedFrame(await stage(), prefix, renderSourceWorkbench);
     assert.match(realPage, new RegExp(`data-real-source-id="${registeredBody.source.source_id}"`));
-    assert.match(realPage, /首次拉取后验证 Feed 并记录条件请求/);
+    assert.match(realPage, /首次拉取后验证订阅源并记录条件请求/);
     assert.match(realPage, /data-source-runtime-action="pause"/);
     // 91B-2: the details and the schedule save with one 「保存来源设置」, and the schedule is a frequency said in words.
     assert.match(realPage, new RegExp(`data-source-config-save data-source-id="${registeredBody.source.source_id}"`));

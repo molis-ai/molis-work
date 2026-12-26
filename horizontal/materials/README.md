@@ -4,7 +4,7 @@ Reading what a person brings, for the Host, the Assistant and every plugin: a fi
 
 ## Integration and boundaries
 
-**Files** (`material-extraction.ts`). UTF-8 text is decoded in the process; HTML, PDF, Office files old (`.doc`, `.xls`, `.ppt`, `office-binary/`) and new, OpenDocument/RTF/EPUB and imported documents are parsed in a worker of this package with its own memory cap, ended at once on cancel. The macOS helper reads images and scanned PDFs (Vision). `officeparser` runs with `ocr: false`, so its Tesseract is never installed or loaded (`pnpm-workspace.yaml`).
+**Files** (`material-extraction.ts`). Text is decoded in the process by the SDK's `fileText`; HTML, PDF, Office files old (`.doc`, `.xls`, `.ppt`, `office-binary/`) and new, OpenDocument/RTF/EPUB and imported documents are parsed in a worker of this package with its own memory cap, ended at once on cancel. The macOS helper reads images and scanned PDFs (Vision). `officeparser` runs with `ocr: false`, so its Tesseract is never installed or loaded (`pnpm-workspace.yaml`).
 
 **Pages** (`material-source-providers.ts`, `material-source-reader.ts`). A public page is fetched hop by hop: each address is checked against the shared public-address table and the connection pinned to it, following the system HTTP(S) proxy and `NO_PROXY` ([Network access](../../docs/platform/NETWORK.md)). A page on this machine is read by `readMaterialLocalPage`, which never reaches a port the Host serves.
 
@@ -29,6 +29,6 @@ What stays with the Host: the materials pane's actions (`system-materials-action
   - An attachment is read only by the installation and partition that hold it (S-conversation-attachments).
   - An original file is read only while its registered path still leads to the same file, and a plugin never names a path (S-45, S-65).
   - An origin is read fresh under the caller's own grants; to a plugin, what it may not read and what is gone look the same (S-material-origins).
-  - A parser never runs in the Host's own thread, except for plain text and the Office spreadsheet and slide reader, which has its own archive and XML bounds (`OFFICE_ARCHIVE_LIMITS`).
+  - A parser never runs in the Host's own thread, except for plain text. A conversation reads a workbook or a deck as plain rows and slides through this package's own reader (`ooxml-extract.ts`, `plain` in `material-office-worker.ts`): it keeps sheet names and holds sheets a Markdown table cannot within the worker's memory. A page takes the Markdown of `officeparser`.
 - Run after a change: `node scripts/run-tests.mjs --jobs 2 tests/material-extraction.test.ts tests/material-documents.test.ts tests/office-binary.test.ts tests/assistant-attachments-ooxml.test.ts tests/jelly-source-providers.test.ts tests/security-invariants-conversation-attachments.test.ts tests/security-invariants-material-origins.test.ts`, and when original files or local pages change `tests/security-invariants-plugin-original-file.test.ts tests/security-invariants-plugin-local-page.test.ts`.
 - Related handbooks: [Local Host](../../docs/platform/LOCAL-HOST.md), [Network access](../../docs/platform/NETWORK.md), [Security invariants](../../docs/system/SECURITY-INVARIANTS.md).

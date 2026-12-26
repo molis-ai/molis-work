@@ -15,11 +15,11 @@ import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { runV1Cli } from "@molis-ai/molis-work-app-local-host";
 import type { GoalTreeProposalDecisionResult, GoalTreeProposalListResult, GoalTreeApplicationApi } from "@molis-ai/molis-work-plugin-goals";
-import type { ProjectTrustedDecision, TrustedReviewCommand } from "@molis-ai/molis-work-contracts/services/project-approvals";
+import type { TrustedReviewCommand } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
-import { mcpGoalReviews, prepareGoalReview } from "./fixtures/project-review-entry.js";
+import { mcpGoalReviews, prepareGoalReview, webGoalReviews } from "./fixtures/project-review-entry.js";
 
-test("management, CLI review and MCP share current Goal/Relation proposal decisions across Host restart", async () => {
+test("the CLI and the management MCP read the Goal/Relation proposal the person decides in the workbench, across Host restart", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-proposal-chain-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: directory });
   // A project of the Home's catalog, made the way the app makes one: its Board is initialised, and the access settings can grant for it.
@@ -104,6 +104,11 @@ test("management, CLI review and MCP share current Goal/Relation proposal decisi
     assert.equal((await snapshot()).goals.some((goal) => goal.goal_id === "child"), false);
     const beforeDenied = await snapshot();
     await assert.rejects(
+      () => runtime.callTool("molis_work_v1_review_request", { request_id: proposed.proposal.proposal_id }),
+      (error: unknown) => error instanceof ActionError && error.code === "mcp.authority_denied"
+        && error.kind === "forbidden" && error.text_key === "common.error.forbidden",
+    );
+    await assert.rejects(
       () => runtime.callTool("molis_work_v1_review_decide", {
         proposal_id: proposed.proposal.proposal_id,
         user_confirmed: true,
@@ -112,8 +117,7 @@ test("management, CLI review and MCP share current Goal/Relation proposal decisi
         confirm_all_pending: true,
         idempotency_key: "forged-decision",
       }),
-      (error: unknown) => error instanceof ActionError && error.code === "mcp.authority_denied"
-        && error.kind === "forbidden" && error.text_key === "common.error.forbidden",
+      (error: unknown) => error instanceof ActionError && error.code === "mcp.tool_unknown" && error.text_key === "common.error.not-found",
     );
     assert.deepEqual(await snapshot(), beforeDenied);
     const draft = prepareGoalReview(goalsActions.treeDecide, { proposal_id: proposed.proposal.proposal_id,
@@ -122,21 +126,24 @@ test("management, CLI review and MCP share current Goal/Relation proposal decisi
     });
     const original = await cli<ReviewRequest>("review-request", { project_id: projectId, ...draft });
     const command = { reference: original.reference, choice_id: "apply", request_key: "decide" } as TrustedReviewCommand;
-    const decided = await cli<{ record: ProjectTrustedDecision; result: GoalTreeProposalDecisionResult }>("review-decide", { project_id: projectId, ...command });
-    assert.deepEqual(decided.result.applied_item_ids, ["child", "child-parent"]);
-    assert.ok(decided.result.proposal.decisions.every(decision => decision.actor_id === LOCAL_PERSON_ACTOR_ID && decision.authority_source === "management"));
+    // The CLI reads it and decides nothing: the request is as it was, and the person answers it in the workbench.
+    await assert.rejects(cli("review-decide", { project_id: projectId, ...command }), { code: "actions.input_invalid", text_key: "workbench.cli.protocol-unknown-op" });
+    assert.deepEqual(await snapshot(), beforeDenied);
+    assert.deepEqual(await cli<ReviewRequest>("review-request", { project_id: projectId, ...draft }), original);
+    const web = webGoalReviews(served.web, projectId), decided = await web.submit<GoalTreeProposalDecisionResult>(command);
+    assert.deepEqual(decided.result?.applied_item_ids, ["child", "child-parent"]);
+    assert.ok(decided.result?.proposal.decisions.every(decision => decision.actor_id === LOCAL_PERSON_ACTOR_ID && decision.authority_source === "web"));
     const afterDecision = await snapshot();
     assert.ok(afterDecision.goals.find((goal) => goal.goal_id === "child"));
     assert.ok(afterDecision.relations.some((relation) => relation.from_goal_id === "child" && relation.to_goal_id === "draft" && relation.type === "part_of"));
     const management = new MolisWorkServer("management", null, null, host);
     try {
-      // The tool takes no authority: one in the arguments is dropped (W1-b), and the call replays the person's decision.
-      assert.deepEqual(JSON.parse(await management.callTool("molis_work_v1_review_decide", {
-        database_path: databasePath, project_id: projectId, ...command,
-        authority: { actor_id: "someone-else", conversation_ref: "conversation://proposal-chain", message_ref: "message://confirm-child" },
-      })), { record: decided.record, replayed: true });
-      const replay = await mcpGoalReviews(management, projectId, databasePath).submit(command);
-      assert.deepEqual(replay, { record: decided.record, replayed: true });
+      // Both management doors read the person's decision by the request's own reference; neither has an answer to give.
+      const settled = await mcpGoalReviews(management, projectId, databasePath).read({ reference: original.reference });
+      assert.equal(settled.decision?.decision_id, decided.record.decision_id);
+      assert.deepEqual(await cli<ReviewRequest>("review-request", { project_id: projectId, reference: original.reference }), settled);
+      await assert.rejects(management.callTool("molis_work_v1_review_decide", { database_path: databasePath, project_id: projectId, ...command }), { code: "mcp.tool_unknown" });
+      assert.deepEqual(await web.submit(command), { record: decided.record, replayed: true });
       assert.deepEqual(await snapshot(), afterDecision);
     } finally { await management.close(); }
     const beforeReplay = await snapshot();

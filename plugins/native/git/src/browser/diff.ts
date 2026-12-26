@@ -1,4 +1,5 @@
 import { bindDiffFolds, codeOf, composing, isAbort, readStoredText, revealDiffFold, setContentHtml, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { renderDiff, unifiedPatch, type DiffMode, type DiffView, type DiffViewLabels } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { changeId } from "../changes.js";
@@ -8,6 +9,7 @@ import { begin, clearResultSelection, currentResult, diffState, drawPath, indexT
 import { chosenLines, compose, conflictKey, conflictValue, endingsLike, isPlace, partsOf, type Choice, type ConflictDraft, type ConflictAnswer, type DiffAnswer, type Selected } from "./types.js";
 
 const uiText = globalThis.t;
+const say = globalThis.say;
 
 // --- Diff comparison rendering ---
 
@@ -115,7 +117,7 @@ export async function stageFiles(page: GitPage, action: "stage" | "unstage", pat
   const side = action === "stage" ? "worktree" : "index", selection = page.resultSelection, workspace = page.workspace;
   const files = paths?.map(path => ({ path, ...(item ? { revision: item.revision } : {}) }));
   const asked = JSON.stringify([workspace, action, files ?? null]);
-  const operationId = page.indexAttempt?.asked === asked ? page.indexAttempt.operationId : crypto.randomUUID();
+  const again = page.indexAttempt?.asked === asked, operationId = again ? page.indexAttempt!.operationId : crypto.randomUUID();
   page.indexAttempt = { asked, operationId };
   const here = () => page.workspace === workspace && page.lifetime.alive && page.lifetime.visible && stillOpen(page, selection);
   const end = begin(page), back = { ...placeOf(page) };
@@ -123,18 +125,22 @@ export async function stageFiles(page: GitPage, action: "stage" | "unstage", pat
   page.hooks.clearOutcome();
   page.hooks.paintSource();
   let shown = false, first = "";
+  let pressed = false, leftOut = "";
   const asks = (reviewId: string, covered: readonly string[]) => {
     const rows = covered.map(name => changeId(name.split("/"), side));
     first = rows[0] ?? "";
     page.indexAttempt = null;
-    shown = page.hooks.remember({ operationId, action, reviewId, title: indexTitle(action, covered), back, rows, ...(item ? { following: followingOf(page, first) } : {}) }, workspace) && here();
+    shown = page.hooks.remember({ operationId, action, reviewId, title: indexTitle(action, covered), back, rows, ...(item ? { following: followingOf(page, first) } : {}), ...(pressed ? { from: selection, ...(leftOut ? { leftOut } : {}) } : {}) }, workspace) && here();
   };
   try {
-    const answer = await request<{ review_id: string; paths: string[] }>(page, "/prepare-index", "POST", { workspace_id: workspace, action, operation_id: operationId, ...(files ? { files } : {}) });
+    const answer = await request<{ review_id: string; outcome?: string; paths: string[]; left_out?: OwnedTextRef[] }>(page, "/prepare-index", "POST", { workspace_id: workspace, action, operation_id: operationId, ...(files ? { files } : {}) }, true);
+    pressed = answer.outcome !== undefined && answer.outcome !== "pending";
+    leftOut = (answer.left_out ?? []).map(text => say.text(text)).join(" ");
     asks(answer.review_id, answer.paths);
   } catch (error) {
-    const made = wasRefused(error) ? null : await reviewAsked(page, operationId);
-    if (made) asks(made.review_id, made.paths ?? []);
+    // Refused as the change is gone, a second try may only be late: the first one, whose answer was lost, had done it.
+    const made = wasRefused(error) && !again ? null : await reviewAsked(page, operationId);
+    if (made) { pressed = made.outcome !== "pending"; asks(made.review_id, made.paths ?? []); }
     else {
       if (codeOf(error) === "reviews.conflict") page.indexAttempt = null;
       if (!here()) {
@@ -151,7 +157,8 @@ export async function stageFiles(page: GitPage, action: "stage" | "unstage", pat
     page.hooks.paintSource();
     end();
   }
-  if (shown) await page.hooks.openReview(rowElement(page, first), back);
+  if (pressed) await page.hooks.refreshPrepared();
+  else if (shown) await page.hooks.openReview(rowElement(page, first), back);
 }
 
 export function installDiff(page: GitPage): void {

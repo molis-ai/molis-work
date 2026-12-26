@@ -89,7 +89,8 @@ export class Notifications<Content extends object> {
   /**
    * Says something happened. The same key with the same words changes nothing, whatever the person did with it; with other words it has
    * arrived again: unseen, at the level its kind has now, also when it was put off, and without another banner. So has one that waits for the
-   * person when its owner had said it was over: it still waits. One that waits brings back what they put off about the same thing.
+   * person when its owner had said it was over: it still waits. So has one whose owner
+   * says each time all that stands (`stands`): it stands again. One that waits brings back what they put off about the same thing.
    */
   post(input: NotificationOccurrence<Content>): NotificationReceipt {
     const id = randomUUID(), partition = input.partition_id ?? NOWHERE;
@@ -99,10 +100,10 @@ export class Notifications<Content extends object> {
       ON CONFLICT (owner_id, partition_id, key) DO UPDATE SET install_id = excluded.install_id, channel_id = excluded.channel_id, level = excluded.level,
         waits = excluded.waits, work_id = excluded.work_id, object_id = excluded.object_id, state = 'new', content_json = excluded.content_json,
         words = excluded.words, arrived_at = excluded.arrived_at, later_until = NULL, banner_at = excluded.arrived_at
-      WHERE notifications.words <> excluded.words OR excluded.waits = 1 AND notifications.state = 'over'
+      WHERE notifications.words <> excluded.words OR (excluded.waits = 1 OR ?) AND notifications.state = 'over'
       RETURNING notification_id`)
       .get(id, input.owner_id, input.install_id ?? null, partition, input.channel_id, input.key, this.#chosen().get(kindId(input)) ?? input.recommended,
-        input.waits ? 1 : 0, input.work_id ?? null, input.object_id ?? null, JSON.stringify(input.content), sha256Json(input.content), this.#now().toISOString());
+        input.waits ? 1 : 0, input.work_id ?? null, input.object_id ?? null, JSON.stringify(input.content), sha256Json(input.content), this.#now().toISOString(), input.stands ? 1 : 0);
     if (written) {
       // Something else about it waits for the person now: it does not stay where they put it before.
       if (input.waits && input.object_id !== undefined) this.takeBack(input, input.object_id);

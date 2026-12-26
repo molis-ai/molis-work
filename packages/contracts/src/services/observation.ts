@@ -447,11 +447,10 @@ export interface ObservationSettingsView {
   readonly evaluation_holds: { readonly count: number; readonly bytes: number; readonly retention_days: number };
 }
 
+/** The recorder's own switches. Retention and the space reminder are settings of `observation.preferences.write@1`, saved against a revision. */
 export interface ObservationSettingsUpdateInput {
   readonly paused?: boolean;
   readonly uses?: ObservationUsesUpdate;
-  readonly retention_mode?: ObservationRetentionMode;
-  readonly space_reminder_bytes?: number | null;
 }
 
 export interface ObservationSpaceView {
@@ -661,7 +660,7 @@ export const observationActions = {
       output_schema: SETTINGS_VIEW_SCHEMA },
   } as ActionDefinition<Record<string, never>, ObservationSettingsView>,
 
-  /** Update the person's work-record management settings (§16.2). */
+  /** Pause or resume recording, and switch single uses on or off (§16.2). */
   settingsSet: {
     capability_id: "observation.settings.set",
     operation: "command",
@@ -675,8 +674,6 @@ export const observationActions = {
           export: { type: "boolean" },
           statistics: { type: "boolean" },
         }, []),
-        retention_mode: { enum: OBSERVATION_RETENTION_MODES },
-        space_reminder_bytes: { type: ["integer", "null"], minimum: 0 },
       }, [])),
       output_schema: SETTINGS_VIEW_SCHEMA },
   } as ActionDefinition<ObservationSettingsUpdateInput, ObservationSettingsView>,

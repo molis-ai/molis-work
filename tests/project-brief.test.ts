@@ -99,7 +99,7 @@ test("the line says what is in play and what waits, leads to each, and escapes w
   const events = [event("e1", "today", 1, { title: "周五前回复 <i>邮件</i>", needs_attention: true, summary: "等了两天", open: { surface: builtinPluginUuid("inbox"), id: "m 1", title: "邮件" } })];
   const html = drawn({ progress, events });
   assert.match(html, /<p class="credits-say"><span>在做「整理 &lt;b&gt;发布&lt;\/b&gt; 清单」：先核对版本号<\/span><\/p>/, "the item's own next hint, when nothing more is known");
-  assert.match(html, /等你确认/, "what the mark means is read out");
+  assert.match(html, /等你决定/, "what the mark means is read out");
   assert.match(html, /<strong>周五前回复 &lt;i&gt;邮件&lt;\/i&gt;<\/strong><small>等了两天<\/small>/);
   assert.doesNotMatch(html, /<b>发布<\/b>|<i>邮件<\/i>/);
   // BCC-09: the old brief link carries its plugin and item; opening it after that owner is removed is exercised by

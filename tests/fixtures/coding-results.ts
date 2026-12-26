@@ -21,8 +21,8 @@ export const OWNER = "web-user";
 
 const fixed = (over: Partial<FixedVersionRecord> & Pick<FixedVersionRecord, "version_uuid" | "artifact_id" | "artifact_type_id" | "payload">): FixedVersionRecord => ({
   version: 1, project_id: PROJECT_ID, schema_version: 1, producer_plugin_id: CODING_PLUGIN, 
-  producer_binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", owner_actor_id: OWNER, content_kind: "inline", content_ref: null, content_digest: "digest",
-  size_bytes: 1, metadata: {}, scope: "team_project", availability: "available", unavailable_reason: null, lifecycle_state: "active",
+  owner_actor_id: OWNER, content_kind: "inline", content_ref: null, content_digest: "digest",
+  size_bytes: 1, metadata: {}, scope: "personal", availability: "available", unavailable_reason: null, lifecycle_state: "active",
   supersedes_version: null, created_by: OWNER, created_at: "2026-10-20T08:30:00.000Z", archived_at: null, archived_by: null, ...over });
 
 export const REPORT_REFERENCE: ArtifactReference = { version_uuid: "422cdc12-098e-5d53-b96f-e0261eb1f1cd" };
@@ -97,7 +97,7 @@ export function fakePlatform(held: { artifacts?: readonly ArtifactVersionRecord[
   const own = <T extends FixedVersionRecord>(pluginId: string, records: ReadonlyMap<string, T>, line: ArtifactReference | Pick<FixedVersionRecord, "artifact_id" | "version">): T | null => {
     const record = "version_uuid" in line ? records.get(line.version_uuid) : [...records.values()].find(row => row.artifact_id === line.artifact_id && row.version === line.version);
     // As `ownsRecord`: the producer is the plugin, and the binding the platform stamped is that plugin's UUID (decision 70).
-    if (record && (record.producer_plugin_id !== pluginId || record.producer_binding_signature !== pluginId)) throw new ActionError("artifacts.plugin_denied", "这条成果线不是这个插件的", { text_key: "" });
+    if (record && record.producer_plugin_id !== pluginId) throw new ActionError("artifacts.plugin_denied", "这条成果线不是这个插件的", { text_key: "" });
     return record ?? null;
   };
   const usable = <T extends FixedVersionRecord>(record: T | undefined): T | null => {

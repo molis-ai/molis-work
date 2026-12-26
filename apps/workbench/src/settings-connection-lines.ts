@@ -3,12 +3,11 @@ import type { ConnectorDoes } from "@molis-ai/molis-work-contracts/services/conn
 import { MCP_DEFAULT_WAITS } from "@molis-ai/molis-work-contracts/platform/mcp-connection";
 import { WEB_SEARCH_BUILTIN_SOURCE, type WebSearchSettingsView, type WebSearchSourceView, type WebSearchUse } from "@molis-ai/molis-work-contracts/services/web-search";
 import { CONNECTOR_SUMMARY_MAX_CHARS, connectorCardText, connectorName, recommendedMethod } from "./settings-connector-guide.js";
-import type { JudgmentModelOption } from "@molis-ai/molis-work-contracts/modules/functions";
-import type { ConnectorSettingsCardView, ConnectorSettingsConnection, JudgmentSettingsView } from "./settings-view.js";
+import type { ConnectorSettingsCardView, ConnectorSettingsConnection } from "./settings-view.js";
 
 /**
  * 设置 › 外部连接 is one page (settled 2026-12-21, docs/design/whole-product/README.md#sources-124): two lines for each connection, a
- * sentence each for judgment and web search, and one box to connect another. A connection that needs the person says what happened on its
+ * sentence for web search, and one box to connect another. A connection that needs the person says what happened on its
  * own line, with the button beside it; what is rarely used waits behind 「⋯」.
  */
 export interface ConnectionLineState {
@@ -188,45 +187,6 @@ export function renderWebSearchSentence(view: WebSearchSettingsView | undefined,
   const broken = view.default_unusable ? `<p class="connection-say is-needed">${renderStatusMark({ label: uiText.text("workbench.connection-lines.needs-you"), state: "answer", tone: "attention", plain: true, labelAttrs: { class: "mw-sr-only" } })}${spent?.refused_at ? uiText("workbench.connection-lines.search-used-up", { time: shortTime(spent.refused_at) }) : uiText("workbench.connection-lines.search-stopped")}</p>` : "";
   const last = view.last_use ? `<p class="connection-say connection-say--quiet">${lastSearch(view.last_use)}</p>` : "";
   return words(`${broken}<p class="connection-say">${withControls(uiText("workbench.connection-lines.web-search", { source: SLOTS[0] }), pick)}</p>${last}${keys}`, ` data-web-search-default="${e(view.default_source)}"`);
-}
-
-const modelLabel = (option: JudgmentModelOption) => option.probabilities ? uiText.text("workbench.connection-lines.judgment-with-odds", { model: option.label }) : option.label;
-
-/** A plugin's rule and one of the person's own with its name: asked once, and after 「用我的」 there is always a way back. */
-function renderNamesake({ function_key, own_id, name, choice }: JudgmentSettingsView["namesakes"][number]): string {
-  const ids = { "data-judgment-namesake": function_key, "data-own": own_id };
-  const answer = (own: boolean, label: string, variant?: "ghost" | "primary") => renderButton({ label: uiText.text(label), size: "sm", ...(variant ? { variant } : {}), attrs: { ...ids, "data-use-own": String(own) } });
-  if (choice === "own") return `<p class="connection-say connection-say--quiet">${uiText("workbench.connection-lines.judgment-own-in-use", { name })}<button class="connection-say__link" type="button" data-judgment-namesake="${e(function_key)}" data-own="${e(own_id)}" data-use-own="false">${uiText("workbench.connection-lines.judgment-switch-back")}</button></p>`;
-  if (choice === "declared") return "";
-  return `<div class="connection-say is-needed">${needsYou()}<span>${uiText("workbench.connection-lines.judgment-same-name", { name })}</span><span class="connection-say__answers">${answer(false, "workbench.connection-lines.judgment-keep", "ghost")}${answer(true, "workbench.connection-lines.judgment-use-mine", "primary")}</span></div>`;
-}
-
-const needsYou = () => renderStatusMark({ label: uiText.text("workbench.connection-lines.needs-you"), state: "answer", tone: "attention", plain: true, labelAttrs: { class: "mw-sr-only" } });
-
-/**
- * 分拣、推荐和规则用[…]判断 (124-3): any connected text model, and TypeSafe is one of them; changed in the sentence like the search source.
- * One that is picked and gone gives way to the default model, and the sentence says so; with no model at all what waits is said instead.
- */
-export function renderJudgmentSentence(view: JudgmentSettingsView | undefined): string {
-  if (!view) return "";
-  const { status: { current, follows_default, default_label, unavailable }, options, typesafe } = view;
-  const words = (body: string) => `<div data-judgment-settings>${view.namesakes.map(renderNamesake).join("")}${body}<p class="connection-say__result" role="alert" data-judgment-error hidden></p></div>`;
-  const key = uiText.text("workbench.connection-lines.key-of", { name: typesafe?.display_name ?? "" });
-  const keyForm = typesafe ? `<form class="connection-say__key" data-judgment-key="${e(JSON.stringify(typesafe))}" hidden><input class="mw-input" type="password" autocomplete="off" required placeholder="${e(key)}" aria-label="${e(key)}">${renderButton({ label: uiText.text("workbench.connection-lines.save-key"), type: "submit" })}</form>` : "";
-  const waits = (answer: string) => words(`<div class="connection-say is-needed">${needsYou()}<span>${uiText("workbench.connection-lines.judgment-no-model")}</span><span class="connection-say__answers">${answer}</span></div>${keyForm}`);
-  if (!current && !options.length) return waits(`<a class="mw-btn mw-btn--primary mw-btn--sm" href="/settings/models">${uiText("workbench.connection-lines.judgment-choose-model")}</a>`);
-  const option = (value: string, label: string, selected: boolean, state = "") => `<option value="${e(value)}"${state ? ` data-state="${state}"` : ""}${selected ? " selected" : ""}>${e(label)}</option>`;
-  const picked = (item: JudgmentModelOption) => current !== null && !follows_default && item.provider_id === current.provider_id && item.model_id === current.model_id;
-  // Nothing judges, but there is something to pick (platform credits are on and cannot be used, so nothing of the person's is taken by itself).
-  const unpicked = current ? "" : `<option value="" disabled selected>${uiText("workbench.connection-lines.judgment-choose-model")}</option>`;
-  const optionsHtml = unpicked + (default_label === null ? "" : option("", uiText.text("workbench.connection-lines.judgment-default", { model: default_label }), follows_default))
-    + options.map(item => option(JSON.stringify([item.provider_id, item.model_id]), modelLabel(item), picked(item))).join("")
-    + (typesafe ? option("typesafe", uiText.text("workbench.connection-lines.judgment-odds-unconnected", { model: typesafe.display_name }), false, "not_connected") : "")
-    + option("connect", uiText.text("workbench.connection-lines.judgment-connect-model"), false, "connect");
-  const pick = renderSelect({ className: "connection-say__pick", optionsHtml, attrs: { "data-judgment-pick": true, "aria-label": uiText.text("workbench.connection-lines.judgment-which") } });
-  if (!current) return waits(pick);
-  return words(`<p class="connection-say">${unavailable ? withControls(uiText("workbench.connection-lines.judgment-gone", { gone: unavailable.label, model: SLOTS[0] }), pick)
-    : withControls(uiText("workbench.connection-lines.judgment-by", { model: SLOTS[0] }), pick)}</p>${keyForm}`);
 }
 
 const waitOptions = (values: readonly number[], chosen: number, unit: number, key: string) =>

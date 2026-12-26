@@ -23,11 +23,6 @@ interface Reviewed {
   readonly ids: Set<string>;
 }
 
-interface ReviewedRoles extends Reviewed {
-  /** Roles that asked for a directory of their own per sub-Agent: the only parents a writing sub-Agent may have. */
-  readonly workspaceParents: Set<string>;
-}
-
 /** Validate the Agent block. Returns every problem so an author sees the whole contract at once. */
 export function inspectAgentDeclaration(
   agent: AgentManifest | undefined,
@@ -49,7 +44,7 @@ export function inspectAgentDeclaration(
     ...conversationProblems(agent.conversation, roles.ids, promptIds, actions),
     ...agentSkillProblems(agent),
     ...agentSkillMethodProblems(agent, methods),
-    ...agentSubagentProblems(agent, roles.ids, promptIds, roles.workspaceParents),
+    ...agentSubagentProblems(agent, roles.ids, promptIds),
   ];
 }
 
@@ -163,10 +158,9 @@ function instructionRoleProblems(instructions: readonly PromptDeclaration[], rol
     .map(prompt => `Prompt ${prompt.prompt_id}: role ${prompt.role_id} is not declared`);
 }
 
-function reviewRoles(agent: AgentManifest, promptIds: ReadonlySet<string>): ReviewedRoles {
+function reviewRoles(agent: AgentManifest, promptIds: ReadonlySet<string>): Reviewed {
   const problems: string[] = [];
   const ids = new Set<string>();
-  const workspaceParents = new Set<string>();
   if (!Array.isArray(agent.roles) || agent.roles.length === 0) {
     problems.push("An Agent needs at least one role");
   }
@@ -181,21 +175,15 @@ function reviewRoles(agent: AgentManifest, promptIds: ReadonlySet<string>): Revi
     }
     ids.add(role.role_id);
     problems.push(...agentRoleProblems(role, promptIds));
-    if (role.subagent_workspaces === "required") {
-      if (role.execution !== undefined && role.execution !== "read-only") {
-        problems.push(`Agent role ${role.role_id} gives each sub-agent a directory of its own, so it must be read-only`);
-      }
-      workspaceParents.add(role.role_id);
-    }
   }
-  return { problems, ids, workspaceParents };
+  return { problems, ids };
 }
 
 const isExecution = (value: unknown): value is AgentRoleExecution => value === "read-only" || value === "text-edit" || value === "operate";
 
 /**
  * The tools of a role or a sub-agent: names there are, and none its execution rules out. Either would refuse every round. A role that only
- * reads may still name writing tools, which it holds for its sub-agents and is never given itself (`subagent_workspaces`).
+ * reads may still name writing tools, which it holds for its sub-agents and is never given itself.
  */
 function hostToolProblems(who: string, { host_tools: tools, execution = "read-only" }: Pick<AgentRoleDeclaration, "host_tools" | "execution">, child = false): string[] {
   if (tools === undefined) return [];
@@ -254,7 +242,7 @@ function agentSkillProblems(agent: AgentManifest): Array<string | PluginDeclarat
 /**
  * One `skill_id` both in `agent.skills` (the plugin's own Agent) and in `methods` (offered to other Agents through the shared catalog).
  * A plugin's own round reads its own Skills without the catalog's states, so a shared id would let it read, as its own, a method the
- * person keeps `off` or `manual` there (specs/capability-pack/contract-design.md §2.2). `methods` is the Manifest's, unchecked.
+ * person keeps `off` or `manual` there (specs/archive/capability-pack/contract-design.md §2.2). `methods` is the Manifest's, unchecked.
  */
 function agentSkillMethodProblems(agent: AgentManifest, methods: unknown): PluginDeclarationProblem[] {
   if (!Array.isArray(methods)) return [];
@@ -267,7 +255,6 @@ function agentSubagentProblems(
   agent: AgentManifest,
   roleIds: ReadonlySet<string>,
   promptIds: ReadonlySet<string>,
-  workspaceParents: ReadonlySet<string>,
 ): string[] {
   const subagents = agent.subagents;
   if (!subagents) return [];
@@ -288,17 +275,16 @@ function agentSubagentProblems(
     }
     if (child.host_tools?.includes(SUBMIT_RESULT_TOOL)) problems.push(`Sub-agent role ${child.role_id} cannot hold submit-result: it has no result_schema of its own`);
     childRoles.add(child.role_id);
-    problems.push(...subagentRoleProblems(subagents, child, promptIds, workspaceParents));
+    problems.push(...subagentRoleProblems(subagents, child, promptIds));
   }
   return problems;
 }
 
-/** One sub-Agent role that passed the identity check: its prompt, its parents and where it may write. */
+/** One sub-Agent role that passed the identity check: its prompt, its parents and that it writes no file. */
 function subagentRoleProblems(
   subagents: AgentSubagentsDeclaration,
   child: AgentSubagentRoleDeclaration,
   promptIds: ReadonlySet<string>,
-  workspaceParents: ReadonlySet<string>,
 ): string[] {
   const problems: string[] = [];
   if (!promptIds.has(child.role_id)) {
@@ -310,16 +296,9 @@ function subagentRoleProblems(
     }
   }
   problems.push(...hostToolProblems(`Sub-agent role ${child.role_id}`, child, true));
-  // A child that can write files works only in its own directory. One that only runs commands (each a Host review)
-  // may work in the main workspace, as a reviewer running the checks does.
+  // A named child writes no file: the platform's helper does that part of a round's work. One that only runs commands (each a Host
+  // review) may, as a reviewer running the checks does.
   const writesFiles = Array.isArray(child.host_tools) ? child.host_tools.some((tool) => tool === "write" || tool === "edit-file") : child.host_tools === undefined;
-  if ((child.execution ?? "read-only") !== "read-only" && writesFiles) {
-    const parents = child.parent_role_ids ?? subagents.parent_role_ids ?? [];
-    const allOwnWorkspaces = parents.length > 0
-      && parents.every((parent) => workspaceParents.has(parent));
-    if (!allOwnWorkspaces) {
-      problems.push(`Sub-agent role ${child.role_id} writes files, so each of its parents must have subagent_workspaces: "required"`);
-    }
-  }
+  if ((child.execution ?? "read-only") !== "read-only" && writesFiles) problems.push(`Sub-agent role ${child.role_id} may not write files`);
   return problems;
 }

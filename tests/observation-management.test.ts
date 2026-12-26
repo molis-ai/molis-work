@@ -167,8 +167,10 @@ test("ONB-22/30 OCL-12: adopting retention commits cleanup and receipt together,
   const f = createFixture(t);
   const user = () => bindActionClient(f.service, person);
   const read = async () => (await user().invoke(retentionActions.read, { keys: [RETENTION_KEY] })).values[0]!;
-  await assert.rejects(f.service.invoke(person(), observationActions.settingsSet, { paused: true, space_reminder_bytes: 1000 }), { code: "observation.setting_invalid", text_key: "workbench.observation.error.save-preferences" });
-  assert.equal((await f.service.invoke(person(), observationActions.settingsGet, {})).recording.state, "recording");
+  // Retention and the space reminder have one way in, the versioned write: the recorder's own switches take neither.
+  assert.deepEqual(Object.keys((observationActions.settingsSet.action.input_schema as { properties: object }).properties), ["paused", "uses"]);
+  await f.service.invoke(person(), observationActions.settingsSet, { uses: { export: true }, space_reminder_bytes: 1000 } as never);
+  assert.equal((await f.service.invoke(person(), observationActions.settingsGet, {})).space_reminder_bytes, null);
   await f.changePreference("observation.space_reminder", 1000);
   const initial = await read();
   assert.ok(initial.state === "ok" && initial.source === "provider_default");

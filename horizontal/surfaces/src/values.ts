@@ -5,7 +5,8 @@ import { presentationValuesProblems } from "@molis-ai/molis-work-plugin-sdk/pres
 import { readFailureReason, subjectKey, viewRef, type SurfaceComposePorts, type SurfacePlugin } from "./ports.js";
 
 /** One whole composition shares this deadline (surface-composition §8.1; 3 s since the user's 2026-11-13 decision, was 1 s). A page's
- *  home counts it from its first content read: finding the plugins and their actions right after a start is not an owner being slow. */
+ *  home counts it from its first content read: finding the plugins and their actions right after a start is not an owner being slow.
+ *  For that home it is only how long the first drawing waits: the reads go on, and what is not in yet is said as being read. */
 const DEADLINE_MS = 3_000;
 const PARALLEL_READS = 4;
 type ReadResult<T> = { value: T } | { error: unknown };
@@ -40,11 +41,13 @@ export function startDeadline(parent: AbortSignal | undefined, mode: "bounded" |
     get active() { return active(); },
     prepare,
     wait,
+    /** Answers the jobs nothing had been heard of when the time ran out. Outside a bounded read they are under way, or wait their turn. */
     async read<Job, Output>(jobs: readonly Job[], current: () => void, invoke: (job: Job, signal: AbortSignal) => Promise<Output>,
-      receive: (job: Job, result: ReadResult<Output>) => void) {
+      receive: (job: Job, result: ReadResult<Output>) => void): Promise<readonly Job[]> {
       startClock();
-      if (!active()) return;
+      if (!active() && (mode === "bounded" || workSignal.aborted)) return jobs;
       let cursor = 0;
+      const waiting = new Set(jobs);
       const worker = async () => {
         while (!workSignal.aborted && cursor < jobs.length) {
           current();
@@ -53,7 +56,7 @@ export function startDeadline(parent: AbortSignal | undefined, mode: "bounded" |
           let result: ReadResult<Output>;
           try { result = { value: await invoke(job, workSignal) }; } catch (error) { result = { error }; }
           current();
-          if (active()) receive(job, result);
+          if (active()) { waiting.delete(job); receive(job, result); }
           else if (mode === "bounded") return;
           const kind = "error" in result ? actionErrorKind(result.error) : undefined;
           // A gateway timeout can settle before the provider stops, including in the overview phase.
@@ -62,6 +65,7 @@ export function startDeadline(parent: AbortSignal | undefined, mode: "bounded" |
       };
       await wait(Promise.all(Array.from({ length: Math.min(jobs.length, PARALLEL_READS - closedSlots) }, worker)));
       current();
+      return [...waiting];
     },
     dispose() { clearTimeout(timer); signal.removeEventListener("abort", stopped); expires.abort(); },
   };
@@ -95,12 +99,14 @@ function makeBatches(candidates: readonly ValueCandidate[]): Batch[] {
 }
 
 export function readRuleValues(candidates: readonly (Omit<ValueCandidate, "fields"> & { object: PresentationObject })[],
-  ports: SurfaceComposePorts, deadline: ReturnType<typeof startDeadline>, current: () => void) {
+  ports: SurfaceComposePorts, deadline: ReturnType<typeof startDeadline>, current: () => void, late: Set<string>) {
   return readSurfaceValues(candidates.map(({ subject, action, object }) => ({ subject, action,
-    fields: object.fields.filter(field => field.role === "status" || field.role === "relation").map(field => field.key) })), ports, deadline, current);
+    fields: object.fields.filter(field => field.role === "status" || field.role === "relation").map(field => field.key) })), ports, deadline, current, late);
 }
 
-export async function readSurfaceValues(candidates: readonly ValueCandidate[], ports: Pick<SurfaceComposePorts, "values" | "diagnostic">, deadline: ReturnType<typeof startDeadline>, current: () => void) {
+export async function readSurfaceValues(candidates: readonly ValueCandidate[], ports: Pick<SurfaceComposePorts, "values" | "diagnostic">, deadline: ReturnType<typeof startDeadline>, current: () => void,
+  /** Takes the subjects an owner had not answered for when the time ran out, as opposed to those it could not answer. */
+  late?: Set<string>) {
   const batches = makeBatches(candidates).map(({ action, subjects, fields }) => ({ action, input: { subjects, fields: [...fields].sort() } satisfies PresentationValuesInput }));
   const answers = new Map<string, ValueAnswer>();
   const pending = new Map<string, number>();
@@ -108,7 +114,7 @@ export async function readSurfaceValues(candidates: readonly ValueCandidate[], p
     const key = subjectKey(subject);
     pending.set(key, (pending.get(key) ?? 0) + 1);
   }
-  await deadline.read(batches, current, ({ action, input }, signal) => ports.values(action, input, signal, current), ({ action, input }, result) => {
+  const unanswered = await deadline.read(batches, current, ({ action, input }, signal) => ports.values(action, input, signal, current), ({ action, input }, result) => {
     if ("value" in result && !presentationValuesProblems(input, result.value).length) {
       for (const item of result.value.items) {
         const key = subjectKey(item.subject), previous = answers.get(key);
@@ -128,6 +134,7 @@ export async function readSurfaceValues(candidates: readonly ValueCandidate[], p
       ports.diagnostic?.("values_unavailable", { provider_id: action.provider.provider_id, ref: viewRef(action), reason });
     }
   });
+  for (const { input } of unanswered) for (const subject of input.subjects) late?.add(subjectKey(subject));
   for (const [key, remaining] of pending) if (remaining && !answers.get(key)?.denied) answers.delete(key);
   return answers;
 }

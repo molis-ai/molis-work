@@ -123,7 +123,7 @@ function tellByPlace(home: string, kind: OwnKind, prefix: string, places: Readon
     for (const { notification_id, key, partition_id } of notices.all.standing(owner, `${prefix}:`)) {
       if (within(partition_id) && !told.has(key)) notices.settle({ notice_id: notification_id }, "over");
     }
-    for (const [key, { space, notice }] of told) notices.raise(kind, space, notice, key);
+    for (const [key, { space, notice }] of told) notices.raise(kind, space, notice, key, true);
   });
 }
 

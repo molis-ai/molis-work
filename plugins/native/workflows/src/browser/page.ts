@@ -1,6 +1,6 @@
 import { afterPress, createFailureToast, pluginRequest, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { RecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
-import { icon, mountPluginStage, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { mountPluginStage, renderButton, renderPageHead, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Page as Paged } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -122,7 +122,7 @@ export function createPage(host: WorkflowsHost, root: HTMLElement): WorkflowsPag
 export function mountWorkflows(root: HTMLElement): void {
   mountPluginStage(root, { label: t.text("workflows.directory.name"), dataset: "workflows", body: `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree wf-list" data-wf-list-pane>
-      <header class="plugin-stage-chrome"><button class="mw-btn mw-btn--ghost tree-create" type="button" data-wf="new">${icon("plus")}<span>${t("workflows.page.new")}</span></button></header>
+      ${renderPageHead({ title: t.text("workflows.directory.name"), actions: renderButton({ label: t.text("workflows.page.new"), icon: "plus", variant: "primary", attrs: { "data-wf": "new" } }), more: { id: "wf-page-more", help: true } })}
       <div class="wf-yes" data-wf-yes hidden></div>
       <div data-wf-list aria-live="polite"><p class="wf-low mw-loading">${t("workflows.page.loading")}</p></div>
     </div>

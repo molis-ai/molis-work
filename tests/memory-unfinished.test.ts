@@ -9,6 +9,7 @@ import { ensureSystemAgentService, MolisWorkLocalHost } from "@molis-ai/molis-wo
 import { openAccess, memoryServiceHome, observeMemoryBackend, originalMemorySources, scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { noteUse } from "./fixtures/memory-uses.js";
+import { savePrefs } from "./fixtures/memory-prefs.js";
 
 // What the person decided and a stop cut short is finished without them (specs/memory-redesign §4.3), and what they turned
 // down does not come back by itself (MR-06).
@@ -183,7 +184,7 @@ test("an edit Prologue took just before the stop gets its line at the next start
 test("a learned correction the person accepted just before the stop is theirs, and accepting it again answers", async t => {
   const sources = originalMemorySources(["project-a"]), extraction = scriptedMemoryExtraction(), said = "Release notes are a table now";
   const f = await memoryServiceHome(t, { projects: ["project-a"], sources: sources.port, generate: extraction.generate });
-  let service = await f.open(); service.savePrefs(person(), "project", "assisted");
+  let service = await f.open(); savePrefs(service, person(), "project", "assisted");
   const memory = (await service.write(person("seed"), { text: "Release notes are prose", kind: "fact" })).memory!;
   for (const text of ["Release notes are a page", "Release notes are a list"]) await service.change(person(text), { action: "update", memory_id: memory.memory_id, text });
   extraction.set([{ text: said, kind: "convention", basis: "explicit", quote: said, supersedes: memory.memory_id }]);
@@ -222,9 +223,9 @@ test("a save sent again never decides anew: what it would meet may have changed 
   await assert.rejects(f.service().write(person("repeat"), repeated), { code: "memory.conflict" });
   // Refused while saving was off; it stays refused once saving is on again.
   const assistant: MemoryCaller = { ...person("off"), consumer: "assistant", person: false, current_scene: "assistant" }, off = { ...save, text: "Never on Friday", said: "Never on Friday" };
-  f.service().savePrefs(person(), "project", { form: false });
+  savePrefs(f.service(), person(), "project", { form: false });
   assert.equal((await f.service().write(assistant, off, { originals: [off.said] })).outcome, "refused");
-  f.service().savePrefs(person(), "project", { form: true });
+  savePrefs(f.service(), person(), "project", { form: true });
   await assert.rejects(f.service().write(assistant, off, { originals: [off.said] }), { code: "memory.conflict" });
   assert.deepEqual(await f.left(), ["Deploys wait for both tests"]);
 });
@@ -523,8 +524,8 @@ test("what still cannot be finished says why and waits for the next upkeep, whic
 test("a Host finishes an interrupted deletion as soon as its memory store is there", { timeout: 60_000 }, async t => {
   const f = await fixture(t), memory = (await f.service().write(person("write", null), { spaces: ["*"], text: TEXT, kind: "preference" })).memory!;
   await assert.rejects(f.stopping(() => cutShort).change(person("decided", null), { action: "remove", memory_id: memory.memory_id, expected_version: memory.version }), { code: "memory.unavailable" });
-  f.ledger().savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", defaultPrefs("reviewed"));
-  f.ledger().savePrefs(LOCAL_PERSON_ACTOR_ID, "project-default", defaultPrefs("reviewed"));
+  f.ledger().savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", { ...defaultPrefs(), auto: false });
+  f.ledger().savePrefs(LOCAL_PERSON_ACTOR_ID, "project-default", { ...defaultPrefs(), auto: false });
   await f.close();
   const host = new MolisWorkLocalHost({ homeDirectory: f.home, completeText: null }), ledger = openMemoryLedger({ homeDirectory: f.home });
   try {

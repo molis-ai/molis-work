@@ -258,6 +258,7 @@ async function convertPlaced(
     ),
     [
       readText("workbench.placement.saved-place", { place: result.location.title }),
+      result.partial && readText("workbench.placement.converted-in-part"),
       detail.note || readText("workbench.placement.original-stays-new-item-records-where-came"),
     ]
       .filter(Boolean)

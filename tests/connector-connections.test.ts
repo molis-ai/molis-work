@@ -16,7 +16,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { imageRuntimeFixture, pinImageAccountByCard } from "./fixtures/images-runtime.js";
+import { saveImageService } from "./fixtures/image-services.js";
+import { imageRuntimeFixture } from "./fixtures/images-runtime.js";
 import { realpath } from "node:fs/promises";
 import { imagesActions, imagesManifest } from "@molis-ai/molis-work-plugin-images";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
@@ -106,18 +107,12 @@ test("Images uses the chosen Connector credential for each generation and surviv
   try {
     process.env.MOLIS_WORK_SECRET_BACKEND = "file";
     resetSecretStoreCache();
-    const [a, b] = withConnectorConnections(home, store => [
-      store.createToken({ serviceId: "model-api", displayName: "图片账号 A", token: "image-token-a" }),
-      store.createToken({ serviceId: "model-api", displayName: "图片账号 B", token: "image-token-b" }),
-    ]);
     const runtime = await imageRuntimeFixture(t, { home, inference: false });
     assert.equal(runtime.supervisor.installation(imagesManifest.plugin_uuid)?.state, "running");
-    const settings = runtime.client(null), images = runtime.client("board-one");
-    const config = { name: "生图服务", api_format: "openai-images" as const, base_url: "https://images.example/v1", model: "image-model" };
-    const { connection } = await settings.invoke(imagesActions.saveConnection, config);
-    pinImageAccountByCard(home, connection, a!.connection_id);
+    const images = runtime.client("board-one"), base_url = "https://images.example/v1";
+    const { model, account: a } = await saveImageService(home, { name: "生图服务", base_url, model: "image-model", key: "image-token-a" });
     async function generate(requestId: string) {
-      const { job } = await images.invoke(imagesActions.start, { request_id: requestId, connection_id: connection.id, prompt: "一张图" });
+      const { job } = await images.invoke(imagesActions.start, { request_id: requestId, model, prompt: "一张图" });
       let current = job;
       for (let i = 0; i < 100 && current.status === "running"; i++) {
         await new Promise(resolve => setTimeout(resolve, 10));
@@ -126,13 +121,12 @@ test("Images uses the chosen Connector credential for each generation and surviv
       assert.equal(current.status, "succeeded", JSON.stringify(current));
     }
     await generate("account-a");
-    assert.equal(withConnectorConnections(home, store => store.targetOrigin(a!.connection_id)), "https://images.example");
-    // An account that stopped working is replaced on the connection card.
-    withConnectorConnections(home, store => store.disconnect(a!.connection_id));
-    pinImageAccountByCard(home, connection, b!.connection_id);
+    assert.equal(withConnectorConnections(home, store => store.targetOrigin(a)), "https://images.example");
+    // The person gives the service another key in the model settings.
+    const { account: b } = await saveImageService(home, { provider_id: model.provider_id, name: "生图服务", base_url, model: "image-model", key: "image-token-b" });
+    assert.notEqual(b, a);
     await generate("account-b");
     assert.deepEqual(seen, ["Bearer image-token-a", "Bearer image-token-b"]);
-    assert.equal((await settings.invoke(imagesActions.connections, {})).connections[0]?.auth_connection_id, b!.connection_id);
   } finally {
     unbind();
     resetSecretStoreCache();

@@ -253,29 +253,16 @@ export function runStreamState(promptIncludesCache: boolean, desk: RoundDesk, fr
   return state;
 }
 
-/** Surface ids from a surface-list result (structured `meta.desktopSurfaceIds`, falling back to legacy saved text). Returns whether any desktop was listed. */
+/** Surface ids from a surface-list result, which names them only when a desktop is among them. Returns whether any desktop was listed. */
 function rememberDesktopSurfaces(state: PrologueStreamState, event: Extract<PrologueEvent, { type: "tool-result" }>): boolean {
-  if (event.meta?.desktopSurfaceIds) {
-    for (const id of event.meta.desktopSurfaceIds) remember(desktopSurfaces, state, id);
-    return event.meta.desktopSurfaceIds.length > 0;
-  }
-  const pattern = /^(\S+) — desktop,/gm;
-  let found = false;
-  for (let match = pattern.exec(event.text); match; match = pattern.exec(event.text)) {
-    remember(desktopSurfaces, state, match[1]!);
-    found = true;
-  }
-  return found;
+  const ids = event.meta?.desktopSurfaceIds ?? [];
+  for (const id of ids) remember(desktopSurfaces, state, id);
+  return ids.length > 0;
 }
 
-/** An observation produced by looking at a desktop surface (structured `meta.observationId`, falling back to legacy saved text). */
+/** An observation produced by looking at a desktop surface. */
 function rememberDesktopObservation(state: PrologueStreamState, event: Extract<PrologueEvent, { type: "tool-result" }>): void {
-  if (event.meta?.observationId) {
-    remember(desktopObservations, state, event.meta.observationId);
-    return;
-  }
-  const match = /^observation (\S+) /m.exec(event.text);
-  if (match?.[1]) remember(desktopObservations, state, match[1]);
+  if (event.meta?.observationId) remember(desktopObservations, state, event.meta.observationId);
 }
 
 function desktopCall(state: PrologueStreamState, name: string, input: Record<string, unknown> | undefined): boolean {

@@ -11,7 +11,7 @@ import {
   type SignalRecord,
   type SignalsApi,
 } from "../contract/signals.js";
-import { asText, optionalText, type Row } from "./items-model.js";
+import { asText, type Row } from "./items-model.js";
 import type { FeedSql } from "./sql.js";
 
 const signalErrors = defineErrorCodes("signals", { not_found: "invalid" });
@@ -58,9 +58,6 @@ export const SIGNALS_SCHEMA_SQL = `
       provenance_json TEXT NOT NULL,
       revision INTEGER NOT NULL,
       content_hash TEXT NOT NULL,
-      validation TEXT NOT NULL CHECK (validation = 'accepted'),
-      superseded_by TEXT,
-      withdrawn_at TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       PRIMARY KEY (signal_id),
@@ -169,9 +166,9 @@ export class SignalsModule implements SignalsApi {
           signal_id, source_id, provider_dedupe_id, kind,
           occurred_at, observed_at, payload_json, content_refs_json,
           raw_event_id, adapter_plugin_id, provenance_json,
-          revision, content_hash, validation, superseded_by, withdrawn_at,
+          revision, content_hash,
           created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 'accepted', NULL, NULL, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
       `, signalId, normalized.source_id, normalized.provider_dedupe_id, normalized.kind, normalized.occurred_at, normalized.observed_at, JSON.stringify(normalized.payload), JSON.stringify(normalized.content_refs ?? []), normalized.raw_event_id, normalized.adapter.plugin_id, JSON.stringify(normalized.provenance), contentHash, acceptedAt, acceptedAt);
       this.insertRevision(signalId, 1, contentHash, normalized, acceptedAt);
       this.insertEvent(signalId, normalized.source_id, 1, "signal.accepted", acceptedAt);
@@ -222,15 +219,12 @@ function mapSignal(row: Row, projectId: string): SignalRecord {
     provenance: parseJson<Record<string, unknown>>(row.provenance_json, {}),
     revision: Number(row.revision),
     content_hash: asText(row.content_hash),
-    validation: "accepted",
-    superseded_by: optionalText(row.superseded_by),
-    withdrawn_at: optionalText(row.withdrawn_at),
     created_at: asText(row.created_at),
     updated_at: asText(row.updated_at),
   };
 }
 
-const SIGNAL_FIELDS = "signal_id source_id provider_dedupe_id kind occurred_at observed_at payload_json content_refs_json raw_event_id adapter_plugin_id provenance_json revision content_hash validation superseded_by withdrawn_at created_at updated_at".split(" ");
+const SIGNAL_FIELDS = "signal_id source_id provider_dedupe_id kind occurred_at observed_at payload_json content_refs_json raw_event_id adapter_plugin_id provenance_json revision content_hash created_at updated_at".split(" ");
 const isReplicaDate = (v: unknown) => typeof v === "string" && Number.isFinite(Date.parse(v));
 const isReplicaId = (v: unknown) => typeof v === "string" && !!v.trim();
 const isRevision = (v: unknown) => Number.isSafeInteger(v) && Number(v) >= 1;
@@ -270,8 +264,8 @@ function validateSignalsReplica(rows: ProjectReplicaRows, projectId: string): vo
   for (const row of rows.signals!) {
     const draft = signalDraftFromRow(row, projectId);
     const expected = `signal-${sha256(`${projectId}\0${draft.source_id}\0${draft.provider_dedupe_id}`).slice(0, 32)}`;
-    if (row.signal_id !== expected || current.has(expected) || !isRevision(row.revision) || row.validation !== "accepted"
-      || row.superseded_by !== null || row.withdrawn_at !== null || !isReplicaDate(row.created_at) || !isReplicaDate(row.updated_at)
+    if (row.signal_id !== expected || current.has(expected) || !isRevision(row.revision)
+      || !isReplicaDate(row.created_at) || !isReplicaDate(row.updated_at)
       || row.content_hash !== signalContentHash(draft)) invalidSignalReplica();
     const key = JSON.stringify([draft.source_id, draft.provider_dedupe_id]);
     if (dedupe.has(key)) invalidSignalReplica();

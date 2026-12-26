@@ -204,7 +204,7 @@ export async function previewLocalProjectsCopy(
   projectIds: readonly string[],
 ): Promise<LocalProjectsCopyPreviewResult> {
   const { source } = assertSpaces(context.sourceHome, context.targetHome, context.targetSpaceId, context.authorize);
-  if (!Array.isArray(projectIds) || projectIds.length === 0 || projectIds.length > 100) {
+  if (!Array.isArray(projectIds) || projectIds.length === 0) {
     throw errors.copy_project_invalid("No local project selected", { key: "workbench.personal.error.select-project" });
   }
   const all = await listCopyableLocalProjects(context.sourceHome, context.sourceWithCatalog, context.authorize);

@@ -431,8 +431,6 @@ export const SYSTEM_LIBRARY_WORDS: Readonly<Record<string, { readonly title: Tex
     description: { key: "workbench.capability-library.system-project-workspaces--partitions-plugins-get.description" } },
   "system.project-workspaces/projects.directories.get": { title: { key: "workbench.capability-library.system-project-workspaces--projects-directories-get.title" },
     description: { key: "workbench.capability-library.system-project-workspaces--projects-directories-get.description" } },
-  "system.project-workspaces/projects.plugins.get": { title: { key: "workbench.capability-library.system-project-workspaces--projects-plugins-get.title" },
-    description: { key: "workbench.capability-library.system-project-workspaces--projects-plugins-get.description" } },
   "system.search/search.fragment.offers": { title: { key: "workbench.capability-library.system-search--search-fragment-offers.title" },
     description: { key: "workbench.capability-library.system-search--search-fragment-offers.description" } },
   "system.search/search.open": { title: { key: "workbench.capability-library.system-search--search-open.title" },

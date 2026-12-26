@@ -492,7 +492,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     } else { if (paged && paged === focused) host.toNow(true); paged = ""; }
   };
   const restoreScopeLine = () => {
-    knownAt = null; tasksReady = false; askingSeen.forget(); looseSeen.forget(); tasks.take({ tasks: [], issues: [] }, 0); draw({ events: [], issues: [] }); shown = ""; checking("");
+    knownAt = null; tasksReady = false; askingSeen.forget(); looseSeen.forget(); tasks.clear(); draw({ events: [], issues: [] }); shown = ""; checking("");
     const last = readCachedLine(cacheKey());
     if (last) { draw(last.line); knownAt = last.at; checking(last.at); }
   };

@@ -36,7 +36,7 @@ test("121-2 a digit answers the question that has the focus, once; a refused ans
     const task = (id, title, asks) => ({ id, title, subject: { kind: "sample", id }, source: { provider_id: "sample", capability_id: "sample.tasks" }, origin: { surface: "sample", title: "助理", icon: "mail" }, state: "approval", waiting: true,
       details: [], executor: { kind: "assistant", label: "助理" }, serves: [], scope: "project", commands: [], open: null, updated_at: new Date(0).toISOString(), decisions: asks.map(decision) });
     globalThis.tasks = [task("pay", "付定金", ["d1", "d2"]), task("mail", "发入场指引", ["d3"]), task("book", "订椅子", ["d4"])];
-    globalThis.issues = []; globalThis.decided = []; globalThis.facts = []; globalThis.refuse = false;
+    globalThis.events = []; globalThis.issues = []; globalThis.decided = []; globalThis.facts = []; globalThis.refuse = false;
     window.fetch = async (input, init) => {
       const url = String(input?.url ?? input);
       if (/\\/api\\/observation\\/ui/.test(url)) facts.push(...JSON.parse(init.body).facts.filter(fact => fact.detail?.list === "circle"));
@@ -48,7 +48,7 @@ test("121-2 a digit answers the question that has the focus, once; a refused ans
         return Response.json({ role, output: {} });
       }
       const answer = await real(input, init);
-      return /\\/api\\/attention\\?/.test(url) ? Response.json({ ...await answer.json(), tasks: { tasks, issues } }) : answer;
+      return /\\/api\\/attention\\?/.test(url) ? answer.json().then(body => Response.json({ ...body, line: { ...body.line, events: [...body.line?.events ?? [], ...events], issues: body.line?.issues ?? [] }, tasks: { tasks, issues } })) : answer;
     };
   })()`);
   await refresh();
@@ -74,6 +74,9 @@ test("121-2 a digit answers the question that has the focus, once; a refused ans
   await new Promise(done => setTimeout(done, 150));
   assert.equal(await page.evaluate("decided.length"), 2);
 
+  // An answer pressed goes with the focus on the list still, so the next key is heard.
+  assert.equal(await page.evaluate("document.activeElement.closest('[data-work-stack-card]')?.dataset.workStackCard"), "task:mail");
+
   // Words for 「改一下」: another row opens, the window goes to the back and the list with it; they are there again.
   const note = `${card("mail")} [data-decision-note]`, words = "第三段写清楚从西门进";
   await page.click(`${card("mail")} [data-decision-answer=revise]`);
@@ -89,6 +92,18 @@ test("121-2 a digit answers the question that has the focus, once; a refused ans
   await page.click(`${card("mail")} [data-decision-send]`);
   await page.wait("decided.length === 3");
   assert.deepEqual(await page.evaluate("decided.at(-1)"), ["d3", "revise", words]);
+
+  // Asked again under the same id once it was settled, it is a new question: the old words do not come with it.
+  await page.click(`${card("book")} [data-decision-answer=revise]`);
+  await page.wait(`document.querySelector('${card("book")} [data-decision-note]')`);
+  await page.evaluate(`document.querySelector('${card("book")} [data-decision-note]').value = "换成长凳", globalThis.book = tasks, tasks = [], undefined`);
+  await refresh(); await page.wait(`!document.querySelector('${card("book")}')`);
+  await page.evaluate("tasks = book, undefined"); await refresh(); await open("book");
+  assert.equal(await page.evaluate(`document.querySelector('${card("book")} [data-decision-note]')`), null, "the field does not open by itself");
+  await page.click(`${card("book")} [data-decision-answer=revise]`);
+  await page.wait(`document.querySelector('${card("book")} [data-decision-note]')`);
+  assert.equal(await page.evaluate(`document.querySelector('${card("book")} [data-decision-note]').value`), "");
+  await page.click(`${card("book")} [data-decision-cancel]`);
 
   // Refused, and then taken back by its owner: nothing says it was agreed to.
   await open("book");
@@ -109,6 +124,13 @@ test("121-2 a digit answers the question that has the focus, once; a refused ans
   await page.wait("document.querySelector('[data-work-stack-when] button')");
   await page.click("[data-work-stack-when] button");
   await page.wait(`!document.querySelector('${card("tent")}')`);
+  // The row it left is no card: a digit there answers nothing, whatever stands open.
+  await page.evaluate("tasks = [...tasks, book[0]], undefined"); await refresh(); await open("book");
+  const given = await page.evaluate("decided.length");
+  await page.evaluate(press("[data-work-later-back]", "1"));
+  await new Promise(done => setTimeout(done, 150));
+  assert.equal(await page.evaluate("decided.length"), given);
+  await page.evaluate("tasks = tasks.filter(one => one.id !== 'book'), undefined"); await refresh(); await page.wait(`!document.querySelector('${card("book")}')`);
   await page.evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })), undefined`);
   await page.wait("facts.some(fact => fact.detail.how === 'later')", { timeoutMs: 10_000 });
   const last = await page.evaluate<Array<{ stage: string }>>("facts.filter(fact => fact.work.work_ref === facts.findLast(one => one.detail.how === 'later').work.work_ref)");
@@ -128,6 +150,39 @@ test("121-2 a digit answers the question that has the focus, once; a refused ans
   await reads("[]", "[]", "!==");
   await reads("[kept]", "[]", "===");
   assert.equal(await page.evaluate("rung"), 2, "asked again after it was settled, it is new");
+
+  // An event whose owner has no page of its own opens on the workbench's; the same question stands there and in the list, and the words
+  // written in one are not taken out by the other, which was never written in.
+  await page.evaluate(`tasks = [{ ...kept, id: "lens", title: "换镜头", subject: { kind: "sample", id: "lens" }, serves: [{ kind: "sample_event", id: "ev" }], decisions: [{ id: "d9", ask: "现在换吗", changes: [], answers: ["approve", "revise", "reject"].map(role => ({ role, action: { capability_id: "x" }, input: {}, summary: "" })) }] }];
+    events = [{ id: "ev", event_id: "ev", subject: { kind: "sample_event", id: "ev" }, title: "试映", summary: "今晚", content: "", facts: [], category: "personal", placement: "active", occurred_at: new Date(0).toISOString(), needs_attention: false, open: null,
+      source: { provider_id: "sample", capability_id: "sample.events" }, origin: { surface: "sample", title: "示例", icon: "mail" }, wing: "now", rank: 0, line_state: "approval", waiting: true, tasks: { running: 0, waiting: 1, refs: [{ kind: "sample", id: "lens" }] } }]; undefined`);
+  await refresh();
+  const event = "[data-work-stack-card=ev]", field = `${event} [data-decision-note]`, twin = "[data-system-tab] [data-decision-note]";
+  await page.click("[data-work-state]");
+  await page.wait(`document.querySelector('${event}')?.hasAttribute("data-open")`);
+  await page.click(`${event} [data-work-stack-open]`);
+  await page.wait("document.querySelector('[data-system-tab] [data-task-decision=d9]')?.checkVisibility()");
+  assert.match(await page.evaluate<string>("document.querySelector('[data-system-tab]').textContent"), /试映/u);
+  // Its conversation opened with it, and says its question itself; closed, the list has it again.
+  await page.wait("!document.querySelector('[data-assistant-panel]').hidden");
+  await page.evaluate("document.querySelector('[data-assistant-panel-close]').click()");
+  await page.wait("document.querySelector('[data-assistant-panel]').hidden");
+  await page.click("[data-work-state]");
+  await page.wait(`document.querySelector('${event}')?.hasAttribute("data-open")`);
+  await page.click(`${event} [data-decision-answer=revise]`);
+  await page.wait(`document.querySelector('${field}') && document.querySelector('${twin}')`);
+  await page.evaluate(`document.querySelector('${field}').value = "等天黑再换"`);
+  await page.evaluate("window.dispatchEvent(new Event('blur'))");
+  await page.wait("document.querySelector('[data-work-pop]').hidden");
+  await page.evaluate(`tasks = [{ ...tasks[0], decisions: [...tasks[0].decisions, { ...tasks[0].decisions[0], id: "d10" }] }], undefined`);
+  await refresh(); await page.wait("document.querySelector('[data-system-tab] [data-task-decision=d10]')");
+  await page.click("[data-work-state]");
+  await page.wait(`document.querySelector('${field}')`);
+  assert.equal(await page.evaluate(`document.querySelector('${field}').value`), "等天黑再换");
+  const before = await page.evaluate<number>("decided.length");
+  await page.click(`${event} [data-decision-send]`);
+  await page.wait(`decided.length === ${before + 1}`);
+  assert.deepEqual(await page.evaluate("decided.at(-1)"), ["d9", "revise", "等天黑再换"], "an answer is sent while that page is open");
 });
 
 test("121-2a each deliverable keeps the words being written about it while another one is looked at", { timeout: 90_000 }, async t => {

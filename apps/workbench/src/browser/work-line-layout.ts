@@ -145,7 +145,7 @@ export function installTaskFloatShell(options: { dialog: string; shown?(): void;
     const hadContent = active !== undefined || opening !== undefined;
     cancel(true, undefined, returnFocus); if (!visible) return;
     visible = false; active?.value?.suspend?.(); if (active) active.root.hidden = true; active = undefined;
-    if (cards) { cards.hidden = false; cards.replaceChildren(); }
+    if (cards) { const drawn = cards; drawn.hidden = false; keepNote(drawn, () => drawn.replaceChildren()); }
     if (root) { root.hidden = true; delete root.dataset.workTaskFloat; delete root.dataset.content; }
     options.hidden?.(hadContent);
   };
@@ -462,7 +462,11 @@ export function installStack({ state, stack, pop, overview }: Pick<FootParts, "s
         { issues: read.issues(), alone: !waiting.length && !settled, done, later: read.later?.() }));
     });
     seat(all.find(one => one.id === front), inside); log.drawn(all);
-    if (again && !pop.contains(document.activeElement) || lost && !lost.isConnected) (again && pop.querySelector<HTMLElement>(again) || pop.querySelector<HTMLElement>(".work-stack-card[data-open] .work-stack-head") || firstRow() || state).focus({ preventScroll: true });
+    if (again && !pop.contains(document.activeElement) || lost && !lost.isConnected) {
+      // An answer on its way is not a place for the focus: its card is, or no key would reach the list.
+      const back = again ? pop.querySelector<HTMLElement>(again) : null;
+      (back && !back.hasAttribute("disabled") && back || back?.closest(".work-stack-card")?.querySelector<HTMLElement>(".work-stack-head") || pop.querySelector<HTMLElement>(".work-stack-card[data-open] .work-stack-head") || firstRow() || state).focus({ preventScroll: true });
+    }
   };
   const rows = () => [...pop.querySelectorAll<HTMLElement>(POP_ROWS)].filter(row => row.getClientRects().length > 0 && !row.hasAttribute("disabled"));
   const firstRow = () => rows()[0];
@@ -502,9 +506,9 @@ export function installStack({ state, stack, pop, overview }: Pick<FootParts, "s
   });
   pop.addEventListener("keydown", event => {
     if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing || event.defaultPrevented || (event.target as Element).closest("input, textarea, [contenteditable]")) return;
-    // The keys are for the thing that has the focus, and for the open one only where nothing has: a folded row shows no answer to take.
+    // The keys are for the thing that has the focus, and for the open one only where the list itself has it: no other row shows an answer to take.
     // Each press is one answer: a key held down does not go on to what opens next (C-08).
-    const here = (event.target as Element).closest<HTMLElement>("[data-work-stack-card]") ?? cardOf(front);
+    const here = (event.target as Element).closest<HTMLElement>("[data-work-stack-card]") ?? (event.target === pop ? cardOf(front) : null);
     if (event.key.toLowerCase() === "l") { event.preventDefault(); if (!event.repeat && here?.hasAttribute("data-open")) chooseLater(); return; }
     if (/^[1-9]$/u.test(event.key)) {
       const answer = event.repeat ? null : here?.querySelector<HTMLButtonElement>(`[data-decision-key="${event.key}"]`);

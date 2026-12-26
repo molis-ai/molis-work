@@ -294,7 +294,7 @@ export interface EventCardLine {
 type ReceiversCache = { asked: boolean; targets?: Parameters<typeof renderCardResult>[0]["targets"] };
 
 function paintCardHeader(
-  facts: HTMLElement, now: HTMLElement, nothing: HTMLElement | null, factOwner: HTMLElement | null, factState: HTMLElement | null,
+  facts: HTMLElement, now: HTMLElement | null, nothing: HTMLElement | null, factOwner: HTMLElement | null, factState: HTMLElement | null,
   name: HTMLElement | null, event: WorkLineEvent | undefined, line: EventCardLine, page: boolean, prevNamed: string,
 ): [{ owner: string; state: string; glyph: StateGlyph } | null, string] {
   const said = event ? line.facts(event) : uiText.text("workbench.work-line.not-on-line-now");
@@ -309,7 +309,8 @@ function paintCardHeader(
       facts.replaceChildren(owner, state);
     }
   }
-  const nowHead = now.querySelector<HTMLElement>(":scope > .work-card-part-head > h4"), nowLabel = uiText.text("workbench.work-line.how-it-stands");
+  // An event's own page has no such part.
+  const nowHead = now?.querySelector<HTMLElement>(":scope > .work-card-part-head > h4"), nowLabel = uiText.text("workbench.work-line.how-it-stands");
   if (nowHead && nowHead.textContent !== nowLabel) nowHead.textContent = nowLabel;
   if (nothing) { const lbl = uiText.text("workbench.work-line.event-page-nothing-more"); if (nothing.textContent !== lbl) nothing.textContent = lbl; }
   if (factOwner && factState) {
@@ -337,7 +338,7 @@ function mountEventCard(
   slot.innerHTML = page ? renderEventPage({ id: line.keyOf(card.subject), place: host.placeName?.() ?? "" }) : renderEventCard({ id: line.keyOf(card.subject), facts: "", parked, ...(parked ? { title: card.title, mark: card.mark } : {}),
     body: `<div class="work-card-body" data-card-body></div><div class="work-card-own" data-card-own hidden></div><div class="work-card-result" data-card-result hidden></div><div data-card-tasks hidden></div><div data-card-acceptance hidden></div>` });
   const facts = slot.querySelector<HTMLElement>(".work-card-facts")!, tasks = slot.querySelector<HTMLElement>("[data-card-tasks]")!, decisions = slot.querySelector<HTMLElement>("[data-card-decisions]")!;
-  const askTitle = slot.querySelector<HTMLElement>("[data-card-ask-title]"), ask = slot.querySelector<HTMLElement>("[data-card-ask]")!, askBody = slot.querySelector<HTMLElement>("[data-card-ask-body]")!, now = slot.querySelector<HTMLElement>(".work-card-now")!;
+  const askTitle = slot.querySelector<HTMLElement>("[data-card-ask-title]"), ask = slot.querySelector<HTMLElement>("[data-card-ask]")!, askBody = slot.querySelector<HTMLElement>("[data-card-ask-body]")!, now = slot.querySelector<HTMLElement>(".work-card-now");
   const name = slot.querySelector<HTMLElement>("[data-card-name]"), gone = new AbortController();
   const result = slot.querySelector<HTMLElement>("[data-card-result]")!, body = slot.querySelector<HTMLElement>("[data-card-body]")!;
   const rest = slot.querySelector<HTMLElement>("[data-card-body-home]"), own = slot.querySelector<HTMLElement>("[data-card-own]")!, nothing = slot.querySelector<HTMLElement>("[data-card-nothing]");
@@ -375,7 +376,7 @@ function mountEventCard(
     named = nextNamed;
     const { html: asked, hasChanges } = line.decisions(card.subject);
     if (asked !== asks) { asks = asked; keepNote(decisions, () => { decisions.hidden = !asked; decisions.innerHTML = asked; }); }
-    const owners = Boolean(event?.needs_attention) && body.childElementCount > 0, home = owners ? askBody : rest ?? now;
+    const owners = Boolean(event?.needs_attention) && body.childElementCount > 0, home = owners ? askBody : rest ?? now!;
     if (body.parentElement !== home) { if (owners) askBody.append(body); else if (rest) rest.prepend(body); else facts.after(body); }
     const slim = composed && !body.querySelector(".mw-presentation:not(.mw-presentation--chip)");
     // Beside a conversation its own card only says how it stands: a round that ended was answered, and what it made is under its answer.

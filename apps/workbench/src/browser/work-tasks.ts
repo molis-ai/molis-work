@@ -2,7 +2,7 @@
  * The tasks behind the events (specs/work-line §2「后台任务在哪看」, §6; WLN-34～WLN-36), from the task table the page's one
  * attention read brings. A part of the work bar's bundle (work-bar.ts).
  */
-import { dropNote, keepNote, noteKey } from "./decision-note.js";
+import { dropNote, dropNotesOf, keepNote, noteKey } from "./decision-note.js";
 import { workLineWindow, WORK_LINE_ASKING as ASKS, WORK_LINE_FAILED as FAILED } from "@molis-ai/molis-work-contracts/services/work-line";
 import { BACKGROUND_TASK_DONE_STATES, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { StateRingState, UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -62,7 +62,7 @@ function installDecisionAnswers(host: WorkBarHost, request: TaskPanelLine["reque
       send("revise", note);
     } else if (target.closest("[data-decision-go]")) ports.go(task);
   };
-  return { answer, revising: (task: BackgroundTaskRow, id: string) => revising === asked(task, id), busy: (task: BackgroundTaskRow, id: string) => deciding.has(asked(task, id)) || accepted.has(asked(task, id)) };
+  return { answer, settled(task: string, id: string) { if (revising === `${task}\n${id}`) revising = ""; dropNotesOf(task, id); }, revising: (task: BackgroundTaskRow, id: string) => revising === asked(task, id), busy: (task: BackgroundTaskRow, id: string) => deciding.has(asked(task, id)) || accepted.has(asked(task, id)) };
 }
 
 function installDecisionKeys(close: () => boolean): void {
@@ -109,6 +109,8 @@ function installTaskStops(host: WorkBarHost, { request, again }: Pick<TaskPanelL
 
 export interface WorkTasks {
   take(result: BackgroundTasksReadResult, started: number, sequence?: number, sources?: readonly BackgroundTaskRow["source"][]): boolean;
+  /** Another scope is read from here on: nothing of the last one is known, and nothing in it was settled by that. */
+  clear(): void;
   offline(since: string | null): boolean;
   place(subject: ActionSubject): void;
   rows(subject: ActionSubject): { html: string; includesEvent: boolean };
@@ -277,12 +279,16 @@ export function installTasks(host: WorkBarHost, line: TaskPanelLine): WorkTasks 
       const commandChanged = accepted.observe(result.issues, started, sequence, sources);
       const next = JSON.stringify(result.tasks);
       if (next === tasksShown && !commandChanged) { wanted = ""; return false; }
+      // What was asked before and is not any more is settled, unless its source could not be read this time.
+      const asks = new Set(result.tasks.flatMap(task => task.decisions.map(one => `${task.id}\n${one.id}`)));
+      for (const task of st[0]) if (!unread.has(task.source.provider_id)) for (const one of task.decisions) if (!asks.has(`${task.id}\n${one.id}`)) answers.settled(task.id, one.id);
       tasksShown = next; st[0] = result.tasks;
       const asked = wanted ? st[0].find(task => keyOf(task.subject) === wanted) : undefined;
       wanted = "";
       if (asked) open(asked.id, true); else paintCard();
       return true;
     },
+    clear() { tasksShown = ""; wanted = ""; unread = new Set(); st[0] = []; paintCard(); },
     offline(since) { if (since === offlineSince) return false; offlineSince = since; paintCard(); return true; },
     rows(subject) { const list = serving(subject); return { html: tree(list), includesEvent: list.some(task => keyOf(task.subject) === keyOf(subject)) }; },
     unplaced: () => tree(st[0].filter(task => !taskEnded(task) && !servedBy(task))),

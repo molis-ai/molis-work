@@ -1,5 +1,7 @@
 /** Words written into an answer, by the question they are for, while no field holds them: its card is folded, or the list around it is closed. */
 const drafts = new Map<string, string>();
+/** Fields that held those words: only one of these says, by being empty, that the person took them out. */
+const held = new WeakSet<HTMLTextAreaElement>();
 const fieldOf = (root: ParentNode) => root.querySelector<HTMLTextAreaElement>("[data-decision-note]");
 
 /** The question an answer is written to, at the version the person sees. */
@@ -10,19 +12,26 @@ export function noteKey(inside: Element): string | null {
 
 /** Draw `root` again and keep the words being written into a decision's field, with the caret. A field that comes back later has them again. */
 export function keepNote(root: ParentNode, paint: () => void): void {
-  const field = fieldOf(root), had = field ? { key: noteKey(field), value: field.value, focus: document.activeElement === field, at: field.selectionStart } : null;
-  if (had?.key) { if (had.value) drafts.set(had.key, had.value); else drafts.delete(had.key); }
+  const field = fieldOf(root), had = field ? { key: noteKey(field), value: field.value, own: Boolean(field.value) || held.has(field), focus: document.activeElement === field, at: field.selectionStart } : null;
+  if (had?.key && had.own) { if (had.value) drafts.set(had.key, had.value); else drafts.delete(had.key); }
   paint();
   const now = fieldOf(root), key = now && noteKey(now);
   if (!now || !key) return;
-  const words = had?.key === key ? had.value : drafts.get(key);
-  if (words) now.value = words;
+  const words = drafts.get(key);
+  if (words) { now.value = words; held.add(now); }
   if (had?.focus && had.key === key) { now.focus(); now.setSelectionRange(had.at, had.at); }
 }
 
-/** The words were sent, or the person gave them up. */
+/** The words were sent, or the person gave them up: no field brings them back. */
 export function dropNote(key: string | null): void {
   if (!key) return;
   drafts.delete(key);
-  for (const field of document.querySelectorAll<HTMLTextAreaElement>("[data-decision-note]")) if (noteKey(field) === key) field.value = "";
+  for (const field of document.querySelectorAll<HTMLTextAreaElement>("[data-decision-note]")) if (noteKey(field) === key) { field.value = ""; held.delete(field); }
+}
+
+/** The question is settled: asked again under the same id it is a new one, and starts without the old words. */
+export function dropNotesOf(task: string, decision: string): void {
+  const about = (key: string | null): key is string => { const [of, asked] = key ? JSON.parse(key) as unknown[] : []; return of === task && asked === decision; };
+  const keys = [...drafts.keys(), ...[...document.querySelectorAll("[data-decision-note]")].map(noteKey)].filter(about);
+  for (const key of keys) dropNote(key);
 }

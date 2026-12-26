@@ -6,7 +6,7 @@ import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve as resolvePath } from "node:path";
+import { dirname, join } from "node:path";
 import test, { after, type TestContext } from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { WebSocket } from "ws";
@@ -443,7 +443,7 @@ test("W3-02-G1-01 RAC-105-A-GW-01 real context deletion HTTP and its forwarding 
     const reply = await fetch(origin + "/api/internal/action-service", { method: "POST", headers: {
       origin, "content-type": "application/json", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-operation": "context.tool",
       "x-molis-work-client-proof": createMcpClientProof(home, "runtime:codex", home, localHost.instanceId),
-    }, body: JSON.stringify({ operation: "context.tool", home_id: createHash("sha256").update(resolvePath(home)).digest("hex"), instance_id: localHost.instanceId,
+    }, body: JSON.stringify({ operation: "context.tool", home_id: createHash("sha256").update(await realpath(home)).digest("hex"), instance_id: localHost.instanceId,
       metadata: { runtimeContext: { runtime_id: "codex", stable_work_context_id: null, host_declares_stable: false } },
       protocol: { runtimeSessionId: null, runtimeSessionIdSource: null }, call_id: randomUUID(),
       tool: { name: "molis_work_v1_project_delete", arguments: { project_id: project.project_id, delete_confirmed: true, idempotency_key: "owner-refusal-http" } } }) });

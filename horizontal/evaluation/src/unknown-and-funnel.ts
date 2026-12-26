@@ -74,8 +74,7 @@ export function usageOf(model: ObservationModelSummary | undefined, records: rea
   return {
     elapsed_ms: times.length ? times.reduce((a, b) => Math.max(a, b)) - times.reduce((a, b) => Math.min(a, b)) : null,
     model_requests: model?.requests ?? 0,
-    // A receipt can include output but omit part of the prompt. The two unknown counts can overlap.
-    requests_without_usage: model ? Math.max(model.tokens.prompt.unknown, model.tokens.output.unknown) : 0,
+    requests_without_usage: model?.requests_without_usage ?? 0,
     input_tokens: model?.tokens.prompt.known ?? 0,
     output_tokens: model?.tokens.output.known ?? 0,
     cache_read_tokens: model?.tokens.cache_read.known ?? 0,

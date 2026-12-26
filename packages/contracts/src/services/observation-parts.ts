@@ -344,6 +344,8 @@ export type ObservationModelBilling =
  */
 export interface ObservationModelSummary {
   readonly requests: number;
+  /** Sent requests missing the full prompt count, the output count, or both after merging receipts. */
+  readonly requests_without_usage: number;
   readonly outcomes: Readonly<Partial<Record<ObservationOutcome, number>>>;
   readonly kinds: Readonly<Record<"first" | "retry" | "fallback" | "unknown", number>>;
   /** Prepared, and never sent: no usage is expected of it. */

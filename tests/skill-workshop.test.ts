@@ -57,10 +57,10 @@ function modelDouble(answer: Model) {
 }
 /** The try's judge answers: each result whose text names `differs` is said to differ, the others match. */
 const judge = (prompt: string) => {
-  const results = [...prompt.matchAll(/\{"index":(\d+),"output":"((?:[^"\\]|\\.)*)"\}/gu)];
-  return JSON.stringify({ results: results.map(([, index, output]) => output!.includes("differs")
-    ? { index: Number(index), verdict: "differs", differences: ["少了按负责人分组"] }
-    : { index: Number(index), verdict: "match", differences: [] }) });
+  const { results } = parseFencedMaterials<{ results: Array<{ index: number; output: string; truncated: boolean }> }>(prompt);
+  return JSON.stringify({ results: results.map(({ index, output }) => output.includes("differs")
+    ? { index, verdict: "differs", differences: ["少了按负责人分组"] }
+    : { index, verdict: "match", differences: [] }) });
 };
 
 async function harness(model: ReturnType<typeof modelDouble> | null) {
@@ -285,6 +285,9 @@ test("PWA-17 one cell that fails or runs out of time keeps the other cells' resu
     const byConsumer = new Map(trial.cells.map(cell => [cell.consumer, cell]));
     assert.deepEqual([byConsumer.get("assistant")?.output, byConsumer.get("assistant")?.verdict, byConsumer.get("assistant")?.failed], ["周报：按负责人分组。", "match", undefined],
       "the cell that answered keeps its paid result and is judged");
+    const request = model.calls.find(call => call.judging)!;
+    assert.deepEqual(parseFencedMaterials<{ results: unknown }>(request.prompt).results,
+      [{ index: 0, output: "周报：按负责人分组。", truncated: false }], "only the surviving result reaches the judge, with its own completeness");
     const failed = byConsumer.get("coding")!;
     assert.deepEqual([failed.failed, failed.output, failed.verdict, failed.differences], [true, "", "unknown", []], "the failed cell is marked, with no text");
     assert.equal(typeof failed.error_code, "string");

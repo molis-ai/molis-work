@@ -138,3 +138,44 @@ test("a card reply belongs to its draft, including after more typing, a failed s
   assert.deepEqual(writes.at(-1), { action: "add-card", category_id: "two", name: "another card", keeps: "" });
   assert.ok(!root.innerHTML.includes("data-memory-add"));
 });
+
+test("batch restore follows individual receipts, expiry and duplicate presses", async () => {
+  const pending = Promise.withResolvers<void>(), timers = new Map<number, () => void>();
+  const live = new Set(["a", "b", "c", "d"]), calls: string[] = [], notices: string[] = [];
+  const request = async (path: string, init?: { body: { memory_ids: string[] } }) => {
+    if (path === "/api/memory/board") return { rows: [...live].map(memory_id => ({ memory_id })), categories: [], waiting: [] };
+    if (path === "/api/memory/forget") {
+      const id = init!.body.memory_ids[0]!;
+      if (id === "d") throw new Error("offline");
+      live.delete(id);
+      return { forget_id: "r-" + id, until: new Date(Date.now() + 60_000).toISOString() };
+    }
+    calls.push(path);
+    if (path === "/api/memory/forget/r-b/undo") {
+      await pending.promise;
+      live.add("b");
+    }
+  };
+  const { store, forget, restoreBatch } = browserModule("memory/store", {
+    ...globals(), molisWorkRequest: Object.assign(request, { text: () => "offline" }), window: {
+      setTimeout(run: () => void) { const id = timers.size + 1; timers.set(id, run); return id; },
+      clearTimeout(id: number) { timers.delete(id); },
+      molisToast(message: string) { notices.push(message); },
+    },
+  }) as typeof import("../apps/workbench/src/browser/memory/store.js");
+  await store.load();
+  await forget([...live]);
+  assert.equal(store.undoBatches().get("r-a"), 3, "only successful receipts are actionable");
+  timers.get(1)!();
+  assert.equal(store.undoBatches().get("r-a"), 2);
+  const undo = restoreBatch("r-a");
+  assert.equal(store.undoBatches().size, 0);
+  await restoreBatch("r-a");
+  timers.get(3)!();
+  pending.resolve();
+  await undo;
+  assert.deepEqual(calls, ["/api/memory/forget/r-b/undo"]);
+  assert.deepEqual([...live].sort(), ["b", "d"]);
+  assert.equal(notices.at(-1), t.text("workbench.memory-page.restore-batch", { restored: 1, expired: 1, unknown: 0 }));
+  assert.equal(store.undoBatches().size, 0);
+});

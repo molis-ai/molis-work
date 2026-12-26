@@ -312,7 +312,8 @@ export function renderSceneReview(page: ReturnType<typeof sceneReviewPage>, stat
     }
     if (retry && state.accepted) bar.append(button(words("workbench.scene.continue"), () => undo ? controls.reverse(undo) : controls.submit(), true));
     if (adopted && !hasUndo) {
-      aside.append(button(words("workbench.scene.revert"), () => controls.reverse("revert")), button(words("workbench.scene.remove"), () => controls.reverse("remove")));
+      aside.append(node("p", words("workbench.scene.undo-scope")),
+        button(words("workbench.scene.revert"), () => controls.reverse("revert")), button(words("workbench.scene.remove"), () => controls.reverse("remove")));
     }
   }
   page.redraw(() => {

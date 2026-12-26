@@ -160,8 +160,6 @@ Use 「」 for Chinese and Japanese quotes and › for menu paths. Use sentence 
 | Settings | Standalone and overlay settings share the same sections and rows. Distinguish global and project scope, title each section outside a single shared group and reveal details where needed. Avoid a box for each row. Use `renderSettingsSection`, `renderSettingRow` and `renderObjectRow` for this pattern. Management views that browse objects can keep their list and detail relationship |
 | List and detail | Choose a layout for the task. The optional [`renderListDetailStage`](../../packages/plugin-sdk/src/ui/boards.ts) takes `mode: "focus"` for one item or `"split"` for comparison. Its [container rules](../../packages/design-system/src/styles/workflows.ts), loaded with the `list-stage` style feature, show one side when space runs out. The caller owns navigation, tab state, selection and return. Keep the main view usable with the [directory](../platform/PLUGIN-DEVELOPMENT.md#workbench-directory) closed |
 
-The product's own surfaces (Home, creation flows, the work line, Feed, Shelf and Plugin Studio) are under [Product surfaces](#product-surfaces).
-
 ## Verification
 
 1. **Match the deliverable.** For a major interaction, try a working high-fidelity slice with realistic content first. For a narrow fix, reproduce the affected state directly. Label simulated actions and fixture data. Keep gallery-only styles, simulated data and planned APIs out of production. [Prototype kit](kit/README.md) · [Design explorations](README.md)
@@ -170,6 +168,8 @@ The product's own surfaces (Home, creation flows, the work line, Feed, Shelf and
 4. **Review by consequence.** For a blocking finding, identify the broken requirement or the step a person cannot complete. Separate preferences, planned work and regressions, and record stylistic preferences as suggestions.
 
 <!-- end-public-skill -->
+
+The product's own surfaces (Home, creation flows, the work line, Feed, Shelf and Plugin Studio) are under [Product surfaces](#product-surfaces).
 
 ## In this repository
 

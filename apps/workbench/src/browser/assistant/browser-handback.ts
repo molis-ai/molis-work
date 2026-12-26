@@ -34,7 +34,7 @@ export function createBrowserHandback({ paintSum, session, api, host, getWork, r
       if (latest && (latest.phase === "awaiting-input" || latest.awaiting_input.some(item => item.answerable !== false))) { host.showToast?.(globalThis.t.text("workbench.assistant-browser-handback.browser-back-assistant-still-waiting-answer-question-above")); return; }
       if (holder.state === "needs-check" || (latest && latest.phase === "reconcile-required")) { host.showToast?.(globalThis.t.text("workbench.assistant-browser-handback.browser-back-assistant-check-result-last-step-first")); return; }
       try {
-        await api("/send", "POST", { work_id: holder.work_id, request_id: crypto.randomUUID(), written_by: "page", ...(latest?.run_id ? { goes_on_run: latest.run_id } : {}), text: globalThis.t.text("workbench.assistant-browser-handback.i-ve-handed-browser-back-look-page-again") });
+        await api("/send", "POST", { work_id: holder.work_id, request_id: crypto.randomUUID(), written_by: "page", browser_returned: true, ...(latest?.run_id ? { goes_on_run: latest.run_id } : {}), text: globalThis.t.text("workbench.assistant-browser-handback.i-ve-handed-browser-back-look-page-again") });
         await reload(); poll();
       } catch (error) { host.showToast?.(error); }
     })();

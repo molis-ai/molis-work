@@ -115,7 +115,7 @@ export type AgentToolReviewField = {
 export interface AgentToolOperationReviewDocument {
   kind: "tool-operation";
   /** Signed declaration of the original tool. Workbench renders these labels and literal values as text. */
-  plugin_review?: { kind: string; title: string; fields: { label: string; value: string }[] };
+  plugin_review?: { kind: string; title_text: AgentReviewWords; fields: { label_text: AgentReviewWords; value: string }[] };
   tool: string;
   summary_text: AgentReviewWords;
   /** The action and whose it is, as people know them, with nothing of this one call: all that whoever is not asked is told of it. */

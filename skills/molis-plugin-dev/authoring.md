@@ -30,7 +30,7 @@ molis-work plugin pack notes notes.json
 
 ## One Complete Plugin
 
-A small plugin with data and a page: a reading list that adds a title and shows the newest first. These five files are all of it. Start from the parts yours needs and drop the rest: a plugin with actions alone has no `ui.contributions`, no `ui.views`, no `views` in `start` and no `client.ts`. Studio writes `manifest.json` by hand as shown here; keep the `plugin_uuid` your draft already has.
+A small plugin with data and a page: a reading list that adds a title and shows the newest first. Start from the parts yours needs and drop the rest: a plugin with actions alone has no `ui.contributions`, no `ui.views`, no `views` in `start` and no `client.ts`. Keep the `plugin_uuid` your draft already has. In Studio, edit `manifest.json` directly. For the external TypeScript example below, put this object in `src/manifest.ts` as `export default { … } as const;` and serialize that single source to `manifest.json` when building. The literal types let the SDK infer both handler inputs.
 
 `manifest.json`
 
@@ -96,15 +96,18 @@ A small plugin with data and a page: a reading list that adds a title and shows 
 `src/index.ts` runs in the extension process. Each action in the Manifest has one handler here. The platform has checked the input against its schema before `handle` runs. `database.all`, `database.get` and `database.transaction` are the plugin's own tables in the current space. Writes happen inside `transaction`.
 
 ```ts
-import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
-import manifest from "../manifest.json";
+import { defineAction, definePlugin, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import source from "./manifest.js";
+
+const manifest = parsePluginManifest(source);
+const [list, add] = source.actions;
 
 type Book = { id: string; title: string; added_at: string };
 const PAGE = 30;
 
 export default definePlugin({
   manifest,
-  start(context) {
+  async start(context) {
     const { database } = context.services!;
     return {
       views: [{
@@ -114,26 +117,22 @@ export default definePlugin({
         },
       }],
       actions: [
-        {
-          capability_id: "reading.books.list", version: 1,
-          handle(_caller, input) {
-            const { cursor } = input as { cursor?: string };
-            const [added_at, id] = cursor ? JSON.parse(cursor) as [string, string] : ["9999", ""];
-            const rows = database!.all(
-              "SELECT id, title, added_at FROM books WHERE added_at < ? OR (added_at = ? AND id > ?) ORDER BY added_at DESC, id LIMIT ?",
-              [added_at, added_at, id, PAGE + 1]) as unknown as Book[];
-            const books = rows.slice(0, PAGE), last = books.at(-1);
-            return { books: books.map(({ id, title }) => ({ id, title })), next_cursor: rows.length > PAGE && last ? JSON.stringify([last.added_at, last.id]) : null };
-          },
-        },
-        {
-          capability_id: "reading.books.add", version: 1,
-          async handle(_caller, input) {
-            const { title } = input as { title: string }, id = crypto.randomUUID();
-            await database!.transaction(tx => tx.run("INSERT INTO books (id, title, added_at) VALUES (?, ?, ?)", [id, title.trim(), new Date().toISOString()]));
-            return { id };
-          },
-        },
+        defineAction(list, (_caller, { cursor }) => {
+          const after: unknown = cursor ? JSON.parse(cursor) : ["9999", ""];
+          if (!Array.isArray(after) || after.length !== 2 || !after.every(part => typeof part === "string"))
+            throw new Error("Invalid page cursor");
+          const [time = "", key = ""] = after;
+          const rows = database!.all(
+            "SELECT id, title, added_at FROM books WHERE added_at < ? OR (added_at = ? AND id > ?) ORDER BY added_at DESC, id LIMIT ?",
+            [time, time, key, PAGE + 1]) as unknown as Book[];
+          const books = rows.slice(0, PAGE), last = books.at(-1);
+          return { books: books.map(({ id, title }) => ({ id, title })), next_cursor: rows.length > PAGE && last ? JSON.stringify([last.added_at, last.id]) : null };
+        }).handler,
+        defineAction(add, async (_caller, { title }) => {
+          const id = crypto.randomUUID();
+          await database!.transaction(tx => tx.run("INSERT INTO books (id, title, added_at) VALUES (?, ?, ?)", [id, title, new Date().toISOString()]));
+          return { id };
+        }).handler,
       ],
     };
   },
@@ -171,7 +170,19 @@ export default function mount(host: UiPluginClientHost<HTMLElement>) {
     empty.hidden = books.length > 0;
     list.replaceChildren(...books.map(({ title }) => Object.assign(document.createElement("li"), { textContent: title })));
   };
-  const read = async () => { draw((await view.readData({ signal: scope.signal })).data as List); };
+  let revision = 0;
+  const read = async (initial?: List) => {
+    const current = ++revision;
+    const page = (cursor?: string) => view.readData({ signal: scope.signal, input: cursor ? { cursor } : {} })
+      .then(result => result.data as List);
+    let next = initial ?? await page();
+    const books = [...next.books];
+    while (next.next_cursor && current === revision && scope.alive) {
+      next = await page(next.next_cursor);
+      books.push(...next.books);
+    }
+    if (current === revision && scope.alive) draw({ books, next_cursor: null });
+  };
   // The platform writes a failure in the reader's own words, with the next step where there is one.
   const tell = (error: unknown) => {
     if (!scope.alive) return;
@@ -189,7 +200,7 @@ export default function mount(host: UiPluginClientHost<HTMLElement>) {
     } catch (error) { tell(error); } finally { add.disabled = false; field.focus(); }
   }, { signal: scope.signal });
   host.onRefresh(() => read().catch(tell));
-  draw(view.initial.data as List);
+  void read(view.initial.data as List).catch(tell);
 }
 ```
 

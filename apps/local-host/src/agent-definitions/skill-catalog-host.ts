@@ -306,7 +306,7 @@ export class SkillWorkshop {
     for (const failure of failures) hostLog.warn("skills", "trial_cell_failed", failure);
     const arrived = settled.flatMap((result, index) => result.status === "fulfilled"
       ? [{ index, output: result.value.value.trim(), truncated: result.value.kept === "truncated" }] : []);
-    const data = { expected: known.expected, results: arrived.map(({ output }, index) => ({ index, output })) };
+    const data = { expected: known.expected, results: arrived.map(({ output, truncated }, index) => ({ index, output, truncated })) };
     let judged: Array<Pick<SkillTrialCell, "verdict" | "differences">>, answer: HostTextCommitResult | undefined;
     try {
       answer = await tryOne(SKILL_TRIAL_JUDGE, data, { beforeDispatch: stillCurrent, structured: { name: "skill_trial_judge", schema: TRIAL_JUDGEMENT_SCHEMA } });

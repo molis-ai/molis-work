@@ -155,6 +155,7 @@ export interface AssistantCaller {
 
 /** Direct sends may omit the page. An existing work supplies its binding, and new Home work resolves the personal space. */
 export type AssistantSendCaller = Omit<AssistantCaller, "project_ref"> & { project_ref?: LocalHostProjectReference; schedule_label?: string;
+  page_event?: import("./assistant-inputs.js").PageEvent;
   /**
    * The person themselves, in this conversation in the workbench: words they typed and sent, or their press of 「接着做」 on its board. Only then
    * does a Send go on with a work they stopped (S-stopped-work-reopen). Set by the panel's door, never read from HTTP input.

@@ -397,7 +397,12 @@ export interface AgentActionScenario {
   /** Stable heading of the authored instructions. The person's localized action and review titles are separate. */
   readonly title: string;
   readonly instructions: string;
-  readonly review?: { readonly kind: string; readonly title: string; readonly fields: readonly { readonly field: string; readonly label: string }[] };
+  readonly review?: {
+    readonly kind: string;
+    readonly title: string;
+    readonly title_text?: TextRef;
+    readonly fields: readonly { readonly field: string; readonly label: string; readonly label_text?: TextRef }[];
+  };
 }
 
 export const ACCOUNT_READ_AUDIENCES = ["user", "agent", "workflow", "mcp"] as const;

@@ -1,6 +1,6 @@
 # Localizing plugin UI
 
-For product tone and visual choices, see [the design guide](../../docs/design/DESIGN.md) and the [interface design Skill](../molis-design-ui/SKILL.md). Installed authors can use the following checks directly. Rules are grouped by layer: what the Host and the CLI enforce, guidance they do not check, and rules for code in the molis-work repository.
+For product tone and visual choices, see [the design guide](../../docs/design/DESIGN.md) and the [interface design Skill](../molis-design-ui/SKILL.md). For an installed plugin, provide complete messages for every supported locale. Use your plugin’s text owner and the SDK’s formatters. Rules are grouped by layer: what the Host and the CLI enforce, guidance they do not check, and rules for code in the molis-work repository.
 
 ## Contract: what the Host enforces
 

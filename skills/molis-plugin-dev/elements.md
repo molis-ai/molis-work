@@ -54,7 +54,7 @@ Use `slot: "side"` for a tool with its own tab. A moved main tab keeps its origi
 
 ## Your plugin and AI
 
-You declare roles, Skills, actions open to `agent`, a conversation and whether it takes work; the platform runs it all. [One table](../../docs/platform/PLUGIN-DEVELOPMENT.md#your-plugin-and-ai) says which of the six ways fits. To have an AI do something, call `services.agents.start` and keep the id: `read` says how it goes, `stop` ends it, and it needs your call no longer once it has answered.
+You declare roles, Skills, actions open to `agent`, a conversation and whether it takes work; the platform runs it all. Use a method for a defined conversation, an agent for ongoing tool use, or a direct model call for a bounded transformation. Check the available contracts before choosing. In this repository, [compare the six options](../../docs/platform/PLUGIN-DEVELOPMENT.md#your-plugin-and-ai). To have an AI do something, call `services.agents.start` and keep the id: `read` says how it goes, `stop` ends it, and it needs your call no longer once it has answered.
 
 It works until something is really done when it has a goal. Pass the person's own words as `goal` to `services.agents.start`, or set it on a conversation you keep with `agentConversationActions.setGoal`. The platform checks the goal's tasks at every reply.
 

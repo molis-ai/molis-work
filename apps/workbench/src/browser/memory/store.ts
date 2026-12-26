@@ -8,7 +8,7 @@ export const read = <T>(path: string): Promise<T> => molisWorkRequest<T>(BASE + 
 export const send = <T>(path: string, body: object): Promise<T> => molisWorkRequest<T>(BASE + path, { body: { ...body, operation_id: crypto.randomUUID() } });
 
 /** Memories the person just forgot: their rows stay where they were, with the way back, until the minute is over. */
-interface Leaving { id: string; rows: MemoryBoardRow[]; until: number; timer: number; asked?: boolean }
+interface Leaving { id: string; rows: MemoryBoardRow[]; until: number; timer: number; asked?: boolean; batch?: string }
 
 type Listener = () => void;
 const listeners = new Set<Listener>(), leaving = new Map<string, Leaving>();
@@ -47,6 +47,14 @@ export const store = {
   },
   row: (id: string): MemoryBoardRow | undefined => board?.rows.find(row => row.memory_id === id) ?? [...leaving.values()].flatMap(one => one.rows).find(row => row.memory_id === id),
   leaving: (id: string): Leaving | undefined => [...leaving.values()].find(one => one.rows.some(row => row.memory_id === id)),
+  /** Group only the receipts of a single press, even if a row is restored and forgotten again. */
+  undoBatches(): Map<string, number> {
+    const counts = new Map<string, number>();
+    for (const one of leaving.values()) {
+      if (one.batch && !one.asked && one.until > Date.now()) counts.set(one.batch, (counts.get(one.batch) ?? 0) + 1);
+    }
+    return counts;
+  },
   /** Every row there is to draw, the ones just forgotten at their old places. */
   rows(): MemoryBoardRow[] {
     if (!board) return [];
@@ -62,31 +70,35 @@ const failed = (error: unknown) => window.molisToast?.(molisWorkRequest.text(err
 
 /** Each is forgotten by itself, so that each row brings back its own memory; several at once can all be brought back in one press too. */
 export async function forget(ids: readonly string[]): Promise<void> {
-  const rows = ids.flatMap(id => store.row(id) ?? []), gone: string[] = [];
+  const rows = ids.flatMap(id => store.row(id) ?? []), gone: Leaving[] = [];
   if (!rows.length) return;
   places = store.rows().map(row => row.memory_id);
   for (const row of rows) try {
     const answer = await send<MemoryForgetting>("/forget", { memory_ids: [row.memory_id] }), until = Date.parse(answer.until);
     // The minute is the Host's: this page's clock only takes the row away with it.
     const timer = window.setTimeout(() => { leaving.delete(answer.forget_id); changed(); }, Math.max(0, until - Date.now()));
-    leaving.set(answer.forget_id, { id: answer.forget_id, rows: [row], until, timer });
+    const receipt = { id: answer.forget_id, rows: [row], until, timer };
+    leaving.set(answer.forget_id, receipt);
     // A read that started before this receipt can no longer speak for the board, even between two writes of a batch.
     reading = undefined;
     if (board) board = { ...board, rows: board.rows.filter(one => one.memory_id !== row.memory_id) };
-    gone.push(row.memory_id);
+    gone.push(receipt);
     changed();
   } catch (error) { failed(error); break; }
+  if (gone.length > 1) for (const receipt of gone) receipt.batch = gone[0]!.id;
   void store.load();
   if (!gone.length) return;
   tellElsewhere();
   const words = say("workbench.memory-page.forgotten-n", { count: gone.length });
-  if (gone.length === 1) window.molisAnnounce?.(words);
-  else window.molisToast?.(words, { undo: async () => { for (const id of gone) await takeBack(id); } });
+  window.molisAnnounce?.(words);
 }
 
 export async function takeBack(id: string): Promise<void> {
   const one = store.leaving(id);
-  if (!one || one.asked) return;
+  if (one && !one.asked && one.until > Date.now()) await restore(one);
+}
+
+async function restore(one: Leaving): Promise<boolean> {
   one.asked = true;
   try {
     await send("/forget/" + encodeURIComponent(one.id) + "/undo", {});
@@ -98,8 +110,34 @@ export async function takeBack(id: string): Promise<void> {
     }
     void store.load();
     tellElsewhere();
-    // Refused or unanswered, the row and its way back stay for the rest of the minute: the timer takes them away, as the Host does.
-  } catch (error) { one.asked = false; failed(error); }
+    return true;
+  } catch (error) {
+    one.asked = false;
+    failed(error);
+    changed();
+    return false;
+  }
+}
+
+/** Claim the whole selection before the first await. The Host may end each window at a different time. */
+export async function restoreBatch(batch: string): Promise<void> {
+  const receipts = [...leaving.values()].filter(one => one.batch === batch && !one.asked);
+  if (!receipts.length) return;
+  for (const one of receipts) one.asked = true;
+  changed();
+  let restored = 0, expired = 0, unknown = 0;
+  for (const one of receipts) {
+    if (one.until <= Date.now() || !leaving.has(one.id)) {
+      leaving.delete(one.id);
+      window.clearTimeout(one.timer);
+      expired++;
+    }
+    else if (await restore(one)) restored++;
+    else unknown++;
+  }
+  if (expired) changed();
+  const message = say("workbench.memory-page.restore-batch", { restored, expired, unknown });
+  window.molisToast?.(message, { tone: unknown || expired ? "warning" : "success" });
 }
 
 interface Change { memory_id: string; action: string; [field: string]: unknown }

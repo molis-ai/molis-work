@@ -25,7 +25,7 @@ const CONTEXT_TOOLS: McpToolDefinition[] = [
   {
     name: "molis_work_v1_context_resolve",
     description:
-      "Explicitly resolves the stable work entry the current Runtime host provides. This tool is read-only. When the working directory is a folder linked to exactly one project, or lies inside one, the result is already bound to it. When folders linked to two or more projects hold it (status choose), nothing is connected: show suggested_projects (nearest folder first, each with its reason_code) and ask the user to pick one, then call context_bind with it. Other candidates and history do not by themselves authorize a binding. If the user's current message already explicitly asks to connect or advance a named project with Molis Work, and exactly one returned existing project matches that reference unambiguously, call context_bind directly without asking the user to confirm again; otherwise, when suggested, show the candidates and ask, and when unbound, show the project list and ask the user to choose one or create a new one. Merely mentioning a project, vague wording or host hints never count as a choice.",
+      "Read the current connection without changing it. Use the returned binding when bound. Otherwise call context_bind directly only if the current message explicitly asks to connect or advance a named project with Molis Work and exactly one returned project matches unambiguously. A mention, history or host hint is insufficient. Without that choice, ask the user: for choose show suggested_projects nearest first with each reason_code, for suggested show the candidates, and for unbound list projects and offer to create one. Bind personal space only on explicit request with binding_scope=session and on-screen confirmation.",
     inputSchema: {
       type: "object",
       properties: {},
@@ -65,7 +65,7 @@ const CONTEXT_TOOLS: McpToolDefinition[] = [
         binding_scope: {
           type: "string",
           enum: ["session", "workspace_default"],
-          description: "session affects only the current native Session; workspace_default makes it the default project of the current working directory; when omitted, the working directory relationship is only a candidate",
+          description: "session affects only the current native Session; workspace_default makes it the default project of the current working directory; when omitted, binds the current Session if it has an ID and keeps the directory relationship as a candidate",
         },
       },
       required: ["project_id"],
@@ -99,7 +99,7 @@ const CONTEXT_TOOLS: McpToolDefinition[] = [
         binding_scope: {
           type: "string",
           enum: ["session", "workspace_default"],
-          description: "session is used only in the current native Session; workspace_default also makes it the default project of the current working directory; when omitted, the working directory relationship is only a candidate",
+          description: "session is used only in the current native Session; workspace_default also makes it the default project of the current working directory; when omitted, binds the current Session if it has an ID and keeps the directory relationship as a candidate",
         },
         idempotency_key: V1_STRING,
       },

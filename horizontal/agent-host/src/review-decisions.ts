@@ -350,6 +350,12 @@ export function reviewText(key: `workbench.assistant-review.${string}`, args?: T
 }
 
 const FIELD_KEYS = {
+  "selection-scope": "workbench.assistant-review.field.selection-scope",
+  "selected-content": "workbench.assistant-review.field.selected-content",
+  "source": "workbench.assistant-review.field.source",
+  "parent": "workbench.assistant-review.field.parent",
+  "section": "workbench.assistant-review.field.section",
+  "file-type": "workbench.assistant-review.field.file-type",
   site: "workbench.assistant-review.field.site",
   app: "workbench.assistant-review.field.app",
   action: "workbench.assistant-review.field.action",
@@ -357,6 +363,7 @@ const FIELD_KEYS = {
   warning: "workbench.assistant-review.field.warning",
   content: "workbench.assistant-review.field.content",
   effect: "workbench.assistant-review.field.effect",
+  cost: "workbench.assistant-review.field.cost",
   "exact-arguments": "workbench.assistant-review.field.exact-arguments",
   capability: "workbench.assistant-review.field.capability",
   provider: "workbench.assistant-review.field.provider",

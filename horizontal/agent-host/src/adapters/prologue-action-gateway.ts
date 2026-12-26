@@ -17,7 +17,7 @@ import type { AgentActionClient, AgentDelegatedWork, AgentFrozenRole, AgentToolA
 import type { ToolFailureRecords } from "./prologue-stream-helpers.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import { actionClientFailure, assertPinnedMaterialResult, modelActionFailure, resolveSkillHandleInput, runActionTool, takesSkillHandle, toolFeedback, unavailableAction, UnknownSkillHandle, withPinnedKnowledgeRevision, type ActionToolExecution, type RoundReadResults } from "./prologue-action-invocation.js";
-import { accountPostQuery, maySuggest, actionDescription, actionReads, identityKey, offeredKey, mayRunDirect, ROUND_REPORT_TOOL, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-action-invocation.js";
+import { accountPostQuery, maySuggest, actionDescription, actionReads, identityKey, offeredKey, mayRunDirect, ROUND_REPORT_TOOL, CAPABILITY_PARAMETERS, declaredCapabilities, suggestParameters } from "./prologue-action-invocation.js";
 import { STEP_PROGRESS_TOOL } from "../tool-catalog.js";
 import { type CapabilityArgs, gatewayInput, parseCapability, capabilityInput } from "./prologue-action-invocation.js";
 import { offerWords, roundOfferRecord } from "./prologue-gateway-review.js";
@@ -389,7 +389,7 @@ export function changeTool(timeoutMs: number) {
     description: GATEWAY_GUIDES[name].description.body } };
 }
 
-function gatewayToolDefinitions(timeoutMs: number, concurrentRead: ReturnType<typeof declaredCapabilities>["concurrentRead"], { itemized, permit: elsewhere }: Pick<NonNullable<AgentActionClient["delegate"]>, "itemized" | "permit"> = {}, helpers = false) {
+function gatewayToolDefinitions(timeoutMs: number, acceptsMissing: boolean, concurrentRead: ReturnType<typeof declaredCapabilities>["concurrentRead"], { itemized, permit: elsewhere }: Pick<NonNullable<AgentActionClient["delegate"]>, "itemized" | "permit"> = {}, helpers = false) {
   const tool = (name: keyof typeof GATEWAY_GUIDES, parameters: Record<string, unknown>, effectKind: "read" | "external_send"): RoundTool => ({
     executor: name,
     registration: { name, description: (helpers && name === DELEGATION_TOOLS.start ? GATEWAY_GUIDES[name].withHelper : GATEWAY_GUIDES[name].description).body, parameters, timeoutMs,
@@ -401,7 +401,7 @@ function gatewayToolDefinitions(timeoutMs: number, concurrentRead: ReturnType<ty
     tool(GATEWAY_TOOLS.read, CAPABILITY_PARAMETERS, "read"),
     changeTool(timeoutMs),
     tool(GATEWAY_TOOLS.direct, CAPABILITY_PARAMETERS, "external_send"),
-    tool(GATEWAY_TOOLS.suggest, SUGGEST_PARAMETERS, "external_send"),
+    tool(GATEWAY_TOOLS.suggest, suggestParameters(acceptsMissing), "external_send"),
     tool(DELEGATION_TOOLS.start,
       { type: "object", required: ["title", "brief", "acceptance"], properties: {
         title: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].title.body },
@@ -552,7 +552,7 @@ export function prologueActionGateway(
       return JSON.stringify({ result: JSON.parse(output), ...(view.action.undo ? { note: feedback("undo") } : {}) });
     }),
   };
-  const tools: RoundTool[] = [...gatewayToolDefinitions(timeoutMs, declared.concurrentRead, gateway.client.delegate, gateway.helpers)];
+  const tools: RoundTool[] = [...gatewayToolDefinitions(timeoutMs, !!gateway.client.offer, declared.concurrentRead, gateway.client.delegate, gateway.helpers)];
   const report = gateway.report;
   if (report) {
     const { input_schema, execution } = report.view.action;

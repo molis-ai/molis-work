@@ -407,7 +407,7 @@ function deckQuestion(row: AgentReviewRow, p: AgentReviewPrimitives): string {
   }
   if (document.kind === "command" && isReviewDocumentReadable(document)) return `${verb("workbench.agent-review.deck-verb-run")} ${code(reviewLabel(row))}`;
   if (document.kind === "mcp" && isReviewDocumentReadable(document)) return `${verb("workbench.agent-review.deck-verb-call")} ${code(document.tool)}`;
-  if (document.kind === "tool-operation" && isReviewDocumentReadable(document)) return document.plugin_review?.title ? p.escape(document.plugin_review.title)
+  if (document.kind === "tool-operation" && isReviewDocumentReadable(document)) return document.plugin_review ? wordsHtml(document.plugin_review.title_text, p.escape)
     : document.summary_text.length ? wordsHtml(document.summary_text, p.escape) : p.escape(reviewLabel(row));
   return p.escape(reviewLabel(row));
 }
@@ -718,14 +718,14 @@ export function renderAgentReviewDocument(document: AgentReviewDocument, p: Pick
     case "tool-operation": {
       // Exact arguments stay reviewable, folded under the readable fields rather than in front of them.
       const registered = document.plugin_review;
-      const ownerCard = registered ? `<section data-plugin-review-kind="${p.escape(registered.kind)}"><h4>${p.escape(registered.title)}</h4><dl class="agent-review-fields">${registered.fields.map(field => `<dt>${p.escape(field.label)}</dt><dd>${p.escape(field.value)}</dd>`).join("")}</dl></section>` : "";
+      const ownerCard = registered ? `<section data-plugin-review-kind="${p.escape(registered.kind)}">${shown.headed ? "" : `<h4>${wordsHtml(registered.title_text, p.escape)}</h4>`}<dl class="agent-review-fields">${registered.fields.map(field => `<dt>${wordsHtml(field.label_text, p.escape)}</dt><dd translate="no">${p.escape(field.value)}</dd>`).join("")}</dl></section>` : "";
       // Which field holds the exact arguments is its key, set by the Host; its label is only for reading.
-      const isExact = (field: { key?: string }) => field.key === "exact-arguments";
+      const isExact = (field: { key: string; format?: string }) => field.key === "exact-arguments" || (field.key === "capability" && field.format === "exact");
       const exact = document.fields.filter(isExact), readable = document.fields.filter(field => !isExact(field));
-      const said = shown.headed === true && !registered?.title;
+      const said = shown.headed === true && !registered;
       if (said && !ownerCard && !document.fields.length) return "";
       return `<div class="agent-review-doc" data-agent-review-kind="tool-operation">${ownerCard}${said ? "" : `<p class="agent-review-meta">${wordsHtml(document.summary_text, p.escape)}</p>`}${readable.length ? `<dl class="agent-review-fields">${readable.map(field => `<dt>${wordsHtml(field.label_text, p.escape)}</dt>${field.value_text
-        ? `<dd>${wordsHtml(field.value_text, p.escape)}</dd>` : `<dd translate="no">${field.opens === undefined ? p.escape(field.value) : renderOpens(field.opens, field.value ?? "", p.escape)}</dd>`}`).join("")}</dl>` : ""}${exact.map(field => `<details class="agent-review-bounds" data-review-detail="arguments"><summary>${p.escape(uiText.text("workbench.agent-review.arguments"))}</summary><pre>${p.escape(field.value ?? "")}</pre></details>`).join("")}</div>`;
+        ? `<dd>${wordsHtml(field.value_text, p.escape)}</dd>` : `<dd translate="no">${field.opens === undefined ? p.escape(field.value) : renderOpens(field.opens, field.value ?? "", p.escape)}</dd>`}`).join("")}</dl>` : ""}${exact.map(field => `<details class="agent-review-bounds" data-review-detail="${field.key === "capability" ? "capability" : "arguments"}"><summary>${field.key === "capability" ? wordsHtml(field.label_text, p.escape) : p.escape(uiText.text("workbench.agent-review.arguments"))}</summary><pre>${p.escape(field.value ?? "")}</pre></details>`).join("")}</div>`;
     }
     case "mcp": return `<div class="agent-review-doc" data-agent-review-kind="mcp"><p>${p.escape(document.server + " · " + document.tool)}</p><pre translate="no">${p.escape(document.arguments_json)}</pre></div>`;
     case "rewind": return `<div class="agent-review-doc" data-agent-review-kind="rewind">

@@ -549,6 +549,8 @@ html body.immersive-workbench .mw-side-column[hidden]{display:none}
 .mw-bar-tool{position:relative}
 .side-busy-mark{position:absolute;right:1px;top:1px;width:12px;height:12px}
 [data-side-body=discussion]{min-height:0}
+/* Long discussions and embedded previews share the available height. Their own content scrolls. */
+.mw-side-column:has(>[data-side-block=discussion]:not([hidden],[data-folded]))>.mw-side-block[data-fill]:not([data-folded]){flex-basis:0}
 ${DISCUSSION_UNIFIED_STYLES}
 .side-tasks-list{display:flex;flex-direction:column;gap:4px;margin-inline:-10px}
 .side-tasks-empty{margin:0;padding:8px 12px;color:var(--muted);font-size:13px}

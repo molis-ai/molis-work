@@ -148,9 +148,7 @@ export type { ProjectSettingsFoldId };
 export interface ProjectSettingsFoldProject {
   project_id: string;
   display_name: string;
-  data_class?: "user";
   database_path?: string;
-  source?: "created";
   can_delete?: boolean;
   plugin_requirements?: readonly { plugin_id: string; installed: boolean }[];
 }

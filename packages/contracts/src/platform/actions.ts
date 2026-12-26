@@ -95,8 +95,9 @@ export type ActionLocale = UiLanguageTag;
 
 /**
  * Which protected entry a person's operation came through, and where to find it: audit locators that grant nothing on their own (PG-029).
- * Only the entry gives it (a page route: `web`; a management command: `management`). A call made inside a running handler carries the one
- * that handler was given, or none: the dispatcher refuses a nested call that brings its own. Never copied from tool or business input.
+ * Only the entry gives it (a page route: `web`; a management command: `management`, which never records a person's decision). A call made
+ * inside a running handler carries the one that handler was given, or none: the dispatcher refuses a nested call that brings its own. Never
+ * copied from tool or business input.
  */
 export interface ActionUserAction {
   readonly source: string;
@@ -717,6 +718,8 @@ export interface ActionProvider {
    * its answers (a page, the Host, another plugin) binds their words to it without its Manifest (batch 113 W1-c2).
    */
   readonly text_prefix?: string;
+  /** The picture a plugin goes by in the shell (`PLUGIN_ICON_NAMES`), set only by the Plugin Runtime's registration from the Manifest; none where it ships its own drawing. */
+  readonly icon?: string;
   readonly kind: "system" | "plugin" | "mcp";
   /** A project activation cannot accidentally service another project's calls. */
   readonly project_id?: string;

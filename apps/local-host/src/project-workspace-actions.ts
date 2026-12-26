@@ -3,7 +3,7 @@ import { realpathSync } from "node:fs";
 import { pageCaller, pageSize } from "@molis-ai/molis-work-plugin-sdk";
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { platformActionUnavailable, actionErrorFromAvailability, ActionError, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionProviderRegistration, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { materialOriginActions, materialRecentActions, PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions, projectDirectoryActions as a, projectPluginActions, type ChangeDirectoriesInput, type DirectoryAccess, type DirectoryChange, type DirectoryTarget, type ProjectDirectories, type ProjectDirectoryPage, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
+import { materialOriginActions, materialRecentActions, PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions, projectDirectoryActions as a, type ChangeDirectoriesInput, type DirectoryAccess, type DirectoryChange, type DirectoryTarget, type ProjectDirectories, type ProjectDirectoryPage, type SetPartitionPluginsInput, type VersionedPartitionPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { hostErrors, hostLog } from "@molis-ai/molis-work-host-base";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -201,21 +201,17 @@ export function projectPluginMembershipActionProvider(
    */
   recordConsent: (caller: ActionExecutionContext, enabled: readonly string[]) => void,
 ): ActionProviderRegistration {
-  /** One membership write, one change (`projects.plugins.set@1`) or several in any partition (`partitions.plugins.set@1`), and what follows it. */
-  const writeMembership = async <Saved extends VersionedProjectPluginMembership>(
-    caller: ActionExecutionContext,
-    write: (catalog: MolisWorkProjectCatalog, projectId: string) => Saved,
-    read: (catalog: MolisWorkProjectCatalog, projectId: string) => Saved,
-  ): Promise<Saved> => {
+  /** One membership write (`partitions.plugins.set@1`, one change or several), and what follows it. */
+  const writeMembership = async (caller: ActionExecutionContext, input: SetPartitionPluginsInput): Promise<VersionedPartitionPluginMembership> => {
     const projectId = caller.project_id!;
     await caller.beforeEffect();
     let access: CatalogAccess;
     const { before, saved } = await withProjectCatalog(catalogOwner, catalog => catalog.commit(() => {
       access.require("manageProjectPlugins");
-      const before = catalog.projectPluginMembershipWithRevision(projectId);
+      const before = catalog.partitionPluginMembership(projectId);
       requireSynchronous(caller.assert_authority_current?.());
       caller.signal?.throwIfAborted();
-      return { before, saved: write(catalog, projectId) };
+      return { before, saved: catalog.setPartitionPlugins(projectId, caller.actor_id, input) };
     }, async () => {
       await caller.beforeEffect();
       access = await readCatalogAccess(catalog.homeDirectory);
@@ -242,25 +238,18 @@ export function projectPluginMembershipActionProvider(
     } catch (error) {
       hostLog.warn("projects", "project_plugins_refresh_failed", error, { project_id: projectId });
     }
-    const observation = await withProjectCatalog(catalogOwner, catalog => read(catalog, projectId))
+    const observation = await withProjectCatalog(catalogOwner, catalog => catalog.partitionPluginMembership(projectId))
       .then(membership => ({ membership }), () => ({ committed_membership: saved }));
     throw hostErrors.project_plugins_refresh_failed("Plugin selection committed but refresh is incomplete", { key: "workbench.project.error.refresh-pending" }, { committed: true, ...observation });
   };
   const handlers = [
-    bindActionHandler(projectPluginActions.get, (_input, caller) =>
-      withProjectCatalog(catalogOwner, catalog => catalog.projectPluginMembershipWithRevision(caller.project_id!))),
-    bindActionHandler(projectPluginActions.set, (input, caller) =>
-      writeMembership(caller, (catalog, projectId) => catalog.setProjectPlugin(projectId, caller.actor_id, input),
-        (catalog, projectId) => catalog.projectPluginMembershipWithRevision(projectId))),
     bindActionHandler(partitionPluginActions.get, (_input, caller) =>
       withProjectCatalog(catalogOwner, catalog => catalog.partitionPluginMembership(caller.project_id!))),
-    bindActionHandler(partitionPluginActions.set, (input, caller) =>
-      writeMembership(caller, (catalog, partitionId) => catalog.setPartitionPlugins(partitionId, caller.actor_id, input),
-        (catalog, partitionId) => catalog.partitionPluginMembership(partitionId))),
+    bindActionHandler(partitionPluginActions.set, (input, caller) => writeMembership(caller, input)),
   ];
   return {
     provider: workspaceProvider,
-    definitions: [...Object.values(projectPluginActions), ...Object.values(partitionPluginActions)],
+    definitions: Object.values(partitionPluginActions),
     handlers,
     availability: () => catalogOwner() ? { available: true } : catalogUnavailable,
   };

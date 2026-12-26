@@ -33,8 +33,8 @@ export function createAttentionObjects({ host, island, session, you, changed }: 
     pop.hidden = false;
     void objects?.update().then(() => {
       if (pop.hidden) return;
-      const first = [...list.querySelectorAll<HTMLElement>("[data-home-row] [tabindex], [data-home-row] button, .surface-correction-default summary")].find(node => node.closest<HTMLElement>("[data-home-row]") && node.checkVisibility() && !(node as HTMLButtonElement).disabled);
-      (first || list.querySelector<HTMLElement>(".surface-correction-default summary"))?.focus();
+      const first = [...list.querySelectorAll<HTMLElement>("[data-home-row] [tabindex], [data-home-row] button, button.surface-correction-default")].find(node => node.closest<HTMLElement>("[data-home-row]") && node.checkVisibility() && !(node as HTMLButtonElement).disabled);
+      (first || list.querySelector<HTMLElement>("button.surface-correction-default"))?.focus();
     });
   };
   document.addEventListener("molis-work:attention", event => readCount((event as CustomEvent<{ board_cursor?: string }>).detail?.board_cursor), { signal: session.signal });

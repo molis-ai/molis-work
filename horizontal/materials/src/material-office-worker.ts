@@ -1,8 +1,8 @@
-import { materialWorkerRefusal } from "./material-text-core.js";
+import { materialErrors, materialWorkerRefusal } from "./material-text-core.js";
 import { badDocument, isCompoundFile } from "./office-binary/compound-file.js";
 import { extractBinaryOffice } from "./office-binary/index.js";
-import { checkOfficeArchive } from "./ooxml-extract.js";
-import { OFFICE_ARCHIVE_LIMITS } from "./ooxml-archive.js";
+import { archiveOverLimit, OFFICE_ARCHIVE_LIMITS, OoxmlExtractionError } from "./ooxml-archive.js";
+import { checkOfficeArchive, extractOoxmlText } from "./ooxml-extract.js";
 import { readFileSync } from "node:fs";
 import { parentPort, workerData } from "node:worker_threads";
 import { parseOffice, type OfficeParserConfig } from "officeparser";
@@ -11,6 +11,10 @@ import { parseOffice, type OfficeParserConfig } from "officeparser";
 // readers beside this file. Runs in its own worker with a memory cap, like the PDF and HTML readers: the bytes are an untrusted
 // upload. No OCR (images are the macOS helper's), no attachments, no comments; the zip limits stop an archive that inflates past
 // what the import keeps.
+//
+// `plain` asks for a workbook's or a deck's words alone, through this package's own reader: tab-separated rows under their sheet's name,
+// slides with their notes. A conversation reads this one. It holds a sheet of any length within the worker's memory, where a Markdown table
+// does not; a document someone will read on a page takes the Markdown.
 
 /** R8: what a file with an old suffix really holds. Word and WPS also save RTF as .doc, and a newer file is often just renamed. */
 function parserType(bytes: Buffer, declared: string): string {
@@ -20,9 +24,10 @@ function parserType(bytes: Buffer, declared: string): string {
   throw badDocument("Not an Office document");
 }
 
-async function readOffice(bytes: Buffer, declared: string): Promise<string> {
+async function readOffice(bytes: Buffer, declared: string, plain: boolean): Promise<string> {
   if (isCompoundFile(bytes)) return extractBinaryOffice(bytes);
   const fileType = parserType(bytes, declared) as OfficeParserConfig["fileType"];
+  if (plain && (fileType === "xlsx" || fileType === "pptx")) return extractOoxmlText(bytes, fileType);
   // R8: RTF is the one non-ZIP format in the Office reader's declared catalog.
   if (fileType !== "rtf") checkOfficeArchive(bytes);
   const ast = await parseOffice(bytes, {
@@ -36,5 +41,9 @@ async function readOffice(bytes: Buffer, declared: string): Promise<string> {
 
 try {
   const bytes = typeof workerData.path === "string" ? readFileSync(workerData.path) : Buffer.from(workerData.bytes as Uint8Array);
-  parentPort!.postMessage({ result: { text: await readOffice(bytes, workerData.type) } });
-} catch (error) { parentPort!.postMessage(materialWorkerRefusal(error)); }
+  parentPort!.postMessage({ result: { text: await readOffice(bytes, workerData.type, workerData.plain === true) } });
+} catch (error) {
+  parentPort!.postMessage(materialWorkerRefusal(!(error instanceof OoxmlExtractionError) ? error
+    : archiveOverLimit(error) ? materialErrors.too_large("Office archive exceeds its limits", { key: "workbench.material.error.split" })
+    : badDocument("Not a readable Office archive")));
+}

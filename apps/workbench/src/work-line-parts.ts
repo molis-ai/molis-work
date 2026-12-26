@@ -77,12 +77,14 @@ const text = (className: string, value: string) => `<span class="${className}">$
 export const renderOwnerMark = (owner: LineOwnerView) => `<span class="work-event-mark"${owner.hue ? ` style="--event-hue:var(--hue-${escapeHtml(owner.hue)})"` : ""} aria-hidden="true">${icon(owner.glyph)}</span>`;
 
 /**
- * One line of plain words from what may be Markdown: a place that holds one line (a card of the stack, a row, a fact) shows
- * the words only: emphasis, code and heading marks, list and quote marks go, a link keeps its words.
+ * One line of plain words from what a model may have written in Markdown: a place that holds one line (a card of the stack, a row, a fact)
+ * shows the words only. Only marks that come as Markdown writes them go: a pair around words, a mark that starts a line, a link's address.
+ * What a person named something (a title), and what they are asked to approve, are shown as they are and never come here (decision 91): `__init__.py` and 「2024. 总结」 are names.
  */
 export function plainLine(value: string): string {
-  return value.replace(/```[^\n]*/gu, " ").replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/gu, "$1").replace(/^[ \t]*(?:#{1,6}|>+|[-*+]|\d+[.)])[ \t]+/gmu, "")
-    .replace(/\*\*|__|~~|`/gu, "").replace(/(^|[\s（(「“])\*([^*\n]+)\*(?=$|[\s，。；：！？,.;:!?）)」”])/gmu, "$1$2").replace(/\s+/gu, " ").trim();
+  const list = (value.match(/^[ \t]*\d{1,9}[.)][ \t]/gmu)?.length ?? 0) > 1;
+  return value.replace(/```[^\n]*/gu, " ").replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/gu, "$1").replace(list ? /^[ \t]*(?:#{1,6}|>+|[-*+]|\d{1,9}[.)])[ \t]+/gmu : /^[ \t]*(?:#{1,6}|>+|[-*+])[ \t]+/gmu, "")
+    .replace(/(\*\*|~~|`)(?=\S)([^\n]*?\S)\1/gu, "$2").replace(/\s+/gu, " ").trim();
 }
 
 /**
@@ -112,7 +114,7 @@ export const glyphOfEvent = (event: { readonly state: LineEventState; readonly s
 export function renderLineEvent(event: LineEventView): string {
   const attention = ATTENTION.has(event.state);
   // A state that asks for attention is a word on the row, not only a colour (WLN-17): it leads what the owner says of it.
-  const title = plainLine(event.title);
+  const { title } = event;
   const stateLabel = event.stateLabel ? plainLine(event.stateLabel) : "";
   const note = event.note ? plainLine(event.note) : "";
   const said = attention && note ? `${stateLabel} · ${note}` : note || stateLabel;
@@ -246,7 +248,8 @@ export function renderStackCard(card: StackCardView): string {
     ? `<button type="button" class="work-stack-more" data-work-stack-next>${uiText("workbench.work-line.your-turn-more", { n: card.more })}${icon("chevron-right")}</button>`
     : `<span class="work-stack-more">${uiText("workbench.work-line.your-turn")}</span>`;
   const answers = card.decision?.answers.map(role => renderButton({ variant: "secondary", size: "sm", label: uiText.text(DECISION_WORD[role]), attrs: { "data-decision-answer": role, ...(card.decision?.busy ? { disabled: "" } : {}) } })).join("") ?? "";
-  const said = plainLine(card.ask), ask = `<p class="work-stack-ask" title="${escapeHtml(said)}">${escapeHtml(said)}</p>`;
+  // What is approved is shown as it will be done, a command to its last mark; only a question may be the model's Markdown.
+  const said = card.decision ? card.ask : plainLine(card.ask), ask = `<p class="work-stack-ask" title="${escapeHtml(said)}">${escapeHtml(said)}</p>`;
   return `<article class="work-stack-card" data-work-stack-card="${escapeHtml(card.id)}"${card.more > 0 ? ` data-behind="${Math.min(card.more, 2)}"` : ""} aria-label="${escapeHtml(card.title)}">`
     + `<div class="work-stack-head">${renderOwnerMark(card.owner)}<strong title="${escapeHtml(card.title)}">${escapeHtml(card.title)}</strong>${more}</div>`
     + `<div class="work-stack-body"${card.decision ? ` data-task-decision="${escapeHtml(card.decision.id)}" data-task="${escapeHtml(card.decision.task)}"${card.decision.busy ? ' aria-busy="true"' : ""}` : ""}>${ask}${answers}`
@@ -359,7 +362,7 @@ export function renderTaskDecision(view: TaskDecisionView): string {
       ? view.answers.map(role => button(role, role === "approve" && view.lead ? "primary" : "secondary", { "data-decision-answer": role })).join("")
       : renderButton({ variant: view.lead ? "primary" : "secondary", size: "sm", label: uiText.text("workbench.work-line.go-handle"), attrs: { "data-decision-go": "" } })}</div>`;
   return `<section class="work-decision" data-task-decision="${escapeHtml(view.id)}" data-task="${escapeHtml(view.task)}"${view.reference ? ` data-review-reference="${escapeHtml(view.reference.id)}" data-review-version="${escapeHtml(view.reference.version)}"` : ""}${view.reviewHtml ? " data-task-held-review" : ""} aria-label="${escapeHtml(view.ask)}"${view.busy ? ' aria-busy="true"' : ""}>`
-    + (view.reviewHtml ? "" : `<p class="work-decision-ask" title="${escapeHtml(plainLine(view.ask))}">${escapeHtml(plainLine(view.ask))}</p>`)
+    + (view.reviewHtml ? "" : `<p class="work-decision-ask" title="${escapeHtml(view.ask)}">${escapeHtml(view.ask)}</p>`)
     + (changes ? `<ul class="work-decision-changes" aria-label="${escapeHtml(uiText.text("workbench.work-line.decision-changes"))}">${changes}</ul>` : "")
     + (pages.length ? renderFullChange(pages, "full-change", escapeHtml) : "")
     + (exact.length ? `<details class="work-decision-exact"><summary>${escapeHtml(uiText.text("workbench.assistant-review.exact-arguments-capability"))}</summary>${exact.map(line => `<p>${escapeHtml(line.label)}</p><pre translate="no">${escapeHtml(line.value)}</pre>`).join("")}</details>` : "")

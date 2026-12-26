@@ -39,11 +39,9 @@ test("Projects Module owns canonical project identity and workspace membership",
 
     const first = projects.lifecycle.prepareRecord({
       display_name: "同名项目",
-      data_class: "user",
     });
     const second = projects.lifecycle.prepareRecord({
       display_name: "同名项目",
-      data_class: "user",
     });
     projects.lifecycle.register(first, "project.created", "user-1");
     projects.lifecycle.register(second, "project.created", "user-1");
@@ -91,7 +89,6 @@ test("Projects Module owns canonical project identity and workspace membership",
     assert.throws(
       () => projects.lifecycle.prepareRecord({
         display_name: " ",
-        data_class: "user",
       }),
       (error: unknown) => {
         assert.ok(error instanceof ActionError);
@@ -116,7 +113,7 @@ function withTwoProjects(run: (env: { db: SqliteDatabase; projects: ProjectsModu
     createProjectsSchema(db);
     const projects = createModule(db, directory);
     const ids = ["甲", "乙"].map(name => {
-      const record = projects.lifecycle.prepareRecord({ display_name: name, data_class: "user" });
+      const record = projects.lifecycle.prepareRecord({ display_name: name });
       projects.lifecycle.register(record, "project.created", "user-1");
       return record.project_id;
     });
@@ -197,7 +194,7 @@ function withSourceProjects(run: (env: { db: SqliteDatabase; projects: ProjectsM
     createProjectsSchema(db);
     const projects = createModule(db, directory);
     const ids = ["甲", "乙"].map(name => {
-      const record = projects.lifecycle.prepareRecord({ display_name: name, data_class: "user" });
+      const record = projects.lifecycle.prepareRecord({ display_name: name });
       projects.lifecycle.register(record, "project.created", "user-1");
       return record.project_id;
     });

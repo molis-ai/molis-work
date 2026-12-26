@@ -10,7 +10,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/observation";
 import { currentCallId, refusalExpected, type CallObserved } from "@molis-ai/molis-work-kernel";
 import { resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
-import { resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { forgetPluginQuestions } from "@molis-ai/molis-work-service-evaluation";
 import {
   OBSERVATION_HOME_TABLES, ObservationLayer, observationKeys, purgeObservationPluginFile,
@@ -158,7 +158,7 @@ function createSubjectResolver(
           const { context } = await resolveActionSubject(client, nested, { kind: resolvedKind, id: subject.id }, views, { provider_id: view.provider.provider_id });
           resolvedContexts.push(context);
         } catch (error) {
-          if (!/not_found$/u.test(String((error as { code?: unknown }).code ?? ""))) allMissing = false;
+          if (actionErrorKind(error) !== "not_found") allMissing = false;
         }
       }
       if (resolvedContexts.length === 1) {
@@ -168,7 +168,7 @@ function createSubjectResolver(
       }
       return resolvedContexts.length === 0 && allMissing ? "missing" : "unverified";
     } catch (error) {
-      if (/not_found$/u.test(String((error as { code?: unknown }).code ?? ""))) return "missing";
+      if (actionErrorKind(error) === "not_found") return "missing";
       return "unverified";
     }
   };

@@ -164,7 +164,7 @@ export async function handleComputerHttp(request: IncomingMessage, response: Ser
 
   if (url.pathname === "/api/computer/permissions") {
     if (request.method === "GET") {
-      try { const status = await ports.helper.ensure(); json(200, { permissions: status.permissions }); }
+      try { const status = await ports.helper.ensure({ by_person: true }); json(200, { permissions: status.permissions }); }
       catch (error) {
         const problem = localizeWebErrorMessage(error, "common.error.unavailable");
         json(200, { permissions: null, problem, ...(error instanceof ActionError ? { problem_code: error.code } : {}) });

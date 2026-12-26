@@ -125,7 +125,7 @@ export function verifiedCaller(caller: ActionCallContext): ActionCallContext {
  * the action is the Host's permission service, asked by the ActionService (`pluginPermits`, batch 113 P 0a), never the permission strings it
  * holds.
  */
-export function admitPluginCall(caller: ActionCallContext, _action: Pick<ActionMetadata, "effect" | "plugin" | "audiences" | "permissions">): void {
+export function admitPluginCall(caller: ActionCallContext): void {
   if (caller.audience !== "plugin" && !caller.host_plugin) return;
   issuedTo(caller);
 }
@@ -214,12 +214,6 @@ export function readHolders(home: string, installId: string | null): InstallHold
     hostLog.warn("connections", "installation_holders_unreadable", error, { install_id: installId });
     return null;
   }
-}
-
-/** The identities installed (state not `uninstalled`) in what was read, but for `without`. */
-export function installedIn(holders: readonly HeldInstall[], without?: InstallRef): Set<string> {
-  return new Set(holders.filter(held => held.record.state !== "uninstalled"
-    && !(without !== undefined && held.record.install_id === without.install_id && sameInstallScope(held.scope, without.scope))).map(held => held.record.install_id));
 }
 
 export const sameInstallScope = (a: InstallScope, b: InstallScope): boolean => a.kind === b.kind && (a.kind === "home" || (b.kind === "project" && a.project_id === b.project_id));

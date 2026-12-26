@@ -114,7 +114,7 @@ export function artifactAnalysisContext(
     content: kept ?? importedDocumentText(record) ?? JSON.stringify({
       version_uuid: record.version_uuid, artifact_id: record.artifact_id, version: record.version,
       artifact_type_id: record.artifact_type_id, schema_version: record.schema_version,
-      producer: { plugin_id: record.producer_plugin_id, binding_signature: record.producer_binding_signature },
+      producer: { plugin_id: record.producer_plugin_id },
       created_at: record.created_at, payload: record.payload, metadata: record.metadata,
     }),
     attached_to: related,

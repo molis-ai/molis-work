@@ -1,5 +1,5 @@
 export {
-  createModelProviderTables, imageModelTemplates, modelAddressFromTemplate, modelKeyHint, modelProvidersChanged, ModelProviderStore,
+  createModelProviderTables, modelAddressFromTemplate, modelKeyHint, modelProvidersChanged, ModelProviderStore,
   modelTemplateIdForAddress, onModelProvidersChanged,
 } from "./model-provider-store.js";
 export {
@@ -23,7 +23,7 @@ export {
   bindPrologueInference, CONVERSATION_ASIDE, resolvePrologueInference,
 } from "./prologue-inference-host.js";
 export {
-  MODEL_SETTINGS_HOME_TABLES, modelSettingActions, modelSettingOwner, modelSettingsProvider, savedModelIdleMinutes,
+  MODEL_SETTINGS_HOME_TABLES, modelSettingActions, modelSettingOwner, modelSettingsProvider, savedDefaultModel, savedModelIdleMinutes,
 } from "./model-settings.js";
 export {
   bindManagedAccount, isManagedModelId, MANAGED_CREDENTIAL_REF, MANAGED_PROVIDER_ID, managedAccountLease, managedModelRetryControl,
@@ -33,4 +33,5 @@ export {
 export {
   judgmentAvailable, judgmentConnection, judgmentModelOptions, judgmentModelStatus, readJudgmentTargets, type JudgmentTarget,
 } from "./judgment-choice.js";
+export { configuredImageModels, imageModelAccess, imageModelStatus } from "./image-models.js";
 export { provideModelHost } from "./model-host.js";

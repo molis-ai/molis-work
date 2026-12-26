@@ -35,7 +35,7 @@ function missedTitle(view: Overview): string {
   return globalThis.t.text("workbench.runtime-panel.missed", { count });
 }
 
-/** Which owners skipped how many, in the person's words: 「定时任务 2 件 · Feed 来源 1 件」. */
+/** Which owners skipped how many, in the person's words: 「定时任务 2 件 · 订阅来源 1 件」. */
 const expiredSources = (expired: Expired) => expired.sources.map(source => globalThis.t.text("workbench.runtime-panel.expired-source", { title: source.title, count: source.count })).join(" · ");
 const seenAttrs = (expired: Expired) => ({ "data-runtime-expired-seen": expired.through });
 const decideAttrs = (run: Run, decision: "run_now" | "skip") => ({ "data-runtime-decide": decision, "data-run": run.run_id, "data-provider": run.source.provider_id,

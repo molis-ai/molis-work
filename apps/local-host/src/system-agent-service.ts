@@ -158,7 +158,6 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
         subscribeMcpConnections: connectors.subscribeMcpConnections,
         modelIdleMinutes: () => savedModelIdleMinutes(storageHome),
         // The person's execution reminder switches, for every Agent's rounds (62-4B-1f).
-        executionReminders: () => localHost.assistantStore?.().preferences.executionReminders(LOCAL_PERSON_ACTOR_ID),
         // Managed agent-runtime model calls share managed-models.ts retry control and bounded response metadata capture
         // (the agent runtime does not call service.inference/completeTextResult).
         managedModelRetry: managedModelRetryControl(),

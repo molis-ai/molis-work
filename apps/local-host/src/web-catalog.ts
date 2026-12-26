@@ -1,7 +1,7 @@
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { MOVED_SETTINGS_ADDRESSES, type WebProjectNavigation } from "@molis-ai/molis-work-app-workbench";
-import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
+import { PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { AgentRuntimeDescriptor } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -72,7 +72,7 @@ const homeActions = (localHost: HostPersonEntry) => bindLocalWebActions(localHos
 const noStore = { "cache-control": "no-store" };
 
 function projectPluginSetter({ localHost, composition, serverOptions }: CatalogRequestContext): SetProjectPluginFromWeb {
-  const action = { ...projectPluginActions.set, provider_id: PROJECT_WORKSPACE_PROVIDER_ID };
+  const action = { ...partitionPluginActions.set, provider_id: PROJECT_WORKSPACE_PROVIDER_ID };
   return (projectId, input, signal, sessionCurrent) => invokeLocalWebCatalogAction(localHost, async () => {
     const project = await composition.withCatalog({ homeDirectory: serverOptions.homeDirectory }, catalog => catalog.getProject(projectId));
     return molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });

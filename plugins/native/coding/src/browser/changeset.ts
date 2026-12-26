@@ -1,6 +1,6 @@
 import { drawChange, type ChangeData } from "./change-view.js";
 import { dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readStoredJson, readStoredText, revealDiffFold, setContentHtml, svgIcon, writeStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composerKey, createImeGuard, readStoredJson, readStoredText, revealDiffFold, setContentHtml, svgIcon, writeStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { el, showFailure } from "./dom.js";
 import type { PagePorts } from "./dom.js";
 
@@ -14,7 +14,7 @@ interface Changeset extends ChangeData {
   readonly patch: string;
 }
 
-/** A remark on one line of a change, kept until it is sent back. */
+/** What the person is writing about one line of a change, kept on this machine until it is sent. */
 interface Remark { change_index: number; side: string; line: number; comment: string }
 
 /** Where the reader was looking, so a redraw lands on the same line. */
@@ -27,9 +27,10 @@ export interface ChangesetPorts extends Pick<PagePorts, "lifetime" | "translate"
   readonly onRunOpen: () => void;
   /** A round's changes were read: its files, one entry per write, with the lines each added and removed. */
   readonly onRead?: (run: string, files: readonly ChangeFile[], netGroups: readonly NetGroup[]) => void;
-  /** Adds the remarks to the composer's draft. */
-  readonly appendDraft: (task: string) => Promise<unknown>;
-  readonly focusDraft: () => void;
+  /** Sends words written here to the conversation, as the box would, and leaves what the box holds alone. `landed` is told when they arrived, also when a later read shows so. */
+  readonly send: (text: string, landed: () => void) => Promise<void>;
+  /** Words written here did not go, and the reader is not there to say so. */
+  readonly failed: (error: unknown) => void;
 }
 
 export interface ChangesetClient {
@@ -50,7 +51,7 @@ interface Reader {
   ticket: number;
   index: number;
   value: Changeset | null;
-  comments: Remark[];
+  remarks: Remark[];
   fixed: string | undefined;
   net: boolean;
   netIndices: readonly number[] | null;
@@ -63,6 +64,8 @@ const LAYOUT_KEY = "molis-coding-diff-layout";
 
 const numberOf = (row: Element, side: string) => row.querySelector(":scope > .mw-diff-" + side)?.textContent?.trim() || "";
 const key = (r: Reader) => "molis-coding-feedback:" + r.ports.root.dataset.codingPrefix + ":" + r.ports.current() + ":" + r.runId;
+
+const storedRemarks = (at: string): Remark[] => { const saved = readStoredJson<unknown>(at, []); return Array.isArray(saved) ? saved : []; };
 
 function showLayout(r: Reader) {
   r.reader.querySelectorAll<HTMLElement>("[data-coding-change-layout]").forEach(button => {
@@ -94,7 +97,7 @@ function keepPlace(r: Reader, place: Place | null) {
 }
 
 function remember(r: Reader) {
-  if (!writeStoredJson(key(r), r.comments)) {
+  if (!writeStoredJson(key(r), r.remarks.filter(remark => remark.comment.trim()))) {
     r.message.textContent = uiText.text("coding.change.not-stored");
   }
 }
@@ -110,55 +113,89 @@ function close(r: Reader) {
   r.reader.parentElement?.removeAttribute("data-coding-reading");
 }
 
-const lineLabel = (remark: Remark) => remark.side === "before" ? uiText.text("coding.change.line-before", { line: remark.line }) : uiText.text("coding.change.line-after", { line: remark.line });
+/** The file and line a remark is on, as the person reads it there; null when the change on show does not have it. */
+function placeOf(r: Reader, remark: Remark) {
+  const file = r.value?.change.files[remark.change_index];
+  const code = file && ((remark.side === "before" ? file.review.before_text : file.review.after_text) ?? "").split(/\r\n|\r|\n/)[remark.line - 1];
+  return file && code !== undefined ? { path: file.path, code, where: uiText.text(remark.side === "before" ? "coding.change.line-before" : "coding.change.line-after", { path: file.path, line: remark.line }) } : null;
+}
 
-/** One remark: where it is, its text, and the button that drops it. */
+/** Whether the comparison on show has the remark's line: in the net view, after-side lines are the last write's result and before-side lines the first write's original. */
+const onShow = (r: Reader, remark: Remark) => r.net && r.netIndices ? remark.change_index === (remark.side === "after" ? r.netIndices.at(-1) : r.netIndices[0]) : remark.change_index === r.index;
+
+/** A remark is written right under its line, and Enter sends it there and then: the file, the line and its code, then the person's words. */
 function remarkRow(r: Reader, remark: Remark) {
-  const { lifetime } = r.ports, file = r.value?.change.files[remark.change_index];
-  const row = el("div", "", "coding-feedback-item"), head = el("div", "", "coding-feedback-where");
-  const where = el("span", uiText.text("coding.change.where", { path: file?.path || uiText.text("coding.change.original-file"), write: remark.change_index + 1, line: lineLabel(remark) }));
-  where.title = where.textContent ?? "";
-  const input = el("textarea", "", "mw-textarea"), remove = el("button", "", "mw-btn mw-btn--ghost coding-feedback-remove");
-  input.rows = 2;
+  const { lifetime } = r.ports, place = placeOf(r, remark), row = el("li", "", "coding-line-note"), box = el("div", "", "coding-line-note-box");
+  const input = el("textarea", "", "mw-textarea"), send = el("button", uiText.text("coding.change.note-send"), "mw-btn mw-btn--primary mw-btn--sm");
+  const drop = el("button", "", "mw-btn mw-btn--ghost mw-btn--icon mw-btn--sm"), said = el("p", "", "coding-line-note-status"), ime = createImeGuard();
+  // The round it was written on: the reader may be put away, or be on another one, by the time the words have arrived.
+  const home = key(r), here = () => key(r) === home, isIt = (item: Remark) => item.change_index === remark.change_index && item.side === remark.side && item.line === remark.line;
+  row.dataset.codingLineNote = remark.side + ":" + remark.line;
+  input.rows = 1;
+  input.dataset.fit = "";
   input.value = remark.comment;
-  input.placeholder = uiText.text("coding.change.comment-placeholder");
-  input.setAttribute("aria-label", uiText.text("coding.change.comment-label", { where: where.textContent ?? "" }));
-  lifetime.listen(input, "input", () => {
-    remark.comment = input.value;
+  input.placeholder = uiText.text("coding.change.note-placeholder");
+  input.setAttribute("aria-label", uiText.text("coding.change.note-label", { where: place?.where ?? "" }));
+  said.setAttribute("role", "status");
+  send.type = drop.type = "button";
+  drop.setAttribute("aria-label", uiText.text("coding.change.note-remove"));
+  drop.title = uiText.text("coding.change.note-remove");
+  drop.innerHTML = svgIcon("x");
+  const written = () => { send.disabled = !remark.comment.trim(); };
+  const close = () => {
+    if (!here()) { writeStoredJson(home, storedRemarks(home).filter(item => !isIt(item))); return; }
+    const back = row.previousElementSibling?.querySelector<HTMLElement>(`[data-line-side="${remark.side}"]`), focused = row.contains(document.activeElement);
+    r.remarks = r.remarks.filter(item => !isIt(item));
     remember(r);
+    // Drawn again since (the layout was switched while the words were on their way): that row is this remark's too.
+    (onShow(r, remark) && r.reader.querySelector(`[data-coding-line-note="${remark.side}:${remark.line}"]`) || row).remove();
+    if (focused) back?.focus();
+  };
+  const go = async () => {
+    const words = remark.comment.trim();
+    if (!words || !place || input.readOnly) return;
+    // Written on meanwhile: what went is gone from here, what was added since stays.
+    const landed = () => { if ((here() ? r.remarks : storedRemarks(home)).find(isIt)?.comment.trim() === words) close(); };
+    input.readOnly = send.disabled = true;
+    said.textContent = uiText.text("coding.composer.sending");
+    try {
+      // The code is quoted as a block of its own, fenced by more marks than it has.
+      const fence = "`".repeat(Math.max(3, ...[...place.code.matchAll(/`+/gu)].map(([marks]) => marks.length + 1)));
+      await r.ports.send([place.where, fence, place.code, fence, "", words].join("\n"), landed);
+      landed();
+      if (here()) r.message.textContent = uiText.text("coding.change.note-sent");
+    } catch (error) {
+      // Where the person can see it: the row is gone once the reader is put away.
+      if (lifetime.alive) if (here() && row.isConnected) showFailure(said, error); else r.ports.failed(error);
+    } finally {
+      input.readOnly = false;
+      written();
+    }
+  };
+  written();
+  ime.bind(input);
+  lifetime.listen(input, "input", () => { remark.comment = input.value; written(); remember(r); });
+  lifetime.listen(input, "keydown", event => {
+    if (!(event instanceof KeyboardEvent) || ime.isActive(event)) return;
+    if (event.key === "Escape" && !input.value.trim()) { event.preventDefault(); event.stopPropagation(); close(); }
+    else if (composerKey(event) === "send") { event.preventDefault(); void go(); }
   });
-  remove.type = "button";
-  remove.setAttribute("aria-label", uiText.text("coding.change.comment-remove"));
-  remove.title = uiText.text("coding.change.comment-remove");
-  remove.innerHTML = svgIcon("x");
-  lifetime.listen(remove, "click", () => {
-    r.comments = r.comments.filter(item => item !== remark);
-    remember(r);
-    renderComments(r);
-  });
-  head.append(where, remove);
-  row.append(head, input);
+  lifetime.listen(send, "click", () => void go());
+  lifetime.listen(drop, "click", close);
+  box.append(input, send, drop, said);
+  row.append(box);
   return row;
 }
 
-function renderComments(r: Reader) {
-  const { q } = r.ports, list = q("[data-coding-feedback-list]");
-  list.replaceChildren();
-  r.comments.forEach(remark => list.append(remarkRow(r, remark)));
-  updateCommentMarks(r);
-}
-
-function updateCommentMarks(r: Reader) {
-  const { q } = r.ports;
-  q("[data-coding-feedback-count]").textContent = r.comments.length ? String(r.comments.length) : "";
-  q<HTMLButtonElement>("[data-coding-feedback-return]").disabled = !r.comments.length || !r.value?.reference;
-  // In the net view, after-side lines are the last write's result and before-side lines the first write's original.
-  const indices = r.netIndices;
-  const shown = (remark: Remark) => r.net && indices ? (remark.side === "after" ? remark.change_index === indices.at(-1) : remark.change_index === indices[0]) : remark.change_index === r.index;
-  const commented = new Set(r.comments.filter(shown).map(remark => remark.side + ":" + remark.line));
-  r.reader.querySelectorAll<HTMLElement>("[data-line]").forEach(button => {
-    button.closest("li")?.toggleAttribute("data-coding-commented", commented.has(button.dataset.lineSide + ":" + button.dataset.line));
-  });
+/** Puts each remark under its line of the comparison on show; one whose line is not in it waits for the file it is on. */
+function drawRemarks(r: Reader) {
+  const rows = r.ports.q("[data-coding-change-body]").querySelector(".mw-diff-rows");
+  for (const remark of r.remarks) {
+    const line = onShow(r, remark) && placeOf(r, remark) ? rows?.querySelector(`[data-line-side="${remark.side}"][data-line="${remark.line}"]`)?.closest("li") : null;
+    if (!line) continue;
+    if (line.hidden && line.dataset.diffFolded) { r.opened.add(line.dataset.diffFolded); revealDiffFold(rows!, line.dataset.diffFolded); }
+    line.after(remarkRow(r, remark));
+  }
 }
 
 /** The state of one change: tone, words, and the ring the page draws for it. */
@@ -267,7 +304,7 @@ function renderFiles(r: Reader, files: readonly ChangeFile[], runValue: string) 
   q("[data-coding-change-summary]").textContent = files.length ? uiText.text("coding.change.summary", { files: groups.size, writes: files.length }) : uiText.text("coding.change.no-writes");
 }
 
-/** The save chip, the output button and the hint under the remarks, after a read. */
+/** The save chip and the output button, after a read. */
 function drawReference(r: Reader, result: Changeset, scrollToStart: boolean) {
   const { q } = r.ports;
   q<HTMLButtonElement>("[data-coding-change-patch]").disabled = !result.patch;
@@ -282,7 +319,6 @@ function drawReference(r: Reader, result: Changeset, scrollToStart: boolean) {
     fixedChip.title = uiText.text("coding.change.fixed-at", { time: Number.isFinite(stamp.valueOf()) ? dateArg(stamp.toISOString(), "datetime-with-seconds") : "" });
   }
   r.message.textContent = result.change.files.length ? "" : uiText.text("coding.change.no-reviewed");
-  q("[data-coding-feedback-hint]").textContent = result.reference ? uiText.text("coding.change.comment-hint") : uiText.text("coding.feedback.hint");
   const output = q<HTMLButtonElement>("[data-coding-change-output]");
   const selected = Boolean(result.reference) && result.output?.version_uuid === result.reference?.version_uuid;
   output.hidden = !result.reference;
@@ -310,8 +346,8 @@ function present(r: Reader, data: ChangeData, showNet: boolean, scrollToStart: b
     const whole = ports.root.querySelector("[data-coding-change-files] .is-net[aria-pressed=true]");
     whole?.append(counts(body.querySelectorAll(".mw-diff-rows li[data-kind=insert],.mw-diff-split code[data-kind=insert]").length, body.querySelectorAll(".mw-diff-rows li[data-kind=delete],.mw-diff-split code[data-kind=delete]").length));
   }
+  drawRemarks(r);
   drawReference(r, result, scrollToStart);
-  renderComments(r);
 }
 
 /** Reads (or, to fix them, saves) a round's changes and draws them. */
@@ -329,10 +365,9 @@ async function open(r: Reader, nextRun: string, save = false, nextIndex = 0, ver
   }
   if (!r.runId) ports.closeReport();
   if (r.runId !== nextRun) {
-    r.comments = [];
+    r.remarks = [];
     r.runId = nextRun;
-    const saved = readStoredJson<unknown>(key(r), []);
-    if (Array.isArray(saved)) r.comments = saved;
+    r.remarks = storedRemarks(key(r));
   }
   r.index = nextIndex;
   r.fixed = versionUuid;
@@ -340,7 +375,6 @@ async function open(r: Reader, nextRun: string, save = false, nextIndex = 0, ver
   r.reader.hidden = false;
   r.reader.parentElement?.setAttribute("data-coding-reading", "");
   q<HTMLButtonElement>("[data-coding-change-save]").disabled = true;
-  q<HTMLButtonElement>("[data-coding-feedback-return]").disabled = true;
   q<HTMLButtonElement>("[data-coding-change-patch]").disabled = true;
   message.textContent = save ? uiText.text("coding.change.saving") : uiText.text("coding.change.reading");
   try {
@@ -379,50 +413,17 @@ async function setOutput(r: Reader, target: HTMLButtonElement) {
   }
 }
 
-/** Adds a remark on the line the person pressed. */
+/** Opens a remark under the line the person pressed, or goes back to the one already there. */
 function addRemark(r: Reader, target: HTMLElement) {
-  const { q } = r.ports;
-  const side = target.dataset.lineSide ?? "after", indices = r.netIndices;
+  const side = target.dataset.lineSide ?? "after", line = Number(target.dataset.line), indices = r.netIndices, row = target.closest("li");
   const at = r.net && indices ? (side === "after" ? indices.at(-1) ?? r.index : indices[0] ?? r.index) : r.index;
-  r.comments.push({ change_index: at, side, line: Number(target.dataset.line), comment: "" });
-  remember(r);
-  renderComments(r);
-  q("[data-coding-feedback-list]").lastElementChild?.querySelector("textarea")?.focus();
-}
-
-/** Sends the remarks back to the composer as the next request. */
-async function returnRemarks(r: Reader, target: HTMLButtonElement) {
-  const { ports } = r, id = ports.current(), run = r.runId, token = r.ticket;
-  if (!r.value?.reference) return;
-  const sent = new Map(r.comments.map(remark => [remark, remark.comment]));
-  target.disabled = true;
-  try {
-    const result = await ports.api<{ task: string }>("/sessions/" + encodeURIComponent(id) + "/runs/" + encodeURIComponent(run) + "/changeset/feedback", "POST", { comments: r.comments });
-    if (id !== ports.current() || r.ticket !== token) return;
-    await ports.appendDraft(result.task);
-    if (id !== ports.current() || r.ticket !== token) return;
-    // Drop only the remarks we appended. Leave newer edits and their focused textareas in place.
-    const list = ports.q("[data-coding-feedback-list]");
-    for (let i = r.comments.length - 1; i >= 0; i--) {
-      const remark = r.comments[i]!;
-      if (sent.get(remark) !== remark.comment) continue;
-      r.comments.splice(i, 1);
-      list.children[i]?.remove();
-    }
-    remember(r);
-    if (r.comments.length) {
-      updateCommentMarks(r);
-      return;
-    }
-    close(r);
-    ports.focusDraft();
-  } catch (error) {
-    if (!ports.lifetime.alive) return;
-    if (r.ticket === token) {
-      showFailure(r.message, error);
-      target.disabled = false;
-    }
+  const held = r.remarks.find(remark => remark.change_index === at && remark.side === side && remark.line === line);
+  if (!held) {
+    const remark = { change_index: at, side, line, comment: "" };
+    r.remarks.push(remark);
+    row?.after(remarkRow(r, remark));
   }
+  row?.parentElement?.querySelector<HTMLTextAreaElement>(`[data-coding-line-note="${side}:${line}"] textarea`)?.focus();
 }
 
 /** Switches the layout of the diff and draws it again where the person was reading. */
@@ -461,19 +462,17 @@ async function onClick(r: Reader, event: Event) {
     await open(r, r.runId, true, r.index, r.fixed, r.net ? "1" : "0");
   } else if (button.hasAttribute("data-coding-change-output") && r.value?.reference) {
     await setOutput(r, button);
-  } else if (button.hasAttribute("data-line") && r.value?.reference) {
+  } else if (button.hasAttribute("data-line") && inReader) {
     addRemark(r, button);
-  } else if (button.hasAttribute("data-coding-feedback-return") && r.value?.reference) {
-    await returnRemarks(r, button);
   }
 }
 
-/** Fixed review reader; only the existing composer can submit model work. */
+/** The reader of what a round changed: what the person writes on a line goes to the conversation as their next message. */
 export function changesetClient(ports: ChangesetPorts): ChangesetClient {
   const { lifetime, q } = ports;
   // Unified or side by side is the reader's own choice, kept on this device; switching keeps the line being read in place.
   const layout: Layout = readStoredText(LAYOUT_KEY) === "split" ? "split" : "unified";
-  const r: Reader = { ports, reader: q("[data-coding-change-reader]"), message: q("[data-coding-change-status]"), runId: "", ticket: 0, index: 0, value: null, comments: [], fixed: undefined, net: false, netIndices: null, anchor: null, opened: new Set(), layout };
+  const r: Reader = { ports, reader: q("[data-coding-change-reader]"), message: q("[data-coding-change-status]"), runId: "", ticket: 0, index: 0, value: null, remarks: [], fixed: undefined, net: false, netIndices: null, anchor: null, opened: new Set(), layout };
   showLayout(r);
   lifetime.listen(ports.root, "click", event => onClick(r, event));
   return {

@@ -39,10 +39,11 @@ test("the public child source words the Host's recovery and held-back history no
   ].map((turn, i) => ({ ...turn, turn_id: String(i), at: null, run: conversation.child.child_run! })) as AgentSubagentConversation["messages"];
   f.ports.read = async () => ({ conversation, parent: { target: "parent", title: "Parent" } });
   const shown = await f.view(createAgentSubtaskSource(f.ports), "A");
-  assert.equal(shown.messages.length, 2, "the repeat notice is not worded here yet");
-  const [recovered, history] = shown.messages.map(one => "text" in one.content ? one.content.text : "");
+  assert.equal(shown.messages.length, 3);
+  const [recovered, history, repeat] = shown.messages.map(one => "text" in one.content ? one.content.text : "");
   assert.equal(recovered!.split("\n")[1], "Not run: edit a.ts");
   assert.match(history!, /\b2\b/);
+  assert.match(repeat!, /\b3\b/, "what the model was told of its own repeating is shown to the person");
 });
 
 const data = (target: string, phase: AgentSubagentConversation["phase"] = "completed"): AgentSubagentConversation => ({

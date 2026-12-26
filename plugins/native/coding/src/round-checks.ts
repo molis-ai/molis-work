@@ -1,4 +1,4 @@
-import type { AgentToolActivity, AgentTurnChanges } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, type AgentToolActivity, type AgentTurnChanges } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { completedCommand, lastSuccessfulCheck } from "./rounds.js";
 
@@ -103,6 +103,15 @@ function fileWrites(run: WriteRun) {
 /** The files a round wrote, each once, in the order they were first written. */
 const pathsOf = (writes: ReturnType<typeof fileWrites>) => [...new Map(writes.map(one => [one.key, one.path])).values()].filter(Boolean);
 export const editedPaths = (run: WriteRun): string[] => pathsOf(fileWrites(run));
+
+/**
+ * The latest round that changed files and came to its end, with no commit known since: Git takes the files over from there. A commit the
+ * person makes themselves is known once a later round starts from it.
+ */
+export function waitsForCommit<Run extends WriteRun & { readonly phase: string; readonly commits?: unknown; readonly code_revision?: string | null; readonly light?: unknown }>(run: Run, all: readonly Run[]): boolean {
+  return !run.light && run.phase === "completed" && !run.commits && editedPaths(run).length > 0
+    && all.slice(all.indexOf(run) + 1).every(later => !later.light && isTerminalAgentPhase(later.phase) && !later.commits && later.code_revision === run.code_revision && !editedPaths(later).length);
+}
 
 /** The round handed part of its work to subtasks, whose commands are not among its own steps. */
 export const delegated = (run: { readonly activity: readonly Step[] }): boolean => run.activity.some(item => item.name === "subagent");

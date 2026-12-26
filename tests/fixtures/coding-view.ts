@@ -10,7 +10,7 @@ export const CODING_OPENED = /class="coding-layout"/;
 
 export async function codingView(ports: ProjectPluginHttpPorts & { escapeHtml(value: unknown): string }): Promise<string> {
   const record = await ensureProjectPlugins(ports);
-  const problem = projectPluginProblem(record, ports.store, CODING_PLUGIN_ID);
+  const problem = projectPluginProblem(record, CODING_PLUGIN_ID);
   const alert = (message: string) => `<section class="mw-empty" role="alert"><p>${ports.escapeHtml(message)}</p></section>`;
   if (problem) return alert(problem.reason ?? "Coding 插件未能启动");
   return await codingStageContent(record, ports) ?? alert(record.error ?? "Coding 页面未注册");

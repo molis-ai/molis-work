@@ -36,7 +36,7 @@ const run = (id: string, due: string, needs: Array<"network" | "model"> = [], pr
   ({ run_id: id, title: id, due_at: due, project_id: project, open: null, needs });
 const SCHEDULE_PLUGIN_ID = builtinPluginUuid("schedule");
 const FEED_PLUGIN_ID = builtinPluginUuid("feed");
-const MANIFESTS = new Map([[SCHEDULE_PLUGIN_ID, { plugin_uuid: SCHEDULE_PLUGIN_ID, name: "定时任务" }], [FEED_PLUGIN_ID, { plugin_uuid: FEED_PLUGIN_ID, name: "Feed 来源" }]]);
+const MANIFESTS = new Map([[SCHEDULE_PLUGIN_ID, { plugin_uuid: SCHEDULE_PLUGIN_ID, name: "定时任务" }], [FEED_PLUGIN_ID, { plugin_uuid: FEED_PLUGIN_ID, name: "订阅来源" }]]);
 /** One `scheduled_run` row as the overview index hands it over. */
 const row = (partition: string, plugin: string, id: string, due: string, more: { missed_at?: string; needs?: string[]; open?: { surface: string; id: string } } = {}): OverviewIndexRow =>
   ({ partition_id: partition, install_id: `install-${plugin}`, plugin_id: plugin, kind: "scheduled_run", row_id: id,
@@ -96,7 +96,7 @@ test("RES-05 UPP-37 the partitions' runs are read from the overview and the Home
   assert.equal(result.state, "running");
   assert.deepEqual(calls, ["home:assistant.runs.overview"], "only the Home owner is asked; no project is");
   assert.deepEqual(result.upcoming.map(item => [item.run_id, item.project_id, item.source.scope_project_id, item.source.provider_id, item.source.title]), [
-    ["pull", "p1", "p1", FEED_PLUGIN_ID, "Feed 来源"], ["fu", PERSONAL_SPACE_PROJECT_ID, null, "assistant", "assistant"], ["t2", "p1", "p1", SCHEDULE_PLUGIN_ID, "定时任务"]], "by time; a partition's run is that partition's");
+    ["pull", "p1", "p1", FEED_PLUGIN_ID, "订阅来源"], ["fu", PERSONAL_SPACE_PROJECT_ID, null, "assistant", "assistant"], ["t2", "p1", "p1", SCHEDULE_PLUGIN_ID, "定时任务"]], "by time; a partition's run is that partition's");
   assert.deepEqual(result.missed.map(item => [item.run_id, item.source.surface]), [["fu-old", "assistant"]], "partition missed rows are not backfilled (User 12-06 §5.3)");
   assert.equal(result.upcoming.find(item => item.run_id === "fu")?.title, title);
   assert.equal(result.missed[0]?.title, title);

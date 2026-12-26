@@ -31,8 +31,6 @@ import { invalidationTarget } from "../shell-events.js";
  * is never taken for an installed plugin.
  */
 export const STUDIO_SANDBOX_DIRECTORY = ".studio-sandbox";
-export const isStudioSandboxEntry = (name: string): boolean => name === STUDIO_SANDBOX_DIRECTORY;
-
 /** The sandbox's own partition id: no real partition has it (a real one is a project id or `personal`). */
 export const STUDIO_SANDBOX_PARTITION = "studio-sandbox";
 

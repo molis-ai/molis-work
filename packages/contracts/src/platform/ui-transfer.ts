@@ -1,5 +1,5 @@
 /**
- * Spatial transfer (`molisCraft.transfer`, specs/spatial-transfer/spec.md): when something goes from one place to another (onto
+ * Spatial transfer (`molisCraft.transfer`, specs/archive/spatial-transfer/spec.md): when something goes from one place to another (onto
  * the Shelf, into the side column, into the input, to a background tab, to another plugin), the thing itself lifts, arcs and
  * gathers into a small token that the place it went to catches. It is presentation only: it carries no record, grants nothing
  * and changes no state, and a page that skips it loses only the picture.

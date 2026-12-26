@@ -325,19 +325,13 @@ function libraryBinding(): FixedVersionBinding {
 export const artifactSyncSelection = libraryBinding().selection;
 
 const SYSTEM_TYPES = new Set(SYSTEM_MATERIALS_SOURCE.process_items.map(type => `${type.artifact_type_id}@${type.schema_version}`));
-const SYSTEM_PRODUCER = { plugin_id: SYSTEM_MATERIALS_SOURCE.plugin_id, signature: SYSTEM_MATERIALS_SOURCE.signature };
 
-/** Nothing may claim the platform materials source with a mismatched signature or an undeclared type. */
+/** Nothing may claim the platform materials source for only part of a line, or for a type it does not write. */
 function assertSystemMaterialsProducer(item: PortableProcessItem): void {
-  const identity = item.identity;
-  const exact = (plugin: string, signature: string) => plugin === SYSTEM_PRODUCER.plugin_id && signature === SYSTEM_PRODUCER.signature;
-  const claims = (plugin: string, signature: string) => plugin === SYSTEM_PRODUCER.plugin_id || signature === SYSTEM_PRODUCER.signature;
-  if (claims(identity.producer_plugin_id, identity.producer_binding_signature)) {
-    if (!exact(identity.producer_plugin_id, identity.producer_binding_signature) || item.versions.some(version =>
-      !exact(version.producer_plugin_id, version.producer_binding_signature) || !SYSTEM_TYPES.has(`${version.artifact_type_id}@${version.schema_version}`))) {
-      throw versionErrors.version_sync_invalid("Process item claimed a platform source", { key: "workbench.personal.error.original-kept" });
-    }
-  } else if (item.versions.some(version => claims(version.producer_plugin_id, version.producer_binding_signature))) {
+  const system = (producer: string) => producer === SYSTEM_MATERIALS_SOURCE.plugin_id;
+  const claimed = system(item.identity.producer_plugin_id);
+  if (item.versions.some(version => system(version.producer_plugin_id) !== claimed
+    || (claimed && !SYSTEM_TYPES.has(`${version.artifact_type_id}@${version.schema_version}`)))) {
     throw versionErrors.version_sync_invalid("Process item claimed a platform source", { key: "workbench.personal.error.original-kept" });
   }
 }

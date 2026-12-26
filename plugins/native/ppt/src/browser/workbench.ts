@@ -1,4 +1,4 @@
-import { icon, mountPluginStage } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { icon, mountPluginStage, renderButton, renderPageHead } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const uiText = globalThis.t;
 
@@ -67,9 +67,7 @@ export function mountPptWorkbench(root: HTMLElement): void {
     dataset: "ppt",
     body: `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-ppt="directory">
-      <header class="plugin-stage-chrome ppt-stage-chrome">
-        <button class="mw-btn mw-btn--ghost tree-create" type="button" data-ppt-new>${icon("plus")}<span>${uiText("ppt.action.new")}</span></button>
-      </header>
+      ${renderPageHead({ title: uiText.text("ppt.directory.name"), actions: renderButton({ label: uiText.text("ppt.action.new"), icon: "plus", variant: "primary", attrs: { "data-ppt-new": "" } }), more: { id: "ppt-page-more", help: true } })}
       <div class="mw-empty" data-ppt-empty hidden>
         <span class="mw-empty__mark">${icon("presentation")}</span>
         <strong>${uiText("ppt.empty.title")}</strong>

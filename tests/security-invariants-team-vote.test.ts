@@ -13,7 +13,6 @@ import type { TeamSpaceStatus } from "@molis-ai/molis-work-contracts/platform/st
 import { WORKFLOWS_PLUGIN_ID, workflowsActions } from "@molis-ai/molis-work-plugin-workflows";
 import { shellCardRequest, shellPageRead, WebSessions } from "@molis-ai/molis-work-host-base";
 import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
-import { invokeProjectReviewManagement } from "../apps/local-host/dist/project-review-entry.js";
 import { bindTeamAi } from "../apps/local-host/dist/team-ai.js";
 import { accountReplicaHome, accountSpace, bindTeamCatalogAuthority, prepareAccountReplicaHome } from "../apps/local-host/dist/team-spaces.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -110,7 +109,6 @@ test("S-acceptance-person-decides B-1: a team member's decision in the dialog, t
   assert.deepEqual(refused(await s.outside("acceptance/decide", s.accept(first))), [403, NO_VOTE]);
   assert.deepEqual(refused(await s.outside("mainline/tasks/decide", onLine)), [403, NO_VOTE]);
   assert.deepEqual(refused(await s.outside("project-approvals/decide", { ...dialog, request_key: randomUUID() })), [403, NO_VOTE]);
-  await assert.rejects(invokeProjectReviewManagement(s.f.host, s.project.reference, "decide", { ...dialog, request_key: randomUUID() }, randomUUID()), { code: "actions.forbidden", text_key: NO_VOTE });
   // Nor for a plugin's page, whichever way it is named: the platform's own cards alone may be asked for over one.
   const page = await s.pluginPage();
   for (const name of ["x-molis-context-page", "x-molis-plugin-page", "x-molis-home-page"]) for (const [path, body] of [["acceptance/decide", s.accept(first)], ["mainline/tasks/decide", onLine], ["project-approvals/decide", { ...dialog, request_key: randomUUID() }]] as const)

@@ -1,5 +1,5 @@
 import { composing, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { escapeHtml as esc, icon, mountPluginStage, renderButton, renderSelectionBar } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml as esc, icon, mountPluginStage, renderButton, renderMenuItem, renderPageHead, renderSelectionBar } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { askAgain, askQuestion, closeSynthesis, goForModel, installAsks, openSynthesis } from "./asks.js";
 import { chooseFolder, commitImport, importAgain, importAs, installDrop, openImport, seeSource, showOnly, stopImport } from "./importing.js";
 import { bindRows, clearFilters, load, reload, renderAskLine, renderDrafts } from "./list.js";
@@ -18,7 +18,8 @@ function mountCogniaWorkbench(root: HTMLElement): void {
     `<button type="button" class="mw-btn mw-btn--ghost${cls}" data-cognia-action="${action}"${extra ? " " + extra : ""}>${icon(glyph)}<span>${label}</span></button>`;
   mountPluginStage(root, { label: "Cognia", dataset: "cognia", body: `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree cognia-list" data-cognia="directory">
-      <header class="plugin-stage-chrome">${stageButton(uiText("cognia.action.import"), "import", "upload", " tree-create")}${stageButton(uiText("cognia.action.add"), "add", "plus")}</header>
+      ${renderPageHead({ title: uiText.text("cognia.directory.name"), actions: renderButton({ label: uiText.text("cognia.action.import"), icon: "upload", variant: "primary", attrs: { "data-cognia-action": "import" } }),
+        more: { id: "cognia-page-more", help: true, items: renderMenuItem({ label: uiText.text("cognia.action.add"), iconName: "plus", attrs: { "data-cognia-action": "add" } }) } })}
       <div class="cognia-find" data-cognia-find hidden>
         <label class="cognia-search">${icon("search")}<textarea class="mw-input" rows="1" data-fit data-draft-kept data-cognia-search spellcheck="false" aria-label="${uiText("cognia.search.label")}" placeholder="${uiText("cognia.search.placeholder")}"></textarea></label>
         <div class="cognia-filters"><select class="mw-select" data-cognia-domain aria-label="${uiText("cognia.field.domain")}"><option value="">${uiText("cognia.filter.all-domains")}</option></select><select class="mw-select" data-cognia-source aria-label="${uiText("cognia.field.source")}"><option value="">${uiText("cognia.filter.all-sources")}</option></select>${

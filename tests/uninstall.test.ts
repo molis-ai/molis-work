@@ -105,9 +105,7 @@ test("IMETA-04 safe uninstall preview is read-only and confirmation preserves ev
     });
     const catalog = await openMolisWorkProjectCatalog({ homeDirectory: item.home });
     try {
-      assert.deepEqual(catalog.listProjects().map((project) => [project.display_name, project.data_class]), [
-        ["用户项目", "user"],
-      ]);
+      assert.deepEqual(catalog.listProjects().map((project) => project.display_name), ["用户项目"]);
     } finally {
       catalog.close();
     }

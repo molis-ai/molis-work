@@ -1,10 +1,9 @@
 /** The Schedule page: one table of what is set to run, and beside it the row that is open or the form (`docs/design/whole-product`, 125-1). */
 export const SCHEDULE_STYLES = `
   .sch { container-type: inline-size; display: flex; height: 100%; min-height: 0; background: var(--paper); color: var(--ink); }
-  .sch-main { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 24px; }
+  .sch-main { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 32px 24px 24px; }
+  @container (max-width: 760px) { .sch-main { padding-block-start: 16px; padding-inline: var(--mw-page-insets, 16px); } }
   .sch-main > * { max-width: var(--measure-form, 874px); margin-inline: auto; }
-  .sch-head { display: flex; align-items: center; gap: 8px; min-height: 40px; }
-  .sch-title { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; h1 { display: flex; align-items: baseline; gap: 10px; margin: 0; font-size: 24px; font-weight: var(--weight-title, 600); line-height: 1.3; span { color: var(--muted); font-size: 14px; font-weight: 400; font-variant-numeric: tabular-nums; } } }
   .sch-lede { margin-block: 4px 0; color: var(--muted); font-size: 13px; line-height: 1.6; text-wrap: pretty; }
   .sch-nomodel { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin-block: 16px 0; padding: 14px 18px; border-radius: var(--r-card); background: var(--paper); box-shadow: var(--lift-2); > div { flex: 1 1 240px; min-width: 0; } b { font-size: 14px; font-weight: 600; } p { margin: 2px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; } }
   .sch-rows { display: grid; margin-block: 16px 0; padding: 0; list-style: none; li + li { border-top: 1px solid var(--line); } }

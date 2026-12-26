@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import test, {type TestContext} from 'node:test';
-import {NATIVE_SESSION_FILE, NATIVE_SESSION_HEADER} from '@molis-ai/molis-work-app-local-host';
+import {changeMcpClientCredential, cliAccountUncertain, connectResidentAccount, LocalActionGatewayClient, NATIVE_SESSION_FILE, NATIVE_SESSION_HEADER} from '@molis-ai/molis-work-app-local-host';
+import {forwardMcpContext} from '../apps/local-host/dist/mcp-context-gateway.js';
 import {completeInstallationLogin} from './fixtures/installation-login.js';
 import {ensureStorageSpace, personalStorageSpace, teamStorageSpace} from '@molis-ai/molis-work-storage';
 import {PERSONAL_SPACE_PROJECT_ID} from '@molis-ai/molis-work-contracts/platform/actions';
@@ -279,6 +280,37 @@ test('Native login retries and the WebView attachment retain the explicitly sele
   await select('personal');
   assert.equal((await (await f.request('/api/personal/status', 'GET', native)).json()).space, 'account');
   assert.deepEqual(await projects(), []);
+});
+
+test('S-07 In the device space an outside tool and the command line reach the space that is open, and lose it with the switch', {timeout:60_000}, async t => {
+  const {f, select, signIn, create} = await setup(t), client = 'runtime:codex';
+  await signIn('alice');
+  const own = await create();
+  changeMcpClientCredential(f.home, client, 'connect');
+  // The fixture hands the server its token; a real one writes it here, where another process reads it.
+  mkdirSync(join(f.home, 'config'), {recursive:true});
+  writeFileSync(join(f.home, 'config/web-control-token'), f.rootToken, {mode:0o600});
+  const attach = async () => {
+    const at = await connectResidentAccount(f.home, f.origin, cliAccountUncertain);
+    const gateway = new LocalActionGatewayClient({url:f.origin, homeDirectory:at.homeDirectory, controlToken:at.controlToken, credentialHomeDirectory:f.home, clientId:client, projectId:null});
+    return {at, discover: () => gateway.discover({actor_id:client, project_id:null, audience:'mcp', principal:{kind:'mcp_client', client_id:client}, permissions:[]}),
+      projects: async () => (JSON.parse((await forwardMcpContext({url:f.origin, controlToken:at.controlToken, credentialHomeDirectory:f.home, operation:'tool',
+        host:{homeDirectory:at.homeDirectory, runtimeContext:{runtime_id:'codex', stable_work_context_id:'device-space', host_declares_stable:true}},
+        context:{runtimeSessionId:null, runtimeSessionIdSource:null}, tool:{name:'molis_work_v1_context_list_projects', arguments:{}},
+        signal:new AbortController().signal, checkCurrent() {}, updateCache() {}}))!) as {projects: {project_id: string}[]}).projects.map(project => project.project_id)};
+  };
+  const inAccount = await attach();
+  assert.deepEqual((await inAccount.projects()).filter(id => id !== PERSONAL_SPACE_PROJECT_ID), [own]);
+  await select('local');
+  const device = await create(), inDevice = await attach();
+  assert.equal(inDevice.at.homeDirectory, f.home, 'the device space is the installation\'s own folder');
+  assert.deepEqual((await inDevice.projects()).filter(id => id !== PERSONAL_SPACE_PROJECT_ID), [device]);
+  assert.ok((await inDevice.discover()).length > 0);
+  await assert.rejects(inAccount.projects(), {code:'host.request_refused'}, 'the space it was given is closed');
+  await select('personal');
+  await assert.rejects(inDevice.projects(), {code:'host.request_refused'}, 'nobody has the device space open');
+  await assert.rejects(inDevice.discover(), {code:'host.request_refused'});
+  assert.deepEqual((await (await attach()).projects()).filter(id => id !== PERSONAL_SPACE_PROJECT_ID), [own]);
 });
 
 test('Same-name Pages documents stay independent, only the personal edit reaches a second device', {timeout:60000}, async t => {

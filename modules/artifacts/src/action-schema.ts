@@ -13,9 +13,9 @@ export const consumerTypes = array(object({ artifact_type_id: id, schema_version
 // Payload and metadata retain the producer's JSON contract, including unknown Artifact types.
 const fixedFields = {
   version_uuid: uuid, artifact_id: id, version, project_id: id, artifact_type_id: id, schema_version: version,
-  producer_plugin_id: id, producer_binding_signature: id, owner_actor_id: id,
+  producer_plugin_id: id, owner_actor_id: id,
   content_kind: { enum: ["inline", "reference"] }, payload: {}, content_ref: nullable(text), content_digest: text,
-  size_bytes: { type: "integer", minimum: 0 }, metadata: { type: "object" }, scope: { enum: ["personal", "team_project"] },
+  size_bytes: { type: "integer", minimum: 0 }, metadata: { type: "object" }, scope: { const: "personal" },
   availability: { enum: ["available", "unavailable"] }, unavailable_reason: nullable(text), lifecycle_state: { enum: ["active", "archived"] },
   supersedes_version: nullable(version), created_by: id, created_at: text, archived_at: nullable(text), archived_by: nullable(text),
 } as const;

@@ -112,7 +112,7 @@ molis-work v1 <operation> --db PATH --json '{...}'
 ${cliText("workbench.cli.protocol-summary")}
 
 ${cliText("workbench.cli.protocol-operations")}
-  review-request | review-decide
+  review-request
 
 ${cliText("workbench.cli.protocol-db-note")}`);
   console.log(`\n${cliText("workbench.cli.protocol-install-hint", { command: "molis-work install [--home PATH]" })}`);
@@ -130,13 +130,13 @@ export interface CliCommandPorts {
 }
 
 /**
- * What a command may do, handed over by the Host: the platform's protected review operations as the person on this machine, for the one
- * project the command is bound to. They take the original reference and obtain provenance from the Host. The CLI names no plugin and
- * none of a plugin's actions (PEQ-15; the Goals commands were removed in batch 44).
+ * What a command may do, handed over by the Host: read a review request as the person on this machine, for the one project the command is
+ * bound to. The decision itself is made in the workbench. The CLI names no plugin and none of a plugin's actions (PEQ-15; the Goals
+ * commands were removed in batch 44).
  */
 export interface CliManagementActions {
   readonly project_id: string;
-  invoke<Output = unknown>(reference: { readonly capability_id: string }, input: Record<string, unknown>, evidence?: unknown): Promise<Output>;
+  invoke<Output = unknown>(reference: { readonly capability_id: string }, input: Record<string, unknown>): Promise<Output>;
 }
 
 const HELP_COMMANDS = "molis-work install | molis-work service <operation> | molis-work uninstall | molis-work plugin <operation> | molis-work home <snapshot|restore|originals> | molis-work server <operation> | molis-work v1 <operation>";
@@ -194,7 +194,7 @@ export async function dispatchCliProjectCommand(
   actions: CliManagementActions, args: string[], input: Record<string, unknown>,
 ): Promise<number> {
   const operation = args[0];
-  if (operation !== "review-request" && operation !== "review-decide") {
+  if (operation !== "review-request") {
     throw new ActionError("actions.input_invalid", "Unknown CLI review operation", {
       text_key: "workbench.cli.protocol-unknown-op", text_args: { operation: operation ?? "" },
     });
@@ -204,8 +204,7 @@ export async function dispatchCliProjectCommand(
   if (project_id !== actions.project_id) {
     throw new ActionError("actions.scope_mismatch", "CLI request outside the bound project", { text_key: "workbench.cli.protocol-scope-mismatch" });
   }
-  const action = operation === "review-request" ? trustedReviewActions.read : trustedReviewActions.decide;
-  printCliJson(await actions.invoke(action, payload));
+  printCliJson(await actions.invoke(trustedReviewActions.read, payload));
   return 0;
 }
 

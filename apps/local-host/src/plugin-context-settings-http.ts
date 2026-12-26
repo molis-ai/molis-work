@@ -1,5 +1,5 @@
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PLUGIN_CONTEXT_ITEM_IDS, pluginContextPermission, type PluginContextItem, type PluginContextSettings } from "@molis-ai/molis-work-contracts/platform/plugin-context";
+import type { PluginContextSettings } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import { AGENT_SIDE_PANEL_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { ALL_PLUGINS_SUBJECT_KEY, capability, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -14,7 +14,6 @@ import { webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 
 const PERSON: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [] };
 const HOME = { kind: "home" } as const;
-const itemCapability = (item: PluginContextItem) => capability.service(pluginContextPermission(item));
 
 /** A plugin the switches may name. `in_use`: some space of this Home has it on, so the person meets it. `side_panel`: it asks for that permission. */
 interface SwitchedPlugin { readonly plugin_uuid: string; readonly title: string; readonly in_use: boolean; readonly side_panel?: boolean }
@@ -39,23 +38,23 @@ export async function readPluginContextSettings(service: UnifiedPermissionServic
   const isOff = (subject: string, name: string) => off.has(JSON.stringify([subject, name]));
   return { enabled: !isOff(ALL_PLUGINS_SUBJECT_KEY, capability.pluginContext), plugins: plugins.flatMap(({ plugin_uuid, title, in_use, side_panel }) => {
     const subject = pluginSubjectKey(plugin_uuid), enabled = !isOff(subject, capability.pluginContext);
-    const off = PLUGIN_CONTEXT_ITEM_IDS.filter(item => isOff(subject, itemCapability(item)));
     const panel = side_panel ? { side_panel: !isOff(subject, capability.sidePanel) } : {};
-    return in_use || !enabled || off.length || panel.side_panel === false ? [{ plugin_uuid, title, enabled, off, ...panel }] : [];
+    return in_use || !enabled || panel.side_panel === false ? [{ plugin_uuid, title, enabled, ...panel }] : [];
   }) };
 }
 
-/** One switch: every plugin, one plugin, or one item of one plugin; or, with `side_panel`, whether one plugin's AI may use the side panel. */
+/** One switch: every plugin, or one plugin; or, with `side_panel`, whether one plugin's AI may use the side panel. */
 export async function switchPluginContext(service: UnifiedPermissionService, plugins: readonly { plugin_uuid: string }[], body: Record<string, unknown>): Promise<void> {
-  const { plugin_uuid, item, side_panel, enabled } = body;
+  const { plugin_uuid, side_panel, enabled } = body;
   const invalid = (message: string) => new ActionError("actions.input_invalid", message, { text_key: "common.error.invalid" });
   if (typeof enabled !== "boolean") throw invalid("enabled must be a boolean");
-  if (item !== undefined && (plugin_uuid === undefined || !PLUGIN_CONTEXT_ITEM_IDS.includes(item as PluginContextItem))) throw invalid("item must be a context item of one plugin");
-  if (side_panel !== undefined && (side_panel !== true || plugin_uuid === undefined || item !== undefined)) throw invalid("side_panel is one plugin's switch");
+  // A narrower change than there is a switch for is refused, not taken for the wider one.
+  if (Object.keys(body).some(key => !["plugin_uuid", "side_panel", "enabled"].includes(key))) throw invalid("Unknown plugin context switch");
+  if (side_panel !== undefined && (side_panel !== true || plugin_uuid === undefined)) throw invalid("side_panel is one plugin's switch");
   const plugin = plugin_uuid === undefined ? undefined : plugins.find(row => row.plugin_uuid === plugin_uuid);
   if (plugin_uuid !== undefined && !plugin) throw new ActionError("actions.missing", "Plugin is not installed", { text_key: "workbench.installed-plugin.not-found" });
   const subjectKey = plugin ? pluginSubjectKey(plugin.plugin_uuid) : ALL_PLUGINS_SUBJECT_KEY;
-  const name = side_panel ? capability.sidePanel : item === undefined ? capability.pluginContext : itemCapability(item as PluginContextItem);
+  const name = side_panel ? capability.sidePanel : capability.pluginContext;
   if (!enabled) { await service.patchToggle(PERSON, { scope: HOME, subjectKey, capability: name, enabled }); return; }
   // On is the default, so turning it on again takes the refusal away and stores nothing.
   for (const row of await turnedOff(service)) if (row.subjectKey === subjectKey && row.capability === name) await service.revoke(PERSON, row.grantId);

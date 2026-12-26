@@ -65,13 +65,13 @@ function noticeOf(value: unknown): ComposerSnapshot["notice"] {
 
 function controlOf(raw: unknown): ComposerSnapshot["controls"][number] {
   const item = record(raw), base = { id: text(item.id), label: text(item.label), ...(flag(item.disabled) ? { disabled: true } : {}) };
-  if (item.kind === "select") return { kind: "select", ...base, ...icon(item.icon), value: text(item.value), options: list(item.options).map(one => {
+  if (item.kind === "select") return { kind: "select", ...base, value: text(item.value), options: list(item.options).map(one => {
     const option = record(one);
     return { value: text(option.value), label: text(option.label), ...(flag(option.disabled) ? { disabled: true } : {}) };
   }) };
-  if (item.kind === "toggle") { want(typeof item.on === "boolean"); return { kind: "toggle", ...base, on: item.on as boolean }; }
+  if (item.kind === "toggle") { want(typeof item.on === "boolean"); return { kind: "toggle", ...base, ...icon(item.icon), on: item.on as boolean }; }
   want(item.kind === "button");
-  return { kind: "button", ...base, ...optional("title", maybe(item.title)) };
+  return { kind: "button", ...base, ...icon(item.icon), ...optional("title", maybe(item.title)) };
 }
 
 function commandOf(raw: unknown): ComposerSnapshot["commands"][number] {

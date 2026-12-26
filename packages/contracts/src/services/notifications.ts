@@ -23,6 +23,8 @@ export interface NotificationOccurrence<Content extends object> {
   readonly object_id?: string;
   /** The person is asked for something and it goes on waiting for them: it does not grow old, and ends only when it is over. */
   readonly waits?: boolean;
+  /** Its owner says all that stands each time: said again after it was over, it stands again. */
+  readonly stands?: boolean;
 }
 
 /** `new`: not seen yet; `seen`: opened, or looked at where it happened; `removed`: put away by the person; `over`: no longer stands. */

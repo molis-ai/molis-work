@@ -1664,11 +1664,10 @@ test("A4 a captured message previews as Markdown from the version Feed keeps of 
 test("RAC-510 a hand-in a capture rule matches is kept as a version of the message, as Feed's Manifest and the caller; a caller revoked at any point leaves no capture without its message", async t => {
   const f = await platform(t);
   await f.client.invoke(caller(RULES).context, feedRuleActions.create, { name: "pin it", match: { contains: "pin me" } });
-  const pinned = (itemId: string) => f.store.db.prepare(`SELECT i.producer_plugin_id AS plugin, i.producer_binding_signature AS signature,
-    v.created_by AS author FROM artifacts i JOIN artifact_versions v USING (artifact_id, visibility)
+  const pinned = (itemId: string) => f.store.db.prepare(`SELECT i.producer_plugin_id AS plugin, v.created_by AS author FROM artifacts i JOIN artifact_versions v USING (artifact_id, visibility)
     WHERE i.visibility = 'library' AND json_extract(v.origin_json, '$.subject.id') = ?`).all(itemId);
   const written = await f.client.invoke(caller(RECEIVE).context, feedContentActions.receive, { request_id: "pin-1", title: "Please pin me", body: "b" }).then(itemOf);
-  assert.deepEqual(pinned(written.item_id), [{ plugin: feedManifest.plugin_uuid, signature: feedManifest.plugin_uuid, author: OWNER }]);
+  assert.deepEqual(pinned(written.item_id), [{ plugin: feedManifest.plugin_uuid, author: OWNER }]);
   assert.equal(f.count(`SELECT count(*) AS n FROM ${ATTENTION_ENTRIES_TABLE} WHERE subject_id = ? AND reason = 'artifact_out_failed'`, written.item_id), 0, "the capture did not fail");
   for (const definition of [feedContentActions.receive, feedRuleActions.evaluate, feedSourceActions.sync, feedSourceActions.wake]) {
     const declared = feedManifest.actions!.find(action => action.capability_id === definition.capability_id)!.action.permissions;

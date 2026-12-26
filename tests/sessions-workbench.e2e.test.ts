@@ -1121,3 +1121,62 @@ test("SRB-06 SRB-12: cloud connection row and account_changed recovery (login_ex
   assert.match(actions, /去读取范围改用新账号的连接/u);
   assert.ok(scope.scope_revision >= 0);
 });
+
+test("SRB-21: failed draft save on dismiss offers close-without-saving escape so offline modal never traps the workbench", { timeout: 120_000 }, async t => {
+  const ctx = await setupSessionsBrowser(t);
+  if (!ctx) return;
+  const { home, alpha, evaluate, waitFor, goto } = ctx;
+  const quote = "Fix contrast token in dark mode";
+  const model = await startModelStandIn("fixture-key", "", { tool: () => ({ name: "submit_answer", input: {
+    title: "Dark mode review",
+    items: [{ kind: "decision", text: "Adjust contrast", label: "S1", quote }],
+  } }) });
+  t.after(() => model.close());
+  const config = await home.request("/api/settings/models/b131-offline", { method: "POST", body: {
+    display_name: "Offline review fixture", base_url: model.baseUrl, api_format: "openai-chat-completions", prompt_cache: "off",
+    enabled: true, api_key: "fixture-key", models: [{ model_id: "fixture", enabled: true }],
+  } });
+  assert.ok(config.ok, await config.text());
+  assert.ok((await home.request("/api/sessions/scope", { method: "POST", body: {
+    sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }],
+  } })).ok);
+  assert.ok((await home.request(`/projects/${alpha.project_id}/api/sessions/project-ai-read`, { method: "POST", body: { allowed: true } })).ok);
+  await home.host.sessions!.service.waitForDiscoveryIdle();
+
+  const click = async (selector: string) => {
+    const control = `document.querySelector(${JSON.stringify(selector)})`;
+    await waitFor(`${control}?.checkVisibility() && !${control}.disabled`);
+    await evaluate(`${control}.click()`);
+  };
+  await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`);
+  await waitFor("document.querySelectorAll('[data-sessions-body] [data-session-key]').length === 1");
+  await click(".sessions-head [data-session-organize]");
+  await waitFor("document.querySelectorAll('[data-org]').length === 1");
+  await evaluate("document.querySelector('[data-org]').click()");
+  await click("[data-organize=run]");
+  await waitFor("document.querySelector('[data-edit=\"0\"]')?.checkVisibility()", 45_000);
+
+  // Simulate host offline (503) for draft saves and reopen calls, then edit and attempt to close via X.
+  await evaluate(`(() => {
+    const original = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      if (url.pathname.endsWith('/draft') || url.pathname.endsWith('/reopen')) {
+        return Response.json({ message: 'Host offline' }, { status: 503 });
+      }
+      return original(input, init);
+    };
+    const edit = document.querySelector('[data-edit="0"]');
+    edit.value = 'Local unsaved edit while offline';
+    edit.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await click("[data-sessions-organizer] [data-organize=close]");
+  await waitFor("document.querySelector('[data-draft-error]')?.checkVisibility() && document.querySelector('[data-organize=close-unsaved]')?.checkVisibility()");
+  // Dialog stays open with edits preserved until the person explicitly chooses Close without saving.
+  assert.equal(await evaluate("document.querySelector('[data-edit=\"0\"]')?.value"), "Local unsaved edit while offline");
+  assert.equal(await evaluate("Boolean(document.querySelector('[data-sessions-organizer]')?.open)"), true);
+
+  // Explicit local escape closes and removes the blocking modal without needing a network round trip.
+  await click("[data-organize=close-unsaved]");
+  await waitFor("!document.querySelector('[data-sessions-organizer]')");
+});

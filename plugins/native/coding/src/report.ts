@@ -8,7 +8,7 @@ import { activeLeafSteps } from "./active-steps.js";
 import type { ArtifactReference, ArtifactVersionRecord, FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError, bindArtifactPreview, defineArtifactPreviewAction, type KeptVersionReader, bindActionHandler, defineErrorCodes, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext, PluginArtifactClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { CODING_REPORT_TYPE, codingArtifacts, type CodingReport, type CodingChangeSet, CODING_CHANGESET_TYPE, CODING_PLAN_TYPE, CODING_ARTIFACT_SCHEMA_VERSIONS } from "./artifacts.js";
+import { CODING_REPORT_TYPE, codingArtifacts, type CodingReport, type CodingChangeSet, CODING_ARTIFACT_SCHEMA_VERSIONS } from "./artifacts.js";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { confirmedPlan, type CodingFixedPlan } from "./plans.js";
 import { executionSteps } from "./active-steps.js";
@@ -192,7 +192,6 @@ export function createCodingExecutionReport(input: {
       section(codingText("coding.report.doc.commands-heading"), commandEvidence || codingText(run.command_outputs === undefined ? "coding.report.doc.commands-no-index" : "coding.report.doc.commands-none")),
       section(codingText("coding.report.doc.activity-heading"), activity ? literal(activity) : codingText("coding.report.doc.activity-none")),
       section(codingText("coding.report.doc.character-heading"), frozen.character ? literal(`${frozen.character.title}\n${codingText("coding.report.doc.character-saved", { at: frozen.character.saved_at })}\n${codingText("coding.report.doc.character-tools", { tools: frozen.host_tools?.length ? listArg(frozen.host_tools) : codingText("coding.report.doc.character-no-tools") })}\n\n${frozen.character.instructions}`) : codingText("coding.report.doc.character-none")),
-      ...(frozen.subagent_workspaces?.length ? [section(codingText("coding.report.doc.subagent-heading"), `${literal(frozen.subagent_workspaces.map(item => item.directory.canonical_path).join("\n"))}\n${codingText("coding.report.doc.subagent-note")}`)] : []),
       section(codingText("coding.report.doc.config-heading"), literal([
         codingText("coding.report.doc.config-model", { model: frozen.model_id }),
         codingText("coding.report.doc.config-role", { role: frozen.role_id }),
@@ -459,10 +458,3 @@ export function codingOutputs(context: PluginStartContext, types: readonly strin
 /** The references of one kind of Coding's own fixed versions. */
 export const codingOutputReferences = (context: PluginStartContext, type: string): ArtifactReference[] => codingOutputs(context, [type]).map(output => output.reference);
 
-/** Every fixed output of this project's Coding sessions (reports, then change sets, then plans), with the session it came from. */
-export const sessionOutputs = (context: PluginStartContext) => codingOutputs(context, [CODING_REPORT_TYPE, CODING_CHANGESET_TYPE, CODING_PLAN_TYPE])
-  .flatMap(({ reference, record }) => {
-    const session = record.artifact_type_id === CODING_REPORT_TYPE ? codingReportEntry(record)?.session_id : record.metadata.session_id;
-    const kind = record.artifact_type_id === CODING_REPORT_TYPE ? "report" : record.artifact_type_id === CODING_PLAN_TYPE ? "plan" : "changeset";
-    return typeof session === "string" ? [{ reference, session_id: session, kind }] : [];
-  });

@@ -4,7 +4,7 @@
   "locale": "zh",
   "messages": {
     "wechat.connection.auth-help": "微信个人号没有稳定官方接口。这里连的是企业微信自建应用，格式 corpid:corpsecret。",
-    "wechat.connection.inbound": "Feed 拉企业微信通讯录",
+    "wechat.connection.inbound": "订阅拉企业微信通讯录",
     "wechat.connection.summary": "企业微信消息。",
     "wechat.connection.title": "企业微信",
     "wechat.connection.token-label": "企业微信 CorpID 与 Secret",

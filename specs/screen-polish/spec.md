@@ -799,7 +799,7 @@
 
 第十二版的布局用户 2026-11-17 认可（「对了，继续细化」），并要求不只画交互：把现在的功能、后面要来的需求（含情境浮条和各处联动）、期望的样子放在一起，把动线、内容状态、交互、引导、信息、界面一并定下来。这一小节就是这件事。可点原型同上（`pane.html`），上面一排按钮按下面第 4 条的动线各演一遍。
 
-读过的：事项线（`specs/work-line`，第一片已在第 32 批合入）、事项容器（`specs/work-mainline`，第 36、37 批）、情境动作总纲（`specs/context-program` 第 2、7、21 节：浮条、情境条、下一步行、落点）、智能呈现（`specs/intelligent-surfaces` 第 6、8 节）、输入回执（`specs/ai-input-receipts` 第 3、4 节）、统一输入与语音（`specs/unified-input-voice` 第 3、4 节）、主对话与后台任务（`specs/proactive-assistant` 第 7.5 节）、子代理对话（`specs/subagent-interaction` 第 3、4、11 节，第 58 批已定样）、人审（`specs/agent-approval`）、回程（`specs/draft-and-return`）、公开状态词表（`docs/platform/STATE-VOCABULARY.md`）、`DESIGN.md`「The titlebar strip and the work line」。
+读过的：事项线（`specs/work-line`，第一片已在第 32 批合入）、事项容器（`specs/work-mainline`，第 36、37 批）、情境动作总纲（`specs/context-program` 第 2、7、21 节：浮条、情境条、下一步行、落点）、智能呈现（`specs/intelligent-surfaces` 第 6、8 节）、输入回执（`specs/ai-input-receipts` 第 3、4 节）、统一输入与语音（`specs/unified-input-voice` 第 3、4 节）、主对话与后台任务（`specs/proactive-assistant` 第 7.5 节）、子代理对话（`specs/archive/subagent-interaction` 第 3、4、11 节，第 58 批已定样）、人审（`specs/agent-approval`）、回程（`specs/draft-and-return`）、公开状态词表（`docs/platform/STATE-VOCABULARY.md`）、`DESIGN.md`「The titlebar strip and the work line」。
 
 **0. 一句话：底栏三段，各自向上长出自己的一块。**
 
@@ -1359,7 +1359,7 @@ P6 的动效随各批一起落，单列是为了曲线清理和可能的门禁�
 
 第十三版（第四节「底栏第十三版」，`helm.html`）用户 2026-11-17 定稿。它换的是平台画东西的位置，不换东西是谁的：事件登记、线读取、任务总表、安放、主线服务的合同都不动。
 
-这一稿对照过的：`origin/main`（`eaa6b47492`）上的主线合同（`packages/contracts/src/services/mainline.ts`）、工作台外壳和底栏的页面程序（`immersive-shell.ts`、`browser/work-bar.ts`、`work-task-panel.ts`、`assistant-tabs.ts`、`assistant-subtasks.ts`、`tab-workspace.ts`、`assistant-composer.ts`、`assistant-dock.ts`、`assistant-notices.ts`、`work-event-card.ts`、`work-acceptance.ts`）、宿主的 `attention-http.ts` 和 `assistant-line-actions.ts`；认领板 #1743；第 35～90 批、服务端批、发行批的批次文件；[事项线](../work-line/spec.md)、[主线](../work-mainline/spec.md)、[统一输入](../unified-input-voice/spec.md)、[子代理交互](../subagent-interaction/spec.md)四份需求书。只读了代码，没有跑。
+这一稿对照过的：`origin/main`（`eaa6b47492`）上的主线合同（`packages/contracts/src/services/mainline.ts`）、工作台外壳和底栏的页面程序（`immersive-shell.ts`、`browser/work-bar.ts`、`work-task-panel.ts`、`assistant-tabs.ts`、`assistant-subtasks.ts`、`tab-workspace.ts`、`assistant-composer.ts`、`assistant-dock.ts`、`assistant-notices.ts`、`work-event-card.ts`、`work-acceptance.ts`）、宿主的 `attention-http.ts` 和 `assistant-line-actions.ts`；认领板 #1743；第 35～90 批、服务端批、发行批的批次文件；[事项线](../work-line/spec.md)、[主线](../work-mainline/spec.md)、[统一输入](../unified-input-voice/spec.md)、[子代理交互](../archive/subagent-interaction/spec.md)四份需求书。只读了代码，没有跑。
 
 #### 复查改正的地方
 

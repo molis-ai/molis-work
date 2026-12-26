@@ -389,14 +389,13 @@ function sessionStore(): Storage | null {
 }
 
 async function readNeed(need: ReturnNeed, fallback: string): Promise<boolean> {
-  type Read = { health?: { status?: string }[]; managed?: { active_track?: string }; default_ready?: boolean; connections?: { state?: string }[]; status?: string };
+  type Read = { default_ready?: boolean; connections?: { state?: string }[]; status?: string };
   const path = need.kind === "model" ? "/api/settings/models" : need.kind === "connection" ? "/api/settings/connectors/connections?service_id=" + encodeURIComponent(need.service_id)
     : need.kind === "setup" ? "/api/settings/connectors/authorizations/" + encodeURIComponent(need.authorization_id) : "";
   if (!path) return false;
   const read = await molisWorkRequest<Read>(path, { fallback });
-  // While platform credits are on, a service of the person's own is not what a call that names no model uses: only the default counts.
-  if (need.kind === "model" && read.managed?.active_track === "managed") return read.default_ready === true;
-  return need.kind === "model" ? (read.health || []).some(entry => entry?.status === "ready")
+  // What a call that names no model can use: the platform's while its credits are on, else a text model of the person's, never an image one.
+  return need.kind === "model" ? read.default_ready === true
     : need.kind === "connection" ? (read.connections || []).some(row => row?.state === "connected") : read?.status === "connected";
 }
 

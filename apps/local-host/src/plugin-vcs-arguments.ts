@@ -52,7 +52,7 @@ export const vcsErrors = defineErrorCodes("vcs", {
   source_foreign: "forbidden",
   /** A `source_run` with nothing to take: the run is not in the session (`"run"`), or did not run in a worktree of its own (`"worktree"`). */
   source_missing: "not_found",
-  /** A `source_run` that has not settled: the run, a later run of the session or a child still runs or awaits reconciling. */
+  /** A `source_run` that has not settled: the run or a later run of the session still runs or awaits reconciling. */
   source_unsettled: "conflict",
 }, { uncertain: "check_result" });
 

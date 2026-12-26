@@ -385,7 +385,7 @@ test("Form keeps the answer on a refused card in the current language until the 
     await browser.setViewport(width, 920);
     await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=${locale}&next=${page}` }, sessionId));
     await browser.surfaceReady(FORM_PLUGIN_ID);
-    const create = '[data-form="directory"] .tree-create[data-form-new]';
+    const create = '[data-form="directory"] .mw-page-head [data-form-new]';
     assert.equal(await evaluate('document.querySelector(' + JSON.stringify(create) + ').textContent.trim()'), pageText(locale, "form")("form.action.new"));
     await click(create);
     await idle();
@@ -637,7 +637,7 @@ test("123-2 Form: answers go into a table that is there or a new one, by themsel
   const words = pageText("zh", "form");
   const line = "document.querySelector('[data-form-table-state]').textContent", choice = "document.querySelector('[data-form-table-target]')";
   const pick = (label: string) => evaluate(`(() => { const list = ${choice}; list.value = [...list.options].find(option => option.textContent === ${JSON.stringify(label)}).value; list.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-  assert.deepEqual(await evaluate(`[...${choice}.options].map(option => option.textContent)`), ["报名表", words("form.table.new", { plugin: "Dataset" })]);
+  assert.deepEqual(await evaluate(`[...${choice}.options].map(option => option.textContent)`), ["报名表", words("form.table.new", { plugin: "数据表" })]);
   assert.equal(await evaluate("document.querySelector('[data-form-table-new]').checkVisibility()"), true);
 
   // The table that is there: one answer is missing from it, and goes in when asked.
@@ -655,7 +655,7 @@ test("123-2 Form: answers go into a table that is there or a new one, by themsel
   assert.deepEqual(await rows(), ["青禾小组", "周宁", "何川"]);
 
   // A new table takes every answer so far and leaves the other one alone.
-  await pick(words("form.table.new", { plugin: "Dataset" }));
+  await pick(words("form.table.new", { plugin: "数据表" }));
   await click("[data-form-table-new]");
   await waitFor(`${choice}.selectedOptions[0].textContent === "报名表" && ${choice}.options.length === 3`, 20_000);
   const { items } = await web.get<{ items: { id: string; row_count: number }[] }>(tables);

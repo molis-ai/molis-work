@@ -68,7 +68,7 @@ export function pagesDisplayTitle(subject: { id: string; title: string }, kind =
 }
 
 /** The project home's part of Pages: the documents edited last, and `pages.create` as the place to start. */
-export const pagesPresentationOverview = definePresentationOverviewAction("pages.presentation.overview", "Pages 首页概况", ["pages:read"]);
+export const pagesPresentationOverview = definePresentationOverviewAction("pages.presentation.overview", "文档首页概况", ["pages:read"]);
 const PAGES_STARTS = [{ capability_id: "pages.create" }];
 
 const DISPLAY_FIELDS = ["title", "updated_at"] as const;

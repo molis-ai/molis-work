@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { attentionChanged, DEMO_PROJECT_ID, handleAttentionHttp, serveShellEvents, pluginPagesFor, onAttentionChange, openPartitionPluginDatabase, partitionPluginScope, type AttentionSources } from "@molis-ai/molis-work-app-local-host";
 import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
-import { CODING_FILE_CHANGED_EVENT } from "@molis-ai/molis-work-plugin-coding";
+import { CODING_RUN_UPDATED_EVENT } from "@molis-ai/molis-work-plugin-coding";
 import { pagesActions, PAGES_PLUGIN_ID, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
 import { scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
 import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
@@ -97,13 +97,13 @@ test("W4-10-01 QA-022 a project page's attention read tells of the plugin delive
   const base = `/projects/${encodeURIComponent(project.project_id)}`;
   assert.deepEqual((await home.web.get<Attention>(`${base}/api/attention`)).notifications?.items, [], "nothing waits in a new project");
   // As a Host crash leaves it (tests/plugin-event-recovery.e2e.test.ts), through the owner's repository on the project's database:
-  // Coding published a file change, Git's delivery was cut off with its outcome unknown, and an earlier installation's cursor caught up.
+  // Coding published a round that ended, Git's delivery was cut off with its outcome unknown, and an earlier installation's cursor caught up.
   const db = openTestSqlite(project.database_path);
   try {
     const installs = installRecordsOf(db).list();
     const source = installs.find(record => record.plugin_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8"), subscriber = installs.find(record => record.plugin_id === "920e5488-c8d1-41dc-a336-5bcfd3581a69");
     assert.ok(source && subscriber, "Coding and Git run in the project");
-    const events = new SqlitePluginEventsRepository(db), at = new Date().toISOString(), type = { event_type_id: CODING_FILE_CHANGED_EVENT, type_version: 1 };
+    const events = new SqlitePluginEventsRepository(db), at = new Date().toISOString(), type = { event_type_id: CODING_RUN_UPDATED_EVENT, type_version: 1 };
     const event = events.append({ event_id: `qa022-${randomUUID()}`, project_id: project.project_id, source_plugin_id: source.plugin_id,
       source_install_id: source.install_id, ...type, payload: { project_id: project.project_id, path: ["example.txt"] }, correlation_id: null, occurred_at: at });
     const cursor = { project_id: project.project_id, subscriber_plugin_id: subscriber.plugin_id, subscriber_install_id: subscriber.install_id,

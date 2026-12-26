@@ -35,7 +35,7 @@ async function opened(t: TestContext) {
     for (const type of ["keyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode, ...(text && type === "keyDown" ? { text } : {}) });
   };
   const until = (expression: string) => page.wait(expression, { timeoutMs: 20_000 });
-  const open = async () => { await page.viewport(1440, 1000); await page.command("Page.navigate", { url: `${env.origin}/projects/${project.project_id}/?openPlugin=memory` }); await until(`${at("[data-memory-page] h1")}?.textContent === "会话"`); };
+  const open = async () => { await page.viewport(1440, 1000); await page.command("Page.navigate", { url: `${env.origin}/projects/${project.project_id}/?openPlugin=memory` }); await until(`${at("[data-memory-page] h1")}?.textContent === "对话"`); };
   const row = (id: string) => `[data-memory-page] [data-memory-row="${id}"]`, beside = (act: string, arg?: string) => `[data-side-memory] [data-memory-act="${act}"]${arg === undefined ? "" : `[data-memory-arg="${arg}"]`}`;
   const show = async (id: string) => { await page.click(row(id) + " .memory-row__open"); await until(`${at('[data-side-memory] [data-memory-edit="text"]')} && ${at(beside("forget", id))}`); };
   return { env, page, project, other, own, write, stored, at, press, until, open, row, beside, show };
@@ -114,7 +114,7 @@ test("forgotten from the list it stays in place with a minute to take it back; t
   await f.page.evaluate(`${f.at(f.row(order[0]!) + " .memory-row__open")}.focus()`); await f.press("/", "Slash");
   await f.until(`document.activeElement?.matches("[data-memory-find]")`); await f.page.command("Input.insertText", { text: "第三" });
   await f.until("document.querySelectorAll('[data-memory-found] [data-memory-row]').length === 1"); await f.press("Escape");
-  await f.until(`!${f.at("[data-memory-find]")} && ${f.at("[data-memory-page] h1")}.textContent === "会话"`);
+  await f.until(`!${f.at("[data-memory-find]")} && ${f.at("[data-memory-page] h1")}.textContent === "对话"`);
 });
 
 test("what changes elsewhere is on the page; nothing the person wrote or can take back is lost when an answer fails or they move on", { timeout: 120_000 }, async t => {
@@ -196,7 +196,7 @@ test("the block opened before the page is the same reading: what one changes the
   await f.until(`document.readyState === "complete" && ${f.at("[data-side-memory]")} && globalThis.molisWorkRequest`);
   const beside = (id: string) => f.page.evaluate(`document.dispatchEvent(new CustomEvent("molis:side-open", { cancelable: true, detail: { tab: "memory", target: { view: "one", id: ${JSON.stringify(id)} } } }))`);
   for (const end = Date.now() + 20_000; Date.now() < end && !await f.page.evaluate(`!!${f.at(f.beside("forget", kept.memory_id))}`);) { await beside(kept.memory_id); await new Promise(resolve => setTimeout(resolve, 200)); }
-  await f.page.click(f.beside("all")); await f.until(`${f.at(f.row(kept.memory_id))} && ${f.at("[data-memory-page] h1")}?.textContent === "会话"`);
+  await f.page.click(f.beside("all")); await f.until(`${f.at(f.row(kept.memory_id))} && ${f.at("[data-memory-page] h1")}?.textContent === "对话"`);
   // Narrowed on the page, the block shows it.
   await f.page.click(f.row(kept.memory_id) + " .memory-row__check"); await f.until(f.at('[data-memory-page] [data-memory-act="choose"][data-memory-arg="places"]')!);
   await f.page.click('[data-memory-page] [data-memory-act="choose"][data-memory-arg="places"]'); await f.page.click('[data-memory-places] [data-memory-arg="personal"], .memory-places [data-memory-arg="personal"]');

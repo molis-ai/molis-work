@@ -513,6 +513,18 @@ test("SKC-12: Skill use history retains the accepted reference after uninstall",
   } finally { db.close(); }
 });
 
+test("a role a plugin offers is given as the prompt that is its own, never as the one every role of that plugin opens with", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    const definitions = new AgentDefinitions(db);
+    definitions.register(pluginAgentRegistration(createCodingPlugin())!, "install-1");
+    const offered = definitions.offeredRoles("en").map(role => role.role_id);
+    assert.ok(offered.includes("builder") && offered.includes("reader"), JSON.stringify(offered));
+    for (const role_id of offered) assert.notEqual(definitions.roleMaterial("install-1", codingManifest.plugin_uuid, role_id).prompt_id, "coding-base", role_id);
+    assert.equal(definitions.roleMaterial("install-1", codingManifest.plugin_uuid, "builder").prompt_id, "coding-builder");
+  } finally { db.close(); }
+});
+
 test("a plugin that is not running keeps its prompts in settings under their own names, not under their ids", async t => {
   const home = await mkdtemp(join(tmpdir(), "agent-declarations-"));
   t.after(() => rm(home, { recursive: true, force: true }));

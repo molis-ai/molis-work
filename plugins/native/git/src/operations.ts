@@ -296,13 +296,14 @@ async function conflictFingerprint(context: GitReadContext, workspaceId: string,
 /** Where committing, branching, pushing or opening a PR starts from, with the fingerprint an operation is held to. */
 export async function readGitSummary(context: GitReadContext, workspaceId: string): Promise<WorkspaceGitSummary> {
   const { vcs } = context;
-  const [porcelain, headOrUnborn, refs, remotes, mergeHead, index] = await Promise.all([
+  const [porcelain, headOrUnborn, refs, remotes, mergeHead, index, remoteMain] = await Promise.all([
     statusWithoutHelpers(vcs, workspaceId, ["--porcelain=v1", "-z", "--branch", "--untracked-files=all"]),
     headCommit(vcs, workspaceId),
     text(vcs, workspaceId, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]),
     effectivePushTargets(vcs, workspaceId),
     optional(vcs, workspaceId, ["rev-parse", "-q", "--verify", "--end-of-options", "MERGE_HEAD"]),
     text(vcs, workspaceId, ["diff", "--cached", "--raw", "--no-abbrev", "-z"]),
+    optional(vcs, workspaceId, ["rev-parse", "-q", "--verify", "--abbrev-ref", "--end-of-options", "refs/remotes/origin/HEAD"]),
   ]);
   const status = parsePorcelainStatus({ stdout: porcelain });
   const branch = status.head.kind === "detached" ? null : status.head.name;
@@ -318,7 +319,7 @@ export async function readGitSummary(context: GitReadContext, workspaceId: strin
   const revision = createHash("sha256").update(JSON.stringify([head, branch, status.upstream ?? null, index, merging, remotes, conflicts])).digest("hex");
   return {
     outcome: "summary", branch, head_commit: head, upstream: status.upstream?.name ?? null, ahead: status.upstream?.ahead ?? 0, behind: status.upstream?.behind ?? 0,
-    branches, remotes, staged, unstaged: status.unstaged.length + status.untracked.length, conflicted: status.conflicted.map(change => change.path.join("/")), merging, ...(from ? { merging_from: from } : {}), revision,
+    branches, main_branch: remoteMain?.replace(/^(?:remotes\/)?origin\//, "") || (["main", "master"].find(name => branches.includes(name)) ?? null), remotes, staged, unstaged: status.unstaged.length + status.untracked.length, conflicted: status.conflicted.map(change => change.path.join("/")), merging, ...(from ? { merging_from: from } : {}), revision,
   };
 }
 

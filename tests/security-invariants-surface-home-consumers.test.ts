@@ -18,6 +18,9 @@ async function json<T>(response: Response, status = 200): Promise<T> {
   assert.equal(response.status, status, JSON.stringify(value));
   return value;
 }
+/** The person names a new conversation: from then on it is one somebody began, and is listed. */
+const beginConversation = async (f: Awaited<ReturnType<typeof serveHomeRuntime>>, projectId: string, sessionId: string) =>
+  json(await f.request(`/projects/${projectId}/api/plugins/${owner("coding")}/sessions/${sessionId}`, { method: "PATCH", body: { title: "Home conversation" } }));
 /**
  * One Home composition (a read, or the one behind a click) shares three seconds (surface-composition §8.1): past that a read leaves out
  * the owners still answering and a click fails, which a slow runner can cause on a healthy call. These cases check what is asked and
@@ -76,6 +79,7 @@ test("SCS-07 SCS-08 SCS-11 WBR-24: real Goals, Inbox, Coding and Feed supply one
   assert.equal(started.stage?.item_id, started.result.session.session_id);
   assert.equal(started.result.session.runtime_session_id, null);
   assert.equal(count("coding.sessions.create") - codingBefore, 1);
+  await beginConversation(f, project.project_id, started.result.session.session_id);
 
   const newGoal = await json<{ goal: { goal_id: string } }>(await f.request(prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals", {
     method: "POST", body: { title: "Home Goals owner", outcome: "A visible result", idempotency_key: "goals-home-consumer" },
@@ -215,7 +219,10 @@ test("SCS-11: Coding completes the original create once when its original read r
     refuseRead = false;
     const stage = await json<{ item_id: string }>(await click(result.retry_open));
     assert.equal(stage.item_id, result.result.session.session_id);
-    const rows = (await read()).display.rows.filter(row => row.owner === owner("coding"));
+    const rowsNow = async () => (await read()).display.rows.filter(row => row.owner === owner("coding"));
+    assert.deepEqual(await rowsNow(), [], "a conversation nobody has begun is not listed");
+    await beginConversation(f, project.project_id, result.result.session.session_id);
+    const rows = await rowsNow();
     assert.deepEqual(rows.map(row => row.subject.id), [result.result.session.session_id]);
     assert.equal(created, 1);
   } finally { log.record = record; }

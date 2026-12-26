@@ -146,17 +146,17 @@ export function inspectActionCrossReferences(definitions: unknown): string[] {
 function trustedReviewReaderProblems(source: Declared, group: DeclaredGroup): string[] {
   const ref = source.action.trusted_decision_request, sends = source.action.trusted_send, grants = source.action.trusted_grant;
   if (isRecord(sends) && ![sends.action, sends.input].every(path => typeof path === "string" && schemaPathExists(source.action.input_schema, path))) {
-    return [`能力 ${source.key} 点头放行的那次外发，动作或输入的位置不在本动作的输入合同里`];
+    return [`Action ${source.key}: the position of the action or input for the delivery approved by the person's consent is not in this action's input contract`];
   }
   if (isRecord(grants) && ![grants.id, grants.title, grants.version, grants.uses].every(path => typeof path === "string" && schemaPathExists(source.action.input_schema, path))) {
-    return [`能力 ${source.key} 点头让它自己跑的那件事，编号、名字、版本或要用的动作的位置不在本动作的输入合同里`];
+    return [`Action ${source.key}: the position of the id, name, version or needed actions of the run approved by the person's consent is not in this action's input contract`];
   }
   if (!isRecord(ref) || !isPointer(ref)) return [];
   const reader = group.get(referenceText(ref)), audiences = reader?.action.audiences;
   if (reader?.operation === "query" && reader.action.scope === "project" && Array.isArray(audiences) && audiences.includes("user")
     && [TRUSTED_REVIEW_OWNER_INPUT_SCHEMA, TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA].some(schema =>
       canonicalJsonText(reader.action.input_schema) === canonicalJsonText(schema))) return [];
-  return [`能力 ${source.key} 的可信决定查询必须来自原提供方，按 request_id 读项目且对本人开放`];
+  return [`Action ${source.key}: the trusted decision query must come from the original provider, read the project by request_id and be open to the local user`];
 }
 
 function declaredGroup(definitions: unknown): DeclaredGroup {
@@ -179,14 +179,14 @@ function undoProblems(source: Declared, group: DeclaredGroup): string[] {
   const ref = referenceText(undo);
   const target = group.get(ref);
   const problems: string[] = [];
-  if (!target) problems.push(`能力 ${source.key} 的撤销命令 ${ref} 不在同一提供方的声明里`);
-  else if (target === source) problems.push(`能力 ${source.key} 的撤销命令不能是它自己`);
+  if (!target) problems.push(`Action ${source.key}: undo command ${ref} is not declared by the same provider`);
+  else if (target === source) problems.push(`Action ${source.key}: the undo command cannot be the action itself`);
   else {
-    if (target.operation !== "command" || target.action.scope !== source.action.scope) problems.push(`能力 ${source.key} 的撤销命令 ${ref} 不是同一范围的命令`);
+    if (target.operation !== "command" || target.action.scope !== source.action.scope) problems.push(`Action ${source.key}: undo command ${ref} is not a command of the same scope`);
     problems.push(...undoInputProblems(source, target, fields.map(({ field }) => field)));
   }
   for (const { path } of fields) {
-    if (!schemaPathExists(source.action.output_schema, path!)) problems.push(`能力 ${source.key} 的撤销输入位置 ${path} 不在本次输出的合同里`);
+    if (!schemaPathExists(source.action.output_schema, path!)) problems.push(`Action ${source.key}: undo input position ${path} is not in the contract of this output`);
   }
   return problems;
 }
@@ -208,8 +208,8 @@ function changeViewProblems(source: Declared, group: DeclaredGroup): string[] {
 function undoInputProblems(source: Declared, target: Declared, filled: readonly string[]): string[] {
   const inputs = schemaFields(target.action.input_schema);
   return [
-    ...filled.filter(field => !inputs.properties.includes(field)).map(field => `能力 ${source.key} 的撤销输入字段 ${field} 不是 ${target.key} 的输入`),
-    ...inputs.required.filter(field => !filled.includes(field)).map(field => `能力 ${source.key} 的撤销输入缺少 ${target.key} 的必填输入 ${field}`),
+    ...filled.filter(field => !inputs.properties.includes(field)).map(field => `Action ${source.key}: undo input field ${field} is not an input of ${target.key}`),
+    ...inputs.required.filter(field => !filled.includes(field)).map(field => `Action ${source.key}: the undo input is missing required input ${field} of ${target.key}`),
   ];
 }
 
@@ -230,11 +230,11 @@ function backgroundJobProblems(source: Declared, group: DeclaredGroup): string[]
   const target = group.get(ref);
   const problems: string[] = [];
   if (!target || target.operation !== "query" || target.action.scope !== source.action.scope) {
-    problems.push(`能力 ${source.key} 的后台任务状态查询 ${ref} 不在同一提供方的声明里，或不是同一范围的查询`);
+    problems.push(`Action ${source.key}: background task status query ${ref} is not declared by the same provider, or is not a query of the same scope`);
   }
-  if (!schemaPathExists(source.action.output_schema, id as string)) problems.push(`能力 ${source.key} 的任务标识位置 ${id} 不在本次输出的合同里`);
-  if (target && !schemaPathExists(target.action.input_schema, input as string)) problems.push(`能力 ${source.key} 的状态查询输入位置 ${input} 不在 ${ref} 的输入合同里`);
-  if (target && !schemaPathExists(target.action.output_schema, state as string)) problems.push(`能力 ${source.key} 的状态位置 ${state} 不在 ${ref} 的输出合同里`);
+  if (!schemaPathExists(source.action.output_schema, id as string)) problems.push(`Action ${source.key}: task id position ${id} is not in the contract of this output`);
+  if (target && !schemaPathExists(target.action.input_schema, input as string)) problems.push(`Action ${source.key}: status query input position ${input} is not in the input contract of ${ref}`);
+  if (target && !schemaPathExists(target.action.output_schema, state as string)) problems.push(`Action ${source.key}: state position ${state} is not in the output contract of ${ref}`);
   return problems;
 }
 
@@ -243,37 +243,37 @@ function jobReportPathProblems(source: Declared): string[] {
   const report = source.action.job_report;
   if (!isRecord(report)) return [];
   const paths = [report.state, report.title, report.steps, isRecord(report.open) ? report.open.id : undefined].filter(isOutputPath) as string[];
-  return paths.filter(path => !schemaPathExists(source.action.output_schema, path)).map(path => `能力 ${source.key} 的任务说明位置 ${path} 不在本次输出的合同里`);
+  return paths.filter(path => !schemaPathExists(source.action.output_schema, path)).map(path => `Action ${source.key}: task description position ${path} is not in the contract of this output`);
 }
 
 /** Reading through the project (`reads_project`) is said or left out. */
 const readsProjectProblems = ({ key, action: { reads_project: reads } }: Declared): string[] =>
-  reads === undefined || reads === true ? [] : [`能力 ${key} 要读项目里别处的内容（reads_project）只能写 true，不读就不写`];
+  reads === undefined || reads === true ? [] : [`Action ${key}: reading other content in the project (reads_project) must be true, or be left out when it reads none`];
 
 /** The list a query answers with (`result_items`) is in its output, and the id and title are in the items of that list. */
 function resultItemsPathProblems(source: Declared): string[] {
   const items = source.action.result_items;
   if (!isRecord(items) || !isOutputPath(items.list)) return [];
-  if (!schemaPathExists(source.action.output_schema, items.list as string)) return [`能力 ${source.key} 的列表位置 ${items.list} 不在本次输出的合同里`];
+  if (!schemaPathExists(source.action.output_schema, items.list as string)) return [`Action ${source.key}: list position ${items.list} is not in the contract of this output`];
   return [items.id, items.title].flat().filter(path => isOutputPath(path) && !listItemValueExists(source.action.output_schema, items.list as string, path as string))
-    .map(path => `能力 ${source.key} 的列表 ${items.list} 里，每一项没有写明 ${path}`)
-    .concat(items.next === undefined || schemaPathExists(source.action.input_schema, String(items.next)) && schemaPathExists(source.action.output_schema, "next_cursor") ? [] : [`能力 ${source.key} 翻页要用的输入 ${items.next} 或输出 next_cursor 没有写明`]);
+    .map(path => `Action ${source.key}: each item of list ${items.list} must declare ${path}`)
+    .concat(items.next === undefined || schemaPathExists(source.action.input_schema, String(items.next)) && schemaPathExists(source.action.output_schema, "next_cursor") ? [] : [`Action ${source.key}: the paging input ${items.next} or the output next_cursor is not declared`]);
 }
 
 // ---- the actions fragment and subject options point at ----------------------------------------------------------------------
 
 function fragmentTargetProblems(source: Declared, group: DeclaredGroup): string[] {
   return optionsOf(source, group, "fragment_offer_choices").flatMap(({ offerId, ref, target }) =>
-    target?.action.scope === source.action.scope ? [] : [`能力 ${source.key} 的片段选项 ${offerId} 的目标动作 ${ref} 不在同一提供方的声明里，或范围不同`]);
+    target?.action.scope === source.action.scope ? [] : [`Action ${source.key}: target action ${ref} of fragment offer ${offerId} is not declared by the same provider, or has a different scope`]);
 }
 
 /** Each option's target is in the group and in the source's scope, and handles the subject kinds the option is offered for. */
 function subjectTargetProblems(source: Declared, group: DeclaredGroup): string[] {
   return optionsOf(source, group, "subject_offer_choices").flatMap(({ offerId, ref, target, subjectKinds }) => {
-    const prefix = `能力 ${source.key} 的事项选项 ${offerId} 的目标动作 ${ref}`;
-    if (!target || target.action.scope !== source.action.scope) return [`${prefix} 不在同一提供方的声明里，或范围不同`];
+    const prefix = `Action ${source.key}: target action ${ref} of subject offer ${offerId}`;
+    if (!target || target.action.scope !== source.action.scope) return [`${prefix} is not declared by the same provider, or has a different scope`];
     const offered = offeredKinds(subjectKinds, source.action.subject_kinds);
-    return offered === undefined || handlesKinds(target, offered) ? [] : [`${prefix} 不支持声明的事项类型`];
+    return offered === undefined || handlesKinds(target, offered) ? [] : [`${prefix} does not support the declared subject kinds`];
   });
 }
 
@@ -308,14 +308,14 @@ function handlesKinds(target: Declared, offered: readonly string[]): boolean {
 function inputSubjectProblems(source: Declared): string[] {
   const { input_subject: declared, removes_subject: removes } = source.action;
   if (removes !== undefined && (removes !== true || source.operation !== "command" || (source.action.subject_kinds as readonly string[] | undefined)?.length !== 1 || !declared && !schemaPathExists(source.action.input_schema, "id"))) {
-    return [`能力 ${source.key} 写了删掉的就是输入里那一件（removes_subject），要是命令、只涉及一种对象，并能从输入里认出是哪一件`];
+    return [`Action ${source.key}: an action that says it removes the object in its input (removes_subject) must be a command, involve only one kind of object, and let the input identify which one`];
   }
   if (declared === undefined || declared === null) return [];
-  if (!isRecord(declared)) return [`能力 ${source.key} 的输入对象声明必须是对象，写明 id（可加 expected_revision）在输入里的路径`];
+  if (!isRecord(declared)) return [`Action ${source.key}: the input subject declaration must be an object giving the input path of id (and optionally expected_revision)`];
   const positions = declared.expected_revision === undefined ? [declared.id] : [declared.id, declared.expected_revision];
   return positions.flatMap(position => {
-    if (typeof position !== "string") return [`能力 ${source.key} 的输入对象位置必须写成输入里的路径`];
-    return schemaPathExists(source.action.input_schema, position) ? [] : [`能力 ${source.key} 的输入对象位置 ${position} 不在输入合同里`];
+    if (typeof position !== "string") return [`Action ${source.key}: input subject positions must be written as paths in the input`];
+    return schemaPathExists(source.action.input_schema, position) ? [] : [`Action ${source.key}: input subject position ${position} is not in the input contract`];
   });
 }
 
@@ -326,11 +326,11 @@ function inputSubjectProblems(source: Declared): string[] {
 function resultSubjectProblems(source: Declared): string[] {
   const declared = source.action.result_subject;
   if (declared === undefined || declared === null || declared === false) return [];
-  if (!isRecord(declared)) return [`能力 ${source.key} 的结果对象声明必须是对象，写明 id（可加 revision）在输出里的路径`];
+  if (!isRecord(declared)) return [`Action ${source.key}: the result subject declaration must be an object giving the output path of id (and optionally revision)`];
   const positions = declared.revision === undefined ? [declared.id] : [declared.id, declared.revision];
   return positions.flatMap(position => {
-    if (typeof position !== "string") return [`能力 ${source.key} 的结果对象位置必须写成输出里的路径`];
-    return schemaPathExists(source.action.output_schema, position) ? [] : [`能力 ${source.key} 的结果对象位置 ${position} 不在输出合同里`];
+    if (typeof position !== "string") return [`Action ${source.key}: result subject positions must be written as paths in the output`];
+    return schemaPathExists(source.action.output_schema, position) ? [] : [`Action ${source.key}: result subject position ${position} is not in the output contract`];
   });
 }
 
@@ -344,7 +344,7 @@ function resultSubjectProblems(source: Declared): string[] {
 function composerKindProblems(source: Declared, readable: ReadonlySet<string>): string[] {
   if (source.action.composer_source === undefined) return [];
   const kinds = Array.isArray(source.action.subject_kinds) ? source.action.subject_kinds.filter(isText) : [];
-  return kinds.filter(kind => !readable.has(kind)).map(kind => `能力 ${source.key} 的输入框来源种类 ${kind} 不是同一提供方有对象读取器的种类`);
+  return kinds.filter(kind => !readable.has(kind)).map(kind => `Action ${source.key}: composer source kind ${kind} is not a kind that has an object reader from the same provider`);
 }
 
 // ---- small guards -----------------------------------------------------------------------------------------------------------

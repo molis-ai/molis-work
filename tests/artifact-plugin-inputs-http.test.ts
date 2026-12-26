@@ -39,7 +39,7 @@ test("a Coding report's detail offers no Shelf input since Shelf lists the proje
   try {
     // The 成果库 keeps the body in the Home the server reads (batch 111-3b).
     artifact = (await keepLibraryVersion(home, app.artifacts, { ...pinnedArtifact("固定的执行报告"), project_id: project.project_id, actor_id: "web-user", artifact_id: "coding-report:session:run", version: 1,
-      artifact_type_id: "coding.report.v1", schema_version: 1, producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
+      artifact_type_id: "coding.report.v1", schema_version: 1, producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
       payload: { title: "固定的执行报告", run_id: "run", source: { session_id: "session" }, body_markdown: "## 报告" } })).artifact;
   } finally { releaseCoding(); }
   const reference = { version_uuid: artifact.version_uuid };
@@ -81,7 +81,7 @@ test("a plugin with a declared library input is offered a report's version, read
   // This project has no Home: a throwaway one keeps the 成果库's bodies (batch 111-3b).
   const bodies = libraryHome(t);
   const register = async (version: number) => (await keepLibraryVersion(bodies, artifacts, { ...pinnedArtifact("固定的执行报告"), project_id: DEMO_PROJECT_ID, actor_id: "web-user",
-    artifact_id: "coding-report:session:run", version, ...report, producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
+    artifact_id: "coding-report:session:run", version, ...report, producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
     payload: { title: "固定的执行报告", run_id: "run", source: { session_id: "session" }, body_markdown: `## 报告 ${version}` } })).artifact;
   const first = await register(1), second = await register(2);
   const probeRows = (rows: ReturnType<typeof artifactPluginInputs>) => rows.filter(row => row.plugin_id === PROBE).map(row => [row.port, row.source]);

@@ -25,7 +25,7 @@ function closedThroughout(schema: unknown): ActionSchema {
 }
 
 // What each owner reports of its own AI kit entries — Skills, prompts, roles, tools, MCP — for the kit page (`kit.catalog.list@1`,
-// `services/kit`) to gather into packs (specs/capability-pack/contract-design.md §4.5, §4.6). The Host finds reporters by these two
+// `services/kit`) to gather into packs (specs/archive/capability-pack/contract-design.md §4.5, §4.6). The Host finds reporters by these two
 // types, never by a list; the gatherer stamps where an entry comes from and which pack it is in. A subpath of its own, not re-exported
 // by `platform/actions`: it takes the Skill catalog's entry, and `services/skills` imports `platform/actions`.
 

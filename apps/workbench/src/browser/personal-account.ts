@@ -6,7 +6,6 @@ import type { UiRequestPorts } from "@molis-ai/molis-work-ui-host";
 import { pageSessionScope, type AccountIdentity } from "../account-cache-key.js";
 import { accountCohort, accountFrameCohort, type AccountPreparation } from "./account-cohort.js";
 import { accountTransition } from "./account-transition.js";
-import { resumeLoginOpening } from "./login-arrival.js";
 import { confirmUnsavedLeave } from "./page-dialog.js";
 import { createAccountMenuController, openTeamSpaceSwitcher, requiredElement } from "./team-space-switcher.js";
 
@@ -128,7 +127,6 @@ function guardAccountRequests(transition: ReturnType<typeof accountTransition>):
 
 // Install account storage isolation before the following business scripts read browser caches.
 const transition = accountTransition();
-resumeLoginOpening();
 
 function observeAccountNavigation(cohort: Pick<ReturnType<typeof accountCohort>, "close">, channel: BroadcastChannel | null, stopTimer: () => void, destination: string, onError: (error: unknown) => void): void {
   addEventListener("pagehide", event => { stopTimer(); channel?.close(); cohort.close(); if (event.persisted) void transition.invalidate(false).catch(onError); }); // Ordinary navigation retains the scope owner's closing actions.

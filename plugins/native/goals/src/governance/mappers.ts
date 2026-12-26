@@ -16,7 +16,6 @@ export const requestErrors = defineErrorCodes("goals.request", {
 export const treeErrors = defineErrorCodes("goals.goal_tree_proposal", {
   confidence_invalid: "invalid",
   not_found: "invalid",
-  user_confirmation_required: "invalid",
 });
 
 export const governanceErrors = defineErrorCodes("goals.governance", {
@@ -25,13 +24,11 @@ export const governanceErrors = defineErrorCodes("goals.governance", {
 
 export const proposalErrors = {
   "goals.goal_tree_proposal.confidence_invalid": treeErrors.confidence_invalid,
-  "goals.goal_tree_proposal.user_confirmation_required": treeErrors.user_confirmation_required,
 } as const;
 
 /** Submission reports the first issue and keeps all the field paths in details. */
 export function proposalIssueText(code: string, index: number) {
   if (code === "goals.goal_tree_proposal.confidence_invalid") return { key: "goals.error.proposal-confidence", args: { number: index + 1 } };
-  if (code === "goals.goal_tree_proposal.user_confirmation_required") return { key: "goals.error.proposal-confirmation-required", args: { number: index + 1 } };
   return { key: "common.error.invalid" };
 }
 
@@ -136,7 +133,6 @@ export function mapGoalTreeProposalItem(
     reason: text(row.reason), explanation: storedJson(row, "goal_tree_proposal_items", "explanation_json", null),
     confidence: number(row.confidence), affected_objects: storedJson(row, "goal_tree_proposal_items", "affected_objects_json", []),
     baseline_versions: storedJson(row, "goal_tree_proposal_items", "baseline_versions_json", []),
-    requires_user_confirmation: Number(row.requires_user_confirmation ?? 0) === 1,
     state: text(row.state) as GoalTreeProposalItemRecord["state"],
     conflict: storedJson(row, "goal_tree_proposal_items", "conflict_json", null), decision,
     materialized_objects: storedJson(row, "goal_tree_proposal_items", "materialized_objects_json", []),

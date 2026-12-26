@@ -1,10 +1,10 @@
 import type { AssistantMaterial, AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { madeVerb } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
-import { escapeHtml, renderButton, renderMaterialList, renderRadioGroup, type MwMaterialRow, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderButton, renderMaterialList, type MwMaterialRow, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createMaterialTitle } from "./attachments.js";
 import type { createConversation } from "./conversation.js";
 import type { createSideKit } from "./side-kit.js";
-import type { createTurnActs, OpeningChoice } from "./turn-acts.js";
+import type { createTurnActs } from "./turn-acts.js";
 import { el } from "./stage.js";
 import type { ReadText, Round, Session, Subject } from "./types.js";
 
@@ -20,7 +20,6 @@ interface Options {
 type Entry = { row: MwMaterialRow; press?: (trigger: HTMLElement) => void };
 
 const keyOf = ({ kind, id }: Subject) => JSON.stringify([kind, id]);
-const OPENING_WORD: Readonly<Record<OpeningChoice, string>> = { mix: "workbench.assistant-reading.opening-mix", peek: "workbench.assistant-reading.opening-peek", open: "workbench.assistant-reading.opening-open" };
 
 /**
  * 「资料」: everything this conversation has to do with, by how it is related to it. What was made and what was given each say their turn; one that no
@@ -39,7 +38,7 @@ export function createConversationMaterials({ island, thread, session, readText,
   const column = new MutationObserver(() => paint());
   column.observe(panel, { attributes: true, attributeFilter: ["data-side"] });
   const titleOf = createMaterialTitle(readText), presses = new Map<string, (trigger: HTMLElement) => void>();
-  let settings = false, drawn = "";
+  let drawn = "";
 
   const turnOf = (round: Round | undefined): MwMaterialRow["turn"] => {
     if (!round) return undefined;
@@ -64,7 +63,7 @@ export function createConversationMaterials({ island, thread, session, readText,
     // One version of one thing is one row, at the last turn it came with; another version, or another thing of the same name, is its own.
     const seen = new Map<string, { round: Round; material: Round["materials"][number]; index: number }>();
     for (const round of view.rounds) round.materials.forEach((material, index) => {
-      if (material.terminal || material.kind === "method" || material.kind === "capability") return;
+      if (material.terminal || material.kind === "method") return;
       const same = material.object ? JSON.stringify([keyOf(material.object), material.object.version ?? null]) : JSON.stringify([material.material_id, material.citation?.anchor ?? null]);
       seen.delete(same); seen.set(same, { round, material, index });
     });
@@ -81,11 +80,6 @@ export function createConversationMaterials({ island, thread, session, readText,
     return { made, given, linked };
   };
 
-  const settingsHtml = () => {
-    const now = acts.choice();
-    return `<div class="assistant-library-settings">${renderRadioGroup({ legend: readText("workbench.assistant-reading.opening"), name: "assistant-opening", items: (["mix", "peek", "open"] as const).map(value => ({ value, label: readText(OPENING_WORD[value]), checked: value === now })) })}
-      <small>${escapeHtml(readText("workbench.assistant-reading.opening-scope"))}</small>${now === "mix" ? "" : renderButton({ variant: "ghost", size: "sm", label: readText("workbench.assistant-reading.opening-reset"), attrs: { "data-library-reset": "" } })}</div>`;
-  };
   const listHtml = () => {
     const { made, given, linked } = collect();
     presses.clear();
@@ -94,7 +88,7 @@ export function createConversationMaterials({ island, thread, session, readText,
     const total = made.length + given.length + linked.length;
     return { total, html: renderMaterialList({ label: readText("workbench.assistant-reading.library"), groups: [
       { title: readText("workbench.assistant-reading.group-made"), rows: rows("made", made) }, { title: readText("workbench.assistant-reading.group-given"), rows: rows("given", given) }, { title: readText("workbench.assistant-reading.group-linked"), rows: rows("linked", linked) },
-    ], foot: more + renderButton({ variant: "ghost", size: "sm", icon: "tune", label: readText("workbench.assistant-reading.display"), attrs: { "data-library-settings": "", "aria-expanded": String(settings) } }) + (settings ? settingsHtml() : "") }) };
+    ], foot: more }) };
   };
 
   const paint = () => {
@@ -106,9 +100,9 @@ export function createConversationMaterials({ island, thread, session, readText,
     if (next === drawn) return;
     drawn = next;
     for (const box of [pop, cardList]) {
-      const held = box.contains(document.activeElement) ? document.activeElement as HTMLElement : null, at = held && [...held.attributes].find(({ name }) => name.startsWith("data-library") || name === "data-more-objects"), value = held instanceof HTMLInputElement ? held.value : undefined;
+      const held = box.contains(document.activeElement) ? document.activeElement as HTMLElement : null, at = held && [...held.attributes].find(({ name }) => name.startsWith("data-library") || name === "data-more-objects");
       box.innerHTML = box === (side ? cardList : pop) ? html : "";
-      if (held) (value !== undefined ? box.querySelector<HTMLElement>(`input[value="${CSS.escape(value)}"]`) : at && box.querySelector<HTMLElement>(`[${at.name}="${CSS.escape(at.value)}"]`))?.focus({ preventScroll: true });
+      if (held) (at && box.querySelector<HTMLElement>(`[${at.name}="${CSS.escape(at.value)}"]`))?.focus({ preventScroll: true });
     }
     if ((!total || side) && pop.matches(":popover-open")) pop.hidePopover();
   };
@@ -122,15 +116,12 @@ export function createConversationMaterials({ island, thread, session, readText,
   };
   for (const box of [pop, cardList]) {
     box.addEventListener("click", event => {
-      const hit = (event.target as Element).closest<HTMLElement>("[data-library-open],[data-library-turn],[data-library-settings],[data-library-reset],[data-more-objects]");
+      const hit = (event.target as Element).closest<HTMLElement>("[data-library-open],[data-library-turn],[data-more-objects]");
       if (!hit) return;
       if (hit.dataset.libraryTurn !== undefined) { toTurn(hit.dataset.libraryTurn); return; }
       if (hit.dataset.libraryOpen !== undefined) { const press = presses.get(hit.dataset.libraryOpen), back = box === pop ? holder() : hit; if (box === pop) pop.hidePopover(); press?.(back); return; }
-      if (hit.dataset.librarySettings !== undefined) { settings = !settings; paint(); return; }
-      if (hit.dataset.libraryReset !== undefined) { acts.choose("mix"); paint(); return; }
       hit.setAttribute("aria-busy", "true"); void loadMore().finally(() => { if (hit.isConnected) hit.removeAttribute("aria-busy"); });
     });
-    box.addEventListener("change", event => { const input = event.target as HTMLInputElement; if (input.name === "assistant-opening") { acts.choose(input.value as OpeningChoice); paint(); } });
   }
   // A press outside an open list puts it away before the click comes: the press on its own key is then the one that closed it.
   let pressedOpen = false;
@@ -139,7 +130,7 @@ export function createConversationMaterials({ island, thread, session, readText,
     const closing = event.detail > 0 && pressedOpen; pressedOpen = false;
     if (pop.matches(":popover-open")) { pop.hidePopover(); return; }
     if (closing) return;
-    settings = false; paint(); pop.showPopover();
+    paint(); pop.showPopover();
     const box = holder().getBoundingClientRect();
     pop.style.left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, box.right - pop.offsetWidth)) + "px"; pop.style.top = box.bottom + 6 + "px";
     pop.style.maxHeight = Math.max(160, innerHeight - box.bottom - 18) + "px";

@@ -345,9 +345,6 @@ function renderRoundMaterials(materials: AssistantRoundDiagnostics["materials"])
                       ? "@" + material.object.version
                       : "")
                   : "") +
-                (material.capability
-                  ? globalThis.t.text("common.punctuation.clause-separator") + material.capability.capability_id
-                  : "") +
                 (material.method
                   ? globalThis.t.text("common.punctuation.clause-separator") +
                     (material.method.kind === "skill" ? material.method.ref.skill_id : material.method.role_id)

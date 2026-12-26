@@ -83,6 +83,10 @@
       "types": "./dist/html-text.d.ts",
       "import": "./dist/html-text.js"
     },
+    "./file-text": {
+      "types": "./dist/file-text.d.ts",
+      "import": "./dist/file-text.js"
+    },
     "./whole-units": {
       "types": "./dist/whole-units.d.ts",
       "import": "./dist/whole-units.js"

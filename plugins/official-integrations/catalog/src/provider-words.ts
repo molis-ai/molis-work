@@ -28,21 +28,6 @@ export function createCachedTextReader(
   };
 }
 
-/**
- * A service's own words (`providers/<service>/locales/`, packed by build-locales.mjs as `localeFiles`) in the reader's language: the
- * installed words when the call has them, otherwise the service's packed files in the reader's language.
- */
-export function providerWords(
-  manifest: () => PluginLocaleManifest,
-  localeFiles: Readonly<Record<string, string>>,
-): (key: string, args?: TextArgs) => string {
-  const cached = createCachedTextReader(manifest, localeFiles);
-  return (key, args) => {
-    const installed = tryUiText(key, args);
-    return installed !== undefined ? installed : cached(key, args, activeUiLocale());
-  };
-}
-
 /** Builds a cycle-free word lookup for a service plugin using its fixed UUID and text prefix. */
 export function serviceWords(
   pluginUuid: string,

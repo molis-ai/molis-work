@@ -54,7 +54,7 @@ function issuesPage(host: IssuesHost): IssuesPage | null {
   if (!root) return null;
   const scope = host.mountPluginClient(root);
   if (!scope) return null;
-  renderIssuesWorkbench(root);
+  renderIssuesWorkbench(root, Boolean(host.side));
   root.dataset.ready = "true";
   const style = document.createElement("style");
   style.textContent = ISSUES_CSS;

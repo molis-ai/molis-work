@@ -5,7 +5,7 @@
  *   pnpm eval:run --verify-reproducible             run twice in two fresh scratch Homes and assert identical verdicts, stages, unknowns & metrics
  *   pnpm eval:run --mode live                       run against Gemini series (`gemini-2.5-flash` by default; skips cleanly without GEMINI_API_KEY)
  *   pnpm eval:run --mode live --model gemini-2.5-pro --require-live --json <out.json>
- *   pnpm eval:run --questions all|board|report|tool|proof|documents|time [--times 3]
+ *   pnpm eval:run --questions all|board|report|tool|proof|documents|time|<sample IDs, comma-separated> [--times 3]
  *                                                   do the shipped questions as the settings page does: one round, each in a Home of its own
  *
  * Safety invariants:
@@ -17,7 +17,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import type { ModelApiFormat } from "@molis-ai/molis-work-contracts/services/models";
-import { EVALUATION_SETS } from "@molis-ai/molis-work-contracts/services/evaluation";
+import { EVALUATION_SETS, type EvaluationRoundScope } from "@molis-ai/molis-work-contracts/services/evaluation";
 import {
   EvaluationCliUsageError,
   assertEnvEvaluationHomeSafe,
@@ -27,7 +27,7 @@ import {
   withIsolatedEvaluationHome,
 } from "./evaluation/home-guard.mjs";
 import { runCanonicalEvaluationInHome, type EvaluationSuiteReport } from "./evaluation/runner.mjs";
-import { isQuestionsScope, renderQuestions, runQuestionsInHome, type QuestionsScope } from "./evaluation/questions.mjs";
+import { parseQuestionsScope, renderQuestions, runQuestionsInHome } from "./evaluation/questions.mjs";
 import {
   DEFAULT_GEMINI_API_FORMAT,
   DEFAULT_GEMINI_BASE_URL,
@@ -38,7 +38,7 @@ const USAGE = [
   "usage:",
   "  pnpm eval:run [--mode stand-in|live] [--verify-reproducible] [--home <scratch-dir>] [--keep-home]",
   `                [--model <id>] [--base-url <url>] [--api-format openai-chat-completions|anthropic-messages]`,
-  `                [--require-live] [--json <file>] [--questions all|${EVALUATION_SETS.join("|")}] [--times <n>]`,
+  `                [--require-live] [--json <file>] [--questions all|${EVALUATION_SETS.join("|")}|<sample-id>,<sample-id>...] [--times <n>]`,
   "                [--judge-model <id> --judge-base-url <url> [--judge-api-format <format>]]   (with --mode live --questions; key in MOLIS_EVAL_JUDGE_API_KEY)",
   `defaults: --mode stand-in, --model ${DEFAULT_GEMINI_MODEL_ID}, --base-url ${DEFAULT_GEMINI_BASE_URL}, --api-format ${DEFAULT_GEMINI_API_FORMAT}`,
   "exit codes: 0 passed (or live skipped without key), 1 evaluation expectation or reproducibility mismatch, 2 invalid usage / refused Home.",
@@ -55,7 +55,7 @@ interface ParsedCliOptions {
   readonly requireLive: boolean;
   readonly jsonFile?: string;
   readonly help: boolean;
-  readonly questions?: QuestionsScope;
+  readonly questions?: EvaluationRoundScope;
   readonly times: number;
   /** A model that judges apart from the one that answers; its key is read from MOLIS_EVAL_JUDGE_API_KEY. */
   readonly judge?: { readonly modelId: string; readonly baseUrl: string; readonly apiFormat: ModelApiFormat };
@@ -103,8 +103,8 @@ function parseCliArgs(argv: readonly string[]): ParsedCliOptions {
   if (formatRaw !== "openai-chat-completions" && formatRaw !== "anthropic-messages") {
     throw new EvaluationCliUsageError(`--api-format 只接受 openai-chat-completions 或 anthropic-messages（收到：${formatRaw}）`);
   }
-  const questions = values.get("questions"), times = Number(values.get("times") ?? 1);
-  if (questions !== undefined && !isQuestionsScope(questions)) throw new EvaluationCliUsageError(`--questions 只接受 all、${EVALUATION_SETS.join("、")}（收到：${questions}）`);
+  const named = values.get("questions"), questions = named === undefined ? undefined : parseQuestionsScope(named), times = Number(values.get("times") ?? 1);
+  if (named !== undefined && !questions) throw new EvaluationCliUsageError(`--questions 只接受 all、${EVALUATION_SETS.join("、")}，或用逗号隔开的自带题目编号（收到：${named}）`);
   if (!Number.isInteger(times) || times < 1) throw new EvaluationCliUsageError(`--times 要是正整数（收到：${values.get("times")}）`);
   const judgeModel = values.get("judge-model")?.trim(), judgeUrl = values.get("judge-base-url")?.trim(), judgeFormat = values.get("judge-api-format") ?? formatRaw;
   if ((judgeModel || judgeUrl || values.has("judge-api-format")) && (!judgeModel || !judgeUrl || modeRaw !== "live" || questions === undefined)) {

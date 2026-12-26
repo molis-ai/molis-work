@@ -73,8 +73,8 @@ function localGenerations(t: TestContext) {
   t.after(() => database.close());
   const notices: InvalidateTarget[] = [];
   const service = new ImagesService({
-    projectId: "p", installationGeneration: "images-test-generation", database,
-    connections: {} as never, imageGeneration: {} as never, background: {} as never,
+    projectId: "p", database,
+    imageGeneration: {} as never, background: {} as never,
     files: { rootPath: () => "", stat: () => null, read: () => null, open: () => null, list: () => [], async write() { throw new Error("image file cleanup failed"); } },
     ui: { invalidate(target) { if (target) notices.push(target); } },
   });
@@ -148,7 +148,7 @@ test("Saved images and prompts never schedule a generation, and only a committed
   const pinned: PluginFixVersionInput[] = [];
   let pause = false, fileWrites = 0;
   const context = { project_id: "p", requireGrant() {}, services: {
-    database, personSettings: { onChange() {}, snapshot: () => ({ records: [], current: () => true }) },
+    database,
     imageGeneration: {}, background: {}, ui: { invalidate: (target: InvalidateTarget) => notices.push(target) },
     ownerFiles: { list: () => [], read: (name: string) => files.get(name),
       write: async (run: (writer: Partial<PluginOwnerFilesWriter>) => unknown) => run({

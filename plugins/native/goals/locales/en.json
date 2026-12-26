@@ -184,7 +184,6 @@
     "goals.error.proposal-item-depends-on-self": "Item {number} can’t depend on itself.",
     "goals.error.proposal-item-dependency-missing": "Item {number} depends on an item missing from this proposal.",
     "goals.error.proposal-confidence": "The confidence score for item {number} must be between 0 and 1.",
-    "goals.error.proposal-confirmation-required": "Item {number} needs your confirmation before it can take effect.",
     "goals.error.proposal-confirmation-mixed": "Choose either whole-proposal confirmation or individual decisions.",
     "goals.error.proposal-confirmation-ambiguous": "It’s unclear which proposal to confirm. Select the proposal or decide item by item.",
     "goals.error.proposal-partly-applied": "Part of this proposal has already taken effect. Revise it against the current goal tree and submit only the remaining changes.",

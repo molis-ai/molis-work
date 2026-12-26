@@ -158,7 +158,6 @@ async function listRuntimeProjects(ports: McpRuntimeContextPorts, callContext: M
         projects: catalog.listProjects().map((project) => ({
           project_id: project.project_id,
           display_name: project.display_name,
-          source: project.source,
         })),
         // The personal space is never a default (S-mcp-personal-binding): it binds for this session only, after the person allows it on their screen.
         personal_space: {

@@ -65,7 +65,7 @@ test("PPT sends the chosen text or document to the configured model and opens it
     if (await evaluate("document.querySelector('[data-ppt-stage-workspace]').hidden")) await click(row);
     await waitFor(`document.querySelector('${row}[aria-selected="true"]') && !document.querySelector('[data-ppt-stage-workspace]').hidden`);
     const words = pageTextForPacks(locale, [shippedPagePack("ppt", locale)]);
-    assert.equal(await evaluate("document.querySelector('.tree-create[data-ppt-new]').textContent.trim()"), words("ppt.action.new"));
+    assert.equal(await evaluate("document.querySelector('.mw-page-head [data-ppt-new]').textContent.trim()"), words("ppt.action.new"));
     assert.equal(await evaluate("document.querySelector('.ppt-meta [data-ppt-description]').placeholder"), words("ppt.field.description-placeholder"));
     assert.equal(await evaluate("document.querySelector('[data-ppt-artifact-bar]').textContent.trim()"), words("ppt.fixed.save"));
     assert.ok(await evaluate("document.querySelector('textarea.mw-textarea[data-ppt-slide-notes]').closest('label').textContent.includes(" + JSON.stringify(words("ppt.slide.notes")) + ")"));

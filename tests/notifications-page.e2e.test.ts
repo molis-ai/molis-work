@@ -41,6 +41,7 @@ test("125-3a: a level is picked by keyboard and goes back when it was not kept; 
 
   await t.test("设置 › 通知 in the desktop app: what is missing while the system has it off, and the quiet it brings while it is on", async () => {
     const open = "document.dispatchEvent(new CustomEvent('molis-work:open-settings-path', { detail: { href: location.origin + '/settings/notifications' } }))";
+    const tryIt = "document.querySelector('[data-kind][data-channel=confirm]').click(), document.querySelector('.notice-menu:popover-open [data-choice=\"4\"]').click()";
     const shows = (part: string) => `document.querySelector('[data-system-${part}]')?.checkVisibility() === true`, bound = "document.querySelector('[data-notification-settings]')?.dataset.bound === ''";
     await page.evaluate(`globalThis.asked = [], globalThis.delivery = "off", globalThis.molisWorkSystemNotices = { state: async () => delivery, sample: async () => { asked.push("sample"); return delivery; }, openSettings: async () => { asked.push("settings"); } }, ${open}`);
     await page.wait(`${bound} && ${shows("off")} && !(${shows("quiet")})`);
@@ -49,10 +50,10 @@ test("125-3a: a level is picked by keyboard and goes back when it was not kept; 
     await page.evaluate("globalThis.delivery = 'on', document.documentElement.dataset.windowActive = 'false', undefined");
     await page.evaluate("document.documentElement.dataset.windowActive = 'true', undefined");
     await page.wait(`!(${shows("off")}) && ${shows("quiet")}`);
-    await page.evaluate("document.querySelector('[data-kind][data-channel=confirm] [data-notice-try]').click()");
+    await page.evaluate(tryIt);
     await page.wait("asked.join() === 'settings,sample'");
     assert.equal(await page.evaluate("document.querySelectorAll('.notice-banner').length"), 0, "the system shows the sample");
-    await page.evaluate("globalThis.delivery = 'off', document.querySelector('[data-kind][data-channel=confirm] [data-notice-try]').click()");
+    await page.evaluate(`globalThis.delivery = 'off'; ${tryIt}`);
     await page.wait("document.querySelector('.notice-banner')");
     await page.click("[data-banner-close]");
     await page.click("[data-cover-close]");
@@ -61,19 +62,23 @@ test("125-3a: a level is picked by keyboard and goes back when it was not kept; 
 
   await t.test("设置 › 通知", async () => {
     await page.evaluate("document.dispatchEvent(new CustomEvent('molis-work:open-settings-path', { detail: { href: location.origin + '/settings/notifications' } }))");
-    const level = (channel: string) => `document.querySelector('[data-kind][data-owner="system.platform"][data-channel="${channel}"] [aria-checked=true]')?.dataset.level`;
+    const kind = (channel: string) => `[data-kind][data-owner="system.platform"][data-channel="${channel}"]`, level = (channel: string) => `document.querySelector('${kind(channel)}')?.closest('[data-tier]').dataset.tier`;
     await page.wait(`${level("confirm")} === 'strong' && document.querySelector('[data-notification-settings]').dataset.bound === ''`);
-    await page.evaluate("document.querySelector('[data-kind][data-channel=confirm] [aria-checked=true]').focus()");
-    await press("ArrowRight");
+    // Each group is one outcome; a kind is pressed to go to another, by hand or with the digit before it.
+    await page.evaluate(`document.querySelector('${kind("confirm")}').click()`);
+    await page.wait("document.querySelector('.notice-menu:popover-open [aria-checked=true]')");
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.notice-menu [role=menuitemradio]')].map(node => node.ariaChecked)"), ["true", "false", "false", "false"]);
+    await press("2");
     await page.wait(`${level("confirm")} === 'gentle' && document.querySelector('[data-toast-action]')?.checkVisibility()`);
-    assert.equal(await page.evaluate("document.activeElement.dataset.level"), "gentle", "the focus moves with the level");
+    assert.equal(await page.evaluate("document.activeElement.dataset.channel"), "confirm", "the focus goes along with it");
     await press("ArrowDown");
-    assert.equal(await page.evaluate("document.activeElement.closest('[data-kind]').dataset.channel"), "done");
+    assert.notEqual(await page.evaluate("document.activeElement.dataset.channel"), "confirm");
     await page.evaluate("document.querySelector('[data-toast-action]').click()");
     await page.wait(`${level("confirm")} === 'strong'`);
 
-    await page.evaluate("globalThis.refusing = true, document.querySelector('[data-kind][data-channel=done] [data-level=off]').click()");
-    await page.wait("document.querySelector('[data-kind][data-channel=done] + .settings-form-error')?.textContent");
+    await page.evaluate(`globalThis.refusing = true, document.querySelector('${kind("done")}').click()`);
+    await page.evaluate("document.querySelector('.notice-menu:popover-open [data-choice=\"3\"]').click()");
+    await page.wait(`document.querySelector('${kind("done")} + .settings-form-error')?.textContent`);
     assert.equal(await page.evaluate(level("done")), "gentle", "back to what it was, with the reason beside it");
     await page.evaluate("globalThis.refusing = false");
     await page.click("[data-cover-close]");

@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { cutHead } from "./whole-units.js";
 
 /** Who a Skill is for, as an author reads it (BL-b44-coding-scene-enum): the platform names no plugin. */
-const APPLIES_TO_WORDS = "assistant、both，或一个插件在 Manifest 申报的场景名（如 coding）";
+const APPLIES_TO_WORDS = "assistant, both, or a scene name a plugin declares in its Manifest (such as coding)";
 
 // The checks a Skill declaration gets (specs/skill-packs/contract-design.md §4.2), in Manifest `methods` and in `agent.skills`.
 // `parsePluginManifest` is the caller; every problem names the Skill and, when there is one, the package file, so an author and
@@ -44,10 +44,10 @@ export function skillBodyPath(skillId: string): string {
 
 /** Why a package path is not a plain path inside the package: absolute, `..`, `.`, an empty segment, a drive, a backslash or NUL. */
 export function packagePathProblem(path: unknown): string | null {
-  if (typeof path !== "string" || !path) return "路径不能为空";
-  if (path.includes("\\") || path.includes("\0")) return "路径不能含反斜杠或空字符";
-  if (path.startsWith("/") || /^[a-zA-Z]:/u.test(path)) return "路径必须相对包根，不能是绝对路径";
-  if (path.split("/").some(part => !part || part === "." || part === "..")) return "路径不能含 ..、. 或空段，不能逃出包根";
+  if (typeof path !== "string" || !path) return "Path cannot be empty";
+  if (path.includes("\\") || path.includes("\0")) return "Path cannot contain backslashes or null characters";
+  if (path.startsWith("/") || /^[a-zA-Z]:/u.test(path)) return "Path must be relative to the package root, not absolute";
+  if (path.split("/").some(part => !part || part === "." || part === "..")) return "Path cannot contain .., . or empty segments, and cannot escape the package root";
   return null;
 }
 
@@ -57,21 +57,21 @@ export function packagePathProblem(path: unknown): string | null {
  */
 export function inspectSkillDeclarations(methods: unknown): PluginDeclarationProblem[] {
   if (methods === undefined) return [];
-  if (!Array.isArray(methods)) return [{ reason: "方法声明必须是列表" }];
+  if (!Array.isArray(methods)) return [{ reason: "Skill declarations must be a list" }];
   const problems: PluginDeclarationProblem[] = [], seen = new Set<string>();
   for (const method of methods as PluginMethodDeclaration[]) {
-    if (!method || typeof method !== "object" || !validSkillId(method.skill_id)) { problems.push({ reason: "方法声明不合法" }); continue; }
+    if (!method || typeof method !== "object" || !validSkillId(method.skill_id)) { problems.push({ reason: "Invalid skill declaration" }); continue; }
     const skill_id = method.skill_id;
-    if (seen.has(skill_id)) problems.push({ skill_id, reason: `方法重复：${skill_id}` });
+    if (seen.has(skill_id)) problems.push({ skill_id, reason: `Skill is declared twice: ${skill_id}` });
     seen.add(skill_id);
-    if (typeof method.name !== "string" || !method.name.trim()) problems.push({ skill_id, reason: `方法 ${skill_id} 需要名称` });
-    if (typeof method.summary !== "string" || !method.summary.trim()) problems.push({ skill_id, reason: `方法 ${skill_id} 需要适用说明` });
+    if (typeof method.name !== "string" || !method.name.trim()) problems.push({ skill_id, reason: `Skill ${skill_id} needs a name` });
+    if (typeof method.summary !== "string" || !method.summary.trim()) problems.push({ skill_id, reason: `Skill ${skill_id} needs a description of when it applies` });
     if (!Array.isArray(method.tools) || method.tools.some(tool => !(SKILL_TOOLS as readonly string[]).includes(tool))) {
-      problems.push({ skill_id, reason: `方法 ${skill_id} 只能使用业务工具：${SKILL_TOOLS.join("、")}` });
+      problems.push({ skill_id, reason: `Skill ${skill_id} can only use business tools: ${SKILL_TOOLS.join(", ")}` });
     }
-    for (const key of Object.keys(method)) if (!METHOD_KEYS.has(key)) problems.push({ skill_id, reason: `方法 ${skill_id} 不能写 ${quoted(key)}` });
-    if (method.description === undefined) problems.push({ skill_id, reason: `方法 ${skill_id} 要写 description：什么时候用它` });
-    if (method.applies_to === undefined) problems.push({ skill_id, reason: `方法 ${skill_id} 要写 applies_to：${APPLIES_TO_WORDS}` });
+    for (const key of Object.keys(method)) if (!METHOD_KEYS.has(key)) problems.push({ skill_id, reason: `Skill ${skill_id} cannot declare ${quoted(key)}` });
+    if (method.description === undefined) problems.push({ skill_id, reason: `Skill ${skill_id} needs description: when to use it` });
+    if (method.applies_to === undefined) problems.push({ skill_id, reason: `Skill ${skill_id} needs applies_to: ${APPLIES_TO_WORDS}` });
     problems.push(...skillFieldProblems(method, "methods"));
   }
   return problems;
@@ -82,23 +82,23 @@ export function inspectSkillDeclarations(methods: unknown): PluginDeclarationPro
  * `user_invocable` and `argument_hint` are refused in `agent.skills`.
  */
 export function skillFieldProblems(skill: AgentSkillDeclaration, where: Where): PluginDeclarationProblem[] {
-  const skill_id = skill.skill_id, label = where === "methods" ? `方法 ${skill_id}` : `Agent 方法 ${skill_id}`;
+  const skill_id = skill.skill_id, label = where === "methods" ? `Skill ${skill_id}` : `Agent skill ${skill_id}`;
   const problems: PluginDeclarationProblem[] = [];
   const say = (reason: string, path?: string) => problems.push({ skill_id, ...(path === undefined ? {} : { path }), reason: `${label} ${reason}` });
   if (where === "agent") {
-    for (const key of Object.keys(skill)) if (!METHOD_KEYS.has(key)) say(`不能写 ${quoted(key)}`);
-    for (const key of METHODS_ONLY) if (skill[key] !== undefined) say(`不能写 ${key}：只有给别的 Agent 的方法（methods）才写`);
+    for (const key of Object.keys(skill)) if (!METHOD_KEYS.has(key)) say(`cannot declare ${quoted(key)}`);
+    for (const key of METHODS_ONLY) if (skill[key] !== undefined) say(`cannot declare ${key}: only skills for other Agents (methods) take it`);
   } else {
-    if (skill.applies_to !== undefined && !isSkillAppliesTo(skill.applies_to)) say(`的 applies_to 只能是 ${APPLIES_TO_WORDS}`);
-    if (skill.user_invocable !== undefined && typeof skill.user_invocable !== "boolean") say("的 user_invocable 只能是布尔值");
-    if (skill.argument_hint !== undefined && (typeof skill.argument_hint !== "string" || !skill.argument_hint.trim())) say("的 argument_hint 不能为空");
+    if (skill.applies_to !== undefined && !isSkillAppliesTo(skill.applies_to)) say(`applies_to can only be ${APPLIES_TO_WORDS}`);
+    if (skill.user_invocable !== undefined && typeof skill.user_invocable !== "boolean") say("user_invocable can only be a boolean");
+    if (skill.argument_hint !== undefined && (typeof skill.argument_hint !== "string" || !skill.argument_hint.trim())) say("argument_hint cannot be empty");
   }
-  if (skill.native_only_reason !== undefined && !boundedText(skill.native_only_reason, 512)) say("的 native_only_reason 限 1～512 字");
-  if (skill.description !== undefined && (typeof skill.description !== "string" || !skill.description.trim())) say("的 description 不能为空");
+  if (skill.native_only_reason !== undefined && !boundedText(skill.native_only_reason, 512)) say("native_only_reason is limited to 1-512 characters");
+  if (skill.description !== undefined && (typeof skill.description !== "string" || !skill.description.trim())) say("description cannot be empty");
   for (const key of ["when_to_use", "when_not_to_use"] as const) {
-    if (skill[key] !== undefined && (typeof skill[key] !== "string" || !skill[key].trim())) say(`的 ${key} 不能为空`);
+    if (skill[key] !== undefined && (typeof skill[key] !== "string" || !skill[key].trim())) say(`${key} cannot be empty`);
   }
-  if (skill.body !== undefined && skill.body !== skillBodyPath(skill_id)) say(`的正文必须在 ${skillBodyPath(skill_id)}`, typeof skill.body === "string" ? skill.body : undefined);
+  if (skill.body !== undefined && skill.body !== skillBodyPath(skill_id)) say(`must have its text at ${skillBodyPath(skill_id)}`, typeof skill.body === "string" ? skill.body : undefined);
   for (const reason of connectorCategoryProblems(skill.connector_categories)) say(reason);
   for (const problem of resourceProblems(skill_id, skill.resources)) say(problem.reason, problem.path);
   return problems;
@@ -107,33 +107,33 @@ export function skillFieldProblems(skill: AgentSkillDeclaration, where: Where): 
 function connectorCategoryProblems(categories: unknown): string[] {
   if (categories === undefined) return [];
   if (!Array.isArray(categories) || categories.some(category => !validToken(category)) || new Set(categories).size !== categories.length) {
-    return ["的 connector_categories 必须是不重复的小写类别（如 project-tracker）"];
+    return ["connector_categories must be distinct lowercase categories (such as project-tracker)"];
   }
   return [];
 }
 
 function resourceProblems(skillId: string, resources: unknown): Array<{ path?: string; reason: string }> {
   if (resources === undefined) return [];
-  if (!Array.isArray(resources)) return [{ reason: "的 resources 必须是列表" }];
+  if (!Array.isArray(resources)) return [{ reason: "resources must be a list" }];
   const problems: Array<{ path?: string; reason: string }> = [], seen = new Set<string>();
   for (const value of resources as unknown[]) {
-    if (!value || typeof value !== "object" || Array.isArray(value)) { problems.push({ reason: "的资源声明必须是对象" }); continue; }
+    if (!value || typeof value !== "object" || Array.isArray(value)) { problems.push({ reason: "resource declarations must be objects" }); continue; }
     const resource = value as Partial<SkillResourceDeclaration>;
     const path = typeof resource.path === "string" ? resource.path : undefined;
     const escape = packagePathProblem(resource.path);
-    if (escape) { problems.push({ ...(path === undefined ? {} : { path }), reason: `的资源${escape}` }); continue; }
-    if (seen.has(path!)) problems.push({ path, reason: "的资源路径重复" });
+    if (escape) { problems.push({ ...(path === undefined ? {} : { path }), reason: `has a bad resource path: ${escape}` }); continue; }
+    if (seen.has(path!)) problems.push({ path, reason: "resource path is repeated" });
     seen.add(path!);
     const role = resource.role;
-    if (!role || !RESOURCE_ROLES.includes(role)) problems.push({ path, reason: `的资源 role 只能是 ${RESOURCE_ROLES.join("、")}` });
+    if (!role || !RESOURCE_ROLES.includes(role)) problems.push({ path, reason: `resource role can only be ${RESOURCE_ROLES.join(", ")}` });
     else if (!path!.startsWith(`${CONTENT_PACKAGE_FILES.skills}/${skillId}/${SKILL_RESOURCE_FOLDERS[role]}/`)) {
-      problems.push({ path, reason: `的 ${role} 资源必须在 ${CONTENT_PACKAGE_FILES.skills}/${skillId}/${SKILL_RESOURCE_FOLDERS[role]}/ 下` });
+      problems.push({ path, reason: `${role} resources must be under ${CONTENT_PACKAGE_FILES.skills}/${skillId}/${SKILL_RESOURCE_FOLDERS[role]}/` });
     }
-    if (typeof resource.media_type !== "string" || !MEDIA_TYPE.test(resource.media_type)) problems.push({ path, reason: "的资源要写媒体类型（如 text/markdown）" });
+    if (typeof resource.media_type !== "string" || !MEDIA_TYPE.test(resource.media_type)) problems.push({ path, reason: "resources need a media type (such as text/markdown)" });
     if (typeof resource.bytes !== "number" || !Number.isSafeInteger(resource.bytes) || resource.bytes < 0 || resource.bytes > SKILL_LIMITS.fileBytes) {
-      problems.push({ path, reason: `的资源大小必须是 0～${SKILL_LIMITS.fileBytes} 字节的整数` });
+      problems.push({ path, reason: `resource size must be an integer from 0 to ${SKILL_LIMITS.fileBytes} bytes` });
     }
-    if (typeof resource.sha256 !== "string" || !SHA256.test(resource.sha256)) problems.push({ path, reason: "的资源摘要必须是小写十六进制的 SHA-256" });
+    if (typeof resource.sha256 !== "string" || !SHA256.test(resource.sha256)) problems.push({ path, reason: "resource digest must be a lowercase hexadecimal SHA-256" });
   }
   return problems;
 }
@@ -168,16 +168,16 @@ export function readPackagedSkills(methods: readonly AgentSkillDeclaration[], fi
     if (skill.body) {
       paths.add(skill.body);
       const bytes = files.get(skill.body);
-      const body = bytes ? bodyText(bytes) : { reason: "包里找不到" };
+      const body = bytes ? bodyText(bytes) : { reason: "Not found in the package" };
       if (typeof body === "string") bodies.push({ skill_id: skill.skill_id, body });
       else say(skill.body, body.reason);
     }
     for (const resource of skill.resources ?? []) {
       paths.add(resource.path);
       const bytes = files.get(resource.path);
-      if (!bytes) say(resource.path, "包里找不到");
-      else if (bytes.length !== resource.bytes) say(resource.path, "大小与声明不符");
-      else if (createHash("sha256").update(bytes).digest("hex") !== resource.sha256) say(resource.path, "摘要与声明不符");
+      if (!bytes) say(resource.path, "Not found in the package");
+      else if (bytes.length !== resource.bytes) say(resource.path, "size does not match the declaration");
+      else if (createHash("sha256").update(bytes).digest("hex") !== resource.sha256) say(resource.path, "digest does not match the declaration");
     }
   }
   return { paths, bodies, problems };
@@ -186,8 +186,8 @@ export function readPackagedSkills(methods: readonly AgentSkillDeclaration[], fi
 /** A body is non-empty UTF-8, preserved verbatim for the reader. */
 function bodyText(bytes: Uint8Array): string | { reason: string } {
   let body: string;
-  try { body = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { return { reason: "正文不是 UTF-8 文字" }; }
-  if (!body.trim()) return { reason: "正文是空的" };
+  try { body = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { return { reason: "the text is not UTF-8" }; }
+  if (!body.trim()) return { reason: "the text is empty" };
   return body;
 }
 
@@ -243,7 +243,7 @@ export function skillDeclarationFromFrontmatter(markdown: string, options: Skill
 export function readSkillHeader(markdown: string, options: SkillFrontmatterOptions, resourcesFor?: (id: string) => SkillResourceDeclaration[]) {
   const fields = frontmatterFields(markdown);
   const skill_id = fields.get("name");
-  if (typeof skill_id !== "string") refuseDeclarations([{ reason: "SKILL.md 的 frontmatter 要有 name（Skill 的标识）" }]);
+  if (typeof skill_id !== "string") refuseDeclarations([{ reason: "SKILL.md frontmatter needs name (the Skill id)" }]);
   const text = (key: string) => { const value = fields.get(key); return value === undefined ? undefined : String(value); };
   const description = text("description"), summary = text("summary") ?? (description === undefined ? undefined : cutHead(description, SUMMARY_UNITS));
   const resources = resourcesFor?.(skill_id) ?? options.resources;
@@ -304,14 +304,14 @@ function listOf(value: Value | undefined): string[] | undefined {
 /** The frontmatter's keys and values; a line that is not one `key: value` is refused with its line number. */
 function frontmatterFields(markdown: string): Map<string, Value> {
   const block = FRONTMATTER.exec(markdown)?.[1];
-  if (block === undefined) refuseDeclarations([{ reason: "SKILL.md 要以 --- 包起的 frontmatter 开头" }]);
+  if (block === undefined) refuseDeclarations([{ reason: "SKILL.md must start with frontmatter enclosed in ---" }]);
   const fields = new Map<string, Value>();
   for (const [index, line] of block.split(/\r?\n/u).entries()) {
     if (!line.trim() || line.trimStart().startsWith("#")) continue;
     const match = FIELD.exec(line), raw = match?.[2], value = raw === undefined ? undefined : valueOf(raw, WORDS.has(match![1]!));
-    if (!match || value === undefined) refuseDeclarations([{ reason: `SKILL.md 的 frontmatter 第 ${index + 2} 行${match && raw?.trim() ? unread(match[1]!, raw) : "要写成一行的 key: value（不支持嵌套和多行值）"}` }]);
+    if (!match || value === undefined) refuseDeclarations([{ reason: `SKILL.md frontmatter line ${index + 2}${match && raw?.trim() ? unread(match[1]!, raw) : " must be a single-line key: value (nesting and multi-line values are not supported)"}` }]);
     const spelled = match[1]!.replaceAll("-", "_");
-    if (spelled !== match[1] && KEYS.has(spelled)) refuseDeclarations([{ reason: `SKILL.md 的 frontmatter 第 ${index + 2} 行的 ${match[1]} 要写成 ${spelled}（只认下划线的写法）` }]);
+    if (spelled !== match[1] && KEYS.has(spelled)) refuseDeclarations([{ reason: `SKILL.md frontmatter line ${index + 2}: ${match[1]} must be written as ${spelled} (only the underscore spelling is accepted)` }]);
     fields.set(match[1]!, value);
   }
   return fields;
@@ -319,10 +319,10 @@ function frontmatterFields(markdown: string): Map<string, Value> {
 
 /** Why `valueOf` did not read a value that is there, by how it opens: words as the author meant them can be another kind of YAML. */
 function unread(key: string, raw: string): string {
-  const start = raw.trim()[0]!, quote = "要保留原话，请用引号包起来";
-  if (start === "[") return `的 ${key} 以 [ 开头会按一行列表读，但这一行读不成列表；${quote}`;
-  if (start === "\"" || start === "'") return `的 ${key} 引号写法读不出：引号要配对，后面只能接 # 注释`;
-  return `的 ${key} 以 ${start} 开头在 YAML 里另有含义（多行、嵌套或引用写法），这里不支持；${quote}`;
+  const start = raw.trim()[0]!, quote = "to keep the words as written, wrap them in quotes";
+  if (start === "[") return `: ${key} starts with [ and is read as a one-line list, but this line cannot be read as a list; ${quote}`;
+  if (start === "\"" || start === "'") return `: the quoting of ${key} cannot be read: quotes must be paired and only a # comment may follow`;
+  return `: ${key} starts with ${start}, which means something else in YAML (multi-line, nested or reference syntax) and is not supported here; ${quote}`;
 }
 
 /** One value: a quoted string, a one-line list of scalars, or a plain scalar (words as written; otherwise any ` #` comment dropped). Undefined when it is none. */

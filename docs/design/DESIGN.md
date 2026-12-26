@@ -36,6 +36,10 @@ Decide what people came to see, what they need to change and where they should l
 7. **Preserve position.** Open an object, change it and return to the same group, filters and scroll position. Make its new place clear if it moved.
 8. **Use depth sparingly.** Treat a file in a conversation or a decision with its own actions as a distinct object. Ordinary rows can sit directly on the page.
 
+**A plugin's front page starts with `renderPageHead`.** Its name and how many there are, a search, then one filled button for the main thing people do there, on one line; how the list is cut goes under it. Import, sorting rules, management and the page's help go into the menu at the end (`more`). The head is the same width as the list, and the platform sets that width for every page. A plugin does not draw its own head.
+
+**Keep what is rarely used off the everyday page.** Evaluation, diagnostics, model settings and management have a place in Settings or in the head's menu. A menu that would hold a single rare item is not added.
+
 With six tasks, for example, lead with "Confirm Friday's release notes". Show the change summary and "Confirm release" on the one item awaiting a decision. Keep the other five easy to scan. After the action, show the outcome and let the person continue without finding the list again. If the next task compares three quotes, switch to an aligned table inside that detail. Keep the eventual recipient, chosen quote and send action together. The same flow can use a list, a table and a decision without making the whole page a form.
 
 When revisiting an existing page, keep its agreed interactions until the owning task changes them. A catalog example can inform a redesign without committing every other page to the same layout.
@@ -180,7 +184,7 @@ These notes bind only work inside the molis-work repository.
 - **Composition budget.** The budget comes from the composition examples in `tooling/design-board/src/catalog-layout.ts`. Counts alone never block a merge.
 - **Components.** The craft requirements are in `specs/ui-craft-floor/spec.md`; task-specific checks for tables, cards and specialized tools are in the surface scenarios of `specs/product-experience-polish/spec.md`.
 - **File approval.** The complete change review is a security invariant ([security invariants](../system/SECURITY-INVARIANTS.md)).
-- **Spatial transfer.** The behavior is specified in `specs/spatial-transfer/spec.md`.
+- **Spatial transfer.** The behavior is specified in `specs/archive/spatial-transfer/spec.md`.
 - **Touch targets.** `tests/touch-targets.e2e.test.ts` checks the 44px floor.
 - **Copy.** The product and official plugins support Chinese, English and Japanese. Product terms are in the [glossary](../system/GLOSSARY.md).
 - **Settings.** The shared sections and rows are specified in `specs/screen-polish/p5-settings.md`; check `apps/workbench/src/settings-navigation.ts` for current categories.

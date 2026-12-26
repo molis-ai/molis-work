@@ -240,7 +240,7 @@ test("spatial transfer in the Workbench: places fall back by what is on screen, 
   await new Promise(resolve => setTimeout(resolve, 300));
   assert.equal(await evaluate("window.__flights.length"), 1, "only the move between two plugins on screen flies");
   const flowed = await last();
-  assert.equal(flowed.title, "Feed", "under the name of the plugin it left");
+  assert.equal(flowed.title, "订阅", "under the name of the plugin it left");
   assert.match((await under(flowed.to)) ?? "", new RegExp(OTHER), `into the plugin it reached (${await under(flowed.to)})`);
   assert.match((await under(flowed.from)) ?? "", new RegExp(PLUGIN), `from the one it came from (${await under(flowed.from)})`);
   await evaluate("window.__land()");

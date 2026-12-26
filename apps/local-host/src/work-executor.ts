@@ -7,7 +7,7 @@ import { workExecutorRoleOf, WORK_EXECUTOR_ROLES, type ActionExecutionContext, t
 import type { AgentMcpServerView, AgentMcpToolRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { AssistantExecutorOffer } from "@molis-ai/molis-work-contracts/services/assistant";
-import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
+import { PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { consentRevision } from "./entry-user-action.js";
 import { onModelProvidersChanged } from "@molis-ai/molis-work-service-models";
 import { onPlatformChange } from "./platform-sync-catalog.js";
@@ -64,7 +64,7 @@ const executorHelp = () => ({ action: readWorkbenchText("workbench.assistant-exe
 async function missingExecutor(actions: BoundActionClient, views: readonly ActionView[], pluginId: string) {
   if (views.some(view => view.provider.plugin_id === pluginId))
     return assistantErrors.executor_unavailable("Incomplete executor protocol", { key: "workbench.assistant-executor.executor-incomplete" }, executorHelp());
-  const membership = await actions.invoke({ ...projectPluginActions.get, provider_id: PROJECT_WORKSPACE_PROVIDER_ID }, {}).catch(() => null);
+  const membership = await actions.invoke({ ...partitionPluginActions.get, provider_id: PROJECT_WORKSPACE_PROVIDER_ID }, {}).catch(() => null);
   return membership && !membership.plugins.includes(pluginId)
     ? assistantErrors.executor_unavailable("Executor not installed in project", { key: "workbench.assistant-executor.executor-not-in-project" }, executorHelp())
     : assistantErrors.executor_unavailable("Executor not running", { key: "workbench.assistant-executor.executor-not-running" }, executorHelp());

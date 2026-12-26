@@ -382,7 +382,7 @@ test("RAC-809 a Manifest's attention.waiting lists some of its attention.subject
   for (const inbox of [[], ["feed_item"], ["goal_decision", "goal_decision"], "goal_decision", [1]]) {
     assert.throws(() => parsePluginManifest(manifest({ subjects, waiting: inbox })), declarationRefusal(/attention\.waiting/u), JSON.stringify(inbox));
   }
-  assert.throws(() => parsePluginManifest(manifest({ subjects, inbox_all: true })), declarationRefusal(/attention 不认这些字段/u));
+  assert.throws(() => parsePluginManifest(manifest({ subjects, inbox_all: true })), declarationRefusal(/attention does not accept these fields/u));
 });
 
 test("P0-08 local Attention writes and personal sync replication share one validator for all Feed/Gmail structured details", () => {

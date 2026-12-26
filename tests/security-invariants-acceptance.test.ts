@@ -72,6 +72,7 @@ test("S-acceptance-person-decides APR-15: only the person's own page call accept
   assert.deepEqual(untouched.requirements.map(one => [one.person, one.decision]), [["pending", null], ["pending", null]], "no refused call left a decision");
 
   // Only the protected trusted-decision entry redeems `acceptance.decide@1`, recording both the item decisions and the platform's ProjectTrustedDecision.
+  // The management MCP reads the request and cannot answer it: a model may hold that connection, so the person's own page does.
   const management = new LocalMcpServer(withCatalog, "management", null,
     { homeDirectory: home, runtimeContext: { runtime_id: "acceptance-mgmt-fixture", stable_work_context_id: "acceptance-fixture", host_declares_stable: true } },
     host, served.origin, async () => undefined);
@@ -83,7 +84,11 @@ test("S-acceptance-person-decides APR-15: only the person's own page call accept
     request_id: acceptanceRequestId(SUBJECT),
     draft: { version: "v1", accepts: selection.accepts, returns: selection.returns },
   });
-  const committed = await mcp<{ record: ProjectTrustedDecision }>("molis_work_v1_review_decide", { reference: prepared.reference, choice_id: "apply", request_key: "person-selection-1" });
+  const answer = { reference: prepared.reference, choice_id: "apply", request_key: "person-selection-1" };
+  await assert.rejects(mcp("molis_work_v1_review_decide", answer), { code: "mcp.tool_unknown" });
+  assert.deepEqual(await read(), untouched, "the management MCP left no decision");
+  assert.equal(await host.withProject(a, ({ store }) => projectReviewDecisions(store.db, a.project_id).forRequest(prepared.reference.id)), null);
+  const committed = await served.web.post<{ record: ProjectTrustedDecision }>(`/projects/${encodeURIComponent(a.project_id)}/api/project-approvals/decide`, answer);
   const decided = await read();
   assert.deepEqual(decided.requirements.map(one => [one.id, one.person, one.decision?.actor_id, one.decision?.decision_id]), [
     ["r1", "returned", LOCAL_PERSON_ACTOR_ID, committed.record.decision_id],
@@ -91,7 +96,7 @@ test("S-acceptance-person-decides APR-15: only the person's own page call accept
   ]);
   const storedDecision = await host.withProject(a, ({ store }) => projectReviewDecisions(store.db, a.project_id).findCommitted(committed.record.decision_id));
   assert.equal(storedDecision?.actor_id, LOCAL_PERSON_ACTOR_ID);
-  assert.equal(storedDecision?.source.entry.source, "management");
+  assert.equal(storedDecision?.source.entry.source, "web");
   // An Agent is not the object's side, so it never changes what is asked (S-acceptance-subject-owner); after a delivery even the
   // object's own side cannot, only the person (the module's own test, acceptance.requirements_fixed).
   await assert.rejects(call(agent(a.project_id), acceptanceActions.set, { subject: SUBJECT, requirements: [{ ...REQUIREMENTS[0]!, statement: "随便" }, REQUIREMENTS[1]!] }), code("acceptance.subject_unknown"));
@@ -109,7 +114,7 @@ test("S-acceptance-person-decides 119-4: only the person attaches evidence or ta
     const release = installProducers(store.db, { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", artifact_types: ["io.molis.work.pages.document"] });
     try {
       return (await keepLibraryVersion(home, openProjectVersionStores(store).artifacts, { project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, artifact_id: title, version: 1,
-        artifact_type_id: "io.molis.work.pages.document", schema_version: 1, producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", binding_signature: "official-pages-binding" },
+        artifact_type_id: "io.molis.work.pages.document", schema_version: 1, producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" },
         payload: { title, body: { type: "doc", content: [] } }, ...pinnedArtifact(title, { kind: "document", id: title }) })).artifact.version_uuid;
     } finally { release(); }
   });
@@ -427,7 +432,7 @@ test("D-35 EVD-14 EVD-41 EVD-42: real AgentHost checks cited command/artifact ev
       return (await keepLibraryVersion(home, openProjectVersionStores(store).artifacts, {
         project_id: a.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, artifact_id: "art-evd", version: 1,
         artifact_type_id: "io.molis.work.pages.document", schema_version: 1,
-        producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", binding_signature: "official-pages-binding" },
+        producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" },
         payload: { title: "报告", body: { type: "doc", content: [] } },
         ...pinnedArtifact("报告", { kind: "document", id: "art-evd" }),
       })).artifact.version_uuid;

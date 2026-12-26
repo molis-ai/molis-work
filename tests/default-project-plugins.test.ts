@@ -23,7 +23,7 @@ function startingPlugins(uuids: readonly string[]): string[] {
         initial: () => defaultInitialProjectPluginIds(PREINSTALLED_LIST, uuids),
       },
     });
-    const record = projects.lifecycle.prepareRecord({ display_name: "新项目", data_class: "user" });
+    const record = projects.lifecycle.prepareRecord({ display_name: "新项目" });
     projects.lifecycle.register(record, "project.created", "user-1");
     return projects.query.listProjectPlugins(record.project_id);
   } finally {

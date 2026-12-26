@@ -45,7 +45,7 @@ function fixture(t: test.TestContext) {
   const reader = { homeDirectory: home, permissions: () => permissions };
   const registration = (override: Partial<LibraryVersionInput>): LibraryVersionInput => ({
     project_id: projectId, actor_id: caller.actor_id, ...line, artifact_type_id: "5b6d4ada-8f56-47ab-956e-67c31a7a37c4", schema_version: 7,
-    producer: { plugin_id: "2928756a-7e80-4a35-92a1-824bc72b30c8", binding_signature: "original-binding" },
+    producer: { plugin_id: "2928756a-7e80-4a35-92a1-824bc72b30c8" },
     payload: { title: "第一版原文", content: "仍需核验的旧判断", goal_id: "not-a-relation", session_id: "not-a-session" },
     metadata: { producer: { plugin_id: "forged-metadata" } }, ...pinnedArtifact("第一版原文"), ...override,
   });
@@ -76,7 +76,7 @@ test("Artifact subject IDs name only the version UUID, rejecting line IDs, lates
 
 test("resolveActionSubject discovers the original provider and reads an exact inline version with original provenance", async t => {
   const f = fixture(t), first = await f.publish();
-  const second = await f.publish({ version: 2, producer: { plugin_id: first.producer_plugin_id, binding_signature: first.producer_binding_signature },
+  const second = await f.publish({ version: 2, producer: { plugin_id: first.producer_plugin_id },
     payload: { title: "第二版", content: "不能替换第一版" } });
   const before = f.artifacts.query.listArtifacts(projectId);
   assert.equal(f.reads(), 0);
@@ -95,7 +95,7 @@ test("resolveActionSubject discovers the original provider and reads an exact in
   // The row is a reference to the body the 成果库 keeps; the subject reads that body for the caller.
   assert.deepEqual(body.payload, withBody(f.home, first).payload);
   assert.deepEqual(body.payload, { title: "第一版原文", content: "仍需核验的旧判断", goal_id: "not-a-relation", session_id: "not-a-session" });
-  assert.deepEqual(body.producer, { plugin_id: "2928756a-7e80-4a35-92a1-824bc72b30c8", binding_signature: "original-binding" });
+  assert.deepEqual(body.producer, { plugin_id: "2928756a-7e80-4a35-92a1-824bc72b30c8" });
   assert.deepEqual(body.metadata, first.metadata);
   assert.equal(body.created_at, first.created_at);
   const current = await resolveActionSubject(f.actions, caller, subject(second));

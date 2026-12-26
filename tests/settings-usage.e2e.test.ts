@@ -58,7 +58,13 @@ test("75-A: opt in to real retained receipts, narrow the space, fill a price and
     }, request);
   })()`);
   const script = "performance.getEntriesByType('resource').filter(r => r.name.endsWith('/assets/molis-work-settings-usage.js')).length";
-  const section = (id: string) => page.click(`[data-directory-panel=settings] [data-settings-section="${id}"]`);
+  // A page that stands under another is opened from there.
+  const section = async (id: "storage" | "usage" | "diagnostics" | "work-records") => {
+    const parent = { storage: "update", usage: "assistant", diagnostics: "developer", "work-records": "developer" }[id], link = `[data-settings-panel=${parent}] a[href^="/settings/${id}"]`;
+    await page.click(`[data-directory-panel=settings] [data-settings-section="${parent}"]`);
+    await page.wait(`document.querySelector(${JSON.stringify(link)})?.checkVisibility()`);
+    await page.click(link);
+  };
   const rows = "document.querySelector('[data-usage-body] tbody')";
   const off = "document.querySelector('[data-usage-enabled]:enabled:not(:checked)') && document.querySelector('[data-usage-body] .usage-note')";
   await page.click("[data-bar-you]");

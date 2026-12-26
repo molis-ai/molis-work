@@ -168,7 +168,7 @@ export function createFeedContentHandlers(
     }),
     bindActionHandler(feedSubjectAction, async (input, caller) => {
       const item = await hydrate(feed.getFeedItem(board, input.subject_id));
-      if (item.disposition === "archived") throw new ActionError("actions.subject_unavailable", "Feed material is archived", { text_key: "feed.error.material-archived" });
+      if (item.disposition === "archived") throw new ActionError("actions.subject_unavailable", "Feed material is archived", { kind: "conflict", text_key: "feed.error.material-archived" });
       return subjectContextPage({
         subject: { kind: "feed_item", id: item.item_id }, revision: String(item.revision), title: feedDisplayTitle(item), content: withAddress(item, [feedItemBody(item), feedTextLeftOut(item), feedAttachmentNames(item)].filter(Boolean).join("\n\n")),
         ...(item.linked_goal_id ? { attached_to: [{ kind: "goal", id: item.linked_goal_id }] } : {}), open: { surface: FEED_PLUGIN_ID, id: item.item_id },

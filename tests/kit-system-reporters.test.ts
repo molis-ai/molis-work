@@ -9,7 +9,7 @@ import {
 import { SKILLS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/skills";
 import { KIT_SYSTEM_REPORTERS } from "@molis-ai/molis-work-app-local-host";
 
-// The AI kit's reporter table is a trust boundary (specs/capability-pack/contract-design.md §4.6): a provider is believed only when the
+// The AI kit's reporter table is a trust boundary (specs/archive/capability-pack/contract-design.md §4.6): a provider is believed only when the
 // Host registered it. Its keys are identities, so they come from the contract and never from a second literal here; this test pins the
 // keys and the two entries whose ids the Host used to write out a second time (the connections provider and the plugin install service).
 

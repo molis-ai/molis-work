@@ -9,6 +9,8 @@ export interface ScheduleSubject { readonly kind: string; readonly id: string }
 /** Something the person wants the Assistant to do at a time. */
 export interface ScheduleTask extends ScheduleTiming {
   readonly task_id: string; readonly title: string; readonly instructions: string; readonly subject: ScheduleSubject | null;
+  /** The plugin that set it for the person (a risk's review); null when the person or an AI did. */
+  readonly set_by: string | null;
   readonly enabled: boolean; readonly created_at: string; readonly updated_at: string;
 }
 /** One of another plugin's own actions, set by that plugin to run at a time. */
@@ -31,7 +33,7 @@ export interface ScheduleRun {
 
 const text = (value: unknown): string | null => value === null || value === undefined ? null : String(value);
 const taskOf = (row: Row): ScheduleTask => ({ task_id: String(row.task_id), title: String(row.title), instructions: String(row.instructions), ...decodeTiming(row),
-  subject: row.subject_kind === null ? null : { kind: String(row.subject_kind), id: String(row.subject_id) }, enabled: row.enabled === 1, created_at: String(row.created_at), updated_at: String(row.updated_at) });
+  subject: row.subject_kind === null ? null : { kind: String(row.subject_kind), id: String(row.subject_id) }, set_by: text(row.set_by), enabled: row.enabled === 1, created_at: String(row.created_at), updated_at: String(row.updated_at) });
 const operationOf = (row: Row): ScheduleOperation => ({ operation_id: String(row.operation_id), plugin_id: String(row.plugin_id), installation_id: String(row.installation_id), plugin_title: String(row.plugin_title),
   action: String(row.action), title: String(row.title), input: JSON.parse(String(row.input)) as JsonValue, notify_done: row.notify_done === 1, ...decodeTiming(row), enabled: row.enabled === 1,
   created_at: String(row.created_at), updated_at: String(row.updated_at) });
@@ -50,10 +52,10 @@ export function mustTask(db: ScheduleReader, id: string): ScheduleTask {
   if (!task) throw scheduleErrors.not_found("Scheduled task not found", { key: "schedule.error.task-missing" });
   return task;
 }
-export function insertTask(db: ScheduleWriter, input: Pick<ScheduleTask, "title" | "instructions" | "run_at" | "repeat" | "subject">, now: string): ScheduleTask {
+export function insertTask(db: ScheduleWriter, input: Pick<ScheduleTask, "title" | "instructions" | "run_at" | "repeat" | "subject" | "set_by">, now: string): ScheduleTask {
   const id = `sct_${randomUUID()}`;
-  db.run("INSERT INTO schedule_tasks (task_id, title, instructions, run_at, repeat, subject_kind, subject_id, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
-    [id, input.title.trim(), input.instructions.trim(), ...timingColumns(input), input.subject?.kind ?? null, input.subject?.id ?? null, now, now]);
+  db.run("INSERT INTO schedule_tasks (task_id, title, instructions, run_at, repeat, subject_kind, subject_id, set_by, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
+    [id, input.title.trim(), input.instructions.trim(), ...timingColumns(input), input.subject?.kind ?? null, input.subject?.id ?? null, input.set_by, now, now]);
   return mustTask(db, id);
 }
 export function saveTask(db: ScheduleWriter, task: ScheduleTask, now: string): ScheduleTask {

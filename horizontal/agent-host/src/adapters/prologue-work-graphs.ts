@@ -1,3 +1,4 @@
+import type { UnwokenReport } from "./prologue-wakes.js";
 import { type ExactRef, type Runtime, isTerminalEventType, type TerminalRunState, type BackgroundTask, type HeldWait, type SubagentHandle, type WaitCondition } from "@prologue/sdk";
 import { waitingRounds, type AgentConversationBoardPort, type AgentBoardCell, type AgentCollaborationCondition, type AgentCollaborationControl, type AgentCollaborationPort, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentContinuationView, type AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -136,7 +137,7 @@ const partBackNote = () => tryUiText("workbench.agent-host.work.part-back") ?? "
  * on one its round armed. Nothing here keeps a copy, and nothing here starts a round: the continuation is asked for through the Home's one
  * starter, like every other. `root`: a work's own step, which also waits for what no step of its own holds (`returned`, `hold`).
  */
-export function createWorkWaits(runtime: Runtime, root: string, again: ContinuationStarts["again"], index: Pick<SessionIndexStore, "read">, together: RoundsTogether) {
+export function createWorkWaits(runtime: Runtime, root: string, again: ContinuationStarts["again"], index: Pick<SessionIndexStore, "read">, together: RoundsTogether, unwoken?: UnwokenReport) {
   const now = async () => (await runtime.readClock()).wallTimeMs;
   const stepOf = (graph: string, id: string | undefined) => runtime.boards.get(boardRef(graph)).nodes.find(node => node.id === id);
   const open = (graph: string, node: string) => runtime.waits.list({ board: graph, node, states: ["waiting"] });
@@ -293,7 +294,7 @@ export function createWorkWaits(runtime: Runtime, root: string, again: Continuat
           ...back.flatMap(({ child_run }) => helpers.filter(child => child.run.id === child_run.run_id).map(child => child.authority!.node))];
         if (back.some(one => one.asks) || at.length && !together.waitsForOthers(graph, wait.session.id, at)) await goOnFrom(wait.ref.id);
       }
-    }).catch(() => undefined);
+    }).catch((error: unknown) => unwoken?.("subtask-back", graph, error));
     for (const node of runtime.boards.get(boardRef(graph)).nodes) {
       const next = node.continuation, wait = next?.state === "eligible" && next.auto ? runtime.waits.get(next.wait.ref.id) : undefined;
       if (next && wait && isStepWait(wait) && onSubtasks(wait) && !together.gathering(wait))
@@ -317,8 +318,8 @@ export function createWorkWaits(runtime: Runtime, root: string, again: Continuat
   });
   runtime.boards.subscribe(event => {
     if (!("nodeId" in event)) return;
-    if (event.type === "node-state" && ENDED.includes(event.to)) void partEnded(event.board, event.nodeId).catch(() => undefined);
-    else if (event.type === "wait" && event.state === "started" || event.type === "node-state" && event.to === "running" || event.type === "attempt") void waitForRest(event.board, event.nodeId).catch(() => undefined);
+    if (event.type === "node-state" && ENDED.includes(event.to)) void partEnded(event.board, event.nodeId).catch((error: unknown) => unwoken?.("part-ended", event.nodeId, error));
+    else if (event.type === "wait" && event.state === "started" || event.type === "node-state" && event.to === "running" || event.type === "attempt") void waitForRest(event.board, event.nodeId).catch((error: unknown) => unwoken?.("step-wait", event.nodeId, error));
   });
   return {
     /**
@@ -527,7 +528,7 @@ export async function endStep(runtime: Runtime, input: Parameters<AgentConversat
  * board, prologue-conversation-board.ts `bindingFor`), so neither the work nor the round names a cell the board could
  * disagree with.
  */
-export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boards: ConversationBoards, again: ContinuationStarts["again"], now: () => number = () => Date.now()) {
+export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boards: ConversationBoards, again: ContinuationStarts["again"], now: () => number = () => Date.now(), unwoken?: UnwokenReport) {
   const sessionOf = async (id: string) => {
     const saved = await index.read(id);
     if (!saved) throw agentErrors.session_unknown("Cannot assign work to an unreadable session", { key: "workbench.prologue.error.session-missing" });
@@ -646,7 +647,7 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
     });
   };
 
-  const waits = createWorkWaits(runtime, ROOT, again, index, roundsTogether(runtime, index.handouts)), jobs = createWorkJobs(runtime, ROOT, isWorkGraph);
+  const waits = createWorkWaits(runtime, ROOT, again, index, roundsTogether(runtime, index.handouts), unwoken), jobs = createWorkJobs(runtime, ROOT, isWorkGraph);
   // At runtime startup only a session's own cells can be reconciled. A different session's
   // settled attempt is evidence of execution, never authority to write into its owner's board.
   async function reconcile(verify?: Parameters<NonNullable<AgentConversationBoardPort["reconcileDelegations"]>>[0]) {

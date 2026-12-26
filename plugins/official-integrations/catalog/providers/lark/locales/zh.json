@@ -4,7 +4,7 @@
   "locale": "zh",
   "messages": {
     "lark.cli.note": "先运行 lark-cli config init 配置国际版 Lark 应用；CLI 只使用当前地区环境。",
-    "lark.connection.auth-help": "Lark 国际版自建应用，格式 app_id:app_secret，与飞书凭据分开保存。导入正文需文档只读权限及文档共享，知识库链接还需知识库读取权限。Feed 拉会话另需 im 权限。",
+    "lark.connection.auth-help": "Lark 国际版自建应用，格式 app_id:app_secret，与飞书凭据分开保存。导入正文需文档只读权限及文档共享，知识库链接还需知识库读取权限。订阅拉会话另需 im 权限。",
     "lark.connection.inbound": "成果导入文档",
     "lark.connection.summary": "国际版 Lark 的消息与文档。",
     "lark.connection.token-label": "Lark 应用凭证",

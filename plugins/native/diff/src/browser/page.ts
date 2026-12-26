@@ -2,7 +2,7 @@ import type { UiClientScope, UiPluginClientHost } from "@molis-ai/molis-work-con
 import { bindDiffFolds, isAbort, pluginRequest, readStoredText, requiredQuery, revealDiffFold, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderDiff, unifiedPatch, type DiffMode } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { createPageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
-import { escapeHtml, icon, mountPluginStage, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, icon, mountPluginStage, renderButton, renderPageHead } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { DIFF_LABELS, type DiffInputGroup, type DiffSource, type DiffView } from "../comparison.js";
 
@@ -58,11 +58,9 @@ function drawComparison(view: DiffView, mode: DiffMode = "unified", sources: rea
 function renderDiffStage(root: HTMLElement, pluginId: string): void {
   root.dataset.companion = pluginId;
   mountPluginStage(root, { dataset: "coding-companion", label: uiText.text("diff.directory.name"),
-    body: `<div class="plugin-stage-list" data-companion-list data-stage-measure="wide"><header class="plugin-stage-chrome">
-      <div class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("diff.source.label")}" data-diff-sources hidden></div>
+    body: `<div class="plugin-stage-list" data-companion-list data-stage-measure="wide">${renderPageHead({ title: uiText.text("diff.directory.name"), more: { id: "diff-page-more", help: true }, actions: `<div class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("diff.source.label")}" data-diff-sources hidden></div>
       ${renderButton({ label: uiText.text("diff.stage.open-materials"), icon: "file", variant: "ghost", size: "md", attrs: { "data-companion-open": "materials" } })}
-      ${renderButton({ label: uiText.text("diff.stage.refresh"), icon: "refresh", iconOnly: true, variant: "ghost", size: "md", attrs: { "data-companion-refresh": true, title: uiText.text("diff.stage.refresh") } })}
-    </header><p data-companion-status role="status"></p><div data-companion-content></div></div>` });
+      ${renderButton({ label: uiText.text("diff.stage.refresh"), icon: "refresh", iconOnly: true, variant: "ghost", size: "md", attrs: { "data-companion-refresh": true, title: uiText.text("diff.stage.refresh") } })}` })}<p data-companion-status role="status"></p><div data-companion-content></div></div>` });
 }
 
 /** The kinds of input that have something to compare, to go between; with one there is nothing to choose. */

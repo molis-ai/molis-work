@@ -119,8 +119,8 @@ export interface PluginReviewRequest {
   readonly commit_as?: PluginReviewCommitAs;
   /**
    * A finished agent run whose frozen place is the operation's source. The platform resolves it and checks, when the review is asked, when
-   * the person approves and before execution, that the run's session belongs to the calling installation, that the run and the session's
-   * latest run have ended, and that no child still runs or awaits reconciling. The plugin never names that place's directory.
+   * the person approves and before execution, that the run's session belongs to the calling installation and that the run and the session's
+   * latest run have ended. The plugin never names that place's directory.
    */
   readonly source_run?: PluginVcsSourceRun;
 }

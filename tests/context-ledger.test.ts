@@ -73,7 +73,7 @@ test("Ledger retains exact reference revisions, idempotent replay, removal and s
     assert.throws(() => ledger.commands.put({ ...access, actor_id: "bob" }, input), { code: "context_ledger.access_denied" });
     assert.throws(() => ledger.commands.remove({ ...access, actor_id: "bob" }, "output", "denied"), { code: "context_ledger.access_denied" });
     assert.equal(ledger.query.history(access, "output").length, 2);
-    assert.throws(() => ledger.commands.put(access, { ...input, target: { ...input.target, scope: { kind: "team_project", id: "project-a" } } }), { code: "context_ledger.scope_mismatch" });
+    assert.throws(() => ledger.commands.put(access, { ...input, target: { ...input.target, scope: { kind: "team_project" as never, id: "project-a" } } }), { code: "context_ledger.scope_mismatch" });
     for (const target of [reference("artifacts", "artifact-1"), reference("artifacts", second, 2)]) {
       assert.throws(() => ledger.commands.put(access, { ...input, target }), { code: "context_ledger.invalid_reference" });
     }

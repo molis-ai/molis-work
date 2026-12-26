@@ -56,7 +56,7 @@ export function refreshKeptVersionIndex(home: string, projectId: string, artifac
   let complete = true;
   const reconcile = (owner: string, answer: KeptVersionsAnswer) => {
     if ("unavailable" in answer && answer.reason === "owner_unreadable") complete = false;
-    const { skipped } = artifacts.reconcileOwnerVersions(projectId, { plugin_id: owner, binding_signature: owner }, answer);
+    const { skipped } = artifacts.reconcileOwnerVersions(projectId, owner, answer);
     if (skipped) hostLog.warn("artifacts", "kept_versions_skipped", null, { project_id: projectId, plugin_id: owner, count: skipped });
   };
   for (const { plugin_uuid: owner } of producers) {

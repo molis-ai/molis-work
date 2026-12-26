@@ -2,16 +2,16 @@ import { ROUND_CLICKS } from "./click-round.js";
 import { controls, status, api, shut, confirmRules, memoryOf, sessionPath, type ClickRule } from "./helpers.js";
 import type { Page } from "./page.js";
 import { showFailure, sessionTitle } from "../dom.js";
-import { loadGoals, openGoals, renderGoalPreview, loadArtifacts, renderGoalFace, readCheckpoints, readRecovery, renderArtifacts, closeProgress, openProgress } from "./goals.js";
+import { loadGoals, openGoals, renderGoalPreview, readCheckpoints, readRecovery, closeProgress, openProgress } from "./goals.js";
 import type { GoalChoice } from "./shapes.js";
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openChild, openTask, showBoard } from "./board.js";
-import { readCurrent } from "./read.js";
+import { readCurrent, showWaitingReview } from "./read.js";
 import { chooseIntent } from "./configuration.js";
-import { renderDirectory } from "./workspace.js";
+import { loadArchived, renderHome, toggleFold } from "./home.js";
 import { backToTalk, closeRecord, openRecord, showRecord } from "./records.js";
-import { select, create } from "./select.js";
+import { select } from "./select.js";
 import { closeReport, loadReportOutput, showReport } from "./report.js";
 import type { CardNode } from "../actions.js";
 
@@ -26,7 +26,7 @@ function markChosen(root: ParentNode, goalId: string | null) {
 }
 
 export const GOAL_CLICKS: readonly ClickRule[] = [
-  ["[data-coding-goal-open],[data-coding-goal-face-open]", page => openGoals(page)],
+  ["[data-coding-goal-open]", page => openGoals(page)],
   ["[data-coding-goal-close]", page => {
     const { q, s } = page;
     if (s.goalSaving) return;
@@ -73,26 +73,11 @@ export const GOAL_CLICKS: readonly ClickRule[] = [
 ];
 
 // Merged from browser/main/click-navigation.ts
-/** Brings a face to the directory column: each face shows its own panel; under the files face the embedded Git shows its changes too. */
-async function openFace(page: Page, target: HTMLButtonElement) {
-  const { directory, host } = page, face = target.dataset.codingFace || "";
-  host.onDirectoryFace?.(face);
-  directory.dataset.codingCurrentFace = face;
-  directory.querySelector<HTMLElement>("[data-coding-artifact-directory]")!.hidden = face !== "artifacts";
-  directory.querySelector<HTMLElement>("[data-coding-goal-face]")!.hidden = face !== "goals";
-  page.refs.filesFace.show(face === "files");
-  directory.querySelectorAll("[data-coding-face]").forEach(button => button.setAttribute("aria-pressed", String(button === target)));
-  directory.querySelector(".mw-dir__label")!.textContent = face === "goals" ? uiText.text("coding.face.goals") : face === "artifacts" ? uiText.text("coding.face.artifacts") : face === "files" ? uiText.text("coding.face.files") : uiText.text("coding.face.sessions");
-  if (face === "goals") renderGoalFace(page);
-  if (face === "artifacts") await loadArtifacts(page);
-}
-
-/** A suggestion on the welcome fills the composer, in the way of working it names. */
+/** A suggestion fills the box, and says whether it is only to look. Words already there stay. */
 function usePrompt(page: Page, target: HTMLButtonElement) {
   const { input, s } = page;
   if (input.value.trim() || shut(page)) return;
-  const wanted = s.intents.find(option => option.value === target.dataset.codingPromptIntent && !option.disabled);
-  if (wanted) chooseIntent(page, wanted.value);
+  if (s.writes || target.dataset.codingPromptWay === "discuss") chooseIntent(page, target.dataset.codingPromptWay!);
   input.value = target.dataset.codingPrompt || "";
   window.molisFit?.(input);
   input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -100,40 +85,23 @@ function usePrompt(page: Page, target: HTMLButtonElement) {
   input.setSelectionRange(input.value.length, input.value.length);
 }
 
-/**
- * The projected rows work before the full directory read arrives. ⌘/Ctrl- and middle-click never get here: the shell opens the session in a
- * tab behind (the manifest's `record_row`); beside this pane one is opened from 工作区与目标, or from its tab's own menu.
- */
+/** ⌘/Ctrl- and middle-click never get here: the shell opens the conversation in a tab behind (the manifest's `record_row`). */
 async function openSession(page: Page, target: HTMLButtonElement, event: MouseEvent) {
-  const { host, s } = page;
   event.preventDefault();
-  const id = target.dataset.codingSession || "", session = s.state.sessions.find(item => item.session_id === id);
-  const title = session ? sessionTitle(session) : (target.querySelector(".coding-session-title,strong,.mw-dir-row__title")?.textContent || "").trim();
-  host.openItem(CODING_PLUGIN_ID, id, title);
+  const id = target.dataset.codingSession || "", session = [...page.s.state.sessions, ...page.s.archived?.rows ?? []].find(item => item.session_id === id);
+  page.host.openItem(CODING_PLUGIN_ID, id, session ? sessionTitle(session) : target.textContent?.trim() || "");
   await select(page, id);
 }
 
-/** Starts a session (or reuses an untouched one) and puts the cursor in the composer. */
-async function startSession(page: Page, target: HTMLButtonElement, event: MouseEvent) {
-  const { input, s } = page;
-  event.preventDefault();
-  target.disabled = s.creating = true;
-  controls(page);
-  try {
-    await create(page);
-  } finally {
-    target.disabled = s.creating = false;
-    controls(page);
-  }
-  input.focus();
-}
-
 export const NAVIGATION_CLICKS: readonly ClickRule[] = [
-  ["[data-coding-search-toggle]", (page, target) => {
-    const query = page.directory.querySelector<HTMLElement>("[data-coding-query]")!;
-    query.hidden = !query.hidden;
-    target.setAttribute("aria-expanded", String(!query.hidden));
-    if (!query.hidden) page.directory.querySelector<HTMLElement>("[data-coding-search]")?.focus();
+  ["[data-coding-home-open]", page => page.host.openPlugin?.(CODING_PLUGIN_ID)],
+  ["[data-coding-home-fold]", (page, target) => toggleFold(page, target.dataset.codingHomeFold as "archived" | "saved")],
+  ["[data-coding-archived-more]", page => loadArchived(page, "more")],
+  ["[data-coding-search-clear]", page => {
+    const search = page.q<HTMLInputElement>("[data-coding-search]");
+    search.value = "";
+    renderHome(page);
+    search.focus();
   }],
   ["[data-coding-workspace-open]", page => page.q<HTMLDialogElement>("[data-coding-workspace-dialog]").showModal()],
   ["[data-coding-workspace-close]", page => page.q<HTMLDialogElement>("[data-coding-workspace-dialog]").close()],
@@ -153,22 +121,12 @@ export const NAVIGATION_CLICKS: readonly ClickRule[] = [
     page.root.dataset.codingResults = "false";
     page.q("[data-coding-results-open]").focus({ preventScroll: true });
   }],
-  ["[data-coding-directory-back]", page => {
-    page.root.dataset.codingDetail = "false";
-    (page.directory.querySelector<HTMLElement>("[aria-current=true]") || page.directory.querySelector<HTMLElement>("[data-coding-new]"))?.focus({ preventScroll: true });
-  }],
   ["[data-coding-prompt]", usePrompt],
-  ["[data-coding-new]", startSession],
   ["[data-coding-session]", openSession],
   ["[data-coding-open-beside]", page => page.host.openBeside?.(CODING_PLUGIN_ID)],
-  ["[data-coding-filter]", (page, target) => {
-    page.directory.querySelectorAll("[data-coding-filter]").forEach(item => item.setAttribute("aria-pressed", String(item === target)));
-    renderDirectory(page);
-  }],
-  // What this session was given and noted is the platform's block beside it.
+  // What this conversation was given and noted is the platform's block beside it.
   ["[data-coding-memory-open]", ({ host, s }) => { if (s.current) host.messages.send({ type: "molis:side-open", tab: "memory", focus: true,
     target: memoryOf(host, s.current) }); }],
-  ["[data-coding-face]", openFace],
   ["[data-tasks-glance]", showBoard],
   ["[data-coding-record-path] [data-record-tab]", page => backToTalk(page)],
   ["[data-coding-records] [data-record-tab]", (page, target) => showRecord(page, target.dataset.recordTab!)],
@@ -176,7 +134,7 @@ export const NAVIGATION_CLICKS: readonly ClickRule[] = [
   ["[data-coding-record-task]", (page, target) => openTask(page, target.dataset.codingRecordTask!)],
   ["[data-run] [data-coding-child-conversation]", (page, target) => openChild(page, target.closest<HTMLElement>("[data-run]")!.dataset.run!, target.dataset.codingChildConversation!)],
   ["[data-coding-plan-record]", (page, target) => openRecord(page, { kind: "plan", run: target.dataset.codingPlanRecord! }, target.dataset.title!)],
-  ["[data-coding-goal-face-visit]", (page, target) => {
+  ["[data-coding-goal-visit]", (page, target) => {
     const surface = page.host.surfaceFor?.("goal");
     if (target.dataset.goalId && surface) page.host.openItem(surface, target.dataset.goalId, target.dataset.goalTitle || "");
   }],
@@ -217,11 +175,11 @@ async function rewind(page: Page, target: HTMLButtonElement) {
   s.checkpointBusy = true;
   controls(page);
   try {
-    const intent = ["edit", "execute"].includes(s.intent) ? s.intent : "edit";
-    await api(page, sessionPath(id) + "/checkpoints/" + encodeURIComponent(target.dataset.codingRewind || "") + "/rewind", "POST", { intent });
+    await api(page, sessionPath(id) + "/checkpoints/" + encodeURIComponent(target.dataset.codingRewind || "") + "/rewind", "POST");
     if (s.current === id && s.generation === ticket) {
       status(page, uiText.text("coding.checkpoints.preview-ready"));
       await readCurrent(page);
+      await showWaitingReview(page);
     }
   } catch (error) {
     if (!lifetime.alive) return;
@@ -265,16 +223,14 @@ async function setReportOutput(page: Page, target: HTMLButtonElement) {
 }
 
 export const REPORT_CLICKS: readonly ClickRule[] = [
-  ["[data-coding-artifact-refresh]", page => loadArtifacts(page)],
   ["[data-coding-artifact]", (page, target, event) => {
     event.preventDefault();
-    page.host.openItem(CODING_PLUGIN_ID, "/artifacts/versions/" + target.dataset.codingArtifact, target.querySelector("strong")?.textContent || "");
+    page.host.openItem(CODING_PLUGIN_ID, "/artifacts/versions/" + target.dataset.codingArtifact, target.textContent?.trim() || "");
   }],
   ["[data-coding-report-open]", async (page, target) => {
     const { s } = page, runId = target.dataset.codingReportOpen || "";
     s.reportItem = "";
     s.changeItem = "";
-    renderArtifacts(page);
     const menu = target.closest<HTMLElement>("#coding-round-menu");
     s.reportTrigger = menu
       ? page.root.querySelector<HTMLElement>(`[popovertarget="${CSS.escape(menu.id)}"]`)

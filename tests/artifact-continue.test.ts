@@ -25,7 +25,7 @@ test("a pinned document, form, deck and table each continue as a new object of t
   // Pages: a new document with the version's title and text.
   const page = (await post("/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages", { title: "方案", markdown: "第一稿" })).document as { id: string; version: number };
   const pinnedPage = (await post(`/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${page.id}/pin`, {})).artifact as { version_uuid: string };
-  assert.match(await detail(pinnedPage), /data-artifact-continue="94020ba8-1177-4976-a21a-f2ee58b702e2"[^>]*>在 Pages 继续</);
+  assert.match(await detail(pinnedPage), /data-artifact-continue="94020ba8-1177-4976-a21a-f2ee58b702e2"[^>]*>在「文档」继续</);
   const pageOpen = await continueFrom(pinnedPage, "94020ba8-1177-4976-a21a-f2ee58b702e2");
   assert.notEqual(pageOpen.id, page.id);
   assert.equal(pageOpen.surface, builtinPluginUuid("pages"));

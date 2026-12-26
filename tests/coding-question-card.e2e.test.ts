@@ -8,7 +8,7 @@ import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { CODING_COMPOSER, CODING_READONLY_READY, CODING_SEND_READY, CODING_TAKEN, CODING_MODEL, CODING_MODELS_LISTED, codingSetting } from "./fixtures/coding-composer.js";
+import { CODING_COMPOSER, CODING_ONLY_LOOKS, CODING_SEND_READY, CODING_TAKEN, CODING_MODEL, CODING_MODELS_LISTED, codingLookOnly, codingSetting } from "./fixtures/coding-composer.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { asideReply } from "./fixtures/background-calls.js";
@@ -65,7 +65,7 @@ async function openCoding(t: TestContext, ask: object) {
   // while it is still rising into place (BL-1074, pointerdown/pointerup on different elements on native Linux).
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   const frame = await pluginFrameBrowser(t, b, builtinPluginUuid("coding"));
-  const { click, evaluate } = frame;
+  const { evaluate } = frame;
 
   const workspace = join(homeDirectory, "coding-question-fixture");
   await mkdir(workspace, { recursive: true });
@@ -90,12 +90,11 @@ async function openCoding(t: TestContext, ask: object) {
   await b.waitFor(`document.querySelector('[data-work-surface="${builtinPluginUuid("coding")}"]')?.getBoundingClientRect().width > 100`);
   await b.waitFor(`document.querySelector('[data-work-surface="${builtinPluginUuid("coding")}"]')?.dataset.uiClientState === 'ready'`);
   assert.equal(await evaluate<boolean>("matchMedia('(prefers-reduced-motion: reduce)').matches"), true, "the Coding frame is held still with its page");
-  await click(`${coding} [data-coding-new]`);
   await b.waitFor(`${CODING_TAKEN} && !document.querySelector('${CODING_COMPOSER} .mw-composer__input').disabled`, 30_000);
   await frame.waitFor(CODING_MODELS_LISTED, 30_000);
   await frame.evaluate(codingSetting(CODING_MODEL, JSON.stringify(["local-only", "fixture-plain"])));
-  await barFill(`${CODING_COMPOSER} [data-composer-control=intent]`, "discuss");
-  await b.waitFor(CODING_READONLY_READY, 30_000);
+  await b.evaluate(codingLookOnly(true));
+  await b.waitFor(CODING_ONLY_LOOKS, 30_000);
   await barFill(`${CODING_COMPOSER} .mw-composer__input`, "登录和导出都坏了，先修哪个？");
   await b.waitFor(CODING_SEND_READY, 30_000);
   return { ...b, ...frame, owner: b, coding, fill, bodies };

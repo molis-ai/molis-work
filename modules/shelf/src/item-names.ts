@@ -1,3 +1,4 @@
+import { fileText } from "@molis-ai/molis-work-plugin-sdk/file-text";
 import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { editableFile } from "./action-schema.js";
 import path from "node:path";
@@ -62,13 +63,12 @@ export function classify(filename: string, mime: string): ShelfItemKind {
 
 /**
  * The kind of a copy whose bytes are here. A name no format claims (`LICENSE`, `Dockerfile`, `movie.srt`) goes by what the file holds: the
- * platform's text reader takes UTF-8 without control characters, and so does this.
+ * platform's text reader takes text in the encodings `fileText` knows, and so does this.
  */
 export function copyKind(filename: string, mime: string, bytes: Uint8Array): ShelfItemKind {
   const kind = classify(filename, mime);
   if (kind !== "file" || materialFormatOf(filename)) return kind;
-  try { return /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) ? kind : "text"; }
-  catch { return kind; }
+  return fileText(bytes) === null ? kind : "text";
 }
 
 export function mimeFor(kind: ShelfItemKind, filename: string): string {
@@ -86,7 +86,7 @@ export function mimeFor(kind: ShelfItemKind, filename: string): string {
 }
 
 export function previewFor(kind: ShelfItemKind, bytes: Buffer): string | null {
-  if (kind === "text" || kind === "markdown" || kind === "url" || kind === "website") return bytes.toString("utf8").slice(0, 20_000);
+  if (kind === "text" || kind === "markdown" || kind === "url" || kind === "website") return fileText(bytes)?.slice(0, 20_000) ?? null;
   return null;
 }
 

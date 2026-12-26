@@ -23,7 +23,7 @@ export interface TestVcsOptions {
   /** What `available()` answers; a test of the calm "not a repository" turns it off. */
   available?: boolean;
   /**
-   * The frozen places of runs, as the Agent Host would answer `{ source_run }`: `<session_id>/<run_id>/<subagent_id or "">` to the derived
+   * The frozen places of runs, as the Agent Host would answer `{ source_run }`: `<session_id>/<run_id>` to the derived
    * directory the run worked in. Unlisted runs are refused, like a run that is not the caller's.
    */
   source_runs?: Record<string, { workspace_id: string; derived?: string }>;
@@ -99,7 +99,7 @@ export function grantFolders(grants: () => readonly { workspace_id: string; cano
 }
 
 /** The key `source_runs` is read by. */
-export const sourceRunKey = (run: { session_id: string; run_id: string; subagent_id?: string }) => `${run.session_id}/${run.run_id}/${run.subagent_id ?? ""}`;
+export const sourceRunKey = (run: { session_id: string; run_id: string }) => `${run.session_id}/${run.run_id}`;
 
 /**
  * Git's read context over the executor: the executor plus `projects.workspace.files.read@1` over the same folders, answered by the Host's own

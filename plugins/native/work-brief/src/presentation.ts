@@ -101,7 +101,7 @@ export function createPresentationHandlers(ports: Pick<BriefPorts, "read" | "dir
         briefs.splice(next < 0 ? briefs.length : next, 0, home);
       }
       return [{ rows: briefs.map(brief => ({
-        id: brief.brief_id, title: brief.title || t.text("work-brief.page.title"), kind: BRIEF_KIND,
+        id: brief.brief_id, title: brief.title || t.text("work-brief.presentation.home-title"), kind: BRIEF_KIND,
         ...(waitingIn(store.version(brief)) ? { state: "waiting" as const } : {}),
       })) }];
     })),

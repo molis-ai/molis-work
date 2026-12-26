@@ -80,7 +80,7 @@ async function readOverviews(read: ComposeRead, home: SurfaceHomePorts, groups: 
   });
   read.retain(jobs.map(job => job.view));
   const overviews = new Map<string, OverviewAnswer>();
-  await read.deadline.read(jobs, read.current, ({ view }, signal) => home.overview(view, signal, read.current), (job, result) => {
+  const unanswered = await read.deadline.read(jobs, read.current, ({ view }, signal) => home.overview(view, signal, read.current), (job, result) => {
     const owner = job.plugin.plugin_id, words = job.plugin.text_owner;
     if ("value" in result) {
       const answer = result.value;
@@ -96,7 +96,7 @@ async function readOverviews(read: ComposeRead, home: SurfaceHomePorts, groups: 
       : `invalid:${presentationOverviewProblems(job.declaration, result.value).slice(0, 3).join(",") || "summary"}`;
     read.ports.diagnostic?.("overview_unavailable", { plugin_id: owner, provider_id: job.view.provider.provider_id, ref: viewRef(job.view), reason });
   });
-  return overviews;
+  return { overviews, reading: new Set(read.deadline.progressive ? unanswered.map(job => job.plugin.plugin_id) : []) };
 }
 
 function openFor(entries: readonly HomePlugin[]): SurfacePluginCard["open"] {
@@ -154,7 +154,7 @@ interface CardPlan {
 }
 
 function cardPlans(read: ComposeRead, home: SurfaceHomePorts, groups: ReadonlyMap<string, HomePlugin[]>, overviews: ReadonlyMap<string, OverviewAnswer>,
-  considered: Set<ActionView>): CardPlan[] {
+  reading: ReadonlySet<string>, considered: Set<ActionView>): CardPlan[] {
   const used: ActionView[] = [];
   const plans = [...groups].map(([owner, entries]): CardPlan => {
     const order = Math.min(...entries.map(plugin => plugin.home.order));
@@ -171,7 +171,7 @@ function cardPlans(read: ComposeRead, home: SurfaceHomePorts, groups: ReadonlyMa
         ...(overview.lede ? { lede: overview.lede } : {}) } };
     }
     const undeclared = entries.some(plugin => plugin.state === "running" && !plugin.home.unavailable) && entries.every(plugin => !plugin.presentation?.overview);
-    return { owner, order, state: undeclared ? "undeclared" : "unreadable", card };
+    return { owner, order, state: undeclared ? "undeclared" : reading.has(owner) ? "reading" : "unreadable", card };
   });
   read.retain(used);
   return plans;
@@ -203,8 +203,8 @@ export async function composeHome(read: ComposeRead, home: SurfaceHomePorts) {
   const attention = readAttention(read);
   const groups = groupInstallations(read.plugins);
   const considered = new Set<ActionView>();
-  const overviews = await readOverviews(read, home, groups, considered);
-  const cards = cardPlans(read, home, groups, overviews, considered);
+  const { overviews, reading } = await readOverviews(read, home, groups, considered);
+  const cards = cardPlans(read, home, groups, overviews, reading, considered);
   // The completion order of parallel overview reads must not order objects or revisions.
   const sources = [...groups.keys()].flatMap(owner => {
     const overview = overviews.get(owner);
@@ -217,14 +217,14 @@ export async function composeHome(read: ComposeRead, home: SurfaceHomePorts) {
   const attended = new Set(objects.readable.filter(row => row.attention).map(row => row.item.owner_plugin_id));
   cards.sort((a, b) => Number(attended.has(b.owner)) - Number(attended.has(a.owner))
     || a.order - b.order || compareCodeUnits(a.owner, b.owner));
-  const attentionGroup: SurfaceGroup = { kind: "attention", ...groupState(attentionRows, attention.unreadable || objects.unreadableAttention),
+  const attentionGroup: SurfaceGroup = { kind: "attention", ...groupState(attentionRows, attention.unreadable || objects.unreadableAttention, objects.readingAttention),
     items: attentionRows.map(row => row.item), ...(objects.excluded ? { excluded: objects.excluded } : {}) };
   const displayed = [...attentionRows];
   const pluginGroups = cards.map(({ owner, state, card }): SurfaceGroup => {
     const rows = objects.visible.filter(row => !row.attention && row.inOverview && row.item.owner_plugin_id === owner);
     displayed.push(...rows);
     const count = objects.readable.filter(row => row.inOverview && row.item.owner_plugin_id === owner && above.has(subjectKey(row.item.subject))).length;
-    return { kind: "plugin", owner_plugin_id: owner, ...(state === "ok" ? groupState(rows, objects.unreadableOwners.has(owner)) : { state }),
+    return { kind: "plugin", owner_plugin_id: owner, ...(state === "ok" ? groupState(rows, objects.unreadableOwners.has(owner), objects.readingOwners.has(owner)) : { state }),
       items: rows.map(row => row.item), plugin_card: card, ...(count ? { hidden_above: { count, label: home.hiddenAboveLabel(count) } } : {}) };
   });
   const catalog = read.plugins.map(plugin => [plugin.plugin_id, plugin.scope, plugin.install_id, plugin.state, plugin.revision, plugin.home])

@@ -6,7 +6,7 @@ import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform
 import type { PluginReviewsClient } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { PluginVcsClient, PluginVcsDirectory, PluginVcsPreset, PluginVcsRunInput, PluginVcsScratchIndex } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { GitFileMode, WorkspaceGitCommits, WorkspaceGitQuery, WorkspaceGitResult, WriterIntegrationSource } from "./action-definitions.js";
+import type { GitFileMode, WorkspaceGitCommits, WorkspaceGitQuery, WorkspaceGitResult } from "./action-definitions.js";
 import { gitErrors, gitFailureText, gitRefusal, gitSays, type GitReadText } from "./errors.js";
 import { parsePorcelainStatus } from "./porcelain.js";
 
@@ -167,7 +167,7 @@ export const proposalFingerprint = (value: unknown): string => createHash("sha25
 /** The private storage keys Git keeps its operations' own words under (moved out of the Home's `git-operation-details.json`, 109-2). */
 export const GIT_OPERATION_META_KEY = "git-operation-meta";
 export const operationMetaKey = (kind: string, operationId: string): string => JSON.stringify([kind, operationId]);
-export interface OperationMeta { worktree_id?: string; tool: string; action_text?: OwnedTextRef; caller_install_id?: string; source?: WriterIntegrationSource }
+export interface OperationMeta { worktree_id?: string; tool: string; action_text?: OwnedTextRef; caller_install_id?: string }
 
 /**
  * What every Git action reaches the platform through: the project's folders, the restricted executor, the folder reads and the review

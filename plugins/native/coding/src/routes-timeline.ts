@@ -1,9 +1,8 @@
 import { waitViewOf } from "./waits.js";
-import { sessionTitleFor, codingErrors, codingRefusalText, codingText } from "./words.js";
-import { withoutRemovedWriters } from "./removed-worktrees.js";
+import { CODING_WAYS, sessionTitleFor, codingErrors, codingRefusalText, codingText } from "./words.js";
+import { withoutRemovedWorktree } from "./worktrees.js";
 import { sessionState, waitsForWord } from "./projection.js";
-import { roundRevision, withRound, visibleRun } from "./rounds.js";
-import type { RoundOutcomes } from "./recovery.js";
+import { roundRevision, withRound, visibleRun, type RoundOutcomes } from "./rounds.js";
 import { codingSavedHistoryPage, withWriteChecks } from "./session-observation.js";
 import { type ActionLocale, defineErrorCodes, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { savedCharacter, savedCharacterSkills } from "./characters.js";
@@ -46,7 +45,7 @@ const subagentGroups = async (a: CodingActivation, beforeWrite: CodingBeforeWrit
       const children = await codingActions(a.context, beforeWrite).invoke(agent.listSubagents, [session, run.ref]);
       groups.push({ run_id: run.ref.run_id, children: children.map(child => {
         const saved = context.services!.storage!.get(`subagent-verdict:${sessionId}:${run.ref.run_id}:${child.subagent_id}`);
-        return { ...child, integration_available: run.frozen.role_id === "writers" && Boolean(run.frozen.subagent_workspaces?.some(workspace => workspace.directory.canonical_path === child.workspace_path)), verdict: typeof saved === "string" ? JSON.parse(saved) : null };
+        return { ...child, verdict: typeof saved === "string" ? JSON.parse(saved) : null };
       }) });
     } catch (error) { rethrowIfCancelledOrDenied(error); groups.push({ run_id: run.ref.run_id, children: [], error: codingRefusalText(error, "coding.server.subtasks-unreadable") }); }
   }
@@ -93,7 +92,7 @@ const ROUTES: RouteMaker[] = [
       const plan_revision=execution.sessions.planRevision(projectId,record.session_id);
       const savedInputs=execution.sessions.inputs.read(record.session_id),draft=savedInputs.draft,input_revision=savedInputs.revision,held_drafts=execution.sessions.inputs.held(record.session_id);
       const chosen = savedConfiguration(execution.sessions.configuration(record.session_id));
-      const configuration = chosen && await withoutRemovedWriters(context, chosen, beforeWrite);
+      const configuration = chosen && await withoutRemovedWorktree(context, chosen, beforeWrite);
       const savedSources = context.services?.storage?.get(`mcp-sources:${record.session_id}`);
       const mcp_sources = typeof savedSources === "string" ? mcpSources(JSON.parse(savedSources)) : [];
       const materials = savedMaterials(context, record.session_id);
@@ -228,8 +227,8 @@ const ROUTES: RouteMaker[] = [
       const plan = run.step_board && !run.step_board.terminal ? codingRoundPlans(context, record.session_id, [run]).find(entry => entry.board && entry.revision) : undefined;
       // How the round goes on and what it shows; what the stopped round did, the Host states itself when the round starts (`resume: "from-stop"`).
       const next = codingContinuation({ number: index + 1, run, plan_unfinished: Boolean(plan) });
-      // A plan run in parallel goes on in parallel; any other plan continues as one execution round.
-      return { ...next, continued_from: run.ref, ...(plan?.plan?.confirmed ? { intent: next.intent === "parallel" ? "parallel" : "execute",
+      // A plan continues as one execution round.
+      return { ...next, continued_from: run.ref, ...(plan?.plan?.confirmed ? { intent: "execute",
         plan_revision: plan.plan.revision, plan_version_uuid: plan.plan.confirmed.version_uuid, continue_plan_of: run.ref.run_id } : {}) };
     });
   },
@@ -257,10 +256,7 @@ const ROUTES: RouteMaker[] = [
     return route("coding.prepare-rewind", async (request, _api, execution, beforeWrite) => {
       const record = selected(a, request, execution);
       if (!record.runtime_session_id) throw codingErrors.invalid("Session has no execution", { key: "coding.server.session-no-run" });
-      const intent = bodyOf(request).intent;
-      const role = intent === "edit" ? "writer" : intent === "execute" ? "builder" : null;
-      if (!role) throw codingErrors.invalid("Rewind requires a writable mode", { key: "coding.server.rollback-needs-edit" });
-      return { review: await codingActions(a.context, beforeWrite).invoke(agent.prepareRewind, [{ runtime_id: record.runtime_id, session_id: record.runtime_session_id }, text(request.params.checkpointId, "coding.field.checkpoint"), role]) };
+      return { review: await codingActions(a.context, beforeWrite).invoke(agent.prepareRewind, [{ runtime_id: record.runtime_id, session_id: record.runtime_session_id }, text(request.params.checkpointId, "coding.field.checkpoint"), CODING_WAYS.execute]) };
     });
   },
   (a) => {
@@ -282,12 +278,11 @@ const ROUTES: RouteMaker[] = [
       const record = selected(a, request, execution);
       if (!record.runtime_session_id) return { messages: [] };
       const sessions = execution.sessions.list(projectId), coding = (runtime: string) => sessions.find(entry => entry.runtime_session_id === runtime);
-      // Letters for people (delegations and their deliveries) are shown with the delegation, not here.
-      return { messages: (await codingActions(a.context, beforeWrite).invoke(agent.readMessages, [record.runtime_id, record.runtime_session_id])).filter(message => message.audience !== "people").map(message => {
+      return { messages: (await codingActions(a.context, beforeWrite).invoke(agent.readMessages, [record.runtime_id, record.runtime_session_id])).map(message => {
         const outgoing = message.from_session === record.runtime_session_id, other = coding(outgoing ? message.to_session : message.from_session);
         const from = coding(message.from_session), to = coding(message.to_session);
         return { ...message, from_title: from ? sessionTitleFor(from) : message.from_title, to_title: to ? sessionTitleFor(to) : message.to_title,
-          outgoing, peer: other ? { session_id: other.session_id, title: other.title, untitled: other.untitled, delegated: other.delegated } : null };
+          outgoing, peer: other ? { session_id: other.session_id, title: other.title, untitled: other.untitled } : null };
       }) };
     });
   },

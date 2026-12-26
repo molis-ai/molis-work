@@ -127,12 +127,17 @@ test("W5-01-DATASET-01: Dataset registers all business actions; snapshots and CS
   assert.deepEqual((await invoke("get", { id: dataset.id })).dataset, imported);
   const snapshot = (await invoke("snapshot", { id: dataset.id, note: "Original snapshot" })).version;
   assert.equal((await invoke("versions", { id: dataset.id })).items[0].id, snapshot.id);
-  await invoke("update", { id: dataset.id, rows: [] });
-  const restored = (await invoke("rollback", { id: dataset.id, version_id: snapshot.id })).dataset;
+  // A write that takes rows away keeps the table as it was, and says which version that is: emptied here, then put back.
+  const emptied = await invoke("update", { id: dataset.id, rows: [] });
+  const rolledBack = await invoke("rollback", { id: dataset.id, version_id: snapshot.id }), restored = rolledBack.dataset;
   assert.equal(restored.rows.length, 2);
+  const keptRows = async (id: string) => (await invoke("versions", { id: dataset.id })).items.find((item: { id: string }) => item.id === id).snapshot.rows.length;
+  assert.deepEqual([await keptRows(emptied.replaced_version_id), await keptRows(rolledBack.replaced_version_id)], [2, 0]);
+  assert.equal((await invoke("update", { id: dataset.id, title: dataset.title })).replaced_version_id, undefined, "nothing was taken away, so nothing is kept");
+  const again = (await invoke("get", { id: dataset.id })).dataset;
   const pinnedNow = await invoke("artifactPin", { subject_id: dataset.id });
   assert.equal(pinnedNow.ordinal, 1);
-  assert.deepEqual((await f.bound.invoke(actions.get, { id: dataset.id })).dataset, restored, "pinning leaves the editable table unchanged");
+  assert.deepEqual((await f.bound.invoke(actions.get, { id: dataset.id })).dataset, again, "pinning leaves the editable table unchanged");
   assert.equal((await invoke("list")).items.find((item: { id: string }) => item.id === dataset.id).fixed_ordinal, 1);
   await f.host.withProject(f.ref, runtime => {
     const artifact = runtime.artifacts.query.getArtifactVersion(f.ref.project_id, pinnedNow.artifact)!;
@@ -141,13 +146,13 @@ test("W5-01-DATASET-01: Dataset registers all business actions; snapshots and CS
     assert.deepEqual([artifact.content_kind, artifact.content_ref, artifact.payload], ["reference", pinnedNow.artifact.version_uuid, null]);
   });
   const store = openDatasetStore(f.home, f.ref.project_id), elsewhere = openDatasetStore(f.home, "b"); let foreign: string;
-  try { foreign = elsewhere.create({ title: "Private" }).id; assert.deepEqual(store.get(dataset.id), restored); } finally { store.close(); elsewhere.close(); }
+  try { foreign = elsewhere.create({ title: "Private" }).id; assert.deepEqual(store.get(dataset.id), again); } finally { store.close(); elsewhere.close(); }
   for (const definition of [actions.get, actions.versions, actions.export, actions.delete]) await assert.rejects(f.bound.invoke(definition as never, { id: foreign } as never),
     { code: "dataset.not_found", text_key: "dataset.error.not-found" });
   const another = await fixture(t);
   assert.deepEqual((await another.bound.invoke(actions.list, {})).items, []);
   await f.host.closeProject(f.ref);
-  assert.equal((await invoke("versions", { id: dataset.id })).items[0].id, snapshot.id);
+  assert.ok((await invoke("versions", { id: dataset.id })).items.some((item: { id: string }) => item.id === snapshot.id));
   await invoke("delete", { id: dataset.id }); assert.deepEqual((await invoke("list")).items, []);
 });
 
@@ -193,7 +198,7 @@ test("决定 70: a save that read an earlier version merges cell by cell: anothe
   // The stamps are the store's: an export, a snapshot and a pinned version hold the content only.
   assert.ok(late.rows.every((row: { changed_at_version?: number }) => Number.isSafeInteger(row.changed_at_version)));
   assert.deepEqual((await invoke("export", { id: read.id })).dataset, datasetContent(late));
-  assert.deepEqual((await invoke("versions", { id: read.id })).items[0].snapshot.rows, datasetContent(written).rows);
+  assert.deepEqual((await invoke("versions", { id: read.id })).items.find((item: { id: string }) => item.id === snapshot.id).snapshot.rows, datasetContent(written).rows);
   const pinned = await invoke("artifactPin", { subject_id: read.id });
   const bytes = openAssetBlobStore(f.home).bytesSync(pinned.artifact.version_uuid);
   assert.deepEqual(JSON.parse(new TextDecoder().decode(bytes)), {
@@ -680,7 +685,7 @@ class DatasetDomNode {
   inert = false;
   open = false;
   returnValue = "";
-  files: Array<{ size: number; text: () => Promise<string> }> | null = null;
+  files: Array<{ size: number; arrayBuffer: () => Promise<ArrayBuffer> }> | null = null;
   private _text = "";
   readonly dataset: Record<string, string>;
   readonly classList = {
@@ -931,12 +936,13 @@ async function mountDatasetClient(
       return id;
     },
     clearTimeout: (id: number) => { timers.delete(id); },
-    queueMicrotask,
+    queueMicrotask, TextDecoder,
   };
   fakeWindow.window = fakeWindow;
   fakeWindow.globalThis = fakeWindow;
   const ctx = vm.createContext(fakeWindow);
   vm.runInContext(pageTextScriptForPacks("zh", chinesePagePacks("dataset")), ctx);
+  const toasts: Array<{ text: string; undo?: () => void }> = [];
   const factory = vm.runInContext(pageClientScript("dataset"), ctx) as (host: unknown) => void;
   const prefix = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/${DATASET_PLUGIN_ID}`;
   factory({
@@ -946,7 +952,7 @@ async function mountDatasetClient(
     pluginRoute: (path: string) => prefix + path,
     route: (path: string) => path,
     readRefusal: () => null,
-    showToast: () => undefined,
+    showToast: (text: string, options?: { undo?: () => void }) => { toasts.push({ text, ...(options?.undo ? { undo: options.undo } : {}) }); },
     // The platform's box, without its looks: the answer is how it closes, after the work that goes with OK.
     confirmBox: (dialog: DatasetDomNode, ok: DatasetDomNode, run?: () => Promise<unknown>) => new Promise<boolean>(resolve => {
       const closed = async () => { dialog.removeEventListener("close", closed); const yes = dialog.returnValue === (ok.getAttribute("value") ?? "ok"); if (yes) await run?.(); resolve(yes); };
@@ -954,7 +960,7 @@ async function mountDatasetClient(
       dialog.addEventListener("close", closed);
       dialog.showModal();
     }),
-    download: () => undefined,
+    download: async () => true,
     onRefresh: () => () => undefined,
     mountPluginClient: () => ({
       get alive() { return alive; },
@@ -973,7 +979,7 @@ async function mountDatasetClient(
     assert.ok(predicate(), `timed out waiting for ${what}`);
   };
   await wait(() => Boolean(bench.querySelector(`[data-dataset-id="${a.id}"]`)), "initial dataset list");
-  return { testHome, project, prefix, bench, a, b, readStored, wait, winTarget, docTarget };
+  return { testHome, project, prefix, bench, a, b, readStored, wait, winTarget, docTarget, toasts };
 }
 
 test("P1-68: save failure does not trap the user on back, switch, new or delete", { timeout: 45_000 }, async t => {
@@ -1192,43 +1198,36 @@ test("W2-18-DATASET-01/02: a file import finishes before the next press, respect
   const titleInput = f.bench.querySelector("[data-dataset-title]")!;
   const descInput = f.bench.querySelector("[data-dataset-description]")!;
   const importInput = f.bench.querySelector("[data-dataset-import-input]")!;
-  const confirmBox = f.bench.querySelector("[data-dataset-confirm]")!;
   const workspace = f.bench.querySelector("[data-dataset-stage-workspace]")!;
+  let reads = 0;
+  const file = (bytes: () => Promise<Uint8Array>) => { importInput.files = [{ size: csv.length, arrayBuffer: async () => { reads++; return Uint8Array.from(await bytes()).buffer; } }]; importInput.dispatchEvent({ type: "change" }); };
+  const encoded = Buffer.from(csv);
 
   // Open A.
   f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
   await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && titleInput.value === "表 A", "open A");
 
-  // 1. Cancelled confirmation reads nothing and sends no import request.
-  let reads = 0;
-  importInput.files = [{ size: csv.length, text: async () => { reads++; return csv; } }];
-  importInput.dispatchEvent({ type: "change" });
-  await f.wait(() => confirmBox.open, "confirm dialog opens");
-  confirmBox.close("cancel");
-  await f.wait(() => f.bench.getAttribute("aria-busy") === "false", "cancel settles");
-  assert.equal(reads, 0);
+  // 1. R-04: a file whose text cannot be told is refused with why, and the table stays as it was.
+  file(async () => Buffer.from("82b182f182c982bf82cd", "hex"));
+  await f.wait(() => reads === 1 && f.bench.getAttribute("aria-busy") === "false", "unknown encoding settles");
+  assert.equal(f.bench.querySelector("[data-dataset-note]")!.textContent, pageTextForPacks("zh", chinesePagePacks("dataset"))("dataset.import.encoding"));
   assert.equal(importCalls.length, 0);
+  assert.deepEqual(values(f.a.id), [["A 原内容"]]);
 
   // 2. Failed file read preserves unsaved edits and allows retry.
   descInput.value = "保留我的说明";
   descInput.dispatchEvent({ type: "input" });
-  importInput.files = [{ size: csv.length, text: async () => { reads++; throw new Error("fixture file unreadable"); } }];
-  importInput.dispatchEvent({ type: "change" });
-  await f.wait(() => confirmBox.open, "confirm opens for failing read");
-  confirmBox.close("ok");
-  await f.wait(() => f.bench.getAttribute("aria-busy") === "false", "failed read settles");
+  file(async () => { throw new Error("fixture file unreadable"); });
+  await f.wait(() => reads === 2 && f.bench.getAttribute("aria-busy") === "false", "failed read settles");
   assert.match(f.bench.querySelector("[data-dataset-note]")!.textContent, /fixture file unreadable/u);
   assert.equal(descInput.value, "保留我的说明");
   assert.equal(importCalls.length, 0);
 
-  // 3. During file read: the table takes no typing and leaving waits its turn, an external concurrent write lands on A, and the confirmed whole-table import replaces A while B stays untouched.
+  // 3. During file read: the table takes no typing and leaving waits its turn, an external concurrent write lands on A, and the whole-table import replaces A while B stays untouched.
   const readEntered = Promise.withResolvers<void>();
   const releaseRead = Promise.withResolvers<void>();
   t.after(() => releaseRead.resolve());
-  importInput.files = [{ size: csv.length, text: async () => { readEntered.resolve(); await releaseRead.promise; return csv; } }];
-  importInput.dispatchEvent({ type: "change" });
-  await f.wait(() => confirmBox.open, "confirm opens for held read");
-  confirmBox.close("ok");
+  file(async () => { readEntered.resolve(); await releaseRead.promise; return encoded; });
   await readEntered.promise;
   assert.deepEqual(f.bench.querySelectorAll("[data-dataset-kept]").map(box => box.inert), [true, true], "what the import replaces takes no typing meanwhile");
   assert.ok(!workspace.inert, "the rest of the page stays usable");
@@ -1248,16 +1247,19 @@ test("W2-18-DATASET-01/02: a file import finishes before the next press, respect
   assert.equal(importCalls.length, 1);
   assert.ok(new URL(importCalls[0]!.path, "http://localhost").pathname.endsWith(`/datasets/${f.a.id}/import-csv`));
 
+  // What it replaced, the other writer's rows, comes back with one press.
+  const { undo } = f.toasts.at(-1)!;
+  undo!();
+  await f.wait(() => values(f.a.id)[0]?.[0] === "其他客户端内容", "one press has the replaced table back");
+  assert.deepEqual(values(f.a.id), [["其他客户端内容"]]);
+
   // 4. Placement move during held import response does not reopen the closed editor.
   f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
   await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && !workspace.hidden, "open A again");
   holdImportResponse = true;
   importResponseHeld = Promise.withResolvers<void>();
   releaseImportResponse = Promise.withResolvers<void>();
-  importInput.files = [{ size: csv.length, text: async () => csv }];
-  importInput.dispatchEvent({ type: "change" });
-  await f.wait(() => confirmBox.open, "confirm opens for held response");
-  confirmBox.close("ok");
+  file(async () => encoded);
   await importResponseHeld.promise;
   f.winTarget.dispatchEvent({ type: "molis:placement-changed", detail: { mode: "move", from: { kind: "dataset", id: f.a.id }, to: { kind: "dataset" } } });
   assert.equal(workspace.hidden, true);

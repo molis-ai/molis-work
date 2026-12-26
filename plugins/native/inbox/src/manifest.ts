@@ -34,13 +34,13 @@ const ACTION_TEXT = {
 
 /** What Inbox needs of the platform to run: its entries are Attention's, where it uses a judgment is its own, and Feed and Pages answer for their part. */
 const PLATFORM_PERMISSIONS = [
-  { permission: "attention:read", reason: "读取这个项目里的 Inbox 事项", reason_text: { key: "inbox.permission.attention-read.reason" } },
-  { permission: "attention:write", reason: "更新这个项目里 Inbox 事项的处理状态", reason_text: { key: "inbox.permission.attention-write.reason" } },
-  { permission: "judgments:use", reason: "用你选的判断规则推荐 Inbox 事项的下一步", reason_text: { key: "inbox.permission.judgments-use.reason" } },
-  { permission: "judgments:read", reason: "读取 Inbox 的下一步判断记录", reason_text: { key: "inbox.permission.judgments-read.reason" } },
-  { permission: "judgments:write", reason: "保存 Inbox 的下一步判断结果", reason_text: { key: "inbox.permission.judgments-write.reason" } },
+  { permission: "attention:read", reason: "读取这个项目里的收件箱事项", reason_text: { key: "inbox.permission.attention-read.reason" } },
+  { permission: "attention:write", reason: "更新这个项目里收件箱事项的处理状态", reason_text: { key: "inbox.permission.attention-write.reason" } },
+  { permission: "judgments:use", reason: "用你选的判断规则推荐收件箱事项的下一步", reason_text: { key: "inbox.permission.judgments-use.reason" } },
+  { permission: "judgments:read", reason: "读取收件箱的下一步判断记录", reason_text: { key: "inbox.permission.judgments-read.reason" } },
+  { permission: "judgments:write", reason: "保存收件箱的下一步判断结果", reason_text: { key: "inbox.permission.judgments-write.reason" } },
   { permission: "journal:project", reason: "把判断结果记进事项的处理历史", reason_text: { key: "inbox.permission.journal-project.reason" } },
-  { permission: "actions:delegate", reason: "按你的权限读取 Feed 消息、请 Pages 生成文稿并读取判断规则", reason_text: { key: "inbox.permission.actions-delegate.reason" } },
+  { permission: "actions:delegate", reason: "按你的权限读取订阅消息、请「文档」生成文稿并读取判断规则", reason_text: { key: "inbox.permission.actions-delegate.reason" } },
   // Drafting a document from Inbox's own page reads the item's original from Feed, which checks the source's connected account
   // (`connections:use`); what Inbox's page sets off is Inbox's to hold, by the person's one agreement at install or enable (统筹 12-05).
   { permission: "connections:use", reason: "整理成文稿时，读取你连接的来源账号里的原文", reason_text: { key: "inbox.permission.connections-use.reason" } },
@@ -62,9 +62,9 @@ export const inboxManifest: PluginManifest = {
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [...[...new Set([...INBOX_ACTION_PERMISSIONS, ...Object.values(inboxContentActions).flatMap(d => d.action.permissions)])]
     .filter(permission => !PLATFORM_PERMISSIONS.some(platform => platform.permission === permission))
-    .map(permission => ({ permission, reason: "使用 Inbox 里对应的阅读与处理功能", reason_text: { key: "inbox.permission.action.reason" } })),
+    .map(permission => ({ permission, reason: "使用收件箱里对应的阅读与处理功能", reason_text: { key: "inbox.permission.action.reason" } })),
     { permission: "goals:read", reason: "可选：显示来自目标的待决定事项标题", reason_text: { key: "inbox.permission.goals-read.reason" } },
-    { permission: "storage:private", reason: "保存这个项目里 Inbox 用哪条判断规则", reason_text: { key: "inbox.permission.storage-private.reason" } },
+    { permission: "storage:private", reason: "保存这个项目里收件箱用哪条判断规则", reason_text: { key: "inbox.permission.storage-private.reason" } },
     ...PLATFORM_PERMISSIONS],
   presentation: inboxPresentation,
   home: { refresh: { revalidate_on_visible: true } },
@@ -73,7 +73,7 @@ export const inboxManifest: PluginManifest = {
   judgment_uses: [inboxNextUse],
   // What another plugin's background task may be let read, one switch per group (specs/proactive-assistant/schedule-task-reads.md §3.2).
   read_groups: [{ group_id: "inbox", title: "来信", title_text: { key: "inbox.read-group.inbox.title" },
-    description: "Inbox 里待处理的事项与它们的内容", description_text: { key: "inbox.read-group.inbox.description" },
+    description: "收件箱里待处理的事项与它们的内容", description_text: { key: "inbox.read-group.inbox.description" },
     actions: ["inbox.list", "inbox.subject.read", "inbox.search.entries", "inbox.events", "inbox.content.list", "inbox.content.read"] }],
   // The page's requests: each adapts one HTTP call to one of the plugin's own actions (`createInboxRouteHandlers`), under /api/plugins/<plugin_id>/.
   routes: [
@@ -106,7 +106,7 @@ export const inboxManifest: PluginManifest = {
     style_features: ["presentation-form", "detail-reading"],
     record_row: { selector: "[data-inbox-row][data-inbox-entry-key]", id_dataset: "inboxEntryKey" },
     views: [
-      { view_id: "directory", slot: "navigator", title: "Inbox", contribution_id: INBOX_UI_CONTRIBUTION_ID, icon: "inbox", order: 30, group: "advance", rail: "core", pinned_default: true, accepts_objects: true,
+      { view_id: "directory", slot: "navigator", title: "Inbox", title_text: { key: "inbox.directory.name" }, contribution_id: INBOX_UI_CONTRIBUTION_ID, icon: "inbox", order: 30, group: "advance", rail: "core", pinned_default: true, accepts_objects: true,
         stage_data: { action: inboxActions.stage.capability_id, frame_assets: {} }, refresh: { revalidate_on_visible: true } },
     ],
   },

@@ -836,7 +836,7 @@ test("a delegated sub-task is given neither remember, forget nor erase, and in a
     await until(() => refusals.length, "the host-started round");
     assert.deepEqual(parentTools[hostRound], parentTools[0], "the same tools in a round the Host started");
     assert.deepEqual([parentTools[hostRound]!.includes("erase-from-memory"), (await memory.list(person)).items.map(item => item.text)], [true, [DOOR]], "called there, it erases nothing");
-    assert.match(refusals[0]!, /Nothing was erased: the person did not start this round/u);
+    assert.match(refusals[0]!, /Nothing was erased\. This round did not begin with a message the person typed/u);
     assert.deepEqual(origins.at(-1), { source: "host" });
     assert.equal(store.rounds(child.work.work_id)[0]!.written_by, "assistant", "the brief is the Assistant's words, marked when the round is written");
     assert.equal((await toolsFor(service, store.get(LOCAL_PERSON_ACTOR_ID, child.work.work_id)))!.remember, undefined);

@@ -593,7 +593,7 @@ export const GATEWAY_FEEDBACK = {
   requirements: internalPrompt("system:agent-host", "tool.feedback.requirements",
     "\"requirements\" must be a list."),
   memoryEraseUnasked: internalPrompt("system:agent-host", "tool.feedback.memory-erase-unasked",
-    "Nothing was erased: the person did not start this round, and only their asking lets you erase. If something should go, tell them which memory and passage, and erase it once they ask."),
+    "Nothing was erased. This round did not begin with a message the person typed, so nothing can be erased in it, even if they ask now. Tell them which memory and passage it is about, and that you can erase it when they ask in a new message after this round."),
   memoryUnavailable: internalPrompt("system:agent-host", "tool.feedback.memory-unavailable",
     "This work has no {{tool}} tool. Tell the person or the delegating work that no memory was kept or forgotten."),
   idList: internalPrompt("system:agent-host", "tool.feedback.id-list",

@@ -1,6 +1,6 @@
 {
-  "revision": "e379c83167efb1b574b6f9aba777aaabbf264584",
-  "generatedAt": "2026-12-26T15:17:00Z",
+  "revision": "e5d0a70eb5608eadf5130608718344845a457e75",
+  "generatedAt": "2026-12-26T15:35:24Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -8957,7 +8957,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/e379c83167efb1b574b6f9aba777aaabbf264584/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/e5d0a70eb5608eadf5130608718344845a457e75/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10156,16 +10156,8 @@
       "title": "修复主链轮询与静态缓存缺陷，清理零调用死代码并统一 JSON 辅助"
     },
     {
-      "number": 4141,
-      "title": "fix(assistant): 从预览打开原件时让文档显示在对话前面"
-    },
-    {
       "number": 4143,
       "title": "124-7 · 历史评测对照打开决定旧判分的那次回答"
-    },
-    {
-      "number": 4150,
-      "title": "docs(skill): 提纯代码审查盲区与反误杀直觉入 molis-code-review 分册"
     },
     {
       "number": 4152,
@@ -10186,6 +10178,10 @@
     {
       "number": 4159,
       "title": "修复侧栏卡片安全测试的点击落点，覆盖测量后按钮移位"
+    },
+    {
+      "number": 4160,
+      "title": "feat(workbench): 在对话左侧按轮预览和跳转，助理与原件可并排阅读"
     }
   ]
 }

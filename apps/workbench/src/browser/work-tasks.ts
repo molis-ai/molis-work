@@ -35,11 +35,11 @@ function installDecisionAnswers(host: WorkBarHost, request: TaskPanelLine["reque
   let revising = "";
   const deciding = new Set<string>(), asked = (task: BackgroundTaskRow, id: string) => `${task.id}\n${id}`;
   const answer = (part: HTMLElement, target: Element) => {
-    if (part.closest("[data-work-stack]") && part.closest("[data-work-line][data-checking]")) return;
+    if (part.closest("[data-work-pop]") && part.closest("[data-work-line][data-checking]")) return;
     const task = ports.task(part.dataset.task), id = part.dataset.taskDecision ?? "";
     if (!task) return;
     const reviewVersion = part.hasAttribute("data-task-held-review") ? part.dataset.reviewVersion : undefined;
-    const key = asked(task, id), root = part.closest<HTMLElement>("[data-event-card],[data-work-task-float]") ?? document.body;
+    const key = asked(task, id), root = part.closest<HTMLElement>("[data-event-card],[data-work-task-float],[data-work-pop]") ?? document.body;
     const field = () => root.querySelector<HTMLTextAreaElement>(`[data-task-decision="${CSS.escape(id)}"][data-task="${CSS.escape(task.id)}"] [data-decision-note]`);
     const send = (role: string, note?: string) => {
       deciding.add(key); ports.repaint();
@@ -116,6 +116,10 @@ export interface WorkTasks {
   asking(subject: ActionSubject): BackgroundTaskRow[];
   waiting(): { key: string; provider: string; title: string; event: WorkLineEvent }[];
   loose(): BackgroundTaskRow[];
+  /** Under way for no event of the line, and asking nothing: what asks is in `loose`. */
+  underWay(): BackgroundTaskRow[];
+  /** What stands behind something named already: the control over its own task, and a row for each other task and each step handed on. */
+  behind(of: ActionSubject | BackgroundTaskRow): { acts: string; rows: string };
   unreadable(): ReadonlySet<string>;
   /** The tasks, by id, whose own state could not be read this time. */
   unread(): string[];
@@ -123,8 +127,8 @@ export interface WorkTasks {
   open(id: string): void;
   close(): boolean;
   all(): readonly BackgroundTaskRow[];
-  /** The questions of these tasks as their card draws them; an answer given anywhere goes the one way. */
-  asked(list: readonly BackgroundTaskRow[]): string;
+  /** The questions of these tasks as their card draws them; an answer given anywhere goes the one way. `blocked`: nothing can be answered now. */
+  asked(list: readonly BackgroundTaskRow[], options?: { readonly keys?: boolean; readonly blocked?: boolean }): string;
 }
 
 const decisionHasChanges = (decision: BackgroundTaskRow["decisions"][number]) =>
@@ -220,10 +224,10 @@ export function installTasks(host: WorkBarHost, line: TaskPanelLine): WorkTasks 
   };
   const stops = installTaskStops(host, line, accepted, repaint, failed);
   const answers = installDecisionAnswers(host, request, accepted, { task: id => st[0].find(one => one.id === id), repaint, again, failed, go });
-  const decisionsOf = (list: readonly BackgroundTaskRow[], named: (task: BackgroundTaskRow) => boolean) => list.flatMap(task => task.decisions.map(decision => ({ task, decision })))
+  const decisionsOf = (list: readonly BackgroundTaskRow[], named: (task: BackgroundTaskRow) => boolean, { keys, blocked }: { readonly keys?: boolean; readonly blocked?: boolean } = {}) => list.flatMap(task => task.decisions.map(decision => ({ task, decision })))
     .map(({ task, decision }, at) => renderTaskDecision({ task: task.id, id: decision.id, ...(decision.reference ? { reference: { id: decision.reference.id, version: decision.reference.version } } : {}), ask: decision.ask, ...(decision.why ? { why: decision.why } : {}), ...(named(task) ? { from: task.title } : {}),
       changes: decision.changes, ...("review_html" in decision ? { reviewHtml: decision.review_html } : {}),
-      answers: decision.answers.map(answer => answer.role), lead: at === 0, revising: answers.revising(task, decision.id), busy: answers.busy(task, decision.id) })).join("");
+      answers: decision.answers.map(answer => answer.role), lead: at === 0, revising: answers.revising(task, decision.id), busy: blocked || answers.busy(task, decision.id), ...(keys ? { keys } : {}) })).join("");
   const servedBy = (task: BackgroundTaskRow) => task.serves.map(subject => eventValues().find(one => keyOf(one.subject) === keyOf(subject))).find(Boolean);
   const serving = (subject: ActionSubject) => st[0].filter(task => task.serves.some(one => keyOf(one) === keyOf(subject)));
   const row = (task: BackgroundTaskRow, level: 1 | 2 = 1): TaskRowView => {
@@ -233,14 +237,14 @@ export function installTasks(host: WorkBarHost, line: TaskPanelLine): WorkTasks 
       ...(offlineSince !== null && !taskEnded(task) ? { checking: true } : taskAsks(task) && task.open && !task.decisions.length ? { control: "decide" as const }
         : task.commands.some(command => command.role === "stop") ? { control: "stop" as const, busy: stops.busy(task) } : {}) };
   };
+  const stepsUnder = (task: BackgroundTaskRow, at: ReadonlyMap<string, BackgroundTaskRow>) => line.subtasks().filter(sub => keyOf(sub.parent) === keyOf(task.subject)).map(sub => {
+    const own = sub.subject ? at.get(keyOf(sub.subject)) : undefined;
+    return renderTaskRow(own ? { ...row(own, 2), sub: sub.key } : { id: sub.key, sub: sub.key, title: sub.title, ring: sub.ring, step: sub.step, level: 2, ...(offlineSince !== null ? { checking: true } : {}) });
+  }).join("");
   const tree = (list: readonly BackgroundTaskRow[]): string => {
-    const all = orderedTasks(list), subs = line.subtasks(), at = new Map(all.map(task => [keyOf(task.subject), task]));
-    const inner = new Set(subs.flatMap(sub => sub.subject && at.has(keyOf(sub.subject)) && at.has(keyOf(sub.parent)) ? [keyOf(sub.subject)] : []));
-    const under = (task: BackgroundTaskRow) => subs.filter(sub => keyOf(sub.parent) === keyOf(task.subject)).map(sub => {
-      const own = sub.subject ? at.get(keyOf(sub.subject)) : undefined;
-      return renderTaskRow(own ? { ...row(own, 2), sub: sub.key } : { id: sub.key, sub: sub.key, title: sub.title, ring: sub.ring, step: sub.step, level: 2, ...(offlineSince !== null ? { checking: true } : {}) });
-    }).join("");
-    return all.filter(task => !inner.has(keyOf(task.subject))).map(task => renderTaskRow(row(task)) + under(task)).join("");
+    const all = orderedTasks(list), at = new Map(all.map(task => [keyOf(task.subject), task]));
+    const inner = new Set(line.subtasks().flatMap(sub => sub.subject && at.has(keyOf(sub.subject)) && at.has(keyOf(sub.parent)) ? [keyOf(sub.subject)] : []));
+    return all.filter(task => !inner.has(keyOf(task.subject))).map(task => renderTaskRow(row(task)) + stepsUnder(task, at)).join("");
   };
   const paintCard = () => {
     const shown = st[0].find(task => task.id === st[1]);
@@ -279,6 +283,13 @@ export function installTasks(host: WorkBarHost, line: TaskPanelLine): WorkTasks 
     decisions: subject => { const list = orderedTasks(serving(subject)); return { html: decisionsOf(list, task => keyOf(task.subject) !== keyOf(subject)), hasChanges: list.some(task => task.decisions.some(decisionHasChanges)) }; },
     waiting: () => st[0].filter(taskAsks).flatMap(task => { const event = servedBy(task); return event ? [{ key: `${keyOf(task.subject)}|${task.decisions[0]?.id ?? ""}`, provider: task.source.provider_id, title: task.title, event }] : []; }),
     loose: () => orderedTasks(st[0].filter(task => taskAsks(task) && !taskEnded(task) && !servedBy(task))),
+    underWay: () => orderedTasks(st[0].filter(task => !taskAsks(task) && !taskEnded(task) && !servedBy(task))),
+    behind(of) {
+      const list = "source" in of ? [of] : serving(of), key = keyOf("source" in of ? of.subject : of), own = list.find(task => keyOf(task.subject) === key);
+      return { acts: own?.commands.some(command => command.role === "stop") && !taskEnded(own)
+        ? renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.work-line.stop"), attrs: { "data-task-control": "stop", "data-task": own.id, ...(stops.busy(own) || offlineSince !== null ? { disabled: "" } : {}) } }) : "",
+        rows: (own ? stepsUnder(own, new Map(list.map(task => [keyOf(task.subject), task]))) : "") + tree(list.filter(task => task !== own)) };
+    },
     unreadable: () => unread,
     unread: () => st[0].filter(task => task.state === "unavailable").map(task => task.subject.id),
     questions: of => ("subject" in of ? [of] : orderedTasks(serving(of)).filter(taskAsks))
@@ -286,7 +297,7 @@ export function installTasks(host: WorkBarHost, line: TaskPanelLine): WorkTasks 
     asking: subject => st[0].filter(task => taskAsks(task) && !taskEnded(task) && [task.subject, ...task.serves].some(one => keyOf(one) === keyOf(subject))),
     subjects: subject => serving(subject).map(task => ({ provider_id: task.source.provider_id, subject: task.subject })),
     place(subject) { const now = st[0].find(task => keyOf(task.subject) === keyOf(subject)); if (now) open(now.id, true); else { wanted = keyOf(subject); again(); } },
-    open: id => open(id), all: () => st[0], asked: list => decisionsOf(list, () => false),
+    open: id => open(id), all: () => st[0], asked: (list, options) => decisionsOf(list, () => false, options),
     close() { if (!shell.shown) return false; shell.hide(); return true; },
   };
 }

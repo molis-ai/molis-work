@@ -773,10 +773,11 @@ test("PWA-130: viewing a background task's progress does not change where the co
     if (await browser.evaluate(`${CARD}?.dataset.taskCard === ${JSON.stringify(taskRow.id)} && ${CARD}.checkVisibility()`)) return;
     if (await browser.evaluate("!document.querySelector('[data-assistant-panel]').hidden")) await browser.click("[data-assistant-panel-close]");
     await browser.click("[data-work-state]");
-    if (await browser.evaluate("document.querySelector('[data-work-overview-open]')?.checkVisibility()")) {
-      await browser.click("[data-work-overview-open]");
-    }
     const row = `[data-work-overview] [data-task-open=${JSON.stringify(taskRow.id)}]`;
+    // A task done for an event is in that event's row, once it is open.
+    const heads = "[...document.querySelectorAll('[data-work-overview] .work-stack-head')]";
+    await browser.waitFor(`document.querySelector(${JSON.stringify(row)}) || ${heads}.length > 0`);
+    for (let at = 0; !await browser.evaluate(`Boolean(document.querySelector(${JSON.stringify(row)}))`) && at < await browser.evaluate<number>(`${heads}.length`); at++) await browser.evaluate(`${heads}[${at}].click()`);
     await browser.waitFor(`document.querySelector(${JSON.stringify(row)})?.checkVisibility()`, 20_000);
     await browser.click(row);
     await browser.waitFor(`${CARD}?.dataset.taskCard === ${JSON.stringify(taskRow.id)} && ${CARD}.checkVisibility()`, 20_000);

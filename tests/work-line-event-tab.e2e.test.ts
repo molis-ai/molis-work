@@ -170,13 +170,23 @@ type EventBrowser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
 
 async function openEvent(browser: EventBrowser, row: string) {
   await foldConversation(browser);
-  const target = row.replace("[data-work-lists]", "[data-work-overview]");
   await browser.click("[data-work-state]");
-  if (await browser.evaluate("document.querySelector('[data-work-overview-open]')?.checkVisibility()")) {
-    await browser.click("[data-work-overview-open]");
+  await openInList(browser, row.replace("[data-work-lists]", "[data-work-pop]"));
+}
+
+/** Goes to an event from the open list: what is done is a row that leads there; anything else opens in the list first, with its own way there. */
+async function openInList(browser: EventBrowser, row: string) {
+  const card = row.replace("[data-work-event", "[data-work-stack-card");
+  await browser.waitFor(`document.querySelector(${JSON.stringify(card)})?.checkVisibility() || document.querySelector('[data-work-overview-open]')?.checkVisibility()`);
+  if (!await browser.evaluate(`Boolean(document.querySelector(${JSON.stringify(card)}))`)) {
+    if (await browser.evaluate("document.querySelector('[data-work-overview-open]').ariaExpanded === 'false'")) await browser.click("[data-work-overview-open]");
+    await browser.waitFor(`document.querySelector(${JSON.stringify(row)})?.checkVisibility()`);
+    await browser.click(row);
+    return;
   }
-  await browser.waitFor(`document.querySelector(${JSON.stringify(target)})?.checkVisibility()`);
-  await browser.click(target);
+  if (!await browser.evaluate(`document.querySelector(${JSON.stringify(card)}).hasAttribute('data-open')`)) await browser.click(`${card} .work-stack-head`);
+  await browser.waitFor(`document.querySelector(${JSON.stringify(card + " [data-work-stack-open]")})?.checkVisibility()`);
+  await browser.click(`${card} [data-work-stack-open]`);
 }
 
 const press = (selector: string) => `document.querySelector(${JSON.stringify(selector)}).click()`;
@@ -439,7 +449,7 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
   // WLN-17: Alt+L opens the overview. Escape returns to the circle. The conversation's tabs and rows keep their own arrow navigation.
   const key = (init: string) => `(document.activeElement && document.activeElement !== document.body ? document.activeElement : document).dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ${init} }))`;
   await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'KeyL', key: 'l', altKey: true }))`);
-  assert.equal(await evaluate("document.activeElement === document.querySelector('[data-work-pop] button')"), true, "Alt+L opens the state and focuses its first action");
+  assert.equal(await evaluate("document.activeElement.closest('[data-work-pop]') !== null && document.activeElement.matches('button')"), true, "Alt+L opens the list and focuses a row of it");
   await evaluate(key("key: 'Escape'"));
   await waitFor("document.querySelector('[data-work-pop]').hidden && document.activeElement.matches('[data-work-state]')");
   if (await evaluate("document.querySelector('[data-assistant-panel]').hidden")) await browser.click("button[data-dialog-open]");
@@ -655,13 +665,12 @@ test("an event pressed as the line changes still opens: its row stays until the 
     try { return store.create({ title, planned_date: today() }, { actor: "user" as const, actorId: "test" }).item.id; } finally { store.close(); }
   };
   const id = add("给王总回电话"), OVERVIEW = "document.querySelector('[data-work-overview]')";
-  const ROW = `document.querySelector('[data-work-overview] [data-work-event*="todo-planned:${id}"]')`;
+  const CARD_ROW = `[data-work-overview] [data-work-stack-card*="todo-planned:${id}"]`, ROW = `document.querySelector('${CARD_ROW} .work-stack-head')`;
   await setViewport(1440, 900);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   await waitFor(`document.querySelector('[data-work-lists] [data-work-event*="todo-planned:${id}"]')`, 20_000);
   await foldConversation(browser);
   await click("[data-work-state]");
-  if (await evaluate("document.querySelector('[data-work-overview-open]')?.checkVisibility()")) await click("[data-work-overview-open]");
   await waitFor(`${ROW}?.checkVisibility()`);
   const point = await evaluate<{ x: number; y: number }>(`(() => { window.__row = ${ROW}; const box = __row.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
   const mouse = (type: string) => command("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 }, sessionId);
@@ -673,10 +682,12 @@ test("an event pressed as the line changes still opens: its row stays until the 
   await waitFor("window.__read", 15_000);
   assert.equal(await evaluate("__row.isConnected"), true, "the row pressed is still there");
   await mouse("mouseReleased");
+  await waitFor(`document.querySelector('${CARD_ROW}').hasAttribute('data-open') && ${OVERVIEW}.textContent.includes('核对合同')`);
+  // What its owner declares of it stands under the row, without the name and the way to it that the row already has.
+  await waitFor(`document.querySelector('${CARD_ROW} [data-work-stack-object] .mw-presentation--card')?.checkVisibility()`, 15_000);
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('${CARD_ROW} :is(.mw-preview-card>strong,.mw-presentation__band,[data-presentation-action$=":open"])')].filter(node => node.checkVisibility()).length`), 0);
+  await click(`${CARD_ROW} [data-work-stack-open]`);
   await waitFor(`${ABOUT} === '给王总回电话'`);
-  await foldConversation(browser);
-  await click("[data-work-state]");
-  await waitFor(`${OVERVIEW}.textContent.includes('核对合同')`);
 });
 
 // WLN-03, WLN-40, B36F-04: 「发给」 lists the project's real Characters and the line's events. The chosen member has its own draft
@@ -885,6 +896,8 @@ test("WLN-10: a waiting task's question heads the event's card with what would c
     await evaluate(press("[data-assistant-panel-close]"));
     await browser.click("[data-work-state]");
     await waitFor("document.querySelector('[data-work-stack-card]')?.checkVisibility()");
+    // The questions are here to be answered as well, each with its digit.
+    assert.equal(await evaluate("document.querySelectorAll('[data-work-stack] [data-work-stack-card][data-open] [data-task-decision]').length"), 2);
     assert.equal(await evaluate(`Boolean(document.querySelector(${JSON.stringify(stackOpen)}))`), true);
     await evaluate(press(stackOpen));
     await waitFor(`!document.querySelector('[data-assistant-panel]').hidden && ${ASKS}.length === 2`);

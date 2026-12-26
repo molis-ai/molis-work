@@ -375,5 +375,6 @@ export { manifestSvgIconPaths, uiIconDeclarationProblems } from "./view-placemen
 export { isSafePackagedSvgPath, sanitizeSvgIcon, svgIconToDataUri, sanitizeSvgDataUri, renderPluginIconImg } from "./ui/svg-sanitize.js";
 export { chunkedJsonRoute, dispatchChunkedJsonRoute } from "./routes.js";
 export { decodeMaterialHTMLEntities } from "./json-value.js";
+export { processItemVersionUuid, storedVersionUuid } from "./stored-version.js";
 /** The tools a role of a conversation has when it names none, and those that hand parts of its work out: a role that names its tools adds to these. */
 export { CONVERSATION_HOST_TOOLS, SUBAGENT_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";

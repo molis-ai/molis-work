@@ -74,7 +74,7 @@ import { freezeExecutionPlan, handsOut, STEP_TOOLS } from "./tool-catalog.js";
 import {
   assertKnownRoleTools, assertMaySuggest, checkStartRole, checkStartSession, composeRolePrompts, missingRuntimeCapabilities,
   frozenActions, frozenGateway, frozenMcp, frozenCompaction, frozenSubagents, projectLayer, runDirectoriesOf, selectStartCharacter, startGuards, widensFrozen, worktreesFor,
-  type ActionSource, type AgentHostWorktree, type AgentProjectGuidance, type StartAuthority,
+  type ActionSource, type AgentHostWorktree, type AgentProjectGuidance,
 } from "./run-start.js";
 
 export { AgentReviewQueue, waitingPlace } from "./reviews.js";
@@ -720,9 +720,14 @@ export class AgentHost implements AgentHostApi {
     const { mcp, sources } = await frozenMcp(request, execution, character, characterTools, () => this.mcpLibrary(runtimeId, authority));
     // What the plugin gives each round to read, asked under the round's own grant. A failure costs the round that and says so, as with its catalogue; it stops nothing.
     const { conversation: rules } = authority.manifest;
-    const materialsOf = ownAction<AgentRoundMaterialsInput, AgentRoundMaterialsResult>(authority, runtimeId, request, rules.materials_action);
-    if (materialsOf) resolvedTextMaterials.push(...await within(MATERIALS_MS, signal => materialsOf({ session: session.session, role_id: role.role_id, task }, signal))
-      .then(({ materials }) => materials.map(({ id, title, text, quotes }, at) => planTextMaterial({ material_id: `${HOST_MATERIALS.plugin}${id}${materials.findIndex(other => other.id === id) < at ? `.${at}` : ""}`, title, text, ...(quotes ? { quotes } : {}) })))
+    const materialsOf = ownAction<AgentRoundMaterialsInput, AgentRoundMaterialsResult>(source, request, rules.materials_action);
+    // What the round it goes on from was for may be renewed where the person changed it themself since; else that round's own stands (S-continuation-start).
+    const from = authority.goes_on && request.continued_from, held = materialsOf && from ? (await this.#roundOf(runtimeId, request.session, from)).frozen.text_materials
+      .flatMap(({ must_hold, material_id: id, source_version_uuid: version_uuid }) => must_hold ? [{ id, ...(version_uuid ? { version_uuid } : {}) }] : []) : [];
+    if (materialsOf) resolvedTextMaterials.push(...await within(MATERIALS_MS, signal => materialsOf({ session: session.session, role_id: role.role_id, task, ...(from ? { goes_on: { from, held } } : {}) }, signal))
+      .then(({ materials }) => materials.map(({ id, title, text, material_notice_offsets, quotes, renews }, at) => renews && held.some(one => one.id === id)
+        ? { ...planTextMaterial({ material_id: id, title, text, ...(material_notice_offsets ? { material_notice_offsets } : {}), source_version_uuid: renews.version_uuid, must_hold: true, ...(quotes ? { quotes } : {}) }), stands: true as const }
+        : planTextMaterial({ material_id: `${HOST_MATERIALS.plugin}${id}${materials.findIndex(other => other.id === id) < at ? `.${at}` : ""}`, title, text, ...(quotes ? { quotes } : {}) })))
       .catch(() => [unreadMaterial(HOST_MATERIALS.plugin, "Materials from the plugin")]));
     const compaction = frozenCompaction(adapter, promptAuthority);
     const { subagents, childWorkspaces, hostTools } = frozenSubagents(adapter, role, execution, request, { ...promptAuthority, folder_for_round_only: authority.folder_for_round_only }, characterTools, worktrees);
@@ -771,7 +776,7 @@ export class AgentHost implements AgentHostApi {
     const compactionUse = compaction && uses.get(promptKey(compaction.prompt.owner_id ?? request.plugin_id, compaction.prompt.prompt_id));
     if (compactionUse) dispatch.add(compactionUse, compaction.prompt.prompt_id);
     const images = await attachedImages(request, authority);
-    const checkGoal = ownAction<AgentGoalCheckInput, AgentGoalCheckResult>(authority, runtimeId, request, rules.done.done_action);
+    const checkGoal = ownAction<AgentGoalCheckInput, AgentGoalCheckResult>(source, request, rules.done.done_action);
     // The memories this run is given: the Host's recall for this consumer. A failed recall runs without memory, never stops the run.
     // Whoever the round needs is up until it is over, and one that is off lets no round of its part begin (C-09).
     if (this.#parts) kept = await keptFor(adapter.collaboration?.boards, this.#parts.keepUp, session.session.session_id, { space: request.project_id, plugin_id: request.plugin_id, part });
@@ -840,10 +845,10 @@ export class AgentHost implements AgentHostApi {
   }
 }
 
-/** A query of the plugin's own that its declaration names, read as the round reads any action of the plugin's: under the round's grant, as it is when asked. */
-function ownAction<Input, Result>({ actions }: StartAuthority, runtimeId: string, { plugin_id, session }: AgentStartRequest, capability_id: string | undefined): ((input: Input, signal?: AbortSignal) => Promise<Result>) | undefined {
+/** A query of the plugin's own that its declaration names, read as the round reads any action of the plugin's: under the round's grant, for the work it is for, as it is when asked. */
+function ownAction<Input, Result>({ authority: { actions }, runtimeId, round: { session, pieces_of_work } }: ActionSource, { plugin_id }: AgentStartRequest, capability_id: string | undefined): ((input: Input, signal?: AbortSignal) => Promise<Result>) | undefined {
   if (!capability_id || !actions) return undefined;
-  return async (input, signal) => await (await actions(runtimeId, { session })).invoke({ capability_id, provider_id: plugin_id }, input, signal) as Result;
+  return async (input, signal) => await (await actions(runtimeId, { session, pieces_of_work })).invoke({ capability_id, provider_id: plugin_id }, input, signal) as Result;
 }
 
 const goneFor = (authority: Parameters<typeof goneSources>[0], runtimeId: string): import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution["goneSources"] =>

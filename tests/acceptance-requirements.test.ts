@@ -411,6 +411,7 @@ test("D-35 work-acceptance-parts renders reporter, method, and observed outcome 
     subject: { provider_id: "system.assistant", subject: { kind: "assistant.work", id: "w-1" } },
     version: "v2",
     round: 2,
+    asked: null,
     changes: null,
     counts: { total: 1, verified: 1, needs_person: 1, accepted: 0, satisfied: 0 },
     complete: false,

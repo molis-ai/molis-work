@@ -387,25 +387,6 @@ export const projectSettingsActions = {
     await caller.beforeEffect();
     return renameProjectCore(entry.homeDirectory, requireCatalog(entry), project_id, display_name, expected_display_name, check);
   }),
-  recycleList: projectSettingsDoor.define({
-    capability_id: "projects.recycle.list",
-    title: "List project recycle status",
-    description: "Inspect recycle status for projects in a cloud space.",
-    scope: "home",
-    effect: "read",
-    input_schema: {
-      type: "object",
-      properties: { project_id: { type: "string", minLength: 1 } },
-    },
-  }, async (entry, { project_id }, caller) => {
-    const check = () => {
-      caller.signal?.throwIfAborted();
-      caller.assert_authority_current?.();
-      entry.assertCurrent?.();
-    };
-    const home = entry.homeDirectory ?? resolveConfiguredHome();
-    return listRecycledProjectsCore(home, requireCatalog(entry), project_id, entry.syncSpaceHeader, check);
-  }),
   recycleSet: projectSettingsDoor.define({
     capability_id: "projects.recycle.set",
     title: "Recycle or restore project",
@@ -577,15 +558,7 @@ export async function handleProjectRecycleHttp(
     check();
     if (request.method === "GET") {
       const targetId = match[1] ? decodeLocalWebPathPart(match[1]) : undefined;
-      const result = hasActionClients(host)
-        ? await projectSettingsDoor.invoke({
-          host,
-          request,
-          entry: { homeDirectory: home, withCatalog, assertCurrent: check, syncSpaceHeader },
-          signal: control.signal,
-          assertCurrent: check,
-        }, projectSettingsActions.recycleList.definition, targetId !== undefined ? { project_id: targetId } : {})
-        : await listRecycledProjectsCore(home, withCatalog, targetId, syncSpaceHeader, check);
+      const result = await listRecycledProjectsCore(home, withCatalog, targetId, syncSpaceHeader, check);
       sendJson(response, 200, result);
       return true;
     }

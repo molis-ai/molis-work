@@ -35,30 +35,6 @@ function readAgentRoles(entry: PromptsEntry) {
 }
 
 export const promptsActions = {
-  list: promptsDoor.define({
-    capability_id: "prompts.list",
-    scope: "home",
-    effect: "read",
-    title: "List editable prompts",
-    description: "List prompts the person may inspect and edit; internal prompts are never exposed.",
-    input_schema: { type: "object", properties: {} },
-  }, (entry, _input, caller) => {
-    requireSynchronous(caller.assert_authority_current?.());
-    caller.signal?.throwIfAborted();
-    return { prompts: entry.definitions.prompts.views(entry.locale) };
-  }),
-  read: promptsDoor.define({
-    capability_id: "prompts.read",
-    scope: "home",
-    effect: "read",
-    title: "Read prompt details",
-    description: "Read one registered non-internal prompt and its person edit state.",
-    input_schema: { type: "object", properties: { key: { type: "string" } }, required: ["key"] },
-  }, (entry, input, caller) => {
-    requireSynchronous(caller.assert_authority_current?.());
-    caller.signal?.throwIfAborted();
-    return { prompt: entry.definitions.prompts.view(input.key, entry.locale) };
-  }),
   save: promptsDoor.define({
     capability_id: "prompts.save",
     scope: "home",
@@ -86,30 +62,6 @@ export const promptsActions = {
     requireSynchronous(caller.assert_authority_current?.());
     caller.signal?.throwIfAborted();
     return { prompt: entry.definitions.prompts.reset(input.key, by, entry.locale) };
-  }),
-  listRoles: promptsDoor.define({
-    capability_id: "agent-definitions.roles.list",
-    scope: "home",
-    effect: "read",
-    title: "List registered agent roles",
-    description: "List registered built-in and plugin agent roles and their editable prompt keys.",
-    input_schema: { type: "object", properties: {} },
-  }, (entry, _input, caller) => {
-    requireSynchronous(caller.assert_authority_current?.());
-    caller.signal?.throwIfAborted();
-    return readAgentRoles(entry);
-  }),
-  readDiagnostics: promptsDoor.define({
-    capability_id: "agent-definitions.diagnostics.read",
-    scope: "home",
-    effect: "read",
-    title: "Read prompt and role diagnostics",
-    description: "Read owner-level prompt, role, override, and usage diagnostics for this Home.",
-    input_schema: { type: "object", properties: {} },
-  }, (entry, _input, caller) => {
-    requireSynchronous(caller.assert_authority_current?.());
-    caller.signal?.throwIfAborted();
-    return entry.definitions.diagnostics();
   }),
 };
 

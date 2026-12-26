@@ -278,7 +278,7 @@ test("projects CRUD, navigation-pins, and MCP project_delete log through ActionS
   assert.equal(scopeRes.status, 200);
   assert.equal(((await scopeRes.json()) as { project_id: string }).project_id, created.project.project_id);
 
-  // Recycle is refused in local space (403) while still routed through ActionService.
+  // Recycle GET read is refused in local space (403); only POST recycle.set routes through ActionService.
   const recycleLocal = await request("GET", "/api/settings/projects/recycle");
   assert.equal(recycleLocal.status, 403);
 

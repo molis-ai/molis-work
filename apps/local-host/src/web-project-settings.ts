@@ -473,8 +473,8 @@ async function handlePluginSettings(withMolisWorkProjectCatalog: LocalWebCatalog
     let projectId: string;
     try { projectId = decodeURIComponent(pluginMatch[1]); }
     catch { throw hostErrors.request_path_invalid("Invalid project address encoding", { key: "workbench.project-settings.invalid-project-address" }); }
-    const { plugins, revision } = await setProjectPlugin(projectId, candidate, abort.signal, sessionCurrent);
-    sendJson(response, 200, { project_id: projectId, plugins, revision });
+    const { partition_id: _space, ...membership } = await setProjectPlugin(projectId, candidate, abort.signal, sessionCurrent);
+    sendJson(response, 200, { project_id: projectId, ...membership });
   } catch (error) {
     sendLocalWebRefusal(response, error);
   } finally { response.off("close", disconnected); }

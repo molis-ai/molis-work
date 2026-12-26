@@ -11,14 +11,13 @@ import type { LocalPermissionService } from "@molis-ai/molis-work-service-permis
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
 import { activeScopeSkillScenes, skillModel } from "./agent-definitions/skill-catalog-host.js";
-import { SKILL_DRAFT } from "./agent-definitions/system-prompts.js";
 import { holdAssetEditPermission, hostAssetEditPermission } from "./board-permission.js";
 import { bundledPackagesDirectory } from "./bundled-packages.js";
 import { capabilityOffered, homeInstallationDirectory, installedProjectPlugins } from "./effective-plugin-manifests.js";
 import { installDependencies } from "./plugin-install-dependencies.js";
 import { HomeConsentLedger } from "./home-plugin-store.js";
 import { homePermissionServiceNow } from "./home-side.js";
-import { type HostCompleteText, textModelAvailability, observeHostTextUsage } from "@molis-ai/molis-work-service-models";
+import { type HostCompleteText, textModelAvailability } from "@molis-ai/molis-work-service-models";
 import { hasPackage } from "./installed-release.js";
 import { homeIntegrationRegistry, integrationRegistryFor } from "./integration-registry.js";
 import { pluginKitHeaders, pluginsKitReport } from "./kit-actions.js";
@@ -26,6 +25,8 @@ import { skillAudienceActive } from "./plugin-scenes.js";
 import { activePermissionService, closedPluginPermissions, closePluginPermissions, hasInheritablePredecessorGrants, inheritPredecessorGrants, openPluginPermissions, recordInstallConsent } from "./permission-host.js";
 import { PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, pluginInstallDefinitions, pluginInstallHandlers, type SkillAuthoring } from "./plugin-install-actions.js";
 import { PluginInstallService } from "./plugin-install-service.js";
+import { projectCompanions } from "./plugin-registry.js";
+import { readPartitionMembership } from "./project-plugin-state.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { controlPackageInProject, installationPresentationCatalog, installedHomePlugins, installedPluginsInProject, installPackageInProject, personalSpacePlugins, type ProjectPluginHost, reloadInstalledPackageInProject, repairInstalledPackage } from "./project-plugin-ports.js";
 import { scopeInstallations } from "./scope-installations.js";
@@ -115,7 +116,7 @@ export function skillAuthoringFor(home: string, source: ProjectPluginHost, insta
     cases: homeAgentDefinitions(home).skillCases,
     draft: async (intent, caller) => {
       const scenes = await activeScopeSkillScenes(source, caller.project_id, caller.locale);
-      return draftSkill(intent, model(), { signal: caller.signal, beforeDispatch: caller.beforeEffect, onReceipt: observeHostTextUsage(home, caller, SKILL_DRAFT.prompt_id) },
+      return draftSkill(intent, model(), { signal: caller.signal, beforeDispatch: caller.beforeEffect, origin: caller },
         appliesTo => skillAudienceActive(appliesTo, scenes));
     },
     draftAvailability: () => textModelAvailability(model),
@@ -170,6 +171,16 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permis
     offeredWhenOn: (capabilityId, pluginId) => {
       const entry = installedProjectPlugins(home).find(({ plugin_id, manifest }) => plugin_id !== pluginId && manifest && offeredCapabilities(manifest).has(capabilityId));
       return entry?.manifest && projectDirectoryWords(entry.manifest, directoryWordResolver(declarationText(entry, home))).name;
+    },
+    turnsOn: async (manifest, projectId) => {
+      const known = installedProjectPlugins(home).flatMap(entry => entry.manifest ? [{ ...entry, manifest: entry.manifest }] : []), id = manifest.plugin_uuid;
+      const companions = projectCompanions(id, [...known.filter(entry => entry.plugin_id !== id), { manifest }], "all");
+      if (!companions.length) return [];
+      const members = await readPartitionMembership(home, catalog => catalog.projectPluginMembership(projectId).plugins);
+      const here = new Set(members.state === "known" ? members.value : []);
+      // A plugin that is a member already brings nothing with it when its package is replaced.
+      return here.has(id) ? [] : known.filter(entry => companions.includes(entry.plugin_id) && !here.has(entry.plugin_id))
+        .map(entry => projectDirectoryWords(entry.manifest, directoryWordResolver(declarationText(entry, home))).name);
     },
     repair: (input, caller) => repairInstalledPackage(source, input, caller),
     control: (projectId, input) => controlPackageInProject(source, projectId, input),

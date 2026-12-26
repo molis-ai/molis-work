@@ -15,7 +15,7 @@ export {
 } from "./configured-models.js";
 export {
   hostHasTextModel, hostTextForCommit, hostTextGeneration, hostTextOrigin, isModelCallFailureCode, mergeHostTextReceipts,
-  observeHostTextUsage, promptIdFromKey, textModelAvailability, textModelRequired, textModelUnavailable, type HostCompleteText,
+  observeHostTextUsage, promptIdFromKey, recordingModelUsage, textModelAvailability, textModelRequired, textModelUnavailable, type HostCompleteText,
   type HostTextCommitResult, type HostTextGeneration, type HostTextGenerationFailure, type HostTextGenerationResult,
   type HostTextObservationOrigin, type HostTextOptions, type HostTextReceipt, type HostTextRequestOptions,
 } from "./host-complete-text.js";

@@ -136,7 +136,7 @@ export function createSessionControl({ detailEl, reload, handoff, mount, signal 
       route: path => (space === PERSONAL_SPACE_PROJECT_ID ? "" : `/projects/${encodeURIComponent(space)}`) + path,
       // The card is the shell's own and the run is followed already: a press on it needs no second word, and what comes of it is read with the rest.
       // As it is given, the keys that gave it leave the card and rest beside the cards: never on the next one, which a second press would answer unread.
-      confirm: async () => { root.focus({ preventScroll: true }); return true; }, onDecision: () => {} });
+      confirm: async () => { root.focus({ preventScroll: true }); return true; }, pressAnswers: true, onDecision: () => {} });
     const mine: Cards = cards = { root, space, session, lifetime, draw() {
       const arrives = atEnd() && !list.childElementCount;
       void show(list, [], session, null, { limit: 0 }, { lifetime, signal: lifetime.signal }).then(() => {

@@ -18,6 +18,8 @@ export interface AgentReviewHost {
   decide?(input: ReviewDecision, signal: AbortSignal): Promise<{ receipt: AgentReviewReceipt }>;
   permission?(trigger: HTMLElement, id: string, version: string): Promise<boolean>;
   confirm(message: string): Promise<boolean>;
+  /** A press on a card is the answer here, with no second word asked: one on a card that has just come under the pointer, as another went, is not taken. */
+  readonly pressAnswers?: true;
   onDecision(result: { receipt: AgentReviewReceipt | null; error: string | null }): void;
 }
 type Refs = readonly { readonly run_id: string }[];
@@ -184,9 +186,8 @@ export function agentReviews(host: AgentReviewHost): ShowReviews {
       const pressed = event.target as Element, at = <T extends HTMLElement = HTMLButtonElement>(selector: string) => pressed.closest<T>(selector);
       if (at("[data-review-more]")) { state.more += 50; void state.again(); return; }
       if (!event.isTrusted || !state.control.lifetime.visible) return;
-      // Another card that has just come under the pointer, as the one before it went, is read before it is answered.
       const card = pressed.closest<HTMLElement>(ROW) ?? deckOf(pressed)?.querySelector<HTMLElement>(ROW);
-      if ((event as MouseEvent).detail && card && state.slid.ids.has(cardId(card)) && event.timeStamp - state.slid.at < FRAMED_AREA_STEADY_MS) return;
+      if (host.pressAnswers && (event as MouseEvent).detail && card && state.slid.ids.has(cardId(card)) && event.timeStamp - state.slid.at < FRAMED_AREA_STEADY_MS) return;
       const permission = at("[data-agent-review-permission]");
       if (permission && host.permission) {
         const row = rowOf(permission);

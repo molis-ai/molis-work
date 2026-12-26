@@ -163,13 +163,25 @@ test("CUI-05: scrolling back through 200 rounds keeps what is being read in plac
   await page.evaluate(`${turns}.scrollTop = 0`);
   await page.waitFor(`${current} === ${marks}[0]`);
   // Hold the next session's first read. Its predecessor may still be painted but cannot be previewed or entered.
-  await page.evaluate("fakes.length = 0; hold.what = 'read'; document.querySelector('[data-coding-new]').click()");
-  await page.waitFor("Boolean(hold.release)");
+  const sessions = `/projects/${page.projectId}/api/plugins/${codingManifest.plugin_uuid}/sessions`;
+  const next = (await page.web.post<{ session: { session_id: string } }>(sessions, { title: "下一段对话" })).session.session_id;
+  await page.evaluate(`(() => {
+    fakes.length = 0;
+    const original = window.fetch;
+    window.fetch = (input, init) => {
+      if (!String(input?.url || input).includes(${JSON.stringify("/sessions/" + next + "?window=")})) return original(input, init);
+      window.fetch = original;
+      return new Promise(resolve => { window.releaseNextRead = () => resolve(original(input, init)); });
+    };
+  })()`);
+  await page.openItem(next);
+  await page.waitFor("Boolean(window.releaseNextRead)");
   try {
     assert.equal(await page.evaluate(`${marks}.length`), 0, "the previous session's marks go away before the new read returns");
   } finally {
-    await page.evaluate("hold.release()");
+    await page.evaluate("window.releaseNextRead()");
   }
+  await until(async () => (await page.current()) === next || undefined);
   await page.waitFor("!document.querySelector('[data-coding-turns] > [data-run]')");
   assert.equal(await page.evaluate(`${marks}.length`), 0, "an empty session has no turn index");
 });

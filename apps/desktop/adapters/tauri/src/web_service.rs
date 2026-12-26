@@ -1,5 +1,5 @@
 use crate::native_language::{text, words};
-use crate::runtime_env::{service_environment, set_service_environment};
+use crate::runtime_env::set_service_environment;
 use crate::web_identity::Health;
 use semver::Version;
 use serde::Deserialize;
@@ -41,8 +41,7 @@ impl WebServiceState {
 /// credentials, and relative `PATH` entries).
 fn scrubbed_cli_command(program: &Path, home: &Path) -> Command {
     let mut command = Command::new(program);
-    set_service_environment(&mut command, std::collections::BTreeMap::new())
-        .env("MOLIS_WORK_HOME", home);
+    set_service_environment(&mut command).env("MOLIS_WORK_HOME", home);
     command
 }
 
@@ -832,7 +831,6 @@ pub(crate) fn start_molis_work_web(
     resource_dir: Option<&Path>,
     service_state: &WebServiceState,
 ) -> Result<(), String> {
-    let environment = thread::spawn(service_environment);
     let home = molis_work_home();
     let bin = web_launcher(&home);
     adopt_endpoint_port(&home);
@@ -894,7 +892,7 @@ pub(crate) fn start_molis_work_web(
     let background_install = install.filter(|_| direct.is_some());
     let mut command = direct.unwrap_or_else(|| Command::new(&bin));
     command.args(["--home", home.to_str().unwrap_or_default()]);
-    configure_web_service_environment(&mut command, environment.join().unwrap_or_default(), &home);
+    configure_web_service_environment(&mut command, &home);
     let child = command
         .stdin(Stdio::null())
         .stdout(stdout)
@@ -913,14 +911,10 @@ pub(crate) fn start_molis_work_web(
     Ok(())
 }
 
-fn configure_web_service_environment(
-    command: &mut Command,
-    carried: std::collections::BTreeMap<String, String>,
-    home: &Path,
-) {
+fn configure_web_service_environment(command: &mut Command, home: &Path) {
     // C-06: the service gets only the allowed names, not everything the App was started with.
     // C-07: inject the real desktop OS PID so ComputerHelper excludes our own window reliably.
-    set_service_environment(command, carried)
+    set_service_environment(command)
         .env("MOLIS_WORK_HOME", home)
         .env("MOLIS_WORK_DESKTOP_PID", std::process::id().to_string());
 }
@@ -932,7 +926,6 @@ mod embedded_runtime_version_tests {
         let mut command = std::process::Command::new("/usr/bin/env");
         super::configure_web_service_environment(
             &mut command,
-            std::collections::BTreeMap::new(),
             std::path::Path::new("/tmp/molis-home-pid-test"),
         );
         let output = command.output().expect("spawn /usr/bin/env");

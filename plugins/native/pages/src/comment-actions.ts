@@ -9,9 +9,9 @@ import type { PagesCommentThread, PagesRecord } from "./contract.js";
 import type { PagesStores } from "./store.js";
 import { appendCommentInput, appendInput, commentId, id, landingInput, linkInput, quoteInput, text } from "./action-schema.js";
 import type { PagesLanding, PagesQuote } from "./action-schema.js";
-import { nodesToMarkdown } from "./markdown.js";
+import { documentMarkdown } from "./markdown.js";
 import { changedPlaces } from "./operations.js";
-import { nodeFromUnknown, pagesNodeJSON, pagesSchema } from "./schema.js";
+import { pagesNodeJSON, pagesSchema } from "./schema.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageFields, pageOutput } from "./store-support.js";
 import { Fragment, Slice } from "prosemirror-model";
@@ -49,7 +49,7 @@ export function createPagesCommentHandlers(stores: PagesStores): ActionHandlerBi
       const request = found.messages.find(message => message.message_id === input.message_id && message.author === "user");
       if (!request) throw pagesErrors.not_found("User message to reply to not found", { key: "pages.error.reply-target-missing" });
       if (input.draft && input.draft.revision !== String(page.version)) throw pagesErrors.conflict("Comment draft revision is stale", { key: "pages.comments.doc-changed" });
-      const document = input.draft?.text ?? nodesToMarkdown(nodeFromUnknown(page.body).content.content);
+      const document = input.draft?.text ?? documentMarkdown(page.body);
       const messages = found.messages.map(message => `${message.author} [${message.message_id}]${message.reply_to ? ` reply to ${message.reply_to}` : ""}: ${message.body}`).join("\n\n");
       // The document and the whole thread go as written (decision 91): the Host makes long context available by range.
       const text = `Page: ${page.title}\nVersion: ${page.version}${input.draft ? " (unsaved draft explicitly attached by the user)" : ""}\nQuote: ${found.anchor.excerpt}\n${found.detached ? "The original text changed; quote retained.\n" : ""}Body:\n${document}\n\nComment thread:\n${messages}`;

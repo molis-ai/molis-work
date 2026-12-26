@@ -3,7 +3,7 @@ import {
   type TextDirectoryGroup,
   type TextDirectoryRow,
 } from "@molis-ai/molis-work-design-system/workspace-frame";
-import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { DirectoryListRow } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { readClientPluginDirectory, readClientPluginTitles } from "../../client-directory.js";
@@ -172,7 +172,10 @@ export function mountDirectoryList(host: DirectoryListHost, publishing: () => Di
     reading: AbortController | null = null,
     stale: ReturnType<typeof setTimeout> | undefined;
 
-  const draw = () => {
+  // A row being pressed stays until its click has come: drawn again under it, the press would do nothing.
+  const settled = afterPress((target) => list.contains(target));
+  const draw = () => settled(paint);
+  const paint = () => {
     const html = buildDirectoryHtml(host, known, publishing());
     if (html === drawn) return;
     const at =

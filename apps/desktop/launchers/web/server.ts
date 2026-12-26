@@ -7,6 +7,7 @@ import { createDesktopWebHost } from "@molis-ai/molis-work-app-desktop";
 import { DEFAULT_WEB_LOCALE, finishMcpWebStartup, HOST_CANDIDATE_PORTS, HOST_PORT_SPAN, hostInstaller, installHostUiText, isLoopbackPortAvailable, lastUsedLocale, reportMcpWebStartupFailure, reportSqliteVersion, resolveConfiguredHome, selectAvailableHostPort, watchMcpWebStartup } from "@molis-ai/molis-work-app-local-host";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { completeServiceEnvironment } from "@molis-ai/molis-work-service-runtime-host";
 import { LOOPBACK_BIND_HOST, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 export type { WebServerOptions } from "@molis-ai/molis-work-app-local-host";
 export { resolveWebControlToken, WEB_CONTROL_TOKEN_RELATIVE_PATH } from "@molis-ai/molis-work-app-local-host";
@@ -69,6 +70,8 @@ if (isMain) {
     process.exitCode = 1;
   } else {
     try {
+    // Whoever started this service, it goes by the person's own setup: their search path, proxy and certificates.
+    await completeServiceEnvironment();
     const port = explicitPort !== undefined ? Number(explicitPort) : await selectAvailableHostPort();
     if (port === null) throw new Error(words.portsOccupied);
     const mcpStartup = process.env.MOLIS_WORK_MCP_WEB_STARTUP === "1";

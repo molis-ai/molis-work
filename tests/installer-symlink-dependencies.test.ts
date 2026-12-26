@@ -1,21 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, mkdir, writeFile, symlink, rm, realpath } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, writeFile, symlink, rm, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { collectRuntimeDependencies } from "@molis-ai/molis-work-service-installer/testing";
 import { WORKSPACE_PACKAGES } from "../scripts/workspace-packages.mjs";
 
-test("T405-FULL-10: Feed's own release dependency collection includes its rich-text runtime peers", async () => {
-  const feed = WORKSPACE_PACKAGES.find(entry => entry.path === "plugins/native/feed");
-  assert.ok(feed);
-  const root = fileURLToPath(new URL("..", import.meta.url));
-  const packages = await collectRuntimeDependencies(join(root, feed.path, "package.json"), { name: feed.name, dependencies: feed.extraDependencies });
-  for (const name of ["micromark", "micromark-extension-gfm", "sanitize-html"]) {
-    assert.ok(Object.hasOwn(feed.extraDependencies, name), `Feed itself must declare ${name} for release collection`);
-    assert.ok(packages.some(entry => entry.name === name), `Feed's own installer metadata must collect the actual ${name} package`);
+test("T405-FULL-10: the rich-text parsers ship inside the SDK, so neither Feed nor the SDK leaves one for a release to collect", async () => {
+  const root = fileURLToPath(new URL("..", import.meta.url)), parsers = ["micromark", "micromark-extension-gfm", "sanitize-html"];
+  for (const path of ["plugins/native/feed", "packages/plugin-sdk"]) {
+    const { name, extraDependencies: dependencies } = WORKSPACE_PACKAGES.find(entry => entry.path === path)!;
+    const collected = (await collectRuntimeDependencies(join(root, path, "package.json"), { name, dependencies })).map(entry => entry.name);
+    assert.deepEqual(parsers.filter(parser => collected.includes(parser)), [], path);
   }
+  assert.ok((await readdir(join(root, "packages/plugin-sdk/dist/parsers"))).some(file => file.endsWith(".js")));
 });
 
 test("release collection resolves children of linked ESM packages from their real package location", async t => {

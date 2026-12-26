@@ -797,6 +797,7 @@ test("S-agent-handover S-agent-network once the conversation that handed it out 
   await w.dispatches.end(w.session.session_id, mayPutAway);
   await w.adapter.sessionLifecycle!.remove(w.session);
   assert.equal(await takenFor(w.adapter.collaboration!.boards!, part_id), undefined);
+  assert.equal((await talk.read(there)).network, "off", "deleting the conversation that was offline opens nothing");
   await talk.setNetwork!(there, "on");
   assert.equal((await talk.read(there)).network, "on");
   await theyAsk(w, part_id, "CHECK_THE_FIGURES once more.");

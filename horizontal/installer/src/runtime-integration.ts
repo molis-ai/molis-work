@@ -5,9 +5,8 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { RuntimeConnectionState, RuntimeIntegrationDetection, SupportedRuntimeId } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { absoluteSearchPath } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
+import { hostSearchPathNow, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import { readVersionedFile } from "@molis-ai/molis-work-storage";
 import { readWorkbenchText, readTextOrNull, statOrNull } from "@molis-ai/molis-work-host-base";
 import { anyPathExists, canExecute, digest, installerErrors, isInside, writeAtomic, type InstallerFailure } from "./errors.js";
@@ -40,13 +39,10 @@ async function findRuntimeExecutable(adapter: RuntimeAdapter, options: RuntimeIn
     if (!configured) return null;
     return await canExecute(configured) ? path.resolve(configured) : null;
   }
-  const pathEnvironment = options.pathEnvironment ?? process.env.PATH ?? "";
-  // Only absolute entries are searched (C-06), the same rule as `resolveLocalExecutable`.
-  for (const directory of absoluteSearchPath(pathEnvironment, LOCAL_SEARCH_PATH_SYNTAX).split(path.delimiter).filter(Boolean)) {
-    for (const executable of adapter.executableNames) {
-      const candidate = path.resolve(directory, executable);
-      if (await canExecute(candidate)) return candidate;
-    }
+  const searchPath = options.pathEnvironment ?? hostSearchPathNow();
+  for (const executable of adapter.executableNames) {
+    const found = resolveLocalExecutable(executable, searchPath);
+    if (found) return found;
   }
   return null;
 }

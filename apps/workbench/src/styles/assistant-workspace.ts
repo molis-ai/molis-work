@@ -354,11 +354,12 @@ export const ASSISTANT_BOARD_STYLES = /* @__PURE__ */ (() => {
      it has the whole of the one height there is beside tasks, and what a waiting card is lent (assistant/card-room.ts). */
   ${PANEL}[data-record=child] { --reading-height:initial }
   .assistant-task-record .mw-subtask__context:not(:has(button[data-subtask-action])) { display:none }
-  .assistant-task-record .mw-subtask__thread { gap:12px; padding:14px 20px 12px; mask-image:linear-gradient(transparent,#000 14px) }
+  .assistant-task-reading { display:flex; flex:1; min-height:96px }
+  .assistant-task-record .mw-subtask__thread { --read-inset:14px; gap:12px; padding:var(--read-inset) 20px 12px; scroll-padding-block-start:var(--read-inset) }
+  .assistant-task-record .mw-subtask__thread[data-more] { --mw-fd:to bottom; --mw-fs:var(--read-inset) }
   .assistant-task-record .mw-subtask__detail:last-child { margin-bottom:0 }
-  /* The ring lies on the edge of the text, and the fade leaves its three sides out: the words still end softly under the buttons. */
-  .assistant-task-record .mw-subtask__thread:focus-visible { outline-offset:-2px;
-    mask:linear-gradient(#000 0 0) top/100% 2px no-repeat,linear-gradient(#000 0 0) left/2px 100% no-repeat,linear-gradient(#000 0 0) right/2px 100% no-repeat,linear-gradient(transparent,#000 14px) }
+  .assistant-task-record .mw-subtask__thread:focus-visible { outline:none }
+  .assistant-task-reading:has(> :focus-visible) { outline:var(--focus-stroke); outline-offset:-2px }
   /* The list comes newest first; a conversation ends with the newest. The card that waits stands last, in view, and what was decided before is above it. */
   .assistant-task-record [data-subtask-detail=sdk-reviews] :is(.mw-subtask__detail-body > div:not([hidden]),.agent-review) { display:flex; flex-direction:column-reverse; reading-flow:flex-visual }
   .assistant-task-record [data-subtask-detail=sdk-reviews] [data-review-more] { align-self:flex-start }

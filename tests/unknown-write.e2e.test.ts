@@ -214,15 +214,41 @@ test("a part's buttons stand clear of what its record says, wide and narrow, and
     await shot("answered-wide");
     await page.viewport(360, 844);
     await clear(3, false);
-    // With two rows of buttons over it the text still has most of a narrow record, all of it in view, and ends softly under them with the keyboard on it too.
-    const text = await page.evaluate<{ height: number; below: number; soft: string[] }>(`(async () => {
-      const read = document.querySelector(".assistant-task-record [data-subtask-thread]"), soft = [getComputedStyle(read).maskImage];
-      read.focus({ focusVisible: true }); soft.push(String(read.matches(":focus-visible")), getComputedStyle(read).maskImage);
-      return { height: read.clientHeight, below: read.getBoundingClientRect().bottom - document.querySelector(".assistant-panel").getBoundingClientRect().bottom, soft };
+    // With two rows of buttons over it the text still has most of a narrow record, all of it in view.
+    const thread = 'document.querySelector(".assistant-task-record [data-subtask-thread][role=region]")';
+    const text = await page.evaluate<{ height: number; below: number }>(`(() => {
+      const read = ${thread};
+      return { height: read.clientHeight, below: read.getBoundingClientRect().bottom - document.querySelector(".assistant-panel").getBoundingClientRect().bottom };
     })()`);
     assert.ok(text.height >= 164 && text.below <= 0, JSON.stringify(text));
-    assert.equal(text.soft[1], "true");
-    for (const mask of [text.soft[0]!, text.soft[2]!]) assert.match(mask, /linear-gradient\(rgba\(0, 0, 0, 0\)[^)]*, rgb\(0, 0, 0\) 14px\)/);
+    const mask = `getComputedStyle(${thread}).maskImage`;
+    await page.evaluate(`${thread}.scrollTop = 0`);
+    await page.wait(`${thread}.scrollTop === 0 && ${mask} === "none"`);
     await shot("answered-narrow");
+
+    // VUX-27: only words that scroll under the buttons fade. The keyboard ring stays out of the mask.
+    await page.viewport(360, 360);
+    await page.evaluate(`${thread}.scrollTop = ${thread}.scrollHeight`);
+    await page.wait(`${thread}.scrollTop > 1 && ${mask} !== "none"`);
+    const resting = await page.evaluate<string>(mask);
+    await page.evaluate(`${thread}.focus({ focusVisible: true })`);
+    assert.equal(await page.evaluate(`${thread}.matches(":focus-visible")`), true);
+    assert.match(resting, /^linear-gradient\((?:to bottom, )?rgba\(0, 0, 0, 0\).*?rgb\(0, 0, 0\) 14px,/);
+    assert.equal(await page.evaluate(mask), resting, "the same fade stays under the buttons while reading by keyboard");
+    const ring = `(() => {
+      const read = ${thread}, frame = read.parentElement, style = getComputedStyle(frame);
+      const edge = frame.getBoundingClientRect(), area = read.getBoundingClientRect();
+      return style.maskImage === "none" && style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0 &&
+        edge.top === area.top && edge.bottom === area.bottom && edge.left === area.left && edge.right === area.right;
+    })()`;
+    assert.equal(await page.evaluate(ring), true, "the whole reading area has an unmasked focus ring");
+    await page.command("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
+    await page.wait(`${thread}.scrollTop > 1 && ${mask} === "none"`);
+    assert.equal(await page.evaluate(ring), true, "forced colours keep the ring and remove the fade");
+    await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    await page.wait(`${mask} !== "none"`);
+    await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Home", code: "Home", windowsVirtualKeyCode: 36 });
+    await page.command("Input.dispatchKeyEvent", { type: "keyUp", key: "Home", code: "Home", windowsVirtualKeyCode: 36 });
+    await page.wait(`${thread}.scrollTop === 0 && ${mask} === "none"`);
   } finally { await browser.close(); }
 });

@@ -3,6 +3,7 @@ import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-i
 import { answerablePhase, type AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AssistantPendingReview, AssistantSubtaskBinding, AssistantWork, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
+import { overflowSides } from "@molis-ai/molis-work-design-system/browser";
 import { codeOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ComposerDraftAdapter, InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import {
@@ -451,12 +452,30 @@ export function installAssistantSubtasks(factories: Pick<AssistantSubtaskReviewF
       mountDetail: (...args) => questions.mount(...args) ?? reviews.mount(...args),
       onBack: page.back, onClose: page.close,
     });
+    // The action row stays put. Only the text that passes under it fades, never the focus ring.
+    const thread = root.querySelector<HTMLElement>("[data-subtask-thread]")!;
+    const frame = document.createElement("div");
+    frame.className = "assistant-task-reading";
+    thread.before(frame);
+    frame.append(thread);
+    thread.dataset.overflowFade = "block";
+    const fade = () => {
+      const more = overflowSides(thread.scrollTop, thread.scrollHeight - thread.clientHeight);
+      const above = more === "start" || more === "both";
+      if (above === (thread.dataset.more === "start")) return;
+      if (above) thread.dataset.more = "start"; else delete thread.dataset.more;
+    };
+    const size = new ResizeObserver(fade);
+    size.observe(thread);
+    thread.addEventListener("scroll", fade, { passive: true });
     // This is the same composer's root, with the same draft owner. Place it in the input slot so switching tasks cannot leave two active recipients.
     page.input.replaceChildren(root.querySelector<HTMLElement>("[data-subtask-composer]")!);
     let current: string | undefined;
     const release = () => {
       if (!page.handle) return;
       page.handle = undefined;
+      size.disconnect();
+      thread.removeEventListener("scroll", fade);
       unregister(); handle.destroy(); page.input.replaceChildren();
     };
     const unregister = account.page(root, async () => {

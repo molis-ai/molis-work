@@ -20,7 +20,7 @@ test("BL-360: a visible browser review loses its choices even when the waiter go
   queue.registerDecisionHandler("r", async () => assert.fail("a read cannot decide"), { available: async () => () => live });
 
   // Run the shipped panel. Only the approval has content, and its desktop copy has no focusable box.
-  const reject = { dataset: { browserAction: "reject" } };
+  const reject = { getAttribute: (name: string) => name === "data-browser-action" ? "reject" : null };
   const document = Object.assign(new EventTarget(), {
     body: { dataset: { projectId: "p" }, hasAttribute: () => false }, visibilityState: "visible",
     activeElement: null as unknown, querySelector: (selector: string) => root.querySelector(selector),
@@ -61,7 +61,7 @@ test("BL-360: a visible browser review loses its choices even when the waiter go
   document.dispatchEvent(new Event("molis-work:attention"));
   await setImmediate();
   assert.deepEqual(choices(), ["reject", "approve-once", "approve-site"]);
-  assert.match(approval.innerHTML, /<h2[^>]*>Coding workbench\.side-panel-browser\.assistant-asks-confirm</u, "it says whose AI asks");
+  assert.match(approval.innerHTML, /<h2[^>]*>Coding workbench\.side-panel-review\.asks-confirm</u, "it says whose AI asks");
   assert.equal(asks, 1);
   shown(false);
   await advance();

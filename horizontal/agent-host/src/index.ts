@@ -130,7 +130,7 @@ export { boundReferenceKinds, type ReferenceKindCandidate, type ReferenceKindPro
 export { resolveModelHostname } from "./adapters/node-model-dns.js";
 export type { PrologueUsageReceipt } from "./adapters/prologue-stream.js";
 export type { PrologueNodeAdapterOptions } from "./adapters/prologue-node.js";
-export type { ManagedModelRetryControl, ManagedModelRetryFailure, ManagedResponseObserver, ManagedResponseSnapshot } from "./adapters/prologue-managed-metadata.js";
+export type { ManagedModelRetryControl, ManagedModelRetryFailure } from "./adapters/prologue-managed-metadata.js";
 export type { PrologueModelConfiguration } from "./adapters/prologue.js";
 
 /** The round its calls are made for: what `AgentStartAuthority.actions` writes on them, each part the Host's own word. */

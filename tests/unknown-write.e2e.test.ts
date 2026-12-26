@@ -214,15 +214,20 @@ test("a part's buttons stand clear of what its record says, wide and narrow, and
     await shot("answered-wide");
     await page.viewport(360, 844);
     await clear(3, false);
-    // With two rows of buttons over it the text still has most of a narrow record, all of it in view, and ends softly under them with the keyboard on it too.
-    const text = await page.evaluate<{ height: number; below: number; soft: string[] }>(`(async () => {
-      const read = document.querySelector(".assistant-task-record [data-subtask-thread]"), soft = [getComputedStyle(read).maskImage];
-      read.focus({ focusVisible: true }); soft.push(String(read.matches(":focus-visible")), getComputedStyle(read).maskImage);
-      return { height: read.clientHeight, below: read.getBoundingClientRect().bottom - document.querySelector(".assistant-panel").getBoundingClientRect().bottom, soft };
+    // With two rows of buttons over it the text still has most of a narrow record, all of it in view. What went up ends softly under them,
+    // by the one shared fade; with the keyboard on it the ring is whole.
+    const text = await page.evaluate<{ height: number; below: number; more: string; soft: string; ringed: boolean; focused: string }>(`(async () => {
+      const read = document.querySelector(".assistant-task-record [data-subtask-thread]"), frame = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+      read.scrollTop = 40; await frame();
+      const more = read.dataset.more, soft = getComputedStyle(read).maskImage;
+      read.focus({ focusVisible: true });
+      return { height: read.clientHeight, below: read.getBoundingClientRect().bottom - document.querySelector(".assistant-panel").getBoundingClientRect().bottom,
+        more, soft, ringed: read.matches(":focus-visible"), focused: getComputedStyle(read).maskImage };
     })()`);
     assert.ok(text.height >= 164 && text.below <= 0, JSON.stringify(text));
-    assert.equal(text.soft[1], "true");
-    for (const mask of [text.soft[0]!, text.soft[2]!]) assert.match(mask, /linear-gradient\(rgba\(0, 0, 0, 0\)[^)]*, rgb\(0, 0, 0\) 14px\)/);
+    assert.equal(text.more, "start");
+    assert.match(text.soft, /^linear-gradient\(rgba\(0, 0, 0, 0\)/);
+    assert.deepEqual([text.ringed, text.focused], [true, "none"]);
     await shot("answered-narrow");
   } finally { await browser.close(); }
 });

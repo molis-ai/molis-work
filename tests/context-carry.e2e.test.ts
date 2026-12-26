@@ -44,6 +44,7 @@ test("a passage dragged out of one plugin's page goes into the message box unsen
   await waitFor(clean);
   await mouse("mouseReleased", box.x, box.y);
   assert.equal(await evaluate(taken), 0);
+  assert.equal(await left.evaluate("getSelection().toString().trim()"), title, "Escape keeps the original words selected");
   await waitFor(handy);
 
   // The message box: at once, unsent, and back out again.

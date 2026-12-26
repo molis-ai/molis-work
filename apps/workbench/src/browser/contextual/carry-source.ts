@@ -158,6 +158,16 @@ function selectedLink(): HTMLAnchorElement | null {
   return link && !another && String(selection).trim() === link.textContent!.trim() ? link : null;
 }
 
+// WebKit can extend the selection as the pointer moves. Leave an unchanged range alone:
+// replacing it would fire selectionchange while Chrome cannot read the highlighted text.
+function restoreRange(selection: Selection, range: Range) {
+  const current = selection.rangeCount ? selection.getRangeAt(0) : null;
+  if (current && current.startContainer === range.startContainer && current.startOffset === range.startOffset
+    && current.endContainer === range.endContainer && current.endOffset === range.endOffset) return;
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
 /** Where a pointer is and what it holds down, read as the browser says it: what reads them is taken before a plugin's scripts could put their own in its place. */
 export function pointerReader() {
   const named = (name: "clientX" | "clientY" | "buttons" | "which") => {
@@ -217,8 +227,7 @@ export function reportCarry(say: (step: CarryStep | CarryPut, from?: Element) =>
     if (passage) {
       const { from, range } = passage, current = getSelection();
       if (!current || !from.isConnected || range.collapsed || !range.intersectsNode(from)) return;
-      current.removeAllRanges();
-      current.addRange(range);
+      restoreRange(current, range);
       const link = carriedLink(selectedLink(), origin);
       follow(pressed.pointerId, pressed, from, undefined, link ? { link } : undefined, mouse);
       return;
@@ -308,7 +317,12 @@ export function reportCarry(say: (step: CarryStep | CarryPut, from?: Element) =>
       edge = null;
       style.setProperty("-webkit-user-select", was);
       const now = drag ? null : getSelection();
-      if (chosen?.startContainer.isConnected && now && String(now) !== String(chosen)) { now.removeAllRanges(); now.addRange(chosen); }
+      if (chosen?.startContainer.isConnected && now && (!chosen.collapsed || !now.isCollapsed)) {
+        restoreRange(now, chosen);
+        // Escape was already delivered. Once the button is up, the text can be read again
+        // even if the browser announced an empty selection while it was being carried.
+        if (let_go && told && !row && !named.link && !chosen.collapsed) document.dispatchEvent(new Event("selectionchange"));
+      }
       if (root.hasPointerCapture(pointer)) root.releasePointerCapture(pointer);
       // WebKit scrolls once more as the button comes up.
       if (!drag) { stay(); requestAnimationFrame(stay); }

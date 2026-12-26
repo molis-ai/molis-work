@@ -5,7 +5,7 @@ import type { HostPluginCaller, LocalHostProjectClient } from "@molis-ai/molis-w
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginActionClient, PluginExecutionControl, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { assertCapturedPluginActionCurrent, assertPluginRoutePermissions, currentPluginInvocation, enclosingPluginsOf, inPluginInstance, insideOpenPluginCall, markPluginActionChecked, pluginHoldsNow, pluginInvocationReadOnly, withPluginPermissionChecks, workBehind } from "@molis-ai/molis-work-plugin-runtime";
+import { assertCapturedPluginActionCurrent, assertPluginRoutePermissions, currentPluginInvocation, enclosingPluginsOf, forModelOf, inPluginInstance, insideOpenPluginCall, markPluginActionChecked, pluginHoldsNow, pluginInvocationReadOnly, withPluginPermissionChecks, workBehind } from "@molis-ai/molis-work-plugin-runtime";
 import { type EntryMessage, entryUserAction } from "./entry-user-action.js";
 import { type HostActionClient, matchingActions, resolveForCall } from "./local-host-project-line.js";
 import { routedMaterialLinks } from "./material-entry.js";
@@ -199,7 +199,7 @@ function buildOwnActionCaller(
     ...(outer?.caller.delegated_audience !== undefined ? { delegated_audience: outer.caller.delegated_audience } : {}),
     // So do the plugins it came through (C-11, 统筹 12-05 security review): the plugin's own action, run as this plugin inside another
     // plugin's call, still answers to that plugin and to those before it.
-    ...enclosingPluginsOf(outer?.caller, options.pluginCaller.plugin_id), ...workBehind(outer?.caller),
+    ...enclosingPluginsOf(outer?.caller, options.pluginCaller.plugin_id), ...workBehind(outer?.caller), ...forModelOf(outer?.caller),
     ...(outer?.caller.judgment_use !== undefined ? { judgment_use: outer.caller.judgment_use } : {}),
     // The principal follows the outer call like its audience (113 W1-e); with none, the plugin's own code made the call.
     audience: outer?.caller.audience ?? "user", principal: outer?.caller.principal ?? { kind: "plugin", plugin_uuid: options.pluginCaller.plugin_id }, permissions: carriedPermissions(context.grants, permission => pluginHoldsNow(context, permission)), query_only: pluginInvocationReadOnly(outer), signal: outer?.signal, locale: activeLocale() ?? undefined,
@@ -227,7 +227,7 @@ function buildDependencyActionCaller(
     actor_id: options.actor_id, project_id: projectId, audience: "plugin", principal: { kind: "plugin", plugin_uuid: options.pluginCaller.plugin_id }, permissions: carriedPermissions(context.grants, permission => pluginHoldsNow(context, permission)),
     host_plugin: routedPluginCaller(options.pluginCaller, projectId), plugin_install_id: context.install_id, query_only: pluginInvocationReadOnly(outer), signal: outer?.signal, locale: activeLocale() ?? undefined,
     ...(pin ? { allowed_actions: [pin] } : {}),
-    ...enclosing, ...workBehind(outer?.caller), ...artifactReadCallers(outer?.caller, options.pluginCaller),
+    ...enclosing, ...workBehind(outer?.caller), ...forModelOf(outer?.caller), ...artifactReadCallers(outer?.caller, options.pluginCaller),
     assert_memory_sources_current: outer?.caller.assert_memory_sources_current,
     validate_authority: assertAuthority, assert_authority_current: assertAuthority,
   };

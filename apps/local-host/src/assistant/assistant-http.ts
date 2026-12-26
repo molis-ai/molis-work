@@ -296,7 +296,9 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     scopeActions: async (work, decision, signal) => personClient(work.project_ref, decision, work.work_id, signal), readMaterial: personMaterialReader(ports.localHost),
     prepareConnectionAnswer: (work, questions, answers) => prepareWorkConnectionAnswer(ports.homeDirectory, store, work, questions, answers),
     // A landing's object, read again from its owner as the person before a round hears of it (H3's reader).
-    readReferences: async (projectId, picked) => ports.localHost.search ? ports.localHost.search.readReferences(projectId, picked) : picked.map(() => null),
+    // The words around the place are the object's own: one the person keeps from AI is not told of at all.
+    readReferences: async (projectId, picked) => ports.localHost.search && !picked.some(subject => ports.localHost.search!.keptFromAi(projectId, subject))
+      ? ports.localHost.search.readReferences(projectId, picked) : picked.map(() => null),
     spacePlugins: projectId => spacePlugins(projectId, ports.homeDirectory),
     connectedServices: () => connectedAccountServices(ports.homeDirectory),
     // How many documents the round could list in the project, for 「本轮情况」 (specs/project-knowledge PMAT-33).

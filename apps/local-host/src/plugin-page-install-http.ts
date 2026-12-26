@@ -6,7 +6,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import type { ClosedPluginPermission, PluginArtifactReadView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import type { ClosedPluginPermission, PluginArtifactReadView, PluginInstallDetails } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { skillAuthoringActions, skillImportActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { dropHomeTable, dropHomeTablesWhere, existingHomeTable, homeSlot, homeTable, localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { onHeldHomeSqliteReleased } from "@molis-ai/molis-work-storage";
@@ -159,7 +159,8 @@ export interface PageInstallPermission {
 }
 
 /** What only the trusted shell reads (never the frame): the package as the Host verified it, and how it stands against what is installed. */
-export interface PageInstallView {
+export interface PageInstallView extends PluginInstallDetails {
+  project_id: string;
   preview_id: string;
   plugin_id: string;
   name: string;
@@ -246,8 +247,11 @@ export async function pagePackageInstall(
     });
     return {
       preview_id: shown.preview_id,
+      project_id: project.project_id,
       already_installed: shown.already_installed && Boolean(installed),
       plugin_id: shown.preview.plugin_id,
+      ...(shown.preview.dependencies ? { dependencies: shown.preview.dependencies } : {}),
+      ...(shown.preview.state_machines ? { state_machines: shown.preview.state_machines } : {}),
       name: shown.name,
       replacing: shown.replacing,
       ...(shown.replacing_author !== undefined ? { replacing_author: shown.replacing_author } : {}),

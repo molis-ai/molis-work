@@ -1,11 +1,11 @@
 {
-  "revision": "cec7b8e8099ed7d692dd40a060d77914a2653c5d",
-  "generatedAt": "2026-12-26T02:51:42Z",
+  "revision": "c80f429047ad088d78e3a4c0180579d9a4d73dd2",
+  "generatedAt": "2026-12-26T03:00:44Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 2,
+    "active": 3,
     "next": 1,
-    "ready": 7,
+    "ready": 6,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -13,6 +13,7 @@
   "groups": {
     "active": [
       "115-2A",
+      "124-7",
       "125-5"
     ],
     "next": [
@@ -23,7 +24,6 @@
       "114-3",
       "116-4",
       "121-2",
-      "124-7",
       "132-6",
       "134-6"
     ],
@@ -7407,15 +7407,19 @@
       "batch": "124",
       "title": "连接与资料整体验收",
       "kind": "验收运维",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "4092"
+      ],
+      "openPrs": [
+        "4092"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4092 lane/124-7-acceptance",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7528,14 +7532,16 @@
       "group": "active",
       "prs": [
         "4021",
-        "4088"
+        "4088",
+        "4090"
       ],
       "openPrs": [
-        "4088"
+        "4088",
+        "4090"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#4088 lane/125-5-signoff。此前隔离环境走查、修正、整理样本与六题评测已完成，剩一骏试用并签认（BL-b125-5-acceptance）",
+      "note": "开放 PR：#4088 lane/125-5-signoff、#4090 lane/125-5-deepseek-recheck。此前隔离环境走查、修正、整理样本与六题评测已完成，剩一骏试用并签认（BL-b125-5-acceptance）",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8937,7 +8943,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/cec7b8e8099ed7d692dd40a060d77914a2653c5d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/c80f429047ad088d78e3a4c0180579d9a4d73dd2/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10070,10 +10076,6 @@
       "title": "fix: 修复 2026-12-21 日评复核确认的 P1/P2 缺陷与文档/Skill 收口"
     },
     {
-      "number": 4049,
-      "title": "划选工具条：页面忙时重新选中同一段文字，工具条也会回来"
-    },
-    {
       "number": 4050,
       "title": "「不让 AI 读」管住每条入口：搜索、对象读取、插件转手和命令都一样"
     },
@@ -10172,6 +10174,14 @@
     {
       "number": 4087,
       "title": "fix(agent-host): mark handed-over takes_work and agent-works materials told_once and remove handover test sleep"
+    },
+    {
+      "number": 4089,
+      "title": "fix(memory): enforce project scope boundaries, readableBy in assertStands, card vendor-key screening, and remove >500ms memory test sleeps"
+    },
+    {
+      "number": 4091,
+      "title": "审查修复留下的三处缺口：ClickUp 大页、来源加回、没人读的响应记录"
     }
   ]
 }

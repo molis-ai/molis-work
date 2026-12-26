@@ -8,6 +8,7 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type {
   AgentMcpLibrary,
@@ -812,7 +813,7 @@ test("chosen Skills freeze as the catalog has them, whatever the request says of
   assert.deepEqual(run.frozen.skills[0], { ref: chosen, name: "Read", tools: ["read-file"], named: false });
   kept.body = "changed after start";
   assert.equal(received?.role?.skills?.[0]?.body, "Use actual source evidence.");
-  await assert.rejects(host.start("prologue", {...request,skills:[{...chosen,skill_id:"other-method"}]},granted),{ code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.skills-refused" });
+  await assert.rejects(runWithLocale("en", () => host.start("prologue", {...request,skills:[{...chosen,skill_id:"other-method"}]},granted)),{ code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.skills-refused" });
   await assert.rejects(host.start("prologue", {...request,skills:[...request.skills,...request.skills]},granted),{ code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.skills-duplicate" });
   await assert.rejects(host.start("prologue",request,{...granted,skillCatalog:undefined}),{ code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.no-skill-catalog" });
   assert.equal(starts,1,"invalid methods never reach a runtime");

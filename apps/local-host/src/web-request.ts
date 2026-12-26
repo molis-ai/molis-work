@@ -345,7 +345,7 @@ const PROJECT_RUNTIME_ROUTES: readonly WebRoute<ProjectRuntimeContext>[] = [
   agentReviewsRoute,
   agentNetworkRoute,
   { id: "project-approvals", handle: ({ request, response, url, localHost, hostReference, serverOptions }) =>
-    handleProjectReviewHttp(request, response, url, localHost, hostReference, serverOptions.assertAccountCurrent, serverOptions.cloudImLease) },
+    handleProjectReviewHttp(request, response, url, localHost, hostReference, serverOptions.assertAccountCurrent) },
   boardRoute,
   ...directoryRoutes,
   ...projectAssistantRoutes,

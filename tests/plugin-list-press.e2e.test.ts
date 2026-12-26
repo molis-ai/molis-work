@@ -13,6 +13,7 @@ import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { notifyPluginPage, pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openDatasetStore, openLingguangStore, openPagesStore, openPptStore, openRiskDatabase, openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { hold, pageRead } from "./fixtures/plugin-press.js";
+import { selectMatter } from "./fixtures/workbench-bar.js";
 
 // The browser sends a click only when a press and its release reach the same element. Each case holds the mouse down on a row while
 // the list is read again: nothing is drawn under the press, the release opens that row, and what is new is listed after it.
@@ -208,4 +209,60 @@ test("a button of the open mail pressed while the mail is read again does what i
   await release();
   await browser.waitFor("document.body.innerText.includes('引用：布景清单.txt')", 15_000);
   await frame.waitFor(listed);
+});
+
+/** The mouse held down on something of the workbench itself, outside any plugin's page. */
+async function holdShell(browser: Browser, selector: string): Promise<() => Promise<unknown>> {
+  await browser.waitFor(`document.querySelector(${JSON.stringify(selector)})?.checkVisibility()`);
+  const at = { ...await browser.evaluate<{ x: number; y: number }>(`(async () => {
+    for (let last = ''; ; ) {
+      await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+      const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(), now = [box.x, box.y].join();
+      if (now === last) return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      last = now;
+    }
+  })()`), button: "left", clickCount: 1 };
+  await browser.command("Input.dispatchMouseEvent", { type: "mousePressed", ...at }, browser.sessionId);
+  return () => browser.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...at }, browser.sessionId);
+}
+
+test("a document pressed in the workbench's directory while its rows are read again opens, and what is new is listed after it", { timeout: 90_000 }, async t => {
+  const page = await openPlugin(t, "pages"); if (!page) return;
+  const { browser, plugin, project, home } = page, first = written(openPagesStore(home, project), store => store.create({ title: FIRST }));
+  await page.enter();
+  const list = "[data-directory-list]", row = `${list} [data-directory-row="${first.id}"]`;
+  if (!await browser.evaluate(`Boolean(document.querySelector('${list}')?.checkVisibility())`)) await browser.click("[data-directory-toggle]");
+  const release = await holdShell(browser, row);
+  const read = new Promise<void>(resolve => {
+    const watch: Parameters<typeof browser.server.on>[1] = (request: { url?: string }, response: { on(event: "close", listener: () => void): void }) => {
+      if (request.url?.endsWith("/api/directory/list")) response.on("close", resolve);
+    };
+    browser.server.on("request", watch);
+    t.after(() => { browser.server.off("request", watch); });
+  });
+  written(openPagesStore(home, project), store => store.create({ title: SECOND }));
+  notifyPluginPage(browser, plugin);
+  await read;
+  await browser.evaluate("new Promise(done => setTimeout(done, 300))");
+  assert.equal(await browser.evaluate(has(list)), false, "nothing is drawn again under the press");
+  await release();
+  await browser.waitFor(`document.querySelector('[data-tab-kind="item"][aria-current]')?.textContent.includes(${JSON.stringify(FIRST)})`);
+  await browser.waitFor(has(list));
+});
+
+test("a button of a matter's page pressed while the matters are read again does what it says", { timeout: 90_000 }, async t => {
+  const page = await openPlugin(t, "pages"); if (!page) return;
+  const { browser, project } = page, matters = `/projects/${project}/api/mainline/items/`;
+  const { item: { item_id: id } } = await browser.web.post<{ item: { item_id: string } }>(matters + "create", { name: FIRST });
+  await page.enter();
+  await selectMatter(browser, id, FIRST);
+  const remove = `[data-item-page-remove="${id}"]`, named = `document.querySelector('[data-work-item-page="${id}"]')?.textContent.includes(${JSON.stringify(SECOND)}) === true`;
+  const release = await holdShell(browser, remove);
+  await browser.web.post(matters + "rename", { item_id: id, name: SECOND });
+  await browser.evaluate("new Promise(done => { document.addEventListener('molis-work:work-item-changed', () => setTimeout(done, 300), { once: true }); document.dispatchEvent(new Event('molis-work:plugins-changed')); })");
+  assert.equal(await browser.evaluate(named), false, "nothing is drawn again under the press");
+  await release();
+  await browser.waitFor("document.querySelector('.placement-toast .mw-toast__action')?.checkVisibility()");
+  const { mainline } = await browser.web.post<{ mainline: { items: { item_id: string }[] } }>(matters + "view", {});
+  assert.equal(mainline.items.some(one => one.item_id === id), false, "the matter is taken off");
 });

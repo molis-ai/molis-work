@@ -865,6 +865,9 @@ importers:
       '@molis-ai/molis-work-contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@molis-ai/molis-work-plugin-cli':
+        specifier: workspace:*
+        version: link:../../tooling/plugin-cli
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
@@ -874,9 +877,6 @@ importers:
       '@molis-ai/molis-work-translation-check':
         specifier: workspace:*
         version: link:../../tooling/translation-check
-      esbuild:
-        specifier: ^0.28.2
-        version: 0.28.2
 
   horizontal/prompts:
     dependencies:
@@ -1161,6 +1161,9 @@ importers:
       '@types/sanitize-html':
         specifier: ^2.16.1
         version: 2.16.1
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
       micromark:
         specifier: ^4.0.2
         version: 4.0.2
@@ -1218,15 +1221,6 @@ importers:
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../../packages/plugin-sdk
-      micromark:
-        specifier: ^4.0.2
-        version: 4.0.2
-      micromark-extension-gfm:
-        specifier: ^3.0.0
-        version: 3.0.0
-      sanitize-html:
-        specifier: ^2.18.2
-        version: 2.18.2
 
   plugins/native/cognia:
     dependencies:
@@ -1275,15 +1269,6 @@ importers:
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../../packages/plugin-sdk
-      micromark:
-        specifier: ^4.0.2
-        version: 4.0.2
-      micromark-extension-gfm:
-        specifier: ^3.0.0
-        version: 3.0.0
-      sanitize-html:
-        specifier: ^2.18.2
-        version: 2.18.2
     devDependencies:
       esbuild:
         specifier: ^0.28.2

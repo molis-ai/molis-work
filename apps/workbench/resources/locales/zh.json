@@ -6911,7 +6911,7 @@
     "workbench.arrange.plan.gone": "设置方案已失效，请返回上一步重新生成。",
     "workbench.arrange.plan.here": "确认工作台设置",
     "workbench.arrange.plan.press": "点击带下划线的内容即可修改。",
-    "workbench.arrange.plan.called": "{where}：{name}",
+    "workbench.arrange.plan.called": "项目名称：{name}（{where}）",
     "workbench.arrange.plan.goes": "设置位置：{where}",
     "workbench.arrange.plan.name": "项目名称",
     "workbench.arrange.plan.personal": "个人空间",

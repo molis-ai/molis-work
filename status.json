@@ -1,6 +1,6 @@
 {
   "revision": "ed5fb95961bea4ff7566c889d26239508d276549",
-  "generatedAt": "2026-12-26T21:15:44Z",
+  "generatedAt": "2026-12-26T21:40:24Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10157,6 +10157,10 @@
     {
       "number": 4165,
       "title": "修复跨空间草稿回填和命令误计，明确助理的操作回执"
+    },
+    {
+      "number": 4174,
+      "title": "refactor(host-base): 收拢微文件、显式化根导出并清理零引用死错误码"
     }
   ]
 }

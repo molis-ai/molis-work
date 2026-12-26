@@ -70,6 +70,7 @@ interface Clients {
   sync: typeof import("./sync/entry.js");
   storage: typeof import("./storage/entry.js");
   usage: typeof import("./usage/entry.js");
+  subscription: typeof import("./subscription/entry.js");
   notifications: typeof import("./notifications/entry.js");
   notices: typeof import("../notifications/entry.js");
   matters: typeof import("../matters/entry.js");

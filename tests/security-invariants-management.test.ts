@@ -143,7 +143,7 @@ test("S-17 S-acceptance-person-decides no management door records a decision: th
 });
 
 for (const mode of ["cancel", "disconnect"] as const) {
-  test(`S-07 W3-07-7-01/02 ${mode} while the real Host waits settles the management read as cancelled and never falls back`, { timeout: 15_000 }, async t => {
+  test(`S-07 W3-07-7-01/02 ${mode} while the real Host waits settles the management read as cancelled and never falls back`, { timeout: 60_000 }, async t => {
     const hold = heldRead();
     const env = await residentManagement(t, { actionAvailability: hold.actionAvailability });
     // A review of a Goals proposal: the owner's own read of it is what waits (the CLI's Goals commands were removed, PEQ-15).

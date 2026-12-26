@@ -1331,6 +1331,8 @@ test("IM-05 two windows say the same of one message, and one that this device co
   await page.evaluate(hold("refused"));
   await send(page, "first words");
   await page.fill(railInput, "other words");
+  // However long its answer takes, the other window leaves it to the one that is still there.
+  await pause(other, 3_500);
   await page.evaluate("gate.resolve()");
   await page.wait(says("not-sent"));
   await other.wait(says("not-sent"));

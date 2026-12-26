@@ -275,7 +275,8 @@ test("settings line up with the assistant input and leave room for the directory
   await b.click("[data-bar-you]");
   await b.click('#mw-account-menu [data-directory-open="settings"]');
   await b.click('[data-directory-panel="settings"] [data-settings-section="models"]');
-  const models = `${current}[data-settings-panel=models] .model-templates--cloud`;
+  // The person's own services stand in one card (#4172): the card is what lines up.
+  const models = `${current}[data-settings-panel=models] .model-custom-track`;
   await b.waitFor(`document.querySelector('${models}')?.checkVisibility()`);
   await aligned(models);
   const desktop = await b.box(models);

@@ -6,10 +6,11 @@ import { createRequire } from "node:module";
 import { createServer } from "node:http";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, sessionSubagentExecution } from "@molis-ai/molis-work-service-agent-host";
+import { compactionAnswer } from "./fixtures/compaction.js";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -596,4 +597,56 @@ test("P1-16 KV-cache stability: deterministic child role id across rounds/restar
     await adapter.close();
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("a sub-task the person continues works as it was handed out: its conversation is summed up when it no longer fits, its changes are checked, and the project's own rules are read", { timeout: 60_000 }, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "molis-subtask-goes-on-"))), project = join(root, "project");
+  await mkdir(project);
+  await writeFile(join(project, "AGENTS.md"), "House rule: keep file names short.\n");
+  const long = "The helper read one more page of the log. ".repeat(4_200);
+  let step = 0, summaries = 0;
+  const child: string[] = [];
+  const endpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
+    const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array), body = JSON.parse(raw) as { tools?: Array<{ name: string }>; messages: unknown[] };
+    const summary = compactionAnswer(body);
+    if (summary) { summaries += 1; return response(summary); }
+    if ((body.tools ?? []).some(tool => tool.name === "dispatch-subagent")) {
+      return raw.includes("tool_result") ? response("Handed out.") : response("", { name: "dispatch-subagent", input: { instruction: "Write the notes.", idempotencyKey: "notes" } });
+    }
+    child.push(raw);
+    step += 1;
+    if (step === 1 || step === 3) return response("", { name: "write", input: { path: step === 1 ? "a.txt" : "b.txt", text: "1\n" } });
+    return response(step === 2 ? long : "Done.");
+  });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "2f6d5b0c-2f0e-4a08-9a52-1f3b3f6f2d11", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+    checks: { workspaceAt: async (_project, path) => path === project ? "app" : undefined, holdWorkspaceDirectory: async (_project, path) => path === project ? { identity: "fixture", beforeEffect: async () => {}, assertCurrent() {} } : undefined },
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture", context_tokens: 48_000 }), resolveCredential: () => "test-only" });
+  t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
+  await adapter.writeCheckers.save("b", "app", 0, [{ checker_id: "node", display_name: "Node", executable: "node", args: ["--check", "{file}"], applies_to: [".js"], cwd: "." }]);
+  const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, used: string[] = [];
+  const host = new AgentHost({ reviews: queue, prompts: { recordUse: use => { used.push(use.key); }, inForce: (plugin, id, declared) =>
+    declaredPrompts.inForce(plugin, id, declared ?? (id === "coding-compaction" ? codingPrompts.find(prompt => prompt.prompt_id === id) : undefined)) } });
+  host.register(adapter);
+  const session = await adapter.createSession({ ...owner, title: "Notes" });
+  const manifest = { ...codingAgentManifest, roles: [{ role_id: "builder", name: "Builder", execution: "operate" as const, host_tools: ["read-file", "write", "dispatch-subagent", "await-subagents"] }], subagents: undefined };
+  const folder = { workspace_id: "app", canonical_path: project };
+  const authority = { manifest, prompts: codingPrompts, authorizedDirectories: [project], directories: { revision: "1", default: folder, folders: [{ ...folder, access: "read_write" as const }], instructions_trusted: true } };
+  const { ref } = await host.start("prologue", { ...owner, session, directory: { canonical_path: project, realpath_verified: true }, role_id: "builder", task: "Hand out the notes." }, authority);
+  const helper = async () => (await adapter.subagents!.list(ref))[0];
+  await until(async () => (await helper())?.state === "completed");
+  const first = (await helper())!, notChecked = /not checked: No checker applies to this file/u;
+  assert.match(child[1]!, notChecked);
+  assert.ok(child.every(sent => sent.includes("House rule")));
+
+  const view = await adapter.read(ref);
+  const went = await adapter.subagents!.command!(ref, first.subagent_id, { kind: "continue", child_run: first.child_run!, text: "Write the second one too.", request_id: "go-on" },
+    { actor_id: "user", original_text: "Write the second one too.", execution: sessionSubagentExecution(host, authority, { session, owner, title: "Notes" } as never, view) });
+  assert.equal(went.state, "applied", JSON.stringify(went));
+  const second = await until(async () => { const now = await helper(); return now?.child_run?.run_id !== first.child_run!.run_id && ["completed", "failed"].includes(now?.state ?? "") ? now : undefined; });
+  assert.equal(second.state, "completed", JSON.stringify(second.failure ?? second));
+  assert.ok(summaries > 0, "the earlier part was summed up");
+  assert.ok(used.includes(`${owner.plugin_id}/coding-compaction`), "in the plugin's own words too");
+  assert.match(child.at(-1)!, notChecked, "a change is checked as it was before");
+  assert.ok(child.at(-1)!.includes("House rule"));
 });

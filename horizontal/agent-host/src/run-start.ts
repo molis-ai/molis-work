@@ -634,6 +634,7 @@ export function subagentExecution(given: AgentStartAuthority, runtimeId: string,
     assertBeforeStart: () => { requireSynchronous(authority.assertBeforeStart?.(), "Final authorization check must be synchronous"); assertParent(); },
     beforeDispatch: async () => { const fence = await authority.beforeDispatch?.(); assertParent(); return () => { requireSynchronous(fence?.(), "Final dispatch check must be synchronous"); assertParent(); }; },
     assertBeforeDispatch: () => { requireSynchronous(authority.assertBeforeDispatch?.()); lookups?.assertCurrent(); assertParent(); },
+    ...(authority.directories?.instructions_trusted === true ? { instructions_trusted: true as const } : {}),
     assertSubagent,
     async subagentGateway(role, session) {
       assertSubagent(role);

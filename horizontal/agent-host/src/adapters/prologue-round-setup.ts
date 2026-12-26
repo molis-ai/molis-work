@@ -154,7 +154,7 @@ export const systemTools = (input: PrologueStartInput, overrides?: ReadonlyMap<s
  * directory whose workspace has the person's checkers now. The checkers belong to the workspace, so every round writing there
  * is checked; without checkers nothing is asked.
  */
-export async function roundChecks(deps: RunDeps, input: PrologueStartInput, index: SessionIndex): Promise<ResolveCheck | undefined> {
+export async function roundChecks(deps: RunDeps, input: Pick<PrologueStartInput, "root_path" | "session_id" | "beforeDispatch" | "selectPrompt">, index: SessionIndex): Promise<ResolveCheck | undefined> {
   const workspaceAt = deps.options.checks?.workspaceAt, projectId = index.owner.project_id, store = createPrologueWriteCheckers(deps.runtime);
   const workspace = !input.root_path || !workspaceAt ? undefined : await workspaceAt(projectId, input.root_path);
   if (!workspace || !(await store.read(projectId, workspace)).checkers.length) return undefined;

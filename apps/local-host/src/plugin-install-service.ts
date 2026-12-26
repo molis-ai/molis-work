@@ -7,7 +7,7 @@ import type { ClosedPluginPermission, PluginInstalledView, PluginInstallPreview,
 import type { SkillInstallPreview, SkillSceneChoice } from "@molis-ai/molis-work-contracts/services/skills";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { activeLocale, hostLog, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
-import { assertIdUnowned, assertOwnedNames, declarationsNeedingConsent, inspectPluginHomeSchema, parsePluginPackage, type PluginConsentLedger, pluginPackageDigest, requiredCapabilities } from "@molis-ai/molis-work-plugin-runtime";
+import { assertIdUnowned, assertOwnedNames, declarationsNeedingConsent, inspectPluginHomeSchema, parsePluginPackage, type PluginConsentLedger, pluginPackageDigest, projectStateMachines, requiredCapabilities } from "@molis-ai/molis-work-plugin-runtime";
 import { codePackageFiles } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { describeSqliteSchema, listSqliteObjects, openHomeSqliteFile } from "@molis-ai/molis-work-storage";
@@ -78,6 +78,7 @@ export type ProjectPackageControl = { plugin_id: string } & (
 );
 
 export interface PluginInstallPorts {
+  dependencies?(manifest: PluginManifest, projectId: string, requires: readonly PluginRequirementPreview[], resolve: ReturnType<typeof manifestWordResolver>, locale?: string): Promise<PluginInstallPreview["dependencies"]>;
   skillStates?(scopeRef: string, installId: string): ReadonlyMap<string, import("@molis-ai/molis-work-contracts/services/skills").SkillState>;
   activeSkillScenes?(projectId: string | null, locale?: string): Promise<ReadonlyMap<string, ActiveSkillScene>>;
   ledger: PluginConsentLedger;
@@ -333,6 +334,10 @@ async function buildInstallPreview(ports: PluginInstallPorts, input: PluginInsta
   const local = manifest.local_access, local_access = local && (local.files || local.network)
     ? { files: local.files === true, network: local.network === true, reason: resolveManifestText(pluginTextOwner(manifest), "", local.reason_text, resolve) } : undefined;
   const memory = pluginMemoryPreview(manifest, resolve);
+  const dependencies = await ports.dependencies?.(manifest, who.project_id, requires, resolve, locale ?? undefined);
+  const machines = manifest.state_machines?.length
+    ? projectStateMachines([{ plugin_id: manifest.plugin_uuid, source: "installed", manifest }]).find(entry => entry.owner === "plugin")?.machines
+    : undefined;
   let predecessor: PluginInstallPreviewResult["predecessor"];
   if (manifest.supersedes) {
     const info = await ports.predecessorInfo?.(manifest, who.project_id);
@@ -358,7 +363,8 @@ async function buildInstallPreview(ports: PluginInstallPorts, input: PluginInsta
     ...(requires.length ? { requires } : {}), ...(origins.length ? { origins } : {}), ...(auth_pins.length ? { auth_pins } : {}),
     ...(local_access ? { local_access } : {}), ...(memory ? { memory } : {}), ...(predecessor ? { predecessor } : {}), ...(closed_permissions.length ? { closed_permissions } : {}),
     publisher: { publisher_id: manifest.publisher?.publisher_id ?? "" },
-    preview: { plugin_id: manifest.plugin_uuid, permissions: permissionViews(manifest, resolve), artifact_reads: artifactReadViews(manifest), declarations: declarationsNeedingConsent(manifest), jobs: jobViews(manifest) },
+    preview: { plugin_id: manifest.plugin_uuid, permissions: permissionViews(manifest, resolve), artifact_reads: artifactReadViews(manifest), declarations: declarationsNeedingConsent(manifest), jobs: jobViews(manifest),
+      ...(dependencies?.length ? { dependencies } : {}), ...(machines?.length ? { state_machines: machines } : {}) },
   };
   return { bundle, pkg, view, digest, priorDigest: prior?.package_digest, project_id: who.project_id, actor_id: who.actor_id };
 }

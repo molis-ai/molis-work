@@ -1,25 +1,27 @@
 {
   "revision": "e379c83167efb1b574b6f9aba777aaabbf264584",
-  "generatedAt": "2026-12-26T14:15:24Z",
+  "generatedAt": "2026-12-26T14:20:55Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 2,
-    "next": 0,
-    "ready": 7,
+    "active": 3,
+    "next": 1,
+    "ready": 6,
     "design": 0,
     "check": 0,
     "paused": 3
   },
   "groups": {
     "active": [
+      "115-3",
       "124-7",
       "134-6"
     ],
-    "next": [],
+    "next": [
+      "115-4"
+    ],
     "ready": [
       "114-2",
       "114-3",
-      "115-3",
       "116-4",
       "117-2",
       "121-3",
@@ -6643,15 +6645,19 @@
       "batch": "115",
       "title": "用户 Hooks、写后检查与 AI 禁改保护",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "待评审",
+      "progressText": "待评审",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "4151"
+      ],
+      "openPrs": [
+        "4151"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4151 lane/115-3-hooks-specimen",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8475,7 +8481,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 115-3",
-      "group": "proactive",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],

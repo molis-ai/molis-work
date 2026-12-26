@@ -982,9 +982,9 @@ test("what the new-Goal dialog and the reason for the trash hold comes back afte
   const held = (form: string, names: readonly string[]) => goals.evaluate<string[]>(`${JSON.stringify(names)}.map(name => document.querySelector(${JSON.stringify(form)}).elements.namedItem(name).value)`);
   const said = (form: string) => `document.querySelector(${JSON.stringify(form + " [data-form-draft-clear]")})?.checkVisibility()`;
   const ready = (form: string) => goals.waitFor(`document.querySelector(${JSON.stringify(form)}).checkVisibility() && !document.querySelector(${JSON.stringify(form)}).inert && document.activeElement?.closest(${JSON.stringify(form)})`);
-  const openCreate = async () => { await goals.evaluate("document.querySelector('[data-open-create]').click()"); await ready(create); };
-  const openTrash = async (id: string) => { await goals.evaluate(`document.querySelector('[data-open-goal-trash][data-goal-id="${id}"]').click()`); await ready(trash); };
-  const reload = async (id = "SIGN") => { await b.reloadPage(); await b.openGoalWork(id); };
+  // Opened with the mouse, as a person does: Chrome lets a page in a frame take the focus only after that.
+  const openCreate = async () => { await b.showGoalStageList(); await goals.click("[data-goal-stage-chrome] [data-open-create]"); await ready(create); };
+  const openTrash = async (id: string) => { await b.openGoalWork(id); await goals.click("[data-goal-node-workspace] .goal-more > summary"); await goals.click(`[data-open-goal-trash][data-goal-id="${id}"]`); await ready(trash); };
   const needs = "document.querySelector('[data-create-form] [name=dependency_goal_ids][value=LAUNCH]')";
   const shut = "document.querySelector('[data-create-dialog] [data-close-create]')";
   const made = (title: string) => boardSnapshot(b.store, project_id).goals.filter(goal => goal.title === title);
@@ -994,7 +994,7 @@ test("what the new-Goal dialog and the reason for the trash hold comes back afte
   const words = { title: "核对访谈记录 <初稿>", outcome: "原文留给下一次讨论", why: "上次漏了两条", parent_goal_id: "SIGN" }, names = Object.keys(words);
   await enter(create, words);
   await goals.evaluate(`${needs}.click()`);
-  await reload();
+  await b.reloadPage();
   await openCreate(); await goals.waitFor(said(create));
   assert.deepEqual(await held(create, names), Object.values(words));
   assert.equal(await goals.evaluate(`${needs}.checked && ${needs}.checkVisibility()`), true, "what came back is not hidden in the fold");
@@ -1013,24 +1013,24 @@ test("what the new-Goal dialog and the reason for the trash hold comes back afte
   await goals.waitFor("document.querySelector('[data-create-error]').checkVisibility() && !document.querySelector('[data-create-submit]').disabled");
   release();
   await b.command("Fetch.disable", {}, b.sessionId);
-  await reload();
+  await b.reloadPage();
   await openCreate(); await goals.waitFor(said(create));
   await goals.click("[data-create-submit]");
   await goals.waitFor("!document.querySelector('[data-create-dialog]').open");
   assert.equal(made(words.title).length, 1);
 
   // Sent, it does not come back; closed, it does; cleared, it does not.
-  await reload();
+  await b.reloadPage();
   await openCreate();
   assert.deepEqual([await held(create, names), await goals.evaluate(`Boolean(${said(create)})`)], [["", "", "", ""], false]);
   await enter(create, { title: "先记一笔" });
   await goals.evaluate(`${shut}.click()`);
-  await reload();
+  await b.reloadPage();
   await openCreate(); await goals.waitFor(said(create));
   await goals.click(create + " [data-form-draft-clear]");
   await goals.waitFor(`!${said(create)}`);
   assert.deepEqual(await held(create, ["title"]), [""]);
-  await reload();
+  await b.reloadPage();
   await openCreate();
   assert.deepEqual([await held(create, ["title"]), await goals.evaluate(`Boolean(${said(create)})`)], [[""], false]);
   await goals.evaluate(`${shut}.click()`);
@@ -1038,11 +1038,10 @@ test("what the new-Goal dialog and the reason for the trash hold comes back afte
   // A reason belongs to its Goal.
   await openTrash("SIGN");
   await enter(trash, { reason: "客户改签了 <另一份>" });
-  await reload("LAUNCH");
+  await b.reloadPage();
   await openTrash("LAUNCH");
   assert.deepEqual([await held(trash, ["reason"]), await goals.evaluate(`Boolean(${said(trash)})`)], [[""], false]);
   await goals.evaluate("document.querySelector('[data-close-goal-trash]').click()");
-  await b.openGoalWork("SIGN");
   await openTrash("SIGN"); await goals.waitFor(said(trash));
   assert.deepEqual(await held(trash, ["reason"]), ["客户改签了 <另一份>"]);
   await goals.click("[data-goal-trash-submit]");

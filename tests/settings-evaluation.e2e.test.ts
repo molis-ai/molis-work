@@ -128,7 +128,10 @@ test("a person who has only run one set can open the experiment without doing ev
     started_at: "2026-12-23T05:00:00Z", tally: { passed: 1, failed: 0, unknown: 0, total: 1 } };
   const question = { sample_id: "bank.documents.seats", title: "按人数预留座位", verdict: "passed" };
   const experiment = { experiment_id: "same-data", title: "核算座位", hypothesis: "同一份报名表的合计应相同", decision: "undecided",
-    layers: [{ purpose: "tuning", compared: 1, baseline: { passed: 0 }, candidate: { passed: 1 } }] };
+    layers: [
+      { purpose: "tuning", compared: 1, baseline: { passed: 0, failed: 1, unknown: 0 }, candidate: { passed: 1, failed: 0, unknown: 0 } },
+      { purpose: "validation", compared: 1, baseline: { passed: 1, failed: 0, unknown: 0 }, candidate: { passed: 0, failed: 0, unknown: 1 } },
+    ] };
   await page.command("Page.enable");
   await page.command("Page.addScriptToEvaluateOnNewDocument", { source: `{
     const original = window.fetch.bind(window);
@@ -143,8 +146,17 @@ test("a person who has only run one set can open the experiment without doing ev
   await page.command("Page.navigate", { url: home.origin + "/settings/evaluation" });
   await page.wait(`document.querySelector('[data-ev-question="${question.sample_id}"]')`);
   const entry = `[data-ev-try="${experiment.experiment_id}"]`;
+  for (const width of [1280, 820, 560]) {
+    await page.viewport(width, 860);
+    assert.equal(await page.evaluate(`(() => {
+      const row = document.querySelector('${entry}').closest('tr');
+      const label = globalThis.t.text("workbench.settings-evaluation.mark-cannot-tell");
+      return row.innerText.includes(label) && !row.querySelector('.ev-bad') && row.getBoundingClientRect().right <= innerWidth;
+    })()`), true);
+  }
   await page.click(entry);
   await page.wait(`document.querySelector('[data-ev-body]').innerText.includes(${JSON.stringify(experiment.hypothesis)})`);
+  assert.equal(await page.evaluate(`document.querySelector('${entry}').closest('tr').getBoundingClientRect().right <= innerWidth`), true);
   await page.click(entry);
   await page.wait(`!document.querySelector('[data-ev-body]').innerText.includes(${JSON.stringify(experiment.hypothesis)})`);
 });

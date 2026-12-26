@@ -1139,3 +1139,44 @@ test("un-run own question renders not-done-yet cleanly and Chinese locale uses d
   await flush(4);
   assert.ok((zhBody.querySelector("[data-ev-board]")?.textContent ?? "").includes("去重报名表 · 办完"));
 });
+
+test("experiment results distinguish lost evidence from confirmed failures, including the baseline", async () => {
+  const { mountEvaluation } = await import("../apps/workbench/src/browser/evaluation/page.js");
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const { doc, translate } = installDom(locale);
+    const passed = { passed: 3, failed: 0, unknown: 0 };
+    const missing = { passed: 2, failed: 0, unknown: 1 };
+    const failed = { passed: 2, failed: 1, unknown: 0 };
+    const experiments = [
+      { experiment_id: "missing", baseline: passed, candidate: missing },
+      { experiment_id: "wrong", baseline: passed, candidate: failed },
+      { experiment_id: "recovered", baseline: missing, candidate: passed },
+    ].map(({ experiment_id, baseline, candidate }) => ({
+      experiment_id, title: experiment_id, hypothesis: "Compare the same questions", decision: "undecided",
+      layers: [
+        { purpose: "validation", compared: 3, baseline, candidate },
+        { purpose: "holdout_ood", compared: 3, baseline: passed, candidate: passed },
+      ],
+    }));
+    (globalThis as Record<string, unknown>).molisWorkRequest = Object.assign(async (path: string) => {
+      if (path === "/api/observation/settings") return { uses: { evaluation: true } };
+      if (path === "/api/evaluation/rounds/list") return { rounds: [], next_cursor: null };
+      if (path === "/api/evaluation/samples/list") return { samples: [], results: {} };
+      if (path === "/api/evaluation/experiments/list") return { experiments, next_cursor: null };
+      throw new Error(`unexpected path: ${path}`);
+    }, { toast: () => {} });
+    const { root, body } = makeRoot(doc);
+    mountEvaluation(root as unknown as HTMLElement);
+    await flush(16);
+    const row = (id: string) => body.querySelector(`[data-ev-try="${id}"]`)!.closest("tr")!;
+    const missingLabel = (value: string) => translate("common.punctuation.label-value", { label: translate("workbench.settings-evaluation.mark-cannot-tell"), value });
+    const failure = translate("common.punctuation.label-value", { label: translate("workbench.settings-evaluation.mark-failed"), value: "0 → 1" });
+    assert.ok(row("missing").textContent.includes(missingLabel("0 → 1")));
+    assert.equal(row("missing").querySelector(".ev-bad"), null);
+    assert.equal(row("wrong").querySelector(".ev-bad")?.textContent, failure);
+    assert.ok(!row("wrong").textContent.includes(missingLabel("0 → 1")));
+    assert.ok(row("recovered").textContent.includes(missingLabel("1 → 0")));
+    body.querySelector('[data-ev-try="missing"]')!.click();
+    assert.ok(row("missing").textContent.includes(missingLabel("0 → 1")));
+  }
+});

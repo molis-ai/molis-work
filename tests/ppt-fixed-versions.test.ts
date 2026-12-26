@@ -1,3 +1,4 @@
+import { requestsOver } from "./fixtures/plugin-requests.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
@@ -18,7 +19,7 @@ function fixture(t: TestContext, readJson: (uuid: string) => Promise<unknown>) {
   const db = openTestSqlite(":memory:");
   t.after(() => { db.close(); });
   db.exec(PPT_DATABASE.schema);
-  const store = new PptStore({
+  const store = new PptStore({ requests: requestsOver(db),
     get: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).get(...params),
     all: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).all(...params),
     run: (sql, params = []) => db.prepare(sql).run(...params),
@@ -49,7 +50,7 @@ test("PPT rejects an incomplete slide, rolls back a failed receipt and only refr
   await assert.rejects(copy(undefined, undefined, deck), { code: "ppt.invalid", text_key: "ppt.error.fixed-required" });
   await assert.rejects(copy(), { code: "ppt.invalid", text_key: "common.error.invalid" });
   value = deck;
-  db.exec("CREATE TRIGGER fail_receipt BEFORE INSERT ON presentation_copies BEGIN SELECT RAISE(ABORT, 'receipt rejected'); END");
+  db.exec("CREATE TRIGGER fail_receipt BEFORE INSERT ON idempotency_records BEGIN SELECT RAISE(ABORT, 'receipt rejected'); END");
   await assert.rejects(copy(), { message: "receipt rejected" });
   assert.deepEqual(store.list(), []);
   assert.deepEqual(notices, []);
@@ -58,7 +59,7 @@ test("PPT rejects an incomplete slide, rolls back a failed receipt and only refr
   const first = store.list()[0]!;
   assert.deepEqual([first.title, first.description, first.color_primary, first.slides[0]!.notes], ["", "  原文\n", "#123ABC", "讲者\n备注"]);
   assert.deepEqual(await copy(), saved);
-  await assert.rejects(copy(undefined, randomUUID()), { code: "ppt.conflict", text_key: "ppt.error.copy-conflict" });
+  await assert.rejects(copy(undefined, randomUUID()), { code: "actions.request_reused", text_key: "common.error.request-reused" });
   assert.deepEqual(store.list(), [first]);
   assert.deepEqual(notices, [{ topics: ["self", "search"], subjects: [{ kind: PPT_SUBJECT_KIND, id: first.id }] }]);
 });
@@ -84,7 +85,7 @@ test("a pin keeps the empty title of an untitled deck", async t => {
   const db = openTestSqlite(":memory:");
   t.after(() => { db.close(); });
   db.exec(PPT_DATABASE.schema);
-  const store = new PptStore({
+  const store = new PptStore({ requests: requestsOver(db),
     get: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).get(...params),
     all: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).all(...params),
     run: (sql, params = []) => db.prepare(sql).run(...params),

@@ -112,8 +112,8 @@ export interface CreatedPagesDocument {
 
 /**
  * The one way `pages.create` writes a document. With a `request_id` the same request makes one document: a retry returns it as it is
- * now, and other content under the same request is refused. That is the import ledger (`page_imports`) the import dialog already
- * keeps, so a request id here shares its namespace.
+ * now, and other content under the same request is refused. A request of the import dialog is kept under the same name, so a request id
+ * belongs to one of them.
  *
  * `creation_token` is the one-time ledger token `pages.discard` requires (Decision 88 / Ruling 28 D1, C-08): a retry returns the
  * document as it is now, possibly edited since, so a retry issues no token and offers no undo.

@@ -12444,6 +12444,7 @@
     "common.error.images-over-runtime-total": "个人空间正在处理的内容太多，这条消息没有发出。可以等其他工作完成后再发，或少带几张图。",
     "common.error.too-large": "提交的内容超过大小上限，精简后再试一次。",
     "common.error.rate-limited": "操作太频繁了，稍等一会儿再试即可。",
+    "common.error.request-reused": "这个请求编号已经用在别的内容上了，请换一个新的编号再试。",
     "common.error.cancelled": "操作已取消，未完成的改动不会生效。",
     "common.error.material-source-status": "来源网站返回 HTTP {status}。",
     "common.error.socks-proxy": "当前只设置了 SOCKS 代理，这里用不了。请改用 HTTP 代理后重试。",

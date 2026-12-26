@@ -1,4 +1,5 @@
 // Pictures and charts on slides (batch 123-3a): kept once beside the deck, refreshed only when asked, frozen in a version and in the file.
+import { requestsOver } from "./fixtures/plugin-requests.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -28,7 +29,7 @@ function openStore(t: TestContext) {
   const db = openTestSqlite(":memory:");
   t.after(() => { db.close(); });
   db.exec(PPT_DATABASE.schema);
-  const store = new PptStore({
+  const store = new PptStore({ requests: requestsOver(db),
     get: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).get(...params),
     all: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).all(...params),
     run: (sql, params = []) => db.prepare(sql).run(...params),

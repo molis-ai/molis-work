@@ -12309,6 +12309,7 @@
     "common.error.images-over-runtime-total": "個人スペースで同時に処理している内容が多く、メッセージを送信できませんでした。他の作業が終わってから送り直すか、画像を減らしてください。",
     "common.error.too-large": "内容がサイズ上限を超えています。量を減らしてから再度お試しください。",
     "common.error.rate-limited": "リクエストが集中しています。少し待ってから再度お試しください。",
+    "common.error.request-reused": "このリクエスト番号は別の内容ですでに使われています。新しい番号でもう一度お試しください。",
     "common.error.cancelled": "操作はキャンセルされました。完了していない変更は反映されません。",
     "common.error.material-source-status": "リンク先が HTTP {status} を返しました。",
     "common.error.socks-proxy": "SOCKS プロキシのみが設定されており、ここでは使えません。HTTP プロキシを設定してから、もう一度お試しください。",

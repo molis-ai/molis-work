@@ -13739,6 +13739,7 @@
     "common.error.images-over-runtime-total": "Your personal space is handling too much at once to send this message. Try again when other work finishes, or send fewer images.",
     "common.error.too-large": "This content is over the size limit. Trim it down and try again.",
     "common.error.rate-limited": "Too many requests right now. Wait a moment and try again.",
+    "common.error.request-reused": "This request id was already used for something else. Try again with a new one.",
     "common.error.cancelled": "Canceled. Unfinished changes weren’t applied.",
     "common.error.material-source-status": "The source returned HTTP {status}.",
     "common.error.socks-proxy": "Only a SOCKS proxy is configured, which can’t be used here. Set up an HTTP proxy and try again.",

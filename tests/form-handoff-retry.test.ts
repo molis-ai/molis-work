@@ -67,7 +67,7 @@ for (const [scenario, description] of [
     t.after(() => db.close());
     if (!unpaid) {
       // Roll back the form as well as the receipt, after the answer reached SQLite.
-      db.exec("INSERT INTO form_copies (request_id, target_id, created_at) VALUES ('occupied','fixture',''); CREATE UNIQUE INDEX reject_receipt ON form_copies ((1))");
+      db.exec("CREATE TRIGGER reject_receipt BEFORE INSERT ON idempotency_records BEGIN SELECT RAISE(ABORT, 'reject_receipt'); END");
     }
     const action = formContentActions.receive;
     const first = new AbortController();
@@ -90,7 +90,7 @@ for (const [scenario, description] of [
       else if (scenario === "provider") await assert.rejects(initial, { code: "plugin.model_failed" });
       else {
         await assert.rejects(initial, /reject_receipt/);
-        db.exec("DROP INDEX reject_receipt; DELETE FROM form_copies WHERE request_id = 'occupied'");
+        db.exec("DROP TRIGGER reject_receipt");
       }
       assert.deepEqual(f.store.list(), []);
       if (scenario === "changed") await f.configure();

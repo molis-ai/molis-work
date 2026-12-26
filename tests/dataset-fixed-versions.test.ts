@@ -1,3 +1,4 @@
+import { requestsOver } from "./fixtures/plugin-requests.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
@@ -18,7 +19,7 @@ function fixture(t: TestContext, readJson: (uuid: string) => Promise<unknown>) {
   const db = openTestSqlite(":memory:");
   t.after(() => { db.close(); });
   db.exec(DATASET_DATABASE.schema);
-  const store = new DatasetStore({
+  const store = new DatasetStore({ requests: requestsOver(db),
     get: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).get(...params),
     all: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).all(...params),
     run: (sql, params = []) => db.prepare(sql).run(...params),
@@ -49,7 +50,7 @@ test("Dataset refuses a broken row, and a failed receipt leaves no partial table
   await assert.rejects(copy(undefined, undefined, content), { code: "dataset.invalid", text_key: "dataset.error.fixed-required" });
   assert.deepEqual(store.list(), []);
   value = content;
-  db.exec("CREATE TRIGGER fail_receipt BEFORE INSERT ON dataset_receipts BEGIN SELECT RAISE(ABORT, 'receipt rejected'); END");
+  db.exec("CREATE TRIGGER fail_receipt BEFORE INSERT ON idempotency_records BEGIN SELECT RAISE(ABORT, 'receipt rejected'); END");
   await assert.rejects(copy(), { message: "receipt rejected" });
   assert.deepEqual(store.list(), []);
   db.exec("DROP TRIGGER fail_receipt");
@@ -58,7 +59,7 @@ test("Dataset refuses a broken row, and a failed receipt leaves no partial table
   const table = store.get(first.id);
   assert.deepEqual([table.title, table.description, table.columns.map(c => [c.name, c.type]), table.columns.map(c => table.rows[0]!.cells[c.id])],
     ["", "  原文\n  ", [["值", "text"], ["值", "number"]], ["A, B", "001"]]);
-  await assert.rejects(copy(undefined, randomUUID()), { code: "dataset.conflict", text_key: "common.error.conflict" });
+  await assert.rejects(copy(undefined, randomUUID()), { code: "actions.request_reused", text_key: "common.error.request-reused" });
   assert.deepEqual(store.list(), [first]);
 });
 
@@ -97,7 +98,7 @@ test("P1-23 promoting an untitled dataset stores empty title '' instead of local
   const db = openTestSqlite(":memory:");
   t.after(() => { db.close(); });
   db.exec(DATASET_DATABASE.schema);
-  const store = new DatasetStore({
+  const store = new DatasetStore({ requests: requestsOver(db),
     get: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).get(...params),
     all: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).all(...params),
     run: (sql, params = []) => db.prepare(sql).run(...params),

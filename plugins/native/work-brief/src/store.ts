@@ -1,6 +1,6 @@
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ACTION_SUBJECT_SCHEMA, searchRevisionOf, type ActionAudience, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OVERVIEW_TABLE_SQL, type PartitionPluginDatabaseDeclaration, type PluginDatabaseReader, type PluginDatabaseTransaction, type PluginSqlRow, type PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_TABLE_SQL, type PartitionPluginDatabaseDeclaration, type PluginDatabase, type PluginDatabaseTransaction, type PluginSqlRow, type PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { PluginSyncCollectionDefinition, SyncPortableRow, SyncTrackedTable } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { pageSize as validatePageSize, type InvalidateTopic, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -85,14 +85,6 @@ export const WORK_BRIEF_DATABASE: PartitionPluginDatabaseDeclaration = { deletio
     actor_id TEXT NOT NULL,
     at TEXT NOT NULL,
     PRIMARY KEY (brief_id, option_id)
-  );
-  CREATE TABLE brief_requests (
-    actor_id TEXT NOT NULL,
-    request_id TEXT NOT NULL,
-    request_hash TEXT NOT NULL,
-    result_json TEXT NOT NULL,
-    at TEXT NOT NULL,
-    PRIMARY KEY (actor_id, request_id)
   );
   CREATE TABLE brief_editor_versions (id TEXT PRIMARY KEY, version INTEGER NOT NULL);
   ${OVERVIEW_TABLE_SQL}
@@ -237,13 +229,18 @@ function headOf(row: PluginSqlRow, fixed: Record<string, BriefFixed>): BriefVers
     produced_by: parseStored<ProducedBy>(row.produced_by_json, { kind: "person" }), fixed: fixed[String(row.version)] ?? null };
 }
 
+/** The library as a read sees it. */
+type BriefReader = Pick<PluginDatabase, "get" | "all" | "requests">;
+/** The platform's name for what a save is, among the requests that are done once. */
+const SAVE = "save";
+
 /**
  * Work Brief's rows in one partition's library, read through whichever connection the caller holds (the library for a read, a transaction
  * for a write). The library is the partition's own, so every row is this partition's; `partitionId` is the trusted partition the instance
  * was started for, stamped on the records it hands out.
  */
 export class BriefStore {
-  constructor(private readonly db: PluginDatabaseReader | PluginDatabaseTransaction, private readonly partitionId: string, private readonly fixed?: PluginFixedVersionsClient) {}
+  constructor(private readonly db: BriefReader | PluginDatabaseTransaction, private readonly partitionId: string, private readonly fixed?: PluginFixedVersionsClient) {}
 
   private get tx(): PluginDatabaseTransaction {
     if (!("run" in this.db)) throw workBriefErrors.unavailable("Cannot write through a brief reader", { key: "common.error.conflict" });
@@ -377,17 +374,10 @@ export class BriefStore {
       [briefId, mark.option_id, mark.state, mark.card ? JSON.stringify(mark.card) : null, mark.actor_id, mark.at]);
   }
 
-  /** A request already answered returns its answer; the same id with another body is refused, so a retry never lands a second version. */
-  answered<T>(actorId: string, requestId: string, hash: string): T | null {
-    const row = this.db.get("SELECT request_hash, result_json FROM brief_requests WHERE actor_id = ? AND request_id = ?", [actorId, requestId]);
-    if (!row) return null;
-    if (str(row.request_hash) !== hash) throw workBriefErrors.conflict("Request ID already used for another draft", { key: "common.error.conflict" }, { request_id: requestId });
-    return parseStored<T | null>(row.result_json, null);
-  }
-  answer(actorId: string, requestId: string, hash: string, result: unknown, at: string): void {
-    this.tx.run("INSERT INTO brief_requests (actor_id, request_id, request_hash, result_json, at) VALUES (?, ?, ?, ?, ?)",
-      [actorId, requestId, hash, JSON.stringify(result), at]);
-  }
+  /** Whether a save asked under this key was answered. */
+  wasAnswered(key: string): boolean { return this.db.requests.done(SAVE, key) !== null; }
+  /** A save asked for again returns its answer; the same key with another draft is refused, so a retry never lands a second version. */
+  answerOnce<T>(key: string, input: unknown, save: () => T): T { return this.tx.requests.once({ operation: SAVE, key, input }, save).value; }
 }
 
 // Replication schema and validation for synced brief records.

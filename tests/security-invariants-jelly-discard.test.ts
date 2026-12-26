@@ -1,6 +1,7 @@
 // S-jelly-discard-token (docs/system/security-invariants/S-jelly-discard-token.md; C-08, Decision 88 / Ruling 28 D1):
 // jelly.item.discard is one-step local_write only because it requires the unguessable one-time creation_token returned by
 // jelly.item.create and deletes only while the entry is still at its creation revision.
+import { requestsOver } from "./fixtures/plugin-requests.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
@@ -22,6 +23,7 @@ function fixture() {
     all: (sql, parameters = []) => db.prepare(sql).all(...(parameters as readonly SQLInputValue[])) as PluginSqlRow[],
     run: (sql, parameters = []) => db.prepare(sql).run(...(parameters as readonly SQLInputValue[])),
     savepoint: () => { throw new Error("unused"); },
+    requests: requestsOver(db),
   };
   const runAtomic = <T>(work: () => T): T => {
     if (db.isTransaction) return work();

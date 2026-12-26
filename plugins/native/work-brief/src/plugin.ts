@@ -14,7 +14,7 @@ import { workBriefUiContribution } from "./ui.js";
 export function briefStores(database: PluginDatabase, partitionId: string, fixed?: PluginFixedVersionsClient): Pick<BriefPorts, "read" | "write"> {
   return createPartitionStores(
     database,
-    (db, readonly) => new BriefStore(readonly ? { get: db.get, all: db.all } : db, partitionId, fixed),
+    (db, readonly) => new BriefStore(readonly ? { get: db.get, all: db.all, requests: db.requests } : db, partitionId, fixed),
     { label: "Work Brief" },
   );
 }

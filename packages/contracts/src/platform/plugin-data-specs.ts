@@ -173,6 +173,35 @@ export interface PluginDatabaseReader {
   all(sql: string, parameters?: readonly PluginSqlValue[]): PluginSqlRow[];
 }
 
+/** What was done for a caller's request, by the plugin's own name for what was asked (`create`, `copy`) and the id the caller chose for it. */
+export interface PluginRequestReader {
+  /** What `once` kept for this key; null where nothing was done under it. */
+  done<T>(operation: string, key: string): { readonly value: T } | null;
+}
+
+/** A request that is done once, whoever repeats it. */
+export interface PluginRequest {
+  readonly operation: string;
+  readonly key: string;
+  /** What was asked for, as JSON and without the key. It is not kept, only told apart from another; null where the key alone says what is asked. */
+  readonly input: unknown;
+  /** What the plugin says where the key is used for something else, when it can say more than the platform does. */
+  readonly reused?: () => Error;
+}
+
+/**
+ * The platform's one record of requests that were done, in the plugin's own library: a retry, a second press and a delivery sent twice find what the
+ * first one made. A plugin keeps no table of them.
+ */
+export interface PluginRequestWriter extends PluginRequestReader {
+  /**
+   * The first time a key comes, runs `make` and keeps what it answers (JSON: what is needed to find what was made, such as its id) in this very
+   * transaction, so both are there or neither is. The next time it is given back (`again`) and `make` does not run. The same key with another `input`
+   * is refused (`actions.request_reused`): it is neither done nor answered with what somebody else asked for.
+   */
+  once<T>(request: PluginRequest, make: () => T): { readonly value: T; readonly again: boolean };
+}
+
 /**
  * The handle through which the scheduler joins the plugin's current write transaction. The platform checks the exact library,
  * activation and live transaction; a retained or copied handle cannot start another write.
@@ -181,6 +210,7 @@ export interface PluginDatabaseTransaction extends PluginDatabaseReader {
   readonly journal?: PluginJournalWriter;
   /** Proof joined to this transaction by the platform, available while applying the original reviewed command. */
   readonly decision?: ProjectTrustedDecision;
+  readonly requests: PluginRequestWriter;
   run(sql: string, parameters?: readonly PluginSqlValue[]): { changes: number | bigint };
   /**
    * Runs `body` (synchronously) so that what it writes can be undone without ending the transaction: when `body` says `keep: false`,
@@ -196,6 +226,7 @@ export interface PluginDatabaseTransaction extends PluginDatabaseReader {
 export interface PluginDatabase extends PluginDatabaseReader {
   /** This plugin's own domain journal (`events` and `idempotency_records`), when it holds `journal:project` (S-63). */
   readonly journal?: PluginJournalReader;
+  readonly requests: PluginRequestReader;
   /** Project-wide and original-publisher rules relevant to this activation's objects. */
   readonly approvalRules?: { read(history?: boolean): ProjectApprovalRules };
   /** The original publisher's decisions in this partition's library. */

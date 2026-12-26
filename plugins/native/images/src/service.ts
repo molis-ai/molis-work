@@ -14,7 +14,7 @@ import type {
   PluginUiClient,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { createExecutionLifetime, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { readOnlyPluginDatabase, createExecutionLifetime, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ImageConnectionInput, ImageGenerateInput } from "./actions.js";
 import type { ImagesConnectionChanges, ImagesConnections, StoredConnection } from "./connections.js";
@@ -262,12 +262,7 @@ export class ImagesService {
   private closed = false;
 
   constructor(private readonly options: ImagesServiceOptions) {
-    this.store = new ImagesStore({
-      get: (sql, values) => options.database.get(sql, values),
-      all: (sql, values) => options.database.all(sql, values),
-      run: () => { throw imagesErrors.invalid("Cannot write through the image job reader", { key: "common.error.invalid" }); },
-      savepoint: () => { throw imagesErrors.invalid("Cannot create a savepoint through the image job reader", { key: "common.error.invalid" }); },
-    }, options.projectId);
+    this.store = new ImagesStore(readOnlyPluginDatabase(options.database, "image job"), options.projectId);
   }
 
   /** Jobs a stopped process left running are interrupted; this is the plugin's own database and needs no file grant. */

@@ -138,6 +138,7 @@ function transactionForm(handle: PluginDatabaseTransaction, token: string): Exte
     run: (sql, parameters) => handle.run(sql, parameters as never),
     ...(journal ? { journal } : {}),
     decision: () => handle.decision,
+    requests: { done: (operation, key) => handle.requests.done(operation, key), once: (request, make) => handle.requests.once(request as never, () => make()) },
     savepoint: body => handle.savepoint(() => ({ keep: body() === true, value: undefined })),
   };
 }

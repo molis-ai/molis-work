@@ -54,7 +54,6 @@ const DATASET_SCHEMA = `
     snapshot_json TEXT NOT NULL,
     created_at TEXT NOT NULL
   );
-  CREATE TABLE dataset_receipts (request_id TEXT PRIMARY KEY, dataset_id TEXT NOT NULL, version_uuid TEXT, created_at TEXT NOT NULL);
   CREATE TABLE dataset_source_bindings (
     source_key TEXT PRIMARY KEY,
     dataset_id TEXT NOT NULL,

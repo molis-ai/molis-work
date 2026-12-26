@@ -1,3 +1,4 @@
+import { requestsOver } from "./fixtures/plugin-requests.js";
 import { feedContentActions, feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
 import { publishingProject } from "./fixtures/published-object.js";
@@ -515,7 +516,7 @@ test("RISK-07 isolated harness: cancel deletes the Schedule task and close pause
   const plugin = createRiskPlugin();
   db.exec(plugin.manifest.databases!.partition!.schema);
 
-  const sqlOf = (): PluginDatabaseTransaction => ({
+  const sqlOf = (): PluginDatabaseTransaction => ({ requests: requestsOver(db),
     get: (sql, params: readonly SQLInputValue[] = []) => (db.prepare(sql).get(...params) as PluginSqlRow | undefined) ?? null,
     all: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).all(...params) as PluginSqlRow[],
     run: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).run(...params),
@@ -532,6 +533,7 @@ test("RISK-07 isolated harness: cancel deletes the Schedule task and close pause
     },
   });
   const database: PluginDatabase = {
+    requests: requestsOver(db),
     get: (sql, params: readonly SQLInputValue[] = []) => (db.prepare(sql).get(...params) as PluginSqlRow | undefined) ?? null,
     all: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).all(...params) as PluginSqlRow[],
     transaction: async (run, options) => {
@@ -826,7 +828,7 @@ test("Wave 2C Risk: starts cleanly without services.fixedVersions and degrades g
   t.after(() => db.close());
   const plugin = createRiskPlugin();
   db.exec(plugin.manifest.databases!.partition!.schema);
-  const sqlOf = (): PluginDatabaseTransaction => ({
+  const sqlOf = (): PluginDatabaseTransaction => ({ requests: requestsOver(db),
     get: (sql, params: readonly SQLInputValue[] = []) => (db.prepare(sql).get(...params) as PluginSqlRow | undefined) ?? null,
     all: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).all(...params) as PluginSqlRow[],
     run: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).run(...params),
@@ -843,6 +845,7 @@ test("Wave 2C Risk: starts cleanly without services.fixedVersions and degrades g
     },
   });
   const database: PluginDatabase = {
+    requests: requestsOver(db),
     get: (sql, params: readonly SQLInputValue[] = []) => (db.prepare(sql).get(...params) as PluginSqlRow | undefined) ?? null,
     all: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).all(...params) as PluginSqlRow[],
     transaction: async (run, options) => {

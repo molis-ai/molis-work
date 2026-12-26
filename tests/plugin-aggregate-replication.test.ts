@@ -1,3 +1,4 @@
+import { requestsOver } from "./fixtures/plugin-requests.js";
 import { syncRefusal } from './fixtures/sync-refusal.js';
 import {openDatasetStore, openFormStore, openLingguangStore, openPptStore, ownerSyncFixture} from "./fixtures/plugin-sync-stores.js";
 import {partitionLibraryFile} from "./fixtures/plugin-home-stores.js";
@@ -54,7 +55,7 @@ test('Form transfers captured questions, idempotent submissions and tombstones; 
 test('Form SQL writers share the durable sync journal across connections and restart',t=>{
   const f=fixture(t),a=f.open(openFormStore,0),b=f.open(openFormStore,1);
   const writer=f.open(home=>new DatabaseSync(partitionLibraryFile(home,'project', FORM_PLUGIN_ID)),0);
-  const store=new FormStore({
+  const store=new FormStore({ requests: requestsOver(writer),
     get:(sql,params=[])=>writer.prepare(sql).get(...params),
     all:(sql,params=[])=>writer.prepare(sql).all(...params),
     run:(sql,params=[])=>writer.prepare(sql).run(...params),

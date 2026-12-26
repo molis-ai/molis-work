@@ -1,3 +1,4 @@
+import { requestsOver } from "./fixtures/plugin-requests.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
@@ -22,7 +23,7 @@ function fixture(t: TestContext, readJson: (uuid: string) => Promise<unknown>) {
   const db = openTestSqlite(":memory:");
   t.after(() => { db.close(); });
   db.exec(FORM_DATABASE.schema);
-  const store = new FormStore({
+  const store = new FormStore({ requests: requestsOver(db),
     get: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).get(...params),
     all: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).all(...params),
     run: (sql, params = []) => db.prepare(sql).run(...params),
@@ -53,7 +54,7 @@ test("Form rejects broken questions and rolls back a failed receipt before resto
   await assert.rejects(copy(undefined, undefined, form), { code: "form.invalid" });
   await assert.rejects(copy(), { code: "form.invalid" });
   value = form;
-  db.exec("CREATE TRIGGER fail_receipt BEFORE INSERT ON form_copies BEGIN SELECT RAISE(ABORT, 'receipt rejected'); END");
+  db.exec("CREATE TRIGGER fail_receipt BEFORE INSERT ON idempotency_records BEGIN SELECT RAISE(ABORT, 'receipt rejected'); END");
   await assert.rejects(copy(), { message: "receipt rejected" });
   assert.deepEqual(store.list(), []);
   assert.deepEqual(notices, []);
@@ -69,7 +70,7 @@ test("Form rejects broken questions and rolls back a failed receipt before resto
   assert.throws(() => store.submit(first.id, answers, { source: "fill" }), { code: "form.closed" });
   assert.deepEqual(store.listSubmissions(first.id), []);
   assert.deepEqual(await copy(), saved);
-  await assert.rejects(copy(undefined, randomUUID()), { code: "form.request_conflict" });
+  await assert.rejects(copy(undefined, randomUUID()), { code: "actions.request_reused", text_key: "common.error.request-reused" });
   assert.deepEqual(store.list(), [first]);
   assert.deepEqual(notices, [{ topics: ["self", "search"], subjects: [{ kind: "form", id: first.id }] }]);
   store.publish(first.id);
@@ -119,7 +120,7 @@ test("a pin keeps the empty title of an untitled form", async t => {
   const db = openTestSqlite(":memory:");
   t.after(() => { db.close(); });
   db.exec(FORM_DATABASE.schema);
-  const store = new FormStore({
+  const store = new FormStore({ requests: requestsOver(db),
     get: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).get(...params),
     all: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).all(...params),
     run: (sql, params = []) => db.prepare(sql).run(...params),
@@ -171,7 +172,7 @@ test("Form allows preview, compare, and continue on a fixed untitled form", asyn
   const db = openTestSqlite(":memory:");
   t.after(() => { db.close(); });
   db.exec(FORM_DATABASE.schema);
-  const store = new FormStore({
+  const store = new FormStore({ requests: requestsOver(db),
     get: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).get(...params),
     all: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).all(...params),
     run: (sql, params = []) => db.prepare(sql).run(...params),

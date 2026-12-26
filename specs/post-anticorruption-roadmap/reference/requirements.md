@@ -29,7 +29,7 @@
 | 防腐线自己的四份：repository-anti-corruption、[plugin-project-database](../../archive/plugin-project-database/spec.md)、[dual-instance-plugins](../../archive/dual-instance-plugins/spec.md)、[plugin-project-partition](../../archive/plugin-project-partition/spec.md) | 底层与架构 | [01](batches/01.md) | 四份已归档，部分实现的余项仍在 BACKLOG |
 | [01 批试用单](acceptance-01.md)所列的待验收项 | 跨线 | [01](batches/01.md) | 按条件试；已接受、已委托和须等真实 Home 的项目单列 |
 | [prologue-memory-strategy](../../prologue-memory-strategy/spec.md) | 横向能力（记忆）、底层与架构 | [24](batches/24.md)、[31](batches/31.md)、[62](batches/62.md)、[63](batches/63.md)、[63A](batches/63a.md)（现 [116](batches/116.md)）、[64](batches/64.md)（现 [117](batches/117.md)、[120](batches/120.md)、[121](batches/121.md)、[122](batches/122.md)）、[76](batches/76.md) | 暂停已于 2026-11-11 解除。P0 收口（#2020）已合入，P1 随第 [31](batches/31.md#收尾检查) 批交付；P2 由 [63A](batches/63a.md) 独立成批（[决定 46](decisions.md#decision-46) 11-18 确认，落点按[决定 52](decisions.md#decision-52) ④；上游 `AuthenticatedEnvelopes` LRU + Host Scope 区间列行落第 [62](batches/62.md) 批窗口 B 供 63A 消费，[决定 58](decisions.md#decision-58)），P2-06、语义召回与规模仍按触发条件；换包、搬迁正文、真实 Home 仍逐项要你批，见下 |
-| 右栏选一段放进文稿（产品建议 F1；#712、#720） | 产品线（工作台）、横向能力（落点） | [01](batches/01.md) | 要决策：BL-952：真实材料和 QA-030 复验后再定下一个落点 |
+| 右栏选一段放进文稿（产品建议 F1；#712、#720） | 产品线（工作台）、横向能力（落点） | [01](batches/01.md) | BL-952 的[第二轮复验](../../../docs/qa/2026-12-26/second-pass.md)已通过，下一种落点待定 |
 
 <a id="memory-paused"></a>
 

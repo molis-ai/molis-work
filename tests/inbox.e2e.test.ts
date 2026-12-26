@@ -11,6 +11,38 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 // One Chrome for the file; each test still gets its own Home and browser context (#2459).
 const chrome = sharedGoalChrome();
 
+test("BL-003 opening the receipt for an Inbox task names its tab from the created item and retains its source", { timeout: 90_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["feed", "inbox", "todo"], chrome });
+  if (!b) return;
+  const { store, projectId, command, sessionId, origin } = b;
+  const feed = createLocalFeedApplication(store.db);
+  const { source } = await createLocalFeedSourceService(store.db, projectId!).register({
+    kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "example-news" },
+  });
+  const title = "周五前确认第二版报价";
+  const { item } = feed.ingestItem({ source, externalId: "quote", title, summary: title, body: null, occurredAt: new Date().toISOString(), attention: false });
+  feed.ensureInboxEntryForFeedItem(projectId!, item.item_id, "manual");
+  const inboxId = builtinPluginUuid("inbox"), inbox = await pluginFrameBrowser(t, b, inboxId);
+  const todo = await pluginFrameBrowser(t, b, builtinPluginUuid("todo"));
+  const url = origin + "/projects/" + projectId + "/?openPlugin=" + inboxId;
+  await b.navigate(() => command("Page.navigate", { url }, sessionId));
+  await inbox.waitFor("document.querySelector('[data-inbox-row]')?.checkVisibility()");
+  await inbox.click("[data-inbox-row]");
+  const make = "[data-inbox-detail] [data-context-intake=todo]";
+  await inbox.waitFor(`document.querySelector('${make}')?.checkVisibility()`);
+  await inbox.click(make);
+  const open = ".placement-toast .mw-toast__action--primary";
+  await b.waitFor(`document.querySelector('${open}')?.checkVisibility()`);
+  await b.click(open);
+  await todo.waitFor(`document.querySelector('[data-todo-stage-workspace]')?.innerText.includes(${JSON.stringify(title)})`);
+  const label = "document.querySelector('[data-tab-kind=item][aria-current] .tab-item-trigger')?.ariaLabel";
+  assert.equal(await b.evaluate(label), title);
+  await todo.waitFor("document.querySelector('[data-todo-sources] button')?.checkVisibility()");
+  await todo.click("[data-todo-sources] button");
+  await inbox.waitFor(`document.querySelector('${make}')?.checkVisibility()`);
+  assert.equal(await b.evaluate(label), title);
+});
+
 test("91B-2 Inbox: views and search share their counts, the list picks by keyboard, handling takes effect at once with undo, the reading page moves on, and a refused write leaves it as it was", { timeout: 150_000 }, async t => {
   // An empty goal board, no sample goals: this project holds only the Feed messages below.
   const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["feed", "inbox"], chrome });

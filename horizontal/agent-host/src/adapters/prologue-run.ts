@@ -1,4 +1,3 @@
-import { markManagedCredentialRef } from "./prologue-managed-metadata.js";
 import type { AgentRoundOrigin } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { prepareToolClauses, type ActionLabels } from "./prologue-round-setup.js";
@@ -409,9 +408,8 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const childDispatches: ChildDispatches = { prepared: new Map(), runs: new Map() };
     const labels = new Map<string, ActionLabels>();
     if (actionTools) labels.set(input.session_id, actionTools.effects);
-    let idleRun: string | undefined;
     const dispatchGuard = { assertCurrent: assertDispatchCurrent, mcp: mcp?.dispatch, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), prepareDispatch,
-      bindModelDispatch: modelReceipts(state, input.session_id, input.onModelDispatch, childDispatches.runs, labels, runId => { idleRun = runId; }, runDone.signal),
+      bindModelDispatch: modelReceipts(state, input.session_id, input.onModelDispatch, childDispatches.runs, labels, runDone.signal),
       beforeEffect: async () => { const fence = await prepareDispatch(); fence(); } };
     const originals = new Map((input.text_materials ?? []).filter(item => item.read_by_range).map(item => [item.material_id, wholeOf(item)]));
     const submitResult = input.character.result_schema
@@ -549,7 +547,6 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const referenceKinds = await roundReferenceKinds(deps.options, index.owner);
     // Exchange our reference for one Prologue can resolve, before the Run is started rather than when it first calls out.
     const credentialRef = await deps.credentials.modelRefFor(input.model.credential_ref);
-    if (input.model.managed_response_metadata === true) markManagedCredentialRef(credentialRef);
     // A reminder an earlier round never got the answer to may wait in the session's queue: it is not carried into this round. Taken
     // out under the start's own check, before its intent is recorded, so a failure here leaves no attempt behind.
     if (input.queued || Object.values(index.supplements ?? {}).some(item => item.reminder)) {
@@ -681,7 +678,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     work?.assertCurrent();
     const desktopTargets = [...new Set([...index.attempts.flatMap(item => item.desktop_target ? [item.desktop_target] : []),
       ...(surface.desktop_target ? [surface.desktop_target] : [])])];
-    return { ...roundHandle(deps, input, { started, session, compactionConnection, attemptIndex, actionController, surface, stopping, onAborted, actionReviews, idleRun: () => idleRun, hostStop: lifecycle.hostStop }),
+    return { ...roundHandle(deps, input, { started, session, compactionConnection, attemptIndex, actionController, surface, stopping, onAborted, actionReviews, hostStop: lifecycle.hostStop }),
       ...(surface.desktop_target ? { desktop_target: surface.desktop_target } : {}),
       skill_read_pages: gateway.results.skill_read_pages, capability_words: gateway.capability_words, step_subjects: gateway.step_subjects,
       ...(desktopTargets.length ? { desktop_targets: desktopTargets } : {}), ...(instructions ? { instructions } : {}), ...(code_intelligence ? { code_intelligence } : {}) };

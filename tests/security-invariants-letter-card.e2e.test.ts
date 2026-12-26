@@ -229,3 +229,34 @@ test("S-plugin-letter-card slow mailbox read, undrawn update frame, and untruste
   assert.equal(await note(), "信刚刚变过，再看一眼再点。", "untrusted pointerdown cannot forge pressedAt");
   assert.equal(sent.length, 0);
 });
+
+test("S-plugin-letter-card a page that left while its letter was on the way comes back to a card that says the letter went out", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["todo"], requireChrome: true });
+  assert.ok(browser, "Chrome is required for the letter card's security test");
+  const { homeDirectory, projectId, origin, command, sessionId } = browser, { authorize, sent, asked, hold } = await mailbox(t, homeDirectory, origin);
+  await authorize();
+  browser.observePageClient(TODO, "window.pageHost=host;");
+  const page = await pluginFrameBrowser(t, browser, TODO), { note, press } = sender(browser);
+  const open = async (to: string) => {
+    await browser.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${TODO}` }, sessionId));
+    await page.waitFor("window.pageHost && document.querySelector('[data-todo-loading]').hidden", 30_000);
+    await page.evaluate(`(() => {
+      const place = document.createElement("div"); place.style.cssText = "position:fixed;left:24px;top:24px;width:560px;z-index:9"; document.body.append(place);
+      window.card = pageHost.letter(place, { to: ${JSON.stringify(to)}, subject: "露台", text: "您好" }); card.sent.catch(() => {});
+    })()`);
+    await browser.waitFor(`document.querySelector('${SEND}') && !document.querySelector('${SEND}').disabled`);
+  };
+  const release = hold();
+  await open("a@b.example");
+  assert.equal(await note(), "发出后收不回来。");
+  await press();
+  await until(asked, count => count === 1, "the letter on its way");
+  // Gone, and back while it is still on its way; then once more, after the service took it.
+  await open("a@b.example");
+  await browser.waitFor(`document.querySelector('${CARD} [data-letter-note]').textContent === "给 a@b.example 的「露台」正在发。"`);
+  release();
+  await until(async () => { await open("a@b.example"); return note(); }, said => /已经给 a@b\.example 发过「露台」。$/u.test(said), "the letter called sent");
+  assert.equal(sent.length, 1);
+  await open("someone@else.example");
+  assert.equal(await note(), "发出后收不回来。", "nobody else was written to");
+});

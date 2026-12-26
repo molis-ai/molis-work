@@ -43,7 +43,7 @@ async function runtime(t: TestContext, root: string, driver: HostSurfaceDriver, 
   });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "3a0d2b4e-77a5-4c1f-9f0e-0f6f1c3d9b52", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture", ...(vision === undefined ? {} : { vision }) }),
-    resolveCredential: () => "test-only", surfaces: { driverFor: () => driver.kind === "browser" ? driver : null, ...(driver.kind === "desktop" ? { desktop: () => driver } : {}), siteDecisions: () => [] } });
+    resolveCredential: () => "test-only", surfaces: { driverFor: () => driver.kind === "browser" ? driver : null, ...(driver.kind === "desktop" ? { desktop: () => driver } : {}) } });
   const role = { role_id: "helper", execution: "operate" as const, prompts: [], host_tools: ["context-remaining"], side_panel: () => true };
   return { adapter, bodies, async round() {
     const session = await adapter.createSession({ ...owner, role_id: role.role_id, title: "Open the page" });

@@ -81,7 +81,6 @@ interface ModelSelectionPort {
  */
 export function prologueModelConfiguration(
   selection: ResolvedModelSelection | null,
-  options: { readonly managedResponseMetadata?: boolean } = {},
 ): PrologueModelConfiguration | null {
   if (selection === null) return null;
   return {
@@ -100,7 +99,6 @@ export function prologueModelConfiguration(
       : selection.model.thinking_off === true ? { thinking_off: true as const } : {}),
     ...(selection.model.vision === undefined ? {} : { vision: selection.model.vision }),
     ...(selection.model.reasoning_effort === true ? { reasoning_effort: true as const } : {}),
-    ...(options.managedResponseMetadata === true ? { managed_response_metadata: true as const } : {}),
     ...(selection.wire ? { wire: selection.wire } : {}),
   };
 }

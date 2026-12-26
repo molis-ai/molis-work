@@ -10,7 +10,7 @@ import { boardWait, externalChecks, openStep, until, type OfferedTool } from "./
 const panel = () => {
   const page: HostSurfaceDriver = { kind: "browser", project_id: null, async identity() { return "page"; }, async scope() { return "about:blank"; },
     async observe() { return new Uint8Array(); }, async perform() {}, async close() {}, masked: () => false };
-  return { surfaces: { driverFor: () => page, siteDecisions: () => [] }, given: (tools: readonly OfferedTool[]) => tools.some(tool => tool.name === "surface-observe") };
+  return { surfaces: { driverFor: () => page }, given: (tools: readonly OfferedTool[]) => tools.some(tool => tool.name === "surface-observe") };
 };
 
 test("S-surface-round a round that goes on by itself is given no more of the side panel than the one that waited had", { timeout: 60_000 }, async t => {

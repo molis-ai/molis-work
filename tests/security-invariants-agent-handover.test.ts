@@ -197,7 +197,7 @@ test("S-agent-handover the Assistant's AI hands a part to Coding: asked once, do
   coding: [said => { assert.ok(said.includes(NOTE) && said.includes("字号不变"), "what the card showed is what it is told"); return paint("blue"); }, () => "按钮改成蓝色了。", said => { assert.match(said, /再深一点/u); return paint("navy"); }, () => "改成深蓝了。"] });
   const id = await h.say("把登录页按钮改成蓝色");
   const card = await h.card(id);
-  assert.deepEqual([card.kind, card.hand_over, card.remember_tool, card.summary], ["tool-operation", {}, true, "把「登录页按钮」交给 Coding 做"]);
+  assert.deepEqual([card.kind, card.hand_over, card.decisions.keep, card.summary], ["tool-operation", {}, ["permanent"], "把「登录页按钮」交给 Coding 做"]);
   assert.deepEqual(card.fields.map(({ label, value }) => [label, value]), [["由谁做", "Coding"], ["怎么做", "执行"], ["在哪个文件夹", "work"], ["要做的事", "把登录页按钮改成蓝色"], ["做到什么算完", "按钮是蓝色的\n- 字号不变"], ["一起交过去的 · 备注", `${NOTE}\n${"很长的说明。".repeat(40)}`]]);
   assert.deepEqual([await h.sessions(), await h.parts(id)], [[], []], "nothing exists before the yes");
   // The work line has no second card with fewer words: it says what is asked and leads to this one.
@@ -750,7 +750,7 @@ test("S-agent-handover the AI does not choose among folders: the card asks, begi
   const w = await world(t, { parent: [() => step, () => inFolder("attic"), body => { assert.match(last(body), /handout_invalid/u); return inFolder("docs"); }, () => inFolder("docs"), () => handOut(MAKER), () => "Handed over."], part: [() => "One.", () => "Two.", () => "Three."] }, { taker: true });
   w.taker.folders = [{ workspace_id: "main", name: "main" }, { workspace_id: "docs-id", name: "docs" }];
   const { ref } = await w.start("WRITE_THE_REPORT");
-  const asked = async (chosen: string) => { const { document, remember_tool } = await card(w); assert.ok(document.kind === "tool-operation"); assert.deepEqual([document.folders, document.fields.some(field => field.key === "hand-folder")], [{ chosen, items: w.taker.folders }, false]); return remember_tool === true; };
+  const asked = async (chosen: string) => { const { document, review_id } = await card(w); assert.ok(document.kind === "tool-operation"); assert.deepEqual([document.folders, document.fields.some(field => field.key === "hand-folder")], [{ chosen, items: w.taker.folders }, false]); return (await w.queue.decisions(review_id)).keep?.includes("permanent") === true; };
   assert.ok(await asked("docs-id"));
   await assert.rejects(answer(w, "approve", { folder: "attic" }), { code: "agent.answer_invalid" });
   assert.deepEqual([w.queue.list(OWNER.project_id, "pending").length, w.taker.opened], [1, []], "the card is still theirs to answer");
@@ -1012,20 +1012,138 @@ for (const how of ["works", "waits for its turn", "waits for something of its ow
   assert.equal((await w.subtasks().command!(from, part_id, { kind: "stop", ...(at_work.child_run ? { child_run: at_work.child_run } : {}), request_id: "stop" } as never, { actor_id: OWNER.actor_id, by_person: true, execution: {} } as never)).state, "applied");
   await until(async () => OVER.includes((await shown()).state));
   assert.equal(openWait((await w.adapter.collaboration!.read(OWNER.project_id, part_id))[0]), undefined);
+  if (!own) return;
+  // The work is stopped, not one reply of it: the helper it had looking in the background is too, and nothing of it begins there again.
+  await until(async () => (await w.adapter.subagents!.list((await w.rounds(part_id))[0]!.ref)).every(helper => OVER.includes(helper.state)));
+  held.resolve();
+  await new Promise(resolve => setTimeout(resolve, 500));
+  assert.deepEqual([(await w.rounds(part_id)).length, (await w.adapter.subagents!.list((await w.rounds(part_id))[0]!.ref)).map(helper => helper.state)], [1, ["cancelled"]]);
+});
+
+for (const when of ["while it answers", "once it has answered"] as const) test(`S-agent-handover a part Coding does is stopped ${when} with the helper it has in the background: Coding's own stop ends one reply, this one the work`, { timeout: 180_000 }, async t => {
+  const held = Promise.withResolvers<string>(), writing = Promise.withResolvers<string>(), answers = when === "while it answers";
+  t.after(() => { held.resolve(""); writing.resolve(""); });
+  let helping = 0, writes = 0;
+  const later = (_said: string, request: CodingProviderRequest) => request.tools?.some(tool => tool.name === "delegate-work") ? (writes++, answers ? writing.promise : "帮手在看。") : (helping++, held.promise);
+  const h = await chain(t, { assistant: [() => hand(), ...Array.from({ length: 4 }, () => () => "交给 Coding 了。")], coding: [(_said, request) => ({ name: "delegate-work", input: { subagent: {
+    character: /molis-child-[0-9a-f-]{36}/u.exec(JSON.stringify(request.system))?.[0], tools: ["read"], instruction: "HELPER: 看看按钮在哪儿", background: true, idempotencyKey: "look" } } }), ...Array.from({ length: 6 }, () => later)] });
+  const id = await h.say("把登录页按钮改成蓝色");
+  await h.card(id);
+  assert.equal((await h.decide(id, "approve")).status, 200);
+  const { work_id: part } = await until(async () => (await h.parts(id))[0]);
+  await until(async () => helping === 1 && writes === 1);
+  const adapter = ensureSystemAgentService(h.f.host, h.f.home).agentHost.adapter("prologue");
+  const { runtime_session_id: session_id } = (await h.api<{ sessions: { runtime_session_id: string }[] }>(`/api/plugins/${CODING}/state`)).sessions[0]!, rounds = async () => (await adapter.readSession({ runtime_id: "prologue", session_id })).runs;
+  const run = (await rounds())[0]!, helpers = async () => (await adapter.subagents!.list(run)).map(one => one.state);
+  if (!answers) await until(async () => (await adapter.read(run)).ended_at);
+  assert.deepEqual(await helpers(), ["running"]);
+  await h.api(`/api/assistant/works/${part}/control`, { kind: "stop" });
+  await until(async () => (await helpers())[0] === "cancelled", helpers);
+  held.resolve("在第三行。"); writing.resolve("改好了。");
+  await new Promise(resolve => setTimeout(resolve, 500));
+  assert.equal((await rounds()).length, 1, "nothing of it began there again");
+});
+
+test("S-agent-handover a command a part has going in the background ends as the part is stopped", { timeout: 180_000 }, async t => {
+  const writing = Promise.withResolvers<string>();
+  t.after(() => writing.resolve(""));
+  let replied = 0;
+  const h = await chain(t, { assistant: [() => hand(), ...Array.from({ length: 4 }, () => () => "交给 Coding 了。")],
+    coding: [() => ({ name: "start-command", input: { executable: "node", argv: ["-e", "setInterval(() => {}, 1000)"] } }), ...Array.from({ length: 6 }, () => () => (replied++, writing.promise))] });
+  const id = await h.say("把登录页按钮改成蓝色");
+  await h.card(id);
+  assert.equal((await h.decide(id, "approve")).status, 200);
+  const { work_id: part } = await until(async () => (await h.parts(id))[0]);
+  await h.card(part);
+  assert.equal((await h.decide(part, "approve")).status, 200);
+  await until(async () => replied === 1);
+  const adapter = ensureSystemAgentService(h.f.host, h.f.home).agentHost.adapter("prologue");
+  const { runtime_session_id: session_id } = (await h.api<{ sessions: { runtime_session_id: string }[] }>(`/api/plugins/${CODING}/state`)).sessions[0]!, rounds = async () => (await adapter.readSession({ runtime_id: "prologue", session_id })).runs;
+  const commands = async () => (await adapter.background!.read(h.project_id, session_id)).map(one => one.state);
+  assert.deepEqual(await commands(), ["running"]);
+  await h.api(`/api/assistant/works/${part}/control`, { kind: "stop" });
+  await until(async () => !(await commands()).includes("running"), commands);
+  writing.resolve("好了。");
+  await new Promise(resolve => setTimeout(resolve, 500));
+  assert.equal((await rounds()).length, 1);
+});
+
+test("S-agent-handover a part stopped while it answers is stopped with the helper it has in the background", { timeout: 120_000 }, async t => {
+  const held = Promise.withResolvers<void>(), writing = Promise.withResolvers<void>();
+  t.after(() => { held.resolve(); writing.resolve(); });
+  const w = await world(t, { parent: [() => step, () => handOut(MAKER), () => "Handed over."], part: [() => helper("CHECK_THE_FIGURES: find the sources"),
+    ...Array.from({ length: 3 }, () => async (body: Body) => { if (body.tools!.some(tool => tool.name === "delegate-work")) { await writing.promise; return "Too late."; } await held.promise; return "Sources listed."; })] }, { taker: true });
+  const { ref: from } = await w.start("WRITE_THE_REPORT");
+  await answer(w, "approve");
+  await w.ended(from);
+  const { part_id } = (await w.parts())[0]!, first = async () => (await w.rounds(part_id))[0]!, helpers = async () => (await w.adapter.subagents!.list((await first()).ref)).map(one => one.state);
+  await until(async () => w.seen.part.length === 3);
+  assert.deepEqual(await helpers(), ["running"]);
+  const { child_run } = (await w.subtasks().list(from))[0]!;
+  assert.equal((await w.subtasks().command!(from, part_id, { kind: "stop", child_run, request_id: "stop" } as never, { actor_id: OWNER.actor_id, by_person: true, execution: {} } as never)).state, "applied");
+  await until(async () => (await helpers())[0] === "cancelled");
+  held.resolve(); writing.resolve();
+  await new Promise(resolve => setTimeout(resolve, 500));
+  assert.deepEqual([(await first()).phase, (await w.rounds(part_id)).length, openWait((await w.adapter.collaboration!.read(OWNER.project_id, part_id))[0])], ["stopped", 1, undefined]);
 });
 
 test("S-agent-handover a round that begins there while it is looked at is seen: a conversation that goes on from its wait is never taken for one that is over, nor left running by a stop", async () => {
   const [one, two] = ["one", "two"].map(run_id => ({ session_id: "there", run_id })), wait = { wait_id: "w", session_id: "there", by: "agent", state: "waiting", reason: "", mode: "any", conditions: [] };
   // Whatever is asked first sees it wait after its first round; by the next question it has gone on.
-  const looked = () => { let looks = 0; return {
+  const looked = () => { let looks = 0, over = false; return {
     collaboration: { boards: { handouts: { load: async () => {}, session: () => undefined } }, read: async () => looks++ ? [{ session_id: "there" }] : [{ session_id: "there", wait }], control: async () => ({}) },
-    readSession: async () => ({ recovery: null, latest_run: looks++ ? { ref: two, phase: "running" } : { ref: one, phase: "completed" } }),
+    readSession: async () => ({ recovery: null, latest_run: looks++ ? { ref: two, phase: over ? "stopped" : "running" } : { ref: one, phase: "completed" } }),
+    observe: (_run: unknown, listener: (view: object) => void) => { over = true; listener({ phase: "stopped", ended_at: "2026-12-26T00:00:00.000Z" }); return () => {}; },
     withEffect: async (_control: unknown, work: () => unknown) => work() } as never; };
   assert.deepEqual(await openThere(looked(), "space", "there"), { run: two });
   assert.equal(await standingThere(looked(), "space", "there"), "running");
   const stopped: string[] = [], takers = { control: async (_space: string, _taken: unknown, run_id: string) => { stopped.push(run_id); } };
   assert.equal(await stopThere(looked(), { takers, actor_id: "web-user" }, { space: "space", session_id: "there" }, mayPutAway, "part"), "round");
   assert.deepEqual(stopped, ["two"]);
+});
+
+test("S-agent-handover what a round came to wait for as it was stopped goes as well, and so does a round that began for it meanwhile: nothing of the part begins again once it is stopped", async () => {
+  const waitOf = (wait_id: string) => ({ wait_id, session_id: "there", by: "agent", state: "waiting", reason: "", mode: "any", conditions: [] }), stopped: string[] = [], cancelled: string[] = [];
+  let going: string | undefined = "one", waits: string[] = [];
+  const adapter = {
+    collaboration: { boards: { handouts: { load: async () => {}, session: () => undefined } }, read: async () => [{ session_id: "there", ...(waits.length ? { wait: waitOf(waits[0]!) } : {}) }],
+      control: async (_space: string, { wait_id }: { wait_id: string }) => { cancelled.push(wait_id); waits = waits.filter(one => one !== wait_id); } },
+    readSession: async () => ({ recovery: null, latest_run: { ref: { session_id: "there", run_id: going ?? "none" }, phase: going ? "running" : "stopped" } }),
+    // The first leaves a wait as it ends. The second began for something that came back meanwhile.
+    observe: ({ run_id }: { run_id: string }, listener: (view: object) => void) => { setImmediate(() => { going = run_id === "one" ? "two" : undefined; if (run_id === "one") waits = ["left"]; listener({ phase: "stopped", ended_at: "2026-12-26T00:00:00.000Z" }); }); return () => {}; },
+    withEffect: async (_control: unknown, work: () => unknown) => work() } as never;
+  const takers = { control: async (_space: string, _taken: unknown, run_id: string) => { stopped.push(run_id); } };
+  assert.equal(await stopThere(adapter, { takers, actor_id: "web-user" }, { space: "space", session_id: "there" }, mayPutAway, "part"), "round");
+  assert.deepEqual([stopped, cancelled, waits, going], [["one", "two"], ["left"], [], undefined]);
+});
+
+test("S-agent-handover a stop that was taken is carried through: what it changes itself keeps none of what the round left going, and what is left undone is said", async () => {
+  let going = true, waits = ["before"], sure = true;
+  const cancelled: string[] = [], ended: string[] = [], run = { session_id: "there", run_id: "one" };
+  const adapter = {
+    collaboration: { boards: { handouts: { load: async () => {}, session: () => undefined } }, control: async (_space: string, { wait_id }: { wait_id: string }) => { cancelled.push(wait_id); waits = waits.filter(one => one !== wait_id); },
+      read: async () => [{ session_id: "there", ...(waits.length ? { wait: { wait_id: waits[0]!, session_id: "there", by: "agent", state: "waiting", reason: "", mode: "any", conditions: [] } } : {}) }] },
+    readSession: async () => ({ recovery: null, owner: { actor_id: "web-user" }, runs: [run], latest_run: { ref: run, phase: going ? "running" : "stopped" } }),
+    observe: (_run: unknown, listener: (view: object) => void) => { setImmediate(() => { going = false; waits = ["left"]; listener({ phase: "stopped", ended_at: "2026-12-26T00:00:00.000Z" }); }); return () => {}; },
+    background: { read: async () => [{ task_id: "server", run_id: "one", state: "running" }], stop: async (_project: string, id: string) => { ended.push(id); } },
+    withEffect: async (control: { assert_current(): void }, work: () => unknown) => { control.assert_current(); return work(); } } as never;
+  // The work this part belongs to is written to as its round ends, so what was read of it before the stop is no more.
+  const control = { beforeEffect: async () => {}, assertCurrent: () => { if (!sure) throw new Error("Work changed before stop"); } }, takers = { control: async () => { sure = false; } };
+  assert.equal(await stopThere(adapter, { takers, actor_id: "web-user" }, { space: "space", session_id: "there" }, control, "part"), "round");
+  assert.deepEqual([cancelled, ended], [["before", "left"], ["server"]]);
+});
+
+test("S-agent-handover whose stop it was stays known where the round was told to stop and what it left could not be ended, and is forgotten where it could not be told", async () => {
+  const there = (over = false) => ({ collaboration: { boards: { handouts: { load: async () => {}, session: () => undefined } }, read: async () => [], control: async () => ({}) },
+    readSession: async () => ({ recovery: null, owner: { actor_id: "web-user" }, runs: [{ session_id: "there", run_id: "one" }], latest_run: { ref: { session_id: "there", run_id: "one" }, phase: over ? "stopped" : "running" } }),
+    observe: (_run: unknown, listener: (view: object) => void) => { over = true; listener({ phase: "stopped", ended_at: "2026-12-26T00:00:00.000Z" }); return () => {}; },
+    background: { read: async () => { throw new Error("The list cannot be read"); } }, withEffect: async (_control: unknown, work: () => unknown) => work() } as never);
+  const marked = new Set<string>(), mark = ({ run_id }: { run_id: string }) => { marked.add(run_id); return () => { marked.delete(run_id); }; }, at = { space: "space", session_id: "there" };
+  await assert.rejects(stopThere(there(), { takers: { control: async () => {} }, actor_id: undefined }, at, mayPutAway, "part", mark), /cannot be read/u);
+  assert.deepEqual([...marked], ["one"]);
+  marked.clear();
+  await assert.rejects(stopThere(there(), { takers: { control: async () => { throw new Error("It does not answer"); } }, actor_id: undefined }, at, mayPutAway, "part", mark), /does not answer/u);
+  assert.deepEqual([...marked], []);
 });
 
 test("S-agent-handover C-09 a part whose round is cut off while a letter of it is out ends on not knowing: stopping it waits for nothing more, and there is nothing left to stop", async () => {

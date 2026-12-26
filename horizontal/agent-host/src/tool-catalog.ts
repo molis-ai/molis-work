@@ -3,6 +3,7 @@ import { agentErrors } from "./errors.js";
 import { isValidStoryPoints, type AgentExecutionPlan, type AgentStartRequest, type AgentActivityKind, type AgentRuntimeCapability, type AgentRuntimeCapabilityMatrix, AGENT_RUNTIME_CAPABILITIES } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AGENT_HOST_TOOLS, CONVERSATION_HOST_TOOLS, executionWithin, SUBMIT_RESULT_TOOL, type AgentHostTool, type AgentRoleExecution, CONVERSATION_CHILD_HOST_TOOLS, type SUBAGENT_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { KitToolOrigin } from "@molis-ai/molis-work-contracts/platform/kit-report";
+import { RESULT_READERS } from "@molis-ai/molis-work-contracts/text-range";
 import { DELEGATION_TOOLS, DELIVERY_TOOLS, GATEWAY_TOOLS, MEMORY_TOOLS } from "./gateway-prompts.js";
 import { FIND_SYMBOL_TOOL, SYMBOL_TOOL_PREFIX } from "./adapters/prologue-symbol-tools.js";
 
@@ -162,8 +163,8 @@ export const RUNTIME_TOOLS_NOT_OFFERED: ReadonlyArray<{ runtime_name: string; wh
   { runtime_name: "command-input", why: "A background command takes no typed input from the model." },
   { runtime_name: "sleep", why: "A round waits on something (board-wait, await-commands), never on time alone." },
   { runtime_name: "apply_patch", why: "Not offered yet: whether a round edits by patch or by write/edit is settled by the Coding comparison (115-14, decision 98)." },
-  ...["read-resource", "grep-resource"].map(runtime_name => ({ runtime_name,
-    why: "Not offered yet: reading offloaded results by reference is wired with the tool surface in 62-1A (decision 98)." })),
+  ...RESULT_READERS.map(runtime_name => ({ runtime_name,
+    why: "Given with every tool whose result can be too long to show whole (`resultReaders`), never named by a role." })),
 ];
 
 const BY_NAME: ReadonlyMap<string, AgentToolEntry> = new Map(AGENT_TOOLS.map(entry => [entry.name, entry]));
@@ -172,6 +173,7 @@ const BY_NAME: ReadonlyMap<string, AgentToolEntry> = new Map(AGENT_TOOLS.map(ent
 const KIND_BY_NAME: ReadonlyMap<string, AgentActivityKind> = new Map([
   ...AGENT_TOOLS.flatMap(entry => [entry.name, entry.runtime_name ?? entry.name].map((name): [string, AgentActivityKind] => [name, entry.activity])),
   ...SURFACE_TOOLS.map((name): [string, AgentActivityKind] => [name, SURFACE_ACTIVITY]),
+  ...RESULT_READERS.map((name): [string, AgentActivityKind] => [name, "context"]),
 ]);
 
 /**
@@ -226,6 +228,14 @@ export function worksOnBoard(tools: readonly string[]): boolean {
 /** Whether a role's tool works in the round's folder, so it is offered only to a round that was given one. */
 export function worksInFolder(tool: string): boolean {
   return BY_NAME.get(tool)?.folder === true;
+}
+
+/**
+ * What a round or a sub-task is given beside these tools: the runtime keeps a result that is too long to show whole, says so in its place and names it,
+ * and the rest is read with these. A file, a listing, a command and an MCP server can answer at any length; the platform's own tools page theirs themselves.
+ */
+export function resultReaders(tools: readonly string[], mcp = false): readonly string[] {
+  return mcp || tools.some(tool => worksInFolder(tool) || BY_NAME.get(tool)?.activity === "mcp-resource") ? RESULT_READERS : [];
 }
 
 /** The Runtime capabilities a set of tools needs beyond reading: editing text files, running commands. */

@@ -20,8 +20,8 @@ export const authorityOf = (caller: { readonly signal?: AbortSignal; readonly ex
  */
 type TimerKind = "task" | "operation";
 const keyOf = (kind: TimerKind, id: string): string => `${kind}:${id}`;
-/** A call that ended without an answer of its own. */
-const NO_ANSWER: ReadonlySet<string> = new Set(["actions.outcome_unknown", "actions.cancelled"]);
+/** A call that ended without an answer of its own: the platform says to look first, or it was cut off on the way. */
+const noAnswer = ({ code, recovery }: ActionError): boolean => recovery === "check_result" || code === "actions.cancelled";
 /** What the platform says when a plugin was stopped: the one that ran the operation, or only one it asked for something. */
 const PLUGIN_STOPPED: ReadonlySet<string> = new Set(["actions.plugin_unavailable", "actions.plugin_disabled", "actions.provider_changed"]);
 /** One minute, so that what is waited for has been dealt with by the time it is looked at. */
@@ -304,7 +304,7 @@ export class ScheduleRuntime {
         authority.assertCurrent();
         // Cut off part way (paused, cancelled, its plugin turned off or replaced) or a provider that cannot say: whether it took effect is not known, and it is never replayed on its own.
         const unsure = own.signal.aborted || !provided() || (error instanceof Error && error.name === "AbortError")
-          || (error instanceof ActionError && (NO_ANSWER.has(error.code) || (PLUGIN_STOPPED.has(error.code) && !await this.#answers(view))));
+          || (error instanceof ActionError && (noAnswer(error) || (PLUGIN_STOPPED.has(error.code) && !await this.#answers(view))));
         const problem = problemOf(error);
         end = { state: unsure ? "unknown" : "failed", ...(problem ? { problem } : {}) };
       }

@@ -8,7 +8,6 @@ import {
   type ExternalSessionAttributionInput,
   type ExternalSessionAttributionSuggestInput,
   type ExternalSessionAttributionSuggestOutput,
-  type ExternalSessionControlAnswerInput,
   type ExternalSessionControlCheckInput,
   type ExternalSessionControlOpenInput,
   type ExternalSessionControlReadInput,
@@ -117,7 +116,6 @@ export const sessionsApi = {
   controlOpen: (input: ExternalSessionControlOpenInput) => post<ExternalSessionControlView>("/api/sessions/control/open", input),
   controlSend: (input: ExternalSessionControlSendInput) => post<ExternalSessionControlView>("/api/sessions/control/send", input),
   controlCheck: (input: ExternalSessionControlCheckInput) => post<ExternalSessionControlView>("/api/sessions/control/check", input),
-  controlAnswer: (input: ExternalSessionControlAnswerInput) => post<ExternalSessionControlView>("/api/sessions/control/answer", input),
   controlStop: (input: ExternalSessionControlStopInput) => post<ExternalSessionControlView>("/api/sessions/control/stop", input),
   handoff: (input: ExternalSessionHandoffReadInput, signal?: AbortSignal) => query<ExternalSessionHandoffReadOutput>("/api/sessions/handoff", input, signal),
   handoffPrepare: (input: ExternalSessionHandoffPrepareInput, signal?: AbortSignal) => query<ExternalSessionHandoffDraft>("/api/sessions/handoff/prepare", input, signal),
@@ -542,7 +540,7 @@ export function renderDetailPane(container: HTMLElement, state: DetailViewState 
     <div class="sessions-origin" hidden tabindex="-1">${row.directory ? `<code>${escapeHtml(row.directory)}</code>` : ""}
       ${ret.quietLine}${ret.button || (ret.quietLine ? "" : uiText("workbench.sessions.no-return"))}</div>
     ${renderAttributionBanner(row)}</header>
-    <div class="sessions-detail-scroll">${stoppedBanner}${body}<div class="sessions-tail" data-session-tail aria-live="polite"></div></div>
+    <div class="sessions-detail-scroll">${stoppedBanner}${body}<div class="sessions-tail" data-session-tail aria-live="polite"></div><div class="sessions-asks" data-session-asks></div></div>
     <footer class="sessions-reader-footer"><button type="button" data-detail-origin>${icon("external")}${uiText("workbench.sessions.origin")}</button>
       ${state.error ? "" : `<button type="button" data-detail-cite>${icon("note")}${uiText("workbench.sessions.cite")}</button>`}</footer>
   </div>`;

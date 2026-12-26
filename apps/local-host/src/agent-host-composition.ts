@@ -1,5 +1,5 @@
 import { hostLog } from "@molis-ai/molis-work-host-base";
-import { managedAccountLease, markManagedRetryClient, runManagedWithRetry, hostTextOrigin, modelPriceEstimator } from "@molis-ai/molis-work-service-models";
+import { hostTextOrigin, modelPriceEstimator } from "@molis-ai/molis-work-service-models";
 import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostPluginReach, HostProjects } from "./project-host-ports.js";
 import { executorDelivery } from "./assistant/assistant-action-policy.js";
 import { pluginPrompts } from "./plugin-instructions.js";
@@ -180,7 +180,6 @@ export interface AgentHostComposition {
    * The person changed a standing decision about a site in the side panel's browser. A running runtime applies it at
    * once; a runtime not started yet reads the saved decisions when it starts.
    */
-  decideSurfaceSite(decision: { scope: string; decision: "allow" | "block" | "forget" }): void;
   /**
    * The person gave the side panel's page back to the round of this session. A plugin's round still under way is told to look again; after
    * one that ended nothing starts. The Assistant's own page tells its work (`browser-handback.ts`).
@@ -324,14 +323,10 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
   // Connected external MCP tools join the project directory; they follow every list, save and connection change.
   const externalMcp = createExternalMcpDirectory({ localHost: options.localHost, homeDirectory: options.homeDirectory });
   const unregister = registerAgentCompositionActions(options, agentHost, externalMcp, initialize, ownInference, () => prologue, assertMayStart);
-  const inference = inferenceClient(initialize, () => prologue, options.homeDirectory ?? resolveConfiguredHome());
+  const inference = inferenceClient(initialize, () => prologue);
   const pluginReviews = createPluginReviewsPorts(options, agentHost, initialize, () => prologue);
   const restoreExternalMcp = (reference: LocalHostProjectReference) => disposed ? Promise.resolve()
     : externalMcp.restore(reference, async runtimeId => { await initialize(); return agentHost.adapter(runtimeId).mcpLibrary; });
-  const decideSurfaceSite = (decision: { scope: string; decision: "allow" | "block" | "forget" }) => {
-    // A block also withdraws any standing approval there; the driver refuses the site from now on.
-    prologue?.surfaces?.decide(decision.decision === "block" ? { scope: decision.scope, decision: "forget" } : decision);
-  };
   const browserHandedBack = async (session_id: string) => {
     if (!prologue?.surfaces) return;
     const { owner } = await prologue.readSession({ runtime_id: "prologue", session_id });
@@ -344,12 +339,6 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     // Told at once, whether or not this withdrawal waits for it.
     const told = prologue.setCommandSandboxConsent(consentToRunUnsandboxed());
     waitUntil?.(told);
-  });
-  // C-09: revoking a browser site allow in Settings Authorizations withdraws Prologue's remembered surface rules immediately.
-  const offSiteRevoked = options.localHost.permissions?.service.onRevoked(event => {
-    if (event.scopeKey === "home" && event.subjectKey.startsWith("browser:") && event.capability === "operate:surface") {
-      decideSurfaceSite({ scope: event.subjectKey.slice("browser:".length), decision: "forget" });
-    }
   });
   const refreshExternalMcp = async (owner: AgentSkillOwner) => {
     if (!options.projectReference) throw hostErrors.project_connection_unavailable("Project connection catalog not configured", { key: "common.error.unavailable" });
@@ -390,11 +379,10 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
       authority: { ...authority, beforeStart: control.beforeEffect, assertBeforeStart: () => { control.assertCurrent(); caller.assertActive(); assertMayStart(caller); } } }));
   };
   const works: AgentWorks = new AgentWorks({ homeDirectory: options.homeDirectory ?? resolveConfiguredHome(), agentHost, ready: initialize, takers, project: projectReference, permissions: () => permissions, hosted: () => options.localHost.lifecycle?.() ?? "running", taking });
-  return { resumeAgents, goOn: goPluginOn, taking, works, charactersCatalog: runtime => charactersCatalog(options, agentHost, initialize, runtime), agentHost, pluginReviews, inference, savedHistory: { async read(id, owner, authorize) { authorize(); await initialize(); authorize(); if (!prologue) throw hostErrors.agent_runtime_unavailable("Session history service not configured", { key: "common.error.unavailable" }); return prologue.savedHistory.read(id, owner, authorize); } }, restoreExternalMcp, refreshExternalMcp, holdExternalMcpTool: externalMcp.holdTool, decideSurfaceSite, browserHandedBack, activeRunCount: () => prologue?.activeRunCount() ?? 0, mcpLibrary: async () => { await initialize(); return prologue?.mcpLibrary; }, get ready() { return initialize(); }, started, dispose() {
+  return { resumeAgents, goOn: goPluginOn, taking, works, charactersCatalog: runtime => charactersCatalog(options, agentHost, initialize, runtime), agentHost, pluginReviews, inference, savedHistory: { async read(id, owner, authorize) { authorize(); await initialize(); authorize(); if (!prologue) throw hostErrors.agent_runtime_unavailable("Session history service not configured", { key: "common.error.unavailable" }); return prologue.savedHistory.read(id, owner, authorize); } }, restoreExternalMcp, refreshExternalMcp, holdExternalMcpTool: externalMcp.holdTool, browserHandedBack, activeRunCount: () => prologue?.activeRunCount() ?? 0, mcpLibrary: async () => { await initialize(); return prologue?.mcpLibrary; }, get ready() { return initialize(); }, started, dispose() {
     if (disposal) return disposal;
     disposed = true;
     closing.abort();
-    offSiteRevoked?.();
     offUnsandboxedRevoked?.();
     works.dispose();
     unregister();
@@ -897,17 +885,16 @@ export function workspaceRefFor(
   return chosen ? { workspace_id: chosen.workspace_id, canonical_path: chosen.canonical_path, realpath_verified: chosen.realpath_verified, display_name: chosen.display_name } : null;
 }
 
-function inferenceClient(initialize: () => Promise<void>, current: () => Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined, homeDirectory: string): PrologueInferenceClient {
+function inferenceClient(initialize: () => Promise<void>, current: () => Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined): PrologueInferenceClient {
   const get = async () => { await initialize(); const adapter = current(); if (!adapter) throw hostErrors.inference_unavailable("Prologue inference service not configured", { key: "common.error.unavailable" }); return adapter.inference; };
-  const retry = { lease: () => managedAccountLease(homeDirectory) };
-  return markManagedRetryClient({
-    completeText: input => runManagedWithRetry(input, async attempt => (await get()).completeText(attempt), retry),
-    completeTextResult: input => runManagedWithRetry(input, async attempt => (await get()).completeTextResult(attempt), retry),
+  return {
+    completeText: async input => (await get()).completeText(input),
+    completeTextResult: async input => (await get()).completeTextResult(input),
     generateImages: async input => (await get()).generateImages(input),
     transcribe: async input => (await get()).transcribe(input),
     evaluateTypeSafe: async input => (await get()).evaluateTypeSafe(input),
     probeModel: async input => (await get()).probeModel(input),
-  });
+  };
 }
 
 /**

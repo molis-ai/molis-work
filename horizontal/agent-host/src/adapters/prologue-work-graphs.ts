@@ -176,13 +176,14 @@ export function createWorkWaits(runtime: Runtime, root: string, again: Continuat
   /**
    * A part the work waits for ended while others it waits for are still under way: the work goes on now, from the Host's own wait, unless that part
    * waits for the others handed out with it (`RoundsTogether`) or was stopped: that one brought nothing. The last one to end is left to the wait itself (the SDK settles it). A part
-   * the open wait does not name (it ended before that wait was armed) changes nothing.
+   * the open wait does not name (it ended before that wait was armed) changes nothing. With no wait open, what the step is to go on from may have been
+   * put off for this very part, as for one the app was closed on that the person has put away now: it is asked for once more.
    */
   const partEnded = (graph: string, node: string) => serially(graph, async () => {
     const wait = forParts(graph).find(one => partsOf(graph, one).includes(node)), still = wait ? unfinished(graph) : [];
     if (wait && stepOf(graph, node)?.state !== "cancelled" && partsOf(graph, wait).some(one => still.includes(one)) && !together.waitsForOthers(graph, wait.session.id, [node])) await goOnFrom(wait.ref.id);
     const step = stepOf(graph, stepOf(graph, node)?.parent);
-    if (!wait && step && lookedAt(graph, step)) askAgain(graph, step);
+    if (!wait && step && (step.continuation?.state === "eligible" || lookedAt(graph, step))) askAgain(graph, step);
   });
   /** The Host's wait ended on a part nobody could say anything of, and all it was for has an end now: the person looked at that one. The runtime asks for such a continuation no more. */
   const lookedAt = (graph: string, { continuation }: Node): boolean => {
@@ -1038,16 +1039,16 @@ const waitView = async (runtime: Runtime, sessions: WaitSessions, together: Roun
  * that round by the SDK; otherwise the continuation stays eligible until the session's next round is started under its
  * request key.
  */
-export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions, starts: Pick<ContinuationStarts, "starting" | "refusal" | "oneAtATime" | "underWay">, together: RoundsTogether) {
+export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions, starts: Pick<ContinuationStarts, "starting" | "wordsOf" | "oneAtATime" | "underWay">, together: RoundsTogether) {
   const now = async () => (await runtime.readClock()).wallTimeMs;
   const inProject = async (project: string, sessionId: string) => (await sessions.project(sessionId)) === project;
   const nodeOf = (board: string, node: string) => boardNode(runtime, board, node);
   const continuationOf = (wait: StepWait): AgentContinuationView | undefined => {
     const continuation = nodeOf(wait.scope.board, wait.scope.node)?.continuation;
     if (!continuation || continuation.wait.ref.id !== wait.ref.id) return undefined;
-    const reason = continuation.reason ?? (continuation.state === "eligible" ? starts.refusal(continuation.requestKey) : undefined);
+    const { reason } = continuation, note = reason && (starts.wordsOf(continuation.requestKey) ?? reason.note);
     return { taskboard_id: wait.scope.board, node_id: wait.scope.node, session_id: continuation.target.session.id, request_key: continuation.requestKey, state: continuation.state,
-      auto: continuation.auto, ...(continuation.run ? { run_id: continuation.run.id } : {}), ...(reason ? { reason: { code: reason.code, ...("note" in reason && reason.note ? { note: reason.note } : {}) } } : {}),
+      auto: continuation.auto, ...(continuation.run ? { run_id: continuation.run.id } : {}), ...(reason ? { reason: { code: reason.code, ...(note ? { note } : {}) } } : {}),
       ...((continuation.state === "claimed" || continuation.state === "eligible") && starts.starting.has(continuation.requestKey) ? { starting: true as const } : {}) };
   };
   /** What may go on by itself now, of one session or of all (`createContinuationStarts`). */

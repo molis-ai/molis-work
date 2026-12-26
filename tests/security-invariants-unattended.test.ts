@@ -166,6 +166,17 @@ test("C-09 S-unattended-work taken back in Settings while it runs: nothing more 
   });
 });
 
+test("C-09 S-unattended-work taken back in Settings while it waits for the person: what it had going is stopped and what was said of it is taken down, with nobody on its page", { timeout: 120_000 }, async t => {
+  const s = await desk(t), { workflow_id } = await s.save("早上发传单", [deskStep(NOTE), deskStep(LEAFLET)], start);
+  await s.allow(workflow_id);
+  await s.fire();
+  const told = () => (withPersonNotices(s.home, false, ({ all }) => all.current()) ?? []).filter(row => row.owner_id === WORKFLOWS_PLUGIN_ID && row.channel_id === "waits");
+  await until(() => told().length === 1, "the person is told that it waits");
+  await s.revoke();
+  await until(() => told().length === 0, "nothing waits for them any more");
+  assert.deepEqual([(await s.runs(workflow_id)).map(run => run.state), s.due()], [["stopped"], []]);
+});
+
 test("C-09 S-unattended-work taken back in Settings while the person's letter is on its way: it went out once, and nothing after it is done, least of all as the person", { timeout: 120_000 }, async t => {
   const reached = Promise.withResolvers<void>(), go = Promise.withResolvers<void>();
   const s = await desk(t, { handle: async id => { if (id === LEAFLET.capability_id) { reached.resolve(); await go.promise; } return undefined; } });

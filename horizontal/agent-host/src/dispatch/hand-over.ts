@@ -8,6 +8,8 @@ import { DELEGATION_TOOLS } from "../gateway-prompts.js";
 import { askInQueue, type Asking } from "../person-asks.js";
 import { handWorkPermission, mayHandWork, reviewField, reviewText } from "../review-decisions.js";
 import type { AgentReviewQueue } from "../reviews.js";
+import { within } from "../within.js";
+import { endLeftGoing } from "./left-going.js";
 import { answering, boardsOf, handoutChanged, inHandoutEffect, theirOwn, worksFor } from "./parts.js";
 import type { DispatchConversation, DispatchPlace, DispatchScene, DispatchTaken, DispatchTaker, DispatchTakers } from "./port.js";
 import { dispatchRole, type DispatchRole, type RolePlaces } from "./roles.js";
@@ -196,8 +198,8 @@ async function lookThere(adapter: Runtime, space: string, session_id: string, wh
   const meant = (run_id: string | undefined) => what === "all" || !boards || run_id === undefined || !theirOwn(boards, session_id, run_id);
   // In this order: a round that begins meanwhile has let go of the wait, and then is the latest.
   const waits = openWaits((await adapter.collaboration?.read(space, session_id))?.[0]).filter(({ wait }) => !queuedByPerson(wait) && meant(wait.run_id));
-  const { latest_run, recovery } = await adapter.readSession({ runtime_id: "prologue", session_id });
-  return { waits, latest_run, recovery, going: latest_run && !agentRoundOver(latest_run) && meant(latest_run.ref.run_id) ? latest_run.ref : undefined };
+  const { latest_run, recovery, runs, owner } = await adapter.readSession({ runtime_id: "prologue", session_id });
+  return { waits, latest_run, recovery, owner, rounds: (runs ?? []).filter(run => meant(run.run_id)), going: latest_run && !agentRoundOver(latest_run) && meant(latest_run.ref.run_id) ? latest_run.ref : undefined };
 }
 
 /** Where a whole conversation stands, by its latest round, whether it has to be checked, and what it waits for after that round. */
@@ -217,25 +219,60 @@ export async function standingThere(adapter: Runtime, space: string, session_id:
   return takenState({ state, runs: phase ? [{ phase }] : [] });
 }
 
+/** How long the rounds that are asked to stop are waited for in all, before what they left is ended all the same. */
+const ENDS_WITHIN_MS = 5_000;
+/** The stop was taken: nobody else is asked for what is part of it. */
+const DECIDED = { beforeEffect: async () => {}, assertCurrent: () => {} };
+/** Once a round is over. */
+const roundEnded = (adapter: Pick<AgentRuntimeAdapter, "observe">, run: AgentRunRef) => new Promise<void>(resolve => {
+  let off = () => {};
+  off = adapter.observe(run, view => { if (agentRoundOver(view)) { resolve(); queueMicrotask(() => off()); } });
+});
+
+/** Hears of the round before it is stopped. What it answers takes that back, where the round could not be told to stop. */
+type Stopping = (run: AgentRunRef) => () => void;
+
 /**
  * Stop it there: a round is its plugin's to stop, and all the conversation waits for is taken back by the runtime that keeps it, what is held for
- * the person included, so nothing of it is left there to go on. `actor_id`: the person, where it is their doing; what a part waited for ends its step with
- * that. `running`: hears of the round before it is stopped. Answers whether one was.
+ * the person included, so nothing of it is left there to go on. Its plugin stops one reply, as on its own page; the work is ended here, so what its
+ * rounds left going beside themselves ends too. `actor_id`: the person, where it is their doing; what a part waited for ends its step with
+ * that. `patience`: how long to wait for its rounds to end; null where the caller has a limit of its own. Answers whether a round was stopped.
  */
-export const stopThere = (adapter: AgentRuntimeAdapter, { takers, actor_id }: { readonly takers: Pick<DispatchTakers, "control">; readonly actor_id: string | undefined }, { space, session_id, taken }: Pick<DispatchConversation, "space" | "session_id" | "taken">,
-  control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">, what: There, running?: (run: AgentRunRef) => void): Promise<"round" | "wait" | undefined> =>
-  stopAll(adapter, { space, session_id, actor_id }, control, what, run => takers.control(space, taken!, run.run_id, { kind: "stop" }, () => { requireSynchronous(control.assertCurrent()); }), running);
+export async function stopThere(adapter: AgentRuntimeAdapter, { takers, actor_id }: { readonly takers: Pick<DispatchTakers, "control">; readonly actor_id: string | undefined }, { space, session_id, taken }: Pick<DispatchConversation, "space" | "session_id" | "taken">,
+  control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">, what: There, running: Stopping = () => () => {}, patience: number | null = ENDS_WITHIN_MS): Promise<"round" | "wait" | undefined> {
+  const asked = new Set<string>(), failures: unknown[] = [], began = performance.now();
+  // Only once a round is over is it known what it leaves: one that came to wait for something as it was stopped would go on from that by itself, and so would one that began meanwhile.
+  let stopped: "round" | "wait" | undefined, may = control;
+  for (let more = true; more;) {
+    let run: AgentRunRef | undefined, now: typeof stopped;
+    try {
+      now = await stopAll(adapter, { space, session_id, actor_id }, may, what,
+        going => takers.control(space, taken!, going.run_id, { kind: "stop" }, () => { requireSynchronous(may.assertCurrent()); }), going => { run = going; return running(going); }, asked);
+    } catch (error) { if (!stopped) throw error; failures.push(error); }
+    if (now && stopped !== "round") stopped = now;
+    // The stop was taken, and what whoever asked for it was sure of may have changed by it: the rest of it is theirs all the same.
+    may = DECIDED;
+    const left = patience === null ? null : Math.max(1, Math.round(patience - (performance.now() - began)));
+    if (run) { const ended = roundEnded(adapter, run); asked.add(run.run_id); await (left === null ? ended : within(left, () => ended).catch(() => undefined)); }
+    more = now !== undefined && (patience === null || performance.now() - began < patience);
+  }
+  if (!stopped) return undefined;
+  const { rounds, owner } = await lookThere(adapter, space, session_id!, what);
+  failures.push(...await endLeftGoing(adapter, { project_id: space, actor_id: actor_id ?? owner?.actor_id ?? "" }, rounds));
+  if (failures.length) throw failures[0];
+  return stopped;
+}
 
-/** The same wherever its rounds are run: `stop` ends the one that is on. */
+/** The same wherever its rounds are run: `stop` ends the one that is on, unless it was `asked` to before. */
 export async function stopAll(adapter: AgentRuntimeAdapter, { space, session_id, actor_id }: Pick<DispatchConversation, "space" | "session_id"> & { readonly actor_id: string | undefined },
-  control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">, what: There, stop: (run: AgentRunRef) => Promise<void>, running: (run: AgentRunRef) => void = () => {}): Promise<"round" | "wait" | undefined> {
+  control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">, what: There, stop: (run: AgentRunRef) => Promise<void>, running: Stopping = () => () => {}, asked: ReadonlySet<string> = new Set()): Promise<"round" | "wait" | undefined> {
   // What it waits for goes first, all of it: a round that is stopped would be an answer to it. A round that begins meanwhile is seen after it.
   const { waits } = await lookThere(adapter, space, session_id!, what);
   for (const { wait: { wait_id } } of waits) await inHandoutEffect(adapter, control, () => adapter.collaboration!.control(space, { kind: "cancel-wait", wait_id }, actor_id));
   const { going } = await lookThere(adapter, space, session_id!, what);
-  if (!going) return waits.length ? "wait" : undefined;
-  running(going);
-  await stop(going);
+  if (!going || asked.has(going.run_id)) return waits.length ? "wait" : undefined;
+  const takeBack = running(going);
+  try { await stop(going); } catch (error) { takeBack(); throw error; }
   return "round";
 }
 

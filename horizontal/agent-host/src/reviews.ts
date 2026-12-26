@@ -1,5 +1,6 @@
 import { agentErrors } from "./errors.js";
 import { isDeepStrictEqual } from "node:util";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { compareCodeUnits, isReviewDocumentReadable } from "@molis-ai/molis-work-plugin-sdk";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, subjectKeyOf, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -29,7 +30,7 @@ import {
   deciderRow,
   executeRespondOne,
   failedEffect,
-  matchDesktopAppGrant,
+  matchSurfaceGrant,
   matchRuleGrant,
   personPermissionCaller,
   pluginOperation,
@@ -55,8 +56,8 @@ import {
   type RunHold,
 } from "./review-helpers.js";
 
-/** Where a review waits: its conversation, or itself when no round asked for it. */
-export const waitingPlace = (request: AgentReviewRequest): string => request.run?.session_id ?? request.review_id;
+/** Where a review waits: its conversation, the external session whose tool asks, or itself when neither asked for it. */
+export const waitingPlace = ({ run, operation, review_id }: AgentReviewRequest): string => run?.session_id ?? ((operation?.kind === "external-session" && operation.session_id) || review_id);
 
 /** Host-owned approval queue. Only a recorded decision releases an effect via `consumeApproval`. */
 export class AgentReviewQueue implements AgentReviewQueueApi {
@@ -65,6 +66,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   readonly #runHolds = new Map<string, RunHold>();
   readonly #claims = new Map<string, DecisionClaim>();
   #decisionStore?: ReviewDecisionStore;
+  #alone?: Promise<void> | undefined;
   readonly #rows = new Map<string, ReviewRow>();
   readonly #consumed = new Set<string>();
   readonly #settlements = new Set<ReviewSettlementListener>();
@@ -93,7 +95,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   get permissions(): UnifiedPermissionService { return this.#permissions; }
 
   /** Bound by the one Home execution owner; a queue without durable storage cannot accept decisions. */
-  bindDecisionStore(store: ReviewDecisionStore): void { this.#decisionStore = store; }
+  bindDecisionStore(store: ReviewDecisionStore): void { this.#decisionStore = store; this.#alone = undefined; }
 
   /** Binds the Host's one UnifiedPermissionService so lasting command/desktop grants and C-09 revocations share one store. */
   bindPermissions(service: UnifiedPermissionService): void {
@@ -138,8 +140,8 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     catch { this.rememberFailed(request.review_id, { code: "agent.delegation_changed", text_key: "workbench.agent-review.error.remember-changed" }); return undefined; }
   }
 
-  matchDesktopApp(projectId: string, pluginId: string, bundleId: string): Promise<{ source: PolicySource; assertCurrent(): void } | undefined> {
-    return matchDesktopAppGrant(this.#permissions, projectId, pluginId, bundleId);
+  matchSurface(projectId: string, pluginId: string, subject: Parameters<typeof matchSurfaceGrant>[3]): ReturnType<typeof matchSurfaceGrant> {
+    return matchSurfaceGrant(this.#permissions, projectId, pluginId, subject);
   }
 
   /**
@@ -225,7 +227,21 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
       claim.refreshing ??= this.#refreshDecision(request, claim).finally(() => { delete claim.refreshing; });
       await claim.refreshing;
     }
+    await (this.#alone ??= this.#bringBackAlone().catch(error => { this.#alone = undefined; throw error; }));
     await Promise.all([...this.#refreshers].map(handler => handler(projectId)));
+  }
+
+  /** What the Host itself asked and was answered before this process: no execution owner has it, so the queue reads it back once. What was let then is long over. */
+  async #bringBackAlone(): Promise<void> {
+    for (const saved of await this.#decisionStore?.alone() ?? []) {
+      const { review_id } = saved.request;
+      if (this.#rows.has(review_id)) continue;
+      // One that cannot be shown any more keeps no other space from its approvals.
+      try {
+        this.restoreRecordedDecision(saved);
+        if (saved.record.decision === "approve") this.settle(review_id, { ok: true }, { restored: true }); else this.confirmDecisionClosed(review_id);
+      } catch (error) { hostLog.warn("agent-host", "decision_not_shown", error, { review_id }); }
+    }
   }
 
   /** Use the original settled receipts. A saved but undelivered approval does not count as use. */

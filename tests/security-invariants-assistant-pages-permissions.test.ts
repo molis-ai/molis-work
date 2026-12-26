@@ -583,7 +583,7 @@ test("APR-07/08/11 ASC-51/52: Assistant reuses one real connector MCP tool acros
   await send(f);
   const original = await pending(f);
   const path = `/projects/${f.projectId}/api/assistant/works/${work.work_id}/reviews/`;
-  assert.equal(original.remember_tool, true);
+  assert.deepEqual(original.decisions.keep, ["permanent"]);
   assert.equal(original.permission_available, undefined);
   assert.ok(original.fields.some(field => field.value === JSON.stringify({ note: originalNote }, null, 2)));
   assert.deepEqual(writes, [], "preview sends no business request");

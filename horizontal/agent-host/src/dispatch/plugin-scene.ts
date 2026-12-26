@@ -249,7 +249,7 @@ export class PluginDispatches {
     if ((await this.#adapter.readSession(this.#ref(id))).latest_run?.ref.run_id !== run_id) return false;
     return await stopAll(this.#adapter, { space, session_id: id, actor_id: this.ports.owner.actor_id }, control, "all", async run => {
       await control.beforeEffect(); requireSynchronous(control.assertCurrent());
-      await this.#adapter.control(run, { kind: "stop" });
+      await this.#adapter.control(run, { kind: "stop", reply_only: true });
     }) !== undefined;
   }
 
@@ -432,20 +432,21 @@ export class PluginDispatches {
 
   /** Stop the round of a part that is under way, or end what no round of it is at. A round being stopped writes nothing more, so its step is ended once it is over (`#follow`). */
   async #stopRound(part: DispatchConversation, control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">, person?: string): Promise<void> {
-    let stopping: string | undefined;
     const begin = ({ run_id }: AgentRunRef) => {
       let settle!: () => void;
       const over = new Promise<void>(resolve => { settle = resolve; });
-      this.#stopping.set(stopping = run_id, { part: part.id, ...(person ? { person } : {}), over, settle });
+      this.#stopping.set(run_id, { part: part.id, ...(person ? { person } : {}), over, settle });
+      return () => { this.#stopping.delete(run_id); };
     };
-    try {
-      if (part.taken) { if (await stopThere(this.#adapter, { takers: this.ports.takers!, actor_id: person }, part, control, "part", begin) === "round") return; }
-      else {
-        const latest = (await this.#adapter.readSession(this.#ref(part.id))).latest_run;
-        control.assertCurrent();
-        if (latest && !agentRoundOver(latest)) { begin(latest.ref); return await this.#adapter.control(latest.ref, { kind: "stop" }); }
+    if (part.taken) { if (await stopThere(this.#adapter, { takers: this.ports.takers!, actor_id: person }, part, control, "part", begin) === "round") return; }
+    else {
+      const latest = (await this.#adapter.readSession(this.#ref(part.id))).latest_run;
+      control.assertCurrent();
+      if (latest && !agentRoundOver(latest)) {
+        const takeBack = begin(latest.ref);
+        try { return await this.#adapter.control(latest.ref, { kind: "stop" }); } catch (error) { takeBack(); throw error; }
       }
-    } catch (error) { if (stopping) this.#stopping.delete(stopping); throw error; }
+    }
     // Nothing runs whose end is still to come.
     await this.#endOpen(part, control, person);
   }

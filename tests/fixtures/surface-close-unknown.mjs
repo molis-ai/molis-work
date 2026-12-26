@@ -48,7 +48,7 @@ const app = { appId: "f74ab205-51dd-457b-8f85-a18c35bc2b39", appVersion: "1.0.0"
 const adapter = await createPrologueNodeAdapter({ permissions, app, storageRoot: root, reviewQueue: queue,
   modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
   resolveCredential: () => "test-only", subscribeMcpConnections: () => () => { unsubscribed++; },
-  surfaces: { driverFor: () => null, desktop: () => surface, siteDecisions: () => [] },
+  surfaces: { driverFor: () => null, desktop: () => surface },
 });
 const owner = { project_id: "project", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
 const session = await adapter.createSession({ ...owner, role_id: "helper", title: "Unknown original prepare" });

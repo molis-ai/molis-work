@@ -1,14 +1,14 @@
 import {
   findSubjectReader, isSubjectReader, retainActionAuthority,
-  type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration,
+  type ActionClient, type ActionExecutionContext, type ActionProviderRegistration,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference, LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   OBSERVATION_PROVIDER_ID, observationActions,
-  type ObservationDetail, type ObservationEvidenceInput, type ObservationService, type ObservationSubject,
+  type ObservationService,
 } from "@molis-ai/molis-work-contracts/services/observation";
-import { currentCallId, refusalExpected, type CallObserved } from "@molis-ai/molis-work-kernel";
+import { refusalExpected, type CallObserved } from "@molis-ai/molis-work-kernel";
 import { resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { forgetPluginQuestions } from "@molis-ai/molis-work-service-evaluation";
@@ -17,9 +17,7 @@ import {
   type CoveragePlanEntry, type ObservationEnvironment, type PluginPurge,
 } from "@molis-ai/molis-work-service-observation";
 import { createLazyFileSecretStore } from "@molis-ai/molis-work-storage";
-import { invalidateExecutorOffers } from "./work-executor.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
-import { hostLog } from "@molis-ai/molis-work-host-base";
 import { modelBillingLookup } from "@molis-ai/molis-work-service-models";
 import { observationShellDoor } from "./observation-http.js";
 import { liveObservation, setLiveObservation } from "./observation-live.js";
@@ -233,40 +231,4 @@ export function createHostObservation(home: string, ports: HostObservationPorts 
   };
   stepDown = setLiveObservation(home, host);
   return host;
-}
-
-// ---- Directory & MCP grant change observation records ----
-
-export type GrantChangedBy = ActionCallContext | { readonly host_reason: string };
-
-export interface GrantChange {
-  readonly fact: "grants.directory" | "grants.mcp";
-  readonly change: "granted" | "revoked" | "changed";
-  readonly project_id: string | null;
-  readonly subjects: readonly ObservationSubject[];
-  readonly detail: ObservationDetail;
-  readonly evidence?: readonly ObservationEvidenceInput[];
-}
-
-export function recordGrantChanges(home: string, by: GrantChangedBy, changes: readonly GrantChange[]): void {
-  if (!changes.length) return;
-  invalidateExecutorOffers(home);
-  const live = liveObservation(home);
-  const layer = live ? undefined : new ObservationLayer({
-    home,
-    env: { platformVersion: PRODUCT_VERSION, now: () => new Date(), projectClass: () => undefined },
-    keys: has => observationKeys(createLazyFileSecretStore(home), has),
-  });
-  try {
-    const sink = (live ?? layer!).sink("grants"), call_id = currentCallId();
-    for (const change of changes) {
-      const host = "host_reason" in by ? by.host_reason : undefined;
-      const context = by as ActionCallContext;
-      const recorder = host === undefined ? sink.bind({ ...context, project_id: change.project_id, ...(!context.call_id && call_id ? { call_id } : {}) })
-        : sink.bind({ kind: "background", entry: "host", actor_id: "host", project_id: change.project_id, ...(call_id ? { call_id } : {}) });
-      recorder.record({ fact: change.fact, outcome: "succeeded", stage: change.change, subjects: change.subjects,
-        ...(change.evidence ? { evidence: change.evidence } : {}), detail: host === undefined ? change.detail : { ...change.detail, reason: host } });
-    }
-  } catch (error) { hostLog.warn("observation", "grant_record_failed", error); }
-  finally { try { layer?.close(); } catch (error) { hostLog.warn("observation", "grant_store_close_failed", error); } }
 }

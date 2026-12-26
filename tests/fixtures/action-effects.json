@@ -150,7 +150,6 @@
     "projects.delete",
     "risk.review.cancel",
     "schedule.tasks.delete",
-    "sessions.control.answer",
     "sessions.control.message.check",
     "sessions.control.open",
     "sessions.control.send",

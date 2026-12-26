@@ -320,7 +320,7 @@ async function realRun(t: TestContext, surface: HostSurfaceDriver, actions: read
     app: { appId: "7a87e44a-d54b-4c78-bdfc-b7f8604afdcc", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only", surfaces: { driverFor: () => surface.kind === "browser" ? surface : null,
-      ...(surface.kind === "desktop" ? { desktop: () => surface } : {}), siteDecisions: () => [] },
+      ...(surface.kind === "desktop" ? { desktop: () => surface } : {}) },
   });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "project", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };

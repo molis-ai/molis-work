@@ -37,6 +37,10 @@ type ConversationsOnRecord = Pick<AgentHost, "above" | "conversation">;
  */
 function reviewNotice(home: string, request: AgentReviewRequest, { above, conversation }: ConversationsOnRecord): NewNotice {
   const place = waitingPlace(request), { document, plugin_id, project_id } = request;
+  // It is answered on the session's own page, where the rest of what the tool did is; several at once are one notice, so it names the session.
+  if (request.operation?.kind === "external-session" && "action_text" in document && document.action_text && "key" in document.action_text) {
+    return { place, open: { surface: plugin_id, project_id, id: place }, text: { owner: "workbench", key: "workbench.notification.session-waits", ...(document.action_text.args ? { args: document.action_text.args } : {}) } };
+  }
   let work: ReturnType<typeof workOf>, own: { readonly id: string; readonly title?: string } | undefined;
   for (let session = request.run?.session_id; session !== undefined && !work; session = above(session)) {
     work = workOf(home, session);

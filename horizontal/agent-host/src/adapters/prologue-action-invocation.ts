@@ -11,7 +11,7 @@ import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-
 import { ACTION_EFFECTS, CAPABILITY_FIELDS, SUGGEST_FIELDS, feedbackFor, GATEWAY_FEEDBACK, type GatewayFeedback } from "../gateway-prompts.js";
 import type { RoundParameterBranches, SkillReadPages } from "./prologue-action-tools.js";
 import { actionSchemaForModel, isIrreversible } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentFrozenRole, AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionClient, AgentActionReviewControl, AgentFrozenRole } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { promptReadDelivery } from "../material-instructions.js";
 import type { MaterialDispatch, SelectPrompt } from "../model-dispatch.js";
 import { SKILLS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/skills";
@@ -22,7 +22,7 @@ import { randomUUID } from "node:crypto";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { ROUND_TEXT_READER, readTextRange, type TextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/execution";
-import { createPrologueError, isPrologueError, type ToolRunner } from "@prologue/sdk";
+import { createPrologueError, isPrologueError, type LateOutcome, type ToolRunner } from "@prologue/sdk";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 
 type Gateway = NonNullable<AgentFrozenRole["action_gateway"]> & {
@@ -93,6 +93,9 @@ export const CAPABILITY_PARAMETERS = { type: "object", properties: {
   provider_id: { type: "string", description: CAPABILITY_FIELDS.provider.body },
   input: capabilityInputSchema(CAPABILITY_FIELDS.input.body),
 }, required: ["capability_id", "provider_id"], additionalProperties: true };
+
+/** An action's own input as a tool's parameters, open for the same reason: a field the action does not take reaches the Host, which says so. */
+export const openParameters = (schema: ActionView["action"]["input_schema"]) => schema.type !== "object" ? { type: "object", properties: { input: schema }, required: ["input"] } : { ...schema, additionalProperties: true };
 
 /** What suggest-action takes: the button's words beside the same identity and input. */
 export const SUGGEST_PARAMETERS = { type: "object", properties: {
@@ -299,6 +302,21 @@ export function rethrowFixedFailure(error: unknown): never {
   throw error;
 }
 
+const mayHaveHappened = (error: unknown): boolean => error instanceof ActionError && error.recovery === "check_result";
+
+const unsentActions = new WeakMap<ActionError, AgentActionReviewControl>();
+
+/** The original Host client can prove that it never called the ActionService. */
+export function actionCancelledBeforeDispatch(_message: string, review?: AgentActionReviewControl): ActionError {
+  const error = new ActionError("actions.cancelled", "Action cancelled before dispatch", { text_key: "common.error.cancelled" });
+  if (review) unsentActions.set(error, review);
+  return error;
+}
+
+/** How a change a round stopped waiting for ended: done, or never sent, by the word of the very client that was to send it. Anything else is for the person to check. */
+const lateOutcome = (result: Promise<unknown>, review: AgentActionReviewControl): Promise<LateOutcome> => result.then(() => "happened",
+  error => error instanceof ActionError && unsentActions.get(error) === review ? "not-happened" : "unknown");
+
 /** How long a round that was stopped waits for what the platform itself was recording for it. */
 const OWN_ANSWER_MS = 3_000;
 
@@ -367,12 +385,14 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
     }
     // The platform's own records answer for themselves: what a round was stopped in the middle of is waited for, so it is known whether it was done.
     if (write?.own && signal.aborted) {
-      const answer = await within(OWN_ANSWER_MS, () => running!.then(value => ({ value }), (refused: { code?: unknown }) => ({ known: refused?.code !== "actions.outcome_unknown" }))).catch(() => ({ known: false }));
+      const answer = await within(OWN_ANSWER_MS, () => running!.then(value => ({ value }), (refused: unknown) => ({ known: !mayHaveHappened(refused) }))).catch(() => ({ known: false }));
       if ("value" in answer) return answer.value;
       if (answer.known) throw createPrologueError("CANCELLED", feedback("cancelled"));
     }
-    if (write && (signal.aborted || code === "actions.timeout")) {
-      if (write.result) write.review?.keepLateResult?.(write.result);
+    // Nobody knows whether it was done, whoever says so: the round stops for it to be looked at, and does not do it again.
+    const cut = signal.aborted || code === "actions.timeout";
+    if (write && (cut || mayHaveHappened(error))) {
+      if (cut && write.result && write.review) call.lateOutcome?.(lateOutcome(write.result, write.review.control));
       throw createPrologueError("EFFECT_RECONCILE_REQUIRED", `actions.outcome_unknown: ${write.name}. ${feedback("unknown")}`);
     }
     if (error instanceof ActionError && code === "actions.timeout") throw createPrologueError("TOOL_TIMEOUT", error.text_key ? error.code : feedback("timeout"));

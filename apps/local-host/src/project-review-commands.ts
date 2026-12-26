@@ -127,8 +127,8 @@ export function projectReviewForSystemWrite(caller: ActionExecutionContext, proj
   requireSynchronous(caller.assert_authority_current?.());
   return {
     held,
-    submit: () => markTrustedDecisionSubmitted(caller),
-    rolledBack: () => markTrustedDecisionRolledBack(caller),
+    submit: () => { markTrustedDecisionSubmitted(caller); held.onSaved?.(true); },
+    rolledBack: () => { markTrustedDecisionRolledBack(caller); held.onSaved?.(false); },
   };
 }
 
@@ -525,6 +525,8 @@ function assertReviewJson(value: unknown): void {
   assertJson(value, () => { throw missing(); });
 }
 
+/** L5: what is put before the person for one decision, kept whole with it. */
+export const REVIEW_OFFER_CHARS = 100_000;
 function reviewOffer(
   value: unknown,
   kinds: readonly string[],
@@ -536,7 +538,7 @@ function reviewOffer(
   const t = value.target;
   if (!isRecord(t.subject) || typeof t.subject.kind !== "string" || !kinds.includes(t.subject.kind)
     || typeof t.subject.id !== "string" || !t.subject.id.trim() || typeof t.version !== "string" || !t.version.trim()
-    || (canonicalJsonText(value)?.length ?? 100_001) > 100_000) throw missing();
+    || (canonicalJsonText(value)?.length ?? Infinity) > REVIEW_OFFER_CHARS) throw missing();
   const request = projectReviewPresentation(value.request, owner, fresh);
   const ids = new Set(request.choices.map(choice => choice.id));
   if (Object.keys(value.commands).some(id => !ids.has(id))) throw missing();

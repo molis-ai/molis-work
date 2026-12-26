@@ -2,6 +2,7 @@ export * from "./part-view.js";
 export * from "./plugin-scene.js";
 export { Dispatches } from "./dispatch.js";
 export { eachRound, givenIn, openPart, openThere, permitWork, replyIn, rolesFor, standing, standingThere, stopThere, takenFor, workDeclined, takenState, type There } from "./hand-over.js";
+export { endLeftGoing } from "./left-going.js";
 export { askedNow, tellsOf } from "./port.js";
 export type { KeepUp, PartKeeper } from "./kept.js";
 export { partsOfTurnedOff, type TurnedOffPorts } from "./turned-off.js";

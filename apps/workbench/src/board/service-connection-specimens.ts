@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { UiConnectionNeedTarget } from "@molis-ai/molis-work-contracts/platform/ui";
-import { t as uiText, escapeHtml, renderButton, renderCheckbox, renderChoice, renderField, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, escapeHtml, format, renderButton, renderCheckbox, renderChoice, renderField, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   CONNECTION_NEED_AREA_STYLES, CONNECTION_NEED_HEIGHTS, LETTER_AREA_STYLES, LETTER_CARD_HEIGHTS, PACKAGE_INSTALL_AREA_STYLES, SERVICE_CONNECTION_PART_STYLES,
   CONNECTION_PAGE_STYLES, connectionNeedHtml, letterCardHtml, packageInstallHeight, packageInstallHtml, renderConnectionCard, renderConnectionLine,
@@ -192,7 +192,7 @@ export function renderLetterCardSection(readText: Say): string {
   const card = (entry: LetterCardView) => `<div class="mw-platform-area letter-area" data-letter-specimen="${entry.stage}" style="width:360px;height:${LETTER_CARD_HEIGHTS.narrow}px">${letterCardHtml(readText, entry)
     .replaceAll('id="letter-to"', "").replaceAll('for="letter-to"', "").replace(/(data-letter="to"[^>]*>)/u, "$1terrace@venue.example")}</div>`;
   return `<section class="mw-catalog__section" id="letter-card" data-primitive="letter-card"><h2>${escapeHtml(uiText.text("workbench.letter-card.board-title"))}</h2>
-    <div class="mw-cn-board__stage">${card(view("ready"))}${card(view("none", { accounts: [] }))}${card(view("unsure", { note: uiText.text("workbench.letter-card.outcome-unknown") }))}</div></section>`;
+    <div class="mw-cn-board__stage">${card(view("ready"))}${card(view("ready", { note: uiText.text("workbench.letter-card.already-sent", { to: "terrace@venue.example", subject: "Terrace", at: format.date("2026-11-07T09:30:00.000Z", "datetime") }) }))}${card(view("none", { accounts: [] }))}${card(view("unsure", { note: uiText.text("workbench.letter-card.outcome-unknown") }))}</div></section>`;
 }
 
 /** The board's layout for the section; the card's own styles are the shell's. */

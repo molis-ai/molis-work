@@ -413,8 +413,15 @@ test("a text edit reads as a unified diff with context and counts; a command rea
 test("only an in-boundary command offers 'allow for this session', and a rule's approval says so", () => {
   const inside = row();
   inside.request.kind = "command";
-  inside.request.document = { kind: "command", command: "npm", args: ["test"], cwd: ".", timeout_ms: 30000, escalate: false };
+  inside.request.document = { kind: "command", command: "npm", args: ["test"], cwd: ".", timeout_ms: 30000, escalate: false, same_files: { argument: 0, directory: "tests", suffix: ".ts" } };
+  assert.doesNotMatch(renderAgentReviewSurface({ rows: [inside], primitives: p }), /data-agent-review-remember/, "what the queue does not offer is not drawn");
+  inside.decisions = { ...inside.decisions, keep: ["permanent", "files"] };
   assert.match(renderAgentReviewSurface({ rows: [inside], primitives: p }), /data-agent-review-remember/);
+  // The same command handed on by the Assistant: its card gives the same choices, and says which files the second one covers.
+  const pending = projectAssistantReview(inside.request, () => null, inside.decisions), assistant = assistantReviewHtml(pending, pageText("zh"), assistantReviewDisplay(pending));
+  assert.deepEqual([...assistant.matchAll(/data-assistant-remember="([^"]+)"/gu)].map(([, how]) => how), ["permanent", "files"]);
+  assert.match(assistant, /以后同样的命令不再问/u);
+  assert.match(assistant, /只能换成 tests\/ 里（含子文件夹）的其他 \.ts 文件/u);
   const outside = row();
   outside.request.kind = "command";
   outside.request.document = { kind: "command", command: "npm", args: ["publish"], cwd: ".", timeout_ms: 30000, escalate: true };
@@ -519,11 +526,10 @@ test("a card whose heading is what the operation says does not say it again belo
 
 test("a part that may go to another plugin is asked in the words for it on both cards: once, for good, or no, with the folder to pick where several could be meant", () => {
   const review = row(), words = (key: string, literal: string) => ({ key, label_text: [{ owner: "workbench", key: `workbench.assistant-review.field.${key}` }], value: literal });
-  review.request.remember_tool = true;
+  review.decisions = { ...review.decisions, keep: ["permanent"] };
   review.request.document = { kind: "tool-operation", tool: "delegate-work", summary_text: [{ owner: "workbench", key: "workbench.assistant-review.hand-over", args: textArgs({ title: "按钮", plugin: "Coding" }) }],
     fields: [words("hand-way", "执行"), words("hand-task", "把按钮改成蓝色"), words("hand-done", "按钮是蓝色的\n- 字号不变\n- 只改这一个"), { ...words("hand-material", "先看这句\n<b>再看这句</b>"), opens: "备注" }, { ...words("hand-material", "就一句"), opens: "补充" }], folders: { chosen: "main", items: [{ workspace_id: "main", name: "官网" }, { workspace_id: "docs", name: "<文档>" }] } } as never;
   const pending = projectAssistantReview(review.request, () => null, review.decisions);
-  pending.remember_tool = true;
   assert.equal(pending.fields.at(-1)!.value, "官网", "where nothing can be picked, the card says which folder a yes means");
   const deck = renderAgentReviewSurface({ rows: [review], primitives: p }), assistant = assistantReviewHtml(pending, pageText("zh"), assistantReviewDisplay(pending));
   for (const card of [deck, assistant]) {
@@ -543,7 +549,7 @@ test("a part that may go to another plugin is asked in the words for it on both 
   assert.deepEqual(choices(own), ["approve", "always", "skip", "later"]);
   assert.match(own, /<select[^>]*data-deck-folder/u);
   assert.doesNotMatch(own, /这一轮|AI 会知道|接着改|只问在哪个/u);
-  delete (review.request as { remember_tool?: true }).remember_tool;
+  review.decisions = { approve: { available: true }, reject: { available: true } };
   assert.doesNotMatch(renderAgentReviewSurface({ rows: [review], primitives: p }), /以后都行/u, "it is let for good already: only the folder is asked");
 });
 

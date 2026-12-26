@@ -117,7 +117,7 @@ const PRESS: Turn[] = [() => call("surface-list", {}), body => call("surface-obs
 
 test("S-agent-handout C-08 a step on the panel is held as well while nobody knows whether a letter of a part was sent", { timeout: 120_000 }, async t => {
   const done: string[] = [], page = panel(done);
-  const { w, cards, allow, went, part } = await group(t, { TOP: [() => step, () => hand("A"), () => "Handed over."], A: [() => send("LOST of A")], B: [], HELP: [], OTHER: [] }, { surfaces: { driverFor: () => page, siteDecisions: () => [] } });
+  const { w, cards, allow, went, part } = await group(t, { TOP: [() => step, () => hand("A"), () => "Handed over."], A: [() => send("LOST of A")], B: [], HELP: [], OTHER: [] }, { surfaces: { driverFor: () => page } });
   await w.start("WRITE_THE_REPORT");
   await allow("LOST of A");
   await w.ended(await part("A"));
@@ -132,7 +132,7 @@ test("S-agent-handout C-08 whatever a round sends carries its round: a file, an 
   await withObservedSdk(t, import.meta.url, async sdk => {
     const done: string[] = [], page = panel(done);
     const { w } = await group(t, { TOP: [() => step, () => call("write", { path: "a.md", text: "A" }), () => send("A letter"), () => call("run-command", { executable: "sh", argv: ["-c", "echo ran > ran.txt"] }), () => help("the file"), () => note(w0.session_id), ...PRESS, () => hand("A"), () => "Done."],
-      A: [() => call("write", { path: "part.md", text: "Part" })], B: [], HELP: [() => call("write", { path: "helper.md", text: "Helper" })], OTHER: [] }, { also: ["session-send", "run-command"], surfaces: { driverFor: () => page, siteDecisions: () => [] } });
+      A: [() => call("write", { path: "part.md", text: "Part" })], B: [], HELP: [() => call("write", { path: "helper.md", text: "Helper" })], OTHER: [] }, { also: ["session-send", "run-command"], surfaces: { driverFor: () => page } });
     const w0 = await w.host.createSession("prologue", { ...OWNER, title: "Other", role_id: "editor" }, await w.authority());
     w.asks({ side_panel: true } as never);
     const { ref } = await w.start("WRITE_THE_REPORT");

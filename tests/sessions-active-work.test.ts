@@ -4,6 +4,8 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { liveSessions } from "../apps/local-host/dist/sessions-actions.js";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { writeSessionTools } from "./fixtures/session-tools.js";
@@ -23,16 +25,16 @@ test("a tool running on one of the person's sessions is work under way: the desk
   await service.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, caller);
   await service.waitForDiscoveryIdle();
   const session_key = (await service.list({ view: "all" }, caller)).sessions[0]!.session_key;
-  const until = async (state: string) => {
+  const until = async (there: (view: Awaited<ReturnType<typeof service.control.read>>) => boolean) => {
     let view = await service.control.read({ session_key }, caller);
-    while (view.state !== state) view = await service.control.read({ session_key, after_revision: view.revision }, { ...caller, signal: AbortSignal.timeout(20_000) });
+    while (!there(view)) view = await service.control.read({ session_key, after_revision: view.revision }, { ...caller, signal: AbortSignal.timeout(20_000) });
     return view;
   };
   assert.equal(await active(), 0);
   await service.control.send({ session_key, message_id: randomUUID(), text: "ask" }, caller);
-  const { ask } = await until("asking");
+  const { asks_in } = await until(view => view.asks_in !== null), { reviews } = ensureSystemAgentService(f.host, f.home).agentHost, [asked] = reviews.list(asks_in!, "pending");
   assert.equal(await active(), 1, "it waits for the person's answer, and quitting would end it");
-  await service.control.answer({ session_key, ask_id: ask!.ask_id, decision: "allow" }, caller);
-  await until("idle");
+  await reviews.respond({ review_id: asked!.review_id, version: asked!.reference.version, decision: "approve", actor_id: LOCAL_PERSON_ACTOR_ID });
+  await until(view => view.state === "idle");
   assert.equal(await active(), 0, "the turn is over");
 });

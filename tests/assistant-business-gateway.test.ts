@@ -2153,6 +2153,22 @@ test("a dispatched change still waits after a minute and reports an unknown outc
 });
 
 for (const mode of ["gateway", "fixed"] as const) {
+  test(`GATEWAY-MODEL-CODE-01 ${mode}: a change its owner cannot say was made stops the round, whatever code the owner has for it`, t => withObservedSdk(t, import.meta.url, async sdk => {
+    const view: ActionView = { ...write, provider: { provider_id: "notes", kind: "plugin", title: "Notes" }, availability: { available: true } };
+    let error!: ActionError;
+    const client = { discover: async () => [view], invoke: async () => { throw error; } };
+    const { session, tool, stop } = await registeredAction(t, sdk, mode, view, client);
+    const input = { text: "once" }, args = mode === "gateway" ? { capability_id: view.capability_id, provider_id: view.provider.provider_id, input } : input;
+    const run = async (callId: string) => {
+      await sdk().hooks.fire({ event: "tool-before", toolName: tool.registration.name, input: args, origin: { session: session.session_id, run: "fixture-run", toolCall: callId } }, { outcome: "allow", reason: "rule-allow" });
+      return tool.run({ registration: tool.registration, args, callId });
+    };
+    error = new ActionError("notes.halfway", "The notes were being written", { text_key: "", kind: "internal", recovery: "check_result" });
+    await assert.rejects(run("unknown"), (refused: Error & { code?: string }) => refused.code === "EFFECT_RECONCILE_REQUIRED" && /Do not submit it again/.test(refused.message));
+    error = new ActionError("notes.full", "No room", { text_key: "", kind: "conflict" });
+    await assert.rejects(run("refused"), (refused: Error & { code?: string }) => refused.code !== "EFFECT_RECONCILE_REQUIRED");
+    await stop();
+  }));
   for (const definition of [count, write]) test(`C-08/C-09 ${mode} stops waiting for an uncooperative ${definition.operation} and observes its late failure`, t => withObservedSdk(t, import.meta.url, async sdk => {
     const read = definition.operation === "query";
     const view: ActionView = { ...definition, provider: { provider_id: "notes", kind: "plugin", title: "Notes" }, availability: { available: true } };
@@ -2505,7 +2521,7 @@ test("system directory, blocked action and round report use the same model contr
     assert.equal(catalog.capabilities.find((item: { available?: boolean }) => item.available === false).reason, "actions.connection_required");
     assert.ok(tool.description.includes(provider.provider_id) && tool.description.includes(report.capability_id));
     assert.ok(tool.description.includes("Submit the result."));
-    assert.deepEqual(tool.parameters, { type: "object", required: ["title"], properties: { title: { type: "string", description: "Task name" } }, examples: schema.examples });
+    assert.deepEqual(tool.parameters, { type: "object", additionalProperties: true, required: ["title"], properties: { title: { type: "string", description: "Task name" } }, examples: schema.examples });
     assert.equal(report.action.input_schema.title, title);
     modelViews.push(sent);
   }

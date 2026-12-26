@@ -1,15 +1,23 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { access, appendFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { access, appendFile, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ExternalSessionControlState, ExternalSessionControlView } from "@molis-ai/molis-work-contracts/services/sessions";
-import { createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host";
+import { createHostSessionsPorts, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { SessionsService } from "@molis-ai/molis-work-service-sessions";
 import { PRODUCT_VERSION } from "../apps/local-host/dist/product-version.js";
+import { createHostSessionAsksPort } from "../apps/local-host/dist/session-asks.js";
+import { personNotifications } from "../apps/local-host/dist/notifications/list.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { writeSessionTools } from "./fixtures/session-tools.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const PERSON: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
 
@@ -20,8 +28,10 @@ async function setup(t: TestContext, entry: "claude-code" | "codex") {
   await writeSessionTools(bin);
   await writeFile(path.join(user, ".claude/projects/p", `${id}.jsonl`), `${JSON.stringify({ type: "user", uuid: randomUUID(), sessionId: id, cwd: folder, timestamp: "2026-12-21T06:00:00Z", message: { role: "user", content: "Signup" } })}\n`);
   await writeFile(path.join(user, "thread.json"), JSON.stringify({ id, cwd: folder, items: [] }));
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
   const open = () => new SessionsService(path.join(root, "home"), createHostSessionsPorts(path.join(root, "home"), () => undefined, () => {}, {
-    homeRoot: user, env: { PATH: bin, HOME: user, CLAUDECODE: "1", NODE_OPTIONS: "--no-warnings" }, ports: { projects: { read: async op => op({ projects: [], directories: [], bindings: [] }) } },
+    homeRoot: user, env: { PATH: bin, HOME: user, CLAUDECODE: "1", NODE_OPTIONS: "--no-warnings" }, ports: { projects: { read: async op => op({ projects: [], directories: [], bindings: [] }) },
+      asks: createHostSessionAsksPort(() => ({ ready: Promise.resolve(), agentHost: { reviews: queue } }) as never) },
   }));
   const s = { service: open(), user, folder, id, key: "" };
   t.after(async () => {
@@ -46,7 +56,20 @@ async function setup(t: TestContext, entry: "claude-code" | "codex") {
   const at = (state: ExternalSessionControlState) => until(view => view.state === state);
   const alive = async () => (await lines("commands")).filter(pid => { try { process.kill(Number(pid), 0); return true; } catch { return false; } }).length;
   const allow = (directories: "all" | "linked_projects") => s.service.scopeSet({ sources: [{ entry_id: entry, allowed: true, directories: { mode: directories } }] }, PERSON);
-  return { s, row: rows[0]!, allow, control, send, until, at, lines, alive, reopen: () => { void s.service.close(); s.service = open(); } };
+  /** The one question that waits among the approvals of the personal space, where a session of no project's is asked about. */
+  const asked = async () => {
+    await until(view => view.asks_in !== null);
+    // The page looks once, when it is told where: the question is there by then.
+    const [review, ...more] = queue.list("personal", "pending");
+    assert.ok(review, "the page is told of a question before it is there");
+    assert.deepEqual(more, []);
+    return review;
+  };
+  const decide = async (decision: "approve" | "reject") => {
+    const { review_id, reference } = await asked();
+    return queue.respond({ review_id, version: reference.version, decision, actor_id: LOCAL_PERSON_ACTOR_ID });
+  };
+  return { s, queue, asked, decide, row: rows[0]!, allow, control, send, until, at, lines, alive, reopen: () => { void s.service.close(); s.service = open(); } };
 }
 
 for (const [entry, resting] of [["claude-code", "idle"], ["codex", "unknown"]] as const) {
@@ -75,13 +98,14 @@ for (const [entry, resting] of [["claude-code", "idle"], ["codex", "unknown"]] a
   });
 
   test(`SRB-11 ${entry}: what the tool asks waits for the person, and the answer goes back once`, async t => {
-    const { s, control, send, at, lines } = await setup(t, entry);
-    for (const decision of ["deny", "allow"] as const) {
+    const { queue, send, asked, decide, at, lines } = await setup(t, entry);
+    for (const decision of ["reject", "approve"] as const) {
       await send("ask");
-      const { ask } = await at("asking");
-      assert.deepEqual([ask?.kind, ask?.detail], ["command", "npm test"]);
-      await control().answer({ session_key: s.key, ask_id: ask!.ask_id, decision }, PERSON);
-      await assert.rejects(control().answer({ session_key: s.key, ask_id: ask!.ask_id, decision: "allow" }, PERSON), { code: "sessions.control_changed" });
+      const { review_id, reference, document } = await asked();
+      assert.ok(document.kind === "operation");
+      assert.equal(document.fields[0]!.value, "npm test");
+      await decide(decision);
+      await assert.rejects(queue.respond({ review_id, version: reference.version, decision: "approve", actor_id: LOCAL_PERSON_ACTOR_ID }), { code: "agent.review_already_decided" });
       await at(resting);
     }
     const answers = (await lines("answers")).map(line => JSON.parse(line));
@@ -211,7 +235,7 @@ test("S-sessions-control-person: only the person, directly, can run a session, a
     const id = randomUUID();
     await assert.rejects(async () => control().send({ session_key: s.key, message_id: id, text: "run" }, caller), { code: "actions.forbidden" });
     for (const call of [control().open({ session_key: s.key }, caller), control().read({ session_key: s.key }, caller), control().stop({ session_key: s.key }, caller),
-      control().answer({ session_key: s.key, ask_id: "ask-1", decision: "allow" }, caller), control().checkMessage({ session_key: s.key, message_id: id }, caller)]) {
+      control().checkMessage({ session_key: s.key, message_id: id }, caller)]) {
       await assert.rejects(call, { code: "actions.forbidden" });
     }
   }
@@ -244,3 +268,181 @@ for (const entry of ["claude-code", "codex"] as const) {
     assert.deepEqual([await alive(), (await lines("commands")).length], [0, 2], "nothing is left by the time the Host may leave");
   });
 }
+
+const fileChange = async (fixture: Awaited<ReturnType<typeof setup>>, request: object) => {
+  await fixture.send(JSON.stringify(request));
+  const { document } = await fixture.asked();
+  return document;
+};
+
+test("SRB-11 claude-code: a change to a file is asked about with what is there now and what would be", async t => {
+  const f = await setup(t, "claude-code");
+  await writeFile(path.join(f.s.folder, "notes.md"), "one\ntwo\n");
+  const edit = await fileChange(f, { tool_name: "Edit", input: { file_path: path.join(f.s.folder, "notes.md"), old_string: "two", new_string: "2", replace_all: true } });
+  assert.ok(edit.kind === "file-changes");
+  assert.deepEqual(edit.files.map(({ path: at, before_text, after_text }) => [at, before_text, after_text]), [["notes.md", "two", "2"]]);
+  assert.ok(edit.fields!.some(field => field.value_text && "key" in field.value_text && field.value_text.key === "workbench.sessions.control.ask-everywhere"), "that it changes every such place is said");
+  await f.decide("approve");
+  await f.at("idle");
+  const write = await fileChange(f, { tool_name: "Write", input: { file_path: path.join(f.s.folder, "notes.md"), content: "one\n2\n" } });
+  assert.ok(write.kind === "file-changes");
+  assert.deepEqual([write.files[0]!.before_text, write.files[0]!.after_text], ["one\ntwo\n", "one\n2\n"]);
+  await f.decide("reject");
+  await f.at("idle");
+  // Neither a file elsewhere nor one that keeps keys is read for the comparison, and the card says that there is none.
+  await writeFile(path.join(f.s.user, "elsewhere.txt"), "not for the card");
+  await writeFile(path.join(f.s.folder, ".env"), "KEY=not-for-the-card");
+  await symlink(".env", path.join(f.s.folder, "plain.txt"));
+  await symlink(path.join(f.s.user, "elsewhere.txt"), path.join(f.s.folder, "linked.txt"));
+  for (const file of [path.join(f.s.user, "elsewhere.txt"), ...[".env", "plain.txt", "linked.txt"].map(name => path.join(f.s.folder, name))]) {
+    const unread = await fileChange(f, { tool_name: "Write", input: { file_path: file, content: "new" } });
+    assert.ok(unread.kind === "operation");
+    assert.ok(!JSON.stringify(unread).includes("for-the-card") && !JSON.stringify(unread).includes("for the card"));
+    assert.ok(unread.fields.some(field => field.value_text && "key" in field.value_text && field.value_text.key === "workbench.sessions.control.ask-uncompared"));
+    await f.decide("reject");
+    await f.at("idle");
+  }
+  // A tool that only names a file changes none, and what else a command was asked with is on the card.
+  const read = await fileChange(f, { tool_name: "Read", input: { file_path: "/etc/hosts" } });
+  assert.ok(read.kind === "operation" && JSON.stringify(read.title_text).includes("ask-other"));
+  await f.decide("reject");
+  await f.at("idle");
+  // Emptying a file that cannot be compared is said, and an argument that reads otherwise is not left out.
+  const emptied = await fileChange(f, { tool_name: "Write", input: { file_path: path.join(f.s.user, "elsewhere.txt"), content: "" } });
+  assert.ok(JSON.stringify(emptied).includes("workbench.agent-review.empty-file"));
+  await f.decide("reject");
+  await f.at("idle");
+  for (const [tool_name, input, shown] of [["Edit", { file_path: "a", old_string: "x", new_string: "y", replace_all: "true" }, "replace_all"], ["Bash", { command: "ls", description: ["why"] }, "why"], ["Write", { file_path: "a", content: "x", mode: "0777" }, "0777"]] as const) {
+    assert.ok(JSON.stringify(await fileChange(f, { tool_name, input })).includes(shown), tool_name);
+    await f.decide("reject");
+    await f.at("idle");
+  }
+  const command = await fileChange(f, { tool_name: "Bash", input: { command: "npm publish", description: "Publish it", dangerouslyDisableSandbox: true } });
+  assert.ok(command.kind === "operation" && ["npm publish", "Publish it", "dangerouslyDisableSandbox"].every(word => JSON.stringify(command.fields).includes(word)));
+  await f.decide("reject");
+});
+
+test("SRB-11 codex: every file of a change is on the card, and a change that cannot be read is refused rather than asked", async t => {
+  const f = await setup(t, "codex");
+  await f.send(JSON.stringify([
+    { path: path.join(f.s.folder, "a.md"), kind: { type: "update", move_path: null }, diff: "@@ -3,2 +3,2 @@\n same\n-two\n+2\n" },
+    { path: path.join(f.s.folder, "b.md"), kind: { type: "add" }, diff: "new\n" }, { path: path.join(f.s.folder, "c.md"), kind: { type: "delete" }, diff: "old\n" },
+    { path: path.join(f.s.folder, "d.md"), kind: { type: "update", move_path: path.join(f.s.user, "e.md") }, diff: "@@ -1 +1 @@\n-end\n+end\n\\ No newline at end of file\n" },
+  ]));
+  const { document } = await f.asked();
+  assert.ok(document.kind === "file-changes");
+  assert.deepEqual(document.files.map(({ path: at, before_text, after_text }) => [at, before_text, after_text]),
+    [["a.md", "@@ -3,2 +3,2 @@\nsame\ntwo", "@@ -3,2 +3,2 @@\nsame\n2"], ["b.md", null, "new\n"], ["c.md", "old\n", null],
+      [`d.md → ${path.join(f.s.user, "e.md")}`, "@@ -1 +1 @@\nend", "@@ -1 +1 @@\nend\n\\ No newline at end of file"]]);
+  assert.ok(JSON.stringify(document.fields).includes("tidy up"));
+  await f.decide("approve");
+  await f.at("unknown");
+  await f.send(JSON.stringify([{ path: "a.md", kind: { type: "add" }, diff: "x" }, { path: "b.md", kind: { type: "something new" }, diff: "y" }]));
+  await f.at("unknown");
+  assert.deepEqual((await f.lines("answers")).map(line => JSON.parse(line)).map(answer => answer.decision ?? answer.code), ["accept", -32601]);
+});
+
+test("SRB-11 codex: a command that asks for more than its own words says so, and what is no command is not called one", async t => {
+  const f = await setup(t, "codex");
+  const shown = async (params: object) => {
+    await f.send(JSON.stringify(params));
+    const { document } = await f.asked();
+    await f.decide("reject");
+    await f.at("unknown");
+    assert.ok(document.kind === "operation" && "key" in document.title_text);
+    return { title: document.title_text.key, fields: JSON.stringify(document.fields) };
+  };
+  const wider = await shown({ kind: "command", command: "curl example.com", additionalPermissions: { network: { enabled: true }, fileSystem: { write: ["/etc"] } }, proposedExecpolicyAmendment: ["curl"], availableDecisions: ["accept", { acceptWithExecpolicyAmendment: {} }], environmentId: "prod-box" });
+  assert.match(wider.title, /ask-command$/);
+  assert.ok(["curl example.com", "additionalPermissions", "/etc", "prod-box"].every(word => wider.fields.includes(word)) && !/proposedExecpolicyAmendment|availableDecisions/.test(wider.fields), wider.fields);
+  const typed = await shown({ kind: "writeStdin", command: "yes" });
+  assert.match(typed.title, /ask-other$/);
+  assert.ok(typed.fields.includes("writeStdin") && typed.fields.includes("yes"));
+});
+
+test("SRB-11: a question the tool takes back, or that nobody could be asked, waits for nobody", async t => {
+  const f = await setup(t, "claude-code");
+  await f.send("takes back");
+  const { review_id } = await f.asked();
+  await f.until(view => view.asks_in === null);
+  assert.equal(f.queue.receipt(review_id)?.status, "cancelled");
+  assert.deepEqual([(await f.control().read({ session_key: f.s.key }, PERSON)).state, await f.lines("answers")], ["running", []]);
+  await f.control().stop({ session_key: f.s.key, force: true }, PERSON);
+  await f.at("idle");
+  f.queue.close();
+  await f.send("ask");
+  await f.at("idle");
+  const unasked = JSON.parse((await f.lines("answers"))[0]!);
+  assert.deepEqual([unasked.behavior, /declined/.test(unasked.message)], ["deny", false], "nobody said no, and the tool is not told so");
+});
+
+test("S-sessions-control-person: what a tool asks waits in the person's approvals, with a notice and a record; no plugin's page sees or answers it, and withdrawing the read scope takes it back", async t => {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), "molis-session-asks-"))), user = path.join(root, "user"), bin = path.join(root, "bin"), folder = path.join(root, "web"), id = randomUUID();
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  for (const dir of [path.join(user, ".claude/projects/p"), bin, folder]) await mkdir(dir, { recursive: true });
+  await writeSessionTools(bin);
+  await writeFile(path.join(user, ".claude/projects/p", `${id}.jsonl`), `${JSON.stringify({ type: "user", uuid: randomUUID(), sessionId: id, cwd: folder, timestamp: "2026-12-21T06:00:00Z", message: { role: "user", content: "Fix the signup button" } })}\n`);
+  const home = path.join(root, "home"), sessions = { homeRoot: user, env: { PATH: bin, HOME: user } };
+  await mkdir(home);
+  const f = await serveHomeRuntime(t, { homeDirectory: home, sessions });
+  const json = async <T>(route: string, body?: object, headers: Record<string, string> = {}) => {
+    const response = await f.request(route, { ...(body ? { method: "POST", body } : {}), headers });
+    return { status: response.status, value: await response.json() as T };
+  };
+  const scope = (allowed: boolean) => json("/api/sessions/scope", { sources: [{ entry_id: "claude-code", allowed, directories: { mode: "all" } }] });
+  assert.equal((await scope(true)).status, 200);
+  await f.host.sessions!.service.waitForDiscoveryIdle();
+  const [{ session_key }] = (await f.host.sessions!.service.list({ view: "all" }, PERSON)).sessions as unknown as [{ session_key: string }];
+  // Filed by the person, so what is asked there waits among that project's approvals.
+  const { project_id } = await f.project("Riverside", [builtinPluginUuid("todo")]), space = `/projects/${project_id}`;
+  assert.equal((await json("/api/sessions/attribution", { session_key, decision: { kind: "project", project_id } })).status, 200);
+  type Reviews = { reviews: Array<{ request: { review_id: string; reference: { version: string } }; receipt: { status: string } }>; html: string };
+  const reviews = (headers?: Record<string, string>) => json<Reviews>(`${space}/api/agent/reviews?session_id=${encodeURIComponent(session_key)}`, undefined, headers);
+  const pending = async () => {
+    for (let tries = 0; tries < 400; tries++) {
+      const { value } = await reviews(), found = value.reviews.find(row => row.receipt.status === "pending");
+      if (found) return { ...found.request, html: value.html };
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    assert.fail("nothing waits");
+  };
+  const say = (text: string) => json("/api/sessions/control/send", { session_key, message_id: randomUUID(), text });
+  const standing = async () => (await json<{ state: string }>("/api/sessions/control", { session_key })).value.state;
+  const answers = async () => (await readFile(path.join(user, "answers"), "utf8").catch(() => "")).split("\n").filter(Boolean).map(line => JSON.parse(line).behavior);
+
+  assert.equal((await say("ask")).status, 200);
+  const asked = await pending();
+  assert.match(asked.html, /npm test/);
+  assert.equal(await standing(), "asking");
+  const queue = ensureSystemAgentService(f.host, f.home).agentHost.reviews;
+  const notices = () => runWithLocale("en", () => personNotifications(f.home, null, ({ content: { place = "" } }) => { const asks = queue.awaitedAt(place); return asks.length ? { asks } : undefined; })).items.map(({ partition_id, asks, open, text }) => [partition_id, asks, open?.id, text]);
+  assert.deepEqual(notices(), [[project_id, [asked.review_id], session_key, { owner: "workbench", key: "workbench.notification.session-waits", args: [{ name: "title", kind: "text", text: "Fix the signup button" }] }]]);
+  // No way round the approvals is left, and nobody but the person decides there.
+  assert.equal((await json("/api/sessions/control/answer", { session_key, ask_id: "ask-1", decision: "allow" })).status, 400);
+  const decide = (review: { review_id: string; reference: { version: string } }, decision: string, headers?: Record<string, string>) => json(space + "/api/agent/reviews/decide", { review_id: review.review_id, version: review.reference.version, decision }, headers);
+  const { value: { page_id } } = await json<{ page_id: string }>(space + "/api/host/plugin-pages", { plugin_id: builtinPluginUuid("todo") }), plugin = { "x-molis-context-page": page_id };
+  assert.deepEqual((await reviews(plugin)).value.reviews, [], "a plugin's page is not told");
+  assert.equal((await decide(asked, "approve", plugin)).status, 404);
+  assert.deepEqual(await answers(), []);
+  assert.equal((await decide(asked, "approve")).status, 200);
+  for (let tries = 0; tries < 200 && !(await answers()).length; tries++) await new Promise(resolve => setTimeout(resolve, 25));
+  assert.deepEqual(await answers(), ["allow"]);
+  assert.notEqual((await decide(asked, "approve")).status, 200, "one answer, once");
+  const record = await json("/api/settings/authorizations/reviews?project=" + project_id);
+  assert.ok(JSON.stringify(record.value).includes(asked.review_id), JSON.stringify(record).slice(0, 600));
+
+  assert.equal((await say("ask")).status, 200);
+  const second = await pending();
+  assert.equal((await scope(false)).status, 200);
+  for (let tries = 0; tries < 200 && queue.receipt(second.review_id)?.status === "pending"; tries++) await new Promise(resolve => setTimeout(resolve, 25));
+  assert.notEqual((await decide(second, "approve")).status, 200);
+  assert.deepEqual([queue.receipt(second.review_id)?.status, notices()], ["cancelled", []]);
+  assert.deepEqual(await answers(), ["allow"], "a question of a run that was ended is answered by nobody");
+
+  // The record outlives this Host: what was decided is still there, and nothing that only waited comes back.
+  await new Promise(resolve => f.server.close(resolve));
+  await f.host.close();
+  const next = await serveHomeRuntime(t, { homeDirectory: home, sessions });
+  const kept = await (await next.request("/api/settings/authorizations/reviews?project=" + project_id)).json() as { rows: { id: string; decision: string | null }[] };
+  assert.deepEqual(kept.rows.map(({ id: review, decision }) => [review, Boolean(decision)]), [[asked.review_id, true]]);
+});

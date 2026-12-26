@@ -1,9 +1,10 @@
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { MANAGED_CREDENTIAL_REF } from "@molis-ai/molis-work-contracts/services/models";
 import { hasStorageBusinessFiles } from "@molis-ai/molis-work-storage";
 import { prologueModelConfiguration, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { createAgentConnectorPorts } from "@molis-ai/molis-work-service-connectors";
 import {
-  MANAGED_CREDENTIAL_REF, managedAccountLease, managedModelRetryControl, savedModelIdleMinutes, configuredRunModel,
+  managedAccountLease, savedModelIdleMinutes, configuredRunModel,
   openConfiguredModels, type ModelProviderStore, bindPrologueInference,
 } from "@molis-ai/molis-work-service-models";
 import { homePrompts } from "./agent-definitions/instructions.js";
@@ -152,7 +153,6 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
         // (specs/archive/side-panel P5, specs/computer-use).
         surfaces: {
           driverFor: owner => browserSurfacesFor(localHost)?.driverFor(owner) ?? null,
-          siteDecisions: () => browserSurfacesFor(localHost)?.siteDecisions() ?? [],
           desktop: () => computerSurfacesFor(localHost)?.desktop() ?? null,
         },
         resolveMcpConnection: connectors.resolveMcpConnection, saveMcpConnection: connectors.saveMcpConnection,
@@ -160,11 +160,9 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
         modelIdleMinutes: () => savedModelIdleMinutes(storageHome),
         // The person's execution reminder switches, for every Agent's rounds (62-4B-1f).
         executionReminders: () => localHost.assistantStore?.().preferences.executionReminders(LOCAL_PERSON_ACTOR_ID),
-        // Managed agent-runtime model calls share managed-models.ts retry control (the agent runtime does not call service.inference/completeTextResult).
-        managedModelRetry: managedModelRetryControl(),
         modelConfiguration: selection => models(store => {
           const chosen = store ? configuredRunModel(storageHome, store, selection) : null;
-          return prologueModelConfiguration(chosen, chosen?.managed ? { managedResponseMetadata: true } : {});
+          return prologueModelConfiguration(chosen);
         }),
         // Work delegations and board access both ask the Host's one unified permission service (batch 113 P3b / P1-05).
         permissions: (() => {

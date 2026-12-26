@@ -74,12 +74,10 @@ for (const changed of ["nothing", "its grant", "leave to start rounds"] as const
     }
     if (user.includes("CODING_SHARED") && !stepped) { stepped = true; return reply({ name: "board-open", input: { id: "modules", title: "Check three modules", onFailure: "block-for-human" } }); }
     if (user.includes("CODING_SHARED") && coding < 3) {
-      const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f-]{36}/)?.[0];
-      if (!character) return "Code review";
       surfaces.push(tools);
       const id = ++coding;
       return reply({ name: "delegate-work", input: { subagent: {
-        character, tools: ["read", "search"], instruction: "MODULE_SHARED_" + id, background: true, idempotencyKey: "module-" + id,
+        tools: ["read", "search"], instruction: "MODULE_SHARED_" + id, background: true, idempotencyKey: "module-" + id,
       } } });
     }
     return "检查模块边界。";
@@ -270,15 +268,13 @@ for (const source of ["instruction", "brief", "missing", "person", "parked", "co
       return reply({ name: "board-open", input: { id: "deployment", title: "Deployment", onFailure: "block-for-human" } });
     }
     if (!sent) {
-      const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f-]{36}/)?.[0];
       sent = true;
       await sending.promise;
-      return reply({ name: "delegate-work", input: { subagent: { instruction: brief, ...(source === "yield" ? { yield: true } : { background: true }), character, tools: ["ask-user", "read"], idempotencyKey: "verify" } } });
+      return reply({ name: "delegate-work", input: { subagent: { instruction: brief, ...(source === "yield" ? { yield: true } : { background: true }), tools: ["ask-user", "read"], idempotencyKey: "verify" } } });
     }
     if (source === "missing" && !siblingSent) {
-      const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f-]{36}/)?.[0];
       siblingSent = true;
-      return reply({ name: "delegate-work", input: { subagent: { instruction: siblingText, background: true, character, tools: ["read"], idempotencyKey: "sibling" } } });
+      return reply({ name: "delegate-work", input: { subagent: { instruction: siblingText, background: true, tools: ["read"], idempotencyKey: "sibling" } } });
     }
     if (!asking) return "I will check the deployment.";
     if (wire.includes("DEPLOYMENT_REPORT")) {
@@ -414,9 +410,8 @@ for (const scenario of ["execute", "replaced", "parallel", "early", "moved", "si
     }
     if (delegated && scenario === "sibling" && !sibling) {
       sibling = true;
-      const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f-]{36}/)?.[0];
       return reply({ name: "delegate-work", input: { subagent: {
-        character, tools: ["read"], instruction: "MODULE_RETURN_SIBLING", background: true, idempotencyKey: "second",
+        tools: ["read"], instruction: "MODULE_RETURN_SIBLING", background: true, idempotencyKey: "second",
       } } });
     }
     if (delegated) {
@@ -428,8 +423,8 @@ for (const scenario of ["execute", "replaced", "parallel", "early", "moved", "si
       }
       return children ? "There are three public methods." : "I assigned the API review.";
     }
+    // A child that writes in a folder of its own is Coding's own; any other is the platform's helper, named by nothing.
     const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f-]{36}/)?.[0];
-    if (!character) return "Code review";
     delegated = true;
     await hold.promise;
     return reply({ name: "delegate-work", input: { subagent: {
@@ -564,8 +559,7 @@ test("stopping the only background child leaves the Coding conversation usable",
       return next ? reply(next) : "I assigned the API review.";
     }
     delegated = true;
-    const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f-]{36}/)?.[0];
-    return reply({ name: "delegate-work", input: { subagent: { character, tools: ["read"], instruction: "MODULE_STOPPED", background: true, idempotencyKey: "only" } } });
+    return reply({ name: "delegate-work", input: { subagent: { tools: ["read"], instruction: "MODULE_STOPPED", background: true, idempotencyKey: "only" } } });
   }, f.withCatalog);
   limit({ host: f.host }, 0);
   await f.agent.ready;
@@ -611,14 +605,14 @@ for (const then of ["wait", "message", "stop-subtasks", "second-step", "stop-bot
     }
     step++;
     if (step === 1) return reply({ name: "board-open", input: { id: "module-check", title: "Module check", onFailure: "block-for-human" } });
-    if (step <= 3) return reply({ name: "delegate-work", input: { subagent: { character: JSON.stringify(body.system).match(/molis-child-[0-9a-f-]{36}/)?.[0],
+    if (step <= 3) return reply({ name: "delegate-work", input: { subagent: {
       tools: ["read"], instruction: step === 2 ? "FIRST_PART" : "SECOND_PART", background: true, idempotencyKey: "part-" + step } } });
     if (step === 4) return (async function* () { replying = true; yield "I handed out both parts and"; await writing.promise; yield " will report."; })();
     // The person's own round hands out a part too, under a step of its own: two waits stand side by side.
     if (bothSteps && later < 2) {
       later++;
       if (later === 1) return reply({ name: "board-open", input: { id: "docs-check", title: "Docs check", onFailure: "block-for-human" } });
-      return reply({ name: "delegate-work", input: { subagent: { character: JSON.stringify(body.system).match(/molis-child-[0-9a-f-]{36}/)?.[0],
+      return reply({ name: "delegate-work", input: { subagent: {
         tools: ["read"], instruction: "LATER_PART", background: true, idempotencyKey: "later" } } });
     }
     // The round that goes on once its parts are back finishes their steps and its own; the person's own rounds leave them alone.

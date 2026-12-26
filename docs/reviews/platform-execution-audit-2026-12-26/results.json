@@ -1,0 +1,1370 @@
+{
+  "V": {
+    "sha": "94753ec7ddc6184b92fcf6a99cf461284342943f",
+    "cases": {
+      "final-flow-question-first": {
+        "schedule": "flow-question-first",
+        "events": [
+          "workflow-approval",
+          "parent-0",
+          "parent-1",
+          "ask-model",
+          "parent-2",
+          "fail-model",
+          "parent-3",
+          "parent-completed",
+          "question-open",
+          "parent-4",
+          "sibling-failed",
+          "resume-in-flight",
+          "resume-completed",
+          "reopened",
+          "follow-pressed"
+        ],
+        "parents": [
+          {
+            "step": 0,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 1,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 2,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 3,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 4,
+            "questionMaterials": 1,
+            "questionInRequest": true
+          }
+        ],
+        "children": [
+          [
+            "ask-user",
+            "await-commands",
+            "board-read",
+            "board-report",
+            "change-capability",
+            "command-output",
+            "find-capabilities",
+            "list",
+            "list-memories",
+            "read",
+            "read-capability",
+            "read-round-text",
+            "run-command",
+            "search"
+          ],
+          [
+            "ask-user",
+            "await-commands",
+            "board-read",
+            "board-report",
+            "change-capability",
+            "command-output",
+            "find-capabilities",
+            "list",
+            "list-memories",
+            "read",
+            "read-capability",
+            "read-round-text",
+            "run-command",
+            "search"
+          ]
+        ],
+        "tools": [
+          "ask-user",
+          "await-commands",
+          "await-subagents",
+          "board-open",
+          "board-plan",
+          "board-read",
+          "board-report",
+          "board-wait",
+          "change-capability",
+          "check-delegated-work",
+          "coding_find-symbol-gateway",
+          "command-output",
+          "command-stop",
+          "context-remaining",
+          "delegate-work",
+          "edit",
+          "find-capabilities",
+          "follow-up-delegated-work",
+          "list",
+          "list-mcp-resources",
+          "list-memories",
+          "read",
+          "read-capability",
+          "read-mcp-resource",
+          "read-round-text",
+          "remember",
+          "run-command",
+          "search",
+          "session-send",
+          "start-command",
+          "steer-subagent",
+          "stop-delegated-work",
+          "suggest-action",
+          "write"
+        ],
+        "beforeGate": 2,
+        "completedBeforeRestart": [
+          "completed",
+          "completed"
+        ],
+        "flowBefore": "running",
+        "firstWorkVisible": true,
+        "beforeRestart": 1,
+        "afterRestart": {
+          "questions": 1,
+          "runs": [
+            "completed",
+            "completed"
+          ],
+          "children": [
+            "reconcile-required",
+            "failed"
+          ]
+        },
+        "flowAfter": "held",
+        "sameOnHold": true,
+        "retry": {
+          "state": "running",
+          "sameWork": true,
+          "sessions": 1,
+          "sameSession": true,
+          "runs": 2,
+          "pending": 0
+        }
+      },
+      "final-flow-together": {
+        "schedule": "flow-together",
+        "events": [
+          "workflow-approval",
+          "parent-0",
+          "parent-1",
+          "ask-model",
+          "parent-2",
+          "fail-model",
+          "parent-3",
+          "sibling-failed",
+          "question-open",
+          "parent-completed",
+          "parent-4",
+          "resume-in-flight",
+          "resume-completed",
+          "reopened",
+          "follow-pressed"
+        ],
+        "parents": [
+          {
+            "step": 0,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 1,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 2,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 3,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 4,
+            "questionMaterials": 1,
+            "questionInRequest": true
+          }
+        ],
+        "children": [
+          [
+            "ask-user",
+            "await-commands",
+            "board-read",
+            "board-report",
+            "change-capability",
+            "command-output",
+            "find-capabilities",
+            "list",
+            "list-memories",
+            "read",
+            "read-capability",
+            "read-round-text",
+            "run-command",
+            "search"
+          ],
+          [
+            "ask-user",
+            "await-commands",
+            "board-read",
+            "board-report",
+            "change-capability",
+            "command-output",
+            "find-capabilities",
+            "list",
+            "list-memories",
+            "read",
+            "read-capability",
+            "read-round-text",
+            "run-command",
+            "search"
+          ]
+        ],
+        "tools": [
+          "ask-user",
+          "await-commands",
+          "await-subagents",
+          "board-open",
+          "board-plan",
+          "board-read",
+          "board-report",
+          "board-wait",
+          "change-capability",
+          "check-delegated-work",
+          "coding_find-symbol-gateway",
+          "command-output",
+          "command-stop",
+          "context-remaining",
+          "delegate-work",
+          "edit",
+          "find-capabilities",
+          "follow-up-delegated-work",
+          "list",
+          "list-mcp-resources",
+          "list-memories",
+          "read",
+          "read-capability",
+          "read-mcp-resource",
+          "read-round-text",
+          "remember",
+          "run-command",
+          "search",
+          "session-send",
+          "start-command",
+          "steer-subagent",
+          "stop-delegated-work",
+          "suggest-action",
+          "write"
+        ],
+        "beforeGate": 2,
+        "completedBeforeRestart": [
+          "completed",
+          "completed"
+        ],
+        "flowBefore": "running",
+        "firstWorkVisible": true,
+        "beforeRestart": 1,
+        "afterRestart": {
+          "questions": 1,
+          "runs": [
+            "completed",
+            "completed"
+          ],
+          "children": [
+            "reconcile-required",
+            "failed"
+          ]
+        },
+        "flowAfter": "held",
+        "sameOnHold": true,
+        "retry": {
+          "state": "running",
+          "sameWork": true,
+          "sessions": 1,
+          "sameSession": true,
+          "runs": 2,
+          "pending": 0
+        }
+      },
+      "final-question-first": {
+        "schedule": "question-first",
+        "events": [
+          "parent-0",
+          "parent-1",
+          "ask-model",
+          "parent-2",
+          "fail-model",
+          "parent-3",
+          "parent-completed",
+          "question-open",
+          "parent-4",
+          "sibling-failed",
+          "resume-in-flight",
+          "resume-completed",
+          "reopened"
+        ],
+        "parents": [
+          {
+            "step": 0,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 1,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 2,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 3,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 4,
+            "questionMaterials": 1,
+            "questionInRequest": true
+          }
+        ],
+        "children": [
+          [
+            "ask-user",
+            "await-commands",
+            "board-read",
+            "board-report",
+            "change-capability",
+            "command-output",
+            "find-capabilities",
+            "list",
+            "list-memories",
+            "read",
+            "read-capability",
+            "read-round-text",
+            "run-command",
+            "search"
+          ],
+          [
+            "ask-user",
+            "await-commands",
+            "board-read",
+            "board-report",
+            "change-capability",
+            "command-output",
+            "find-capabilities",
+            "list",
+            "list-memories",
+            "read",
+            "read-capability",
+            "read-round-text",
+            "run-command",
+            "search"
+          ]
+        ],
+        "tools": [
+          "ask-user",
+          "await-commands",
+          "await-subagents",
+          "board-open",
+          "board-plan",
+          "board-read",
+          "board-report",
+          "board-wait",
+          "change-capability",
+          "check-delegated-work",
+          "coding_find-symbol-gateway",
+          "command-output",
+          "command-stop",
+          "context-remaining",
+          "delegate-work",
+          "edit",
+          "find-capabilities",
+          "follow-up-delegated-work",
+          "list",
+          "list-mcp-resources",
+          "list-memories",
+          "read",
+          "read-capability",
+          "read-mcp-resource",
+          "read-round-text",
+          "remember",
+          "run-command",
+          "search",
+          "session-send",
+          "start-command",
+          "steer-subagent",
+          "stop-delegated-work",
+          "suggest-action",
+          "surface-act",
+          "surface-list",
+          "surface-observe",
+          "write"
+        ],
+        "beforeGate": 2,
+        "completedBeforeRestart": [
+          "completed",
+          "completed"
+        ],
+        "beforeRestart": 1,
+        "afterRestart": {
+          "questions": 1,
+          "runs": [
+            "completed",
+            "completed"
+          ],
+          "children": [
+            "reconcile-required",
+            "failed"
+          ]
+        }
+      },
+      "final-together": {
+        "schedule": "together",
+        "events": [
+          "parent-0",
+          "parent-1",
+          "ask-model",
+          "parent-2",
+          "fail-model",
+          "parent-3",
+          "sibling-failed",
+          "question-open",
+          "parent-completed",
+          "parent-4",
+          "resume-in-flight",
+          "resume-completed",
+          "reopened"
+        ],
+        "parents": [
+          {
+            "step": 0,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 1,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 2,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 3,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 4,
+            "questionMaterials": 1,
+            "questionInRequest": true
+          }
+        ],
+        "children": [
+          [
+            "ask-user",
+            "await-commands",
+            "board-read",
+            "board-report",
+            "change-capability",
+            "command-output",
+            "find-capabilities",
+            "list",
+            "list-memories",
+            "read",
+            "read-capability",
+            "read-round-text",
+            "run-command",
+            "search"
+          ],
+          [
+            "ask-user",
+            "await-commands",
+            "board-read",
+            "board-report",
+            "change-capability",
+            "command-output",
+            "find-capabilities",
+            "list",
+            "list-memories",
+            "read",
+            "read-capability",
+            "read-round-text",
+            "run-command",
+            "search"
+          ]
+        ],
+        "tools": [
+          "ask-user",
+          "await-commands",
+          "await-subagents",
+          "board-open",
+          "board-plan",
+          "board-read",
+          "board-report",
+          "board-wait",
+          "change-capability",
+          "check-delegated-work",
+          "coding_find-symbol-gateway",
+          "command-output",
+          "command-stop",
+          "context-remaining",
+          "delegate-work",
+          "edit",
+          "find-capabilities",
+          "follow-up-delegated-work",
+          "list",
+          "list-mcp-resources",
+          "list-memories",
+          "read",
+          "read-capability",
+          "read-mcp-resource",
+          "read-round-text",
+          "remember",
+          "run-command",
+          "search",
+          "session-send",
+          "start-command",
+          "steer-subagent",
+          "stop-delegated-work",
+          "suggest-action",
+          "surface-act",
+          "surface-list",
+          "surface-observe",
+          "write"
+        ],
+        "beforeGate": 2,
+        "completedBeforeRestart": [
+          "completed",
+          "completed"
+        ],
+        "beforeRestart": 1,
+        "afterRestart": {
+          "questions": 1,
+          "runs": [
+            "completed",
+            "completed"
+          ],
+          "children": [
+            "reconcile-required",
+            "failed"
+          ]
+        }
+      },
+      "letter-reported": {
+        "steps": [
+          "receiver-ready",
+          "sender-1",
+          "sender-2",
+          "sender-3",
+          "sender-4",
+          "sender-5",
+          "before-receiver",
+          "read",
+          "reopened"
+        ],
+        "reviews": [
+          "hand-work"
+        ],
+        "before": [
+          [
+            "notice",
+            "queued"
+          ]
+        ],
+        "workflow": "done",
+        "offer": true,
+        "received": true,
+        "after": [
+          [
+            "notice",
+            "delivered"
+          ]
+        ],
+        "afterRestart": [
+          [
+            "notice",
+            "delivered"
+          ]
+        ]
+      },
+      "letter-unreported": {
+        "steps": [
+          "receiver-ready",
+          "sender-1",
+          "sender-2",
+          "sender-3",
+          "sender-4",
+          "sender-5",
+          "sender-6",
+          "sender-7",
+          "before-receiver",
+          "read",
+          "reopened"
+        ],
+        "reviews": [
+          "hand-work"
+        ],
+        "before": [
+          [
+            "notice",
+            "queued"
+          ]
+        ],
+        "workflow": "failed",
+        "problem": "workflows.work.failed",
+        "offer": true,
+        "received": true,
+        "after": [
+          [
+            "notice",
+            "delivered"
+          ]
+        ],
+        "afterRestart": [
+          [
+            "notice",
+            "delivered"
+          ]
+        ]
+      },
+      "queue-cancel": {
+        "outcome": "cancel",
+        "events": [
+          "first-model",
+          "checked",
+          "queued",
+          "repeated",
+          "withdrawn",
+          "released",
+          "reopened"
+        ],
+        "first": 1,
+        "second": 0,
+        "overlaps": 1,
+        "repeat": "coding.waiting",
+        "before": 0,
+        "after": 0,
+        "state": "idle",
+        "reopened": 0
+      },
+      "queue-finish": {
+        "outcome": "finish",
+        "events": [
+          "first-model",
+          "checked",
+          "queued",
+          "repeated",
+          "second-model",
+          "released",
+          "reopened"
+        ],
+        "first": 1,
+        "second": 1,
+        "overlaps": 1,
+        "repeat": "coding.waiting",
+        "before": 0,
+        "after": 1,
+        "state": "running",
+        "reopened": 1
+      }
+    }
+  },
+  "T": {
+    "sha": "b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93",
+    "cases": {
+      "final-flow-question-first": {
+        "schedule": "flow-question-first",
+        "events": [
+          "workflow-approval",
+          "parent-0",
+          "parent-1",
+          "ask-model",
+          "parent-2",
+          "fail-model",
+          "parent-3",
+          "parent-completed",
+          "question-open",
+          "parent-4",
+          "sibling-failed",
+          "resume-in-flight",
+          "resume-completed",
+          "reopened",
+          "follow-pressed"
+        ],
+        "parents": [
+          {
+            "step": 0,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 1,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 2,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 3,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 4,
+            "questionMaterials": 1,
+            "questionInRequest": true
+          }
+        ],
+        "children": [
+          [
+            "ask-user",
+            "await-commands",
+            "board-read",
+            "board-report",
+            "change-capability",
+            "command-output",
+            "find-capabilities",
+            "list",
+            "list-memories",
+            "read",
+            "read-capability",
+            "read-round-text",
+            "run-command",
+            "search"
+          ],
+          [
+            "ask-user",
+            "await-commands",
+            "board-read",
+            "board-report",
+            "change-capability",
+            "command-output",
+            "find-capabilities",
+            "list",
+            "list-memories",
+            "read",
+            "read-capability",
+            "read-round-text",
+            "run-command",
+            "search"
+          ]
+        ],
+        "tools": [
+          "ask-user",
+          "await-commands",
+          "await-subagents",
+          "board-open",
+          "board-plan",
+          "board-read",
+          "board-report",
+          "board-wait",
+          "change-capability",
+          "check-delegated-work",
+          "coding_find-symbol-gateway",
+          "command-output",
+          "command-stop",
+          "context-remaining",
+          "delegate-work",
+          "edit",
+          "find-capabilities",
+          "follow-up-delegated-work",
+          "list",
+          "list-mcp-resources",
+          "list-memories",
+          "read",
+          "read-capability",
+          "read-mcp-resource",
+          "read-round-text",
+          "remember",
+          "run-command",
+          "search",
+          "session-send",
+          "start-command",
+          "steer-subagent",
+          "stop-delegated-work",
+          "suggest-action",
+          "write"
+        ],
+        "beforeGate": 2,
+        "completedBeforeRestart": [
+          "completed",
+          "completed"
+        ],
+        "flowBefore": "running",
+        "firstWorkVisible": true,
+        "beforeRestart": 1,
+        "afterRestart": {
+          "questions": 1,
+          "runs": [
+            "completed",
+            "completed"
+          ],
+          "children": [
+            "reconcile-required",
+            "failed"
+          ]
+        },
+        "flowAfter": "held",
+        "sameOnHold": true,
+        "retry": {
+          "state": "running",
+          "sameWork": true,
+          "sessions": 1,
+          "sameSession": true,
+          "runs": 2,
+          "pending": 0
+        }
+      },
+      "final-flow-together": {
+        "schedule": "flow-together",
+        "events": [
+          "workflow-approval",
+          "parent-0",
+          "parent-1",
+          "ask-model",
+          "parent-2",
+          "fail-model",
+          "parent-3",
+          "sibling-failed",
+          "question-open",
+          "parent-completed",
+          "parent-4",
+          "resume-in-flight",
+          "resume-completed",
+          "reopened",
+          "follow-pressed"
+        ],
+        "parents": [
+          {
+            "step": 0,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 1,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 2,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 3,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 4,
+            "questionMaterials": 1,
+            "questionInRequest": true
+          }
+        ],
+        "children": [
+          [
+            "ask-user",
+            "await-commands",
+            "board-read",
+            "board-report",
+            "change-capability",
+            "command-output",
+            "find-capabilities",
+            "list",
+            "list-memories",
+            "read",
+            "read-capability",
+            "read-round-text",
+            "run-command",
+            "search"
+          ],
+          [
+            "ask-user",
+            "await-commands",
+            "board-read",
+            "board-report",
+            "change-capability",
+            "command-output",
+            "find-capabilities",
+            "list",
+            "list-memories",
+            "read",
+            "read-capability",
+            "read-round-text",
+            "run-command",
+            "search"
+          ]
+        ],
+        "tools": [
+          "ask-user",
+          "await-commands",
+          "await-subagents",
+          "board-open",
+          "board-plan",
+          "board-read",
+          "board-report",
+          "board-wait",
+          "change-capability",
+          "check-delegated-work",
+          "coding_find-symbol-gateway",
+          "command-output",
+          "command-stop",
+          "context-remaining",
+          "delegate-work",
+          "edit",
+          "find-capabilities",
+          "follow-up-delegated-work",
+          "list",
+          "list-mcp-resources",
+          "list-memories",
+          "read",
+          "read-capability",
+          "read-mcp-resource",
+          "read-round-text",
+          "remember",
+          "run-command",
+          "search",
+          "session-send",
+          "start-command",
+          "steer-subagent",
+          "stop-delegated-work",
+          "suggest-action",
+          "write"
+        ],
+        "beforeGate": 2,
+        "completedBeforeRestart": [
+          "completed",
+          "completed"
+        ],
+        "flowBefore": "running",
+        "firstWorkVisible": true,
+        "beforeRestart": 1,
+        "afterRestart": {
+          "questions": 1,
+          "runs": [
+            "completed",
+            "completed"
+          ],
+          "children": [
+            "reconcile-required",
+            "failed"
+          ]
+        },
+        "flowAfter": "held",
+        "sameOnHold": true,
+        "retry": {
+          "state": "running",
+          "sameWork": true,
+          "sessions": 1,
+          "sameSession": true,
+          "runs": 2,
+          "pending": 0
+        }
+      },
+      "final-question-first": {
+        "schedule": "question-first",
+        "events": [
+          "parent-0",
+          "parent-1",
+          "ask-model",
+          "parent-2",
+          "fail-model",
+          "parent-3",
+          "parent-completed",
+          "question-open",
+          "parent-4",
+          "sibling-failed",
+          "resume-in-flight",
+          "resume-completed",
+          "reopened"
+        ],
+        "parents": [
+          {
+            "step": 0,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 1,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 2,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 3,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 4,
+            "questionMaterials": 1,
+            "questionInRequest": true
+          }
+        ],
+        "children": [
+          [
+            "ask-user",
+            "await-commands",
+            "board-read",
+            "board-report",
+            "change-capability",
+            "command-output",
+            "find-capabilities",
+            "list",
+            "list-memories",
+            "read",
+            "read-capability",
+            "read-round-text",
+            "run-command",
+            "search"
+          ],
+          [
+            "ask-user",
+            "await-commands",
+            "board-read",
+            "board-report",
+            "change-capability",
+            "command-output",
+            "find-capabilities",
+            "list",
+            "list-memories",
+            "read",
+            "read-capability",
+            "read-round-text",
+            "run-command",
+            "search"
+          ]
+        ],
+        "tools": [
+          "ask-user",
+          "await-commands",
+          "await-subagents",
+          "board-open",
+          "board-plan",
+          "board-read",
+          "board-report",
+          "board-wait",
+          "change-capability",
+          "check-delegated-work",
+          "coding_find-symbol-gateway",
+          "command-output",
+          "command-stop",
+          "context-remaining",
+          "delegate-work",
+          "edit",
+          "find-capabilities",
+          "follow-up-delegated-work",
+          "list",
+          "list-mcp-resources",
+          "list-memories",
+          "read",
+          "read-capability",
+          "read-mcp-resource",
+          "read-round-text",
+          "remember",
+          "run-command",
+          "search",
+          "session-send",
+          "start-command",
+          "steer-subagent",
+          "stop-delegated-work",
+          "suggest-action",
+          "surface-act",
+          "surface-list",
+          "surface-observe",
+          "write"
+        ],
+        "beforeGate": 2,
+        "completedBeforeRestart": [
+          "completed",
+          "completed"
+        ],
+        "beforeRestart": 1,
+        "afterRestart": {
+          "questions": 1,
+          "runs": [
+            "completed",
+            "completed"
+          ],
+          "children": [
+            "reconcile-required",
+            "failed"
+          ]
+        }
+      },
+      "final-together": {
+        "schedule": "together",
+        "events": [
+          "parent-0",
+          "parent-1",
+          "ask-model",
+          "parent-2",
+          "fail-model",
+          "parent-3",
+          "sibling-failed",
+          "question-open",
+          "parent-completed",
+          "parent-4",
+          "resume-in-flight",
+          "resume-completed",
+          "reopened"
+        ],
+        "parents": [
+          {
+            "step": 0,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 1,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 2,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 3,
+            "questionMaterials": 0,
+            "questionInRequest": false
+          },
+          {
+            "step": 4,
+            "questionMaterials": 1,
+            "questionInRequest": true
+          }
+        ],
+        "children": [
+          [
+            "ask-user",
+            "await-commands",
+            "board-read",
+            "board-report",
+            "change-capability",
+            "command-output",
+            "find-capabilities",
+            "list",
+            "list-memories",
+            "read",
+            "read-capability",
+            "read-round-text",
+            "run-command",
+            "search"
+          ],
+          [
+            "ask-user",
+            "await-commands",
+            "board-read",
+            "board-report",
+            "change-capability",
+            "command-output",
+            "find-capabilities",
+            "list",
+            "list-memories",
+            "read",
+            "read-capability",
+            "read-round-text",
+            "run-command",
+            "search"
+          ]
+        ],
+        "tools": [
+          "ask-user",
+          "await-commands",
+          "await-subagents",
+          "board-open",
+          "board-plan",
+          "board-read",
+          "board-report",
+          "board-wait",
+          "change-capability",
+          "check-delegated-work",
+          "coding_find-symbol-gateway",
+          "command-output",
+          "command-stop",
+          "context-remaining",
+          "delegate-work",
+          "edit",
+          "find-capabilities",
+          "follow-up-delegated-work",
+          "list",
+          "list-mcp-resources",
+          "list-memories",
+          "read",
+          "read-capability",
+          "read-mcp-resource",
+          "read-round-text",
+          "remember",
+          "run-command",
+          "search",
+          "session-send",
+          "start-command",
+          "steer-subagent",
+          "stop-delegated-work",
+          "suggest-action",
+          "surface-act",
+          "surface-list",
+          "surface-observe",
+          "write"
+        ],
+        "beforeGate": 2,
+        "completedBeforeRestart": [
+          "completed",
+          "completed"
+        ],
+        "beforeRestart": 1,
+        "afterRestart": {
+          "questions": 1,
+          "runs": [
+            "completed",
+            "completed"
+          ],
+          "children": [
+            "reconcile-required",
+            "failed"
+          ]
+        }
+      },
+      "letter-reported": {
+        "steps": [
+          "receiver-ready",
+          "sender-1",
+          "sender-2",
+          "sender-3",
+          "sender-4",
+          "sender-5",
+          "before-receiver",
+          "read",
+          "reopened"
+        ],
+        "reviews": [
+          "hand-work"
+        ],
+        "before": [
+          [
+            "notice",
+            "queued"
+          ]
+        ],
+        "workflow": "done",
+        "offer": true,
+        "received": true,
+        "after": [
+          [
+            "notice",
+            "delivered"
+          ]
+        ],
+        "afterRestart": [
+          [
+            "notice",
+            "delivered"
+          ]
+        ]
+      },
+      "letter-unreported": {
+        "steps": [
+          "receiver-ready",
+          "sender-1",
+          "sender-2",
+          "sender-3",
+          "sender-4",
+          "sender-5",
+          "sender-6",
+          "sender-7",
+          "before-receiver",
+          "read",
+          "reopened"
+        ],
+        "reviews": [
+          "hand-work"
+        ],
+        "before": [
+          [
+            "notice",
+            "queued"
+          ]
+        ],
+        "workflow": "failed",
+        "problem": "workflows.work.failed",
+        "offer": true,
+        "received": true,
+        "after": [
+          [
+            "notice",
+            "delivered"
+          ]
+        ],
+        "afterRestart": [
+          [
+            "notice",
+            "delivered"
+          ]
+        ]
+      },
+      "queue-cancel": {
+        "outcome": "cancel",
+        "events": [
+          "first-model",
+          "checked",
+          "queued",
+          "repeated",
+          "withdrawn",
+          "released",
+          "reopened"
+        ],
+        "first": 1,
+        "second": 0,
+        "overlaps": 1,
+        "repeat": "coding.waiting",
+        "before": 0,
+        "after": 0,
+        "state": "idle",
+        "reopened": 0
+      },
+      "queue-finish": {
+        "outcome": "finish",
+        "events": [
+          "first-model",
+          "checked",
+          "queued",
+          "repeated",
+          "second-model",
+          "released",
+          "reopened"
+        ],
+        "first": 1,
+        "second": 1,
+        "overlaps": 1,
+        "repeat": "coding.waiting",
+        "before": 0,
+        "after": 1,
+        "state": "queued",
+        "reopened": 1
+      }
+    }
+  }
+}

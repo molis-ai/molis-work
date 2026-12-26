@@ -20,6 +20,7 @@
 | [performance-fix-review-2026-10-01](performance-fix-review-2026-10-01.md) | 性能修复复查（2026-10-01） | — |
 | [personal-sync-performance-baseline-2026-12-03](personal-sync-performance-baseline-2026-12-03.md) | 个人同步链路盘点与性能基线 | T1 的本地与宿主基线、复测命令和验收目标。 |
 | [platform-capability-audit-2026-11-14](platform-capability-audit-2026-11-14.md) | 平台能力通用化审查 | 只读审查报告（2026-11-14）。10 处该是平台能力、现在各写一份的地方，已分进批次（决定 44），去处见路线书依赖图 11-14 一节。 |
+| [platform-execution-audit-2026-12-26](platform-execution-audit-2026-12-26/report.md) | Work 与 Prologue 平台执行逻辑分叉复核 | 阶段一，118 个能力组、111 个主体组合。[集中决策](platform-execution-audit-2026-12-26/decisions.md) · [交互总表与原始证据](platform-execution-audit-2026-12-26/phase1.zip) |
 | [pr-review-2026-10-17-to-20-checklist](pr-review-2026-10-17-to-20-checklist.md) | 三天 PR 复审清单（227 条 `MERGED` 记录） | 其中 #854、#856、#860 在冻结点仅进功能分支 |
 | [pr-review-2026-10-17-to-20](pr-review-2026-10-17-to-20.md) | 三天 PR 复审（2026-10-17 至 2026-10-20） | 按报告基线 `3ba9185d7`，227 条 `MERGED` 含 3 条仅进功能分支的记录，计入当时 main 的为 224 条 |
 | [prologue-molis-work-assessment-2026-10-02](prologue-molis-work-assessment-2026-10-02.md) | Prologue 更新与 Molis Work 接入评估 | — |

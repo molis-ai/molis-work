@@ -391,7 +391,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   const notInFront = (event: WorkLineEvent) => dialog.hidden || keyOf(event.subject) !== focused;
   const [getAsOf, checking] = createCheckingLabel(line, () => cardStack.paint());
   const cardStack = installStack({ state, stack, pop, overview }, {
-    settled, counted: () => paintWaiting(waitingCount()), checking: getAsOf, running: () => wing("now").length, issues: renderIssues, later: putOffs.rows,
+    settled, counted: () => paintWaiting(waitingCount()), checking: getAsOf, running: () => wing("now").filter(notInFront).length, issues: renderIssues, later: putOffs.rows,
     waiting() {
       const { item, loose } = stackItems(tasks, focused, isChecking), look = toLook().length;
       return [

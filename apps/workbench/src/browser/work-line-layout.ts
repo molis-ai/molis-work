@@ -376,8 +376,11 @@ function popFocusTarget(active: Element | null, pop: HTMLElement): string | null
   // A card can ask several things: the same answer to another one is not where the person was.
   const asks = active.closest<HTMLElement>("[data-task-decision]")?.dataset;
   if (active.dataset.decisionAnswer) return `${inCard}[data-task-decision="${CSS.escape(asks?.taskDecision ?? "")}"][data-task="${CSS.escape(asks?.task ?? "")}"] [data-decision-answer="${CSS.escape(active.dataset.decisionAnswer)}"]`;
-  for (const name of ["data-work-stack-later", "data-work-stack-open", "data-work-overview-open", "data-task-control"]) if (active.hasAttribute(name)) return `${inCard}[${name}]`;
-  if (active.dataset.workEvent) return `[data-work-event="${CSS.escape(active.dataset.workEvent)}"]`;
+  // One of several alike in the list: found by what it is for, or the focus would land on another's.
+  const task = active.dataset.taskControl ? `[data-task="${CSS.escape(active.dataset.task ?? "")}"]` : "";
+  for (const name of ["data-work-event", "data-task-open", "data-subtask-open", "data-work-later-back", "data-task-control"]) if (active.hasAttribute(name)) return `${inCard}[${name}="${CSS.escape(active.getAttribute(name)!)}"]${task}`;
+  if (active.hasAttribute("data-decision-go")) return `${inCard}[data-task-decision="${CSS.escape(asks?.taskDecision ?? "")}"][data-task="${CSS.escape(asks?.task ?? "")}"] [data-decision-go]`;
+  for (const name of ["data-work-stack-later", "data-work-stack-open", "data-work-overview-open"]) if (active.hasAttribute(name)) return `${inCard}[${name}]`;
   return card === undefined ? null : `${inCard}.work-stack-head`;
 }
 
@@ -505,6 +508,8 @@ export function installStack({ state, stack, pop, overview }: Pick<FootParts, "s
     if (how) log.took(id, how, asked?.dataset.reviewVersion);
   });
   pop.addEventListener("keydown", event => {
+    // The list is in front of the conversation it stands over: Escape in it is its own, before anything behind it hears of it.
+    if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing) { event.preventDefault(); event.stopPropagation(); close(true); return; }
     if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing || event.defaultPrevented || (event.target as Element).closest("input, textarea, [contenteditable]")) return;
     // The keys are for the thing that has the focus, and for the open one only where the list itself has it: no other row shows an answer to take.
     // Each press is one answer: a key held down does not go on to what opens next (C-08).

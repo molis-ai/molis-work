@@ -191,6 +191,32 @@ test("121-2 a digit answers the question that has the focus, once; a refused ans
   await page.click(`${event} [data-decision-send]`);
   await page.wait(`decided.length === ${before + 1}`);
   assert.deepEqual(await page.evaluate("decided.at(-1)"), ["d9", "revise", "等天黑再换"], "an answer is sent while that page is open");
+
+  // Under way, with a task of its own: a change elsewhere draws the list anew, and the focus stays on the button it was on.
+  await page.evaluate("window.dispatchEvent(new Event('blur'))");
+  await page.evaluate(`tasks = [{ ...kept, id: "own", title: "试映", state: "running", waiting: false, decisions: [], subject: events[0].subject, serves: [events[0].subject] }];
+    events = [{ ...events[0], line_state: "running", waiting: false, tasks: { running: 1, waiting: 0, refs: [events[0].subject] } }]; undefined`);
+  await refresh();
+  await page.wait("document.querySelector('[data-work-state]').dataset.state === 'run'");
+  await page.click("[data-work-state]");
+  const process = `${event} [data-task-open=own]`;
+  await page.wait(`document.querySelector('${process}')`);
+  await page.evaluate(`document.querySelector('${process}').focus(), globalThis.drawnBefore = document.querySelector('${process}')`);
+  await page.evaluate(`tasks = [...tasks, { ...tasks[0], id: "help", title: "搬椅子", subject: { kind: "sample", id: "help" } }], undefined`);
+  await refresh(); await page.wait("!drawnBefore.isConnected");
+  assert.equal(await page.evaluate(`document.activeElement === document.querySelector('${process}')`), true);
+
+  // Its own conversation says how it stands: the circle over that counts what its list shows, which is nothing.
+  await page.evaluate("window.dispatchEvent(new Event('blur'))");
+  await page.click("button[data-dialog-open]");
+  await page.wait("!document.querySelector('[data-assistant-panel]').hidden && document.querySelector('[data-work-state]').dataset.state === 'idle'");
+  // Escape is the list's while it is in front: the conversation behind it stays on the list it shows.
+  await page.click('[data-info-tab="next"]');
+  await page.wait("!document.querySelector('[data-work-lists]').hidden");
+  await page.click("[data-work-state]");
+  await page.wait("document.querySelector('[data-work-pop]').contains(document.activeElement)");
+  await page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })), undefined`);
+  assert.deepEqual(await page.evaluate("[document.querySelector('[data-work-pop]').hidden, document.querySelector('[data-work-lists]').hidden, document.querySelector('[data-assistant-panel]').hidden]"), [true, false, false]);
 });
 
 test("121-2a each deliverable keeps the words being written about it while another one is looked at", { timeout: 90_000 }, async t => {

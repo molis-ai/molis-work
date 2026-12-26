@@ -149,10 +149,11 @@ function renderCosts(detail: EvaluationRoundDetail): string {
   const readText = globalThis.t.text;
   const before = detail.against?.round, now = detail.round;
   const per = (round: EvaluationRoundView) => {
-    const done = Math.max(1, round.tally.passed + round.tally.failed + round.tally.unknown), missing = usageMissing(round.usage);
-    const tokenText = missing ? "–" : tokens(Math.round((round.usage.input_tokens + round.usage.output_tokens) / done)) + (round.usage.requests_without_usage > 0 ? partialMark() : "");
+    const done = round.tally.passed + round.tally.failed + round.tally.unknown;
+    const tokenText = !done || usageMissing(round.usage) ? "–" : tokens(Math.round((round.usage.input_tokens + round.usage.output_tokens) / done)) + (round.usage.requests_without_usage > 0 ? partialMark() : "");
+    const timed = done > 0 && round.usage.timed_runs === done * round.times;
     return [
-      seconds(round.usage.elapsed_ms === null || !round.usage.timed_runs ? null : round.usage.elapsed_ms / round.usage.timed_runs),
+      seconds(timed && round.usage.elapsed_ms !== null ? round.usage.elapsed_ms / done : null),
       tokenText,
       percent(round.usage.matched_cache_read_tokens, round.usage.matched_prompt_tokens)
         + (round.usage.matched_prompt_tokens && round.usage.requests_without_cache_pair ? partialMark() : ""),

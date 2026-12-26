@@ -1,6 +1,7 @@
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiFailureSteps, UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { codeOf, createFailureToast, createImeGuard, isAbort, statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { mountReadingIndex } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { BRIEF_KIND, WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_SLOTS, WORK_BRIEF_VIEW_ID } from "../model.js";
 import type { BriefRefreshed, BriefSaved } from "../store.js";
 import { loadingLine, renderBrief, type BriefPage, type BriefPageState, type BriefVersionHead, type BriefView, type NextMark, type WorkBriefHost } from "./brief.js";
@@ -37,7 +38,7 @@ function briefPage(host: WorkBriefHost, render: (page: BriefPage) => void): Brie
   root.dataset.workBriefStageShell = "";
   root.dataset.expanded = "false";
   root.dataset.workSurfaceLabel = uiText.text("work-brief.view.brief");
-  root.innerHTML = `<div class="wb mw-layout-primitives" data-work-brief-body aria-live="polite">${loadingLine()}</div>`;
+  root.innerHTML = `<div class="wb-reader"><div class="wb mw-layout-primitives" data-work-brief-body aria-live="polite">${loadingLine()}</div></div>`;
   const body = root.querySelector<HTMLElement>("[data-work-brief-body]")!;
   const style = document.createElement("style");
   style.textContent = WORK_BRIEF_CSS;
@@ -183,7 +184,42 @@ async function refreshView(page: BriefPage, { signal, target }: RefreshEvent): P
 }
 
 /** What is on the page: the markup last drawn, and the shell's place for each object of another plugin. */
-interface Drawn { markup: string; placed: Map<HTMLElement, ReturnType<WorkBriefHost["view"]["surfaceSlot"]>> }
+interface Drawn {
+  markup: string;
+  placed: Map<HTMLElement, ReturnType<WorkBriefHost["view"]["surfaceSlot"]>>;
+  outline?: ReturnType<typeof mountReadingIndex>;
+  rows?: ReturnType<typeof watchRows>;
+}
+
+/** The shell draws rows above the frame. A clipped row must never cover the fixed header or the open outline. */
+function watchRows(page: BriefPage, panel: HTMLElement, popup: HTMLElement) {
+  const visible = new Set<Element>();
+  const check = () => {
+    const top = panel.getBoundingClientRect().top;
+    const menu = popup.hidden ? null : popup.getBoundingClientRect();
+    const rows = [...visible].map(row => ({ row, box: row.getBoundingClientRect() }));
+    for (const { row, box } of rows) {
+      const behind = menu && box.left < menu.right && box.right > menu.left && box.top < menu.bottom && box.bottom > menu.top;
+      row.toggleAttribute("data-wb-covered", box.top < top || Boolean(behind));
+    }
+  };
+  const seen = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) visible.add(entry.target);
+      else visible.delete(entry.target);
+    }
+    check();
+  }, { root: panel, threshold: [0, 1] });
+  const size = new ResizeObserver(check);
+  size.observe(popup);
+  size.observe(panel);
+  page.scope.listen(panel, "scroll", () => { if (!popup.hidden) check(); });
+  page.scope.own(() => { seen.disconnect(); size.disconnect(); visible.clear(); });
+  return {
+    add(row: HTMLElement) { seen.observe(row); },
+    remove(row: HTMLElement) { seen.unobserve(row); visible.delete(row); row.removeAttribute("data-wb-covered"); },
+  };
+}
 
 function draw(page: BriefPage, drawn: Drawn): void {
   if (page.scope.signal.aborted) return;
@@ -200,6 +236,17 @@ function draw(page: BriefPage, drawn: Drawn): void {
     patch(body, next.content);
   }
   drawn.markup = markup;
+  // Only this version's section headings. The host owns the referenced objects and their contents.
+  const sections = body.querySelectorAll<HTMLElement>(".wb-sec > .wb-h");
+  if (sections.length && !drawn.outline) {
+    const panel = body.querySelector<HTMLElement>(".mw-frame__panel")!;
+    drawn.outline = mountReadingIndex(panel, {
+      mode: "headings", pane: body, label: uiText.text("work-brief.page.outline"),
+    });
+    page.scope.own(drawn.outline.destroy);
+    drawn.rows = watchRows(page, panel, drawn.outline.popup);
+  }
+  drawn.outline?.update([...sections].map(target => ({ target, title: target.textContent })));
   const failure = body.querySelector<HTMLElement>("[data-wb-failure]");
   if (failure && state.error !== null) {
     const words = document.createElement("p");
@@ -208,16 +255,18 @@ function draw(page: BriefPage, drawn: Drawn): void {
     molisWorkRequest.show(words, state.error, uiText.text("work-brief.error.failed"), { retry, check_result: retry });
   }
   const references = new Set(body.querySelectorAll<HTMLElement>("[data-wb-slot]"));
-  for (const [element, slot] of placed) if (!references.has(element)) { placed.delete(element); slot.dispose(); }
+  for (const [element, slot] of placed) if (!references.has(element)) { drawn.rows?.remove(element); placed.delete(element); slot.dispose(); }
   for (const element of references) {
     if (placed.has(element)) continue;
     element.textContent = "";
     const slot = page.host.view.surfaceSlot(element, {
       slot_id: WORK_BRIEF_SLOTS[element.dataset.wbSlot as keyof typeof WORK_BRIEF_SLOTS], subjects: [{ kind: element.dataset.kind ?? "", id: element.dataset.id ?? "" }] });
     placed.set(element, slot);
+    drawn.rows?.add(element);
     // A reread may take the slot away while the shell is still reserving its place. One that failed is asked for again by the next repaint.
     void slot.ready.catch(error => {
       if (isAbort(error) || placed.get(element) !== slot || page.scope.signal.aborted) return;
+      drawn.rows?.remove(element);
       placed.delete(element);
       element.textContent = uiText.text("work-brief.read.unreadable");
     });
@@ -413,8 +462,10 @@ export function mountWorkBrief(host: WorkBriefHost): void {
       page.run(() => onAct(page, button.dataset.wbAct ?? "", button.dataset.wbValue ?? ""));
       return;
     }
-    // A click outside an open popover closes it.
-    if (state.pop && !target.closest(".wb-anchor")) { state.pop = ""; page.render(); }
+  });
+  // Include the reading index, which lives just outside the scrolling brief.
+  scope.listen(document, "click", event => {
+    if (state.pop && !(event.target as Element).closest(".wb-anchor, [data-wb-act]")) { state.pop = ""; page.render(); }
   });
   // On the frame's document: a click on a popover's text leaves the focus on the page's body, and Escape still puts the popover away.
   const ime = createImeGuard();

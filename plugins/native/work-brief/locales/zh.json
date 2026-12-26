@@ -3,6 +3,7 @@
   "owner": "1fcdcb0b-f1b8-4ae7-bed8-dc4925980bc8",
   "locale": "zh",
   "messages": {
+    "work-brief.page.outline": "简报目录",
     "work-brief.artifacts.pin.title": "固定简报的当前版本",
     "work-brief.artifacts.pin.description": "保存此刻的内容，原件仍可编辑。",
     "work-brief.artifacts.compare.title": "比较简报版本",

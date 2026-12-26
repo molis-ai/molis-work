@@ -592,6 +592,8 @@ export const GATEWAY_FEEDBACK = {
     "Give for_event or track, not both."),
   requirements: internalPrompt("system:agent-host", "tool.feedback.requirements",
     "\"requirements\" must be a list."),
+  memoryEraseUnasked: internalPrompt("system:agent-host", "tool.feedback.memory-erase-unasked",
+    "Nothing was erased: the person did not start this round, and only their asking lets you erase. If something should go, tell them which memory and passage, and erase it once they ask."),
   memoryUnavailable: internalPrompt("system:agent-host", "tool.feedback.memory-unavailable",
     "This work has no {{tool}} tool. Tell the person or the delegating work that no memory was kept or forgotten."),
   idList: internalPrompt("system:agent-host", "tool.feedback.id-list",

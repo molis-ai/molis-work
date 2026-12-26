@@ -766,6 +766,8 @@ export interface AgentMemoryTools {
    * one permission check of every memory edit decides it for the Assistant's own call. Absent where `forget` is.
    */
   erase?(input: { memory_id: string; passage: string }, control: AgentMemoryToolControl): Promise<{ erased: boolean; memory_id?: string; text?: string; note?: "memoryErased" | "memoryErasedUnrecorded" }>;
+  /** In place of `erase` where the person did not start this round: the tool is listed all the same, so the tools stand from one round to the next, and refuses every call. */
+  erase_unasked?: true;
   /** Suggest keeping something the person did not ask for: a candidate only, until they accept it. Absent: this round may not suggest. */
   propose?(input: { text: string; why: string; applies: string; card_id?: string;
     /** A card to make with it, in the category of the card `beside`. */

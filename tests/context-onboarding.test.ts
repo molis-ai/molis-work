@@ -19,7 +19,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { createFileSecretStore, ensureStorageSpace, runWithMolisWorkHome, teamStorageSpace } from "@molis-ai/molis-work-storage";
+import { bindTeamCatalogAuthority } from "../apps/local-host/dist/team-spaces.js";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { asOAuthAnswer, oauthNetwork } from "./fixtures/oauth-network.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
@@ -245,6 +246,28 @@ test('a restart keeps what was read, and a round left reading is read again from
   startContextJourney(dir,id,{...pagesPorts(dir),readSource:async()=>{throw Error('must not read twice');}});result=await waitContextJourney(dir,id);assert.equal(result.phase,'arranging');assert.equal(result.sources[0]!.references![0]!.source_id,materialId);
   assert.throws(()=>contextSources([{kind:'browser',selected:true,url:'javascript:alert(1)',text:'x'}]),{ code: "actions.input_invalid", text_key: "workbench.material.error.url" });
   const cancelled=randomUUID();withContextJourneys(dir,s=>{const j=s.create(cancelled);j.phase='reading';s.save(j);});assert.equal(readContextJourney(dir,cancelled).phase,'failed');
+});
+
+test("a team member who may make a project but not choose its plugins does not switch them on by the way of a guided start", async t => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "molis-context-team-")));
+  t.after(async () => { await hosts.get(dir)?.close(); hosts.delete(dir); await rm(dir, { recursive: true, force: true }); });
+  ensureStorageSpace(dir, teamStorageSpace("https://auth.example.test", "work", "team"));
+  await withCatalog({ homeDirectory: dir }, async () => {});
+  await new MolisWorkLocalHost({ homeDirectory: dir, completeText: null }).close();
+  const abilities = { createProject: true, deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: false };
+  t.after(bindTeamCatalogAuthority(dir, { assertCurrent() {}, readStatus: async () => ({ teamId: "team", role: "MEMBER", active: true, seatAssigned: true, syncEnabled: true, readOnly: false,
+    limitBytes: 1000, usedBytes: 0, planCode: null, creditBalance: null, abilities: { ...abilities } }) }));
+  const id = randomUUID(); withContextJourneys(dir, s => s.create(id));
+  selectContextSources(dir, id, { sources: [{ kind: "files", selected: true, files: [await staged(dir, id, "brief.md", "# Brief\nLaunch")] }] });
+  const agreed: string[] = [], ports = { ...pagesPorts(dir), consent: async (_home: string, projectId: string) => { agreed.push(projectId); } };
+  startContextJourney(dir, id, ports);
+  assert.equal((await waitContextJourney(dir, id)).phase, "arranging");
+  const adoption_id = await ports.land("团队项目"), refused = await adoptContextJourney(dir, id, { adoption_id }, ports);
+  const plugins = () => ports.withCatalog({ homeDirectory: dir }, catalog => catalog.listProjects().map(project => catalog.projectPluginMembership(project.project_id).plugins.includes(builtinPluginUuid("pages"))));
+  assert.deepEqual([refused.phase, (await plugins()).includes(true), agreed], ["failed", false, []]);
+  abilities.manageProjectPlugins = true;
+  assert.equal((await adoptContextJourney(dir, id, { adoption_id }, ports)).phase, "complete");
+  assert.ok((await plugins()).includes(true));
 });
 
 test('empty project is real, idempotent, and has no implicit root Goal',async t=>{

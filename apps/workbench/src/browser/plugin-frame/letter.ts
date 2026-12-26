@@ -1,6 +1,6 @@
 import type { UiLetterCard, UiLetterDraft, UiLetterOptions, UiLetterOutcome } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isLetterAddress, LETTER_CARD_HEIGHTS, letterCardFoot, letterCardHtml, letterRecipients, type LetterStage } from "../../letter-card.js";
-import { childFramedAreaRequest, FRAMED_AREA_STEADY_MS, gateFramedAreaPress, type FramedArea, type PageFramedAreas } from "./framed-area.js";
+import { childFramedAreaRequest, FRAMED_AREA_STEADY_MS, gateFramedAreaPress, maybeDone, type FramedArea, type PageFramedAreas } from "./framed-area.js";
 import { isSafePositiveId } from "./port-rpc.js";
 import type { FrameScope, LetterDown, LetterUp, Translate } from "./types.js";
 
@@ -15,12 +15,6 @@ function letterWords<Name extends (typeof FIELDS)[number]>(value: unknown, names
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const words = value as Record<string, unknown>;
   return Object.keys(words).length === names.length && names.every(name => typeof words[name] === "string") ? words as Pick<UiLetterDraft, Name> : null;
-}
-
-/** A send whose answer never came, or came unreadable, may have gone out. Only a refusal the Host itself worded says that it did not. */
-function maybeSent(error: unknown): boolean {
-  const { code, status, recovery } = error as { code?: string; status?: number; recovery?: string };
-  return code === "actions.outcome_unknown" || recovery === "check_result" || !(typeof status === "number" && status >= 400);
 }
 
 interface Entry {
@@ -99,7 +93,7 @@ export function pageLetter(port: MessagePort, scope: FrameScope, areas: PageFram
     } catch (error) {
       if (entry !== own) { send("done", own.id, { error: UNAVAILABLE }); return; }
       // No answer after the letter left is not a failure: sending again could send it twice, so the person looks first.
-      const { code } = error as { code?: string }, unsure = maybeSent(error);
+      const { code } = error as { code?: string }, unsure = maybeDone(error);
       send("sending", own.id, { on: false });
       own.repair = code === "service.scope_required" || code === "service.reauth_required" ? mailbox.service_id : undefined;
       say(own, unsure ? "unsure" : "failed", t(unsure ? "workbench.letter-card.outcome-unknown" : "workbench.letter-card.not-sent"), unsure ? undefined : error);

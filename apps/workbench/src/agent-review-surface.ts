@@ -335,12 +335,6 @@ interface DeckOption { readonly value: DeckChoice; readonly title: string; reado
 
 /** A round's comment goes back to the round: the kinds that already took a refusal's reason (W5-01-CODING-48). */
 const takesNote = (row: AgentReviewRow) => Boolean(row.request.run) && ["text-edit", "command", "tool-operation", "mcp"].includes(row.request.document.kind);
-/**
- * What the card may keep for good: the same in-boundary command (`remember: "permanent"`), that command with another file of the folder
- * the Host names (`remember: "files"`), or an MCP tool its owner offers to remember (`remember_tool`, D-22). The Host decides what it covers.
- */
-const rememberable = (row: AgentReviewRow) => row.request.remember_tool === true || row.request.document.kind === "command" && row.request.document.escalate === false
-  && row.request.document.grants === undefined && !row.request.document.session_rule_blocked && Boolean(row.request.run);
 /** Whether a part of a round's work may go to another plugin (S-agent-handover): the answers are worded for that. */
 const handsOver = (document: AgentReviewDocument): document is AgentToolOperationReviewDocument => document.kind === "tool-operation" && document.tool === "delegate-work";
 /** Files the approved operation removes, from the document's own structure (a deleted file has no text after), never from its words. */
@@ -444,7 +438,7 @@ function deckScope(row: AgentReviewRow, p: AgentReviewPrimitives): string {
 function deckOptions(row: AgentReviewRow, readable: boolean, p: AgentReviewPrimitives): { options: DeckOption[]; fallback: DeckChoice | null } {
   const document = row.request.document, word = (key: string, values?: Record<string, string | number>) => uiText.text(key, values);
   const id = p.escape(row.request.review_id), deletes = deletedFiles(document);
-  const canApprove = readable && row.decisions.approve.available, handing = handsOver(document), of_plugin = !row.request.run;
+  const canApprove = readable && row.decisions.approve.available, { keep = [] } = row.decisions, handing = handsOver(document), of_plugin = !row.request.run;
   const fix = readable && document.kind === "text-edit" && row.request.run ? reviewChecks(document).note : undefined;
   const change = document.kind === "text-edit" ? reviewTextChange(document) : null;
   const approved = document.kind === "text-edit" && change
@@ -461,10 +455,10 @@ function deckOptions(row: AgentReviewRow, readable: boolean, p: AgentReviewPrimi
       recommended: true, attrs: `data-agent-review-reject="${id}" data-agent-review-fix data-agent-review-note="${p.escape(fix)}"` }] : [],
     ...canApprove ? [{ value: "approve" as const, title: word(handing ? "workbench.agent-review.hand-once" : deletes ? "workbench.agent-review.deck-approve-delete" : "workbench.agent-review.deck-approve"), description: approved,
       recommended: !fix && !deletes, danger: deletes > 0, attrs: `data-agent-review-approve="${id}"` }] : [],
-    ...canApprove && rememberable(row) ? [{ value: "always" as const, title: word(handing ? "workbench.agent-review.hand-always" : row.request.remember_tool ? "workbench.agent-review.deck-always-tool" : "workbench.agent-review.deck-always"),
-      description: word(handing ? of_plugin ? "workbench.agent-review.hand-always-work-desc" : "workbench.agent-review.hand-always-desc" : row.request.remember_tool ? "workbench.agent-review.deck-always-tool-desc" : "workbench.agent-review.deck-always-desc"),
+    ...canApprove && keep.includes("permanent") ? [{ value: "always" as const, title: word(handing ? "workbench.agent-review.hand-always" : document.kind === "command" ? "workbench.agent-review.deck-always" : "workbench.agent-review.deck-always-tool"),
+      description: word(handing ? of_plugin ? "workbench.agent-review.hand-always-work-desc" : "workbench.agent-review.hand-always-desc" : document.kind === "command" ? "workbench.agent-review.deck-always-desc" : "workbench.agent-review.deck-always-tool-desc"),
       attrs: `data-agent-review-approve="${id}" data-agent-review-remember` }] : [],
-    ...canApprove && rememberable(row) && document.kind === "command" && document.same_files ? [{ value: "files" as const, title: word("workbench.agent-review.deck-always-files"),
+    ...canApprove && keep.includes("files") && document.kind === "command" && document.same_files ? [{ value: "files" as const, title: word("workbench.agent-review.deck-always-files"),
       description: word("workbench.agent-review.deck-always-files-desc", { directory: document.same_files.directory, suffix: document.same_files.suffix }),
       attrs: `data-agent-review-approve="${id}" data-agent-review-remember="files"` }] : [],
     ...row.decisions.reject.available ? [{ value: "skip" as const, title: word(handing ? "workbench.agent-review.hand-no" : "workbench.agent-review.deck-skip"),
@@ -617,7 +611,7 @@ function renderFooter(row: AgentReviewRow, decidable: boolean, readable: boolean
     // A round's own proposals (edits, commands, dispatches, MCP calls) of any plugin can be refused with a reason the round receives.
     return `${blocked}${row.request.run && ["text-edit", "command", "tool-operation", "mcp"].includes(row.request.document.kind) ? `<label class="mw-field agent-review-feedback"><span class="mw-field__label">${uiText("workbench.agent-review.feedback")}</span><textarea class="mw-textarea" data-slot="textarea" data-agent-review-feedback aria-label="${uiText("workbench.agent-review.feedback")}" rows="1" placeholder="${uiText("workbench.agent-review.feedback-placeholder")}"></textarea><span class="mw-field__hint">${uiText("workbench.agent-review.feedback-hint")}</span></label>` : ""}<footer class="agent-review-actions">
       ${canApprove && row.work_permission_available ? `<button class="mw-btn mw-btn--ghost" type="button" data-agent-review-permission>${p.escape(uiText.text("workbench.authorization.choose"))}</button>` : ""}
-      ${canApprove && row.request.document.kind === "command" && row.request.document.escalate === false && row.request.document.grants === undefined && !row.request.document.session_rule_blocked && row.request.run ? `<label class="agent-review-remember"><input type="checkbox" data-agent-review-remember>${p.escape(uiText.text("workbench.agent-review.remember-session"))}</label>` : ""}
+      ${canApprove && row.request.document.kind === "command" && row.decisions.keep?.includes("permanent") ? `<label class="agent-review-remember"><input type="checkbox" data-agent-review-remember>${p.escape(uiText.text("workbench.agent-review.remember-session"))}</label>` : ""}
       ${row.decisions.reject.available ? `<button class="mw-btn${fix ? " mw-btn--primary" : ""}" type="button" data-agent-review-reject="${reviewId}"${fix ? ` data-agent-review-note="${p.escape(fix)}" data-agent-review-fix` : ""}>${p.escape(uiText.text(fix ? "workbench.agent-review.checks-fix-first" : "workbench.agent-review.reject"))}</button>` : ""}
       ${canApprove ? `<button class="mw-btn${fix ? "" : " mw-btn--primary"}" type="button" data-agent-review-approve="${reviewId}">${p.escape(uiText.text("workbench.agent-review.approve-once"))}</button>` : ""}
     </footer>`;

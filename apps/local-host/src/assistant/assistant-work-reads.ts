@@ -540,11 +540,9 @@ async function readPendingReviews(store: WorkReadsStore, actorId: string, host: 
   const rows = await host.reviews.readMany(pending.map(review => review.review_id));
   return rows.flatMap(row => {
     if (row.receipt?.status !== "pending") return [];
-    const review = projectAssistantReview(row.request, titleOf, row.decisions);
-    if (!work.reply_target && !work.archived && row.decisions.approve.available) {
-      if (row.request.remember_tool) review.remember_tool = true;
-      else if (host.reviews.canProposeDelegation(row.request.review_id)) review.permission_available = true;
-    }
+    const { keep, ...once } = row.decisions, lasts = !work.reply_target && !work.archived;
+    const review = projectAssistantReview(row.request, titleOf, lasts ? row.decisions : once);
+    if (lasts && !keep && once.approve.available && host.reviews.canProposeDelegation(row.request.review_id)) review.permission_available = true;
     return [review];
   });
 }

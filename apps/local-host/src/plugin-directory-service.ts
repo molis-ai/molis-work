@@ -17,7 +17,6 @@ import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { assistantWords } from "./assistant/assistant-errors.js";
 import { pickLocalDirectory } from "./directory-picker.js";
 import { withPersonNotices } from "./notifications/person-notices.js";
-import { type GrantChangedBy, recordGrantChanges } from "./observation-host.js";
 import { hasHomePermissionStore, homePermissionServiceFor } from "./permission-host.js";
 import { projectDeletedRegistrar } from "./project-deleted-hooks.js";
 
@@ -370,9 +369,6 @@ async function selectPluginDirectoryGrant(
   }]);
   const stored = state.findGrant(grantId);
   const grantedAt = stored?.granted_at ?? new Date().toISOString();
-  recordGrantChanges(state.home, person, [{ fact: "grants.directory", change: "granted", project_id,
-    subjects: [{ kind: "directory_grant", id: grantId }, { kind: "plugin", id: binding.plugin_id }], detail: {},
-    evidence: [{ role: "folder", ref: { kind: "content", media_type: "text/plain", text: root } }] }]);
   return { grant_id: grantId, root, granted_at: grantedAt };
 }
 
@@ -432,15 +428,12 @@ function openDirectoryGrants(homeDirectory: string): DirectoryGrantService {
     permissions().applySync(caller, rows.map(row => ({ kind: "revoke" as const, grantId: row.grantId })));
     return gone;
   };
-  // Each grant that went is a work record: its row is deleted, so when it was taken back and whose it was are kept nowhere else.
-  const removed = (gone: readonly RemovedDirectoryGrant[], by: GrantChangedBy) => {
+  const removed = (gone: readonly RemovedDirectoryGrant[]) => {
     if (!gone.length) return 0;
     revision++;
-    recordGrantChanges(home, by, gone.map(grant => ({ fact: "grants.directory", change: "revoked", project_id: grant.project_id,
-      subjects: [{ kind: "directory_grant", id: grant.grant_id }, { kind: "plugin", id: grant.plugin_id }], detail: {} })));
     return gone.length;
   };
-  // A deleted project's project-scoped grants go unrecorded: its work records go with it (person-level Home grants stay).
+  // A deleted project's project-scoped grants go with it, and so do its work records, that of this among them (person-level Home grants stay).
   projectDeletedRegistrar(home).register({ id: "directory-grants", label: null, survivesRebuild: true, clear: projectId => {
     deleted.set(projectId, (deleted.get(projectId) ?? 0) + 1);
     if (projectId && hasHomePermissionStore(home)) {
@@ -468,7 +461,7 @@ function openDirectoryGrants(homeDirectory: string): DirectoryGrantService {
       const rows = "grant_id" in target
         ? permissions().listGrantsSync({ capabilityPrefix: PLUGIN_DIR_CAPABILITY_PREFIX, effect: "allow" }).filter(row => row.grantId === target.grant_id)
         : permissions().listGrantsSync({ subjectKey: pluginSubjectKey(target.plugin_id), capabilityPrefix: PLUGIN_DIR_CAPABILITY_PREFIX, effect: "allow" });
-      return removed(revokeRows(rows, by), by);
+      return removed(revokeRows(rows, by));
     },
   };
   return service;

@@ -381,13 +381,13 @@ function desktopAppAuthorization(grant: PermissionGrantRecord, uses?: ReadonlyMa
   };
 }
 
-function browserSiteAuthorization(grant: PermissionGrantRecord): AuthorizationEntry {
+function browserSiteAuthorization(grant: PermissionGrantRecord, uses?: ReadonlyMap<string, string>): AuthorizationEntry {
   const origin = grant.subjectKey.slice("browser:".length);
   return {
     owner: "browser", id: grant.grantId, expected: grant.grantId, project_id: null, title: origin, actor: origin, scope: [origin],
     mode: grant.effect === "allow" ? "automatic" : "confirm", lifetime: "ongoing", expires_at: null,
     status: grant.effect === "allow" ? "active" : "restricted", source: personSource(grant),
-    recent_use_at: null, changes: ["revoke"],
+    recent_use_at: uses?.get(grant.grantId) ?? null, changes: ["revoke"],
   };
 }
 
@@ -534,7 +534,8 @@ async function listAuthorizations(ports: AuthorizationManagementPorts, filter: A
       if (!service) return [];
       const rows = (await service.listGrants(caller, { scopeKey: "home", capabilityPrefix: capability.operateSurface })).items
         .filter(row => row.subjectKey.startsWith("browser:") && row.capability === capability.operateSurface);
-      return rows.map(browserSiteAuthorization);
+      const recent = rows.length ? await uses().catch(() => new Map<string, string>()) : undefined;
+      return rows.map(row => browserSiteAuthorization(row, recent));
     },
     "command": async () => {
       if (!service) return [];

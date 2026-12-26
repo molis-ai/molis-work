@@ -30,7 +30,7 @@ import {
   deciderRow,
   executeRespondOne,
   failedEffect,
-  matchDesktopAppGrant,
+  matchSurfaceGrant,
   matchRuleGrant,
   personPermissionCaller,
   pluginOperation,
@@ -140,8 +140,8 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     catch { this.rememberFailed(request.review_id, { code: "agent.delegation_changed", text_key: "workbench.agent-review.error.remember-changed" }); return undefined; }
   }
 
-  matchDesktopApp(projectId: string, pluginId: string, bundleId: string): Promise<{ source: PolicySource; assertCurrent(): void } | undefined> {
-    return matchDesktopAppGrant(this.#permissions, projectId, pluginId, bundleId);
+  matchSurface(projectId: string, pluginId: string, subject: Parameters<typeof matchSurfaceGrant>[3]): ReturnType<typeof matchSurfaceGrant> {
+    return matchSurfaceGrant(this.#permissions, projectId, pluginId, subject);
   }
 
   /**

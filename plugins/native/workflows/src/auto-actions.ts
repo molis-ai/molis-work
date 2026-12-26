@@ -210,6 +210,8 @@ export function createAuto({ ports, commands, executor, standing, isActive, move
       return store.openRuns(input.id).filter(goesByItself).map(run => ({ run_id: run.run_id, ...stopIn(store, run.run_id) }));
     });
     for (const { run_id, working } of left) await letGo(run_id, working);
+    // What was said to wait in one of those waits for nobody any more.
+    if (left.length) await dealt(input.id);
     registers(input.id, workflow.start);
     // The platform writes its grant after this; should anything have looked in between, the times are put right again.
     watch();
@@ -334,8 +336,11 @@ export function createAuto({ ports, commands, executor, standing, isActive, move
   const tell = async (run: WorkflowRun, why: "waits" | "cut"): Promise<void> => {
     if (!ports.notifications || why === "waits" && !OPEN_RUN_STATES.includes(run.state)) return;
     const name = run.title || uiText.text("workflows.flow.untitled"), args = textArgs({ title: name });
-    await ports.notifications.send({ channel_id: why, key: `${run.run_id}:${why}:${run.updated_at}`, title: { key: why === "cut" ? "workflows.auto.notice.cut" : "workflows.auto.notice.waits", args },
+    // It counts until it is dealt with, and once however often the run came to stand still: what was said before goes as this is said.
+    const before = why === "waits" && ports.notifications.settle({ id: run.workflow_id, key_prefix: `${run.run_id}:waits:` }).catch(() => undefined);
+    await ports.notifications.send({ channel_id: why, ...(why === "waits" ? { waits: true } : {}), key: `${run.run_id}:${why}:${run.updated_at}`, title: { key: why === "cut" ? "workflows.auto.notice.cut" : "workflows.auto.notice.waits", args },
       body: { key: "workflows.auto.notice.count", args: textArgs({ count: waitsIn(run).size || 1 }) }, open: { surface: WORKFLOWS_PLUGIN_ID, id: run.workflow_id, title: name } });
+    await before;
   };
 
   /** The person dealt with something of a workflow: what was said about it is over, unless a run of its own still waits for them. */

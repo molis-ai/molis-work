@@ -301,7 +301,7 @@ export interface ExitObservation {
   readonly handler_started: boolean;
   readonly input?: unknown;
   readonly result?: unknown;
-  readonly outcome: { readonly ok: true } | { readonly ok: false; readonly code?: string; readonly refused?: true };
+  readonly outcome: { readonly ok: true } | { readonly ok: false; readonly code?: string; readonly refused?: true; readonly uncertain?: true };
   readonly aborted: boolean;
 }
 
@@ -309,10 +309,9 @@ export interface ExitObservation {
 export const UNRECORDED_PROVIDERS: readonly string[] = [OBSERVATION_PROVIDER_ID, EVALUATION_PROVIDER_ID];
 export const exitSkips = (action: Pick<ExitAction, "provider_id">): boolean => action.provider_id !== undefined && UNRECORDED_PROVIDERS.includes(action.provider_id);
 
-const OUTCOME_UNKNOWN: ReadonlySet<string> = new Set(["actions.outcome_unknown", "actions.delivery_unknown"]);
-/** Structured failure class derived solely from error code (never error text, S-18). */
-const failureClass = (code: string | undefined): ObservationFailureClass =>
-  code === undefined ? "unclassified" : OUTCOME_UNKNOWN.has(code) ? "outcome_unknown" : platformErrorKind(code) ?? "unclassified";
+/** Structured failure class, from what the failure says it leaves unknown and its code alone (never error text, S-18). */
+const failureClass = ({ code, uncertain }: Extract<ExitObservation["outcome"], { ok: false }>): ObservationFailureClass =>
+  uncertain ? "outcome_unknown" : code === undefined ? "unclassified" : platformErrorKind(code) ?? "unclassified";
 
 const json = (value: unknown): string | undefined => {
   try { return value === undefined ? undefined : JSON.stringify(value); }
@@ -342,7 +341,7 @@ export function exitRecord(env: ObservationEnvironment, context: ActionCallConte
   const detail: Record<string, string | number | boolean> = { action: reference, operation: action.operation };
   if (!observation.outcome.ok) {
     if (observation.outcome.code) detail.code = observation.outcome.code;
-    const sort = failureClass(observation.outcome.code);
+    const sort = failureClass(observation.outcome);
     detail.failure_class = sort === "unclassified" && outcome === "cancelled" ? "cancelled" : sort;
   }
   if (observation.handler_started) detail.duration_ms = Math.max(0, Math.round(observation.ended_at - observation.started_at));

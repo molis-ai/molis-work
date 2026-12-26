@@ -16,7 +16,7 @@ import { clientGrants } from "./fixtures/mcp-client-grants.js";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 
 type AccessEntry = { capability_id: string; provider_id: string; status: string; reason?: string; can_enable: boolean; can_revoke: boolean };
-type Access = { client_id: string; project_id: string | null; client_switch: boolean | null; actions: Array<{ capability_id: string; availability: { available: boolean } }>; entries: AccessEntry[] };
+type Access = { client_id: string; project_id: string | null; client_switch: boolean | null; actions: Array<{ capability_id: string; availability: { available: boolean }; action: { effect: string }; provider: { provider_id: string } }>; entries: AccessEntry[] };
 
 /**
  * What a client may call is the permission service's answer (batch 113 BLIND-14, user 12-06 「每个空间一个开关（推荐）」): the person turns an
@@ -67,6 +67,16 @@ test("local management discovers an unknown plugin, turns a client on in one spa
     const homeSwitch = await turn(input.client_id, true, null);
     assert.equal(homeSwitch.status, 400, "a switch is for one space");
     assert.equal((await homeSwitch.json() as { code?: string }).code, "mcp.grant_invalid");
+    // The Host's own Agent asks at every send, deletion and program: no lasting allow answers those, so none is offered; turning one off and back on is.
+    const own = await read("agent:prologue"), asked = own.actions.filter(row => ["external_send", "destructive", "exec"].includes(row.action.effect));
+    const ofAsked = (state: Access) => asked.map(row => state.entries.find(one => one.capability_id === row.capability_id && one.provider_id === row.provider.provider_id)!);
+    assert.ok(asked.length > 1);
+    assert.deepEqual(ofAsked(own).filter(row => row.status !== "ungranted" || row.can_enable || !row.can_revoke), []);
+    const { capability_id, provider: { provider_id } } = asked[0]!, theirs = { client_id: "agent:prologue", project_id: input.project_id, capability_id, provider_id };
+    const off = await send({ ...theirs, enabled: false }); assert.equal(off.status, 200, capability_id + await off.clone().text());
+    assert.deepEqual([ofAsked(await read("agent:prologue"))[0]!].map(row => [row.status, row.can_enable]), [["disabled", true]]);
+    assert.equal((await send({ ...theirs, enabled: true })).status, 200);
+    assert.deepEqual([ofAsked(await read("agent:prologue"))[0]!].map(row => [row.status, row.can_enable, row.can_revoke]), [["ungranted", false, true]], "back on, it still asks each time and does not say otherwise");
     const agentSwitch = await turn("agent:prologue", true);
     assert.equal(agentSwitch.status, 400, "the built-in Agent has no switch");
     assert.equal((await agentSwitch.json() as { code?: string }).code, "mcp.grant_invalid");

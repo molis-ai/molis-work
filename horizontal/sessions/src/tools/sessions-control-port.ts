@@ -1,8 +1,9 @@
-import { execFile, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { execFile, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { EXTERNAL_SESSION_NATIVE_ID_PATTERN, externalTool, type ExternalToolEntry, type ExternalToolId } from "@molis-ai/molis-work-contracts/platform/external-tools";
+import { startProgram } from "@molis-ai/molis-work-host-base";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
 import type { SessionAsk, SessionControlEvent, SessionControlPort, SessionControlRun, SessionFileChange } from "../ports.js";
@@ -86,7 +87,7 @@ abstract class ToolRun implements SessionControlRun {
     let resolved: { binary: string; env: NodeJS.ProcessEnv };
     try { resolved = await command; } catch { this.leave("tool_missing"); return; }
     if (this.killed) { this.leave("stopped"); return; }
-    const child = this.child = spawn(resolved.binary, [...argv], { cwd, env: resolved.env, shell: false, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+    const child = this.child = startProgram<ChildProcessWithoutNullStreams>(resolved.binary, argv, { cwd, env: resolved.env, stdio: ["pipe", "pipe", "pipe"] });
     let left = false;
     const leave = () => {
       if (left) return;

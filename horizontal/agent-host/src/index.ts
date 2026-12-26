@@ -79,6 +79,7 @@ import {
 
 export { AgentReviewQueue, waitingPlace } from "./reviews.js";
 export { askInQueue } from "./person-asks.js";
+export { actionCancelledBeforeDispatch, asksEachTime } from "./adapters/prologue-action-invocation.js";
 export { assertPluginReviewHeld, pluginOperationOf, type ReviewAuthority } from "./review-helpers.js";
 export { mcpToolTarget } from "./review-decisions.js";
 export type { ProloguePluginOperationPort } from "./adapters/prologue-plugin-operations.js";
@@ -121,8 +122,8 @@ export { reviewProposalVersion } from "./review-decisions.js";
 export { WorkDelegationStore, workDelegationKey } from "./delegations.js";
 export { PROLOGUE_RUNTIME_ID } from "./adapters/prologue.js";
 export { createPrologueNodeAdapter } from "./adapters/prologue-node.js";
+export { programWarden } from "./adapters/program-warden.js";
 export { createMcpClient, MCP_PROGRAMS_HOME_STORE, mcpProgramFolders } from "./adapters/mcp-client.js";
-export { actionCancelledBeforeDispatch } from "./adapters/prologue-action-reviews.js";
 export { onRoundStopped } from "./adapters/prologue-round-over.js";
 export { runtimeFailureClass, usageFactDetail } from "./adapters/prologue-effects.js";
 export { screenModelMaterial } from "./adapters/prologue-common.js";
@@ -130,7 +131,6 @@ export { boundReferenceKinds, type ReferenceKindCandidate, type ReferenceKindPro
 export { resolveModelHostname } from "./adapters/node-model-dns.js";
 export type { PrologueUsageReceipt } from "./adapters/prologue-stream.js";
 export type { PrologueNodeAdapterOptions } from "./adapters/prologue-node.js";
-export type { ManagedModelRetryControl, ManagedModelRetryFailure } from "./adapters/prologue-managed-metadata.js";
 export type { PrologueModelConfiguration } from "./adapters/prologue.js";
 
 /** The round its calls are made for: what `AgentStartAuthority.actions` writes on them, each part the Host's own word. */

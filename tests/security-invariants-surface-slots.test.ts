@@ -1,14 +1,17 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { buildSync } from "esbuild";
 import { LocalProjectDatabase, pluginPagesFor, rereadSurfaceFallback } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, defineSubjectContextAction, subjectContext, type ActionCallContext, type ActionClient, type ActionProviderRegistration, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { addProjectPlugin, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { createUiRequest } from "@molis-ai/molis-work-ui-host";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { pageTextScript } from "./fixtures/page-text.js";
@@ -435,7 +438,9 @@ function surfaceSlotParentBundle(): string {
   return cachedSurfaceSlotParentBundle;
 }
 
-test("S-surface-slots IUI-10: a native Inbox offer with a lost reply cannot execute again after reopening", { timeout: 60_000 }, async t => {
+/** `dropped`: the connection goes down after the Host carried it out, so the page's client says it; otherwise the Host cannot confirm it and says so itself. */
+for (const [title, dropped] of [["S-surface-slots IUI-10: a native Inbox offer with a lost reply cannot execute again after reopening", false],
+  ["S-surface-slots IUI-10: nor can one whose connection went down while it was carried out", true]] as const) test(title, { timeout: 60_000 }, async t => {
   let committed = 0;
   const register = ActionService.prototype.registerProvider;
   t.mock.method(ActionService.prototype, "registerProvider", function (this: ActionService, registration: ActionProviderRegistration) {
@@ -444,8 +449,9 @@ test("S-surface-slots IUI-10: a native Inbox offer with a lost reply cannot exec
       handlers: registration.handlers.map(handler => handler.capability_id !== "feed.items.disposition" ? handler : {
         ...handler,
         async handle(caller: Parameters<typeof handler.handle>[0], input: Parameters<typeof handler.handle>[1]) {
-          await handler.handle(caller, input);
+          const done = await handler.handle(caller, input);
           committed++;
+          if (dropped) return done;
           throw new ActionError("actions.forbidden", "The actual operation committed but its reply was denied", { text_key: "" });
         },
       }),
@@ -512,30 +518,22 @@ test("S-surface-slots IUI-10: a native Inbox offer with a lost reply cannot exec
     const win: Record<string, unknown> = { parent: undefined };
     win.parent = win;
 
-    const molisWorkRequest = <Result>(url: string, init: { method?: string; headers?: Record<string, string>; body?: Record<string, unknown>; signal?: AbortSignal }) => {
-      const reqBody = init.body ?? {};
-      const intent = String(reqBody.intent ?? "");
-      requestIntents.push(intent);
-      const task = (async (): Promise<Result> => {
+    // The page's own request client, so a lost reply reaches the slot as it does in a page; only the network under it is the test's.
+    const call = createUiRequest({
+      origin: f.origin, token: () => "", newKey: randomUUID, readText: key => key, language: () => options.locale,
+      fetch: async (href, { method, headers: { "x-molis-work-page-session": _proof, ...headers }, body }) => {
+        const reqBody = JSON.parse(String(body ?? "{}")) as Record<string, unknown>, intent = String(reqBody.intent ?? "");
+        requestIntents.push(intent);
         if (intent === "read" && options.failNextRead?.()) {
           lastReadStatus = "disconnected";
           throw new TypeError("Injected transport failure for the slot refresh");
         }
-        const response = await f.request(url, {
-          method: init.method ?? "POST",
-          headers: { ...(init.headers ?? {}), "accept-language": options.locale, connection: "close" },
-          body: reqBody,
-        });
+        const response = await f.request(href.slice(f.origin.length), { method, headers: { ...headers, connection: "close" }, body: reqBody });
         if (intent === "read") lastReadStatus = String(response.status);
+        if (dropped && intent === "confirm") throw new TypeError("The connection went down");
         const data = await response.json() as Record<string, unknown>;
-        if (!response.ok) {
-          const err = Object.assign(new Error(String(data.error ?? "request failed")), {
-            code: typeof data.code === "string" ? data.code : undefined, status: response.status,
-          });
-          throw err;
-        }
-        if (intent === "reserve" && typeof data.slot === "string") lastSlot = data.slot;
-        if (intent === "read" && typeof data.render === "string") {
+        if (response.ok && intent === "reserve" && typeof data.slot === "string") lastSlot = data.slot;
+        if (response.ok && intent === "read" && typeof data.render === "string") {
           lastRender = data.render;
           if (options.renameOffersLabel && Array.isArray(data.controls)) {
             for (const control of data.controls as Array<{ kind?: string; label?: string }>) {
@@ -543,10 +541,12 @@ test("S-surface-slots IUI-10: a native Inbox offer with a lost reply cannot exec
             }
           }
         }
-        if (intent === "activate" && typeof data.preparation === "string") lastPreparation = data.preparation;
-        return data as Result;
-      })();
-      const settled = task.then(() => undefined, () => undefined);
+        if (response.ok && intent === "activate" && typeof data.preparation === "string") lastPreparation = data.preparation;
+        return new Response(JSON.stringify(data), { status: response.status });
+      },
+    }, UI_HOST_CLIENT_CODES);
+    const molisWorkRequest = (url: string, init: Parameters<typeof call>[1]) => {
+      const task = call(url, init), settled = task.then(() => undefined, () => undefined);
       inFlight.add(settled);
       void settled.finally(() => { inFlight.delete(settled); });
       return task;

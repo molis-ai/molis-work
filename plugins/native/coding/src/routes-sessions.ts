@@ -448,8 +448,9 @@ const ROUTES: RouteMaker[] = [
           && await a.waits.openWaitOf(record).catch(() => undefined)) nextState = "queued";
         const latest = execution.sessions.get(projectId, record.session_id);
         await execution.sessions.setState(beforeWrite, projectId, record.session_id, nextState, nextUpdatedAt(latest.updated_at));
-        // They decided: it waits for them no more.
-        if (nextState !== "queued" && nextState !== "waiting-answer") await sessionNotices(a.context, record.session_id, () => execution.sessions.get(projectId, record.session_id)).over();
+        // They decided: this one waits for them no more, whatever else of the session still does.
+        const notices = sessionNotices(a.context, record.session_id, () => execution.sessions.get(projectId, record.session_id));
+        await (nextState === "queued" || nextState === "waiting-answer" ? notices.heldOver(wait.wait.wait_id) : notices.over());
       };
       if (action === "cancel") {
         // Its round is being started this moment, whoever asked for it: nothing is left to give up, only a round to stop. One the person

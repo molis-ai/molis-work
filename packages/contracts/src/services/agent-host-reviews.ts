@@ -200,6 +200,8 @@ export type AgentReviewDecisionAvailability = ReviewDecisionAvailability;
 export interface AgentReviewDecisions {
   readonly approve: AgentReviewDecisionAvailability;
   readonly reject: AgentReviewDecisionAvailability;
+  /** How a yes to this card may be kept for good (`AgentReviewDecisionInput.remember`), while it can be approved: every card offers these and no others. */
+  readonly keep?: readonly AgentReviewRemember[];
 }
 
 export interface AgentReviewRequest {
@@ -217,8 +219,6 @@ export interface AgentReviewRequest {
   plugin_id: string;
   kind: AgentReviewKind;
   document: AgentReviewDocument;
-  /** Only the Host can offer lasting tool permission. Respond with remember: permanent on the original card. */
-  remember_tool?: true;
   requested_at: string;
 }
 

@@ -62,6 +62,21 @@ test("AC-09: a person can permanently allow an in-boundary command in UPS; exact
   assert.equal(queue.receipt("r4")!.status, "approved", "Decision 70: permanent UPS command grant persists across sessions");
 });
 
+test("what a yes may be kept for is said once, with the decision, and is all the queue then takes", async () => {
+  const { queue, ask, command } = harness();
+  const keep = async (id: string) => (await queue.readMany([id]))[0]!.decisions.keep ?? [];
+  await ask("plain", "s1", command(["test"]));
+  await ask("escalated", "s1", command(["publish"], true));
+  await ask("widened", "s1", { ...command(["install"]), grants: { network: true } } as AgentReviewDocument);
+  await ask("unconfined", "s1", { ...command(["test"]), session_rule_blocked: true });
+  await ask("edit", "s1", { kind: "text-edit", target_path: "a.ts", exists: true, before_text: "a", after_text: "b" }, "text-edit");
+  assert.deepEqual(await Promise.all(["plain", "escalated", "widened", "unconfined", "edit"].map(keep)), [["permanent"], [], [], [], []]);
+  for (const review_id of ["plain", "unconfined"]) await assert.rejects(queue.respond({ review_id, version: "proposal-1", decision: "approve", actor_id: "alice", remember: review_id === "plain" ? "files" : "permanent" }),
+    { code: "agent.capability_unavailable", text_key: "workbench.agent-review.error.remember-command" });
+  await queue.respond({ review_id: "plain", version: "proposal-1", decision: "approve", actor_id: "alice", remember: "permanent" });
+  assert.deepEqual(await keep("plain"), [], "answered, it offers nothing more");
+});
+
 test("out-of-boundary commands, file edits and rejections cannot become standing rules", async () => {
   const { queue, executed, ask, command } = harness();
   await ask("escalated", "s1", command(["publish"], true));

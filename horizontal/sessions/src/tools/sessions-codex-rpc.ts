@@ -1,7 +1,7 @@
-import { spawn } from "node:child_process";
+import type { ChildProcessByStdio } from "node:child_process";
 import { constants, existsSync, lstatSync, promises as fs, realpathSync, statSync } from "node:fs";
 import path from "node:path";
-import { Readable } from "node:stream";
+import { Readable, type Writable } from "node:stream";
 import {
   EXTERNAL_SESSION_NATIVE_ID_PATTERN, EXTERNAL_TOOLS,
   type ExternalToolEntry, type ExternalToolPath,
@@ -17,7 +17,7 @@ import {
   type CodexThreadListResponse, type CodexThreadReadResponse, type SessionDirectoryEntry,
   type SessionPortFailureKind, type SessionsPorts,
 } from "../ports.js";
-import { endProgram, OWN_PROCESS_GROUP } from "@molis-ai/molis-work-host-base";
+import { endProgram, startProgram } from "@molis-ai/molis-work-host-base";
 
 // ---- Session source failure mapping ----
 
@@ -269,7 +269,7 @@ async function callCodexAppServer<T>(
 ): Promise<T> {
   signal.throwIfAborted();
   return new Promise<T>((resolvePromise, rejectPromise) => {
-    const child = spawn(binary, ["app-server"], { ...OWN_PROCESS_GROUP, stdio: ["pipe", "pipe", "ignore"], cwd, env });
+    const child = startProgram<ChildProcessByStdio<Writable, Readable, null>>(binary, ["app-server"], { stdio: ["pipe", "pipe", "ignore"], cwd, env });
     let settled = false, buffer = "", totalBytes = 0;
 
     const cleanup = () => {

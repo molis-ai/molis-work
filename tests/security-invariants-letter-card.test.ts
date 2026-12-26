@@ -6,7 +6,7 @@ import { projectReviewDecisions } from "@molis-ai/molis-work-service-permissions
 import { connectionsProbe } from "./fixtures/connections-runtime.js";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
-import { PAGE_LETTERS_HOME_TABLES } from "../apps/local-host/dist/page-letters.js";
+import { PAGE_LETTERS_HOME_TABLES } from "../apps/local-host/dist/page-letters-tables.js";
 import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 
 // S-plugin-letter-card (docs/system/security-invariants/S-plugin-letter-card.md), the Host's half: the trusted shell reads the person's mailboxes

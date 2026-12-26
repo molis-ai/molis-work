@@ -64,7 +64,7 @@ export function workflowsTestPorts(store: WorkflowsStore, service: ActionClient,
       } },
     due: { register: entry => { auto.times.set(entry.entry_key, entry.due_at); return entry; }, repeat: (entry_key, timing) => { auto.times.set(entry_key, timing); return { entry_key, due_at: "" }; }, watch: (entry_key, watch) => { auto.times.set(entry_key, watch); }, cancel: key => auto.times.delete(key),
       list: () => ({ items: [], next_cursor: null }), missed: page => ({ items: auto.missed.filter(one => one.entry_key === page?.entry_key), next_cursor: null }) },
-    notifications: auto.notifications ?? { send: async input => { auto.notices.push(input); return { notification_id: input.key, outcome: "new" }; }, settle: async ({ id }) => { auto.settled.push(id); } },
+    notifications: auto.notifications ?? { send: async input => { auto.notices.push(input); return { notification_id: input.key, outcome: "new" }; }, settle: async ({ id, key_prefix }) => { if (key_prefix === undefined) auto.settled.push(id); } },
   };
   const own = ownPartitionStores<WorkflowsStore>(run => run(store)), { heard } = options;
   const ports: WorkflowsActionPorts = { ...platform, ...own, ...(heard ? { write: async (run, more) => { const made = await own.write(run, more); await heard(); return made; } } : {}), fixedVersions: noFixedVersions,

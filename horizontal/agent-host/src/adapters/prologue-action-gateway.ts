@@ -17,7 +17,7 @@ import type { AgentActionClient, AgentDelegatedWork, AgentFrozenRole, AgentToolA
 import type { ToolFailureRecords } from "./prologue-stream-helpers.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import { actionClientFailure, assertPinnedMaterialResult, modelActionFailure, resolveSkillHandleInput, runActionTool, takesSkillHandle, toolFeedback, unavailableAction, UnknownSkillHandle, withPinnedKnowledgeRevision, type ActionToolExecution, type RoundReadResults } from "./prologue-action-invocation.js";
-import { accountPostQuery, maySuggest, actionDescription, actionReads, identityKey, offeredKey, mayRunDirect, ROUND_REPORT_TOOL, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-action-invocation.js";
+import { accountPostQuery, maySuggest, actionDescription, actionReads, identityKey, offeredKey, mayRunDirect, openParameters, ROUND_REPORT_TOOL, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-action-invocation.js";
 import { STEP_PROGRESS_TOOL } from "../tool-catalog.js";
 import { type CapabilityArgs, gatewayInput, parseCapability, capabilityInput } from "./prologue-action-invocation.js";
 import { offerWords, roundOfferRecord } from "./prologue-gateway-review.js";
@@ -282,10 +282,10 @@ function notOfferedReason(feedback: GatewayFeedback, views: readonly ActionView[
 }
 
 /** Whether the input as the gateway sends it passes the capability's own contract (the check dispatch does), running nothing. */
-function fitsContract(client: AgentActionClient, view: ActionView, args: CapabilityArgs): () => Promise<boolean> {
+export function fitsContract(client: AgentActionClient, view: ActionView, input: () => unknown): () => Promise<boolean> {
   return async () => {
     if (!client.check) return false;
-    try { await client.check(actionRefOf(view), gatewayInput(view, args)); return true; }
+    try { await client.check(actionRefOf(view), input()); return true; }
     catch { return false; }
   };
 }
@@ -296,14 +296,23 @@ function fitsContract(client: AgentActionClient, view: ActionView, args: Capabil
  * owner (or an owner it calls) for a value in it: that owner's own reason goes on, bounded, since the contract would
  * only send the round back to reshaping an input that already fits it.
  */
-async function inputRefusal(feedback: GatewayFeedback, error: unknown, view: ActionView, fits: () => Promise<boolean>): Promise<unknown> {
+export async function inputRefusal(feedback: GatewayFeedback, error: unknown, view: ActionView, fits: () => Promise<boolean>): Promise<unknown> {
   const code = (error as { code?: string })?.code;
   if (code !== "actions.input_invalid") return error;
   if (error instanceof UnknownSkillHandle) return toolFeedback(new ActionError(error.code, feedback("skillHandle"), { text_key: "common.error.invalid" }));
   if (error instanceof ActionError && await fits()) return error;
   // Unknown Host exceptions are clipped to 240 characters by the SDK. Use its declared argument error so the
   // current contract survives into the next model turn; carry no user values or arbitrary exception text.
-  return createPrologueError("TOOL_ARGUMENTS_INVALID", `${feedback("schema")}: ${JSON.stringify(actionSchemaForModel(view.action.input_schema))}. ${feedback("objectFields")}`);
+  return createPrologueError("TOOL_ARGUMENTS_INVALID", contractWords(feedback, view));
+}
+
+/** What a capability takes, for a model whose input it did not. */
+const contractWords = (feedback: GatewayFeedback, view: ActionView): string =>
+  `${feedback("schema")}: ${JSON.stringify(actionSchemaForModel(view.action.input_schema))}. ${feedback("objectFields")}`;
+
+/** The same where a call is looked at before anybody is asked about it: the Host's own check named the fields, and the step keeps them. */
+export function reviewRefusal(feedback: GatewayFeedback, error: unknown, view: ActionView): unknown {
+  return error instanceof ActionError && refusedFields(error)?.length ? toolFeedback(new ActionError(error.code, contractWords(feedback, view), { text_key: "common.error.invalid", details: error.details })) : error;
 }
 
 /** Records what the Host refused a call with (`refusalOf`), by SDK call id, before the refusal crosses the runtime as words. */
@@ -356,7 +365,7 @@ async function invokeGatewayAction(feedback: GatewayFeedback, client: AgentActio
     assertPinnedMaterialResult(reference, input, result, pinnedRevisions, feedback);
     return results ? results.encode(result, client, view, input, { callId: execution.callId, signal: execution.signal, assertReadCurrent }) : JSON.stringify(result) ?? "null";
   } catch (error) {
-    throw await inputRefusal(feedback, error, view, fitsContract(client, view, args));
+    throw await inputRefusal(feedback, error, view, fitsContract(client, view, () => gatewayInput(view, args)));
   }
 }
 
@@ -530,7 +539,7 @@ export function prologueActionGateway(
           .catch(error => { throw actionClientFailure(view, error); });
         return JSON.stringify({ offered: recorded.offer_id, note: feedback("offered") });
       } catch (error) {
-        const refused = await inputRefusal(feedback, error, view, fitsContract(gateway.client, view, parsed));
+        const refused = await inputRefusal(feedback, error, view, fitsContract(gateway.client, view, () => gatewayInput(view, parsed)));
         if (refused !== error) declared.declare(view);
         throw refused;
       }
@@ -559,10 +568,11 @@ export function prologueActionGateway(
     const parameters = actionSchemaForModel(input_schema);
     const wrapped = parameters.type !== "object";
     tools.push({ executor: ROUND_REPORT_TOOL, registration: { name: ROUND_REPORT_TOOL, description: actionDescription(report.view),
-      parameters: wrapped ? { type: "object", properties: { input: parameters }, required: ["input"] } : parameters,
+      parameters: openParameters(parameters),
       effectKind: "external_send", timeoutMs: Math.min(timeoutMs, execution?.timeout_ms ?? timeoutMs) } });
     executors[ROUND_REPORT_TOOL] = guarded(async (args, { signal, dispatchWrite }) =>
-      JSON.stringify(await dispatchWrite(ROUND_REPORT_TOOL, () => report.submit(wrapped ? args.input : args, signal))) ?? "null");
+      JSON.stringify(await dispatchWrite(ROUND_REPORT_TOOL, () => report.submit(wrapped ? args.input : args, signal))
+        .catch(async (error: unknown) => { throw await inputRefusal(feedback, error, report.view, async () => !(error instanceof ActionError && refusedFields(error)?.length)); })) ?? "null");
   }
   // Dynamic tools belong to this session and every bound one reaches the model, so only the offered ones are bound.
   // Each executor still enforces its own role restrictions.

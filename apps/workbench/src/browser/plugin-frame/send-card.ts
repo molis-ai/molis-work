@@ -2,7 +2,7 @@ import { withKeptEdits } from "@molis-ai/molis-work-contracts/services/project-a
 import type { UiGrantCardTarget, UiSendCardOutcome, UiSendCardTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import { grantCardFoot, grantCardHtml, type GrantCardContent } from "../../grant-card.js";
 import { SEND_CARD_HEIGHTS, sendCardFoot, sendCardHtml, sendIsBlank, sendValue, withSendValue, type SendCardContent, type SendCardStage } from "../../send-card.js";
-import { childFramedAreaRequest, gateFramedAreaPress, type FramedArea, type PageFramedAreas } from "./framed-area.js";
+import { childFramedAreaRequest, gateFramedAreaPress, maybeDone, type FramedArea, type PageFramedAreas } from "./framed-area.js";
 import { isSafePositiveId } from "./port-rpc.js";
 import type { FrameBox, FrameScope, SendCardDown, SendCardUp, Translate } from "./types.js";
 
@@ -125,9 +125,8 @@ export function pageSendCard(port: MessagePort, scope: FrameScope, areas: PageFr
     const what = own.grants ? { operation: "allow", shown: own.grant!.shown } : { operation: "send", sends: own.content!.sends, input: own.content!.input };
     try { await ask(own, { ...what, ...own.target, request_key: own.key }); settle(own, "decided"); }
     catch (error) {
-      const { code, status } = error as { code?: string; status?: number };
       // Only a refusal the Host itself worded says that nothing was decided. Anything else is the plugin's record to tell.
-      if (code === "actions.outcome_unknown" || !(typeof status === "number" && status >= 400)) { settle(own, "decided"); return; }
+      if (maybeDone(error)) { settle(own, "decided"); return; }
       own.key = undefined;
       if (entry === own) say(own, "failed", t(own.grants ? "workbench.grant-card.not-on" : "workbench.send-card.not-sent"), error);
     }

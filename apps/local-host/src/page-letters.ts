@@ -7,7 +7,8 @@ import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, type TrustedReviewOffer } from
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
+import { withHomeDatabase } from "@molis-ai/molis-work-storage";
+import { PAGE_LETTERS_HOME_TABLES } from "./page-letters-tables.js";
 import type { HostProjects } from "./project-host-ports.js";
 import { commitProjectReview, projectReviewForSystemWrite } from "./project-review-commands.js";
 
@@ -16,17 +17,6 @@ import { commitProjectReview, projectReviewForSystemWrite } from "./project-revi
  * platform's own, `letter-card.send`, decided like every other send (`decideProjectReview`): the person's decision is on record before the letter
  * leaves, and what becomes of it is kept here, whether or not the page is still there. Its words are kept only until it leaves.
  */
-export const PAGE_LETTERS_HOME_TABLES: HomeTables = {
-  block: "home",
-  owner: "apps/local-host",
-  schema: `CREATE TABLE IF NOT EXISTS page_letters (
-    request_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, plugin_id TEXT NOT NULL, action_json TEXT NOT NULL, input_json TEXT,
-    recipients TEXT NOT NULL, subject TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('pressed', 'leaving', 'sent')), pressed_at TEXT NOT NULL
-  );
-  CREATE INDEX IF NOT EXISTS page_letters_plugin ON page_letters (project_id, plugin_id, pressed_at);`,
-  forgetProject: { id: "page-letters", label: null, forget: (db, projectId) => { db.prepare("DELETE FROM page_letters WHERE project_id = ?").run(projectId); } },
-};
-
 export const LETTERS_PROVIDER_ID = "system.letters";
 /** Long enough to see that someone was already written to; the decision itself stays in the project's approvals. */
 const KEPT_MS = 30 * 86_400_000;

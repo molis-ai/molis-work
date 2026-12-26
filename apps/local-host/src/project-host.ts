@@ -7,7 +7,8 @@ import type { LocalHostProjectClient, LocalHostProjectReference, LocalHostStatus
 import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { SESSIONS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/sessions";
-import { hostErrors, hostLog } from "@molis-ai/molis-work-host-base";
+import { hostErrors, hostLog, programsEndWithHost } from "@molis-ai/molis-work-host-base";
+import { programWarden } from "@molis-ai/molis-work-service-agent-host";
 import type { ActionSelection } from "@molis-ai/molis-work-kernel";
 import type { DeclaredUseRule } from "@molis-ai/molis-work-module-judgment-rules";
 import type { StorageOwner } from "@molis-ai/molis-work-storage";
@@ -184,6 +185,7 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
 
   constructor(private readonly options: MolisWorkLocalHostOptions = {}) {
     if (options.homeDirectory !== undefined) { options = { ...options, homeDirectory: resolveConfiguredHome(options.homeDirectory) }; this.options = options; }
+    programsEndWithHost(programWarden);
     const homeStorage = prepareHostMemoryHome(this, options.homeDirectory);
     const readCatalog: SurfaceHomeCatalogReader = operation => this.catalog.read(operation);
     this.catalog = new HostHomeCatalog({

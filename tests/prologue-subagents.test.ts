@@ -644,7 +644,7 @@ test("a sub-task the person continues works as it was handed out: its conversati
     { actor_id: "user", original_text: "Write the second one too.", execution: sessionSubagentExecution(host, authority, { session, owner, title: "Notes" } as never, view) });
   assert.equal(went.state, "applied", JSON.stringify(went));
   const second = await until(async () => { const now = await helper(); return now?.child_run?.run_id !== first.child_run!.run_id && ["completed", "failed"].includes(now?.state ?? "") ? now : undefined; });
-  assert.equal(second.state, "completed", JSON.stringify(second.failure ?? second));
+  assert.equal(second.state, "completed", JSON.stringify(second));
   assert.ok(summaries > 0, "the earlier part was summed up");
   assert.ok(used.includes(`${owner.plugin_id}/coding-compaction`), "in the plugin's own words too");
   assert.match(child.at(-1)!, notChecked, "a change is checked as it was before");

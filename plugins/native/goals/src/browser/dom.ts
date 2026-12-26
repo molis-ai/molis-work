@@ -183,9 +183,12 @@ export function restoreDisclosures(root: Element | null, keys: unknown): void {
   });
 }
 
-/** The same event form in another drawing of its Goal. An answer belongs to its question: the form of the next one asked is another form. */
+/**
+ * The same event form in another drawing of its Goal. An answer belongs to its question, and a template's edit to the version it makes:
+ * for the next question, or once that version exists, the form is another one, as the old one could no longer be sent.
+ */
 const eventFormKey = (form: HTMLFormElement) => JSON.stringify([form.closest<HTMLElement>("[data-goal-view]")?.dataset.goalView, form.dataset.eventForm,
-  form.dataset.typeId, form.querySelector<HTMLInputElement>('[name="request_id"]')?.value]);
+  form.dataset.typeId, ...["request_id", "version"].map((name) => form.querySelector<HTMLInputElement>(`[name="${name}"]`)?.value)]);
 
 /**
  * Holds what the person wrote in `root`'s forms and has not sent, folded away or not; call the result once `root` is drawn again to put

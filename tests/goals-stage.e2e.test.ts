@@ -754,6 +754,9 @@ test("words left in a folded form outlive what is new on the Goal and the saving
   goalEvents.createIntent({ ...goal, actor_kind: "user", actor_id: "web-user", title: "签订合同", outcome: "确认订单", idempotency_key: "folded" });
   const ask = (key: string, question: string) => goalEvents.requestDecision({ ...goal, ...runtime, idempotency_key: key, question, purpose: "suggestion",
     scope: { action: "confirm_schedule" }, options: [{ option_id: "keep", label: "沿用", impact: "按期交付" }] });
+  const template = (version: number, purpose: string) => goalEvents.configure({ ...goal, ...runtime, idempotency_key: "template-" + version, types: [{ type_id: "delivery", version, name: "交付", purpose,
+    semantic_family: "delivery", source: { kind: "runtime", label: "计划" }, fields: [{ field_id: "piece", name: "交付了什么", purpose: "结果", format: "text", required: true }] }] });
+  template(1, "可使用的结果");
   const first = ask("ask-1", "沿用原排期吗？");
   const propose = async (title: string) => {
     const { document } = await person.invoke(pagesActions.create, { title, markdown: title });
@@ -782,6 +785,8 @@ test("words left in a folded form outlive what is new on the Goal and the saving
   await write("decision", "conclusion", "按原排期交付");
   await goals.click("[data-event-form=decision] input[value=keep]");
   await fold("decision");
+  await write("type-edit", "purpose", "客户能直接用的结果");
+  await fold("type-edit");
   await write("closure", "reason", "客户已经签字");
   await goals.waitFor(box(ticked));
   await goals.evaluate(`${box(ticked)}.click()`);
@@ -794,8 +799,8 @@ test("words left in a folded form outlive what is new on the Goal and the saving
     await goals.evaluate(`window.refreshPage("${topic}")`);
     await goals.waitFor(`document.querySelector('[data-timeline-item="${event_id}"]')?.checkVisibility()`);
     assert.equal(await goals.evaluate("Boolean(document.querySelector('[data-event-form]:not([hidden])'))"), false, "a folded form stays folded");
-    assert.deepEqual([await read("note", "note"), await read("decision", "conclusion"), await read("closure", "reason")],
-      ["还没写完的一段 <稍后再说>", "按原排期交付", "客户已经签字"]);
+    assert.deepEqual([await read("note", "note"), await read("decision", "conclusion"), await read("type-edit", "purpose"), await read("closure", "reason")],
+      ["还没写完的一段 <稍后再说>", "按原排期交付", "客户能直接用的结果", "客户已经签字"]);
   }
   // What was chosen is kept with the words: an answer sent without its option would be another answer.
   assert.equal(await goals.evaluate("document.querySelector('[data-event-form=decision] input[value=keep]').checked"), true);
@@ -816,13 +821,15 @@ test("words left in a folded form outlive what is new on the Goal and the saving
   await goals.waitFor(`document.querySelector('[data-event-form=note]').hidden && ${field("note", "note")}.value === ""`);
   assert.deepEqual(goalEvents.readState(project_id, goal.goal_id).pending_decisions.map(one => one.request_id), [first.decision_request.request_id]);
 
-  // The question was answered elsewhere and another is asked: the words were for the first one.
+  // The question was answered elsewhere and another is asked, and the template has a new version: the words were for the first ones.
   goalEvents.recordTrustedDecision({ ...goal, idempotency_key: "answer", authority: hostEventDecisionAuthority("web", project_id, "web-user", "answer"),
     request_id: first.decision_request.request_id, selected_option_id: "keep", conclusion: "沿用", effects: [], scope: { action: "confirm_schedule" } });
   ask("ask-2", "合同要不要加违约条款？");
+  template(2, "可使用、已验收的结果");
   await goals.evaluate(`window.refreshPage("self")`);
   await goals.waitFor(`document.querySelector('[data-event-form=decision] .reader-lead')?.textContent === "合同要不要加违约条款？"`);
-  assert.deepEqual([await read("decision", "conclusion"), await read("closure", "reason")], ["", "客户已经签字"]);
+  assert.deepEqual([await read("decision", "conclusion"), await read("type-edit", "purpose"), await read("type-edit", "version"), await read("closure", "reason")],
+    ["", "可使用、已验收的结果", "3", "客户已经签字"]);
 
   // A plan waiting on this Goal keeps the reason half written in it when another form is saved.
   await agent.invoke(goalsActions.treeSubmit, { root_goal_id: goal.goal_id, summary: "拆一个子目标", idempotency_key: "plan", items: [{ item_id: "child-item", kind: "goal", operation: "create",

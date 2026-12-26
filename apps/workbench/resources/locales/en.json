@@ -10304,6 +10304,7 @@
     "workbench.settings-plugins.addresses-reached-with-your-account": "Addresses it reaches with your connected account",
     "workbench.install-review.target": "Install in",
     "workbench.install-review.change": "Change space",
+    "workbench.install-review.continue-settings": "Continue in Settings",
     "workbench.install-review.on": "On",
     "workbench.install-review.included": "Turns on with it",
     "workbench.install-review.off": "Off",

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { codeBundle, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
+import { createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { codeBundle, PACKAGE_PLUGIN_ID, packageAuthor } from "./fixtures/code-package.js";
+import { contentBundle, CONTENT_PLUGIN_ID } from "./fixtures/content-package.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { sandboxTimeout } from "./fixtures/home-sandbox.js";
@@ -25,13 +27,15 @@ test("114-3a switch spaces, enable a required plugin and install only where conf
   const url = browser.origin + "/projects/" + projectId + "/settings/plugins";
   await browser.navigate(() => browser.command("Page.navigate", { url }, browser.sessionId));
   await browser.waitFor("document.querySelector('[data-plugin-trust-settings]')?.dataset.pluginTrustBound === '1'");
-  const choose = async () => {
-    await browser.evaluate(`(() => {
+  const pickFile = (file: typeof bundle) =>
+    browser.evaluate(`(() => {
       const input = document.querySelector('[data-plugin-trust-pick]'), dt = new DataTransfer();
-      dt.items.add(new File([${JSON.stringify(JSON.stringify(bundle))}], "notes.json", { type: "application/json" }));
+      dt.items.add(new File([${JSON.stringify(JSON.stringify(file))}], "notes.json", { type: "application/json" }));
       input.files = dt.files;
       input.dispatchEvent(new Event("change", { bubbles: true }));
     })()`);
+  const choose = async () => {
+    await pickFile(bundle);
     await browser.waitFor("document.querySelector('[data-install-confirm]')?.disabled === true");
   };
   const change = (target: string) => browser.evaluate(`(() => {
@@ -40,6 +44,20 @@ test("114-3a switch spaces, enable a required plugin and install only where conf
     picker.dispatchEvent(new Event("change", { bubbles: true }));
   })()`);
   await browser.setViewport(600, 850);
+  // Only the second project has this skill's scene. A failed first preview must not trap the user.
+  const other = (await createProject(web, "Field notes")).project_id;
+  const path = "/projects/" + other + "/api/plugin-trust/install/";
+  const source = codeBundle(undefined, undefined, { pluginId: "9f39a651-249d-4fcb-9915-0b25dec581b8", name: "Field Notes", memoryScene: "field-notes" });
+  const { preview_id } = await web.post<{ preview_id: string }>(path + "preview", { bundle: source });
+  await web.post(path + "confirm", { preview_id, consent: true });
+  await pickFile(contentBundle(packageAuthor(), { skills: [{ id: "notes-check", applies_to: "field-notes" }] }));
+  await browser.waitFor("!!document.querySelector('.plugin-trust-review [role=alert]') && !!document.querySelector('[data-install-space]')");
+  assert.equal(await browser.evaluate("!!document.querySelector('[data-install-confirm]')"), false);
+  await change(other);
+  await browser.waitFor("document.querySelector('[data-install-confirm]')?.disabled === false");
+  assert.equal(await browser.evaluate("document.querySelector('[data-install-space]').value"), other);
+  await browser.click(".plugin-trust-review .plugin-trust-actions button:not([data-install-confirm])");
+  assert.equal((await members(other)).includes(CONTENT_PLUGIN_ID), false);
   await choose();
   const facts = await browser.evaluate(`(() => {
     const panel = document.querySelector(".plugin-trust-review");

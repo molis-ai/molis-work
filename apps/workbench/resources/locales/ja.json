@@ -9422,6 +9422,7 @@
     "workbench.settings-plugins.addresses-reached-with-your-account": "接続したあなたのアカウントでアクセスするアドレス",
     "workbench.install-review.target": "追加先",
     "workbench.install-review.change": "スペースを変更",
+    "workbench.install-review.continue-settings": "設定で続ける",
     "workbench.install-review.on": "有効",
     "workbench.install-review.included": "同時に有効化",
     "workbench.install-review.off": "無効",

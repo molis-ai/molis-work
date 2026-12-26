@@ -5,6 +5,7 @@ import { type ManifestTextResolver, pluginTextOwner, resolveManifestText } from 
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import { effectivePluginManifests, installedProjectPlugins } from "./effective-plugin-manifests.js";
 import type { PluginRequirementPreview } from "./plugin-install-service.js";
+import { requiredCompanions } from "./plugin-registry.js";
 import { readPartitionPluginMembershipSet } from "./project-plugin-state.js";
 import { declarationText, directoryWordResolver } from "./ui-text-provider.js";
 
@@ -13,12 +14,18 @@ export async function installDependencies(
   home: string, manifest: PluginManifest, project: string, requires: readonly PluginRequirementPreview[],
   resolve: ManifestTextResolver | undefined, locale?: string,
 ): Promise<PluginInstallDependency[]> {
-  if (!manifest.dependencies?.length && !requires.length) return [];
+  if (!manifest.dependencies?.length && !requires.length && !manifest.ports?.inputs.some(port => !port.optional)) return [];
   const known = installedProjectPlugins(home).flatMap(entry => entry.manifest && entry.plugin_id !== manifest.plugin_uuid
     ? [{ ...entry, manifest: entry.manifest, offers: offeredCapabilities(entry.manifest) }] : []);
   const on = new Set(effectivePluginManifests(project, home).map(row => row.plugin_uuid));
   const membership = await readPartitionPluginMembershipSet(home, project);
   const here = membership.state === "known" ? membership.value : undefined;
+  // Same transitive input providers as project membership, including when a package joins a second space.
+  const ports = new Set(requiredCompanions(manifest.plugin_uuid, [...known, { manifest }]));
+  const statusFor = (id: string, together: boolean) => {
+    if (on.has(id)) return "ready";
+    return together && here && !here.members.has(manifest.plugin_uuid) && !here.members.has(id) && !here.disabled.has(id) ? "included" : "off";
+  };
   const rows: PluginInstallDependency[] = [];
   const add = (entry: typeof known[number] | undefined, reason: string, optional: boolean, status: PluginInstallDependency["status"]) => {
     if (!entry) {
@@ -30,10 +37,11 @@ export async function installDependencies(
   };
   for (const dependency of manifest.dependencies ?? []) {
     const id = dependency.plugin_uuid, entry = known.find(item => item.plugin_id === id);
-    const included = dependency.enable_with && here && !here.members.has(manifest.plugin_uuid) && !here.members.has(id) && !here.disabled.has(id);
-    add(entry, resolveManifestText(pluginTextOwner(manifest), dependency.reason, dependency.reason_text, resolve), !!dependency.optional,
-      !entry ? "missing" : on.has(id) ? "ready" : included ? "included" : "off");
+    const requiredByPort = ports.delete(id);
+    add(entry, resolveManifestText(pluginTextOwner(manifest), dependency.reason, dependency.reason_text, resolve), !requiredByPort && !!dependency.optional,
+      entry ? statusFor(id, requiredByPort || !!dependency.enable_with) : "missing");
   }
+  for (const id of ports) add(known.find(item => item.plugin_id === id), "", false, statusFor(id, true));
   for (const need of requires) {
     const providers = known.filter(item => item.offers.has(need.capability_id));
     const provider = providers.find(item => on.has(item.plugin_id)) ?? (need.satisfied ? undefined : providers[0]);

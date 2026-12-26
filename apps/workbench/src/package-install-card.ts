@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ClosedPluginPermission, PluginArtifactReadView, PluginInstallDetails } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { blocksInstall, installDetails } from "./install-details.js";
 import { format, listArg, t as uiText, escapeHtml as escape, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -68,6 +69,7 @@ export interface PackageInstallView {
   note: string; busy: boolean; answered: boolean; line?: string;
   /** Why it was not installed, in the Host's own words. */
   failure?: string;
+  canChangeSpace?: boolean;
   /** The installed plugin has a place to open. */
   openable?: boolean;
 }
@@ -148,6 +150,14 @@ function reviewSheet(sheet: PackageInstallSheet | null) {
   return sheet?.dependencies?.length ? { ...sheet, requires: [] } : sheet;
 }
 
+const needsPersonalSpace = (sheet: PackageInstallSheet) =>
+  sheet.runtime_scope === "home" && !!sheet.project_id && sheet.project_id !== PERSONAL_SPACE_PROJECT_ID;
+
+/** A frame cannot grant membership in another space or change a dependency through Settings APIs. */
+export function needsInstallHandoff(sheet: PackageInstallSheet) {
+  return needsPersonalSpace(sheet) || !!sheet.dependencies?.some(blocksInstall);
+}
+
 /**
  * The sheet's height at a width: fixed for a result, and for the sheet itself what its rows add up to (styles/package-install-area.ts
  * holds every part at the height counted here), so nothing scrolls until a package asks for more than the cap holds.
@@ -207,8 +217,11 @@ const chip = (name: string, text: string) => `<span class="install-chip">${icon(
 /** The sheet's markup, one stage at a time. `owner` is the page's plugin as the shell lists it. */
 export function packageInstallHtml(say: Say, owner: string, view: PackageInstallView): string {
   const t = say, sheet = reviewSheet(view.sheet), upgrade = !!sheet && sheet.replacing;
-  const blocked = sheet?.dependencies?.some(blocksInstall);
-  const button = (name: string, label: string, variant = "secondary") => `<button type="button" class="mw-btn mw-btn--md mw-btn--${variant}" data-slot="button" data-framed-control="${name}"${name === "confirm" && blocked ? " disabled" : ""}>${escape(label)}</button>`;
+  const handoff = sheet && needsInstallHandoff(sheet);
+  const button = (name: string, label: string, variant = "secondary") => {
+    const transfer = name === "confirm" && handoff;
+    return `<button type="button" class="mw-btn mw-btn--md mw-btn--${variant}" data-slot="button" data-framed-control="${transfer ? "change" : name}">${escape(transfer ? t("workbench.install-review.continue-settings") : label)}</button>`;
+  };
   if (view.stage === "line") return `<div class="${PART}line" data-framed-area-head data-framed-area-foot><p role="status" tabindex="-1">${escape(view.line ?? "")}</p></div>`;
   const band = `<header class="${PART}band" data-framed-area-head><span class="${PART}by">${icon("shield")}<strong>${escape(t("workbench.package-install-card.molis-work-install-confirmation"))}</strong></span>`
     + `<span class="${PART}guard" title="${escape(owner)}">${escape(t("workbench.package-install-card.owner-cant-change-this-part", { owner }))}</span></header>`;
@@ -219,7 +232,8 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
     + `<h3>${escape(title)}</h3><p>${escape(text)}</p>${more}${note}<div class="${PART}acts" data-framed-area-foot>${acts}</div></div>`;
   if (view.stage === "loading" || !sheet) {
     if (view.stage !== "failed") return `${band}<div class="${PART}result" data-tone="wait" data-framed-area-foot><span class="${PART}ring">${renderStateRing({ state: "doing", size: 44 })}</span><p role="status">${escape(t("workbench.package-install-card.checking-the-package"))}</p></div>`;
-    return result("bad", t("workbench.package-install-card.not-installed"), view.failure || t("workbench.package-install-card.nothing-installed-no-data-changed"), packageInstallSteps(t, null, 0, "failed"), button("dismiss", t("workbench.package-install-card.got-it")));
+    return result("bad", t("workbench.package-install-card.not-installed"), view.failure || t("workbench.package-install-card.nothing-installed-no-data-changed"), packageInstallSteps(t, null, 0, "failed"),
+      button("dismiss", t("workbench.package-install-card.got-it")) + (view.canChangeSpace ? button("change", t("workbench.install-review.change"), "primary") : ""));
   }
   const name = { name: sheet.name };
   if (view.stage === "failed") return result("bad", upgrade ? t("workbench.package-install-card.not-upgraded") : t("workbench.package-install-card.not-installed"),
@@ -240,8 +254,8 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
   const head = `<div class="${PART}head" data-rows="${headRows(sheet)}"><span class="${PART}app" aria-hidden="true">${icon("package")}</span><div class="${PART}id"><div class="${PART}name"><strong title="${escape(sheet.name)}">${escape(sheet.name)}</strong></div>`
     + `<div class="${PART}meta"><div class="${PART}chips">${chip("user", t("workbench.package-install-card.installed-from-package"))}`
     + (sheet.runtime_scope === "home" ? chip("home", t("workbench.package-install-card.into-personal-space-all-projects")) : chip("folder", t("workbench.package-install-card.into-this-project")))
-    + `</div>${author}</div></div>${sheet.runtime_scope === "project" ? button("change", t("workbench.install-review.change"), "ghost") : ""}</div>`
-    + installDetails(t, sheet);
+    + `</div>${author}</div></div>${sheet.runtime_scope === "project" && !handoff ? button("change", t("workbench.install-review.change"), "ghost") : ""}</div>`
+    + (needsPersonalSpace(sheet) ? "" : installDetails(t, sheet, "frame"));
   const authorChange = sheet.replacing_author === undefined ? "" : `<p>${escape(t("workbench.settings-plugins.author-change", { previous: sheet.replacing_author, current: sheet.publisher.label }))}</p>`;
   const left = sheet.takes_over_uninstalled;
   const replacement = upgrade ? `<div class="${PART}replacement">${authorChange}`

@@ -9557,6 +9557,7 @@
     "workbench.settings-plugins.addresses-reached-with-your-account": "会带着你连接的账号访问这些地址",
     "workbench.install-review.target": "安装到",
     "workbench.install-review.change": "换空间",
+    "workbench.install-review.continue-settings": "在设置中继续",
     "workbench.install-review.on": "已开启",
     "workbench.install-review.included": "一起开启",
     "workbench.install-review.off": "未开启",

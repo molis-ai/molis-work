@@ -7,14 +7,14 @@ export const blocksInstall = (row: PluginInstallDependency) =>
   !row.optional && (row.status === "off" || row.status === "missing");
 
 /** Compact in the common case. Longer reasons and declarations expand here without another confirmation step. */
-export function installDetails(t: Say, facts: PluginInstallDetails) {
+export function installDetails(t: Say, facts: PluginInstallDetails, surface: "settings" | "frame") {
   const rows = (facts.dependencies ?? []).map(row => {
     const status = row.status === "ready" ? t("workbench.install-review.on")
       : row.status === "included" ? t("workbench.install-review.included")
       : row.status === "missing" ? t("workbench.install-review.missing") : t("workbench.install-review.off");
     const kind = row.optional ? t("workbench.install-review.optional") : t("workbench.install-review.required");
-    const action = row.status === "off" && row.plugin_id && !row.optional
-      ? `<button type="button" class="mw-btn mw-btn--sm mw-btn--secondary" data-slot="button" data-framed-control="enable" data-install-enable="${esc(row.plugin_id)}">${esc(t("workbench.settings-plugins.enable"))}</button>`
+    const action = surface === "settings" && row.status === "off" && row.plugin_id && !row.optional
+      ? `<button type="button" class="mw-btn mw-btn--sm mw-btn--secondary" data-slot="button" data-install-enable="${esc(row.plugin_id)}">${esc(t("workbench.settings-plugins.enable"))}</button>`
       : `<span>${esc(status)}</span>`;
     const label = row.name ? `<strong>${esc(row.name)}</strong> ` : "";
     return `<div class="install-fact" data-need="${row.optional ? "optional" : "required"}"${blocksInstall(row) ? " data-blocked" : ""}><span>${esc(kind)}</span><span>${label}${esc(row.reason)}</span>${action}</div>`;

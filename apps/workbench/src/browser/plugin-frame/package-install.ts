@@ -1,8 +1,7 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { blocksInstall } from "../../install-details.js";
-import { offerPackage, turnOnDependency } from "../install-target.js";
+import { offerPackage } from "../install-target.js";
 import type { UiPackageInstallOutcome, UiPackageInstallTarget } from "@molis-ai/molis-work-contracts/platform/ui";
-import { PACKAGE_INSTALL_HEIGHTS, packageInstallHeight, packageInstallHtml, type PackageInstallSheet, type PackageInstallView } from "../../package-install-card.js";
+import { needsInstallHandoff, PACKAGE_INSTALL_HEIGHTS, packageInstallHeight, packageInstallHtml, type PackageInstallSheet, type PackageInstallView } from "../../package-install-card.js";
 import { childFramedAreaRequest, gateFramedAreaPress, type FramedArea, type PageFramedAreas } from "./framed-area.js";
 import { isSafePositiveId } from "./port-rpc.js";
 import type { FrameScope, PackageInstallDown, PackageInstallUp, Translate } from "./types.js";
@@ -72,9 +71,10 @@ function drawInstallSheet(translate: Translate, owner: string, entry: Entry, isL
 }
 
 function recordInstallFailure(entry: Entry, error: unknown): void {
-  const failure = (error && typeof error === "object" ? error : {}) as { code?: unknown; body?: { details?: { install_phase?: unknown } } };
+  const failure = (error && typeof error === "object" ? error : {}) as { code?: unknown; body?: { text_key?: unknown; details?: { install_phase?: unknown } } };
   entry.error = error;
   entry.code = typeof failure.code === "string" ? failure.code : "unknown";
+  entry.canChangeSpace = !entry.sheet && failure.body?.text_key === "workbench.plugin-install.error.scene-unavailable";
   const phase = failure.body?.details?.install_phase;
   entry.step = phase === "start" ? 2 : phase === "install" || (phase !== "check" && entry.sheet) ? 1 : 0;
   entry.stage = "failed";
@@ -126,27 +126,16 @@ function createInstallFlow(
     if (surface && (document.activeElement === document.body || surface.contains(document.activeElement)))
       surface.querySelector<HTMLElement>("[data-install-focus]")?.focus({ preventScroll: true });
   };
-  const enable = async (entry: Entry, id: string) => {
-    const sheet = entry.sheet;
-    if (entry.stage !== "review" || !sheet?.project_id || !sheet.dependencies?.some(row => row.plugin_id === id && row.status === "off" && !row.optional)) return;
-    entry.busy = true;
-    try {
-      await turnOnDependency(sheet.project_id, id);
-      if (isLive(entry)) await read(entry);
-    } catch (error) {
-      if (!isLive(entry)) return;
-      entry.busy = false;
-      recordInstallFailure(entry, error);
-      draw(entry, true);
-    }
-  };
   const steps: Record<string, (entry: Entry) => void> = {
     later: entry => fold(entry, "later", { status: "cancelled" }),
     dismiss: entry => fold(entry, "dismiss", { status: "failed", code: entry.code }),
-    confirm: entry => { if (entry.stage === "review" && !entry.sheet?.dependencies?.some(blocksInstall)) void install(entry); },
+    confirm: entry => { if (entry.stage === "review" && entry.sheet && !needsInstallHandoff(entry.sheet)) void install(entry); },
     // Never let the frame choose another project or use this page's preview outside its grant.
     change: entry => {
-      if (entry.sheet?.runtime_scope !== "project" || !(entry.stage === "review" || (entry.stage === "done" && entry.sheet.already_installed))) return;
+      const { stage, sheet } = entry;
+      if (!(stage === "review" && sheet && (sheet.runtime_scope === "project" || needsInstallHandoff(sheet)))
+        && !(stage === "done" && sheet?.already_installed && sheet.runtime_scope === "project")
+        && !(stage === "failed" && entry.canChangeSpace)) return;
       if (offerPackage(JSON.stringify(entry.bundle))) location.href = route("/settings/plugins");
       else { entry.note = "transfer"; draw(entry); }
     },
@@ -158,8 +147,7 @@ function createInstallFlow(
     const name = gateFramedAreaPress(event, entry.area, () => !entry.busy && isLive(entry), () => send("reveal", entry.id), reason => {
       entry.note = reason === "moved" ? "moved" : "partial"; draw(entry);
     });
-    if (name === "enable") void enable(entry, (event.target as Element).closest<HTMLElement>("[data-install-enable]")?.dataset.installEnable ?? "");
-    else if (name && Object.hasOwn(steps, name)) steps[name]!(entry);
+    if (name && Object.hasOwn(steps, name)) steps[name]!(entry);
   };
   return { draw, read, press };
 }

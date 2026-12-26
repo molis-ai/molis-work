@@ -255,7 +255,7 @@ function buildInstallReview(page: PluginPage, shown: Preview, fromRelease: boole
   if (shown.publisher.publisher_id)
     heading.append(el("span", "settings-muted", readText("workbench.package-install-card.package-author", { author: shown.publisher.publisher_id })));
   panel.append(heading);
-  if (!shown.already_installed_here) heading.insertAdjacentHTML("afterend", installDetails(readText, view));
+  if (!shown.already_installed_here) heading.insertAdjacentHTML("afterend", installDetails(readText, view, "settings"));
   if (shown.already_installed) {
     panel.append(el("p", "", readText(shown.already_installed_here ? "workbench.install-review.here" : "workbench.install-review.joined")));
     return { panel, inheritPredecessorCheckbox: null };
@@ -431,17 +431,20 @@ export function bindInstall(page: PluginPage, load: (added?: Preview) => void) {
     };
     try {
       const targetApi = installApi(space);
-      const shown = await targetApi<Preview>("/install/preview", source);
+      // A package can need a skill scene unavailable in this space. Keep the other targets usable even then.
+      const choices = spaces ?? molisWorkRequest<{ projects: InstallSpace[] }>("/api/settings/project-plugins").then(({ projects }) => {
+        if (live()) { spaces = projects; showTargets(projects); }
+        return projects;
+      });
+      const check = targetApi<Preview>("/install/preview", source).then(shown => {
+        if (live() && shown.already_installed_here && space === origin) load();
+        return shown;
+      });
+      const [shown, available] = await Promise.all([check, choices]);
       if (!live()) return;
       if (shown.runtime_scope === "home" && space !== PERSONAL_SPACE_PROJECT_ID)
-        return void review(source, PERSONAL_SPACE_PROJECT_ID);
-      if (shown.already_installed_here && space === origin) load();
-      if (!spaces) {
-        spaces = (await molisWorkRequest<{ projects: InstallSpace[] }>("/api/settings/project-plugins")).projects;
-        if (!live()) return;
-        showTargets(spaces);
-      }
-      const selected = spaces.find(item => item.project_id === space);
+        return void review(source, PERSONAL_SPACE_PROJECT_ID, available);
+      const selected = available.find(item => item.project_id === space);
       if (!selected?.canManagePlugins) {
         select.selectedIndex = selected ? select.selectedIndex : -1;
         throw new Error(readText("workbench.install-review.unavailable"));

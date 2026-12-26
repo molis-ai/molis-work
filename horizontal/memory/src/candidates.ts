@@ -17,7 +17,7 @@ import type { MemoryCardsApi } from "./cards.js";
 import { viewedSpaces, type Located, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { learnedInSession } from "./forgetting.js";
 import { readableBy, sameSpaces, spaceOf, usedIn } from "./spaces.js";
-import { isErrorCode, memoryErrors, optSignal, personOnly, refusedAsNothing, vendorKeyRefused, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemorySourceSession } from "./support.js";
+import { carriesVendorKey, isErrorCode, memoryErrors, optSignal, personOnly, refusedAsNothing, vendorKeyRefused, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemorySourceSession } from "./support.js";
 import { suggestionFingerprint } from "./storage/memory-ledger.js";
 import { looksLikeInstruction, sameText, sameWords } from "./text.js";
 
@@ -146,6 +146,8 @@ export function createMemoryCandidates(ports: {
     ports.preferences.assertFormation(caller.actor_id, here, input.from, options.gate === true);
     const text = input.text.trim(), new_card = input.new_card ? ports.cards.proposed(caller, input.new_card) : null;
     if (!text) throw memoryErrors.invalid("Memory text is empty", { key: "workbench.memory.error.text-required" });
+    if (new_card && await carriesVendorKey(ports.backend, caller, [new_card.name, new_card.keeps, new_card.open_when]))
+      throw vendorKeyRefused("Proposed card carries a provider key");
     const candidateCaller: MemoryCaller = { ...caller, purpose: "management", source_use: caller.source_use ?? "explicit",
       candidate_access: { purpose: "proposal-check", operation_id: caller.operation_id! } };
     const canonical = new Map<string, MemoryBackendCandidate>();

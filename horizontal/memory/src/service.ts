@@ -22,7 +22,7 @@ import { createMemoryForgetSoon, type MemoryForgetSoonApi } from "./forget-soon.
 import { createMemoryResume, type MemoryResumeResult } from "./resume.js";
 import { createMemoryScopeCommands, type MemoryRunRecipe, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { createMemoryBatch, createMemorySessionClear, type MemorySessionClearApi } from "./session-clear.js";
-import { bindableSpaces, usedIn } from "./spaces.js";
+import { bindableSpaces, readableBy, usedIn } from "./spaces.js";
 import { formatMemoryDate, memoryErrors, personOnly, type MemoryCaller, type MemoryServicePorts } from "./support.js";
 import { createMemoryUpkeep, type MemoryUpkeepOptions } from "./upkeep.js";
 import { createMemoryWrites } from "./writes.js";
@@ -100,7 +100,7 @@ export class MemoryService {
 
     this.preferences = createMemoryPreferences(ports.ledger);
     this.conversations = createMemoryConversations(ports.ledger, () => ports.now?.() ?? new Date(), ports.answersTo);
-    this.filing = createMemoryCards({ ledger: ports.ledger, ...(ports.cards ? { cards: ports.cards } : {}), now, newId });
+    this.filing = createMemoryCards({ ledger: ports.ledger, backend: ports.backend, ...(ports.cards ? { cards: ports.cards } : {}), now, newId });
     const cards = this.filing;
     this.promotions = createMemoryPromotion({ ledger: ports.ledger, now, prefsIn: this.preferences.prefsIn,
       cardEverywhere: (actor_id, cardId) => cards.chosen({ actor_id, project_id: null, consumer: "ui", person: true }, cardId)?.everywhere === true });
@@ -149,7 +149,7 @@ export class MemoryService {
         return change.undoable ? change.change_id : undefined;
       },
     });
-    this.soon = createMemoryForgetSoon({ ledger: ports.ledger, operations: this.operations, scopes: this.scopeCommands, now, startedAt: ports.startedAt ?? now().toISOString(),
+    this.soon = createMemoryForgetSoon({ ledger: ports.ledger, operations: this.operations, scopes: this.scopeCommands, lastKnown: id => this.lastKnown(id), now, startedAt: ports.startedAt ?? now().toISOString(),
       bindEditTargets: ports.bindEditTargets, beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent,
       remove: (caller, memory_id) => this.writes.change(caller, { action: "remove", memory_id }) });
     this.resumeUnfinished = createMemoryResume({
@@ -180,8 +180,8 @@ export class MemoryService {
 
   /** Where a memory is used, as the log last recorded it; none for one it does not know. */
   lastKnown(memoryId: string): { spaces: MemorySpaces; kind?: MemoryFormalKind } {
-    const last = this.ports.ledger.changesOf(memoryId)[0];
-    return { spaces: last?.spaces ?? [], ...(last?.memory_kind ? { kind: last.memory_kind } : {}) };
+    const changes = this.ports.ledger.changesOf(memoryId), kind = changes.find(one => one.memory_kind)?.memory_kind;
+    return { spaces: changes[0]?.spaces ?? [], ...(kind ? { kind } : {}) };
   }
 
   prefsFor(actorId: string, scope: MemoryScope, projectId: string | null): MemoryPrefs { return this.preferences.prefsFor(actorId, scope, projectId); }
@@ -197,10 +197,14 @@ export class MemoryService {
   assertStands(reader: MemoryCaller, memoryIds: readonly string[]): void {
     const phase = this.forgettingPhase(), { access } = this.cardsFor(reader), bindable = this.bindableSpaces(reader), spaces = reader.spaces ?? [];
     const stands = (id: string): boolean => {
-      if (phase.isForgotten("memory", id) || access(id) === "none") return false;
-      const changes = this.ports.ledger.changesOf(id), only = changes.find(one => one.character_id !== undefined)?.character_id;
+      const cardAccess = access(id);
+      if (phase.isForgotten("memory", id) || cardAccess === "none") return false;
+      const changes = this.ports.ledger.changesOf(id), spacesNow = changes[0]?.spaces ?? [];
+      const kind = changes.find(one => one.memory_kind)?.memory_kind, only = changes.find(one => one.character_id !== undefined)?.character_id;
       const switched = changes.find(one => one.kind === "disabled" || one.kind === "enabled");
-      return usedIn(changes[0]?.spaces ?? [], spaces) && !(switched?.kind === "disabled" && switched.by === "person") && (!only || only === reader.character?.id);
+      if (!kind && cardAccess !== "full" && (reader.plugin_id || reader.consumer === "plugin")) return false;
+      return usedIn(spacesNow, spaces) && (!kind || readableBy(reader, { kind, spaces: spacesNow, plugin_id: null }, cardAccess))
+        && !(switched?.kind === "disabled" && switched.by === "person") && (!only || only === reader.character?.id);
     };
     if (!spaces.every(space => bindable.includes(space)) || !memoryIds.every(stands))
       throw memoryErrors.forbidden("A memory this round looked up was taken back", { key: "common.error.forbidden" });

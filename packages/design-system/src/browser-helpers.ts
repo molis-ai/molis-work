@@ -65,7 +65,8 @@ const scrollerOf = (element: Element): Element | null => {
 
 /** `bring` (on opening only): scroll the button up to make room; afterwards the menu just follows the button the person scrolls. */
 function place(menu: HTMLElement, trigger: HTMLElement, bring = false): void {
-  menu.style.maxHeight = "";
+  // Expanding a scrolling menu to measure it again would reset its scroll position before the last item can be chosen.
+  if (bring) menu.style.maxHeight = "";
   let box = trigger.getBoundingClientRect();
   const need = box.bottom + GAP + menu.offsetHeight - (innerHeight - 8);
   const scroller = bring && need > 0 ? scrollerOf(trigger) : null;

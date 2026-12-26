@@ -1,7 +1,7 @@
 {
   "routes": {
     "workbench": {
-      "maxBytes": 2782142,
+      "maxBytes": 2807142,
       "assets": [
         "/assets/molis-work-workbench.css",
         "/assets/molis-work-workbench.js",
@@ -9,6 +9,7 @@
         "/assets/molis-work-composer.js",
         "/assets/molis-work-publishing.js",
         "/assets/molis-work-make.js",
+        "/assets/molis-work-setup-save.js",
         "/assets/molis-work-carry.js",
         "/assets/molis-work-note.js",
         "/assets/ui-skin/folio-1.css"
@@ -24,7 +25,7 @@
       ]
     },
     "settings": {
-      "maxBytes": 1300000,
+      "maxBytes": 1050000,
       "assets": [
         "/assets/molis-work-settings-memory.js",
         "/assets/molis-work-settings.css",
@@ -38,7 +39,7 @@
       ]
     },
     "pluginFrame": {
-      "maxBytes": 1010000,
+      "maxBytes": 975000,
       "assets": [
         "/assets/molis-work-plugin-base.css",
         "/assets/mw-chevron.svg",
@@ -50,9 +51,9 @@
       ]
     },
     "pluginPacks": {
-      "maxBytes": 3690000,
+      "maxBytes": 3950000,
       "prefixes": ["/assets/molis-work-plugins/"],
-      "assets": ["/assets/platform/characters.js", "/assets/platform/sessions.js", "/assets/molis-work-rich-text.js"]
+      "assets": ["/assets/platform/characters.js", "/assets/platform/sessions.js", "/assets/platform/memory.js", "/assets/molis-work-rich-text.js"]
     },
     "fonts": {
       "maxBytes": 7200000,

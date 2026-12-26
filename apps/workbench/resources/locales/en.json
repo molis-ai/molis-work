@@ -2757,19 +2757,11 @@
     "workbench.settings-evaluation.against-none": "nothing yet",
     "workbench.settings-evaluation.against-none-note": "No earlier full runs to compare against yet.",
     "workbench.settings-evaluation.scope-all": "all questions",
-    "workbench.settings-evaluation.scope-all-count": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "{count} question",
-        "other": "all {count} questions"
-      }
-    },
     "workbench.settings-evaluation.scope-failed": "the {count} that failed",
     "workbench.settings-evaluation.scope-failed-note": "Check these first after a change",
     "workbench.settings-evaluation.scope-own": "my own questions",
     "workbench.settings-evaluation.scope-own-note": "Yours, scored apart",
     "workbench.settings-evaluation.scope-set": "“{set}”",
-    "workbench.settings-evaluation.scope-set-count": "“{set}”, {count}",
     "workbench.settings-evaluation.times-once": "once each",
     "workbench.settings-evaluation.times-once-note": "Enough day to day",
     "workbench.settings-evaluation.times-thrice": "three times",

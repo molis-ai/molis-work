@@ -251,7 +251,7 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 .coding-turn,[data-run] > .mw-tray { max-width:var(--coding-reading); margin:0 auto 24px; font-size:13px; }.coding-turn { line-height:1.7; overflow-wrap:anywhere; }
 /* The person's own words sit as a bubble on the column's right edge; the Agent's reply reads as the page. */
 .coding-turn[data-kind=user] { box-sizing:border-box; width:fit-content; max-width:min(64ch,85%); margin-left:auto; margin-right:max(0px,calc((100% - var(--coding-reading)) / 2)); padding:11px 16px; border-radius:19px 19px 5px 19px; background:var(--control-fill); }
-.coding-turn:is([data-kind=user],[data-kind=assistant]) { font-size:14px; line-height:1.75; }
+.coding-turn:is([data-kind=user],[data-kind=assistant]) { font-size:15px; line-height:1.75; }
 .coding-turn p { margin:0 0 .8em; }.coding-turn p:last-child { margin-bottom:0; }
 .coding-turn[data-kind=user] > p { white-space:pre-wrap; }
 .coding-turn ul,.coding-turn ol { margin:.2em 0 .9em; padding-left:1.4em; }.coding-turn li + li { margin-top:.25em; }.coding-turn li > ul,.coding-turn li > ol { margin:.25em 0; }

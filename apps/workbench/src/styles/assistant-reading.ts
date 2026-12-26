@@ -7,7 +7,7 @@ const PANEL = "[data-assistant-island] .assistant-panel", ROUND = `${PANEL} .ass
  * this conversation, and the list of what it has to do with, under the header or in the information column.
  */
 export const ASSISTANT_READING_STYLES = `${CONVERSATION_READING_STYLES}
-  ${PANEL} .assistant-head-title { font-size:14px; font-weight:620 }
+  ${PANEL} .assistant-head-title { font-size:15px; font-weight:620 }
   ${ROUND} {
     & > .assistant-msg--user {
       box-sizing:border-box; padding:10px 16px; border-radius:19px 19px 5px 19px;

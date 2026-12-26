@@ -104,7 +104,7 @@ export const CONVERSATION_READING_STYLES = `
   .mw-made__name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--ink); font: inherit; font-weight: var(--weight-control, 500); text-align: left; }
   .mw-made__name > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mw-made__name > svg { flex: none; box-sizing: border-box; width: 29px; height: 34px; padding: 7px 6px; border-radius: 5px; background: var(--control-fill); color: var(--muted); }
-  .mw-made__name:has(svg) { gap: 9px; font-size: 14px; font-weight: 600; }
+  .mw-made__name:has(svg) { gap: 9px; font-size: 15px; font-weight: 600; }
   button.mw-made__name { cursor: pointer; }
   button.mw-made__name:hover > span { text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
   button.mw-made__name:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }

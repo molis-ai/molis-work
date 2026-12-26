@@ -394,9 +394,9 @@ html body.immersive-workbench[data-assistant-paired] {
     height:var(--assistant-room-y); max-height:var(--assistant-room-y); min-height:0; width:100%;
     & .assistant-main { border-radius:0; background:none; box-shadow:none; overflow:visible }
     & .assistant-head { height:48px; padding:0 }
-    & .assistant-head-title { font-size:16px }
+    & .assistant-head-title { font-size:17px }
     & .assistant-head button[data-assistant-expand]:not([hidden]) { display:inline-grid }
-    & .assistant-thread { font-size:14px; line-height:1.75; gap:16px; margin-inline:-6px; padding:10px 6px 16px }
+    & .assistant-thread { font-size:15px; line-height:1.75; gap:16px; margin-inline:-6px; padding:10px 6px 16px }
     & .mw-turn-index { --index-left:calc(-1 * var(--pair-space) + 2px); --index-width:min(28px, var(--pair-space) - 4px) }
     & .assistant-thread::before { margin:0 0 -16px }
     & .assistant-round { gap:8px }

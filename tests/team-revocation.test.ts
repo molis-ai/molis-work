@@ -60,7 +60,7 @@ test("T2 revocation preserves only this member's pending words, resumes after in
     for (const [actor, draft] of [[LOCAL_PERSON_ACTOR_ID, "  my offline draft\n"], ["other", "foreign draft"]] as const) {
       const project_ref = molisWorkHostProjectReference({projectId, databasePath: partitionDatabasePath(teamHome, projectId)});
       const work = assistant.create({actor_id: actor, title: "shared title", scope: projectId, origin: null, project_ref});
-      assistant.update(actor, work.work_id, work.revision, {draft, held_drafts: [{id: "refused", text: draft + " held"}]});
+      assistant.update(actor, work.work_id, work.revision, {draft, draft_base: "", held_drafts: [{id: "refused", text: draft + " held", base: ""}]});
     }
   } finally { db.close(); }
   const project = new LocalProjectDatabase(partitionDatabasePath(teamHome, projectId));

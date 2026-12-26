@@ -3,13 +3,14 @@ import {copyFileSync, mkdtempSync, realpathSync, rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import test from 'node:test';
-import '@molis-ai/molis-work-app-local-host';
+import {AssistantService, AssistantStore, ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME} from '@molis-ai/molis-work-app-local-host';
 import {LOCAL_PERSON_ACTOR_ID} from '@molis-ai/molis-work-contracts/platform/actions';
-import {ensureStorageSpace, homeSqlitePath, readSqliteStore, releaseHeldHomeSqlite, teamStorageSpace} from '@molis-ai/molis-work-storage';
-import {teamPageDraft, recoverPageDrafts} from '../apps/local-host/dist/team-page-drafts.js';
+import {ensureStorageSpace, homeSqlitePath, openBaselineHomeSqlite, readSqliteStore, releaseHeldHomeSqlite, teamStorageSpace} from '@molis-ai/molis-work-storage';
+import {recoverAssistantDrafts} from '../apps/local-host/dist/assistant/assistant-store.js';
+import {heldDraftTexts, insertedText, recoverPageDrafts, teamPageDraft} from '../apps/local-host/dist/team-page-drafts.js';
 import {pendingTeamDrafts} from '../apps/local-host/dist/team-spaces.js';
-import {insertedText} from '../apps/local-host/dist/team-page-drafts.js';
 import {assistantModule} from './fixtures/assistant-browser-module.js';
+import {personalSpace} from './fixtures/assistant-partition.js';
 
 test('T2 page drafts CAS within the authorized installation, recover only authored text, and disappear on submission',t=>{
   const home=mkdtempSync(join(tmpdir(),'team-page-drafts-'));
@@ -83,7 +84,7 @@ test("every window's new conversation is recovered: both drafts and held message
 test('assistant new-draft preserves recovery base across saved restore, in-flight typing before failed send, and untouched prefill', async () => {
   const { createDrafts } = assistantModule('drafts', { crypto, EventTarget });
   let stored: string | null = null;
-  const input = new EventTarget();
+  const input = Object.assign(new EventTarget(), { value: '' });
   const session = { signal: new AbortController().signal, works: [] };
   const api = async (_path: string, _method: string, body: { value?: string | null; expected?: string | null }) => {
     if (!('value' in body)) return { value: stored };
@@ -192,4 +193,182 @@ test('room drafts isolate opaque operations, update only surviving author spans 
   assert.throws(()=>save({append:{...operation(bot),ai:true},edits:[edits(bot,3,'AI')]}), {code:'actions.input_invalid'});
   save({ack:second});
   assert.deepEqual(recovery(),[]);
+});
+
+test('P1-15 recoverAssistantDrafts recovers only user-authored deltas for work drafts and held_drafts and fails closed without base', t => {
+  const home = mkdtempSync(join(tmpdir(), 'team-assistant-drafts-'));
+  t.after(() => { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); });
+  ensureStorageSpace(home, teamStorageSpace('https://auth.test', 'work', 'assistant-base'));
+  const db = openBaselineHomeSqlite(home, ASSISTANT_STORE_NAME, ASSISTANT_STORE_BASELINE);
+  t.after(() => db.close());
+  const store = new AssistantStore(db);
+  const service = new AssistantService(store, {
+    personalSpace,
+    host: async () => { throw new Error('no runtime'); },
+    authority: async () => { throw new Error('no authority'); },
+  }, LOCAL_PERSON_ACTOR_ID);
+  const project_ref = { project_id: 'p1', storage_key: 'p1' };
+  const recover = () => recoverAssistantDrafts(db, heldDraftTexts).map(row => [row.key, row.text]).sort();
+
+  // Work A: programmatic prefill without base fails closed; user edit and remount preserve original shared base.
+  const workA = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: 'A', scope: 'p1', origin: null, project_ref });
+  service.saveDraft(workA.work_id, 'Team shared text');
+  assert.deepEqual(recover(), [], 'untouched team prefill without base must recover nothing');
+
+  service.saveDraft(workA.work_id, 'Team shared text my note', undefined, 'Team shared text');
+  assert.deepEqual(recover(), [[workA.work_id, ' my note']]);
+
+  // Remounted view only knows the previously saved draft as its local view base; server preserves original draft_base.
+  service.saveDraft(workA.work_id, 'Team shared text my note today', undefined, 'Team shared text my note');
+  assert.deepEqual(recover(), [[workA.work_id, ' my note today']]);
+
+  // Holding that remounted draft also preserves the original shared baseline, not just the post-remount delta.
+  service.changeHeldDrafts(workA.work_id, { keep: { id: 'held-remount', text: 'Team shared text my note today', base: 'Team shared text my note' } });
+  assert.deepEqual(recover(), [
+    [workA.work_id, ' my note today'],
+    [`${workA.work_id}:held:0`, ' my note today'],
+  ]);
+
+  // Overwriting the box programmatically without a base clears draft_base (fail closed), leaving held untouched.
+  service.saveDraft(workA.work_id, 'Other team prefill');
+  assert.deepEqual(recover(), [[`${workA.work_id}:held:0`, ' my note today']]);
+
+  // Clearing the draft clears draft_base and draft_view_base.
+  service.saveDraft(workA.work_id, '');
+  assert.equal(store.get(LOCAL_PERSON_ACTOR_ID, workA.work_id).draft_base, undefined);
+  assert.equal(store.get(LOCAL_PERSON_ACTOR_ID, workA.work_id).draft_view_base, undefined);
+
+  // Work B: held_drafts recover delta when base is present, and recover nothing when base is absent.
+  const workB = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: 'B', scope: 'p1', origin: null, project_ref });
+  service.changeHeldDrafts(workB.work_id, { keep: { id: 'untouched', text: 'Only team held' } });
+  service.changeHeldDrafts(workB.work_id, { keep: { id: 'edited', text: 'Team held: added', base: 'Team held: ' } });
+  assert.deepEqual(recover(), [
+    [`${workA.work_id}:held:0`, ' my note today'],
+    [`${workB.work_id}:held:1`, 'added'],
+  ].sort());
+
+  // Work C: direct store.update changing draft without draft_base does not inherit an earlier draft's empty base.
+  const workC = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: 'C', scope: 'p1', origin: null, project_ref });
+  store.update(LOCAL_PERSON_ACTOR_ID, workC.work_id, null, { draft: 'own first', draft_base: '' }, false);
+  store.update(LOCAL_PERSON_ACTOR_ID, workC.work_id, null, { draft: 'Team replaced without base' }, false);
+  assert.equal(store.get(LOCAL_PERSON_ACTOR_ID, workC.work_id).draft_base, undefined);
+  assert.deepEqual(recover(), [
+    [`${workA.work_id}:held:0`, ' my note today'],
+    [`${workB.work_id}:held:1`, 'added'],
+  ].sort());
+});
+
+test('P1-15 assistant promote() and createWorkDraft carry team recovery base for drafts and held messages and omit base for untouched prefills', async () => {
+  const { createDrafts } = assistantModule('drafts', { crypto, EventTarget });
+  let newDraftStored: string | null = null;
+  const draftCalls: Array<{ route: string; body: Record<string, unknown> }> = [];
+  const heldCalls: Array<{ route: string; body: Record<string, unknown> }> = [];
+  const revisions = new Map<string, number>();
+  const input = Object.assign(new EventTarget(), { value: '' });
+  const session = {
+    signal: new AbortController().signal,
+    works: [
+      { work_id: 'work-1', draft: '', draft_revision: 1, revision: 1, held_drafts: [] },
+      { work_id: 'work-2', draft: '', draft_revision: 1, revision: 1, held_drafts: [] },
+    ],
+  };
+  const api = async (_path: string, _method: string, body: Record<string, unknown>, route?: string) => {
+    if (route === '/api/assistant/composer-draft') {
+      if (!('value' in body)) return { value: newDraftStored };
+      if ('expected' in body && newDraftStored !== body.expected) return { swapped: false, value: newDraftStored };
+      newDraftStored = (body.value as string | null) ?? null;
+      return { swapped: true, value: newDraftStored };
+    }
+    const id = route!.match(/\/works\/([^/]+)\//)?.[1]!;
+    const nextRev = (revisions.get(id) ?? 1) + 1;
+    revisions.set(id, nextRev);
+    const work = session.works.find(row => row.work_id === id)!;
+    if (route!.endsWith('/draft')) {
+      draftCalls.push({ route: route!, body: JSON.parse(JSON.stringify(body)) as Record<string, unknown> });
+      work.draft = String(body.draft ?? '');
+      work.draft_revision = nextRev;
+      work.revision = nextRev;
+      return { work: { ...work } };
+    }
+    if (route!.endsWith('/held-draft')) {
+      heldCalls.push({ route: route!, body: JSON.parse(JSON.stringify(body)) as Record<string, unknown> });
+      const change = body.held as { keep?: { id: string; text: string; base?: string }; drop?: string };
+      if (change.keep) work.held_drafts = [...work.held_drafts.filter((one: { id: string }) => one.id !== change.keep!.id), change.keep as never];
+      else if (change.drop) work.held_drafts = work.held_drafts.filter((one: { id: string }) => one.id !== change.drop);
+      return { work: { ...work } };
+    }
+    throw new Error('Unexpected route: ' + route);
+  };
+
+  let currentDraft: ReturnType<ReturnType<typeof createDrafts>['draftFor']> | null = null;
+  const drafts = createDrafts({
+    newDraftKey: () => 'molis.assistant.new-drafts:p',
+    workAddress: (p: string) => p,
+    store: { get: () => null, set: () => {} },
+    windows: { id: 'win-1', tab: 'tab-1', others: async () => new Set() },
+    host: { teamComposerDrafts: true, route: (p: string) => p, translate: (k: string) => k },
+    api,
+    session,
+    getDraft: () => currentDraft,
+    input,
+  });
+  drafts.worksArrived();
+
+  // 1) New conversation -> promote("work-1"): preserves base on both held messages and unsent draft, omits base on untouched held prefill.
+  const fresh = currentDraft = drafts.draftFor(null);
+  await fresh.capture!('Team held: ', undefined);
+  await fresh.capture!('Team held: my note', 'Team held: ');
+  await fresh.held!.keep({ id: 'h-edited', text: 'Team held: my note' });
+  await fresh.capture!('Untouched held', undefined);
+  await fresh.held!.keep({ id: 'h-untouched', text: 'Untouched held' });
+  await fresh.capture!('First message', '');
+  const doneSend = drafts.sending(fresh);
+  await fresh.capture!('Team next: ', undefined);
+  await fresh.capture!('Team next: typed', 'Team next: ');
+  input.value = 'Team next: typed';
+  fresh.left = 'Team next: typed';
+  doneSend();
+  drafts.promote('work-1', undefined, (error: unknown) => { throw error; });
+  await fresh.heldMoved;
+  await drafts.writing.get('work-1')?.promise;
+
+  assert.deepEqual(draftCalls.at(-1), {
+    route: '/works/work-1/draft',
+    body: { draft: 'Team next: typed', base: 'Team next: ' },
+  });
+  const promotedEdited = heldCalls.find(call => (call.body.held as { keep?: { id: string } }).keep?.id === 'h-edited');
+  const promotedUntouched = heldCalls.find(call => (call.body.held as { keep?: { id: string } }).keep?.id === 'h-untouched');
+  assert.deepEqual(promotedEdited?.body, { held: { keep: { id: 'h-edited', text: 'Team held: my note', base: 'Team held: ' } } });
+  assert.deepEqual(promotedUntouched?.body, { held: { keep: { id: 'h-untouched', text: 'Untouched held' } } });
+  assert.equal('base' in (promotedUntouched!.body.held as { keep: Record<string, unknown> }).keep, false);
+
+  // 2) Existing work ("work-2"): programmatic prefill has no base, edited draft records base, and failed send keeps sendingBase across in-flight typing.
+  draftCalls.length = 0;
+  heldCalls.length = 0;
+  const existing = currentDraft = drafts.draftFor('work-2');
+  await existing.capture!('Team text', undefined);
+  assert.deepEqual(draftCalls.at(-1)?.body, { draft: 'Team text' });
+  assert.equal('base' in draftCalls.at(-1)!.body, false);
+
+  await existing.capture!('Team text + own', 'Team text');
+  assert.deepEqual(draftCalls.at(-1)?.body, { draft: 'Team text + own', base: 'Team text' });
+
+  drafts.going.set('work-2', { text: 'Team text + own', mount: null });
+  await existing.prepare!('Team text + own');
+  await existing.capture!('in-flight one', '');
+  await existing.capture!('in-flight two', 'in-flight one');
+  drafts.going.delete('work-2');
+  await existing.held!.keep({ id: 'w-edited', text: 'Team text + own' });
+  assert.deepEqual(heldCalls.at(-1)?.body, { held: { keep: { id: 'w-edited', text: 'Team text + own', base: 'Team text' } } });
+
+  // Untouched prefill on existing work must carry no base when held after in-flight typing.
+  await existing.capture!('Untouched work prefill', undefined);
+  drafts.going.set('work-2', { text: 'Untouched work prefill', mount: null });
+  await existing.prepare!('Untouched work prefill');
+  await existing.capture!('after one', '');
+  await existing.capture!('after two', 'after one');
+  drafts.going.delete('work-2');
+  await existing.held!.keep({ id: 'w-untouched', text: 'Untouched work prefill' });
+  assert.deepEqual(heldCalls.at(-1)?.body, { held: { keep: { id: 'w-untouched', text: 'Untouched work prefill' } } });
+  assert.equal('base' in (heldCalls.at(-1)!.body.held as { keep: Record<string, unknown> }).keep, false);
 });

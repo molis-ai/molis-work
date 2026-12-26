@@ -14,18 +14,6 @@ import { definePrimaryPageContribution } from "@molis-ai/molis-work-plugin-sdk";
  * turns it off or tries it. The builder's role carries how to run and wait on background commands (`AgentRoleDeclaration.skills`).
  */
 export const codingMethods: readonly PluginMethodDefinition[] = [
-  { skill_id: "background-commands", name: "Background commands and checkers",
-    summary: "Run long commands in the background and wait on them, or on an outside result, without model calls.",
-    description: "Start a long test run, build or service in the background, wait for it without polling, and wait on a result file or a query's state with a checker. Use it when a command or an outside result takes long enough to end the round.",
-    when_to_use: "A test run, build or service takes long, or the step depends on a file or state another program produces.",
-    when_not_to_use: "A command that finishes quickly; waiting on a person's decision or a subjective judgement.",
-    applies_to: "coding", tools: [], body: methodBody("background-commands") },
-  { skill_id: "commit-messages", name: "Commit messages",
-    summary: "Write a Git commit message: a concise title and bullets on what changed and why.",
-    description: "Use when writing or reviewing a Git commit message for a set of changes, so the title says what the change does and the bullets say what changed and why.",
-    when_to_use: "A commit message is to be written or reviewed.",
-    when_not_to_use: "Deciding whether to commit, push or merge (use Prepare delivery).",
-    applies_to: "coding", tools: [], body: methodBody("commit-messages") },
   { skill_id: "coding-review-change", name: "Review changes",
     summary: "Find problems against the actual code and requirements, separating confirmed risks from items still to verify.",
     description: "Use when asked to review code or a set of changes. Reads the implementation, its callers and the tests, and reports only problems with evidence, without changing files.",
@@ -50,6 +38,18 @@ export const codingMethods: readonly PluginMethodDefinition[] = [
     when_to_use: "The person asks to commit, push, open a pull request or prepare the work for delivery.",
     when_not_to_use: "Only a commit message is needed (use Commit messages).",
     applies_to: "coding", tools: [], body: methodBody("coding-git-delivery") },
+  { skill_id: "background-commands", name: "Background commands and checkers",
+    summary: "Run long commands in the background and wait on them, or on an outside result, without model calls.",
+    description: "Start a long test run, build or service in the background, wait for it without polling, and wait on a result file or a query's state with a checker. Use it when a command or an outside result takes long enough to end the round.",
+    when_to_use: "A test run, build or service takes long, or the step depends on a file or state another program produces.",
+    when_not_to_use: "A command that finishes quickly; waiting on a person's decision or a subjective judgement.",
+    applies_to: "coding", tools: [], body: methodBody("background-commands") },
+  { skill_id: "commit-messages", name: "Commit messages",
+    summary: "Write a Git commit message: a concise title and bullets on what changed and why.",
+    description: "Use when writing or reviewing a Git commit message for a set of changes, so the title says what the change does and the bullets say what changed and why.",
+    when_to_use: "A commit message is to be written or reviewed.",
+    when_not_to_use: "Deciding whether to commit, push or merge (use Prepare delivery).",
+    applies_to: "coding", tools: [], body: methodBody("commit-messages") },
 ];
 
 // Merged from prompts.ts

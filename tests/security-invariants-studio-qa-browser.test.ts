@@ -1,7 +1,8 @@
 import "./fixtures/host-provisions.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -12,7 +13,7 @@ import {
   assertCodeRoots, closePluginStudioSandbox, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch, pluginStudioSandboxFor, StudioQaBrowser,
 } from "@molis-ai/molis-work-app-local-host/testing";
 import { PLUGIN_STUDIO_HOME_TABLES, StudioDrafts, type StudioSandboxPort } from "@molis-ai/molis-work-plugin-studio";
-import { fetchFixedBrowser, type FixedBrowserRelease } from "@molis-ai/molis-work-service-browser";
+import { BrowserHost, fetchFixedBrowser, type FixedBrowserRelease } from "@molis-ai/molis-work-service-browser";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { act, handTo, openStep, studioWorld } from "./fixtures/studio-world.js";
 
@@ -112,4 +113,117 @@ test("S-studio-qa-browser: what differs from the published checksum is never kep
   assert.ok(existsSync(path) && path.endsWith("1.2.3.4/browser-dir/program"));
   assert.equal((await fetchFixedBrowser(from.root, from.release())).path, path);
   assert.equal(from.served, served);
+});
+
+/** Minimal fake CDP executable over fd 3/4 so BrowserHost & StudioQaBrowser invariants can be verified deterministically without Chrome. */
+function fakeCdpBrowser(t: TestContext, options: { logFile: string; pauseCreateTargetMs?: number }) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "molis-fake-cdp-")));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const script = join(dir, "fake-chrome.mjs");
+  const code = `#!${process.execPath}
+import { appendFileSync, createReadStream, createWriteStream } from "node:fs";
+const logFile = ${JSON.stringify(options.logFile)};
+const pauseMs = ${Number(options.pauseCreateTargetMs ?? 0)};
+const input = createReadStream(null, { fd: 3 });
+const output = createWriteStream(null, { fd: 4 });
+let buf = Buffer.alloc(0);
+let targetSeq = 0;
+function send(msg) { output.write(JSON.stringify(msg) + "\\0"); }
+function handle(msg) {
+  appendFileSync(logFile, JSON.stringify({ method: msg.method, params: msg.params }) + "\\n");
+  if (msg.method === "Browser.close") { send({ id: msg.id, result: {} }); setTimeout(() => process.exit(0), 10); return; }
+  if (msg.method === "Browser.getVersion") { send({ id: msg.id, result: { product: "Fake/1.0" } }); return; }
+  if (msg.method === "Target.createTarget") {
+    const reply = () => send({ id: msg.id, result: { targetId: "t-" + (++targetSeq) } });
+    if (pauseMs > 0) setTimeout(reply, pauseMs); else reply();
+    return;
+  }
+  if (msg.method === "Target.attachToTarget") { send({ id: msg.id, result: { sessionId: "s-" + targetSeq } }); return; }
+  if (msg.method === "Runtime.evaluate") {
+    send({ id: msg.id, result: { result: { value: { ready: true, error: "", said: "" } } } });
+    return;
+  }
+  send({ id: msg.id, result: {} });
+}
+input.on("data", chunk => {
+  buf = Buffer.concat([buf, chunk]);
+  for (let i = buf.indexOf(0); i !== -1; i = buf.indexOf(0)) {
+    const raw = buf.subarray(0, i).toString("utf8");
+    buf = buf.subarray(i + 1);
+    if (raw) handle(JSON.parse(raw));
+  }
+});
+input.on("close", () => process.exit(0));
+`;
+  writeFileSync(script, code, { mode: 0o700 });
+  chmodSync(script, 0o700);
+  return { name: "Fake", path: script };
+}
+
+test("S-studio-qa-browser: BrowserHost denies downloads when onlyOrigins is set, and allows them for normal browsers", { timeout: 30_000, skip: process.platform === "win32" }, async t => {
+  for (const confined of [true, false]) {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "molis-dl-behavior-")));
+    const logFile = join(dir, "cdp.jsonl");
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const located = fakeCdpBrowser(t, { logFile });
+    const browserHost = new BrowserHost({ homeDirectory: dir, locate: () => located, ...(confined ? { onlyOrigins: () => ["http://127.0.0.1:12345"] } : {}) });
+    t.after(() => browserHost.close());
+    await browserHost.browser();
+    await browserHost.close();
+    const calls = readFileSync(logFile, "utf8").trim().split("\n").map(line => JSON.parse(line) as { method: string; params: Record<string, unknown> });
+    const dl = calls.find(call => call.method === "Browser.setDownloadBehavior");
+    assert.ok(dl, `expected Browser.setDownloadBehavior (confined=${confined})`);
+    assert.equal(dl.params.behavior, confined ? "deny" : "allowAndName");
+  }
+});
+
+test("S-studio-qa-browser: deterministic per-home tmpdir sweeps crash orphans, concurrent clear/open leaks nothing, and preview locales stay isolated per sandbox", { timeout: 30_000, skip: process.platform === "win32" }, async t => {
+  const drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
+  const draftA = await drafts.create("Draft A"), draftB = await drafts.create("Draft B");
+  for (const item of [draftA, draftB]) {
+    const folders = drafts.folders(item.build_uuid);
+    writeFileSync(join(folders.draft, "src/client.ts"), "export default (host: { root: HTMLElement }) => { host.root.textContent = 'ok'; };\n");
+    assert.deepEqual((await drafts.build(item.build_uuid)).errors, []);
+  }
+  const refA = { build_uuid: draftA.build_uuid, plugin_uuid: draftA.plugin_uuid, build: drafts.folders(draftA.build_uuid).build, locale: "zh", conversation: "qa-a" };
+  const refB = { build_uuid: draftB.build_uuid, plugin_uuid: draftB.plugin_uuid, build: drafts.folders(draftB.build_uuid).build, locale: "ja", conversation: "qa-b" };
+  const previewA = await sandbox.preview(refA);
+  const previewB = await sandbox.preview(refB);
+  assert.equal(previewA.ok && previewB.ok, true);
+
+  // 1. Deterministic per-home tmpdir lets BrowserHost.stopLeftover() sweep a crash-orphan process.
+  const hash = createHash("sha256").update(realpathSync(home)).digest("hex").slice(0, 16);
+  const expectedFolder = join(realpathSync(tmpdir()), `molis-work-studio-qa-${hash}`);
+  const profileDir = join(expectedFolder, "browser", "profile");
+  mkdirSync(profileDir, { recursive: true, mode: 0o700 });
+  const orphan = spawn(process.execPath, ["-e", "setInterval(() => {}, 60000)", `--user-data-dir=${profileDir}`], { stdio: "ignore" });
+  assert.ok(orphan.pid);
+  t.after(() => { try { orphan.kill("SIGKILL"); } catch { /* gone */ } rmSync(expectedFolder, { recursive: true, force: true }); });
+  writeFileSync(join(expectedFolder, "browser", "browser.pid"), String(orphan.pid), { mode: 0o600 });
+  const orphanExited = new Promise<void>(resolve => orphan.once("exit", () => resolve()));
+
+  const logDir = realpathSync(mkdtempSync(join(tmpdir(), "molis-qa-race-")));
+  t.after(() => rmSync(logDir, { recursive: true, force: true }));
+  const located = fakeCdpBrowser(t, { logFile: join(logDir, "cdp.jsonl"), pauseCreateTargetMs: 250 });
+  let origin = "";
+  const qa = new StudioQaBrowser(home, { locate: () => located, opened: address => { origin = address; } });
+  t.after(() => qa.close());
+
+  // 2. Two concurrent sandboxes with different locales bind their own locale independently.
+  const openA = qa.look(refA, previewA.preview_url!, { locale: "zh" }).catch(() => undefined);
+  const openB = qa.look(refB, previewB.preview_url!, { locale: "ja" }).catch(() => undefined);
+  await orphanExited;
+  assert.throws(() => process.kill(orphan.pid!, 0), "crash orphan must be swept by stopLeftover");
+  assert.ok(origin);
+  const [htmlA, htmlB] = await Promise.all([get(origin + previewA.preview_url!), get(origin + previewB.preview_url!)]);
+  assert.equal(htmlA.status, 200);
+  assert.equal(htmlB.status, 200);
+  assert.match(htmlA.text, /<html lang="zh-CN">/u, "sandbox A keeps zh locale");
+  assert.match(htmlB.text, /<html lang="ja">/u, "sandbox B keeps ja locale");
+
+  // 3. Clearing both sandboxes while their opens are in flight leaves zero leaked folders.
+  await Promise.all([qa.clear({ build_uuid: draftA.build_uuid }), qa.clear({ build_uuid: draftB.build_uuid })]);
+  await Promise.all([openA, openB]);
+  assert.equal(existsSync(expectedFolder), false, "deterministic profile dir must be removed once last page clears");
+  await qa.close();
 });

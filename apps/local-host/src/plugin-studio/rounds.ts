@@ -57,8 +57,8 @@ interface Bound {
   readonly watched: Map<string, () => void>;
 }
 
-/** A round of a draft: whose it is and what opened it. */
-interface Opened { readonly member?: { readonly role: StudioMember; readonly session_id: string }; readonly words?: string; readonly person?: boolean; readonly call?: StudioCall }
+/** A round of a draft: whose it is, what opened it, and whether it may change the requirement list. */
+interface Opened { readonly member?: { readonly role: StudioMember; readonly session_id: string }; readonly words?: string; readonly mayEditRequirements?: boolean; readonly person?: boolean; readonly call?: StudioCall }
 
 const failing = repeatingFailure("plugin-studio", "dispatch_failed"), clearing = repeatingFailure("plugin-studio", "member_sandbox_not_cleared");
 /** What the Studio's conversations belong to: a platform Agent of the personal space. */
@@ -101,7 +101,7 @@ export class PluginStudioRounds implements StudioAgentPort {
     await this.ports.ready();
     const bound = this.#bind(round.draft, round.session_id);
     bound.locale = round.locale;
-    const authority = this.#authority(bound, { words: round.task, person: round.person, call: round });
+    const authority = this.#authority(bound, { words: round.task, mayEditRequirements: true, person: round.person, call: round });
     const session = await this.#session(bound, authority);
     const said = authority.original_input && { input_id: authority.original_input.input_id, text: round.task, written_by: "person" as const, occurred_at: authority.original_input.occurred_at };
     const { ref } = await this.ports.agentHost.start(PROLOGUE_RUNTIME_ID, { ...this.#request(bound, session, round.task), ...(said ? { original_input: said } : {}) }, authority);
@@ -110,19 +110,53 @@ export class PluginStudioRounds implements StudioAgentPort {
 
   async resume(draft: StudioDraftWork, session_id: string, call: StudioCall) {
     await this.ports.ready();
-    const bound = this.#bind(draft, session_id), adapter = this.ports.agentHost.adapter(PROLOGUE_RUNTIME_ID);
-    bound.locale = call.locale;
-    const session = { runtime_id: PROLOGUE_RUNTIME_ID, session_id }, { latest_run: last, recovery } = await adapter.readSession(session);
-    // One still under way, or one that finished, goes on by itself as far as anything of it is left; an outcome nobody knows is the person's to check.
-    if (recovery || !last || !isTerminalAgentPhase(last.phase) || last.phase === "completed") return { session_id, run_id: null };
+    const adapter = this.ports.agentHost.adapter(PROLOGUE_RUNTIME_ID), session = { runtime_id: PROLOGUE_RUNTIME_ID, session_id };
+    const existing = this.#bound.get(draft.build_uuid);
+    const assertLive = () => { if (existing) this.#assertActive(existing); else if (this.ports.lifecycle() !== "running") throw closed(); };
+    assertLive();
     const handouts = adapter.collaboration?.boards?.handouts;
     await handouts?.load(session_id);
-    // It works on the message that opened it: the round that was cut off may have been one the team went on with.
-    const words = handouts?.session(session_id)?.rounds.filter(({ given }) => given).at(-1)?.given?.text;
+    // Recover cleanly interrupted sandbox turns (no unknown operations, no parked question) before binding dispatches so a hard-killed draft never deadlocks.
+    let view = await adapter.readSession(session);
+    if (view.recovery && await this.#recoverInterrupted(adapter, session, call, assertLive)) view = await adapter.readSession(session);
+    for (const { part_id } of handouts?.of(session_id) ?? []) {
+      const part = { runtime_id: PROLOGUE_RUNTIME_ID, session_id: part_id };
+      const partView = await adapter.readSession(part).catch(() => null);
+      if (partView?.recovery) await this.#recoverInterrupted(adapter, part, call, assertLive);
+    }
+    const bound = this.#bind(draft, session_id);
+    bound.locale = call.locale;
+    const { latest_run: last, recovery } = view;
+    // One still under way, or one that finished, goes on by itself as far as anything of it is left; an outcome nobody knows is the person's to check.
+    if (recovery || !last || !isTerminalAgentPhase(last.phase) || last.phase === "completed") return { session_id, run_id: null };
+    // It works on the message that opened it: the round that was cut off may have been one the team went on with, so resuming never unlocks requirements.save.
+    const words = handouts?.session(session_id)?.rounds.filter(({ given }) => given).at(-1)?.given?.text ?? last.original_input?.text;
     if (!words) return { session_id, run_id: null };
     const { ref } = await this.ports.agentHost.start(PROLOGUE_RUNTIME_ID, { ...this.#request(bound, session, words), continued_from: last.ref, resume: "from-stop" },
-      this.#authority(bound, { words, call }));
+      this.#authority(bound, { words, mayEditRequirements: false, call }));
     return { session_id, run_id: ref.run_id };
+  }
+
+  /** Closes interrupted runs in a Studio sandbox session that have no blockers, no parked question and no unknown operations. */
+  async #recoverInterrupted(adapter: ReturnType<AgentHost["adapter"]>, session: AgentSessionRef, call: StudioCall, assertLive: () => void): Promise<boolean> {
+    if (!adapter.recovery) return false;
+    let recovered = false;
+    const seen = new Set<string>();
+    for (;;) {
+      call.signal?.throwIfAborted();
+      assertLive();
+      const report = await adapter.recovery.inspect(session);
+      if (report.blockers.length) return recovered;
+      const next = report.runs.find(run => !seen.has(run.run_id) && !run.live && run.can_close && !run.can_answer
+        && !run.blockers.length && !run.operations.some(op => op.outcome === "unknown"));
+      if (!next) return recovered;
+      seen.add(next.run_id);
+      call.signal?.throwIfAborted();
+      await call.beforeEffect?.();
+      assertLive();
+      await adapter.recovery.close(session, next.run_id, next.version);
+      recovered = true;
+    }
   }
 
   async read(session_id: string) {
@@ -141,7 +175,23 @@ export class PluginStudioRounds implements StudioAgentPort {
     if (this.ports.lifecycle() !== "running") throw closed();
     if (control.kind === "switch-model" && call.beforeEffect) {
       await adapter.withEffect!({ beforeEffect: call.beforeEffect, assert_current: () => { call.signal?.throwIfAborted(); } }, () => adapter.control(run, control));
-    } else await adapter.control(run, control);
+    } else {
+      try { await adapter.control(run, control); }
+      catch (error) {
+        // An interrupted round left after a crash or parked across a restart has no live execution to stop: close it through recovery when safe.
+        if ((control.kind !== "stop" && control.kind !== "cancel") || !adapter.recovery) throw error;
+        const session = { runtime_id: PROLOGUE_RUNTIME_ID, session_id: run.session_id };
+        const report = await adapter.recovery.inspect(session).catch(() => undefined);
+        const cut = report && !report.blockers.length
+          ? report.runs.find(entry => entry.run_id === run.run_id && !entry.live && entry.can_close && !entry.blockers.length && !entry.operations.some(op => op.outcome === "unknown"))
+          : undefined;
+        if (!cut) throw error;
+        call.signal?.throwIfAborted();
+        await call.beforeEffect?.();
+        if (this.ports.lifecycle() !== "running") throw closed();
+        await adapter.recovery.close(session, run.run_id, cut.version);
+      }
+    }
   }
 
   speaker(): StudioSpeaker | undefined { return this.#speaking.getStore(); }
@@ -296,8 +346,10 @@ export class PluginStudioRounds implements StudioAgentPort {
       resolveCharacter: snapshot, readCharacter: ref => snapshot(ref as CharacterChoiceRef),
       roleSkills: roundRoleSkills({ client: this.ports.homeActionClient(), plugin: { ...this.#context(call_id, locale), permissions: [SKILLS_READ_PERMISSION] }, named: [], consumer: "agent" }),
       actions: async (runtimeId, round = {}) => {
-        const { member } = opened, speaker = bound.session_id === null ? undefined
-          : { build_uuid: draft.build_uuid, session_id: bound.session_id, member: member ? { role_id: member.role.role_id, session_id: member.session_id } : null, words: opened.words ?? null };
+        const { member } = opened, mayEditRequirements = opened.mayEditRequirements === true && !member && opened.words !== undefined;
+        const speaker = bound.session_id === null ? undefined
+          : { build_uuid: draft.build_uuid, session_id: bound.session_id, member: member ? { role_id: member.role.role_id, session_id: member.session_id } : null,
+            words: mayEditRequirements ? opened.words! : null, mayEditRequirements };
         return this.#actions(bound, speaker, (role ?? STUDIO_LEAD).actions, skills, this.#context(call_id, locale, runtimeId, round.session), round);
       },
     };

@@ -1,4 +1,4 @@
-import { readFile, realpath } from "node:fs/promises";
+import { lstat, readdir, readFile, readlink, realpath } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -59,12 +59,141 @@ function platformPackages(): Promise<PlatformPackage[]> {
   });
 }
 
-const refused = (code: BundleProblemCode, imported: string) => ({ errors: [{ text: "Import refused", detail: { code, imported } }] });
+const refused = (code: BundleProblemCode, imported?: string, folded?: true) => ({
+  errors: [{ text: "Import refused", detail: { code, ...(imported === undefined ? {} : { imported }), ...(folded ? { folded } : {}) } }],
+});
 
-const LOADERS: Readonly<Record<string, Loader>> = { "": "js", ".js": "js", ".mjs": "js", ".cjs": "js", ".jsx": "jsx", ".ts": "ts", ".mts": "ts", ".cts": "ts", ".tsx": "tsx", ".json": "json", ".txt": "text", ".css": "css" };
+const LOADERS: Readonly<Record<string, Loader>> = { "": "js", ".js": "js", ".mjs": "js", ".cjs": "js", ".jsx": "jsx", ".ts": "ts", ".mts": "ts", ".cts": "ts", ".tsx": "tsx", ".json": "json", ".txt": "text" };
 /** What a file is read as: what the import says (`with { type }`), else its name, as esbuild itself would take it. */
-const loaderOf = (file: string, type: string | undefined): Loader | undefined => type === undefined ? file.toLowerCase().endsWith(".module.css") ? "local-css" : LOADERS[extname(file).toLowerCase()]
+const loaderOf = (file: string, type: string | undefined): Loader | undefined => type === undefined ? LOADERS[extname(file).toLowerCase()]
   : type === "bytes" ? "binary" : type === "text" || type === "json" ? type : undefined;
+
+const isAbsoluteLike = (value: string): boolean => isAbsolute(value) || value.startsWith("/") || /^[a-zA-Z]:[\\/]/u.test(value);
+const hasVirtualSegment = (value: string): boolean => /(?:^|[\\/])(?:\$\$|__)virtual(?:__)?(?:[\\/]|$)/u.test(value);
+
+/** Checks whether a path or glob pattern from `baseDir` escapes `root` without probing files outside `root` (C-03). */
+async function pathEscapesDraft(root: string, baseDir: string, target: string): Promise<boolean> {
+  if (isAbsoluteLike(target) || hasVirtualSegment(target)) return true;
+  const star = target.indexOf("*");
+  if (star !== -1 && target.split(/[\\/]/u).includes("..")) return true;
+  const prefix = star === -1 ? target : target.slice(0, star);
+  const resolved = resolve(baseDir, prefix);
+  if (!inside(root, resolved)) return true;
+  const rel = relative(root, resolved);
+  if (!rel) return false;
+  let current = root;
+  for (const segment of rel.split(sep)) {
+    if (!segment || segment === ".") continue;
+    const next = join(current, segment);
+    const info = await lstat(next).catch(() => null);
+    if (!info) return false;
+    if (info.isSymbolicLink()) {
+      const link = await readlink(next).catch(() => null);
+      if (link === null) return true;
+      const pointed = isAbsoluteLike(link) ? link : resolve(current, link);
+      if (!inside(root, pointed)) return true;
+      const real = await realpath(next).catch(() => null);
+      if (real === null || !inside(root, real)) return true;
+      current = real;
+      continue;
+    }
+    current = next;
+  }
+  return false;
+}
+
+async function specifierEscapesDraft(root: string, baseDir: string, target: string): Promise<boolean> {
+  if (isAbsoluteLike(target) || hasVirtualSegment(target)) return true;
+  if (target.startsWith(".")) return pathEscapesDraft(root, baseDir, target);
+  return target.split(/[\\/]/u).includes("..");
+}
+
+function stringLeaves(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  if (Array.isArray(value)) return value.flatMap(stringLeaves);
+  if (value && typeof value === "object") return Object.values(value).flatMap(stringLeaves);
+  return [];
+}
+
+/** Pre-checks every `package.json` inside `root` so esbuild's resolution fields never probe outside the draft (C-03). */
+async function packageJsonEscapes(root: string): Promise<BundleProblem[]> {
+  const problems: BundleProblem[] = [];
+  const visited = new Set<string>([root]);
+  const inspectPackageJson = async (full: string, dir: string): Promise<void> => {
+    const raw = await readFile(full, "utf8").catch(() => null);
+    if (raw === null) return;
+    let parsed: unknown;
+    try { parsed = JSON.parse(raw); } catch { return; }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
+    const pkg = parsed as Record<string, unknown>;
+    let escaped = false;
+    for (const field of ["main", "module"] as const) {
+      if (!escaped && typeof pkg[field] === "string" && await pathEscapesDraft(root, dir, pkg[field])) escaped = true;
+    }
+    if (!escaped && typeof pkg.browser === "string" && await pathEscapesDraft(root, dir, pkg.browser)) escaped = true;
+    if (!escaped && pkg.browser && typeof pkg.browser === "object" && !Array.isArray(pkg.browser)) {
+      for (const [key, value] of Object.entries(pkg.browser as Record<string, unknown>)) {
+        if ((key.startsWith(".") || isAbsoluteLike(key)) && await pathEscapesDraft(root, dir, key)) { escaped = true; break; }
+        if (typeof value === "string" && await specifierEscapesDraft(root, dir, value)) { escaped = true; break; }
+      }
+    }
+    if (!escaped && pkg.exports !== undefined) {
+      for (const target of stringLeaves(pkg.exports)) {
+        if (await pathEscapesDraft(root, dir, target)) { escaped = true; break; }
+      }
+    }
+    if (!escaped && pkg.imports && typeof pkg.imports === "object") {
+      for (const target of stringLeaves(pkg.imports)) {
+        if (await specifierEscapesDraft(root, dir, target)) { escaped = true; break; }
+      }
+    }
+    if (escaped) problems.push({ code: "import_outside_draft", text: "Import refused", file: relative(root, full).split(sep).join("/") });
+  };
+  const walk = async (dir: string): Promise<void> => {
+    const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      if (entry.name === ".git") continue;
+      const full = join(dir, entry.name);
+      if (entry.isSymbolicLink()) {
+        const link = await readlink(full).catch(() => null);
+        const pointed = link === null ? null : isAbsoluteLike(link) ? link : resolve(dir, link);
+        if (pointed === null || !inside(root, pointed)) {
+          if (entry.name === "package.json") problems.push({ code: "import_outside_draft", text: "Import refused", file: relative(root, full).split(sep).join("/") });
+          continue;
+        }
+        const real = await realpath(full).catch(() => null);
+        if (real === null || !inside(root, real)) {
+          if (entry.name === "package.json") problems.push({ code: "import_outside_draft", text: "Import refused", file: relative(root, full).split(sep).join("/") });
+          continue;
+        }
+        const info = await lstat(real).catch(() => null);
+        if (info?.isDirectory() && !visited.has(real)) { visited.add(real); await walk(real); }
+        else if (info?.isFile() && entry.name === "package.json") await inspectPackageJson(real, dir);
+        continue;
+      }
+      if (entry.isDirectory()) {
+        const real = await realpath(full).catch(() => null);
+        if (real !== null && inside(root, real) && !visited.has(real)) { visited.add(real); await walk(real); }
+        continue;
+      }
+      if (entry.isFile() && entry.name === "package.json") await inspectPackageJson(full, dir);
+    }
+  };
+  await walk(root);
+  return problems;
+}
+
+// Decision 90: classifies esbuild third-party glob diagnostic text (which has no structured code beyond `empty-glob`) to enforce C-03 containment without directory-existence oracles.
+const GLOB_MESSAGE = /^(?:The glob pattern|Could not resolve) (?:import|require)\("([^"]+)"\)(?: did not match any files)?$/u;
+async function escapingGlob(root: string, message: Pick<Message, "id" | "text" | "location">): Promise<boolean> {
+  const match = GLOB_MESSAGE.exec(message.text);
+  if (!match) return false;
+  const baseDir = message.location?.file && message.location.namespace !== "platform"
+    ? dirname(resolve(root, message.location.file))
+    : root;
+  return pathEscapesDraft(root, baseDir, match[1]!);
+}
 
 /**
  * Whatever esbuild resolves must pass `importRefusal`, and what passed is what is read: here, by its real path. esbuild opens some paths
@@ -85,7 +214,7 @@ function containment(root: string, packages: readonly PlatformPackage[], target:
     builder.onLoad({ filter: /.*/ }, async ({ namespace, path, with: { type } }) => {
       if (namespace !== PLATFORM && namespace !== "file") return undefined;
       const file = namespace === PLATFORM ? placed(path) : await realpath(path).catch(() => null);
-      if (file === null || (namespace !== PLATFORM && !inside(root, file))) return refused("import_outside_draft", basename(path));
+      if (file === null || (namespace !== PLATFORM && !inside(root, file))) return refused("import_outside_draft", undefined, true);
       const loader = loaderOf(file, type);
       if (!loader) return { errors: [{ text: `No loader is configured for "${type ?? (extname(file) || basename(file))}" files` }] };
       return { contents: await readFile(file), resolveDir: dirname(file), loader };
@@ -133,6 +262,8 @@ export async function bundlePluginEntry(directory: string, source: string, targe
   const root = await realpath(directory), entry = await realpath(join(root, source)).catch(() => null);
   if (entry === null) return { code: null, warnings: [], problems: [{ code: "compile", text: "Plugin entry is not there: it links to nothing", file: source }] };
   if (!inside(root, entry)) return { code: null, warnings: [], problems: [{ code: "import_outside_draft", text: "Plugin entry resolves outside the project", file: source, imported: source }] };
+  const precheck = await packageJsonEscapes(root);
+  if (precheck.length) return { code: null, warnings: [], problems: precheck };
   const platforms = await platformPackages();
   const fileOf = ({ file, namespace }: Pick<NonNullable<Message["location"]>, "file" | "namespace">): string | undefined => {
     if (namespace === "platform") return file.replace(/^platform:/u, "");
@@ -146,13 +277,40 @@ export async function bundlePluginEntry(directory: string, source: string, targe
     const file = location ? fileOf(location) : undefined, { code = "compile", imported } = (detail ?? {}) as { code?: BundleProblemCode; imported?: string };
     return { code, text: local(text), ...(file !== undefined ? { file, line: location!.line } : {}), ...(imported === undefined ? {} : { imported }) };
   };
+  // Fold out-of-draft `onLoad` and escaping-glob diagnostics into a single nameless refusal per call site so neither file names nor counts leak (C-03).
+  const foldProblems = async (messages: readonly Message[]): Promise<BundleProblem[]> => {
+    const problems: BundleProblem[] = [], foldedAt = new Set<string>();
+    for (const msg of messages) {
+      const detail = (msg.detail ?? {}) as { code?: BundleProblemCode; folded?: true };
+      if (detail.folded || await escapingGlob(root, msg)) {
+        const file = msg.location ? fileOf(msg.location) : undefined;
+        const line = file !== undefined ? msg.location!.line : undefined;
+        const key = `${file ?? ""}:${line ?? ""}`;
+        if (foldedAt.has(key)) continue;
+        foldedAt.add(key);
+        problems.push({ code: "import_outside_draft", text: "Import refused", ...(file !== undefined ? { file, line } : {}) });
+        continue;
+      }
+      problems.push(told(msg));
+    }
+    return problems;
+  };
+  const splitWarnings = async (messages: readonly Message[]) => {
+    const escaped: Message[] = [], kept: Message[] = [];
+    for (const msg of messages) (await escapingGlob(root, msg) ? escaped : kept).push(msg);
+    return { escaped, kept };
+  };
   const { build } = await import("esbuild");
   try {
     const { outputFiles, warnings } = await build({ entryPoints: [entry], absWorkingDir: root, bundle: true, write: false, format: "esm",
       platform: target, target: target === "node" ? "node24" : "es2022", logLevel: "silent", tsconfigRaw: "{}", plugins: [containment(root, platforms, target)] });
-    return { code: outputFiles[0]!.contents, problems: [], warnings: warnings.map(told) };
+    const { escaped, kept } = await splitWarnings(warnings);
+    if (escaped.length) return { code: null, warnings: kept.map(told), problems: await foldProblems(escaped) };
+    return { code: outputFiles[0]!.contents, problems: [], warnings: kept.map(told) };
   } catch (error) {
     const { errors, warnings } = error as { errors?: Message[]; warnings?: Message[] };
-    return { code: null, warnings: (warnings ?? []).map(told), problems: errors?.length ? errors.map(told) : [{ code: "compile", text: "Compilation failed" }] };
+    const { escaped, kept } = await splitWarnings(warnings ?? []);
+    const all = [...(errors ?? []), ...escaped];
+    return { code: null, warnings: kept.map(told), problems: all.length ? await foldProblems(all) : [{ code: "compile", text: "Compilation failed" }] };
   }
 }

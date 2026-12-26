@@ -384,3 +384,123 @@ test("C-03: no message or refusal carries an absolute path, even when the draft 
     } finally { running = false; await churn; }
   } finally { d.done(); }
 });
+
+test("C-03: dynamic glob outside draft leaks no filenames, file count, or directory-existence oracle", async () => {
+  const outsideBase = realpathSync(mkdtempSync(join(tmpdir(), "outside-glob-oracle-")));
+  const nonempty = join(outsideBase, "nonempty"), empty = join(outsideBase, "empty"), missing = join(outsideBase, "missing");
+  const secretNames = ["id_ed25519_prod.pem", "creds_alpha.env", "vault_beta.json"];
+  mkdirSync(nonempty);
+  mkdirSync(empty);
+  for (const name of secretNames) writeFileSync(join(nonempty, name), "OUTSIDE_SECRET");
+  try {
+    const up = `../${"../".repeat(20)}`;
+    for (const [kind, makeSource] of [
+      ["import()", (to: string) => `export const read = (x: string) => import(\`${to}/\${x}\`);\n`],
+      ["require()", (to: string) => `export const read = (x: string) => require("${to}/" + x);\n`],
+    ] as const) {
+      const studioResults: Array<{ ok: boolean; errors: unknown[] }> = [];
+      const cliResults: Array<{ code: Uint8Array | null; problems: unknown[] }> = [];
+      for (const dir of [nonempty, empty, missing]) {
+        const d = draft({ ...MINIMAL, "src/index.ts": makeSource(`${up}${dir.slice(1)}`) });
+        try {
+          const studio = await buildDraft({ root: d.root, out: d.out });
+          const studioSerialized = JSON.stringify(studio) + readFileSync(join(d.out, "build-result.json"), "utf8");
+          assert.equal(studio.ok, false, `${kind} studio ${dir}`);
+          assert.equal(studio.errors.length, 1, `${kind} must fold into 1 error: ${studioSerialized}`);
+          assert.equal(studio.errors[0]!.code, "import_outside_draft");
+          for (const forbidden of [...secretNames, outsideBase, "nonempty", "empty", "missing"]) {
+            assert.equal(studioSerialized.includes(forbidden), false, `${kind} leaked ${forbidden}: ${studioSerialized}`);
+          }
+          studioResults.push({ ok: studio.ok, errors: studio.errors });
+
+          const cli = await bundlePluginEntry(d.root, "src/index.ts", "node");
+          const cliSerialized = JSON.stringify(cli);
+          assert.equal(cli.code, null, `${kind} cli ${dir}`);
+          assert.equal(cli.problems.length, 1, `${kind} cli must fold into 1 problem: ${cliSerialized}`);
+          assert.equal(cli.problems[0]!.code, "import_outside_draft");
+          for (const forbidden of [...secretNames, outsideBase, "nonempty", "empty", "missing"]) {
+            assert.equal(cliSerialized.includes(forbidden), false, `${kind} cli leaked ${forbidden}: ${cliSerialized}`);
+          }
+          cliResults.push({ code: cli.code, problems: [...cli.problems] });
+        } finally { d.done(); }
+      }
+      assert.deepEqual(studioResults[0], studioResults[1], `${kind} studio nonempty vs empty must be indistinguishable`);
+      assert.deepEqual(studioResults[0], studioResults[2], `${kind} studio nonempty vs missing must be indistinguishable`);
+      assert.deepEqual(cliResults[0], cliResults[1], `${kind} cli nonempty vs empty must be indistinguishable`);
+      assert.deepEqual(cliResults[0], cliResults[2], `${kind} cli nonempty vs missing must be indistinguishable`);
+    }
+  } finally { rmSync(outsideBase, { recursive: true, force: true }); }
+});
+
+test("C-03: package.json resolution fields escaping draft root fail identically whether the outside file exists or not", async () => {
+  const outsideBase = realpathSync(mkdtempSync(join(tmpdir(), "outside-pkg-oracle-")));
+  const existsFile = join(outsideBase, "existing_secret.js");
+  const missingFile = join(outsideBase, "missing_secret.js");
+  writeFileSync(existsFile, "export default 'OUTSIDE_SECRET';\n");
+  try {
+    const up = `../${"../".repeat(20)}`;
+    const vectors: Array<{ name: string; files: (target: string) => Record<string, string> }> = [
+      {
+        name: "node_modules main",
+        files: target => ({
+          ...MINIMAL,
+          "src/index.ts": "import x from 'probe';\nexport default x;\n",
+          "node_modules/probe/package.json": JSON.stringify({ name: "probe", main: target }),
+        }),
+      },
+      {
+        name: "node_modules module",
+        files: target => ({
+          ...MINIMAL,
+          "src/index.ts": "import x from 'probe';\nexport default x;\n",
+          "node_modules/probe/package.json": JSON.stringify({ name: "probe", module: target }),
+        }),
+      },
+      {
+        name: "root browser map",
+        files: target => ({
+          ...MINIMAL,
+          "package.json": JSON.stringify({ name: "draft", browser: { "./src/a.js": target } }),
+          "src/a.js": "export default 'inside';\n",
+          "src/client.ts": "import x from './a.js';\nconsole.log(x);\n",
+        }),
+      },
+      {
+        name: "node_modules exports",
+        files: target => ({
+          ...MINIMAL,
+          "src/index.ts": "import x from 'probe';\nexport default x;\n",
+          "node_modules/probe/package.json": JSON.stringify({ name: "probe", exports: { ".": target } }),
+        }),
+      },
+      {
+        name: "root imports",
+        files: target => ({
+          ...MINIMAL,
+          "package.json": JSON.stringify({ name: "draft", imports: { "#secret": target } }),
+          "src/index.ts": "import x from '#secret';\nexport default x;\n",
+        }),
+      },
+    ];
+    for (const vector of vectors) {
+      for (const [mode, toTarget] of [["absolute", (p: string) => p], ["relative", (p: string) => `${up}${p.slice(1)}`]] as const) {
+        const pair: Array<{ ok: boolean; errors: unknown[] }> = [];
+        for (const candidate of [existsFile, missingFile]) {
+          const d = draft(vector.files(toTarget(candidate)));
+          try {
+            const result = await buildDraft({ root: d.root, out: d.out });
+            const serialized = JSON.stringify(result);
+            assert.equal(result.ok, false, `${vector.name} (${mode}) must fail`);
+            assert.ok(result.errors.some(error => error.code === "import_outside_draft"), `${vector.name} (${mode}): ${serialized}`);
+            assert.equal(serialized.includes("OUTSIDE_SECRET"), false);
+            assert.equal(serialized.includes("existing_secret"), false);
+            assert.equal(serialized.includes("missing_secret"), false);
+            assert.equal(serialized.includes(outsideBase), false);
+            pair.push({ ok: result.ok, errors: result.errors });
+          } finally { d.done(); }
+        }
+        assert.deepEqual(pair[0], pair[1], `${vector.name} (${mode}) must not distinguish existing vs missing host files`);
+      }
+    }
+  } finally { rmSync(outsideBase, { recursive: true, force: true }); }
+});

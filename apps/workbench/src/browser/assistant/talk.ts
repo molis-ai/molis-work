@@ -10,10 +10,10 @@ interface Options {
   say: ReadText; glyph(name: string): HTMLElement; restore(): void; paintSide(): void;
 }
 
-/** The plane of the approved specimen, folded from the skin's own accent. */
-const PLANE = `<svg viewBox="0 0 240 96" aria-hidden="true"><path class="talk-trail" d="M4 67C30 80 70 80 77 62C83 45 53 51 64 70C74 88 104 79 120 57"/>
-<path data-fold="light" d="M86 37 167 10 111 48Z"/><path data-fold="deep" d="M111 48 167 10 114 71Z"/><path data-fold="light" d="M114 71 123 52 167 10Z"/><path d="M119 51 167 10 145 67Z"/>
-<path d="M179 39c.9 7.8 2.1 9 9.5 10-7.4.9-8.6 2.1-9.5 10-.9-7.9-2.1-9.1-9.5-10 7.4-1 8.6-2.2 9.5-10Z"/><path data-fold="light" d="M94 10c.6 5.8 1.6 6.6 7 7.4-5.4.8-6.4 1.7-7 7.4-.7-5.7-1.6-6.6-7-7.4 5.4-.8 6.3-1.6 7-7.4Z"/></svg>`;
+/** The Molis Work app mark from apps/desktop/src-tauri/icons/icon.svg, including its transparent margin. */
+const APP_MARK = `<svg viewBox="0 0 1024 1024" aria-hidden="true">
+<rect x="64" y="64" width="896" height="896" rx="210" fill="#222326"/>
+<g transform="translate(184.97297 172.65386) scale(6.540541)"><path d="M18 80V35C18 23 27 20 35 29L50 47L65 29C73 20 82 23 82 35V65C82 74 76 80 67 80H55" fill="none" stroke="#f7f8f8" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></g></svg>`;
 
 function greeting(say: ReadText) {
   const hour = new Date().getHours();
@@ -32,7 +32,7 @@ export function createTalk({ island, panel, workspace, session, display, signal,
   const slot = island.closest<HTMLElement>("[data-work-line-slot]") ?? island;
   const bar = island.closest<HTMLElement>(".workbench-bar"), main = panel.querySelector<HTMLElement>(".assistant-main")!, thread = panel.querySelector<HTMLElement>("[data-assistant-thread]")!;
   const hello = el("div", "talk-hello"), title = el("h2", "talk-greeting"), offers = el("div", "talk-offers"), unsent = el("div", "talk-unsent");
-  hello.innerHTML = PLANE; hello.append(title);
+  hello.innerHTML = APP_MARK; hello.append(title);
   offers.setAttribute("role", "group"); offers.setAttribute("aria-label", say("workbench.assistant-tabs.start-page"));
   let on = false, start = false, shownOffers = "", shownProblem = "", moving: Animation[] = [], changing = false;
 

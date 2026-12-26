@@ -36,8 +36,23 @@ export type PluginConsentRecord = PluginConsentRecordFields & { readonly kind: P
 /** The exact type/schema declarations that permit reading another producer's fixed body (BL-566). */
 export interface PluginArtifactReadView { kind: "artifact" | "process_item"; artifact_type_id: string; schema_version: number }
 
+/** A declared plugin or capability in the selected partition. Only an installed provider has a switch. */
+export interface PluginInstallDependency {
+  readonly plugin_id?: string;
+  readonly name?: string;
+  readonly reason: string;
+  readonly optional: boolean;
+  readonly status: "ready" | "included" | "off" | "missing";
+}
+
+/** The same facts for Settings and the trusted sheet over a plugin page. */
+export interface PluginInstallDetails {
+  readonly dependencies?: readonly PluginInstallDependency[];
+  readonly state_machines?: readonly import("./plugin-role-state-specs.js").StateMachineDeclaration[];
+}
+
 /** What a person sees before an install is confirmed. */
-export interface PluginInstallPreview {
+export interface PluginInstallPreview extends PluginInstallDetails {
   readonly plugin_id: string;
   readonly permissions: readonly PluginPermissionView[];
   readonly artifact_reads?: readonly PluginArtifactReadView[];

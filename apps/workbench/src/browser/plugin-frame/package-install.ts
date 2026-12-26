@@ -1,14 +1,15 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { offerPackage } from "../install-target.js";
 import type { UiPackageInstallOutcome, UiPackageInstallTarget } from "@molis-ai/molis-work-contracts/platform/ui";
-import { PACKAGE_INSTALL_HEIGHTS, packageInstallHeight, packageInstallHtml, type PackageInstallSheet, type PackageInstallView } from "../../package-install-card.js";
+import { needsInstallHandoff, PACKAGE_INSTALL_HEIGHTS, packageInstallHeight, packageInstallHtml, type PackageInstallSheet, type PackageInstallView } from "../../package-install-card.js";
 import { childFramedAreaRequest, gateFramedAreaPress, type FramedArea, type PageFramedAreas } from "./framed-area.js";
 import { isSafePositiveId } from "./port-rpc.js";
 import type { FrameScope, PackageInstallDown, PackageInstallUp, Translate } from "./types.js";
 
-const PACKAGE_INSTALL_UNAVAILABLE = "Unavailable";
+export const PACKAGE_INSTALL_UNAVAILABLE = "Unavailable";
 
 type Confirmed = { plugin_id: string; open_surface?: string };
-const NOTE = { moved: "common.package-install.just-moved-press-again", partial: "common.package-install.show-whole-area-first" } as const;
+const NOTE = { moved: "common.package-install.just-moved-press-again", partial: "common.package-install.show-whole-area-first", transfer: "workbench.kit.package-not-retained" } as const;
 const LINE = { later: "common.package-install.kept-for-later", dismiss: "common.package-install.not-installed" } as const;
 interface Entry extends PackageInstallView {
   note: keyof typeof NOTE | "";
@@ -26,6 +27,10 @@ const bundleOf = (value: unknown): object | null => {
   const target = (value && typeof value === "object" && !Array.isArray(value) ? value : {}) as Record<string, unknown>, bundle = target.bundle;
   return Object.keys(target).join() === "bundle" && bundle && typeof bundle === "object" && !Array.isArray(bundle) ? bundle : null;
 };
+
+export function offeredBundle(message: Extract<PackageInstallUp, { type: "package-install-open" }>) {
+  return Object.keys(message).length === 3 ? bundleOf(message.target) : null;
+}
 
 const FAILURE_WORD = {
   "plugin.package_invalid": "common.package-install.package-invalid",
@@ -66,9 +71,10 @@ function drawInstallSheet(translate: Translate, owner: string, entry: Entry, isL
 }
 
 function recordInstallFailure(entry: Entry, error: unknown): void {
-  const failure = (error && typeof error === "object" ? error : {}) as { code?: unknown; body?: { details?: { install_phase?: unknown } } };
+  const failure = (error && typeof error === "object" ? error : {}) as { code?: unknown; body?: { text_key?: unknown; details?: { install_phase?: unknown } } };
   entry.error = error;
   entry.code = typeof failure.code === "string" ? failure.code : "unknown";
+  entry.canChangeSpace = !entry.sheet && failure.body?.text_key === "workbench.plugin-install.error.scene-unavailable";
   const phase = failure.body?.details?.install_phase;
   entry.step = phase === "start" ? 2 : phase === "install" || (phase !== "check" && entry.sheet) ? 1 : 0;
   entry.stage = "failed";
@@ -123,7 +129,16 @@ function createInstallFlow(
   const steps: Record<string, (entry: Entry) => void> = {
     later: entry => fold(entry, "later", { status: "cancelled" }),
     dismiss: entry => fold(entry, "dismiss", { status: "failed", code: entry.code }),
-    confirm: entry => { if (entry.stage === "review") void install(entry); },
+    confirm: entry => { if (entry.stage === "review" && entry.sheet && !needsInstallHandoff(entry.sheet)) void install(entry); },
+    // Never let the frame choose another project or use this page's preview outside its grant.
+    change: entry => {
+      const { stage, sheet } = entry;
+      if (!(stage === "review" && sheet && (sheet.runtime_scope === "project" || needsInstallHandoff(sheet)))
+        && !(stage === "done" && sheet?.already_installed && sheet.runtime_scope === "project")
+        && !(stage === "failed" && entry.canChangeSpace)) return;
+      if (offerPackage(JSON.stringify(entry.bundle))) location.href = route("/settings/plugins");
+      else { entry.note = "transfer"; draw(entry); }
+    },
     retry: entry => { if (entry.stage === "failed") void read(entry); },
     manage: () => settings(),
     open: entry => { if (entry.stage === "done" && entry.surface) open(entry.surface); },
@@ -150,7 +165,7 @@ export function pagePackageInstall(
   scope.own(close);
   const flow = createInstallFlow(scope, pageId, route, translate, owner, open, settings, send, entry => scope.alive && current === entry);
   const start = (message: Extract<PackageInstallUp, { type: "package-install-open" }>) => {
-    const bundle = Object.keys(message).length === 3 ? bundleOf(message.target) : null;
+    const bundle = offeredBundle(message);
     if (!bundle || current?.id === message.id || !scope.visible) { send("done", message.id, { error: PACKAGE_INSTALL_UNAVAILABLE }); return; }
     if (current) { if (!current.answered) send("done", current.id, { error: "AbortError" }); close(); }
     const held: { entry: Entry | null } = { entry: null };

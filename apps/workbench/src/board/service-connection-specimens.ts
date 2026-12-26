@@ -231,7 +231,13 @@ const packageInstallFigure = (caption: string, body: string) => `<figure class="
 
 /** The section the board places after 原处的连接卡. */
 export function renderPackageInstallSection(readText: Say): string {
-  const s = uiText.text, first = sample();
+  const s = uiText.text, first = sample({
+    dependencies: [
+      { name: "Calendar Studio", reason: s("workbench.package-install-specimens.read-meetings-in-your-calendar"), optional: false, status: "ready" },
+      { reason: s("workbench.package-install-specimens.group-absence-reasons"), optional: true, status: "missing" },
+    ],
+    state_machines: [{ machine_id: "check_in", version: 1, states: { pending: "waiting", checked_in: "done" }, initial: "pending", terminal: ["checked_in"] }],
+  });
   const upgrade = sample({ replacing: true, replacing_author: "Calendar Studio", jobs: [], permissions: [row("storage:private", ""), row("secret:calendar-token", ""),
     row("model:invoke", s("workbench.package-install-specimens.group-absence-reasons"), { fresh: true })] });
   // The most a package asks for that a sheet shows today: its own data, a site with its reason, any public page, a saved key, the model.

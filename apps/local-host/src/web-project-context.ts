@@ -218,6 +218,7 @@ export function contextualPorts({ localHost, hostReference, serverOptions, compo
       return { discover: async select => select ? matchingActions(client, await context(), select) : client.discover(await context()),
         invoke: async (reference, input, signal) => client.invoke(await context(signal), reference, input) };
     },
+    keptFromAi: subject => localHost.search?.keptFromAi(hostReference.project_id, subject) ?? false,
     confirmReferences: async (picked, kinds) => localHost.search ? localHost.search.confirmReferences(hostReference.project_id, picked, kinds) : picked.map(() => false),
   };
 }

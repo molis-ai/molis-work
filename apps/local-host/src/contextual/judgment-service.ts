@@ -22,6 +22,8 @@ export interface ContextualEvaluate {
 export interface ContextualJudgmentPorts<Caller> {
   /** The caller's authorized directory; never widened here. */
   directory(caller: Caller): Promise<readonly ActionView[]>;
+  /** Whether the person keeps this object from AI. */
+  keptFromAi?(caller: Caller, subject: { readonly kind: string; readonly id: string }): boolean;
   /** Absent means there is no Home, so no model. */
   readonly evaluate?: ContextualEvaluate;
   /** Whether a model is there to ask right now; false reads as “unconfigured”, not a failure. */
@@ -158,11 +160,11 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
       try {
         const views = await ports.directory(caller);
         const candidates = contextualCandidates(views, request.focus, request.landing);
-        // A person's own space (Shelf and the like): what is in it never goes to the judgment, only its shape and kind.
+        // A person's own space (Shelf and the like), and what they keep from AI: nothing in it ever goes to the judgment, only its shape and kind.
         const privateKinds = privateObjectKinds(views);
-        const { object, belongs_to } = request.focus;
-        const personal = privateKinds.has(object.kind) || Boolean(belongs_to && privateKinds.has(belongs_to.kind));
-        const privateLanding = Boolean(request.landing && privateKinds.has(request.landing.object.kind));
+        const isPrivate = (subject: { readonly kind: string; readonly id: string } | undefined) => !!subject && (privateKinds.has(subject.kind) || ports.keptFromAi?.(caller, subject) === true);
+        const personal = isPrivate(request.focus.object) || isPrivate(request.focus.belongs_to);
+        const privateLanding = isPrivate(request.landing?.object);
         if (!candidates.some(item => item.available)) return judgmentResponse(request, candidates, null, { digest: null, screened: [], fallback: "no_candidates" });
         // A judgment asked under other words or another locale is not this one's answer: the person may have edited the questions or switched language since.
         const locale = ports.locale?.();

@@ -8,7 +8,7 @@ import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/moli
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { openCharacters } from "./fixtures/characters-store.js";
 import { finishSteps } from "./fixtures/board-report.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";

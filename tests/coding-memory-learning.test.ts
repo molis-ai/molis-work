@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { STORE } from "./fixtures/memory-service-home.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import type { AgentRunRef, AgentRunView, AgentMemoryCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { finishSteps } from "./fixtures/board-report.js";

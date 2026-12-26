@@ -9,7 +9,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { ensureSystemAgentService, existingPartitionPluginHost } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, existingPartitionPluginHost } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID, WORK_EXECUTOR_ROLES, workExecutorRoleOf, type ActionCallContext, type ActionDefinition, type WorkExecutorCalls, type WorkExecutorRole } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionClient, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { CONVERSATION_HOST_TOOLS, SUBAGENT_HOST_TOOLS, takenWorkKind, type AgentConversationDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";

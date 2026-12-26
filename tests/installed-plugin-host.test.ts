@@ -18,10 +18,11 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type Act
 import { PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL, pluginManifestDigest, pluginPackageDigest, PluginRuntime, PluginSupervisor, readInstalledManifest, SqlitePluginRuntimeRepository, type PluginOwners } from '@molis-ai/molis-work-plugin-runtime';
 import { OVERVIEW_PROVIDER_ID, OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, PLUGIN_PACKAGE_FILES, overviewReadAction, type OverviewReadResult, type PluginDefinition, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { t as uiText } from '@molis-ai/molis-work-plugin-sdk/ui';
-import { LocalProjectDatabase, openProjectVersionStores, PREINSTALLED_PACKAGES, type PluginPlatform } from '@molis-ai/molis-work-app-local-host';
+import { LocalProjectDatabase, openProjectVersionStores, PREINSTALLED_PACKAGES, type PluginPlatform } from '@molis-ai/molis-work-app-local-host/testing';
 import { runWithLocale } from '@molis-ai/molis-work-host-base';
-import { seedDemoBoard, DEMO_PROJECT_ID, runningPluginDirectory } from '@molis-ai/molis-work-app-local-host';
-import { closeHomeExtensionHost, HomeConsentLedger, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginPackageStore, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions, readKeptPackage, readPartitionPrivateValues, releaseProjectPlugins } from '@molis-ai/molis-work-app-local-host';
+import { seedDemoBoard, DEMO_PROJECT_ID, runningPluginDirectory } from '@molis-ai/molis-work-app-local-host/testing';
+import { MolisWorkLocalHost } from '@molis-ai/molis-work-app-local-host';
+import { closeHomeExtensionHost, HomeConsentLedger, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginPackageStore, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions, readKeptPackage, readPartitionPrivateValues, releaseProjectPlugins } from '@molis-ai/molis-work-app-local-host/testing';
 import type { InstalledRelease } from '../apps/local-host/dist/installed-release.js';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import type { ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
@@ -30,7 +31,7 @@ import { ensureInstalledPlugins, releaseInstalledPlugins } from '../apps/local-h
 import { installedPluginManifest } from '../apps/local-host/dist/installed-stage-identity.js';
 import {
   existingPartitionPluginHost, PARTITION_PLUGIN_IDLE_MS, partitionPluginScope, projectActionAvailability, runningPartitionPlatformServices,
-} from '@molis-ai/molis-work-app-local-host';
+} from '@molis-ai/molis-work-app-local-host/testing';
 import { withConnectorConnections } from '@molis-ai/molis-work-service-connectors';
 import { pluginBindingScope } from '@molis-ai/molis-work-service-connectors/testing';
 import { createPackageProject, openTestHome } from './fixtures/test-home.js';

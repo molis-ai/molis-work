@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { molisWorkHostProjectReference, pluginInstallActions, PLUGIN_INSTALL_PERMISSIONS, type BundledPluginList } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, pluginInstallActions, PLUGIN_INSTALL_PERMISSIONS, type BundledPluginList } from "@molis-ai/molis-work-app-local-host/testing";
 import { skillLine } from "../plugins/native/coding/dist/browser/run-parts.js";
-import { pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithRegisteredText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { CODING_PLUGIN_ID, codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";

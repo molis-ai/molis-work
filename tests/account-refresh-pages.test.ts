@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { AccountRefreshPages } from '@molis-ai/molis-work-app-local-host';
+import { AccountRefreshPages } from '@molis-ai/molis-work-app-local-host/testing';
 import {accountRefreshFixture,accountProbeCore} from './fixtures/account-refresh.js';
 
 function account() {

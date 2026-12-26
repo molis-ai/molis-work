@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pluginConsentActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { pluginConsentActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { DUE_REMINDER_SCHEMA, PERSONAL_SPACE_PROJECT_ID, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { evaluationActions } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import test from "node:test";
-import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-service-connectors";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";

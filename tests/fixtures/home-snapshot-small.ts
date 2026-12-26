@@ -4,7 +4,7 @@ import { lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rm, write
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { TestContext } from "node:test";
-import { createHomeSnapshot } from "@molis-ai/molis-work-app-local-host";
+import { createHomeSnapshot } from "@molis-ai/molis-work-app-local-host/testing";
 import { sqliteErrorName } from "@molis-ai/molis-work-storage";
 
 /** Capture the driver's error as the independent reference for snapshot and restore assertions. */

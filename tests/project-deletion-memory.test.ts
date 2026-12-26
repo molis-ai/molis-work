@@ -9,7 +9,7 @@ import { bindableSpaces, MemoryService, switchesOf, type MemoryCaller, openMemor
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services/memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
-import { memoryRuntimePolicy, prologueMemoryBackend, projectDeletedHooksFor, registerMemoryProjectDeletion, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
+import { memoryRuntimePolicy, prologueMemoryBackend, projectDeletedHooksFor, registerMemoryProjectDeletion, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host/testing";
 import { openAccess, observeMemoryBackend } from "./fixtures/memory-service-home.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";

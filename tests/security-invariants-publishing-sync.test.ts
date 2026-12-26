@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID as PERSONAL } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
-import { artifactSyncSelection, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { artifactSyncSelection, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
 import { publishingLibrarySql, publishingReplica, publishingRows, PUBLISHING_JOURNAL, referenceIdOf } from "@molis-ai/molis-work-service-placement";
 import { withPartitionLibrary } from "../apps/local-host/dist/publishing-record.js";

@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
-import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
+import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FormKind } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { UiProjectedLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";

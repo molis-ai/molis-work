@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { codingManifest, codingRouteActions } from "@molis-ai/molis-work-plugin-coding";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host/testing";
 
 test("Coding's business surface is redeemed by the project Runtime, owner-bound, and the same code answers its routes", { timeout: 60_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "coding-actions-"));

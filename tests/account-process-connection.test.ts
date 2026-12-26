@@ -2,7 +2,7 @@ import { packageAuthor, codeBundle } from "./fixtures/code-package.js";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import {accountPeer} from './fixtures/account-peer.js';
 import {completeInstallationLogin} from './fixtures/installation-login.js';
-import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host/testing";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createServer, type Server, type ServerResponse } from 'node:http';
@@ -15,7 +15,8 @@ import {promisify} from 'node:util';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {createDesktopWebHost} from '@molis-ai/molis-work-app-desktop';
-import {ACTION_GATEWAY_PATH,cliAccountUncertain,connectResidentAccount,createMcpResidentStarter,initializeProjectDatabase,NATIVE_SESSION_FILE,NATIVE_SESSION_HEADER,LocalActionGatewayClient} from '@molis-ai/molis-work-app-local-host';
+import {createMcpResidentStarter,LocalActionGatewayClient} from '@molis-ai/molis-work-app-local-host';
+import {ACTION_GATEWAY_PATH,cliAccountUncertain,connectResidentAccount,initializeProjectDatabase,NATIVE_SESSION_FILE,NATIVE_SESSION_HEADER} from '@molis-ai/molis-work-app-local-host/testing';
 import {cliEntryProbe} from './fixtures/cli-entry-probe.js';
 
 const listen=async(server:Server)=>{await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const a=server.address();assert.ok(a&&typeof a==='object');return 'http://127.0.0.1:'+a.port;};

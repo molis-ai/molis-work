@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { copyFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { BUILTIN_PLUGIN_REGISTRY, BUILTIN_PLUGIN_IDS, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome, type LocalWebCatalogRunner, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_IDS, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_REGISTRY, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome, type LocalWebCatalogRunner } from "@molis-ai/molis-work-app-local-host/testing";
 import { ProjectsModule } from "@molis-ai/molis-work-module-projects";
 import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 

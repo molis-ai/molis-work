@@ -4,12 +4,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { tmpdir } from "node:os";
-import { MolisWorkLocalHost, seedDemoBoard, DEMO_PROJECT_ID, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { seedDemoBoard, DEMO_PROJECT_ID, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host/testing";
 import { DIFF_PLUGIN_ID } from "@molis-ai/molis-work-plugin-diff";
 import { ensureProjectPlugins, releaseProjectPlugins } from "../apps/local-host/dist/project-plugins.js";
 import { projectPluginPlatform, projectPluginPlatforms, type ProjectPluginState } from "../apps/local-host/dist/project-plugin-state.js";
 import type { PluginPlatform } from "../apps/local-host/dist/plugin-platform.js";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 

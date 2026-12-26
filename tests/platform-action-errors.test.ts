@@ -1,5 +1,5 @@
 import { pageText } from "./fixtures/page-text.js";
-import { createMcpClientProof } from "@molis-ai/molis-work-app-local-host";
+import { createMcpClientProof } from "@molis-ai/molis-work-app-local-host/testing";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import test from "node:test";

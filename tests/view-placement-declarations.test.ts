@@ -1,4 +1,5 @@
-import { BUILTIN_PLUGIN_IDS, installedPluginDeclarations, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
+import { installedPluginDeclarations, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // Where a plugin is listed, made new and started from is its Manifest's (W5-06 2b): a view names its rail `group` and a settings

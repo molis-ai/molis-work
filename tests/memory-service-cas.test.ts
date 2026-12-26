@@ -7,7 +7,7 @@ import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-wor
 import { MemoryService, memoryErrors, type MemoryCaller, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { memoryStorePlace } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
+import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host/testing";
 import type { MemoryExportPackage } from "@molis-ai/molis-work-contracts/services/memory";
 import { openAccess, memoryServiceHome } from "./fixtures/memory-service-home.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";

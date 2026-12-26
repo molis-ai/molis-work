@@ -3,7 +3,7 @@ import { writeFile } from "node:fs/promises";
 import test from "node:test";
 import { createServer } from "node:http";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { homePrompts } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts } from "@molis-ai/molis-work-app-local-host/testing";
 import { SEARCH_FRAGMENT_CHOICES } from "@molis-ai/molis-work-contracts/services/search";
 import { pageText } from "./fixtures/page-text.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";

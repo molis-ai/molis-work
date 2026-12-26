@@ -2,7 +2,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
-import { personalRuntimeSyncAuthority, pluginSyncAuthority, withPluginSyncAuthority, type LocalWebCatalogRunner } from '@molis-ai/molis-work-app-local-host';
+import { personalRuntimeSyncAuthority, pluginSyncAuthority, withPluginSyncAuthority, type LocalWebCatalogRunner } from '@molis-ai/molis-work-app-local-host/testing';
 import { syncNamespace, type SyncRegistration } from '@molis-ai/molis-work-module-sync-replication';
 import { goalsManifest, createGoalsPlugin } from '@molis-ai/molis-work-plugin-goals';
 import { personalStorageSpace } from '@molis-ai/molis-work-storage';

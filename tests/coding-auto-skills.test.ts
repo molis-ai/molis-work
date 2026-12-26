@@ -7,7 +7,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
-import { homeAgentDefinitions, molisWorkHostProjectReference, pluginInstallActions, PLUGIN_INSTALL_PERMISSIONS, SkillCatalog, type CatalogSkill } from "@molis-ai/molis-work-app-local-host";
+import { homeAgentDefinitions, molisWorkHostProjectReference, pluginInstallActions, PLUGIN_INSTALL_PERMISSIONS, SkillCatalog, type CatalogSkill } from "@molis-ai/molis-work-app-local-host/testing";
 import type { ActionCallContext, ActionSkillRound, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, type AgentRunHandle, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentStartRequest, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";

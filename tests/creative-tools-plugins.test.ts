@@ -27,7 +27,8 @@ import {
   renderMolisWorkWorkbenchStylesheet,
   type MolisWorkWebView,
 } from "./workbench-renderer-fixture.js";
-import { BUILTIN_PLUGIN_IDS, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { withHostPluginFacts } from "./fixtures/host-plugin-facts.js";
 
 const PROJECT = "project-creative-tools";

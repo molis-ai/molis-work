@@ -9,12 +9,13 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contrac
 import { applyRunEvent, emptyPrologueStreamState } from "@molis-ai/molis-work-service-agent-host/testing";
 import type { PrologueInferenceClient, PrologueUsageReceipt } from "@molis-ai/molis-work-service-agent-host";
 import { createPrologueNodeAdapter, describeManagedBillingTask, withManagedBillingTask } from "@molis-ai/molis-work-service-agent-host";
-import { hostWorkTitler } from "@molis-ai/molis-work-app-local-host";
+import { hostWorkTitler } from "@molis-ai/molis-work-app-local-host/testing";
 import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
 import { defaultPrefs, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { bindManagedAccount, ModelProviderStore, saveManagedPreferences, managedSettingsView, hostTextGeneration, configuredRunModel, openConfiguredModels, selectConfiguredTextModel, runManagedWithRetry } from "@molis-ai/molis-work-service-models";
 import { clearManagedStatusCache, managedEstimateHint, managedModelRecord, isManagedRetryableFailure, hostCompleteText } from "@molis-ai/molis-work-service-models/testing";
-import { ensureSystemAgentService, initializeCatalog, MolisWorkLocalHost } from "../apps/local-host/dist/index.js";
+import { MolisWorkLocalHost } from "../apps/local-host/dist/index.js";
+import { ensureSystemAgentService, initializeCatalog } from "../apps/local-host/dist/testing.js";
 import { benchModel } from "../apps/local-host/dist/evaluation/host.js";
 import { testPermissionService } from "./fixtures/test-permissions.ts";
 import { sameProjectBoards } from "./fixtures/board-permission.ts";

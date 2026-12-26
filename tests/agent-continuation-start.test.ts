@@ -3,7 +3,7 @@ import test from "node:test";
 import { AGENT_ROUNDS_ALONE, type AgentContinuationStartAnswer, type AgentContinuationStartRequest, type AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import { agentContinuationStarts, type ContinuationStartHost } from "@molis-ai/molis-work-app-local-host";
+import { agentContinuationStarts, type ContinuationStartHost } from "@molis-ai/molis-work-app-local-host/testing";
 import { createCollaborationHost, createContinuationStarts, roundsAlone, stoppedByPerson } from "@molis-ai/molis-work-service-agent-host/testing";
 
 // S-continuation-start (specs/work-line/spec.md, result return; decision 118): a session whose wait is over goes on by itself through one

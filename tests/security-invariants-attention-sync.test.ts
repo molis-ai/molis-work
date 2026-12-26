@@ -5,7 +5,7 @@ import test from 'node:test';
 import { parsePluginManifest } from '@molis-ai/molis-work-plugin-sdk';
 import { ATTENTION_ENTRY_COLUMNS, ATTENTION_TABLE_SQL, type PluginSyncCollectionDefinition, type PluginSyncCollectionOwner } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { attentionOwnerPlugin } from './fixtures/attention-owner-plugin.js';
-import { LocalProjectDatabase, PREINSTALLED_LIST, declaredSyncBinding } from '@molis-ai/molis-work-app-local-host';
+import { LocalProjectDatabase, PREINSTALLED_LIST, declaredSyncBinding } from '@molis-ai/molis-work-app-local-host/testing';
 import { ATTENTION_SCHEMA_SQL, AttentionDispositions, attentionContentDigest, attentionContentReplicationDefinition } from '@molis-ai/molis-work-service-attention';
 import { syncOwnerPair } from './fixtures/runtime-personal-sync.js';
 import { FEED_PLUGIN_ID } from '@molis-ai/molis-work-plugin-feed';

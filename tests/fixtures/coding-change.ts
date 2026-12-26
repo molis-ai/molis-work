@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import type { ActionLocale } from "@molis-ai/molis-work-contracts/platform/actions";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";

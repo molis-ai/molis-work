@@ -16,7 +16,7 @@ import {datasetManifest} from '@molis-ai/molis-work-plugin-dataset';
 import {pptManifest} from '@molis-ai/molis-work-plugin-ppt';
 import {lingguangManifest} from '@molis-ai/molis-work-plugin-lingguang';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
-import {LocalProjectDatabase,projectApprovalSyncSelection} from '@molis-ai/molis-work-app-local-host';
+import {LocalProjectDatabase,projectApprovalSyncSelection} from '@molis-ai/molis-work-app-local-host/testing';
 import {GoalProjectApplication,boardSnapshot} from '../../tests/fixtures/goal-application.ts';
 import {applyMigrations} from './testing.mjs';
 import {goalSyncSelection} from '../../tests/fixtures/runtime-goal-sync.ts';

@@ -37,14 +37,16 @@ import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
 import { captureHostLog, runWithLocale, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { catalogIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { withHomeDatabase, withHomeTransaction } from "@molis-ai/molis-work-storage";
-import { homeIntegrationRegistry, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { KIT_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/kit";
 import { authorizeMcpActions } from "../apps/local-host/dist/mcp-action-client.js";
 import { allowClientActions } from "./fixtures/mcp-client-grants.js";
-import { MolisWorkProjectCatalog, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { ensurePreinstalled, openHomePluginStore, PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
+import { ensurePreinstalled, openHomePluginStore, PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host/testing";
 
 /** A space of this Home for an outside client to work from: its switch is per space, so a Home-wide tool is called from one (batch 113 P3a). */
 type McpStartResult = Awaited<ReturnType<ReturnType<typeof createConnectorMcpHost>["startMcpConnection"]>>;

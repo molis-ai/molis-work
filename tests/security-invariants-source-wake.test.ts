@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
-import { PREINSTALLED_LIST, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
+import { PREINSTALLED_LIST, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
 import { connectorPluginSlotActions, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { homeSiteReaders } from "../apps/local-host/dist/material-site-readers.js";
 import { existingPartitionPluginHost } from "../apps/local-host/dist/partition-plugin-hosts.js";

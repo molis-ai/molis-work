@@ -12,16 +12,16 @@ import { grantGoalsMcp } from "./fixtures/goals-mcp-grants.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { LocalHost } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
 
 
 import {
   createMolisWorkLocalHost,
   molisWorkHostProjectReference,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { runV1Cli } from "@molis-ai/molis-work-app-local-host";
+import { runV1Cli } from "@molis-ai/molis-work-app-local-host/testing";
 
 import { hostOwnClient } from "./fixtures/principals.js";
 /** A Host action of these tests: offered to the person in a project, taking anything. */

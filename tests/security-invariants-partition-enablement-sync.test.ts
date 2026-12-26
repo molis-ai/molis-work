@@ -10,7 +10,7 @@ import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-s
 import { replicaSchemaSql, replicaMarkSql, initializeReplica, namespacedReplicaDatabase, createSqliteReplica } from '@molis-ai/molis-work-sync-journal';
 import { borrowedReplicaDatabase } from '@molis-ai/molis-work-module-sync-replication';
 import {createSyncConflictState} from '@molis-ai/molis-work-plugin-sdk';
-import {createPersonalEnablementRegistration} from '@molis-ai/molis-work-app-local-host';
+import {createPersonalEnablementRegistration} from '@molis-ai/molis-work-app-local-host/testing';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
 
 // A5 / V4: the separate enablement record and local membership name the same plugin UUID.

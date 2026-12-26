@@ -4,7 +4,7 @@ import test from "node:test";
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
 import { assistantScheduledActions, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
-import { AssistantStore, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { AssistantStore, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { AssistantNotices } from "../apps/local-host/dist/assistant/assistant-notices.js";
 import { AssistantScheduledWorks, assistantScheduledRegistration } from "../apps/local-host/dist/assistant/assistant-scheduled.js";
 import { toldNow } from "./fixtures/told-now.js";

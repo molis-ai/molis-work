@@ -1,7 +1,7 @@
 import "./fixtures/host-provisions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import type { MolisWorkSettingsView } from "./workbench-renderer-fixture.js";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { connectorDirectory } from "@molis-ai/molis-work-service-connectors";

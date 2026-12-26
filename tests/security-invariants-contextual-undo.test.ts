@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
-import { createChosen, handleContextualHttp, undoCreated, type DraftPorts, type UndoOwner } from "@molis-ai/molis-work-app-local-host";
+import { createChosen, handleContextualHttp, undoCreated, type DraftPorts, type UndoOwner } from "@molis-ai/molis-work-app-local-host/testing";
 import { FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";

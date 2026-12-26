@@ -9,7 +9,7 @@ import { DatabaseSync } from "node:sqlite";
 import { bindActionClient, defineSubjectContextAction, type ActionCallContext, type ActionDefinition, type ActionView, type BoundActionClient,
   ActionError, type WorkExecutorNews, type WorkExecutorRole, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { AssistantService, AssistantStore, assistantServiceFor, ensureSystemAgentService, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, assistantServiceFor, ensureSystemAgentService, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { toldNow } from "./fixtures/told-now.js";
 import { EXECUTOR_MODES, standingOf, roleDefinitions, roleOfCapability, roleViews } from "./fixtures/work-executor-fake.js";

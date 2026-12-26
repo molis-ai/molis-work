@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import test from 'node:test';
-import { LocalHost } from '@molis-ai/molis-work-app-local-host';
+import { LocalHost } from '@molis-ai/molis-work-app-local-host/testing';
 import { PersonalSync } from '@molis-ai/molis-work-module-sync-replication';
 import { ensureStorageSpace, teamStorageSpace } from '@molis-ai/molis-work-storage';
 import { watchTeamHints } from '../apps/local-host/dist/team-realtime-socket.js';

@@ -10,7 +10,7 @@ import { ActionError, actionReachesNetwork, IMAGE_GENERATION_PROTOCOL, LOCAL_PER
 import type { AgentNetworkState } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import { createRoundNetwork, createRoundState, createSessionIndexStore, followNetworkCommands } from "@molis-ai/molis-work-service-agent-host/testing";
 import { get as httpGet } from "node:http";
-import { agentNetworkActions, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { agentNetworkActions, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { connectorCliActions, connectorLocalActions, connectorSetupExecuteAction } from "@molis-ai/molis-work-service-connectors/testing";
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { gitActions, gitManifest } from "@molis-ai/molis-work-plugin-git";

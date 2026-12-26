@@ -24,7 +24,8 @@ const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node")
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { prologueActionGateway } from "@molis-ai/molis-work-service-agent-host/testing";
 import { readReviewNotice, type AgentDelegatedWork, type AgentRunControl, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { homePrompts, installHostUiText, LocalHost, AssistantStore, AssistantService, assistantRoundActions, QUESTION_CARD_TYPES } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, LocalHost, AssistantStore, AssistantService, assistantRoundActions, QUESTION_CARD_TYPES } from "@molis-ai/molis-work-app-local-host/testing";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { answeringTitles } from "./fixtures/background-calls.js";

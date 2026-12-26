@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { createHomeSnapshot, personalConfigRegistrations, personalDocumentRegistrations, restoreHomeSnapshot, syncDocumentFiles } from "@molis-ai/molis-work-app-local-host";
+import { createHomeSnapshot, personalConfigRegistrations, personalDocumentRegistrations, restoreHomeSnapshot, syncDocumentFiles } from "@molis-ai/molis-work-app-local-host/testing";
 import type { SyncEvent, SyncMutation } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import type { SpaceSyncPolicy } from "@molis-ai/molis-work-contracts/modules/sync-replication";
 import { createFunctionsService, type FunctionsService } from "@molis-ai/molis-work-module-judgment-rules";

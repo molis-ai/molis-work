@@ -9,7 +9,7 @@ import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { functionAuthoringActions } from "@molis-ai/molis-work-module-judgment-rules";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { MATERIALS_NOTICE, judgmentRulePrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { homePrompts, replyLanguage, type WebLocale } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, replyLanguage, type WebLocale } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { allowedEditor } from "./fixtures/agent-prompts.js";

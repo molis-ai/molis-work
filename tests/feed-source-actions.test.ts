@@ -4,14 +4,15 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { FEED_ACTION_PERMISSIONS, FeedSourceService, feedSourceActions as s } from "@molis-ai/molis-work-plugin-feed";
 import { FEED_API, feedTestRoutes } from "./fixtures/feed-http.js";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 import type { PluginConnectorSourceClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 
 const PROJECT = "project-feed-sources";
 

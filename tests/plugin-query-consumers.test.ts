@@ -9,7 +9,8 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from 
 import { feedInformationPlanAction, feedManifest, feedQueryActions, feedItemActions } from "@molis-ai/molis-work-plugin-feed";
 import { INBOX_PLUGIN_ID, inboxActions, inboxManifest, INBOX_ACTION_PERMISSIONS, type InboxStageData } from "@molis-ai/molis-work-plugin-inbox";
 import { scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, recordInstallConsent, seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, recordInstallConsent, seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host/testing";
 import { catalogFixtureBoard } from "./fixtures/demo-seed.js";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
@@ -191,7 +192,7 @@ for (const phase of ["dispatch", "response"] as const) {
 // RAC-2507–2510: an unknown plugin exercises the actual owner binding rather than a catalog-specific test renderer.
 import { type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
+import { runningPluginPlatform } from "@molis-ai/molis-work-app-local-host/testing";
 import { serveHomeRuntime, deferred } from "./fixtures/home-runtime.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 

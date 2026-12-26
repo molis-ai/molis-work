@@ -13,7 +13,7 @@ import { setTimeout as pause } from "node:timers/promises";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEMO_PROJECT_ID, handleAttentionHttp, runningPluginPlatform, serveShellEvents, pluginPagesFor, openPartitionPluginDatabase, partitionPluginScope, type AttentionSources } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, handleAttentionHttp, runningPluginPlatform, serveShellEvents, pluginPagesFor, openPartitionPluginDatabase, partitionPluginScope, type AttentionSources } from "@molis-ai/molis-work-app-local-host/testing";
 import { attentionChanged, onAttentionChange } from "@molis-ai/molis-work-service-attention";
 import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { CODING_RUN_UPDATED_EVENT } from "@molis-ai/molis-work-plugin-coding";

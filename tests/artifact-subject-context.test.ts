@@ -10,7 +10,7 @@ import { eventCursorOf, pinnedArtifact, withBody } from "./fixtures/artifacts.js
 import { keepLibraryVersion, libraryHome, type LibraryVersionInput } from "./fixtures/library-versions.js";
 import { createContextLedger, createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
 import { artifactsActions, createArtifactActionHandlers } from "@molis-ai/molis-work-module-artifacts";
-import { artifactLinkKinds, versionBodyContent } from "@molis-ai/molis-work-app-local-host";
+import { artifactLinkKinds, versionBodyContent } from "@molis-ai/molis-work-app-local-host/testing";
 import { createPermissionService, memoryPermissionDatabase } from "@molis-ai/molis-work-service-permissions";
 import { libraryBodyUuid, requireArtifactAnalysisRecord } from "@molis-ai/molis-work-module-artifacts";
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";

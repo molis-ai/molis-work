@@ -6,7 +6,7 @@ import { realpathSync } from "node:fs";
 import { feedErrors } from "@molis-ai/molis-work-plugin-feed/contract";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConnectorConnectionRecord } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import { pluginBindingScope, sourceAccountClientFor } from "@molis-ai/molis-work-service-connectors/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { driverConnector } from "./connector-control.js";

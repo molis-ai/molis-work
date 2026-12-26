@@ -6,7 +6,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { pageText } from "./fixtures/page-text.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { searchActions } from "@molis-ai/molis-work-contracts/services/search";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";

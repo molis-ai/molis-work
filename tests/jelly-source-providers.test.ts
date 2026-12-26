@@ -2,7 +2,7 @@ import { pageText } from "./fixtures/page-text.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import { startFixture, startService } from "./fixtures/integration-plugins.js";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import test from "node:test";

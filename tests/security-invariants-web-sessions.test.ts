@@ -8,7 +8,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { EventEmitter, once } from "node:events";
 import { WebSocket } from "ws";
-import { authorizeLocalWebRequest, createSpaceWebServer, type SpaceWebSurface } from "@molis-ai/molis-work-app-local-host";
+import { authorizeLocalWebRequest, createSpaceWebServer, type SpaceWebSurface } from "@molis-ai/molis-work-app-local-host/testing";
 import { accountDraftOwner, accountSpace } from "../apps/local-host/dist/team-spaces.js";
 import { WebSessions, webPageScope, bindSocketAuthority, bindWebSocketAuthority, resolveActionErrorText, type AuthoritySocket } from "@molis-ai/molis-work-host-base";
 import { reserveLoopbackPort } from "../scripts/account-test-port.mjs";

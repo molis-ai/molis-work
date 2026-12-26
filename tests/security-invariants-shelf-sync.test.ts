@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { createAtomicFileDocument,ensureStorageSpace,personalStorageSpace } from '@molis-ai/molis-work-storage';
-import {syncDocumentFiles,personalDocumentRegistrations} from '@molis-ai/molis-work-app-local-host';
+import {syncDocumentFiles,personalDocumentRegistrations} from '@molis-ai/molis-work-app-local-host/testing';
 import { openShelfService, SHELF_DOCUMENT_PATH, hashBytes } from '@molis-ai/molis-work-module-shelf';
 import { shelfTestAi,shelfTestReceipt } from './shelf-test-ai.js';
 

@@ -6,7 +6,7 @@ import test from "node:test";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, homelessInstallDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, homelessInstallDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { MemoryPluginRuntimeRepository, PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { listedPackage, ownersOf } from "./fixtures/isolated-host.js";
 import { UiHost } from "@molis-ai/molis-work-ui-host";

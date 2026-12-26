@@ -4,7 +4,7 @@ import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createMolisWorkLocalHost, molisWorkHostProjectReference, PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host";
+import { createMolisWorkLocalHost, molisWorkHostProjectReference, PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host/testing";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";

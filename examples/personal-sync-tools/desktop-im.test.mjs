@@ -4,7 +4,7 @@ import http from "node:http";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
-import { onPlatformChange } from "@molis-ai/molis-work-app-local-host";
+import { onPlatformChange } from "@molis-ai/molis-work-app-local-host/testing";
 import { requiredHeadlessTestBrowser } from "../../tests/fixtures/dedicated-headless-browser.ts";
 import { cloudFixture } from "../../apps/sync-worker/testing.mjs";
 import { openGoalBrowser } from "../../tests/fixtures/goal-browser.ts";

@@ -11,9 +11,9 @@ import {
   deriveGoalTreeProposalState,
 } from "./fixtures/goals-modules.js";
 
-import { DEMO_PROJECT_ID} from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID} from "@molis-ai/molis-work-app-local-host/testing";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
 import { fixtureApprovals, partitionGoalsStoreFor } from "./fixtures/goal-application.js";
 import type { LocalSqliteStorage } from "@molis-ai/molis-work-storage";

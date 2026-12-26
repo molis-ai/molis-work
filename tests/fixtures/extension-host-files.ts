@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { changeMcpClientCredential, closeHomeExtensionHost, homeExtensionHost } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential, closeHomeExtensionHost, homeExtensionHost } from "@molis-ai/molis-work-app-local-host/testing";
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 
 export async function extensionHostFileFixture(t: TestContext) {

@@ -8,7 +8,7 @@ import { layoutFindings } from "./layout-audit.js";
 import { renderInteractionNextSteps } from "@molis-ai/molis-work-design-system";
 import { browserBundle } from "./workbench-browser-module.js";
 import { assistantTextHtml } from "@molis-ai/molis-work-app-workbench";
-import { agentQuestionHtml } from "@molis-ai/molis-work-app-local-host";
+import { agentQuestionHtml } from "@molis-ai/molis-work-app-local-host/testing";
 
 // DESIGN.md → Focus and accessibility: every target is 44px wherever the pointer is coarse (a phone, a phone held sideways, a
 // tablet) or the window is a phone's width, and the desktop window's chrome (the title bar's tab strip and the bottom bar) keeps

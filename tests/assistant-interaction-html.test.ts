@@ -5,7 +5,7 @@ import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/servic
 import type { AssistantCard, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import {
   agentQuestionHtml, assistantCardHtml, assistantOutcomeSteps, assistantStepRow, drawAssistantReply, questionErrors,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { assistantReviewHtml } from "@molis-ai/molis-work-app-workbench";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { cardInputValues, instantIn, questionAnswer } from "@molis-ai/molis-work-plugin-sdk";

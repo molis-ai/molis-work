@@ -31,7 +31,7 @@ import {
   parseLocalePack,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { projectDirectoryWords, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
-import { readCodePackage, runningPluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { readCodePackage, runningPluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { libraryBodyUuid } from "@molis-ai/molis-work-module-artifacts";
 import {
   artifactBrowserUiContribution,

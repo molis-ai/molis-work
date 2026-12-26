@@ -4,7 +4,7 @@ import test from "node:test";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
-import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host/testing";
 
 const PLUGIN = builtinPluginUuid("feed"), OTHER = builtinPluginUuid("todo"), ABSENT = builtinPluginUuid("risk");
 

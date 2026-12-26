@@ -8,7 +8,7 @@ import { openCoding } from "./fixtures/coding-browser.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { asideReply } from "./fixtures/background-calls.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
-import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 
 // specs/conversation-execution-ui CUI-01, CUI-05: the conversation grows over the platform's stream, and a long one is read back without a jump.
 

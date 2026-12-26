@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import { attentionIn, LocalProjectDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
+import { attentionIn, LocalProjectDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host/testing";
 import { attentionReader, attentionSurfaceEntries } from "@molis-ai/molis-work-service-attention";
 import { partitionDatabasePath } from "@molis-ai/molis-work-module-projects";
 import { ATTENTION_TABLE_SQL } from "@molis-ai/molis-work-contracts/platform/plugin";

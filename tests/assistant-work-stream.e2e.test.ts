@@ -12,7 +12,7 @@ import { pageText } from "./fixtures/page-text.js";
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
 import { DatabaseSync } from "node:sqlite";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
-import { AssistantStore, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { AssistantStore, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { openDetails, openWork, putInput, readWork, seedWork, sendBarrier, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
 import { replayWork } from "./fixtures/assistant-stream-replay.js";
 

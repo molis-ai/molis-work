@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionUserAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { agentReviewProvider, assistantPanelProvider, contextOnboardingProvider, installHostUiText, PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions, pluginConsentProvider,
-  webEntryDoor, webEntryProvider } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import {
+  agentReviewProvider, assistantPanelProvider, contextOnboardingProvider, PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions,
+  pluginConsentProvider, webEntryDoor, webEntryProvider,
+} from "@molis-ai/molis-work-app-local-host/testing";
 
 // The doors' refusals are said in the request's language, from the Host's own text.
 installHostUiText();

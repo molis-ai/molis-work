@@ -24,7 +24,8 @@ import { recordingTextModel } from "./fixtures/recording-text-model.js";
 import { cardStands } from "./fixtures/review-card.js";
 import { finishSteps } from "./fixtures/board-report.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
-import { ensureSystemAgentService, PluginHostExecutor, standalonePartitionPluginScope, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, PluginHostExecutor, standalonePartitionPluginScope } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale, runWithPluginText } from "@molis-ai/molis-work-host-base";
 import { registerPluginText } from "@molis-ai/molis-work-ui-host";
 import { createTextReader, escapeHtml, formatMessage, installTextForTest, listArg, pluginTextOwner, t as hostT, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -37,8 +38,9 @@ import { pluginHomeFor } from "../apps/local-host/dist/home-side.js";
 import { createActionMcpPorts, handleMcpMessage, actionMcpToolName } from "@molis-ai/molis-work-app-mcp";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
-import { LocalProjectDatabase, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host/testing";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 
 function sampleWords(directory: string, locale: string) {
   const pack = JSON.parse(readFileSync(join(directory, "locales", locale + ".json"), "utf8"));

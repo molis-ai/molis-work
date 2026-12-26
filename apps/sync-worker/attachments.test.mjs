@@ -12,7 +12,7 @@ import {keepLibraryVersion,libraryVersionUuidOf} from '../../tests/fixtures/libr
 import {withBody} from '../../tests/fixtures/artifacts.ts';
 import { createSqliteReplica, initializeReplica, replicaSchemaSql, queueReplicaChange } from '@molis-ai/molis-work-sync-journal';
 import {PersonalSync,syncNamespace} from '@molis-ai/molis-work-module-sync-replication';
-import {createProjectApprovalSyncRegistration,LocalProjectDatabase,projectApprovalSyncSelection} from '@molis-ai/molis-work-app-local-host';
+import {createProjectApprovalSyncRegistration,LocalProjectDatabase,projectApprovalSyncSelection} from '@molis-ai/molis-work-app-local-host/testing';
 import {GoalProjectApplication,boardSnapshot} from '../../tests/fixtures/goal-application.ts';
 import {runtimeGoalSync,goalSyncSelection} from '../../tests/fixtures/runtime-goal-sync.ts';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';

@@ -14,7 +14,7 @@ import type { PromptDefinition } from "@molis-ai/molis-work-contracts/platform/m
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import { AgentDefinitions } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
 import { projectRuntimeDeclarations } from "../apps/local-host/dist/plugin-registry.js";
-import { HOST_METHOD_OWNERS, homeAgentDefinitions, pluginAgentRegistration } from "@molis-ai/molis-work-app-local-host";
+import { HOST_METHOD_OWNERS, homeAgentDefinitions, pluginAgentRegistration } from "@molis-ai/molis-work-app-local-host/testing";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestHome, createPackageProject } from "./fixtures/test-home.js";
 import { packageAuthor } from "./fixtures/code-package.js";

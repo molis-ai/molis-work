@@ -2,7 +2,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
-import { discoverRuntimeSyncCollections, molisWorkHostProjectReference, personalRuntimeSyncAuthority } from '@molis-ai/molis-work-app-local-host';
+import { discoverRuntimeSyncCollections, molisWorkHostProjectReference, personalRuntimeSyncAuthority } from '@molis-ai/molis-work-app-local-host/testing';
 import { partitionDatabasePath } from '@molis-ai/molis-work-module-projects';
 import { personalSyncFixture, pagesSyncSelection } from './fixtures/personal-sync-coordinator.js';
 import { runtimePersonalSync } from './fixtures/runtime-personal-sync.js';

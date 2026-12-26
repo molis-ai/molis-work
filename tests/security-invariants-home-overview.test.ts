@@ -2,7 +2,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { openPartitionPluginDatabase, partitionOverviewLibraries, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
+import { openPartitionPluginDatabase, partitionOverviewLibraries, partitionPluginScope } from "@molis-ai/molis-work-app-local-host/testing";
 import { defineBackgroundTasksAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";

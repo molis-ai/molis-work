@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { after } from "node:test";
-import { AssistantStore, hostWorkTitler, renameWork, titleWork, type DraftedWorkTitle } from "@molis-ai/molis-work-app-local-host";
+import { AssistantStore, hostWorkTitler, renameWork, titleWork, type DraftedWorkTitle } from "@molis-ai/molis-work-app-local-host/testing";
 import { personalPartition } from "./fixtures/assistant-partition.js";
 
 /**

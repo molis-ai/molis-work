@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
-import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { partitionProbe } from "./fixtures/partition-plugin-fixture-b.js";
 import assert from "node:assert/strict";
 import test from "node:test";

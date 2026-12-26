@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { CATALOG_CONNECTORS } from "@molis-ai/molis-work-integration-catalog";
 import { registration } from "@molis-ai/molis-work-integration-catalog/registration";
 import { fixtureIntegrations } from "./fixtures/integration-plugins.js";
-import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import { connectorDirectory } from "@molis-ai/molis-work-service-connectors";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { browserBundle } from "./fixtures/workbench-browser-module.js";

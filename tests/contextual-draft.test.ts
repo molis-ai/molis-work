@@ -14,7 +14,7 @@ import type { ContextualDraft, SurfaceFocus, SurfaceLanding } from "@molis-ai/mo
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { contextualCandidates } from "../apps/local-host/dist/contextual/ranking.js";
 import { screenModelMaterial, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
-import { draftIntake, draftRequest, draftSeveral, handleContextualHttp, pluginPagesFor, type DraftModel, type DraftPorts, type DraftTarget } from "@molis-ai/molis-work-app-local-host";
+import { draftIntake, draftRequest, draftSeveral, handleContextualHttp, pluginPagesFor, type DraftModel, type DraftPorts, type DraftTarget } from "@molis-ai/molis-work-app-local-host/testing";
 import { releaseHomeTables } from "@molis-ai/molis-work-host-base";
 /** Drafting sets no clock of its own (SUP-06): every draft is given the signal that ends it; nothing here cancels it. */
 const live = new AbortController().signal;

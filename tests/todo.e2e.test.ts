@@ -1,6 +1,6 @@
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";

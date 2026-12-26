@@ -7,9 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginDueContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import {
-  DEMO_PROJECT_ID, LocalActionGatewayClient, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, runningPartitionPlatformServices, seedDemoBoard,
-} from "@molis-ai/molis-work-app-local-host";
+import { LocalActionGatewayClient, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, molisWorkHostProjectReference, runningPartitionPlatformServices, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { FEED_ACTION_PERMISSIONS, FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";

@@ -9,7 +9,7 @@ import type { MemoryLedgerPort } from "@molis-ai/molis-work-contracts/services/m
 import { blueprintProvider } from "@molis-ai/molis-work-service-blueprints";
 import { memorySettingHandlers } from "@molis-ai/molis-work-service-memory";
 import { createSurfaceCorrections, SurfaceCompositionService, type SurfaceComposePorts } from "@molis-ai/molis-work-service-surfaces";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { isMemoryPerson } from "../apps/local-host/dist/memory/memory-effect.js";
 import { isPersonCaller, assertPersonCaller } from "../horizontal/observation/dist/access.js";
 import { isPersonalCaller, assertPersonalCaller } from "../horizontal/sessions/dist/runtime-view.js";

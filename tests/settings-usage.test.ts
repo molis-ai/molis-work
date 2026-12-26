@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
 import { createContext, runInContext } from "node:vm";
-import { createHostObservation, onPlatformChange } from "@molis-ai/molis-work-app-local-host";
+import { createHostObservation, onPlatformChange } from "@molis-ai/molis-work-app-local-host/testing";
 import type { WebLocale } from "@molis-ai/molis-work-app-workbench";
 import type { PlatformShellTopic, ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import { browserModule } from "./fixtures/workbench-browser-module.js";

@@ -5,7 +5,7 @@ import { type ActionDefinition, type ActionExecutionContext } from "@molis-ai/mo
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConsentRecord } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { HomeConsentLedger, PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions, projectPluginPlatform, runningProjectPluginState } from "@molis-ai/molis-work-app-local-host";
+import { HomeConsentLedger, PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions, projectPluginPlatform, runningProjectPluginState } from "@molis-ai/molis-work-app-local-host/testing";
 import { SYSTEM_MATERIALS_SOURCE } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { consentSubject } from "@molis-ai/molis-work-plugin-runtime";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";

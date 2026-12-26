@@ -11,7 +11,7 @@ import { ArtifactsModule, createArtifactsSchema, libraryBodyUuid, ARTIFACTS_PROV
 import { createContextLedger, createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
 import { createArtifactActionHandlers } from "@molis-ai/molis-work-module-artifacts";
 import { SearchService, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
-import { versionBodyContent } from "@molis-ai/molis-work-app-local-host";
+import { versionBodyContent } from "@molis-ai/molis-work-app-local-host/testing";
 import { createPermissionService, memoryPermissionDatabase } from "@molis-ai/molis-work-service-permissions";
 import { eventCursorOf, pinnedArtifact } from "./fixtures/artifacts.js";
 import { keepLibraryVersion } from "./fixtures/library-versions.js";

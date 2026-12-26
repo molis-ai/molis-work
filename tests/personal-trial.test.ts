@@ -8,7 +8,7 @@ import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createDesktopWebHost} from '@molis-ai/molis-work-app-desktop';
-import {NATIVE_SESSION_FILE,NATIVE_SESSION_HEADER} from '@molis-ai/molis-work-app-local-host';
+import {NATIVE_SESSION_FILE,NATIVE_SESSION_HEADER} from '@molis-ai/molis-work-app-local-host/testing';
 import {resetSecretStoreCache} from '@molis-ai/molis-work-storage';
 import {createTrialAuthServer,trialAccountConfig} from '../examples/personal-trial-tools/mock-auth.mjs';
 

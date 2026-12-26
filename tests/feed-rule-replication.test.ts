@@ -3,7 +3,7 @@ import test from "node:test";
 import { applySqliteBaseline, LocalSqliteStorage, openPartitionLibrary, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { FEED_DATABASE, FEED_PLUGIN_ID, FeedOutRuleStore, feedManifest, createFeedPlugin } from "@molis-ai/molis-work-plugin-feed";
 import { fromProjectConnection } from "@molis-ai/molis-work-plugin-feed/store";
-import { partitionPluginScope, pluginSyncDatabaseDeclaration, pluginSyncNamespace } from "@molis-ai/molis-work-app-local-host";
+import { partitionPluginScope, pluginSyncDatabaseDeclaration, pluginSyncNamespace } from "@molis-ai/molis-work-app-local-host/testing";
 import { partitionPluginSyncFixture } from "./fixtures/project-plugin-sync.js";
 
 const space = personalStorageSpace("http://127.0.0.1:8787", "work", "alice");

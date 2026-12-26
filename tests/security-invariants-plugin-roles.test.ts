@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { characterRoleActions, type CharacterPluginRoleEntry, type CharacterRoleCatalog, type PluginCharacterRef } from "@molis-ai/molis-work-contracts/modules/characters";
-import { ensureSystemAgentService, homeAgentDefinitions, pluginInstallActions, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, homeAgentDefinitions, pluginInstallActions, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host/testing";
 import type { AgentRoleDeclaration, PluginDefinition, PluginMethodDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isTerminalAgentPhase, type AgentFrozenCharacter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { readCurrentRole, resolveRoleCharacter } from "../apps/local-host/dist/characters-host.js";

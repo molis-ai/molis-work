@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import { DatabaseSync } from "node:sqlite";
-import { AssistantStore, onPartitionReminder, tellPartitionReminder, type PartitionReminder } from "@molis-ai/molis-work-app-local-host";
+import { AssistantStore, onPartitionReminder, tellPartitionReminder, type PartitionReminder } from "@molis-ai/molis-work-app-local-host/testing";
 import { overviewRemindersRead, ownReminderMoved, tellReminder } from "../apps/local-host/dist/notifications/reminders.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";

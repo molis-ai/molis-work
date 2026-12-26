@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import test, { type TestContext } from "node:test";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
 import { scheduleActions, type ScheduleItem } from "@molis-ai/molis-work-plugin-schedule";
 import { automaticActions } from "@molis-ai/molis-work-contracts/services/mainline";

@@ -10,7 +10,7 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 
 import {
   homeIntegrationRegistry, PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions, pluginInstallProvider, PluginInstallService, PluginPackageStore,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import {
   completeApiOAuth, connectorAuthorizationStatus, type ConnectorProtocolConfiguration, controlConnectorConnection, createAgentConnectorPorts,
   type OAuthServiceOwner, startApiOAuth, withConnectorConnections, withConnectorProtocols,

@@ -19,7 +19,8 @@ import { LocalSqliteStorage, createFileSecretStore, runWithMolisWorkHome, resetS
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { COGNIA_PLUGIN_ID, COGNIA_ACTION_PERMISSIONS, cogniaActions as actions } from "@molis-ai/molis-work-plugin-cognia";
 import { ModelProviderStore, textModelAvailability } from "@molis-ai/molis-work-service-models";
-import { ensureSystemAgentService, homePrompts, MolisWorkLocalHost, replyLanguage } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, homePrompts, replyLanguage } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { pageText } from "./fixtures/page-text.js";

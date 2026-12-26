@@ -7,8 +7,8 @@ import { withMaterials, createTestSourcePull, completedSourcePull } from "./fixt
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { createFeedSourceHandlers, feedSourceActions, feedManifest, type JudgmentAsked } from "@molis-ai/molis-work-plugin-feed";
-import { DEMO_PROJECT_ID, seedDemoBoard, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
-import { LocalHost } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, seedDemoBoard, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
+import { LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
 import { createLocalFeedApplication, createLocalFeedSourceService, createLocalFeedConnectorSync } from "./fixtures/feed-library.js";
 
 // RAC-1212 BL-801: the paths that fail before the pull commits keep their old behaviour; these cases pin it.

@@ -5,7 +5,7 @@ import test from "node:test";
 import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { artifactLinkKindKey, linkKindOf } from "@molis-ai/molis-work-module-artifacts";
-import { artifactLinkKinds, artifactProducerSources } from "@molis-ai/molis-work-app-local-host";
+import { artifactLinkKinds, artifactProducerSources } from "@molis-ai/molis-work-app-local-host/testing";
 
 // ac-artifacts A3, PG-077 (slices/ac-artifacts.md §3.5): the kinds of link from a Goal to a 成果 version are Goals' Manifest
 // (`artifacts.links`), and the 成果库 reads them by kind. RAC-419 no literal in the library, RAC-420 the kinds come from the Manifest,

@@ -6,7 +6,7 @@ import { openCharacters } from './fixtures/characters-store.js';
 import { CHARACTER_PLUGIN_ID } from '@molis-ai/molis-work-contracts/modules/characters';
 import type { PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { SqlitePluginRuntimeRepository } from '@molis-ai/molis-work-plugin-runtime';
-import { openHomePluginStore } from '@molis-ai/molis-work-app-local-host';
+import { openHomePluginStore } from '@molis-ai/molis-work-app-local-host/testing';
 import { openGoalBrowser, sharedGoalChrome } from './fixtures/goal-browser.js';
 
 const chrome = sharedGoalChrome();

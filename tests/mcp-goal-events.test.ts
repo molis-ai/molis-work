@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { molisWorkHostProjectReference, createMolisWorkLocalHost, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, createMolisWorkLocalHost, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
 import type { GoalEventStateView, ReportGoalEventsResult } from "@molis-ai/molis-work-plugin-goals/contract";

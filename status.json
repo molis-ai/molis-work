@@ -1,6 +1,6 @@
 {
   "revision": "fd2ee99079083b9b0c713256c55ae9e11e6f2130",
-  "generatedAt": "2026-12-26T19:33:09Z",
+  "generatedAt": "2026-12-26T19:36:19Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10157,10 +10157,6 @@
     {
       "number": 4147,
       "title": "124-7 · 按请求计算评测用量缺报数，补报后重新汇总"
-    },
-    {
-      "number": 4157,
-      "title": "fix(assistant): 网络恢复后自动补存草稿，不覆盖另一窗口的新版"
     },
     {
       "number": 4160,

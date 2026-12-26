@@ -32,7 +32,7 @@ test("134-4 what a round made stays under its own answer, a refusal is no failur
   let document_id = "";
   const behavior: IssueModelBehavior = { script: [
     change("pages.create", PAGES_PLUGIN_ID, { title: TITLE, markdown: FIRST }), { text: "交接文档写好了。还差 6 份，明早王宁先复点，十点前给客户准数。" },
-    () => change("pages.update", PAGES_PLUGIN_ID, { id: document_id, markdown: SECOND }), { text: "改好了，写成明早 10 点前回复客户，报复点后的准数。" },
+    () => change("pages.update", PAGES_PLUGIN_ID, { id: document_id, markdown: SECOND }), { text: "改好了，写成「明早 **10 点前**回复客户，报复点后的准数。」" },
     { name: "read-capability", input: { capability_id: "todo.items.list", provider_id: TODO_PLUGIN_ID, input: {} } },
     change("todo.items.create", TODO_PLUGIN_ID, { title: "复点还差的 6 份" }), { text: "提醒没有设置。文档没有改，也没有联系别人。" },
   ] };
@@ -61,6 +61,10 @@ test("134-4 what a round made stays under its own answer, a refusal is no failur
   const view = await decide(work, r3, "reject");
   assert.deepEqual(view.rounds.map(round => round.made?.map(item => [item.subject.id, item.change, item.changed ?? null]) ?? null), [[[document_id, "created", null]], [[document_id, "updated", { places: 1 }]], null]);
   await waitFor(`document.querySelector('[data-round="${r3}"] .mw-process__declined')`);
+  const reply = `document.querySelector('[data-round="${r2}"] .assistant-msg--assistant')`;
+  assert.equal(await evaluate(`${reply}.querySelector("strong")?.innerText`), "10 点前");
+  assert.equal(await evaluate(`${reply}.innerText.trim()`), "改好了，写成「明早 10 点前回复客户，报复点后的准数。」");
+  assert.ok(view.rounds[1]!.turns.some(turn => turn.kind === "assistant" && turn.text.includes("**10 点前**")));
   await shot(page, "float");
   // What changed opens in its own place, read from the document's owner.
   await click(`[data-round="${r2}"] [data-made-changes]`);

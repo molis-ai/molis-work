@@ -349,14 +349,16 @@ export const ASSISTANT_BOARD_STYLES = /* @__PURE__ */ (() => {
   .assistant-task-record .mw-subtask { box-shadow:none; border:0; border-radius:0; background:none }
   .assistant-task-record :is(.mw-subtask__head,.mw-subtask__parent,.mw-subtask__intro > h3) { display:none }
   /* A bar of its own: what is read fades out before its line, never half cut right below a button. */
-  .assistant-task-record .mw-subtask__context { margin-inline:20px; padding:8px 0; background:none }
+  .assistant-task-record .mw-subtask__context { margin-inline:20px; padding:6px 0; background:none }
   /* Where someone reads in the conversation holds the panel's upper edge, and a taller input takes from its height. A record is no place in it:
      it has the whole of the one height there is beside tasks, and what a waiting card is lent (assistant/card-room.ts). */
   ${PANEL}[data-record=child] { --reading-height:initial }
   .assistant-task-record .mw-subtask__context:not(:has(button[data-subtask-action])) { display:none }
-  .assistant-task-record .mw-subtask__thread { padding:14px 20px 16px }
-  .assistant-task-record .mw-subtask__thread[data-more] { --mw-fd:to bottom }
-  .assistant-task-record .mw-subtask__thread:focus-visible { mask-image:none }
+  .assistant-task-record .mw-subtask__thread { gap:12px; padding:14px 20px 12px; mask-image:linear-gradient(transparent,#000 14px) }
+  .assistant-task-record .mw-subtask__detail:last-child { margin-bottom:0 }
+  /* The ring lies on the edge of the text, and the fade leaves its three sides out: the words still end softly under the buttons. */
+  .assistant-task-record .mw-subtask__thread:focus-visible { outline-offset:-2px;
+    mask:linear-gradient(#000 0 0) top/100% 2px no-repeat,linear-gradient(#000 0 0) left/2px 100% no-repeat,linear-gradient(#000 0 0) right/2px 100% no-repeat,linear-gradient(transparent,#000 14px) }
   /* The list comes newest first; a conversation ends with the newest. The card that waits stands last, in view, and what was decided before is above it. */
   .assistant-task-record [data-subtask-detail=sdk-reviews] :is(.mw-subtask__detail-body > div:not([hidden]),.agent-review) { display:flex; flex-direction:column-reverse; reading-flow:flex-visual }
   .assistant-task-record [data-subtask-detail=sdk-reviews] [data-review-more] { align-self:flex-start }
@@ -366,6 +368,16 @@ export const ASSISTANT_BOARD_STYLES = /* @__PURE__ */ (() => {
     .assistant-records .mw-record-tab > button[role=tab] { min-height:44px; padding-inline:8px }
     .assistant-records .mw-record-tab > .mw-record-tab__close { width:44px; height:44px }
     :is(.assistant-record-path,.assistant-record-message,.assistant-step-work) { margin-inline:12px }
+  }
+  /* A narrow record is mostly its text. What stands over it is said once: the path where it leads further than the tab right above it does,
+     and where the work was done by the press that opens it. */
+  @media(max-width:760px) {
+    .assistant-record-path:not(:has(li:nth-child(3))) { display:none }
+    .assistant-main:has(.assistant-task-record [data-subtask-action=open-session]) .mw-step-work__there { display:none }
+    .assistant-step-work { margin-top:4px }
+    ${PANEL} .assistant-main > .assistant-placed { margin-top:4px; padding-inline:12px }
+    .assistant-task-record .mw-subtask__context { margin-inline:12px; padding:2px 0 4px }
+    .assistant-task-record .mw-subtask__thread { padding-inline:12px }
   }
 `;
 })();

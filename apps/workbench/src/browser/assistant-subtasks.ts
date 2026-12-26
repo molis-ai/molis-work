@@ -452,10 +452,6 @@ export function installAssistantSubtasks(factories: AssistantSubtaskReviewFactor
     });
     // This is the same composer's root, with the same draft owner. Place it in the input slot so switching tasks cannot leave two active recipients.
     page.input.replaceChildren(root.querySelector<HTMLElement>("[data-subtask-composer]")!);
-    // What is read fades out under the bar above it, by the one shared fade and only while something is there.
-    const read = root.querySelector<HTMLElement>("[data-subtask-thread]")!;
-    read.dataset.overflowFade = "block";
-    read.addEventListener("scroll", () => { if (read.scrollTop > 1) read.dataset.more = "start"; else delete read.dataset.more; }, { passive: true, signal });
     let current: string | undefined;
     const release = () => {
       if (!page.handle) return;

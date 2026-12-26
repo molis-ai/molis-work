@@ -60,7 +60,8 @@ export function assistantCodeHtml(code: string, hint: string, ports: AssistantTe
 }
 
 const BT = /* @__PURE__ */ String.fromCharCode(96);
-const INLINE = /* @__PURE__ */ [BT + "[^" + BT + "]+" + BT, "\\*\\*[^*]+\\*\\*", "__[^_]+__", "~~[^~]+~~", "\\*[^*\\s][^*]*\\*", "(?<![\\w])_[^_\\s][^_]*_(?![\\w])",
+const FORMATTING = /* @__PURE__ */ [BT + "[^" + BT + "]+" + BT, "\\*\\*[^*]+\\*\\*", "__[^_]+__", "~~[^~]+~~", "\\*[^*\\s][^*]*\\*", "(?<![\\w])_[^_\\s][^_]*_(?![\\w])"].join("|");
+const INLINE = /* @__PURE__ */ [FORMATTING,
   "\\[[^\\]]+\\]\\([^)\\s]+\\)", "https?://[^\\s<>「」（）()，。；、]+", "「[^」]{1,80}」", "“[^”]{1,80}”", "\"[^\"\\n]{1,80}\""].join("|");
 const link = (label: string, href: string): string => /^(https?:\/\/|mailto:)/i.test(href)
   ? `<a class="assistant-link" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>` : escapeHtml(label);
@@ -76,11 +77,11 @@ function inlineLink(label: string, href: string, ports: AssistantTextPorts) {
   return citationHtml(assistantInlineHtml(label, ports), cited, ports.say("workbench.assistant-source.preview", { name }));
 }
 
-export function assistantInlineHtml(text: string, ports: AssistantTextPorts): string {
+export function assistantInlineHtml(text: string, ports: AssistantTextPorts, formattingOnly = false): string {
   let html = "", last = 0;
-  for (const match of text.matchAll(new RegExp(INLINE, "g"))) {
+  for (const match of text.matchAll(new RegExp(formattingOnly ? FORMATTING : INLINE, "g"))) {
     html += escapeHtml(text.slice(last, match.index));
-    const token = match[0], inside = (tag: string, edge: number) => `<${tag}>${assistantInlineHtml(token.slice(edge, -edge), ports)}</${tag}>`;
+    const token = match[0], inside = (tag: string, edge: number) => `<${tag}>${assistantInlineHtml(token.slice(edge, -edge), ports, formattingOnly)}</${tag}>`;
     if (token.startsWith(BT)) html += `<code>${escapeHtml(token.slice(1, -1))}</code>`;
     else if (token.startsWith("**") || token.startsWith("__")) html += inside("strong", 2);
     else if (token.startsWith("~~")) html += inside("s", 2);
@@ -88,9 +89,12 @@ export function assistantInlineHtml(text: string, ports: AssistantTextPorts): st
     else if (/^https?:/i.test(token)) html += link(token, token);
     else if (token.startsWith("「") || token.startsWith("“") || token.startsWith("\"")) {
       const name = token.slice(1, -1);
-      const matches = ports.objects.flatMap((one, i) => one.title === name && one.open ? [i] : []);
-      const index = matches.length === 1 ? matches[0]! : -1;
-      html += index < 0 ? escapeHtml(token) : `<button class="assistant-inline-object" type="button" data-assistant-object="${index}" aria-label="${escapeHtml(ports.say("workbench.assistant-notice.open-named", { title: name }))}">${escapeHtml(name)}</button>`;
+      const named = ports.objects.flatMap((one, i) => one.title === name ? [i] : []);
+      const available = named.filter(i => ports.objects[i]!.open);
+      // A title is literal even when unavailable or ambiguous. Ordinary quotes can style words, but cannot introduce actions.
+      if (!named.length) html += escapeHtml(token[0]!) + assistantInlineHtml(name, ports, true) + escapeHtml(token.at(-1)!);
+      else if (available.length !== 1) html += escapeHtml(token);
+      else html += `<button class="assistant-inline-object" type="button" data-assistant-object="${available[0]}" aria-label="${escapeHtml(ports.say("workbench.assistant-notice.open-named", { title: name }))}">${escapeHtml(name)}</button>`;
     } else html += inside("em", 1);
     last = match.index + token.length;
   }

@@ -72,6 +72,10 @@ export interface SyncReplicaAdapter {
   /** Owner-declared local navigation only; never a path or authority received from the wire. */
   locate?(key:string):string|null;
   conflicts(): { key: string; reason: string; waiting?: boolean }[];
+  /** The number of the last change of `key` its latest attempt to be sent covered, or of its last change when no copy was frozen; 0 when none waits. */
+  uploadMark?(key: string): number;
+  /** For an upload the service refused: true when this device changed `key` again after `mark`. The refused copy is let go, so what is there now is sent. */
+  renewUpload?(key: string, mark: number): boolean;
   /** Retry unapplied records whose owner reported missing dependencies, without overwriting local edits. */
   retryWaiting?(): void;
   /** User confirmations must pass the inspected state; trusted owner reconciliation may omit it. */
@@ -107,6 +111,9 @@ export interface ProjectReplicaTable {
   /** Trusted UPDATE-only predicate; $old/$new refer to the owner row. Other operations retain their own condition. */
   journalUpdateCondition?: string;
   keepRoot?: boolean;
+  /** Units of one record (`per_record`): see `SyncSectionTable.record` and `parent`. */
+  record?: readonly string[];
+  parent?: { table: string; column: string; key: string };
 }
 export interface ProjectReplicaDefinition {
   id: string;
@@ -124,6 +131,12 @@ export interface ProjectReplicaDefinition {
   beforeClear?(local: ProjectReplicaRows, projectId: string): void;
   /** Merge trusted target-only state before replacement. Local rows never enter the wire representation. */
   restore?(rows: ProjectReplicaRows, local: ProjectReplicaRows, projectId: string): ProjectReplicaRows;
+  /**
+   * Joins another device's copy of one record with a change of this device's that was not sent yet, losing nothing of either, or null
+   * where both cannot stand: the person then chooses. Pure and the same on both devices, so that the two end alike. With one declared,
+   * only a real clash becomes a conflict; without one, every concurrent change of the same record does.
+   */
+  merge?(local: ProjectReplicaRows, incoming: ProjectReplicaRows, projectId: string): ProjectReplicaRows | null;
   /**
    * Exact content-addressed evidence references chosen by this owner, not arbitrary JSON discovery. On receive it reads the copy as
    * it came, before `validate` (decision 105): every declared table is there, but a row may lack a column another version did not

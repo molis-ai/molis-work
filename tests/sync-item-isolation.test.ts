@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import test from 'node:test';
 import {DatabaseSync} from 'node:sqlite';
 import {mkdtempSync,rmSync,readFileSync} from 'node:fs';
@@ -8,6 +9,7 @@ import {PersonalSync,SYNC_STORE_BASELINE,syncNamespace} from '@molis-ai/molis-wo
 import { bindDatabaseSpace, ensureStorageSpace, personalStorageSpace, openBaselineHomeSqlite } from '@molis-ai/molis-work-storage';
 
 import {createSyncItemFixture as fixture} from './fixtures/sync-items.js';
+import {syncRoundResponse} from './fixtures/sync-round.js';
 
 test('PCSYNC-14 bad incoming content is durable and does not block another asset; retry revisits only its head',async t=>{
  const f=fixture(t);f.events.push({operationId:'a:1',key:'broken',base:0,revision:1,value:'recovered'},{operationId:'a:2',key:'healthy',base:0,revision:2,value:'good'});
@@ -25,6 +27,16 @@ test('PCSYNC-14 a broken local export keeps its source and queue while healthy u
  await f.client.run();assert.ok(f.events.some(e=>e.key==='healthy'));assert.equal(f.db.prepare('SELECT value FROM items WHERE key=?').get('broken')?.value,'unique original');assert.equal(f.replica.counts().pending,1);
  const failures=f.client.status().collections[0]!.failures;assert.equal(failures.length,1);assert.equal(failures[0]!.direction,'upload');
  f.repair();await f.client.retryItem(syncNamespace(f.selection),'broken','upload');assert.ok(f.events.some(e=>e.key==='broken'));assert.equal(f.replica.counts().pending,0);
+});
+test('an item whose JSON the server cannot read is set aside, and the rest of its collection keeps uploading',async t=>{
+ const f=fixture(t);f.repair();f.setRefusal(mutation=>mutation.key==='a-cut'?'INVALID_JSON':undefined);
+ f.edit('a-cut','text cut inside a character');f.edit('b-healthy','ready');f.edit('c-healthy','also ready');
+ await f.client.run();
+ assert.deepEqual(f.events.map(e=>e.key).sort(),['b-healthy','c-healthy']);
+ assert.partialDeepStrictEqual(f.client.status().collections[0]!.failures,[{key:'a-cut',direction:'upload'}]);
+ assert.equal(f.db.prepare('SELECT value FROM items WHERE key=?').get('a-cut')?.value,'text cut inside a character','the person\'s own text is untouched');
+ f.setRefusal(()=>undefined);await f.client.retryItem(syncNamespace(f.selection),'a-cut','upload');
+ assert.ok(f.events.some(e=>e.key==='a-cut'));assert.equal(f.replica.counts().pending,0);
 });
 test('PCSYNC-14 temporary owner unavailability waits only this cycle; healthy items upload without permanent quarantine',async t=>{
  const f=fixture(t);f.repair();f.setUnavailable(true);f.edit('broken','waiting for local work');f.edit('healthy','ready');
@@ -117,4 +129,65 @@ test('a copy of a key this device owns that matches it, or of a key it does not 
  await f.client.run();await f.client.run();
  assert.equal(f.events.length,4,'nothing to resend when the copy already says what this device has');
  assert.equal(f.db.prepare('SELECT value FROM items WHERE key=?').get('device-b:accepted')?.value,'theirs, edited');
+});
+
+test('S-11 an item the service refused goes out by itself once the person changed it, and waits while they did not',async t=>{
+ const f=fixture(t);f.repair();f.setRefusal(({value})=>String(value).startsWith('too large')?'ITEM_TOO_LARGE':undefined);f.edit('broken','too large');f.edit('healthy','ready');
+ await f.client.run();assert.deepEqual(f.events.map(event=>event.key),['healthy']);
+ const failure=()=>f.client.status().collections[0]!.failures.map(row=>[row.key,row.direction,row.reason]);
+ assert.deepEqual(failure(),[['broken','upload','sync.item_too_large']]);
+ await f.client.run();assert.deepEqual(failure(),[['broken','upload','sync.item_too_large']],'the same words are not sent over and over');
+ f.edit('broken','too large, second try');await f.client.run();
+ assert.deepEqual(failure(),[['broken','upload','sync.item_too_large']],'the new words were tried and refused again');
+ f.edit('broken','short enough');await f.client.run();
+ assert.deepEqual(f.events.filter(event=>event.key==='broken').map(event=>event.value),['short enough']);
+ assert.deepEqual(failure(),[]);assert.equal(f.replica.counts().pending,0);assert.equal(f.client.status().error,null);
+});
+test('S-11 the person\'s own retry sends what is there now, not the copy that was refused',async t=>{
+ const f=fixture(t);f.repair();f.setRefusal(({value})=>value==='too large'?'ITEM_TOO_LARGE':undefined);f.edit('broken','too large');await f.client.run();
+ f.edit('broken','short enough');await f.client.retryItem(syncNamespace(f.selection),'broken','upload');
+ assert.deepEqual(f.events.map(event=>event.value),['short enough']);assert.equal(f.client.status().collections[0]!.failures.length,0);
+});
+test('S-33 what only the person can settle does not keep the short interval',async t=>{
+ const f=fixture(t);f.repair();f.setRefusal(({value})=>value==='too large'?'ITEM_TOO_LARGE':undefined);f.edit('broken','too large');await f.client.run();
+ t.mock.timers.enable({apis:['setTimeout','Date']});
+ // A round here answers itself, so it ends before the clock moves on.
+ const quiet=async(ms:number)=>{const before=f.rounds;t.mock.timers.tick(ms);for(let turn=0;turn<20;turn++)await new Promise(resolve=>setImmediate(resolve));return f.rounds-before;};
+ await f.client.setDevice(true);await f.client.run();
+ assert.equal(f.client.status().error?.[0]?.code,'sync.items_need_attention');
+ assert.equal(await quiet(14_000),0);
+ const seen:number[]=[];
+ for(let second=14;second<300;second+=1)if(await quiet(1_000))seen.push(second+1);
+ assert.ok(seen.length>=2&&seen.length<=6,`rounds at ${seen.join(', ')}`);
+});
+test('a round carries many small changes in few requests',async t=>{
+ const f=fixture(t);f.repair();for(let n=0;n<100;n++)f.edit('small-'+n,'value '+n);
+ await f.client.run();assert.equal(f.events.length,100);assert.equal(f.client.status().error,null,'more than 40 of them, in one round');
+});
+test('received items whose attachments take several rounds are on their way, not something to look at',async t=>{
+ const home=mkdtempSync(join(tmpdir(),'sync-many-attachments-'));t.after(()=>rmSync(home,{recursive:true,force:true}));
+ const space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(home,space);
+ const selection={plugin_uuid:'30ac5619-cf4d-4d32-84fd-5da9c840d5bb',collection_id:'files'};
+ const files=Array.from({length:40},(_,index)=>{const bytes=Buffer.from('file '+index);return{bytes,ref:{size:bytes.length,digest:createHash('sha256').update(bytes).digest('hex')}};});
+ const events=files.map(({ref},index)=>({key:'file-'+index,base:0,operationId:'remote:'+index,revision:index+1,value:{},attachments:[ref]}));
+ const received=new Map<string,unknown>();
+ const client=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',authority:{signal:new AbortController().signal,assertCurrent(){},async accessToken(){return 'synthetic';}},
+  registrations:[{selection,title:'Files',async refresh(){},async prepare(){},
+   content:{encode(value){return{value,blobs:[]};},async decode(key,_value,read){return Buffer.from(await read(files[Number(key.slice(5))]!.ref)).toString();}},
+   withReplica:run=>run({cursor:()=>0,next:()=>null,receive(item){received.set(item.key,item.value);},acknowledge(){},counts:()=>({pending:0,conflicts:0}),conflicts:()=>[],resolve(){}})}],
+  fetch:async input=>{const url=new URL(String(input));
+   if(url.pathname==='/v1/round')return syncRoundResponse({spaceId:space.spaceId,revision:1,selections:[selection]},events.length);
+   if(url.pathname==='/v1/changes'){const rest=events.filter(event=>event.revision>Number(url.searchParams.get('after')));return Response.json({events:rest.slice(0,20),more:rest.length>20});}
+   const {bytes,ref}=files.find(file=>file.ref.digest===url.searchParams.get('digest'))!;
+   return url.pathname==='/v1/blobs/status'?Response.json({...ref,ready:true,parts:[{part:0,checksum:ref.digest}]}):new Response(bytes);
+  }});t.after(()=>client.close());
+ let rounds=0;
+ for(await client.run();client.status().error!==null;await client.run()){
+  assert.ok(++rounds<6,'each round goes on from the last');
+  const status=client.status();
+  assert.deepEqual(status.error!.map(problem=>problem.code),['sync.attachment_pending']);
+  assert.deepEqual(status.collections[0]!.failures,[]);assert.equal(status.progress.failures,0);assert.equal(status.progress.complete,false);
+ }
+ assert.ok(rounds>0,'forty files do not fit in one round');
+ assert.deepEqual([...received.values()].sort(),files.map(file=>file.bytes.toString()).sort());
 });

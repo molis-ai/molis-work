@@ -317,7 +317,7 @@ test('revoked content cannot be recovered by duplicate calls, expiry or immediat
   const batch=f.db.batch.bind(f.db);
   f.db.batch=async statements=>{
     if(statements.some(s=>s.query.startsWith('INSERT INTO team_ai_results'))){
-      f.sql.prepare('INSERT INTO team_revocations VALUES(?,?,?,1)').run('s','alice','membership');
+      f.sql.prepare('INSERT INTO team_revocations(space,user_id,scope,version) VALUES(?,?,?,1)').run('s','alice','membership');
     }
     return batch(statements);
   };
@@ -478,7 +478,7 @@ test('revocation observed after content commit rolls back content and cannot be 
     if(!revoked&&statements.some(s=>s.query.startsWith('INSERT INTO team_ai_results'))){
       revoked=true;
       assert.equal(f.sql.prepare('SELECT count(*) AS n FROM team_ai_results').get().n,1);
-      f.sql.prepare('INSERT INTO team_revocations VALUES(?,?,?,1)').run('s','alice','membership');
+      f.sql.prepare('INSERT INTO team_revocations(space,user_id,scope,version) VALUES(?,?,?,1)').run('s','alice','membership');
     }
     return result;
   };
@@ -580,7 +580,7 @@ test('revocation observed during settlement rolls back content and keeps the sin
     const response=await original(req);
     if(!revoked&&new URL(req.url).pathname.endsWith('/settle')){
       revoked=true;
-      f.sql.prepare('INSERT INTO team_revocations VALUES(?,?,?,1)').run('s','alice','membership');
+      f.sql.prepare('INSERT INTO team_revocations(space,user_id,scope,version) VALUES(?,?,?,1)').run('s','alice','membership');
     }
     return response;
   };
@@ -751,7 +751,7 @@ test('alarm recovery deletes content revoked after commit before crash and settl
     .run('one',0,new TextEncoder().encode('revoked answer'));
   assert.equal(f.sql.prepare('SELECT count(*) AS n FROM team_content_parts').get().n,1);
   // Revocation lands after the body commit but before postCommitAccess, then the process crashes.
-  f.sql.prepare('INSERT INTO team_revocations VALUES(?,?,?,1)').run('s','alice','membership');
+  f.sql.prepare('INSERT INTO team_revocations(space,user_id,scope,version) VALUES(?,?,?,1)').run('s','alice','membership');
   f.kv.set('op',{
     phase:'running',requestId:'one',referenceId:'one',attemptId,
     ownerKind:'TENANT',ownerId:'t',actorUserId:'alice',owner:{kind:'TENANT',id:'t'},spaceKind:'team',

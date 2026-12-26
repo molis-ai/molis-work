@@ -396,6 +396,12 @@ export interface ActionAccount {
     readonly path: string;
     readonly origin?: string;
     readonly encoding?: "rfc5322";
+    /**
+     * Text fields the service reads as markup, and the characters it takes for marks. The Host puts `prefix` before each of them when it sends,
+     * so the text arrives as the person wrote and reviewed it. `before_word` are marks the service also reads in front of a word the way the
+     * person means them (a hashtag): they are escaped only when no letter or digit follows.
+     */
+    readonly escape?: { readonly field: string; readonly prefix: string; readonly characters: string; readonly before_word?: string };
     /** One fixed mutation. The other fields go out as its variables, so the person reads fields and never the document. */
     readonly graphql?: string;
     readonly upload?: {

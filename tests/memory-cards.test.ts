@@ -72,6 +72,11 @@ test("the person's words and choices win over the plugin's, and a category outli
   f.brought[0] = { ...films, categories: [{ ...films.categories[0]!, cards: [{ card_id: "venue", ...guide("地点", "新的说明", "新的时机", "Place") }, films.categories[0]!.cards[1]!] }] };
   assert.deepEqual(f.service.cards(person())[0]!.cards[0]!.open_when, "新的时机");
   assert.deepEqual(f.service.cards(person())[0]!.cards[0]!.name, "场馆");
+  // Taken back to the plugin's words, it is the plugin's again: the next ones, or the same in another language, show.
+  await f.change({ action: "edit", id: KIT, name: "器材" }); await f.change({ action: "edit", id: KIT, name: "设备" });
+  f.brought[0] = { ...films, categories: [{ ...films.categories[0]!, cards: [f.brought[0]!.categories[0]!.cards[0]!, { card_id: "kit", ...guide("Kit", "What to borrow", "Arranging kit", "Kit") }] }] };
+  assert.deepEqual(f.service.cards(person())[0]!.cards[1]!.name, "Kit");
+  f.brought[0] = films;
   f.brought.length = 0;
   const [left] = f.service.cards(person());
   assert.deepEqual([left!.name, left!.from, left!.cards.map(card => card.name).sort()], ["放映", { provider_id: FILMS, name: "放映", installed: false }, ["场馆", "票务", "设备"].sort()]);

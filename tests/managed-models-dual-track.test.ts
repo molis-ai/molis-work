@@ -9,10 +9,8 @@ import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { LocalSqliteStorage, ensureStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
 import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/storage";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import {
-  ModelProviderStore, bindManagedAccount, clearManagedStatusCache, configuredModelChoices, configuredRunModel, defaultTextModel, hostCompleteText, judgmentModelOptions,
-  judgmentModelStatus, managedModelRecord, managedSettingsView, openConfiguredModels, readManagedPreferences, saveManagedPreferences, type HostTextOptions,
-} from "@molis-ai/molis-work-service-models";
+import { ModelProviderStore, bindManagedAccount, configuredModelChoices, configuredRunModel, defaultTextModel, judgmentModelOptions, judgmentModelStatus, managedSettingsView, openConfiguredModels, readManagedPreferences, saveManagedPreferences, type HostTextOptions } from "@molis-ai/molis-work-service-models";
+import { clearManagedStatusCache, hostCompleteText, managedModelRecord } from "@molis-ai/molis-work-service-models/testing";
 import { JUDGMENT_MODEL_SETTING } from "@molis-ai/molis-work-contracts/services/models";
 import { keepModelSetting } from "./fixtures/model-settings.js";
 import { MolisWorkLocalHost, ensureSystemAgentService, initializeCatalog } from "@molis-ai/molis-work-app-local-host";

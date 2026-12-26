@@ -23,14 +23,15 @@ async function setup(t: TestContext) {
   function token(serviceId: string, token = "fixture-key-" + serviceId) {
     return withConnectorConnections(home, store => store.createToken({ serviceId, displayName: "Studio", token })).connection_id;
   }
-  async function oauth(serviceId: string, identity: object, upgrade?: { connectionId: string; additionalScopes: string[] }) {
+  /** `unnamed`: the service answers without saying what it granted. */
+  async function oauth(serviceId: string, identity: object, upgrade?: { connectionId: string; additionalScopes: string[] }, unnamed = false) {
     const start = await startApiOAuth(home, { serviceId, origin, displayName: "Studio",
       ...(upgrade ? { ...upgrade, clientId: "" } : { clientId: "studio-id", clientSecret: "studio-secret",
         ...(serviceId === "confluence" && { settings: { site_url: site } }) }) });
     const params = new URL(start.authorization_url).searchParams;
     await completeApiOAuth(home, { origin, state: params.get("state")!, code: "fixture-code" }, async (url, init) => {
       if (String(url).endsWith("/accessible-resources")) return Response.json([{ id: cloud, url: site }]);
-      return Response.json(init?.method === "POST" ? { scope: params.get("scope"), access_token: "studio-" + serviceId,
+      return Response.json(init?.method === "POST" ? { ...(unnamed ? {} : { scope: params.get("scope") }), access_token: "studio-" + serviceId,
         refresh_token: "fixture-refresh", expires_in: 3600 } : identity);
     });
     return start.connection_id;
@@ -327,7 +328,7 @@ for (const [service, origin] of [["feishu", "https://open.feishu.cn"], ["lark", 
       switch (url.slice(origin.length)) {
         case "/open-apis/im/v1/chats": return ok({ items: [group], has_more: true, page_token: "page+2" });
         case "/open-apis/im/v1/chats?page_token=page%2B2": return ok({ items: [], has_more: false });
-        case "/open-apis/im/v1/messages?container_id_type=chat&container_id=oc_1": return ok({ items: [message], has_more: false });
+        case "/open-apis/im/v1/messages?container_id_type=chat&container_id=oc_1&sort_type=ByCreateTimeDesc&page_size=50": return ok({ items: [message], has_more: false });
         case "/open-apis/docx/v1/documents/doc/raw_content": return ok({ content: "A  B" });
         case "/open-apis/im/v1/messages?receive_id_type=chat_id":
           assert.deepEqual(JSON.parse(init.body), { receive_id: group.chat_id, ...text });
@@ -380,6 +381,48 @@ test("WeCom worker uses the application exchange, preserves partial delivery and
   assert.deepEqual(await call("wechat.message.send", input), { msgid: "m1", invaliduser: "u2" });
   denied = true;
   await assert.rejects(call("wechat.message.send", input), { code: "service.scope_required" });
+});
+
+test("an application token the service ended early is dropped: a read is asked again with a new one, a send is not repeated", async t => {
+  const { call, token } = await setup(t);
+  token("wechat", "corporation:fixture-secret");
+  let exchanges = 0, alive = "token-1";
+  const delivered: string[] = [];
+  oauthNetwork(t, (url, init) => {
+    const { pathname, searchParams } = new URL(url);
+    if (pathname === "/cgi-bin/gettoken") return Response.json({ errcode: 0, access_token: alive = `token-${++exchanges}`, expires_in: 7200 });
+    if (init.method === "POST") delivered.push(searchParams.get("access_token")!);
+    if (searchParams.get("access_token") !== alive) return Response.json({ errcode: 40014, errmsg: "invalid access_token" });
+    return Response.json(init.method === "POST" ? { errcode: 0, msgid: "m1" } : { errcode: 0, userid: "u1", name: "Ada" });
+  });
+  const read = () => call("wechat.member.read", { userid: "u1" });
+  const send = () => call("wechat.message.send", { touser: "u1", agentid: 1, msgtype: "text", text: { content: "Hello" } });
+  await read(); await read();
+  assert.equal(exchanges, 1, "one token serves until it ends");
+
+  alive = "ended by the service";
+  assert.deepEqual(await read(), { userid: "u1", name: "Ada" });
+  assert.equal(exchanges, 2);
+
+  alive = "ended again";
+  await assert.rejects(send(), { code: "service.reauth_required" });
+  assert.deepEqual(delivered, ["token-2"], "the send went out once");
+  assert.deepEqual(await send(), { msgid: "m1" });
+  assert.deepEqual([exchanges, delivered], [3, ["token-2", "token-3"]], "and the next one takes a new token");
+});
+
+test("a permission only assumed to be granted is offered again when the service says it is missing", async t => {
+  const { call, oauth } = await setup(t);
+  const identity = { id: "7", login: "ada@example.test" };
+  const account = await oauth("box", identity, undefined, true);
+  await oauth("box", identity, { connectionId: account, additionalScopes: ["root_readwrite"] }, true);
+  const sent = oauthNetwork(t, () => new Response("{}", { status: 403, headers: { "www-authenticate": 'Bearer realm="Service", error="insufficient_scope"' } }));
+  await assert.rejects(call("box.file.rename", { fileId: "123", name: "new.txt" }), (error: any) => {
+    assert.equal(error.code, "service.scope_required");
+    assert.deepEqual([error.details.account, error.details.scopes, error.details.repair], [account, ["root_readwrite"], "reconnect"]);
+    return true;
+  });
+  assert.equal(sent.length, 1);
 });
 
 test("Notion binds each data source to one encoded path segment and keeps the query when paging", async t => {

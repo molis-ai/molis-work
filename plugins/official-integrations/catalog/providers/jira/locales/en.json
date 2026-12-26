@@ -10,7 +10,7 @@
     "jira.task.create": "Jira · Create a task",
     "jira.task.create.help": "Create a Jira issue with a project ID, issue type ID and summary.",
     "jira.connection.auth-help": "Enter the Atlassian site, email and API token in site|email|token format. Leave https:// off the Cloud site.",
-    "jira.connection.inbound": "Feed retrieves issues and projects",
+    "jira.connection.inbound": "Feed reads issues assigned to you",
     "jira.connection.summary": "Issues and projects.",
     "jira.connection.token-label": "Jira site, email and API token",
     "jira.credential.site-domain": "Site domain",
@@ -33,6 +33,6 @@
     "jira.task.comment.help": "Post a text comment on a Jira issue by key or ID.",
     "jira.does.things": "tasks",
     "jira.does.writes": "creating, changing, moving or commenting",
-    "jira.does.watches": "task updates"
+    "jira.does.watches": "updates to your issues"
   }
 }

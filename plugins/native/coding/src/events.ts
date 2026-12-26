@@ -5,7 +5,7 @@ import { CODING_ROLE_IDS } from "./roles.js";
 import { planningFields, validPlanningInput, type CodingPlanDraft } from "./plans.js";
 import { parseCodingPlan } from "./active-steps.js";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { refreshCodingSavedHistory, CODING_ACTIVE_STATES } from "./store.js";
+import { CODING_ACTIVE_STATES, endedCodingSessions, refreshCodingSavedHistory } from "./store.js";
 import type { PluginSyncProjector, SyncSectionsDefinition, SyncTrackedTable } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectReplicaDefinition, ProjectReplicaRow, ProjectReplicaRows } from "@molis-ai/molis-work-contracts/platform/sync-transport";
@@ -180,16 +180,18 @@ function portablePlan(input:string):CodingPlanDraft{
 }
 function nextRevision(value:number):number{if(!Number.isSafeInteger(value)||value<0||!Number.isSafeInteger(value+1))invalid();return value+1;}
 
+/** One conversation is one record: working in one on each device is no conflict, and one that is running holds back only itself. */
+const OF_SESSION=['session_id'] as const;
 /** Coding stores canonical derived SDK exports; execution and original ledgers remain in the Runtime. */
 export function codingContentReplicationDefinition(validateHistory?:(json:string)=>{sessionId:string}):ProjectReplicaDefinition{
   return {id:CODING_CONTENT_REPLICA_ID,assetKind:CODING_CONTENT_REPLICA_ID,
     tables:[
-      {name:'coding_plan_versions',columns:['session_id','revision'],keys:['session_id'],keepRoot:true,journalCondition:'0'},
-      {name:'coding_input_versions',columns:['session_id','revision'],keys:['session_id'],keepRoot:true,journalCondition:'0'},
-      {name:'coding_sessions',columns:sessionColumns,keys:['session_id'],journalColumns:['title','untitled','archived','goal_id','state'],journalUpdateCondition:"$new.title IS NOT $old.title OR $new.untitled IS NOT $old.untitled OR $new.archived IS NOT $old.archived OR $new.goal_id IS NOT $old.goal_id OR ($new.state IS NOT $old.state AND $new.state IN ('done','failed','stopped','cancelled') AND $new.runtime_session_id IS NOT NULL)"},
-      {name:'coding_plan_drafts',columns:['session_id','revision','draft_json'],keys:['session_id']},
-      {name:'coding_saved_history',columns:['session_id','source_id','archive_json'],keys:['session_id','source_id']},
-      {name:'coding_inputs',columns:['session_id','revision','draft','questions_json'],keys:['session_id']},
+      {name:'coding_plan_versions',columns:['session_id','revision'],keys:['session_id'],record:OF_SESSION,keepRoot:true,journalCondition:'0'},
+      {name:'coding_input_versions',columns:['session_id','revision'],keys:['session_id'],record:OF_SESSION,keepRoot:true,journalCondition:'0'},
+      {name:'coding_sessions',columns:sessionColumns,keys:['session_id'],record:OF_SESSION,journalColumns:['title','untitled','archived','goal_id','state'],journalUpdateCondition:"$new.title IS NOT $old.title OR $new.untitled IS NOT $old.untitled OR $new.archived IS NOT $old.archived OR $new.goal_id IS NOT $old.goal_id OR ($new.state IS NOT $old.state AND $new.state IN ('done','failed','stopped','cancelled') AND $new.runtime_session_id IS NOT NULL)"},
+      {name:'coding_plan_drafts',columns:['session_id','revision','draft_json'],keys:['session_id'],record:OF_SESSION},
+      {name:'coding_saved_history',columns:['session_id','source_id','archive_json'],keys:['session_id','source_id'],record:OF_SESSION},
+      {name:'coding_inputs',columns:['session_id','revision','draft','questions_json'],keys:['session_id'],record:OF_SESSION},
     ],journalTypes:[],receiptOperations:[],sequenceFields:[],
     project(rows){for(const row of rows.coding_sessions!)if(row.runtime_session_id!==null&&['done','failed','stopped','cancelled'].includes(String(row.state))&&!rows.coding_saved_history!.some(archive=>archive.session_id===row.session_id&&archive.source_id===row.runtime_session_id))throw errors.sync_active("Session history export is pending", { key: "coding.error.sync-history-pending" }, {sync_waiting:true});return {coding_saved_history:rows.coding_saved_history!,coding_plan_versions:[],coding_input_versions:[],coding_sessions:rows.coding_sessions!.map(row=>({...row,state:'idle',runtime_session_id:null,steps_json:null,background_json:null})),
       coding_plan_drafts:rows.coding_plan_drafts!.map(row=>({...row,revision:0,draft_json:JSON.stringify(portablePlan(String(row.draft_json)))})),coding_inputs:rows.coding_inputs!.map(row=>({...row,revision:0}))};},
@@ -236,10 +238,10 @@ function restoreDrafts(rows:ProjectReplicaRows,local:ProjectReplicaRows,table:st
 }
 
 export function codingSections(validateHistory?:(json:string)=>{sessionId:string}):SyncSectionsDefinition {
- return {kind:CODING_CONTENT_REPLICA_ID,business:[syncSection(codingContentReplicationDefinition(validateHistory))],platform:[],journal:false};
+ return {kind:CODING_CONTENT_REPLICA_ID,business:[syncSection(codingContentReplicationDefinition(validateHistory))],platform:[],journal:false,per_record:true};
 }
 export const codingTracking:readonly SyncTrackedTable[] = ['coding_sessions','coding_plan_drafts','coding_saved_history','coding_inputs'].map(table=>({
- table,key:[{scope:'projectId'},{literal:CODING_CONTENT_REPLICA_ID},{scope:'projectId'}],
+ table,key:[{scope:'projectId'},{literal:CODING_CONTENT_REPLICA_ID},{column:'session_id'}],
  ...(table==='coding_sessions'?{updateAny:[{changed:['title','untitled','archived','goal_id']},{changed:['state'],where:[{column:'state',op:'in' as const,values:['done','failed','stopped','cancelled']},{column:'runtime_session_id',op:'not-null' as const}]}]}:{}),
 }));
 export const codingSync: PluginSyncDeclaration = {
@@ -258,13 +260,15 @@ export const codingSyncProjection: PluginSyncProjector = (_id, scope) => {
   const { database, savedHistory } = scope.active ?? {};
   if (!database || !savedHistory) throw new ActionError("actions.unredeemed", "Session sync requires storage and history export", { text_key: "common.error.unavailable" });
   return { sections: codingSections(json => savedHistory.validate(json)), async prepareUploads() {
-    const key = JSON.stringify([scope.projectId, CODING_CONTENT_REPLICA_ID, scope.projectId]);
-    try {
-      await refreshCodingSavedHistory(database, (runtime, id) => savedHistory.read(runtime, id), scope.authorize, json => savedHistory.validate(json));
-      return [];
-    } catch (error) {
-      scope.authorize();
-      return [{ key, error }];
+    const failed: { key: string; error: unknown }[] = [];
+    scope.authorize();
+    for (const sessionId of endedCodingSessions(database)) {
+      try { await refreshCodingSavedHistory(database, (runtime, id) => savedHistory.read(runtime, id), scope.authorize, json => savedHistory.validate(json), sessionId); }
+      catch (error) {
+        scope.authorize();
+        failed.push({ key: JSON.stringify([scope.projectId, CODING_CONTENT_REPLICA_ID, sessionId]), error });
+      }
     }
+    return failed;
   } };
 };

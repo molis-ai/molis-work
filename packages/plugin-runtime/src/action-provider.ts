@@ -23,17 +23,15 @@ import {
   type PluginLocalToolsDeclaration,
   type PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { attachNonBlockingCall, hasNonBlockingCall, rememberInDirectoryPass, tryNonBlockingCall } from "@molis-ai/molis-work-kernel";
 import { pluginTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
-  attachNonBlockingCall,
   currentPluginInvocation,
   currentReadCheckGeneration,
-  hasNonBlockingCall,
   pluginActionBeforeEffect,
   pluginCallCaller,
   reservePluginInvocationPlace,
   runInPluginAction,
-  tryNonBlockingCall,
   type PluginInstance,
 } from "./action-scope.js";
 import { platformRefusal, pluginRefusalDoor } from "./lifecycle.js";
@@ -60,17 +58,12 @@ const OWNER_MISMATCH: ActionAvailability = {
   text_key: "common.error.owner-only",
 };
 
-// Shared with `@molis-ai/molis-work-kernel/src/directory-pass.ts` without adding a package edge (same slot pattern as `non-blocking.ts`).
-const DIRECTORY_PASS_SLOT = Symbol.for("molis.work.directory-pass.v1");
-type DirectoryPassStore = WeakMap<object, Map<unknown, unknown>>;
-type DirectoryPassSlot = { getStore(): DirectoryPassStore | undefined };
+/** What one listing has read of this installation already. */
 interface ProviderPassCache {
-  generation: number;
   hasRecord: boolean;
   record: PluginInstanceRecord | null;
   grants: Set<string>;
 }
-const PROVIDER_PASS_KEY = "plugin-action-provider-state";
 
 /**
  * What a running Plugin offers the action service: the actions and judgment uses its Manifest declares, each available only while
@@ -90,20 +83,9 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
   const refusals = pluginRefusalDoor(words.prefix, instance);
   // Reuse record and allowed grant checks only within one active listing pass (never outside a pass or across revocations/saves).
   const passScope = {};
-  const passCache = (): ProviderPassCache | undefined => {
-    const pass = (Reflect.get(globalThis, DIRECTORY_PASS_SLOT) as DirectoryPassSlot | undefined)?.getStore();
-    if (!pass) return undefined;
-    const generation = currentReadCheckGeneration();
-    const answers = pass.get(passScope) ?? pass.set(passScope, new Map()).get(passScope)!;
-    const existing = answers.get(PROVIDER_PASS_KEY) as ProviderPassCache | undefined;
-    if (existing && existing.generation === generation) return existing;
-    const fresh: ProviderPassCache = { generation, hasRecord: false, record: null, grants: new Set() };
-    answers.set(PROVIDER_PASS_KEY, fresh);
-    return fresh;
-  };
+  const passCache = () => rememberInDirectoryPass(passScope, currentReadCheckGeneration(), (): ProviderPassCache => ({ hasRecord: false, record: null, grants: new Set() }));
   const readRecord = (): PluginInstanceRecord | null => {
     const entry = passCache();
-    if (!entry) return state.record();
     if (entry.hasRecord) return entry.record;
     const value = state.record();
     entry.hasRecord = true;
@@ -112,7 +94,6 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
   };
   const checkGrant = (permission: string): void => {
     const entry = passCache();
-    if (!entry) { state.checkGrant(permission); return; }
     if (entry.grants.has(permission)) return;
     state.checkGrant(permission);
     entry.grants.add(permission);

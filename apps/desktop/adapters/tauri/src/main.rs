@@ -102,7 +102,9 @@ impl TrayState {
     }
 }
 
-const APP_OWNED_WEB_FAILURES_BEFORE_RECOVERY: u8 = 2;
+/// A Host this App started that still runs but does not answer is busy or waiting for the person (the Keychain asks on the
+/// Host's own thread). Stopping it loses the work it holds and only brings the question back, so it gets this long.
+const SILENT_CHILD_WAIT: Duration = Duration::from_secs(5 * 60);
 const MANAGED_WEB_FAILURES_BEFORE_FALLBACK: u8 = 10;
 const HEALTH_POLL_BASE_SECS: u64 = 2;
 const HEALTH_RECOVERY_BACKOFF_MAX_SECS: u64 = 60;
@@ -740,13 +742,18 @@ fn save_window_placement(window: &tauri::Window) {
     }
 }
 
-fn should_attempt_web_recovery(consecutive_failures: u8, owns_web_child: bool) -> bool {
-    let threshold = if owns_web_child {
-        APP_OWNED_WEB_FAILURES_BEFORE_RECOVERY
-    } else {
-        MANAGED_WEB_FAILURES_BEFORE_FALLBACK
-    };
-    consecutive_failures >= threshold
+/// Whether a Host that does not answer is started again now. `child` is the one this App started, and whether it still runs:
+/// an exited one is replaced at once. Without one the Host belongs to the login service or a terminal, which restarts it itself.
+fn should_attempt_web_recovery(
+    child: Option<bool>,
+    consecutive_failures: u8,
+    silent_for: Duration,
+) -> bool {
+    match child {
+        Some(false) => true,
+        Some(true) => silent_for >= SILENT_CHILD_WAIT,
+        None => consecutive_failures >= MANAGED_WEB_FAILURES_BEFORE_FALLBACK,
+    }
 }
 
 /// Exponential backoff after failed recovery attempts (`2s -> 4s -> 8s -> 16s -> 32s -> 60s` cap),
@@ -855,6 +862,7 @@ fn start_web_health_monitor(app: tauri::AppHandle, resource_dir: Option<PathBuf>
         .spawn(move || {
             let mut consecutive_failures = 0_u8;
             let mut failed_recoveries = 0_u32;
+            let mut silent_since: Option<Instant> = None;
             let log = host_log::path(&web_service::molis_work_home());
             loop {
                 let service_state = app.state::<WebServiceState>();
@@ -868,11 +876,17 @@ fn start_web_health_monitor(app: tauri::AppHandle, resource_dir: Option<PathBuf>
                 if web_healthy() {
                     consecutive_failures = 0;
                     failed_recoveries = 0;
+                    silent_since = None;
                     continue;
                 }
                 consecutive_failures = consecutive_failures.saturating_add(1);
-                let owns_web_child = desktop_owns_web_service(service_state.inner());
-                if !should_attempt_web_recovery(consecutive_failures, owns_web_child) {
+                let silent_for = silent_since.get_or_insert_with(Instant::now).elapsed();
+                let child = desktop_owns_web_service(service_state.inner())
+                    .then(|| owned_web_service_alive(service_state.inner()));
+                // Once an attempt has failed, the backoff alone spaces the next ones.
+                if failed_recoveries == 0
+                    && !should_attempt_web_recovery(child, consecutive_failures, silent_for)
+                {
                     continue;
                 }
                 set_tray_status_kind(&app, TrayStatusKind::Recovering);
@@ -890,6 +904,7 @@ fn start_web_health_monitor(app: tauri::AppHandle, resource_dir: Option<PathBuf>
                 if recovered {
                     consecutive_failures = 0;
                     failed_recoveries = 0;
+                    silent_since = None;
                 } else {
                     failed_recoveries = failed_recoveries.saturating_add(1);
                 }
@@ -1927,11 +1942,19 @@ mod tests {
     }
 
     #[test]
-    fn desktop_recovery_gives_managed_service_transitions_a_wider_grace_period() {
-        assert!(!should_attempt_web_recovery(1, true));
-        assert!(should_attempt_web_recovery(2, true));
-        assert!(!should_attempt_web_recovery(9, false));
-        assert!(should_attempt_web_recovery(10, false));
+    fn desktop_recovery_replaces_an_exited_host_at_once_and_waits_minutes_for_a_silent_one() {
+        let seconds = std::time::Duration::from_secs;
+        assert!(should_attempt_web_recovery(Some(false), 1, seconds(0)));
+        // The Keychain question is up: the Host is alive and answers nothing.
+        assert!(!should_attempt_web_recovery(Some(true), 2, seconds(5)));
+        assert!(!should_attempt_web_recovery(
+            Some(true),
+            u8::MAX,
+            seconds(299)
+        ));
+        assert!(should_attempt_web_recovery(Some(true), 2, seconds(300)));
+        assert!(!should_attempt_web_recovery(None, 9, seconds(300)));
+        assert!(should_attempt_web_recovery(None, 10, seconds(20)));
         assert!(should_keep_window_on_close("main"));
         assert!(!should_keep_window_on_close("capsule"));
     }

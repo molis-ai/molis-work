@@ -10,7 +10,7 @@
     "airtable.record.read": "Airtable · Read a record",
     "airtable.record.read.help": "Read one Airtable record by ID.",
     "airtable.connection.auth-help": "Use an Airtable PAT with schema.bases:read.",
-    "airtable.connection.inbound": "Feed retrieves tables and records",
+    "airtable.connection.inbound": "Feed reads the base list",
     "airtable.connection.summary": "Tables and records.",
     "airtable.connection.token-label": "Airtable Personal Access Token",
     "airtable.guide.mcp-link": "View the official Airtable MCP",
@@ -25,6 +25,6 @@
     "airtable.record.update.help": "Update only the supplied fields of one Airtable record.",
     "airtable.does.things": "tables and records",
     "airtable.does.writes": "adding or changing records",
-    "airtable.does.watches": "table updates"
+    "airtable.does.watches": "the base list"
   }
 }

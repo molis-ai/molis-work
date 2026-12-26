@@ -538,6 +538,16 @@ test('team HTTP rechecks the page before releasing an accepted reply', async t =
   assert.equal(await response.text(), '');
 });
 
+test('a managed team answer cut at the output limit is marked as cut for the page', async t => {
+  useCloud(t);
+  const {authority, page} = authorityFixture();
+  t.mock.method(globalThis, 'fetch', async (_url: URL, init: RequestInit) => {
+    const {requestId} = JSON.parse(String(init.body));
+    return Response.json({requestId,actorUserId:'alice',teamId:'team',text:'half an ans',label:'AI',truncated:true});
+  });
+  assert.equal((await invokeManaged(authority,{requestId:'cut-1',prompt:'question'},page.signal)).truncated,true);
+});
+
 test('team AI refreshes once with the same request body and localizes non-JSON upstream errors', async t => {
   useCloud(t);
   const {authority, page, rejected} = authorityFixture();
@@ -552,7 +562,8 @@ test('team AI refreshes once with the same request body and localizes non-JSON u
       ? new Response('<html>token expired</html>',{status:401})
       : Response.json({requestId:'work-1',actorUserId:'alice',teamId:'team',text:'answer',label:'AI'});
   });
-  assert.equal((await invokeManaged(authority,input,page.signal)).text,'answer');
+  const whole = await invokeManaged(authority,input,page.signal);
+  assert.deepEqual([whole.text, whole.truncated],['answer',false]);
   assert.deepEqual(rejected,[undefined,'initial']);
   fail = true;
   await assert.rejects(readTeamAiAccess(authority,page.signal),{code:'actions.unavailable'});

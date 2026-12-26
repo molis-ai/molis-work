@@ -11,7 +11,8 @@ import { tmpdir } from 'node:os';
 import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { partitionRoot } from '@molis-ai/molis-work-module-projects';
-import { homeSqlitePath, openAssetBlobStore } from '@molis-ai/molis-work-storage';
+import { homeSqlitePath, openAssetBlobStore, openHomeBlockDatabase } from '@molis-ai/molis-work-storage';
+import { SYNC_HOME_TABLES } from '@molis-ai/molis-work-module-sync-replication';
 import { openOverviewIndex } from '@molis-ai/molis-work-service-search';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition } from '@molis-ai/molis-work-contracts/platform/actions';
@@ -822,8 +823,13 @@ test("S-91 S-partition-isolation an uninstall that keeps nothing removes the UUI
       .map(file => readFile(file, 'utf8').then(() => true, () => false))));
     const assets = openAssetBlobStore(home), fixed = randomUUID();
     await assets.put({ asset_uuid: fixed, owner: pluginId as Parameters<typeof assets.put>[0]['owner'], object_id: 'note-1', partition_id: fixture.projectId, media_type: 'text/plain', content: Buffer.from('fixed') });
+    // How far its collections were synced, and those of another plugin.
+    const other = randomUUID(), progress = <T>(run: (db: ReturnType<typeof openHomeBlockDatabase>) => T) => { const db = openHomeBlockDatabase(real, SYNC_HOME_TABLES); try { return run(db); } finally { db.close(); } };
+    progress(db => { for (const plugin of [pluginId, other]) for (const table of ['sync_stream_cursors', 'sync_partition_cursors']) db.prepare(`INSERT INTO ${table} VALUES (?,7)`).run(JSON.stringify([plugin, 'items'])); });
+    const synced = () => progress(db => ['sync_stream_cursors', 'sync_partition_cursors'].map(table => db.prepare(`SELECT json_extract(namespace,'$[0]') AS plugin FROM ${table} ORDER BY rowid`).all().map(row => row.plugin === pluginId ? 'its' : 'other')));
     const installed = await rig.control();
     await assert.rejects(installed.lifecycle('uninstall', fixture.release, { keepData: false }), { code: 'plugin.declaration_invalid', text_key: 'workbench.partition.error.unsafe-folder' });
+    assert.deepEqual(synced(), [['its', 'other'], ['its', 'other']]);
     assert.deepEqual(await present(), [true, true, true], 'a link in one partition: nothing is removed in any');
     assert.equal(await readFile(join(outside, `${pluginId}.db`), 'utf8'), 'library', 'and what the link points at is untouched');
     assert.equal(installed.platform.runtime.get(fixture.install.install_id).last_error_code, 'plugin.uninstall_cleanup_pending', 'the uninstall stays unfinished, for the retry');
@@ -833,6 +839,7 @@ test("S-91 S-partition-isolation an uninstall that keeps nothing removes the UUI
     await rm(join(linked, 'libraries'));
     await installed.lifecycle('uninstall', fixture.release, { keepData: false });
     assert.deepEqual(await present(), [false, false, false], 'the retry takes the library and its sidecars in every partition');
+    assert.deepEqual(synced(), [['other'], ['other']], 'a later installation reads its collections from their start');
     assert.equal(assets.record(fixed), null, 'and the content of the versions it fixed');
     assert.equal(await readFile(theirs, 'utf8'), 'library', 'another plugin\'s library beside it stays');
     assert.equal(await readFile(join(outside, `${pluginId}.db`), 'utf8'), 'library');

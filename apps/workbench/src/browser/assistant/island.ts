@@ -1,11 +1,12 @@
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_WORK_STATE_TRAITS, type AssistantSendInput, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { openSide as openMemory } from "../memory/open.js";
+import { followSide as followMemory, openSide as openMemory } from "../memory/open.js";
 import { createNotifications } from "../notifications/state.js";
 import { createAttentionObjects } from "./attention-objects.js";
 import { watchAutomationOffers } from "./automation-offers.js";
 import { createBrowserHandback } from "./browser-handback.js";
+import { roomForCard } from "./card-room.js";
 import { createCatalog, createStarters } from "./catalog.js";
 import { createChoosers } from "./choosers.js";
 import { createComposer } from "./composer.js";
@@ -258,8 +259,8 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const switchTo = async (id: string | null) => { const to = id || null; if (to !== session.curId || session.curEvent) await showWork(to); else if (!id) heading.drawHead(); };
   const showWork = async (id: string | null, about: string | null = null) => {
     if (id && !about) about = session.eventTabs.find((one) => heading.aboutEvent(one.subject)?.work_id === id)?.key || null;
-    recipients.closeSendTo(false); choices.closeRolePicker(); renderer.resetPages(); records.reset(); reading.leave(); conversation.reset();
-    session.curEvent = about; session.curId = id; remember(); session.problem = null; lifecycle.clearTransient(); session.view = null; targeting.pendingChar = undefined;
+    recipients.closeSendTo(false); choices.closeRolePicker(); renderer.resetPages(); records.reset(); cardRoom.leave(); reading.leave(); conversation.reset();
+    session.curEvent = about; session.curId = id; followMemory(id ? { view: "round", work_id: id } : { view: "round", none: "assistant" }); remember(); session.problem = null; lifecycle.clearTransient(); session.view = null; targeting.pendingChar = undefined;
     follower.stop(); if (!layout.spacious()) display.drawerOpen = false;
     thread.querySelectorAll<HTMLElement>(":scope > [data-round], :scope > [data-withdrawn], :scope > .assistant-problem").forEach((node) => node.remove());
     thread.querySelectorAll<HTMLElement>(":scope > [data-review]").forEach(conversation.removeReview);
@@ -318,7 +319,8 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
     openSession(open, title, project) { if (host.openBeside && session.project?.id === project) { if (display.presentation?.on || !layout.spacious()) setPanel(false); host.openBeside(open.surface, open.id, title); } else conversation.openOnItsPage(open, title, project); } };
   page.root.hidden = true; thread.after(page.root); compose.after(page.input);
   const children = createSubtaskEntry({ readText, side, reviews, permissions, island, host, showError, page, base: () => { const work = getWork(); return work ? inPartition(work.scope.project_id, "/api/assistant") : host.route("/api/assistant"); } });
-  const stripPanel = createStrip({ handback, kit, readText, when, conversation, thread, island, getWork, display, session, isLive, panel, layout, WAITING, workLabel, ringState });
+  const cardRoom = roomForCard(panel, lifetime.signal);
+  const stripPanel = createStrip({ arrive: cardRoom.arrive, handback, kit, readText, when, conversation, thread, island, getWork, display, session, isLive, panel, layout, WAITING, workLabel, ringState });
   const records = taskRecords({ api, endTerminal: () => { void terminal.end(); }, island, panel, thread, say: readText, signal: lifetime.signal, session, host, workKind: WORK_KIND, subtasks: children, jump: stripPanel.jumpTo, release: reading.read, earlier: () => renderer.earlierPage(), paint: () => board.draw(), show: () => { setPanel(true); if (!layout.spacious()) { display.drawerOpen = false; layout.paintLayout(); } } });
   const board = taskBoard({ source: task => receipts.source(thread, task), api, terminal, island, panel, thread, side, host, session, layout, records, say: readText, retry: follower.refresh, signal: lifetime.signal });
   const subtasks = { ...children, openSubtask: records.openChild };
@@ -344,7 +346,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const starters = createStarters({ signal: lifetime.signal, readText, tray, heading, materials, input });
   const catalog = createCatalog({ choices, compose, tray, materials, starters, input, session, readText });
   const drafts = createDrafts({ newDraftKey, store, windows: windows ??= openWindows(), host, api: request, session, workAddress, getDraft: () => composer.getDraft(), input });
-  const sender = createSend({ entered: () => composer.syncComposer(), said: () => terminal.said(layout.spacious()), inPartition, drafts, paintList, showError, readText, getWork, choices, materials, targeting, heading, scoped, tray, host, editorState, remember, setPanel, conversation, store, api, session, reload, streaming: follower.streaming, renderer, poll });
+  const sender = createSend({ leaveCard: cardRoom.leave, entered: () => composer.syncComposer(), said: () => terminal.said(layout.spacious()), inPartition, drafts, paintList, showError, readText, getWork, choices, materials, targeting, heading, scoped, tray, host, editorState, remember, setPanel, conversation, store, api, session, reload, streaming: follower.streaming, renderer, poll });
   const control = async (kind: string, extra?: object) => { const id = session.curId; if (!id) return; try { adoptView(id, await api(workApiPath(id, "/control"), "POST", { kind, ...extra })); } catch (error) { showWorkError(id, error); } finally { if (session.curId === id) poll(); } };
   const composer = createComposer({ api, permissions, refreshDiscussion: () => recipients.refreshDiscussion(), look: () => notifications.look(), switchTo, scopeLabel, info, targeting, choices, openSendTo: (...args) => recipients.openSendTo(...args), newDraftKey, heading, paintAim, drafts, catalog, control, closeSendTo: (...args) => recipients.closeSendTo(...args), isLive, paintItemPill: () => workItem.paintItemPill(), sender, starters, showError, host, readText, getWork, reload, poll, session, editorState, compose, workNav, setWorks, worksToggle, materials, attention, layout, sideToggle, panel, display, island, setPanel, input });
   const workItem = createWorkItem({ display, readText, compose, choices, targeting, store, scoped, showWork, session, editorState, heading, input });

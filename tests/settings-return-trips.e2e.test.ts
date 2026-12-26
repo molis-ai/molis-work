@@ -552,6 +552,8 @@ test("DRT-25 a moved tab keeps its own return across reload, with another copy i
   await browser.evaluate(closeCover);
   await browser.waitFor("document.body.dataset.desktopSurface !== 'settings'");
   await moved.waitFor("window.pageHost?.returns && pageHost.scope.visible");
+  // The copy in the grid is loaded anew too, in its own time.
+  await pane.waitFor("window.pageHost?.returns");
   assert.equal(await moved.evaluate("pageHost.placeKey"), place);
   assert.equal(await arrived(pane), null);
   assert.deepEqual(await arrived(moved), { status: "not_ready", carry: CARRY });

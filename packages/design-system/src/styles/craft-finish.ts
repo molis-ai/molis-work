@@ -110,11 +110,13 @@ const CRAFT_BAR_STYLES = `
     --assistant-min-height: min(280px, var(--assistant-room-y), var(--reading-content, 100dvh));
     --reading-height: max(var(--assistant-min-height), var(--reading-extent) - var(--assistant-foot));
     position: absolute; z-index: 50; left: 0; bottom: var(--assistant-foot); height: var(--reading-height, auto); display: flex; flex-direction: column; width: var(--assistant-w, 100%);
-    /* A retry or prompt may raise the dock. Give back the space below the reading position before moving the text. */
-    min-height: var(--assistant-min-height); max-height: min(62dvh, 560px, var(--assistant-room-y)); transform-origin: bottom center; animation: craft-dock-rise var(--dur-move) var(--ease-quint) both;
+    /* A retry or prompt may raise the dock. Give back the space below the reading position before moving the text.
+       A card that waits for approval is given its own height over all of these (assistant/card-room.ts). */
+    min-height: max(var(--assistant-min-height), min(var(--assistant-card-room, 0px), var(--assistant-room-y))); max-height: min(62dvh, 560px, var(--assistant-room-y)); transform-origin: bottom center; animation: craft-dock-rise var(--dur-move) var(--ease-quint) both;
   }
   ${ASSIST} .assistant-panel[hidden] { display: none; }
-  ${ASSIST}[data-side-lifted] .assistant-panel { max-height: min(40dvh, var(--assistant-room-y)); }
+  /* The side stands above it on a phone and is given what it leaves: a waiting card takes no more of it. */
+  ${ASSIST}[data-side-lifted] .assistant-panel { --assistant-card-room: 0px !important; max-height: min(40dvh, var(--assistant-room-y)); }
   /* Maximised: up to the tab strip (the height is measured, assistant-stage.ts); the work surface and the side give way and come back as they were. */
   ${ASSIST} .assistant-panel[data-max] { height: var(--assistant-room-y); max-height: none; animation: none; }
   ${ASSIST}[data-assistant-max] :is([data-plugin-stage], [data-side-panel], .side-panel-divider) { visibility: hidden; }
@@ -387,6 +389,8 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   /* The memories an answer was given, folded under it like its steps. */
   ${ASSIST} .assistant-memory { display: flex; align-items: baseline; gap: 6px; }
   ${ASSIST} .assistant-memory-scope { flex: none; padding: 0 5px; border-radius: 5px; box-shadow: 0 0 0 1px var(--line); color: var(--muted); font-size: 11px; line-height: 17px; }
+  ${ASSIST} .assistant-memory-open { min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+  ${ASSIST} .assistant-memory-open:hover { text-decoration: underline; text-underline-offset: 3px; }
   ${ASSIST} .assistant-memory-omitted { margin: 6px 0 0 12px; color: var(--faint); font-size: 11px; }
   ${ASSIST} .assistant-subtask:is(:hover, :focus-within) .assistant-side-action.is-quiet { opacity: 1; }
   /* 材料: the next Send's things in a zone files can be dropped on; what was used, as tiles two to a row. */

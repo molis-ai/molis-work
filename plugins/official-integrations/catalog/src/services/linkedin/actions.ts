@@ -5,7 +5,9 @@ import { accessFailures, str } from "../action-helpers.js";
 const scopes = ["w_member_social"];
 // LinkedIn Posts returns the new post URN in a header with an empty 201 response.
 const headers = { "LinkedIn-Version": "202608", "X-Restli-Protocol-Version": "2.0.0" };
-const send = { method: "POST", path: "/rest/posts",
+// LinkedIn reads a post as its "little" text format, where these characters are markup and an unescaped one can cut the post off. A `#` in front
+// of a word is a hashtag there too, as the person means it.
+const send = { method: "POST", path: "/rest/posts", escape: { field: "commentary", prefix: "\\", characters: "\\|{}@[]()<>*_~", before_word: "#" },
   definite_failures: { ...accessFailures, 422: "invalid" } } as const;
 const publish = serviceAction("linkedin.post.publish", {
   title: "Post on LinkedIn", description: "Publish a public text post as the selected LinkedIn member.",

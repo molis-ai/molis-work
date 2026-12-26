@@ -7,6 +7,7 @@ import {
   renderBoardFoot, renderTaskBoard, renderTaskGlance, renderTaskMark, type BoardHand, type ConversationBoardState, type TaskLine, type TaskWorker,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readEventStream } from "../browser-utils.js";
+import { withoutCardRoom } from "./card-room.js";
 import type { Host, ReadText, Round, Session, StableReply, View } from "./types.js";
 
 function tail<T>(old: T[], next: { from: number; entries: readonly T[] }) {
@@ -370,19 +371,21 @@ export function readingPlaces(thread: HTMLElement, panel: HTMLElement, session: 
     if (!key || panel.hidden || panel.dataset.record || panel.hasAttribute("data-max")) return;
     // Measure once against the actual containing block. The dock can change height while
     // the person is reading, and switches between absolute and fixed placement on resize.
-    const height = panel.offsetHeight, extent = height + parseFloat(getComputedStyle(panel).bottom);
-    if (!thread.scrollTop && thread.scrollHeight <= thread.clientHeight) {
-      const lead = parseFloat(getComputedStyle(thread, "::before").marginTop);
-      // Actions after the last message can scroll out of view. Counting them towards the minimum
-      // would push the sentence up when a retry row appears. Keep the messages and their padding.
-      const rows = rounds(), last = rows[rows.length - 1];
-      const tail = last ? Math.max(0, thread.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom
-        - parseFloat(getComputedStyle(thread).paddingBottom)) : 0;
-      thread.style.setProperty("--reading-lead", lead + "px");
-      panel.style.setProperty("--reading-content", height - lead - tail + "px");
-    }
-    // Long transcripts have no spare space, but the first/last board can still resize the sheet.
-    if (extent > 0) panel.style.setProperty("--reading-extent", extent + "px");
+    withoutCardRoom(panel, () => {
+      const height = panel.offsetHeight, extent = height + parseFloat(getComputedStyle(panel).bottom);
+      if (!thread.scrollTop && thread.scrollHeight <= thread.clientHeight) {
+        const lead = parseFloat(getComputedStyle(thread, "::before").marginTop);
+        // Actions after the last message can scroll out of view. Counting them towards the minimum
+        // would push the sentence up when a retry row appears. Keep the messages and their padding.
+        const rows = rounds(), last = rows[rows.length - 1];
+        const tail = last ? Math.max(0, thread.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom
+          - parseFloat(getComputedStyle(thread).paddingBottom)) : 0;
+        thread.style.setProperty("--reading-lead", lead + "px");
+        panel.style.setProperty("--reading-content", height - lead - tail + "px");
+      }
+      // Long transcripts have no spare space, but the first/last board can still resize the sheet.
+      if (extent > 0) panel.style.setProperty("--reading-extent", extent + "px");
+    });
   };
   const remember = () => {
     const owner = follow();

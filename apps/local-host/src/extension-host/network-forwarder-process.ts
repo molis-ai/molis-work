@@ -38,7 +38,7 @@ const ports: ForwarderPorts = {
     if (testRoutes && Object.hasOwn(testRoutes, hostname)) return [{ address: "93.184.216.34", family: 4, testPort: testRoutes[hostname] }];
     return lookup(hostname, { all: true, verbatim: true });
   },
-  // The same question as `resolveSystemAddressRecords` (agent-host): only this name, of the DNS servers this machine is configured with.
+  // The same question as `resolveSystemAddressRecords` (host-base): only this name, of the DNS servers this machine is configured with.
   records: async hostname => {
     const [v4, v6] = await Promise.all([resolve4(hostname).catch(noRecords), resolve6(hostname).catch(noRecords)]);
     return [...v4, ...v6];

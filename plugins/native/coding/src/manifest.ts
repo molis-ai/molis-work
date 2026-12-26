@@ -12,7 +12,7 @@ import { PROMPT_COMMANDS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/
 import { PLUGIN_VCS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { CODING_GOAL_CONTEXT_TYPE, CODING_PLAN_TYPE, CODING_CHANGESET_TYPE, CODING_DIAGRAM_TYPE, CODING_REPORT_TYPE, CODING_TEXT_EXCERPT_TYPE, CODING_ARTIFACT_SCHEMA_VERSIONS } from "./artifacts.js";
 import { CODING_RUN_UPDATED_EVENT, codingSync } from "./events.js";
-import { codingAgentManifest, type CodingRoleId } from "./roles.js";
+import { CODING_REVIEWER_ROLE, codingAgentManifest, type CodingRoleId } from "./roles.js";
 import { CODING_ACTIONS, codingOnboardingTake, codingCreateSessionAction, codingWriteDraft } from "./route-actions.js";
 import { codingExecutorActions } from "./executor-actions.js";
 import { CODING_TELL_JOB } from "./notices.js";
@@ -52,7 +52,8 @@ const ROLE_WORD = {
 
 const settingsRoles = codingAgentManifest.roles.map(role => {
   const name = ROLE_WORD[role.role_id as CodingRoleId];
-  const hint = role.execution === "operate" ? "coding.settings.execution.command" : "coding.settings.execution.read-only";
+  const hint = role.role_id === CODING_REVIEWER_ROLE ? "coding.settings.role.reviewer"
+    : role.execution === "operate" ? "coding.settings.execution.command" : "coding.settings.execution.read-only";
   return { name: { key: name }, hint: { key: hint } };
 });
 

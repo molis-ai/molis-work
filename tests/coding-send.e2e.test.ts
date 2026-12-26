@@ -248,7 +248,7 @@ test("while a round runs the switch shows that round's own way and cannot be pre
   await page.wait(`(${BAR}).over`, { timeoutMs: 30_000 });
   await page.evaluate(codingLookOnly(true));
   await page.wait(CODING_ONLY_LOOKS, { timeoutMs: 30_000 });
-  for (const [intent, looks] of [["execute", false], ["discuss", true]] as const) {
+  for (const [intent, looks] of [["execute", false], ["review", true], ["discuss", true]] as const) {
     await page.viewport(1440, 900);
     const ref = await start("看看登录入口", intent);
     await page.wait(`document.querySelector('${CODING_COMPOSER} [data-composer-stop]')?.checkVisibility()`, { timeoutMs: 60_000 });
@@ -259,6 +259,8 @@ test("while a round runs the switch shows that round's own way and cannot be pre
       await page.wait(`!(${BAR}).blocked.length`, { timeoutMs: 10_000 }).catch(() => undefined);
       const bar = await page.evaluate<Bar>(BAR);
       assert.deepEqual([bar.looks, bar.held, bar.over, bar.strip, bar.blocked], [looks, true, true, false, []], `${intent} at ${width}px`);
+      // A review runs commands: neither its switch nor its box says that it changes no files.
+      if (intent === "review") assert.doesNotMatch(bar.asks + await page.evaluate<string>(`document.querySelector(${JSON.stringify(codingControl("look-only"))}).textContent`), /不改/u);
     }
     await page.fill(CODING_BOX, ""); answer();
     await home.ended(ref);

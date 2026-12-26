@@ -69,14 +69,14 @@ export async function stopRound(page: Page) {
   }
 }
 
-/** Whether the next round only looks: one switch, pressed off to have it do the work. A plan and a review only look too, and say so on it. Before a conversation has begun, where it will work stands beside it. */
+/** Whether the next round only looks: one switch, pressed off to have it do the work. A plan only looks too, and says so on it; a review runs commands, so it goes by its own name. Before a conversation has begun, where it will work stands beside it. */
 function sceneControls(page: Page): ComposerControl[] {
   const { q, readText, s } = page, way = wayNow(page), looks = way !== "execute", held = roundActive(page) || sessionSending(page) || unread(page);
   if (s.writes === null) return [];
   const folder = s.sessionOnShow ? [] : [{ kind: "button" as const, id: "folder", icon: "folder" as const, label: workPlace(page)?.name ?? readText("coding.context.choose-folder"),
     title: readText("coding.workspace.title"), disabled: held, run: () => q<HTMLDialogElement>("[data-coding-workspace-dialog]").showModal() }];
   return [...folder, { kind: "toggle", id: "look-only", icon: "eye", on: looks, disabled: held || !s.writes,
-    label: way === "plan" || way === "review" ? readText("coding.intent.look-only-as", { way: codingWayName(way) }) : readText("coding.intent.discuss"),
+    label: way === "review" ? codingWayName(way) : way === "plan" ? readText("coding.intent.look-only-as", { way: codingWayName(way) }) : readText("coding.intent.discuss"),
     change: on => chooseIntent(page, on ? "discuss" : "execute") }];
 }
 

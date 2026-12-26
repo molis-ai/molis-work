@@ -1,3 +1,4 @@
+import { codingWithChild } from "./fixtures/coding-child.js";
 import { createHash, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
@@ -449,7 +450,7 @@ test("a branch from an earlier round is told that what was open then is not any 
 test("handing the next step to a sub-task waits for the person's yes too", { timeout: 60_000 }, async t => {
   // The round hands its second step to a child role, whose character is offered to it by id.
   const handOut = (seen: string) => ({ name: "dispatch-subagent", input: { idempotencyKey: "send", instruction: "发出去", character: /molis-child-[0-9a-f-]{36}/.exec(seen)![0] } });
-  const c = await conversation(t, [() => openTask("draft", "写提醒"), finish("draft"), handOut, () => "先停在这里。"]);
+  const c = await conversation(t, [() => openTask("draft", "写提醒"), finish("draft"), handOut, () => "先停在这里。"], codingWithChild());
   await c.at.adapter.conversation!.setStepPause(c.session, "ask_before_next_step");
   const run = await c.start("开始吧", c.session, { role_id: "builder" });
   const review = await until(() => c.queue.list("project", "pending")[0]);

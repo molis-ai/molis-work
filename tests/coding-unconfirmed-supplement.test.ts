@@ -6,7 +6,7 @@ import { promptCommands } from "../plugins/native/coding/src/browser/main/prompt
 import { inputReceipts } from "../plugins/native/coding/src/browser/input-receipts.js";
 import { shippedPack } from "./fixtures/shipped-language-file.js";
 
-const lostAnswer = () => { throw Object.assign(new Error("lost"), { code: "ui_host.outcome_unknown" }); };
+const lostAnswer = () => { throw Object.assign(new Error("lost"), { code: "ui_host.outcome_unknown", recovery: "check_result" }); };
 
 function receiptsWith(answer: { next: () => unknown }) {
   const sent: { session: string; key: string }[] = [], landed: { readonly id: string; readonly text: string }[] = [];

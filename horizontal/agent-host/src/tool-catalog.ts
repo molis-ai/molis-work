@@ -1,7 +1,7 @@
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { agentErrors } from "./errors.js";
 import { isValidStoryPoints, type AgentExecutionPlan, type AgentStartRequest, type AgentActivityKind, type AgentRuntimeCapability, type AgentRuntimeCapabilityMatrix, AGENT_RUNTIME_CAPABILITIES } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { AGENT_HOST_TOOLS, CONVERSATION_HOST_TOOLS, executionWithin, SUBMIT_RESULT_TOOL, type AgentHostTool, type AgentRoleExecution, CONVERSATION_CHILD_HOST_TOOLS, type SUBAGENT_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { AGENT_HOST_TOOLS, CONVERSATION_HOST_TOOLS, executionWithin, SUBMIT_RESULT_TOOL, type AgentHostTool, type AgentRoleExecution, CONVERSATION_CHILD_HOST_TOOLS, SUBAGENT_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { KitToolOrigin } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { DELEGATION_TOOLS, DELIVERY_TOOLS, GATEWAY_TOOLS, MEMORY_TOOLS } from "./gateway-prompts.js";
 import { FIND_SYMBOL_TOOL, SYMBOL_TOOL_PREFIX } from "./adapters/prologue-symbol-tools.js";
@@ -237,6 +237,9 @@ export function runtimeCapabilitiesFor(tools: readonly string[]): ReadonlyArray<
 export function agentTool(name: string): AgentToolEntry | undefined {
   return BY_NAME.get(name);
 }
+
+/** Whether the tool is one of those that hand work out. */
+export const handsOut = (tool: string): boolean => (SUBAGENT_HOST_TOOLS as readonly string[]).includes(tool);
 
 /** The narrower of the two. */
 export const narrower = (one: AgentRoleExecution, other: AgentRoleExecution): AgentRoleExecution => executionWithin(one, other) ? one : other;

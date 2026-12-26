@@ -75,7 +75,7 @@ test("W4-06-01: refusing a child that exceeds its parent leaves no durable plan 
     role.host_tools = ["read-file", "dispatch-subagent", "await-subagents", "board-read", "board-open", "board-report"];
     const checker = codingPrompts.find(prompt => prompt.prompt_id === "coding-builder");
     assert.ok(checker);
-    manifest.subagents!.roles = [{ role_id: checker.prompt_id, name: "检查", execution: "operate", host_tools: ["read-file", "run-command"] }];
+    manifest.subagents = { parent_role_ids: ["builder"], roles: [{ role_id: checker.prompt_id, name: "检查", execution: "operate", host_tools: ["read-file", "run-command"] }] };
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: parent, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, title: "Refused plan" });
     const plan = { source: { version_uuid: randomUUID() }, title: "Confirmed plan", steps: [{ id: "step-1", title: "Inspect", acceptance: "Report the evidence" }] };

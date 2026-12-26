@@ -6,6 +6,23 @@
  * Scrolling belongs to `molisFollow`, a citation's preview and the way back from it to `sourcePreviews`. Neither is done again here.
  */
 
+/** Keep the model's reply intact, including bound sources and code controls. Repainting a receipt leaves the person's disclosure choice alone. */
+export function setOriginalReply(reply: HTMLElement, label?: string): void {
+  const fold = reply.querySelector<HTMLDetailsElement>(":scope > details[data-reading-original]");
+  if (fold) {
+    if (!label) fold.replaceWith(...Array.from(fold.childNodes).slice(1));
+    else if (fold.firstChild?.textContent !== label) fold.firstChild!.textContent = label;
+    return;
+  }
+  if (!label || !reply.hasChildNodes()) return;
+  const doc = reply.ownerDocument, details = doc.createElement("details"), summary = doc.createElement("summary");
+  details.className = "mw-disclosure";
+  details.dataset.readingOriginal = "";
+  summary.textContent = label;
+  details.append(summary, ...reply.childNodes);
+  reply.append(details);
+}
+
 /** What each target was last drawn from, and the first node that stood there then. A repaint applies the difference between two drawings, never the drawing itself. */
 const drawnFrom = new WeakMap<Element, { readonly drawing: Element; readonly first: Node | null }>();
 

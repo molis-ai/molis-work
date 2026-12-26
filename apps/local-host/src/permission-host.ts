@@ -649,10 +649,10 @@ export function openPluginPermissions(service: LocalPermissionService, manifest:
 }
 
 /** The person turns these off again, where they were off before: what a press on 「撤销」 puts back. */
-export function closePluginPermissions(service: LocalPermissionService, manifest: ConsentManifest, projectId: string | null, caller: PermissionCaller,
-  rows: readonly Pick<ClosedPluginPermission, "permission" | "scopes">[]): void {
+export async function closePluginPermissions(service: LocalPermissionService, manifest: ConsentManifest, projectId: string | null, caller: PermissionCaller,
+  rows: readonly Pick<ClosedPluginPermission, "permission" | "scopes">[]): Promise<void> {
   const declared = new Set([...declaredPluginCapabilities(manifest)]);
-  service.applySync(caller, rows.flatMap(({ permission, scopes }) => {
+  await service.apply(caller, rows.flatMap(({ permission, scopes }) => {
     const name = permission === capability.localFiles || permission === capability.localNetwork ? permission : capability.service(permission);
     if (!declared.has(name)) throw new ActionError("actions.input_invalid", `Plugin does not declare ${permission}`, { text_key: "common.error.invalid" });
     return scopes.map((scope): PermissionSyncOp => ({ kind: "store", effect: "deny", input: { scope: scope === "home" ? { kind: "home" } : consentScope(projectId),

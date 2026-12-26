@@ -59,7 +59,7 @@ export const createReceipts = ({
         requireCurrent();
         try {
           const result = await api<{ outcome: string }>("/send", "POST", { work_id: id, text, about, request_id: key });
-          return result.outcome === "queued" ? readText("workbench.assistant-send.saved-takes-effect-next-turn") : "";
+          return result.outcome === "queued" ? readText("common.conversation.input.queued") : "";
         } catch (error) { return lost(error as Problem, key); }
         finally { if (current()) reload(false); }
       },

@@ -136,7 +136,8 @@ export async function restoreBatch(batch: string): Promise<void> {
     else unknown++;
   }
   if (expired) changed();
-  const message = say("workbench.memory-page.restore-batch", { restored, expired, unknown });
+  const message = expired || unknown ? say("workbench.memory-page.restore-batch", { restored, expired, unknown })
+    : say("workbench.memory-page.restored-count", { count: restored });
   window.molisToast?.(message, { tone: unknown || expired ? "warning" : "success" });
 }
 

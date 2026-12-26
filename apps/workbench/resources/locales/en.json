@@ -1829,6 +1829,20 @@
     "workbench.memory-page.forget": "Forget",
     "workbench.memory-page.forget-this": "Forget this",
     "workbench.memory-page.forgotten": "Memory forgotten. The conversation is unchanged.",
+    "workbench.memory-page.restore-numbered": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Batch {batch} · Restore {count} memory",
+        "other": "Batch {batch} · Restore {count} memories"
+      }
+    },
+    "workbench.memory-page.restored-count": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Restored {count} memory",
+        "other": "Restored {count} memories"
+      }
+    },
     "workbench.memory-page.restore-remaining": {
       "plural_arg": "count",
       "forms": {
@@ -5699,7 +5713,6 @@
     "workbench.assistant-review.step-go-on": "Go on",
     "workbench.assistant-review.step-not-now": "Not now",
     "workbench.assistant-review.value.reversible": "This action changes data",
-    "workbench.assistant-send.saved-takes-effect-next-turn": "Saved; takes effect from the next turn",
     "workbench.assistant-side-context.add-files": "Add files",
     "workbench.assistant-side-context.cache-write": "Cache write",
     "workbench.assistant-side-context.cached-reads": "Cached reads",

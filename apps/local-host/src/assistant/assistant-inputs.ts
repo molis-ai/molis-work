@@ -43,7 +43,7 @@ export type DelegationEvent =
 /** What a work's parts brought back while it waited for them: the parts by name, and how many are still under way. */
 export interface HandBackEvent { source: "handback"; results: string[]; pending: number }
 
-export type PageEvent = { source: "browser-returned" } | { source: "refresh-offer"; title: string; outcome: string };
+export type PageEvent = { source: "browser-returned" } | { source: "refresh-offer"; title: string; outcome: import("@molis-ai/molis-work-contracts/platform/ui").OwnedTextRef };
 
 export function inputEvent(intent: SendIntent | undefined, text: string) {
   const event = intent?.event ?? (intent?.resume_wait ? { source: "wait" as const, reason: text } : undefined);

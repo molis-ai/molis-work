@@ -96,8 +96,12 @@ export function mountMemoryPage(root: HTMLElement, signal?: AbortSignal): void {
 
   // These buttons expire with their rows, including while a toast would be paused by focus or hover.
   function batchActions(): string {
-    return [...store.undoBatches()].map(([id, count]) =>
-      act(say("workbench.memory-page.restore-remaining", { count }), "restore-batch", id, { variant: "ghost" })).join("");
+    const batches = [...store.undoBatches()];
+    return batches.map(([id, count], index) => {
+      const label = batches.length === 1 ? say("workbench.memory-page.restore-remaining", { count })
+        : say("workbench.memory-page.restore-numbered", { batch: index + 1, count });
+      return act(label, "restore-batch", id, { variant: "ghost" });
+    }).join("");
   }
 
   /** Drawn again in place: the row or button that had the keyboard has it still, and what was being typed stays. */

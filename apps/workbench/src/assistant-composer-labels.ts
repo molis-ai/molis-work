@@ -29,6 +29,6 @@ export function assistantComposerLabels(readText: (key: string) => string, mac: 
     },
     unsupported: readText("workbench.assistant-composer-labels.this-work-does-not-take-that-way-of"),
     // Queued is both a send after the turn ended and one put off on purpose (⌘⇧↵): the words say what is true of both.
-    queued: readText("workbench.assistant-send.saved-takes-effect-next-turn"), replayed: readText("common.conversation.input.replayed"),
+    queued: readText("common.conversation.input.queued"), replayed: readText("common.conversation.input.replayed"),
   };
 }

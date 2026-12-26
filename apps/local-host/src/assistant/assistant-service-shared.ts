@@ -31,7 +31,7 @@ import type { AssistantLandingPorts, ReadMaterial } from "./assistant-external-s
 import type { SentWithTurn } from "./assistant-turn-context.js";
 import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 /** What the Assistant's service and its collaborators share: the Host port, the runtime's name, and checks every one of them makes. */
@@ -154,6 +154,13 @@ export interface AssistantCaller {
 }
 
 /** Direct sends may omit the page. An existing work supplies its binding, and new Home work resolves the personal space. */
+/** Captions are rendered in the reader's language. Only the event itself goes to a model. */
+export function pageEventText(event: import("./assistant-inputs.js").PageEvent): string {
+  return event.source === "browser-returned"
+    ? uiText.text("workbench.assistant-browser-handback.i-ve-handed-browser-back-look-page-again")
+    : uiText.text("workbench.assistant-http.suggestion-title-did-not-run-why-read-latest", { title: event.title, why: say.text(event.outcome) });
+}
+
 export type AssistantSendCaller = Omit<AssistantCaller, "project_ref"> & { project_ref?: LocalHostProjectReference; schedule_label?: string;
   page_event?: import("./assistant-inputs.js").PageEvent;
   /**

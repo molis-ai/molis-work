@@ -50,8 +50,38 @@ test("114-3a switch spaces, enable a required plugin and install only where conf
   assert.equal((await members(projectId)).includes(git), false);
   assert.equal((await members(projectId)).includes(PACKAGE_PLUGIN_ID), false);
   await choose();
+  // Hold a real preview until a later selection wins, then fail one read. Neither may enable a stale confirmation.
+  await browser.evaluate(`(() => {
+    const previous = globalThis.molisWorkRequest, held = Promise.withResolvers();
+    let read = 0;
+    globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+      if (!path.endsWith("/install/preview")) return previous(path, options);
+      read++;
+      if (read === 1) {
+        const shown = await previous(path, options);
+        globalThis.releaseReview = held.resolve;
+        await held.promise;
+        return shown;
+      }
+      if (read === 3) {
+        globalThis.molisWorkRequest = previous;
+        throw new Error("Interrupted");
+      }
+      return previous(path, options);
+    }, previous);
+  })()`);
   await change(PERSONAL_SPACE_PROJECT_ID);
-  await browser.waitFor("document.querySelector('[data-install-enable]')");
+  await browser.waitFor("!!globalThis.releaseReview");
+  await change(projectId);
+  await browser.waitFor("document.querySelector('[data-install-confirm]')?.disabled === true");
+  await browser.evaluate("globalThis.releaseReview()");
+  assert.equal(await browser.evaluate("document.querySelector('[data-install-space]').value"), projectId);
+  await change(PERSONAL_SPACE_PROJECT_ID);
+  await browser.waitFor("!!document.querySelector('.plugin-trust-review [role=alert]')");
+  assert.equal(await browser.evaluate("!!document.querySelector('[data-install-confirm]')"), false);
+  await browser.click(".plugin-trust-review .plugin-trust-actions button:last-child");
+  await browser.waitFor("!!document.querySelector('[data-install-enable]')");
+  assert.equal(await browser.evaluate("document.querySelector('[data-install-space]').value"), PERSONAL_SPACE_PROJECT_ID);
   await browser.click("[data-install-enable]");
   await browser.waitFor("document.querySelector('[data-install-confirm]')?.disabled === false");
   assert.equal((await members(PERSONAL_SPACE_PROJECT_ID)).includes(git), true);

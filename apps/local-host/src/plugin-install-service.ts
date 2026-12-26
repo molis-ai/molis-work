@@ -327,9 +327,6 @@ async function buildInstallPreview(ports: PluginInstallPorts, input: PluginInsta
     const provider = satisfied ? undefined : ports.offeredWhenOn?.(capability_id, manifest.plugin_uuid);
     return { capability_id, optional: optional === true, reason, satisfied, ...(provider ? { provider } : {}) };
   });
-  if (caller) await caller.beforeEffect();
-  assertInstallAuthority(caller);
-  const preview_id = randomUUID();
   const { origins, auth_pins } = previewConnectorDetails(manifest, installed?.manifest ?? here?.manifest, pkg.localePacks);
   const local = manifest.local_access, local_access = local && (local.files || local.network)
     ? { files: local.files === true, network: local.network === true, reason: resolveManifestText(pluginTextOwner(manifest), "", local.reason_text, resolve) } : undefined;
@@ -348,6 +345,9 @@ async function buildInstallPreview(ports: PluginInstallPorts, input: PluginInsta
       can_inherit_grants: info?.can_inherit_grants === true,
     };
   }
+  if (caller) await caller.beforeEffect();
+  assertInstallAuthority(caller);
+  const preview_id = randomUUID();
   const closed_permissions = ports.closedPermissions?.(manifest, who.project_id) ?? [];
   const replacing = prior && prior.package_digest !== digest ? prior : null;
   const left = !prior && stored?.state === "uninstalled" && stored.package_digest !== digest ? stored : null;

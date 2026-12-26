@@ -124,10 +124,10 @@ function createInstallFlow(
   };
   const enable = async (entry: Entry, id: string) => {
     const sheet = entry.sheet;
-    if (entry.stage !== "review" || !sheet?.dependencies?.some(row => row.plugin_id === id && row.status === "off" && !row.optional)) return;
+    if (entry.stage !== "review" || !sheet?.project_id || !sheet.dependencies?.some(row => row.plugin_id === id && row.status === "off" && !row.optional)) return;
     entry.busy = true;
     try {
-      await turnOnDependency(sheet.project_id!, id);
+      await turnOnDependency(sheet.project_id, id);
       if (isLive(entry)) await read(entry);
     } catch (error) {
       if (!isLive(entry)) return;
@@ -142,7 +142,7 @@ function createInstallFlow(
     confirm: entry => { if (entry.stage === "review" && !entry.sheet?.dependencies?.some(blocksInstall)) void install(entry); },
     // Never let the frame choose another project or use this page's preview outside its grant.
     change: entry => {
-      if (entry.stage !== "review" || entry.sheet?.runtime_scope !== "project") return;
+      if (entry.sheet?.runtime_scope !== "project" || !(entry.stage === "review" || (entry.stage === "done" && entry.sheet.already_installed))) return;
       if (offerPackage(JSON.stringify(entry.bundle))) location.href = route("/settings/plugins");
       else { entry.note = "transfer"; draw(entry); }
     },

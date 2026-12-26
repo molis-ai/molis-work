@@ -122,7 +122,7 @@ function words(t: Say, sheet: PackageInstallSheet, row: PackageInstallPermission
   const note = row.permission.startsWith("storage:")
     ? sheet.runtime_scope === "home" ? t("workbench.package-install-card.one-copy-for-all-projects") : t("workbench.package-install-card.stays-in-this-project")
     : row.permission.startsWith("secret:") ? t("workbench.package-install-card.uses-key-saved-in-connection-card") : said;
-  return { icon: found.icon, tint: found.tint, name: row.permission === "terminal:run" ? t("workbench.install-review.terminal") : name, note, ...(tag ? { tag } : {}) };
+  return { icon: found.icon, tint: found.tint, name, note, ...(tag ? { tag } : {}) };
 }
 
 const TILE = { wide: 52, narrow: 48 }, STRIP = { wide: 28, narrow: 22 };
@@ -143,6 +143,11 @@ function packageAuthor(sheet: PackageInstallSheet): string {
   return sheet.publisher.label;
 }
 
+/** The dependency rows already include each missing capability. Count and draw it in one place. */
+function reviewSheet(sheet: PackageInstallSheet | null) {
+  return sheet?.dependencies?.length ? { ...sheet, requires: [] } : sheet;
+}
+
 /**
  * The sheet's height at a width: fixed for a result, and for the sheet itself what its rows add up to (styles/package-install-area.ts
  * holds every part at the height counted here), so nothing scrolls until a package asks for more than the cap holds.
@@ -156,7 +161,7 @@ export function packageInstallHeight(view: PackageInstallView, width: number): n
 }
 
 function contentHeight(view: PackageInstallView, wide: boolean): number {
-  const size = wide ? "wide" : "narrow", sheet = view.sheet;
+  const size = wide ? "wide" : "narrow", sheet = reviewSheet(view.sheet);
   if (view.stage === "line") return PACKAGE_INSTALL_HEIGHTS.line;
   if (view.stage === "loading" || !sheet) return view.stage === "failed" ? (wide ? 344 : 388) : PACKAGE_INSTALL_HEIGHTS.loading;
   if (view.stage === "done") return wide ? 322 : 364;
@@ -201,7 +206,7 @@ const chip = (name: string, text: string) => `<span class="install-chip">${icon(
 
 /** The sheet's markup, one stage at a time. `owner` is the page's plugin as the shell lists it. */
 export function packageInstallHtml(say: Say, owner: string, view: PackageInstallView): string {
-  const t = say, sheet = view.sheet, upgrade = !!sheet && sheet.replacing;
+  const t = say, sheet = reviewSheet(view.sheet), upgrade = !!sheet && sheet.replacing;
   const blocked = sheet?.dependencies?.some(blocksInstall);
   const button = (name: string, label: string, variant = "secondary") => `<button type="button" class="mw-btn mw-btn--md mw-btn--${variant}" data-slot="button" data-framed-control="${name}"${name === "confirm" && blocked ? " disabled" : ""}>${escape(label)}</button>`;
   if (view.stage === "line") return `<div class="${PART}line" data-framed-area-head data-framed-area-foot><p role="status" tabindex="-1">${escape(view.line ?? "")}</p></div>`;
@@ -225,7 +230,8 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
     return result("ok", upgrade ? t("workbench.package-install-card.replaced") : t("workbench.package-install-card.installed"),
       upgrade ? t("workbench.package-install-card.your-data-is-kept-carry-on") : sheet.runtime_scope === "home" ? t("workbench.package-install-card.open-it-from-any-project") : t("workbench.package-install-card.open-it-in-this-project"),
       `<div class="${PART}chips" data-center>${chips}</div>`,
-      button("manage", t("workbench.package-install-card.see-in-settings")) + (view.openable ? button("open", t("workbench.package-install-card.open-name", name), "primary") : ""));
+      (sheet.already_installed && sheet.runtime_scope === "project" ? button("change", t("workbench.install-review.change")) : "")
+        + button("manage", t("workbench.package-install-card.see-in-settings")) + (view.openable ? button("open", t("workbench.package-install-card.open-name", name), "primary") : ""));
   }
   // Where it came from is the platform's word (from a package; a page never hands over what ships with Molis Work). The author
   // the package names is only what the package says: plain text after the chips (on a line of its own on a narrow sheet), never a badge.

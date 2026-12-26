@@ -119,8 +119,7 @@ export function pluginPage(root: HTMLElement) {
       items.map((item) => {
         const words = permissionWords(PERMISSION_WORDS, item.permission);
         const said = words.own && item.reason ? readText("workbench.permission-words.it-says", { said: item.reason }) : item.reason;
-        const label = item.permission === "terminal:run" ? readText("workbench.install-review.terminal") : words.label(readText);
-        return row(label, closedMark(closed, item.permission, mark), said, words.describe(readText, item.permission));
+        return row(words.label(readText), closedMark(closed, item.permission, mark), said, words.describe(readText, item.permission));
       }),
     );
   const jobs = (items: PluginInstallPreview["jobs"]) =>
@@ -370,6 +369,11 @@ export function bindInstall(page: PluginPage, load: (added?: Preview) => void) {
   const { root, $, button, error, showFailure, fail, badPackage, toast, api } = page;
   const preview = $("preview"), origin = root.dataset.project!;
   let request = 0, writing = false;
+  const lockPicker = (busy: boolean) => {
+    writing = busy;
+    $<HTMLButtonElement>("choose").disabled = busy;
+    $("bundled").inert = busy;
+  };
   const close = () => {
     request++;
     preview.replaceChildren();
@@ -449,13 +453,13 @@ export function bindInstall(page: PluginPage, load: (added?: Preview) => void) {
       status.replaceWith(panel);
       const act = async (control: HTMLButtonElement, action: () => Promise<void>) => {
         if (!live() || writing) return;
-        writing = true;
+        lockPicker(true);
         cancel.disabled = select.disabled = true;
         sheet.setAttribute("aria-busy", "true");
         try { await runBusy(control, action); }
         catch (failure) { retry(failure); }
         finally {
-          writing = false;
+          lockPicker(false);
           cancel.disabled = select.disabled = false;
           sheet.removeAttribute("aria-busy");
         }
@@ -501,20 +505,17 @@ export function bindInstall(page: PluginPage, load: (added?: Preview) => void) {
   picker.addEventListener("change", async () => {
     const file = picker.files && picker.files[0];
     picker.value = "";
-    if (!file) return;
+    if (!file || writing) return;
     error.hidden = true;
     close();
-    try {
-      let bundle;
-      try {
-        bundle = JSON.parse(await file.text());
-      } catch {
-        throw new Error(readText("workbench.settings-plugins.file-not-plugin-package"));
-      }
-      await review({ bundle });
-    } catch (failure) {
-      showFailure(failure, badPackage(failure));
+    const reading = request;
+    let bundle: unknown;
+    try { bundle = JSON.parse(await file.text()); }
+    catch {
+      if (reading === request) showFailure(new Error(readText("workbench.settings-plugins.file-not-plugin-package")));
+      return;
     }
+    if (reading === request && root.isConnected) await review({ bundle });
   });
   void api<Bundled>("/bundled/list", {})
     .then((data) => {

@@ -14,13 +14,14 @@ export async function installDependencies(
   resolve: ManifestTextResolver | undefined, locale?: string,
 ): Promise<PluginInstallDependency[]> {
   if (!manifest.dependencies?.length && !requires.length) return [];
-  const known = installedProjectPlugins(home).filter(entry => entry.manifest && entry.plugin_id !== manifest.plugin_uuid);
+  const known = installedProjectPlugins(home).flatMap(entry => entry.manifest && entry.plugin_id !== manifest.plugin_uuid
+    ? [{ ...entry, manifest: entry.manifest, offers: offeredCapabilities(entry.manifest) }] : []);
   const on = new Set(effectivePluginManifests(project, home).map(row => row.plugin_uuid));
   const membership = await readPartitionPluginMembershipSet(home, project);
   const here = membership.state === "known" ? membership.value : undefined;
   const rows: PluginInstallDependency[] = [];
   const add = (entry: typeof known[number] | undefined, reason: string, optional: boolean, status: PluginInstallDependency["status"]) => {
-    if (!entry?.manifest) {
+    if (!entry) {
       rows.push({ reason, optional, status });
       return;
     }
@@ -34,11 +35,23 @@ export async function installDependencies(
       !entry ? "missing" : on.has(id) ? "ready" : included ? "included" : "off");
   }
   for (const need of requires) {
-    const providers = known.filter(item => offeredCapabilities(item.manifest!).has(need.capability_id));
+    const providers = known.filter(item => item.offers.has(need.capability_id));
     const provider = providers.find(item => on.has(item.plugin_id)) ?? (need.satisfied ? undefined : providers[0]);
-    const declared = provider && rows.find(item => item.plugin_id === provider.plugin_id);
-    // A required capability is checked before membership is committed. Its supplier must already be on.
-    if (declared && (need.optional || (!declared.optional && declared.status !== "included"))) continue;
+    if (provider) {
+      const index = rows.findIndex(row => row.plugin_id === provider.plugin_id);
+      const declared = rows[index];
+      if (declared) {
+        // An optional capability that comes with a companion needs no separate action. Required ones are checked before membership changes.
+        if (need.optional && declared.status === "included") continue;
+        rows[index] = {
+          ...declared,
+          optional: declared.optional && need.optional,
+          status: !need.optional && !need.satisfied ? "off" : declared.status,
+          reason: declared.reason === need.reason ? declared.reason : [declared.reason, need.reason].join(" "),
+        };
+        continue;
+      }
+    }
     add(provider, need.reason, need.optional, need.satisfied ? "ready" : provider ? "off" : "missing");
   }
   return rows;

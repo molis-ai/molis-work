@@ -339,7 +339,7 @@ test("C5-4: personal-account only runs the 3s status setInterval while a login a
     clearInterval: (id: number) => { activeTimers.delete(id); },
     setTimeout: (fn: () => void, ms?: number) => { const timer = setTimeout(fn, ms); timer.unref(); return timer; },
     clearTimeout,
-    URL, URLSearchParams, Event, CustomEvent, Map, Set, Array, Object, JSON, Date, Boolean, String, Number, Promise, Error,
+    AbortController, AbortSignal, URL, URLSearchParams, Event, CustomEvent, Map, Set, Array, Object, JSON, Date, Boolean, String, Number, Promise, Error,
     crypto: globalThis.crypto,
     molisWorkOpenExternalUrl: async () => {},
     molisWorkRequest: Object.assign(

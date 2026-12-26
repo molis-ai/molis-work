@@ -12739,6 +12739,7 @@
     "workbench.capability-library.platform--agent-conversation-goal-close.title": "放下对话的目标",
     "workbench.capability-library.platform--agent-conversation-goal-set.title": "给对话定一个目标",
     "workbench.capability-library.platform--agent-conversation-read.title": "查看对话的目标和设置",
+    "workbench.capability-library.platform--agent-conversation-character-set.title": "选定接着做时用的角色",
     "workbench.capability-library.platform--agent-conversation-remove.title": "删除对话的任务板",
     "workbench.capability-library.platform--agent-conversation-step-pause-set.title": "设定每步先问你",
     "workbench.capability-library.platform--agent-inputs-send.title": "补充一条消息",

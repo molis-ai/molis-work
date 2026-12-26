@@ -19,7 +19,7 @@ const written = (homeDirectory: string, projectId: string, id: string) => { cons
 test("a link in a page goes by itself: to the message box with its address, into a document as a link, and by the keyboard", { timeout: 180_000 }, async t => {
   const b = await sideBySide(t);
   if (!b) return;
-  const { left, right, goals, pages, id, projectId, homeDirectory, evaluate, waitFor, frameAt, mouse, carry, chip, undo, box, place } = b, address = "https://example.com/signup?day=1";
+  const { left, right, goals, pages, id, projectId, homeDirectory, evaluate, waitFor, frameAt, mouse, pressWords, carry, chip, undo, box, place } = b, address = "https://example.com/signup?day=1";
   // What a page of a plugin shows of somebody's writing: a link to the web, and one to an object of this project.
   await left.evaluate(`document.querySelector('[data-assistant-context] h1').insertAdjacentHTML('afterend', '<p><a id="web" href="${address}">报名说明</a> · <a id="object" href="/projects/${projectId}/?openObject=pages_document&openItem=${id}">看指引</a> · <a id="settings" href="/settings/models">设置</a> · <a id="badge" href="https://example.com/badge" style="display:inline-block"><img alt="报名状态" width="30" height="20" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></a></p>')`);
   const at = async (link: string): Promise<Point> => {
@@ -91,7 +91,7 @@ test("a link in a page goes by itself: to the message box with its address, into
   const chosen = await right.evaluate<Point>("(() => { const link = document.querySelector('.ProseMirror p a'), words = document.createTreeWalker(link, NodeFilter.SHOW_TEXT).nextNode(); document.querySelector('.ProseMirror').focus(); getSelection().setBaseAndExtent(words, 0, words, words.data.length); const r = getSelection().getRangeAt(0).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()", undefined, "person");
   await waitFor(handy);
   const now = await frameAt(pages), from = { x: now.left + chosen.x, y: now.top + chosen.y };
-  await mouse("mousePressed", from.x, from.y);
+  await pressWords(from);
   await carry(from, box);
   await chip("报名说明");
   await place("shelf");
@@ -138,10 +138,10 @@ async function browserBeside(t: TestContext) {
       JSON.parse(String(await shown.evaluate(`JSON.stringify((() => { const r = document.getElementById('${id}').getBoundingClientRect(); return { x: r.left + Math.min(r.width / 2, 20), y: r.top + r.height / 2 }; })())`))) as Point];
     return { x: view.x + inside.x, y: view.y + inside.y };
   };
-  /** Pressed and pulled a little, then on until the workbench has it in hand. */
+  /** Pressed, held as words need it, and pulled a little, then on until the workbench has it in hand. */
   const lift = async (id: string, words: string) => {
     const from = await at(id), pulled = { x: from.x + 14, y: from.y + 5 };
-    await b.mouse("mousePressed", from.x, from.y);
+    await b.pressWords(from);
     await b.carry(from, pulled);
     await b.chip(words);
     return pulled;

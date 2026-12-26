@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { cp, mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -16,6 +16,7 @@ import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { AgentReviewQueue, reviewText } from "@molis-ai/molis-work-service-agent-host";
 import { createRoundState, restoreReviewHistory } from "@molis-ai/molis-work-service-agent-host/testing";
+import { finishSteps } from "./fixtures/board-report.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { agentPrompt, bodiesOf, declarationsOf } from "./fixtures/agent-prompts.js";
@@ -25,7 +26,8 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 
 type Who = "Coding" | "the Assistant";
-type Step = string | { name: string; input: object };
+type Said = string | { name: string; input: object };
+type Step = Said | ((request: CodingProviderRequest) => Said);
 
 type Row = { request: { review_id: string }; receipt: { status: string; holds_session?: string; effect_uncertain?: unknown; effect_settled: boolean; effect_error: unknown; reconciliation?: { actor_id: string } } };
 type Cut = { run_id: string; version: number; can_close: boolean; operations: unknown[] };
@@ -46,7 +48,7 @@ async function world(t: TestContext, who: Who, more: PluginDefinition[] = []) {
     if (!JSON.stringify(request.tools ?? []).includes('"name":"read-round-text"')) return cogniaModelResponse("{}");
     if (JSON.stringify(request.system ?? "").includes("You work at the office.")) return cogniaScriptedResponse(mail.call("desk.send", { text: "The hall opens at nine." }));
     requests.push(request);
-    const next = script.shift() ?? "Not in the script.";
+    const step = script.shift() ?? "Not in the script.", next = typeof step === "function" ? step(request) : step;
     return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
   }, { memoryExtractAside: true, pluginFixtures: { project: [mail.definition, ...more] } });
   const project = f.project.project_id, coding = `/api/plugins/${builtinPluginUuid("coding")}/sessions`;
@@ -69,6 +71,11 @@ async function world(t: TestContext, who: Who, more: PluginDefinition[] = []) {
       runtime = who === "Coding" ? (await f.call<{ session: { runtime_session_id: string } }>(project, `${coding}/${id}`)).body.session.runtime_session_id
         : (await f.call<{ work: { session_id: string } }>(project, `/api/assistant/works/${id}`)).body.work.session_id;
       return { over: () => until(`the end of "${text}"`, async () => { const run = await latest(); return !script.length && requests.length > from && run?.ended_at ? run : undefined; }), from };
+    },
+    /** The round after `run` that begins with nobody's words, read once it is over. */
+    goesOn(run: AgentRunRef, ...steps: Step[]) {
+      script.push(...steps);
+      return until("the round after it", async () => { const last = await latest(); return last?.ended_at && last.ref.run_id !== run.run_id ? system().adapter("prologue").read(last.ref) : undefined; });
     },
     phase: async (run: AgentRunRef) => (await system().adapter("prologue").read(run)).phase,
     /** What the model was answered to the calls it made since. */
@@ -132,6 +139,25 @@ for (const who of ["Coding", "the Assistant"] as const) test(`${who}: a letter o
   assert.deepEqual([(await w.cards()).open, who === "the Assistant" ? await w.unsettled() : undefined], [[], undefined]);
   await new Promise(resolve => setTimeout(resolve, 500));
   assert.deepEqual(w.told(), told);
+});
+
+test("Coding: held for a letter of the work its AI had a plugin do, it still goes on by itself once its wait is over: that round looks on and writes nothing, and the list has it wait for the person until they say", { timeout: 120_000 }, async t => {
+  const w = await world(t, "Coding", [office()]), again = w.mail.call("desk.send", { text: "Again." }), finish: Step = request => finishSteps(request.messages as never)!;
+  const { over } = await w.say("Have the letter sent, then wait for the plan.", { name: "change-capability", input: { capability_id: "office.begin", provider_id: OFFICE, input: { request_id: "one", title: "Letter", task: "Send the letter.", role: "clerk" } } },
+    { name: "board-open", input: { id: "plan", title: "Read the plan", onFailure: "block-for-human" } }, { name: "board-wait", input: { on: [{ kind: "external", checker: "molis.file-present", params: { path: "plan" } }], reason: "The plan is still to come." } }, "Waiting.");
+  await w.until("the letter to leave", async () => { await w.allowAll(); return w.mail.sent.length > 0; });
+  const first = await over(), from = w.requests.length;
+  const { open: [card] } = await w.until("it to be asked about", async () => { const cards = await w.cards(); return cards.open.length > 0 && cards; });
+  assert.equal(await w.listed(), "queued");
+  const went = w.goesOn(first.ref, w.mail.call("desk.log", {}), again, { name: "write", input: { path: "note.md", text: "x" } }, finish, finish, "It is not known yet.");
+  await writeFile(join(w.f.directory, "plan"), "The plan.");
+  const { frozen, phase, activity } = await went;
+  assert.deepEqual([frozen.goes_on, phase, activity.map(({ name, state, error_code }) => [name, error_code ?? state])], ["wait", "completed", [["read-capability", "completed"], ["change-capability", "EFFECT_PAUSED_FOR_RECONCILE"], ["write", "EFFECT_PAUSED_FOR_RECONCILE"], ["board-read", "completed"], ["board-report", "completed"]]], "its own step it may still end");
+  assert.deepEqual([w.requests.length > from, w.mail.sent.length], [true, 1]);
+  // Coding has that round among its own by now, as it ended; what the list says of it waits for their word.
+  await w.until("the list to say so", async () => await w.listed() === WAITS.Coding);
+  assert.equal((await w.answer(card!.request.review_id, "not-happened")).status, 200);
+  await w.until("the list to say that it is done", async () => await w.listed() === "done");
 });
 
 for (const [who, answer, restart] of [["Coding", "happened", true], ["Coding", "not-happened", false], ["the Assistant", "happened", false], ["the Assistant", "not-happened", true]] as const) {
@@ -207,7 +233,7 @@ for (const [who, answer, restart] of [["Coding", "happened", true], ["Coding", "
 // The part is another plugin's conversation, so its card stands there: the Assistant hears of the answer without a card of its own.
 test("a letter of a part Coding does is said to be unknown on the Assistant's board until the person says, and both read the same after", { timeout: 120_000 }, async t => {
   const mail = mailDesk(), coding = builtinPluginUuid("coding"), brief = "Send the letter.";
-  const steps = { assistant: [{ name: "delegate-work", input: { title: "The letter", brief, acceptance: "It is sent.", role: `plugin:${coding}/builder` } }] as Step[], coding: [mail.call("desk.send", { text: "The hall opens at nine." })] as Step[] };
+  const steps = { assistant: [{ name: "delegate-work", input: { title: "The letter", brief, acceptance: "It is sent.", role: `plugin:${coding}/builder` } }] as Said[], coding: [mail.call("desk.send", { text: "The hall opens at nine." })] as Said[] };
   const f = await codingProductHost(t, request => {
     const names = request.tools?.map(tool => tool.name) ?? [];
     if (!names.includes("read-round-text")) return cogniaModelResponse("{}");

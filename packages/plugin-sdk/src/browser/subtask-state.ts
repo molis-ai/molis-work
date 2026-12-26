@@ -4,6 +4,7 @@ import type { MwSubtaskAction, MwSubtaskConversationLabels, MwSubtaskConversatio
 import type { UiPageDrafts, UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
 import { agentHostNoticeText, isAgentHostNotice, type AgentPeerNotice, type AgentSubagentCommand, type AgentSubagentConversation, type AgentSubagentRequestResult, type AgentSubagentView, type AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MwComposerAiLabels } from "../ui/composer.js";
+import { runStateText } from "../ui/run-state.js";
 import { t } from "../ui/text.js";
 import type { StateRingState } from "../ui.js";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
@@ -233,23 +234,6 @@ type AgentSubtaskWait = { version: string; snapshot?: AgentSubtaskRead };
 
 type WatchedSubtask = { target: string; readEpoch: number; snapshot?: AgentSubtaskRead };
 
-const PHASE_KEYS = {
-  "awaiting-input": "phase.awaiting-input",
-  "awaiting-review": "phase.awaiting-review",
-  cancelled: "phase.cancelled",
-  compacting: "phase.compacting",
-  completed: "phase.completed",
-  failed: "phase.failed",
-  paused: "phase.paused",
-  "reconcile-required": "phase.reconcile-required",
-  running: "phase.running",
-  starting: "phase.starting",
-  stopped: "phase.stopped",
-} as const satisfies Record<AgentSubagentConversation["phase"], string>;
-
-/** Where a conversation of its own stands between its rounds (`createAgentConversationSource`). */
-const BETWEEN_KEYS = { idle: "phase.idle", waiting: "phase.waiting", held: "phase.held" } as const;
-
 const NOTICE_KEYS = {
   "peer-update": "notice.peer-update",
   "subagent-input": "notice.subagent-input",
@@ -275,7 +259,7 @@ const RECEIPT_KEYS = {
 export interface AgentSubtaskSourcePorts {
   drafts: UiPageDrafts;
   labels: MwComposerAiLabels;
-  /** Owner-localized words. Phase, receipt and empty notice names use `phase.<value>` / `receipt.<value>` / `notice.<value>`. */
+  /** Owner-localized words. Receipt and empty notice names use `receipt.<value>` / `notice.<value>`; how it stands is the platform's own word (`runStateText`). */
   text: UiTextTool["text"];
   read(target: string, signal: AbortSignal): Promise<AgentSubtaskRead>;
   command(target: string, command: AgentSubagentCommand, signal: AbortSignal): Promise<AgentSubagentRequestResult & { details?: { errors?: Record<string, string> } }>;
@@ -380,7 +364,7 @@ export function createAgentSubtaskSource(ports: AgentSubtaskSourcePorts): Subtas
       const state: StateRingState = asked ? asked : between === "held" ? "answer" : between ? between : child.queued ? "queued" : data.phase === "completed" ? "round-ended" : data.phase === "awaiting-input" ? "answer" : data.phase === "awaiting-review" ? "approval" : data.phase === "reconcile-required" ? "interrupted" : data.phase === "failed" ? "failed" : data.phase === "stopped" || data.phase === "cancelled" ? "stopped" : "running";
       const pending = await draft(target).pending();
       return { state: "available", view: {
-        target, binding, ...(parent ? { parent } : {}), title: child.role_name ?? child.role_id, ...(child.task === undefined ? {} : { summary: child.task || ports.text("notice.task-unavailable") }), status: { state, label: asked ? ports.text(PHASE_KEYS[asked === "answer" ? "awaiting-input" : "awaiting-review"]) : between ? ports.text(BETWEEN_KEYS[between]) : child.queued ? ports.text("phase.queued") : ports.text((PHASE_KEYS as Record<string, string>)[data.phase] ?? ((data.phase as string) === "pausing" ? "phase.pausing" : PHASE_KEYS.running)) }, running,
+        target, binding, ...(parent ? { parent } : {}), title: child.role_name ?? child.role_id, ...(child.task === undefined ? {} : { summary: child.task || ports.text("notice.task-unavailable") }), status: { state, label: runStateText(asked ? asked === "answer" ? "awaiting-input" : "awaiting-review" : between ?? (child.queued ? "queued" : data.phase)) }, running,
         ...(unavailable ? { inputUnavailable: unavailable } : {}),
         messages: data.messages.filter(message => message.notice === undefined || worded(message.notice) || isAgentHostNotice(message.notice)).map(message => ({ id: `${message.run.run_id}:${message.turn_id}`, role: message.kind === "user" ? "user" : message.kind === "assistant" ? "assistant" : "notice", content: { text: noticeText(message, ports.text) },
           ...(message.steer ? { receipt: ports.text(RECEIPT_KEYS[message.steer.state]) } : {}) })),

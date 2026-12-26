@@ -171,7 +171,7 @@ test("RCPT-372: what is still missing lists every open item, and a queue that wa
   assert.match(text, /<li>读不到的结果：纪要 · 已不存在<\/li>/); assert.match(text, /<li>读不到的结果：草稿 · 暂时读不到<\/li>/); assert.doesNotMatch(text, /成稿/);
   assert.doesNotMatch(text, /排在队里|没有排队/, "a queue that was not read says nothing");
   const done = groups(html(base))["做了什么"]!;
-  assert.match(done, /<li>改动：预算表 · 已修改<\/li>/); assert.match(done, /<li>子任务：查数据 · 已结束<\/li>/); assert.doesNotMatch(done, /周报|排版/);
+  assert.match(done, /<li>改动：预算表 · 已修改<\/li>/); assert.match(done, /<li>子任务：查数据 · 本轮结束<\/li>/); assert.doesNotMatch(done, /周报|排版/);
   assert.equal(base.queued_inputs, undefined);
   const none = lacks({ ...base, queued_inputs: [] });
   assert.match(none, /<li>没有排队<\/li>/, "read, and nothing waits");

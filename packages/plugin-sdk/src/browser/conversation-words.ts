@@ -1,6 +1,5 @@
 import type { MwSubtaskConversationLabels } from "../ui/boards.js";
 import type { MwComposerAiLabels } from "../ui/composer.js";
-import { runStateText } from "../ui/run-state.js";
 import { t } from "../ui/text.js";
 
 /** What `createAgentConversationSource` says of a conversation, each by its whole key; how it stands is said by `runStateText`. */
@@ -60,5 +59,5 @@ const frame = (): MwSubtaskConversationLabels => ({
  * `createAgentConversationSource`, `frame` for `createSubtaskConversation`. A page with words of its own passes those instead. `mac`: how keys are written.
  */
 export function agentConversationWords(mac = /Mac/iu.test(navigator.platform)): { readonly labels: MwComposerAiLabels; readonly frame: MwSubtaskConversationLabels; readonly text: typeof t.text } {
-  return { labels: input(mac), frame: frame(), text: (key, values) => key.startsWith("phase.") ? runStateText(key.slice(6)) : t.text(TEXT[key]!, values) };
+  return { labels: input(mac), frame: frame(), text: (key, values) => t.text(TEXT[key]!, values) };
 }

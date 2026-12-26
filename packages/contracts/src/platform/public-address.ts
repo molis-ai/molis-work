@@ -1,3 +1,5 @@
+import { defineErrorCodes } from "./action-errors-and-client.js";
+
 /**
  * "Is this address on the public internet?", written once (security invariant S-10). The sandbox proxy, the Host's public HTTPS reads,
  * the material source reader and the custom RSS fetch all ask it; before, each wrote its own table and the tables differed
@@ -49,4 +51,42 @@ export function isPublicAddress(address: string, options: PublicAddressOptions =
 export function isProxyPlaceholderAddress(address: string): boolean {
   return (IPV4.test(address) && /^198\.(?:18|19)\./u.test(address))
     || (address.toLowerCase().startsWith("fdfe:dcba:9876:") && IPV6_CHARS.test(address) && URL.canParse(`http://[${address}]/`));
+}
+
+/**
+ * Local system-proxy configuration failures (SOCKS-only or invalid HTTP proxy setting), raised by the Host's outbound transport before
+ * dispatch so every caller surfaces the Host's remedy uniformly.
+ */
+export const proxyConfigurationErrors = /* @__PURE__ */ defineErrorCodes("network.proxy", {
+  unavailable: "unavailable",
+});
+
+/** A local proxy setting prevented dispatch. Callers can surface the Host's remedy even across plugin boundaries. */
+export function isProxyConfigurationError(error: unknown): boolean {
+  const failure = error as { code?: unknown; details?: { reason?: unknown } } | null;
+  return failure?.code === "network.proxy.unavailable" && failure.details?.reason === "proxy_configuration";
+}
+
+/** Conditional HTTP validators forwarded to a configured source fetch (`If-None-Match` / `If-Modified-Since`). */
+export interface SourceHttpValidators {
+  readonly etag?: string;
+  readonly last_modified?: string;
+}
+
+/** Minimal execution authority required by the Host's configured source HTTP fetch. */
+export interface SourceHttpControl {
+  readonly signal: AbortSignal;
+  beforeEffect(): Promise<void>;
+  /** Synchronous check after the last wait and immediately before dispatch or persistence. */
+  current(): void;
+}
+
+/** One Host-fetched source response, structurally compatible with `services/connector-host`'s `SourceResponse`. */
+export interface SourceHttpResponse {
+  readonly status: number;
+  readonly final_url: string;
+  readonly content_type?: string;
+  readonly etag?: string;
+  readonly last_modified?: string;
+  readonly body: string;
 }

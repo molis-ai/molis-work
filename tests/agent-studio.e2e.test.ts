@@ -44,6 +44,7 @@ import {
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import {
   PLUGIN_STUDIO_AGENT_OWNER,
+  PLUGIN_STUDIO_PERMISSIONS,
   PLUGIN_STUDIO_STANDARDS_PROMPT_ID,
   PLUGIN_STUDIO_PROVIDER_ID,
   pluginStudioActions,
@@ -207,7 +208,7 @@ function homePersonCaller(): ActionCallContext {
     project_id: null,
     audience: "user",
     principal: simulatedPrincipal("user"),
-    permissions: [],
+    permissions: [...PLUGIN_STUDIO_PERMISSIONS],
     locale: "en",
   };
 }
@@ -218,7 +219,7 @@ function homeNonHumanCaller(audience: Exclude<ActionAudience, "user">): ActionCa
     project_id: null,
     audience,
     principal: simulatedPrincipal(audience, `${audience}:probe`),
-    permissions: [],
+    permissions: [...PLUGIN_STUDIO_PERMISSIONS],
     locale: "en",
   };
 }

@@ -20,6 +20,7 @@ export function mountTurnIndex(thread: HTMLElement, options: TurnIndex): () => v
   index.hidden = preview.hidden = true;
   index.append(marks, preview); thread.after(index);
   let rounds: HTMLElement[] = [], buttons: HTMLButtonElement[] = [], current = -1, checking = -1, frame = 0;
+  let chosen: { at: number; top: number } | undefined;
   const highlight = (at: number) => {
     for (let i = Math.max(at - 4, 0); i < Math.min(at + 5, buttons.length); i++) {
       buttons[i]!.style.setProperty("--distance", String(Math.abs(at - i)));
@@ -74,6 +75,10 @@ export function mountTurnIndex(thread: HTMLElement, options: TurnIndex): () => v
     index.style.top = thread.offsetTop + height / 2 + "px";
     index.style.setProperty("--index-room", Math.max(0, thread.clientWidth - 70) + "px");
     marks.style.maxHeight = Math.max(44, Math.min(240, height * .6)) + "px";
+    // A short turn can share the reading line with the next one. Keep a jump until scrolling resumes.
+    if (chosen && chosen.top === thread.scrollTop) { activate(chosen.at); return; }
+    chosen = undefined;
+    if (thread.scrollTop <= 0 && thread.scrollHeight > height) { activate(0); return; }
     const line = thread.getBoundingClientRect().top + height * .18;
     let lo = 0, hi = rounds.length;
     if (thread.scrollHeight - height - thread.scrollTop <= 2) lo = hi - 1;
@@ -105,6 +110,8 @@ export function mountTurnIndex(thread: HTMLElement, options: TurnIndex): () => v
       hide();
       options.go(thread.scrollTop + round.getBoundingClientRect().top - thread.getBoundingClientRect().top);
       round.tabIndex = -1; round.focus({ preventScroll: true });
+      chosen = { at, top: thread.scrollTop };
+      schedule();
     });
     return tick;
   };
@@ -113,7 +120,7 @@ export function mountTurnIndex(thread: HTMLElement, options: TurnIndex): () => v
     const items = Array.from(thread.querySelectorAll<HTMLElement>(options.round));
     if (items.length === rounds.length && items.every((item, i) => item === rounds[i])) return;
     const focused = rounds[buttons.findIndex(tick => tick === doc.activeElement)];
-    hide(); current = -1; rounds = items;
+    hide(); current = -1; chosen = undefined; rounds = items;
     buttons = items.map(button); marks.replaceChildren(...buttons);
     if (focused && items.length > 1) buttons[items.indexOf(focused)]?.focus({ preventScroll: true });
     size.disconnect(); size.observe(thread);

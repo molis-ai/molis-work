@@ -152,6 +152,16 @@ test("CUI-05: scrolling back through 200 rounds keeps what is being read in plac
   assert.ok(walked.worst <= 1, `nothing jumps while scrolling back: ${JSON.stringify(walked)}`);
   assert.equal(await page.evaluate(`document.activeElement === ${marks}[194]`), true, "prepending earlier turns keeps keyboard focus on the same answer");
   assert.equal(await page.evaluate("document.activeElement.getAttribute('aria-label')"), "第 195 轮");
+  // In a tall viewport the second answer has already started a short way down the page.
+  await page.viewport(1440, 1200);
+  const turns = "document.querySelector('[data-coding-turns]')";
+  const current = `document.querySelector('${index} [aria-current="location"]')`;
+  await page.evaluate(`${turns}.scrollTop = 0`);
+  await page.waitFor(`${turns}.scrollTop === 0 && ${current} === ${marks}[0]`);
+  await page.evaluate(`${marks}[3].click()`);
+  await page.waitFor(`document.activeElement === document.querySelector('[data-run="round-3"]') && ${current} === ${marks}[3]`);
+  await page.evaluate(`${turns}.scrollTop = 0`);
+  await page.waitFor(`${current} === ${marks}[0]`);
   // Hold the next session's first read. Its predecessor may still be painted but cannot be previewed or entered.
   await page.evaluate("fakes.length = 0; hold.what = 'read'; document.querySelector('[data-coding-new]').click()");
   await page.waitFor("Boolean(hold.release)");

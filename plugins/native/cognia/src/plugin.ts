@@ -69,7 +69,7 @@ export function createCogniaPlugin(): PluginDefinition {
       } : { availability };
     };
     return { views: [cogniaUiContribution], routes: cogniaRoutes(context),
-      actions: createCogniaActionHandlers({ ...stores, fixedVersions: context.services.fixedVersions!, model, ai: caller => ({ ...model(), retrieval: context.services?.retrieval, signal: caller.signal, kept: new Set(caller.kept_from_ai?.map(piece => piece.id)) }), actions,
+      actions: createCogniaActionHandlers({ ...stores, fixedVersions: context.services.fixedVersions!, model, ai: caller => ({ ...model(), retrieval: context.services?.retrieval, signal: caller.signal, ...(caller.kept_from_ai && { kept: (ids: readonly string[]) => new Set(caller.kept_from_ai!(ids.map(id => ({ kind: "cognia_material", id }))).map(piece => piece.id)) }) }), actions,
         scan: (grantId, path, signal) => scanCogniaDirectory(context.services?.directory, grantId, path, signal) }) };
   } };
 }

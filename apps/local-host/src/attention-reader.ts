@@ -299,20 +299,23 @@ export function attentionReader(main: AttentionMainDatabase, home: string | unde
 const active = (entry: PluginAttentionEntryRecord) => entry.status === "open" || entry.status === "in_progress";
 
 /**
- * What else is the same content as `subject`: every entry about it, and, when it is such an entry with no words of its own, the object that lends it
- * them, with that object's other entries. An entry that says something itself (a decision a goal waits for) speaks of its object and is not it.
+ * What else is the same content as `subject`: the entries that stand as it, and, when it is such an entry, the object it stands as. An entry
+ * stands as its object when its owner declares it under the object's own kind (a message) and it carries no words of its own; one declared under
+ * a name of its own (a decision a goal waits for) speaks of its object and is not it.
  */
 export function sameAttentionContent(main: AttentionMainDatabase, home: string, projectId: string, subject: ActionSubject): (other: ActionSubject) => boolean {
-  const reader = attentionReader(main, home, projectId), keys = new Set<string>();
-  const kindOf = ({ object_kind, subject_type }: PluginAttentionEntryRecord) => object_kind ?? subject_type;
-  const named = attentionEntryOfKey(subject.id), owned = named && reader.owners.some(owner => owner.owner_plugin_uuid === named.owner_plugin_uuid);
-  let entry: PluginAttentionEntryRecord | undefined;
-  try { entry = owned ? reader.get(named) : undefined; } catch (error) { if (!(error instanceof ActionError)) throw error; }
-  const lends = entry && !(typeof entry.detail?.title === "string" && entry.detail.title.trim()) ? { kind: kindOf(entry), id: entry.subject_id } : undefined;
-  const about = lends ?? (entry ? undefined : subject);
-  if (about) for (const { owner_plugin_uuid, declaration } of reader.owners) for (const { type, object_kind } of declaration.subjects) if ((object_kind ?? type) === about.kind)
-    for (const found of reader.findForSubject({ owner_plugin_uuid, subject_type: type, subject_id: about.id })) keys.add(attentionEntryKey(found));
-  return other => keys.has(other.id) || lends !== undefined && other.kind === lends.kind && other.id === lends.id;
+  const reader = attentionReader(main, home, projectId), named = attentionEntryOfKey(subject.id);
+  const standsAs = (entry: PluginAttentionEntryRecord) => (entry.object_kind ?? entry.subject_type) === entry.subject_type
+    && !(typeof entry.detail?.title === "string" && entry.detail.title.trim());
+  if (!named) {
+    const keys = new Set(reader.owners.filter(({ declaration }) => declaration.subjects.some(({ type, object_kind }) => type === subject.kind && (object_kind ?? type) === type))
+      .flatMap(({ owner_plugin_uuid }) => reader.findForSubject({ owner_plugin_uuid, subject_type: subject.kind, subject_id: subject.id })).filter(standsAs).map(attentionEntryKey));
+    return other => keys.has(other.id);
+  }
+  if (!reader.owners.some(owner => owner.owner_plugin_uuid === named.owner_plugin_uuid)) return () => false;
+  let entry: PluginAttentionEntryRecord;
+  try { entry = reader.get(named); } catch (error) { if (error instanceof ActionError) return () => false; throw error; }
+  return other => standsAs(entry) && other.kind === entry.subject_type && other.id === entry.subject_id;
 }
 
 export function attentionOverviewNotificationRows(main: AttentionMainDatabase, home: string, projectId: string, request: { cursor?: string | null }) {

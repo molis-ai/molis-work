@@ -390,7 +390,7 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
         definition.action.permissions, assertCurrent, checkDecision?.beforeEffect ? async (caller, target) => {
           await checkDecision.beforeEffect!(); await beforeEffect(caller, target);
         } : beforeEffect, registry, ref => resolve(context, ref), effects.assertCurrent, provider.plugin_id, checkDecision && definition.action.trusted_send ? { afterSend: beforeEffect } : undefined), ...(run ? { signal: run.signal } : {}), execution_signal: executionSignal };
-      Object.assign(execution, { kept_from_ai: checkInputAuthority?.kept?.() });
+      if (checkInputAuthority?.kept) Object.assign(execution, { kept_from_ai: checkInputAuthority.kept });
       if (checkInputAuthority?.open) {
         Object.assign(execution, { account: checkInputAuthority.open(execution) });
       }

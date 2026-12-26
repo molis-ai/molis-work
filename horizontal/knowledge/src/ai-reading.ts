@@ -152,7 +152,10 @@ export function aiReadingAuthority(cards: Pick<KnowledgeCardStorePort, "get" | "
       if (named.length + acted.length && kept(project!).some(piece => named.some(({ kind, id }) => kind === piece.kind && isOrPart(id, piece.id))
         || action.subject_kinds.includes(piece.kind) && acted.some(name => isOrPart(name, piece.id)))) assertGivenToAi({ excluded: true });
     },
-    kept: () => project === null ? [] : kept(project).filter(piece => action.subject_kinds.includes(piece.kind)),
+    kept: subjects => {
+      const pieces = project === null ? [] : kept(project);
+      return subjects.filter(({ kind, id }) => pieces.some(piece => piece.kind === kind && isOrPart(id, piece.id)));
+    },
     deliver: result => {
       recorded(result);
       if (result === null || typeof result !== "object") return result;

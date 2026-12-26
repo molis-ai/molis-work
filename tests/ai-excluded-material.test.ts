@@ -12,6 +12,7 @@ import { aiReadingAuthority } from "@molis-ai/molis-work-service-knowledge";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
+import { goalApplicationOf } from "./fixtures/goal-application.js";
 import { grantPartitionFixture, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { CALLERS_READ, callerPlugin } from "./fixtures/plugin-callers.js";
 
@@ -343,6 +344,73 @@ test("a message and the matter it stands as are kept from AI together, whichever
     assert.deepEqual([...(await cards(entry, item)).values()], [false, false], "and either gives both back");
   }
   assert.ok((await read()).includes(SECRET));
+  // One admitted to the Inbox only after it was set aside.
+  const late = (await run<{ subject: { kind: string; id: string } }>(person, "feed.content.receive", { title: "后来的", body: SECRET, request_id: randomUUID() })).subject;
+  await cards(late);
+  await exclude(late, true);
+  const admitted = await run<{ owner_plugin_uuid: string; entry_id: string }>(person, "feed.items.admit", { item_id: late.id });
+  const matter = { kind: "inbox_entry", id: `${admitted.owner_plugin_uuid}:${admitted.entry_id}` };
+  await run(person, "inbox.capture", { title: "别的", body: "别的", request_id: randomUUID() });
+  assert.deepEqual([...(await cards(late, matter)).values()], [true, true]);
+  await assert.rejects(run(agent, "inbox.subject.read", { subject_id: matter.id }), kept);
+});
+
+test("a decision a goal waits for is set aside by itself, and tells AI nothing of a goal that is", { timeout: 120_000 }, async t => {
+  const f = await serveHomeRuntime(t), project = await f.project("决定", ["goals", "inbox", "feed"].map(builtinPluginUuid));
+  const client = f.host.actionClient(project.reference), person = await f.host.localPersonContext(project.reference), agent: ActionCallContext = { ...person, actor_id: "agent:assistant", audience: "agent", principal: { kind: "assistant" } };
+  const run = async <T = never>(caller: ActionCallContext, capability_id: string, input: unknown) => await client.invoke(caller, { capability_id } as never, input as never) as T;
+  const goal = { kind: "goal", id: (await run<{ goal: { goal_id: string } }>(person, "goals.create", { title: "谈薪目标", outcome: SECRET, why: SECRET, idempotency_key: randomUUID() })).goal.goal_id };
+  await f.host.withProject(project.reference, runtime => {
+    goalApplicationOf(runtime).goalTreeSubmission.submitGoalTreeProposal({ project_id: project.project_id, actor_id: "runtime:test:session", root_goal_id: goal.id, summary: "新增子目标",
+      items: [{ item_id: "child", kind: "goal", operation: "create", payload: { goal_id: "child", title: "子目标", outcome: "结果" }, source_refs: ["runtime"], reason: "x", confidence: 1 }], idempotency_key: "propose" });
+  });
+  const decision = { kind: "inbox_entry", id: (await run<{ items: { entry_key: string }[] }>(person, "inbox.list", {})).items[0]!.entry_key };
+  const set = async (subject: { kind: string; id: string }, excluded: boolean) => {
+    await untilSetup(async () => (await client.invoke(person, knowledgeManageActions.cards, { subjects: [subject] }) as { cards: unknown[] }).cards.length || undefined, `${subject.kind} is listed`);
+    await client.invoke(person, knowledgeManageActions.exclude, { subject, excluded });
+  };
+  const goalText = () => run(agent, "goals.subject.read", { subject_id: goal.id });
+  await set(decision, true);
+  assert.ok(JSON.stringify(await goalText()).includes(SECRET), "the goal is still AI's to read");
+  await set(goal, true);
+  await set(decision, false);
+  await assert.rejects(goalText(), kept);
+  for (const [capability_id, input] of [["inbox.list", {}], ["inbox.subject.read", { subject_id: decision.id }], ["search.query", { query: "三个月", scope: "project" }]] as const) {
+    const given = await run(agent, capability_id, input).then(JSON.stringify, (error: unknown) => { assert.deepEqual(error instanceof ActionError && error.code, "knowledge.excluded"); return ""; });
+    assert.ok(!given.includes(SECRET), `${capability_id}: ${given}`);
+  }
+});
+
+test("a plugin asks what is kept right before each model call: what is set aside meanwhile, and what it quotes of another plugin", { timeout: 120_000 }, async t => {
+  const asked: string[] = [];
+  let picking: (() => Promise<unknown>) | undefined;
+  const f = await serveHomeRuntime(t, { completeText: async prompt => {
+    const text = JSON.stringify(prompt);
+    asked.push(text);
+    if (text.includes("waiting_on")) return '{"subject":"催","letter":"请回复"}';
+    if (text.includes("S1")) return '{"title":"答","body":"结论 [S1]","cited":["S1"]}';
+    await picking?.();
+    return '{"labels":["M1","M2"]}';
+  } });
+  const project = await f.project("当场问", ["cognia", "todo"].map(builtinPluginUuid));
+  const client = f.host.actionClient(project.reference), person = await f.host.localPersonContext(project.reference), agent: ActionCallContext = { ...person, actor_id: "agent:assistant", audience: "agent", principal: { kind: "assistant" } };
+  const run = async <T = never>(caller: ActionCallContext, capability_id: string, input: unknown) => await client.invoke(caller, { capability_id } as never, input as never) as T;
+  const material = async (title: string, body: string) => ({ kind: "cognia_material", id: (await run<{ material: { id: string } }>(person, "cognia.material.create", { title, body })).material.id });
+  const salary = await material("薪酬", SECRET), calendar = await material("日历", "发放日是一月二十日");
+  await untilSetup(async () => (await client.invoke(person, knowledgeManageActions.cards, { subjects: [salary, calendar] }) as { cards: unknown[] }).cards.length === 2 || undefined, "both are listed");
+  picking = () => client.invoke(person, knowledgeManageActions.exclude, { subject: salary, excluded: true });
+  await run(agent, "cognia.knowledge.query", { question: "年终奖什么时候发" });
+  assert.equal(asked.length, 2);
+  assert.ok(asked[1]!.includes("一月二十日") && !asked[1]!.includes(SECRET), asked[1]);
+
+  const cognia = builtinPluginUuid("cognia");
+  const { item } = await run<{ item: { id: string } }>(person, "todo.items.create", { title: "等回复", status: "waiting", waiting: { who: "王", what: "数字", follow_up_on: null }, request_id: randomUUID(),
+    sources: [{ plugin_id: cognia, label_ref: { key: "cognia.material.artifact", owner: cognia }, subject: salary, title: "薪酬", excerpt: SECRET, reason: "", open: null }] });
+  for (const [caller, whole] of [[agent, false], [person, true]] as const) {
+    asked.length = 0;
+    await run(caller, "todo.nudge.draft", { ids: [item.id] });
+    assert.equal(asked.some(text => text.includes(SECRET)), whole);
+  }
 });
 
 test("a goal's deliverables are listed to AI though one of them is kept from it: that one stands there without its title", { timeout: 90_000 }, async t => {

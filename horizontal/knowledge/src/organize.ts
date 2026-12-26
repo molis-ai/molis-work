@@ -303,9 +303,11 @@ export class KnowledgeOrganizer {
     const { pieces, unsettled } = catalog;
     const cards = new Map(store.list(projectId).map(card => [subjectKey(card.subject), card]));
     const kept = [...cards.values()].filter(card => card.excluded);
-    let same: ((other: ActionSubject) => boolean)[] | undefined;
     /** A piece that comes in later is kept from AI too when it is the content of one that is. */
-    const keptWith = (subject: ActionSubject) => (same ??= kept.flatMap(card => this.options.sameContent?.(projectId, card.subject) ?? [])).some(is => is(subject));
+    const keptWith = (subject: ActionSubject) => {
+      const others = kept.filter(card => card.subject.kind !== subject.kind), same = others.length ? this.options.sameContent?.(projectId, subject) : undefined;
+      return same !== undefined && others.some(card => same(card.subject));
+    };
     // The search index inserts sources concurrently. Its row order is not a stable order for new card IDs.
     for (const piece of [...pieces].sort((left, right) =>
       compareCodeUnits(left.subject.kind, right.subject.kind)

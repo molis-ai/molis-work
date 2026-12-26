@@ -10,6 +10,7 @@ import {
   type ActionDefinition,
   type ActionInputAuthority,
   type ActionProvider,
+  type ActionReference,
   defineErrorCodes,
   serviceOutcomeUnknown,
 } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -130,14 +131,14 @@ function refuse(reason: keyof typeof serviceAccountErrors, service: string, deta
 
 type Permissions = Pick<UnifiedPermissionService, "check"> | undefined;
 
-function candidates(home: string, caller: ActionCallContext, use: ActionAccount, permissions: Permissions, selected?: string) {
+function candidates(home: string, caller: ActionCallContext, use: ActionAccount, permissions: Permissions, selected?: string, action?: ActionReference) {
   const service = connectorHost().integrations.of(home).connectionService(use.service_id);
   const profile = service && connectorRequestServiceFrom(service.declaration);
   if (!service || !profile) refuse("account_unavailable", use.service_id);
   const rows = withConnectorConnections(home, (store, readProtocol) => {
     const all = selected === undefined ? store.list(use.service_id) : [store.get(selected)];
     return all.flatMap(row => {
-      if (!row || row.service_id !== use.service_id || caller.account_visible?.(row.connection_id) === false) return [];
+      if (!row || row.service_id !== use.service_id || caller.account_visible?.(row.connection_id, action) === false) return [];
       const bindings = connectionAccess(home, permissions, caller, row.connection_id, CONNECTOR_RECORDS_READ_CAPABILITY_ID);
       if (!bindings) return [];
       const uses = bindings.map(binding => connectorBindingUseId(home, row.connection_id, { ...binding, scope_id: pluginBindingScope(binding) }));
@@ -171,9 +172,9 @@ export function listActionAccounts(home: string, caller: ActionCallContext, use:
     .sort((one, other) => Number(other.chosen) - Number(one.chosen)).map(item => ({ service_id, ...item.choice })));
 }
 
-function selectActionCandidate(home: string, caller: ActionCallContext, use: ActionAccount, provider: ActionProvider, permissions: Permissions, account: string | undefined) {
+function selectActionCandidate(home: string, caller: ActionCallContext, use: ActionAccount, provider: ActionProvider, permissions: Permissions, account: string | undefined, action: ActionReference) {
   const id = use.service_id;
-  const { service, rows: reachable, profile } = candidates(home, caller, use, permissions, account);
+  const { service, rows: reachable, profile } = candidates(home, caller, use, permissions, account, action);
   // What the person chose for the calling plugin comes before the other accounts it may reach, and also when it cannot be used now.
   const chosen = account === undefined ? reachable.filter(item => item.chosen) : [], rows = chosen.length ? chosen : reachable;
   if (service.owner !== provider.plugin_id) refuse("forbidden", id);
@@ -374,13 +375,13 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
   const use = definition.action.account!, id = use.service_id;
   const { account, ...fields } = input as Record<string, unknown>;
   if (account !== undefined && typeof account !== "string") refuse("account_unavailable", id);
-  const resolve = () => selectActionCandidate(home, caller, use, provider, permissions, account);
+  const current_action = { capability_id: definition.capability_id, provider_id: provider.provider_id };
+  const resolve = () => selectActionCandidate(home, caller, use, provider, permissions, account, current_action);
   const first = resolve();
   const { row, service, origin } = first;
   const direct = caller.audience === "user" && isDirectHuman(caller) && !connectorHost().setOffByPluginPage(caller);
   const { send, post } = use;
   const { cursor, ...query } = fields;
-  const current_action = { capability_id: definition.capability_id, provider_id: provider.provider_id };
   const page = pageCursor(["text"], pageCaller({ ...caller, current_action }), [row.connection_id, canonicalJsonText(query)]);
   const position = () => page.decode(cursor as string | null)?.[0] ?? null;
   const jsonPost = post && post.graphql === undefined ? post : undefined;

@@ -10,7 +10,7 @@ import { projectFolders, codingActions, codingActionControl, codingJobWrite, typ
 import { actionSource, agentRoundOver, agentHostCapabilities as agent, type AgentRunView, type AgentSessionView, type AgentStartRequest, type AgentTextMaterial, type AgentRunRef, planTextMaterial, unreadMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { characterSelection, characterSkillSelection, saveCharacter, savedCharacter, savedCharacterSkills } from "./characters.js";
 import { CODING_RUN_UPDATED_EVENT } from "./events.js";
-import { resolveGoalContext } from "./goal-context.js";
+import { goalTakenIn, resolveGoalContext } from "./goal-context.js";
 import { joinMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { codingData } from "./model-data.js";
 import { CODING_WAYS, isCodingWay, type CodingWay, taskFields, noticeFields, codingErrors, codingRefusalText, knowledgeCatalogId } from "./words.js";
@@ -85,7 +85,12 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
       if (view.phase !== "reconcile-required" && await openWait().catch(openWait).catch(() => undefined)) {
         const latest = execution.sessions.get(projectId, sessionId);
         await execution.sessions.setState(control.beforeEffect, projectId, sessionId, "queued", nextUpdatedAt(latest.updated_at));
-      } else await notices?.ended(view);
+      } else if (notices) {
+        // Looked at after what it waits for: a round that took that up is the latest by then, and that the one before it ended is no news.
+        const goneOn = await context.services!.actions!.invoke(agent.readSession, [session], { signal: control.signal, beforeEffect: control.beforeEffect })
+          .then(({ latest_run }) => latest_run !== null && latest_run.ref.run_id !== run.run_id, () => control.signal.aborted);
+        if (!goneOn) await notices.ended(view);
+      }
       try {
         if (round.receipted) await learnFrom(a, execution, codingJobWrite(control), view);
       } finally {
@@ -137,7 +142,7 @@ async function takeInRound(a: CodingActivation, execution: CodingExecution, reco
   const stood = at?.kind === "folder" || branch ? await folderCommits(a, beforeWrite, workspace, branch, { as_of: run.started_at }) : undefined;
   await beforeWrite(); beforeWrite.assert_current();
   if (stood?.head_commit) saveRoundStand(storage, ref, { commit: stood.head_commit, ...(stood.branch ? { branch: stood.branch } : {}) });
-  saveRound(storage, ref, goneOn(storage, run)!);
+  saveRound(storage, ref, { ...goneOn(storage, run)!, ...goalTakenIn(a, record.session_id, run) });
   if (!latest) {
     await keepRoundCommits(a, beforeWrite, workspace, run);
     // Nothing is learnt from it then, and the ones after it are taken in all the same.

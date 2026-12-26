@@ -25,6 +25,7 @@ import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/acti
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { isAbsolute } from "node:path";
 import { createNodeHost } from "@prologue/sdk/node";
+import { billedFor } from "./prologue-billing-task.js";
 import { gatewayAnswers } from "./prologue-gateway-answers.js";
 import { commandBoundary } from "./command-boundary.js";
 import { createRoundNetwork, followNetworkCommands, type RoundNetwork } from "./prologue-network.js";
@@ -366,8 +367,9 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const dispatchedHost: NodeHost = {
     ...node,
     ...networkCommands.host,
-    async prepareModelNetwork(request) {
-      if (request.channel !== "model" || request.imageDownloadOf) return node.prepareModelNetwork(request);
+    async prepareModelNetwork(asked) {
+      if (asked.channel !== "model" || asked.imageDownloadOf) return node.prepareModelNetwork(asked);
+      const request = asked.answerFields ? billedFor(asked) : asked;
       const idleTimeoutMs = request.idleTimeoutMs ?? (request.timeoutMs < MAX_TIMER_MS ? undefined : dispatchGuards.getStore()?.modelIdleMs);
       // The runtime counts silence from the moment the request is out, and its limit for a connection runs until the answer begins. So connecting may be silent for
       // as long again: a model that answers in time is never cut short by the way there.

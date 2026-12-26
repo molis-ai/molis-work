@@ -17,7 +17,7 @@ import { savedModelFallback } from "./model-settings.js";
 import type { ModelFallbackSelection, ModelProviderRecord } from "@molis-ai/molis-work-contracts/services/models";
 import { currentCallId, rememberInDirectoryPass, runningHandlerWork } from "@molis-ai/molis-work-kernel";
 import { hostLog, hostProcess } from "@molis-ai/molis-work-host-base";
-import { dispatchParts, modelDispatch, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, rolePromptDelivery, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
+import { withManagedBillingPurpose, dispatchParts, modelDispatch, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, rolePromptDelivery, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
 
 type TextInput = { readonly prompt: string; readonly task_material_id?: string; readonly text_materials?: readonly AgentOnDemandTextMaterial[] };
 
@@ -555,7 +555,8 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
           ...((config.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE) === "off" ? {} : { prompt_cache: config.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE }),
         };
         try {
-          return await inference.completeTextResult(prepared);
+          const purpose = request.prepared ? promptIdFromKey(request.prepared.use.key) : undefined;
+          return await withManagedBillingPurpose(purpose, () => inference.completeTextResult(prepared));
         } catch (error) {
           if (!managedLease) throw error;
           try { managedLease.assertCurrent(); } catch { throw error; }

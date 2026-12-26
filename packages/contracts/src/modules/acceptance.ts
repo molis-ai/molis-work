@@ -148,6 +148,8 @@ export interface AcceptanceView {
   version: string | null;
   round: number;
   requirements: AcceptanceRequirementState[];
+  /** When what is asked last changed, a requirement added, reworded or withdrawn, and whether the person changed it themself. Null before there is any. */
+  asked: { at: string; by_person: boolean } | null;
   /** Kept apart on purpose: that the work ran, what was verified, and what the person accepted (PWA-145). */
   counts: { total: number; verified: number; needs_person: number; accepted: number; satisfied: number };
   /** Every requirement satisfied. A finished run or a round of rework never makes this true by itself. */
@@ -225,7 +227,7 @@ const REPORT = { type: "object", properties: { requirement_id: id, verdict: { en
 const ITEM = { type: "object", properties: { id, version: { type: "integer", minimum: 1 } }, required: ["id", "version"] } as const;
 /** The view is the owner's projection; a consumer reads it whole. */
 const VIEW = { type: "object", properties: { subject: SUBJECT, version: { type: ["string", "null"] }, round: { type: "integer", minimum: 0 }, requirements: { type: "array", items: { type: "object" } },
-  counts: { type: "object" }, complete: { type: "boolean" }, changes: { type: ["object", "null"] }, review_reference: REVIEW_REFERENCE_SCHEMA }, required: ["subject", "version", "round", "requirements", "counts", "complete", "changes"] } as const;
+  asked: { type: ["object", "null"], properties: { at: { type: "string" }, by_person: { type: "boolean" } }, required: ["at", "by_person"] }, counts: { type: "object" }, complete: { type: "boolean" }, changes: { type: ["object", "null"] }, review_reference: REVIEW_REFERENCE_SCHEMA }, required: ["subject", "version", "round", "requirements", "asked", "counts", "complete", "changes"] } as const;
 
 const metadata = { scope: "project" as const, scheduling: "concurrent" as const, subject_kinds: [] };
 export const acceptanceActions = {

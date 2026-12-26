@@ -1,7 +1,7 @@
 import type { AutomaticRow } from "@molis-ai/molis-work-contracts/services/mainline";
 import { dateArg, escapeHtml as esc, icon, listArg, localDate, recurrenceTimingText, renderAlert, renderButton, renderEmpty, renderInput, renderPageHead, renderSkeleton, renderStateRing, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { RecurrenceDraft } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
-import type { ScheduleItem, ScheduleRunView } from "../actions.js";
+import type { ScheduleItem, ScheduleRunView } from "../manifest.js";
 import type { ScheduleSentence } from "../sentence.js";
 
 const uiText = globalThis.t;

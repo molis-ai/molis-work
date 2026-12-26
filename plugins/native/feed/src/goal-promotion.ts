@@ -1,5 +1,6 @@
 import { ActionError, findSubjectReader, isPlacementRelationPart, placementRelationType, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, type ActionReference, type ActionView, type PlacementRelationCreateInput, type PlacementRelationResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import type { FeedApplication } from "./application.js";
 import { feedErrors } from "./contract/feed.js";
 import { feedDisplayTitle } from "./helpers.js";
@@ -34,7 +35,7 @@ export interface FeedGoalPromotionPorts {
 /**
  * Promote an item to a goal, or reuse the live goal it already has. The goal's owner makes the goal, takes the item as its input and decides
  * from the trusted caller whether the person asked; Feed keeps only the item's link. The two writes are separate, so a failure between them
- * leaves a goal no item points to; the retry at the same revision sends the same request and gets that goal again. Only the item's title goes
+ * leaves a goal no item points to; retrying with the same content asks for that goal again. Only the item's title goes
  * along, as the goal's name; its text was written by others and stays in the item. Once the goal is made, the item is linked to it whatever
  * happened to the item meanwhile: edited (spec slimming §5.8, no version check on one machine) or ignored (the promotion was asked first).
  */
@@ -44,8 +45,12 @@ export async function promoteFeedItemToGoal(ports: FeedGoalPromotionPorts, proje
   if (item.disposition === "archived") throw feedErrors.invalid_transition("Cannot promote an ignored Feed item", { key: "feed.error.item-ignored" });
   if (item.linked_goal_id && await ports.goalLive(item.linked_goal_id)) return { item, goal_id: item.linked_goal_id, created: false };
   const title = feedDisplayTitle(item);
+  // Another pull can bring the same material under a new event ID or in a different order.
+  const materials = new Set(item.materials.map(m => sha256Json([m.title, m.canonical_url, m.content_hash, m.preview])));
+  // Saving or dismissing and restoring an item changes read.revision. Identify the request by the item and its source content.
+  const content = sha256Json([item.title, item.summary, item.body, item.body_omitted, item.url, item.author, item.attachments, [...materials].sort()]);
   const goalId = await ports.createGoal({ subject: { kind: "feed_item", id: item.item_id }, name: title,
-    request_id: `feed-promote-${item.item_id}-r${item.revision}`, read: { title, revision: String(item.revision) } });
+    request_id: `feed-promote-${item.item_id}-${content}`, read: { title, revision: String(item.revision) } });
   await ports.beforeEffect();
   return await ports.transaction(() => {
     const ignored = feed.getItem(projectId, itemId).disposition === "archived";

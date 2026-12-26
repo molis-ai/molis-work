@@ -9,13 +9,13 @@ The `horizontal/` directory holds the horizontal runtime services, the platform 
 - [Runtime Host](runtime-host.md): starts, recovers, stops and observes Runtimes.
 - [Agent Host](agent-host.md): registers Agent Runtimes, declares the capability matrix, authorizes one Run, and holds the side-effect approval queue.
 - [Code intelligence](../../horizontal/code-intelligence/README.md): language servers for one folder, started on demand: symbol lookups, the check of a proposed write, what is installed, and the isolated download the person allowed.
-- [Browser](../../horizontal/browser/README.md): the Home's Chrome over the DevTools protocol, pages, search engines, and the page surface driver for the side panel and Assistant.
-- [Computer use](../../horizontal/computer/README.md): the desk that hands the person's or the Assistant's desktop actions to the native helper, its rounds and records, and the checks around an action.
-- [Models](../../horizontal/models/README.md): the providers and keys the person set up, which model a call uses, the backup and judgment models, prices, connection checks and the single text call.
-- [Voice input](../../horizontal/voice/README.md): one dictation from its first sound to its words, on this computer or through the transcription service the person chose, with the recording in memory only.
-- [Materials](../../horizontal/materials/README.md): files, pages and pasted links as text, conversation attachments, the original files a plugin may read again, recent uses and origins.
-- [Installer](../../horizontal/installer/README.md): the program of a Home, the connections of the coding tools installed here, the background service of the web entry, uninstalling, and the distributed packages.
-- [Service connections](connector-host.md) (`horizontal/connectors`): accounts of outside services, sign-in and refresh, requests with an account, MCP servers and their tools.
+- [Browser](browser.md): the Home's Chrome over the DevTools protocol, pages, search engines, and the page surface driver for the side panel and Assistant.
+- [Computer use](computer.md): the desk that hands the person's or the Assistant's desktop actions to the native helper, its rounds and records, and the checks around an action.
+- [Models](models.md): the providers and keys the person set up, which model a call uses, the backup and judgment models, prices, connection checks and the single text call.
+- [Voice input](voice.md): one dictation from its first sound to its words, on this computer or through the transcription service the person chose, with the recording in memory only.
+- [Materials](materials.md): files, pages and pasted links as text, conversation attachments, the original files a plugin may read again, recent uses and origins.
+- [Installer](installer.md): the program of a Home, the connections of the coding tools installed here, the background service of the web entry, uninstalling, and the distributed packages.
+- [Service connections](connectors.md) (`horizontal/connectors`): accounts of outside services, sign-in and refresh, requests with an account, MCP servers and their tools.
 
 > Listener Host, Person Settings, Automation Recommender and AI Kit Gatherer are not separate packages. The code that keeps receiving Raw Events and delivers Signal Drafts lives in the Feed plugin (`plugins/native/feed/src/store/listener.ts`); see [Listener Host](listener-host.md). The evidence hold ledger was merged into `packages/storage` (`home/home.db` `evidence_holds`) in `SLIM-05`. The person's own settings and project automation suggestions were merged into `apps/local-host/src/{person-settings,automation-recommender}/` in `BLIND-28`; see [Project automation suggestions](automation-recommender.md). The AI kit catalog gatherer (`horizontal/kit`) was merged into `apps/local-host/src/kit-catalog.ts` in Phase 2C B-01.
 

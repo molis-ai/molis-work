@@ -18,10 +18,10 @@ The public entry point is [src/index.ts](src/index.ts). Production calls use the
 
 | File | Purpose |
 | --- | --- |
-| [src/manifest.ts](src/manifest.ts), [src/registration.ts](src/registration.ts) | The Manifest and the one main page |
-| [src/actions.ts](src/actions.ts), [src/action-schema.ts](src/action-schema.ts) | Every action, its input and what a row answers |
+| [src/manifest.ts](src/manifest.ts), [src/registration.ts](src/registration.ts) | The Manifest, action definitions, database schema, page styles and workbench registration |
+| [src/plugin.ts](src/plugin.ts), [src/shared.ts](src/shared.ts) | Plugin entry, action handlers, input schemas, timing rules and error codes |
 | [src/runtime.ts](src/runtime.ts) | What happens when a time comes, and which entries the registry holds |
-| [src/database.ts](src/database.ts), [src/store.ts](src/store.ts) | The three tables and their reads and writes |
+| [src/store.ts](src/store.ts) | Reads and writes for the schedule tables |
 | [src/sentence.ts](src/sentence.ts), [prompts/](prompts) | Reading one line into a time and what to do |
 | [src/directory.ts](src/directory.ts) | The directory beside the page: what is still to come |
 | [src/replication.ts](src/replication.ts) | Copying tasks to another device in the personal space |

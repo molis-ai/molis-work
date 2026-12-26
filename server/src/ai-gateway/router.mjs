@@ -1,3 +1,4 @@
+import { billingTaskContext } from './task-context.mjs';
 import { CHAT_BODY_BYTES, admitAccount, admitIp, admitTeamAi, boundedText } from './admission.mjs';
 import { verifySubject } from './auth-client.mjs';
 import {
@@ -53,6 +54,7 @@ import {
   DEFAULT_PROMPT_ID,
   measureInputBytes,
   measureMessageBytes,
+  normalizePromptId,
   mergeOfficialUsage,
   meterUsage,
   parseOfficialUsage,
@@ -790,6 +792,10 @@ async function handleChat(request, env, ctx, route, requestId, admit) {
   if (typeof body.model !== 'string' || !body.model) throw new GatewayError(400, 'INVALID_MODEL');
   if (body.stream !== undefined && typeof body.stream !== 'boolean') throw new GatewayError(400, 'INVALID_REQUEST');
   const { taskId, promptId } = parseTaskMetadata(request.headers);
+  // Describes the receipt only. It must not change pricing, model routing or output limits.
+  const usagePurpose = promptId === DEFAULT_PROMPT_ID
+    ? normalizePromptId(request.headers.get('X-Molis-Usage-Purpose') ?? undefined) : promptId;
+  const billingTask = billingTaskContext(request.headers, taskId, usagePurpose, owner.kind);
   const requestedPricing = await loadPricing(env.DB, body.model);
   if (!requestedPricing) throw new GatewayError(400, 'MODEL_UNSUPPORTED');
   if (!requestedPricing.supports_vision && hasImageInput(body.messages)) {
@@ -827,7 +833,7 @@ async function handleChat(request, env, ctx, route, requestId, admit) {
     owner,
     spaceKind: route.spaceKind,
     taskId,
-    promptId,
+    promptId: usagePurpose,
     pricing,
     quoted,
     inputUtf8Bytes: measureInputBytes(body),
@@ -853,6 +859,7 @@ async function handleChat(request, env, ctx, route, requestId, admit) {
   await existingOperationGate(env, identity);
 
   let holdSpec = buildHoldRequest({
+    task: billingTask,
     actorUserId: subject.userId,
     owner,
     referenceId,
@@ -868,7 +875,7 @@ async function handleChat(request, env, ctx, route, requestId, admit) {
     attemptId,
     spaceKind: route.spaceKind,
     taskId,
-    promptId,
+    promptId: usagePurpose,
     occurredAt,
     startedAt,
     holdAmount: quoted.holdCredits,
@@ -930,6 +937,7 @@ async function handleChat(request, env, ctx, route, requestId, admit) {
       context.holdAmount = plan.quote.holdCredits;
       context.downgraded = true;
       const reducedSpec = buildHoldRequest({
+        task: billingTask,
         actorUserId: subject.userId,
         owner,
         referenceId,

@@ -38,6 +38,7 @@ const PAGE_TITLE = {
   memory: "workbench.settings-renderer.memory",
   "work-records": "workbench.settings-renderer.work-records",
   usage: "workbench.settings-usage.title",
+  subscription: "workbench.subscription.title",
   models: "workbench.settings-renderer.models",
   assistant: "workbench.settings-renderer.assistant",
   prompts: "workbench.settings-renderer.prompts",
@@ -51,6 +52,7 @@ const PAGE_TITLE = {
   projects: "workbench.settings-renderer.project-settings",
 } as const;
 const ROW_LABEL = {
+  subscription: "workbench.subscription.title",
   models: "workbench.settings-sections.models",
   notifications: "workbench.account-bar.notices",
   appearance: "workbench.settings-sections.appearance-and-language",
@@ -68,6 +70,7 @@ const ROW_LABEL = {
 const ROW_GROUP = {
   models: "workbench.settings-sections.personal",
   notifications: "workbench.settings-sections.personal",
+  subscription: "workbench.settings-sections.personal",
   appearance: "workbench.settings-sections.personal",
   assistant: "workbench.settings-sections.ai",
   characters: "workbench.settings-sections.ai",
@@ -85,7 +88,8 @@ export const settingsRowLabel = (id: keyof typeof ROW_LABEL) => t.text(ROW_LABEL
 
 const SECTIONS = /* @__PURE__ */ (() => [
   // 个人: what is changed most. models: the Host's page data reads setup/template/provider (modelTemplatePageData reads new with template once the shell opens it).
-  { id: "models", title: PAGE_TITLE.models, query: "setup template provider new", row: { label: ROW_LABEL.models, icon: "key", group: ROW_GROUP.models, order: 10 } },
+  { id: "models", title: PAGE_TITLE.models, query: "setup template provider new", row: { label: ROW_LABEL.models, icon: "key", group: ROW_GROUP.models, order: 9 } },
+  { id: "subscription", title: PAGE_TITLE.subscription, row: { label: ROW_LABEL.subscription, icon: "calendar", group: ROW_GROUP.subscription, order: 10 } },
   // notifications (125-3a): how each kind reaches the person, and their quiet times. The Host's notifications/http.ts gives its data and takes its changes.
   { id: "notifications", title: PAGE_TITLE.notifications, row: { label: ROW_LABEL.notifications, icon: "bell", group: ROW_GROUP.notifications, order: 11 } },
   { id: "appearance", title: PAGE_TITLE.appearance, row: { label: ROW_LABEL.appearance, icon: "sun", group: ROW_GROUP.appearance, order: 12 } },

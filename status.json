@@ -1,6 +1,6 @@
 {
-  "revision": "48940bcda37edf4617e711c857f2cbe4a80d2a6f",
-  "generatedAt": "2026-12-26T19:31:45Z",
+  "revision": "fd2ee99079083b9b0c713256c55ae9e11e6f2130",
+  "generatedAt": "2026-12-26T19:33:09Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8957,7 +8957,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/48940bcda37edf4617e711c857f2cbe4a80d2a6f/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/fd2ee99079083b9b0c713256c55ae9e11e6f2130/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -9203,7 +9203,7 @@
       "code": "121-4",
       "anchor": "batch-121-item-4",
       "batch": "121",
-      "title": "全站呈现声明、补缺与旧项清账",
+      "title": "全站呈现声明补缺与旧项清账",
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
@@ -9268,12 +9268,12 @@
       ],
       "externalPrereqs": []
     },
-    "121-5": {
-      "code": "121-5",
-      "anchor": "batch-121-item-5",
+    "121-4A": {
+      "code": "121-4A",
+      "anchor": "batch-121-item-4a",
       "batch": "121",
-      "title": "智能呈现整体验收",
-      "kind": "验收运维",
+      "title": "平台统一的智能 UI",
+      "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 121-4",
@@ -9287,7 +9287,8 @@
         "121-4"
       ],
       "partial": [],
-      "externalPrereqs": []
+      "externalPrereqs": [],
+      "scope": "插件注册一次卡片、图表和交互组件，项目首页、Work Brief、助理对话和其他插件共用。"
     },
     "89-C": {
       "code": "89-C",
@@ -9333,6 +9334,27 @@
         "115-10",
         "115-11",
         "115-12"
+      ],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "121-5": {
+      "code": "121-5",
+      "anchor": "batch-121-item-5",
+      "batch": "121",
+      "title": "智能呈现整体验收",
+      "kind": "验收运维",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "等 121-4A",
+      "group": "local",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
+      "waiting": [
+        "121-4A"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9448,7 +9470,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 48 项",
+      "condition": "等 57、73-B 等 49 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9503,7 +9525,8 @@
         "122-3",
         "122-4",
         "124-7",
-        "126-3"
+        "126-3",
+        "121-4A"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -10108,10 +10131,6 @@
       "title": "平台能力收敛：等待、停下、通知、授权记录、模型重试、本机程序、读回长结果，各归一条路"
     },
     {
-      "number": 4136,
-      "title": "压缩工作台、项目选择页和插件资源，补齐漏计并保持总预算"
-    },
-    {
       "number": 4138,
       "title": "refactor(structure): clear anti-fragmentation barrels/thin classes/micro-files and sync guardrails/docs"
     },
@@ -10168,12 +10187,12 @@
       "title": "115-2A · 换上新的 Prologue：说过的话下一轮不再重新付钱，截图给看得懂图的模型"
     },
     {
-      "number": 4169,
-      "title": "docs(roadmap): 121-4A 规划平台统一的智能 UI，项目首页、Work Brief、助理对话和插件共用"
-    },
-    {
       "number": 4171,
       "title": "test(workbench): 等主窗口和侧栏都命中按钮再移动指针，保留原按下时间"
+    },
+    {
+      "number": 4172,
+      "title": "在设置中管理订阅与积分，按任务对账并优化模型设置"
     }
   ]
 }

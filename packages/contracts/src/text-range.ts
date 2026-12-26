@@ -1,6 +1,4 @@
 export const ROUND_TEXT_READER = "read-round-text";
-/** The runtime's own tools for the rest of a result it kept because it was too long to show whole. */
-export const RESULT_READERS: readonly string[] = ["read-resource", "grep-resource"];
 
 export interface TextRange { text: string; next: number | null }
 

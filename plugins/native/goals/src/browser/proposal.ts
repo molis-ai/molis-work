@@ -6,13 +6,15 @@ export interface ProposalHost {
   readonly projectReview?: UiProjectReviewPort;
   readonly getHash?: () => string;
   readonly clearHash?: () => void;
+  /** The plan was decided: the reason half written in it is no longer a draft. */
+  readonly decided: (form: HTMLFormElement) => void;
   readonly decisionReceiptContext: (form: HTMLFormElement) => unknown;
   readonly refreshBoardWithDecisionReceipt: (message: string, context: unknown) => Promise<unknown>;
 }
 
 /** Goal tree proposals and their decisions. */
 export function proposalClient(host: ProposalHost) {
-  const { projectReview, getHash, clearHash, decisionReceiptContext, refreshBoardWithDecisionReceipt } = host;
+  const { projectReview, getHash, clearHash, decided: planDecided, decisionReceiptContext, refreshBoardWithDecisionReceipt } = host;
   const retained = new WeakMap<HTMLFormElement, RetainedDecision>();
   // The link opens Goals through the common workbench route; only Goals consumes the proposal anchor, once.
   const openProposalAnchor = () => {
@@ -82,6 +84,7 @@ export function proposalClient(host: ProposalHost) {
       if (result?.conflict_item_ids?.length) {
         throw new Error(globalThis.t.text("goals.proposal-client.molis-work-changed-ask-runtime-update-plan-before"));
       }
+      planDecided(goalTreeDecisionForm);
       await refreshBoardWithDecisionReceipt(
         decision === "confirm" ? globalThis.t.text("goals.proposal-client.goal-plan-was-used-related-goals-relationships-were") : globalThis.t.text("goals.proposal-client.goal-plan-was-sent-back-current-goal-tree"),
         receiptContext,

@@ -237,8 +237,9 @@ test("several at once: what needs no change is no error, each forgotten row brin
 });
 
 test("past its day a memory is offered nothing but another day", { timeout: 120_000 }, async t => {
-  const f = await opened(t), over = await f.write("这周先用旧模板", { expires_at: new Date(Date.now() + 3000).toISOString() });
-  await new Promise(resolve => setTimeout(resolve, 3200));
+  const f = await opened(t), at = Date.now();
+  t.mock.timers.enable({ apis: ["Date"], now: at - 5_000 });
+  const over = await f.write("这周先用旧模板", { expires_at: new Date(at - 1_000).toISOString() }).finally(() => t.mock.timers.reset());
   await f.open(); await f.page.click('[data-memory-page] [data-memory-act="open-away"]');
   assert.equal(await f.page.evaluate(`!!${f.at('[data-memory-page] [data-memory-act="put-back"]')}`), false);
   await f.page.click(f.row(over.memory_id) + " .memory-row__open"); await f.until(f.at(f.beside("forget", over.memory_id))!);
@@ -264,8 +265,9 @@ test("what waits is asked one at a time, on a new card when none fits; what was 
   await f.page.click(f.beside("keep")); await f.until(`[...document.querySelectorAll('[data-memory-page] .memory-card h2')].some(node => node.textContent === "排班")`);
   assert.deepEqual((await f.stored()).map(one => one.text).sort(), ["通知用短句，活动名写全称", "志愿者先排入口"].sort());
   // Put away by upkeep, one past its day is opened rather than reversed.
-  const over = await f.write("沿河步道封闭", { expires_at: new Date(Date.now() + 400).toISOString() });
-  await new Promise(resolve => setTimeout(resolve, 500));
+  const at = Date.now();
+  t.mock.timers.enable({ apis: ["Date"], now: at - 5_000 });
+  const over = await f.write("沿河步道封闭", { expires_at: new Date(at - 1_000).toISOString() }).finally(() => t.mock.timers.reset());
   await f.page.click(f.beside("tidy")); await f.until(`${f.at(f.beside("open", over.memory_id))}`);
   await f.page.click(f.beside("open", over.memory_id)); await f.until(`${f.at("[data-side-memory]")}.textContent.includes(${JSON.stringify(say("away-expired"))})`);
   await f.page.click(f.beside("keep-for", "always"));

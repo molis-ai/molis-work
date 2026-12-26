@@ -1,4 +1,4 @@
-import { ActionError, type ActionLocale, defineErrorCodes, EFFECT_CLASSES, requireSynchronous, validActionResultSummaryRef, WORK_EXECUTOR_TELLINGS } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionLocale, defineErrorCodes, EFFECT_CLASSES, requireSynchronous, validActionResultSummaryRef, withPluginWork, WORK_EXECUTOR_TELLINGS } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginActionDirectory, PluginAgentClient, PluginAgentStartInput, PluginDefinition, PluginInstanceRecord, PluginInteractionClient, PluginInteractionNextSteps, PluginInteractionStep, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { characterRoleActions, type CharacterRoleCatalog, type CharacterTaskSelection, parseCharacterChoiceRef } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -84,7 +84,7 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
         assertCurrent(); markPluginActionChecked(scope);
       };
       assertCurrent();
-      const pieces_of_work = control?.work ? [...(scope.caller.pieces_of_work ?? []).filter(piece => piece.plugin_uuid !== plugin_id), { plugin_uuid: plugin_id, work: control.work }] : scope.caller.pieces_of_work;
+      const pieces_of_work = control?.work ? withPluginWork(scope.caller.pieces_of_work, plugin_id, control.work) : scope.caller.pieces_of_work;
       return works().start(caller, { request_id, title, task, goal, workspace_id, materials, caller_tells, ...(pieces_of_work?.length ? { pieces_of_work } : {}),
         by: role ? ownRole(role) : { ...(named === undefined ? {} : { role: named as CharacterTaskSelection }) } }, { beforeEffect, assertCurrent, signal });
 

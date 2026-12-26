@@ -157,7 +157,7 @@ This glossary answers "what is the same thing called in this repository". It res
 **Action service (动作服务)**
 
 - Definition: the service through which pages, the built-in Agent, workflows, plugins and external MCP clients register, discover, authorize and call actions in one place. An action is registered once, and every entry point reads the same catalog.
-- Code: `ActionService` (`packages/kernel/src/action-service.ts`: `registerProvider`, `discover`, `invoke`, `discoverScenes`, `bind`); the Host-side assembly is in `apps/local-host/src/local-host.ts`.
+- Code: `ActionService` (`packages/kernel/src/action-service.ts`: `registerProvider`, `discover`, `invoke`); the Host-side assembly is in `apps/local-host/src/local-host.ts`.
 - Two things are both called "gateway" and must be written apart: the **action gateway** is loopback HTTP forwarding on this computer (`/api/internal/action-service`, `apps/local-host/src/action-gateway.ts`) that lets non-resident processes such as stdio MCP call the resident Host's action service; the **Agent action tools** are the tools handed to one turn of the built-in Agent (`find-capabilities`, `read-capability`, `change-capability`, `suggest-action`, `change-reversible`; `GATEWAY_TOOLS` in `horizontal/agent-host/src/adapters/prologue-action-gateway.ts`), used to find, read and call actions.
 
 **Call id (调用编号)**

@@ -9,7 +9,7 @@
    - 源码、`文件:行号`、测试与 CI 结果各自注明对应版本；另有未提交改动时单独说明是否纳入。
    - 全程在与受检 SHA 一致的独立工作树中检索和验证（不直接改动主检出目录，不读写或列出真实 `~/.molis-work`）。
 2. **全树清单交叉核对**：
-   - 用 Git 取得整棵树的跟踪文件，再与 `pnpm-workspace.yaml`、`scripts/workspace-packages.mjs`、各包 `package.json`、Rust `Cargo.toml`（`apps/desktop`、`apps/sync-worker`、`server/src`）、Swift 编译单元（`apps/local-host/native/materials`、`apps/local-host/native/computer`）、构建和发布入口交叉核对：
+   - 用 Git 取得整棵树的跟踪文件，再与 `pnpm-workspace.yaml`、`scripts/workspace-packages.mjs`、各包 `package.json`、Rust `Cargo.toml`（`apps/desktop`、`apps/sync-worker`、`server/src`）、Swift 编译单元（`apps/local-host/native/materials`、`apps/local-host/native/computer`、`apps/local-host/native/voice`）、构建和发布入口交叉核对：
 
    ```sh
    REV=$(git rev-parse --verify 'origin/main^{commit}')

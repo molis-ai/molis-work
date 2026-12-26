@@ -955,8 +955,13 @@ for (const why of ["is off", "may start no rounds"] as const) test(`S-agent-hand
   if (why === "is off") {
     w.stopPlugin();
     await until(async () => !(await waits()) && (await stepsOf(w)).every(state => state === "cancelled"));
+    const [firstRound] = await w.rounds(part_id);
     held.resolve();
-    await new Promise(resolve => setTimeout(resolve, 600));
+    await until(async () => {
+      const children = await w.adapter.subagents!.list(firstRound!.ref);
+      return children.length > 0 && children.every(child => child.state !== "running");
+    });
+    for (let tick = 0; tick < 5; tick++) await new Promise(resolve => setImmediate(resolve));
   } else {
     w.letStart(false); held.resolve();
     // It was asked whether it may go on, and may not.

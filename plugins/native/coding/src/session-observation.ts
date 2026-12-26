@@ -117,6 +117,8 @@ async function tellMoved(a: CodingActivation, execution: CodingExecution, record
   // follower just told stands: taken down, it could not be told again.
   const ended = ["done", "failed", "stopped", "cancelled"].includes(state);
   if (was === "waiting-answer" || was === "queued" || was === "reconcile-required" && ended || !ended && state !== "waiting-answer") await notices.over();
+  // One that asked as it was being started may be on record as going on still: its question goes, whichever way it ended.
+  else if (ended) await notices.askedOver();
   // What it waited for was given up elsewhere, as by Stop on Git's page: how that came to an end is no news.
   if (was === "queued" && ended) return;
   if (!runtime_session_id || !ended && state !== "waiting-answer") return;

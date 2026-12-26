@@ -109,10 +109,14 @@ test("a text Google keeps apart from the mail is read too, and one that cannot b
 });
 
 test("an account Google refuses is said to be refused, not that the file failed", async () => {
-  const locate = (provider: ReturnType<typeof createGmailProvider>) => provider.attachment!({ item_id: "gmail-msg-m1", attachment_id: "1" }, connectorControl());
+  const locate = (provider: ReturnType<typeof createGmailProvider>, attachment_id = "1") => provider.attachment!({ item_id: "gmail-msg-m1", attachment_id }, connectorControl());
+  const insufficientScope = () => Response.json({ error: { errors: [{ reason: "insufficientPermissions" }] } }, { status: 403 });
   assert.deepEqual(await locate(rig(() => new Response("", { status: 401 })).provider), { refused: "needs_auth" });
   assert.deepEqual(await locate(createGmailProvider({ fetchImpl: async () => assert.fail("nothing is asked without an account") })), { refused: "needs_auth" });
   await assert.rejects(locate(rig(() => new Response("", { status: 500 })).provider), /Gmail message HTTP 500/u);
+  // Auth refusal on the full-message fallback (deep part missing from outline, or inline small file) is also reported as `needs_auth`.
+  assert.deepEqual(await locate(rig(url => url.searchParams.has("fields") ? Response.json({ ...message, payload: { ...outlineOf(payload), parts: [] } }) : new Response("", { status: 401 })).provider, "deep"), { refused: "needs_auth" });
+  assert.deepEqual(await locate(rig(url => url.searchParams.has("fields") ? Response.json({ ...message, payload: outlineOf(payload) }) : insufficientScope()).provider, "2"), { refused: "needs_auth" });
 });
 
 test("a file is found by its part, whatever Google calls the download today", async () => {
@@ -129,6 +133,13 @@ test("a file is found by its part, whatever Google calls the download today", as
   const nested = rig(url => Response.json({ ...message, payload: url.searchParams.has("fields") ? { ...deep, parts: [] } : deep }));
   assert.deepEqual(await nested.provider.attachment!({ item_id: "gmail-msg-m1", attachment_id: "deep" }, connectorControl()),
     { url: "https://gmail.googleapis.com/gmail/v1/users/me/messages/m1/attachments/A-deep", json_field: { name: "data", encoding: "base64url" } });
+  // Deep inline attachment: reuses `body.data` from the first full read without issuing a redundant second full read.
+  let deepInline: Record<string, unknown> = { partId: "deep-inline", mimeType: "text/plain", filename: "tiny.txt", headers: [], body: { size: 4, data: text("tiny") } };
+  for (let level = 0; level < 9; level++) deepInline = { partId: `li${level}`, mimeType: "multipart/mixed", filename: "", body: { size: 0 }, parts: [deepInline] };
+  const nestedInline = rig(url => Response.json({ ...message, payload: url.searchParams.has("fields") ? { ...deepInline, parts: [] } : deepInline }));
+  assert.deepEqual(await nestedInline.provider.attachment!({ item_id: "gmail-msg-m1", attachment_id: "deep-inline" }, connectorControl()),
+    { content_base64: Buffer.from("tiny").toString("base64") });
+  assert.equal(nestedInline.details().filter(url => !url.searchParams.has("fields")).length, 1, "full message is fetched only once");
   const asked = f.asked.length;
   assert.equal(await locate("1", "../../threads"), null);
   assert.equal(f.asked.length, asked, "an id that is not one is asked nowhere");

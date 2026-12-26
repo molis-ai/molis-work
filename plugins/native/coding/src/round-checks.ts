@@ -78,9 +78,12 @@ export function roundChecks(run: { readonly activity: readonly Step[]; readonly 
   const check = ({ item, at, end, key }: (typeof ran)[number]): CommandCheck => ({ call_id: item.call_id, command: item.target, end, stale: at < last, failed_before: ran.some(other => other.key === key && other.at < first && didNotPass(other.end)) });
   const good = newest.filter(one => one.end === 0).at(-1), passed = good && check(good), latest = lastSuccessfulCheck(run.activity)?.receipt?.call_id;
   const files = new Map(writes.map(({ item }) => [item.target || item.call_id, item.call_id])), all = run.write_checks ?? [], checks = all.filter(one => [...files.values()].includes(one.call_id));
-  const failed = checks.filter(one => one.timed_out || typeof one.exit_code === "number" && one.exit_code !== 0).length, unknown = checks.filter(one => !one.timed_out && typeof one.exit_code !== "number").length;
+  const failed = checks.filter(one => one.timed_out || !one.cancelled && typeof one.exit_code === "number" && one.exit_code !== 0).length;
+  const cancelled = checks.filter(one => !one.timed_out && one.cancelled).length;
+  const unknown = checks.filter(one => !one.timed_out && !one.cancelled && typeof one.exit_code !== "number").length;
+  const writesPassed = checks.filter(one => !one.timed_out && !one.cancelled && one.exit_code === 0).length;
   return { edited: editedPaths(run), failed: newest.filter(one => one.end !== 0).map(check), ...(passed ? { passed } : {}), ...(passed?.stale && latest === passed.call_id ? { rerun: latest } : {}),
-    writes: { passed: checks.length - failed - unknown, failed, unknown, unchecked: all.length ? files.size - checks.length : 0 },
+    writes: { passed: writesPassed, failed, unknown, unchecked: all.length ? files.size - checks.length + cancelled : 0 },
     none: writes.length > 0 && run.write_checks?.length === 0 && !delegated(run) && !run.activity.some((item, at) => at > first && mayHaveRun(item)) };
 }
 

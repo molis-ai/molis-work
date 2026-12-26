@@ -100,11 +100,11 @@ function keptCard(result: { structured?: unknown; value: string }): KnowledgeDra
 export function knowledgeModelLocator(homeDirectory: string, caller?: HostTextObservationOrigin): KnowledgeLocator | null {
   const generate = hostTextGeneration({ homeDirectory });
   if (!generate) return null;
-  return async input => {
+  return async (input, signal, beforeDispatch) => {
     const prompt = preparePrompt(homeDirectory, { material_notice_offsets: [0], ...KNOWLEDGE_LOCATE, data: knowledgeLocateData(input, randomBytes(8).toString("hex")) });
     const onReceipt = observeHostTextUsage(homeDirectory, caller ?? hostTextOrigin(), KNOWLEDGE_LOCATE.prompt_id);
     const result = await generate(prompt.user, promptRequest(prompt, { structured: { name: "knowledge_sections", schema: LOCATE_SCHEMA as never },
-      maxOutputTokens: "model-window", ...(onReceipt ? { onReceipt } : {}) }));
+      maxOutputTokens: "model-window", ...(signal ? { signal } : {}), ...(beforeDispatch ? { beforeDispatch } : {}), ...(onReceipt ? { onReceipt } : {}) }));
     const draft = result.structured as KnowledgeLocateDraft | undefined;
     if (!draft || typeof draft !== "object") throw knowledgeErrors.answer_invalid("Model returned an invalid section selection", { key: "common.error.upstream" });
     return draft;
@@ -249,7 +249,7 @@ function createKnowledgeHandlers(
       const asked = await access(caller, knowledgeActions.locate);
       const selected = service.named(asked, input.subjects);
       return locateSections({ ...input, subjects: selected }, subject => service.outline(asked, { subject }), (ports.locator ?? (() => knowledgeModelLocator(ports.homeDirectory, caller)))(),
-        async () => { await caller.beforeEffect(); if (selected.length) { const views = await discoverViews(asked); for (const subject of selected) await service.assertActive(asked, subject, views); } });
+        async () => { await caller.beforeEffect(); if (selected.length) { const views = await discoverViews(asked); for (const subject of selected) await service.assertActive(asked, subject, views); } }, caller.signal);
     }),
     bindActionHandler(knowledgeManageActions.cards, async (asked, caller) => {
       if (asked.subjects) { await known(caller.project_id, asked.subjects); return cards.list(caller, asked); }

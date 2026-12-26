@@ -271,12 +271,17 @@ export const REPORT_CLICKS: readonly ClickRule[] = [
     page.host.openItem(CODING_PLUGIN_ID, "/artifacts/versions/" + target.dataset.codingArtifact, target.querySelector("strong")?.textContent || "");
   }],
   ["[data-coding-report-open]", async (page, target) => {
-    const { s } = page;
+    const { s } = page, runId = target.dataset.codingReportOpen || "";
     s.reportItem = "";
     s.changeItem = "";
     renderArtifacts(page);
-    s.reportTrigger = target;
-    await showReport(page, target.dataset.codingReportOpen || "");
+    const menu = target.closest<HTMLElement>("#coding-round-menu");
+    s.reportTrigger = menu
+      ? page.root.querySelector<HTMLElement>(`[popovertarget="${CSS.escape(menu.id)}"]`)
+        ?? (runId ? page.turns.querySelector<HTMLElement>(`[data-coding-round-more="${CSS.escape(runId)}"]`) : null)
+        ?? target
+      : target;
+    await showReport(page, runId);
   }],
   ["[data-coding-report-close]", page => {
     const { host, s } = page, fromArtifact = s.reportItem;

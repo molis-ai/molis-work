@@ -90,6 +90,8 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "pending_contr
   ask_each_step?: true;
   /** 无痕 (116-3) of a work with no conversation of its own to keep it on: not started yet, or carried in a plugin's. */
   remembering?: MemoryConversationState;
+  /** Work items created by this conversation via `assistant.work-item.join`, until undone. */
+  created_work_items?: string[];
 }
 
 /** Preserve the original action separately from both its display label and the command that undoes it. */
@@ -476,7 +478,7 @@ export class AssistantStore extends AssistantStoreEntries {
   }
 
   /** Optimistic: a caller holding an older revision gets a conflict instead of overwriting a newer change. */
-  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "title_is_words" | "terminal_hidden" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "held_drafts" | "archived" | "executor" | "pending_handover" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "stopped_reply" | "serves" | "line_event" | "ask_each_step" | "remembering" | "handoff_preview">>, touch = true): StoredWork {
+  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "title_is_words" | "terminal_hidden" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "held_drafts" | "archived" | "executor" | "pending_handover" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "stopped_reply" | "serves" | "line_event" | "ask_each_step" | "remembering" | "handoff_preview" | "created_work_items">>, touch = true): StoredWork {
     const current = this.get(actorId, workId);
     if (expected !== null && current.revision !== expected) throw assistantErrors.conflict("Work revision changed", { key: "workbench.assistant.error.refresh-work" });
     if (Object.hasOwn(patch, "session_id")) {
@@ -545,6 +547,20 @@ export class AssistantStore extends AssistantStoreEntries {
   private savePath(workId: string, round: StoredRound, path: StoredPathNote[]): void {
     this.db.prepare("UPDATE assistant_rounds SET body=? WHERE work_id=? AND run_id=?").run(JSON.stringify({ ...round, path: path.length ? path : undefined }), workId, round.run_id);
     this.emitChange(workId, "round");
+  }
+
+  /** Remember a work item created by this conversation (`assistant.work-item.join`) until undone. */
+  recordCreatedWorkItem(actorId: string, workId: string, itemId: string): void {
+    const work = this.get(actorId, workId), current = work.created_work_items ?? [];
+    if (!current.includes(itemId)) this.update(actorId, workId, work.revision, { created_work_items: [...current, itemId] }, false);
+  }
+
+  /** Forget a work item created by this conversation once it leaves that item. */
+  clearCreatedWorkItem(actorId: string, workId: string, itemId: string): void {
+    const work = this.get(actorId, workId), current = work.created_work_items ?? [];
+    if (!current.includes(itemId)) return;
+    const next = current.filter(id => id !== itemId);
+    this.update(actorId, workId, work.revision, { created_work_items: next.length ? next : undefined }, false);
   }
 
   /** Takes back what the Assistant noted; what the person settled stays as it was. */

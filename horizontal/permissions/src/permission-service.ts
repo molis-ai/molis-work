@@ -370,23 +370,27 @@ function applyRevokeInTx(state: GrantState, db: DatabaseSync, grantId: string): 
   } else removeRow(state, db, row);
 }
 
+function checkBeforeStore(state: GrantState, db: DatabaseSync,
+  input: Pick<PermissionGrantInput, "scope" | "subjectKey" | "capability">,
+  assertBeforeStore?: (current: PermissionGrantRecord | undefined) => void): void {
+  if (!assertBeforeStore) return;
+  const scopeKey = permissionScopeKey(input.scope);
+  const rows = db.prepare("SELECT * FROM permission_grants WHERE scope_key = ? AND subject_key = ? AND capability = ?")
+    .all(scopeKey, input.subjectKey, input.capability).map(rowOf);
+  // A conditional store must compare and replace the rows in this transaction, including a denial written by another owner.
+  const cached = state.index.get(keyOf(scopeKey, input.subjectKey, input.capability));
+  if (cached?.allow) forgetRow(state, cached.allow);
+  if (cached?.deny) forgetRow(state, cached.deny);
+  for (const row of rows) rememberRow(state, row);
+  const current = rows.find(row => row.effect === "deny") ?? rows[0];
+  requireSynchronous(assertBeforeStore(current && recordOf(current)));
+}
+
 async function recordGrantImpl(state: GrantState, caller: PermissionCaller, input: PermissionGrantInput,
   assertBeforeStore?: (current: PermissionGrantRecord | undefined) => void): Promise<{ readonly grantId: string; readonly lifespan: GrantLifespan }> {
   requirePerson(caller);
   const lifespan: GrantLifespan = input.lifespan ?? "permanent", effect = input.effect ?? "allow";
-  const check = (db: DatabaseSync) => {
-    if (!assertBeforeStore) return;
-    const scopeKey = permissionScopeKey(input.scope);
-    const rows = db.prepare("SELECT * FROM permission_grants WHERE scope_key = ? AND subject_key = ? AND capability = ?")
-      .all(scopeKey, input.subjectKey, input.capability).map(rowOf);
-    // A conditional store must compare and replace the rows in this transaction, including a denial written by another owner.
-    const cached = state.index.get(keyOf(scopeKey, input.subjectKey, input.capability));
-    if (cached?.allow) forgetRow(state, cached.allow);
-    if (cached?.deny) forgetRow(state, cached.deny);
-    for (const row of rows) rememberRow(state, row);
-    const current = rows.find(row => row.effect === "deny") ?? rows[0];
-    requireSynchronous(assertBeforeStore(current && recordOf(current)));
-  };
+  const check = (db: DatabaseSync) => checkBeforeStore(state, db, input, assertBeforeStore);
   if (input.lifespan === "once") {
     if (effect === "deny") throw new ActionError("actions.input_invalid", "One-time grants cannot deny access", { text_key: "workbench.permissions.error.persistent-denial" });
     if (typeof input.call_id !== "string" || input.call_id === "") throw new ActionError("actions.input_invalid", "One-time grant requires a call ID", { text_key: "common.error.invalid" });
@@ -597,9 +601,13 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
       return ask({ kind: "home" }).verdict === "allow";
     },
     recordGrant: (caller, input, assertBeforeStore) => recordGrantImpl(state, caller, input, assertBeforeStore),
-    recordActionGrant: async (caller, input) => {
+    recordActionGrant: async (caller, input, assertBeforeStore) => {
       requirePerson(caller);
-      return { grantId: writeGrants(state, db => storeRow(state, db, { ...input, origin: "action_as_grant" }, "allow")).grant_id };
+      const row = await confirmWithdrawal(pending => writeGrants(state, db => {
+        checkBeforeStore(state, db, input, assertBeforeStore);
+        return storeRow(state, db, { ...input, origin: "action_as_grant" }, "allow");
+      }, pending));
+      return { grantId: row.grant_id };
     },
     copyGrantsFrom: (caller, from, to, copyOptions) => copyGrantsImpl(state, caller, from, to, copyOptions),
     setDirectoryAccess: async (caller, partitionId, dirId, mode) => {

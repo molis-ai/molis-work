@@ -81,6 +81,11 @@ test("after-write checks speak of each file's newest write, and a round without 
   const some = checks([wrote("w1", "a.ts"), wrote("w2", "b.ts"), wrote("w3", "c.ts"), wrote("w4", "a.ts")], { write_checks: [{ call_id: "w1", exit_code: 0 }, { call_id: "w2", exit_code: 0 }] });
   assert.deepEqual(some, ["2 个文件没检查"]);
   assert.deepEqual(checks([wrote("w1")], { write_checks: [{ call_id: "w1", unreadable: true }] }), ["1 个文件的写后检查没有结果"]);
+  assert.deepEqual(roundChecks({ ...ended([wrote("w1")]), write_checks: [{ call_id: "w1", cancelled: true }] }).writes, { passed: 0, failed: 0, unknown: 0, unchecked: 1 });
+  assert.deepEqual(checks([wrote("w1")], { write_checks: [{ call_id: "w1", cancelled: true }] }), ["1 个文件没检查"], "a cancelled write check is unchecked, never unknown or passed");
+  assert.deepEqual(roundChecks({ ...ended([wrote("w1", "a.ts"), wrote("w2", "b.ts")]), write_checks: [{ call_id: "w1", exit_code: 0 }, { call_id: "w2", cancelled: true }] }).writes, { passed: 1, failed: 0, unknown: 0, unchecked: 1 });
+  assert.deepEqual(checks([wrote("w1", "a.ts"), wrote("w2", "b.ts")], { write_checks: [{ call_id: "w1", exit_code: 0 }, { call_id: "w2", cancelled: true }] }), ["1 个文件没检查"]);
+  assert.deepEqual(roundChecks({ ...ended([wrote("w1")]), write_checks: [{ call_id: "w1", cancelled: true, exit_code: 0 }] }).writes, { passed: 0, failed: 0, unknown: 0, unchecked: 1 }, "cancelled never counts as passed even with exit_code 0");
   assert.deepEqual(checks([wrote("w")]), ["没跑检查"]);
 });
 

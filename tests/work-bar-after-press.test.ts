@@ -26,6 +26,10 @@ class FakeNode {
     for (const fn of [...(this.listeners.get(type) ?? [])]) fn(payload);
   }
 
+  dispatchEvent() { return true; }
+  removeEventListener(type: string, fn: (event: unknown) => void) {
+    this.listeners.get(type)?.delete(fn);
+  }
   contains(other: unknown): boolean {
     for (let cur = other as FakeNode | null; cur; cur = cur.parent) if (cur === this) return true;
     return false;
@@ -98,8 +102,8 @@ class FakeDocument extends FakeNode {
     super();
     this.body = new FakeElement(this, "body");
   }
-  querySelector() { return null; }
-  querySelectorAll() { return []; }
+  querySelector(selector: string) { return this.body.querySelector(selector); }
+  querySelectorAll(selector: string) { return this.body.querySelectorAll(selector); }
   createElement(tag: string) { return new FakeElement(this, tag); }
 }
 
@@ -132,11 +136,16 @@ function createWorkBarVm() {
   const context = createContext({
     window: win,
     document: doc,
+    addEventListener: win.addEventListener.bind(win),
+    removeEventListener: win.removeEventListener.bind(win),
     Node: FakeNode,
     Element: FakeElement,
     HTMLElement: FakeElement,
     MutationObserver: class { observe() {} disconnect() {} },
     localStorage: { getItem: () => null, setItem() {} },
+    sessionStorage: { getItem: () => null, setItem() {} },
+    molisWorkRequest: async () => ({}),
+    CustomEvent,
     CSS: { escape: (v: string) => v },
     setTimeout: win.setTimeout,
     clearTimeout: win.clearTimeout,
@@ -149,15 +158,16 @@ function createWorkBarVm() {
   const { afterPress } = context.afterPressExports as {
     afterPress(inside: (target: FakeNode) => boolean, signal?: AbortSignal): (draw: () => void) => void;
   };
-  const { installStack, installLists } = context.workBarExports as {
+  const { installStack, installLists, installWorkBar } = context.workBarExports as {
     installStack(parts: Record<string, unknown>, read: Record<string, unknown>): { paint(prefer?: string): void; close(give?: boolean): void; open(): void };
     installLists(parts: Record<string, unknown>, read: Record<string, unknown>): { draw(fresh?: (event: { id: string }) => boolean): void; show(tab: string, give?: boolean): void };
+    installWorkBar(host: Record<string, unknown>): { conversation(now: { unread?: true; discussion?: boolean | null }): void } | undefined;
   };
   /** Runs what is due within `ms`; everything without it. */
   const flushTimers = (within = Infinity) => {
     for (const [id, { fn, ms }] of [...timers.entries()]) if (ms <= within) { timers.delete(id); fn(); }
   };
-  return { doc, win, flushTimers, afterPress, installStack, installLists };
+  return { doc, win, flushTimers, afterPress, installStack, installLists, installWorkBar };
 }
 
 /** The list the circle opens over three things that wait, each drawn as `id:open`. */
@@ -369,4 +379,50 @@ test("what waits for a press waits for a finger's click too, which comes some tu
   assert.equal(drawn, 2, "one that was held down brings no click, and what waited is drawn all the same");
   press("mouse");
   assert.equal(drawn, 3, "a mouse's click has come by then");
+});
+
+test("conversation preserves unread when discussion state is unchanged", () => {
+  const env = createWorkBarVm();
+  const barEl = new FakeElement(env.doc, "[data-work-bar]");
+  const line = new FakeElement(env.doc, "[data-work-line]");
+  const state = new FakeElement(env.doc, "[data-work-state]");
+  const keys = new FakeElement(env.doc, "[data-work-keys]");
+  const expand = new FakeElement(env.doc, "[data-dialog-open]");
+  const dot = new FakeElement(env.doc, "[data-work-expand-dot]");
+  dot.hidden = true;
+  expand.append(dot);
+  keys.append(expand);
+  const pop = new FakeElement(env.doc, "[data-work-pop]");
+  pop.hidden = true;
+  const stack = new FakeElement(env.doc, "[data-work-stack]");
+  const overview = new FakeElement(env.doc, "[data-work-overview]");
+  pop.append(stack, overview);
+  line.append(state, keys, pop);
+  barEl.append(line);
+  const dialog = new FakeElement(env.doc, "[data-assistant-panel]");
+  dialog.hidden = true;
+  const column = new FakeElement(env.doc, "[data-assistant-side]");
+  const tabs = new FakeElement(env.doc, "[data-info-tabs]");
+  const lists = new FakeElement(env.doc, "[data-work-lists]");
+  const body = new FakeElement(env.doc, "[data-work-lists-body]");
+  const heading = new FakeElement(env.doc, "[data-work-lists-title]");
+  lists.append(heading, body);
+  column.append(tabs, lists);
+  dialog.append(column);
+  env.doc.body.append(barEl, dialog);
+
+  const bar = env.installWorkBar({
+    route: (p: string) => p,
+    openEvent() {},
+    toNow() {},
+    openItem() {},
+    openSurface() {},
+  });
+  assert.ok(bar);
+  bar.conversation({ discussion: false });
+  assert.equal(dot.hidden, true, "no unread while discussion has nothing new");
+  bar.conversation({ discussion: false, unread: true });
+  assert.equal(dot.hidden, true, "discussion dot stays off while bar is on discussion");
+  bar.conversation({ discussion: null });
+  assert.equal(dot.hidden, false, "unread flag was not dropped when discussion stayed unchanged");
 });

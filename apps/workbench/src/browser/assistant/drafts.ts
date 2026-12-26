@@ -50,6 +50,8 @@ export interface Draft extends Omit<ComposerDraftAdapter, "write"> {
   reading?: object;
   /** Its message is on its way, and is still in the list: until the answer, the words not sent yet are in `left`. */
   sending?: true;
+  /** Records the current draft's recovery base before an in-flight send allows subsequent edits to overwrite it. */
+  beginSend?(): void;
   /** The held messages this window kept or showed. */
   ownHeld?(): Promise<ComposerHeldMessage[]>;
   /** The held messages a new conversation brought along have left the shared list. */
@@ -154,6 +156,8 @@ function createNewDraft(list: EntryList, windows: OpenWindows, evidence: boolean
   let typed: { value: string; base: string } | undefined;
   /** The messages kept or offered here. */
   const known = new Map<string, Entry>();
+  /** In-flight send's recovery base, kept until held, sent, or superseded after the send finishes even if new typing overwrites `saved` and `previous`. */
+  let sendingBase: { text: string; base: string | undefined } | undefined;
   const mine = (one: Entry) => Boolean(one.draft) && one.from === windows.id;
   const owner = { from: windows.id, tab: windows.tab };
   /** What the box shows of the list: its own words before any older draft of this window that could not leave the list. */
@@ -162,7 +166,13 @@ function createNewDraft(list: EntryList, windows: OpenWindows, evidence: boolean
     return now.find(one => one.id === saved?.id) ?? now.find(mine) ?? lastDraft(left, one => one.tab === windows.tab) ?? lastDraft(left) ?? (looked ? undefined : lastDraft(now));
   };
   /** What was typed over: text put back without an input event is still what it was. */
-  const baseOf = (text: string) => typed?.value === text ? typed.base : [previous, ...known.values()].find(one => one?.text === text)?.base;
+  const baseOf = (text: string) => {
+    if (typed?.value === text) return typed.base;
+    if (saved?.text === text) return saved.base;
+    if (previous?.text === text) return previous.base;
+    if (sendingBase?.text === text) return sendingBase.base;
+    return [...known.values()].find(one => one.text === text)?.base;
+  };
   /** A closed window's draft that is in the box now is this window's, unless another one was first. */
   const takeOver = (left: Entry) => list.change(now => now.some(one => one.id === left.id && one.from === left.from)
     ? now.map(one => one.id === left.id ? { ...one, ...owner } : one) : now)
@@ -218,8 +228,14 @@ function createNewDraft(list: EntryList, windows: OpenWindows, evidence: boolean
       const sent = saved;
       unchanged = unsaved = false;
       saved = typed = undefined;
+      sendingBase = undefined;
       // An older version of it goes too, when the last one could not be saved. Words written since then stay.
       if (sent) await list.change(now => now.filter(one => one.id !== sent.id && (one.id === saved?.id || !versions.has(one.id))));
+    },
+    beginSend() {
+      if (!evidence) return;
+      const current = saved ?? (typed ? { text: typed.value, base: typed.base } : undefined);
+      sendingBase = current ? { text: current.text, base: typed?.value === current.text ? typed.base : current.base } : undefined;
     },
     // A closed window's draft is still a draft of a new conversation: it waits for the next one.
     async ownHeld() {
@@ -235,13 +251,16 @@ function createNewDraft(list: EntryList, windows: OpenWindows, evidence: boolean
         return held.map(asMessage);
       },
       keep(message) {
-        const base = evidence ? baseOf(message.text) : undefined, one = { ...asMessage(message), ...owner, ...(base === undefined ? {} : { base }) };
+        const base = evidence ? (sendingBase?.text === message.text ? sendingBase.base : baseOf(message.text)) : undefined;
+        const one = { ...asMessage(message), ...owner, ...(base === undefined ? {} : { base }) };
+        if (sendingBase?.text === message.text) sendingBase = undefined;
         known.set(one.id, one);
         return list.change(now => [...without(now, one.id), one]);
       },
       drop: id => list.change(now => without(now, id)),
     },
     ...(evidence ? { capture(text: string, before?: string) {
+      if (!draft.sending) sendingBase = undefined;
       if (before !== undefined) typed = { value: text, base: baseOf(before) ?? before };
       else if (typed?.value !== text) typed = undefined;
       return save(text);
@@ -369,6 +388,7 @@ export function createDrafts(options: Options) {
   };
   /** The box has handed over this new conversation's message; call the result once its answer is known. */
   const sending = (draft: Draft) => {
+    draft.beginSend?.();
     draft.left = "";
     draft.sending = true;
     return () => { delete draft.sending; };
@@ -381,6 +401,7 @@ export function createDrafts(options: Options) {
     const next = adapter.left, saved = adapter.sent, { held, ownHeld } = adapter;
     draftAdapters.delete(key);
     delete adapter.capture;
+    delete adapter.beginSend;
     delete adapter.savedEdit;
     delete adapter.left;
     delete adapter.sending;

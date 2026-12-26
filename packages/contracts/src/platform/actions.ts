@@ -110,6 +110,22 @@ export interface ActionUserAction {
 /** A piece of a plugin's own work, by the plugin's name for it. `led`: not the work something is done for, but what set that work off. */
 export interface PieceOfWork { readonly plugin_uuid: string; readonly work: string; readonly led?: true }
 
+/**
+ * Adds a plugin's current `work` to the causal chain `prior`: other plugins' pieces stay as they came, prior pieces of the same plugin with a
+ * different work name are kept demoted to `led: true`, and duplicates of `(plugin_uuid, work)` are collapsed so only the new piece stands active.
+ */
+export function withPluginWork(prior: readonly PieceOfWork[] | undefined, pluginUuid: string, work: string): readonly PieceOfWork[] {
+  const seen = new Set<string>([`${pluginUuid}\0${work}`]), out: PieceOfWork[] = [];
+  for (const piece of prior ?? []) {
+    const key = `${piece.plugin_uuid}\0${piece.work}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(piece.plugin_uuid === pluginUuid && !piece.led ? { plugin_uuid: piece.plugin_uuid, work: piece.work, led: true } : piece);
+  }
+  out.push({ plugin_uuid: pluginUuid, work });
+  return out;
+}
+
 /** Supplied by the authenticated host, never taken from model/tool arguments. */
 export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSource {
   /** Host-only capture for one exact subject-state call; never business input. */
@@ -240,7 +256,7 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
     readonly owner: { plugin_id: string; install_id: string; project_id: string | null };
     readonly refs: readonly import("./project-materials.js").MaterialRef[];
   };
-  readonly account_visible?: (id: string) => boolean;
+  readonly account_visible?: (id: string, action?: ActionReference) => boolean;
   /**
    * On work with nobody there, which sees only the actions of its grant. `own`, the provider whose work it is, goes by that. Any other action would
    * take the few for all there is: a listing it asks for is refused, and so is an action it asks for by name that is there and not given (never "not

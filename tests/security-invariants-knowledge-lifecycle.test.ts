@@ -135,6 +135,37 @@ test("RAC-2446: what the Host measures for knowledge.locate is exactly the data 
   assert.equal(parsed.pieces[0]!.piece, 1, "the first piece is piece 1");
 });
 
+test("C-09 knowledge.locate stopped while the model answers ends its request at once", { timeout: 60_000 }, async t => {
+  const home = await openTestHome(t), project = await home.createProject("停下选节"), prefix = `/projects/${project.project_id}`;
+  await home.web.post(prefix + "/api/artifacts/import", { source: "file", filename: "A.md", content: "# 一节\n正文。\n" });
+  const listed = await untilSetup(async () => {
+    const result = await home.web.get<KnowledgeCardsResponse>(prefix + "/api/knowledge/overview");
+    return !result.listing && result.cards.length === 1 ? result : undefined;
+  }, "the source is indexed before the model is configured");
+  let asked = 0;
+  const started = Promise.withResolvers<void>(), disconnected = Promise.withResolvers<void>();
+  // Holds every locate request without an answer; organizing the new source goes on as usual.
+  const model = createServer(async (request, response) => {
+    const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
+    const raw = Buffer.concat(chunks).toString("utf8");
+    if (isKnowledgeOrganize(raw)) { response.writeHead(200, { "content-type": "text/event-stream" }); response.end(await cogniaModelResponse(organizedCardFor(raw)).text()); return; }
+    asked += 1;
+    response.on("close", () => disconnected.resolve());
+    started.resolve();
+  });
+  await new Promise<void>(resolve => model.listen(0, "127.0.0.1", resolve));
+  t.after(async () => { model.closeAllConnections(); await new Promise<void>(resolve => model.close(() => resolve())); });
+  const address = model.address(); assert.ok(address && typeof address === "object");
+  await seedConfiguredModels(home.home, [{ provider_id: "fixture", model_id: "fixture-model" }], `http://127.0.0.1:${address.port}`, home.host.ensureWebCatalog(home.home, openMolisWorkProjectCatalog).withCatalog);
+  const caller = await home.host.localPersonContext(project.reference), client = home.host.actionClient(project.reference);
+  const stop = new AbortController();
+  const held = assert.rejects(client.invoke({ ...caller, signal: stop.signal }, { ...knowledgeActions.locate, provider_id: "system.knowledge" }, { question: "这份资料讲什么？", subjects: [listed.cards[0]!.subject] }), { name: "AbortError" });
+  await started.promise;
+  stop.abort();
+  await Promise.all([held, disconnected.promise]);
+  assert.equal(asked, 1);
+});
+
 for (const stoppedBeforeOrganize of [false, true]) test(stoppedBeforeOrganize
   ? "D0244-07 D0242 S-41 pre-indexed stopped sources send no automatic or explicit model request"
   : "D0244-05 S-41 real Host and SDK refuse an old source's held model result and allow a new explicit organize", { timeout: 60_000 }, async t => {

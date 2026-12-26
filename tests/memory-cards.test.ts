@@ -219,3 +219,31 @@ test("a card an AI suggests is made only when the person takes the suggestion, o
   assert.ok(!names().includes("自行车棚"));
   assert.ok(!storedText(f.home, ["memory_cards", "memory_pending", "memory_events"]).includes("自行车棚"));
 });
+
+test("vendor keys in card names, guides, proposed new cards, or imported categories are refused without persisting", { timeout: 60_000 }, async t => {
+  const f = await home(t), key = `sk-proj-${"a".repeat(32)}`, vendorErr = { text_key: "workbench.memory.refused.vendor-key" };
+  await assert.rejects(f.change({ action: "add-category", name: `凭证 ${key}` }), vendorErr);
+  await assert.rejects(f.change({ action: "add-card", category_id: `${FILMS}/films`, name: "密钥卡", keeps: `使用 ${key}` }), vendorErr);
+  await assert.rejects(f.change({ action: "edit", id: VENUE, open_when: `涉及 ${key} 时` }), vendorErr);
+  await assert.rejects(f.service.propose(assistant(), {
+    text: "周报写短一点", kind: "convention", basis: "inferred", why: "提过两次", from: "work",
+    new_card: { beside: VENUE, name: "新卡", keeps: `保存 ${key}`, open_when: "写作时" },
+  }), vendorErr);
+  assert.ok(!storedText(f.home, ["memory_cards", "memory_pending", "memory_events"]).includes(key));
+
+  const ticket = await f.keep("票提前一天发", ["*"], VENUE);
+  const pack = await f.service.exportPackage(person());
+  const poisonedCategory = {
+    ...pack,
+    categories: [{ category_id: "own/poison", name: "外部类", keeps: `带 ${key}`, open_when: "用时", cards: [] }],
+  };
+  const poisonedCard = {
+    ...pack,
+    categories: [{ category_id: "own/clean", name: "外部类", keeps: "", open_when: "", cards: [{ card_id: "own/poison-card", name: "子卡", keeps: `含 ${key}`, open_when: "" }] }],
+  };
+  const there = await home(t); there.brought.length = 0;
+  await assert.rejects(there.service.importPackage(person(), ["*"], poisonedCategory), vendorErr);
+  await assert.rejects(there.service.importPackage(person(), ["*"], poisonedCard), vendorErr);
+  assert.ok(!storedText(there.home, ["memory_cards", "memory_pending", "memory_events"]).includes(key));
+  assert.ok(ticket.memory_id);
+});

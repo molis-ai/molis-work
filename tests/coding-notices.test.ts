@@ -164,7 +164,7 @@ function recorded(tells = true, caller?: string[]) {
   const calls: string[] = [], post = (row: { channel_id: string; key: string; title: { key: string }; body?: string }) => calls.push([row.channel_id, row.key, row.title.key, row.body ?? ""].join(" | "));
   const services = { storage: { get: (key: string) => caller && key === "round-start:sdk:r1" ? JSON.stringify({ caller_tells: caller }) : null },
     background: { keep: (job: string, work: () => Promise<void>) => { assert.equal(job, CODING_TELL_JOB); if (!tells) throw new Error("not granted"); return { done: work(), cancel() {} }; } },
-    notifications: { send: async (row: Parameters<typeof post>[0]) => { post(row); }, settle: async ({ id }: { id: string }) => { calls.push(`over ${id}`); } },
+    notifications: { send: async (row: Parameters<typeof post>[0]) => { post(row); }, settle: async ({ id, key_prefix }: { id: string; key_prefix?: string }) => { calls.push(["over", id, ...(key_prefix ? [key_prefix] : [])].join(" ")); } },
   };
   const notices = sessionNotices({ services } as never, "s", () => ({ session_id: "s", title: "改登录" }) as never);
   const run = (phase: string, questions: string[] = [], more = {}) => ({ ref: { session_id: "sdk", run_id: "r1" }, phase, awaiting_input: questions.map(id => ({ pending_id: id, prompt: id, kind: "text", options: [], allows_free_text: true })), ...more }) as never;
@@ -300,7 +300,11 @@ test("what happened while nobody followed the round is told by the observation, 
     assert.deepEqual(await look(), ["over s", "round-done | round-done:r1 | coding.notice.finished | "]);
     assert.deepEqual(await look(), []);
     await sessions.setState(noEffect, "board", "s", "running", at);
-    assert.deepEqual(await look(), ["round-done | round-done:r1 | coding.notice.finished | "], "an end already told is not taken down first");
+    assert.deepEqual(await look(), ["over s asks:", "round-done | round-done:r1 | coding.notice.finished | "], "an end already told is not taken down first, only what it asked");
+    // It asked while the call that started it was under way, so that it waits was never recorded; then the app was closed, and they stopped it.
+    await sessions.setState(noEffect, "board", "s", "running", at);
+    phase = "stopped";
+    assert.deepEqual([await look(), await look()], [["over s asks:"], []], "the question of a round they stopped goes, though it is on record as going on");
     // It waits for the person to say that it goes on, and that was given up elsewhere: by Stop on Git's page, say.
     open = { session_id: "sdk", wait: { wait_id: "w1", run_id: "r1", by: "agent", state: "failed", mode: "all", conditions: [], reason: "" }, continuation: { state: "blocked", auto: true } };
     assert.deepEqual([await look(false), await look(), await look()], [[], ["over s", "asks | held:w1 | coding.notice.held | 没有完成"], []], "once for each wait");

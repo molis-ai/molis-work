@@ -11,8 +11,8 @@
 | 作者想用什么 | 从哪里发现、怎样复用 | 需要核对什么 |
 | --- | --- | --- |
 | 平台、已安装插件、已连接外部工具公开的业务动作 | 统一动作目录按实际调用者和分区发现，取得提供方、输入、结果、读写影响和费用说明。同名动作按提供方区分。例如签到工具调用 Todo 建跟进，待办记录仍归 Todo。 | 个人空间创作时可用的提供方，发布到项目后未必启用。写清必需和可选依赖，按目标项目复核。缺必需能力说明哪一步受影响，缺可选能力允许其余路径继续使用。设计时看到动作不等于运行时获得授权。现行动作目录（旧 `apps/local-host/src/installed-plugin-catalog.ts`，已删除） · [动作合同](../../../packages/contracts/src/platform/actions.ts) |
-| 平台提供给插件代码的服务 | 通过公开 SDK、宿主服务或平台动作使用。覆盖自己的分区库与文件、授权目录、资料与来源、成果和过程项、端口与事件、提醒与后台任务、模型与 Agent、账号连接、终端、同步、设置、呈现与交互。 | SDK 函数、业务动作和连接各有自己的使用条件。声明了服务但当前运行时未提供，应如实说明；其他插件的内部代码和数据表继续归原主人。[宿主服务合同](../../../packages/contracts/src/platform/plugin-host-services.ts) · [插件作者手册](../../../docs/platform/PLUGIN-DEVELOPMENT.md) |
-| 页面组件、设计资源和现成界面 | 通过公开 SDK 使用按钮、表单、弹层、设置行、状态和交互组件；从组件板查看用法。其他插件若提供可以嵌入的界面或对象卡片，就通过宿主挂载位使用。插件需要独特表达时仍可自绘。 | 组件解决「怎样画和交互」，业务接口解决「谁来读写」。复用一个创建按钮的样式，并不会取得创建对象的能力。普通插件网页上的内部控件也不会自动成为公共组件。[SDK 的 UI 导出](../../../packages/plugin-sdk/src/ui.ts) · [可嵌入表面和对象挂载位](../../../packages/contracts/src/platform/ui-slots.ts) · [114 自绘约定](batches/114.md#batch-114-decisions) |
+| 平台提供给插件代码的服务 | 通过公开 SDK、宿主服务或平台动作使用。覆盖自己的分区库与文件、授权目录、资料与来源、成果和过程项、端口与事件、提醒与后台任务、模型与 Agent、账号连接、终端、同步、设置、呈现与交互。 | SDK 函数、业务动作和连接各有自己的使用条件。声明了服务但当前运行时未提供，应如实说明；其他插件的内部代码和数据表继续归原主人。[宿主服务合同](../../../packages/contracts/src/platform/plugin-host-specs.ts) · [插件作者手册](../../../docs/platform/PLUGIN-DEVELOPMENT.md) |
+| 页面组件、设计资源和现成界面 | 通过公开 SDK 使用按钮、表单、弹层、设置行、状态和交互组件；从组件板查看用法。其他插件若提供可以嵌入的界面或对象卡片，就通过宿主挂载位使用。插件需要独特表达时仍可自绘。 | 组件解决「怎样画和交互」，业务接口解决「谁来读写」。复用一个创建按钮的样式，并不会取得创建对象的能力。普通插件网页上的内部控件也不会自动成为公共组件。[SDK 的 UI 导出](../../../packages/plugin-sdk/src/ui.ts) · [可嵌入表面和对象挂载位](../../../packages/contracts/src/platform/ui-surface-types.ts) · [114 自绘约定](batches/114.md#batch-114-decisions) |
 | 已有角色、技能、工作流、场景包和对象 | 能组合的角色、方法、资料、步骤和界面走现有公开协议。只有现有供给确实缺一块业务能力时，再设计新插件，并明确新业务记录由谁拥有。 | 选中的材料、能调用的动作、是否实际执行分开处理。草稿写明哪些用现成能力、哪些要新做。[组合路径与公开合同](../../plugin-builder-upgrade/spec.md#32-组合已有能力的创作路径) · [应用贡献合同](../../../packages/contracts/src/platform/plugin.ts) |
 
 仓库当前登记的 20 个内置插件也是候选提供方。工作内容类有 Pages、PPT、Dataset、Form、Images、灵光、Jelly、Cognia；工作推进类有 Goals、Todo、Schedule、Risk、Issues、Work Brief、Workflows；采集与流转有 Feed、Inbox；开发工具有 Coding、Git、Diff。个人、第三方及以后生成的插件只要公开相应能力，也应按同一路径出现。这个列表只说明本次核对的代码范围；创作台按现场目录取数。Shelf、项目服务等平台能力也可通过公开接口成为来源。[内置插件打包与预装清单（`apps/local-host/dist/preinstalled-plugins/` / `preinstalled.json`）](../../../scripts/build-builtin-plugins.mjs) · [宿主预装包读取](../../../apps/local-host/src/preinstalled-packages.ts) · [平台和插件的归属](../../../docs/SSOT-MATRIX.md)
@@ -23,7 +23,7 @@
 
 ## 反过来，生成的插件要提供什么
 
-下表覆盖 113 已定的 22 类平台协作场景（含决定 87 `A3` 落地并补齐的 `file_handlers`、`ui.icon` 与 `ui.views[].toolbar_actions`）。「何时需要」是建议采用的产品判断。实现时以主干现行公共合同为准；场景可以组合，也允许以后新增。[22 类协作场景和批次归属](../../slimming-and-unified-permissions/spec.md#574-全场景统一-opt-in-manifest--标准插件接口总表s01s2214-核心--8-源码发现场景) · [现行 Manifest](../../../packages/contracts/src/platform/plugin-manifest.ts)
+下表覆盖 113 已定的 22 类平台协作场景（含决定 87 `A3` 落地并补齐的 `file_handlers`、`ui.icon` 与 `ui.views[].toolbar_actions`）。「何时需要」是建议采用的产品判断。实现时以主干现行公共合同为准；场景可以组合，也允许以后新增。[22 类协作场景和批次归属](../../slimming-and-unified-permissions/spec.md#574-全场景统一-opt-in-manifest--标准插件接口总表s01s2214-核心--8-源码发现场景) · [现行 Manifest](../../../packages/contracts/src/platform/plugin.ts)
 
 | 场景 | 何时需要 | 插件给出什么，谁来用 |
 | --- | --- | --- |
@@ -58,7 +58,7 @@
 | 要提供的内容 | 声明和使用方式 |
 | --- | --- |
 | 持续进度 | 按 S04 选用 `defineWorkEventsAction` 或 `defineBackgroundTasksAction`，提供可回查的事件或任务。只需报告进度时无需申请通知 |
-| 待处理对象 | 按 S09 在 [Manifest](../../../packages/contracts/src/platform/plugin-manifest.ts) 声明 `attention` 的对象与原因，经 `services.attention` 更新待处理状态 |
+| 待处理对象 | 按 S09 在 [Manifest](../../../packages/contracts/src/platform/plugin.ts) 声明 `attention` 的对象与原因，经 `services.attention` 更新待处理状态 |
 | 提醒 | 按 S09 和 [125-3a](batches/125.md#batch-125-item-3) 登记 `notifications.channels`，提供来源、推荐档位和打开位置。普通提醒不能冒充待确认请求 |
 | 第一层的差异化展示和操作 | 用 `presentation` 声明对象字段、形态、状态和操作，提供原处定位。业务按钮绑定已注册动作，涉及审批走宿主。例子见[第一层交互与验收](../../intelligent-surfaces/spec.md#workbench-status-circle) |
 
@@ -84,9 +84,9 @@ S11 目录只做导航。只产生成果时可省略发布。S13 发布原件需
 
 ### 三个容易漏掉的消费方
 
-- **Work Brief。** 现行源码按调用者发现概况读取动作，取来源摘要和关联对象。带引用的陈述另经对象读取器核对，下一步执行另走已公开且仍有效的动作。一个签到插件若想让简报写「本周两次例会仍有三条缺席跟进」，须提供可信的概况；若还要点回原会议，就要能按对象标识读取。单有搜索或跨项目总览行并不能满足这条路径。Work Brief 未启用时，签到仍应能使用。[来源与对象读取](../../../plugins/native/work-brief/src/reading.ts) · [简报的下一步](../../../plugins/native/work-brief/src/next.ts)
-- **工作流。** 「给缺席者建待办」是一个业务动作，工作流可将它用作动作步骤。「交出签到汇总文本，让 Pages 接着写」才涉及内容站，按需要实现列举、读取、接收或创建。能被工作流调用的插件，无须因此生成一个空的内容站。[工作流的两条接入路径](../../../plugins/native/workflows/README.md) · [内容站合同](../../../packages/contracts/src/platform/workflow-content.ts)
-- **其他插件、助理、MCP 和用户界面。** 真正要让别人复用的动作由业务主人登记一次，按需要选择受众，写清输入、结果、影响与执行条件。插件可以提供可嵌入的对象卡，也可以仅提供数据和动作，由消费方选择展示方式。私人数据、内部实现和只限本人作出的决定各自遵守原有边界。[动作架构](../../action-architecture/spec.md#基本合同注册一次自动发现配置与执行一致) · [呈现与对象操作](../../../packages/contracts/src/platform/presentation-declaration.ts)
+- **Work Brief。** 现行源码按调用者发现概况读取动作，取来源摘要和关联对象。带引用的陈述另经对象读取器核对，下一步执行另走已公开且仍有效的动作。一个签到插件若想让简报写「本周两次例会仍有三条缺席跟进」，须提供可信的概况；若还要点回原会议，就要能按对象标识读取。单有搜索或跨项目总览行并不能满足这条路径。Work Brief 未启用时，签到仍应能使用。[来源与对象读取](../../../plugins/native/work-brief/src/briefs.ts) · [简报的下一步](../../../plugins/native/work-brief/src/briefs.ts)
+- **工作流。** 「给缺席者建待办」是一个业务动作，工作流可将它用作动作步骤。「交出签到汇总文本，让 Pages 接着写」才涉及内容站，按需要实现列举、读取、接收或创建。能被工作流调用的插件，无须因此生成一个空的内容站。[工作流的两条接入路径](../../../plugins/native/workflows/README.md) · [内容站合同](../../../packages/contracts/src/platform/search-workflow-types.ts)
+- **其他插件、助理、MCP 和用户界面。** 真正要让别人复用的动作由业务主人登记一次，按需要选择受众，写清输入、结果、影响与执行条件。插件可以提供可嵌入的对象卡，也可以仅提供数据和动作，由消费方选择展示方式。私人数据、内部实现和只限本人作出的决定各自遵守原有边界。[动作架构](../../action-architecture/spec.md#基本合同注册一次自动发现配置与执行一致) · [呈现与对象操作](../../../packages/contracts/src/platform/presentation.ts)
 
 ## 后续产品专项里，还有谁会用到新插件
 
@@ -95,8 +95,8 @@ S11 目录只做导航。只产生成果时可省略发布。S13 发布原件需
 | 用户想做什么 | 创作台选什么，生成的插件应提供什么 | 需求依据 |
 | --- | --- | --- |
 | 把一套工作做成场景，以后可以重用 | 可组合已启用插件的动作、材料、角色、技能、工作流与界面。纯组合交付场景包。例如 CGS 用已有工具和七项写作技能。若另需保存候选点子、定稿与评议（历史 Alchemist 思路，旧插件已删除），就随场景补一个拥有这些记录的普通插件。步骤要连得上输入输出，能保留人工选择、查看结果、失败后续做。创作台和个人助理共用同一份草稿，场景可独立打开、复用，采用的设置可以核对和撤销。 | [114-6、114-7](batches/114.md#batch-114-item-6) · [118 场景包与个人场景复用](batches/118.md) · [已有采用服务](../../../horizontal/blueprints/README.md) |
-| 让个人助理或项目助理团帮忙持续做事 | 路线书覆盖分工交付、日报与工作接续、首次访谈与每日／每周重点，以及提前准备、阻塞跟进、跨插件衔接、结果核对、机会发现。还能持续跟进、定期报告、安静备稿（原「观察试用」已按[决定 76](decisions.md#decision-76)删除）。插件可提供能交办的动作、可查的进度／变化、结果及依据，或贡献领域技能给助理选用。助理决定何时跟进，并按范围、预算与免打扰设置行事。插件自身需要 AI 时可在合同允许的范围运行其声明的角色，助理个人记忆和跨项目可见范围仍由平台控制。 | [117 个人助理](batches/117.md) · [主动助理 §5](../../proactive-assistant/spec.md) · [现有插件角色调用合同](../../../packages/contracts/src/platform/plugin-agents.ts) |
-| 每天收到只讲变化的简报，点回依据并处理 | 项目插件提供本项目的概况、对象依据和有效的下一步。个人每日简报按授权汇总个人空间及所选项目的摘要，调度、错过后补跑归助理与平台，简报版本保存在相应空间的 Work Brief。多个使用方沿用同一份业务事实。 | [117-4](batches/117.md#batch-117-item-4) · [52 原项的助理与 Work Brief 分工](batches/52.md#batch-52-item-1) · [现有简报读取](../../../plugins/native/work-brief/src/reading.ts) |
+| 让个人助理或项目助理团帮忙持续做事 | 路线书覆盖分工交付、日报与工作接续、首次访谈与每日／每周重点，以及提前准备、阻塞跟进、跨插件衔接、结果核对、机会发现。还能持续跟进、定期报告、安静备稿（原「观察试用」已按[决定 76](decisions.md#decision-76)删除）。插件可提供能交办的动作、可查的进度／变化、结果及依据，或贡献领域技能给助理选用。助理决定何时跟进，并按范围、预算与免打扰设置行事。插件自身需要 AI 时可在合同允许的范围运行其声明的角色，助理个人记忆和跨项目可见范围仍由平台控制。 | [117 个人助理](batches/117.md) · [主动助理 §5](../../proactive-assistant/spec.md) · [现有插件角色调用合同](../../../packages/contracts/src/platform/plugin-agent.ts) |
+| 每天收到只讲变化的简报，点回依据并处理 | 项目插件提供本项目的概况、对象依据和有效的下一步。个人每日简报按授权汇总个人空间及所选项目的摘要，调度、错过后补跑归助理与平台，简报版本保存在相应空间的 Work Brief。多个使用方沿用同一份业务事实。 | [117-4](batches/117.md#batch-117-item-4) · [52 原项的助理与 Work Brief 分工](batches/52.md#batch-52-item-1) · [现有简报读取](../../../plugins/native/work-brief/src/briefs.ts) |
 | 选中一段文字就创建对象，把材料拖进去继续办 | 可用选区、纯平台 Shelf 暂存、跨窗格拖放、macOS 送入、快捷操作、语音输入。做接收方的插件要说清能收什么、落到哪个对象或输入框、需要先准备什么，以及是直接放入可撤销，还是预览后确认。语音转写及系统送入由相应平台入口处理。 | [119 情境与 Shelf](batches/119.md) · [120-2 语音输入](batches/120.md#batch-120-item-2) · [现有选区与落点合同](../../../packages/contracts/src/services/contextual.ts) |
 | 加进一份新材料，原来的工作接着往下走 | 输入回执说明材料给了谁、哪条要求被采用、产出在哪里。材料到账或对象有变化时可触发获准的后续步骤；长任务交回真实进展、结果和中断位置。需要记住的偏好、纠正与获准的历史原话由记忆服务提供，按当前任务范围取用。 | [120-3～5](batches/120.md#batch-120-item-3) · [116 记忆](batches/116.md) |
 | 把几个工具的结果放在一起，直接交接或验收 | 交活、证据、决定与验收卡可以放进其他插件、首页、Shelf 或信息栏。跨插件操作面组合对象、动作、外部工具与技能；主线还可以把随手事项变成插件里的正式对象。生成的插件按用途提供卡片或文本、打开原对象的入口和可执行动作，需要接收事项时声明怎么创建并返回对象。 | [121 智能呈现](batches/121.md) · [122 主线](batches/122.md) |

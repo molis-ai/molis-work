@@ -116,7 +116,7 @@ export function pluginWorkAnswers({ homeDirectory, manifest, caller, actions, ag
       const { material, resume_answer, material_notice_offsets, skills } = input, { original_input } = authority;
       const { run_id } = await conversations.startOwn(await conversations.own(input.session_id), { task: input.task, ...(material_notice_offsets ? { material_notice_offsets } : {}), ...(skills?.length ? { skills } : {}),
         ...(original_input ? { original_input: { input_id: original_input.input_id, text: original_input.text, written_by: original_input.written_by, occurred_at: original_input.occurred_at } } : {}),
-        ...(material ? { text_materials: [planTextMaterial(material)] } : {}),
+        ...(material ? { text_materials: [planTextMaterial({ ...material, told_once: true })] } : {}),
         // Only that answer is taken up: what else waits there is the person's.
         ...(resume_answer ? { resume_answer, queued: [resume_answer.queued_input_id], ...(original_input ? {} : { continued_from: { session_id: input.session_id, run_id: resume_answer.run_id } }) } : {}) }, { ...authority, caller_tells: input.caller_tells ?? [] });
       return { run_id };

@@ -105,9 +105,9 @@ function readinessMatchesRun(run: RunView, readiness: Readiness): boolean {
  * fact and stays on the line, the newest round's or not: the languages it could not look into, the settings it could not read, the materials
  * it was given only the beginning of.
  */
-export function roundPrepLine(run: RunView, shown: Readiness | null): { readonly text: string; readonly limited: boolean } {
+export function roundPrepLine(run: RunView, shown: Readiness | null, later: readonly RunView[] = []): { readonly text: string; readonly limited: boolean } {
   const understood = run.frozen?.code_intelligence, environment = shown ? environmentAttention(shown) : 0, facts = shown && shown.status !== "unavailable" ? shown : null;
-  const { count, clipped } = roundMaterialTally(run), ready = understood?.languages.filter(row => row.state === "ready").length ?? 0;
+  const { count, clipped } = roundMaterialTally(run, later), ready = understood?.languages.filter(row => row.state === "ready").length ?? 0;
   const limits = [...(understood?.problem !== undefined ? [uiText.text("coding.code-intel.config-summary")] : []), ...limited(missingLanguages(understood ?? facts ?? undefined)),
     ...(clipped && isTerminalOrReconcilingAgentPhase(run.phase) ? [uiText.text("coding.prep.clipped", { count: clipped })] : [])];
   const parts = [...(facts ? [uiText.text(facts.is_git_repo ? "coding.prep.repo" : "coding.prep.folder")] : []), ...(count ? [uiText.text("coding.prep.materials", { count })] : []),
@@ -136,15 +136,16 @@ export const notePrep = (block: Element, prep: RoundPrep | undefined): void => {
 export function prepOf(page: Page, run: RunView, last: boolean): RoundPrep | undefined {
   const shown = shownReadiness(page, run, last), cards = prepCards(page, run, shown).filter(([, , html]) => html);
   if (!cards.length) return undefined;
-  return { words: roundPrepLine(run, shown).text, detail: `<div class="coding-prep-cards">${cards.map(([, name, html]) => `<div class="${name}">${html}</div>`).join("")}</div>`,
-    alone: Boolean(run.skill_picks?.length) || roundMaterialTally(run).clipped > 0, asks: waits(run, shown, last) > 0 };
+  const later = roundsAfter(page, run);
+  return { words: roundPrepLine(run, shown, later).text, detail: `<div class="coding-prep-cards">${cards.map(([, name, html]) => `<div class="${name}">${html}</div>`).join("")}</div>`,
+    alone: Boolean(run.skill_picks?.length) || roundMaterialTally(run, later).clipped > 0, asks: waits(run, shown, last) > 0 };
 }
 
 /** The fold of a round with something in its preparation to handle, open under the task; null otherwise, when it is a step of the round's line. */
 export function runPrep(page: Page, block: HTMLElement, run: RunView, last: boolean): HTMLDetailsElement | null {
   const shown = shownReadiness(page, run, last), attention = waits(run, shown, last);
   if (!attention) { block.querySelector(":scope > [data-coding-prep]")?.remove(); return null; }
-  const fold = foldOf(block), line = roundPrepLine(run, shown);
+  const fold = foldOf(block), line = roundPrepLine(run, shown, roundsAfter(page, run));
   draw(fold, line.text, attention, line.limited, prepCards(page, run, shown));
   return fold;
 }

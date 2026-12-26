@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { MemoryConsumer, MemorySpaces } from "@molis-ai/molis-work-contracts/services/memory";
+import type { MemoryConsumer, MemoryForgetting, MemoryPageResponse, MemorySpaces, MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import type { MemoryCaller, MemoryReaderIdentity } from "@molis-ai/molis-work-service-memory";
+import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
 import { memoryServiceHome, STORE } from "./fixtures/memory-service-home.js";
+import { openTestHome } from "./fixtures/test-home.js";
 
 // MR-15, MR-20, MR-21, MR-27, MR-30: where a memory is used is one tag on it, and it is the only thing that decides who may read it. Every read
 // here goes through the real SDK store, so a memory of another space is refused there, not left out by the page that shows it.
@@ -165,4 +168,87 @@ test("where it is used survives editing, switching, going back and exporting; th
   assert.doesNotMatch(JSON.stringify(pack), /project-a|project-b/, "a package names no project");
   assert.equal((await f.service.importPackage(person(), ["project-b"], pack)).written, 1);
   assert.deepEqual(await f.reads(reader("project-b")), ["周报先写风险"]);
+});
+
+test("a project-scoped person caller cannot read, page, export, import, clear, or undo forgetting for another project", { timeout: 60_000 }, async t => {
+  const f = await home(t);
+  await f.keep("甲私有约定", ["project-a"]);
+  const bOnly = await f.keep("乙私有约定", ["project-b"]);
+  const bForgotten = await f.keep("乙待忘约定", ["project-b"]);
+  await f.keep("甲乙共享约定", ["project-a", "project-b"]);
+  await f.keep("到处约定", ["*"]);
+  await f.keep("个人约定", [PERSONAL]);
+  const bCandidate = await f.service.propose({ ...reader("project-b"), operation_id: "b-cand" }, { text: "乙待审批建议", kind: "convention", basis: "inferred", why: "提过", from: "work" });
+  const bPairOther = await f.keep("乙另一条约定", ["project-b"]);
+  f.ledger().savePair(LOCAL_PERSON_ACTOR_ID, {
+    pair_id: "pair-b", spaces: ["project-b"], kind: "conflict", why: "冲突",
+    a: { memory_id: bOnly.memory_id, text: bOnly.text, source: "manual" }, b: { memory_id: bPairOther.memory_id, text: bPairOther.text, source: "manual" },
+    created_at: new Date().toISOString(), state: "pending",
+  });
+  const forgotten = await f.service.forget({ ...person("project-b"), operation_id: "forget-b" }, [bForgotten.memory_id]);
+
+  const pageA = person("project-a");
+  const listB = await f.service.list(pageA, { spaces: ["project-b"] });
+  assert.deepEqual([listB.items, listB.counts.total, listB.counts.pending], [[], 0, 0]);
+  const listAB = await f.service.list(pageA, { spaces: ["project-a", "project-b"] });
+  assert.deepEqual(listAB.items.map(one => one.text).sort(), ["甲乙共享约定", "甲私有约定"]);
+  assert.ok(!(await f.service.page(pageA, {})).items.some(one => one.text.startsWith("乙")), "project page omits project-b memories even without spaces filter");
+  assert.deepEqual((await f.service.page(pageA, { spaces: ["project-b"] })).items, []);
+  assert.deepEqual(await f.service.changes(pageA, { spaces: ["project-b"] }), []);
+  assert.deepEqual(await f.service.candidates(pageA, { spaces: ["project-b"] }), []);
+  assert.deepEqual(await f.service.pairs(pageA, { spaces: ["project-b"] }), []);
+  assert.ok(!(await f.service.exportPackage(pageA)).entries.some(one => one.text.startsWith("乙")));
+  assert.deepEqual((await f.service.exportPackage(pageA, ["project-b"])).entries, []);
+
+  const pack = await f.service.exportPackage(person(), ["project-a"]);
+  await assert.rejects(f.service.clear({ ...pageA, operation_id: "clr-b" }, ["project-b"]), { code: "memory.scope" });
+  await assert.rejects(f.service.clear({ ...pageA, operation_id: "clr-ab" }, ["project-a", "project-b"]), { code: "memory.scope" });
+  await assert.rejects(f.service.importPackage({ ...pageA, operation_id: "imp-b" }, ["project-b"], pack), { code: "memory.scope" });
+  assert.throws(() => f.service.takeBack(pageA, forgotten.forget_id), { code: "memory.not_found" });
+
+  // Project B's memories, candidates, and forget-soon undo remain untouched.
+  assert.deepEqual(f.service.takeBack(person("project-b"), forgotten.forget_id).memory_ids, [bForgotten.memory_id]);
+  assert.deepEqual((await f.service.candidates(person("project-b"), { spaces: ["project-b"] })).map(one => one.candidate_id), [bCandidate.candidate_id]);
+  assert.ok((await f.service.list(person("project-b"), { spaces: ["project-b"] })).items.some(one => one.memory_id === bOnly.memory_id));
+});
+
+test("project HTTP memory routes enforce project boundaries on page, export, import, clear, and forget undo", { timeout: 60_000 }, async t => {
+  const f = await openTestHome(t), [a, b] = [await f.createProject("项目甲"), await f.createProject("项目乙")];
+  const write = (text: string, spaces: MemorySpaces) => f.web.post<MemoryWriteResult>("/api/memory/items", { text, kind: "convention", spaces }).then(one => one.memory!);
+  await write("只在甲", [a.project_id]);
+  const bOnly = await write("只在乙", [b.project_id]);
+  const bForgetTarget = await write("乙的待忘条", [b.project_id]);
+  await write("甲乙共用", [a.project_id, b.project_id]);
+  await write("到处都有", ["*"]);
+  const postRaw = async (path: string, body: unknown) => {
+    const response = await fetch(`${f.origin}${path}`, { method: "POST", headers: {
+      origin: f.origin, "content-type": "application/json", "x-molis-work-control-token": f.controlToken, "x-molis-work-idempotency-key": randomUUID(),
+    }, body: JSON.stringify(body) });
+    return { status: response.status, body: await response.json() as Record<string, unknown> };
+  };
+
+  const pageEmpty = await f.web.get<MemoryPageResponse>(`/projects/${a.project_id}/api/memory/page`);
+  assert.ok(!pageEmpty.items.some(one => one.text === "只在乙"));
+  const pageB = await f.web.get<MemoryPageResponse>(`/projects/${a.project_id}/api/memory/page?input=${encodeURIComponent(JSON.stringify({ spaces: [b.project_id] }))}`);
+  assert.deepEqual(pageB.items, []);
+  const exported = await f.web.post<{ package: { entries: { text: string }[] } }>(`/projects/${a.project_id}/api/memory/export`, { spaces: [b.project_id] });
+  assert.deepEqual(exported.package.entries, []);
+
+  const validPack = (await f.web.post<{ package: unknown }>("/api/memory/export", { spaces: [a.project_id] })).package;
+  assert.equal((await postRaw(`/projects/${a.project_id}/api/memory/import`, { spaces: [b.project_id], package: validPack, operation_id: randomUUID() })).status, 403);
+  assert.equal((await postRaw(`/projects/${a.project_id}/api/memory/clear`, { spaces: [b.project_id], operation_id: randomUUID() })).status, 403);
+
+  const forgotten = await f.web.post<MemoryForgetting>(`/projects/${b.project_id}/api/memory/forget`, { memory_ids: [bForgetTarget.memory_id], operation_id: randomUUID() });
+  assert.equal((await postRaw(`/projects/${a.project_id}/api/memory/forget/${encodeURIComponent(forgotten.forget_id)}/undo`, {})).status, 404);
+  assert.equal((await postRaw(`/projects/${b.project_id}/api/memory/forget/${encodeURIComponent(forgotten.forget_id)}/undo`, {})).status, 200);
+
+  // Empty-body clear from project A must NOT harvest project B from shared [A, B] memories.
+  await f.web.post(`/projects/${a.project_id}/api/memory/clear`, { operation_id: randomUUID() });
+  const remaining = (await memoryHostFor(f.host)!.service.list(person())).items;
+  assert.deepEqual(remaining.map(one => [one.text, one.spaces]).sort(), [
+    ["乙的待忘条", [b.project_id]],
+    ["只在乙", [b.project_id]],
+    ["甲乙共用", [b.project_id]],
+  ].sort());
+  assert.ok(remaining.some(one => one.memory_id === bOnly.memory_id));
 });

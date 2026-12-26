@@ -63,27 +63,34 @@ async function cards(browser: Browser, page: Page, main: Page, view: string, pla
   const ready = (kind: Kind) => browser.waitFor(`(() => { const area = ${find(kind)}, button = ${button(kind)}; return area && button && !button.disabled && !area.hasAttribute("data-unready"); })()`, 30_000);
   const toast = "document.querySelector(':is([data-toast], [data-molis-host-toast]).is-visible')";
   type Point = { x: number; y: number };
-  const hitAt = (kind: Kind, point: Point, hovered = false) => browser.evaluate<boolean>(`(() => {
+  type Landing = { point: Point; frameHit: boolean; controlHit: boolean; hovered: boolean; outer: string | null; inner: string | null };
+  const landing = (kind: Kind, point: Point) => browser.evaluate<Landing>(`(() => {
     const target = ${button(kind)}, frame = ${view}.frameElement, box = frame?.getBoundingClientRect() ?? { left: 0, top: 0 };
     const { x, y } = ${JSON.stringify(point)};
-    return (!frame || document.elementFromPoint(x, y) === frame) && (!${hovered} || target.matches(":hover"))
-      && target.contains(target.ownerDocument.elementFromPoint(x - box.left, y - box.top));
+    const outer = document.elementFromPoint(x, y), inner = target.ownerDocument.elementFromPoint(x - box.left, y - box.top);
+    return { point: { x, y }, frameHit: !frame || outer === frame, controlHit: target.contains(inner), hovered: target.matches(":hover"),
+      outer: outer?.localName ?? null, inner: inner?.localName ?? null };
   })()`);
-  // The card and its placeholder can agree inside the side view while the view itself moves in the window.
-  // Confirm real pointer delivery through both documents. Only the aim can change, never repeat a press.
-  const aim = async (kind: Kind, point: Point) => {
-    for (let attempt = 0; attempt < PRESS_ATTEMPTS; attempt++) {
-      if (attempt) {
-        await browser.evaluate("new Promise(resolve => requestAnimationFrame(() => resolve(0)))");
-        const next = await at(kind);
-        // Chromium can coalesce moves to the same coordinates after a new card replaces the last one.
-        if (point.x === next.x && point.y === next.y) await command("Input.dispatchMouseEvent", { type: "mouseMoved", x: next.x - 1, y: next.y }, sessionId);
-        point = next;
-      }
+  const reachable = (hit: Landing) => hit.frameHit && hit.controlHit;
+  const hitAt = async (kind: Kind, point: Point) => reachable(await landing(kind, point));
+  // A side card can stand still inside its frame while another surface is still leaving the window.
+  // Wait for both hit tests before spending a move. Never wait for a toast to go: it passes the pointer through.
+  const aim = async (kind: Kind, measured: Point) => {
+    let first: Point | undefined = measured, moved: Point | undefined, moves = 0;
+    const hit = await until(async () => {
+      const point = first ?? await at(kind);
+      first = undefined;
+      const before = await landing(kind, point);
+      if (!reachable(before) || moves === PRESS_ATTEMPTS) return before;
+      // Chromium can coalesce moves to the same coordinates after a new card replaces the last one.
+      if (moved?.x === point.x && moved.y === point.y) await command("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x - 1, y: point.y }, sessionId);
       await command("Input.dispatchMouseEvent", { type: "mouseMoved", ...point }, sessionId);
-      if (await hitAt(kind, point, true)) return point;
-    }
-    throw new Error(`${kind}: pointer did not reach the side card before pressing at ${point.x},${point.y}`);
+      moved = point;
+      moves++;
+      return landing(kind, point);
+    }, here => moved?.x === here.point.x && moved.y === here.point.y && reachable(here) && here.hovered,
+    `${kind}: pointer did not reach the side card before pressing`);
+    return hit.point;
   };
   /** One press of the mouse, made at `when` (since the epoch) however late it reaches the page. */
   const dispatch = async (point: Point, when?: number) => {
@@ -316,6 +323,31 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
   assert.equal(await drawn.hitAt("send", stale), false, "the old point no longer hits the send button");
   assert.equal(await drawn.pressAt("send", stale), "written");
   assert.equal(await browser.evaluate("window.written"), 1, "one request at the new position");
+
+  // Hold the pointer in the outer window while the inner button stands still. A press made then
+  // must still be too early when delivered after the covering surface leaves.
+  await drawn.ask("send");
+  const blocked = await drawn.at("send");
+  await browser.evaluate(`void (() => {
+    const layer = document.body.appendChild(document.createElement("div"));
+    layer.id = "leaving-surface"; layer.style.cssText = "position:fixed;inset:0;z-index:1000;background:#222";
+    window.earlyPress = false;
+    layer.addEventListener("pointerdown", () => { window.earlyPress = true; });
+  })()`);
+  assert.equal(await drawn.hitAt("send", blocked), false, "the window still covers the settled button");
+  await browser.waitFor(`document.querySelector(${JSON.stringify(frame)}).contentDocument.querySelector("[data-send-area][data-unready]")`);
+  const early = await browser.evaluate<number>(`(() => {
+    const layer = document.getElementById("leaving-surface");
+    let frames = ${PRESS_ATTEMPTS * 2 + 2};
+    const leave = () => --frames ? requestAnimationFrame(leave) : layer.remove();
+    requestAnimationFrame(leave);
+    return performance.timeOrigin + performance.now();
+  })()`);
+  assert.equal(await drawn.pressAt("send", blocked, early), JUST_MOVED, "delivery must preserve the original press time");
+  assert.equal(await browser.evaluate("window.earlyPress"), false, "no press on the departing surface");
+  await drawn.ready("send");
+  assert.equal(await drawn.press("send"), "written");
+  assert.equal(await browser.evaluate("window.written"), 1, "one request only after a fresh press");
   await written(browser);
   await drawn.ask("send", "left:6px;bottom:0;width:calc(100vw - 12px)");
   assert.deepEqual(await drawn.bar("send"), { box: true, input: false });

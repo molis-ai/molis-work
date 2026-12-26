@@ -2011,7 +2011,7 @@
     "workbench.memory-cards.getting-around-open": "When planning a route, a trip or a day.",
     "workbench.memory.error.card-missing": "This card can't be found. It may have been deleted.",
     "workbench.memory.error.card-name": "Give it a name first.",
-    "workbench.memory.error.card-words": "Names can be up to 80 characters and guides up to 200, each on one line.",
+    "workbench.memory.error.card-words": "Keep the name and each guide on a single line.",
     "workbench.memory.error.incognito": "This conversation is incognito, so nothing said here is kept. Turn incognito off and say it again to keep it.",
     "workbench.memory.error.incognito-follows": "This work came from another conversation, and incognito is on there. Turn it off there to keep memories here.",
     "workbench.plugin-vcs.error.call-ended": "This operation has ended and can’t continue.",

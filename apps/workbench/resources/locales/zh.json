@@ -1879,7 +1879,7 @@
     "workbench.memory-cards.getting-around-open": "安排路线、出行或一天的行程时。",
     "workbench.memory.error.card-missing": "找不到这张卡，可能已经删了。",
     "workbench.memory.error.card-name": "先给它起个名字。",
-    "workbench.memory.error.card-words": "名字最多 80 个字，说明最多 200 个字，都只写一行。",
+    "workbench.memory.error.card-words": "名字和说明都只能写一行。",
     "workbench.memory.error.incognito": "这次对话是无痕，说的都不会记下。要记的话，关掉无痕再说一次。",
     "workbench.memory.error.incognito-follows": "这件活是别处交来的，那边的对话开着无痕。在那边关掉，这里才会记。",
     "workbench.plugin-vcs.error.call-ended": "这次操作已结束，无法继续。",

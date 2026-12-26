@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { open, realpath, stat } from "node:fs/promises";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ActionError, bindActionHandler, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -9,6 +10,7 @@ import { isDirectHuman, type PermissionCaller, type PermissionDecision } from "@
 import { projectSettingsCapabilities, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import { parseFilePath, workspaceReadActions, type WorkspaceFileQuery, type WorkspaceFileResult, type WorkspaceSymbols } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { personalPromptCommandsCapability, projectPromptCommandsCapability } from "@molis-ai/molis-work-contracts/services/prompt-commands";
+import { OWN_PROCESS_GROUP, signalProgram } from "@molis-ai/molis-work-host-base";
 import { codeIntelligenceReadiness, connectLanguageServer, documentSymbols, installedLanguageServer, serverFor, type LanguageServerSpec } from "@molis-ai/molis-work-service-code-intelligence";
 import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import { seatbeltProfile } from "./extension-host/launch.js";
@@ -21,7 +23,17 @@ import { personalPromptCommands, projectPromptCommands } from "./configured-text
 import { credentialPathForbidden, workspacePathForbidden } from "./workspace-path-permission.js";
 import { readWorkspaceFile, readWorkspaceWindow, type WorkspaceWindowPosition, type WorkspaceWindowResult } from "./workspace-files.js";
 
-/** R8 C-03/C-04/C-06: only installed program code and OS libraries are mounted.
+/**
+ * The `typescript` package a service's own code would load, as Node looks it up from there. A TypeScript service does its work in that
+ * package's `tsserver`, which npm puts beside the service and not inside it.
+ */
+function typescriptBeside(code: string): string | undefined {
+  const beside = (createRequire(code).resolve.paths("typescript") ?? []).filter(directory => path.basename(directory) === "node_modules");
+  return beside.map(directory => path.join(directory, "typescript")).find(directory => existsSync(path.join(directory, "package.json")));
+}
+
+/** R8 C-03/C-04/C-06: only installed program code and OS libraries are mounted; the one program that runs is the service's own, which may
+ * start itself again inside the same confinement (a TypeScript service forks `tsserver`).
  * The document crosses stdin after a workspace read. No workspace or Home is mounted. */
 export async function confinedLanguageServer(
   command: string,
@@ -31,6 +43,7 @@ export async function confinedLanguageServer(
   let executable = await realpath(command);
   const args = [...(spec.args ?? [])];
   const files: string[] = [], packages: string[] = [];
+  let typescript = "";
   // R8: the kernel shebang format. Run an installed Node entry point directly, without env or a shell.
   const file = await open(executable, "r");
   try {
@@ -50,21 +63,25 @@ export async function confinedLanguageServer(
     // R8: npm's installed package layout, including scoped packages.
     const match = /^(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)\//u.exec(code);
     if (match) packages.push(match[1]!);
+    typescript = typescriptBeside(code) ?? "";
+    if (typescript) packages.push(await realpath(typescript));
   }
   let launcher: string, launchArgs: string[];
   if (process.platform === "darwin") {
     launcher = "/usr/bin/sandbox-exec";
-    launchArgs = ["-p", seatbeltProfile({ node: executable, roots: packages, libraries: files }), executable, ...args];
+    launchArgs = ["-p", seatbeltProfile({ node: executable, roots: packages, libraries: files, startsItself: true }), executable, ...args];
   } else if (process.platform === "linux") {
     // R8 C-03/C-04/C-06: empty read-only mount namespace, private network and PID namespaces,
-    // no capabilities, and a seccomp listener authorizes only the first exec.
+    // no capabilities, and Landlock lets nothing but the service's own program be executed.
     launcher = "/usr/bin/bwrap";
     const restrict = fileURLToPath(new URL("./language-server-sandbox", import.meta.url));
     const mounts = [...new Set([executable, restrict, ...files, ...packages,
       ...["/lib", "/lib64", "/usr/lib", "/etc/ld.so.cache", "/dev/urandom"].filter(p => existsSync(p))])];
     // --unshare-all only tries a user namespace; --disable-userns requires the outer one explicitly.
     launchArgs = ["--unshare-all", "--unshare-user", "--die-with-parent", "--new-session", "--disable-userns", "--cap-drop", "ALL",
-      ...mounts.flatMap(source => ["--ro-bind", source, source]), "--proc", "/proc", "--remount-ro", "/proc",
+      ...mounts.flatMap(source => ["--ro-bind", source, source]),
+      // Node finds the package under the name it has beside the service, which pnpm makes a link.
+      ...(typescript && !mounts.some(mounted => typescript === mounted || typescript.startsWith(mounted + "/")) ? ["--ro-bind", typescript, typescript] : []), "--proc", "/proc", "--remount-ro", "/proc",
       "--remount-ro", "/", "--", restrict, executable, ...args];
   } else {
     throw new Error("Read-only language services are unavailable on this platform");
@@ -72,7 +89,11 @@ export async function confinedLanguageServer(
   const { signal } = control;
   signal?.throwIfAborted();
   control.assert_authority_current?.();
-  return connectLanguageServer(spawn(launcher, launchArgs, { cwd: "/", env: {}, stdio: ["pipe", "pipe", "pipe"], signal, killSignal: "SIGKILL" }));
+  const child = spawn(launcher, launchArgs, { ...OWN_PROCESS_GROUP, cwd: "/", env: {}, stdio: ["pipe", "pipe", "pipe"] });
+  const stop = () => signalProgram(child, "SIGKILL");
+  signal?.addEventListener("abort", stop, { once: true });
+  child.once("close", () => signal?.removeEventListener("abort", stop));
+  return connectLanguageServer(child);
 }
 
 export function workspaceLanguageHandlers(home: string | undefined, files: ProjectWorkspaceFiles) {

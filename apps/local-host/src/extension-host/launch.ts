@@ -329,6 +329,8 @@ export function seatbeltProfile(paths: {
   readonly localAccess?: LocalAccessPolicy;
   readonly forwarderPort?: number;
   readonly protectedPaths?: readonly string[];
+  /** The program may start itself again, and end what it started; what it starts is held by this same profile. */
+  readonly startsItself?: boolean;
 }): string {
   const literals = [paths.node, ...paths.libraries].map(file => `(literal ${JSON.stringify(file)})`).join(" ");
   const canonicalRoots = [...new Set(paths.roots.map(canonicalRoot))];
@@ -385,8 +387,8 @@ export function seatbeltProfile(paths: {
   return `(version 1)
 (deny default)
 (allow process-exec (literal ${JSON.stringify(paths.node)}))
-(deny process-fork)
-(allow signal (target self))
+(${paths.startsItself ? "allow" : "deny"} process-fork)
+(allow signal (target self)${paths.startsItself ? " (target children)" : ""})
 (allow sysctl-read)
 (allow mach-lookup (global-name "com.apple.system.logger"))
 ${fileRules}

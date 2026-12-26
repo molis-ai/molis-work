@@ -546,6 +546,16 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     },
     count,
     unreadFrom,
+    /** A notice about a message further down isn't in front of someone reading history. */
+    showing: (id?: string) => {
+      const stream = visible();
+      if (!stream || !state.loaded) return false;
+      if (!id) return true;
+      const row = rowOf(stream, id);
+      if (!row) return false;
+      const view = stream.getBoundingClientRect(), bottom = row.getBoundingClientRect().bottom;
+      return bottom > view.top && bottom <= view.bottom + 1 && !isCovered(row, stream, view.top);
+    },
     /** Something in the open conversation was new as the person came to it, read since or not. */
     news: () => mark !== null,
     refresh: async () => {

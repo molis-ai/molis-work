@@ -88,7 +88,7 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
   /** Follows a quote, a shared reply or a topic's source to the message itself. */
   const follow = (threadId: string, messageId: string, from: Stop["from"]) => {
     state.trail = [...state.trail, stopHere(from)];
-    void visit(threadId, messageId);
+    return visit(threadId, messageId);
   };
   const openResult = (threadId: string, messageId: string) => {
     state.origin ??= stopHere({ message: "", act: "" });

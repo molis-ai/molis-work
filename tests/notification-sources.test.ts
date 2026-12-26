@@ -13,6 +13,7 @@ import { withPersonNotices } from "../apps/local-host/dist/notifications/person-
 import { tellDirectoryRead } from "../apps/local-host/dist/plugin-directory-service.js";
 import { tellDiscussions } from "../apps/local-host/dist/notifications/platform-notices.js";
 import { tellReviews } from "../apps/local-host/dist/notifications/reviews.js";
+import { readDiscussionPlace } from "@molis-ai/molis-work-contracts/services/im";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
@@ -155,10 +156,19 @@ test("others' words in a discussion are told once each, one notice for a discuss
   const { home, listed } = setup(t);
   const said = (message_id: string, body: string, thread_id: string | null = null) => ({ project_id: "project", title: "周会", thread_id, message_id, author: "林夏", body });
   tellDiscussions(home, [said("m1", "好"), said("t1", "看这里", "topic")]);
-  assert.deepEqual(listed().map(one => [one.channel_id, one.level, one.open?.id, one.detail]).sort(), [["message", "silent", "topic", { literal: "看这里" }], ["message", "silent", undefined, { literal: "好" }]].sort());
+  const places = () => listed().map(({ channel_id, level, open, detail }) => ({
+    channel_id, level, project: open?.project_id, surface: open?.surface, ...readDiscussionPlace(open?.id ?? ""), detail,
+  })).sort((a, b) => a.thread_id.localeCompare(b.thread_id));
+  const expected = { channel_id: "message", level: "silent", project: "project", surface: "discussion" };
+  assert.deepEqual(places(), [
+    { ...expected, thread_id: "", message_id: "m1", detail: { literal: "好" } },
+    { ...expected, thread_id: "topic", message_id: "t1", detail: { literal: "看这里" } },
+  ]);
   const before = listed().map(one => one.notification_id).sort();
   tellDiscussions(home, [said("m1", "好"), said("t1", "看这里", "topic")]);
   assert.deepEqual(listed().map(one => one.notification_id).sort(), before, "looking again tells nothing new");
+  tellDiscussions(home, [said("m2", "好"), said("t2", "看这里", "topic")]);
+  assert.deepEqual(places().map(place => [place.thread_id, place.message_id]), [["", "m2"], ["topic", "t2"]]);
   tellDiscussions(home, [said("m2", "好")]);
   const [only, ...rest] = listed();
   assert.deepEqual([rest.length, only?.detail, before.includes(only!.notification_id)], [0, { literal: "好" }, false], "the same words in another message are news; the topic was read");

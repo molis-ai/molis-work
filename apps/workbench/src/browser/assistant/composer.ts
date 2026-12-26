@@ -37,7 +37,7 @@ interface Options {
   worksToggle: HTMLElement | null; materials: ReturnType<typeof createMaterials>;
   attention: ReturnType<typeof createAttentionObjects>; layout: ReturnType<typeof createLayout>;
   sideToggle: HTMLElement | null; panel: HTMLElement; display: Display; island: HTMLElement;
-  setPanel: (open: boolean) => void; input: HTMLTextAreaElement;
+  setPanel: (open: boolean, discussionPlace?: string) => void; input: HTMLTextAreaElement;
 }
 
 type Popover = [HTMLElement | null, (open: boolean) => void, ...(HTMLElement | null)[]];
@@ -133,7 +133,7 @@ export function createComposer(options: Options) {
     return JSON.stringify([session.project.id, session.curId, session.curEvent]);
   });
   const withFiles = new WeakSet<Draft>(), attachments = new WeakMap<Draft, ReturnType<typeof createAttachments>>();
-  const enterDiscussion = (threadId = "") => { const page = globalThis.molisBarReceivers?.front() || null; if (page) editorState.declined = page; display.discussionMode = true; display.discussionThreadId = threadId || ""; setPanel(true); heading.drawHead(); paintAim(true); void globalThis.molisWorkDiscussion?.openInBottom?.(display.discussionThreadId); materials.paintMats(); };
+  const enterDiscussion = (place = "") => { const page = globalThis.molisBarReceivers?.front() || null; if (page) editorState.declined = page; setPanel(true, place); heading.drawHead(); paintAim(true); materials.paintMats(); };
   const leaveDiscussion = () => { if (!display.discussionMode) return; display.discussionMode = false; globalThis.molisWorkDiscussion?.leaveBottom?.(); look(); paintAim(true); materials.paintMats(); };
   const startNew = () => { void heading.startNew(); input.focus(); };
   const openConversation = () => { if (getWork()) { setPanel(true); reload().then(poll); return true; } if (session.works.length) { setPanel(true); options.setWorks(true); return true; } return false; };

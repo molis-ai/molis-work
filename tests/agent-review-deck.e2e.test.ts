@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { renderAgentReviewSurface, type AgentReviewRow } from "@molis-ai/molis-work-app-workbench";
-import { AGENT_REVIEW_CLIENT_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/agent-review.js";
+import { browserExport } from "./fixtures/workbench-browser-module.js";
 import { sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pageText } from "./fixtures/page-text.js";
 import { reviewPrimitives as p, row, receipt } from "./fixtures/agent-review-row.js";
@@ -117,11 +117,12 @@ for (const lookup of ["saved", "offline", "empty", "not-saved"]) test(`105-1b: p
       }
       return {html,reviews:[1,2,3,4,5,6]};
     };
+    molisWorkRequest.show = (node,error) => { node.textContent = error.message; };
     const lifetime = {alive:true,visible:true,listen:(node,name,fn)=>node.addEventListener(name,fn),own(){},assertCurrent(){},signal:new AbortController().signal};
-    const show = (${AGENT_REVIEW_CLIENT_FACTORY_SCRIPT})({mountPluginClient:()=>lifetime,route:p=>p,onDecision:({receipt,error})=>decisions.push(receipt?.review_id ?? error)});
+    const show = ${browserExport("agent-review/entry", "agentReviews")}({mountPluginClient:()=>lifetime,route:p=>p,headers:()=>({}),confirm:async()=>true,onDecision:({receipt,error})=>decisions.push(receipt?.review_id ?? error)});
     const root = document.createElement("div");
     document.body.appendChild(root);
-    const draw = async next => {html = next ?? html + " "; await show(root,[],"s-1",undefined,undefined,{lifetime});};
+    const draw = async next => {html = next ?? html + " "; await show(root,[],"s-1",null,{},{lifetime,signal:lifetime.signal});};
     await draw();
     const decks = () => [...root.querySelectorAll('[data-agent-review-deck]')];
     const deck = id => decks().find(item => item.dataset.agentReviewDeck === id);

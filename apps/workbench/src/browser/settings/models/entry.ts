@@ -1,6 +1,7 @@
 import {
   isModelPrice,
   MODEL_FALLBACK_SETTING as FALLBACK_KEY,
+  PRICED_MODEL_API_FORMATS,
   TEXT_MODEL_API_FORMATS,
   type ModelApiFormat,
   type ModelFallbackSetting,
@@ -77,7 +78,7 @@ const maxOutputOf = (row: HTMLElement) => tokensOf(row, "[data-model-max-output]
 function modelFields(root: HTMLElement) {
   const find = <T extends HTMLElement = HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
   const noKey = () => Boolean(find<HTMLInputElement>("[data-model-no-key]")?.checked);
-  const canPrice = () => !noKey() && TEXT_MODEL_API_FORMATS.some((format) => format === find<HTMLSelectElement>("[data-model-api-format]")?.value);
+  const canPrice = () => !noKey() && PRICED_MODEL_API_FORMATS.some((format) => format === find<HTMLSelectElement>("[data-model-api-format]")?.value);
   const thinking = () => {
     const mode = find<HTMLSelectElement>("[data-model-thinking]")?.value;
     return mode === "budget"

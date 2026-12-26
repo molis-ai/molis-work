@@ -224,6 +224,8 @@ const projectRoleRef = objectSchema({ ...projectRef.properties, original: person
 export const CHARACTER_ROLE_REF_SCHEMA: ActionSchema = { oneOf: [personalRef, projectRoleRef, pluginRef] };
 /** A task's stable choice as a caller names it (never a version: the Host pins that): an original, a member, a Plugin's role, or the Assistant itself. */
 export const CHARACTER_TASK_SELECTION_SCHEMA = { oneOf: [personalRef, projectRef, pluginRef, assistant] } as const;
+/** The role a round is asked to work as, and which of its Skills (`AgentChosenNow`), in an action's input. */
+export const CHOSEN_CHARACTER_PROPERTIES = { character: { anyOf: [CHARACTER_TASK_SELECTION_SCHEMA, { type: "null" }] }, character_skill_ids: { type: "array", items: { type: "string", minLength: 1 } } } as const;
 
 const sectionStatus = { oneOf: [
   objectSchema({ mode: { const: "follow" } }),

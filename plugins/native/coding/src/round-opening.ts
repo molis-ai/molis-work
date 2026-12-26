@@ -49,11 +49,10 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
   const check = !!continued_from && body.rerun_check !== undefined;
   const repeat = body.repeat_run_id !== undefined;
   const fromStop = resumesFromStop(body, !!continued_from);
-  const priorId = repeat ? body.repeat_run_id : body.resumes ? body.origin_run_id : undefined;
-  const prior = continued_from ?? (priorId !== undefined && record.runtime_session_id
-    ? { session_id: record.runtime_session_id, run_id: text(priorId, "coding.field.continued-run") } : undefined);
+  const prior = continued_from ?? (repeat && record.runtime_session_id
+    ? { session_id: record.runtime_session_id, run_id: text(body.repeat_run_id, "coding.field.continued-run") } : undefined);
   const stored = prior && readRound(context.services?.storage, prior);
-  const source = prior && !body.resumes && (repeat || check || !stored)
+  const source = prior && (repeat || check || !stored)
     ? await actions.invoke(agent.readRun, [{ runtime_id: record.runtime_id, session_id: prior.session_id }, prior]) : undefined;
   if ((repeat || check) && (!prior || source?.ref.session_id !== prior.session_id || source.ref.run_id !== prior.run_id))
     throw codingErrors.invalid("Original round request is missing", { key: "coding.turn.request-unavailable" });
@@ -100,18 +99,13 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
     : body.board_go_on === true ? { text: BOARD_GO_ON }
     : body.board_go_on === "answered" ? { text: ANSWERED_GO_ON }
     : { text: filled(body.task, "coding.field.task", body.command_prompt === true || body.material_notice_offsets !== undefined), ...noticeFields(body.material_notice_offsets) };
-  // A reask is a single operation. A later answer or wake takes up the session, not the old reask event or its draft.
-  const eventOnly = body.resumes !== undefined && body.origin_task === undefined;
-  const origin = eventOnly || check || body.reask !== undefined ? opening : previous ?? (body.resumes && typeof body.origin_task === "string"
-    ? { text: body.origin_task, ...noticeFields(body.origin_material_notice_offsets) } : planned ?? opening);
+  const origin = check || body.reask !== undefined ? opening : previous ?? planned ?? opening;
   const request = reask ? codingText("coding.turn.ask-again")
     : body.board_go_on === true ? codingText("common.board.go-on-words")
     : body.board_go_on === "answered" ? codingText("common.board.go-on-checked")
-    : eventOnly ? codingText(body.resumes === "wait" ? "coding.turn.wait-ended" : "coding.turn.answer-received")
     : rerun ? codingText("coding.round.card.rerun-check") : stored?.origin_task ?? plan?.source.task ?? requestWords(origin);
   const line = repeat ? stored?.continues?.line : body.continuation_line === undefined || !continued_from
     ? undefined : text(body.continuation_line, "coding.field.task", 500);
-  const resumes = repeat ? stored?.resumes : body.resumes;
   // Only attachment references survive. The Host verifies them under this installation's current authority.
   const image_materials = roundImages(repeat ? stored?.replay?.images : body.images);
   const replay: NonNullable<CodingRound["replay"]> = {
@@ -128,9 +122,6 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
     ...(origin.material_notice_offsets?.length || origin.text !== request ? { model_origin: origin } : {}),
     ...(Object.keys(replay).length ? { replay } : {}),
     ...(line ? { continues: { line } } : {}),
-    ...(resumes === "wait" || resumes === "parked_question_answered" ? { resumes } : {}) };
-  const savedOrigin = reask || eventOnly ? {} : { origin_task: origin.text, ...(origin.material_notice_offsets ? { origin_material_notice_offsets: origin.material_notice_offsets } : {}) };
-  // One that takes up a wait or an answer goes on from the round that waited or asked. Of sub-tasks that came back the Host finds that itself (`background_wait_id`).
-  const taken_up = body.resumes === undefined || body.background_wait_id !== undefined ? undefined : prior;
-  return { opening, continued_from: continued_from ?? resumedFrom ?? taken_up, resume: resumedFrom ? "from-stop" as const : undefined, receipt, savedOrigin, reask, image_materials, selectedMaterials, carriedMentions };
+    ...(repeat && stored?.resumes ? { resumes: stored.resumes } : {}) };
+  return { opening, continued_from: continued_from ?? resumedFrom, resume: resumedFrom ? "from-stop" as const : undefined, receipt, reask, image_materials, selectedMaterials, carriedMentions };
 }

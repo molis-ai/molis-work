@@ -590,7 +590,7 @@ for(const failure of ['quota','offline','invalid-receipt','remote-changed'] as c
   await assert.rejects(()=>f.clients[1].resolve(namespace,conflict.key,'remote',conflict.revision,conflict.state), {
     quota: {code:'sync_replication.sync_limit', text_key:'workbench.sync-error.quota-full'},
     offline: {code:'sync_replication.transport_backoff', text_key:'workbench.sync-error.offline'},
-    'invalid-receipt': {code:'sync_replication.sync_invalid', text_key:'common.error.invalid'},
+    'invalid-receipt': {code:'sync_replication.sync_invalid', text_key:'workbench.sync-error.history-receipt-invalid'},
     'remote-changed': {code:'sync.version_changed', text_key:'workbench.sync-error.version-changed'},
   }[failure]);
   assert.equal(f.withStore(1,s=>s.get(page.id).title),'local B');assert.equal(f.withReplica(1,r=>r.conflicts().length),1);assert.equal(f.clients[1].recoveries(namespace).length,0);assert.deepEqual(f.retained,[]);

@@ -109,6 +109,17 @@ test("a running project serves an external package's declared deep link and refr
   assert.equal((await request(page)).status, 200);
   await readNote();
   assert.ok(await listed());
+
+  // Switched off in Settings, it is offered in the plugin list to add. Adding it there switches it on again.
+  const members = "/api/settings/projects/" + encodeURIComponent(h.reference.project_id) + "/plugins";
+  const shown = async () => (await server.web.get<{ projects: Array<{ project_id: string; plugins: string[]; revision: string }> }>("/api/settings/project-plugins")).projects.find(row => row.project_id === h.reference.project_id)!;
+  await h.control("disable", { plugin_id: PACKAGE_PLUGIN_ID });
+  assert.equal((await request(page)).status, 404);
+  const back = await server.web.post<{ plugins: string[] }>(members, { plugin_id: PACKAGE_PLUGIN_ID, expected_revision: (await shown()).revision });
+  assert.ok(back.plugins.includes(PACKAGE_PLUGIN_ID));
+  assert.equal((await request(page)).status, 200);
+  await readNote();
+  assert.ok(await listed());
   await h.control("uninstall", { plugin_id: PACKAGE_PLUGIN_ID, keep_data: true });
   assert.equal((await request(page)).status, 404);
   assert.equal((await request(read)).status, 403);

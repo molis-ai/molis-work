@@ -12,7 +12,7 @@ import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-ho
 import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
 import { defaultPrefs, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { bindManagedAccount, ModelProviderStore, saveManagedPreferences, managedSettingsView, hostTextGeneration, configuredRunModel, openConfiguredModels, selectConfiguredTextModel, runManagedWithRetry } from "@molis-ai/molis-work-service-models";
-import { clearManagedStatusCache, managedEstimateHint, managedModelRecord, managedRuntimeResponseSnapshot, isManagedRetryableFailure, hostCompleteText } from "@molis-ai/molis-work-service-models/testing";
+import { clearManagedStatusCache, managedEstimateHint, managedModelRecord, isManagedRetryableFailure, hostCompleteText } from "@molis-ai/molis-work-service-models/testing";
 import { ensureSystemAgentService, initializeCatalog, MolisWorkLocalHost } from "../apps/local-host/dist/index.js";
 import { benchModel } from "../apps/local-host/dist/evaluation/host.js";
 import { testPermissionService } from "./fixtures/test-permissions.ts";
@@ -345,7 +345,6 @@ test("system agent runtime managed model chain retries explicit retryable:true t
   assert.equal(gateway.requests.length, 3, "1 initial + 2 managed retries in the real agent runtime; the SDK adds none");
   assert.equal(new Set(gateway.requests.map(request => request.requestId)).size, 3, "every attempt uses a new requestId");
   assert.ok(gateway.requests.every(request => request.headers.authorization === "Bearer token-alice-system-agent"));
-  assert.equal(managedRuntimeResponseSnapshot(home)?.effectiveMaxOutputTokens, "16384");
 });
 
 test("system agent runtime retries explicit retryable 429 twice with fresh requestIds", async t => {
@@ -361,10 +360,9 @@ test("system agent runtime retries explicit retryable 429 twice with fresh reque
   assert.equal(view.phase, "completed", JSON.stringify(view));
   assert.equal(gateway.requests.length, 3, "1 initial + 2 managed retries on explicit retryable:true");
   assert.equal(new Set(gateway.requests.map(request => request.requestId)).size, 3, "every attempt presents a new requestId");
-  assert.equal(managedRuntimeResponseSnapshot(home)?.effectiveMaxOutputTokens, "16384");
 });
 
-test("system agent runtime never retries 503 retryable:false and records gateway metadata", async t => {
+test("system agent runtime never retries 503 retryable:false", async t => {
   const gateway = await startGateway(t, async (_request, response) => {
     response.writeHead(503, { "content-type": "application/json" });
     response.end(JSON.stringify({
@@ -381,7 +379,6 @@ test("system agent runtime never retries 503 retryable:false and records gateway
   const view = await run.ended;
   assert.notEqual(view.phase, "completed", JSON.stringify(view));
   assert.equal(gateway.requests.length, 1, "explicit retryable:false, result unknown: single transmission");
-  assert.deepEqual(managedRuntimeResponseSnapshot(home), { status: 503, gateway: { code: "BILLING_UNAVAILABLE", retryable: false } });
 });
 
 test("system agent runtime never retries metadata-missing 503", async t => {
@@ -398,7 +395,6 @@ test("system agent runtime never retries metadata-missing 503", async t => {
   const view = await run.ended;
   assert.notEqual(view.phase, "completed", JSON.stringify(view));
   assert.equal(gateway.requests.length, 1, "status-only 503 without retryable metadata never retries");
-  assert.deepEqual(managedRuntimeResponseSnapshot(home), { status: 503 });
 });
 
 test("system agent runtime never retries after content has arrived", async t => {
@@ -454,7 +450,6 @@ test("system agent runtime BYOK path stays outside managed retry and metadata pa
   const run = await startSystemAgentRun(adapter, home, "hello system agent byok");
   const view = await run.ended;
   assert.notEqual(view.phase, "completed", JSON.stringify(view));
-  assert.equal(managedRuntimeResponseSnapshot(home), undefined, "BYOK never enters managed metadata passthrough");
   assert.equal(gateway.requests.length, 3, "BYOK keeps the shared SDK retry behavior unchanged (not the managed retry control)");
 });
 

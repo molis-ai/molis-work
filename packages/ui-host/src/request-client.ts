@@ -275,7 +275,9 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
  * (`recovery`), when there is one to offer: a link to the model settings or the service connections, which the platform owns,
  * or a button for a step the caller carries out (`UiFailureSteps`); a step the caller did not give is not offered. The two settings
  * addresses are written here because the body cannot import: tests/ui-request-client.test.ts holds them to `ACTION_RECOVERY_SETTINGS`. A toast with a
- * step stays like one with an ID, and hiding it takes both away, so nothing hidden stays reachable by keyboard. (No comments inside: the body ships as page script.)
+ * step stays like one with an ID, and hiding it takes both away, so nothing hidden stays reachable by keyboard. Pressing a step the
+ * page carries out takes the toast away first: it said what is now being done again, and would lie over the page while pointed at;
+ * a step that fails shows its own. (No comments inside: the body ships as page script.)
  */
 export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & { install(doc: UiViewDocument): void } {
   const named = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
@@ -331,18 +333,19 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
     return step ? [step, button] : [button];
   };
 
-  interface ToastState { timer: unknown; controls: UiViewElement[]; ms: number; pausable: boolean; pointed: boolean; focused: boolean; live: boolean; arm(): void }
+  interface ToastState { timer: unknown; controls: UiViewElement[]; ms: number; pausable: boolean; pointed: boolean; focused: boolean; live: boolean; arm(): void; hide(): void }
   const toasts = new WeakMap<UiToastTarget, ToastState>();
   const watch = (target: UiToastTarget): ToastState => {
     const hide = () => {
-      state.timer = null; state.live = false;
+      if (state.timer !== null) ports.clearTimeout(state.timer);
+      state.timer = null; state.live = state.pointed = state.focused = false;
       target.classList.remove("is-visible");
       target.style.pointerEvents = "";
       for (const control of state.controls) control.remove();
       state.controls = [];
     };
     const state: ToastState = {
-      timer: null, controls: [], ms: 0, pausable: false, pointed: false, focused: false, live: false,
+      timer: null, controls: [], ms: 0, pausable: false, pointed: false, focused: false, live: false, hide,
       arm() {
         if (state.timer !== null) ports.clearTimeout(state.timer);
         state.timer = state.live && !(state.pausable && (state.pointed || state.focused)) ? ports.setTimeout(hide, state.ms) : null;
@@ -360,6 +363,10 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
     const state = toasts.get(target) ?? watch(target);
     state.focused = false;
     state.controls = place(target, "toast", error, fallback, options?.steps);
+    for (const control of state.controls) {
+      const run = handlers.get(control);
+      if (run) handlers.set(control, () => { state.hide(); run(); });
+    }
     state.pausable = state.controls.length > 0;
     if (!state.pausable) state.pointed = false;
     state.live = true;

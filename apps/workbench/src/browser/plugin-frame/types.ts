@@ -4,7 +4,6 @@ import type { InvalidateTarget, RefreshTrigger } from "@molis-ai/molis-work-cont
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { SkillPickConsumer } from "@molis-ai/molis-work-contracts/services/skills";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
-import type { HostReviewFactory } from "./review-slots.js";
 import type { UiRequest, UiRequestFailure, UiClientScope, UiClientTranslate, UiPluginClientHost, UiPageView, UiPageReviewQuery, UiPageReviewOutcome, UiPageMessage, UiPageTerminal, UiTerminalCommand, UiTerminalEvent, UiPageInstructionSettings, UiShowToastOptions, UiSerializedFrameAsset, UiFrameBlockTarget, UiProjectReviewResponse } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ContextUp, ContextDown } from "./navigation.js";
 import type { PresentationMessage } from "./messaging.js";
@@ -348,7 +347,6 @@ declare global {
     addTargetInput?(targetId: string, targetKind: string): Promise<void>;
     createAttached?(station: string, kind: string, attachTo: { kind: string; id: string } | null): Promise<{ kind: string; id: string; title: string; targetKind: string; targetId: string } | null>;
   } | undefined;
-  var molisFrameReviews: HostReviewFactory;
   var molisPageTerminal: UiPageTerminal;
   var molisWorkControlHeaders: UiRequest["headers"];
   var molisWorkbenchPluginFactories: Record<string, (host: UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLImageElement | HTMLIFrameElement>) => void>;

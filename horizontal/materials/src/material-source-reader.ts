@@ -1,14 +1,13 @@
 import { htmlText } from "@molis-ai/molis-work-plugin-sdk/html-text";
-import { lookup } from "node:dns/promises";
 import { request as httpsRequest } from "node:https";
 import { request as httpRequest } from "node:http";
 import { isIP } from "node:net";
 import type { SiteResponse } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import { materialSourceErrors } from "@molis-ai/molis-work-contracts/services/materials";
 import { isLocalOnlyHostname, isLoopbackHostname, isPersonalNetworkAddress } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { isHostEndpointPort, readEncodedBody, resolveSystemAddressRecords } from "@molis-ai/molis-work-host-base";
+import { isHostEndpointPort, readEncodedBody, resolvePublicAddresses } from "@molis-ai/molis-work-host-base";
 import { holdProxyTunnel, pinnedHttpOptions } from "@molis-ai/molis-work-host-base/pinned-http";
-import { isPublicAddress, isProxyPlaceholderAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
+import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
 import type { Readable } from "node:stream";
 
 /** Public sources only, by the platform's one table (S-10). Every redirect is resolved again and pinned to its validated IP. */
@@ -51,33 +50,27 @@ interface MaterialSourceResolverPorts {
   lookup?: (hostname: string) => Promise<Address[]>;
   lookupRecords?: (hostname: string, signal?: AbortSignal) => Promise<Address[]>;
 }
-async function systemRecords(hostname: string): Promise<Address[]> {
-  try { return (await resolveSystemAddressRecords(hostname)).map(address => ({ address, family: isIP(address) })); }
-  catch { throw materialSourceErrors.dns_unavailable("System DNS resolution failed", { key: "workbench.material.error.dns" }); }
-}
 /** Resolver seams are test-only; HTTP requests never bind them. Private answers cannot opt into fallback. */
 export async function resolveMaterialPublicAddresses(hostname: string, signal?: AbortSignal, ports: MaterialSourceResolverPorts = {}, beforeDispatch?: () => void | Promise<void>, fakeIpProxy = false, pasted = false): Promise<Address[]> {
   if (signal?.aborted) throw materialSourceErrors.cancelled("Source read cancelled", { key: "common.error.cancelled" });
-  await beforeDispatch?.(); signal?.throwIfAborted();
-  const system = isIP(hostname) ? [{ address: hostname, family: isIP(hostname) }] : await (ports.lookup ?? (value => lookup(value, { all: true, verbatim: true })))(hostname);
-  await beforeDispatch?.(); signal?.throwIfAborted();
-  let addresses = system;
-  let allowFake = fakeIpProxy;
-  if (!isIP(hostname) && system.length && system.every(value => isProxyPlaceholderAddress(value.address))
-    && !(fakeIpProxy && system.every(value => isPublicAddress(value.address, { fakeIpProxy })))) {
-    allowFake = false;
-    addresses = await (ports.lookupRecords ?? systemRecords)(hostname, signal);
-    if (signal?.aborted) throw materialSourceErrors.cancelled("Source read cancelled", { key: "common.error.cancelled" });
-    if (addresses.some(value => isProxyPlaceholderAddress(value.address))) throw materialSourceErrors.private_address("Unverified proxy placeholder address", { key: "workbench.material.error.proxy-address" });
+  const resolved = await resolvePublicAddresses<Address>(hostname, {
+    fakeIp: fakeIpProxy ? "allow-ipv4-or-reverify-all" : "reverify-all-placeholder",
+    signal,
+    allowPersonalNetwork: pasted,
+    beforeDispatch,
+    ...(ports.lookup ? { lookup: ports.lookup } : {}),
+    ...(ports.lookupRecords ? { lookupRecords: ports.lookupRecords } : {}),
+  });
+  if (resolved.ok) return [...resolved.addresses];
+  if (resolved.reason === "lookup_failed") throw resolved.cause;
+  if (resolved.reason === "records_failed") {
+    if (ports.lookupRecords) throw resolved.cause;
+    throw materialSourceErrors.dns_unavailable("System DNS resolution failed", { key: "workbench.material.error.dns" });
   }
-  if (signal?.aborted) throw materialSourceErrors.cancelled("Source read cancelled", { key: "common.error.cancelled" });
-  const loopbackHost = isLoopbackHostname(hostname);
-  if (!addresses.length || addresses.some(({ address, family }) => isIP(address) !== family
-    || isLoopbackHostname(address, { numeric: true }) !== loopbackHost
-    || !(isPublicAddress(address, { fakeIpProxy: allowFake }) || (pasted && isPersonalNetworkAddress(address))))) {
-    throw materialSourceErrors.private_address("Source resolves to a disallowed address", { key: "workbench.material.error.private-address" });
+  if (resolved.reason === "proxy_placeholder") {
+    throw materialSourceErrors.private_address("Unverified proxy placeholder address", { key: "workbench.material.error.proxy-address" });
   }
-  return addresses;
+  throw materialSourceErrors.private_address("Source resolves to a disallowed address", { key: "workbench.material.error.private-address" });
 }
 /** Both wire bytes and decoded bytes are bounded, including servers ignoring identity encoding (one reader with the public https door). */
 export function readMaterialPublicBody(source: Readable, encoding: string, maxBytes: number): Promise<Buffer> {

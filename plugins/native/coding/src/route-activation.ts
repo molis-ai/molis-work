@@ -5,13 +5,13 @@ import { codingSubtaskFollow } from "./delegation.js";
 import type { PluginKeptJob, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { delegationViewOf } from "./delegation-view.js";
-import { codingRouteEntry, type CodingBeforeWrite } from "./route-entry.js";
+import { codingActionControl, codingRouteEntry, type CodingBeforeWrite } from "./route-entry.js";
 import type { CodingExecution } from "./routes.js";
 import { summaryCache } from "./session-window.js";
 import { writeCheckCache } from "./writers.js";
 import type { CodingEnvironmentReadiness } from "./git-actions.js";
 import type { WorkspaceEntry } from "./materials.js";
-import { startRound } from "./start-round.js";
+import { roleForIntent, startRound } from "./start-round.js";
 import { codingWaits } from "./waits.js";
 import { codingText } from "./words.js";
 import type { CodingSavedReport } from "./report.js";
@@ -59,6 +59,7 @@ export function startCodingActivation(context: PluginStartContext, execution: Co
   const projectId = context.project_id ?? "";
   const busy = new Set<string>();
   const waits = codingWaits<CodingExecution>({ context, busy, execution, of: (runtimeId, runtimeSession) => execution.sessions.list(projectId).find(record => record.runtime_id === runtimeId && record.runtime_session_id === runtimeSession),
+    carries: (role, body, from, beforeWrite) => from.characters.carries(role, roleForIntent(body.intent), codingActionControl(beforeWrite)),
     startRound: (record, body, api, from, beforeWrite) => startRound(activation, record, body, api, from, beforeWrite) });
   const activation: CodingActivation = { context, execution, projectId, busy, summaries: summaryCache(), writeChecks: writeCheckCache(),
     fileIndexes: createInFlightCoalescer(), environmentChecks: createInFlightCoalescer(), reports: createInFlightCoalescer(), following: new Map(), heldTold: new Set(),

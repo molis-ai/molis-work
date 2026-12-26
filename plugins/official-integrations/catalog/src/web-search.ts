@@ -1,4 +1,4 @@
-import { asList, asRecord, bearer, nestedText, text, USER_AGENT, type CatalogServiceSpec, type CatalogWebResult } from "./http.js";
+import { asRecord, bearer, CatalogLiveError, nestedText, text, USER_AGENT, type CatalogServiceSpec, type CatalogWebResult } from "./http.js";
 
 /**
  * The web search services (specs/assistant-service-connections §13.7, user 2026-11-18: Brave Search, DeepSeek Search, Tavily). Each is
@@ -8,8 +8,16 @@ import { asList, asRecord, bearer, nestedText, text, USER_AGENT, type CatalogSer
  */
 const NO_FEED = { async collect() { return []; } } as const;
 
-function results(rows: unknown, pick: (row: Record<string, unknown>) => CatalogWebResult | null): CatalogWebResult[] {
-  return asList(rows).flatMap((entry) => {
+function searchResponse(json: unknown) {
+  const response = asRecord(json);
+  if (!response || response.error != null) throw new CatalogLiveError("provider", undefined, "Invalid search response");
+  return response;
+}
+
+function results(json: unknown, pick: (row: Record<string, unknown>) => CatalogWebResult | null): CatalogWebResult[] {
+  const rows = searchResponse(json).results;
+  if (!Array.isArray(rows)) throw new CatalogLiveError("provider", undefined, "Expected a list of search results");
+  return rows.flatMap((entry) => {
     const row = asRecord(entry);
     const result = row ? pick(row) : null;
     return result && result.title && /^https?:\/\//u.test(result.url) ? [result] : [];
@@ -44,9 +52,14 @@ export const braveSearch = {
     max_results: 20,
     read_method: "GET",
     request: query => ({ url: braveSearchUrl(query.q, query.count), headers: { Accept: "application/json" } }),
-    read: (json) => results(asRecord(asRecord(json)?.web)?.results, (row) => ({ title: text(row.title), url: text(row.url), snippet: excerpt(row.description),
-      ...(nestedText(asRecord(row.meta_url), ["hostname"]) ? { site: nestedText(asRecord(row.meta_url), ["hostname"]) } : {}),
-      ...(text(row.page_age, row.age) ? { published: text(row.page_age, row.age) } : {}) })),
+    read: (json) => {
+      const response = searchResponse(json);
+      // Brave can omit the web section or return it as null on a successful search.
+      if (response.web == null && (response.type === "search" || typeof asRecord(response.query)?.original === "string")) return [];
+      return results(response.web, (row) => ({ title: text(row.title), url: text(row.url), snippet: excerpt(row.description),
+        ...(nestedText(asRecord(row.meta_url), ["hostname"]) ? { site: nestedText(asRecord(row.meta_url), ["hostname"]) } : {}),
+        ...(text(row.page_age, row.age) ? { published: text(row.page_age, row.age) } : {}) }));
+    },
   },
 } as const satisfies CatalogServiceSpec;
 
@@ -63,7 +76,7 @@ export const deepseekSearch = {
     read_method: "POST",
     request: query => ({ url: "https://api.deepseek.com/v1/tools/search", method: "POST", headers: { "content-type": "application/json" },
       body: { query: query.q, count: query.count } }),
-    read: (json) => results(asRecord(json)?.results, (row) => ({ title: text(row.title), url: text(row.url), snippet: excerpt(row.snippet, row.summary),
+    read: (json) => results(json, (row) => ({ title: text(row.title), url: text(row.url), snippet: excerpt(row.snippet, row.summary),
       ...(text(row.site_name) ? { site: text(row.site_name) } : {}), ...(text(row.date) ? { published: text(row.date) } : {}) })),
   },
 } as const satisfies CatalogServiceSpec;
@@ -83,7 +96,7 @@ export const tavily = {
     read_method: "POST",
     request: query => ({ url: "https://api.tavily.com/search", method: "POST", headers: { "content-type": "application/json" },
       body: { query: query.q, max_results: query.count, search_depth: "basic" } }),
-    read: (json) => results(asRecord(json)?.results, (row) => ({ title: text(row.title), url: text(row.url), snippet: excerpt(row.content),
+    read: (json) => results(json, (row) => ({ title: text(row.title), url: text(row.url), snippet: excerpt(row.content),
       ...(text(row.published_date) ? { published: text(row.published_date) } : {}) })),
   },
 } as const satisfies CatalogServiceSpec;

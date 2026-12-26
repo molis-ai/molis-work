@@ -12,7 +12,7 @@ import { partitionDatabasePath } from "@molis-ai/molis-work-module-projects";
 import { homeListeners, hostLog } from "@molis-ai/molis-work-host-base";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { lineageIdOf, publishingTargets, type PublishingDatabase } from "@molis-ai/molis-work-service-placement";
-import { FIXED_VERSIONS_TABLE, fixedVersionRows, openHomeSqliteFile, type FixedVersionsDatabase } from "@molis-ai/molis-work-storage";
+import { fixedVersionRows, hasFixedVersionsTable, openHomeSqliteFile, type FixedVersionsDatabase } from "@molis-ai/molis-work-storage";
 import { effectivePluginManifests, partitionReachesPlugin } from "./effective-plugin-manifests.js";
 import { assertOwnPartitionFile, partitionPluginScope, readPartitionReachSync } from "./partition-plugin-scope.js";
 import { LocalProjectDatabase } from "./project-database-schema.js";
@@ -96,7 +96,7 @@ export function withdrawKeptVersion(home: string, partitionId: string, pluginId:
   if (!keptVersionIn(home, partitionId, pluginId, versionUuid)) return;
   const scope = partitionPluginScope(home, partitionId, pluginId, pluginId);
   const db = openHomeSqliteFile(assertOwnPartitionFile(home, partitionId, scope.assertOwnPath(scope.libraryPath())), { waitForLock: true });
-  try { db.prepare(`UPDATE ${FIXED_VERSIONS_TABLE} SET withdrawn_at = ? WHERE version_uuid = ? AND withdrawn_at IS NULL`).run(at, versionUuid); } finally { db.close(); }
+  try { fixedVersionRows(db as unknown as FixedVersionsDatabase).withdrawFirst(versionUuid, at); } finally { db.close(); }
 }
 
 function librariesStamp(home: string, projectId: string, owners: readonly string[]): string | null {
@@ -129,7 +129,7 @@ function fromLibrary<T>(home: string, projectId: string, pluginId: string, read:
   let db: ReturnType<typeof openHomeSqliteFile>;
   try { db = openHomeSqliteFile(file, { readOnly: true, waitForLock: true }); } catch { return "unreadable"; }
   try {
-    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(FIXED_VERSIONS_TABLE)) return "empty";
+    if (!hasFixedVersionsTable(db)) return "empty";
     return read(fixedVersionRows(db as unknown as FixedVersionsDatabase));
   } catch { return "unreadable"; }
   finally { db.close(); }

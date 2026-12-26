@@ -1,6 +1,8 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { open, realpath, stat } from "node:fs/promises";
+import { mkdtemp, open, readFile, realpath, rm, stat } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ActionError, bindActionHandler, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -9,6 +11,7 @@ import { isDirectHuman, type PermissionCaller, type PermissionDecision } from "@
 import { projectSettingsCapabilities, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import { parseFilePath, workspaceReadActions, type WorkspaceFileQuery, type WorkspaceFileResult, type WorkspaceSymbols } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { personalPromptCommandsCapability, projectPromptCommandsCapability } from "@molis-ai/molis-work-contracts/services/prompt-commands";
+import { OWN_PROCESS_GROUP, signalProgram } from "@molis-ai/molis-work-host-base";
 import { codeIntelligenceReadiness, connectLanguageServer, documentSymbols, installedLanguageServer, serverFor, type LanguageServerSpec } from "@molis-ai/molis-work-service-code-intelligence";
 import { hostSearchPathNow, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import { seatbeltProfile } from "./extension-host/launch.js";
@@ -21,7 +24,22 @@ import { personalPromptCommands, projectPromptCommands } from "./configured-text
 import { credentialPathForbidden, workspacePathForbidden } from "./workspace-path-permission.js";
 import { readWorkspaceFile, readWorkspaceWindow, type WorkspaceWindowPosition, type WorkspaceWindowResult } from "./workspace-files.js";
 
-/** R8 C-03/C-04/C-06: only installed program code and OS libraries are mounted.
+/**
+ * The `typescript` package a service's own code would load, as Node looks it up from there: under the name it has beside the service, and
+ * where it really is. A TypeScript service does its work in that package's `tsserver`, which npm puts beside the service and not inside it.
+ * A link that leads anywhere but to an installed package of that name opens nothing.
+ */
+async function typescriptBeside(code: string): Promise<{ readonly link: string; readonly real: string } | undefined> {
+  const beside = (createRequire(code).resolve.paths("typescript") ?? []).filter(directory => path.basename(directory) === "node_modules");
+  const link = beside.map(directory => path.join(directory, "typescript")).find(directory => existsSync(path.join(directory, "package.json")));
+  if (!link) return undefined;
+  const real = await realpath(link), { name } = JSON.parse(await readFile(path.join(real, "package.json"), "utf8")) as { name?: unknown };
+  return name === "typescript" && real.endsWith("/node_modules/typescript") ? { link, real } : undefined;
+}
+
+/** R8 C-03/C-04/C-06: only installed program code and OS libraries are mounted; the one program that runs is the service's own, which may
+ * start itself again inside the same confinement (a TypeScript service forks `tsserver`). It may write only in an empty folder of this one
+ * start (that service makes one for its `tsserver` before it does anything), which goes when the service does.
  * The document crosses stdin after a workspace read. No workspace or Home is mounted. */
 export async function confinedLanguageServer(
   command: string,
@@ -31,6 +49,7 @@ export async function confinedLanguageServer(
   let executable = await realpath(command);
   const args = [...(spec.args ?? [])];
   const files: string[] = [], packages: string[] = [];
+  let typescript: Awaited<ReturnType<typeof typescriptBeside>>;
   // R8: the kernel shebang format. Run an installed Node entry point directly, without env or a shell.
   const file = await open(executable, "r");
   try {
@@ -50,29 +69,42 @@ export async function confinedLanguageServer(
     // R8: npm's installed package layout, including scoped packages.
     const match = /^(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)\//u.exec(code);
     if (match) packages.push(match[1]!);
+    typescript = await typescriptBeside(code);
+    if (typescript) packages.push(typescript.real);
   }
-  let launcher: string, launchArgs: string[];
+  // On Linux a folder in memory at a path of the namespace's own, which hides nothing that is mounted in it.
+  let launcher: string, launchArgs: string[], scratch: string | undefined, own = "/scratch";
   if (process.platform === "darwin") {
+    own = scratch = await mkdtemp(path.join(await realpath(tmpdir()), "molis-language-server-"));
     launcher = "/usr/bin/sandbox-exec";
-    launchArgs = ["-p", seatbeltProfile({ node: executable, roots: packages, libraries: files }), executable, ...args];
+    launchArgs = ["-p", seatbeltProfile({ node: executable, roots: packages, libraries: files, startsItself: true, scratch }), executable, ...args];
   } else if (process.platform === "linux") {
     // R8 C-03/C-04/C-06: empty read-only mount namespace, private network and PID namespaces,
-    // no capabilities, and a seccomp listener authorizes only the first exec.
+    // no capabilities, and Landlock lets nothing but the service's own program be executed.
     launcher = "/usr/bin/bwrap";
     const restrict = fileURLToPath(new URL("./language-server-sandbox", import.meta.url));
     const mounts = [...new Set([executable, restrict, ...files, ...packages,
       ...["/lib", "/lib64", "/usr/lib", "/etc/ld.so.cache", "/dev/urandom"].filter(p => existsSync(p))])];
     // --unshare-all only tries a user namespace; --disable-userns requires the outer one explicitly.
     launchArgs = ["--unshare-all", "--unshare-user", "--die-with-parent", "--new-session", "--disable-userns", "--cap-drop", "ALL",
-      ...mounts.flatMap(source => ["--ro-bind", source, source]), "--proc", "/proc", "--remount-ro", "/proc",
-      "--remount-ro", "/", "--", restrict, executable, ...args];
+      ...mounts.flatMap(source => ["--ro-bind", source, source]),
+      // Node finds the package under the name it has beside the service, which pnpm makes a link.
+      ...(typescript && !mounts.some(mounted => `${typescript.link}/`.startsWith(`${mounted}/`)) ? ["--ro-bind", typescript.real, typescript.link] : []), "--proc", "/proc", "--remount-ro", "/proc",
+      "--tmpfs", own, "--remount-ro", "/", "--", restrict, executable, ...args];
   } else {
     throw new Error("Read-only language services are unavailable on this platform");
   }
-  const { signal } = control;
-  signal?.throwIfAborted();
-  control.assert_authority_current?.();
-  return connectLanguageServer(spawn(launcher, launchArgs, { cwd: "/", env: {}, stdio: ["pipe", "pipe", "pipe"], signal, killSignal: "SIGKILL" }));
+  const { signal } = control, clear = () => scratch && rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => { /* The system clears its temporary folder. */ });
+  try {
+    signal?.throwIfAborted();
+    control.assert_authority_current?.();
+    // `tsserver` asks where the person's folder is and does not start without an answer: it is told this one, never theirs.
+    const child = spawn(launcher, launchArgs, { ...OWN_PROCESS_GROUP, cwd: "/", env: { TMPDIR: own, HOME: own }, stdio: ["pipe", "pipe", "pipe"] });
+    const stop = () => signalProgram(child, "SIGKILL");
+    signal?.addEventListener("abort", stop, { once: true });
+    child.once("close", () => { signal?.removeEventListener("abort", stop); void clear(); });
+    return connectLanguageServer(child);
+  } catch (error) { await clear(); throw error; }
 }
 
 export function workspaceLanguageHandlers(home: string | undefined, files: ProjectWorkspaceFiles) {

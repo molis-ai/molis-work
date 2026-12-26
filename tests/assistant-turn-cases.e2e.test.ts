@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { assistantTextHtml } from "@molis-ai/molis-work-app-workbench";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { openWork } from "./fixtures/assistant-send-journey.js";
 import { replayWork } from "./fixtures/assistant-stream-replay.js";
+import { pageText } from "./fixtures/page-text.js";
 
 /**
  * 134-4 (specs/conversation-execution-ui §8.7, CUI-25 to CUI-29): what the real page does with rounds that are hard to come by in a real run. The
@@ -31,6 +33,38 @@ const WRITE = `
   const text = selector => one(selector)?.innerText ?? null;`;
 async function open(t: TestContext, lang?: "en" | "ja") { const page = await replayWork(t, "project", lang); if (page) await page.evaluate(WRITE + "Object.assign(window, { at, doc, made, step, round, show, one, text }); true;"); return page; }
 const settle = (page: Page) => page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+
+test("CUI-26: a failed reminder is visible before a conflicting reply, with the original still available", { timeout: 90_000 }, async t => {
+  const page = await open(t); if (!page) return;
+  const { evaluate, waitFor, click } = page;
+  const materials = [{ kind: "object" as const, explicit: true, title: "排期", material_id: "schedule", object: { kind: "document", id: "plan", version: 1 }, citation: { anchor: "#plan", lines: 1 } }];
+  const text = "[提醒已经设好了。](#plan-L1)", html = assistantTextHtml(text, [], pageText("zh"), materials);
+  await evaluate(`(() => {
+    const one = round(1, "安排提醒", ${JSON.stringify(text)}, { materials: ${JSON.stringify(materials)}, activity: [step("rem", 10, "新建提醒", "failed", null)] });
+    one.turns[1].html = ${JSON.stringify(html)};
+    show([one], []);
+  })()`);
+  await waitFor("one('[data-round=case-1] .mw-made__item[data-attention]')");
+  const visible = () => evaluate<string>("text('[data-round=case-1]')");
+  assert.match(await visible(), /安排提醒[\s\S]*新建提醒[\s\S]*没有完成/);
+  assert.doesNotMatch(await visible(), /提醒已经设好了/);
+  assert.equal(await evaluate("!!one('[data-made-open]') || one('.assistant-copy').checkVisibility()"), false);
+  await shot(page, "case-receipt");
+  await click("[data-round=case-1] [data-reading-original] > summary");
+  await evaluate("snapshot()"); await settle(page);
+  assert.match(await visible(), /提醒已经设好了。/);
+  assert.equal(await evaluate("one('.mw-citation').checkVisibility()"), true);
+  assert.equal(await evaluate("one('.assistant-copy').checkVisibility()"), true);
+  assert.equal(await evaluate(`(() => {
+    let copied; const copy = window.molisCopy;
+    window.molisCopy = async (_, take) => { copied = take(); return true; };
+    try { one(".assistant-copy").click(); return copied; } finally { window.molisCopy = copy; }
+  })()`), "提醒已经设好了。");
+  await shot(page, "case-receipt-open");
+  await evaluate(`sample.rounds[0].activity[0].state = "completed"; snapshot()`);
+  await waitFor("!one('[data-reading-original]') && !one('.mw-made__item[data-attention]')");
+  assert.match(await visible(), /提醒已经设好了。/);
+});
 
 test("CUI-26: one done, one refused, one whose end nobody saw: each is said once and by itself, in whatever order they come back", { timeout: 90_000 }, async t => {
   const page = await open(t); if (!page) return;

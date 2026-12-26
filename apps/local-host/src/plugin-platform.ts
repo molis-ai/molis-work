@@ -22,6 +22,7 @@ import { installedIcons, installedLocalePacks } from "./installed-code-definitio
 import { openPluginInstallationDirectory } from "./installed-stage-identity.js";
 import { hasIntegrationDeclarations } from "@molis-ai/molis-work-service-connectors";
 import { integrationRegistryFor } from "./integration-registry.js";
+import { tellPluginEvents } from "./notifications/platform-notices.js";
 import { pluginStartNotices } from "./partition-plugin-assembly.js";
 import type { PluginDependencyCheck } from "./plugin-actions-client.js";
 import { PluginHostExecutor, type PluginHostExecutorOptions, type ProjectLibrary } from "./plugin-executor.js";
@@ -193,11 +194,11 @@ export interface PluginPlatform {
    */
   deliverDue(pluginId: string, delivery: PluginDueDelivery, about?: DueAbout): Promise<PluginDueOutcome | undefined>;
   /**
-   * Has the running installation start the next round of one of its sessions, as its job `continue`: with its own code
-   * (`PluginContribution.onContinue`) when it brings any, else the way its last round was started (`goOn`).
+   * Starts the next round of one of the running installation's sessions, as its job `continue`: the way the one that waited was started
+   * (`goOn`), or, for a round the plugin queued (`queued`), which only it knows, with its own code (`PluginContribution.onContinue`).
    * Refused when that installation does not run here.
    */
-  continueRound(owner: { plugin_id: string; install_id: string }, session: PluginContinuation): Promise<AgentContinuationStartAnswer>;
+  continueRound(owner: { plugin_id: string; install_id: string }, session: PluginContinuation, queued?: boolean): Promise<AgentContinuationStartAnswer>;
   /** Grants effective right now for an installation. */
   readonly supervisor: PluginSupervisor;
   readonly events: PluginEventBus;
@@ -402,6 +403,8 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     },
   });
   const events = new PluginEventBus({ projectId: options.project_id, lifecycle: supervisor, repository: new SqlitePluginEventsRepository(options.db) });
+  const noticeHome = options.home?.directory;
+  if (noticeHome) events.observeFailures(() => tellPluginEvents(noticeHome, options.project_id, events));
   const hostEvents = new PluginHostEvents({ projectId: options.project_id, lifecycle: supervisor });
   executor.attach({ supervisor, events, hostEvents, wiring, ...(options.dependencyCheck === undefined ? {} : { dependencyCheck: options.dependencyCheck }), scopeKey: options.scopeKey ?? options.project_id });
   let stopArtifactRefresh: (() => void) | undefined;
@@ -444,13 +447,13 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     },
     closeOwnedStores: () => { if (ownedInstalls?.isOpen) ownedInstalls.close(); },
     deliverDue: (pluginId, delivery, about) => deliverPlatformDue(supervisor, options.project_id, activeDue, () => closed, pluginId, delivery, about),
-    async continueRound({ plugin_id, install_id }, session) {
+    async continueRound({ plugin_id, install_id }, session, queued) {
       const state = supervisor.state(plugin_id), contribution = supervisor.contribution(plugin_id);
       if (closed || state?.status !== "running" || state.install_id !== install_id) {
         throw new ActionError("actions.plugin_unavailable", "Plugin does not start this session's rounds here", { text_key: "common.error.plugin-unavailable" });
       }
       return executor.runJob(install_id, CONTINUE_JOB, control =>
-        contribution?.onContinue ? contribution.onContinue(structuredClone(session), control) : executor.goOn(install_id, session, control));
+        queued && contribution?.onContinue ? contribution.onContinue(structuredClone(session), control) : executor.goOn(install_id, session, control));
     },
     router: () => buildPlatformRouter(supervisor),
     consents, upgradeCandidates: () => supervisor.upgradeCandidates(),

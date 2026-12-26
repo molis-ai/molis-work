@@ -30,6 +30,7 @@ import { PROJECT_GUIDANCE_PROVIDER_ID, PROJECT_GUIDANCE_READ_PERMISSION, PROJECT
 import { MATERIALS_PROVIDER_ID, materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { SEARCH_PERMISSIONS, SEARCH_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/search";
 import { ACCEPTANCE_DECIDE_PERMISSION, ACCEPTANCE_PROVIDER_ID, ACCEPTANCE_READ_PERMISSION, ACCEPTANCE_REPORT_PERMISSION } from "@molis-ai/molis-work-contracts/modules/acceptance";
+import { SYNC_PERMISSIONS, SYNC_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/sync-replication";
 import { MAINLINE_ARRANGE_PERMISSION, MAINLINE_CONTROL_PERMISSION, MAINLINE_PLACE_PERMISSION, MAINLINE_PROVIDER_ID, MAINLINE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/mainline";
 import { PLACEMENT_PERMISSIONS, PLACEMENT_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/placement";
 import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
@@ -41,6 +42,7 @@ import { SKILLS_PROVIDER_ID, SKILLS_PERMISSIONS, skillAuthoringActions, skillImp
 import { APPEARANCE_PROVIDER_ID, APPEARANCE_READ_PERMISSION, APPEARANCE_WRITE_PERMISSION } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PLUGIN_DATA_EXPORT_PERMISSION, PLUGIN_DATA_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { KIT_AGENT_DEFINITIONS_PROVIDER_ID, KIT_AGENT_MCP_PROVIDER_ID, KIT_AGENT_TOOLS_PROVIDER_ID, KIT_MCP_ACCESS_PROVIDER_ID, KIT_PROVIDER_ID, KIT_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/kit";
+import { PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID } from "@molis-ai/molis-work-plugin-studio";
 import type { PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { LocalProjectDatabase } from "./project-database-schema.js";
 import { matchingActions } from "./local-host-project-line.js";
@@ -106,6 +108,10 @@ function ownerProviders(): ReadonlyMap<string, readonly string[]> {
     [MEMORY_PROVIDER_ID, MEMORY_PERMISSIONS],
     // Unified plugin data sections and read-only business export (Audit #7, PEQ-09).
     [PLUGIN_DATA_PROVIDER_ID, [PLUGIN_DATA_EXPORT_PERMISSION]],
+    // Plugin Studio drafts, builds, sandboxes and builder rounds in the person's own space.
+    [PLUGIN_STUDIO_PROVIDER_ID, PLUGIN_STUDIO_PERMISSIONS],
+    // Read-only cloud sync status, conflicts, quota and version history in the person's own space.
+    [SYNC_PROVIDER_ID, SYNC_PERMISSIONS],
   ];
   const providers = new Map<string, readonly string[]>();
   for (const [provider, permissions] of entries) providers.set(provider, [...new Set([...providers.get(provider) ?? [], ...permissions])]);

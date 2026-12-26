@@ -923,6 +923,30 @@ test("coding: composer-mount includes recovery: stepOf(error) when submit fails 
   assert.equal("recovery" in withoutRecovery, false, "recovery omitted when stepOf(error) is null");
 });
 
+for (const [now, pictures, chosen, went] of [["running", 0, {}, true], ["completed", 0, {}, false], ["running", 1, {}, false], ["running", 0, { intent: "discuss" }, false], ["running", 0, { model: "[\"p\",\"other\"]" }, false],
+  ["running", 0, { effort: "high" }, false], ["running", 0, { skill: true }, false], ["running", 0, { character: true }, false]] as const) test(`coding: words sent as the conversation went on by itself go into the round that began ${went ? "just now" : pictures ? "but for those with a picture, which stay in the box" : Object.keys(chosen).length ? `but for those another ${Object.keys(chosen)[0]} was chosen for, which stay in the box` : "only while there is one"}`, async () => {
+  const pick: { intent?: string; model?: string; effort?: string; skill?: true; character?: true } = chosen;
+  const { doc, context } = createBaseVm("en", "coding"), steered: unknown[][] = [];
+  let submit: ((input: unknown, signal: AbortSignal, ack: () => void) => Promise<{ state: string; message?: string }>) | undefined, acknowledged = 0;
+  (context.window as Record<string, unknown>).molisComposer = (_el: unknown, opts: { submit: typeof submit }) => { submit = opts.submit; return { refresh() {}, hold() {}, setRunning() {} }; };
+  const mod = runInContext(bundleModule("plugins/native/coding/src/browser/main/composer-mount.ts"), context) as { mountCodingComposer: (page: unknown, id: string) => void };
+  const run = (run_id: string, phase: string) => ({ ref: { run_id }, phase, frozen: { role_id: "writer", provider_id: "p", model_id: "m" } }), root = doc.createElement("div"), box = { refresh() {}, hold() {}, setRunning() {} };
+  const s = { current: "a", sessionOnShow: true, composerDrawn: "", intent: pick.intent ?? "edit", intents: [], lastRun: run("before", "completed"), state: { sessions: [], models: [], workspaces: [] }, follow: { resume() {} }, generation: 1,
+    materialSelections: new Map(), characterSelections: new Map(pick.character ? [["a", {}]] : []), characterTitles: new Map(), mcpSourceSelections: new Map(), methodSelections: new Map(pick.skill ? [["a", [{}]]] : []), configurations: new Map(), statuses: new Map(),
+    // The page reads the conversation again and finds what goes on there.
+    loading: true, get reading() { s.lastRun = run("after", now); return Promise.resolve("read"); } };
+  const page = { root, input: doc.createElement("textarea"), readText: (key: string) => key, q: () => root, host: { openItem() {} }, lifetime: makeScope(), s,
+    refs: { composerModels: { value: () => pick.model ?? "[\"p\",\"m\"]", effort: () => pick.effort ? { reasoning_effort: pick.effort } : {}, current: () => null, sighted: () => "", summary: () => "", controls() {} }, draft: { flush: async () => {}, adapter: () => ({}), owns: () => false, sending() {}, took: async () => {} },
+      inputReceipts: { open: async () => { throw Object.assign(new Error("busy"), { code: "agent.session_busy" }); }, inDoubt: () => false, settled: () => "not-sent",
+        steer: async (...given: unknown[]) => { steered.push(given.slice(0, 5)); (given[5] as () => void)(); return "sent"; } },
+      commandsUi: { run: async () => {} }, mentions: async () => [], controls() {}, composer: box, nextRound() {} } };
+  mod.mountCodingComposer(page, "a");
+  Object.assign(page.refs, { images: { take: () => Array.from({ length: pictures }, () => ({})), waiting: () => "", notice: () => null } });
+  const outcome = await submit!({ text: "use the blue one", materials: [] }, new AbortController().signal, () => { acknowledged++; });
+  assert.deepEqual([outcome.state, acknowledged, steered], went ? ["sent", 1, [["a", "after", "use the blue one", "next-boundary", []]]] : ["failed", 0, []]);
+  assert.equal(outcome.message === "coding.images.next-round", pictures > 0, "a picture kept back says why");
+});
+
 test("pages: noteFailure ignores AbortError/aborted lifetime and forwards optional UiFailureSteps", () => {
   const { doc, context, showCalls } = createBaseVm("en", "pages");
   const mod = runInContext(bundleModule("plugins/native/pages/src/browser/notes.ts"), context) as {

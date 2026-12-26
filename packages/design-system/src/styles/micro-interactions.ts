@@ -137,7 +137,7 @@ export const MICRO_INTERACTION_STYLES = `
     outline: none;
     border-color: transparent;
     /* A pen line under the text, not a box around it — and it still clears 3:1 on its own. */
-    box-shadow: inset 0 -1px 0 var(--ink);
+    box-shadow: inset 0 -1px 0 var(--control-ring);
     background: var(--nav-hover);
   }
 

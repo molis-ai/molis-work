@@ -181,7 +181,6 @@ function installWorkLineGallery(board: HTMLElement): void {
     if (button.hasAttribute("data-task-panel-close")) reveal("wl-lists", 1, '[data-task-open="t-fix"]');
     if (data.waitingGo || data.workStackOpen === "quote" || data.taskOpen === "t-quote") reveal("wl-event-card", 1, "[data-decision-answer=approve]");
     if (data.workStackOpen === "talk") reveal("wl-reply", 0, "[data-task-control=retry]");
-    if (button.hasAttribute("data-work-stack-next")) reveal("wl-stack", 2, "[data-work-stack-look]");
     if (button.hasAttribute("data-work-stack-look")) reveal("wl-event-card", 2, ".work-card-actions button");
     if (section.dataset.wlSpecimen === "wl-hand") {
       const restore = section.querySelector<HTMLButtonElement>("[data-wl-restore]")!;

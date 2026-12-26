@@ -10,7 +10,7 @@ import { memoryLine } from "@molis-ai/molis-work-contracts/services/memory";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { acquireStorageOwner, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import type { HostTextGeneration } from "@molis-ai/molis-work-service-models";
-import { ASSISTANT_STORE_NAME, AssistantStore, memoryRuntimePolicy, memorySources, memoryExtractor, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_NAME, AssistantStore, assistantMemorySourcePort, memoryRuntimePolicy, memorySources, memoryExtractor, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentMemoryCapability, AgentMemoryExecutionControl, AgentMemoryFormationResult, AgentMemorySourceSnapshot, AgentRunRef, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { memoryServiceHome, openAccess, originalMemorySources, scriptedMemoryExtraction, STORE } from "./fixtures/memory-service-home.js";
@@ -288,14 +288,16 @@ async function queuedLearning(t: test.TestContext) {
     })) } : {}),
   });
   let extracted = false;
+  const assistantSources = assistantMemorySourcePort(home);
   const observedSources = (sources: ReturnType<typeof memorySources>): ReturnType<typeof memorySources> => ({ ...sources,
     check: async (caller, request) => { if (extracted) { const before = beforeCandidateWrite; beforeCandidateWrite = undefined; before?.(); } return sources.check(caller, request); } });
   const open = async () => {
     const value = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
-      memory: { ...memoryRuntimePolicy(() => policyOwner, memoryExtractor(home, () => generate)), sources: observedSources(memorySources(home, () => ({ adapter, policy: policyOwner,
+      memory: { ...memoryRuntimePolicy(() => policyOwner, memoryExtractor(home, () => generate)), sources: observedSources(memorySources(() => ({ adapter, policy: policyOwner,
         sourceAllowed: (actor, refs) => service.sourceAllowed(actor, refs),
         sessionAllowed: async owner => owner.actor_id === LOCAL_PERSON_ACTOR_ID && owner.project_id === "project-q4"
           && owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID,
+        assistantSourceWork: assistantSources.sourceWork,
       }))), promotion: { policy: "memory.write-gate", version: 1, decide: (caller, request) => service.promotion.decide(caller, request) } },
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
     const withCaller = value.memory!.withCaller.bind(value.memory!);
@@ -320,8 +322,9 @@ async function queuedLearning(t: test.TestContext) {
   };
   const attach = () => adapter.schedule!.handle("memory.learn", async task => {
     try {
-      outcomes.push(await learnFromQueuedWork(home, task,
+      outcomes.push(await learnFromQueuedWork(task,
         { adapter, service, ports, backend: (control: AgentMemoryExecutionControl) => prologueMemoryBackend(async () => adapter.memory!, control), alive: () => alive,
+          assistantSources,
           projectExists: async () => { if (formed) { const check = duringReceiptSourceCheck; duringReceiptSourceCheck = undefined; await check?.(); } return projectExists; } }));
       afterLearning();
     } catch (error) {
@@ -353,7 +356,7 @@ async function queuedLearning(t: test.TestContext) {
     assert.deepEqual((await service.changes(person)), [], "no application history was left behind");
   };
   t.after(async () => { alive = false; memoryAlive = false; await adapter.close(); ledger.close(); storageOwner.release(); db.close(); await rm(home, { recursive: true, force: true }); });
-  return { home, prompts, originals, service, start, ended, enqueue, settled, empty, attach, outcomes, asked, failures, failed,
+  return { home, ports, prompts, originals, service, start, ended, enqueue, settled, empty, attach, outcomes, asked, failures, failed,
     notes: () => ledger.candidates(LOCAL_PERSON_ACTOR_ID),
     get adapter() { return adapter; }, get modelCalls() { return modelCalls; },
     holdRound: (gate: Promise<void>) => { roundGate = gate; }, duringModel: (fn: () => Promise<void>) => { inModel = fn; },
@@ -646,7 +649,7 @@ test("MEM-V0-A4-L repeated source binding preserves the first business owner's c
   const a = await adapter.createSession(owner), b = await adapter.createSession(owner);
   const ref = (session_id: string) => ({ event_id: "molis-input:1:" + JSON.stringify([actor, session_id, "original", "input"]), version: "1" });
   const blocked = new Set<string>(), checked = new Set<string>();
-  const binding = formationSourceBinding(f.home, adapter, { actor_id: actor, project_id: owner.project_id, consumer: "agent", plugin_id: owner.plugin_id }, sources => {
+  const binding = formationSourceBinding(adapter, { actor_id: actor, project_id: owner.project_id, consumer: "agent", plugin_id: owner.plugin_id }, sources => {
     for (const source of sources) { checked.add(source.session_id); if (blocked.has(source.session_id)) throw new Error("original business source archived"); }
   });
   try {
@@ -851,4 +854,52 @@ test("whether a remark is worth keeping is the model's call in any language; onl
   // Structure only: an empty latest message never asks the model.
   assert.equal(service.worthLearning(work, []), false);
   assert.equal(service.worthLearning(work, [""]), false);
+});
+
+test("memory source port fails closed for Assistant sessions when assistantSources is omitted", { timeout: 60_000 }, async t => {
+  const f = await queuedLearning(t);
+  const first = await f.start();
+  await f.ended(first.ref);
+  const sessionRef = first.ref.session_id;
+  const sourceRef = { event_id: "molis-input:1:" + JSON.stringify([LOCAL_PERSON_ACTOR_ID, sessionRef, "original", first.task.payload.sources[0]!.original!.input_id]), version: "1" as const };
+  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", consumer: "assistant" as const, current_scene: "assistant", purpose: "management" as const, source_use: "learning" as const, session_id: sessionRef };
+  const policy = {
+    alive: () => true,
+    forgettingPhase: () => f.service.forgettingPhase(),
+    prefsIn: (space: string) => { const { scope, project_id } = switchesOf(space); return f.service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project_id); },
+    bindableSpaces: () => ["*", "project-q4"],
+    cards: () => ({ access: () => "usual" as const, inFull: false }),
+    lastKnown: () => ({ spaces: [] }),
+    projectExists: async (id: string) => id === "project-q4",
+    deletingProject: () => undefined,
+  };
+  const ownerBase = {
+    adapter: f.adapter,
+    policy,
+    sourceAllowed: (actor: string, refs: readonly { event_id: string; version: string }[]) => f.service.sourceAllowed(actor, refs),
+    sessionAllowed: async () => true,
+  };
+  const request = { app_id: "io.molis.work", target: STORE, refs: [sourceRef] };
+  const ownerWithPort = { ...ownerBase, assistantSourceWork: assistantMemorySourcePort(f.home).sourceWork };
+  const withPort = memorySources(() => ownerWithPort);
+  const resolved = await withPort.resolve(caller, request);
+  assert.equal(resolved.length, 1, "same Assistant session resolves once assistantSourceWork is provided");
+  const { text: _text, ...identity } = resolved[0]!;
+  assert.equal(await withPort.check(caller, { app_id: "io.molis.work", target: STORE, identities: [identity] }), true);
+  const withoutPort = memorySources(() => ownerBase);
+  assert.deepEqual(await withoutPort.resolve(caller, request), [], "memorySources must fail closed for Assistant sessions without assistantSourceWork");
+  assert.equal(await withoutPort.check(caller, { app_id: "io.molis.work", target: STORE, identities: [identity] }), false);
+
+  const unbound = formationSourceBinding(f.adapter, { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", consumer: "assistant" });
+  try {
+    await assert.rejects(unbound.bind([sourceRef]), { code: "memory.forbidden", text_key: "workbench.memory.error.source-unavailable" });
+  } finally { unbound.dispose(); }
+
+  const skipped = await learnFromQueuedWork(first.task, {
+    adapter: f.adapter, service: f.service, ports: f.ports,
+    backend: control => prologueMemoryBackend(async () => f.adapter.memory!, control),
+    alive: () => true,
+  });
+  assert.equal(skipped.ran, false);
+  assert.deepEqual(skipped.learned, []);
 });

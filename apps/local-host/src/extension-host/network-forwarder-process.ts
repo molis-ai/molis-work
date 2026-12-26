@@ -11,23 +11,18 @@
  * loopback (S-01) and, on request, on a private Unix socket. It answers the Host's `issue` and `revoke` over IPC. Its environment
  * carries only the Host's allowlisted proxy and CA variables, and the credentials it issues go only to the Host that asked. When the Host goes away, so does it.
  */
-import { lookup, resolve4, resolve6 } from "node:dns/promises";
+import { lookup } from "node:dns/promises";
 import { once } from "node:events";
 import { chmodSync, mkdtempSync, rmSync } from "node:fs";
 import { connect, isIP, type AddressInfo } from "node:net";
 import { join } from "node:path";
 import { connect as tlsConnect } from "node:tls";
 import { LOOPBACK_BIND_HOST } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { selectSystemProxy } from "@molis-ai/molis-work-host-base/pinned-http";
+import { resolveSystemAddressRecords, selectSystemProxy } from "@molis-ai/molis-work-host-base/pinned-http";
 import {
   createNetworkForwarderCore,
   type ForwarderAddress, type ForwarderPorts, type ForwarderReply, type ForwarderRequest, type ForwarderStart,
 } from "./network-forwarder.js";
-
-const noRecords = (error: NodeJS.ErrnoException): string[] => {
-  if (error.code === "ENODATA" || error.code === "ENOTFOUND") return [];
-  throw error;
-};
 
 // Test routes come only as this process's own argument, which only the Host that starts it sets (`startNetworkForwarder`). The test
 // port rides on that one lookup's answer, so another name (or an address written as the target) with the same public address still
@@ -38,11 +33,8 @@ const ports: ForwarderPorts = {
     if (testRoutes && Object.hasOwn(testRoutes, hostname)) return [{ address: "93.184.216.34", family: 4, testPort: testRoutes[hostname] }];
     return lookup(hostname, { all: true, verbatim: true });
   },
-  // The same question as `resolveSystemAddressRecords` (host-base): only this name, of the DNS servers this machine is configured with.
-  records: async hostname => {
-    const [v4, v6] = await Promise.all([resolve4(hostname).catch(noRecords), resolve6(hostname).catch(noRecords)]);
-    return [...v4, ...v6];
-  },
+  // Only this name, asked of the DNS servers this machine is configured with (`ENOTFOUND` treated as empty so unknown names fail closed as 403).
+  records: hostname => resolveSystemAddressRecords(hostname, { ignoreNotFound: true }),
   dial: (target: ForwarderAddress & { readonly testPort?: number }, port) => target.testPort === undefined
     ? connect({ host: target.address, family: target.family, port })
     : connect(target.testPort, LOOPBACK_BIND_HOST),

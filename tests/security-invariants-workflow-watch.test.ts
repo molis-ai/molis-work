@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
-import { defineSearchEntriesAction, withPluginWork, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineSearchEntriesAction, piecesOnce, withPluginWork, type ActionDefinition, type PieceOfWork } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginDueChange } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ensureSystemAgentService, partitionPluginScope, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
 import { existingPartitionPluginHost } from "../apps/local-host/dist/partition-plugin-hosts.js";
@@ -269,6 +269,20 @@ test("S-partition-wake-scope another plugin that answers through an event makes 
   assert.deepEqual([(await s.runs(id)).length, on, note?.kind], [1, false, "loop"]);
 });
 
+test("a change made for two of a plugin's pieces of work is the first one's that was worked for, wherever one of them had set the other off", { timeout: 120_000 }, async t => {
+  const s = await world(t, []), { due } = runningPartitionPlatformServices(s.home)!, owner = { install_id: "probe-order", plugin_id: WORKFLOWS_PLUGIN_ID, partition_id: s.projectId }, far = new Date(Date.now() + 86_400_000);
+  const [x, y] = ["x", "y"].map(work => ({ plugin_uuid: WORKFLOWS_PLUGIN_ID, work })) as [PieceOfWork, PieceOfWork], set = { ...x, led: true as const };
+  // Two rounds a conversation goes on from, each with what it was for: as the lists come together, and whose change that is told as.
+  for (const [pieces, once, change] of [[[set, y, x], [y, x], { works: ["y"], led: ["x"] }], [[x, set, y], [x, y], { works: ["x"], led: ["y"] }], [[x, y, x], [x, y], { works: ["x"], led: ["y"] }], [[set, y], [set, y], { works: ["y"], led: ["x"] }], [[set, x], [x], { works: ["x"], led: [] }]] as const) {
+    const id = randomUUID(), subject = { plugin_uuid: TODO, kind: "todo_item", id };
+    due.watch(owner, id, { subject, quiet_ms: 3_600_000, most_ms: 3_600_000 });
+    due.changed(s.projectId, subject, piecesOnce(pieces));
+    const { works, led, others } = due.dueNow({}, far).due.find(entry => entry.install_id === owner.install_id && entry.entry_key === id)!.change!;
+    due.cancel(owner, id);
+    assert.deepEqual([piecesOnce(pieces), { works, led }, others], [once, change, false]);
+  }
+});
+
 test("P2-4 external dual-watch plugin preserves same-plugin led causal chain across work names while preserving self-edit non-trigger semantics", { timeout: 120_000 }, async t => {
   const DUAL = testPluginUuid("dual-watch");
   const seen: { readonly entry_key: string; readonly change: PluginDueChange }[] = [];
@@ -327,6 +341,9 @@ test("P2-4 external dual-watch plugin preserves same-plugin led causal chain acr
     withPluginWork([{ plugin_uuid: DUAL, work: "job-1", led: true }], DUAL, "job-1"),
     [{ plugin_uuid: DUAL, work: "job-1" }],
   );
+  // Another plugin's piece that set something off in one place and is worked for in another is worked for, whichever comes first.
+  const ext = { plugin_uuid: TODO, work: "ext" }, both = [{ ...ext, led: true as const }, ext];
+  for (const prior of [both, both.toReversed()]) assert.deepEqual(withPluginWork(prior, DUAL, "job-1"), [ext, { plugin_uuid: DUAL, work: "job-1" }]);
 
   const s = await world(t, [dual]), one = await s.make("甲"), two = await s.make("乙");
   const callDual = async (capability_id: string, input: object) => s.client.invoke(

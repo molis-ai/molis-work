@@ -34,7 +34,7 @@ export function goalContextDigest({ goal, state, requirements }: GoalContextSnap
     agreement: state.agreement, decisions: state.current_decisions ?? null, requirements });
 }
 function material(snapshot: GoalContextSnapshot, reference?: ArtifactReference): AgentTextMaterial {
-  const value = { material_id: GOAL_MATERIAL,
+  const value = { material_id: GOAL_MATERIAL, must_hold: true as const,
     title: snapshot.goal.title,
     ...(reference ? { source_version_uuid: reference.version_uuid } : {}),
     ...codingData("goal_snapshot", snapshot), quotes: [{ subject: { kind: "goal", id: snapshot.goal.goal_id }, pin: { mode: "current" as const, read_revision: String(snapshot.state.goal_event_cursor) } }] };

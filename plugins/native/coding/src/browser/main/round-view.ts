@@ -1,6 +1,6 @@
 import { isTerminalOrReconcilingAgentPhase, type AgentSavedHistoryRun } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { bindDiffFolds } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { bindReadingChanges, paintReading } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
+import { bindReadingChanges, paintReading, setOriginalReply } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { renderStateRing, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { RoundOutcomes } from "../../recovery.js";
 import { createRoundReading, roundMenuHtml, spell, type ReadContext, type ReadRun, type StepAnswer } from "../../page/round-reading.js";
@@ -74,19 +74,20 @@ export function createRoundView(page: Page) {
   }
 
   /** Draws the round's own parts. */
-  function draw(block: HTMLElement, run: RunView, stand: RoundStand): RoundParts {
+  function draw(block: HTMLElement, run: RunView, nodes: readonly HTMLElement[], stand: RoundStand): RoundParts {
     const prep = prepOf(page, run, stand.last);
     notePrep(block, prep);
-    return drawParts(block, run, stand, prep);
+    return drawParts(block, run, nodes, stand, prep);
   }
   /** Draws a saved copy of another device's round, with nothing in it to press. */
-  const drawSaved = (block: HTMLElement, run: AgentSavedHistoryRun): RoundParts => drawParts(block, run, { last: false, goesOn: false, planOpen: false }, undefined, true);
+  const drawSaved = (block: HTMLElement, run: AgentSavedHistoryRun, nodes: readonly HTMLElement[]): RoundParts => drawParts(block, run, nodes, { last: false, goesOn: false, planOpen: false }, undefined, true);
 
-  function drawParts(block: HTMLElement, run: Omit<ReadRun, "turns"> & Pick<RunView, "activity" | "turns">, stand: RoundStand, prep: RoundPrep | undefined, passive = false): RoundParts {
+  function drawParts(block: HTMLElement, run: Omit<ReadRun, "turns"> & Pick<RunView, "activity" | "turns">, nodes: readonly HTMLElement[], stand: RoundStand, prep: RoundPrep | undefined, passive = false): RoundParts {
     const parts = partsOf(block), { activity, children } = stepsOf(run), over = isTerminalOrReconcilingAgentPhase(run.phase);
     const { last: _last, ...where } = stand, context: ReadContext = { ...where, writing: !over && replyInHand(run) !== undefined, children, answers: answers.get(run.ref.run_id) ?? new Map(), lines: changeTally(page, run.ref.run_id),
       ...(prep && !prep.asks ? { prep } : {}), ...(passive ? { passive } : {}) };
     const drawn = reading.draw({ ...run, activity }, context);
+    for (const node of nodes) if (node.dataset.kind === "assistant") setOriginalReply(node, drawn.originalReply);
     paint(parts.process, drawn.process);
     paint(parts.after, drawn.after);
     const live = !over && !passive;

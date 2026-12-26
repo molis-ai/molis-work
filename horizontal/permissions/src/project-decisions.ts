@@ -154,6 +154,8 @@ export function projectReviewPresentation(value: unknown, owner: ReviewOwner, fr
     || !Array.isArray(value.choices) || !value.choices.length || value.choices.length > 30
     || !isRecord(value.approver) || value.approver.kind !== "person" || value.approver.actor_id !== undefined && !key(value.approver.actor_id)
     || value.expires_at !== null && !isIsoTimestamp(value.expires_at)) throw invalidReview();
+  const minimum = value.approver.minimum_people;
+  if (minimum !== undefined && (typeof minimum !== "number" || !Number.isSafeInteger(minimum) || minimum < 1)) throw invalidReview();
   const requirements = readRequirements(value.requirements, owner, read, actorId);
   const ids = new Set(requirements.map(row => row.id));
   const choices = value.choices.map(row => reviewChoice(row, owner, fresh?.words ?? null));
@@ -162,7 +164,8 @@ export function projectReviewPresentation(value: unknown, owner: ReviewOwner, fr
     return new Set(selected).size !== selected.length || selected.some(id => !ids.has(id));
   })) throw invalidReview();
   return { summary: value.summary, requirements, approver: { kind: "person",
-    ...(typeof value.approver.actor_id === "string" ? { actor_id: value.approver.actor_id } : {}) }, choices, expires_at: value.expires_at };
+    ...(typeof value.approver.actor_id === "string" ? { actor_id: value.approver.actor_id } : {}),
+    ...(minimum === undefined ? {} : { minimum_people: minimum }) }, choices, expires_at: value.expires_at };
 }
 
 function assertFrozenProjectReview(value: unknown, coverage: ProjectReviewCoverage, choiceId: string, actorId: string) {

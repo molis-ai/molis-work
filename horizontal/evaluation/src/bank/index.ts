@@ -289,7 +289,7 @@ const STUB_QUESTIONS = {
     stub("bank.surfaces.pick", "从候选里拼一个面", { owner: "workbench", key: "workbench.evaluation.question.surfaces-pick" },
       ["把这周最要紧的几件事放到首页上。"],
       [must("subset", "只从给出的候选里挑"), must("reason", "给出一句挑选理由")],
-      { batch: "121", what: "智能呈现（ActionCardDeclaration，EC-12）：挑选结果对照事先标好的集合，纠正按位置记下" }),
+      { batch: "121", what: "智能呈现（EC-12）：挑选结果对照事先标好的集合，纠正按位置记下" }),
   ] as readonly EvaluationSampleInput[],
 };
 
@@ -303,58 +303,3 @@ export const EVALUATION_BANK: readonly EvaluationSampleInput[] = SETS.flatMap(se
 
 /** Each shipped question's title in the reader's language, by sample ID. */
 export const EVALUATION_BANK_TITLES: ReadonlyMap<string, OwnedTextRef> = new Map(SETS.flatMap(set => set.titles));
-
-export {
-  SKL17_AUTO_READ_LIMIT,
-  SKL17_BASELINE_MODEL,
-  SKL17_BASELINE_OBSERVATIONS,
-  SKL17_CATALOG_SIZE,
-  SKL17_CHECK_NAMES,
-  SKL17_DISABLED_CONTROL_SKILL_ID,
-  SKL17_EVIDENCE_PATH,
-  SKL17_FROZEN_SAMPLES,
-  SKL17_MANUAL_CONTROL_SKILL_ID,
-  SKL17_SCENARIO_IDS,
-  SKL17_TARGET_PLUGIN_ID,
-  SKL17_TARGET_SKILL_ID,
-  scoreSkl17Bank,
-  scoreSkl17Case,
-  type Skl17BankScore,
-  type Skl17CaseScore,
-  type Skl17CheckName,
-  type Skl17FrozenCase,
-  type Skl17Observation,
-  type Skl17RunState,
-  type Skl17ScenarioId,
-} from "./skl17-regression.js";
-
-export {
-  CUI91_3_BASELINE_COMMIT,
-  CUI91_3_BASELINE_MODEL,
-  CUI91_3_BASELINE_OBSERVATIONS,
-  CUI91_3_BASELINE_SUMMARY,
-  CUI91_3_EVIDENCE_PATH,
-  CUI91_3_FROZEN_SAMPLES,
-  scoreCui91_3Bank,
-  scoreCui91_3Case,
-  type Cui91_3BankScore,
-  type Cui91_3CaseScore,
-  type Cui91_3FrozenCase,
-  type Cui91_3Observation,
-  type Cui91_3OutcomeCounts,
-} from "./cui91-3-regression.js";
-
-export {
-  PRE_115_117_BASELINE_GATE_RECORD,
-  PRE_115_117_BLOCKING_CODES,
-  PRE_115_117_GATE_THRESHOLDS,
-  PRE_115_117_LIVE_MODEL_CHECKED_ENV_VARS,
-  PRE_115_117_LIVE_MODEL_STATUS,
-  evaluatePre115117ReadinessGate,
-  type Pre115117BlockingCode,
-  type Pre115117GateBlockingReason,
-  type Pre115117GateThresholds,
-  type Pre115117LiveModelStatus,
-  type Pre115117ReadinessGateInput,
-  type Pre115117ReadinessGateResult,
-} from "./readiness-gate.js";

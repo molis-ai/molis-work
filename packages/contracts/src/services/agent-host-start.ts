@@ -43,6 +43,8 @@ export interface AgentStartExecution extends ActionCallOrigin {
   disposeDispatch?(): void;
   /** Bind a gateway round's real child before its first Run freezes tools; re-resolve on an explicit continuation. */
   subagentGateway?(role: AgentFrozenSubagentRole, session: AgentSessionRef): Promise<NonNullable<AgentFrozenRole["action_gateway"]>>;
+  /** Whether the person trusts the instruction files of this folder now (S-project-instructions-trust): only the default folder's, or one of its worktrees'. */
+  trustsInstructions?(canonicalPath: string): Promise<boolean>;
   /** Current declaration and execution ceiling, checked again at the child's actual dispatch. */
   assertSubagent?(role: Pick<AgentFrozenSubagentRole, "role_id" | "execution" | "host_tools">): void;
   /** The plugin's own check of the conversation's goal (`agent.conversation.done.done_action`), called with this round's grant. */
@@ -70,6 +72,10 @@ export interface AgentStartExecution extends ActionCallOrigin {
    * with the round, and never given to a child.
    */
   readHeldText?(id: string, signal: AbortSignal): Promise<string | undefined>;
+  /** The platform has the conversation go on and gives the round nothing itself: what the one it goes on from was given of how things are (`AgentTextMaterial.stands`) is given to it still. */
+  goes_on?: AgentFrozenStart["goes_on"];
+  /** The person's pick of a role that this start was made with at hand (`AgentConversationRecord.picked`): one they make while it is under way is for the round after it. */
+  saw_pick?: string;
   /**
    * Which of these sources the caller can no longer read: deleted, archived, kept from it now, or its owner is off. Asked as a round
    * starts, of what earlier rounds of the conversation were told (`AgentTextMaterial.quotes`). Absent: none of them can be.
@@ -153,7 +159,7 @@ export type AgentTextMaterial = MaterialNotices & {
   read_by_range?: true;
   /**
    * The sources whose content this text repeats, each as it is read again. What a round is told stays in the conversation, so once the
-   * caller can no longer read one of them the Host takes the text out of it, with the summaries made from it. A picked piece names itself.
+   * caller can no longer read one of them the Host takes the text out of it, with the summaries made from it. A picked piece names itself; what an action listed names that action too (`actionSource`).
    */
   quotes?: readonly MaterialRef[];
   /**
@@ -166,6 +172,16 @@ export type AgentTextMaterial = MaterialNotices & {
    * the next round then reads the steps of this one at full price and what the model thought is dropped.
    */
   this_round_only?: true;
+  /**
+   * Set by the Host on what whoever started the round gave of how things are now: the platform has the conversation go on from it with that,
+   * as far as it can still be read (`AgentStartExecution.goes_on`). No plugin says it.
+   */
+  stands?: true;
+  /**
+   * What the round is for, as a Goal is, given of how things are now: a round the platform has go on from this one never goes on without it. Once a source of it
+   * can no longer be read, that round is refused and waits for the person. Left out, the round goes on without the text.
+   */
+  must_hold?: true;
   /**
    * This text says that something could not be read for this round: what goes under this material id, all its parts with it. What the
    * conversation was told under it stands as it was, for a failed read is no ending.
@@ -295,6 +311,16 @@ export const UNREAD_NOW = { unavailable: true, told_before: "stands" } as const;
 /** What a round is told instead of something that could not be read for it: what goes under the material id `under` (`AgentTextMaterial.unread`). */
 export const unreadMaterial = (under: string, title: string): AgentTextMaterial =>
   ({ material_id: `${under}:unread`, title, text: JSON.stringify(UNREAD_NOW), unread: under });
+
+const ACTION_SOURCE = "action";
+/** What an action listed, among the sources a text repeats (`AgentTextMaterial.quotes`): it stands while an Agent may call that action. */
+export const actionSource = ({ capability_id, provider_id }: ExactActionReference): MaterialRef =>
+  ({ subject: { kind: ACTION_SOURCE, id: JSON.stringify([provider_id, capability_id]) }, pin: { mode: "current", read_revision: capability_id } });
+export function actionOfSource({ subject }: MaterialRef): ExactActionReference | undefined {
+  if (subject.kind !== ACTION_SOURCE) return undefined;
+  const [provider_id, capability_id] = JSON.parse(subject.id) as [string, string];
+  return { capability_id, provider_id };
+}
 
 /** Keep a material whole through the range reader when its header and verbatim body exceed the inline budget. */
 export function planTextMaterial(material: AgentTextMaterial, maxChars = AGENT_TEXT_MATERIAL_CHARS): AgentTextMaterial {
@@ -502,6 +528,8 @@ interface AgentFrozenStartFields {
   skills: AgentFrozenSkill[];
   /** The person asked for this round without Skills of the model's own choosing. */
   auto_skills?: false;
+  /** The platform started it, as the conversation went on: what it waited for was over (`wait`), or a question of a round that had ended was answered (`answer`). Its plugin hears of it from this (`AgentSessionStatus.goes_on_runs`). */
+  goes_on?: "wait" | "answer";
   /** The round answers one call of its plugin's (`services.agents`, a role that only reads or reports) and is all of it: nothing goes on from it by itself, and it is no conversation the person opens. */
   one_call?: true;
   /**
@@ -528,7 +556,7 @@ interface AgentFrozenStartFields {
   mcp_tools: AgentMcpToolRef[];
   mcp_sources?: AgentMcpSourceRef[];
   host_tools: string[];
-  text_materials: Array<{ material_id: string; title?: string } & AgentMaterialSource & AgentMaterialOrigin>;
+  text_materials: Array<{ material_id: string; title?: string } & Pick<AgentTextMaterial, "must_hold"> & AgentMaterialSource & AgentMaterialOrigin>;
   /** Images the model was shown in this Run (references only: the caller's attachments, read again to show them). */
   image_materials?: Array<{ material_id: string; title: string; media_type: string; attachment: MaterialRef }>;
   budget: AgentRunBudget | null;
@@ -543,6 +571,9 @@ export interface AgentSessionOwner {
   install_id: string;
   actor_id: string;
 }
+
+/** The role the person picked for a conversation (`agent.conversation.character.set`), with these of its Skills; null: none. What the platform has go on there works as that one, where they picked it since the round that waited or asked began. */
+export type AgentChosenNow = Required<Pick<AgentStartInput, "character">> & Pick<AgentStartInput, "character_skill_ids">;
 
 /** What a plugin asks a session to be created with (`agent.session.create`). Where its rounds work is each round's own choice. */
 export interface AgentCreateSessionInput { title: string; role_id?: string }
@@ -732,9 +763,11 @@ export interface AgentMemoryTools {
   /**
    * Takes one passage (a password, a key) out of one memory for good, on the person's asking: their asking is the consent (user decision 61).
    * The memory keeps everything else under a new id with the passage as ••••; the old one, its versions and its ledger copies are purged. The
-   * one permission check of every memory edit decides it for the Assistant's own call. Absent where `forget` is.
+   * one permission check of every memory edit decides it for the Assistant's own call. Absent where `forget` is, and where `erase_unasked` stands in its place.
    */
   erase?(input: { memory_id: string; passage: string }, control: AgentMemoryToolControl): Promise<{ erased: boolean; memory_id?: string; text?: string; note?: "memoryErased" | "memoryErasedUnrecorded" }>;
+  /** In place of `erase` in a round that did not begin with a message the person typed: the tool is listed all the same, so the tools stand from one round to the next, and refuses every call. */
+  erase_unasked?: true;
   /** Suggest keeping something the person did not ask for: a candidate only, until they accept it. Absent: this round may not suggest. */
   propose?(input: { text: string; why: string; applies: string; card_id?: string;
     /** A card to make with it, in the category of the card `beside`. */
@@ -864,8 +897,6 @@ export interface AgentFrozenRole {
 interface AgentStartInputFields extends MaterialNotices {
   /** Ask a closed question again using the attached, unconfirmed draft. Never confers authority or proves personal input. */
   reask?: true;
-  /** What the conversation waited for is over, or the person goes on without it, and the round is told only where that stands (`nextRound`): the Host says ahead of it how to go on. */
-  takes_up_wait?: true;
   /** Require this exact queued answer from the ended Run through acceptance. Only an explicit queued: "carry"
    * also consumes the rest of the Session queue. A subtask continuation requests just [queued_input_id]. */
   resume_answer?: { run_id: string; pending_id: string; queued_input_id: string };

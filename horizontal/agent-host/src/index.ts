@@ -1,5 +1,5 @@
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
-import { ASSIGNMENT, TASKBOARD_PROMPT } from "./run-prompts.js";
+import { ASSIGNMENT, COMPACTION, TASKBOARD_PROMPT } from "./run-prompts.js";
 import { ROLE_SKILLS_PROMPT, assembledSkills, roleSkillsMaterial } from "./run-prompts.js";
 import { CHARACTER_IMPORT, CONTINUATION_RESUME, modelPersona, PARKED_ANSWER, REASK_QUESTION, SKILL_BINDINGS, STOPPED_ROUND } from "./run-prompts.js";
 import { goneSources, skillSource, stoppedRoundMaterial } from "./start-materials.js";
@@ -26,7 +26,7 @@ import { withPickedMaterials, type AgentMaterialReaders } from "./start-material
 import { type ChildInformation, childInformation } from "./delegation-facts.js";
 export { deliverSubagentAnswer, factualQuestion, questionInformation, verifiedAnswer } from "./delegation-facts.js";
 export * from "./dispatch/index.js";
-import { backgroundReturnGuard, handsOut, sessionBinding, subagentExecution, waitedWith } from "./run-start.js";
+import { backgroundReturnGuard, sessionBinding, subagentExecution, waitedWith } from "./run-start.js";
 import { keptFor, type PartKeeper } from "./dispatch/kept.js";
 import { conversationAbove, conversationsAbove, type ConversationTree } from "./above.js";
 import { PROLOGUE_RUNTIME_ID } from "./adapters/prologue.js";
@@ -70,7 +70,7 @@ import type {
 import type { CharacterChoiceRef, CharacterRoleRef } from "@molis-ai/molis-work-contracts/modules/characters";
 
 import { AgentReviewQueue } from "./reviews.js";
-import { freezeExecutionPlan, STEP_TOOLS } from "./tool-catalog.js";
+import { freezeExecutionPlan, handsOut, STEP_TOOLS } from "./tool-catalog.js";
 import {
   assertKnownRoleTools, assertMaySuggest, checkStartRole, checkStartSession, composeRolePrompts, missingRuntimeCapabilities,
   frozenActions, frozenGateway, frozenMcp, frozenCompaction, frozenSubagents, projectLayer, runDirectoriesOf, selectStartCharacter, startGuards, widensFrozen, worktreesFor,
@@ -102,18 +102,19 @@ import { ROUND_CATALOGUE, roundCatalogue, type SpacePlugins } from "./rounds/cat
 import { type AgentDeclaration, completed, standingRole, withDefaults } from "./rounds/declaration.js";
 export { mayGoOnAlone, withDefaults, type AgentConversationRules, type AgentDeclaration } from "./rounds/declaration.js";
 export type { SuppliedWords } from "./agent-actions.js";
+import { picksOf } from "./rounds/going-on.js";
 export { goOn } from "./rounds/going-on.js";
 import { roundLookups, roundMemory } from "./rounds/memory.js";
 import { WORK_POLICIES } from "./run-prompts.js";
 export { WORK_POLICIES };
 export { ASSIGNMENT, TASKBOARD_PROMPT } from "./run-prompts.js";
 export { ROLE_SKILLS_PROMPT } from "./run-prompts.js";
-export { AGENT_RUNTIME, AGENT_TOOLS } from "./tool-catalog.js";
+export { AGENT_RUNTIME, AGENT_TOOLS, SURFACE_TOOLS } from "./tool-catalog.js";
 export { prologueModelConfiguration, prologueProtocolFor, type ModelWireTraits, type ResolvedModelSelection } from "./model-dispatch.js";
 export { listProviderModels, type ListedModel, type ModelListSend } from "./model-list.js";
 export { registerAgentHostCapabilities } from "./capability-registration.js";
 export type { AsideMaterial } from "./capability-registration.js";
-export { namedSkills } from "./turn-context.js";
+export { namedSkills, type TurnContextStarter } from "./turn-context.js";
 export { sessionSubagentExecution, subagentExecution } from "./run-start.js";
 export { reviewProposalVersion } from "./review-decisions.js";
 export { WorkDelegationStore, workDelegationKey } from "./delegations.js";
@@ -128,7 +129,7 @@ export { boundReferenceKinds, type ReferenceKindCandidate, type ReferenceKindPro
 export { resolveModelHostname } from "./adapters/node-model-dns.js";
 export type { PrologueUsageReceipt } from "./adapters/prologue-stream.js";
 export type { PrologueNodeAdapterOptions } from "./adapters/prologue-node.js";
-export type { ManagedModelRetryControl, ManagedModelRetryFailure, ManagedResponseObserver, ManagedResponseSnapshot } from "./adapters/prologue-managed-metadata.js";
+export type { ManagedModelRetryControl, ManagedModelRetryFailure } from "./adapters/prologue-managed-metadata.js";
 export type { PrologueModelConfiguration } from "./adapters/prologue.js";
 
 /** The round its calls are made for: what `AgentStartAuthority.actions` writes on them, each part the Host's own word. */
@@ -167,6 +168,10 @@ export interface AgentStartAuthority {
   startedBy?: "person" | "job";
   /** Throws once the person does not let the plugin start rounds: asked beside `assertBeforeStart` for all that has it work, and never for a stop. */
   assertMayStart?(): void;
+  /** The platform starts it, in a conversation it has go on (`AgentStartExecution.goes_on`). */
+  goes_on?: AgentRunView["frozen"]["goes_on"];
+  /** The person's pick of a role that round was put together with (`pickedSince`). Left out, it is the one there is as the start is asked for. */
+  saw_pick?: string | null;
   /** The round answers one call of the plugin's (`services.agents`, a role that only reads or reports) and is all of it: it asks nobody, leaves nothing waiting, and nothing goes on from it. */
   one_call?: true;
   /** Whoever handed this round's work over tells the person these things of it itself (`frozen.caller_tells`). One that goes on from another round has that from there. */
@@ -181,6 +186,8 @@ export interface AgentStartAuthority {
   assertMemories?(round: { session_id: string; spaces: readonly string[]; for_plugin?: string; character?: { id: string; title: string } }, memoryIds: readonly string[]): void;
   /** Original text from the protected Host entry/current Action, never a plugin's start DTO. */
   original_input?: Omit<import("@molis-ai/molis-work-contracts/platform/actions").HostOfferedOriginalInput, "action">;
+  /** Starter-supplied page, selection, open object, or work subject for non-Assistant rounds (`turnContext`). */
+  turn_context?: import("./turn-context.js").TurnContextStarter;
   /**
    * The number of the operation that starts this round (`ActionCallOrigin`). Only the Host gives it; nothing in a request is read for it.
    * The adapter writes it into the round's frozen record as `frozen.call_id` (not a tool call's id); it is not sent to Prologue.
@@ -392,7 +399,18 @@ export class AgentHost implements AgentHostApi {
         }
         dispatch.add({ key: promptKey(owner_id ?? pluginId, prompt_id), hash, user_revision: user_revision ?? null });
       }
-      return dispatch;
+      return Object.assign(dispatch, { summary(promptId: string) {
+        if (promptId === COMPACTION.prompt_id) return "";
+        try {
+          const { body, use } = register.inForce(pluginId, promptId);
+          dispatch.add(use, promptId);
+          return body;
+        } catch (error) {
+          // A plugin that has dropped its own words since leaves the platform's, as one that never declared any: the sub-task still goes on.
+          if (error instanceof ActionError && error.code === "prompts.not_found") return "";
+          throw error;
+        }
+      } });
     });
     this.#adapters.set(runtimeId, adapter);
   }
@@ -496,7 +514,7 @@ export class AgentHost implements AgentHostApi {
     const dispatch = promptDispatch(this.#prompts, pluginId, authority.call_id);
     if (own) dispatch.add(own.use);
     return adapter.conversation.compact(session, { ...compaction, prompt: compaction.prompt.body }, { ...(signal && { signal }),
-      ...(authority.revocationSignal && { revocationSignal: authority.revocationSignal }), assertBeforeDispatch: () => authority.assertBeforeDispatch?.(), goneSources: goneFor(authority),
+      ...(authority.revocationSignal && { revocationSignal: authority.revocationSignal }), assertBeforeDispatch: () => authority.assertBeforeDispatch?.(), goneSources: goneFor(authority, session.runtime_id),
       beforeDispatch: modelDispatch(async () => (await authority.beforeDispatch?.()) ?? (() => undefined), dispatch.sent, dispatch.select) });
   }
 
@@ -536,6 +554,9 @@ export class AgentHost implements AgentHostApi {
     let kept: Awaited<ReturnType<typeof keptFor>> | undefined;
     const disposeDispatch = () => { if (!disposed) { disposed = true; originalDispose?.(); } };
     try {
+    // Whose words they are is settled before any Runtime is asked for anything (S-18); those of a round the person queued are read with it, below.
+    if (!asked.queued_wait_id) trustedOriginalInput(asked, authority.original_input);
+    const saw_pick = authority.saw_pick === undefined ? (await picksOf(this.adapter(runtimeId), asked.session.session_id))?.picked?.id : authority.saw_pick;
     const role_id = asked.role_id ?? await this.#standingRole(runtimeId, asked.session, authority.manifest);
     let request: AgentStartRequest = { ...asked, role_id };
     // Words the person queued were theirs when they typed them, whoever starts the round once its turn comes.
@@ -550,7 +571,7 @@ export class AgentHost implements AgentHostApi {
     const resolve = this.#prompts, dispatch = promptDispatch(resolve, request.plugin_id, callId);
     const uses = new Map<string, PromptUse>(), roundPrompts = new Set<string>();
     // What the round is asked, before any words of the Host's own on it.
-    const { task } = request, lead = authority.task_instruction ?? (request.takes_up_wait ? CONTINUATION_RESUME : undefined);
+    const { task } = request, lead = authority.task_instruction ?? (authority.goes_on === "wait" ? CONTINUATION_RESUME : undefined);
     const led = (prompt: OwnedPrompt, given: MaterialText, material_id: string | null): MaterialText => {
       if (!resolve) throw agentErrors.capability_unavailable("Runtime has no prompt registry", { key: "common.error.invalid" });
       const { body, use } = resolve.inForce(prompt.owner_id, prompt.prompt_id, prompt);
@@ -564,7 +585,9 @@ export class AgentHost implements AgentHostApi {
     if (request.resume_answer && lead !== PARKED_ANSWER) leadWith(PARKED_ANSWER);
     if (request.reask) leadWith(REASK_QUESTION);
     if (lead) leadWith(lead);
-    const resolvedTextMaterials = materialInstructions(request, authority, resolve, dispatch);
+    // What the starter gives of how things are now is marked, so that a round the platform starts after it goes by it still.
+    const resolvedTextMaterials = materialInstructions(request, authority, resolve, dispatch)
+      .map(item => item.told_once || item.this_round_only || item.unread !== undefined ? item : { ...item, stands: true as const });
     const settings = authority.base_settings;
     if (settings && (!authority.prompts?.includes(settings.declaration) || settings.declaration.kind !== "agent"
       || settings.declaration.class !== "internal" || settings.declaration.layer !== "base" || !settings.body.trim())) {
@@ -627,7 +650,7 @@ export class AgentHost implements AgentHostApi {
     // What whoever started it tells the person of what goes on from it stays theirs to tell.
     const caller_tells = authority.caller_tells ?? (request.continued_from && (await this.#roundOf(runtimeId, request.session, request.continued_from)).frozen.caller_tells);
     // So is whose work it is: what it changes was changed for that, however many rounds it takes (S-partition-wake-scope).
-    const pieces_of_work = authority.pieces_of_work?.length ? authority.pieces_of_work : handouts ? workOfRounds(handouts, session_id, request.takes_up_wait ? await waitedWith(adapter, session, opens.from) : [opens.from ?? asked_in]) : [];
+    const pieces_of_work = authority.pieces_of_work?.length ? authority.pieces_of_work : handouts ? workOfRounds(handouts, session_id, authority.goes_on === "wait" ? await waitedWith(adapter, session, opens.from) : [opens.from ?? asked_in]) : [];
     const { validateCharacter, assertBeforeStart: checkStart, beforeStart, beforeDispatch, assertBeforeDispatch } = startGuards(authority, character, request);
     const assertBeforeStart = () => { checkStart(); checkReturn?.check(); handing?.check(); };
     if (request.execution_plan && STEP_TOOLS.some(tool => !characterTools.includes(tool))) {
@@ -635,7 +658,7 @@ export class AgentHost implements AgentHostApi {
     }
     // A round going on from where an earlier one stopped is given the Host's own record of that round (continuation-facts.ts).
     if (request.resume === "from-stop") {
-      const record = await stoppedRoundMaterial({ adapter, reviews: this.reviews, manifest: authority.manifest }, request, session, characterTools.includes(SUBMIT_RESULT_TOOL) && Boolean(role.result_schema));
+      const record = await stoppedRoundMaterial({ adapter, reviews: this.reviews }, request, session, characterTools.includes(SUBMIT_RESULT_TOOL) && Boolean(role.result_schema));
       resolvedTextMaterials.push(planTextMaterial({ ...record, ...led(STOPPED_ROUND, { text: record.text }, record.material_id) }));
     }
     // A round without a plan of its own keeps the board tools its role grants: it reads the project's board, and reads and
@@ -679,7 +702,7 @@ export class AgentHost implements AgentHostApi {
       ...(assembled.length ? { assembled } : {}),
       // This round's number for the catalog's count of its own picks (SKL-02), and the person's 「这次不用技能」 when they asked for it.
       round: randomUUID(), ...(request.auto_skills === false ? { auto: false as const } : {}) };
-    const context = turnContext({ adapter, request, session, character, picks: picked.picks, skillRound, replyLanguage: authority.reply_language?.locale });
+    const context = turnContext({ adapter, request, session, character, picks: picked.picks, skillRound, replyLanguage: authority.reply_language?.locale, starter: authority.turn_context });
     const source: ActionSource = { adapter, runtimeId, authority, execution, validateCharacter, round: { session: session.session, skillRound, memory, context, pieces_of_work } };
     const actions = await frozenActions(source, actionRefs, character, roleSkillReads);
     let gateway = request.action_gateway ? await frozenGateway(source, character, characterTools.some(handsOut)) : undefined;
@@ -797,7 +820,7 @@ export class AgentHost implements AgentHostApi {
       },
     }), assertBeforeDispatch: purpose => { assertBeforeDispatch(purpose); if (purpose !== "stop-record") lookups.assertCurrent(); }, disposeDispatch, ...(pieces_of_work.length ? { pieces_of_work } : {}), ...(authority.revocationSignal ? { revocationSignal: authority.revocationSignal } : {}), ...(authority.handing ? { handing: authority.handing } : {}),
       ...(authority.readHeldText ? { readHeldText: authority.readHeldText } : {}),
-      goneSources: goneFor(authority),
+      goneSources: goneFor(authority, runtimeId), ...(authority.goes_on ? { goes_on: authority.goes_on } : {}), ...(saw_pick ? { saw_pick } : {}),
       ...(heard.length ? { delivered_questions: heard } : {}),
       ...(gateway && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
         { role_id: role.role_id, execution, host_tools: hostTools, character, pieces_of_work }, request, context, memory, lookups).subagentGateway } : {}),
@@ -823,8 +846,8 @@ function ownAction<Input, Result>({ actions }: StartAuthority, runtimeId: string
   return async (input, signal) => await (await actions(runtimeId, { session })).invoke({ capability_id, provider_id: plugin_id }, input, signal) as Result;
 }
 
-const goneFor = (authority: Parameters<typeof goneSources>[0]): import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution["goneSources"] =>
-  quotes => goneSources(authority, quotes, MATERIALS_MS);
+const goneFor = (authority: Parameters<typeof goneSources>[0], runtimeId: string): import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution["goneSources"] =>
+  quotes => goneSources(authority, quotes, MATERIALS_MS, runtimeId);
 
 /** How long a plugin has to say what a round is given to read, and an owner to say that a source stands. */
 const MATERIALS_MS = 30_000;

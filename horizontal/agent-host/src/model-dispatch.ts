@@ -113,7 +113,10 @@ export function createModelConfigurationPort(
 }
 
 /** Each handout or continuation owns one send, even when several runs share the same frozen role. */
-export type ChildPromptDispatch = (pluginId: string, role: AgentFrozenSubagentRole) => ReturnType<typeof promptDispatch>;
+export type ChildPromptDispatch = (pluginId: string, role: AgentFrozenSubagentRole) => ReturnType<typeof promptDispatch> & {
+  /** What the plugin adds now to the platform's words on what a summary keeps; its use goes out with each summary, under the prompt's id. */
+  summary(promptId: string): string;
+};
 
 /** Offsets address the frozen text itself (not its display title or the reader's header). */
 type SelectMaterial = (id: string | null, start?: number, end?: number) => void;

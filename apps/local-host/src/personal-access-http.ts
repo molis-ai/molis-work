@@ -1,6 +1,6 @@
 import type { HostAuthorizationAccess, HostProjects } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   capability, isExternalRuntimeClient, permissionScopeKey,
   type PermissionCaller, type PermissionScope, type UnifiedPermissionService,
@@ -13,6 +13,7 @@ import { mcpErrors } from "./mcp-authority.js";
 import { recordGrantChanges } from "./observation-host.js";
 import type { PersonalAccessRequest } from "./personal-space.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
+import { responseAbortSignal, webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { settingsReader } from "./web-mcp-action-settings.js";
 import type { WebRequestContext } from "./web-routing.js";
@@ -228,6 +229,54 @@ export async function updatePersonalCrossSpaceSettings(
   return readPersonalCrossSpaceSettings(service, partitions);
 }
 
+export const PERSONAL_ACCESS_SETTINGS_PROVIDER_ID = "system.personal-access";
+
+interface PersonalAccessSettingsEntry {
+  readonly service: UnifiedPermissionService;
+  readonly partitions: readonly { readonly project_id: string; readonly display_name: string }[];
+  readonly assertCurrent: () => void;
+}
+
+const personalAccessDoor = webEntryDoor<PersonalAccessSettingsEntry>("personal-access");
+
+export const personalAccessSettingsActions = {
+  setCrossSpace: personalAccessDoor.define({
+    capability_id: "personal_access.cross_space.set",
+    title: "Update personal cross-space access settings",
+    description: "Update the Personal Space cross-space switch and allowed projects in UnifiedPermissionService.",
+    scope: "home",
+    effect: "local_write",
+    input_schema: {
+      type: "object",
+      properties: {
+        enabled: { type: "boolean" },
+        all_projects: { type: "boolean" },
+        project_ids: { type: "array", items: { type: "string" } },
+        project_id: { type: "string" },
+        project_enabled: { type: "boolean" },
+      },
+    },
+  }, async (entry, input, caller) => {
+    const check = () => {
+      caller.signal?.throwIfAborted();
+      caller.assert_authority_current?.();
+      entry.assertCurrent();
+    };
+    check();
+    await caller.beforeEffect();
+    return updatePersonalCrossSpaceSettings(entry.service, entry.partitions, input as Record<string, unknown>, check);
+  }),
+};
+
+export function personalAccessSettingsProvider(): ActionProviderRegistration {
+  return webEntryProvider(
+    PERSONAL_ACCESS_SETTINGS_PROVIDER_ID,
+    "跨空间权限",
+    Object.values(personalAccessSettingsActions),
+    { owner: "workbench", key: "workbench.provider.personal-access" },
+  );
+}
+
 /**
  * `GET /api/settings/personal/cross-space` and `POST /api/settings/personal/cross-space` (D-13):
  * Personal Space › Space Settings cross-space switch backed solely by `UnifiedPermissionService`.
@@ -255,7 +304,13 @@ export async function handlePersonalCrossSpaceHttp(context: WebRequestContext): 
     if (request.method === "POST") {
       const body = await readLocalWebBody(request);
       control.assertCurrent();
-      const state = await updatePersonalCrossSpaceSettings(service, partitions, body, () => control.assertCurrent());
+      const state = await personalAccessDoor.invoke({
+        host,
+        request,
+        entry: { service, partitions, assertCurrent: control.assertCurrent },
+        signal: responseAbortSignal(response),
+        assertCurrent: control.assertCurrent,
+      }, personalAccessSettingsActions.setCrossSpace.definition, body as { enabled?: boolean; all_projects?: boolean; project_ids?: string[]; project_id?: string; project_enabled?: boolean });
       control.assertCurrent();
       sendLocalWebJson(response, 200, state);
       return true;
@@ -263,6 +318,8 @@ export async function handlePersonalCrossSpaceHttp(context: WebRequestContext): 
     writeLocalJson(response, 405, { error: "Method not allowed" });
   } catch (error) {
     if (!response.destroyed) sendLocalWebRefusal(response, error);
+  } finally {
+    control.dispose();
   }
   return true;
 }

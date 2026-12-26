@@ -308,7 +308,7 @@ test("S-continuation-start an owner's own start hears only its own sessions, any
   const withdraw = hub.serve(assistant, () => own_start());
   for (const owner of [assistant, studio]) for (const [start, comes, tells] of [
     [async () => ({ refused: { code: "agent.auto_round_cap" } }), { refused: { code: "agent.auto_round_cap" } }, true],
-    [async () => { throw new ActionError("actions.model_required", "No model", { text_key: "common.error.model-required" }); }, { refused: { code: "actions.model_required" } }, true],
+    [async () => { throw new ActionError("actions.model_required", "No model", { text_key: "common.error.model-required" }); }, { refused: { code: "actions.model_required", text_key: "common.error.model-required" } }, true],
     [async () => { throw new ActionError("actions.host_closed", "Closed", { text_key: "common.error.unavailable" }); }, { later: { code: "actions.host_closed" } }, false],
   ] as Array<[typeof own_start, AgentContinuationStartAnswer, boolean]>) {
     own_start = start; held.length = 0;

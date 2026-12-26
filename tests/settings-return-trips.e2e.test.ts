@@ -299,12 +299,12 @@ test("DRT-20 dismissing by keyboard keeps focus on the work line with a conversa
   await page.evaluate("void pageHost.returns.go({kind:'model'})");
   await browser.waitFor("document.querySelector('[data-settings-return-bar]') && document.querySelector('[data-assistant-panel]').hidden");
   await browser.click(slot + " .work-expand");
-  await browser.waitFor("document.querySelector('[data-assistant-panel][data-personal-thread]') && !document.querySelector('[data-work-state]').checkVisibility()");
+  await browser.waitFor("document.querySelector('[data-assistant-panel][data-personal-thread]') && document.querySelector('[data-work-state]').checkVisibility()");
   await browser.evaluate("document.querySelector('[data-return-bar-stay]').focus()");
   await browser.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" }, browser.sessionId);
   await browser.command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, browser.sessionId);
   await browser.waitFor("!document.querySelector('[data-settings-return-bar]')");
-  assert.ok(await browser.evaluate("document.activeElement.matches('.work-expand') && document.activeElement.checkVisibility()"));
+  assert.ok(await browser.evaluate("document.activeElement.matches('[data-work-state]') && document.activeElement.checkVisibility()"));
   assert.equal(await browser.evaluate("document.body.dataset.desktopSurface"), "settings");
 });
 

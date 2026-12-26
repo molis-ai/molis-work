@@ -54,6 +54,7 @@ import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { personalAccessAttention } from "./personal-access-http.js";
 import { handlePersonalCrossSpaceHttp } from "./personal-access-http.js";
 import { handlePlacementHttp } from "./placement-actions.js";
+import { projectActionLocaleReaders } from "./web-mcp-action-settings.js";
 import { handlePluginContextSettingsHttp } from "./plugin-context-settings-http.js";
 import { handlePluginConsentSettingsHttp, handleDirectoryGrantHttp, handlePluginPermissionSettingsHttp, handlePluginTrustHttp } from "./plugin-page-install-http.js";
 import { mergePluginDirectories, pagePluginDirectory } from "./plugin-directory.js";
@@ -503,8 +504,11 @@ export const directoryRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
   { id: "observation-api", handle: ({ request, response, url, localHost, hostReference }) => handleObservationHttp(request, response, url, localHost, hostReference) },
   // 设置 › 评测 opened inside a project: the evaluation is the Home's, the same as from the Home.
   { id: "evaluation-api", handle: ({ request, response, url, localHost }) => handleEvaluationHttp(request, response, url, localHost) },
-  { id: "placement", handle: ({ request, response, url, localHost, hostReference }) =>
-    handlePlacementHttp(request, response, url, () => bindLocalWebActions(localHost, hostReference, LOCAL_OWNER_PERMISSIONS)) },
+  { id: "placement", handle: ({ request, response, url, localHost, hostReference, serverOptions }) =>
+    handlePlacementHttp(request, response, url, () => bindLocalWebActions(localHost, hostReference, LOCAL_OWNER_PERMISSIONS), {
+      homeDirectory: serverOptions.homeDirectory, projectId: hostReference.project_id, host: localHost,
+      projectReaders: () => projectActionLocaleReaders(localHost, hostReference),
+    }) },
   { id: "publishing", handle: ({ request, response, url, localHost, hostReference }) =>
     handlePublishingHttp(request, response, url, () => bindLocalWebActions(localHost, hostReference, LOCAL_OWNER_PERMISSIONS)) },
   // What the person has in hand, ranked from the same directory under their own authority (specs/archive/contextual-interaction).

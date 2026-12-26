@@ -336,7 +336,7 @@ export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMem
         const asked = latest.filter(source => theirMessage(request.said, [source.text]) !== null).slice(0, 1);
         return asked.length ? asked : standing(sources);
       }), { sources: selected, available } = invocation, originals = [...available].reverse().map(source => source.text);
-      const said_at = lastSaid(request.text, available) ?? lastSaid(request.said, available);
+      const said_at = lastSaid(request.text, available);
       try {
         const result = await invocation.memory.write({ ...invocation.caller, ...(said_at ? { said_at } : {}), ...(request.replaces ? { context_selection: true } : {}) }, { ...(request.for_character ? { for_character: true } : {}), text: request.text, said: request.said, ...(request.card_id ? { card_id: request.card_id } : {}), ...(request.kind ? { kind: request.kind } : {}), ...(request.replaces ? { replaces: request.replaces } : {}),
           ...(request.expires_at ? { expires_at: request.expires_at } : {}) },

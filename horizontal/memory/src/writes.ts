@@ -12,6 +12,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { MemoryCandidatesApi } from "./candidates.js";
+import type { MemoryConversationsApi } from "./conversations.js";
 import { readChangeContent, saidReason } from "./change-content.js";
 import { candidateView, changeView, disableEarlierContentUndo, EXPLICIT_SOURCES, formatOrigin, fromEntryMeta, isMergedAway, memoryActor, mergedInto, saidInWork, toEntryMeta } from "./facts.js";
 import type { MemoryForgettingApi, MemoryPromotionApi } from "./forgetting.js";
@@ -45,7 +46,7 @@ interface MemoryCommitInput {
 
 export interface MemoryWritesPorts {
   backend: MemoryBackendPort; ledger: MemoryLedgerPort; operations: MemoryOperations;
-  scopes: MemoryScopeCommandsApi; cards: MemoryCardsApi; preferences: MemoryPreferencesApi; promotions: MemoryPromotionApi;
+  scopes: MemoryScopeCommandsApi; cards: MemoryCardsApi; conversations: Pick<MemoryConversationsApi, "keeps">; preferences: MemoryPreferencesApi; promotions: MemoryPromotionApi;
   forgetting: MemoryForgettingApi; candidates: MemoryCandidatesApi;
   now(): Date; date(at?: string): string;
   beforeEffect?(): void | Promise<void>; assertCurrent?(): void;
@@ -563,7 +564,9 @@ export function createMemoryWrites(given: MemoryWritesPorts) {
     signal: async (caller: MemoryCaller, report: MemorySignalReport): Promise<MemorySignalResult> => {
       const here = spaceOf(caller), prefs = ports.preferences.prefsIn(caller.actor_id, here);
       const threshold = { ...SIGNAL_THRESHOLD };
-      if (!prefs.enabled || !ports.preferences.formAllowed(caller.actor_id, here) || !prefs.learn_from_ui)
+      // `memory.signals.report` runs as the person (`audiences: person`), so ask the conversation without the person shortcut.
+      if ((caller.session_id && !ports.conversations.keeps({ ...caller, person: false }))
+        || !prefs.enabled || !ports.preferences.formAllowed(caller.actor_id, here) || !prefs.learn_from_ui)
         return { state: "off", count: 0, distinct: 0, candidate_id: null, threshold };
       const situation = report.situation ?? {};
       const key = signalSpacePrefix(here) + [report.signal, report.subject.capability_id, situation.plugin_id ?? "", situation.object_kind ?? ""].join("|");

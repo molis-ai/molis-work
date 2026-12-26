@@ -8,7 +8,7 @@ import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { HELPER_ROLE_ID } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { projectInputReceipts, type ModelEvent, type Runtime, type Session, type SubagentHandle, isTerminalEventType, type SubagentStartedObserver, type ExactRef } from "@prologue/sdk";
-import type { AgentRunPhase, AgentRunRef, AgentSubagentConversation, AgentSubagentRequestResult, AgentSubagentsCapability, AgentFrozenSubagentRole, AgentSubagentAttemptSummary, AgentSubagentRetrySource, AgentSubagentView, AgentStartExecution, AgentUsageCoverage, AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentUsageFieldCoverage, type AgentRunPhase, type AgentRunRef, type AgentSubagentConversation, type AgentSubagentRequestResult, type AgentSubagentsCapability, type AgentFrozenSubagentRole, type AgentSubagentAttemptSummary, type AgentSubagentRetrySource, type AgentSubagentView, type AgentStartExecution, type AgentUsageCoverage, type AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { applyRunEvent, emptyPrologueStreamState, type PrologueEvent, type PrologueStreamState } from "./prologue-stream.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
@@ -406,8 +406,8 @@ function childView(
   const latestRetrySource = usedAttempts > 1 ? provenance.retry_openings?.[latestRunId]?.source : undefined;
   const latestRetryReason = usedAttempts > 1 ? provenance.retry_openings?.[latestRunId]?.reason : undefined;
   // A number only when the receipts report input and output in full: an unknown or partial count is never shown as one (PROLOGUE-AI §6).
-  const whole = (coverage: AgentUsageCoverage | undefined) => coverage === "reported" || coverage === "estimated";
-  const usedTokens = latest.usage && whole(latest.usage.coverage?.input) && whole(latest.usage.coverage?.output)
+  const whole = (coverage: AgentUsageCoverage) => coverage === "reported" || coverage === "estimated";
+  const usedTokens = latest.usage && whole(agentUsageFieldCoverage(latest.usage, "input")) && whole(agentUsageFieldCoverage(latest.usage, "output"))
     ? latest.usage.tokens.input + latest.usage.tokens.output
     : undefined;
   const blocked = !!child.queued && hooks.unconfirmedQueues?.has(child);

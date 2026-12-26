@@ -1,11 +1,10 @@
 import { request, type RequestOptions } from "node:https";
-import { Readable } from "node:stream";
-import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 import { isIP } from "node:net";
-import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
 import { isLocalOnlyHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
+import type { SourceHttpControl, SourceHttpResponse, SourceHttpValidators } from "@molis-ai/molis-work-contracts/platform/public-address";
+import { resolvePublicAddresses } from "./address-records.js";
 import { holdProxyTunnel, pinnedHttpOptions } from "./pinned-http.js";
-import type { ConnectorCallControl, SourceResponse } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { readEncodedBody } from "./public-https.js";
 
 class SourceError extends Error {
   constructor(readonly code: string, message = code) { super(message); }
@@ -27,7 +26,6 @@ export function sourceUrl(address: string): URL {
 /** Consume a single fixed-address HTTPS response before releasing its request and agent. */
 function readPinnedResponse(input: {
   url: URL; addresses: readonly string[]; headers: Record<string, string>; signal: AbortSignal; limit: number; current(): void;
-  consume(response: Response): Promise<string>;
 }): Promise<{ response: Response; body: string }> {
   input.signal.throwIfAborted();
   let route: RequestOptions;
@@ -46,26 +44,21 @@ function readPinnedResponse(input: {
         else if (value !== undefined) headers.set(name, value);
       }
       const status = response.statusCode ?? 0;
-      let decoded: Readable = response;
       const consume = async () => {
         input.signal.throwIfAborted();
-        if (status < 200 || status >= 300 || status === 204 || status === 205) return { response: new Response(null, { status, headers }), body: "" };
+        const view = new Response(null, { status, headers });
+        if (status < 200 || status >= 300 || status === 204 || status === 205) return { response: view, body: "" };
         if (Number(headers.get("content-length")) > input.limit) throw new SourceError("content_too_large");
-        let bytes = 0;
-        response.on("data", (chunk: Buffer) => { bytes += chunk.byteLength; if (bytes > input.limit) response.destroy(new SourceError("content_too_large")); });
-        const encoding = (headers.get("content-encoding") ?? "").toLowerCase().trim() || "identity";
-        if (encoding !== "identity") {
-          const decompressor = encoding === "gzip" ? createGunzip() : encoding === "br" ? createBrotliDecompress() : encoding === "deflate" ? createInflate() : null;
-          if (!decompressor) throw new SourceError("provider_protocol_invalid");
-          decoded = decompressor;
-          response.on("error", error => decoded.destroy(error));
-          response.on("aborted", () => decoded.destroy(new SourceError("provider_unavailable")));
-          response.pipe(decompressor);
-        }
-        const view = new Response(Readable.toWeb(decoded) as ReadableStream<Uint8Array>, { status, headers });
-        return { response: view, body: await input.consume(view) };
+        const bytes = await readEncodedBody(response, headers.get("content-encoding") ?? "", input.limit, {
+          tooLarge: () => new SourceError("content_too_large"),
+          unsupported: () => new SourceError("provider_protocol_invalid"),
+          invalid: () => new SourceError("provider_unavailable"),
+          interrupted: () => new SourceError("provider_unavailable"),
+          read: error => error,
+        }, { signal: input.signal });
+        return { response: view, body: bytes.toString("utf8") };
       };
-      const release = async () => { decoded.destroy(); response.destroy(); req.destroy(); await closed; };
+      const release = async () => { response.destroy(); req.destroy(); await closed; };
       void consume().then(async value => { await release(); resolve(value); }, async error => {
         await release(); reject(input.signal.aborted ? input.signal.reason : error instanceof SourceError ? error : new SourceError("provider_unavailable"));
       }).catch(reject);
@@ -88,11 +81,11 @@ function readPinnedResponse(input: {
   });
 }
 
-type Validators = Parameters<NonNullable<ConnectorCallControl["request"]>>[0];
 type Fetch = (address: string, init: RequestInit) => Promise<Response>;
+type SourceLookup = (hostname: string) => Promise<readonly string[]>;
 
-export async function readSource(address: URL, route: "typed" | "preset" | "template", validators: Validators,
-  call: Pick<ConnectorCallControl, "signal" | "beforeEffect" | "current">, ports: { lookup?: typeof lookupPublicAddresses; fetch?: Fetch } = {}): Promise<SourceResponse> {
+export async function readSource(address: URL, route: "typed" | "preset" | "template", validators: SourceHttpValidators | undefined,
+  call: SourceHttpControl, ports: { lookup?: SourceLookup; fetch?: Fetch } = {}): Promise<SourceHttpResponse> {
   const headers: Record<string, string> = { "User-Agent": "Molis Work", Accept: "*/*" };
   if (validators !== undefined) {
     if (!validators || typeof validators !== "object" || Array.isArray(validators)) throw refusal();
@@ -107,7 +100,7 @@ export async function readSource(address: URL, route: "typed" | "preset" | "temp
     await call.beforeEffect();
     const checked = ports.fetch && !ports.lookup ? undefined : await checkedAddresses(url.hostname, signal, ports.lookup);
     call.current();
-    const result = checked && await readPinnedResponse({ url, addresses: checked, headers, signal, limit: MAX_BYTES, current: () => call.current(), consume: response => readBoundedResponse(response, MAX_BYTES) });
+    const result = checked && await readPinnedResponse({ url, addresses: checked, headers, signal, limit: MAX_BYTES, current: () => call.current() });
     const response = result?.response ?? await ports.fetch!(url.href, { method: "GET", redirect: "manual", headers, signal });
     const { status } = response;
     if (!response.ok) await response.body?.cancel();
@@ -125,47 +118,26 @@ export async function readSource(address: URL, route: "typed" | "preset" | "temp
   }
 }
 
-async function lookupPublicAddresses(hostname: string): Promise<readonly string[]> {
-  const dns = await import("node:dns/promises");
-  return (await dns.lookup(hostname, { all: true, verbatim: true })).map((record) => record.address);
-}
-
 /** The first of them, for a program that is told one (Git). */
 export async function checkedAddress(hostname: string, signal: AbortSignal): Promise<{ address: string; family: 4 | 6 }> {
   const [address] = await checkedAddresses(hostname, signal);
   return { address: address!, family: isIP(address!) as 4 | 6 };
 }
 
-/** Every address of the name, each of them public; one that is not refuses the name. */
+/** Every address of the name, each of them public (with fake-IP 198.18.0.0/15 allowed for approved names); one that is not refuses the name. */
 async function checkedAddresses(
   hostname: string,
   signal: AbortSignal,
-  lookup = lookupPublicAddresses,
+  lookup?: SourceLookup,
 ): Promise<readonly string[]> {
-  signal.throwIfAborted();
-  let addresses: readonly string[];
-  try {
-    addresses = await new Promise<readonly string[]>((resolve, reject) => {
-      const finish = (error: unknown, value?: readonly string[]) => {
-        signal.removeEventListener("abort", abort);
-        if (error !== undefined) reject(error); else resolve(value!);
-      };
-      const abort = () => finish(signal.reason);
-      signal.addEventListener("abort", abort, { once: true });
-      void Promise.resolve().then(() => { signal.throwIfAborted(); return lookup(hostname); })
-        .then(value => finish(undefined, value), error => finish(error)).catch(reject);
-      if (signal.aborted) abort();
-    });
-  } catch {
-    if (signal.aborted) throw signal.reason;
-    throw new SourceError("provider_unavailable");
-  }
-  signal.throwIfAborted();
-  if (addresses.length === 0 || addresses.some(address => !isPublicAddress(address, { fakeIpProxy: true }))) {
-    throw refusal();
-  }
-  if (!addresses.every(address => isIP(address))) throw refusal();
-  return addresses;
+  const resolved = await resolvePublicAddresses(hostname, {
+    fakeIp: "allow-placeholder",
+    signal,
+    ...(lookup ? { lookup: async name => (await lookup(name)).map(address => ({ address, family: isIP(address) })) } : {}),
+  });
+  if (resolved.ok) return resolved.addresses.map(item => item.address);
+  if (resolved.reason === "lookup_failed" || resolved.reason === "records_failed") throw new SourceError("provider_unavailable");
+  throw refusal();
 }
 
 async function readBoundedResponse(response: Response, limit: number): Promise<string> {

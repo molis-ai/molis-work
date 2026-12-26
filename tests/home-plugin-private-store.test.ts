@@ -31,7 +31,7 @@ test("W3-06-F-05 W3-06-F-08 RAC-402 RAC-404 foreign-space home.db refuses Goals 
   t.after(async () => { releaseHeldHomeSqlite(home); await rm(home, { recursive: true, force: true }); });
   const withCatalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
   const one = await project("A broken Home has a recovery page");
-  const { db } = openHomePluginStore(home);
+  const { db } = openHomePluginStore(home), own = db.prepare("SELECT space_id, descriptor FROM molis_storage_space WHERE singleton=1").get() as { space_id: string; descriptor: string };
   try {
     db.prepare("INSERT INTO plugin_runtime_installs (install_id, record_json) VALUES (?,?)").run("original-install", JSON.stringify({ plugin_id: "5bca2afd-da80-4ccf-b6e9-fa3414079f23", install_id: "original-install",
       installation_generation: "original-generation", grants: ["storage:private", "retained:read"], state: "installed" }));
@@ -79,6 +79,10 @@ test("W3-06-F-05 W3-06-F-08 RAC-402 RAC-404 foreign-space home.db refuses Goals 
   assert.throws(() => openHomePluginStore(home), refusal);
   assert.deepEqual(readStore(runtimePath(home)), before);
   assert.deepEqual(await readFile(runtimePath(home)), beforeBytes, "rechecking the refusal also leaves the ledger bytes intact");
+  // The Host had already begun some of its own parts here, and closing them reads the store: it has its owner back for that.
+  releaseHeldHomeSqlite(home);
+  const back = new DatabaseSync(runtimePath(home));
+  try { back.prepare("UPDATE molis_storage_space SET space_id=?, descriptor=? WHERE singleton=1").run(own.space_id, own.descriptor); } finally { back.close(); }
 });
 
 test("W3-06-F-04 SLIM-14 a failed candidate startup marks the install crashed while keeping partition private KV intact", { timeout: 60_000 }, async t => {

@@ -60,7 +60,7 @@ const versionProperties = {
     kind: { const: "reference" }, content_ref: id, digest: id, size_bytes: { type: "integer", minimum: 0 },
     observed_digest: nullable(text), available: { type: "boolean" },
   }, ["kind", "content_ref", "digest", "size_bytes"])] },
-  metadata: { type: "object" }, supersedes_version: nullable(version), version_uuid: id,
+  metadata: { type: "object" }, supersedes_version: nullable(version),
 } as const;
 const versionRequired = ["artifact_id", "version", "artifact_type_id", "schema_version", "content"] as const;
 // One of the plugin's own process items: by its UUID, or by line and number.
@@ -112,5 +112,4 @@ export const processInput = (value: PluginArtifactActionInput<"record">): Plugin
   artifact_type_id: value.artifact_type_id, schema_version: value.schema_version, content: value.content,
   ...(value.metadata === undefined ? {} : { metadata: value.metadata }),
   ...(value.supersedes_version === undefined ? {} : { supersedes_version: value.supersedes_version }),
-  ...(value.version_uuid === undefined ? {} : { version_uuid: value.version_uuid }),
 });

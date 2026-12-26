@@ -25,7 +25,7 @@ test("IM-13 switching languages keeps the same discussion, words and unsent draf
         browsers.get(page)!.event("Page.frameNavigated", ({ frame }, session) => session === page.sessionId && !(frame as { parentId?: string }).parentId),
         page.click(pick),
       ]);
-      await page.wait(`document.documentElement.dataset.uiLanguageTag === '${tag}' && globalThis.molisWorkDiscussion && document.readyState === 'complete'`);
+      await page.wait(`document.documentElement?.dataset.uiLanguageTag === '${tag}' && globalThis.molisWorkDiscussion && document.readyState === 'complete'`);
       if (await page.evaluate("document.querySelector('[data-cover-close]')?.checkVisibility()")) await page.click("[data-cover-close]");
     }
     assert.equal(await page.evaluate("location.pathname"), path);

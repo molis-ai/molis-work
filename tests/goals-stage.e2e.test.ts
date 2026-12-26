@@ -5,7 +5,7 @@ import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/action
 import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { molisWorkHostProjectReference, openProjectVersionStores, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
-import { GOALS_PLUGIN_ID, goalsActions } from "@molis-ai/molis-work-plugin-goals";
+import { GOALS_PLUGIN_ID, goalsActions, hostEventDecisionAuthority } from "@molis-ai/molis-work-plugin-goals";
 import { GOAL_PLUGIN_OBJECT_SOURCE, goalPluginObjectRef } from "@molis-ai/molis-work-plugin-goals/contract";
 import { boardSnapshot, goalApplicationFor, seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
@@ -738,6 +738,103 @@ test("after a decision, a refresh with nothing new leaves the open Goal in place
   // What came meanwhile was only put off: it is on the page once the form is left.
   await goals.click("[data-event-form=note] [data-event-back]");
   await goals.waitFor(`document.querySelector('[data-timeline-item="${note.event_id}"]')?.checkVisibility()`);
+});
+
+test("words left in a folded form outlive what is new on the Goal and the saving of another form, but not their own question", { timeout: 90_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals", "pages"], chrome, requireChrome: true });
+  assert.ok(b, "A dedicated Chrome is required");
+  const { goals, localHost } = b, project_id = b.projectId!;
+  assert.ok(localHost);
+  const project = molisWorkHostProjectReference({ projectId: project_id, databasePath: b.databasePath });
+  const caller = await localHost.localPersonContext(project);
+  const client = localHost.actionClient(project), person = bindActionClient(client, () => caller);
+  const agent = bindActionClient(client, () => ({ ...caller, actor_id: "runtime:maker", audience: "agent" as const, principal: { kind: "assistant" as const } }));
+  const { goalEvents } = goalApplicationFor(b.store, project_id);
+  const goal = { project_id, goal_id: "FOLDED" }, runtime = { actor_kind: "runtime" as const, actor_id: "runtime:planner" };
+  goalEvents.createIntent({ ...goal, actor_kind: "user", actor_id: "web-user", title: "签订合同", outcome: "确认订单", idempotency_key: "folded" });
+  const ask = (key: string, question: string) => goalEvents.requestDecision({ ...goal, ...runtime, idempotency_key: key, question, purpose: "suggestion",
+    scope: { action: "confirm_schedule" }, options: [{ option_id: "keep", label: "沿用", impact: "按期交付" }] });
+  const first = ask("ask-1", "沿用原排期吗？");
+  const propose = async (title: string) => {
+    const { document } = await person.invoke(pagesActions.create, { title, markdown: title });
+    const { version_uuid } = (await person.invoke(pagesActions.artifactPin, { subject_id: document.id })).artifact;
+    await agent.invoke(goalsActions.deliverablesAdd, { goal_id: goal.goal_id, reference: { version_uuid }, reason: "写好了" });
+    return version_uuid as string;
+  };
+  const ticked = await propose("合同定稿");
+  b.observePageClient(GOALS_PLUGIN_ID, `const register = host.onRefresh;
+    host.onRefresh = handler => { window.refreshPage = topic => handler({ trigger: "invalidated", signal: host.scope.signal, target: { topics: [topic] } }); return register(handler); };`);
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + project_id + "/goals/" + goal.goal_id }, b.sessionId));
+  await b.openGoalWork();
+  const field = (form: string, name: string) => `document.querySelector('[data-event-form=${form}] [name=${name}]')`;
+  const read = (form: string, name: string) => goals.evaluate<string>(`${field(form, name)}.value`);
+  const box = (version_uuid: string) => `[...document.querySelectorAll('[data-event-form=closure] input[name=deliverable]')].find(input => JSON.parse(input.value).version_uuid === "${version_uuid}")`;
+  // The buttons that open these forms stand in menus and panels of their own; what is tested is what the forms hold.
+  const open = (form: string) => goals.evaluate(`document.querySelector('[data-event-form-open=${form}]').click()`);
+  const fold = (form: string) => goals.click(`[data-event-form=${form}] [data-event-back]`);
+  const write = async (form: string, name: string, words: string) => {
+    await open(form);
+    await goals.waitFor(`${field(form, name)}.checkVisibility()`);
+    await goals.evaluate(`(() => { const field = ${field(form, name)}; field.value = ${JSON.stringify(words)}; field.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  };
+  await write("note", "note", "还没写完的一段 <稍后再说>");
+  await fold("note");
+  await write("decision", "conclusion", "按原排期交付");
+  await goals.click("[data-event-form=decision] input[value=keep]");
+  await fold("decision");
+  await write("closure", "reason", "客户已经签字");
+  await goals.waitFor(box(ticked));
+  await goals.evaluate(`${box(ticked)}.click()`);
+  await fold("closure");
+
+  // Something new on the Goal draws it again, whichever way the page hears of it.
+  const proposed = await propose("补充条款");
+  for (const topic of ["view:stage", "self"]) {
+    const { event_id } = goalEvents.recordNote({ ...goal, ...runtime, body: "新消息 " + topic, idempotency_key: "late-" + topic });
+    await goals.evaluate(`window.refreshPage("${topic}")`);
+    await goals.waitFor(`document.querySelector('[data-timeline-item="${event_id}"]')?.checkVisibility()`);
+    assert.equal(await goals.evaluate("Boolean(document.querySelector('[data-event-form]:not([hidden])'))"), false, "a folded form stays folded");
+    assert.deepEqual([await read("note", "note"), await read("decision", "conclusion"), await read("closure", "reason")],
+      ["还没写完的一段 <稍后再说>", "按原排期交付", "客户已经签字"]);
+  }
+  // What was chosen is kept with the words: an answer sent without its option would be another answer.
+  assert.equal(await goals.evaluate("document.querySelector('[data-event-form=decision] input[value=keep]').checked"), true);
+  // The closure form lists what was proposed meanwhile, and keeps the tick it had.
+  await open("closure");
+  await goals.waitFor(box(proposed));
+  assert.deepEqual(await goals.evaluate(`[${box(ticked)}.checked, ${box(proposed)}.checked]`), [true, false]);
+  await fold("closure");
+
+  // Saving one form draws the Goal again: that form starts empty, the others keep their words.
+  await write("progress", "summary", "等客户回信");
+  await goals.click("[data-event-form=progress] button[type=submit]");
+  await goals.waitFor(`document.querySelector('[data-event-form=progress]').hidden && ${field("progress", "summary")}.value === ""`);
+  assert.deepEqual([await read("note", "note"), await read("decision", "conclusion"), await read("closure", "reason")],
+    ["还没写完的一段 <稍后再说>", "按原排期交付", "客户已经签字"]);
+  await open("note");
+  await goals.click("[data-event-form=note] button[type=submit]");
+  await goals.waitFor(`document.querySelector('[data-event-form=note]').hidden && ${field("note", "note")}.value === ""`);
+  assert.deepEqual(goalEvents.readState(project_id, goal.goal_id).pending_decisions.map(one => one.request_id), [first.decision_request.request_id]);
+
+  // The question was answered elsewhere and another is asked: the words were for the first one.
+  goalEvents.recordTrustedDecision({ ...goal, idempotency_key: "answer", authority: hostEventDecisionAuthority("web", project_id, "web-user", "answer"),
+    request_id: first.decision_request.request_id, selected_option_id: "keep", conclusion: "沿用", effects: [], scope: { action: "confirm_schedule" } });
+  ask("ask-2", "合同要不要加违约条款？");
+  await goals.evaluate(`window.refreshPage("self")`);
+  await goals.waitFor(`document.querySelector('[data-event-form=decision] .reader-lead')?.textContent === "合同要不要加违约条款？"`);
+  assert.deepEqual([await read("decision", "conclusion"), await read("closure", "reason")], ["", "客户已经签字"]);
+
+  // A plan waiting on this Goal keeps the reason half written in it when another form is saved.
+  await agent.invoke(goalsActions.treeSubmit, { root_goal_id: goal.goal_id, summary: "拆一个子目标", idempotency_key: "plan", items: [{ item_id: "child-item", kind: "goal", operation: "create",
+    payload: { goal_id: "child-goal", title: "子目标", outcome: "结果" }, source_refs: ["runtime"], reason: "需要", confidence: 0.9 }] });
+  await goals.evaluate(`window.refreshPage("self")`);
+  const reason = "document.querySelector('[data-goal-decision-panel] [data-goal-tree-decision-form] [name=reason]')";
+  await goals.waitFor(`${reason}?.checkVisibility()`);
+  await goals.evaluate(`(() => { ${reason}.value = "先别拆"; ${reason}.dispatchEvent(new Event("input", { bubbles: true })); document.querySelector("[data-goal-decision-panel]").dataset.before = "yes"; })()`);
+  await write("progress", "summary", "合同已寄出");
+  await goals.click("[data-event-form=progress] button[type=submit]");
+  await goals.waitFor("document.querySelector('[data-goal-decision-panel]:not([data-before])')");
+  assert.equal(await goals.evaluate(`${reason}.value`), "先别拆");
 });
 
 test("a Goal made elsewhere under the one that is open is on its page without a reload", { timeout: 90_000 }, async t => {

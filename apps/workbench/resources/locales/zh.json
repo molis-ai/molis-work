@@ -14527,7 +14527,6 @@
     "workbench.agent-host.work.handout-withdrawn": "没能让这项工作等它，交出撤回",
     "workbench.agent-host.work.new-turn": "你开始了这项工作的新一轮",
     "workbench.agent-host.work.person-goes-on": "你接着说的",
-    "workbench.agent-host.work.part-back": "一个子任务交回了，其余的还在办",
     "workbench.agent-host.work.restarted": "你重新开始了这项工作",
     "workbench.agent-host.work.rewait-unfinished": "换成等现在没做完的子任务",
     "workbench.agent-host.work.turn-ended": "这一轮结束：{state}",

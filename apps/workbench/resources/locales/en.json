@@ -15664,7 +15664,6 @@
     "workbench.agent-host.work.handout-withdrawn": "Could not wait for this task, so the hand-off was withdrawn",
     "workbench.agent-host.work.new-turn": "You started a new turn for this work",
     "workbench.agent-host.work.person-goes-on": "Continued by you",
-    "workbench.agent-host.work.part-back": "One delegated task returned while the others are still running",
     "workbench.agent-host.work.restarted": "You restarted this work",
     "workbench.agent-host.work.rewait-unfinished": "Switched to waiting for currently unfinished delegated tasks",
     "workbench.agent-host.work.turn-ended": "Turn ended: {state}",

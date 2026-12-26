@@ -14392,7 +14392,6 @@
     "workbench.agent-host.work.handout-withdrawn": "この作業で待機できなかったため、引き継ぎを取り下げました",
     "workbench.agent-host.work.new-turn": "この作業の新しいターンを開始しました",
     "workbench.agent-host.work.person-goes-on": "あなたが続けた作業",
-    "workbench.agent-host.work.part-back": "分派タスクの 1 件が戻り、残りは実行中です",
     "workbench.agent-host.work.restarted": "この作業をやり直しました",
     "workbench.agent-host.work.rewait-unfinished": "現在未完了の分派タスクを待つように切り替えました",
     "workbench.agent-host.work.turn-ended": "ターン終了：{state}",

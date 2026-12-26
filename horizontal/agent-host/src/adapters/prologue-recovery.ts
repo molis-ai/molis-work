@@ -1,5 +1,5 @@
 import { type EnvelopeAttachment, type ExactRef, type Runtime, type QueuedInput, buildExport, readExport, redactText, type SessionExport, type ModelEvent, type PurgePreview, type Effect, type UnknownForHandoff } from "@prologue/sdk";
-import type { PrologueEvent } from "./prologue-stream.js";
+import { type PrologueEvent, turnChangeFacts } from "./prologue-stream.js";
 import { originalInputOf } from "./prologue-model-switch.js";
 import { withoutQueuedReminders } from "./prologue-execution-reminders.js";
 import { projectHostInput, shownHostInput } from "./prologue-inputs.js";
@@ -280,6 +280,8 @@ export interface PrologueSavedHistoryPort {read(sessionId:string,owner:SavedHist
  * while it ran. It travels with the events, so another device reads the round as this one does. No folder, setup, binding or grant is in it.
  */
 type SavedRoundRecord = { request?: string; materials: AgentSavedHistoryRun["materials"][number][]; started_at: string; /** The round acted through actions: internal ids are kept out of its answer. */ acts?: true;
+  /** Run-local ordinals in receipt order, only when export redaction would merge different files. */
+  file_numbers?: number[];
   /** What the round's events cannot say of its steps: who refused one and why, and how a command ended by its receipt. */
   failures?: ToolFailureRecords; ends?: Record<string, CommandEnd> } & Pick<SessionIndex["attempts"][number], "stop_intent" | "stop_reason" | "stop_category" | "capability_words" | "timing">;
 
@@ -287,6 +289,19 @@ type SavedRoundRecord = { request?: string; materials: AgentSavedHistoryRun["mat
 interface SavedRoundReads { failures(run: AgentRunRef): Promise<ToolFailureRecords>; ends(run: AgentRunRef, ids: Set<string>): Promise<Record<string, CommandEnd>> }
 
 type SavedHistory = Omit<SessionExport, "runs"> & { runs: Array<SessionExport["runs"][number] & { round: SavedRoundRecord }> };
+
+/** Preserve equality only. Do not send the unredacted path or a fingerprint of it to another device. */
+function fileNumbers(events: readonly ModelEvent[]): Pick<SavedRoundRecord, "file_numbers"> {
+  const files = new Map<string, number>(), shown = new Set<string>(), numbers: number[] = [];
+  for (const event of events) if (event.type === "turn-changes") for (const { path } of event.changes) {
+    if (!files.has(path)) {
+      files.set(path, files.size);
+      shown.add(redactText(path));
+    }
+    numbers.push(files.get(path)!);
+  }
+  return shown.size < files.size ? { file_numbers: numbers } : {};
+}
 
 async function savedRoundRecord(index: SessionIndex, attempt: SessionIndex["attempts"][number], events: readonly ModelEvent[], reads: SavedRoundReads): Promise<SavedRoundRecord> {
   const run = { session_id: index.ref.id, run_id: attempt.run_id! }, failures = await reads.failures(run), ends = await reads.ends(run, new Set(events.flatMap(event => event.type === "command-receipt" ? [event.callId] : [])));
@@ -311,6 +326,7 @@ const isFailure = (one: ToolFailureRecords[string] | null) => typeof one === "ob
 const isSavedRoundRecord = (value: unknown): value is SavedRoundRecord => {
   const round = value as SavedRoundRecord | undefined;
   return typeof round === "object" && round !== null && text(round.started_at) && optional(round.request, text) && optional(round.acts, (acts: unknown) => acts === true)
+    && optional(round.file_numbers, (ids: number[]) => Array.isArray(ids) && ids.every(id => Number.isSafeInteger(id) && id >= 0))
     && optional(round.stop_intent, (intent: string) => intent === "stopped" || intent === "cancelled") && optional(round.stop_reason, text) && optional(round.stop_category, (category: AgentStopCategory) => AGENT_STOP_CATEGORIES.includes(category))
     && optional(round.timing, validRunTiming) && optional(round.failures, entries(isFailure)) && optional(round.ends, entries((end: CommandEnd) => Number.isInteger(end) || ["cancelled", "timed-out", "signal"].includes(end as string)))
     && optional(round.capability_words, entries((one: AgentCapabilityWords | null) => text(one?.title) && text(one.provider?.title)))
@@ -344,14 +360,19 @@ const saidWhileRunning = (event: ModelEvent) => event.type !== "prompt" || event
 export function savedAgentHistoryView(json:string):AgentSavedHistoryView {
   const value = readSavedAgentHistory(json);
   return { runs: value.runs.map(({ runId, events, round }) => {
-    const { request, materials, started_at, acts, failures, ends, ...record } = round, ref = { session_id: value.sessionId, run_id: runId };
+    const { request, materials, started_at, acts, failures, ends, file_numbers, ...record } = round, ref = { session_id: value.sessionId, run_id: runId };
     const { state, phase, endedAt } = restorePrologueRun({ ...record, ref, started_at, task: request ?? "", frozen: { skills: [], text_materials: [] }, events: events.filter(saidWhileRunning) as PrologueEvent[] }, undefined, acts);
     nameCapabilitySteps(state);
+    if (file_numbers) {
+      let at = 0;
+      state.turn_changes = state.turn_changes.map(turn => ({ ...turn, files: turn.files.map(file => ({ ...file, file_number: file_numbers[at++]! })) }));
+      if (at !== file_numbers.length) throw agentErrors.history_invalid("Incomplete file identities", { key: "workbench.prologue.error.history-damaged" });
+    }
     if (failures) applyToolFailures(state.activity, failures);
     for (const item of [...state.activity]) if (item.activity_kind === "command" && item.state === "completed" && ends && Object.hasOwn(ends, item.call_id)) replaceActivity(state.activity, item, { command_end: ends[item.call_id] });
     return { ref, phase, started_at, ended_at: endedAt, requested: request !== undefined, materials, write_checks: savedWriteChecks(events, ends), turns: state.turns, activity: state.activity,
       ...(state.error_code ? { error_code: state.error_code } : {}), ...(state.stop_reason ? { stop_reason: state.stop_reason } : {}), ...(state.stop_category ? { stop_category: state.stop_category } : {}),
-      ...(state.model_failure ? { model_failure: state.model_failure } : {}), ...(state.turn_changes.length ? { turn_changes: state.turn_changes } : {}) };
+      ...(state.model_failure ? { model_failure: state.model_failure } : {}), ...turnChangeFacts(state) };
   }) };
 }
 
@@ -372,7 +393,10 @@ export function createPrologueSavedHistory(runtime:Runtime,index:SessionIndexSto
   }
   await settled();const current=await session.terminalRuns();authorize();if(JSON.stringify(current.map(ref=>ref.id))!==JSON.stringify(exported.runs.map(run=>run.runId)))throw agentErrors.history_waiting("Session history changed during export", { key: "workbench.prologue.error.history-changed" }, {sync_waiting:true});
   const portable=buildExport({sessionId:exported.sessionId,runs,...(exported.entries?{entries:exported.entries}:{})});
-  const rounds=[];for(const run of portable.runs){rounds.push({...run,round:await savedRoundRecord(saved,saved.attempts.find(attempt=>attempt.run_id===run.runId)!,run.events,reads)});authorize();}
+  const rounds=[];for(const run of portable.runs){
+   const round=await savedRoundRecord(saved,saved.attempts.find(attempt=>attempt.run_id===run.runId)!,run.events,reads);authorize();
+   rounds.push({...run,round:{...round,...fileNumbers(runs[rounds.length]!.events)}});
+  }
   const result=JSON.stringify({...portable,runs:rounds});
   readSavedAgentHistory(result);authorize();return result;
  }};

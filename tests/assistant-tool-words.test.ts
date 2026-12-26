@@ -1,7 +1,7 @@
 import "./fixtures/host-provisions-source.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assistantChildActivity, type AssistantActivity } from "@molis-ai/molis-work-contracts/services/assistant";
+import { assistantChildActivity, type AssistantActivity, type AssistantRoundResult, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -329,12 +329,33 @@ test("FSS-36 FSS-39: each Assistant verb keeps its bare, started and completed m
 
 const UI_TEXT = Symbol.for("molis.work.ui-text.v1");
 /** One ended round read the way the conversation draws it: the line before the answer and what stands under it. */
-function readRound(activity: AssistantActivity[], more: { asked?: Map<string, string>; dismissed?: boolean } = {}): { process: string; after: string } {
+function readRound(activity: AssistantActivity[], more: { asked?: Map<string, string>; dismissed?: boolean; made?: AssistantRoundResult[]; objects?: AssistantWorkObject[] } = {}): { process: string; after: string } {
   const page = Object.defineProperty({ t: uiText, format }, UI_TEXT, { get: () => Reflect.get(globalThis, UI_TEXT) });
   const { drawRound } = assistantModule("reading", page);
-  const round = { run_id: "r-1", phase: "completed", started_at: "2026-12-13T00:00:00.000Z", ended_at: "2026-12-13T00:00:04.000Z", turns: [], activity, materials: [], awaiting_input: [] };
-  return drawRound(round, activity, { objects: [], surface: () => "", glyph: () => "file", asked: more.asked ?? new Map(), undone: () => 0, reports: new Map(), dismissedAiRead: new Set(more.dismissed ? ["r-1"] : []) });
+  const round = { run_id: "r-1", phase: "completed", started_at: "2026-12-13T00:00:00.000Z", ended_at: "2026-12-13T00:00:04.000Z", turns: [], activity, materials: [], awaiting_input: [], made: more.made };
+  return drawRound(round, activity, { objects: more.objects ?? [], surface: () => "", glyph: () => "file", asked: more.asked ?? new Map(), undone: () => 0, reports: new Map(), dismissedAiRead: new Set(more.dismissed ? ["r-1"] : []) });
 }
+
+test("CUI-27: an earlier answer warns that its document changed even when the later edit belongs to this work", () => {
+  for (const locale of ["zh", "en", "ja"] as const) withPageText(locale, [], () => {
+    const subject = { kind: "note", id: "n1" };
+    const result = (revision: string | null, current: string | null) => {
+      const object: AssistantWorkObject = { relation: "result", subject, title: "Shift notes", recorded_at: "2026-12-13T00:00:04.000Z",
+        recorded_revision: "v2", current_revision: current, state: current === null ? "unavailable" : current === "v2" ? "current" : "changed" };
+      const { after } = readRound([], { objects: [object], made: [{ subject, revision, change: "updated", call_ids: ["write"] }] });
+      assert.ok(after.includes("Shift notes"));
+      return after;
+    };
+    const changed = uiText.text("workbench.assistant-side-kit.changed-since");
+    assert.ok(result("v1", "v2").includes(changed));
+    assert.ok(!result("v2", "v2").includes(changed));
+    assert.ok(result("v1", "v3").includes(changed));
+    assert.ok(result("v2", "v3").includes(changed));
+    assert.ok(!result(null, "v2").includes(changed));
+    const lost = result("v1", null);
+    assert.ok(lost.includes(uiText.text("workbench.assistant-side-kit.cannot-be-read-now")) && !lost.includes(changed));
+  });
+});
 
 test("a web search refused because the free quota is used up says so in the step and links to where the search is chosen", () => {
   const code = "connector.web_search.quota_exhausted";

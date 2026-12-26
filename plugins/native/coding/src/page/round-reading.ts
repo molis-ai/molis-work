@@ -3,7 +3,7 @@ import { readTurn, renderTurn, type ReadingOutcome, type ReadingParts, type Read
 import { dateArg, escapeHtml, format, listArg, renderMenuItem, t as uiText, type MwMadeRow, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { childStepLabel, materialLabel, type FailureFacts } from "../words.js";
 import type { RoundCommits } from "../rounds.js";
-import { checkWords, commandEnd, didNotPass, endWords, leftRunning, namesItsObject, roundChecks, writeCheckWords, type CommandCheck, type WriteCheck } from "../round-checks.js";
+import { checkWords, commandEnd, didNotPass, endWords, leftRunning, namesItsObject, roundChecks, writeCheckWords, type CommandCheck, type WriteCheck, type WriteRun } from "../round-checks.js";
 import type { codingTimelineWords } from "./timeline-words.js";
 
 /**
@@ -16,7 +16,7 @@ import type { codingTimelineWords } from "./timeline-words.js";
 export interface RoundStep extends Pick<AgentToolActivity, "call_id" | "name" | "target" | "activity_kind" | "capability" | "surface" | "read_material_id" | "output" | "output_truncated" | "output_hidden_lines"
   | "compaction" | "error_code" | "failure_reason" | "ended_by" | "command_end" | "sequence"> { readonly state: string; readonly at?: string | null }
 
-export interface ReadRun extends FailureFacts, Partial<Pick<AgentRunView, "tool_previews" | "command_preview" | "retry_wait">> {
+export interface ReadRun extends WriteRun, FailureFacts, Partial<Pick<AgentRunView, "tool_previews" | "command_preview" | "retry_wait">> {
   readonly ref: { readonly run_id: string };
   readonly phase: string;
   readonly started_at?: string | null;
@@ -120,9 +120,8 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
   };
 
   /** What came back of a step, as far as it is for people: a command's lines, what a read found. Never the runtime's own wording of a refusal. */
-  const detailOf = (item: RoundStep, key: string, run: ReadRun, child: string | undefined): string => {
+  const detailOf = (item: RoundStep, key: string, check: WriteCheck | undefined, child: string | undefined): string => {
     if (child !== undefined) return `<button class="mw-btn mw-btn--link" type="button" data-coding-child-conversation="${escapeHtml(child)}">${escapeHtml(uiText.text("coding.subtask.open-result"))}</button>`;
-    const check = item.activity_kind === "file-change" ? run.write_checks?.find(one => one.call_id === item.call_id) : undefined;
     if (check) return `<p data-coding-write-check>${escapeHtml(check.unreadable ? uiText.text("coding.timeline.check.unreadable") : uiText.text("coding.timeline.check.ran", { checker: check.checker || uiText.text("coding.timeline.check.unnamed"),
       result: check.timed_out ? uiText.text("coding.commands.timed-out") : check.cancelled ? uiText.text("coding.state.cancelled") : typeof check.exit_code === "number" ? endWords(check.exit_code) : uiText.text("coding.commands.exit-unknown") }))}</p>`;
     const text = !READABLE.has(key) || item.state === "failed" ? "" : (item.name === "compaction" ? compactionWords(item) : item.output ?? "").trim();
@@ -131,7 +130,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     return `<pre class="mw-process__tail coding-step-output" translate="no" tabindex="0">${escapeHtml([all.slice(0, SHOWN_LINES).join("\n"), ...(hidden ? [uiText.text("coding.timeline.more-lines", { count: hidden })] : []), ...(item.output_truncated ? [uiText.text("coding.timeline.truncated")] : [])].join("\n"))}</pre>`;
   };
 
-  const stepOf = (item: RoundStep, run: ReadRun, context: ReadContext, over: boolean, said: ReadonlySet<string>): ReadingStep => {
+  const stepOf = (item: RoundStep, run: ReadRun, context: ReadContext, over: boolean, said: ReadonlySet<string>, check: WriteCheck | undefined): ReadingStep => {
     const command = item.activity_kind === "command", kind = kindOf(item), on = stepTarget(item, run), label = command && !on ? uiText.text("coding.round.command") : [kind.verb, on].filter(Boolean).join(" "), outcome = outcomeOf(item, run.phase === "awaiting-review", over), end = commandEnd(item);
     // Tidying its context is the platform's, not a thing it was to read or do; a call it wrote wrong and then wrote again never reached anything.
     const aside = kind.tally === "aside" || item.name === "compaction" || writtenAgain(item, run.activity), child = context.children.get(item.call_id), subtask = item.name === "subagent", change = item.activity_kind === "file-change";
@@ -140,7 +139,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     const matters = !aside && (change || CHANGES.has(item.name) || (command || subtask) && outcome !== "done");
     const answer = context.answers.get(item.call_id), settled = answer !== undefined && answer in CHECKED ? { happened: answer === "completed", text: uiText.text(CHECKED[answer as keyof typeof CHECKED], { what: label }) } : undefined;
     const reason = outcome !== "failed" ? undefined : item.compaction ? compactionWords(item) : toolHint(item.error_code) || (item.failure_reason && item.failure_reason !== "declined" ? uiText.text(REASON[item.failure_reason]) : subtask ? childStepLabel(item) : undefined);
-    const detail = detailOf(item, kind.key, run, child);
+    const detail = detailOf(item, kind.key, check, child);
     return { id: `${item.sequence ?? ""}:${item.call_id}`, icon: kind.icon as PluginIconName, outcome,
       words: { name: label, doing: [kind.doing, on, ...(item.state === "queued" ? [uiText.text("coding.timeline.queued")] : [])].filter(Boolean).join(" "), done: label },
       ...(kind.tally === "targets" || kind.tally === "calls" ? NAMED.has(kind.key) ? {} : { tally: { key: kind.key === "other" ? `other:${item.name}` : kind.key, ...(kind.tally === "targets" && item.target ? { thing: item.target } : {}), ...(command ? { ran: true as const } : {}), say: (count: number) => tally(kind, count) } } : {}),
@@ -216,7 +215,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     const over = isTerminalOrReconcilingAgentPhase(run.phase), phase = PHASE[run.phase] ?? "live", tools = run.activity.filter(item => item.name !== "reasoning");
     const said = new Set([...checks.failed, ...(checks.passed ? [checks.passed] : [])].map(check => check.call_id)), thinking = thinkingStep(run, over, !tools.length);
     const prep = context.prep && (context.prep.alone || tools.length || thinking) ? context.prep : undefined, end = over ? stoppedAt(run) : undefined;
-    const steps = [...(prep ? [{ id: "prep", icon: "folder" as const, outcome: "done" as const, words: { name: prep.words, doing: prep.words, done: prep.words }, detail: folded(prep.detail) }] : []), ...(thinking ? [thinking] : []), ...tools.map(item => stepOf(item, run, context, over, said))];
+    const steps = [...(prep ? [{ id: "prep", icon: "folder" as const, outcome: "done" as const, words: { name: prep.words, doing: prep.words, done: prep.words }, detail: folded(prep.detail) }] : []), ...(thinking ? [thinking] : []), ...tools.map(item => stepOf(item, run, context, over, said, checks.writeByStep.get(item)))];
     const now = over ? undefined : between(run);
     return { id: run.ref.run_id, phase, steps, writing: context.writing, ...(end && run.started_at ? { seconds: (Date.parse(end) - Date.parse(run.started_at)) / 1000 } : {}),
       ...(!over && run.started_at ? { since: run.started_at } : {}), ...(now ? { now } : {}), ...(run.command_preview?.tail.length ? { tail: run.command_preview.tail } : {}),

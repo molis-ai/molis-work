@@ -1,9 +1,9 @@
 {
-  "revision": "8268193358ea0c3f40389046122d06a43f4426a5",
-  "generatedAt": "2026-12-26T03:57:13Z",
+  "revision": "4fccad8c252f5da0161f617b082d83c8324c311d",
+  "generatedAt": "2026-12-26T04:07:04Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 7,
+    "active": 6,
     "next": 4,
     "ready": 2,
     "design": 0,
@@ -16,7 +16,6 @@
       "115-2A",
       "121-2",
       "124-7",
-      "125-5",
       "132-6",
       "134-6"
     ],
@@ -7537,22 +7536,21 @@
       "batch": "125",
       "title": "日程与提醒整体验收",
       "kind": "验收运维",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "4021",
         "4088",
         "4090"
       ],
       "openPrs": [
-        "4088",
         "4090"
       ],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#4088 lane/125-5-signoff、#4090 lane/125-5-deepseek-recheck。此前隔离环境走查、修正、整理样本与六题评测已完成，剩一骏试用并签认（BL-b125-5-acceptance）",
+      "who": "",
+      "note": "走查、修正、整理样本与六题评测已随 #4021 合入；一骏 2026-12-25 签认 另有对应的开放 PR。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8962,7 +8960,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/8268193358ea0c3f40389046122d06a43f4426a5/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/4fccad8c252f5da0161f617b082d83c8324c311d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -9424,7 +9422,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 114-4、115-15 等 11 项",
+      "condition": "等 114-4、115-15 等 10 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9441,8 +9439,7 @@
         "120-6",
         "121-5",
         "122-4",
-        "124-7",
-        "125-5"
+        "124-7"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9455,7 +9452,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 52 项",
+      "condition": "等 57、73-B 等 51 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9512,7 +9509,6 @@
         "122-3",
         "122-4",
         "124-7",
-        "125-5",
         "126-3",
         "132-6"
       ],
@@ -10119,10 +10115,6 @@
       "title": "停用的插件能从市场加回来；装插件的两张确认单说一样的话；试跑不缺服务"
     },
     {
-      "number": 4076,
-      "title": "fix(memory): close post-incognito said fallback and honor incognito in signals"
-    },
-    {
       "number": 4077,
       "title": "fix(models,workbench): move managed-models Home maps to homeSlot and declare board-text sideEffects"
     },
@@ -10133,10 +10125,6 @@
     {
       "number": 4079,
       "title": "fix(workbench): harden letter/connection steady gates, account modal styles, and send-card e2e"
-    },
-    {
-      "number": 4080,
-      "title": "fix(im): cap IM page_size and conclusion source_ids at 100 and enforce conversation scoping"
     },
     {
       "number": 4081,

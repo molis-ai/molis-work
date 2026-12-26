@@ -45,6 +45,11 @@ export interface HandBackEvent { source: "handback"; results: string[]; pending:
 
 export type PageEvent = { source: "browser-returned" } | { source: "refresh-offer"; title: string; outcome: import("@molis-ai/molis-work-contracts/platform/ui").OwnedTextRef };
 
+export function pageEventOf(intent?: SendIntent): PageEvent | undefined {
+  const event = intent?.event;
+  return event?.source === "browser-returned" || event?.source === "refresh-offer" ? event : undefined;
+}
+
 export function inputEvent(intent: SendIntent | undefined, text: string) {
   const event = intent?.event ?? (intent?.resume_wait ? { source: "wait" as const, reason: text } : undefined);
   if (!event) return;
@@ -230,7 +235,7 @@ export class AssistantInputs {
     const attached = Boolean(materials.length || context?.selection || intent.bindings);
     const derived = intent.byHost || !original || attached || !!event;
     // Words a page wrote for the person are shown as written; the instructions and materials that go with them, or an event's, never are.
-    const relayed = derived && !original && !event && text.trim() ? text : undefined;
+    const relayed = derived && !original && (!event || pageEventOf(intent)) && text.trim() ? text : undefined;
     const named = materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill" ? [item.method.ref] : []);
     const instructions = [...(event ? [event.prompt] : []), ...(intent.bindings ? [SKILL_BINDINGS] : [])];
     const payload = this.compose(event ? "" : text, materials, context, { bindings: intent.bindings, event: event?.event, key: key.key });

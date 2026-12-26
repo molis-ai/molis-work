@@ -26,7 +26,7 @@ import { randomUUID } from "node:crypto";
 import type { MemoryService } from "@molis-ai/molis-work-service-memory";
 import type { ExecutorHanded } from "./assistant-action-policy.js";
 import { asHanded } from "./assistant-hosted.js";
-import { AssistantInputs, addressesRound, assertRoundToAddress, inputEvent, inputsOf, type SendIntent } from "./assistant-inputs.js";
+import { AssistantInputs, addressesRound, assertRoundToAddress, inputEvent, pageEventOf, inputsOf, type SendIntent } from "./assistant-inputs.js";
 import { assertAssistantSessionSettled, assistantEndControl, assistantWorkEnding, assistantWorkPermission, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
@@ -46,14 +46,9 @@ function assertDispatchTarget(latest: Pick<AgentRunView, "ref" | "phase" | "ende
   assertRoundToAddress(Boolean(latest), intent);
 }
 
-function pageOf(intent?: SendIntent) {
-  const event = intent?.event;
-  return event?.source === "browser-returned" || event?.source === "refresh-offer" ? event : undefined;
-}
-
 function opening(intent: SendIntent | undefined, title: string): StoredRound["opening"] {
   if (intent?.schedule_label) return { kind: "scheduled", label: intent.schedule_label };
-  const event = pageOf(intent);
+  const event = pageEventOf(intent);
   if (event) return { kind: "page", event };
   if (intent?.event?.source === "handback") return { kind: "handback", title,
     results: [...intent.event.results], pending: intent.event.pending };
@@ -534,12 +529,12 @@ async function dispatchToExecutor(deps: DispatchBaseDeps & {
     assertSendCurrent(stillCurrent);
     handoff?.assertCurrent();
   };
-  const page = pageOf(intent) ? inputEvent(intent, text) : undefined;
+  const page = pageEventOf(intent) ? inputEvent(intent, text) : undefined;
   const resume = intent?.event?.source === "parked-answer" ? intent.event : page?.event;
   let initial: ReturnType<AssistantInputs["compose"]> | undefined;
   const openingTask = () => initial ??= deps.inputs.compose(resume ? "" : text, told, context, { event: resume, roles: intent?.roles });
   // Words a page wrote for the person, with nothing else for this executor to be given once: its round shows them as written.
-  const relayed = intent?.byHost && intent.id && !intent.event && !intent.schedule_label && !intent.roles?.length && !skills.length && text.trim() ? { key: `send.${intent.id}`, text } : undefined;
+  const relayed = intent?.byHost && intent.id && (!intent.event || page) && !intent.schedule_label && !intent.roles?.length && !skills.length && text.trim() ? { key: `send.${intent.id}`, text } : undefined;
   // A part another plugin took begins and is called back in the Assistant's words. An answer to a question there goes on from the round that asked.
   const own_words = work.delegated_by?.taken && intent?.byHost && !resume && text.trim() ? text : undefined;
   const executor = await deps.executorOf(work, undefined, { pageInstruction: page?.prompt, original: !intent?.byHost ? intent?.original_input : undefined, own_words, relayed, skills,

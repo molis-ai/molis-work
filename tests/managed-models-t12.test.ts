@@ -11,10 +11,8 @@ import type { PrologueInferenceClient, PrologueUsageReceipt } from "@molis-ai/mo
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
 import { defaultPrefs, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
-import {
-  bindManagedAccount, clearManagedStatusCache, ModelProviderStore, saveManagedPreferences, managedEstimateHint, managedRuntimeResponseSnapshot,
-  managedSettingsView, hostCompleteText, hostTextGeneration, configuredRunModel, openConfiguredModels, selectConfiguredTextModel,
-} from "@molis-ai/molis-work-service-models";
+import { bindManagedAccount, ModelProviderStore, saveManagedPreferences, managedSettingsView, hostTextGeneration, configuredRunModel, openConfiguredModels, selectConfiguredTextModel, runManagedWithRetry } from "@molis-ai/molis-work-service-models";
+import { clearManagedStatusCache, managedEstimateHint, managedModelRecord, managedRuntimeResponseSnapshot, isManagedRetryableFailure, hostCompleteText } from "@molis-ai/molis-work-service-models/testing";
 import { ensureSystemAgentService, initializeCatalog, MolisWorkLocalHost } from "../apps/local-host/dist/index.js";
 import { benchModel } from "../apps/local-host/dist/evaluation/host.js";
 import { testPermissionService } from "./fixtures/test-permissions.ts";
@@ -223,7 +221,6 @@ test("managed settings view keeps string balances, price estimates and effective
   const home = makeHome(t);
   bindLease(home, t, "alice-precision");
   saveManagedPreferences(home, { active_track: "managed", model_id: "molis/deepseek-flash" });
-  const { managedModelRecord } = await import("@molis-ai/molis-work-service-models");
   assert.equal(managedModelRecord(home, "molis/deepseek-flash")?.model.max_output_tokens, 16384);
   assert.equal(managedModelRecord(home, "molis/deepseek-v4-pro")?.model.max_output_tokens, 32768);
   const opened = openConfiguredModels(home);
@@ -776,7 +773,6 @@ test("managed fake resolver retries only managed calls while BYOK stays single-a
 });
 
 test("managed retry classification requires explicit gateway retryable:true, zero fee and no content", async () => {
-  const { isManagedRetryableFailure, runManagedWithRetry } = await import("@molis-ai/molis-work-service-models");
   const facts = { contentReceived: false, aborted: false };
   const gatewayError = (retryable: boolean, code = "UPSTREAM_RETRYABLE", extra: Record<string, unknown> = {}) =>
     Object.assign(new Error("The model provider rejected the request (503)"), { status: 503, gateway: { code, retryable }, ...extra });

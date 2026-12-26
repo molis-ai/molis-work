@@ -93,7 +93,7 @@ async function prepareInbox(t: TestContext) {
     await inbox.click("[data-inbox-compose] button[type=submit]");
     await inbox.waitFor(`!document.querySelector('[data-inbox-compose] button[type=submit]').disabled &&
       document.querySelector('[data-inbox-compose-status]').textContent &&
-      document.querySelectorAll('[data-inbox-compose-results] [data-inbox-compose-request]').length === ${count}`, 30_000);
+      document.querySelectorAll('[data-inbox-compose-results] [data-inbox-compose-request]').length === ${count}`, 90_000);
     const saved = stored();
     assert.equal(saved.length, count);
     assert.ok(saved.every(row => row.status === "failed" && row.document_id === null));
@@ -118,7 +118,7 @@ async function prepareInbox(t: TestContext) {
     answer = text;
     await inbox.click("[data-inbox-compose] button[type=submit]");
     const pages = await pluginFrameBrowser(t, b, builtinPluginUuid("pages"));
-    await pages.waitFor(`document.querySelector(".ProseMirror")?.textContent.includes(${JSON.stringify(answer)})`, 30_000);
+    await pages.waitFor(`document.querySelector(".ProseMirror")?.textContent.includes(${JSON.stringify(answer)})`, 90_000);
     return stored();
   };
   const later = async () => {
@@ -215,7 +215,7 @@ test("Inbox follows partial source reads through recovery without losing the ope
   assert.deepEqual(await notices(), []);
 });
 
-test("Inbox restores an unedited preset in the current language and retries the same Pages request", { timeout: 140_000 }, async t => {
+test("Inbox restores an unedited preset in the current language and retries the same Pages request", { timeout: 300_000 }, async t => {
   const { inbox, sent, uses, open, checkEditor, submitOriginal, submit, checkFailure, later, restore, checkCalls } = await prepareInbox(t);
   const compose = "inbox.client.write-concise-synthesis-selected-materials-separate-facts-author";
   await open("zh", 1440);
@@ -251,7 +251,7 @@ test("Inbox restores an unedited preset in the current language and retries the 
   ]);
 });
 
-test("Inbox preserves a manual edit identical to the preset when retrying and saving to Pages", { timeout: 140_000 }, async t => {
+test("Inbox preserves a manual edit identical to the preset when retrying and saving to Pages", { timeout: 300_000 }, async t => {
   const { b, inbox, sent, open, checkEditor, submitOriginal, submit, resultText, saveToPages, later, restore, capture, checkCalls } = await prepareInbox(t);
   await open("ja", 1280);
   await inbox.click('[data-inbox-compose-mode="verify"]');

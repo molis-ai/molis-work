@@ -199,8 +199,8 @@ export function teamAiPanel(signal: AbortSignal) {
     run.disabled = true;
     output.textContent = t("workbench.team-ai.running");
     try {
-      const result = await molisWorkRequest<{ label: string; text: string }>("/api/team-ai", { method: "POST", body: attempt, key: attempt.requestId, signal });
-      output.textContent = result.label + "\n" + result.text;
+      const result = await molisWorkRequest<{ label: string; text: string; truncated?: boolean }>("/api/team-ai", { method: "POST", body: attempt, key: attempt.requestId, signal });
+      output.textContent = [result.label, result.text, ...(result.truncated ? [t("common.model.answer-truncated")] : [])].join("\n");
       attempt = undefined;
     } catch (error) {
       if (!signal.aborted) molisWorkRequest.show(output, error, t("workbench.spaces.unavailable"),

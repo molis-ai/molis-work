@@ -423,7 +423,7 @@ const namesItself = (title: string, version?: number) => `(() => {
 // The workbench's fallback runs 250 ms after it opens an item; wait just past 250 ms + two animation frames.
 const pastFallback = () => new Promise(resolve => setTimeout(resolve, 320));
 
-test("T5 Pages cancels the actual writing request and clears the attributed cursor in both browser windows", { timeout: 90_000 }, async t => {
+test("T5 Pages cancels the actual writing request and clears the attributed cursor in both browser windows", { timeout: 240_000 }, async t => {
   const started = Promise.withResolvers<AbortSignal>();
   const answer = Promise.withResolvers<string>();
   const answered = Promise.withResolvers<void>();

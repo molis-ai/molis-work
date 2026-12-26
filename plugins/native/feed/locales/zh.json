@@ -70,7 +70,7 @@
     "feed.error.pull-source-changed": "拉取期间来源有变化，请确认最新设置后重新拉取。",
     "feed.error.pull-configuration": "按当前设置无法拉取消息，请检查来源设置后再试。",
     "feed.error.pull-rate-limited": "这个来源暂时限制了拉取次数，请稍后再试。",
-    "feed.error.pull-history-expired": "上次拉取的位置已失效，需要重新同步这个来源。",
+    "feed.error.pull-history-expired": "服务已经不保留上次拉取的位置。点「立即拉取」会重新定位，再接着拉取。",
     "feed.error.pull-interrupted": "拉取中断，暂时无法确认结果。已有内容仍在，请稍后再试。",
     "feed.error.search-limit": "公开网页搜索额度已用完。请等额度恢复后再试。",
     "feed.error.evidence-key-missing": "找不到保存正文用的密钥，同步已暂停。已有内容仍在。请恢复原密钥，重启应用后再同步。",

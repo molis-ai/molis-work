@@ -462,9 +462,6 @@ importers:
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
-      typescript:
-        specifier: ^5.8.0
-        version: 5.9.3
       ws:
         specifier: ^8.23.1
         version: 8.23.1
@@ -537,6 +534,9 @@ importers:
       '@molis-ai/molis-work-contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@molis-ai/molis-work-host-base':
+        specifier: workspace:*
+        version: link:../../packages/host-base
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
@@ -757,9 +757,6 @@ importers:
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
-      '@molis-ai/molis-work-service-agent-host':
-        specifier: workspace:*
-        version: link:../agent-host
       '@molis-ai/molis-work-storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -1148,6 +1145,9 @@ importers:
       '@molis-ai/molis-work-contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@molis-ai/molis-work-kernel':
+        specifier: workspace:*
+        version: link:../kernel
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../plugin-sdk

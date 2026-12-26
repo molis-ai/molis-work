@@ -474,7 +474,7 @@ test("library versions an agent proposes as a Goal's inputs wait beside the othe
   if (await goals.evaluate("!document.querySelector('[data-goal-info]').open")) await goals.click("[data-goal-info] > summary");
   const closedRow = (words: string) => goals.waitFor(`document.querySelector('[data-goal-materials-entry]')?.textContent === ${JSON.stringify(words)}`, 15_000);
   await closedRow("输入3 份，2 份待确认");
-  assert.equal(await goals.evaluate("document.querySelector('[data-goal-deliverables-entry]')"), null, "a deliverable only proposed is not counted as handed in");
+  assert.equal(await goals.evaluate("document.querySelector('[data-goal-deliverables-entry]').textContent"), "交付物1 份待确认", "a deliverable only proposed is not counted as handed in");
   // A note left half-written, and the article it stands in: neither answer may draw the document again.
   await goals.click("[data-record-menu] > summary");
   await goals.click("[data-event-form-open=note]");
@@ -490,7 +490,7 @@ test("library versions an agent proposes as a Goal's inputs wait beside the othe
   assert.deepEqual(await tags(kept), ["固定的第 1 版", "移除"]);
   assert.deepEqual(await tags(wanted), ["固定的第 1 版", "待确认", "认可这条输入", "移除"]);
   assert.deepEqual(await tags(unwanted), ["固定的第 1 版", "待确认", "认可这条输入", "移除"]);
-  assert.equal(await goals.evaluate(`document.querySelector('${link(handedIn)}')`), null);
+  assert.equal(await goals.evaluate(`document.querySelector('[data-goal-inputs] [data-workbench-item-id="/artifacts/versions/${handedIn}"]')`), null);
 
   const removeEdge = () => goals.evaluate<number>(`${row(wanted)}.querySelector("[data-placement-input-release]").getBoundingClientRect().right`);
   const edge = await removeEdge();
@@ -510,6 +510,96 @@ test("library versions an agent proposes as a Goal's inputs wait beside the othe
   await b.navigate(() => b.command("Page.reload", {}, b.sessionId));
   await b.openGoalWork();
   await closedRow("输入2 份");
+});
+
+test("library versions an agent proposes as a Goal's deliverables wait for the person; accepting one and declining the other changes the page in place", { timeout: 90_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals", "pages"], chrome, requireChrome: true });
+  assert.ok(b, "A dedicated Chrome is required");
+  const { store, goals, projectId, localHost } = b;
+  assert.ok(localHost && projectId);
+  const project = molisWorkHostProjectReference({ projectId, databasePath: b.databasePath });
+  const caller = await localHost.localPersonContext(project);
+  const client = localHost.actionClient(project), person = bindActionClient(client, () => caller);
+  const agent = bindActionClient(client, () => ({ ...caller, actor_id: "runtime:maker", audience: "agent" as const, principal: { kind: "assistant" as const } }));
+  goalApplicationFor(store, projectId).goalEvents.createIntent({ project_id: projectId, goal_id: "ORDER", actor_kind: "user", actor_id: "web-user", title: "签订合同", outcome: "确认订单", idempotency_key: "order" });
+  const pin = async (title: string) => {
+    const { document } = await person.invoke(pagesActions.create, { title, markdown: title });
+    return (await person.invoke(pagesActions.artifactPin, { subject_id: document.id })).artifact.version_uuid as string;
+  };
+  const wanted = await pin("合同定稿"), unwanted = await pin("旧版草稿");
+  for (const version_uuid of [wanted, unwanted]) {
+    const { deliverable } = await agent.invoke(goalsActions.deliverablesAdd, { goal_id: "ORDER", reference: { version_uuid }, reason: "合同写好了" });
+    assert.equal(deliverable.proposed, true);
+  }
+  const links = async () => (await person.invoke(goalsActions.deliverablesList, { goal_id: "ORDER" })).items.map(item => [item.reference.version_uuid, item.proposed] as const).sort();
+
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + projectId + "/goals/ORDER" }, b.sessionId));
+  await b.openGoalWork();
+  if (await goals.evaluate("!document.querySelector('[data-goal-info]').open")) await goals.click("[data-goal-info] > summary");
+  const closedRow = (words: string) => goals.waitFor(`document.querySelector('[data-goal-deliverables-entry]:not([hidden])')?.textContent === ${JSON.stringify(words)}`, 15_000);
+  await closedRow("交付物2 份待确认");
+  // The completion form lists both; the person ticks the one they then turn down on the page.
+  const box = (version_uuid: string) => `[...document.querySelectorAll('[data-event-form=closure] input[name=deliverable]')].find(input => JSON.parse(input.value).version_uuid === "${version_uuid}")`;
+  const openClosure = async () => {
+    await goals.click("[data-event-panel=requirements] [data-event-form-open=closure]");
+    await goals.waitFor(`document.querySelector('[data-event-form=closure]')?.checkVisibility() && ${box(unwanted)}`);
+  };
+  await goals.click("[data-goal-deliverables-entry]");
+  await openClosure();
+  assert.deepEqual(await goals.evaluate(`[${box(wanted)}.checked, ${box(unwanted)}.checked]`), [false, false]);
+  await goals.evaluate(`${box(unwanted)}.click()`);
+  await goals.click("[data-event-form=closure] [data-event-back]");
+  // A note left half-written, and the article it stands in: neither answer may draw the document again.
+  await goals.click("[data-record-menu] > summary");
+  await goals.click("[data-event-form-open=note]");
+  await goals.waitFor("document.activeElement?.name === 'note'");
+  await goals.frameCommand("Input.insertText", { text: "还没写完的一段" });
+  await goals.click("[data-event-form=note] [data-event-back]");
+  await goals.evaluate("document.querySelector('[data-goal-event-document]').dataset.sameArticle = 'yes'");
+  await goals.click("[data-goal-deliverables-entry]");
+  const link = (version_uuid: string) => `[data-goal-deliverables] [data-workbench-item-id="/artifacts/versions/${version_uuid}"]`;
+  const row = (version_uuid: string) => `document.querySelector('${link(version_uuid)}')?.closest("article")`;
+  await goals.waitFor(`${row(wanted)}?.checkVisibility()`);
+  const tags = (version_uuid: string) => goals.evaluate<string[]>(`[...${row(version_uuid)}.querySelectorAll(".goal-input-mode, button")].map(node => node.textContent)`);
+  for (const version_uuid of [wanted, unwanted]) assert.deepEqual(await tags(version_uuid), ["固定的第 1 版", "待确认", "认可这份交付物", "移除"]);
+  assert.equal(await goals.evaluate("document.querySelector('.artifact-embed')"), null, "a proposal is not drawn as handed in");
+
+  const press = (version_uuid: string, button: "accept" | "release") => goals.click(`[data-goal-deliverables] article[data-version-uuid="${version_uuid}"] [data-placement-input-${button}]`);
+  // On a narrow page the buttons stand under the name; the one beside the answer stays where it was there too.
+  await b.command("Emulation.setDeviceMetricsOverride", { width: 390, height: 860, deviceScaleFactor: 1, mobile: false }, b.sessionId);
+  const removeEdge = () => goals.evaluate<number>(`${row(wanted)}.querySelector("[data-placement-input-release]").getBoundingClientRect().right`);
+  await goals.waitFor(`${row(wanted)}.querySelector("[data-placement-input-accept]").getBoundingClientRect().top >= ${row(wanted)}.querySelector("div").getBoundingClientRect().bottom`);
+  const edge = await removeEdge();
+  await press(wanted, "accept");
+  await closedRow("交付物已交付 1 份，1 份待确认");
+  assert.equal(await removeEdge(), edge);
+  assert.deepEqual(await tags(wanted), ["固定的第 1 版", "已确认", "移除"]);
+  assert.deepEqual(await links(), ([[wanted, false], [unwanted, true]] as const).toSorted());
+
+  await press(unwanted, "release");
+  await closedRow("交付物1 份");
+  assert.ok(await goals.evaluate(`!${row(unwanted)}`));
+  assert.deepEqual(await links(), [[wanted, false]]);
+  assert.deepEqual(await goals.evaluate("[document.querySelector('[data-goal-event-document]').dataset.sameArticle, document.querySelector('[data-event-form=note] [name=note]').value]"), ["yes", "还没写完的一段"]);
+  // The form follows the answers: what was accepted is ticked, and what was turned down no longer is.
+  await openClosure();
+  await goals.waitFor(`${box(wanted)}?.checked === true`);
+  assert.equal(await goals.evaluate(`${box(unwanted)}.checked`), false);
+
+  // What the page changed in place is what a fresh page reads.
+  await b.navigate(() => b.command("Page.reload", {}, b.sessionId));
+  await b.openGoalWork();
+  await closedRow("交付物1 份");
+  assert.equal(await goals.evaluate("document.querySelectorAll('[data-goal-deliverables] .artifact-embed').length"), 1);
+
+  // A Goal with nothing handed in and its only proposal turned down shows no deliverables at all.
+  await person.invoke(goalsActions.deliverablesRemove, { goal_id: "ORDER", reference: { version_uuid: wanted } });
+  await agent.invoke(goalsActions.deliverablesAdd, { goal_id: "ORDER", reference: { version_uuid: unwanted } });
+  await closedRow("交付物1 份待确认");
+  await goals.click("[data-goal-deliverables-entry]");
+  await press(unwanted, "release");
+  await goals.waitFor("document.querySelector('[data-goal-deliverables-entry]').hidden && document.querySelector('[data-goal-deliverables]').hidden");
+  assert.deepEqual(await links(), []);
 });
 
 for (const retryRead of [false, true]) test("the Goals frame confirms a tree and records a separate event decision through the project review port" +
@@ -609,4 +699,31 @@ test("a Goal made elsewhere under the one that is open is on its page without a 
   // The action names the new Goal and nothing else: the page has never heard of it, and it hangs from the one in front.
   await actions.invoke(goalsActions.create, { title: "核对文案", outcome: "没有错别字", idempotency_key: "copy", parent_goal_id: "LAUNCH" });
   await goals.waitFor("document.querySelector('[data-goal-event-document]')?.textContent.includes('核对文案')");
+});
+
+test("an entry of the Goal that is pressed while the page reads again opens, and what is new is there after it", { timeout: 90_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals"], chrome, requireChrome: true });
+  assert.ok(b, "A dedicated Chrome is required");
+  assert.ok(b.localHost);
+  const { goals } = b, project_id = b.projectId!;
+  goalApplicationFor(b.store, project_id).goalEvents.createIntent({ project_id, goal_id: "LAUNCH", actor_kind: "user", actor_id: "web-user", title: "上线新首页", outcome: "周五对外可见", idempotency_key: "launch" });
+  const project = molisWorkHostProjectReference({ projectId: project_id, databasePath: b.databasePath });
+  const caller = await b.localHost.localPersonContext(project), actions = bindActionClient(b.localHost.actionClient(project), () => caller);
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + project_id + "/" }, b.sessionId));
+  await b.openGoalWork("LAUNCH");
+  const entry = "[data-goal-event-document] [data-timeline-item]", shown = "document.querySelector('[data-goal-event-document]').textContent.includes('核对文案')";
+  await goals.waitFor(`document.querySelector('${entry}')?.getAttribute('aria-expanded') === 'false'`);
+  const read = Promise.withResolvers<void>();
+  b.server.on("request", (request, response) => {
+    if (/\/api\/stage\/.*route_kind=(document|refresh)/u.test(request.url ?? "")) response.on("finish", () => read.resolve());
+  });
+  const at = { ...await goals.point(entry), button: "left", clickCount: 1 };
+  await b.command("Input.dispatchMouseEvent", { type: "mousePressed", ...at }, b.sessionId);
+  await actions.invoke(goalsActions.create, { title: "核对文案", outcome: "没有错别字", idempotency_key: "copy", parent_goal_id: "LAUNCH" });
+  await read.promise;
+  await new Promise(resolve => setTimeout(resolve, 400));
+  assert.equal(await goals.evaluate(shown), false, "nothing is drawn again under the press");
+  await b.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...at }, b.sessionId);
+  await goals.waitFor(`[...document.querySelectorAll('${entry}')].some(item => item.getAttribute('aria-expanded') === 'true')`);
+  await goals.waitFor(shown);
 });

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { effectivePluginManifests, memoryRuntimePolicy, memorySceneChoices, pluginMemoryScene, prologueMemoryBackend, runtimeObservationCoverage, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
+import { effectivePluginManifests, memoryRuntimePolicy, memorySceneTaxonomy, pluginMemoryScene, prologueMemoryBackend, runtimeObservationCoverage, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { subjectOfferChoiceKey } from "@molis-ai/molis-work-kernel";
 import { defineSubjectOffersAction } from "@molis-ai/molis-work-plugin-sdk";
@@ -36,7 +36,7 @@ test("an external package supplies a rule target, observation coverage and a mem
         person: true, consumer: "ui", purpose: "management", current_scene });
       const binding = () => policy.callerForSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project, plugin_id: PACKAGE_PLUGIN_ID, install_id: PACKAGE_PLUGIN_ID }, "field-session");
       await asPerson("common").list();
-      assert.ok(!memorySceneChoices(h.home).some(row => row.scene === scene));
+      assert.ok(!memorySceneTaxonomy(h.home).includes(scene));
       const fact = PACKAGE_PLUGIN_ID + ".checked";
       const rule = declaredRule("field_review", { options: [{ key: "field.check", description: "Check the field" }, { key: "field.defer", description: "Return later" }] });
       const ruleScene = { ...declaredUse("field.review", rule), options: undefined, option_source: "subject-offers" as const };
@@ -56,7 +56,7 @@ test("an external package supplies a rule target, observation coverage and a mem
       const coverage = runWithLocale("ja", () => runtimeObservationCoverage(h.home));
       assert.ok(coverage.extraCoverage.some(entry => entry.fact === fact && entry.owner === "plugin:" + PACKAGE_PLUGIN_ID));
       assert.ok(coverage.flowOwners.has(PACKAGE_PLUGIN_ID));
-      assert.deepEqual(memorySceneChoices(h.home).find(row => row.scene === scene), { scene, name: "Field Notes" });
+      assert.ok(memorySceneTaxonomy(h.home).includes(scene));
       assert.equal((await binding())?.current_scene, scene);
       assert.equal(pluginMemoryScene(PACKAGE_PLUGIN_ID, undefined, "unrelated-partition", h.home), "common");
       const entry = await asPerson(scene).write({ text: "Record the rain at noon", origin: "person",
@@ -72,7 +72,7 @@ test("an external package supplies a rule target, observation coverage and a mem
       assert.equal((await binding())?.current_scene, scene);
       assert.ok((await asPerson(scene).list()).some(row => row.memory_id === entry.memory_id && row.text === entry.text && row.meta.classification?.scenes.includes(scene)));
       await h.control("uninstall", { plugin_id: PACKAGE_PLUGIN_ID, keep_data: true });
-      assert.ok(!memorySceneChoices(h.home).some(row => row.scene === scene));
+      assert.ok(!memorySceneTaxonomy(h.home).includes(scene));
       assert.ok(!runtimeObservationCoverage(h.home).flowOwners.has(PACKAGE_PLUGIN_ID));
     } finally { await adapter.close(); }
   } finally { storageOwner.release(); }

@@ -131,7 +131,6 @@
       "project_id",
       "readers",
       "scanned",
-      "scenes",
       "scope",
       "stopped",
       "total"
@@ -780,13 +779,11 @@
       "labels",
       "last_upkeep",
       "pairs",
-      "plugin_titles",
       "preference_setting",
       "prefs",
       "project_id",
       "readers",
       "scanned",
-      "scenes",
       "scope",
       "stopped",
       "total"

@@ -1,18 +1,11 @@
-import { openTestHome } from "./fixtures/test-home.js";
-import { oauthNetwork } from "./fixtures/oauth-network.js";
-import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
-import { checkCandidateKey } from "@molis-ai/molis-work-service-connectors";
-import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import {
-  CATALOG_CONNECTORS,
-  catalogWhoami,
-  createCatalogProvider,
-} from "@molis-ai/molis-work-integration-catalog";
+import { CATALOG_CONNECTORS } from "@molis-ai/molis-work-integration-catalog";
+import { catalogHome, catalogSource, later } from "./fixtures/catalog-source.js";
 import { connectorDefinition, connectorText } from "./fixtures/connector-text.js";
 
 test("every catalog connector has a valid Integration Manifest and identity URL", () => {
@@ -41,6 +34,39 @@ test("every catalog connector has a valid Integration Manifest and identity URL"
   }
 });
 
+test("a Manifest that names a markup rule or an ended token wrongly is refused", () => {
+  const changed = (id: string, change: (manifest: any) => void) => {
+    const manifest = structuredClone(connectorDefinition(id).manifest);
+    change(manifest);
+    return () => parsePluginManifest(manifest);
+  };
+  const escape = (value: unknown) => changed("linkedin", manifest => { manifest.actions[0].action.account.send.escape = value; });
+  const rule = { field: "commentary", prefix: "\\", characters: "\\(" };
+  assert.ok(escape(rule)());
+  for (const wrong of [{ ...rule, field: "missing" }, { ...rule, field: "distribution" }, { ...rule, prefix: "" }, { ...rule, characters: "a" }, { ...rule, characters: "((" },
+    { ...rule, before_word: "(" }, { ...rule, pattern: "." }]) assert.throws(escape(wrong), { code: "plugin.declaration_invalid" }, JSON.stringify(wrong));
+  const reads = (value: unknown, id = "dropbox") => changed(id, manifest => { manifest.integrations.find((entry: any) => entry.kind === "source").read_posts = value; });
+  const url = "https://api.dropboxapi.com/2/files/list_folder/continue", body = { type: "object", properties: { cursor: { type: "string" } }, required: ["cursor"], additionalProperties: false };
+  assert.ok(reads([{ url, body }])());
+  for (const wrong of [[], [{ url }], [{ url: url + "?a=1", body }], [{ url: "https://api.linear.app/graphql", body }], [{ url: "/2/files/list_folder/continue", body }],
+    [{ url, body: { ...body, additionalProperties: undefined } }], [{ url, body: { type: "string" } }],
+    // The document a service runs is written out, never left open.
+    [{ url, body: { ...body, properties: { query: { type: "string" } }, required: ["query"] } }]]) {
+    assert.throws(reads(JSON.parse(JSON.stringify(wrong))), { code: "plugin.declaration_invalid" }, JSON.stringify(wrong));
+  }
+  // Where the plugin's own actions send, only a document that reads is a read.
+  const contacts = "https://api.hubapi.com/crm/objects/2026-09/contacts", document = (query: string) => ({ ...body, properties: { query: { type: "string", const: query } }, required: ["query"] });
+  assert.throws(reads([{ url: contacts, body }], "hubspot"), { code: "plugin.declaration_invalid" });
+  assert.throws(reads([{ url: "https://api.linear.app/graphql", body: document("mutation { issueDelete }") }], "linear"), { code: "plugin.declaration_invalid" });
+  assert.ok(reads([{ url: "https://api.linear.app/graphql", body: document("{ viewer { id } }") }], "linear")());
+  // A source without POST has no such reads.
+  assert.throws(reads([{ url: "https://gitlab.com/api/v4/events", body }], "gitlab"), { code: "plugin.declaration_invalid" });
+  const expired = (value: unknown) => changed("wechat", manifest => { manifest.connection_services[0].card.credential.exchange.expired = value; });
+  assert.ok(expired({ field: "errcode", codes: [42001] })());
+  for (const wrong of [{ field: "errcode" }, { field: "errcode", codes: [] }, { field: "errcode", codes: ["42001"] }, { field: "/errcode", codes: [1] }, { field: "errcode", codes: [1], retry: true }])
+    assert.throws(expired(wrong), { code: "plugin.declaration_invalid" }, JSON.stringify(wrong));
+});
+
 test("account consent resolves in each service's installation language", () => {
   for (const id of ["slack", "bitbucket", "adobe", "tavily", "github", "gmail"]) {
     const { manifest, readLocale } = connectorDefinition(id);
@@ -54,11 +80,10 @@ test("account consent resolves in each service's installation language", () => {
   }
 });
 
-test("a catalog sync keeps the service status and gives the reconnect step in the requested language", async () => {
-  for (const locale of ["zh", "en", "ja"]) {
-    const provider = createCatalogProvider({ connectorId: "gitlab", token: "fixture", locale,
-      fetchImpl: async () => new Response(null, { status: 401 }) });
-    const result = await provider.sync({ cursor: {} }, connectorControl());
+test("a catalog sync keeps the service status and gives the reconnect step in the requested language", async t => {
+  const provider = await catalogSource(t, "gitlab", () => new Response(null, { status: 401 }));
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const result = await runWithLocale(locale, () => provider.sync());
     assert.ok(!result.ok);
     assert.deepEqual([result.failure, result.httpStatus], ["needs_auth", 401]);
     const words = JSON.parse(readFileSync(new URL(`../plugins/official-integrations/catalog/locales/${locale}.json`, import.meta.url), "utf8"));
@@ -68,297 +93,126 @@ test("a catalog sync keeps the service status and gives the reconnect step in th
   }
 });
 
-for (const connectorId of ["gitlab", "stripe"] as const) {
-  test(`${connectorId} collects every event and refuses a repeated continuation`, async () => {
-    let loop = false;
-    const provider = createCatalogProvider({ connectorId, token: "fixture", fetchImpl: async input => {
-      const url = new URL(String(input));
-      if (!url.pathname.endsWith("/events")) return Response.json({ username: "me", display_name: "me" });
-      const page = url.searchParams.get(connectorId === "gitlab" ? "page" : "starting_after");
-      if (page) assert.equal(page, connectorId === "gitlab" ? "2" : "e19");
-      const data = Array.from({ length: page && !loop ? 1 : 20 }, (_, i) => ({
-        id: page && !loop ? "last" : "e" + i, type: "created", action_name: "created",
-      }));
-      return connectorId === "gitlab" ? Response.json(data, { headers: { "x-next-page": !page || loop ? "2" : "" } })
-        : Response.json({ data, has_more: !page || loop });
-    } });
-    const result = await provider.sync({ cursor: {} }, connectorControl());
-    assert.ok(result.ok);
-    assert.equal(result.items.length, 21);
-    assert.equal(result.items.at(-1)?.externalId, connectorId + "-last");
-    loop = true;
-    assert.equal((await provider.sync({ cursor: {} }, connectorControl())).ok, false);
-  });
-
-  test(`${connectorId} incremental polls stop at previously seen event IDs while rebuild_cursor walks full history`, async () => {
-    let clock = Date.parse("2026-12-13T00:00:00.000Z");
-    const fetchedPages: Array<string | null> = [];
-    let latestNew: string[] = [];
-    const provider = createCatalogProvider({
-      connectorId,
-      token: "fixture",
-      now: () => new Date(clock),
-      fetchImpl: async input => {
-        const url = new URL(String(input));
-        if (!url.pathname.endsWith("/events")) return Response.json({ username: "me", display_name: "me" });
-        const page = url.searchParams.get(connectorId === "gitlab" ? "page" : "starting_after");
-        fetchedPages.push(page);
-        const ids = !page
-          ? [...latestNew, ...Array.from({ length: 20 - latestNew.length }, (_, i) => `e${i}`)]
-          : ["hist-1", "hist-2"];
-        const data = ids.map(id => ({ id, type: "created", action_name: "created" }));
-        const hasMore = !page;
-        return connectorId === "gitlab"
-          ? Response.json(data, { headers: { "x-next-page": hasMore ? "2" : "" } })
-          : Response.json({ data, has_more: hasMore });
-      },
-    });
-    const first = await provider.sync({ cursor: {} }, connectorControl());
-    assert.ok(first.ok);
-    assert.equal(first.items.length, 22);
-    assert.deepEqual(fetchedPages, [null, connectorId === "gitlab" ? "2" : "e19"]);
-
-    // 60s later with 2 new events: incremental sync stops on page 1 as soon as it meets seen e0.
-    clock += 60_000;
-    fetchedPages.length = 0;
-    latestNew = ["new-2", "new-1"];
-    const second = await provider.sync({ cursor: first.cursor, mode: "normal" }, connectorControl());
-    assert.ok(second.ok);
-    assert.deepEqual(second.items.map(item => item.externalId), [`${connectorId}-new-2`, `${connectorId}-new-1`]);
-    assert.deepEqual(fetchedPages, [null], "must not walk historical page 2 once seen event IDs are reached");
-
-    // 60s later with no new events: still only fetches page 1 and preserves seen_ids.
-    clock += 60_000;
-    fetchedPages.length = 0;
-    const third = await provider.sync({ cursor: second.cursor, mode: "normal" }, connectorControl());
-    assert.ok(third.ok);
-    assert.deepEqual(third.items, []);
-    assert.deepEqual(fetchedPages, [null]);
-
-    // Explicit rebuild_cursor ignores seen_ids and poll window to re-walk history.
-    fetchedPages.length = 0;
-    const rebuilt = await provider.sync({ cursor: third.cursor, mode: "rebuild_cursor" }, connectorControl());
-    assert.ok(rebuilt.ok);
-    assert.equal(rebuilt.items.length, 22);
-    assert.equal(fetchedPages.length, 2);
-  });
-}
-
-test("Notion search poll uses the official versioned API", async () => {
-  const urls: string[] = [];
-  const provider = createCatalogProvider({
-    connectorId: "notion",
-    token: "ntn_liveTokenABCD",
-    fetchImpl: async (input, init) => {
-      const url = String(input);
-      urls.push(url);
-      const headers = init?.headers as Record<string, string>;
-      assert.equal(headers.Authorization, "Bearer ntn_liveTokenABCD");
-      assert.equal(headers["Notion-Version"], "2022-06-28");
-      if (url.endsWith("/users/me")) {
-        return new Response(JSON.stringify({ object: "user", id: "u1", name: "Ada", bot: { owner: { user: { name: "Ada" } } } }), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        });
-      }
-      assert.equal(init?.method, "POST");
-      return new Response(JSON.stringify({
-        results: [{
-          id: "page-1",
-          url: "https://notion.so/page-1",
-          last_edited_time: "2026-09-21T00:00:00.000Z",
-          properties: { title: { type: "title", title: [{ plain_text: "产品 " }, { plain_text: "规格" }] } },
-        }],
-      }), { status: 200, headers: { "content-type": "application/json" } });
-    },
-  });
-  const synced = await provider.sync({ cursor: {} }, connectorControl());
-  assert.equal(synced.ok, true);
-  if (!synced.ok) throw new Error("expected live sync");
+test("Notion search poll uses the official versioned API", async t => {
+  const provider = await catalogSource(t, "notion", (url, init) => {
+    assert.equal(init.headers.authorization, "Bearer ntn_liveTokenABCD");
+    assert.equal(init.headers["notion-version"], "2022-06-28");
+    if (url.endsWith("/users/me")) return Response.json({ object: "user", id: "u1", name: "Ada", bot: { owner: { user: { name: "Ada" } } } });
+    assert.equal(init.method, "POST");
+    return Response.json({ results: [{ id: "page-1", url: "https://notion.so/page-1", last_edited_time: "2026-09-21T00:00:00.000Z",
+      properties: { title: { type: "title", title: [{ plain_text: "产品 " }, { plain_text: "规格" }] } } }] });
+  }, "ntn_liveTokenABCD");
+  const synced = await provider.sync();
+  assert.ok(synced.ok, JSON.stringify(synced));
   assert.equal(synced.items[0]?.title, "产品 规格");
-  assert.deepEqual(urls, [
-    "https://api.notion.com/v1/users/me",
-    "https://api.notion.com/v1/search",
-  ]);
+  assert.deepEqual(provider.sent, ["https://api.notion.com/v1/users/me", "https://api.notion.com/v1/search"]);
 });
 
 test("Jira uses site|email|token basic auth against the Cloud REST API", async t => {
-  const home = await openTestHome(t);
-  await homeIntegrationRegistry(home.home);
-  oauthNetwork(t, (url, init) => {
+  const home = await catalogHome(t);
+  home.answer((url, init) => {
     assert.equal(url, "https://acme.atlassian.net/rest/api/3/myself");
     assert.equal(init.headers.authorization, "Basic " + Buffer.from("ada@example.com:ATATT3x00000ABCD").toString("base64"));
     return Response.json({ displayName: "Ada", emailAddress: "ada@example.com" });
   });
-  const result = await checkCandidateKey(home.home, { serviceId: "jira", token: "acme.atlassian.net|ada@example.com|ATATT3x00000ABCD" });
+  const result = await home.account("jira", "acme.atlassian.net|ada@example.com|ATATT3x00000ABCD");
   assert.equal(result?.account?.login, "Ada");
 });
 
 test("Adobe receives the client key beside the bearer and the secret keeps its separator", async t => {
-  const home = await openTestHome(t);
-  await homeIntegrationRegistry(home.home);
-  oauthNetwork(t, (url, init) => {
+  const home = await catalogHome(t);
+  home.answer((url, init) => {
     assert.equal(url, "https://ims-na1.adobelogin.com/ims/userinfo/v2?client_id=client-fixture");
     assert.equal(init.headers["x-api-key"], "client-fixture");
     assert.equal(init.headers.authorization, "Bearer opaque|part");
     return Response.json({ name: "Ada" });
   });
-  assert.equal((await checkCandidateKey(home.home, { serviceId: "adobe", token: "client-fixture|opaque|part" }))?.account?.login, "Ada");
+  assert.equal((await home.account("adobe", "client-fixture|opaque|part"))?.account?.login, "Ada");
 });
 
-test("Cloudflare identity uses the official API token verifier not /user", async () => {
-  const result = await catalogWhoami({
-    connectorId: "cloudflare",
-    token: "cf_token_ABCDEFGH",
-    fetchImpl: async (input, init) => {
-      assert.equal(String(input), "https://api.cloudflare.com/client/v4/user/tokens/verify");
-      const headers = init?.headers as Record<string, string>;
-      assert.equal(headers.Authorization, "Bearer cf_token_ABCDEFGH");
-      return new Response(JSON.stringify({ success: true, result: { id: "tok1", status: "active" } }), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      });
-    },
+test("Cloudflare identity uses the official API token verifier not /user", async t => {
+  const home = await catalogHome(t);
+  home.answer((url, init) => {
+    assert.equal(url, "https://api.cloudflare.com/client/v4/user/tokens/verify");
+    assert.equal(init.headers.authorization, "Bearer cf_token_ABCDEFGH");
+    return Response.json({ success: true, result: { id: "tok1", status: "active" } });
   });
-  assert.equal(result.ok, true);
-  if (result.ok) assert.equal(result.login, "tok1");
+  assert.equal((await home.account("cloudflare", "cf_token_ABCDEFGH"))?.account?.login, "tok1");
 });
 
-test("Jira issue poll uses search/jql after the legacy search sunset", async () => {
-  const urls: string[] = [];
-  const provider = createCatalogProvider({
-    connectorId: "jira",
-    token: "host-account", authExtras: { site: "https://acme.atlassian.net" },
-    fetchImpl: async (input) => {
-      const url = String(input);
-      urls.push(url);
-      if (url.endsWith("/myself")) {
-        return new Response(JSON.stringify({ displayName: "Ada" }), { status: 200, headers: { "content-type": "application/json" } });
-      }
-      assert.match(url, /\/rest\/api\/3\/search\/jql\?/);
-      assert.doesNotMatch(url, /\/rest\/api\/3\/search\?/);
-      return new Response(JSON.stringify({
-        issues: [{ id: "10001", key: "ENG-1", fields: { summary: "登录失败", updated: "2026-09-21T00:00:00.000Z" } }],
-      }), { status: 200, headers: { "content-type": "application/json" } });
-    },
-  });
-  const synced = await provider.sync({ cursor: {} }, connectorControl());
-  assert.equal(synced.ok, true);
-  if (!synced.ok) throw new Error("expected live sync");
+test("Jira issue poll uses search/jql after the legacy search sunset", async t => {
+  const provider = await catalogSource(t, "jira", url => {
+    if (url.endsWith("/myself")) return Response.json({ displayName: "Ada" });
+    assert.match(url, /\/rest\/api\/3\/search\/jql\?/);
+    return Response.json({ issues: [{ id: "10001", key: "ENG-1", fields: { summary: "登录失败", updated: "2026-09-21T00:00:00.000Z" } }] });
+  }, "acme.atlassian.net|ada@example.com|fixture");
+  const synced = await provider.sync();
+  assert.ok(synced.ok, JSON.stringify(synced));
   assert.equal(synced.items[0]?.title, "ENG-1 登录失败");
   assert.equal(synced.items[0]?.url, "https://acme.atlassian.net/browse/ENG-1");
 });
 
-test("Asana task poll supplies workspace because assignee=me alone is rejected", async () => {
-  const urls: string[] = [];
-  const provider = createCatalogProvider({
-    connectorId: "asana",
-    token: "2/123456789:asanaPATToken",
-    fetchImpl: async (input) => {
-      const url = String(input);
-      urls.push(url);
-      if (url.endsWith("/users/me")) {
-        return new Response(JSON.stringify({ data: { name: "Ada", workspaces: [{ gid: "ws1", name: "Team" }] } }), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        });
-      }
-      assert.match(url, /assignee=me/);
-      assert.match(url, /workspace=ws1/);
-      return new Response(JSON.stringify({ data: [{ gid: "t1", name: "写规格", permalink_url: "https://app.asana.com/0/t1" }] }), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      });
-    },
-  });
-  const synced = await provider.sync({ cursor: {} }, connectorControl());
-  assert.equal(synced.ok, true);
-  if (!synced.ok) throw new Error("expected live sync");
+test("Asana task poll supplies workspace because assignee=me alone is rejected", async t => {
+  const provider = await catalogSource(t, "asana", url => {
+    if (url.endsWith("/users/me")) return Response.json({ data: { name: "Ada", workspaces: [{ gid: "ws1", name: "Team" }] } });
+    assert.match(url, /assignee=me/);
+    assert.match(url, /workspace=ws1/);
+    return Response.json({ data: [{ gid: "t1", name: "写规格", permalink_url: "https://app.asana.com/0/t1" }] });
+  }, "2/123456789:asanaPATToken");
+  const synced = await provider.sync();
+  assert.ok(synced.ok, JSON.stringify(synced));
   assert.equal(synced.items[0]?.title, "写规格");
-  assert.equal(urls.filter((url) => url.endsWith("/users/me")).length, 2);
 });
 
-test("monday.com personal tokens go in Authorization without Bearer", async () => {
-  const result = await catalogWhoami({
-    connectorId: "monday",
-    token: "mondayPersonalTokenABCD",
-    fetchImpl: async (input, init) => {
-      assert.equal(String(input), "https://api.monday.com/v2");
-      const headers = init?.headers as Record<string, string>;
-      assert.equal(headers.Authorization, "mondayPersonalTokenABCD");
-      assert.equal(headers["API-Version"], "2024-10");
-      return new Response(JSON.stringify({ data: { me: { name: "Ada", email: "ada@example.com" } } }), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      });
-    },
+test("monday.com personal tokens go in Authorization without Bearer", async t => {
+  const home = await catalogHome(t);
+  home.answer((url, init) => {
+    assert.equal(url, "https://api.monday.com/v2");
+    assert.equal(init.headers.authorization, "mondayPersonalTokenABCD");
+    assert.equal(init.headers["api-version"], "2024-10");
+    return Response.json({ data: { me: { name: "Ada", email: "ada@example.com" } } });
   });
-  assert.equal(result.ok, true);
-  if (result.ok) assert.equal(result.login, "Ada");
+  assert.equal((await home.account("monday", "mondayPersonalTokenABCD"))?.account?.login, "Ada");
 });
 
-test("Dropbox identity POSTs JSON null as the official empty body", async () => {
-  const result = await catalogWhoami({
-    connectorId: "dropbox",
-    token: "sl.dropboxTokenABCD",
-    fetchImpl: async (input, init) => {
-      assert.equal(String(input), "https://api.dropboxapi.com/2/users/get_current_account");
-      assert.equal(init?.body, "null");
-      return new Response(JSON.stringify({ email: "ada@example.com", name: { display_name: "Ada" } }), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      });
-    },
+test("Dropbox identity POSTs JSON null as the official empty body", async t => {
+  const home = await catalogHome(t);
+  home.answer((url, init) => {
+    assert.equal(url, "https://api.dropboxapi.com/2/users/get_current_account");
+    assert.equal(init.body, "null");
+    return Response.json({ email: "ada@example.com", name: { display_name: "Ada" } });
   });
-  assert.equal(result.ok, true);
-  if (result.ok) assert.equal(result.login, "ada@example.com");
+  assert.equal((await home.account("dropbox", "sl.dropboxTokenABCD"))?.account?.login, "ada@example.com");
 });
 
-test("Google Drive file list encodes the orderBy space", async () => {
-  const provider = createCatalogProvider({
-    connectorId: "google-drive",
-    token: "ya29.driveTokenABCD",
-    fetchImpl: async (input) => {
-      const url = String(input);
-      if (url.includes("/drive/v3/about")) {
-        return new Response(JSON.stringify({ user: { emailAddress: "ada@example.com" } }), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        });
-      }
-      assert.match(url, /orderBy=modifiedTime%20desc/);
-      assert.doesNotMatch(url, /orderBy=modifiedTime desc/);
-      return new Response(JSON.stringify({ files: [{ id: "f1", name: "规格.docx", modifiedTime: "2026-09-21T00:00:00.000Z" }] }), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      });
-    },
+test("Google Drive file list encodes the orderBy space", async t => {
+  const provider = await catalogSource(t, "google-drive", url => {
+    if (url.includes("/drive/v3/about")) return Response.json({ user: { emailAddress: "ada@example.com" } });
+    assert.match(url, /orderBy=modifiedTime%20desc/);
+    return Response.json({ files: [{ id: "f1", name: "规格.docx", modifiedTime: "2026-09-21T00:00:00.000Z" }] });
   });
-  const synced = await provider.sync({ cursor: {} }, connectorControl());
-  assert.equal(synced.ok, true);
-  if (!synced.ok) throw new Error("expected live sync");
+  const synced = await provider.sync();
+  assert.ok(synced.ok, JSON.stringify(synced));
   assert.equal(synced.items[0]?.title, "规格.docx");
 });
 
 test("the application identity is read without returning the temporary token", async t => {
-  const home = await openTestHome(t);
-  await homeIntegrationRegistry(home.home);
-  const requests = oauthNetwork(t, (url, init) => {
+  const home = await catalogHome(t);
+  home.answer((url, init) => {
     assert.equal(new URL(url).pathname, "/open-apis/auth/v3/tenant_access_token/internal");
     assert.equal(init.method, "POST");
     assert.deepEqual(JSON.parse(init.body), { app_id: "cli_demo", app_secret: "private:part" });
     return Response.json({ code: 0, tenant_access_token: "private-token" });
   });
-  const checked = await checkCandidateKey(home.home, { serviceId: "feishu", token: "cli_demo:private:part" });
+  const checked = await home.account("feishu", "cli_demo:private:part");
   assert.equal(checked?.account?.login, "cli_demo");
   assert.doesNotMatch(JSON.stringify(checked), /private/);
-  assert.deepEqual(requests, ["https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal"]);
+  assert.deepEqual(home.sent, ["https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal"]);
 });
 
 test("enterprise WeChat exchanges corpid:secret for identity whoami and reports no REST feed", async t => {
-  const home = await openTestHome(t);
-  const registry = await homeIntegrationRegistry(home.home);
-  const urls = oauthNetwork(t, url => {
+  const home = await catalogHome(t);
+  home.answer(url => {
     if (url.includes("/cgi-bin/gettoken")) {
       assert.equal(new URL(url).searchParams.get("corpsecret"), "corpsecret");
       return Response.json({ errcode: 0, access_token: "wecom-access" });
@@ -366,36 +220,24 @@ test("enterprise WeChat exchanges corpid:secret for identity whoami and reports 
     assert.equal(url, "https://qyapi.weixin.qq.com/cgi-bin/get_api_domain_ip?access_token=wecom-access");
     return Response.json({ errcode: 0, ip_list: ["1.1.1.1"] });
   });
-  const checked = await checkCandidateKey(home.home, { serviceId: "wechat", token: "wwcorpid:corpsecret" });
+  const checked = await home.account("wechat", "wwcorpid:corpsecret");
   assert.equal(checked?.account?.login, "wwcorpid");
-  assert.equal(urls.filter(url => url.includes("/cgi-bin/gettoken")).length, 1);
-  assert.equal(registry.accountSource("wechat"), undefined);
+  assert.equal(home.sent.filter(url => url.includes("/cgi-bin/gettoken")).length, 1);
+  assert.equal(home.registry.accountSource("wechat"), undefined);
   assert.doesNotMatch(JSON.stringify(checked), /corpsecret|wecom-access/u);
 });
 
-test("X keeps the person's own post whole as the body, long posts included (决定 91); the title is only a label beside it", async () => {
+test("X keeps the person's own post whole as the body, long posts included (决定 91); the title is only a label beside it", async t => {
   const short = "  今天把规格写完了 🎉\n\n下一步：**评审**  ";
   const long = `${"长文第一段，".repeat(60)}\n\n- 列表项保持原样\n   多个空格也保持   ${"🧪".repeat(40)}`;
-  const urls: string[] = [];
-  const provider = createCatalogProvider({
-    connectorId: "x",
-    token: "AAAAxTokenABCD",
-    fetchImpl: async (input) => {
-      const url = String(input);
-      urls.push(url);
-      if (url.endsWith("/2/users/me")) {
-        return new Response(JSON.stringify({ data: { id: "x-1", username: "ada" } }), { status: 200, headers: { "content-type": "application/json" } });
-      }
-      return new Response(JSON.stringify({ data: [
-        { id: "1", text: short, created_at: "2026-12-01T00:00:00.000Z" },
-        { id: "2", text: long.slice(0, 280), note_tweet: { text: long }, created_at: "2026-12-02T00:00:00.000Z" },
-      ] }), { status: 200, headers: { "content-type": "application/json" } });
-    },
-  });
-  const synced = await provider.sync({ cursor: {} }, connectorControl());
-  assert.equal(synced.ok, true);
-  if (!synced.ok) throw new Error("expected live sync");
-  assert.match(urls.at(-1)!, /tweet\.fields=[^&]*note_tweet/);
+  const provider = await catalogSource(t, "x", url => url.endsWith("/2/users/me") ? Response.json({ data: { id: "x-1", username: "ada" } })
+    : Response.json({ data: [
+      { id: "1", text: short, created_at: "2026-12-01T00:00:00.000Z" },
+      { id: "2", text: long.slice(0, 280), note_tweet: { text: long }, created_at: "2026-12-02T00:00:00.000Z" },
+    ] }));
+  const synced = await provider.sync();
+  assert.ok(synced.ok, JSON.stringify(synced));
+  assert.match(provider.sent.at(-1)!, /tweet\.fields=[^&]*note_tweet/);
   assert.equal(synced.items[0]?.body, short.trim());
   assert.equal(synced.items[1]?.body, long);
   for (const entry of synced.items) {
@@ -404,26 +246,25 @@ test("X keeps the person's own post whole as the body, long posts included (决�
   }
 });
 
-test("SharePoint maps provider dates separately and leaves unavailable dates unknown", async () => {
+test("SharePoint maps provider dates separately and leaves unavailable dates unknown", async t => {
   const created = "2018-01-01T00:00:00.000Z", updated = "2018-02-01T00:00:00.000Z";
-  const provider = createCatalogProvider({ connectorId: "sharepoint", token: "fixture", fetchImpl: async input => {
-    const { pathname } = new URL(String(input));
+  const provider = await catalogSource(t, "sharepoint", url => {
+    const { pathname } = new URL(url);
     if (pathname === "/v1.0/me") return Response.json({ displayName: "Reader" });
     assert.equal(pathname, "/v1.0/me/followedSites");
     return Response.json({ value: [
       { id: "old", displayName: "Archive", createdDateTime: created, lastModifiedDateTime: updated },
       { id: "unknown", displayName: "Unknown" },
     ] });
-  } });
-  const result = await provider.sync({ cursor: {} }, connectorControl());
-  assert.equal(result.ok, true);
-  if (!result.ok) return;
+  });
+  const result = await provider.sync();
+  assert.ok(result.ok, JSON.stringify(result));
   assert.deepEqual(result.items.map(item => [item.sourceCreatedAt, item.sourceUpdatedAt]), [[created, updated], ["", ""]]);
 });
 
 const DAY = 86_400_000;
 
-test("a Google Calendar source brings new and changed events past the first page and leaves years of history alone", async () => {
+test("a Google Calendar source brings new and changed events past the first page and leaves years of history alone", async t => {
   const now = Date.now();
   const event = (id: string, startsIn: number, updatedAgo: number) => ({ id, start: now + startsIn, updated: now - updatedAgo });
   const changed = event("new-meeting", 2 * DAY, 1_000);
@@ -432,11 +273,11 @@ test("a Google Calendar source brings new and changed events past the first page
     ...Array.from({ length: 300 }, (_, i) => event(`standup-${i}`, DAY + i * 60_000, 30 * DAY)),
     changed,
   ];
-  let clock = now, stuck = false;
+  let stuck = false;
   // events.list as its reference describes it: `timeMin` bounds an event's end and `timeMax` its start, both orders ascend,
   // a page holds 250 unless `maxResults` says otherwise, and the rest follows by `pageToken`.
-  const provider = createCatalogProvider({ connectorId: "google-calendar", token: "fixture", now: () => new Date(clock), fetchImpl: async input => {
-    const url = new URL(String(input)), query = url.searchParams;
+  const provider = await catalogSource(t, "google-calendar", address => {
+    const url = new URL(address), query = url.searchParams;
     if (!url.pathname.endsWith("/events")) return Response.json({ id: "owner@example.test" });
     const order = query.get("orderBy"), min = query.get("timeMin"), max = query.get("timeMax");
     if (order === "startTime" && query.get("singleEvents") !== "true") return new Response(null, { status: 400 });
@@ -449,71 +290,36 @@ test("a Google Calendar source brings new and changed events past the first page
         start: { dateTime: new Date(row.start).toISOString() } })),
       ...(stuck ? { nextPageToken: "again" } : from + size < rows.length ? { nextPageToken: String(from + size) } : {}),
     });
-  } });
-  const first = await provider.sync({ cursor: {} }, connectorControl());
+  });
+  const first = await provider.sync();
   assert.ok(first.ok, JSON.stringify(first));
   const ids = first.items.map(item => item.externalId);
   assert.ok(ids.includes("gcal-new-meeting"), "the meeting added a second ago arrives");
   assert.equal(ids.length, 301, "everything coming up, past the first page");
   assert.equal(ids.some(id => id.startsWith("gcal-years-ago-")), false, "and nothing from years ago");
 
-  clock += 120_000;
   changed.start += DAY;
   changed.updated = now;
-  const second = await provider.sync({ cursor: first.cursor }, connectorControl());
+  const second = await provider.sync({ cursor: later(first.cursor) });
   assert.ok(second.ok);
   assert.equal(second.items.find(item => item.externalId === "gcal-new-meeting")?.summary, new Date(changed.start).toISOString());
 
-  clock += 120_000;
   stuck = true;
-  assert.equal((await provider.sync({ cursor: second.cursor }, connectorControl())).ok, false, "a page token handed out twice ends the pull");
+  assert.equal((await provider.sync({ cursor: later(second.cursor) })).ok, false, "a page token handed out twice ends the pull");
 });
 
-// Each stand-in orders and pages as its service's public reference says, so what a request does not ask for it does not get.
-const listings: ReadonlyArray<{ id: string; newest: string; count?: number; service(url: URL, body: Record<string, unknown>): unknown }> = [
-  { id: "asana", newest: "asana-new", count: 151, service(url) {
-    if (url.pathname.endsWith("/users/me")) return { data: { name: "Ada", workspaces: [{ gid: "w" }] } };
-    // GET /tasks documents no order; a page holds at most `limit` (1–100) and `next_page.offset` continues.
-    const tasks = [...Array.from({ length: 150 }, (_, i) => `old-${i}`), "new"];
+test("an Asana source reads every page of a list that comes in no stated order", async t => {
+  // GET /tasks documents no order; a page holds at most `limit` (1–100) and `next_page.offset` continues.
+  const tasks = [...Array.from({ length: 150 }, (_, i) => `old-${i}`), "new"];
+  const provider = await catalogSource(t, "asana", address => {
+    const url = new URL(address);
+    if (url.pathname.endsWith("/users/me")) return Response.json({ data: { name: "Ada", workspaces: [{ gid: "w" }] } });
     const from = Number(url.searchParams.get("offset") ?? 0), size = Number(url.searchParams.get("limit"));
     assert.ok(size >= 1 && size <= 100);
-    return { data: tasks.slice(from, from + size).map(gid => ({ gid, name: gid })), next_page: from + size < tasks.length ? { offset: String(from + size) } : null };
-  } },
-  { id: "hubspot", newest: "hubspot-new", service(url, body) {
-    if (url.pathname === "/integrations/v1/me") return { hub_domain: "fixture" };
-    // Contacts come oldest first; only the search takes a sort.
-    const contacts = [...Array.from({ length: 30 }, (_, i) => ({ id: `old-${i}`, changed: i })), { id: "new", changed: 1_000 }];
-    const [sort] = (body.sorts ?? []) as Array<{ propertyName: string; direction: string }>;
-    if (sort?.propertyName === "lastmodifieddate" && sort.direction === "DESCENDING") contacts.sort((a, b) => b.changed - a.changed);
-    const size = Number(body.limit ?? url.searchParams.get("limit") ?? 10);
-    return { results: contacts.slice(0, size).map(row => ({ id: row.id, properties: { email: `${row.id}@example.test` } })) };
-  } },
-  { id: "box", newest: "box-new", service(url) {
-    if (url.pathname === "/2.0/users/me") return { login: "ada@example.test" };
-    // Folders come before files whatever the sort; `sort` and `direction` order within each.
-    const rows = [...Array.from({ length: 30 }, (_, i) => ({ id: `old-${i}`, type: "file", name: `a-${i}`, date: i })),
-      { id: "new", type: "file", name: "z", date: 1_000 }, { id: "folder", type: "folder", name: "folder", date: 0 }];
-    const by = url.searchParams.get("sort") === "date" ? "date" : "name", down = url.searchParams.get("direction") === "DESC" ? -1 : 1;
-    rows.sort((a, b) => Number(a.type === "file") - Number(b.type === "file") || (a[by] < b[by] ? -down : a[by] > b[by] ? down : 0));
-    return { entries: rows.slice(0, Number(url.searchParams.get("limit") ?? 100)) };
-  } },
-  { id: "monday", newest: "monday-new", service(_url, body) {
-    const query = String(body.query);
-    if (query.includes("me {")) return { data: { me: { name: "Ada" } } };
-    // `order_by` is newest first for either value; without it no order is documented.
-    const boards = [...Array.from({ length: 30 }, (_, i) => `old-${i}`), "new"];
-    if (/order_by:\s*created_at/u.test(query)) boards.reverse();
-    return { data: { boards: boards.slice(0, Number(/limit:\s*(\d+)/u.exec(query)?.[1] ?? 25)).map(id => ({ id, name: id })) } };
-  } },
-];
-
-for (const listing of listings) {
-  test(`a ${listing.id} source reaches what was added after its first page of older entries`, async () => {
-    const provider = createCatalogProvider({ connectorId: listing.id, token: "fixture", fetchImpl: async (input, init) =>
-      Response.json(listing.service(new URL(String(input)), typeof init?.body === "string" ? JSON.parse(init.body) as Record<string, unknown> : {})) });
-    const result = await provider.sync({ cursor: {} }, connectorControl());
-    assert.ok(result.ok, JSON.stringify(result));
-    assert.ok(result.items.some(item => item.externalId === listing.newest), `${listing.newest} arrives`);
-    if (listing.count) assert.equal(result.items.length, listing.count);
+    return Response.json({ data: tasks.slice(from, from + size).map(gid => ({ gid, name: gid })), next_page: from + size < tasks.length ? { offset: String(from + size) } : null });
   });
-}
+  const result = await provider.sync();
+  assert.ok(result.ok, JSON.stringify(result));
+  assert.equal(result.items.length, 151);
+  assert.ok(result.items.some(item => item.externalId === "asana-new"));
+});

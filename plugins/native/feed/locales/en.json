@@ -70,7 +70,7 @@
     "feed.error.pull-source-changed": "The source changed during the pull. Review its current settings and pull again.",
     "feed.error.pull-configuration": "Couldn’t pull messages with the current settings. Check the source settings and try again.",
     "feed.error.pull-rate-limited": "This source has temporarily limited how often you can pull messages. Try again later.",
-    "feed.error.pull-history-expired": "The source can no longer pick up where the last pull ended. Sync it again from the start.",
+    "feed.error.pull-history-expired": "The service no longer keeps the place the last pull reached. Choose Pull now to find a new place and go on from there.",
     "feed.error.pull-interrupted": "The pull was interrupted before the result could be confirmed. Your existing messages are still here. Try again later.",
     "feed.error.search-limit": "The web search limit has been reached. Try again when more searches are available.",
     "feed.error.evidence-key-missing": "Sync paused because the key used to save message bodies is missing. Existing content is intact. Restore the original key and restart the app before syncing again.",

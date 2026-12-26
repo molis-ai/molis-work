@@ -68,8 +68,8 @@ function validatedGraph(value: unknown): KnowledgeGraph {
     exact(syncObject(entry), ["draft", "archived"]);
     const d = syncObject(entry.draft);
     const flags = ["uncited", "json_invalid", "truncated"].filter(key => d[key] !== undefined);
-    exact(d, ["id", "title", "body", "domain_id", "references", "mode", "saved_id", "created_at", ...["earlier_ids", "question", "replaces", "saved_revision", "checked"].filter(key => d[key] !== undefined), ...flags]);
-    requireCognia((d.question === undefined || typeof d.question === "string") && (d.replaces === undefined || id(d.replaces))
+    exact(d, ["id", "title", "body", "domain_id", "references", "mode", "saved_id", "created_at", ...["earlier_ids", "question", "replaces", "replaces_revision", "saved_revision", "checked"].filter(key => d[key] !== undefined), ...flags]);
+    requireCognia((d.question === undefined || typeof d.question === "string") && (d.replaces === undefined || id(d.replaces)) && (d.replaces_revision === undefined || Number.isSafeInteger(d.replaces_revision) && Number(d.replaces_revision) > 0)
       && (d.saved_revision === undefined || Number.isSafeInteger(d.saved_revision) && Number(d.saved_revision) > 1) && (d.checked === undefined || Array.isArray(d.checked)), "Invalid synced draft record", { key: "common.error.invalid" });
     for (const checked of entry.draft.checked ?? []) {
       exact(syncObject(checked), ["material_id", "hash"]);

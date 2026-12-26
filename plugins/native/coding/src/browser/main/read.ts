@@ -4,7 +4,7 @@ import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { sessionTitle, showFailure, el } from "../dom.js";
 import { isRoundDirectory, materialLabels, SESSION_WINDOW, SESSION_PAGE } from "../../words.js";
 import { jsonComparisonText, setContentHtml, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { controls, showReviews, api, sessionPath, status, holdPlace, roundActive } from "./helpers.js";
+import { controls, followMemory, showReviews, api, sessionPath, status, holdPlace, roundActive } from "./helpers.js";
 import { renderDirectory, followWorkspace } from "./workspace.js";
 import type { Page } from "./page.js";
 import { readCheckpoints, readRecovery } from "./goals.js";
@@ -132,6 +132,7 @@ function drawSession(page: Page, id: string, data: SessionData, fresh: boolean) 
   page.refs.hooks.renderRuns(page, data.runs, s.allRuns);
   renderEarlier(page);
   usageMeter.render(data, s.lastRun);
+  followMemory(page);
   void cooperationUi.refresh();
   if (s.lastRun && !isTerminalOrReconcilingAgentPhase(s.lastRun.phase)) followLive(page, data.session, s.lastRun);
   renderQueued(page, id, data.session.queued);

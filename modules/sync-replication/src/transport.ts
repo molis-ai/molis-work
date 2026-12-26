@@ -186,6 +186,9 @@ export function syncTransport(ports: {
       if (result.error === 'SYNC_ITEM_PURGED' || result.error === 'SYNC_ITEM_EXPIRED') throw syncError('invalid', 'sync.item_purged', details);
       if (result.error === 'SYNC_BLOB_MISSING' || result.error === 'SYNC_BLOB_CORRUPT') throw syncError('invalid', syncResponseCode(result.error), details);
       if (result.error === 'SYNC_QUOTA_EXCEEDED') throw syncQuotaError(response.status);
+      // The body is ours, so JSON the server cannot read is this item's own content (text cut inside a character). It is set aside
+      // like any other refused item; the rest of the collection keeps syncing.
+      if (result.error === 'INVALID_JSON') throw syncError('invalid', 'sync.content_format_invalid', details);
       // One item above the server's single-item bound stays local and is parked, so the rest of the queue keeps syncing.
       if (result.error === 'ITEM_TOO_LARGE') throw syncError('limit', syncResponseCode(result.error), details);
       const reason = syncResponseCode(result.error, response.status);

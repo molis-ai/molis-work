@@ -10,7 +10,7 @@
     "airtable.record.read": "Airtable · レコードを読む",
     "airtable.record.read.help": "ID を指定して Airtable レコードを読みます。",
     "airtable.connection.auth-help": "schema.bases:read 権限を持つ Airtable PAT を入力してください。",
-    "airtable.connection.inbound": "Feed でテーブルとレコードを取得",
+    "airtable.connection.inbound": "Feed でベース一覧を取得",
     "airtable.connection.summary": "テーブルとレコード。",
     "airtable.connection.token-label": "Airtable Personal Access Token",
     "airtable.guide.mcp-link": "Airtable 公式 MCP を見る",
@@ -25,6 +25,6 @@
     "airtable.record.update.help": "Airtable のレコードで指定したフィールドだけを更新します。",
     "airtable.does.things": "テーブルとレコード",
     "airtable.does.writes": "レコードの追加と変更",
-    "airtable.does.watches": "テーブルの更新"
+    "airtable.does.watches": "ベース一覧"
   }
 }

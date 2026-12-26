@@ -196,6 +196,8 @@ const HOST_SOURCE_DIRECTORIES = [
   "apps/local-host/src", "packages/host-base/src", "horizontal/browser/src", "horizontal/computer/src", "horizontal/materials/src",
   "horizontal/installer/src", "horizontal/connectors/src", "horizontal/models/src", "horizontal/voice/src",
 ];
+/** Where the files of one package may not load each other in a circle. Not split out of the Host, but its files were in one: agent-host (user decision 2026-12-24). */
+const CIRCLE_FREE_DIRECTORIES = [...HOST_SOURCE_DIRECTORIES, "horizontal/agent-host/src"];
 const HOST_INTEGRATION_FREE_DIRECTORIES = [...HOST_SOURCE_DIRECTORIES, "apps/workbench/src"];
 const INTEGRATION_PACKAGE_PREFIX = "@molis-ai/molis-work-integration-";
 
@@ -426,7 +428,7 @@ export function checkPackageBoundaries(repositoryRoot) {
     ...dependencyGraph.errors,
     ...actionContractCycleProblems(repositoryRoot),
     // No circle of files in any of these directories (62-4B-2b).
-    ...HOST_SOURCE_DIRECTORIES.flatMap(directory => sourceImportCycleProblems(repositoryRoot, directory)),
+    ...CIRCLE_FREE_DIRECTORIES.flatMap(directory => sourceImportCycleProblems(repositoryRoot, directory)),
     ...checkLayerExceptionsInUse(sourceImports.edges, dependencyGraph.edges),
     ...rootSource.map((message) => `[root-source] ${message}`),
     ...migratedIntegrationOwnership.errors.map((message) => `[integration-owner] ${message}`),

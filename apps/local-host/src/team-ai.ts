@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -10,8 +9,8 @@ import { preparePrompt, promptRequest } from "./agent-definitions/instructions.j
 import { TEAM_AI_REPLY } from "./agent-definitions/system-prompts.js";
 import { cloudServiceEndpoint } from "./cloud-im-client.js";
 import {
-  hostTextGeneration, isModelCallFailureCode, textModelRequired, type HostTextGeneration, type HostTextReceipt,
-  hostTextOrigin, observeHostTextUsage, promptIdFromKey, resolvePrologueInference,
+  hostTextGeneration, isModelCallFailureCode, textModelRequired, type HostTextReceipt,
+  hostTextOrigin, observeHostTextUsage, resolvePrologueInference,
 } from "@molis-ai/molis-work-service-models";
 import { homeBinding, hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { liveObservation } from "./observation-live.js";
@@ -137,41 +136,6 @@ export function managedTeamReceipt(requestId: string, configuredModel: string): 
   };
 }
 
-export function managedTeamText(home: string): HostTextGeneration | undefined {
-  const authority = owners.get(home)?.authority;
-  if (!authority) return undefined;
-  return async (prompt, options = {}) => {
-    if (options.images?.length || options.structured) throw new ActionError("actions.unavailable", "Managed team AI accepts only plain text", { text_key: "workbench.team-ai.error.text-only" });
-    await options.beforeDispatch?.();
-    const requestId = randomUUID();
-    const signal = typeof options.timeoutMs === "number" ? AbortSignal.timeout(options.timeoutMs) : authority.lease.signal;
-    const reply = await invokeManaged(authority, {
-      requestId, prompt, ...(options.system ? { system: options.system } : {}),
-      ...(typeof options.maxOutputTokens === "number" ? { maxOutputTokens: options.maxOutputTokens } : {}),
-    }, AbortSignal.any([signal, options.signal ?? authority.lease.signal]));
-    authority.assertCurrent();
-    await options.beforeDispatch?.();
-    const fullReceipt = managedTeamReceipt(requestId, typeof reply.configuredModel === "string" ? reply.configuredModel : "managed");
-    const receipt = {
-      run_ref: fullReceipt.run_ref, state: "completed" as const,
-      configuredModel: fullReceipt.configuredModel,
-      reportedModels: fullReceipt.reportedModels, usage: fullReceipt.usage, attempts: fullReceipt.attempts,
-      actorUserId: authority.lease.userId, label: reply.label,
-    };
-    recordTeamInference(home, authority.lease.userId, reply.label, requestId, "managed");
-    if (options.onReceipt) {
-      options.onReceipt(fullReceipt);
-    } else {
-      observeHostTextUsage(
-        home,
-        hostTextOrigin({ actor_id: authority.lease.userId, project_id: null, call_id: requestId }),
-        options.prepared ? promptIdFromKey(options.prepared.use.key) : "team-ai.managed",
-      )?.(fullReceipt);
-    }
-    return { ...receipt, value: reply.text, validateResult: authority.assertCurrent };
-  };
-}
-
 export async function invokeManaged(authority: TeamAiAuthority, input: { prompt: string; requestId: string; system?: string; maxOutputTokens?: number }, signal: AbortSignal) {
   const { lease, teamId } = authority;
   const invokeSignal = AbortSignal.any([lease.signal, signal]);
@@ -193,7 +157,7 @@ export async function invokeManaged(authority: TeamAiAuthority, input: { prompt:
   try {
     const reply = await teamAiRequest(authority, endpoint, input, invokeSignal, () => { dispatched = true; });
     if (typeof reply.text !== "string" || typeof reply.label !== "string") throw new ActionError("actions.unavailable", "Invalid team AI response", { text_key: "common.error.unavailable" });
-    return { ...reply, configuredModel: reply.configuredModel, text: reply.text, label: reply.label };
+    return { ...reply, configuredModel: reply.configuredModel, text: reply.text, label: reply.label, truncated: reply.truncated === true };
   } finally { invokeSignal.removeEventListener("abort", cancel); }
 }
 
@@ -290,5 +254,6 @@ export async function runTeamAi(input: Record<string, unknown>, authority: TeamA
   // Team use waits until the member still has access to the answer.
   accept();
   recordTeamInference(teamHome, authority.lease.userId, label, requestId, track);
-  return { requestId, text: answer.value, actorUserId: authority.lease.userId, teamId: authority.teamId, label };
+  return { requestId, text: answer.value, actorUserId: authority.lease.userId, teamId: authority.teamId, label,
+    ...(answer.kept === "truncated" ? { truncated: true } : {}) };
 }

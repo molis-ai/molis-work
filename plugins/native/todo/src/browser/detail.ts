@@ -464,8 +464,10 @@ export function installDetail(page: TodoPage): void {
       if (status === "waiting") page.field("waiting.who").focus();
       if (status === "done") arrive(page.$<HTMLElement>('[data-todo-pop-open="status"]'));
     }
-    const row = el.rowsEl.querySelector<HTMLElement>(`[data-todo-row="${CSS.escape(id)}"]`);
-    if (status === "done" && row && typeof window.molisCraft?.celebrate === "function") window.molisCraft.celebrate(row);
+    if (status === "done") page.settled(() => {
+      const row = el.rowsEl.querySelector<HTMLElement>(`[data-todo-row="${CSS.escape(id)}"]`);
+      if (row && typeof window.molisCraft?.celebrate === "function") window.molisCraft.celebrate(row);
+    });
   };
   page.material = (item) => todoMaterial(page, item);
 }

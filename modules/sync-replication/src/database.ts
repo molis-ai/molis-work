@@ -66,6 +66,21 @@ export function pinSyncProtection(home: string, namespace: string, authorize: ()
   });
 }
 
+/**
+ * What this device holds of a plugin's collections besides their data: how far each was read, what was put aside and the attachment parts.
+ * Called once the plugin's libraries are gone (uninstalled keeping no data), so a later installation reads every collection from its start;
+ * with the old positions kept, nothing before them would ever come again. How a collection's saved bodies are protected stays.
+ */
+export function forgetPluginSyncProgress(home: string, pluginUuid: string): void {
+  if (!existsSync(homeSqlitePath(home, 'sync'))) return;
+  withSyncDatabase(home, db => {
+    homeTransaction(db, () => {
+      for (const table of ['sync_partition_cursors', 'sync_stream_cursors', 'sync_failures', 'sync_blob_uploads', 'sync_blob_parts'])
+        db.prepare(`DELETE FROM ${table} WHERE json_extract(namespace,'$[0]')=?`).run(pluginUuid);
+    }, 'Sync');
+  });
+}
+
 /** Public technical predicate for the key owner; never reads or decrypts another owner's business records. */
 export function hasProtectedSyncPayloads(home: string, namespace: string): boolean {
   const file = homeSqlitePath(home, 'sync');

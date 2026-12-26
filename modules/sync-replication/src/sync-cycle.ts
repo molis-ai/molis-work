@@ -57,12 +57,15 @@ export function syncScheduler(run: () => void, inflight: () => boolean, retryDel
 
 export interface SyncItemFailure { key: string; direction: 'upload' | 'download'; reason: string; revision: number; automatic: boolean }
 
+/** A received copy whose attachments did not all fit in one round. The next round goes on with them, so nobody has to look at it. */
+const STILL_TRANSFERRING = "(automatic=1 AND reason='sync.attachment_pending')";
+
 /** Settings needs metadata only, grouped by the exact selected, available identities. */
 export function readSyncFailures(connection: import('node:sqlite').DatabaseSync, namespaces: readonly string[]) {
   const groups = new Map<string, SyncItemFailure[]>();
   if (!namespaces.length) return groups;
   const rows = connection.prepare(`SELECT namespace,key,direction,reason,revision,automatic FROM sync_failures
-    WHERE namespace IN (SELECT value FROM json_each(?)) ORDER BY namespace,key,direction`).iterate(JSON.stringify(namespaces));
+    WHERE namespace IN (SELECT value FROM json_each(?)) AND NOT ${STILL_TRANSFERRING} ORDER BY namespace,key,direction`).iterate(JSON.stringify(namespaces));
   for (const row of rows) {
     const namespace = String(row.namespace);
     let items = groups.get(namespace);
@@ -84,19 +87,25 @@ export function syncItemFailures(home: string, authorize: () => void, protection
     cursor: (namespace: string) => db(c => Number(c.prepare('SELECT cursor FROM sync_stream_cursors WHERE namespace=?').get(namespace)?.cursor ?? 0)),
     keys: (namespace: string) => db(c => c.prepare('SELECT DISTINCT key FROM sync_failures WHERE namespace=?').all(namespace).map(row => String(row.key))),
     summary: (namespace: string) => db(c => {
-      const rows = c.prepare('SELECT reason,(SELECT COUNT(*) FROM sync_failures WHERE namespace=?1) AS total FROM sync_failures WHERE namespace=?1 ORDER BY key,direction LIMIT 3').all(namespace);
-      return { count: Number(rows[0]?.total ?? 0), reasons: rows.map(row => String(row.reason)) };
+      const count = (which: string) => Number(c.prepare(`SELECT COUNT(*) AS n FROM sync_failures WHERE namespace=? AND ${which}`).get(namespace)!.n);
+      const failed = `NOT ${STILL_TRANSFERRING}`, automatic = count(`${failed} AND automatic=1`);
+      const reasons = c.prepare(`SELECT reason FROM sync_failures WHERE namespace=? AND ${failed} ORDER BY key,direction LIMIT 3`).all(namespace).map(row => String(row.reason));
+      return { transferring: count(STILL_TRANSFERRING), failed: { count: count(failed), reasons, ...(automatic ? { automatic } : {}) } };
     }),
     deferred: (namespace: string, dependencyChanged = false): SyncEvent[] => {
       pin(namespace);
       return db(c => c.prepare("SELECT key,event FROM sync_failures WHERE namespace=? AND direction='download' AND automatic=1 AND (? OR next_retry_at<=?) ORDER BY revision LIMIT 20").all(namespace, dependencyChanged ? 1 : 0, Date.now()).map(row => serialization.read(row.event, binding(namespace, String(row.key)), 'deferred_event') as SyncEvent));
     },
-    save(namespace: string, key: string, direction: 'upload' | 'download', error: unknown, event?: SyncEvent, automatic = false) {
+    /** Uploads the service or their owner refused, with the change each one covered (`revision` of an upload row). */
+    refused: (namespace: string) => db(c => c.prepare("SELECT key,revision FROM sync_failures WHERE namespace=? AND direction='upload'").all(namespace)
+      .map(row => ({ key: String(row.key), mark: Number(row.revision) }))),
+    refuse(namespace: string, key: string, error: unknown, mark: number) { this.save(namespace, key, 'upload', error, undefined, false, mark); },
+    save(namespace: string, key: string, direction: 'upload' | 'download', error: unknown, event?: SyncEvent, automatic = false, mark = 0) {
       pin(namespace);
       db(c => {
         homeTransaction(c, () => {
           const reason = protection ? 'sync.asset_unavailable' : syncFailureCode(error, 'sync.asset_invalid');
-          const revision = event?.revision ?? 0;
+          const revision = event?.revision ?? mark;
           const delaysRetry = automatic && !(error instanceof ActionError && (error.details?.sync_resume === true || error.details?.sync_waiting === true));
           const previous = delaysRetry ? c.prepare('SELECT attempts FROM sync_failures WHERE namespace=? AND key=? AND direction=? AND revision=? AND automatic=1').get(namespace, key, direction, revision) : undefined;
           const attempts = delaysRetry ? Math.min(Number(previous?.attempts ?? 0) + 1, RETRY_DELAYS.length) : 0;
@@ -111,7 +120,7 @@ export function syncItemFailures(home: string, authorize: () => void, protection
       db(c => {
         homeTransaction(c, () => {
           advance(c, namespace, event.revision);
-          c.prepare('DELETE FROM sync_failures WHERE namespace=? AND key=? AND revision<=?').run(namespace, event.key, event.revision);
+          c.prepare("DELETE FROM sync_failures WHERE namespace=? AND key=? AND (direction='upload' OR revision<=?)").run(namespace, event.key, event.revision);
           authorize();
         }, 'Sync');
       });
@@ -147,6 +156,17 @@ export function isPermanentItemFailure(error: unknown): boolean {
 /** Only an owner's explicit availability refusal, not arbitrary transport/network failures. */
 export function isTemporaryOwnerFailure(error: unknown): boolean {
   return errorKind(error) === 'unavailable';
+}
+
+/** Which change a refused upload covered. An owner that can no longer say (its project is gone) leaves the item to the person's retry. */
+export function uploadMark(registration: SyncRegistration, key: string, check: () => void): number {
+  try { return registration.withReplica(r => r.uploadMark?.(key) ?? 0); }
+  catch { check(); return 0; }
+}
+/** Whether the person changed a refused item again; its refused copy is then let go. */
+function changedSince(registration: SyncRegistration, key: string, mark: number, check: () => void): boolean {
+  try { return registration.withReplica(r => r.renewUpload?.(key, mark) ?? false); }
+  catch { check(); return false; }
 }
 
 type ChangePage = { events: SyncEvent[]; more: boolean };
@@ -331,10 +351,10 @@ async function prepareUploadBatch(
       await blobs.uploadAll(namespace, operationId, encoded.blobs);
       batch.push({ key, base, operationId, body, attached: attachments.length > 0 });
       bytes += size;
-    } catch (error) { handleUploadError(key, error); }
-    pushes--;
+    } catch (error) { handleUploadError(key, error); pushes--; }
   }
-  return { batch, pushes, exhausted };
+  // One request is one step, however many items it carries: a collection of many small records is not held to 40 of them a round.
+  return { batch, pushes: batch.length ? pushes - 1 : pushes, exhausted };
 }
 
 async function sendUploadBatch(
@@ -450,6 +470,8 @@ async function syncCollection(ctx: CycleContext, registration: SyncRegistration)
     const preparation = ctx.readOnly ? [] : await registration.prepareUploads?.() ?? [];
     check();
     for (const failed of preparation) { transientKeys.add(failed.key); problems.push(syncProblem(failed.error, 'sync.export_unavailable', registration.title, namespace)); }
+    // A refused item the person has changed since goes out again by itself, as it is now; one not changed waits for them.
+    if (!ctx.readOnly) for (const { key, mark } of itemFailures.refused(namespace)) if (changedSince(registration, key, mark, check)) itemFailures.clear(namespace, key, 'upload');
     let drained = false, awaited = false, prefetched: WriteReceipt['followup'];
     let pulls = 40, pushes = ctx.readOnly ? 0 : 40, first = true, more = false, singleWrites = false;
     const { reconcileRejectedUpload, nextConflictedUpload } = registration;
@@ -494,7 +516,7 @@ async function syncCollection(ctx: CycleContext, registration: SyncRegistration)
       check();
       if (isTransportBackoff(error)) throw error;
       if (isSyncQuotaError(error)) { ctx.quotaFull = true; return; }
-      if (isPermanentItemFailure(error)) { itemFailures.save(namespace, key, 'upload', error); return; }
+      if (isPermanentItemFailure(error)) { itemFailures.refuse(namespace, key, error, uploadMark(registration, key, check)); return; }
       if (itemFailureKey(error) !== key && !isTemporaryOwnerFailure(error)) throw error;
       transientKeys.add(key);
       problems.push(syncProblem(error, 'sync.asset_unavailable', registration.title, namespace));
@@ -529,7 +551,7 @@ async function syncCollection(ctx: CycleContext, registration: SyncRegistration)
       const grouped = prepared.batch.length > 1 || Buffer.byteLength(prepared.batch[0]!.body) > 530_000;
       const returnAfter = !grouped && pulls > 0 && (prepared.exhausted || pushes === 0) ? previous : undefined;
       const sent = await sendUploadBatch(ctx, registration, namespace, prepared.batch, returnAfter, check, blobs, attachmentReceipts, reconcileDenied, receiveSkippedHead, handleUploadError);
-      if (sent.retrySingle) { singleWrites = true; pushes += prepared.batch.length; continue; }
+      if (sent.retrySingle) { singleWrites = true; pushes++; continue; }
       prefetched = sent.prefetched;
     }
     if (reconcileDenied && nextConflictedUpload) await reconcileConflictedUploads(ctx, registration, namespace, pushes, new Set([...transientKeys, ...itemFailures.keys(namespace)]), check, reconcileDenied);
@@ -538,7 +560,8 @@ async function syncCollection(ctx: CycleContext, registration: SyncRegistration)
     check();
     if (!drained) problems.push({ collection: registration.title, namespace, code: 'sync.round_incomplete' });
     if (ctx.quotaFull && !ctx.readOnly && registration.withReplica(r => r.counts().pending) > 0) problems.push({ collection: registration.title, namespace, code: 'sync.quota_full' });
-    const failed = itemFailures.summary(namespace);
+    const { transferring, failed } = itemFailures.summary(namespace);
+    if (transferring && !problems.some(problem => problem.namespace === namespace && problem.code === 'sync.attachment_pending')) problems.push({ collection: registration.title, namespace, code: 'sync.attachment_pending' });
     if (failed.count) problems.push({ collection: registration.title, namespace, code: 'sync.items_need_attention', details: failed });
   } catch (error) {
     state.assert(); // Revocation aborts the whole cycle; an owner format error does not block unrelated collections.

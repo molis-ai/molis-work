@@ -1236,6 +1236,7 @@
     "coding.report.doc.verified-cancelled": "、キャンセル {count} 件",
     "coding.report.doc.verified-after": "変更後に実行したもの（同じコマンドは最後の結果）：",
     "coding.report.doc.verified-none-after": "変更後にコマンドは実行されていないため、確認済みとはいえません。",
+    "coding.report.doc.verified-subtasks": "このターン自体は確認コマンドを実行していません。サブタスクが実行した内容は、それぞれの記録にあります。",
     "coding.report.doc.verified-unknown": "終了ステータス不明のコマンドがあります。結果は確認待ちで、合格とはみなしません。",
     "coding.report.doc.remaining-steps": "計画の未完了ステップ {count} 件（{steps}）。",
     "coding.report.doc.remaining-questions": "未回答の質問 {count} 件。",

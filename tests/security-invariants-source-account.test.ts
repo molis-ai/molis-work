@@ -18,13 +18,14 @@ import {
   PluginPackageStore,
 } from "@molis-ai/molis-work-app-local-host";
 import { createDeclaredSourceAccountClient, pluginBindingScope, sourceAccountClientFor, sourceAccountRequests } from "@molis-ai/molis-work-service-connectors/testing";
-import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-service-connectors";
 import { createSourceAccountClient, MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { createGithubProvider } from "@molis-ai/molis-work-integration-catalog";
 import { definePlugin, parsePluginManifest, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { connectorControl } from "./fixtures/connector-control.js";
+import { catalogHome, later } from "./fixtures/catalog-source.js";
 import { packageAuthor } from "./fixtures/code-package.js";
 
 // S-95 (C7): an installed integration package's source reaches the account the person chose for it only through the call's own
@@ -352,7 +353,7 @@ test("S-95 C7 BL-1008: a pull whose declared origin resolves to a private addres
   await assert.rejects(f.pull(), code("connector.source_pull.provider_failed"));
 });
 
-test("BL-1008: a network failure returned by the GitHub provider retains the Host's configuration refusal", async t => {
+test("BL-1008: a failure returned by the GitHub provider retains the Host's configuration refusal", async t => {
   const p = await rig(t, { privateAddresses: true });
   const github = createGithubProvider({
     token: "fixture",
@@ -368,7 +369,7 @@ test("BL-1008: a network failure returned by the GitHub provider retains the Hos
     return result;
   });
   const { result } = await p.pull();
-  assert.equal(providerFailure, "network");
+  assert.equal(providerFailure, "configuration", "the provider does not call the Host's refusal a network problem either");
   assert.equal(result.ok ? undefined : result.failure, "configuration");
   assert.deepEqual(p.seen, []);
   p.setSync(async () => ({ ok: false, mode: "live", failure: "network", message: "offline" }));
@@ -646,4 +647,70 @@ test("S-95 size is no reason to refuse a source request: a long address with man
   await createSourceAccountClient(port, call).request({ url, headers });
   await createDeclaredSourceAccountClient(port, call, ["GET", "POST"], false).request({ url, headers });
   assert.deepEqual(sent, [{ url, headers: 33 }, { url, headers: 33 }]);
+});
+
+/** One account of a shipped service that the person has let write, and what its source sends through the Host. */
+async function writableAccount(home: Awaited<ReturnType<typeof catalogHome>>, service: string, granted: string) {
+  const { connection_id } = withConnectorConnections(home.home, store => store.createToken({ serviceId: service, displayName: "Work", token: "fixture-token" }));
+  withConnectorProtocols(home.home, store => store.save({ connectionId: connection_id, serviceId: service, protocol: "token", grantedScopes: [granted] }));
+  return { source: await home.connected(service, connection_id), account: sourceAccountClientFor(home.home, home.registry, service, connection_id, connectorControl()) };
+}
+
+test("S-69 S-95: a source's declared reads still go out by POST after the person lets the account write", { timeout: 60_000 }, async t => {
+  const home = await catalogHome(t);
+  const answers: Record<string, { granted: string; answer: (url: URL, body: any) => unknown }> = {
+    linear: { granted: "issues:create", answer: (_url, body) => body.query.includes("viewer") ? { data: { viewer: { id: "7", name: "Ada" } } }
+      : { data: { issues: { nodes: [{ id: "n", title: "n", updatedAt: new Date().toISOString() }], pageInfo: { hasNextPage: false, endCursor: null } } } } },
+    monday: { granted: "boards:write", answer: (_url, body) => body.query.includes("me {") ? { data: { me: { id: "7", name: "Ada" } } } : { data: { boards: [] } } },
+    dropbox: { granted: "files.content.write", answer: url => url.pathname.endsWith("/get_current_account") ? { email: "ada@example.test" } : { cursor: "p1", has_more: false, entries: [] } },
+    notion: { granted: "insert_content", answer: url => url.pathname.endsWith("/me") ? { id: "7", name: "Ada" } : { results: [], has_more: false } },
+    hubspot: { granted: "crm.objects.contacts.write", answer: url => url.pathname.endsWith("/me") ? { hub_domain: "fixture" } : { results: [] } },
+    intercom: { granted: "write_conversations", answer: url => url.pathname.endsWith("/me") ? { email: "ada@example.test" } : { conversations: [] } },
+  };
+  for (const { declaration } of home.registry.listIntegrations("source")) {
+    if (declaration.read_methods?.includes("POST")) assert.ok(answers[declaration.integration_id], `${declaration.integration_id} reads by POST, so it belongs in this test`);
+  }
+  for (const [service, { granted, answer }] of Object.entries(answers)) {
+    assert.ok(home.registry.connectionService(service)!.declaration.additional_scopes!.includes(granted), `${service}: ${granted}`);
+    home.answer((url, init) => Response.json(answer(new URL(url), init.body ? JSON.parse(init.body) : null)));
+    const { source } = await writableAccount(home, service, granted);
+    assert.ok((await source.health()).ok, service);
+    const first = await source.sync();
+    assert.ok(first.ok, `${service}: ${JSON.stringify(first)}`);
+    assert.ok((await source.sync({ cursor: later(first.cursor) })).ok, `${service}: and from the position it stored`);
+  }
+});
+
+test("S-69 S-95: once the account may write, a POST that is not a declared read is refused and nothing is sent", { timeout: 60_000 }, async t => {
+  const home = await catalogHome(t);
+  home.answer(() => new Response(null, { status: 307, headers: { location: "https://api.dropboxapi.com/2/files/delete_v2" } }));
+  const { account: dropbox } = await writableAccount(home, "dropbox", "files.content.write");
+  const { account: linear } = await writableAccount(home, "linear", "issues:create");
+  const { account: hubspot } = await writableAccount(home, "hubspot", "crm.objects.contacts.write");
+  const next = "https://api.dropboxapi.com/2/files/list_folder/continue", graphql = "https://api.linear.app/graphql", search = "https://api.hubapi.com/crm/v3/objects/contacts/search";
+  const viewer = "{ viewer { id name email } }";
+  const refused: ReadonlyArray<readonly [typeof dropbox, string, string, ("POST" | "PUT")?]> = [
+    // Another address, or the declared one with something after it.
+    [dropbox, "https://api.dropboxapi.com/2/files/delete_v2", '{"path":"/a"}'], [dropbox, "https://content.dropboxapi.com/2/files/list_folder/continue", '{"cursor":"p"}'],
+    [dropbox, next + "?x=1", '{"cursor":"p"}'], [dropbox, next + "/", '{"cursor":"p"}'],
+    // The declared address with another body, another way of writing it, or another method.
+    [dropbox, next, '{"cursor":1}'], [dropbox, next, '{"cursor":"p","path":"/a"}'], [dropbox, next, "{}"], [dropbox, next, '{"cursor": "p"}'], [dropbox, next, '{"cursor":"p","cursor":"q"}'],
+    [dropbox, next, "cursor=p"], [dropbox, next, '{"cursor":"p"}', "PUT"],
+    [hubspot, search, '{"sorts":[],"properties":["email"],"limit":50}'], [hubspot, "https://api.hubapi.com/crm/v3/objects/contacts", '{"properties":{"email":"a@example.test"}}'],
+    [linear, graphql, JSON.stringify({ query: "mutation { issueDelete(id: \"1\") { success } }" })], [linear, graphql, JSON.stringify({ query: "{ viewer { id } }" })],
+    [linear, graphql, JSON.stringify({ query: viewer, operationName: "Other" })], [linear, graphql, JSON.stringify([{ query: viewer }])],
+  ];
+  for (const [account, url, body, method = "POST"] of refused) {
+    await assert.rejects(account.request({ url, method: method as "POST", body, headers: { "content-type": "application/json" } }), code("plugin.connections_read_only"), `${method} ${url} ${body}`);
+  }
+  // Calling a send's address a read in the Manifest does not make it one.
+  const contacts = "https://api.hubapi.com/crm/objects/2026-09/contacts";
+  const { connection_id } = withConnectorConnections(home.home, store => store.createToken({ serviceId: "hubspot", displayName: "Work", token: "fixture-token" }));
+  const mislabelled = sourceAccountRequests(home.home, { connection_id, service_id: "hubspot", requestService: home.registry.requestService("hubspot"), readMethods: ["GET", "POST"],
+    readPosts: [{ url: contacts, body: { type: "object", properties: { note: { type: "string" } }, required: ["note"], additionalProperties: false } }], install_id: "test-install", granted: () => true });
+  await assert.rejects(mislabelled.request({ ...connectorControl(), url: new URL(contacts), method: "POST", headers: {}, body: '{"note":"x"}' }), code("plugin.connections_read_only"));
+  assert.deepEqual(home.sent, []);
+  // A declared read goes to its own address: a redirect comes back as it is.
+  assert.equal((await dropbox.request({ url: next, method: "POST", body: '{"cursor":"p"}', headers: { "content-type": "application/json" } })).status, 307);
+  assert.deepEqual(home.sent, [next]);
 });

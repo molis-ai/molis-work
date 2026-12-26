@@ -44,6 +44,10 @@
     "catalog.fallback.untitled-page": "Untitled page",
     "catalog.fallback.vercel-deployment": "Vercel deployment",
     "catalog.fallback.x-post": "X post",
-    "catalog.fallback.zoom-meeting": "Zoom meeting"
+    "catalog.fallback.zoom-meeting": "Zoom meeting",
+    "catalog.error.stale-position": "The service no longer keeps the place this source had reached. Choose Pull now to go on from this moment.",
+    "catalog.error.api-disabled": "Turn on this API for your app in the service's developer console, then try again.",
+    "catalog.error.host-refused": "Molis Work stopped this read before it reached the service. Check the account's address and permissions in External connections.",
+    "catalog.error.too-large": "The service answered with more than one read may bring, so this batch was not read in."
   }
 }

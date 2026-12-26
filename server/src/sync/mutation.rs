@@ -141,6 +141,13 @@ pub(super) async fn commit_batch(
                 .bind(&[space.into(), m.key.into()])?);
         }
         statements.push(change_store::prepare_insert(db, space, m)?);
+        if team.is_some()
+            && m.namespace == super::team_assets::CATALOG
+            && m.base > 0
+            && m.payload != "null"
+        {
+            statements.push(change_store::prepare_restored_guidance(db, space, m)?);
+        }
         receipt_indices.push(statements.len());
         statements.push(
             db.prepare(

@@ -58,9 +58,9 @@ test("CUI-01: a reply grows on the page over the stream, with no request for its
   await page.comeBack();
   await page.waitFor(`${turn}?.textContent.includes('第一段说明原因')`);
   await page.evaluate(`(()=>{window.firstParagraph=${turn}.querySelector('p');window.reads=[];const inner=window.fetch;window.fetch=(input,init)=>{reads.push(String(input?.url||input));return inner(input,init);};})()`);
-  // Opening the round still brings its title, its messages and the like: start from a page that has settled.
+  // Opening the round still brings its title, its messages and the like: start from a page that has settled, over a second with nothing read.
   let seen = -1, still = 0;
-  await until(async () => { const now = await page.evaluate<number>("reads.length"); still = now === seen ? still + 1 : 0; seen = now; return still >= 5 || undefined; });
+  await until(async () => { const now = await page.evaluate<number>("reads.length"); still = now === seen ? still + 1 : 0; seen = now; return still >= 60 || undefined; });
   await page.evaluate("reads.length=0");
   for (let at = 1; at <= 12; at++) {
     reply!.write(delta(`第 ${at} 处改动写在 \`session.ts\`。`));

@@ -10,7 +10,7 @@ import { browserModule } from "./fixtures/workbench-browser-module.js";
 const { memoryAck } = browserModule("assistant/memory-ack", { t: { text: pageText("zh") }, Intl, URL }) as { memoryAck: typeof Ack };
 const kept = (memory_id: string) => ({ call_id: "call-" + memory_id, verb: "memory-keep", target: "", state: "completed", memory_id }) as AssistantActivity;
 const change = (memory_id: string, now: string[] | null | undefined, more: Partial<AssistantMemoryChange> = {}) => ({ change_id: "change-" + memory_id, kind: "kept", memory_id, spaces: ["river"], text: "通知里别用感叹号", state: "active", undoable: true, ...(now === undefined ? {} : { now }), ...more }) as AssistantMemoryChange;
-const drawn = (activity: AssistantActivity[], changes: AssistantMemoryChange[]) => memoryAck(activity, { work: {} as never, memory_changes: changes }, "河岸 <放映会>");
+const drawn = (activity: AssistantActivity[], changes: AssistantMemoryChange[]) => memoryAck(activity, { work: { scope: { project_id: "river" } } as never, memory_changes: changes }, "河岸 <放映会>");
 const words = (html: string) => html.replace(/<[^>]+>/gu, "|").replace(/\|+/gu, "|"), acts = (html: string) => [...html.matchAll(/data-memory-ack="(\w+)"/gu)].map(match => match[1]);
 
 test("what was kept says where it is used now; only the person widens it, and it can be taken back", () => {
@@ -20,6 +20,7 @@ test("what was kept says where it is used now; only the person widens it, and it
   assert.match(words(wide), /到处都能用/u); assert.deepEqual(acts(wide), ["show", "undo"], "nothing left to widen");
   assert.match(words(drawn([kept("a")], [change("a", [PERSONAL_SPACE_PROJECT_ID])])), /只在个人空间能用/u);
   assert.match(words(drawn([kept("a")], [change("a", ["river", "boat"])])), /在 2 个项目里能用/u);
+  assert.match(words(drawn([kept("a")], [change("a", ["boat"])])), /在 1 个项目里能用/u, "moved to another project, it is not said to be in this one");
   assert.match(words(drawn([kept("a")], [change("a", undefined)])), /只在「/u, "not read just now, it is where it was kept");
 });
 
@@ -35,7 +36,7 @@ test("taken back, the same line brings it back until its minute is over; an answ
   const { memoryAck: draw, memoryAnswers } = browserModule("assistant/memory-ack", { t: { text: pageText("zh") }, Intl, URL, crypto, encodeURIComponent, document: { dispatchEvent: (event: { type: string }) => { told.push(event.type); } }, CustomEvent,
     window: { setTimeout: (run: () => void) => { timers.push(run); } },
     molisWorkRequest: async (path: string) => { sent.push(path); if (fail) throw new Error("offline"); return { forget_id: "gone-1", until: new Date(Date.now() + 60_000).toISOString() }; } }) as typeof import("../apps/workbench/src/browser/assistant/memory-ack.js");
-  const one = change("a", ["river"]), gone = change("a", null), line = (now: AssistantMemoryChange) => acts(draw([kept("a")], { work: {} as never, memory_changes: [now] }, "河岸"));
+  const one = change("a", ["river"]), gone = change("a", null), line = (now: AssistantMemoryChange) => acts(draw([kept("a")], { work: { scope: { project_id: "river" } } as never, memory_changes: [now] }, "河岸"));
   const { takeBack, keepAfterAll } = memoryAnswers({ session: { view: { work: { scope: { project_id: "river" } } } } as never, host: { route: (path: string) => path } as never, reload: async () => { reloads++; } });
   await takeBack(one);
   assert.deepEqual([line(gone), reloads, told], [["again"], 1, ["molis-work:memory-changed"]]);

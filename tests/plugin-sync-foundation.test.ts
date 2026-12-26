@@ -180,11 +180,12 @@ test("cross-project collisions and unbound local replicas are rejected without c
  f.target.receive({...event,revision:2});assert.equal(f.target.conflicts().length,0);assert.equal(f.b.get(page.id).title,'source');
  const local=openPagesStore(join(f.root,'local'),'project');try{assert.throws(()=>local.replica(f.context),/空间不匹配/);}finally{local.close();}
 });
-test("missing references, active generation and local-only links block without discarding content",t=>{
+test("a document comes through before the goal it is linked to, and active generation and local-only links block without discarding content",t=>{
  const f=fixture(t),page=f.a.create({goal_id:'goal-1',title:'linked'}),event=f.source.next()!;
- const waiting=f.b.replica({...f.context,hasReference:()=>false});waiting.receive({...event,revision:1});assert.equal(waiting.conflicts().length,1);assert.equal(f.b.list().length,0);
- assert.equal(waiting.conflicts()[0]!.reason,'pages.error.sync_goal_pending');
- assert.equal(waiting.conflicts()[0]!.waiting,true);
+ // Goals may not be synced here, or the goal may be gone: the document is still the person's to read, and keeps its link.
+ const reader=f.b.replica({...f.context,hasReference:()=>false});reader.receive({...event,revision:1});assert.deepEqual(reader.conflicts(),[]);
+ assert.deepEqual(f.b.list().map(row=>[row.title,row.goal_id]),[['linked','goal-1']]);
+ f.b.delete(page.id);
  assert.deepEqual(Object.keys((event.value as {record:object}).record).sort(),
    ['body','created_at','folder_id','goal_id','id','starred','title','updated_at']);
  f.source.acknowledge(event.key,event.operationId,1);

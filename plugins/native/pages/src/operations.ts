@@ -239,11 +239,19 @@ export async function runPagesAi(
 ): Promise<PagesAiResult> {
   const text = request.text.trim();
   if (!completeText) throw new ActionError("actions.model_required", "Writing assistant has no text model", { text_key: "common.error.model-required" });
-  const actions = request.command === "actions";
+  const { command, style, target_language } = request;
+  const actions = command === "actions";
+  const translating = command === "translate" || command === "translate_new";
+  if (target_language !== undefined) {
+    if (!translating) throw pagesErrors.invalid("Only translation accepts a target language", { key: "pages.error.translation-only" });
+    try { Intl.getCanonicalLocales(target_language); }
+    catch { throw pagesErrors.invalid("Invalid translation target language tag", { key: "pages.error.translation-language" }); }
+  }
+  // Only an implicit translation target needs the Host's reply-language clause.
+  const prompt_id = translating && target_language === undefined ? "pages.translate" : "pages.writing-assistant";
   const reply = await completeText({
-    prompt_id: "pages.writing-assistant",
-    data: JSON.stringify({ command: request.command, style: request.style }),
-    materials: { source: "pages.writing-assistant", text },
+    prompt_id, data: JSON.stringify({ command, style, target_language }),
+    materials: { source: prompt_id, text },
   }, actions ? PAGES_ACTION_ITEMS_OUTPUT : undefined);
   const flags = { ...(reply.json_invalid ? { json_invalid: true as const } : {}), ...(reply.truncated ? { truncated: true as const } : {}) };
   if (actions && !reply.json_invalid) {

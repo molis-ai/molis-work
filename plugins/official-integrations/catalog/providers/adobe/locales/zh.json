@@ -3,18 +3,18 @@
   "owner": "c5b11601-93ec-42d1-beb8-81e810e673de",
   "locale": "zh",
   "messages": {
-    "adobe.connection.auth-help": "Adobe IMS access token。官方 UserInfo 要带 client_id：填 api-key|access-token。只贴 access token 时也可能通，但多数情况会 401。",
+    "adobe.connection.auth-help": "分别填写 Adobe 应用的 Client ID（API Key）和 Adobe IMS 用户访问令牌。",
     "adobe.connection.inbound": "API 验证 Adobe IMS 身份",
     "adobe.connection.summary": "创意工具。",
     "adobe.connection.token-label": "Adobe IMS 访问令牌",
-    "adobe.connection.token-placeholder": "api-key|access-token 或 access-token",
+    "adobe.connection.token-placeholder": "Client ID 和访问令牌",
     "adobe.credential.client-key": "API Key / Client ID",
     "adobe.credential.access-token": "访问令牌",
     "adobe.guide.oauth-link": "查看 Adobe 用户授权",
-    "adobe.guide.token-note": "使用 Adobe IMS 用户访问令牌；多数情况下还需要 Client ID。",
+    "adobe.guide.token-note": "请准备 Adobe 应用的 Client ID 和 Adobe IMS 用户访问令牌。",
     "adobe.oauth.note": "Adobe Console 中启用 User Authentication；产品 API 权限取决于应用获准范围。",
     "adobe.setup.open-adobe-developer-console": "打开 Adobe Developer Console",
-    "adobe.permission.network.reason": "读取 Adobe 账号信息与最新动态",
+    "adobe.permission.network.reason": "读取 Adobe 账号信息以验证连接",
     "adobe.permission.connections.reason": "检查你选择的账号的连接状态",
     "adobe.permission.secret.reason": "使用已安全保存的 Adobe 连接凭据"
   }

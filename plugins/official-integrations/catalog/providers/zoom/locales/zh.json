@@ -4,12 +4,12 @@
   "locale": "zh",
   "messages": {
     "zoom.meeting.list": "查看 Zoom 会议",
-    "zoom.meeting.list.description": "查看所选 Zoom 账号安排的会议。",
+    "zoom.meeting.list.description": "按类型查看所选 Zoom 账号已安排、进行中、即将开始或过去的会议。",
     "zoom.recording.list": "查看 Zoom 录制和字幕文件",
-    "zoom.recording.list.description": "查看 Zoom 会议的录制、转写和字幕文件及其状态，不下载文件。字幕和时间轴文件，Zoom 不给状态。",
+    "zoom.recording.list.description": "查看 Zoom 会议的录制、转写和字幕文件信息，不下载文件。字幕和时间轴文件没有状态信息。",
     "zoom.meeting.create": "预约 Zoom 会议",
-    "zoom.meeting.create.description": "指定 UTC 开始时间和会议时长（分钟），预约 Zoom 会议。",
-    "zoom.connection.auth-help": "Zoom OAuth 用户访问令牌，identity 打 /v2/users/me。Server-to-Server 账号令牌没有 /users/me，会 live 失败；请改用用户上下文令牌。",
+    "zoom.meeting.create.description": "填写以 Z 结尾的 UTC 开始时间和会议时长（整数分钟，至少 1 分钟），预约 Zoom 会议。",
+    "zoom.connection.auth-help": "请输入 Zoom 用户的 OAuth 访问令牌。连接时会核对当前用户，无法使用 Server-to-Server 账号令牌。",
     "zoom.connection.inbound": "Feed 读取已排期的会议",
     "zoom.connection.summary": "会议与录制。",
     "zoom.connection.token-label": "Zoom 访问令牌",
@@ -21,8 +21,8 @@
     "zoom.permission.network.reason": "读取 Zoom 会议和录制信息，经授权预约会议",
     "zoom.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
     "zoom.permission.secret.reason": "使用已安全保存的 Zoom 连接凭据",
-    "zoom.does.things": "会议和录制",
-    "zoom.does.writes": "建会议",
+    "zoom.does.things": "会议和录制文件信息",
+    "zoom.does.writes": "预约会议",
     "zoom.does.watches": "已排期的会议"
   }
 }

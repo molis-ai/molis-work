@@ -47,6 +47,14 @@ export interface SourceRow {
   subjects: ActionSubject[];
   turn: "idle" | "moving" | "waiting" | "blocked";
 }
+
+export const READ_WORD = {
+  none: "work-brief.read.none",
+  ok: "work-brief.read.ok",
+  stale: "work-brief.read.stale",
+  unauthorized: "work-brief.read.unauthorized",
+  unreadable: "work-brief.read.unreadable",
+} as const satisfies Record<SourceRow["read"], string>;
 /** `owner_plugin_id` is empty when the saving caller could not read the object: it is shown only to a reader who can. */
 export interface AttentionItem { item_id: string; subject: ActionSubject; owner_plugin_id: string; why: string; blocked?: true }
 export interface NextOption {

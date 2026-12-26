@@ -4,15 +4,15 @@
   "locale": "ja",
   "messages": {
     "google-calendar.event.list": "Google カレンダーの予定を確認",
-    "google-calendar.event.list.description": "Google のメインカレンダーで指定した期間の予定を確認します。開始と終了の日時には時差を含めてください。",
+    "google-calendar.event.list.description": "Google のメインカレンダーで指定期間の予定を確認します。開始と終了の日時には UTC オフセットを含めてください。",
     "google-calendar.event.read": "Google カレンダーの予定の詳細を確認",
     "google-calendar.event.read.description": "予定 ID を指定して Google のメインカレンダーで詳細を確認します。",
     "google-calendar.event.create": "Google カレンダーの予定を作成",
     "google-calendar.event.create.description": "Google のメインカレンダーに予定を追加します。開始と終了の日時には UTC オフセットを含めてください。",
     "google-calendar.event.update": "Google カレンダーの予定を変更",
     "google-calendar.event.update.description": "Google のメイン カレンダーにある予定の指定した項目だけを変更します。",
-    "google-calendar.connection.auth-help": "calendar.readonly 権限を持つ Google アクセストークンを入力してください。カレンダーの scope を含めれば Gmail と同じ OAuth クライアントを使えます。",
-    "google-calendar.connection.inbound": "Feed で予定と会議を取得",
+    "google-calendar.connection.auth-help": "予定の読み取りには calendar.readonly 権限を持つ Google アクセストークンが必要です。カレンダーへのアクセスを別途許可すれば Gmail と同じ OAuth クライアントを使えます。作成・編集には calendar.events.owned も必要です。",
+    "google-calendar.connection.inbound": "Feed でメインカレンダーの過去 24 時間から今後 30 日間までの予定を取得",
     "google-calendar.connection.summary": "予定と会議。",
     "google-calendar.connection.token-label": "Google アクセストークン（calendar.readonly）",
     "google-calendar.guide.mcp-connected-note": "Google Workspace 開発者プレビューへの参加資格が必要です。",
@@ -27,6 +27,6 @@
     "google-calendar.permission.secret.reason": "安全に保存された Google Calendar の接続資格情報を使用します",
     "google-calendar.does.things": "予定",
     "google-calendar.does.writes": "予定の作成と変更",
-    "google-calendar.does.watches": "予定と会議"
+    "google-calendar.does.watches": "メインカレンダーの直近の予定"
   }
 }

@@ -3,14 +3,14 @@
   "owner": "5fde6e3b-08f6-4b8c-b00b-6a490a7c8515",
   "locale": "ja",
   "messages": {
-    "loom.connection.auth-help": "Loom には公開 REST API がありません。公式の Rovo MCP を使って接続してください。",
+    "loom.connection.auth-help": "Rovo MCP 経由で Loom に接続してください。",
     "loom.connection.inbound": "MCP で録画とコメントを取得",
     "loom.connection.summary": "Atlassian Rovo MCP 経由で連携サイトの録画を読み取ります。",
-    "loom.connection.purpose": "Atlassian Rovoの公式ツール経由で許可済みコンテンツにアクセスします。",
+    "loom.connection.purpose": "Atlassian Rovo を通じて、許可した Loom の録画とコメントにアクセスします。",
     "loom.guide.mcp-link": "Atlassian Rovo MCP を見る",
-    "loom.guide.mcp-note": "Loom ワークスペースは Atlassian サイトに紐づける必要があります。公開 REST API は提供されていません。",
+    "loom.guide.mcp-note": "Loom ワークスペースを Atlassian サイトに連携し、Rovo MCP で接続してください。",
     "loom.setup.view-loom-api-guide": "Loom API ガイドを見る",
-    "loom.permission.network.reason": "Loom のアカウント情報と最新の更新を読み取ります",
+    "loom.permission.network.reason": "Atlassian Rovo MCP を通じて、許可された Loom の録画とコメントにアクセスします",
     "loom.permission.secret.reason": "安全に保存された Loom の接続資格情報を使用します"
   }
 }

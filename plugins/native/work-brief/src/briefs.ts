@@ -8,8 +8,8 @@ import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionCardRunInFlight, actionErrorBody, actionErrorKind, canonicalJsonText, compareCodeUnits, definePublishedKind, draftActionCard, isRecord,
   readPresentationOverview, runActionCard, trackActionCardRun, type ActionCard, type CardStore } from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationOverviewReader } from "@molis-ai/molis-work-plugin-sdk/presentation";
-import { PLATFORM_TEXT_OWNER, providerTextOwner, say, t, textArgs, tryOwnedTextRef, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { BRIEF_ARTIFACT_TYPE_ID, BRIEF_KIND, WORK_BRIEF_PLUGIN_ID, briefFixed, briefSubjectKey, compareBriefBodies, copyBriefSubject, emptyBriefBody, sourceTurn,
+import { PLATFORM_TEXT_OWNER, dateArg, numberArg, providerTextOwner, say, t, textArgs, tryOwnedTextRef, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { BRIEF_ARTIFACT_TYPE_ID, BRIEF_KIND, READ_WORD, WORK_BRIEF_PLUGIN_ID, briefFixed, briefSubjectKey, compareBriefBodies, copyBriefSubject, emptyBriefBody, sourceTurn,
   type AttentionItem, type BriefBody, type BriefRecord, type BriefVersion, type Cite, type Claim, type NextCard, type NextMark, type NextMarkState, type NextOption,
   type ProducedBy, type ProposalConflict, type SourceRow } from "./model.js";
 import { WORK_BRIEF_READ, workBriefActions, workBriefErrors, type BriefSaved, type BriefStore, type BriefView } from "./store.js";
@@ -591,7 +591,7 @@ export function createNextHandlers(ports: BriefPorts): ActionHandlerBinding[] {
 /** What a fixed version keeps: the words and what they stood on then. Everything is stored data; nothing is read again to show it. */
 type FixedCite = { kind: string; title: string; revision: string } | { gap: "gone" | "unreadable" };
 interface FixedPayload { title: string; version: number; edition_id: string; as_of: string; claims: Array<{ text: string; cites: FixedCite[]; supplied_by?: "owner" }>;
-  sources: Array<{ name: string; read: string; read_at?: string }>; attention: Array<{ kind: string; why: string }>; next: Array<{ text: string; why: string }> }
+  sources: Array<{ name: string; read: SourceRow["read"]; read_at?: string }>; attention: Array<{ kind: string; why: string }>; next: Array<{ text: string; why: string }> }
 
 function payloadOf(title: string, version: BriefVersion): FixedPayload {
   return { title, version: version.version, edition_id: version.edition_id, as_of: version.as_of,
@@ -605,13 +605,13 @@ function payloadOf(title: string, version: BriefVersion): FixedPayload {
 
 /** The fixed version as Markdown: sentences with their numbered bases, then what waited and what was proposed. Text only, no markup of its own. */
 function markdownOf(payload: FixedPayload): string {
-  const lines = [`# ${payload.title}`, "", `as of ${payload.as_of} · v${payload.version}`, ""];
+  const lines = [`# ${payload.title}`, "", t.text("work-brief.fixed.heading", { time: dateArg(payload.as_of, "datetime"), version: numberArg(payload.version) }), ""];
   const notes: string[] = [];
   for (const claim of payload.claims) {
     const marks = claim.cites.map(cite => {
       const note = "gap" in cite
         ? cite.gap === "gone" ? t.text("work-brief.cite.gone") : t.text("work-brief.cite.unreadable")
-        : `${cite.title} (${cite.kind}, r${cite.revision})`;
+        : t.text("work-brief.fixed.citation", { title: cite.title, revision: cite.revision });
       notes.push(`${notes.length + 1}. ${note}`);
       return `[${notes.length}]`;
     }).join("");
@@ -620,7 +620,12 @@ function markdownOf(payload: FixedPayload): string {
   }
   if (payload.attention.length) lines.push("", ...payload.attention.map(item => `- ! ${item.why}`));
   if (payload.next.length) lines.push("", ...payload.next.map(option => `- → ${option.text}: ${option.why}`));
-  if (payload.sources.length) lines.push("", ...payload.sources.map(row => `- ${row.name}: ${row.read}${row.read_at ? " @ " + row.read_at : ""}`));
+  if (payload.sources.length) lines.push("", ...payload.sources.map(row => {
+    const source = { name: row.name, status: t.text(READ_WORD[row.read]) };
+    const line = row.read_at ? t.text("work-brief.fixed.source-read", { ...source, time: dateArg(row.read_at, "datetime") })
+      : t.text("work-brief.fixed.source", source);
+    return `- ${line}`;
+  }));
   if (notes.length) lines.push("", ...notes);
   return lines.join("\n") + "\n";
 }

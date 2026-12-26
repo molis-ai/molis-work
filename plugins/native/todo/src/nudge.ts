@@ -22,7 +22,7 @@ export interface TodoNudged { readonly items: TodoItem[]; readonly batch_id: str
 
 export const todoNudgeActions = {
   draft: createActionDefinition<InferActionInput<typeof draftInput>, TodoNudgeDraft>("todo.nudge.draft", "query", {
-    title: "起草一封催办", description: "Draft one short message asking about everything the given waiting to-dos wait on from the same person. Sends and saves nothing.",
+    title: "起草一封催办", description: "Draft one short follow-up covering the selected items awaiting a response from the same person. This metered model call neither sends nor saves the message.",
     scope: "project", audiences: ["user", "agent"], permissions: ["todo:read", "model:invoke"], subject_kinds: [TODO_SUBJECT_KIND], scheduling: "concurrent", execution: { cost: "metered" },
     input_schema: draftInput, output_schema: draftOutput,
   }),

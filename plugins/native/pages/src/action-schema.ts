@@ -56,7 +56,8 @@ export const generateInput = {
 export type PagesGenerate = InferActionInput<typeof generateInput>;
 
 export const aiInput = object({ id, command: { enum: PAGES_AI_COMMANDS.map(command => command.id) }, text: { type: "string", minLength: 1, pattern: "\\S" },
-  style: { enum: PAGES_AI_STYLES } }, ["id", "command", "text"]);
+  style: { enum: PAGES_AI_STYLES },
+  target_language: { ...id, description: "For translate or translate_new only, the BCP 47 language tag the person requested. Omit to use the current reply language." } }, ["id", "command", "text"]);
 export type PagesAiRequest = Omit<InferActionInput<typeof aiInput>, "id">;
 
 export const commentId = { type: "string", minLength: 1, maxLength: 160 } as const;

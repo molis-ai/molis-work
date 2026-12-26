@@ -9,7 +9,7 @@
     "airtable.record.list.help": "Airtable テーブルのレコードを数式で絞り込んで表示できます。",
     "airtable.record.read": "Airtable · レコードを読む",
     "airtable.record.read.help": "ID を指定して Airtable レコードを読みます。",
-    "airtable.connection.auth-help": "schema.bases:read 権限を持つ Airtable PAT を入力してください。",
+    "airtable.connection.auth-help": "Airtable の個人アクセストークンを使用します。テーブル構造には schema.bases:read、レコードの読み取りには data.records:read、書き込みには data.records:write が必要です。",
     "airtable.connection.inbound": "Feed でベース一覧を取得",
     "airtable.connection.summary": "テーブルとレコード。",
     "airtable.connection.token-label": "Airtable Personal Access Token",

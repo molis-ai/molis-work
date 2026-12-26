@@ -3,7 +3,7 @@
   "owner": "0b7c6fc7-7c69-4473-9243-e7ab05edb9e8",
   "locale": "ja",
   "messages": {
-    "confluence.connection.auth-help": "Jira と同じ Atlassian API token を サイト|メールアドレス|token の形式で入力してください。",
+    "confluence.connection.auth-help": "Confluence のサイトドメイン、Atlassian メールアドレス、API トークンを別々の欄に入力します。ドメインに https:// は付けないでください。",
     "confluence.connection.inbound": "Feed で Wiki ページを取得",
     "confluence.connection.summary": "Wiki とページ。",
     "confluence.connection.token-label": "Confluence サイト・メールアドレス・API token",
@@ -15,7 +15,7 @@
     "confluence.oauth.site-url": "Atlassian サイト",
     "confluence.setup.create-atlassian-api-token": "Atlassian API Token を作成",
     "confluence.setup.view-confluence-authentication-guide": "Confluence 認証ガイドを見る",
-    "confluence.permission.network.reason": "Confluence のコンテンツを読み取り、確認を得てページを作成し、コメントを投稿します",
+    "confluence.permission.network.reason": "Confluence の内容を読み取り、確認後にページの作成・更新やコメントの投稿を行います",
     "confluence.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
     "confluence.permission.secret.reason": "安全に保存された Confluence の接続資格情報を使用します",
     "confluence.content.search": "Confluence のコンテンツを検索",

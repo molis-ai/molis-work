@@ -4,15 +4,15 @@
   "locale": "ja",
   "messages": {
     "salesforce.record.search": "レコードを検索",
-    "salesforce.record.search.description": "Salesforce の指定したオブジェクトをキーワードで検索します。取得する項目は API 名で選べます。Salesforce の検索結果は多くの場合最大 250 件、一部の検索では最大 2,000 件です。",
+    "salesforce.record.search.description": "Salesforce の対象オブジェクトをキーワードで検索し、取得項目を API 名で指定できます。結果が 250 件または 2,000 件の場合、すべて表示されていない可能性があります。条件を絞ってください。",
     "salesforce.record.read": "レコードを取得",
     "salesforce.record.read.description": "オブジェクトの API 名とレコード ID で Salesforce のレコードを取得します。",
     "salesforce.record.create": "レコードを作成",
     "salesforce.record.create.description": "指定した項目で Salesforce にレコードを 1 件作成します。",
     "salesforce.record.update": "レコードを更新",
     "salesforce.record.update.description": "Salesforce のレコードを ID で指定し、選んだ項目を更新します。",
-    "salesforce.connection.auth-help": "instanceUrl|accessToken の形式で入力してください。instance には https://yourorg.my.salesforce.com のような URL を使います（https:// を省略した場合は自動で補完されます）。",
-    "salesforce.connection.inbound": "Feed で CRM レコードを取得",
+    "salesforce.connection.auth-help": "インスタンス URL 欄に https://yourorg.my.salesforce.com のような完全な URL を入力し、アクセストークンは専用の欄に貼り付けてください。",
+    "salesforce.connection.inbound": "Feed で Salesforce タスクの更新を取得",
     "salesforce.connection.summary": "CRM オブジェクトとレコード。",
     "salesforce.connection.token-label": "Salesforce インスタンスとアクセストークン",
     "salesforce.credential.instance-url": "インスタンスURL",
@@ -29,6 +29,6 @@
     "salesforce.permission.secret.reason": "安全に保存された Salesforce の接続資格情報を使用します",
     "salesforce.does.things": "CRM レコード",
     "salesforce.does.writes": "レコードの追加と変更",
-    "salesforce.does.watches": "レコードの更新"
+    "salesforce.does.watches": "タスクの更新"
   }
 }

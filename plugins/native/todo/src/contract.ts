@@ -4,6 +4,7 @@ import type { OtherEditMark } from "@molis-ai/molis-work-plugin-sdk";
 export const TODO_PLUGIN_ID = "e09bb1cc-e709-492a-a1f8-b27ed89514c8";
 /** The subject kind other modules (search, the Assistant's work relations) use for one todo. */
 export const TODO_SUBJECT_KIND = "todo_item";
+export const REMINDER_LATE_MINUTES = 30;
 
 /**
  * What the person is doing about it. Archiving is a separate flag (tucked away, state unchanged);

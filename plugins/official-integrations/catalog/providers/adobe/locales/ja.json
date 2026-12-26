@@ -3,18 +3,18 @@
   "owner": "c5b11601-93ec-42d1-beb8-81e810e673de",
   "locale": "ja",
   "messages": {
-    "adobe.connection.auth-help": "Adobe IMS の公式 UserInfo 呼び出しには client_id が必要です。api-key|access-token の形式で入力してください。トークンだけでも通る場合がありますが、通常は 401 になります。",
+    "adobe.connection.auth-help": "Adobe アプリの Client ID（API キー）と Adobe IMS のユーザーアクセストークンを別々の欄に入力してください。",
     "adobe.connection.inbound": "API で Adobe IMS アカウントを確認",
     "adobe.connection.summary": "クリエイティブツール。",
     "adobe.connection.token-label": "Adobe IMS アクセストークン",
-    "adobe.connection.token-placeholder": "api-key|access-token または access-token",
+    "adobe.connection.token-placeholder": "Client ID とアクセストークン",
     "adobe.credential.client-key": "APIキー / Client ID",
     "adobe.credential.access-token": "アクセストークン",
     "adobe.guide.oauth-link": "Adobe ユーザー認証を見る",
-    "adobe.guide.token-note": "Adobe IMS のユーザーアクセストークンを使います。多くの場合、Client ID も必要です。",
+    "adobe.guide.token-note": "Adobe アプリの Client ID と Adobe IMS のユーザーアクセストークンを用意してください。",
     "adobe.oauth.note": "Adobe Console で User Authentication を有効にしてください。製品 API の権限はアプリで承認された範囲に依存します。",
     "adobe.setup.open-adobe-developer-console": "Adobe Developer Console を開く",
-    "adobe.permission.network.reason": "Adobe のアカウント情報と最新の更新を読み取ります",
+    "adobe.permission.network.reason": "接続確認のために Adobe のアカウント情報を読み取ります",
     "adobe.permission.connections.reason": "選択したアカウントの接続状態を確認します",
     "adobe.permission.secret.reason": "安全に保存された Adobe の接続資格情報を使用します"
   }

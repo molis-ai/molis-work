@@ -3,7 +3,7 @@
   "owner": "3979422d-6ed6-45c1-9c65-6ab98eeb183b",
   "locale": "en",
   "messages": {
-    "figma.connection.auth-help": "Use a Figma Personal Access Token to check the account. Connect the official MCP service to read design content.",
+    "figma.connection.auth-help": "Use a Figma personal access token to verify your account and read file structure and comments as permitted. Connect the official MCP service for additional design tools.",
     "figma.connection.inbound": "MCP reads designs",
     "figma.connection.summary": "Designs and annotations.",
     "figma.connection.token-label": "Figma Personal Access Token",

@@ -119,13 +119,9 @@ export function installNudge(page: TodoPage): void {
         busy = true;
         error.hidden = true;
         paint();
+        let payload: TodoNudged;
         try {
-          const payload = await page.request<TodoNudged>("POST", "/nudge", { ids, follow_up_on: letter.follow === null ? null : inDays(letter.follow), ...(isMailAddress(to) ? { address: to } : {}) });
-          letters.delete(person.key);
-          if (!signal.aborted) page.closeSide(true);
-          await page.load();
-          if (state.selected && ids.includes(state.selected.id)) await page.openDetail(state.selected.id, true);
-          page.showNote(uiText.text("todo.note.nudged", { who: person.who }), { undo: payload.batch_id ? { batch_id: payload.batch_id } : null });
+          payload = await page.request<TodoNudged>("POST", "/nudge", { ids, follow_up_on: letter.follow === null ? null : inDays(letter.follow), ...(isMailAddress(to) ? { address: to } : {}) });
         } catch (failure) {
           busy = false;
           if (isAbort(failure)) return;
@@ -134,6 +130,18 @@ export function installNudge(page: TodoPage): void {
           paint();
           error.hidden = false;
           molisWorkRequest.show(error, failure, uiText.text("todo.error.request"));
+          return;
+        }
+        letters.delete(person.key);
+        if (!signal.aborted) page.closeSide(true);
+        if (payload.batch_id) page.showNote(uiText.text("todo.note.nudged", { who: person.who }), { undo: { batch_id: payload.batch_id } });
+        else page.showNote(uiText.text("todo.note.no-longer-waiting"));
+        // A failed refresh does not undo the record or call for another send.
+        try {
+          await page.load();
+          if (state.selected && ids.includes(state.selected.id)) await page.openDetail(state.selected.id, true);
+        } catch (failure) {
+          if (!isAbort(failure)) page.showFailure(failure);
         }
       };
       $<HTMLSelectElement>("[data-nudge-follow]").addEventListener("change", event => { const { value } = event.target as HTMLSelectElement; letter.follow = value ? Number(value) : null; }, { signal });

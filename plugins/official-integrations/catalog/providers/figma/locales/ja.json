@@ -3,7 +3,7 @@
   "owner": "3979422d-6ed6-45c1-9c65-6ab98eeb183b",
   "locale": "ja",
   "messages": {
-    "figma.connection.auth-help": "Figma Personal Access Token でアカウントを確認します。デザイン内容を読み取るには公式 MCP を接続してください。",
+    "figma.connection.auth-help": "Figma の個人アクセストークンでアカウントを確認します。権限があればファイル構造とコメントも取得できます。ほかのデザインツールを使うには公式 MCP に接続してください。",
     "figma.connection.inbound": "MCP でデザインを読み取り",
     "figma.connection.summary": "デザインと注釈。",
     "figma.connection.token-label": "Figma Personal Access Token",
@@ -17,7 +17,7 @@
     "figma.permission.connections.reason": "選択したアカウントでリクエストした操作を実行します",
     "figma.permission.secret.reason": "安全に保存された Figma の接続資格情報を使用します",
     "figma.file.read": "Figma のファイル構造を読む",
-    "figma.file.read.description": "Figma ファイルのドキュメントツリーを取得します。階層の深さも指定できます。",
+    "figma.file.read.description": "Figma ファイルのドキュメントツリーを取得します。何階層まで取得するかを指定できます。",
     "figma.comment.list": "Figma のコメントを読む",
     "figma.comment.list.description": "Figma ファイルのコメントを取得します。",
     "figma.comment.create": "Figma にコメントを投稿",

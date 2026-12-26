@@ -3,9 +3,9 @@
   "owner": "095c4e7c-405d-4d84-a518-90b46a381532",
   "locale": "ja",
   "messages": {
-    "brave-search.connection.auth-help": "Brave Search API ダッシュボードで API Key を作成してください（カード登録が必要で、毎月 5 ドル分の枠があります）。接続時にキー確認のため検索を 1 回実行し、1 クエリとしてカウントされます。",
+    "brave-search.connection.auth-help": "Brave Search API の管理画面でキーを作成します。接続時に確認のため検索を 1 回実行し、利用枠を消費する場合があります。料金と利用枠は契約プランで確認してください。",
     "brave-search.connection.inbound": "Web 検索（既定に設定した場合に使用）",
-    "brave-search.connection.summary": "Brave 独自の Web インデックスです。従量課金でカード登録が必要です。",
+    "brave-search.connection.summary": "Brave 独自のウェブインデックスを使います。料金は契約プランにより異なります。",
     "brave-search.connection.token-label": "Brave Search API Key",
     "brave-search.setup.open-brave-search-api-keys": "Brave Search API キーを開く",
     "brave-search.permission.network.reason": "Brave Search でのウェブ検索とアカウント確認に使用します",

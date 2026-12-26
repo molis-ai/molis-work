@@ -12,10 +12,10 @@
     "x.cli.note": "首次登录填写 X 开发应用的 Client ID 与 Client Secret，并登记回调 http://localhost:8080/callback；已配置客户端可留空。xurl 在本机保存并刷新授权。",
     "x.cli.app-client-id": "应用 Client ID",
     "x.cli.app-client-secret": "应用 Client Secret",
-    "x.connection.auth-help": "不要贴开发者后台的 App-Only Bearer（/users/me 会 403）。需要 OAuth 2.0 User Access Token（PKCE）或用户上下文令牌，权限 tweet.read、users.read。开放接口按套餐计费，需要开发者账号具备相应 API 访问资格。",
+    "x.connection.auth-help": "使用含 tweet.read 和 users.read 权限的 OAuth 用户访问令牌，不能用 App-Only Bearer。发帖和回复还需 tweet.write。请核对 X 开发者账号的 API 访问权限和费用。",
     "x.connection.inbound": "Feed 读取你发的帖子",
     "x.connection.summary": "帖子与账号。",
-    "x.connection.token-label": "X Bearer / User Token",
+    "x.connection.token-label": "X 用户访问令牌",
     "x.guide.cli-link": "X xurl",
     "x.guide.mcp-link": "X 官方 MCP",
     "x.guide.oauth-link": "查看 X OAuth 2.0 PKCE",
@@ -25,7 +25,7 @@
     "x.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
     "x.permission.secret.reason": "使用已安全保存的 X 连接凭据",
     "x.does.things": "帖子",
-    "x.does.writes": "发帖",
+    "x.does.writes": "发帖和回复",
     "x.does.watches": "你发的帖子"
   }
 }

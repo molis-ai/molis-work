@@ -152,7 +152,7 @@ export const pagesDomEvents = {
   dragover: handleDragOver,
 };
 
-export function confirmedForSave(handle: PagesEditorHandle) { return editorRoom(handle.view)?.confirm() ?? true; }
+export function confirmSave(handle: PagesEditorHandle) { return editorRoom(handle.view)?.confirm() ?? "confirmed"; }
 export function publishTitle(handle: PagesEditorHandle, title: string, input?: TitleInput) { editorRoom(handle.view)?.setTitle(title,input); }
 export { emptyDoc, pagesSchema };
 

@@ -9,14 +9,14 @@
     "asana.task.read.help": "Read an Asana task and its comments.",
     "asana.task.create": "Asana · Create a task",
     "asana.task.create.help": "Create a named task with optional notes in an Asana workspace.",
-    "asana.connection.auth-help": "Use an Asana PAT to retrieve incomplete tasks assigned to the current user.",
-    "asana.connection.inbound": "Feed retrieves tasks and projects",
-    "asana.connection.summary": "Tasks and projects.",
+    "asana.connection.auth-help": "Use an Asana personal access token. Feed reads only unfinished tasks assigned to you in the account’s first workspace.",
+    "asana.connection.inbound": "Feed reads your incomplete assigned tasks in the first workspace",
+    "asana.connection.summary": "Tasks and comments.",
     "asana.connection.token-label": "Asana Personal Access Token",
     "asana.guide.mcp-connected-note": "Asana MCP authorization is separate from standard REST API authorization.",
     "asana.guide.mcp-link": "View the official Asana MCP",
     "asana.guide.oauth-link": "View Asana OAuth app",
-    "asana.oauth.note": "Enable user, workspace and task read access. Comments require stories:read or stories:write. Creating and editing tasks requires tasks:write.",
+    "asana.oauth.note": "Enable read access to users, workspaces, and tasks. Reading comments requires stories:read. Posting them requires stories:write. Creating or editing tasks requires tasks:write.",
     "asana.setup.create-asana-personal-access-token": "Create Asana personal access token",
     "asana.permission.network.reason": "Read Asana account data and perform the external actions you approve",
     "asana.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
@@ -26,7 +26,7 @@
     "asana.task.comment": "Asana · Comment on a task",
     "asana.task.comment.help": "Post a comment to one Asana task.",
     "asana.does.things": "tasks",
-    "asana.does.writes": "creating, changing or commenting",
-    "asana.does.watches": "task updates"
+    "asana.does.writes": "creating, editing, or commenting on tasks",
+    "asana.does.watches": "your incomplete assigned tasks in the first workspace"
   }
 }

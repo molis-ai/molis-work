@@ -4,15 +4,15 @@
   "locale": "en",
   "messages": {
     "salesforce.record.search": "Search records",
-    "salesforce.record.search.description": "Search one Salesforce object by keyword and select fields by API name. Salesforce returns at most 250 records for most searches and 2,000 for some.",
+    "salesforce.record.search.description": "Search one Salesforce object by keyword and select fields by API name. Results may be incomplete at 250 or 2,000 matches. Narrow your search if you reach either limit.",
     "salesforce.record.read": "Read a record",
     "salesforce.record.read.description": "Read a Salesforce record by object API name and record ID.",
     "salesforce.record.create": "Create a record",
     "salesforce.record.create.description": "Create one Salesforce CRM record with the supplied fields.",
     "salesforce.record.update": "Update a record",
     "salesforce.record.update.description": "Update the supplied fields of one Salesforce CRM record by ID.",
-    "salesforce.connection.auth-help": "Enter instanceUrl|accessToken. Use an instance URL such as https://yourorg.my.salesforce.com. If you omit https://, it is added for you.",
-    "salesforce.connection.inbound": "Feed retrieves CRM records",
+    "salesforce.connection.auth-help": "Enter the full instance URL, such as https://yourorg.my.salesforce.com, and paste the Salesforce access token in its own field.",
+    "salesforce.connection.inbound": "Feed retrieves Salesforce task updates",
     "salesforce.connection.summary": "CRM objects and records.",
     "salesforce.connection.token-label": "Salesforce instance and access token",
     "salesforce.credential.instance-url": "Instance URL",
@@ -29,6 +29,6 @@
     "salesforce.permission.secret.reason": "Use your securely stored Salesforce connection credentials",
     "salesforce.does.things": "CRM records",
     "salesforce.does.writes": "adding or changing records",
-    "salesforce.does.watches": "record updates"
+    "salesforce.does.watches": "task updates"
   }
 }

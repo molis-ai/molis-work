@@ -7,11 +7,11 @@
     "clickup.task.search.help": "Filter ClickUp workspace tasks by status, assignee or tag.",
     "clickup.task.read": "ClickUp · Read a task",
     "clickup.task.read.help": "Read one ClickUp task and its comments.",
-    "clickup.connection.auth-help": "Create an API token in ClickUp Settings › Apps. Send it in the Authorization header without the Bearer prefix.",
-    "clickup.connection.inbound": "Feed reads tasks",
-    "clickup.connection.summary": "Tasks and documents.",
+    "clickup.connection.auth-help": "Create an API token in ClickUp Settings › Apps and paste just the token here.",
+    "clickup.connection.inbound": "Feed reads tasks in the first workspace, including closed tasks",
+    "clickup.connection.summary": "Tasks and comments.",
     "clickup.connection.token-label": "ClickUp API Token",
-    "clickup.guide.mcp-connected-note": "The official ClickUp MCP service is in public beta.",
+    "clickup.guide.mcp-connected-note": "See ClickUp’s MCP documentation for available features.",
     "clickup.guide.mcp-link": "View the official ClickUp MCP",
     "clickup.guide.oauth-link": "View ClickUp OAuth",
     "clickup.setup.open-clickup-apps-settings": "Open ClickUp Apps settings",
@@ -21,11 +21,12 @@
     "clickup.task.create": "ClickUp · Create a task",
     "clickup.task.create.help": "Create a task in a list. Supply due_date in Unix milliseconds.",
     "clickup.task.update": "ClickUp · Update a task",
-    "clickup.task.update.help": "Change the name, status, assignees or due date in Unix milliseconds.",
+    "clickup.task.update.help": "Change the task name, status, assignees, or due date. Enter the due date in Unix milliseconds.",
+    "clickup.task.notify-author": "Also notify the comment author",
     "clickup.task.comment": "ClickUp · Comment on a task",
-    "clickup.task.comment.help": "Post a plain-text comment and choose whether to notify the task creator.",
+    "clickup.task.comment.help": "Post a plain-text comment. Other assignees and watchers are notified. Choose whether to notify the comment author too.",
     "clickup.does.things": "tasks",
-    "clickup.does.writes": "creating, changing or commenting",
-    "clickup.does.watches": "task updates"
+    "clickup.does.writes": "creating, editing, or commenting on tasks",
+    "clickup.does.watches": "task updates in the first workspace"
   }
 }

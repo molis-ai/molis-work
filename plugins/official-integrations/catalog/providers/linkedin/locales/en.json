@@ -3,19 +3,19 @@
   "owner": "c7cb76ba-8dfe-4598-aeab-3669224d4b77",
   "locale": "en",
   "messages": {
-    "linkedin.post.publish": "Post on LinkedIn",
+    "linkedin.post.publish": "Post publicly on LinkedIn",
     "linkedin.post.publish.description": "Publish a public text post as the selected LinkedIn member.",
-    "linkedin.connection.auth-help": "Use a LinkedIn OpenID member token with openid and profile. Listing posts requires Community Management access and returns 403 for most developer apps. The connection is considered healthy when userinfo succeeds.",
+    "linkedin.connection.auth-help": "Use a LinkedIn member access token with openid and profile. Connecting verifies your identity only. Publishing also requires w_member_social.",
     "linkedin.connection.inbound": "API reads the OpenID member profile",
     "linkedin.connection.summary": "Professional networking.",
     "linkedin.connection.token-label": "LinkedIn access token",
     "linkedin.guide.oauth-link": "View LinkedIn OAuth 2.0",
-    "linkedin.guide.token-note": "Use an OpenID member access token. Posts require separate approval.",
+    "linkedin.guide.token-note": "Use a member access token. Publishing requires separate permission.",
     "linkedin.oauth.note": "Enable Sign In with LinkedIn in the app. Standard OIDC doesn’t provide permission to read posts in Feed. To publish, enable Share on LinkedIn and grant w_member_social.",
     "linkedin.setup.open-linkedin-developer-dashboard": "Open LinkedIn developer dashboard",
     "linkedin.permission.network.reason": "Read your LinkedIn profile and, with your confirmation, publish public posts",
     "linkedin.permission.connections.reason": "Use the account you choose to run actions you request",
     "linkedin.permission.secret.reason": "Use your securely stored LinkedIn connection credentials",
-    "linkedin.does.writes": "posting"
+    "linkedin.does.writes": "posting publicly"
   }
 }

@@ -4,12 +4,12 @@
   "locale": "ja",
   "messages": {
     "zoom.meeting.list": "Zoom ミーティングを確認",
-    "zoom.meeting.list.description": "選択した Zoom アカウントで予約したミーティングを確認します。",
+    "zoom.meeting.list.description": "選択した Zoom アカウントのミーティングを、予約済み、開催中、まもなく開始、過去のいずれかの種類で一覧表示します。",
     "zoom.recording.list": "Zoom の録画と字幕の一覧を表示",
-    "zoom.recording.list.description": "Zoom ミーティングの録画、文字起こし、字幕ファイルの状態をダウンロードせずに確認します。字幕とタイムラインのファイルには、Zoom から状態が返されません。",
+    "zoom.recording.list.description": "ファイルをダウンロードせずに、Zoom ミーティングの録画、文字起こし、字幕のファイル情報を確認します。字幕とタイムラインにはステータス情報がありません。",
     "zoom.meeting.create": "Zoom ミーティングを予約",
-    "zoom.meeting.create.description": "UTC の開始日時と所要時間（分）を指定して Zoom ミーティングを予約します。",
-    "zoom.connection.auth-help": "Zoom の OAuth ユーザーアクセストークンを入力してください。アカウント確認には /v2/users/me を使います。Server-to-Server トークンは /users/me にアクセスできず接続確認に失敗するため、ユーザーコンテキストのトークンを使ってください。",
+    "zoom.meeting.create.description": "末尾が Z の UTC 開始日時と、1 分以上の所要時間を分単位で指定して Zoom ミーティングを予約します。",
+    "zoom.connection.auth-help": "Zoom のユーザー用 OAuth アクセストークンを入力してください。サインイン中のユーザーを確認するため、Server-to-Server のアカウントトークンは使えません。",
     "zoom.connection.inbound": "Feed で予定されたミーティングを取得",
     "zoom.connection.summary": "ミーティングと録画。",
     "zoom.connection.token-label": "Zoom アクセストークン",
@@ -21,8 +21,8 @@
     "zoom.permission.network.reason": "Zoom のミーティングと録画情報を読み取り、許可を得てミーティングを予約します",
     "zoom.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
     "zoom.permission.secret.reason": "安全に保存された Zoom の接続資格情報を使用します",
-    "zoom.does.things": "会議と録画",
-    "zoom.does.writes": "会議の作成",
-    "zoom.does.watches": "予定された会議"
+    "zoom.does.things": "ミーティングと録画ファイルの情報",
+    "zoom.does.writes": "ミーティングの予約",
+    "zoom.does.watches": "予約済みのミーティング"
   }
 }

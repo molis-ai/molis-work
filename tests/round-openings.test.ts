@@ -84,6 +84,21 @@ test("what a round reads by range is kept with what points to it: given again wh
   assert.deepEqual([r.texts(), await wholes()], [[], []]);
 });
 
+test("before each request of a round, what was taken back since goes; what could not be read to begin with goes only once it is kept from the AI, a directory never", async () => {
+  const r = rounds(), doc = (id: string) => ({ name: `record:${id}`, text: id, once: true as const, quotes: [source(id)], whole: { id, header: 3, text: `ALL_OF_${id}` } });
+  await r.start([doc("OLD")]);
+  const openings = roundOpenings(r.runtime, r.index), directory = { name: "given:directory", text: "DIRECTORY", during_round: "never" as const, quotes: [source("NEW"), source("OTHER")] };
+  await openings.stage([doc("NEW"), { ...doc("NOBODY_READS"), during_round: "kept" as const }, directory].map(one => ({ label: "t", ...one })));
+  const gone = new Set<string>(), asked: unknown[] = [], recheck = async () => (await openings.recheck(async (quotes, during) => { asked.push([during, quotes.map(({ subject }) => subject.id)]); return quotes.filter(({ subject }) => gone.has(subject.id)); })).map(({ name }) => name);
+  assert.deepEqual([await recheck(), asked], [[], [["any", ["OLD", "NEW"]], ["kept", ["NOBODY_READS"]]]]);
+  gone.add("NEW").add("OTHER");
+  assert.deepEqual([await recheck(), await recheck()], [["record:NEW"], []]);
+  assert.deepEqual(r.texts(), ["OLD", "ALL_OF_OLD", "NOBODY_READS", "ALL_OF_NOBODY_READS", "DIRECTORY"]);
+  assert.deepEqual([openings.whole("NEW"), openings.whole("OLD").length, openings.of(({ id }) => id === "OTHER")], [[], 1, []], "nothing is read of what is gone, and no answer hangs on a directory");
+  gone.add("NOBODY_READS").add("OLD");
+  assert.deepEqual(await recheck(), ["record:OLD", "record:NOBODY_READS"]);
+});
+
 test("a text lent to one round goes as the next one starts, with the whole that was read of it by range", async () => {
   const r = rounds();
   await r.start([{ text: "READ_IT", whole: { id: "terminal", header: 3, text: "ALL_OF_IT" } }]);

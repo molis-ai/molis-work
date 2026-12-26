@@ -182,7 +182,7 @@ export async function roundMaterials(deps: RunDeps, input: PrologueStartInput, i
   const given: OpeningText[] = (input.text_materials ?? []).map(item => {
     const text = agentTextMaterialContent(item, deps.options.budgets?.untrustedChars);
     return { text, label: "agent-material", ...(item.this_round_only ? {} : item.told_once ? { name: recordOpening(text), once: true as const } : { name: materialOpening(item.material_id) }), ...(item.stands ? { stands: true as const } : {}),
-      ...(item.read_by_range && item.material_id !== input.provenance.paged_task?.id ? { whole: wholeOf(item) } : {}), ...(item.quotes ? { quotes: item.quotes } : {}), ...(item.unread === undefined ? {} : { unread: item.unread }) };
+      ...(item.read_by_range && item.material_id !== input.provenance.paged_task?.id ? { whole: wholeOf(item) } : {}), ...(item.quotes ? { quotes: item.quotes } : {}), ...(item.during_round ? { during_round: item.during_round } : {}), ...(item.unread === undefined ? {} : { unread: item.unread }) };
   });
   const before = goes_on && continued_from ? index.attempts.find(({ run_id }) => run_id === continued_from.run_id) : undefined;
   const titles = new Map(before?.frozen.text_materials.flatMap(item => item.must_hold ? [[materialOpening(item.material_id), item.title ?? ""] as const] : []));

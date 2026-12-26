@@ -68,19 +68,21 @@ export interface AgentStartExecution extends ActionCallOrigin {
   images?: ReadonlyArray<{ material_id: string; bytes: Uint8Array }>;
   /**
    * Reads text the caller keeps and named to the round by id without sending it, each time the model asks for it with the round text
-   * reader. The caller answers from what it holds now: undefined means there is nothing to read under that id any more. Never persisted
+   * reader. The caller answers from what it holds now, with the sources it repeats: undefined means there is nothing to read under that id any more. Never persisted
    * with the round, and never given to a child.
    */
-  readHeldText?(id: string, signal: AbortSignal): Promise<string | undefined>;
+  readHeldText?(id: string, signal: AbortSignal): Promise<{ text: string; quotes?: readonly MaterialRef[] } | undefined>;
   /** The platform has the conversation go on and gives the round nothing itself: what the one it goes on from was given of how things are (`AgentTextMaterial.stands`) is given to it still. */
   goes_on?: AgentFrozenStart["goes_on"];
   /** The person's pick of a role that this start was made with at hand (`AgentConversationRecord.picked`): one they make while it is under way is for the round after it. */
   saw_pick?: string;
   /**
    * Which of these sources the caller can no longer read: deleted, archived, kept from it now, or its owner is off. Asked as a round
-   * starts, of what earlier rounds of the conversation were told (`AgentTextMaterial.quotes`). Absent: none of them can be.
+   * starts, of what earlier rounds of the conversation were told (`AgentTextMaterial.quotes`). Absent: none of them can be. `during` a round,
+   * before each of its requests: `any` waits a while for an owner that does not say, and then its source is gone; `kept` counts only what the
+   * platform itself has on record, that the caller may not read it now.
    */
-  goneSources?(quotes: readonly MaterialRef[]): Promise<readonly MaterialRef[]>;
+  goneSources?(quotes: readonly MaterialRef[], during?: "any" | "kept"): Promise<readonly MaterialRef[]>;
   /** Host-delivered child question pending IDs included in this round's opening materials, for durable delivery receipts. */
   delivered_questions?: readonly string[];
   /** The work owner's exact subject for this Run, supplied only by the trusted Host. */
@@ -162,6 +164,12 @@ export type AgentTextMaterial = MaterialNotices & {
    * caller can no longer read one of them the Host takes the text out of it, with the summaries made from it. A picked piece names itself; what an action listed names that action too (`actionSource`).
    */
   quotes?: readonly MaterialRef[];
+  /**
+   * When a round under way gives this text up with one of its `quotes`. Left out: before the next request once one can no longer be read. `kept`:
+   * only once one is kept from the caller, for a source that could not be read again to begin with (archived already, or of a kind nobody
+   * reads). `never`: as the next round starts, for what says how many things stand: a directory, how a session goes, that something is kept back.
+   */
+  during_round?: "kept" | "never";
   /**
    * Told once and true for good: what the person sent with this message, a result, a letter. A later round does not give it again and it still
    * stands. Any other material is how things are now: give it every round it holds, and the first round without it is told it no longer does.

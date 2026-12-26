@@ -176,7 +176,7 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
   const workspaceId = output[0]!.workspace_id;
   const ended = (ref: AgentRunRef) => new Promise<AgentRunView>((resolve, reject) => {
     const adapter = ensureSystemAgentService(current.host, home).agentHost.adapter("prologue");
-    let off = () => {}; const timer = setTimeout(() => { off(); reject(new Error("controlled Coding Run did not finish")); }, 15_000);
+    let off = () => {}; const timer = setTimeout(() => { off(); reject(new Error("controlled Coding Run did not finish")); }, 45_000);
     off = adapter.observe(ref, view => { if (!["completed", "failed", "cancelled"].includes(view.phase)) return;
       clearTimeout(timer); queueMicrotask(() => off()); resolve(view); });
   });

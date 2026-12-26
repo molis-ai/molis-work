@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { ExactRef, Runtime } from "@prologue/sdk";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { actionOfSource, type AgentStartExecution, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentStartExecution, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { markDispatchRefusal } from "../inference.js";
 import { goesUnder, type ToldOpening } from "../rounds/openings.js";
@@ -11,9 +11,9 @@ import type { SessionIndex } from "./prologue-session-index.js";
 
 /**
  * A text the round opens with: its name in the conversation (`rounds/openings.ts`), none for one lent to this round alone, and what the
- * runtime's own records call it. `unread`, `stands`: as `AgentTextMaterial` has them. `whole`: the text it only points to.
+ * runtime's own records call it. `unread`, `stands`, `during_round`: as `AgentTextMaterial` has them. `whole`: the text it only points to.
  */
-export interface OpeningText { readonly text: string; readonly name?: string; readonly once?: true; readonly stands?: true; readonly whole?: WholeText; readonly label: string; readonly quotes?: readonly MaterialRef[]; readonly unread?: string }
+export interface OpeningText { readonly text: string; readonly name?: string; readonly once?: true; readonly stands?: true; readonly during_round?: "kept" | "never"; readonly whole?: WholeText; readonly label: string; readonly quotes?: readonly MaterialRef[]; readonly unread?: string }
 
 /** A text read by range: the id it is read by, its title before it, and how long that is. */
 export interface WholeText { readonly id: string; readonly text: string; readonly header: number }
@@ -82,7 +82,9 @@ export function roundOpenings(runtime: Runtime, index: Rounds) {
   /** What that round went by, whether it still stands or not: what it was not given had ended by then. */
   const wentBy = (run: string) => byName(toldBefore({ ...index, attempts: index.attempts.slice(0, index.attempts.findIndex(one => one.run_id === run) + 1) }));
   /** All that is in sight of this round's requests: what the conversation was told, and this round. */
-  const inSight = () => [...toldBefore(index), ...given].filter(held);
+  const inSight = () => [...new Map([...toldBefore(index), ...given].map(one => [one.ref.id, one])).values()].filter(held);
+  /** The texts in sight that hold a source's words, with those sources. */
+  const holding = () => inSight().flatMap(one => one.quotes?.length && one.during_round !== "never" ? [{ one, old: one.quotes }] : []);
   const given: ToldOpening[] = [], endings: ToldOpening[] = [], mounted = new Set<string>(), unread: string[] = [];
   let last = newest(), bytes = 0;
   const takeBack = (texts: ToldOpening[]) => Promise.allSettled(texts.splice(0).flatMap(keptIn).map(ref => runtime.resources.revoke(ref)));
@@ -90,11 +92,11 @@ export function roundOpenings(runtime: Runtime, index: Rounds) {
     const mounts: MountedOpening[] = [];
     try {
       for (const { text } of texts) bytes = addMaterialBytes(bytes, text);
-      for (const { text, name, once, stands, whole, label, quotes } of texts) {
+      for (const { text, name, once, stands, during_round, whole, label, quotes } of texts) {
         const digest = digestOf(whole ? text + "\n" + whole.text : text), before = name === undefined ? undefined : last.get(name);
         let told = before?.digest === digest && (!whole || before.whole) ? before : undefined;
         if (!told) {
-          into.push(told = { ...(name === undefined ? {} : { name }), ...(once ? { once } : {}), ...(stands ? { stands } : {}), digest, ref: await stageTextResource(runtime, text, label), ...(quotes?.length ? { quotes: structuredClone(quotes) } : {}) });
+          into.push(told = { ...(name === undefined ? {} : { name }), ...(once ? { once } : {}), ...(stands ? { stands } : {}), ...(during_round ? { during_round } : {}), digest, ref: await stageTextResource(runtime, text, label), ...(quotes?.length ? { quotes: structuredClone(quotes) } : {}) });
           if (whole) told.whole = { id: whole.id, header: whole.header, ref: await stageTextResource(runtime, whole.text, label) };
         }
         mounts.push({ ref: told.ref, as: "original", ...(name === undefined ? {} : { stays: name }) });
@@ -126,18 +128,18 @@ export function roundOpenings(runtime: Runtime, index: Rounds) {
     },
     /**
      * Before each request of the round under way: a source that was deleted, archived or is kept from this conversation meanwhile takes what was
-     * told of it out, and the round goes on without. Answers the texts taken out. What an action listed (`actionSource`) names many sources and
-     * holds none of them: it is read again as the next round starts.
+     * told of it out, and the round goes on without. Answers the texts taken out.
      */
     async recheck(goneSources: NonNullable<AgentStartExecution["goneSources"]>): Promise<ToldOpening[]> {
-      const going = await goneOf(inSight().flatMap(one => one.quotes?.length && !one.quotes.some(actionOfSource) ? [{ one, old: one.quotes }] : []), goneSources);
+      const texts = holding(), ask = (during: "any" | "kept") => goneOf(texts.filter(({ one }) => (one.during_round ?? "any") === during), quotes => goneSources(quotes, during));
+      const going = (await Promise.all([ask("any"), ask("kept")])).flat();
       for (const one of going) await takeOut(runtime, one);
       return going;
     },
     /** Where the pages of a text read by range come from. */
     whole: (id: string): ReadFrom => inSight().flatMap(({ whole }) => whole?.id === id ? [{ ref: whole.ref, as: "original" as const }] : []).slice(-1),
-    /** What was told of a source an answer repeats: the text itself, its beginning, or the list that names it. */
-    of: (repeats: (subject: MaterialRef["subject"]) => boolean): ReadFrom => inSight().flatMap(({ ref, quotes }) => quotes?.some(({ subject }) => repeats(subject)) ? [{ ref, as: "original" as const }] : []),
+    /** What was told of a source an answer repeats: the text itself, its beginning, or the list it was picked in. */
+    of: (repeats: (subject: MaterialRef["subject"]) => boolean): ReadFrom => holding().flatMap(({ one: { ref }, old }) => old.some(({ subject }) => repeats(subject)) ? [{ ref, as: "original" as const }] : []),
     /** Whether all of these are still told. */
     stand: (from: ReadFrom): boolean => from.every(({ ref }) => runtime.resources.inspect(ref) !== undefined),
     /**

@@ -1,5 +1,5 @@
 import type { AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentStartExecution, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { zonedTimestamp } from "@molis-ai/molis-work-plugin-sdk";
 import type { AssistantAttachmentPort } from "./assistant-attachments.js";
@@ -7,7 +7,7 @@ import { isExternalSessionMaterial, isMaterialExcerpt, type ReadMaterial } from 
 import type { AssistantStore } from "./assistant-store.js";
 
 /** Reads one listed attachment as it is kept now; undefined when it is no longer there to read. Any other failure is thrown: it can be tried again. */
-export type EarlierTextReader = (id: string, signal: AbortSignal) => Promise<string | undefined>;
+export type EarlierTextReader = (id: string, signal: AbortSignal) => ReturnType<NonNullable<AgentStartExecution["readHeldText"]>>;
 
 /**
  * Text the person gave this conversation as their own copy: pasted, a file, or a web page they brought. Whatever has another owner
@@ -44,12 +44,12 @@ export function earlierAttachments(store: Pick<AssistantStore, "get" | "rounds">
       store.get(actorId, workId);
       const material = store.rounds(workId).find(round => round.run_id === place.run_id)?.materials[place.index];
       if (!material || !keptText(material) || !holds(material)) return;
-      if (!material.file_attachment) return material.text;
+      if (!material.file_attachment) return material.text ? { text: material.text } : undefined;
       const kept = await attachments!.read(material.file_attachment, { as: "text", signal }).catch((error: unknown) => {
         if (GONE.has((error as { code?: unknown } | null)?.code)) return undefined;
         throw error;
       });
-      return kept?.text || undefined;
+      return kept?.text ? { text: kept.text, quotes: [material.file_attachment] } : undefined;
     },
   };
 }

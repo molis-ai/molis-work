@@ -235,6 +235,23 @@ test("a source its owner says changed while it was read is asked for again, and 
   }
 });
 
+test("before a request of a round, nothing is sent until each owner has said: a refusal takes its source at once, and one that never says goes too", async () => {
+  const page = { subject: { kind: "page", id: "1" }, pin: { mode: "current" as const, read_revision: "1" } };
+  const refused = (code: string, kind: "conflict" | "forbidden" | "not_found" | "unavailable" | "upstream", details?: object) => new ActionError(code, "No", { kind, details: { ...details }, text_key: "common.error.unavailable" });
+  const silent = [refused("page.changed", "conflict"), refused("page.failed", "upstream"), refused("actions.service_unavailable", "unavailable"), refused("knowledge.unreadable", "unavailable", { state: "unknown" }), new Error("Broken")];
+  const settled = [refused("knowledge.excluded", "forbidden"), refused("page.missing", "not_found"), refused("knowledge.unreadable", "unavailable", { state: "archived" })];
+  /** Whether the source goes, and how often it was asked for, when its owner says these one after another and then that it stands. */
+  const ask = async (during: "any" | "kept", answers: readonly unknown[], ms = 1_000) => {
+    let look = 0;
+    const gone = await goneSources({ manifest, sourceStands: async () => { const said = answers[look++]; if (said) throw said; } } as never, [page], ms, "prologue", during);
+    return [gone.length === 1, look];
+  };
+  for (const error of silent) assert.deepEqual([await ask("any", [error]), await ask("kept", [error])], [[false, 2], [false, error instanceof ActionError && error.kind === "conflict" ? 2 : 1]], String(error));
+  for (const error of settled) assert.deepEqual([await ask("any", [error]), await ask("kept", [error])], [[true, 1], [error.kind === "forbidden", 1]], error.code);
+  assert.deepEqual((await ask("any", Array(100).fill(silent[3]), 300))[0], true, "it says nothing for as long as a request waits");
+  assert.equal((await goneSources({ manifest, sourceStands: () => new Promise(() => {}) } as never, [page], 50, "prologue", "any")).length, 1);
+});
+
 test("the Skills chosen for a round are told in full while they fit their share of its window, and else read by range", () => {
   const skills = [1, 2, 3].map(n => ({ ref: ref(n), origin: "catalog" as const, name: `Skill ${n}`, tools: [], named: false, body: `${n}`.repeat(3_000) }));
   const ways = (room: number, each?: number) => skillMaterials(skills, room, each).map(one => one.read_by_range ?? false);

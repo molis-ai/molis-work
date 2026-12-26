@@ -19,7 +19,6 @@ import { skillReadFacts } from "../start-materials.js";
 import { isDeepStrictEqual } from "node:util";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { createHash, randomUUID } from "node:crypto";
-import { actionInputSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ReadFrom, RoundOpenings } from "./prologue-openings.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
@@ -401,13 +400,17 @@ export function knowledgeSubjectHashRef(subject: ActionSubject): string {
   return knowledgeRefFromDigestHex(createHash("sha256").update(knowledgeSubjectHashInput(subject)).digest("hex"));
 }
 
-/** Whether a call reads this source: named as the platform's own readers name one, or by the id the action declares. */
-function namesSubject(view: ActionView, input: unknown, subject: ActionSubject): boolean {
-  const { ref, subject: asked } = (input ?? {}) as { ref?: { subject?: unknown }; subject?: unknown };
-  const named = view.capability_id === materialsActions.read.capability_id ? ref?.subject : view.provider.provider_id === KNOWLEDGE_PROVIDER_ID ? asked : actionInputSubject(view.action, input);
-  if (typeof named === "string") return named.trim().toLowerCase() === knowledgeSubjectHashRef(subject);
-  const { kind, id } = (named ?? {}) as Partial<ActionSubject>;
-  return kind === subject.kind && id === subject.id;
+/** Whether a call named a source or its answer holds it: by its own id, wherever that stands, or as the knowledge names it. */
+function namesSource(input: unknown, value: unknown): (subject: ActionSubject) => boolean {
+  let said: Set<string> | undefined;
+  const collect = (one: unknown): void => {
+    if (typeof one === "string") said!.add(one.trim());
+    else if (one && typeof one === "object") for (const part of Object.values(one)) collect(part);
+  };
+  return subject => {
+    if (!said) { said = new Set(); collect(input); collect(value); }
+    return said.has(subject.id) || said.has(knowledgeSubjectHashRef(subject));
+  };
 }
 
 /** The SDK clips oversized observations to their head and tail. Keep the entire read result in this
@@ -452,7 +455,7 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
       current();
       const prompt = promptReadDelivery(value, delivery?.selectPrompt, delivery?.materialDispatch);
       checkPrompt(prompt);
-      const text = JSON.stringify(value) ?? "null", from = told?.of(subject => namesSubject(view, input, subject)) ?? [];
+      const text = JSON.stringify(value) ?? "null", from = told?.of(namesSource(input, value)) ?? [];
       if (from.length && tool?.callId) answers.set(tool.callId, from);
       if (Buffer.byteLength(text) <= maxBytes) {
         prompt?.include(0, text.length);

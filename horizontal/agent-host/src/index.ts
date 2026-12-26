@@ -853,10 +853,12 @@ function ownAction<Input, Result>({ authority: { actions }, runtimeId, round: { 
 }
 
 const goneFor = (authority: Parameters<typeof goneSources>[0], runtimeId: string): import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution["goneSources"] =>
-  quotes => goneSources(authority, quotes, MATERIALS_MS, runtimeId);
+  (quotes, during) => goneSources(authority, quotes, during ? REQUEST_MS : MATERIALS_MS, runtimeId, during);
 
 /** How long a plugin has to say what a round is given to read, and an owner to say that a source stands. */
 const MATERIALS_MS = 30_000;
+/** How long a request of a round that works waits for an owner to say so: a plugin that restarts is back by then. */
+const REQUEST_MS = 15_000;
 
 export { PrologueInferenceError, inferenceServiceUnavailableReason, isDispatchRefusal, modelFailureReason } from "./inference.js";
 export { TRANSCRIPTION_MAX_BYTES } from "./adapters/prologue-inference.js";

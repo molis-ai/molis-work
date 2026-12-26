@@ -436,7 +436,7 @@ async function assertSubjectActive(deps: SourceReaderDeps, access: KnowledgeAcce
   assertGivenToAi(card);
   if (!deps.sourceState) return;
   const state = await deps.sourceState(access, subject, card ? knowledgeCardSource(card) : undefined, views);
-  if (state !== undefined && state !== "active") throw knowledgeErrors.unreadable("Knowledge source is not confirmed active", { key: "workbench.knowledge.error.inactive" });
+  if (state !== undefined && state !== "active") throw knowledgeErrors.unreadable("Knowledge source is not confirmed active", { key: "workbench.knowledge.error.inactive" }, { state });
 }
 
 async function isKindReadable(deps: Pick<SourceReaderDeps, "discoverViews">, caller: ActionCallContext, access: KnowledgeAccess, subject: ActionSubject): Promise<boolean> {

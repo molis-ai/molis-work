@@ -1,3 +1,4 @@
+import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { markManagedCredentialRef } from "./prologue-managed-metadata.js";
 import type { AgentRoundOrigin } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -415,6 +416,8 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       beforeEffect: async () => { const fence = await prepareDispatch(); fence(); } };
     const { goneSources } = input;
     const recheckTold = goneSources && (async () => { for (const { whole } of await openings.recheck(goneSources)) if (whole) originals.delete(whole.id); });
+    /** What the caller said its held texts repeat, by the id each is read by. */
+    const heldQuotes = new Map<string, readonly MaterialRef[]>();
     const originals = new Map((input.text_materials ?? []).filter(item => item.read_by_range).map(item => [item.material_id, wholeOf(item)]));
     const submitResult = input.character.result_schema
       ? resultSubmissionTool(input.character.result_schema, input.session_id, dispatchGuard.beforeEffect, input.selectPrompt) : undefined;
@@ -469,8 +472,9 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       const fence = await prepareDispatch();
       runDone.signal.throwIfAborted();
       fence();
-      const original = originals.get(id), past = pastTasks.get(id);
-      const text = original?.text ?? past?.text ?? await input.readHeldText?.(id, runDone.signal);
+      const original = originals.get(id), past = pastTasks.get(id), kept = original || past ? undefined : await input.readHeldText?.(id, runDone.signal);
+      if (kept?.quotes) heldQuotes.set(id, kept.quotes);
+      const text = original?.text ?? past?.text ?? kept?.text;
       runDone.signal.throwIfAborted();
       fence();
       if (text !== undefined) {
@@ -490,7 +494,10 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       runDone.signal.throwIfAborted();
       fence();
       return earlier && gateway.results.page(earlier.text, offset, length, earlier.kind === "step" ? { source: "untrusted-earlier-result" } : {});
-    }, index.ref.id, input.selectPrompt, id => originals.has(id) ? openings.whole(id) : gateway.results.from(id)) : undefined;
+    }, index.ref.id, input.selectPrompt, id => {
+      const quotes = heldQuotes.get(id);
+      return originals.has(id) ? openings.whole(id) : quotes ? openings.of(subject => quotes.some(quote => quote.subject.kind === subject.kind && quote.subject.id === subject.id)) : gateway.results.from(id);
+    }) : undefined;
     // A round the person queued, started because its wait is over or because they start it now anyway: it is taken out of the queue
     // here, before the round's intent is recorded and long before a tool can run, so nothing starts it a second time and the cell does
     // not keep the conversation waiting on them. One no longer there was given up meanwhile: this start is refused (C-09). A start

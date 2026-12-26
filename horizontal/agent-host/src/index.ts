@@ -110,12 +110,12 @@ import { WORK_POLICIES } from "./run-prompts.js";
 export { WORK_POLICIES };
 export { ASSIGNMENT, TASKBOARD_PROMPT } from "./run-prompts.js";
 export { ROLE_SKILLS_PROMPT } from "./run-prompts.js";
-export { AGENT_RUNTIME, AGENT_TOOLS } from "./tool-catalog.js";
+export { AGENT_RUNTIME, AGENT_TOOLS, SURFACE_TOOLS } from "./tool-catalog.js";
 export { prologueModelConfiguration, prologueProtocolFor, type ModelWireTraits, type ResolvedModelSelection } from "./model-dispatch.js";
 export { listProviderModels, type ListedModel, type ModelListSend } from "./model-list.js";
 export { registerAgentHostCapabilities } from "./capability-registration.js";
 export type { AsideMaterial } from "./capability-registration.js";
-export { namedSkills } from "./turn-context.js";
+export { namedSkills, type TurnContextStarter } from "./turn-context.js";
 export { sessionSubagentExecution, subagentExecution } from "./run-start.js";
 export { reviewProposalVersion } from "./review-decisions.js";
 export { WorkDelegationStore, workDelegationKey } from "./delegations.js";
@@ -187,6 +187,8 @@ export interface AgentStartAuthority {
   assertMemories?(round: { session_id: string; spaces: readonly string[]; for_plugin?: string; character?: { id: string; title: string } }, memoryIds: readonly string[]): void;
   /** Original text from the protected Host entry/current Action, never a plugin's start DTO. */
   original_input?: Omit<import("@molis-ai/molis-work-contracts/platform/actions").HostOfferedOriginalInput, "action">;
+  /** Starter-supplied page, selection, open object, or work subject for non-Assistant rounds (`turnContext`). */
+  turn_context?: import("./turn-context.js").TurnContextStarter;
   /**
    * The number of the operation that starts this round (`ActionCallOrigin`). Only the Host gives it; nothing in a request is read for it.
    * The adapter writes it into the round's frozen record as `frozen.call_id` (not a tool call's id); it is not sent to Prologue.
@@ -701,7 +703,7 @@ export class AgentHost implements AgentHostApi {
       ...(assembled.length ? { assembled } : {}),
       // This round's number for the catalog's count of its own picks (SKL-02), and the person's 「这次不用技能」 when they asked for it.
       round: randomUUID(), ...(request.auto_skills === false ? { auto: false as const } : {}) };
-    const context = turnContext({ adapter, request, session, character, picks: picked.picks, skillRound, replyLanguage: authority.reply_language?.locale });
+    const context = turnContext({ adapter, request, session, character, picks: picked.picks, skillRound, replyLanguage: authority.reply_language?.locale, starter: authority.turn_context });
     const source: ActionSource = { adapter, runtimeId, authority, execution, validateCharacter, round: { session: session.session, skillRound, memory, context, pieces_of_work } };
     const actions = await frozenActions(source, actionRefs, character, roleSkillReads);
     let gateway = request.action_gateway ? await frozenGateway(source, character, characterTools.some(handsOut)) : undefined;

@@ -346,7 +346,9 @@ export { assistantAttachments, assistantAttachmentImage } from "./assistant/assi
 export { openAssetBlob, type AssetReaderPorts } from "./version-bodies.js";
 export { libraryBodyJsonNow, openLibraryOriginal, openVersionBody, versionBodyContent, versionBodyJson, type LibraryOriginalRecord, type VersionBodyRecord } from "./version-bodies.js";
 export { purgeAssistantProject } from "./assistant/assistant-action-policy.js";
+export { assistantMemorySourcePort } from "./assistant/assistant-memory-bridge.js";
 export { logMemoryLearning, prologueMemoryBackend } from "./memory/memory-host.js";
+export { type AssistantMemorySourcePort, type AssistantMemorySourceWork } from "./memory/memory-learning.js";
 export { memoryRuntimePolicy, type MemoryForgettingPhase, type MemoryRuntimePolicyOwner } from "./memory/memory-runtime-policy.js";
 export { memorySceneTaxonomy, pluginMemoryScene, skillConsumerOf } from "./memory/memory-plugin-scene.js";
 export { memorySources, type MemorySourceOwner } from "./memory/memory-runtime-policy.js";

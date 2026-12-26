@@ -10,7 +10,7 @@ import { type EntryMessage, entryUserAction } from "./entry-user-action.js";
 import { type HostActionClient, matchingActions, resolveForCall } from "./local-host-project-line.js";
 import { routedMaterialLinks } from "./material-entry.js";
 import { declaresActionDelegation, pluginActionDirectory } from "./plugin-action-delegation.js";
-import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
+import type { PluginContextReader, PluginContextValue } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import { activeLocale, captureWebSessionAuthority } from "@molis-ai/molis-work-host-base";
 import { checkedReference, invokePluginQuery, pluginActionDependencies, pluginActionProvider, pluginActionView } from "./plugin-action-query.js";
 import { ACTIONS_DELEGATE_PERMISSION, artifactReadCallers, carriedPermissions, notePageCommand, routedPluginCaller } from "./plugin-callers.js";
@@ -41,7 +41,7 @@ export function commandFromPluginPage(caller: Pick<ActionCallContext, "validate_
 }
 
 /** Controls issued to the plugin by this Host expire with their original request. */
-const routedControls = new WeakMap<PluginExecutionControl, { readonly client: ActionClient; readonly caller?: ActionCallContext; ended: boolean; original_file?: HostOfferedOriginalFile; original_input?: Omit<HostOfferedOriginalInput, "action">; named_skills?: readonly SkillSelection[]; original_action?: ActionReference }>();
+const routedControls = new WeakMap<PluginExecutionControl, { readonly client: ActionClient; readonly caller?: ActionCallContext; readonly context_reader?: PluginContextReader; ended: boolean; original_file?: HostOfferedOriginalFile; original_input?: Omit<HostOfferedOriginalInput, "action">; named_skills?: readonly SkillSelection[]; original_action?: ActionReference }>();
 /** Whether `value` is a Host-issued routed request control (`projectRouteControl`), used to preserve identity across the ExtensionHost IPC bridge. */
 export const isRoutedControl = (value: unknown): value is PluginExecutionControl =>
   typeof value === "object" && value !== null && routedControls.has(value as PluginExecutionControl);
@@ -92,12 +92,13 @@ export function offerRoutedNamedSkills(control: PluginExecutionControl, refs: re
  */
 export function projectRouteControl(control: Omit<PluginExecutionControl, "project_id">, projectId: string | null, client: ActionClient,
   current: () => Promise<void>, caller: ActionCallContext | undefined, message: EntryMessage, page?: CommandPage,
-  options?: { readonly skipCurrentInBeforeEffect?: boolean }): { control: PluginExecutionControl; end(): void } {
+  options?: { readonly skipCurrentInBeforeEffect?: boolean; readonly context_reader?: PluginContextReader }): { control: PluginExecutionControl; end(): void } {
   // The page's entry is the person (a human principal, as the Host's own `/api` exits sign it) and the act it names is the one message
   // this request carries: a retry with the same one-time key reports the same act, and only the whole-confirmation control flags the
   // whole being confirmed. Plugins' bodies, queries and own callers never decide this.
-  const state = { client: page ? pageCommandClient(client, page) : client, caller: caller && { ...caller, user_action: entryUserAction("web", projectId ?? "home", message) },
-    ended: false };
+  const context_reader = options?.context_reader ?? caller?.context_reader;
+  const state = { client: page ? pageCommandClient(client, page) : client, caller: caller && { ...caller, ...(context_reader ? { context_reader } : {}), user_action: entryUserAction("web", projectId ?? "home", message) },
+    ...(context_reader ? { context_reader } : {}), ended: false };
   const asked = page && state.caller?.user_action?.message_ref;
   const unnote = asked ? notePageCommand(asked, page.plugin_id) : undefined;
   const routed: PluginExecutionControl = Object.freeze({ ...control, ...(projectId ? { project_id: projectId } : {}),
@@ -129,7 +130,7 @@ export function projectRouteControl(control: Omit<PluginExecutionControl, "proje
  * any other control is not the Host's word and is not read: plugins pass their caller on as the control, and it names a project too.
  */
 function callScope(instanceProject: string | undefined, instanceClient: ActionClient, control: PluginExecutionControl | undefined)
-  : { project_id: string | null; client: ActionClient; caller?: ActionCallContext; original_file?: HostOfferedOriginalFile; originalInput?(action: ActionReference): HostOfferedOriginalInput | undefined;
+  : { project_id: string | null; client: ActionClient; caller?: ActionCallContext; context_reader?: PluginContextReader; original_file?: HostOfferedOriginalFile; originalInput?(action: ActionReference): HostOfferedOriginalInput | undefined;
     namedSkills?(action: ActionReference): readonly SkillSelection[] | undefined } {
   const routed = control ? routedControls.get(control) : undefined;
   if (!routed) return { project_id: instanceProject ?? null, client: instanceClient };
@@ -141,7 +142,7 @@ function callScope(instanceProject: string | undefined, instanceClient: ActionCl
     routed.original_action ??= Object.freeze({ ...action });
     return JSON.stringify(routed.original_action) === JSON.stringify(action);
   };
-  return { project_id: control?.project_id ?? null, client: routed.client, caller: routed.caller, original_file: routed.original_file,
+  return { project_id: control?.project_id ?? null, client: routed.client, caller: routed.caller, context_reader: routed.context_reader, original_file: routed.original_file,
     originalInput: action => {
       if (routed.ended) throw ended();
       if (!routed.original_input || !bound(action)) return undefined;
@@ -259,8 +260,11 @@ function buildRoutedActionsClient(
 ) {
   const actionRef = { capability_id: definition.capability_id, provider_id: context.provider_id };
   if (!scope.caller) {
-    return bindActionClient(scope.client, () => ({ ...buildOwnActionCaller(context, manifest, options, required, scope.project_id, outer),
-      ...artifactReadCallers(outer?.caller, options.pluginCaller), ...buildOfferedActionEnvelope(context, scope, actionRef) }));
+    return bindActionClient(scope.client, () => {
+      const ownCaller = buildOwnActionCaller(context, manifest, options, required, scope.project_id, outer);
+      return { ...ownCaller, ...(ownCaller.context_reader === undefined && scope.context_reader ? { context_reader: scope.context_reader } : {}),
+        ...artifactReadCallers(outer?.caller, options.pluginCaller), ...buildOfferedActionEnvelope(context, scope, actionRef) };
+    });
   }
   const caller = scope.caller;
   // The plugin answers for its own action's permissions. What a nested call adds is the person's to hold, checked by the person's own
@@ -272,7 +276,7 @@ function buildRoutedActionsClient(
     for (const permission of [...definition.action.permissions, ...(delegates ? [] : permissions)]) context.requireGrant(permission);
     assertCapturedPluginActionCurrent(outer, context);
   };
-  return bindActionClient(scope.client, () => ({ ...caller, ...artifactReadCallers(caller, options.pluginCaller), ...buildOfferedActionEnvelope(context, scope, actionRef), query_only: pluginInvocationReadOnly(outer) ?? caller.query_only,
+  return bindActionClient(scope.client, () => ({ ...caller, ...(caller.context_reader === undefined && scope.context_reader ? { context_reader: scope.context_reader } : {}), ...artifactReadCallers(caller, options.pluginCaller), ...buildOfferedActionEnvelope(context, scope, actionRef), query_only: pluginInvocationReadOnly(outer) ?? caller.query_only,
     validate_authority: async reference => {
       check();
       if (definition.action.scope === "project" && !caller.project_id) throw new ActionError("actions.project_required", "Action requires a project", { text_key: "workbench.project-navigation.choose-molis-work-project-first" });
@@ -351,7 +355,7 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
       options.assertActive();
       const pinned = { ...definition, provider_id: providerId };
       // What the person is working on stays readable for what this call causes (`context.*`): from the action it is made in, or the page request.
-      const context_reader = outer ? outer.caller.context_reader : "caller" in scope ? scope.caller?.context_reader : undefined;
+      const context_reader = outer ? outer.caller.context_reader : ("context_reader" in scope ? scope.context_reader : undefined) ?? ("caller" in scope ? scope.caller?.context_reader : undefined);
       return passed(outer, definition, await bindActionClient(scope.client, () => ({ ...buildDependencyActionCaller(context, options, projectId, outer,
         own ? { capability_id: own.capability_id, provider_id: providerId } : undefined), context_reader })).invoke(pinned, input, trustedControl, transport));
     }),
@@ -415,17 +419,61 @@ export function pluginRouteControl(signal: AbortSignal, assertCurrent: () => voi
     retainBackgroundAuthority: () => { request(); return background(); } };
 }
 
+/** Whether a same-origin workbench URL points at `pluginId`'s own stage, side panel or opened surface. */
+export function isPluginPageUrl(page: URL, pluginId: string): boolean {
+  const encoded = encodeURIComponent(pluginId);
+  const pathname = page.pathname.replace(/^\/projects\/[^/]+(?=\/|$)/u, "") || "/";
+  return pathname === `/plugins/${pluginId}`
+    || pathname === `/plugins/${encoded}`
+    || pathname.startsWith(`/side/${pluginId}/`)
+    || pathname.startsWith(`/side/${encoded}/`)
+    || page.searchParams.get("openPlugin") === pluginId
+    || page.searchParams.get("openSurface") === pluginId;
+}
+
+export type PageContextReaderOptions =
+  | ((page: URL) => string | null)
+  | {
+      readonly titleOf?: (page: URL) => string | null;
+      /** Current project's working folder, resolved lazily on read. */
+      readonly workspace?: PluginContextReader["workspace"];
+      /** Fallback page fact when `Referer` is absent or cross-origin, only when the Host directly knows the bound plugin page. */
+      readonly fallbackPage?: PluginContextReader["page"];
+      readonly selection?: PluginContextReader["selection"];
+      readonly object?: PluginContextReader["object"];
+      readonly work?: PluginContextReader["work"];
+    };
+
 /**
  * The page a route was called from, as the browser's same-origin Referer reports it: a client report that does not prove what was on
  * screen. Home and project routes report it alike (a plugin that moved into partitions in batch 108 still records where an entry came from).
+ * Also carries optional live project workspace and other request-scoped context facts without retaining `IncomingMessage` in closures.
  */
-export function pageContextReader(request: IncomingMessage, url: URL, titleOf: (page: URL) => string | null = () => null): PluginContextReader | undefined {
-  if (typeof request.headers.referer !== "string") return undefined;
-  try {
-    const page = new URL(request.headers.referer);
-    if (page.protocol !== url.protocol || page.host !== requestHost(request)) return undefined;
-    return { page: () => ({ url: page.pathname, title: titleOf(page), provenance: "client_reported" }) };
-  } catch { return undefined; /* A Referer that is not a URL names no page. */ }
+export function pageContextReader(request: IncomingMessage, url: URL, options: PageContextReaderOptions = () => null): PluginContextReader | undefined {
+  const titleOf = typeof options === "function" ? options : (options.titleOf ?? (() => null));
+  const workspace = typeof options === "function" ? undefined : options.workspace;
+  const fallbackPage = typeof options === "function" ? undefined : options.fallbackPage;
+  const selection = typeof options === "function" ? undefined : options.selection;
+  const object = typeof options === "function" ? undefined : options.object;
+  const work = typeof options === "function" ? undefined : options.work;
+  let refererPage: PluginContextValue<"page"> | undefined;
+  if (typeof request.headers.referer === "string") {
+    try {
+      const parsed = new URL(request.headers.referer);
+      if (parsed.protocol === url.protocol && parsed.host === requestHost(request)) {
+        refererPage = { url: parsed.pathname, title: titleOf(parsed), provenance: "client_reported" };
+      }
+    } catch { /* A Referer that is not a URL names no page. */ }
+  }
+  const page: PluginContextReader["page"] | undefined = refererPage ? () => refererPage : fallbackPage;
+  if (!page && !workspace && !selection && !object && !work) return undefined;
+  return {
+    ...(page ? { page } : {}),
+    ...(workspace ? { workspace } : {}),
+    ...(selection ? { selection } : {}),
+    ...(object ? { object } : {}),
+    ...(work ? { work } : {}),
+  };
 }
 
 export type PageActionRequest = {
@@ -440,6 +488,8 @@ export type PageActionRequest = {
   beforeBackgroundEffect(): Promise<void>;
   /** The person whose page this is, as the Host's own local entry builds them. Read only for a plugin that holds `actions:delegate` (S-43). */
   person?(): Promise<ActionCallContext>;
+  /** Request-scoped `system.context` facts (`page`, `workspace`, etc.) from the Host entry (`S-plugin-context`). */
+  readonly context_reader?: PluginContextReader;
   /** It was a query, which can write nothing (`pluginInvocationReadOnly`): no reason to sync. */
   changedNothing?(): void;
 };
@@ -449,6 +499,8 @@ type PageActionOptions = {
   actions: PluginActionClient | undefined;
   caller: HostPluginCaller;
   provider: string;
+  /** Optional fallback project working-folder lookup when `request.context_reader` omits `workspace`. */
+  workspace?(projectId: string): PluginContextValue<"workspace"> | null | Promise<PluginContextValue<"workspace"> | null>;
 };
 
 /** Resolve public metadata under the installation's grants, then use its existing Runtime action client. */
@@ -488,13 +540,19 @@ export function pluginPageActions(manifest: PluginManifest, context: PluginStart
     const person = own && request.person && declaresActionDelegation(manifest) && pluginHoldsNow(context, ACTIONS_DELEGATE_PERMISSION)
       ? await request.person() : undefined;
     if (person) { await request.beforeEffect(); check(undefined, view.action.permissions); }
+    const fallbackWorkspace: PluginContextReader["workspace"] | undefined = request.project_id && options.workspace
+      ? () => options.workspace!(request.project_id!) : undefined;
+    const context_reader: PluginContextReader | undefined = request.context_reader
+      ? (fallbackWorkspace && !request.context_reader.workspace ? { ...request.context_reader, workspace: fallbackWorkspace } : request.context_reader)
+      : fallbackWorkspace ? { workspace: fallbackWorkspace } : undefined;
+    const routedPerson = person && context_reader ? { ...person, context_reader } : person;
     const pageControl = pluginRouteControl(request.signal, options.caller.assertActive, request.assertCurrent);
     const route = projectRouteControl({ ...pageControl, beforeEffect: async () => {
       await request.beforeEffect();
       await pageControl.beforeEffect();
     } },
-      request.project_id, options.client, request.beforeBackgroundEffect, person, { id: randomUUID() }, { plugin_id: manifest.plugin_uuid, origin_page: request.origin_page },
-      { skipCurrentInBeforeEffect: true });
+      request.project_id, options.client, request.beforeBackgroundEffect, routedPerson, { id: randomUUID() }, { plugin_id: manifest.plugin_uuid, origin_page: request.origin_page },
+      { skipCurrentInBeforeEffect: true, ...(context_reader ? { context_reader } : {}) });
     try {
       const result = await options.actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id,
         operation: view.operation, action: view.action }, request.input, route.control);

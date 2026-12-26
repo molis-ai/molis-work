@@ -72,21 +72,24 @@ const isAbsoluteLike = (value: string): boolean => isAbsolute(value) || value.st
 const hasVirtualSegment = (value: string): boolean => /(?:^|[\\/])(?:\$\$|__)virtual(?:__)?(?:[\\/]|$)/u.test(value);
 
 /** Checks whether a path or glob pattern from `baseDir` escapes `root` without probing files outside `root` (C-03). */
-async function pathEscapesDraft(root: string, baseDir: string, target: string): Promise<boolean> {
-  if (isAbsoluteLike(target) || hasVirtualSegment(target)) return true;
+async function pathEscapesDraft(root: string, baseDir: string, target: string, options: { allowExistingVirtual?: boolean } = {}): Promise<boolean> {
+  if (isAbsoluteLike(target)) return true;
+  const virtual = hasVirtualSegment(target);
+  if (virtual && !options.allowExistingVirtual) return true;
   const star = target.indexOf("*");
-  if (star !== -1 && target.split(/[\\/]/u).includes("..")) return true;
+  if (star !== -1 && target.slice(star).split(/[\\/]/u).includes("..")) return true;
   const prefix = star === -1 ? target : target.slice(0, star);
   const resolved = resolve(baseDir, prefix);
   if (!inside(root, resolved)) return true;
   const rel = relative(root, resolved);
-  if (!rel) return false;
+  if (!rel) return virtual;
   let current = root;
   for (const segment of rel.split(sep)) {
     if (!segment || segment === ".") continue;
     const next = join(current, segment);
     const info = await lstat(next).catch(() => null);
-    if (!info) return false;
+    // For Yarn virtual paths (`__virtual__`/`$$virtual`), only allow when the literal path actually exists inside `root`.
+    if (!info) return virtual;
     if (info.isSymbolicLink()) {
       const link = await readlink(next).catch(() => null);
       if (link === null) return true;
@@ -102,10 +105,10 @@ async function pathEscapesDraft(root: string, baseDir: string, target: string): 
   return false;
 }
 
-async function specifierEscapesDraft(root: string, baseDir: string, target: string): Promise<boolean> {
-  if (isAbsoluteLike(target) || hasVirtualSegment(target)) return true;
-  if (target.startsWith(".")) return pathEscapesDraft(root, baseDir, target);
-  return target.split(/[\\/]/u).includes("..");
+async function specifierEscapesDraft(root: string, baseDir: string, target: string, options: { allowExistingVirtual?: boolean } = {}): Promise<boolean> {
+  if (isAbsoluteLike(target)) return true;
+  if (target.startsWith(".")) return pathEscapesDraft(root, baseDir, target, options);
+  return hasVirtualSegment(target) || target.split(/[\\/]/u).includes("..");
 }
 
 function stringLeaves(value: unknown): string[] {
@@ -231,8 +234,8 @@ function containment(root: string, packages: readonly PlatformPackage[], target:
       if (args.path.startsWith("@molis-ai/")) return refused("import_private_package", args.path);
       if (args.path.startsWith("node:")) return { path: args.path, external: true };
       const importer = args.namespace === PLATFORM ? placed(args.importer) : args.importer;
-      // A relative or absolute path out of the project names a file it may not have; say why rather than "could not resolve".
-      if ((args.path.startsWith(".") || isAbsolute(args.path)) && inside(root, importer) && !inside(root, resolve(args.resolveDir, args.path))) {
+      // Refuse any specifier that escapes the project (relative, absolute, symlink, or bare subpath traversal like `pkg/../../...`) before esbuild probes the filesystem (C-03).
+      if (inside(root, importer) && await specifierEscapesDraft(root, args.resolveDir, args.path, { allowExistingVirtual: true })) {
         return refused("import_outside_draft", args.path);
       }
       const resolved = await builder.resolve(args.path, { kind: args.kind, resolveDir: args.resolveDir, pluginData: "contained" });

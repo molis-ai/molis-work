@@ -502,5 +502,50 @@ test("C-03: package.json resolution fields escaping draft root fail identically 
         assert.deepEqual(pair[0], pair[1], `${vector.name} (${mode}) must not distinguish existing vs missing host files`);
       }
     }
+
+    // Bare package subpath traversal (`probe/../../../../...`) and escaping relative symlinks must also fail identically without probing outside files.
+    const traversalPair: Array<{ ok: boolean; errors: unknown[] }> = [];
+    for (const candidate of [existsFile, missingFile]) {
+      const d = draft({
+        ...MINIMAL,
+        "src/index.ts": `import x from ${JSON.stringify(`probe/${up}${candidate.slice(1)}`)};\nexport default x;\n`,
+        "node_modules/probe/package.json": JSON.stringify({ name: "probe" }),
+      });
+      try {
+        const result = await buildDraft({ root: d.root, out: d.out });
+        const serialized = JSON.stringify(result);
+        assert.equal(result.ok, false);
+        assert.deepEqual(result.errors.map(error => error.code), ["import_outside_draft"], serialized);
+        assert.equal(serialized.includes("OUTSIDE_SECRET"), false);
+        assert.equal(serialized.includes("existing_secret"), false);
+        assert.equal(serialized.includes("missing_secret"), false);
+        traversalPair.push({ ok: result.ok, errors: result.errors });
+      } finally { d.done(); }
+    }
+    assert.deepEqual(traversalPair[0], traversalPair[1], "bare package subpath traversal must not distinguish existing vs missing host files");
+
+    const cliLinkPair: Array<{ code: Uint8Array | null; codes: string[] }> = [];
+    for (const name of ["existing_secret.js", "missing_secret.js"]) {
+      const d = draft({ ...MINIMAL, "src/index.ts": `import x from "./escape_link/${name}";\nexport default x;\n` });
+      symlinkSync(outsideBase, join(d.root, "src/escape_link"));
+      try {
+        const cli = await bundlePluginEntry(d.root, "src/index.ts", "node");
+        cliLinkPair.push({ code: cli.code, codes: cli.problems.map(problem => problem.code) });
+      } finally { d.done(); }
+    }
+    assert.deepEqual(cliLinkPair, [{ code: null, codes: ["import_outside_draft"] }, { code: null, codes: ["import_outside_draft"] }]);
+
+    // A legitimate empty internal glob using `..` that stays inside the draft is allowed (not falsely refused as an escape).
+    const internalGlob = draft({
+      ...MINIMAL,
+      "src/index.ts": "export { read } from './sub/reader.js';\n",
+      "src/sub/reader.ts": "export const read = (x: string) => import(`../shared/${x}`);\n",
+    });
+    mkdirSync(join(internalGlob.root, "src/shared"), { recursive: true });
+    try {
+      const result = await buildDraft({ root: internalGlob.root, out: internalGlob.out });
+      assert.equal(result.ok, true, JSON.stringify(result.errors));
+      assert.deepEqual(result.errors, []);
+    } finally { internalGlob.done(); }
   } finally { rmSync(outsideBase, { recursive: true, force: true }); }
 });

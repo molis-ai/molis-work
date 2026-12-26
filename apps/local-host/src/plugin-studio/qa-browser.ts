@@ -224,10 +224,7 @@ export class StudioQaBrowser implements StudioQaBrowserPort {
       if (this.#closed) throw studioErrors.sandbox_unavailable("QA browser closed", { key: "common.error.unavailable" });
       if (this.#shown.get(key) !== shown) throw unavailable("The page was closed");
     };
-    const previousLocale = shown.locale;
-    shown.locale = chosenLocale;
-    shown.instanceId = instanceId;
-    let host: BrowserHost | undefined;
+    let host: BrowserHost | undefined, navigating = false;
     try {
       const origin = await this.#preview.origin();
       assertCurrent();
@@ -235,7 +232,11 @@ export class StudioQaBrowser implements StudioQaBrowserPort {
       host = await this.#host(assertCurrent);
       const page = shown.page ?? (shown.page = host.page(key));
       const driver = shown.driver ?? (shown.driver = createBrowserSurfaceDriver(page, undefined, undefined, { framed: true, whole: true }));
-      if (shown.address === url && previousLocale === chosenLocale && !page.snapshot().problem) return shown as ReadyShown;
+      if (shown.address === url && shown.locale === chosenLocale && !page.snapshot().problem) return shown as ReadyShown;
+      navigating = true;
+      shown.address = undefined;
+      shown.locale = chosenLocale;
+      shown.instanceId = instanceId;
       await page.ensure();
       assertCurrent();
       const result = await page.navigate(url);
@@ -246,7 +247,7 @@ export class StudioQaBrowser implements StudioQaBrowserPort {
       shown.address = url;
       return { ...shown, driver, page };
     } catch (error) {
-      const keepExisting = Boolean(signal?.aborted && !created && shown.address !== undefined && this.#shown.get(key) === shown);
+      const keepExisting = Boolean(!navigating && signal?.aborted && !created && shown.address !== undefined && this.#shown.get(key) === shown);
       if (!keepExisting) {
         if (this.#shown.get(key) === shown) this.#shown.delete(key);
         await shown.driver?.close().catch(() => undefined);

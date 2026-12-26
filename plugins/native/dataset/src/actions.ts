@@ -10,6 +10,7 @@ import { DATASET_ARTIFACT_TYPE_ID, DATASET_ARTIFACT_SCHEMA_VERSION, DATASET_PLUG
 import { datasetErrors } from "./errors.js";
 import { fixedDatasetContent, fixedDatasetCsv, pageFields, readFixedDataset, toCsv, type DatasetStore, type DatasetStores } from "./store.js";
 import { datasetDisplayTitle } from "./display-title.js";
+import { bindDatasetPresentation, datasetPresentationValues } from "./presentation.js";
 
 const text = { type: "string" } as const, id = { ...text, minLength: 1, pattern: "\\S" } as const, version = { type: "integer", minimum: 1 } as const;
 const columnFields = { id: text, name: text, type: { enum: ["text", "number", "date"] } } as const;
@@ -176,6 +177,7 @@ export const datasetActions = {
   rollback: define<{ dataset: DatasetRecord }>()("rollback", "回滚版本", "Restore the table from a saved local snapshot. Keep the fixed versions and all other snapshots.", "local_write", object({ ...identity, version_id: id }, ["id", "version_id"]), changed),
   searchEntries: datasetSearchActions.entries,
   directoryList: defineDirectoryListAction("dataset.directory.list", read),
+  presentation: datasetPresentationValues,
   subject: datasetSearchActions.subject,
   files: datasetSearchActions.files,
   fileContent: datasetSearchActions.fileContent,
@@ -291,6 +293,7 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
       rows: store.list().map(dataset => ({ id: dataset.id, title: datasetDisplayTitle(dataset), kind: "dataset" })),
     }])),
     ...createDatasetSearchHandlers(read),
+    bindDatasetPresentation(read),
     bindActionHandler(datasetActions.placementExport, input => read(store => store.exportRecord(input.subject.id))),
     bindActionHandler(datasetActions.placementPut, (input) => {
       if (input.kind !== "dataset") throw datasetErrors.invalid("Unexpected object kind for dataset placement", { key: "common.error.invalid" });

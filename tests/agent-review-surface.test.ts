@@ -350,8 +350,8 @@ test('a plugin operation with an unknown result shows a separate recovery entry,
   // S-review-decision-provenance: the card names the plugin it is from, by the name the platform recorded, escaped as data.
   assert.match(html, /data-agent-review-origin="[^"]*">[^<]*&lt;Git&gt;/); assert.doesNotMatch(html, /<Git>/);
   const recovery = renderAgentReviewRecovery({ review_id: 'r1', receipt: item.receipt!, observation: { revision: 'v1', observed_at: 'now', matches_before: false, matches_after: true, fields: [{ label_text: { literal: 'Branch' }, value: '<main>' }] }, can_confirm_happened: false, can_confirm_not_happened: false, can_acknowledge: true, message: '<img src=x>' }, p.escape);
-  assert.match(recovery, /data-review-acknowledge >/);
-  assert.match(recovery, /data-review-confirm-not disabled/); assert.doesNotMatch(recovery, /data-review-recovery-confirm/); assert.match(recovery, /&lt;img src=x&gt;/); assert.doesNotMatch(recovery, /<img src=x>/);
+  assert.match(recovery, /<button(?![^>]* disabled)[^>]* data-review-acknowledge=/);
+  assert.match(recovery, /<button[^>]* disabled[^>]* data-review-confirm-not=/); assert.doesNotMatch(recovery, /data-review-recovery-confirm/); assert.match(recovery, /&lt;img src=x&gt;/); assert.doesNotMatch(recovery, /<img src=x>/);
   assert.doesNotMatch(recovery, /maxlength/i, "决定 91: the person's reason is never cut short by the field");
   assert.match(recovery, /<dt>Branch<\/dt><dd translate="no">&lt;main&gt;<\/dd>/, 'what the plugin read is data');
   item.receipt = receipt({ effect_uncertain: notice('回执不可读'), acknowledged: { actor_id: 'user', at: '2026-09-22T00:00:00Z' } });

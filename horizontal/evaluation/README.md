@@ -20,9 +20,10 @@ The public entry is [src/index.ts](src/index.ts).
 | [src/comparison-and-metrics.ts](src/comparison-and-metrics.ts) | Six-stage cross-version comparison (`understanding` to `delivery`), population metric summaries bucketed by `tuning` and `validation`, and improvement experiment scoring (`scoreExperiment`) |
 | [src/schema.ts](src/schema.ts) | The evaluation tables `EVALUATION_HOME_TABLES` (block `observation`, re-runnable create-table statements, no version), `forgetProject`, and the `evaluationErrors` factory for `evaluation.*` actions |
 | [src/harness/index.ts](src/harness/index.ts) | Isolated evaluation Home guard (`isolatedEvalHome`, `refuseProductHome`, `EvaluationHomeRefused`) and local loopback stand-in model server (`startStandInModelServer`, `standInRequest`, `judgedIn`, `judgeAnswer`) |
-| [src/bank/index.ts](src/bank/index.ts) | Shipped evaluation question sets (`board`, `report`, `tool`, `proof`, `documents`, `time`, and pending stubs) exporting `EVALUATION_BANK` and `EVALUATION_BANK_TITLES` |
+| [src/bank/index.ts](src/bank/index.ts) | Shipped evaluation question sets (`board`, `report`, `tool`, `proof`, `documents`, `time`, `sources`, and pending stubs) exporting `EVALUATION_BANK` and `EVALUATION_BANK_TITLES` |
 | [src/bank/define.ts](src/bank/define.ts) | Shared question format, recorded actions and scoring checks |
 | [src/bank/documents.ts](src/bank/documents.ts) | Documents and data (123-6). Six questions cover counting, adding missing entries, checking versions and distinguishing an empty list from a failed lookup. |
+| [src/bank/sources.ts](src/bank/sources.ts) | Sources and connections (124-7). Recorded lookups, attachments, changes to cited material, conversion, denied access and uncertain delivery. |
 | [src/bank/time.ts](src/bank/time.ts) | Calendar, to-dos and reminders (125-5). Six questions cover telling a calendar entry, a timer and a to-do apart, repeats on month ends and quarters, waits on two people of one name, and a missed time that was not made up. |
 
 For the design and trade-offs, see [specs/observation-collection/evaluation-path-design.md](../../specs/observation-collection/evaluation-path-design.md).

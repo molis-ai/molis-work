@@ -28,7 +28,9 @@
 
 第 111 批的个人空间、发布与引用、随手记、市场分组和存储占用待一骏在真实界面试用。[BL-b111-3a-acceptance](backlog/BL-b111-3a-acceptance.md)
 
-第 124-2 步的 GitHub、Google 三项和三家网页搜索待一骏用真实账号走一遍。[BL-b124-2-acceptance](backlog/BL-b124-2-acceptance.md)
+第 124-7 步的资料读取、知识库重看、信息流转换、工作流核对和评测记录待一骏试用。[BL-b124-7-acceptance](backlog/BL-b124-7-acceptance.md)
+
+第 124-2 步还要试 Google 三项、Tavily 和 Brave 的真实连接，以及服务端撤权后的恢复。[BL-b124-2-acceptance](backlog/BL-b124-2-acceptance.md)
 
 第 38 批场景设置的采用范围、部分成功后继续和撤销见 [BL-b38-settings-adoption-acceptance](backlog/BL-b38-settings-adoption-acceptance.md)。第 40 批治理简化与全产品按需帮助／文案实物见 [BL-b40-governance-help-acceptance](backlog/BL-b40-governance-help-acceptance.md)。第 91 批前置段（`91-0a` / `91-0b`）四套皮肤、F1 字体、共享底座、组件板与设置页实物见 [BL-b91-0b-acceptance](backlog/BL-b91-0b-acceptance.md)。第 91 批 `91-4` 的 Coding 手感、触屏、五秒看懂、引用往返和引用在真实模型下的残留见 [BL-b91-4-acceptance](backlog/BL-b91-4-acceptance.md)。
 

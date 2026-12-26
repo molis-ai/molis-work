@@ -14951,7 +14951,7 @@
     "common.conversation.receipt.received": "已接收",
     "common.conversation.receipt.unread": "本轮未处理",
     "common.conversation.receipt.withdrawn": "已撤回",
-    "common.conversation.notice.peer-update": "收到一条会话更新",
+    "common.conversation.notice.peer-update": "收到一条对话更新",
     "common.conversation.notice.task-unavailable": "原任务说明不可用",
     "common.conversation.notice.subagent-input": "你补充了输入",
     "common.conversation.input.input": "在这段对话里说",

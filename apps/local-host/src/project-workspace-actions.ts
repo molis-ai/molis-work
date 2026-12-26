@@ -204,30 +204,38 @@ export function projectPluginMembershipActionProvider(
   /** One membership write (`partitions.plugins.set@1`, one change or several), and what follows it. */
   const writeMembership = async (caller: ActionExecutionContext, input: SetPartitionPluginsInput): Promise<VersionedPartitionPluginMembership> => {
     const projectId = caller.project_id!;
+    // Adding what the person switched off here switches it on, by their own press. A scene, whose call is made inside another action, or a
+    // plugin leaves the switch as the person set it.
+    const switchesOn = isDirectHuman(caller) && !caller.parent_action ? input.changes.filter(change => change.enabled) : [];
     await caller.beforeEffect();
     let access: CatalogAccess;
-    const { before, saved } = await withProjectCatalog(catalogOwner, catalog => catalog.commit(() => {
+    const { before, removed, saved } = await withProjectCatalog(catalogOwner, catalog => catalog.commit(() => {
       access.require("manageProjectPlugins");
-      const before = catalog.partitionPluginMembership(projectId);
+      const before = catalog.enabledPartitionPlugins(projectId), members = catalog.partitionPluginMembership(projectId).plugins;
       requireSynchronous(caller.assert_authority_current?.());
       caller.signal?.throwIfAborted();
-      return { before, saved: catalog.setPartitionPlugins(projectId, caller.actor_id, input) };
+      const saved = catalog.setPartitionPlugins(projectId, caller.actor_id, input);
+      for (const { plugin_id } of switchesOn) catalog.setPartitionPluginDisabled(projectId, plugin_id, caller.actor_id, false);
+      const now = switchesOn.length ? catalog.partitionPluginMembership(projectId) : saved;
+      return { before, saved: now, removed: members.filter(id => !now.plugins.includes(id)) };
     }, async () => {
       await caller.beforeEffect();
       access = await readCatalogAccess(catalog.homeDirectory);
       access.require("manageProjectPlugins");
     }));
+    // What is on, before and after; a member taken out while it was off moves too, so that what it left running ends.
+    const on = saved.plugins.filter(id => !saved.switched_off?.includes(id)), from = [...new Set([...before, ...removed])];
     // Only the person's own press is their agreement (C-05): a call a plugin handed in or a scene runs enables the plugins without it, and
     // never leaves the membership saved with the refresh below skipped.
-    const enabled = isDirectHuman(caller) ? saved.plugins.filter(key => !before.plugins.includes(key)) : [];
+    const enabled = isDirectHuman(caller) ? on.filter(key => !before.includes(key)) : [];
     if (enabled.length) {
       requireSynchronous(caller.assert_authority_current?.());
       caller.signal?.throwIfAborted();
       recordConsent(caller, enabled);
     }
     const home = catalogOwner()?.home;
-    const changed = home ? partitionMembersMoved(home, projectId, before.plugins, saved.plugins)
-      : changedProjectPluginEnablement(before.plugins, saved.plugins);
+    const changed = home ? partitionMembersMoved(home, projectId, from, on)
+      : changedProjectPluginEnablement(from, on);
     if (!changed.size) return saved;
     // The partition owns the first switch and its receipt. Refreshing the package directory first could
     // spend the failed start there and report a successful retry to the person who just changed membership.

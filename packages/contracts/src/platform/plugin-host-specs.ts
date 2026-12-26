@@ -59,8 +59,10 @@ export interface PluginActionDirectory {
    * User entry points receive localized display titles and descriptions. The model directory uses the declared semantics. `of` reads one
    * plugin's actions only, and among `dependencies` starts it first when it is asleep in this project: what falls due may need a plugin
    * nobody has open. One that is not enabled here is refused, never started.
+   * When making a self-contained document, a user call through `directory` can request `title_locales` on plugin providers.
+   * This adds only the display names of plugins already in the result, never their dictionaries or any additional actions.
    */
-  discover(of?: { readonly plugin_id: string }): Promise<readonly import("./actions.js").ActionView[]>;
+  discover(of?: { readonly plugin_id: string }, display?: { readonly provider_titles: "all-locales" }): Promise<readonly import("./actions.js").ActionView[]>;
   /** The one view of `reference` that `discover` would show, read without the whole directory. */
   discoverOne(reference: import("./actions.js").ActionReference): Promise<import("./actions.js").ActionView | undefined>;
   invoke<Output = unknown>(reference: import("./actions.js").ActionReference, input: unknown, control?: PluginExecutionControl): Promise<Output>;

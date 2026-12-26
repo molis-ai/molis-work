@@ -1261,6 +1261,7 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
   assert.equal(homeWin.__wb_ran, undefined, "nothing ran in the shell either");
 });
 
+// LQ-03
 test("WBR-04 WBR-25 publishing and comparing after a source is revoked use the visible brief and preserve the original pin", async t => {
   const { host, personal, project } = await serveHomeRuntime(t);
   const source = await personal([WORK_BRIEF_PLUGIN_ID, RISK_ID]);
@@ -1273,7 +1274,7 @@ test("WBR-04 WBR-25 publishing and comparing after a source is revoked use the v
     claims: [{ text: "Check delivery", cites: [cite] }], attention: [{ subject: cite, why: "Private escalation" }],
   } });
   const pin = () => own.invoke(workBriefActions.fix, { brief_id: brief.brief_id });
-  const first = await pin();
+  const first = await runWithLocale("en", pin);
   const subject = { kind: "brief", id: brief.brief_id };
   const publish = () => me.invoke(publishingActions.publish, { subject, to_partition_ids: [destination.project_id] });
   const changed = async () => (await me.invoke(publishingActions.targets, { subject })).changed;
@@ -1291,8 +1292,13 @@ test("WBR-04 WBR-25 publishing and comparing after a source is revoked use the v
     assert.ok(markdown.includes(text("work-brief.fixed.heading", { time: dateArg(originalVersion.as_of, "datetime"), version: originalVersion.version })));
     assert.ok(markdown.includes(text("work-brief.fixed.citation", { title: originalCite.title, revision: originalCite.revision })));
     assert.ok(markdown.includes("Check delivery") && markdown.includes("Private escalation"));
-    assert.ok(originalVersion.sources.some(row => row.read === "ok" && row.read_at));
-    assert.ok(markdown.includes(text("work-brief.read.ok")));
+    const risk = originalVersion.sources.find(row => row.plugin_id === RISK_ID);
+    assert.ok(risk?.read === "ok" && risk.read_at);
+    const sourceLine = text("work-brief.fixed.source-read", {
+      name: pageText(locale, "risk")("risk.directory.name"), status: text("work-brief.read.ok"), time: dateArg(risk.read_at, "datetime"),
+    });
+    assert.ok(markdown.includes(sourceLine), sourceLine);
+    assert.equal(await runWithLocale(locale, changed), false, "viewing another language does not change the pin");
   }
   assert.equal(await changed(), false);
 

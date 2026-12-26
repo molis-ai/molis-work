@@ -269,6 +269,7 @@ test("PWA-16 a try's results come back whole; a judge that fails leaves them unj
   } finally { await h.close(); }
 });
 
+// LQ-06
 test("PWA-17 a partial replay reaches the judge as partial and stays unjudged without a verdict", sandboxTimeout, async () => {
   const h = await harness(null);
   try {

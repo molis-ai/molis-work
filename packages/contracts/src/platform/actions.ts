@@ -712,6 +712,8 @@ export interface ActionProvider {
    * Plugin Runtime), or a platform text key bound to the workbench owner for `kind: "system"` providers. Falls back to `title`.
    */
   readonly title_text?: OwnedTextRef;
+  /** Display-only names for a self-contained document, requested explicitly from the delegated user directory. */
+  readonly title_locales?: Readonly<Record<string, string>>;
   /**
    * Localized arguments whose own `OwnedTextRef` values are resolved in the active language and supplied to `title_text`
    * when shown (for example, `{ plugin }` on a per-plugin system provider such as `sdk.artifacts.<install>`).

@@ -2,13 +2,14 @@ import { createHash } from "node:crypto";
 import { ACTION_ERROR_TEXT_KEYS, ActionError, actionErrorFromAvailability, actionViewFor, bindActionHandler, findSubjectReader, isSharedRefusalTextKey,
   type ActionDefinition, type ActionErrorText, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { PluginActionDirectory } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { type PresentationOverviewPage } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionCardRunInFlight, actionErrorBody, actionErrorKind, canonicalJsonText, compareCodeUnits, definePublishedKind, draftActionCard, isRecord,
   readPresentationOverview, runActionCard, trackActionCardRun, type ActionCard, type CardStore } from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationOverviewReader } from "@molis-ai/molis-work-plugin-sdk/presentation";
-import { PLATFORM_TEXT_OWNER, dateArg, numberArg, providerTextOwner, say, t, textArgs, tryOwnedTextRef, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { PLATFORM_TEXT_OWNER, activeUiLocale, dateArg, numberArg, providerTextOwner, say, t, textArgs, tryOwnedTextRef, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { BRIEF_ARTIFACT_TYPE_ID, BRIEF_KIND, READ_WORD, WORK_BRIEF_PLUGIN_ID, briefFixed, briefSubjectKey, compareBriefBodies, copyBriefSubject, emptyBriefBody, sourceTurn,
   type AttentionItem, type BriefBody, type BriefRecord, type BriefVersion, type Cite, type Claim, type NextCard, type NextMark, type NextMarkState, type NextOption,
   type ProducedBy, type ProposalConflict, type SourceRow } from "./model.js";
@@ -20,7 +21,7 @@ import { WORK_BRIEF_READ, workBriefActions, workBriefErrors, type BriefSaved, ty
  * plugin is named in this code, so a project without some plugin simply has one source fewer.
  */
 export interface BriefDirectory {
-  discover(): Promise<readonly ActionView[]>;
+  discover: PluginActionDirectory["discover"];
   invoke<Output = unknown>(reference: ActionReference, input: unknown): Promise<Output>;
   check(reference: ActionReference, input: unknown): Promise<void>;
 }
@@ -289,11 +290,13 @@ const subjectsOf = (version: BriefBody, marks: readonly NextMark[] = []) => [
   ...marks.flatMap(mark => cardSubjects(mark.card)),
 ];
 
-async function briefViewReader(directory: BriefDirectory, bodies: readonly (BriefBody | null | undefined)[], marks: readonly NextMark[] = []) {
-  const views = await directory.discover();
+async function briefViewReader(directory: BriefDirectory, bodies: readonly (BriefBody | null | undefined)[],
+  { marks = [], pin = false }: { marks?: readonly NextMark[]; pin?: boolean } = {}) {
+  const views = await directory.discover(undefined, pin ? { provider_titles: "all-locales" } : undefined);
   const subjects = [...bodies.flatMap(body => body ? subjectsOf(body) : []), ...marks.flatMap(mark => cardSubjects(mark.card))];
   const reads = await readBriefSubjects(directory, views, subjects);
   return {
+    views,
     body: <T extends BriefBody>(body: T) => shownTo(body, views, reads),
     marks: (items: readonly NextMark[], options?: readonly NextOption[]) => shownMarks(items, options, views, reads),
   };
@@ -456,7 +459,7 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
       });
       if (!stored) return { brief: null, version: null, proposal: null, edits: [], marks: [] };
       const { brief, shown, compared, proposal, edits, marks } = stored;
-      const visibleToCaller = await briefViewReader(ports.directory(), [shown, compared, proposal?.body], marks);
+      const visibleToCaller = await briefViewReader(ports.directory(), [shown, compared, proposal?.body], { marks });
       const visible = shown && visibleToCaller.body(shown), before = compared && visibleToCaller.body(compared);
       return { brief, version: visible, edits, marks: visibleToCaller.marks(marks, shown?.next),
         proposal: proposal && { ...proposal, body: visibleToCaller.body(proposal.body) },
@@ -591,15 +594,20 @@ export function createNextHandlers(ports: BriefPorts): ActionHandlerBinding[] {
 /** What a fixed version keeps: the words and what they stood on then. Everything is stored data; nothing is read again to show it. */
 type FixedCite = { kind: string; title: string; revision: string } | { gap: "gone" | "unreadable" };
 interface FixedPayload { title: string; version: number; edition_id: string; as_of: string; claims: Array<{ text: string; cites: FixedCite[]; supplied_by?: "owner" }>;
-  sources: Array<{ name: string; read: SourceRow["read"]; read_at?: string }>; attention: Array<{ kind: string; why: string }>; next: Array<{ text: string; why: string }> }
+  sources: Array<{ name: string; names?: Readonly<Record<string, string>>; read: SourceRow["read"]; read_at?: string }>; attention: Array<{ kind: string; why: string }>; next: Array<{ text: string; why: string }> }
 
-function payloadOf(title: string, version: BriefVersion): FixedPayload {
+function payloadOf(title: string, version: BriefVersion, views: readonly ActionView[]): FixedPayload {
+  const sources = overviewReaders(views);
   return { title, version: version.version, edition_id: version.edition_id, as_of: version.as_of,
     claims: version.claims.map(claim => ({ text: claim.text, cites: claim.cites.map((cite): FixedCite => cite.owner_plugin_id
       ? { kind: cite.subject.kind, title: cite.title, revision: cite.revision } : { gap: cite.gap === "gone" ? "gone" : "unreadable" }),
       ...(claim.supplied_by ? { supplied_by: claim.supplied_by } : {}) })),
-    // A fixed version is a document kept as it read when it was fixed (its preview and export are text), so a source's name goes in as words, in the language of the call that fixed it.
-    sources: version.sources.map(row => ({ name: say.text(row.name), read: row.read, ...(row.read_at ? { read_at: row.read_at } : {}) })),
+    // A receiving project may not have the source plugin. Freeze its public names with the visible facts, independent of the caller's locale.
+    sources: version.sources.map(row => {
+      const name = "literal" in row.name ? row.name.literal : row.name.fallback ?? say.text(row.name);
+      const names = sources.get(row.plugin_id)?.[0]?.provider.title_locales;
+      return { name, ...(names ? { names } : {}), read: row.read, ...(row.read_at ? { read_at: row.read_at } : {}) };
+    }),
     attention: version.attention.map(item => ({ kind: item.subject.kind, why: item.why })), next: version.next.map(option => ({ text: option.text, why: option.why })) };
 }
 
@@ -620,8 +628,10 @@ function markdownOf(payload: FixedPayload): string {
   }
   if (payload.attention.length) lines.push("", ...payload.attention.map(item => `- ! ${item.why}`));
   if (payload.next.length) lines.push("", ...payload.next.map(option => `- → ${option.text}: ${option.why}`));
+  const locale = activeUiLocale();
   if (payload.sources.length) lines.push("", ...payload.sources.map(row => {
-    const source = { name: row.name, status: t.text(READ_WORD[row.read]) };
+    const name = locale && row.names?.[locale] || row.name;
+    const source = { name, status: t.text(READ_WORD[row.read]) };
     const line = row.read_at ? t.text("work-brief.fixed.source-read", { ...source, time: dateArg(row.read_at, "datetime") })
       : t.text("work-brief.fixed.source", source);
     return `- ${line}`;
@@ -643,8 +653,9 @@ export function createFixHandlers(ports: BriefPorts, versions: PluginFixedVersio
       if (!entry) throw workBriefErrors.not_found("Brief version not found", { key: "work-brief.error.version-not-found" }, { brief_id: id, version });
       return { brief: found, stored: entry };
     });
-    const shown = (await briefReader(ports.directory(), stored))(stored);
-    return { brief, shown, json: payloadOf(brief.title || "Work Brief", shown) };
+    const reader = await briefViewReader(ports.directory(), [stored], { pin: true });
+    const shown = reader.body(stored);
+    return { brief, shown, json: payloadOf(brief.title || "Work Brief", shown, reader.views) };
   };
   return [
     bindActionHandler(workBriefActions.fix, async ({ brief_id, version }, caller) => {

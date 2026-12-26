@@ -9,6 +9,7 @@ import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 
+// LQ-02
 test("browser approval reports a saved site permission separately from an unconfirmed answer", async () => {
   const site = "https://example.org", route = "/projects/p";
   for (const lang of ["zh", "en", "ja"]) {

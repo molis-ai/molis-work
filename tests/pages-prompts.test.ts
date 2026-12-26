@@ -16,6 +16,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { createPagesPlugin, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
 
+// LQ-05
 test("Pages separates a writing preview from a saved draft, including language and usage on actual SDK dispatch", { timeout: 120_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "pages-prompts-"));
   const candidate = "短くした文章。", output = "Findings [Material 1]";

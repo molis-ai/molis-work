@@ -543,6 +543,8 @@ test("ASC-55: only an actual search answer records a last use, even when it has 
         ["an error alongside empty results", { ...packet([]), error }],
         ["an object instead of a list", packet({ items: [hit] })],
         ["a null result list", packet(null)],
+        ["only malformed rows", packet([null, {}, { error }])],
+        ["only unusable links", packet([{ title: "Missing host", url: "https://" }, { title: "Not web", url: "file:///tides" }])],
         ["missing result data", {}],
       ] as const) {
         await t.test(`${service} rejects an HTTP 200 with ${name}`, async () => {
@@ -559,6 +561,11 @@ test("ASC-55: only an actual search answer records a last use, even when it has 
       const recovered = await search.query(input);
       assert.deepEqual(recovered.results, [{ ...hit, snippet: "" }]);
       assert.equal((await search.settings()).last_use?.audience, "agent");
+      const capitalized = { title: "Tides", url: "HTTPS://example.com/Tides?q=Utc" };
+      answer(() => Response.json(packet([capitalized])));
+      const next = await search.query(input, "user");
+      assert.deepEqual(next.results, [{ ...capitalized, snippet: "" }]);
+      assert.equal((await search.settings()).last_use?.used_at, next.searched_at);
     }
   });
 });

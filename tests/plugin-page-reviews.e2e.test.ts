@@ -135,7 +135,7 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
   // The page starts at its list of changes; the one file is opened from it.
   await browser.surfaceReady(builtinPluginUuid("git")); await child.waitFor("document.querySelector('[data-git-path]')?.checkVisibility() && !document.querySelector('[data-git-refresh]').disabled"); await child.click("[data-git-path]");
   await child.waitFor("!document.querySelector('[data-git-index-action]').hidden");
-  // Asked for by the page with nobody pressing there: what the person's own press on Git's page would approve waits on a card (decision 125 ③).
+  // Asked for by the page with nobody pressing there: what the person's own press on Git's page would approve waits on a card (decision 126 ③).
   const ask = (selector: string) => askUnpressed({ browser, frame: child }, selector);
   await ask("[data-git-index-action]");
   await browser.waitFor("document.querySelector('[data-host-review-slot] [data-agent-review-approve]')?.getClientRects().length");

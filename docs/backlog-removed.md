@@ -16,7 +16,7 @@
 | BL-discussion-recipient-without-room | 实测不成立并删除 | 2026-12-23，第 132 批：选择项目页装着讨论。在那一页用「发给」选「项目主讨论」，历史读得出，写的话也发得出去。 |
 | BL-memory-contract-residues | 已清完并删除 | 2026-12-23，第 116-2 批：合同里的旧字段说明和 `used` 状态都已去掉，剩下两处注释改成现在的说法。 |
 | BL-342 | 已取消 | 2026-12-20 一骏决定，Coding 不增加答题模式，助理移除该模式。聊天框始终发消息，问卷在卡内填写。见[交互 AC-03](../specs/ai-interaction-experience/spec.md)。 |
-| BL-b99-acceptance | 不再适用并删除 | 2026-12-24，[决定 125 ②](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-125)去掉了并行写入，也就没有「把子任务的成果整合回主工作区」这一步；一轮的固定变更只列它自己经审查的写入。 |
+| BL-b99-acceptance | 不再适用并删除 | 2026-12-24，[决定 126 ②](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-126)去掉了并行写入，也就没有「把子任务的成果整合回主工作区」这一步；一轮的固定变更只列它自己经审查的写入。 |
 | BL-312 | 已补回归并删除 | 2026-12-20，[Coding 报告终态回归](../tests/coding-report-terminal-inputs.test.ts)用真实 SDK 跑撤回、更正和停止三轮，核对运行记录、模型请求和重新打开的固定版本报告。[3d-1](../specs/ai-input-receipts/stage-validation.md#coding-回执3d) 已区分生命周期五态和报告三态。 |
 | BL-313 | 已补回归并删除 | 2026-12-20，[Coding 报告跨会话回归](../tests/coding-material-consumption.test.ts)通过公开路由保存带围栏的补充并在新会话引用报告。模型收到完整报告和固定版本，报告原文、摘要中的引文和版本号都留在不可信材料区，系统提示与用户任务保持不变。 |
 | BL-310 | 已补回归并删除 | 2026-12-20，[Coding 补充回执回归](../tests/coding-input-replay.test.ts)在真实宿主收下补充后截断回复。运行中和结束后手动重发都复用原输入编号，记录和模型输入各一份，队列和页面均无重复。 |
@@ -46,7 +46,7 @@
 | BL-927 | 已核实，删除 | 2026-12-12，[#3126](https://github.com/molis-ai/molis-work/pull/3126) 已合。settings-connectors 由来源权限找到当前提供方，名称来自目录，项目链接用其标识。connectors-settings 脚本只接收已准备的文字和去处。[#3143](https://github.com/molis-ai/molis-work/pull/3143) 覆盖三语名称和改名。connectors-settings-behaviors 另核对外装提供方 UUID 和项目标签、无提供方不造链接、断开后不展示下一步。原出处 [PG-070](../specs/archive/repository-anti-corruption/privileges.md)。 |
 | BL-566 | 已落实并删除 | [#2950 的消费类型授权裁定](https://github.com/molis-ai/molis-work/pull/2950) 已落实到固定版本正文与安装确认。[授权与拒绝验证](../specs/plugin-recent-and-artifact-read/validation.md) |
 | BL-home-recent-coverage | 已落实并删除 | [#2950 的最近来源裁定](https://github.com/molis-ai/molis-work/pull/2950) 已落实到 Manifest 声明、首页聚合、简报与点击重读。[范围与验证](../specs/plugin-recent-and-artifact-read/validation.md) |
-| BL-home-plugin-rows | 已修复并删除 | 2026-12-25，12-24 全仓审查整改（[决定 125](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-125)，R-43）：Pages、Todo、Goals、Coding、Feed、Inbox 不再自己截到 5 条，首页按本人设的条数读，另说还有几件。 |
+| BL-home-plugin-rows | 已修复并删除 | 2026-12-25，12-24 全仓审查整改（[决定 126](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-126)，R-43）：Pages、Todo、Goals、Coding、Feed、Inbox 不再自己截到 5 条，首页按本人设的条数读，另说还有几件。 |
 | BL-assistant-rules-cancel-and-revoke | 已修复并删除 | 2026-12-12，四处都没有新增 C-09 例外：提醒规则读完页面列表后，按原调用再核对一次才写；判断规则的修改许可一直核对到写入事务内，撤回后再授予只对新请求有效；定时先进队列、最后只写一次记录，不再写了又删；设置页的提醒规则走助理面板动作，与 `assistant.rules.add` 共用字段 schema。交错用例在 `tests/assistant-attention.test.ts`、`tests/functions-authoring-actions.test.ts`、`tests/assistant-followups-collaborator.test.ts`、`tests/assistant-rule-pages.test.ts`。 |
 | BL-rollback-acceptance | 随升级与回滚引擎删除关闭并删除 | 2026-12-06，第 113 批 113-8：「回到上一版」（`home rollback`、设置 › 更新的回退、说明卡的回退按钮）随休眠期 Home 升级、连续性与回滚引擎整体删除（零迁移，决定 70），没有可验收的对象。 |
 | BL-upgrade-snapshot-key-dependency | 随升级与回滚引擎删除关闭并删除 | 2026-12-06，第 113 批 113-8：升级快照（`packages/storage/src/upgrade-snapshot.ts`）随休眠期 Home 升级引擎删除，清单里记密钥依赖的要求随之不存在。 |

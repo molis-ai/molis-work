@@ -67,8 +67,9 @@ export function createPutOffs(request: UiRequest, waiting: () => Waiting[], chan
     },
     all: () => off,
     put: set,
-    later: (one: Waiting) => (from: HTMLElement, within: HTMLElement, closed: () => void) => loadNotifications().then(
-      program => from.isConnected ? program.openWaitingLater(from, within, until => set(one, until), closed) : undefined,
+    /** `inPlace`: the choices stand in `within` itself, not in a menu over it. `put`: a time was chosen. */
+    later: (one: Waiting, inPlace = false) => (from: HTMLElement, within: HTMLElement, closed: () => void, put?: () => void) => loadNotifications().then(
+      program => from.isConnected ? program.openWaitingLater(from, within, until => { put?.(); set(one, until); }, closed, inPlace) : undefined,
       failure => { request.toast?.(document.querySelector("[data-toast]") as never, failure); return undefined; }),
     rows: () => renderLaterGroup(waiting().flatMap(one => { const held = heldBy(one); return held ? [{ id: one.subject.id, title: one.title, when: held.until === NOTIFICATION_LATER_CHANGED ? t.text("workbench.notification.later-changed") : backAt(held.until) }] : []; })),
     back(id: string) { if (off.some(one => one.object_id === id)) keep(id, null); },

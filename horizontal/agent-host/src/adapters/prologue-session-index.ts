@@ -142,7 +142,7 @@ export interface SessionIndexStore {
   save(value: SessionIndex): Promise<void>;
   read(id: string): Promise<SessionIndex | undefined>;
   /** Changes the latest index under the session's own queue. */
-  update(id: string, change: (index: SessionIndex) => void): Promise<void>;
+  update(id: string, change: (index: SessionIndex) => void | Promise<void>): Promise<void>;
   /** Already loaded Host metadata, joined to the SDK event without a second store read. */
   supplement(id: string, identity: string): SupplementContext | undefined;
   /** Synchronous only (a board rule asks in a synchronous step); not loaded → undefined. */
@@ -152,6 +152,8 @@ export interface SessionIndexStore {
    * An index that cannot be read fails the call, unless it still plainly names another project.
    */
   ownedBy(projectId: string): Promise<SessionIndex[]>;
+  /** Independent conversations that took work from this board, including work no longer on it. */
+  takenFrom(board: string): Promise<string[]>;
   /**
    * Every index of one owner's, newest change first. Whose each record is stands beside its sealed body, so another owner's is never opened. One
    * of the owner's that cannot be read is named with why; `damaged`: records too broken to say whose they are.
@@ -180,6 +182,9 @@ export const latestPlan = (index: Pick<SessionIndex, "attempts" | "earlier_plan"
 const ownerMark = ({ project_id, plugin_id, install_id, actor_id }: SessionIndex["owner"]): string =>
   createHash("sha256").update(JSON.stringify([project_id, plugin_id, install_id, actor_id])).digest("hex").slice(0, 32);
 
+// Match without opening the histories of other conversations. The relationship itself stays in the sealed index.
+const boardMark = (board: string) => createHash("sha256").update(board).digest("hex");
+
 /** Two sessions have one owner: the same project, plugin, installation and person. */
 export function sameSessionOwner(a: SessionIndex["owner"], b: SessionIndex["owner"]): boolean {
   return a.project_id === b.project_id && a.plugin_id === b.plugin_id && a.install_id === b.install_id && a.actor_id === b.actor_id;
@@ -193,7 +198,9 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
     const bytes = new TextEncoder().encode(JSON.stringify(value));
     try {
       const record = await host.storage.commit({ kind: indexKind, id: value.ref.id,
-        expectedVersion: indexes.get(value.ref.id)?.version ?? 0, metadata: { schema: SESSION_INDEX_SCHEMA, owner: ownerMark(value.owner) }, secureBody: bytes });
+        expectedVersion: indexes.get(value.ref.id)?.version ?? 0, secureBody: bytes,
+        metadata: { schema: SESSION_INDEX_SCHEMA, owner: ownerMark(value.owner),
+          ...(value.handed_from?.taken_as ? { taken_from: boardMark(value.handed_from.board) } : {}) } });
       indexes.set(value.ref.id, { value: structuredClone(value), version: record.version });
     } catch (error) {
       // The local store did not take this write (it was closed under it, or could not complete it): nothing was written, and
@@ -229,12 +236,12 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
   // Start and control may overlap at a terminal boundary. Always update the
   // latest index under the same session queue; an old control closure must not
   // replace later attempts with the snapshot it captured when its run started.
-  const update = async (id: string, change: (index: SessionIndex) => void): Promise<void> => {
+  const update = async (id: string, change: (index: SessionIndex) => void | Promise<void>): Promise<void> => {
     const previous = indexUpdates.get(id) ?? Promise.resolve();
     const next = previous.catch(() => {}).then(async () => {
       const index = await read(id);
       if (!index) throw new Error("Cannot update a missing session index");
-      change(index);
+      await change(index);
       await save(index);
     });
     indexUpdates.set(id, next);
@@ -285,6 +292,16 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
       cursor = page.cursor;
     } while (cursor);
     return owned;
+  };
+  const takenFrom = async (board: string): Promise<string[]> => {
+    const mark = boardMark(board), ids: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await host.storage.list({ kind: indexKind, limit: 100, ...(cursor ? { cursor } : {}) });
+      for (const row of page.records) if (!row.tombstoned && row.metadata.taken_from === mark) ids.push(row.id);
+      cursor = page.cursor;
+    } while (cursor);
+    return ids;
   };
   const listOf: SessionIndexStore["listOf"] = async owner => {
     const mark = ownerMark(owner), rows: Array<{ id: string; at: number }> = [];
@@ -341,7 +358,7 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
     expect: (id, next) => update(id, saved => { saved.next = structuredClone(next); }),
     pick: (id, chosen) => update(id, saved => { saved.picked = { ...structuredClone(chosen), id: randomUUID() }; }),
   };
-  return { save, read, update, peek, supplement, ownedBy, listOf, remove, handouts };
+  return { save, read, update, peek, supplement, ownedBy, takenFrom, listOf, remove, handouts };
 }
 
 export function validRunTiming(value: unknown): value is PrologueRunTiming {

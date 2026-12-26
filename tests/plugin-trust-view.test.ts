@@ -91,7 +91,7 @@ test("RAC-405 the platform names a platform permission and what it lets a plugin
     assert.deepEqual(say(zh, platform), { name: "用平台的一项能力", meaning: `平台权限：${platform}`, own: false }, platform);
   }
   // Any package may use Git (user decision 130): it is its own line on the install sheet, in plain words.
-  assert.deepEqual(say(zh, "vcs:run"), { name: "会在项目文件夹里使用 Git", meaning: "在项目文件夹里运行 git，用来查看、保存和提交改动", own: false });
+  assert.deepEqual(say(zh, "vcs:run"), { name: "会在项目文件夹里使用 Git", meaning: "在项目文件夹里运行 git。你在它页面上点的暂存和提交到本机，点了就做；推送、合并和 AI 要做的，都先问你", own: false });
   for (const permission of ["schedule:read", "schedule:write"]) {
     assert.deepEqual(say(zh, permission), { name: "插件自己的权限", meaning: null, own: true }, permission);
   }

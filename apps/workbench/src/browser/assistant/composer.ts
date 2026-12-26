@@ -34,7 +34,7 @@ interface Options {
   worksToggle: HTMLElement | null; materials: ReturnType<typeof createMaterials>;
   attention: ReturnType<typeof createAttentionObjects>; layout: ReturnType<typeof createLayout>;
   sideToggle: HTMLElement | null; panel: HTMLElement; display: Display; island: HTMLElement;
-  setPanel: (open: boolean) => void; input: HTMLTextAreaElement;
+  setPanel: (open: boolean, options?: { resume: boolean }) => void; input: HTMLTextAreaElement;
 }
 
 type Popover = [HTMLElement | null, (open: boolean) => void, ...(HTMLElement | null)[]];

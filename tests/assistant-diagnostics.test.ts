@@ -2,13 +2,12 @@ import { settingsModule } from "./fixtures/workbench-browser-module.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runtimeDiagnostics } from "../horizontal/agent-host/src/adapters/prologue-node.js";
-import { runInNewContext } from "node:vm";
+import { createContext, runInContext } from "node:vm";
 import { setImmediate as settle } from "node:timers/promises";
 import { settingsClientAsset } from "@molis-ai/molis-work-app-workbench";
 import type { AssistantDiagnostics } from "@molis-ai/molis-work-contracts/services/assistant";
-import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderAgentDiagnostics } from "../apps/workbench/dist/settings-call-diagnostics.js";
-import { chinesePagePacks, pageTextForPacks, withPagePacks } from "./fixtures/page-text-packs.js";
+import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, withPagePacks } from "./fixtures/page-text-packs.js";
 
 test("the runtime's own receipts become the diagnostics page's account: slots, missing machine capabilities, unkept records", () => {
   const view = runtimeDiagnostics({
@@ -47,8 +46,9 @@ test("diagnostics loads on expansion and shows the selected skill and role IDs a
   const body = node();
   const root = {dataset: {}, querySelector: (selector: string) => selector === "details" ? fold : body};
   const page = {
-    t: {text: pageTextForPacks("zh", packs)}, listArg, location: {hash: ""},
+    location: {hash: ""},
     document: {
+      documentElement: { lang: "zh" },
       querySelector: (selector: string) => selector === "[data-agent-diagnostics]" ? root : null,
       createElement: node, createTextNode: (text: string) => text,
     },
@@ -66,7 +66,9 @@ test("diagnostics loads on expansion and shows the selected skill and role IDs a
       }] };
     },
   };
-  const { mount } = runInNewContext(settingsModule(program), page);
+  const realm = createContext(page);
+  runInContext(pageTextScriptForPacks("zh", packs), realm);
+  const { mount } = runInContext(settingsModule(program), realm);
   mount(page.document);
   mount(page.document);
   assert.deepEqual(requests, []);

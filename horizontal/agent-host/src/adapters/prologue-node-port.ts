@@ -533,7 +533,7 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
         // Those of the sessions it went on from are this conversation's as well.
         for (let at: typeof index | undefined = index; at; at = at.continues && !index.continued_by ? await deps.index.read(at.continues) : undefined) await forgetKept(deps.runtime, at);
         if (index.continued_by) return ended;
-        await deps.network.handDown(ref.session_id, await deps.conversationBoards.read(ref.session_id));
+        await deps.network.handDown(ref.session_id, (await deps.conversationBoards.open(ref.session_id)).id);
         await deps.conversationBoards.remove(ref.session_id);
         return ended;
       },

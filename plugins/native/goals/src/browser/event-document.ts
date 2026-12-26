@@ -730,6 +730,8 @@ export function eventDocumentClient(host: EventDocumentHost) {
       const article = root();
       const current = goalId();
       if (article) giveNewIds(article);
+      // A closure form kept through the redraw reads its list again when it is next shown.
+      delete article?.querySelector<HTMLElement>("[data-closure-deliverables]")?.dataset.loadedFor;
       void conversations?.load();
       const restoreForGoal = restore && (!restore.goal || restore.goal === current) ? restore : null;
       if (reading.goal !== current) resetReading(current);

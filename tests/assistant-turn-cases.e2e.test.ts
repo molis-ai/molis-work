@@ -74,9 +74,10 @@ test("CUI-26: one done, one refused, one whose end nobody saw: each is said once
   await waitFor("one('.mw-made__item') && one('.mw-unsettled')");
   const read = () => evaluate(`({ line: text(".mw-process__line"), made: [...document.querySelectorAll("[data-assistant-thread] .mw-made__item")].map(row => row.innerText.replace(/\\s+/g, " ").trim()), open: text(".mw-unsettled"), red: !!one("[data-state=failed]") })`);
   const first = await read() as { line: string; made: string[]; open: string; red: boolean };
-  assert.match(first.line, /你拒绝了新建提醒，没有执行/);
+  assert.ok(first.line.includes(pageText("zh")("common.reading.declined", { what: "新建提醒" })));
   assert.equal(first.made.length, 1); assert.match(first.made[0]!, /已更新 明早先找谁/);
-  assert.match(first.open, /「发送邮件」.*不能确认[\s\S]*核对/);
+  assert.ok(first.open.includes(pageText("zh")("common.reading.unsure", { what: "发送邮件" })));
+  assert.ok(first.open.trimEnd().endsWith(pageText("zh")("workbench.assistant-reading.check")));
   assert.equal(first.red, false, "a refusal and a doubt are not failures");
   await shot(page, "case-mixed");
   for (const order of ["[2, 0, 1]", "[1, 2, 0]"]) {
@@ -87,7 +88,7 @@ test("CUI-26: one done, one refused, one whose end nobody saw: each is said once
   await evaluate(`(() => { three[2] = { ...three[2], settled: "completed" }; mixed([0, 1, 2]); })()`);
   await waitFor("!one('.mw-unsettled [data-check-step]')");
   const settled = await read() as typeof first;
-  assert.match(settled.open, /「发送邮件」已经做成，不用重做/);
+  assert.ok(settled.open.includes(pageText("zh")("workbench.assistant-reading.checked-done", { what: "发送邮件" })));
   assert.deepEqual([settled.made, settled.line], [first.made, first.line]);
   await evaluate(`sample.work.state = "completed"; sample.rounds.at(-1).phase = "completed"; snapshot()`); await settle(page);
   assert.equal(await evaluate("document.querySelector('[data-assistant-panel]').innerText.includes('办完了')"), false, "a round that is over is not a matter that is done");
@@ -119,6 +120,7 @@ test("CUI-27: two of one name differ in the list, one that is gone or cannot be 
   assert.deepEqual(named("上线复盘").map(row => row.turn), ["case-1", "case-1"]);
   assert.deepEqual([named("临时清单")[0]!.open, named("内部说明")[0]!.open, named("对比结果")[0]!.open], [false, false, true]);
   assert.equal(named("值班表")[0]!.turn, null, "only related: no round is made up for it");
+  assert.ok(named("值班表")[0]!.meta.includes(pageText("zh")("workbench.assistant-reading.not-used")));
   // Back to the round it came with: that round is in front, and the focus is there.
   await click(`${list} [data-library-turn=case-1]`);
   await waitFor("document.activeElement === one('[data-round=case-1]')");

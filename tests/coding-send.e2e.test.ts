@@ -53,7 +53,7 @@ test("words sent stand in the conversation while the Host is still answering; re
   await page.wait(`${box}===''`, { timeoutMs: 30_000 });
   assert.deepEqual(await shown("再看一眼导出"), ["in a round"]);
   assert.equal(await evaluate("rounds.asked.length"), 3, "checking asks for nothing again");
-  assert.equal(await page.evaluate(`document.querySelector('${CODING_COMPOSER}').textContent.includes('查一下')`), false);
+  assert.equal(await page.evaluate(`!!document.querySelector('${CODING_COMPOSER} [data-composer-status-action=check]')`), false);
 });
 
 test("a message on its way, or whose answer was lost, when the person turns to another conversation is in its round and nowhere else when they come back", { timeout: 300_000 }, async t => {
@@ -310,7 +310,7 @@ test("lost send that never reached the server preserves unsent words, attachment
   await open(other);
   await page.wait(`${box} === '' && ${pictures} === 0`, { timeoutMs: 30_000 });
   await open(id);
-  // Returning reconciles !submitting -> "not-sent", never stranding "查一下", keeps M2, and offers Restore for M1 + shot.png.
+  // Returning reconciles !submitting -> "not-sent", never stranding the delivery check, keeps M2, and offers Restore for M1 + shot.png.
   await page.wait(`${box} === '先写第二条草稿' && document.querySelector('${CODING_COMPOSER} [data-composer-status-action="restore"]') !== null && !document.querySelector('${CODING_COMPOSER} [data-composer-status-action="check"]')`, { timeoutMs: 30_000 });
   await page.evaluate(`document.querySelector('${CODING_COMPOSER} [data-composer-status-action="restore"]').click()`);
   await page.wait(`${box} === '第一条带图消息' && ${pictures} === 1`, { timeoutMs: 30_000 });

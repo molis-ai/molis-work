@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { pageText } from "./fixtures/page-text.js";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -209,7 +210,8 @@ test("CUI-26: a write nobody saw end is asked about by itself, in place, once, a
   const ref = await start("改一下发送。"), at = `[data-run="${ref.run_id}"]`, strip = `${at} .mw-unsettled`, check = `${strip} [data-coding-check-step]`;
   await home.ended(ref); await page.evaluate("window.cut=true;0"); await back(conversation);
   await frame.waitFor(`document.querySelector('${check}')`, 60_000);
-  assert.match(await frame.evaluate<string>(words(strip)), /「写入 composer\.ts」有没有做成，还不能确认 核对/);
+  const what = "写入 composer.ts";
+  assert.ok((await frame.evaluate<string>(words(strip))).includes(pageText("zh")("common.reading.unsure", { what }) + " 核对"));
   assert.ok(await frame.evaluate(`Boolean(document.querySelector('${at} [data-coding-recover-continue]'))`), "going on closes the round first");
   await shot(conversation, "cut-off");
   await page.evaluate("sent.length=0;window.outcome=undefined;0");
@@ -220,7 +222,7 @@ test("CUI-26: a write nobody saw end is asked about by itself, in place, once, a
     await page.wait("typeof window.letAnswer==='function'"); await page.evaluate("letAnswer();delete window.letAnswer;0");
   };
   await ask(undefined);
-  await frame.waitFor(`document.querySelector('${strip}')?.innerText.includes('还查不到结果') && document.querySelector('${check}')`, 30_000);
+  await frame.waitFor(`document.querySelector('${strip}')?.innerText.includes(${JSON.stringify(pageText("zh")("common.reading.no-word", { what }))}) && document.querySelector('${check}')`, 30_000);
   await ask("not-dispatched");
   await frame.waitFor(`document.querySelector('${strip}')?.dataset.state==='settled'`, 30_000);
   assert.match(await frame.evaluate<string>(words(strip)), /写入 composer\.ts 没有执行$/);

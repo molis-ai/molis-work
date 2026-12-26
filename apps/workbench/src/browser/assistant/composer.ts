@@ -163,6 +163,7 @@ export function createComposer(options: Options) {
   }, { signal: session.signal });
   const { receiverNow, controlsNow, deliveryNow } = buildReceiverAndControls(options, leaveDiscussion, startNew, openConversation);
   let composer: ComposerHandle | null = null, mountedFor: string | null = null, draftHere: Draft | null = null, painted = "";
+  let editedHere = false;
   const pageInFront = () => { const page = globalThis.molisBarReceivers?.front() || null; if (editorState.declined && page !== editorState.declined) editorState.declined = null; return !page || page === editorState.declined ? null : page; };
   const askAssistant = () => { const page = globalThis.molisBarReceivers?.front() || null; if (page && editorState.declined !== page) { editorState.declined = page; syncComposer(); heading.drawHead(); } };
   if (panel) { const observer = new MutationObserver(() => { if (panel.hidden) editorState.declined = null; syncComposer(); }); observer.observe(panel, { attributes: true, attributeFilter: ["hidden"] }); session.signal.addEventListener("abort", () => observer.disconnect(), { once: true }); }
@@ -259,6 +260,7 @@ export function createComposer(options: Options) {
     if (page ? editorState.boundPage !== page : mountedFor !== desiredMount) {
       if (composer && draftHere) { if (composer.files().length || composer.materials().length) withFiles.add(draftHere); else withFiles.delete(draftHere); drafts.noteLeft(); }
       folders.clear(); composer?.destroy(); editorState.boundPage?.bind(null); editorState.boundPage = null; closeSendTo(false);
+      editedHere = false;
       return page ? mountPage(page) : mountComposer();
     }
     if (page || editorState.sending) return;
@@ -267,12 +269,12 @@ export function createComposer(options: Options) {
   }
   /** What is given to the assistant would be left behind by the discussion, which sends words and its own objects: the box goes back to the assistant first. */
   const toAssistant = (): boolean => { if (!display.discussionMode) return false; askAssistant(); leaveDiscussion(); return true; };
-  /** What the person wrote here and has not sent. A box just mounted gets it back a little later; words put in before that take its place, so they are joined to these. */
+  /** Only an untouched box can still be waiting for a draft. Clearing it is an edit, even before the save reaches storage. */
   const unsent = async (): Promise<string | null> => {
-    if (input.value) return input.value;
+    if (editedHere || input.value) return input.value;
     // Null when it could not be read: that is not the same as nothing written.
     const kept = draftHere ? await draftHere.read(session.signal).catch(() => null) : "";
-    return input.value || kept;
+    return editedHere || input.value ? input.value : kept;
   };
   const hasMaterials = () => Boolean(composer?.files().length || composer?.materials().length || materials.includedSelection() || materials.sendMaterials().length);
   const say = (text: string, extra: Extra) => {
@@ -292,7 +294,7 @@ export function createComposer(options: Options) {
   const addFiles = (chosen: File[]): boolean => { toAssistant(); if (island.dataset.receiver === "discussion") return false; if (editorState.boundPage) { host.showToast?.(readText("workbench.side-panel-browser.files-were-not-given-page"), true); return false; } composer?.attach(chosen); return !!composer; };
   globalThis.molisBarReceiverChanged = syncComposer; session.signal.addEventListener("abort", () => { if (globalThis.molisBarReceiverChanged === syncComposer) globalThis.molisBarReceiverChanged = undefined; }, { once: true });
   // The tag that names the space comes with the first words, and goes with the last.
-  if (host.spaces) input.addEventListener("input", () => syncComposer(), { signal: session.signal });
+  input.addEventListener("input", () => { editedHere = true; if (host.spaces) syncComposer(); }, { signal: session.signal });
   bindComposerEvents(options, createImeGuard(), openConversation);
   return { syncComposer, askAssistant, stripPending: () => (composer && !editorState.boundPage ? composer.materials() : []).map((one) => ({ kind: one.kind === "attachment" ? attachments.get(draftHere!)?.material(one.ref)?.kind || "file" : "object", title: one.title })),
     hasPending: (id: string) => { const draft = drafts.draftAdapters.get(id); return !!draft && (materials.hasPicks(draft) || (draft === draftHere ? Boolean(composer?.files().length || composer?.materials().length) : withFiles.has(draft))); },

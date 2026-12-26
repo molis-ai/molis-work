@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { pageText } from "./fixtures/page-text.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
@@ -77,7 +78,7 @@ test("134-4 what a round made stays under its own answer, a refusal is no failur
   await click(`[data-round="${r2}"] [data-made-more]`);
   await waitFor("document.querySelector('.assistant-made-menu').matches(':popover-open')");
   await shot(page, "float-menu");
-  assert.deepEqual(await evaluate("[...document.querySelectorAll('.assistant-made-menu [role=menuitem]')].map(item => item.innerText.trim())"), ["先看一眼", "放进", "交给", "撤销这次修改"]);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('.assistant-made-menu [role=menuitem]')].map(item => item.innerText.trim())"), [pageText("zh")("workbench.assistant-reading.look"), "放进", "交给", "撤销这次修改"]);
   await click(".assistant-made-menu [data-act='0']");
   await waitFor("document.querySelector('dialog[data-position-dialog][open]')");
   await shot(page, "float-peek");

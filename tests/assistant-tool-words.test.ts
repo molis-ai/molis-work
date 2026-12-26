@@ -299,12 +299,12 @@ const STEP_WORDS = [
   ["file-search", ["搜索代码", "正在搜索代码", "已搜索代码"], ["search code for", "Searching code for", "Searched code for"]],
   ["file-change", ["修改文件", "正在修改文件", "已修改文件"], ["edit", "Editing", "Edited"]],
   ["command", ["运行命令", "正在运行命令", "已运行命令"], ["run", "Running", "Ran"]],
-  ["command-output", ["查看命令输出", "正在查看命令输出", "已查看命令输出"], ["check output of", "Checking output of", "Checked output of"]],
+  ["command-output", ["查看命令输出", "正在查看命令输出", "已查看命令输出"], ["check command output", "Checking command output", "Checked command output"]],
   ["compact", ["浓缩早期对话", "对话较长，正在浓缩早期记录…", "已浓缩早期对话记录"], ["summarize earlier messages", "Summarizing earlier messages…", "Summarized earlier messages"]],
-  ["browser-list", ["找到侧栏浏览器", "正在找到侧栏浏览器", "已找到侧栏浏览器"], ["find the side browser", "Finding the side browser", "Found the side browser"]],
+  ["browser-list", ["检查侧栏浏览器", "正在检查侧栏浏览器", "已检查侧栏浏览器"], ["check the sidebar browser", "Checking the sidebar browser", "Checked the sidebar browser"]],
   ["browser-look", ["查看网页", "正在查看网页", "已查看网页"], ["look at the page", "Looking at the page", "Looked at the page"]],
   ["browser-act", ["操作网页", "正在操作网页", "已操作网页"], ["act on the page", "Acting on the page", "Acted on the page"]],
-  ["computer-list", ["查看可操作的应用", "正在查看可操作的应用", "已查看可操作的应用"], ["look at which apps it can use", "Looking at which apps it can use", "Looked at which apps it can use"]],
+  ["computer-list", ["检查可用桌面", "正在检查可用桌面", "已检查可用桌面"], ["check available desktops", "Checking available desktops", "Checked available desktops"]],
   ["computer-look", ["查看应用窗口", "正在查看应用窗口", "已查看应用窗口"], ["look at the app’s window", "Looking at the app’s window", "Looked at the app’s window"]],
   ["computer-act", ["操作应用", "正在操作应用", "已操作应用"], ["act on the app", "Acting on the app", "Acted on the app"]],
   ["approval", ["送交确认", "正在送交确认", "已送交确认"], ["present for review", "Presenting for review", "Presented for review"]],
@@ -336,6 +336,46 @@ function readRound(activity: AssistantActivity[], more: { asked?: Map<string, st
   return drawRound(round, activity, { objects: more.objects ?? [], surface: () => "", glyph: () => "file", asked: more.asked ?? new Map(), undone: () => 0, goesOn: () => more.goesOn === true, reports: new Map(), dismissedAiRead: new Set(more.dismissed ? ["r-1"] : []), askedByCard: () => more.cards ?? 0 });
 }
 
+test("CUI-26: checking a command or a window is not another execution or a desktop action", () => {
+  for (const locale of ["zh", "en", "ja"] as const) withPageText(locale, [], () => {
+    const line = (...names: string[]) => readRound(presentActivity(names.map((name, sequence) => ({
+      call_id: String(sequence), sequence, name, state: "completed", summary: "", target: "", at: null,
+    })))).process.toLowerCase();
+    const ran = (n: number) => uiText.text("workbench.assistant-reading.tally-commands", { n }).toLowerCase();
+    const read = line("command-output", "await-commands");
+    assert.ok(read.includes(uiText.text("workbench.assistant-reading.tally-output").toLowerCase()), read);
+    assert.ok(read.includes(uiText.text("workbench.assistant-reading.tally-wait").toLowerCase()), read);
+    assert.ok(!read.includes(ran(2)), read);
+    const background = line("start-command", "command-output");
+    assert.ok(background.includes(uiText.text("workbench.assistant-reading.tally-started", { n: 1 }).toLowerCase()), background);
+    assert.ok(!background.includes(ran(1)), background);
+    const mixed = line("run-command", "command-output", "await-commands", "command-output");
+    assert.ok(mixed.includes(ran(1)) && !mixed.includes(ran(4)), mixed);
+    assert.ok(line("run-command", "run-command").includes(ran(2)));
+    const denied = presentActivity([{ call_id: "no", name: "run-command", target: "build", state: "failed", error_code: "EFFECT_NOT_AUTHORIZED", summary: "", at: null }]);
+    assert.ok(!readRound(denied).process.toLowerCase().includes(ran(1)));
+    assert.ok(readRound(denied).after.includes(uiText.text("workbench.assistant-process.not-authorized-nothing-done")));
+    for (const surface of [undefined, "desktop"] as const) {
+      const seen = (name: string) => readRound(presentActivity([{ call_id: "view", name, target: "", state: "completed", summary: "", at: null, surface }])).process.toLowerCase();
+      const acted = uiText.text(surface ? "workbench.assistant-reading.tally-computer" : "workbench.assistant-reading.tally-browser").toLowerCase();
+      assert.ok(seen("surface-act").includes(acted));
+      const observed = seen("surface-observe"), listed = seen("surface-list");
+      assert.ok(observed.includes(uiText.text(surface ? "workbench.assistant-reading.tally-window" : "workbench.assistant-reading.tally-page").toLowerCase()));
+      assert.ok(listed.includes(uiText.text(surface ? "workbench.assistant-reading.tally-desktop-list" : "workbench.assistant-reading.tally-browser-list").toLowerCase()));
+      assert.ok(!observed.includes(acted) && !listed.includes(acted));
+    }
+  });
+});
+
+test("starting and stopping a background command keep an unresolved effect visible outside the process line", () => {
+  for (const name of ["start-command", "command-stop"]) withPageText("zh", [], () => {
+    const step = { call_id: "run", name, target: "build", state: "started" as const, summary: "", at: null };
+    const ended = readRound(presentActivity([step], true));
+    assert.ok(ended.after.includes("build") && ended.after.includes("data-check-step"), name);
+    assert.equal(readRound(presentActivity([{ ...step, state: "completed" }])).after, "");
+  });
+});
+
 test("the sentence that says what became of a write offers 「接着做」, and only while there is something to go on from", () => withPageText("zh", [], () => {
   const step = (settled?: "completed" | "failed"): AssistantActivity => ({ call_id: "a", verb: "change", target: "desk.send", title: "寄信", capability_id: "desk.send", state: "unknown", sequence: 1, ...(settled ? { settled } : {}) });
   const offers = (activity: AssistantActivity, goesOn: boolean) => readRound([activity], { goesOn }).after.match(/data-word-go-on/gu)?.length ?? 0;
@@ -344,9 +384,9 @@ test("the sentence that says what became of a write offers 「接着做」, and 
 
 test("a write whose outcome nobody knows is asked about once: by its card, or by its round where it has none", () => withPageText("zh", [], () => {
   const step = (call_id: string): AssistantActivity => ({ call_id, verb: "change", target: "desk.send", title: "寄信", capability_id: "desk.send", state: "unknown", sequence: 1 });
-  const bar = (activity: AssistantActivity[], cards?: number) => readRound(activity, { ...(cards === undefined ? {} : { cards }) }).after.match(/还不能确认/gu)?.length ?? 0;
+  const bar = (activity: AssistantActivity[], cards?: number) => readRound(activity, { ...(cards === undefined ? {} : { cards }) }).after.split(uiText.text("common.reading.unsure", { what: "寄信" })).length - 1;
   assert.deepEqual([bar([step("a")]), bar([step("a")], 1), bar([step("a"), step("b")], 1)], [1, 0, 2], "one that no card speaks of is still asked about here");
-  assert.match(readRound([{ ...step("a"), settled: "completed" }], { cards: 1 }).after, /已经做成/, "an answer stays");
+  assert.ok(readRound([{ ...step("a"), settled: "completed" }], { cards: 1 }).after.includes(uiText.text("workbench.assistant-reading.checked-done", { what: "寄信" })), "an answer stays");
 }));
 
 test("CUI-27: an earlier answer warns that its document changed even when the later edit belongs to this work", () => {
@@ -387,7 +427,7 @@ test("CUI-26: a call written in the wrong form and written again is no failure; 
   assert.equal(readRound([slip, create("c2", {})]).after, "", "nothing was sent, and the next one went through");
   assert.match(readRound([slip]).after, /新建文档/, "with nothing after it, the document was not made and that is said");
   const refused = create("c1", { state: "failed", error_code: "actions.forbidden", failure: { kind: "forbidden" } });
-  assert.match(readRound([refused, create("c2", {})]).after, /没有权限/, "another document made later does not cover the one that was refused");
+  assert.ok(readRound([refused, create("c2", {})]).after.includes(uiText.text("workbench.assistant-process.not-permitted-do")), "another document made later does not cover the one that was refused");
   const owners = create("c1", { state: "failed", error_code: "pages.title_taken", failure: { kind: "invalid" } });
   assert.match(readRound([owners, create("c2", {})]).after, /新建文档/, "its owner turned it down: a failure, whatever kind the owner gives it");
 }));
@@ -407,7 +447,7 @@ test("CUI-26: what checking found is said for a command too, whose own record ha
   const step: AssistantActivity = { call_id: "c1", verb: "command", target: "pnpm build", state: "unknown", sequence: 1 };
   assert.match(readRound([step]).after, /data-check-step="c1"/);
   const heard = readRound([step], { asked: new Map([["r-1:c1", "completed"]]) }).after;
-  assert.match(heard, /已经做成/); assert.doesNotMatch(heard, /data-check-step/, "it is answered, not asked again");
+  assert.ok(heard.includes(uiText.text("workbench.assistant-reading.checked-done", { what: uiText.text("workbench.assistant-process.command.bare") + " pnpm build" }))); assert.doesNotMatch(heard, /data-check-step/, "it is answered, not asked again");
 }));
 
 test("CUI-25: the project's own switch for reading outside conversations is offered in the open, and goes once the person passes", () => withPageText("zh", [], () => {
@@ -415,7 +455,7 @@ test("CUI-25: the project's own switch for reading outside conversations is offe
   const { after } = readRound([step]);
   assert.match(after, /data-sessions-open-scope="project_ai_read"/); assert.match(after, /data-ai-permit-skip="r-1"/);
   const passed = readRound([step], { dismissed: true });
-  assert.equal(passed.after, ""); assert.match(passed.process, /1 项没/);
+  assert.equal(passed.after, ""); assert.ok(passed.process.includes(uiText.text("common.reading.missed", { n: 1 })));
 }));
 
 test("CUI-10: a directory and two same-name originals keep distinct, translated targets", () => {
@@ -598,7 +638,7 @@ test("BL-batch27-audit-followups 3b: mirrorPending failure keeps effectRef.id an
   assert.equal(presented.error_code, "agent.approval_mirror_failed");
 
   const expectedMain: Record<"zh" | "en" | "ja", string> = {
-    zh: "送交确认 — 没能显示这项待确认操作，没有执行",
+    zh: "送交确认 — 未能显示确认请求，操作未执行",
     en: "Present for review — couldn’t show this confirmation, nothing ran",
     ja: "確認の表示 — この確認を表示できなかったため実行されませんでした",
   };

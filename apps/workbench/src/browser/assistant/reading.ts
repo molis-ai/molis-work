@@ -17,11 +17,21 @@ const say = (key: string, values?: Readonly<Record<string, string | number>>) =>
 const subjectKey = ({ kind, id }: { kind: string; id: string }) => JSON.stringify([kind, id]);
 
 /** Steps that change something, or act outside: a failure or a doubt about one outlives the round. */
-const MATTERS = new Set(["change", "file-change", "command", "delegate", "delegate-follow-up", "delegate-stop", "deliver", "memory-keep", "memory-forget", "memory-erase", "browser-act", "computer-act", "child", "approval"]);
+const MATTERS = new Set(["change", "file-change", "command", "start-command", "command-stop", "delegate", "delegate-follow-up", "delegate-stop", "deliver", "memory-keep", "memory-forget", "memory-erase", "browser-act", "computer-act", "child", "approval"]);
 /** Where a read goes when it names no one thing: what it was about is said, never how many calls it took. */
-const TALLY: Readonly<Record<string, string>> = { command: "workbench.assistant-reading.tally-commands", "command-output": "workbench.assistant-reading.tally-commands", "file-change": "workbench.assistant-reading.tally-changed-files",
-  "browser-look": "workbench.assistant-reading.tally-browser", "browser-act": "workbench.assistant-reading.tally-browser", "browser-list": "workbench.assistant-reading.tally-browser",
-  "computer-look": "workbench.assistant-reading.tally-computer", "computer-act": "workbench.assistant-reading.tally-computer", "computer-list": "workbench.assistant-reading.tally-computer" };
+const TALLY: Readonly<Record<string, string>> = {
+  command: "workbench.assistant-reading.tally-commands",
+  "start-command": "workbench.assistant-reading.tally-started",
+  "command-output": "workbench.assistant-reading.tally-output",
+  "await-commands": "workbench.assistant-reading.tally-wait",
+  "file-change": "workbench.assistant-reading.tally-changed-files",
+  "browser-list": "workbench.assistant-reading.tally-browser-list",
+  "browser-look": "workbench.assistant-reading.tally-page",
+  "browser-act": "workbench.assistant-reading.tally-browser",
+  "computer-list": "workbench.assistant-reading.tally-desktop-list",
+  "computer-look": "workbench.assistant-reading.tally-window",
+  "computer-act": "workbench.assistant-reading.tally-computer",
+};
 const MATERIALS = "workbench.assistant-reading.tally-materials";
 
 function tallyOf(item: AssistantActivity): ReadingStep["tally"] {
@@ -33,8 +43,9 @@ function tallyOf(item: AssistantActivity): ReadingStep["tally"] {
   if (item.verb === "file-list" || item.verb === "file-search") return { key: "files", say: () => say("workbench.assistant-reading.tally-folder") };
   // Its answer is the person's own words: the step has them whole, the line only says there was a question.
   if (item.verb === "ask") return { key: "asked", say: n => say("workbench.assistant-reading.tally-asked", { n }) };
+  // A failed tool call can be a refusal before launch. Only a completed call confirms execution here.
   const key = TALLY[item.verb];
-  return key ? { key, ...(item.verb === "file-change" ? { thing: item.target } : {}), ...(item.verb === "command" ? { ran: true as const } : {}), say: n => say(key, { n }) } : undefined;
+  return key ? { key, ...(item.verb === "file-change" ? { thing: item.target } : {}), say: n => say(key, { n }) } : undefined;
 }
 
 function outcomeOf(item: AssistantActivity, waiting: boolean): ReadingOutcome {
@@ -119,7 +130,7 @@ function stepOf(round: Round, item: AssistantActivity, waiting: boolean, shown: 
   const heard = context.asked.get(key), answer = item.settled && item.settled !== "pending" ? item.settled : heard === "checking" || heard === "no-word" ? undefined : heard;
   const settled = answer ? { happened: answer === "completed", text: say(SETTLED[answer], { what: words.short ?? words.name }) } : undefined;
   const tally = tallyOf(item), same = sameThing(item, outcome);
-  return { id: `${item.sequence ?? ""}:${item.call_id}`, icon: stepIcon(item) as PluginIconName, outcome, words, ...(tally ? { tally } : {}),
+  return { id: `${item.sequence ?? ""}:${item.call_id}`, icon: stepIcon(item), outcome, words, ...(tally ? { tally } : {}),
     ...(MATTERS.has(item.verb) ? { matters: true } : {}), ...(shown ? { shown: true } : {}),
     ...(same ? { same } : {}),
     ...(item.child_run ? { outlives: true as const } : {}), ...(outcome === "failed" ? { reason: failureWords(item), ...next } : {}), ...(detail ? { detail } : {}),

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { pageText } from "./fixtures/page-text.js";
 import { replayWork } from "./fixtures/assistant-stream-replay.js";
 
 const tasks = `(() => {
@@ -43,12 +44,15 @@ test("CUI-20–23: 30 tasks with three layers, local tabs, late snapshots and st
   assert.equal(await evaluate("sample.work.state"), "completed");
   assert.equal(await evaluate("one('[data-assistant-head-note]').innerText"), "", "the answer is there and says itself; the heading does not claim the pending tasks are done (decision 120)");
   const notes = await evaluate<string[]>("['build','group','c','d','e','f'].map(id=>row(id).querySelector('.mw-task-line__note')?.innerText)");
-  assert.deepEqual(notes, ["4/8", "1/5", "1 分", "等你", "没成", "在核对"]);
+  const text = pageText("zh");
+  const alerts = [text("workbench.assistant-board.waiting"), text("workbench.assistant-board.failed"), text("workbench.assistant-board.checking")];
+  assert.deepEqual(notes, ["4/8", "1/5", "1 分", ...alerts]);
   const counts = await evaluate<string>("one('.assistant-board-ring').getAttribute('aria-label')");
   const ringState = "['.assistant-board-ring', '.assistant-board-ring .mw-task-mark'].map(selector => one(selector).dataset.state)";
   assert.deepEqual(await evaluate(ringState), ["wait", "waiting"], "a decision takes precedence over the running task");
-  for (const [state, number] of Object.entries({ "办完": 12, "在办": 1, "等你": 1, "没成": 1, "在核对": 1, "未开始": 9, "跳过": 1 })) {
-    assert.ok(counts.includes(`${state} ${number} 件`), counts);
+  for (const [state, n] of [[text("workbench.assistant-board.done"), 12], [text("workbench.assistant-board.running"), 1],
+    [text("workbench.assistant-board.queued"), 9], [text("workbench.assistant-board.skipped"), 1], ...alerts.map(label => [label, 1] as const)] as const) {
+    assert.ok(counts.includes(text("workbench.assistant-board.count", { state, n })), counts);
   }
   const layout = await evaluate<number[]>("size()");
   assert.equal(layout[2], 400);
@@ -66,7 +70,7 @@ test("CUI-20–23: 30 tasks with three layers, local tabs, late snapshots and st
   await click('[data-task="group"]');
   await waitFor("!row('c')");
   const folded = await evaluate<string>("row('group').innerText");
-  for (const alert of ["等你", "没成", "在核对"]) assert.ok(folded.includes(alert), folded);
+  for (const alert of alerts) assert.ok(folded.includes(alert), folded);
   await evaluate(`row('group').focus()`);
   await command("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 }, sessionId);
   await waitFor("row('c')");
@@ -100,6 +104,7 @@ test("CUI-20–23: 30 tasks with three layers, local tabs, late snapshots and st
   assert.deepEqual(await evaluate("size()"), layout);
   await evaluate("emitFrame({type:'board',board:{type:'unreadable'}})");
   await waitFor("one('[data-board-retry]')?.offsetWidth > 0");
+  assert.ok((await evaluate<string>("one('.assistant-board-ring').getAttribute('aria-label')")).includes(text("workbench.assistant-board.unreadable")));
   assert.equal(await evaluate("!!row('c') && !!one('.mw-tasks[data-offline]') && row('c').tagName !== 'BUTTON'"), true);
   assert.equal(await evaluate("getComputedStyle(row('c').querySelector('.mw-task-mark'), '::before').animationName"), "none", "an offline task cannot look live");
   assert.deepEqual(await evaluate(ringState), ["idle", "checking"], "stale progress must not light up the input as if the task were current");
@@ -333,7 +338,7 @@ test("a step that was left standing offers to go on right under it, beside the c
   const list = async (open: boolean) => { if (open) { await click(".mw-task-glance"); await waitFor("one('.assistant-main .mw-tasks')?.offsetWidth"); } else { await click(".assistant-records [data-current] [data-record-close]"); await waitFor("one('.mw-task-glance')?.offsetWidth"); } };
   await setViewport(1440, 780);
   await waitFor(`JSON.stringify(ways()) === '["one"]'`);
-  assert.match(await evaluate<string>("one('.mw-step-said').innerText"), /AI 现在停着，点「接着做」/);
+  assert.ok((await evaluate<string>("one('.mw-step-said').innerText")).includes(pageText("zh")("common.board.paused")));
   await setViewport(360, 740);
   await waitFor("one('.mw-task-glance')?.offsetWidth");
   await list(true);

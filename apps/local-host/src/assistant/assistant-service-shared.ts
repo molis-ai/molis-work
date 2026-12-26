@@ -266,12 +266,17 @@ export type RoleInput = InferActionInput<typeof roleInput>;
 export const option = <const T extends keyof typeof ACTION_FIELD_CHOICE_KEYS>(value: T, title: string) => ({ const: value, title,
   $comment: "i18n:" + ACTION_FIELD_CHOICE_KEYS[value] } as const);
 
-export const addFollowUpInput = { type: "object", required: ["text", "at", "label"], properties: {
-  text: { type: "string", title: "Task instruction", title_text: { key: "workbench.assistant-followup.field-text" }, pattern: "\\S" },
-  at: { type: "string", format: "date-time", title: "First run time", title_text: { key: "workbench.assistant-followup.field-at" }, description: `${OFFSET_TIMESTAMP_FORMAT} in the future, using the offset at the target time in this turn’s time zone.` },
-  repeat: { ...recurrenceRuleSchema, title: "Repeat", title_text: { key: "workbench.assistant-followup.field-repeat" }, description: "Omit to run once. Otherwise the rule it repeats by, from the day of at and always at that clock time." },
-  label: { type: "string", title: "Schedule label", title_text: { key: "workbench.assistant-followup.field-label" }, pattern: "\\S" },
-} } as const;
+export const addFollowUpInput = { type: "object", required: ["text", "label"],
+  oneOf: [{ required: ["at"] }, { required: ["after_seconds"] }],
+  not: { required: ["after_seconds", "repeat"] },
+  properties: {
+    text: { type: "string", title: "Task instruction", title_text: { key: "workbench.assistant-followup.field-text" }, pattern: "\\S" },
+    after_seconds: { type: "integer", minimum: 1, title: "Seconds after scheduling", title_text: { key: "workbench.assistant-followup.field-delay" }, description: "For a one-off delay, the number of seconds to wait from when the reminder is saved." },
+    at: { type: "string", format: "date-time", title: "First run time", title_text: { key: "workbench.assistant-followup.field-at" }, description: `${OFFSET_TIMESTAMP_FORMAT} in the future, using the offset at the target time in this turn’s time zone.` },
+    repeat: { ...recurrenceRuleSchema, title: "Repeat", title_text: { key: "workbench.assistant-followup.field-repeat" }, description: "Omit to run once. Otherwise the rule it repeats by, from the day of at and always at that clock time." },
+    label: { type: "string", title: "Schedule label", title_text: { key: "workbench.assistant-followup.field-label" }, pattern: "\\S" },
+  },
+} as const;
 
 export type AddFollowUpInput = InferActionInput<typeof addFollowUpInput>;
 

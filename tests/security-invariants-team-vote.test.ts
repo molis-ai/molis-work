@@ -147,14 +147,22 @@ test("S-acceptance-person-decides B-1: in a team's space the person's press on t
   for (let left = 200; await state() === "running" && left; left--) await new Promise(resolve => setTimeout(resolve, 25));
   const letter = { action: workflowsActions.send.capability_id, request_id: `${run.run_id}:step-send1` };
   const shown = (await s.post<{ sends: unknown; input: unknown }>("host/plugin-page-send", { operation: "read", ...letter }, over)).body;
-  const ordinary = async (card: typeof letter, choice_id: string, draft?: object) => {
+  const pending = async (reference: unknown) => {
+    const reread = await s.post<{ decision?: unknown }>("project-approvals/request", { reference });
+    assert.equal(reread.status, 200, JSON.stringify(reread.body));
+    assert.equal(reread.body.decision, undefined, "the original request has no committed decision");
+  };
+  const ordinary = async (card: typeof letter, choice_id: string, refusal: string, draft?: object) => {
     const offer = await s.post<{ reference: unknown }>("project-approvals/request", {
       action: { capability_id: card.action, provider_id: WORKFLOWS_PLUGIN_ID }, request_id: card.request_id, draft,
     });
     assert.equal(offer.status, 200);
-    return refused(await s.post("project-approvals/decide", { reference: offer.body.reference, choice_id, request_key: randomUUID() }));
+    const { reference } = offer.body;
+    assert.deepEqual(refused(await s.post("project-approvals/decide", { reference, choice_id, request_key: randomUUID() })), [403, refusal]);
+    await pending(reference);
+    return reference;
   };
-  assert.deepEqual(await ordinary(letter, "send", { input: shown.input }), [403, "workbench.project.error.send-card-only"]);
+  const letterRef = await ordinary(letter, "send", "workbench.project.error.send-card-only", { input: shown.input });
   assert.equal(await state(), "waiting");
   assert.equal(s.ballots.length, 0);
   const send = () => ({ operation: "send", ...letter, sends: shown.sends, input: shown.input, request_key: randomUUID() });
@@ -162,6 +170,7 @@ test("S-acceptance-person-decides B-1: in a team's space the person's press on t
   assert.equal(await state(), "waiting");
   assert.equal((await s.outside("host/plugin-page-send", send(), over)).status, 403);
   assert.equal(s.ballots.length, 0);
+  await pending(letterRef);
   assert.deepEqual(s.reached, []);
   const sent = await s.post("host/plugin-page-send", send(), over);
   assert.deepEqual([sent.status, sent.body], [200, { decided: true }]);
@@ -171,7 +180,7 @@ test("S-acceptance-person-decides B-1: in a team's space the person's press on t
   const daily = `${plugin}/${await s.workflow("早上记一笔", deskStep(NOTE), { start: { time: { rule: { unit: "day", every: 1 }, start: "2026-01-01", time: "09:00", time_zone: null } } })}`;
   const grant = { action: workflowsActions.autoOpen.capability_id, request_id: `${(await s.get<{ request: string }>(`${daily}/auto`)).request}:skip:do` };
   const allow = { operation: "allow", ...grant, shown: (await s.post<{ shown: unknown }>("host/plugin-page-grant", { operation: "read", ...grant }, over)).body.shown };
-  assert.deepEqual(await ordinary(grant, "open"), [403, "workbench.project.error.grant-card-only"]);
+  await ordinary(grant, "open", "workbench.project.error.grant-card-only");
   assert.notEqual((await s.get<{ auto?: { on: boolean } }>(daily)).auto?.on, true);
   assert.equal((await s.outside("host/plugin-page-grant", { ...allow, request_key: randomUUID() }, over)).status, 403);
   assert.equal(s.ballots.length, 1);

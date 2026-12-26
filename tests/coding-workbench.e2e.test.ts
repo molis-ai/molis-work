@@ -433,6 +433,9 @@ test('received saved history is readable on a narrow new-device page without rev
  assert.equal(await frame.evaluate("document.querySelector('[data-coding-saved-history]').querySelectorAll('[data-coding-continue], [data-coding-approve], [data-coding-question], [data-saved-run] button').length"),0);
  // 134-5: read as a round of this device is, in words: no role names, states or raw calls, and an attachment by its name only.
  const saved=await frame.evaluate<string>("document.querySelector('[data-saved-run]').innerText");
+ assert.doesNotMatch(saved,/尾部标记/);
+ await frame.click('[data-saved-run] [data-reading-original] > summary',1,'center',30_000);
+ assert.match(await frame.evaluate<string>("document.querySelector('[data-saved-run]').innerText"),/尾部标记/);
  for(const words of ['说明.md','修改','没通过','src/b.ts'])assert.ok(saved.includes(words),words+': '+saved);assert.doesNotMatch(saved,/assistant|completed|run-command|cut-9f|saved-source-run/);
  // What the model thought is there to open, never on show as part of the answer.
  const thought="document.querySelector('[data-coding-saved-history] details')";

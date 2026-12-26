@@ -2,6 +2,7 @@ import type { UiPageReviewQuery, UiProjectReviewPort, UiProjectReviewResponse } 
 import type { AgentDelegationMode, AgentExactDelegationScope } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { INTERACTION_CREDENTIAL_TTL_MS } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { agentReviews, type ShowReviews } from "../agent-review/entry.js";
 import { exactParameterView } from "../settings/exact-parameters.js";
 import { pageDialogs } from "./dialogs.js";
 import { fallbackGestureCheck, type FrameGestureCheck, type TakeInteractionCredential } from "./interaction-credential.js";
@@ -132,7 +133,7 @@ const PAGE_LEAST = 120;
 export function pageReviews(port: MessagePort, scope: FrameScope, root: HTMLElement, frame: HTMLIFrameElement,
   pageId: string, route: (path: string) => string, host: FrameHost, visible: () => boolean, own: boolean) {
   type Slot = { holder: HTMLDivElement; content: HTMLDivElement; lifetime: FrameScope; signal: AbortSignal;
-    show: ReturnType<typeof molisFrameReviews>; reportSize(): void; watch: ReturnType<ReturnType<typeof watchDecisions>> };
+    show: ShowReviews; reportSize(): void; watch: ReturnType<ReturnType<typeof watchDecisions>> };
   const slots = new Map<number, Slot>(), boxes = new Map<number, FrameBox | null>();
   const queries = new Map<number, { query: UiPageReviewQuery; nonce: number }>();
   const waiting = new Map<number, (shown: boolean) => void>();
@@ -200,7 +201,7 @@ export function pageReviews(port: MessagePort, scope: FrameScope, root: HTMLElem
     if (atHead) root.prepend(holder); else root.append(holder);
     const lifetime = host.mountPluginClient(holder); if (!lifetime) { holder.remove(); throw new Error("Review view unavailable"); }
     const watched = (atHead ? watchDecisions(scope, root, holder, visible) : watch)(holder, content, lifetime.signal);
-    const show = molisFrameReviews({ mountPluginClient: host.mountPluginClient, route,
+    const show = agentReviews({ mountPluginClient: host.mountPluginClient, route,
       headers: () => ({ "x-molis-context-page": pageId }),
       // A press on a card the person had whole before them is the decision. Any other is asked about in the Host's own box.
       confirm: async text => watched.take() || await dialogs.confirm(text),

@@ -266,7 +266,7 @@ export async function conversationText(adapter: AgentRuntimeAdapter, session: Ag
 }
 
 /** Provenance is checked independently of permissions; a plugin cannot manufacture personal authorship in its start DTO. */
-export function trustedOriginalInput(request: AgentStartRequest, offered: Omit<HostOfferedOriginalInput, "action"> | undefined): AgentOriginalInputDraft | undefined {
+export function trustedOriginalInput(request: Pick<AgentStartRequest, "original_input" | "install_id">, offered: Omit<HostOfferedOriginalInput, "action"> | undefined): AgentOriginalInputDraft | undefined {
   const original = request.original_input;
   if (!original) return undefined;
   if (original.written_by === "person" && (!offered || offered.use !== undefined || offered.install_id !== request.install_id

@@ -13,6 +13,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openCharacters } from "./fixtures/characters-store.js";
 import type { CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { handOut, step, world } from "./fixtures/dispatch-world.js";
+import { allowClientActions } from "./fixtures/mcp-client-grants.js";
 import { roundSourceTexts } from "./fixtures/round-parts.js";
 
 /**
@@ -329,6 +330,40 @@ for (const another of [false, true]) test(`a plugin that only declares its AI go
   assert.ok(on.includes("The figure is right."));
   assert.deepEqual(told, another ? ["THE_WAY_OF_figures", "THE_WAY_OF_letters", "none", "THE_WAY_OF_figures", "none"] : ["THE_WAY_OF_figures", "none", "THE_WAY_OF_figures"]);
   assert.deepEqual(w.failures, []);
+});
+
+test("a round Coding goes on with goes by the Goal of the one that waited, read by range where it is long; while that is archived none starts, and the person hears why", { timeout: 180_000 }, async t => {
+  const read = (length: number): Step => () => ({ name: "read-round-text", input: { id: "coding-goal", offset: 30_000, length } }), heard: string[] = [], ASKED = "Report on the export once it is there.";
+  // The Host's own look at what is new in the project answers from beside the script.
+  const own = (next: Step): Step => said => said.includes(ASKED) ? next(said) : (script.unshift(own(next)), "{}");
+  const { f, project, coding, requests, script, say, open, goal } = await conversation(t, "Coding", ([look, said => ({ name: "board-plan", input: { ...board(said), nodes: [{ id: "one", title: "Read the export", dependsOn: [] }] } }), () => ({ name: "board-open", input: { node: "one" } }),
+    () => ({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.file-present", params: { path: "ready.txt" } }], reason: "The export" } }), () => "Waiting for the export.", read(8_000), said => { heard.push(said); return "It is there."; }] as Step[]).map(own), { plugins: ["coding", "goals"].map(builtinPluginUuid) });
+  const kept = await goal("g1", "every endpoint keeps its shape. ".repeat(1_000) + "THE_LAST_OF_IT"), sent = () => requests.filter(request => holds(request, ASKED)).length;
+  await say(ASKED);
+  const page = `${coding}/${await open()}`, before = sent(), queued = async () => (await f.call<{ session: { queued: { wait_id: string; note?: string } | null } }>(project, page)).body.session.queued;
+  assert.ok(!requests.some(request => holds(request, ASKED) && holds(request, "THE_LAST_OF_IT")), "it is too long to be said");
+  await kept.archive(true);
+  await writeFile(join(f.directory, "ready.txt"), "EXPORT\n");
+  await until(async () => Boolean((await queued())?.note), () => "it is held");
+  const { wait_id, note } = (await queued())!, press = () => f.call<{ code?: string; error?: string }>(project, `${page}/queued`, { action: "start", wait_id }), refused = await press();
+  assert.deepEqual([refused.body.code, note!.includes(refused.body.error!), sent()], ["agent.material_unreadable", true, before]);
+  await kept.archive(false);
+  assert.equal((await press()).status, 200);
+  await until(() => script.length === 0, () => `it goes on: ${script.length} left`);
+  assert.ok(heard[0]!.includes("THE_LAST_OF_IT"));
+});
+
+test("the list of the project's materials Coding was given leaves the conversation once the person turns listing off for its AI: a round that goes on is not given it either", { timeout: 120_000 }, async t => {
+  const { f, project, requests, script, say, shelved } = await conversation(t, "Coding", [look, said => ({ name: "board-plan", input: { ...board(said), nodes: [{ id: "one", title: "Read the export", dependsOn: [] }] } }), () => ({ name: "board-open", input: { node: "one" } }),
+    () => ({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.file-present", params: { path: "ready.txt" } }], reason: "The export" } }), () => "Waiting for the export.", () => "It is there."]);
+  await shelved("terms.txt", "Pay within a month.", "TERMS_OF_SALE");
+  await say("Report on the export once it is there.");
+  const lists = (request: CodingProviderRequest) => roundSourceTexts(JSON.stringify(request)).filter(text => text.includes("knowledge_catalog")).length;
+  assert.equal(lists(requests.at(-1)!), 1);
+  await allowClientActions(f.host, "agent:prologue", project, [{ capability_id: "knowledge.list", provider_id: "system.knowledge" }], false);
+  await writeFile(join(f.directory, "ready.txt"), "EXPORT\n");
+  await until(() => script.length === 0, () => `it goes on: ${script.length} left`);
+  assert.equal(lists(requests.at(-1)!), 0);
 });
 
 test("a round the person has Coding go on with before its wait is over works by the Skill picked for the one that waited", { timeout: 120_000 }, async t => {

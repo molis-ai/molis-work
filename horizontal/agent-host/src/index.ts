@@ -102,6 +102,7 @@ import { ROUND_CATALOGUE, roundCatalogue, type SpacePlugins } from "./rounds/cat
 import { type AgentDeclaration, completed, standingRole, withDefaults } from "./rounds/declaration.js";
 export { mayGoOnAlone, withDefaults, type AgentConversationRules, type AgentDeclaration } from "./rounds/declaration.js";
 export type { SuppliedWords } from "./agent-actions.js";
+import { picksOf } from "./rounds/going-on.js";
 export { goOn } from "./rounds/going-on.js";
 import { roundLookups, roundMemory } from "./rounds/memory.js";
 import { WORK_POLICIES } from "./run-prompts.js";
@@ -128,7 +129,7 @@ export { boundReferenceKinds, type ReferenceKindCandidate, type ReferenceKindPro
 export { resolveModelHostname } from "./adapters/node-model-dns.js";
 export type { PrologueUsageReceipt } from "./adapters/prologue-stream.js";
 export type { PrologueNodeAdapterOptions } from "./adapters/prologue-node.js";
-export type { ManagedModelRetryControl, ManagedModelRetryFailure, ManagedResponseObserver, ManagedResponseSnapshot } from "./adapters/prologue-managed-metadata.js";
+export type { ManagedModelRetryControl, ManagedModelRetryFailure } from "./adapters/prologue-managed-metadata.js";
 export type { PrologueModelConfiguration } from "./adapters/prologue.js";
 
 /** The round its calls are made for: what `AgentStartAuthority.actions` writes on them, each part the Host's own word. */
@@ -167,6 +168,10 @@ export interface AgentStartAuthority {
   startedBy?: "person" | "job";
   /** Throws once the person does not let the plugin start rounds: asked beside `assertBeforeStart` for all that has it work, and never for a stop. */
   assertMayStart?(): void;
+  /** The platform starts it, in a conversation it has go on (`AgentStartExecution.goes_on`). */
+  goes_on?: AgentRunView["frozen"]["goes_on"];
+  /** The person's pick of a role that round was put together with (`pickedSince`). Left out, it is the one there is as the start is asked for. */
+  saw_pick?: string | null;
   /** The round answers one call of the plugin's (`services.agents`, a role that only reads or reports) and is all of it: it asks nobody, leaves nothing waiting, and nothing goes on from it. */
   one_call?: true;
   /** Whoever handed this round's work over tells the person these things of it itself (`frozen.caller_tells`). One that goes on from another round has that from there. */
@@ -496,7 +501,7 @@ export class AgentHost implements AgentHostApi {
     const dispatch = promptDispatch(this.#prompts, pluginId, authority.call_id);
     if (own) dispatch.add(own.use);
     return adapter.conversation.compact(session, { ...compaction, prompt: compaction.prompt.body }, { ...(signal && { signal }),
-      ...(authority.revocationSignal && { revocationSignal: authority.revocationSignal }), assertBeforeDispatch: () => authority.assertBeforeDispatch?.(), goneSources: goneFor(authority),
+      ...(authority.revocationSignal && { revocationSignal: authority.revocationSignal }), assertBeforeDispatch: () => authority.assertBeforeDispatch?.(), goneSources: goneFor(authority, session.runtime_id),
       beforeDispatch: modelDispatch(async () => (await authority.beforeDispatch?.()) ?? (() => undefined), dispatch.sent, dispatch.select) });
   }
 
@@ -536,6 +541,9 @@ export class AgentHost implements AgentHostApi {
     let kept: Awaited<ReturnType<typeof keptFor>> | undefined;
     const disposeDispatch = () => { if (!disposed) { disposed = true; originalDispose?.(); } };
     try {
+    // Whose words they are is settled before any Runtime is asked for anything (S-18); those of a round the person queued are read with it, below.
+    if (!asked.queued_wait_id) trustedOriginalInput(asked, authority.original_input);
+    const saw_pick = authority.saw_pick === undefined ? (await picksOf(this.adapter(runtimeId), asked.session.session_id))?.picked?.id : authority.saw_pick;
     const role_id = asked.role_id ?? await this.#standingRole(runtimeId, asked.session, authority.manifest);
     let request: AgentStartRequest = { ...asked, role_id };
     // Words the person queued were theirs when they typed them, whoever starts the round once its turn comes.
@@ -550,7 +558,7 @@ export class AgentHost implements AgentHostApi {
     const resolve = this.#prompts, dispatch = promptDispatch(resolve, request.plugin_id, callId);
     const uses = new Map<string, PromptUse>(), roundPrompts = new Set<string>();
     // What the round is asked, before any words of the Host's own on it.
-    const { task } = request, lead = authority.task_instruction ?? (request.takes_up_wait ? CONTINUATION_RESUME : undefined);
+    const { task } = request, lead = authority.task_instruction ?? (authority.goes_on === "wait" ? CONTINUATION_RESUME : undefined);
     const led = (prompt: OwnedPrompt, given: MaterialText, material_id: string | null): MaterialText => {
       if (!resolve) throw agentErrors.capability_unavailable("Runtime has no prompt registry", { key: "common.error.invalid" });
       const { body, use } = resolve.inForce(prompt.owner_id, prompt.prompt_id, prompt);
@@ -564,7 +572,9 @@ export class AgentHost implements AgentHostApi {
     if (request.resume_answer && lead !== PARKED_ANSWER) leadWith(PARKED_ANSWER);
     if (request.reask) leadWith(REASK_QUESTION);
     if (lead) leadWith(lead);
-    const resolvedTextMaterials = materialInstructions(request, authority, resolve, dispatch);
+    // What the starter gives of how things are now is marked, so that a round the platform starts after it goes by it still.
+    const resolvedTextMaterials = materialInstructions(request, authority, resolve, dispatch)
+      .map(item => item.told_once || item.this_round_only || item.unread !== undefined ? item : { ...item, stands: true as const });
     const settings = authority.base_settings;
     if (settings && (!authority.prompts?.includes(settings.declaration) || settings.declaration.kind !== "agent"
       || settings.declaration.class !== "internal" || settings.declaration.layer !== "base" || !settings.body.trim())) {
@@ -627,7 +637,7 @@ export class AgentHost implements AgentHostApi {
     // What whoever started it tells the person of what goes on from it stays theirs to tell.
     const caller_tells = authority.caller_tells ?? (request.continued_from && (await this.#roundOf(runtimeId, request.session, request.continued_from)).frozen.caller_tells);
     // So is whose work it is: what it changes was changed for that, however many rounds it takes (S-partition-wake-scope).
-    const pieces_of_work = authority.pieces_of_work?.length ? authority.pieces_of_work : handouts ? workOfRounds(handouts, session_id, request.takes_up_wait ? await waitedWith(adapter, session, opens.from) : [opens.from ?? asked_in]) : [];
+    const pieces_of_work = authority.pieces_of_work?.length ? authority.pieces_of_work : handouts ? workOfRounds(handouts, session_id, authority.goes_on === "wait" ? await waitedWith(adapter, session, opens.from) : [opens.from ?? asked_in]) : [];
     const { validateCharacter, assertBeforeStart: checkStart, beforeStart, beforeDispatch, assertBeforeDispatch } = startGuards(authority, character, request);
     const assertBeforeStart = () => { checkStart(); checkReturn?.check(); handing?.check(); };
     if (request.execution_plan && STEP_TOOLS.some(tool => !characterTools.includes(tool))) {
@@ -797,7 +807,7 @@ export class AgentHost implements AgentHostApi {
       },
     }), assertBeforeDispatch: purpose => { assertBeforeDispatch(purpose); if (purpose !== "stop-record") lookups.assertCurrent(); }, disposeDispatch, ...(pieces_of_work.length ? { pieces_of_work } : {}), ...(authority.revocationSignal ? { revocationSignal: authority.revocationSignal } : {}), ...(authority.handing ? { handing: authority.handing } : {}),
       ...(authority.readHeldText ? { readHeldText: authority.readHeldText } : {}),
-      goneSources: goneFor(authority),
+      goneSources: goneFor(authority, runtimeId), ...(authority.goes_on ? { goes_on: authority.goes_on } : {}), ...(saw_pick ? { saw_pick } : {}),
       ...(heard.length ? { delivered_questions: heard } : {}),
       ...(gateway && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
         { role_id: role.role_id, execution, host_tools: hostTools, character, pieces_of_work }, request, context, memory, lookups).subagentGateway } : {}),
@@ -823,8 +833,8 @@ function ownAction<Input, Result>({ actions }: StartAuthority, runtimeId: string
   return async (input, signal) => await (await actions(runtimeId, { session })).invoke({ capability_id, provider_id: plugin_id }, input, signal) as Result;
 }
 
-const goneFor = (authority: Parameters<typeof goneSources>[0]): import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution["goneSources"] =>
-  quotes => goneSources(authority, quotes, MATERIALS_MS);
+const goneFor = (authority: Parameters<typeof goneSources>[0], runtimeId: string): import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution["goneSources"] =>
+  quotes => goneSources(authority, quotes, MATERIALS_MS, runtimeId);
 
 /** How long a plugin has to say what a round is given to read, and an owner to say that a source stands. */
 const MATERIALS_MS = 30_000;

@@ -28,9 +28,9 @@ export function eventDeliverables(host: { readonly route: Route; readonly goalId
     if (!list || !status) return;
     // Read again while an earlier read is on its way: only the later one is shown.
     const turn = ++latest, left = () => goalId() !== currentGoal || !form.isConnected || !reconcile && turn !== latest;
-    const edited = [...list.querySelectorAll<HTMLInputElement>('input[name="deliverable"]')].filter(input => input.checked !== (input.dataset.was === "true"))
-      .map(input => ({ reference: JSON.parse(input.value) as VersionReference, checked: input.checked }));
-    if (reconcile) {
+    // A list already on show stays, with what the person ticks, until the new one takes its place.
+    const again = reconcile || Boolean(list.querySelector("input"));
+    if (again) {
       status.hidden = false;
       status.textContent = globalThis.t.text("goals.event-document-deliverables.loading-artifacts");
     }
@@ -58,8 +58,15 @@ export function eventDeliverables(host: { readonly route: Route; readonly goalId
       const key = (reference: VersionReference) => reference.version_uuid;
       const listed = new Set(recorded.map(item => key(item.reference)));
       const was = new Set(recorded.filter(item => !item.proposed).map(item => key(item.reference)));
-      const chosen = new Set(was);
-      edited.forEach(item => { if (item.checked) chosen.add(key(item.reference)); else chosen.delete(key(item.reference)); });
+      const chosen = new Set(was), pins = new Set<string>();
+      for (const input of list.querySelectorAll<HTMLInputElement>('input[name="deliverable"], input[name="deliverable-pin"]')) {
+        if (input.checked === (input.dataset.was === "true")) continue;
+        if (input.name === "deliverable-pin") { pins.add(input.value); continue; }
+        const version = key(JSON.parse(input.value) as VersionReference);
+        if (!input.checked) chosen.delete(version);
+        // A proposal that is gone was turned down: its tick goes with it.
+        else if (input.dataset.proposed === undefined || listed.has(version)) chosen.add(version);
+      }
       const named = (item: RecordedDeliverable) => item.title ?? globalThis.t.text("goals.inputs.version-can-t-be-found");
       // Proposals from the assistant, Coding or a workflow stay unticked: ticking one is the person's confirmation.
       const rows: LibraryVersion[] = [...recorded.filter(item => item.proposed).map(item => ({ reference: item.reference, version: item.version, title: named(item), type_title: item.reason ? globalThis.t.text("goals.event-document-deliverables.proposed-reason", { reason: item.reason }) : globalThis.t.text("goals.event-document-deliverables.proposed-assistant") })),
@@ -81,7 +88,8 @@ export function eventDeliverables(host: { readonly route: Route; readonly goalId
       const attempted: string[] = JSON.parse(box.dataset.attemptedPins || "[]");
       const pinnable = candidates.map(item => {
         const row = option("deliverable-pin", item.subject, false, item.title, globalThis.t.text("goals.event-document-deliverables.pin-current-content-hand"));
-        row.input.disabled = attempted.includes(JSON.stringify(item.subject));
+        row.input.disabled = attempted.includes(row.input.value);
+        row.input.checked = !row.input.disabled && pins.has(row.input.value);
         return row.label;
       });
       const versions = rows.map(item => {
@@ -100,10 +108,10 @@ export function eventDeliverables(host: { readonly route: Route; readonly goalId
         status.textContent = globalThis.t.text("goals.event-document-deliverables.checked-if-pinned-version-exists-without-goal-link");
         const formStatus = form.querySelector<HTMLElement>("[data-form-status]");
         if (formStatus) formStatus.hidden = true;
-      }
+      } else status.hidden = true;
     } catch {
       if (left()) return;
-      if (reconcile) status.textContent = globalThis.t.text("goals.event-document-deliverables.deliverable-list-could-not-be-read-check-again");
+      if (again) status.textContent = globalThis.t.text("goals.event-document-deliverables.deliverable-list-could-not-be-read-check-again");
       else list.textContent = globalThis.t.text("goals.event-document-deliverables.results-library-cannot-be-read-right-now-can");
     }
   };

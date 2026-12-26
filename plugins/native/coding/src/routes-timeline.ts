@@ -1,3 +1,4 @@
+import { waitViewOf } from "./waits.js";
 import { sessionTitleFor, codingErrors, codingRefusalText, codingText } from "./words.js";
 import { withoutRemovedWriters } from "./removed-worktrees.js";
 import { sessionState, waitsForWord } from "./projection.js";
@@ -99,7 +100,7 @@ const ROUTES: RouteMaker[] = [
       const skills = savedSkills(context, record.session_id);
       const question_drafts=savedInputs.question_drafts;
       const budget = savedBudget(a, record.session_id);
-      const wait = await a.waits.openWaitOf(record).catch(error => { rethrowIfCancelledOrDenied(error); return undefined; }), queuedView = wait ? a.waits.waitView(wait) : null, priority = priorityOf(a, record.session_id);
+      const wait = await a.waits.openWaitOf(record).catch(error => { rethrowIfCancelledOrDenied(error); return undefined; }), queuedView = wait ? waitViewOf(wait) : null, priority = priorityOf(a, record.session_id);
       // Looked at before the rounds are: one that has just begun is then either among them or still named here.
       const submitting = a.busy.has(record.session_id) ? { submitting: true as const } : {};
       if (!record.runtime_session_id) return { saved_history:codingSavedHistoryPage(execution,projectId,record.session_id,undefined,Number(request.query?.window??20)), session: { ...record, queued: queuedView, priority, ...submitting, goal_title: record.goal_id ? execution.goalTitles.known(record.goal_id) ?? null : null }, runs: [], draft, held_drafts, question_drafts,input_revision, budget, materials, skills, configuration, mcp_sources, character, character_title, character_skill_ids: savedCharacterSkills(context, record.session_id), plan,plan_revision };

@@ -123,6 +123,11 @@ function listRooms(db: ImDatabase, memberId: string): ImRoom[] {
     .all(memberId, memberId).map(row => readRoom(db, String(row.id)));
 }
 
+/** Number only later namesakes in room order. The first one's label stays unchanged:
+ * renaming a notification that was seen or put off would tell it all over again. */
+const namesake = `(SELECT CASE WHEN COUNT(*) > 1 THEN COUNT(*) END FROM im_threads peer
+  WHERE peer.room_id = t.room_id AND peer.title = t.title AND (peer.created_at, peer.rowid) <= (t.created_at, t.rowid))`;
+
 const threadOf = (row: Row): ImThread => ({
   id: String(row.id), room_id: String(row.room_id), title: String(row.title),
   source_message_id: row.source_message_id === null ? null : String(row.source_message_id), created_by: String(row.created_by),
@@ -183,7 +188,8 @@ function readRoomState(db: ImDatabase, roomId: string): ImRoomState {
   const members = room.project_id
     ? db.prepare("SELECT m.id, m.display_name FROM mw_members m JOIN mw_access a ON a.member_id=m.id WHERE a.project_id=? ORDER BY a.rowid").all(room.project_id) as unknown as ImMember[]
     : db.prepare("SELECT p.id, p.display_name FROM mw_members p JOIN im_members m ON m.member_id = p.id WHERE m.room_id = ? ORDER BY m.joined_at, p.id").all(roomId) as unknown as ImMember[];
-  const threads = (db.prepare("SELECT * FROM im_threads WHERE room_id = ? ORDER BY created_at, id").all(roomId) as unknown as Row[]).map(threadOf);
+  // Two topics can be created in the same millisecond. Preserve insertion order on ties.
+  const threads = (db.prepare("SELECT * FROM im_threads WHERE room_id = ? ORDER BY created_at, rowid").all(roomId) as unknown as Row[]).map(threadOf);
   return { room, members, threads, conclusions: conclusionHeads(db, roomId) };
 }
 
@@ -548,7 +554,7 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
   return {
     handleImRequest,
     /** For the owner of each project here: in its main discussion and in each topic, the newest message of someone else they have not read. */
-    unreadByOwners: (): ImUnread[] => (db.prepare(`SELECT p.id AS project_id, COALESCE(t.title, p.title) AS title, m.thread_id, m.id AS message_id, a.display_name AS author,
+    unreadByOwners: (): ImUnread[] => (db.prepare(`SELECT p.id AS project_id, COALESCE(t.title, p.title) AS title, ${namesake} AS topic_number, m.thread_id, m.id AS message_id, a.display_name AS author,
         CASE WHEN m.body <> '' THEN m.body ELSE COALESCE(shared.body, '') END AS body
       FROM im_messages m JOIN im_rooms r ON r.id = m.room_id JOIN mw_projects p ON p.id = r.project_id JOIN mw_members a ON a.id = m.author_id
       LEFT JOIN im_threads t ON t.id = m.thread_id LEFT JOIN im_messages shared ON shared.id = m.shared_message_id
@@ -558,10 +564,17 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
     assertRoomMember: (roomId: string, memberId: string): void => { assertRoomMember(db, roomId, memberId); },
     discussionProject,
     /** One message of a project's room, for the person this Home belongs to. */
-    messageIn(projectId: string, messageId: string): { message_id: string; thread_id: string | null; author: string; body: string } | undefined {
-      const row = db.prepare(`SELECT m.id AS message_id, m.thread_id, a.display_name AS author, CASE WHEN m.body <> '' THEN m.body ELSE COALESCE(shared.body, '') END AS body
-        FROM im_messages m JOIN im_rooms r ON r.id = m.room_id JOIN mw_members a ON a.id = m.author_id LEFT JOIN im_messages shared ON shared.id = m.shared_message_id
-        WHERE r.project_id = ? AND m.id = ?`).get(projectId, messageId) as { message_id: string; thread_id: string | null; author: string; body: string } | undefined;
+    messageIn(projectId: string, messageId: string) {
+      const row = db.prepare<[string, string], {
+        message_id: string; thread_id: string | null; author: string; body: string;
+        topic: string | null; topic_number: number | null; sources: number;
+      }>(`SELECT m.id AS message_id, m.thread_id, t.title AS topic, ${namesake} AS topic_number,
+        (SELECT COUNT(*) FROM im_conclusion_sources WHERE message_id = COALESCE(shared.id, m.id)) AS sources,
+        a.display_name AS author, CASE WHEN m.body <> '' THEN m.body ELSE COALESCE(shared.body, '') END AS body
+        FROM im_messages m JOIN im_rooms r ON r.id = m.room_id JOIN mw_members a ON a.id = m.author_id
+        LEFT JOIN im_messages shared ON shared.id = m.shared_message_id AND shared.room_id = m.room_id
+        LEFT JOIN im_threads t ON t.id = COALESCE(shared.thread_id, m.thread_id) AND t.room_id = m.room_id
+        WHERE r.project_id = ? AND m.id = ?`).get(projectId, messageId);
       return row && { ...row };
     },
     discussionReferences(projectId: string, roomId: string, session: ImSession, views: readonly DiscussionMessagePart[]) {
@@ -573,6 +586,6 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
 }
 
 /** `title`: the topic's, or the project's for its main discussion (`thread_id` null). */
-export interface ImUnread { project_id: string; title: string; thread_id: string | null; message_id: string; author: string; body: string }
+export interface ImUnread { project_id: string; title: string; topic_number?: number | null; thread_id: string | null; message_id: string; author: string; body: string }
 
 export type ImDomain = ReturnType<typeof createImDomain>;

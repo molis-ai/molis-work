@@ -132,7 +132,7 @@ for (const scenario of [
     const runtime: PrologueRuntimePort = {
       sessions: { create: async () => { throw new Error("unused"); },
         restore: async () => { restores++; return saved; },
-        readStatus: async () => ({ owner, latest: saved.runs.at(-1), recovery: saved.recovery }), },
+        readStatus: async () => ({ owner, latest: saved.runs.at(-1), goes_on_runs: [], recovery: saved.recovery }), },
       startAgentRun: async () => { starts++; throw new Error("passive status must not execute"); }, shutdown: async () => {},
     };
     const adapter = new PrologueAgentAdapter({ runtime, modelConfiguration: async () => { modelReads++; return null; } });
@@ -156,7 +156,7 @@ test("status reads only the latest projection and keeps full history available o
     events: [{ type: "text-delta", text: "保存的正文 " + i }, { type: "completed" }] as PrologueEvent[] }));
   const adapter = new PrologueAgentAdapter({ modelConfiguration: async () => { throw new Error("passive read"); }, runtime: {
     sessions: { create: async () => { throw new Error("unused"); }, restore: async () => { restores++; return { title: "100 轮", owner, runs }; },
-      readStatus: async () => ({ owner, latest: runs.at(-1) }) },
+      readStatus: async () => ({ owner, latest: runs.at(-1), goes_on_runs: [] }) },
     startAgentRun: async () => { throw new Error("no dispatch"); }, shutdown: async () => {},
   } });
   try {
@@ -175,7 +175,7 @@ test("a session nobody has read for a while is let go and restored from the ledg
     events: [{ type: "text-delta", text: "保存的正文 " + id }, { type: "completed" }] }];
   const adapter = new PrologueAgentAdapter({ now: () => new Date(clock), modelConfiguration: async () => { throw new Error("passive read"); }, runtime: {
     sessions: { create: async () => { throw new Error("unused"); }, restore: async id => { restores++; return { title: id, owner, runs: sessionRuns(id) }; },
-      readStatus: async id => ({ owner, latest: sessionRuns(id).at(-1) }) },
+      readStatus: async id => ({ owner, latest: sessionRuns(id).at(-1), goes_on_runs: [] }) },
     startAgentRun: async () => { throw new Error("no dispatch"); }, shutdown: async () => {},
   } });
   const [a, b, c] = ["rest-a", "rest-b", "rest-c"].map(session_id => ({ session_id, runtime_id: "prologue" }));

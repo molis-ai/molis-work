@@ -7,8 +7,9 @@ import { conversationText, typedFor } from "./material-instructions.js";
 import { heldForPerson, openWaits, queuedByPerson } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { standing } from "./dispatch/hand-over.js";
 import { withParts } from "./dispatch/part-view.js";
-import { agentErrors } from "./errors.js";
+import { agentErrors, notThePerson } from "./errors.js";
 import { withDefaults } from "./rounds/declaration.js";
+import { goOnNow } from "./rounds/going-on.js";
 import { placeOf, sessionSubagentExecution } from "./run-start.js";
 import { waitForSubagentChange, waitForRunChange } from "./run-wait.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -88,6 +89,14 @@ function registerConversationActions<C extends Call>(register: Register<C>, port
     register(actions.setStepPause, async (call, { session, mode }) => {
       const conversation = await own(call, session);
       await conversation.setStepPause(session, mode);
+      return conversation.read(session);
+    }),
+    register(actions.setCharacter, async (call, { session, ...picked }) => {
+      const conversation = await own(call, session), { owner } = await ports.readScopedSession(call, session);
+      // What was handed to a role goes on under what it was handed with, and as no other (S-agent-handout).
+      if (!personAsks(call, await ports.authority(call)) || await ports.agentHost(call).dispatches(owner)?.carries(session.session_id)) throw notThePerson("Only the person may pick the role, and not of what was handed to one");
+      await call.invocation.beforeEffect(); call.invocation.assertAuthorityCurrent();
+      await ports.agentHost(call).adapter(session.runtime_id).collaboration!.boards!.handouts.pick(session.session_id, picked);
       return conversation.read(session);
     }),
     register(actions.continue, async (call, { session }) => (await own(call, session)).continue(session)),
@@ -578,6 +587,11 @@ export function registerAgentHostCapabilities<Context>(
     ...registerMessageActions(register, calls),
     // What this project's sessions wait for and how they go on, and what a plugin tells one of their rounds (session-actions), and the person's after-write checkers (write-checker-actions).
     ...registerSessionActions(register, { pluginFor, byPerson: async call => personAsks(call) || personAsks(call, await ports.authority(call)), seen: async (call, view) => await ports.agentHost(call).dispatches(ownerOf(call).owner)?.seen(view) ?? view, originalInput: call => owners.originalInput?.(call.source, pluginFor(call)), relayedInput: call => owners.relayedInput?.(call.source, pluginFor(call)), adapter: (call, runtimeId) => ports.agentHost(call).adapter(runtimeId), projectId: ports.projectId, requireRun,
+      goOnNow: async (call, session, from) => {
+        const host = ports.agentHost(call), { owner } = ownerOf(call), authority = working(await ports.authority(call));
+        // What was handed to a role goes on under what it was handed with, and no other way (S-agent-handout).
+        return await host.dispatches(owner)?.carries(session.session_id) ? undefined : goOnNow(host, session, from, owner, authority);
+      },
       ownsSession: (call, session) => readScopedSession(call, session).then(() => true, () => false), actions: async (call, runtimeId, session) => { const authority = await ports.authority(call); return authority.actions ? authority.actions(runtimeId, { session }) : undefined; } }),
     ...registerWriteCheckerActions(register, { pluginFor, projectId: ports.projectId, writeCheckers: call => owners.writeCheckers?.(call.source) ?? Promise.reject(agentErrors.capability_unavailable("Write checker service is not connected", { key: "common.error.invalid" })) }),
     ...registerRecoveryActions(register, calls),

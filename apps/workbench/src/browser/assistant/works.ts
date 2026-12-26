@@ -1,7 +1,7 @@
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { historyShortcut } from "../browser-utils.js";
-import { paintDirectorySwitch } from "../shell/bar-menus.js";
+import { paintDirectorySwitch } from "../shell/immersive-navigation.js";
 import type { SideShown } from "../side-tools/reviews.js";
 import type { FilesTarget } from "../side-tools/files/sources.js";
 import type { createChoosers } from "./choosers.js";

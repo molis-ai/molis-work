@@ -58,7 +58,7 @@ export interface DelegationPorts {
   /** Tell the person, once per key. */
   notify(work: StoredWork, text: NoticeContent["text"], key: string): void;
   subtaskReports?: { read: import("./assistant-work-subtasks.js").AssistantSubtaskReports["read"]; kick(workId: string): void; attach(): void };
-  sdkSubtasks: { readonly pending: import("./assistant-work-subtasks.js").AssistantSdkSubtasks["pending"] } & Pick<import("./assistant-work-subtasks.js").AssistantSdkSubtasks, "returnGuard" | "questions" | "inform" | "command">;
+  sdkSubtasks: { readonly pending: import("./assistant-sdk-subtasks.js").AssistantSdkSubtasks["pending"] } & Pick<import("./assistant-sdk-subtasks.js").AssistantSdkSubtasks, "returnGuard" | "questions" | "inform" | "command">;
 }
 
 function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hear(part: DispatchConversation): void; readonly stopping: Set<string>; ended(part: DispatchConversation): Promise<void> }): DispatchScene {

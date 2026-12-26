@@ -30,7 +30,7 @@ type Ports = {
   start(work: StoredWork, from: { readonly rounds: readonly string[] } & ({ wait: AgentCollaborationWait; continued_from?: AgentRunRef } | { event: HandBackEvent }), current: () => boolean): Promise<{ run_id?: string } | unknown>;
   handedBack?: AssistantDelegations["handedBack"];
   nothingBack?: AssistantDelegations["nothingBack"];
-  sdkReturn?: import("./assistant-work-subtasks.js").AssistantSdkSubtasks["returnGuard"];
+  sdkReturn?: import("./assistant-sdk-subtasks.js").AssistantSdkSubtasks["returnGuard"];
   delegation?: (work: StoredWork, round: Pick<AgentRunView, "ref" | "phase" | "stop_reason_code">) => void;
   unconfirmed?: (id: string) => boolean;
   queued?: (id: string) => boolean;

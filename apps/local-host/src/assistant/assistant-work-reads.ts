@@ -29,7 +29,7 @@ import type { AssistantMaterialAccess } from "./assistant-attachments.js";
 import { assistantWorkEnding, assistantSessionLifecycleProblem } from "./assistant-work-permissions.js";
 import { handoffChecks } from "./assistant-handoff.js";
 import { cardView } from "./assistant-view-html.js";
-import type { AssistantSdkSubtasks } from "./assistant-work-subtasks.js";
+import type { AssistantSdkSubtasks } from "./assistant-sdk-subtasks.js";
 import type { AssistantFollowUps } from "./assistant-followups.js";
 import { TO_CONTROL } from "../work-executor.js";
 import type { AssistantJobs } from "./assistant-jobs.js";

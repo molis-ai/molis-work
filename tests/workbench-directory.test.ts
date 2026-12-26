@@ -238,7 +238,7 @@ test("#3329 floating directory reopen keeps stagger without synchronous data-red
       close() {}
     },
   });
-  const navMod = browserModule("shell/bar-menus", winGlobals);
+  const navMod = browserModule("shell/immersive-navigation", winGlobals);
 
   let dirHandle!: { refresh(again?: boolean): void };
   const nav = navMod.createImmersiveNavigation({

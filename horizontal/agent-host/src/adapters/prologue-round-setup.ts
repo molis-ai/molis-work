@@ -4,7 +4,7 @@ import type { AuthorizedRoot, ModelRequestObserved, ExactRef, ResolveCheck, Runt
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { type OwnedPrompt, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { TOOL_PROMPTS, WAIT_FILE, WAIT_QUERY, ACTION_EFFECTS, FIXED_SUGGEST, GATEWAY_GUIDES, GATEWAY_TOOLS, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
-import { resultReaders, STEP_PROGRESS_TOOL, worksInFolder } from "../tool-catalog.js";
+import { STEP_PROGRESS_TOOL, worksInFolder } from "../tool-catalog.js";
 import { SYMBOL_TOOL_PREFIX } from "./prologue-symbol-tools.js";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { ACTION_QUERY_CHECKER, FILE_PRESENT_CHECKER } from "./prologue-checkers.js";
@@ -371,12 +371,12 @@ export async function roundCharacter(deps: RunDeps, input: PrologueStartInput, i
     mcpTools.push(adopted[at]!);
   }
   mcpTools.sort(compareCodeUnits);
-  const tools = [...systemTools(input, parts.toolOverrides, parts.excludedHostTools), ...resultReaders(hostSystemTools(input), mcpTools.length > 0), ...mcpTools, ...(parts.actionTools?.names ?? []), ...surface.tools,
+  const tools = [...systemTools(input, parts.toolOverrides, parts.excludedHostTools), ...mcpTools, ...(parts.actionTools?.names ?? []), ...surface.tools,
     ...(input.character.result_schema ? [SUBMIT_RESULT_TOOL] : []),
     ...(parts.hasTextReader ? [ROUND_TEXT_READER] : []),
     ...(stepBoard ? [STEP_PROGRESS_TOOL] : []), ...(delivery.materials.length || parts.childNeedsReader ? [READ_ROLE_PROMPT] : [])];
   prepareToolClauses(tools, input.selectPrompt, parts.actionTools?.effects);
-  const runTools = [...new Set([...tools, ...[...childRoles.values()].flatMap(role => [...role.host_tools.map(prologueToolName), ...resultReaders(role.host_tools)])])];
+  const runTools = [...new Set([...tools, ...[...childRoles.values()].flatMap(role => role.host_tools.map(prologueToolName))])];
   // The memories the Host chose for this run, as exact references (one deleted meanwhile is simply not given).
   const pinnedMemory = input.memory?.pinned.map(item => ({ scope: item.scope, owner: item.owner,
     ref: { kind: "memory" as const, id: item.memory_id, revision: 1 as const }, ...(item.version === undefined ? {} : { version: item.version }) })) ?? [];

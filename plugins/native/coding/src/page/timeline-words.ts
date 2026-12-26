@@ -1,6 +1,6 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { explainCodingFailure, type FailureFacts } from "../words.js";
-import { RESULT_READERS, ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
+import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 
 /**
  * The words the Coding timeline reads tool calls and failures with, from Coding's language files.
@@ -180,7 +180,7 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     "read-capability": kind("read-capability", "file"),
     "change-capability": kind("change-capability", "zap"),
     // A directory of the round or a material read on, named by its label (`stepTarget`, timeline.ts).
-    ...Object.fromEntries([ROUND_TEXT_READER, ...RESULT_READERS].map(name => [name, kind("read-text", "file", "aside")])),
+    [ROUND_TEXT_READER]: kind("read-text", "file", "aside"),
     "list-mcp-resources": kind("mcp-list", "list", "aside"),
     "read-mcp-resource": kind("mcp-read", "file"),
     // The side panel's browser. The same tools reach the computer's applications (`ON_COMPUTER`).

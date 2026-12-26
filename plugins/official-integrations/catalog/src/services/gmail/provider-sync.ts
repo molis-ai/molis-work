@@ -29,7 +29,7 @@ const isFile = (part: GmailPart) => Boolean(part.filename) || /^\s*attachment\b/
 const isText = (part: GmailPart) => part.mimeType === "text/plain" || part.mimeType === "text/html";
 
 interface BodyText { text: string; incomplete: boolean }
-const completeText = (part: BodyText) => !part.incomplete && !!part.text.trim();
+const hasWholeBody = (part: BodyText) => !part.incomplete && !!part.text.trim();
 
 /** An alternative is a whole representation of the mail. A readable first paragraph in a mixed part is not enough. */
 function messageText(part: GmailPart, depth = 0): BodyText {
@@ -37,7 +37,7 @@ function messageText(part: GmailPart, depth = 0): BodyText {
   if (part.parts?.length) {
     const parts = part.parts.map(child => messageText(child, depth + 1));
     if (part.mimeType === "multipart/alternative") {
-      return parts.find(completeText) ?? parts.find(child => child.text.trim()) ?? { text: "", incomplete: parts.some(child => child.incomplete) };
+      return parts.find(hasWholeBody) ?? parts.find(child => child.text.trim()) ?? { text: "", incomplete: parts.some(child => child.incomplete) };
     }
     return { text: parts.map(child => child.text).filter(text => text.trim()).join("\n\n"), incomplete: parts.some(child => child.incomplete) };
   }
@@ -55,10 +55,10 @@ function* missingText(part: GmailPart, depth = 0): Generator<GmailPart> {
     return;
   }
   const alternative = part.mimeType === "multipart/alternative";
-  if (alternative && completeText(messageText(part, depth))) return;
+  if (alternative && hasWholeBody(messageText(part, depth))) return;
   for (const child of part.parts) {
     yield* missingText(child, depth + 1);
-    if (alternative && completeText(messageText(child, depth + 1))) return;
+    if (alternative && hasWholeBody(messageText(child, depth + 1))) return;
   }
 }
 

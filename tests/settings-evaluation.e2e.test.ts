@@ -102,15 +102,20 @@ test("a round starts with what its sentence says, and with work records kept fro
   // No model is set up in this Home: the round asks for the Assistant's own, as the sentence says.
   assert.deepEqual(await page.evaluate("globalThis.started[0]"), { scope: { kind: "all" }, times: 3 });
 
-  await page.click('[data-ev-pick="scope"]');
-  const documents = await page.evaluate<string>(`[...document.querySelectorAll('[data-ev-menu] [data-at]')]
-    .find(item => item.textContent.includes(globalThis.t.text("workbench.settings-evaluation.set-documents")))?.dataset.at`);
-  assert.ok(documents);
-  await page.click(`[data-ev-menu] [data-at="${documents}"]`);
-  await page.wait("!document.querySelector('[data-ev-menu]')");
-  await page.click("[data-ev-start]");
-  await page.wait("globalThis.started.length === 2");
-  assert.deepEqual(await page.evaluate("globalThis.started[1]"), { scope: { kind: "set", set_id: "documents" }, times: 3 });
+  for (const [index, [set_id, key]] of [
+    ["documents", "workbench.settings-evaluation.set-documents"],
+    ["sources", "workbench.settings-evaluation.set-sources"],
+  ].entries()) {
+    await page.click('[data-ev-pick="scope"]');
+    const at = await page.evaluate<string>(`[...document.querySelectorAll('[data-ev-menu] [data-at]')]
+      .find(item => item.textContent.includes(globalThis.t.text(${JSON.stringify(key)})))?.dataset.at`);
+    assert.ok(at, set_id);
+    await page.click(`[data-ev-menu] [data-at="${at}"]`);
+    await page.wait("!document.querySelector('[data-ev-menu]')");
+    await page.click("[data-ev-start]");
+    await page.wait(`globalThis.started.length === ${index + 2}`);
+    assert.deepEqual(await page.evaluate(`globalThis.started[${index + 1}]`), { scope: { kind: "set", set_id }, times: 3 });
+  }
 });
 
 test("a person who has only run one set can open the experiment without doing every question", { timeout: 120_000 }, async t => {

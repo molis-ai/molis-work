@@ -251,7 +251,7 @@ export interface AgentTurnView {
   repeat?: { kind: "repeated-errors" | "repeated-calls" | "repeated-text"; count: number };
   /** With `notice: "execution-reminder"`: which reminder and the Host's facts it was given on; its English wording is not repeated here. */
   reminder?: import("./agent-execution-reminders.js").AgentExecutionReminderFacts;
-  /** With `notice: "recovered"`: the operations the runtime settled when it closed the interrupted round, each with its own summary. */
+  /** With `notice: "recovered"`: the operations of the interrupted round as they stood when it was closed, each with its own summary. */
   recovered?: { operations: ReadonlyArray<{ summary: string; outcome: AgentRecoveredOperationOutcome }> };
   /** With `notice: "history-omitted"`: how many parts of the earlier background could not be traced to their source and were not sent. */
   history?: { omitted: number };
@@ -532,8 +532,9 @@ export interface AgentRunSkillRead {
 
 /**
  * A picture of a page the round took for the person (`surface-observe` with `screenshot`, in the side-panel browser), password, card and
- * one-time-code fields covered. The view says that there is one; its bytes are the person's alone to read (`AgentRuntimeAdapter.readPicture`):
- * no action, Agent or other plugin is handed them, and they go when the conversation is deleted.
+ * one-time-code fields covered. The view says that there is one; its bytes are the person's alone to read back (`AgentRuntimeAdapter.readPicture`):
+ * no action, other Agent or other plugin is handed them, and they go when the conversation is deleted. The round's own model was shown
+ * it with that step if it reads pictures.
  */
 export interface AgentRunPicture {
   readonly picture_id: string;

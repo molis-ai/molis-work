@@ -16,8 +16,8 @@ import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const owner = { project_id: "project", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "install", actor_id: "person" };
-const SCREENSHOT = 42; // The fixture's covered screenshots begin with this byte, as its driver answers for them.
-const shot = (n: number) => Uint8Array.from({ length: 4_000 }, (_, at) => at === 0 ? SCREENSHOT : (at * 7 + n) % 251);
+const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], SCREENSHOT = PNG[0]; // The fixture's driver answers for what begins with this byte: its covered screenshots.
+const shot = (n: number) => Uint8Array.from({ length: 4_000 }, (_, at) => PNG[at] ?? (at * 7 + n) % 251);
 
 /** A page or a computer that answers each look with its own picture. */
 function surface(kind: "browser" | "desktop", scope: () => string = () => "https://bank.example"): HostSurfaceDriver {
@@ -33,21 +33,25 @@ type Body = { messages: { content: unknown }[]; system?: unknown };
 const lastResult = (body: Body) => JSON.stringify(body.messages.at(-1)!.content);
 
 /** A real runtime at `root` whose round looks at the surface as `looks` says, once per kind. */
-async function runtime(t: TestContext, root: string, driver: HostSurfaceDriver, looks: readonly string[], vision?: boolean) {
+async function runtime(t: TestContext, root: string, driver: HostSurfaceDriver, looks: readonly string[], vision?: boolean, before?: (turn: number) => Promise<void>) {
   const bodies: Body[] = [], queue = new AgentReviewQueue({ permissions: testPermissionService() });
   const endpoint = await loopbackModel(t, async (_url: unknown, init: { body: string }) => {
     const body = JSON.parse(init.body) as Body, turn = bodies.push(body) - 1;
+    await before?.(turn);
     if (turn === 0) return cogniaScriptedResponse({ name: "surface-list", input: {} });
     const target = new RegExp(`([A-Za-z0-9_-]+) — ${driver.kind}`, "u").exec(bodies.map(lastResult).join("\n"))?.[1], kind = looks[turn - 1];
     return kind ? cogniaScriptedResponse({ name: "surface-observe", input: { target, kind } }) : cogniaScriptedResponse(undefined, "The page is open.");
   });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "3a0d2b4e-77a5-4c1f-9f0e-0f6f1c3d9b52", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture", ...(vision === undefined ? {} : { vision }) }),
+    // Two others to change to: one marked as not reading pictures, one not marked at all.
+    modelConfiguration: async ({ model_id: model } = { provider_id: "p", model_id: "fixture" }) => ({ protocol: "anthropic-compatible", endpoint, model, credential_ref: "fixture",
+      ...(model === "blind" ? { vision: false } : model === "unmarked" || vision === undefined ? {} : { vision }) }),
     resolveCredential: () => "test-only", surfaces: { driverFor: () => driver.kind === "browser" ? driver : null, ...(driver.kind === "desktop" ? { desktop: () => driver } : {}), siteDecisions: () => [] } });
   const role = { role_id: "helper", execution: "operate" as const, prompts: [], host_tools: ["context-remaining"], side_panel: () => true };
-  return { adapter, bodies, async round() {
+  return { adapter, bodies, async round(started?: (ref: AgentRunRef) => void) {
     const session = await adapter.createSession({ ...owner, role_id: role.role_id, title: "Open the page" });
     const { ref } = await adapter.start({ ...owner, session, role_id: role.role_id, role, task: "Show me the page.", budget: { max_turns: 8 } });
+    started?.(ref);
     for (const deadline = Date.now() + 20_000; !isTerminalAgentPhase((await adapter.read(ref)).phase);) {
       if (Date.now() > deadline) throw new Error("the round never ended"); await new Promise(resolve => setTimeout(resolve, 10));
     }
@@ -61,7 +65,7 @@ async function home(t: TestContext) {
   return root;
 }
 
-test("S-round-pictures every screenshot of a page is kept with its step, read back whole after a restart, and never handed to the model", { timeout: 60_000 }, async t => {
+test("S-round-pictures every screenshot of a page is kept with its step, read back whole after a restart, and handed to the model only when its settings say that it reads pictures", { timeout: 60_000 }, async t => {
   for (const vision of [undefined, true, false]) {
     const root = await home(t), first = await runtime(t, root, surface("browser"), ["screenshot", "dom", "screenshot"], vision);
     const { ref, view } = await first.round(), steps = view.activity.filter(step => step.name === "surface-observe");
@@ -70,7 +74,10 @@ test("S-round-pictures every screenshot of a page is kept with its step, read ba
       [steps[0]!, steps[2]!].map(({ call_id }) => ({ call_id, media_type: "image/png", site: "https://bank.example" })), "the two looks that were screenshots, in order, and not the one that read the page");
     assert.ok(!JSON.stringify(view).includes("\"ref\":{\"kind\":\"resource\""), "a view says that there is a picture, not where it is kept");
     const sent = first.bodies.map(body => JSON.stringify(body)).join("\n");
-    assert.ok(!/"type":"image"/u.test(sent) && !sent.includes(Buffer.from(shot(1)).toString("base64").slice(0, 60)), `vision ${vision}: no request carries the picture`);
+    // Unmarked counts as not reading them. It comes with the step that took it, and is nowhere in what is kept of the round.
+    assert.deepEqual([1, 2].map(n => sent.includes(Buffer.from(shot(n)).toString("base64").slice(0, 60))), vision ? [true, true] : [false, false], `vision ${vision}`);
+    assert.equal(/"type":"image"/u.test(sent), vision === true);
+    assert.ok(!JSON.stringify(view).includes(Buffer.from(shot(1)).toString("base64").slice(0, 60)));
     await first.adapter.close();
 
     // Nothing of it lies readable in the runtime's folder.
@@ -87,9 +94,26 @@ test("S-round-pictures every screenshot of a page is kept with its step, read ba
   }
 });
 
+test("S-round-pictures a round that was given a picture goes to no model that is not marked as reading them, and one it goes to first gets no picture unless it is", { timeout: 60_000 }, async t => {
+  for (const looks of ["before", "after"] as const) {
+    const run = Promise.withResolvers<AgentRunRef>(), change = async (model_id: string) => adapter.control(await run.promise, { kind: "switch-model", provider_id: "p", model_id });
+    const { adapter, bodies, round } = await runtime(t, await home(t), surface("browser"), ["screenshot", "screenshot"], true, async turn => {
+      if (turn !== (looks === "before" ? 0 : 2)) return;
+      if (looks === "before") return change("unmarked");
+      for (const other of ["blind", "unmarked"]) await assert.rejects(change(other), { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.switch-images" });
+      await change("other");
+    });
+    try {
+      assert.equal((await round(run.resolve)).view.phase, "completed");
+      const sent = bodies.map(body => [(body as unknown as { model: string }).model, JSON.stringify(body).split('"type":"image"').length - 1]);
+      assert.deepEqual(sent, looks === "before" ? [["fixture", 0], ["unmarked", 0], ["unmarked", 0], ["unmarked", 0]] : [["fixture", 0], ["fixture", 0], ["fixture", 1], ["other", 2]], looks);
+    } finally { await adapter.close(); }
+  }
+});
+
 test("S-round-pictures a picture of the computer stays in the computer's own record, and a page on no site names none", { timeout: 60_000 }, async t => {
-  const computer = await runtime(t, await home(t), surface("desktop"), ["screenshot"]);
-  try { assert.equal((await computer.round()).view.pictures, undefined); } finally { await computer.adapter.close(); }
+  const computer = await runtime(t, await home(t), surface("desktop"), ["screenshot"], true);
+  try { assert.equal((await computer.round()).view.pictures, undefined); assert.ok(!computer.bodies.some(body => JSON.stringify(body).includes('"type":"image"'))); } finally { await computer.adapter.close(); }
   const blank = await runtime(t, await home(t), surface("browser", () => "about:blank"), ["screenshot"]);
   try { assert.deepEqual((await blank.round()).view.pictures?.map(({ site }) => site), [undefined]); } finally { await blank.adapter.close(); }
 });

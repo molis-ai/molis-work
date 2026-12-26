@@ -1118,7 +1118,7 @@
     "coding.quote": "「{title}」",
     "coding.receiver.detail": "Coding 会话",
     "coding.recovery.check-failed": "核对失败。",
-    "coding.recovery.checked": "核对完成。操作结果明确的轮次可以结束；之后由你发送下一轮要求。",
+    "coding.recovery.checked": "核对完成。断掉的轮次可以结束，之后由你发送下一轮要求。有一步不知道做没做成的，它的卡片还在，你答之前不会再写。",
     "coding.recovery.end": "结束中断轮次",
     "coding.recovery.end-failed": "未能结束中断轮次。",
     "coding.recovery.ended": "中断轮次已结束，原任务和核实结果已保留。请输入下一轮要求继续。",

@@ -281,8 +281,8 @@ export interface AgentRecoveryReport {
     questions?: Array<{ pending_id: string; pending_revision: number; kind: string; prompt: string; answered?: true }>;
     blockers: string[];
     operations: Array<{ effect_id: string; kind: string; summary: string; outcome: "completed" | "failed" | "not-dispatched" | "unknown" }>;
-    /** The interrupted round belongs to this subtask of the session; closing it settles the subtask. */
-    subagent?: { subagent_id: string };
+    /** The interrupted round belongs to this subtask of the session; closing it settles the subtask. `asks_parent`: it only waits for this session's answer, which holds nothing back. */
+    subagent?: { subagent_id: string; asks_parent?: true };
   }>;
 }
 

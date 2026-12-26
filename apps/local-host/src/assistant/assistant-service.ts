@@ -334,12 +334,17 @@ export class AssistantService {
     return readRoundChanges(actions, made);
   }
 
-  /** The person has checked the outcome: close the interrupted round so the work can go on. Never re-runs it. */
+  /**
+   * The person ends an interrupted round, with the sub-tasks that were cut off with it, so the work can go on. Never re-runs any of it. A write
+   * nobody can vouch for stays unknown, with its card.
+   */
   async closeInterrupted(workId: string, input: { run_id: string; version: number }): Promise<AssistantWorkView> {
     const work = this.store.get(this.actorId, workId);
     if (!work.session_id || !this.store.rounds(work.work_id).some(round => round.run_id === input.run_id)) throw assistantErrors.scope("Turn belongs to another work", { key: "common.error.forbidden" });
     const adapter = (await this.ports.host()).adapter(RUNTIME);
     if (!adapter.recovery) throw assistantErrors.unsupported("Recovery controls unavailable", { key: "common.error.invalid" });
+    // The page shows the round alone. Left open, one of its sub-tasks would keep the conversation from going on; one that only waits for an answer from here does not.
+    for (const run of (await adapter.recovery.inspect(sessionRef(work))).runs) if (run.subagent && !run.subagent.asks_parent && run.can_close && !run.live) await adapter.recovery.close(sessionRef(work), run.run_id, run.version);
     await adapter.recovery.close(sessionRef(work), String(input.run_id), Number(input.version));
     // Closing a recovered question has no live Run left to notify the original tab.
     this.store.workChanged(workId);

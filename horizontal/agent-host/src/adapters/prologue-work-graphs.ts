@@ -224,19 +224,20 @@ export function createWorkWaits(runtime: Runtime, root: string, again: Continuat
     if (!on.length) return;
     const register = () => runtime.waits.arm({ session, reason: WAITS_FOR_PARTS, by: "app", arrangement: { scope: { kind: "board-step", board: graph, node: step.id, generation: step.generation },
       on: on.map(child => ({ kind: "node" as const, board: graph, node: child.authority!.node, asks: {} })), mode: "all", until: "settled", early: true, onFailure: "continue", onEarlyContinue: "keep", autoContinue: true } });
-    // One that asks by now ends the wait as it is registered, with nothing left to go on from. A question ends a wait once, so the same wait registered again stands. The conversation
-    // goes on from it at once where the question is its own to answer and no round was told of it; one that is the person's waits for them.
-    const asks = (await nativeBack(graph, step.id, true)).length > 0, first = await register();
-    const { wait, already } = first.already && askedIn(first.wait as StepWait).length ? await register() : first;
+    // One that asks by now ends the wait as it is registered, with nothing left to go on from. A question ends a wait once, so the same wait registered again stands, unless another of
+    // them has come to ask meanwhile. The conversation goes on from it at once where a question is its own to answer and no round was told of it; one that is the person's waits for them.
+    const heard = heardOf(graph, step.id, session.id);
+    let { wait, already } = await register();
+    for (let left = on.length; left && already && askedIn(wait as StepWait).length; left--) ({ wait, already } = await register());
     if (!already && stepOf(graph, step.id)?.state === "running") await runtime.boards.transition({ ref: boardRef(graph), nodeId: step.id, to: "waiting" });
-    if (asks) await goOnFrom(wait.ref.id);
+    if ((await nativeBack(graph, step.id, true, heard)).length) await goOnFrom(wait.ref.id);
   };
   /** The questions of its helpers that a step's conversation has gone on for already. */
   const heardOf = (graph: string, node: string, session: string): string[] => runtime.waits.list({ board: graph, node }).filter(isStepWait).flatMap(wait =>
     wait.session.id === session && ["satisfied", "failed"].includes(wait.state) ? askedIn(wait) : []);
   // A step has one wait. When the Host armed it for a part the SDK cannot also arm
   // its own background wait. Use the original child's board attempt and open Pending to wake that same step.
-  const nativeBack = async (graph: string, at: string, asking = false) => {
+  const nativeBack = async (graph: string, at: string, asking = false, heardBefore?: readonly string[]) => {
     const board = runtime.boards.get(boardRef(graph)), parent = board.nodes.find(node => node.id === at);
     const last = parent?.attempts.at(-1);
     if (parent?.assignee?.kind !== "session" || !last?.run || last.session.id !== parent.assignee.id) return [];
@@ -267,7 +268,7 @@ export function createWorkWaits(runtime: Runtime, root: string, again: Continuat
         if (!attempt.run_id || attempt.refused || attempt.stop_intent === "cancelled") continue;
         for (const id of attempt.delivered_questions ?? []) heard.add(id);
       }
-      for (const id of heardOf(graph, at, last.session.id)) heard.add(id);
+      for (const id of heardBefore ?? heardOf(graph, at, last.session.id)) heard.add(id);
       for (const item of pendingQuestions) {
         const asks = item.pendings.filter(id => !heard.has(id));
         if (asks.length) questions.push({ ...item.child, asks });

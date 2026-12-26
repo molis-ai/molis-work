@@ -2965,6 +2965,72 @@ test("AEG-04: the work goes on with the helper that is back, while the other sti
   } finally { for (const one of held) one.resolve(); await f.close(); }
 });
 
+/**
+ * Two helpers of the work: the first fails, so the work goes on early, and while that round runs the other asks something the work may answer. `ends` has that round
+ * end without its last words; then the question is all there is to go on from.
+ */
+async function asksInTheEarlyRound(t: import("node:test").TestContext) {
+  const held = [Promise.withResolvers<void>(), Promise.withResolvers<void>()], words = Promise.withResolvers<void>(), early = Promise.withResolvers<void>();
+  const failed = () => new Response(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "no" } }), { status: 400, headers: { "content-type": "application/json" } });
+  const f = await delegationFixture(t, [sdkSurvey("三月"), sdkSurvey("五月"), () => reply(undefined, "都在核对。"), async () => { early.resolve(); await words.promise; return failed(); }], async round => {
+    if (round > 1) return reply(undefined, "五月是对的。");
+    await held[round]!.promise;
+    return round ? reply({ name: "ask-user", input: { purpose: "information", why: "哪个五月？" } }) : failed();
+  }, surveyChild);
+  const starts = t.mock.method(f.service.continuations, "startFor"), { work: { work_id } } = await f.service.send({ text: "核对三月和五月", request_id: "asks-early" }, { project_ref: f.project });
+  const read = () => f.service.read(work_id), may = async () => (await f.service.sdkSubtasks.list(work_id))[1]!;
+  await until(async () => (await read()).rounds[0]?.phase === "completed", "both sent off");
+  held[0]!.resolve();
+  await early.promise;
+  held[1]!.resolve();
+  const question = await until(async () => { const { parent_run, subagent_id } = await may(); return (await f.service.sdkSubtasks.read(work_id, parent_run.run_id, subagent_id)).conversation.questions[0]; }, "the question");
+  return { f, work_id, read, starts, ends: () => words.resolve(),
+    answers: async () => (await Promise.all(starts.mock.calls.slice(1).map(call => call.result))).map(answer => "run" in answer! ? "run" : "later" in answer! ? answer.later.code : answer!.refused.code),
+    waits: async () => (await f.adapter.collaboration!.read("board", f.store.get("web-user", work_id).session_id!))[0],
+    async answered() {
+      const { parent_run, subagent_id, child_run } = await may();
+      await f.service.sdkSubtasks.command(work_id, parent_run.run_id, subagent_id, { kind: "answer", child_run: child_run!, request_id: "says", pending_id: question.pending_id, pending_revision: question.pending_revision!, text: "今年的" }, { async beforeEffect() {}, assertCurrent() {} } as never);
+    },
+    async close() { for (const one of held) one.resolve(); words.resolve(); await f.close(); } };
+}
+
+test("a helper asks the work something while the round that went on early runs, and that round fails: the work is told of the question at once, and goes on again with what the helper brings", { timeout: 60_000 }, async t => {
+  const w = await asksInTheEarlyRound(t);
+  try {
+    w.ends();
+    await until(async () => (await w.read()).rounds[2]?.phase === "completed", "the round told of the question");
+    assert.match(w.f.parentBodies.at(-1)!, /哪个五月/u);
+    assert.deepEqual(await w.answers(), ["run"], "as it was asked about, and not put off first");
+    await w.answered();
+    await until(async () => (await w.read()).rounds[3]?.phase === "completed", "the round with May");
+    assert.match(w.f.parentBodies.at(-1)!, /五月是对的/u);
+    assert.deepEqual((await w.read()).rounds.map(round => round.phase), ["completed", "failed", "completed", "completed"]);
+  } finally { await w.close(); }
+});
+
+for (const [what, code] of [["the person stops the work", "assistant.work_held"], ["they are sending it something", "assistant.send_in_progress"], ["it went on by itself as often as it may", "assistant.auto_round_cap"],
+  ["what the helper was given is taken back", "assistant.work_changed"], ["the person gives the waiting up", undefined]] as const)
+  test(`a helper asks the work something as the round that went on early ends, but ${what}: no round starts`, { timeout: 60_000 }, async t => {
+    const w = await asksInTheEarlyRound(t), { f, work_id } = w, { continuations } = f.service;
+    const sending = what === "they are sending it something" || what === "the person gives the waiting up" ? continuations.blockStart(work_id) : undefined;
+    try {
+      if (what === "it went on by itself as often as it may") f.store.preferences.set("web-user", "budgets", JSON.stringify({ ...f.store.preferences.budgets("web-user"), autoRounds: 1 }));
+      if (what === "what the helper was given is taken back") await replaceDelegation(f, work_id);
+      if (what === "the person stops the work") await f.service.control(work_id, { kind: "stop", request_id: "stops" } as never);
+      w.ends();
+      await until(async () => (await w.answers()).length, "it to be asked about");
+      if (what === "the person gives the waiting up") {
+        const { wait } = (await w.waits())!;
+        await f.adapter.collaboration!.control("board", { kind: "cancel-wait", wait_id: wait!.wait_id }, "web-user");
+        assert.equal((await w.waits())?.continuation, undefined, "nothing is left to go on from");
+        const asked = w.starts.mock.calls.at(-1)!.arguments[0];
+        sending!();
+        assert.deepEqual(await continuations.startFor(asked), { later: { code: "assistant.work_changed" } }, "nor would one asked about just before begin");
+      } else assert.equal((await w.answers())[0], code);
+      assert.equal((await w.read()).rounds.length, 2);
+    } finally { sending?.(); await w.close(); }
+  });
+
 test("what a part brings still has the work go on after the person stopped the one handed out before it: that one brought nothing, and the wait stays for the other", { timeout: 60_000 }, async t => {
   const held = [Promise.withResolvers<void>(), Promise.withResolvers<void>()], hand = (title: string) => () => reply({ name: "delegate-work", input: { title, brief: "写一段。", acceptance: "一段文字" } });
   t.after(() => { for (const one of held) one.resolve(); });

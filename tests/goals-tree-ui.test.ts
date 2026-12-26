@@ -67,12 +67,12 @@ test("collection selection preserves requested/active precedence without default
   );
   const current = select();
   // SYS-09: cancellation has its own count and cannot inflate the blocked count.
-  assert.equal(current.collectionNote, "需要你决定 1 · 正在推进 2 · 可记录，尚不可完成 2 · 已取消 6");
-  assert.match(withGoalLocale("en", () => select().collectionNote), /Can record; not ready to close 2 · Canceled 6$/);
+  assert.equal(current.collectionNote, `需要你决定 1 · 正在推进 2 · ${t.text("goals.state-execution-blocked.label")} 2 · 已取消 6`);
+  withGoalLocale("en", () => assert.ok(select().collectionNote.endsWith(`${t.text("goals.state-execution-blocked.label")} 2 · Canceled 6`)));
   const compact = renderer.renderGoalRefreshDirectory(model, current);
   const stage = renderer.renderGoalStageList(model, current);
   const chrome = renderer.renderTreeChrome(model);
-  assert.match(compact, /共 3 个目标/);
+  assert.ok(compact.includes(t.text("goals.tree-ui.count-suffix-goals", { count: 3, suffix: "" })));
   assert.match(chrome, /tree-create[^>]*>[\s\S]*新建目标/);
   assert.match(chrome, /class="[^"]*tree-filter-trigger"[^>]*data-tree-filter-trigger/);
   assert.match(stage, /data-goal-stage-list/);
@@ -108,7 +108,7 @@ test("collection selection preserves requested/active precedence without default
   assert.equal(empty.selected, undefined);
   assert.equal(empty.selectedId, "");
   assert.equal(empty.title, "Molis Work");
-  assert.match(renderer.renderGoalRefreshDirectory({ ...model, goals: [] }, empty), /共 0 个目标/);
+  assert.ok(renderer.renderGoalRefreshDirectory({ ...model, goals: [] }, empty).includes(t.text("goals.tree-ui.count-suffix-goals", { count: 0, suffix: "" })));
   assert.deepEqual(model, before);
 });
 

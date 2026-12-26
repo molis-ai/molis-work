@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { pageText } from "./fixtures/page-text.js";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -163,7 +164,7 @@ test("several addresses, or a remote that does not answer: the card says what wa
   s.commit("mine");
   const several = await s.goOn(await s.run({ action: "push", remote: "origin", set_upstream: false }));
   assert.deepEqual([several.view.observation!.matches_before, several.view.observation!.matches_after], [false, false]);
-  assert.match(several.text, /origin 有 2 个推送地址，这里只问了第一个/u);
+  assert.ok(several.text.includes(pageText("zh", "git")("git.standing.remote.several", { name: "origin", count: 2 })));
 
   s.git("config", "--unset-all", "remote.origin.pushurl"); s.commit("more"); await s.hook("pre-push", DIES);
   const lost = await s.run({ action: "push", remote: "origin", set_upstream: false });

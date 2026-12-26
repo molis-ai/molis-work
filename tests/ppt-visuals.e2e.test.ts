@@ -1,5 +1,6 @@
 // Pictures and charts on slides (batch 123-3a), as a person goes through them beside the table and the document they come from.
 import assert from "node:assert/strict";
+import { pageText } from "./fixtures/page-text.js";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -104,7 +105,7 @@ test("a chart keeps its figures when the table changes, says so, and takes the n
   await add("", { title: "放映介绍（改）" });
   await frame.click("[data-ppt-final-dialog] [type=submit]");
   await frame.waitFor("document.querySelector('[data-ppt-final-note]').checkVisibility() && document.querySelector('[data-ppt-title]').value === '放映介绍（改）' && !document.querySelector('[data-ppt-final-dialog] [type=submit]').disabled");
-  assert.deepEqual([await text("[data-ppt-final-note]"), await frame.evaluate("document.querySelector('[data-ppt-final-dialog]').open")], ["演示稿刚在别处改过。下面已经是最新的样子，请再看一眼后确认。", true]);
+  assert.deepEqual([await text("[data-ppt-final-note]"), await frame.evaluate("document.querySelector('[data-ppt-final-dialog]').open")], [pageText("zh", "ppt")("ppt.final.changed"), true]);
   await frame.click("[data-ppt-final-dialog] [type=submit]");
   await b.waitFor("document.body.innerText.includes('第 1 版')", 20_000);
   await frame.waitFor("!document.querySelector('[data-ppt-final-dialog]').open");

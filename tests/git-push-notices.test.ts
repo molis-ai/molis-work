@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { pageText } from "./fixtures/page-text.js";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -123,7 +124,7 @@ test("what did not go through is told in Git's words, never in what a program pr
   await s.hook("pre-commit", "exit 0"); await s.hook("pre-push", "echo SECRET-LINE >&2; exit 1");
   await s.run({ action: "commit-push", paths: ["note.txt"], message: "fix", remote: "origin" });
   const [stopped] = await s.listed(1, one => one.notification_id !== refused!.notification_id);
-  assert.match(stopped!.detail.literal, /^没有推送出去/u);
+  assert.equal(stopped!.detail.literal, pageText("zh", "git")("git.error.push.stopped"));
   assert.doesNotMatch(JSON.stringify([refused, stopped]), /SECRET-LINE/u);
 
   // The branch moved while the card waited: the card the person has just pressed says why nothing ran, and the Host sends no event for it.

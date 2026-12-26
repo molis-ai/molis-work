@@ -145,8 +145,29 @@ test("Pages separates a writing preview from a saved draft, including language a
   assert.equal(retry.replayed, false);
   assert.equal((await bound.invoke(pagesActions.generation, { request_id: blank.request_id })).record!.document_id, retry.document.id);
   check(draftId, bodies[draftId]!.trim(), JSON.stringify({ mode: blank.mode }), { title, inputs }, "zh");
+  const translation = "pages.translate", translateKey = PAGES_PLUGIN_ID + "/" + translation;
+  const french = "La réunion commence demain.\nHOSTILE-PAGES\nCafé  42";
+  const translateInput = { id: document.id, text: french };
+  for (const command of ["translate", "translate_new"] as const) {
+    for (const locale of ["zh", "en", "ja"] as const) {
+      const preview = await runWithLocale(locale, () => bound.invoke(pagesActions.ai, { ...translateInput, command }));
+      assert.equal(preview.text, output);
+      check(translation, bodies[translation]!.trim(), JSON.stringify({ command }), { text: french }, locale);
+    }
+    const explicit = { command, target_language: "pt-BR" };
+    await runWithLocale("ja", () => bound.invoke(pagesActions.ai, { ...translateInput, ...explicit }));
+    check(writeId, bodies[writeId]!.trim(), JSON.stringify(explicit), { text: french });
+  }
+  const checkText = { ...translateInput, command: "proofread" } as const;
+  await runWithLocale("zh", () => bound.invoke(pagesActions.ai, checkText));
+  check(writeId, bodies[writeId]!.trim(), JSON.stringify({ command: "proofread" }), { text: french });
+  const attempts = model.requests.length;
+  await assert.rejects(bound.invoke(pagesActions.ai, { ...checkText, target_language: "ja" }), { code: "pages.invalid" });
+  await assert.rejects(bound.invoke(pagesActions.ai, { ...translateInput, command: "translate", target_language: "invalid tag" }), { code: "pages.invalid" });
+  assert.equal(model.requests.length, attempts);
+  assert.deepEqual((await bound.invoke(pagesActions.get, { id: document.id })).document.body, document.body);
   // Independent knowledge extractions also use the notice. Read the retained history before filtering by caller.
-  const calls = [writeKey, draftKey].flatMap(key => prompt.uses(key, PROMPT_USES_KEPT).map(row => row.call_id));
+  const calls = [writeKey, draftKey, translateKey].flatMap(key => prompt.uses(key, PROMPT_USES_KEPT).map(row => row.call_id));
   assert.equal(calls.length, model.requests.length);
   assert.equal(new Set(calls).size, calls.length);
   const notices = prompt.uses(notice, PROMPT_USES_KEPT).filter(row => row.caller === PAGES_PLUGIN_ID);

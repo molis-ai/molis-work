@@ -15,11 +15,13 @@ import { workbench as workBriefWorkbench } from "@molis-ai/molis-work-plugin-wor
 import type { PresentationOverviewPage } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { surfaceCompositionActions, type SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { defineSubjectContextAction, subjectContext } from "@molis-ai/molis-work-plugin-sdk";
-import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { WebLocale } from "@molis-ai/molis-work-app-workbench";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
-import { pageTextScript } from "./fixtures/page-text.js";
+import { pageText, pageTextScript } from "./fixtures/page-text.js";
 import { settingsModule } from "./fixtures/workbench-browser-module.js";
 import { molisWorkHostProjectReference, pluginPagesFor, pluginSyncNamespace } from "@molis-ai/molis-work-app-local-host";
 import { openSqliteConnection, pluginLibraryFile } from "@molis-ai/molis-work-storage";
@@ -1278,9 +1280,20 @@ test("WBR-04 WBR-25 publishing and comparing after a source is revoked use the v
   const original = await publish();
   assert.equal(original.publication.version.asset_uuid, first.artifact.version_uuid);
   const here = { project_id: destination.project_id, reference_id: original.targets[0]!.reference_id! };
-  const read = async (version_uuid: string) => (await me.invoke(publishingActions.open, { ...here, version_uuid })).file.data;
+  const read = (version_uuid: string, locale: WebLocale = "en") => runWithLocale(locale, async () =>
+    (await me.invoke(publishingActions.open, { ...here, version_uuid })).file.data);
   const full = await read(first.artifact.version_uuid);
   assert.ok(full.includes("Private supplier") && full.includes("Private escalation"));
+  const originalVersion = first.version, originalCite = originalVersion.claims[0]!.cites[0]!;
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const markdown = await read(first.artifact.version_uuid, locale);
+    const text = pageText(locale, "work-brief");
+    assert.ok(markdown.includes(text("work-brief.fixed.heading", { time: dateArg(originalVersion.as_of, "datetime"), version: originalVersion.version })));
+    assert.ok(markdown.includes(text("work-brief.fixed.citation", { title: originalCite.title, revision: originalCite.revision })));
+    assert.ok(markdown.includes("Check delivery") && markdown.includes("Private escalation"));
+    assert.ok(originalVersion.sources.some(row => row.read === "ok" && row.read_at));
+    assert.ok(markdown.includes(text("work-brief.read.ok")));
+  }
   assert.equal(await changed(), false);
 
   await setServiceSwitch(host.permissions!.service, RISK_ID, source.project_id, "risk:read", false);

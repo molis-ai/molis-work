@@ -78,7 +78,7 @@ test("kanban localizes column labels without translating user titles or adding h
   assert.match(html, />In progress</);
   assert.match(html, />Needs your decision</);
   assert.match(html, />Waiting</);
-  assert.match(html, />Can record; not ready to close</);
+  assert.ok(html.includes(`>${withGoalLocale("en", () => t.text("goals.state-execution-blocked.label"))}<`));
   assert.match(html, />Completed</);
   assert.match(html, />Canceled</);
   assert.doesNotMatch(html, /Kanban|How to use|Click a card to open/);

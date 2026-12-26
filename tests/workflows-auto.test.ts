@@ -12,7 +12,7 @@ import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { createActionDefinition, objectSchema as object, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
 import { workflowsActions as w, workflowsCollection, workflowsManifest, WORKFLOWS_PLUGIN_ID, type RunView, type Workflow } from "@molis-ai/molis-work-plugin-workflows";
-import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installTextForTest, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { pluginNotificationsFor } from "../apps/local-host/dist/notifications/plugins.js";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
@@ -273,7 +273,7 @@ test("what counts as doing more: a step like one that is there, an answer let th
     ["another object, by its id", [given({ row_id: { value: "row-1" } })], [given({ row_id: { value: "row-2" } })], false],
     ["another result", [given({ note: { step: EACH, path: "item.name" } })], [given({ note: { step: EACH, path: "item.id" } })], false],
   ];
-  const told: Record<string, string[]> = { "the same step once more, only with other words": ["报名表 · 加一行"], "what the person was to read first, no longer shown": ["报名表 · 加一行，前面拦着它的那一步没有了"] };
+  const told: Record<string, string[]> = { "the same step once more, only with other words": ["报名表 · 加一行"], "what the person was to read first, no longer shown": [uiText.text("workflows.auto.freer", { step: "报名表 · 加一行" })] };
   for (const [what, before, after, stays] of cases) {
     const { workflow_id: id } = await made(s, flow(...before)), { workflow } = await s.get(id);
     // Whether a rule that nobody offers here can run is another matter than what its answers let through.

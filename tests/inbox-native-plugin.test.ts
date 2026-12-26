@@ -218,13 +218,14 @@ test("Inbox separates preparation, verification and uncertain judgment without c
     } })],
   }));
   const html = render("ok");
-  assert.match(html, /建议：先核查，由你确认执行/);
+  assert.ok(html.includes(readText("inbox.ui.suggested-action-choose-whether-proceed", { action: readText("inbox.ui.verify-first") })));
   assert.match(html, /data-inbox-compose-mode="verify"/);
   assert.match(html, /data-inbox-compose-mode="compose"/);
   assert.match(html, /data-inbox-action="dismissed"/);
   assert.match(render("needs_review"), /判断未完成，请人工复核或重试/);
   const english = runWithLocale("en", () => runWithRegisteredText(owner, () => render("ok")));
-  assert.match(english, /data-inbox-compose-mode="verify">Verify first<\/button>/);
+  const verify = runWithLocale("en", () => runWithRegisteredText(owner, () => readText("inbox.ui.verify-first")));
+  assert.ok(english.includes(`data-inbox-compose-mode="verify">${verify}</button>`));
   assert.match(english, /data-inbox-compose-mode="compose">Create a document<\/button>/);
 });
 
@@ -394,7 +395,7 @@ test("RAC-2511 RAC-2514 Inbox stage retains missing subjects and filters their r
   assert.deepEqual([...reached!], [records[0]!.entry_key]);
   const render = (value: typeof data) => inboxStageBody({ data: value }, "/projects/owner-stage", "zh");
   const html = render(data);
-  assert.match(html, /Readable owner item/); assert.match(html, /原消息内容已不可用/); assert.match(html, /原来源已不可用/); assert.match(html, /原目标已不可用/);
+  assert.match(html, /Readable owner item/); assert.match(html, /原消息内容已不可用/); assert.ok(html.includes(readText("inbox.ui.original-source-unavailable"))); assert.match(html, /原目标已不可用/);
   for (const entry of records) assert.ok(html.includes(`data-inbox-entry-key="${attentionEntryKey(entry)}"`));
   const custom = { ...record("outside", "review"), owner_plugin_uuid: builtinPluginUuid("pages"), object_kind: "document" };
   custom.entry_key = attentionEntryKey(custom);

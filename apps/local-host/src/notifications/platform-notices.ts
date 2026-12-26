@@ -1,5 +1,6 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ConnectorCallObservation } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { discussionPlace } from "@molis-ai/molis-work-contracts/services/im";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import type { ImUnread } from "@molis-ai/molis-work-module-local-collab";
 import type { PluginEventBus } from "@molis-ai/molis-work-plugin-runtime";
@@ -143,7 +144,10 @@ export function tellPluginEvents(home: string, projectId: string, events: Pick<P
 
 /** What others said since the person last read, one notice for each discussion or topic. It only marks the icon until they ask for more. */
 export function tellDiscussions(home: string, unread: readonly ImUnread[]): void {
-  tellByPlace(home, "message", "discussion", new Map(unread.map(({ project_id, thread_id, message_id, title, author, body }) => [`${project_id}:${thread_id ?? ""}`, { space: project_id, newest: message_id, notice: {
-    open: { surface: "discussion", project_id, ...(thread_id === null ? {} : { id: thread_id }) },
-    text: { owner: "workbench", key: "workbench.notification.message", args: textArgs({ author, room: title }) }, ...(body ? { detail: { literal: body } } : {}) } }])));
+  tellByPlace(home, "message", "discussion", new Map(unread.map(({ project_id, thread_id, message_id, title, topic_number, author, body }) => [`${project_id}:${thread_id ?? ""}`, { space: project_id, newest: message_id, notice: {
+    open: { surface: "discussion", project_id, id: discussionPlace(thread_id, message_id) },
+    text: topic_number
+      ? { owner: "workbench", key: "workbench.notification.topic-message", args: textArgs({ author, room: title, number: topic_number }) }
+      : { owner: "workbench", key: "workbench.notification.message", args: textArgs({ author, room: title }) },
+    ...(body ? { detail: { literal: body } } : {}) } }])));
 }

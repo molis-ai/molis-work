@@ -39,6 +39,7 @@ export const ACCOUNT_STORAGE_ENTRIES: readonly AccountStorageEntry[] = [
   // Browser-only drafts: partitioned, cleared on account leave, and counted by hasDrafts().
   prefixEntry("draft", "molis-review-feedback:"),
   prefixEntry("draft", "molis-review-choice:"),
+  prefixEntry("draft", "molis-review-folder:"),
   { ...prefixEntry("draft", "molis.characters.drafts:"), emptyValue: "{}" },
   // What is written in a project's discussion and not sent, or sent with its outcome not known, topics and conclusions begun included.
   { ...prefixEntry("draft", "molis.discussion.draft:"), lasting: true },

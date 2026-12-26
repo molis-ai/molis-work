@@ -58,6 +58,7 @@ function dateRow(row: HTMLElement, { author, created_at }: ImMessage): void {
 }
 
 function renderMessageRow(
+  state: DiscussionState,
   msg: ImMessage,
   onQuote: MessageAction,
   onTopic: MessageAction,
@@ -138,7 +139,7 @@ function renderMessageRow(
       reference(
         "mw-disc-msg-share",
         "open-share",
-        sharedLine(shared),
+        sharedLine(shared, titleOf(state, shared.thread_id)),
         shared.thread_id,
         shared.message_id,
       ),
@@ -225,6 +226,7 @@ function paintStream(
   for (const msg of state.messages) {
     const old = existing.get(msg.id);
     const node = old || renderMessageRow(
+      state,
       msg,
       onQuote,
       (source) => void steps.topic(source),
@@ -295,7 +297,7 @@ function paintTopicsList(
   };
   const rows = [
     rowFor("", titleOf(state, "")),
-    ...sortTopics(state.threads, state.unread).map((thread) => rowFor(thread.id, thread.title)),
+    ...sortTopics(state.threads, state.unread).map((thread) => rowFor(thread.id, titleOf(state, thread.id))),
   ];
   // The row under someone's hand stays where it is: a message that comes in now is marked, and the order follows once they leave.
   if (inHand(listEl)) {
@@ -609,7 +611,10 @@ export function createView(
       if (node) node.title = node.textContent = words;
     }
     const input = document.querySelector<HTMLTextAreaElement>("[data-discussion-dock-input]");
-    if (input) input.placeholder = input.ariaLabel = hint;
+    if (input) {
+      input.ariaLabel = hint;
+      input.placeholder = state.target.threadId ? globalThis.t.text("workbench.discussion.write-reply") : hint;
+    }
     for (const empty of document.querySelectorAll<HTMLElement>("[data-discussion-empty], [data-discussion-dock-empty]"))
       empty.textContent = emptyWords();
   };

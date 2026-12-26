@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
+import { PRESS_ATTEMPTS } from "@molis-ai/molis-work-test-kit/browser";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
@@ -61,14 +62,56 @@ async function cards(browser: Browser, page: Page, main: Page, view: string, pla
   const note = (kind: Kind) => browser.evaluate<string>(`${find(kind, CARDS[kind].note)}?.textContent ?? ""`);
   const ready = (kind: Kind) => browser.waitFor(`(() => { const area = ${find(kind)}, button = ${button(kind)}; return area && button && !button.disabled && !area.hasAttribute("data-unready"); })()`, 30_000);
   const toast = "document.querySelector(':is([data-toast], [data-molis-host-toast]).is-visible')";
-  /** One press of the mouse, made at `when` (since the epoch) however late it reaches the page: what it wrote, or what the card said to it. */
-  const press = async (kind: Kind, when?: number): Promise<string> => {
-    const point = await at(kind);
-    return came(kind, async () => {
-      await command("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", clickCount: 1, ...(when ? { timestamp: when / 1000 } : {}) }, sessionId);
-      await command("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", clickCount: 1 }, sessionId);
-    });
+  type Point = { x: number; y: number };
+  const hitAt = (kind: Kind, point: Point, hovered = false) => browser.evaluate<boolean>(`(() => {
+    const target = ${button(kind)}, frame = ${view}.frameElement, box = frame?.getBoundingClientRect() ?? { left: 0, top: 0 };
+    const { x, y } = ${JSON.stringify(point)};
+    return (!frame || document.elementFromPoint(x, y) === frame) && (!${hovered} || target.matches(":hover"))
+      && target.contains(target.ownerDocument.elementFromPoint(x - box.left, y - box.top));
+  })()`);
+  // The card and its placeholder can agree inside the side view while the view itself moves in the window.
+  // Confirm real pointer delivery through both documents. Only the aim can change, never repeat a press.
+  const aim = async (kind: Kind, point: Point) => {
+    for (let attempt = 0; attempt < PRESS_ATTEMPTS; attempt++) {
+      if (attempt) {
+        await browser.evaluate("new Promise(resolve => requestAnimationFrame(() => resolve(0)))");
+        const next = await at(kind);
+        // Chromium can coalesce moves to the same coordinates after a new card replaces the last one.
+        if (point.x === next.x && point.y === next.y) await command("Input.dispatchMouseEvent", { type: "mouseMoved", x: next.x - 1, y: next.y }, sessionId);
+        point = next;
+      }
+      await command("Input.dispatchMouseEvent", { type: "mouseMoved", ...point }, sessionId);
+      if (await hitAt(kind, point, true)) return point;
+    }
+    throw new Error(`${kind}: pointer did not reach the side card before pressing at ${point.x},${point.y}`);
   };
+  /** One press of the mouse, made at `when` (since the epoch) however late it reaches the page. */
+  const dispatch = async (point: Point, when?: number) => {
+    try {
+      await command("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", clickCount: 1, ...(when ? { timestamp: when / 1000 } : {}) }, sessionId);
+    } finally {
+      await command("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", clickCount: 1 }, sessionId);
+    }
+  };
+  const pressAt = (kind: Kind, measured: Point, when?: number) => came(kind, async () => {
+    if (view === "window") return dispatch(measured, when);
+    // Distinguish a missed press from a card that received the click and gave no answer.
+    await browser.evaluate(`void (owner => {
+      const events = [], controller = new owner.AbortController();
+      window.cardPress = { events, controller };
+      for (const type of ["pointerdown", "pointerup", "click"]) owner.addEventListener(type, event => {
+        if (event.isTrusted) events.push([type, event.target.closest("[data-framed-control]")?.dataset.framedControl]);
+      }, { capture: true, signal: controller.signal });
+    })(${view})`);
+    try {
+      await dispatch(await aim(kind, measured), when);
+      const control = CARDS[kind].control;
+      assert.deepEqual(await browser.evaluate("window.cardPress.events"), [["pointerdown", control], ["pointerup", control], ["click", control]], `${kind}: one trusted click on the side card control`);
+    } finally {
+      await browser.evaluate("window.cardPress.controller.abort(); delete window.cardPress");
+    }
+  });
+  const press = async (kind: Kind, when?: number) => pressAt(kind, await at(kind), when);
   const came = async (kind: Kind, press: () => Promise<void>): Promise<string> => {
     await browser.evaluate("void (window.written = 0)");
     const before = await note(kind);
@@ -90,7 +133,7 @@ async function cards(browser: Browser, page: Page, main: Page, view: string, pla
     return browser.evaluate<number>("performance.now()");
   };
   return {
-    press, ready, at, settled,
+    press, pressAt, ready, at, hitAt, settled,
     /** It has stood in its place for longer than the steady time: what is still held against a press is what lies over it, and not that it moved. */
     still: async (kind: Kind) => browser.waitFor(`performance.now() > ${await settled(kind) + STEADY_MS}`),
     focus: async (kind: Kind) => { await browser.evaluate(`${button(kind)}.focus()`); await ready(kind); },
@@ -111,10 +154,9 @@ async function cards(browser: Browser, page: Page, main: Page, view: string, pla
     /** The main page's own words in the platform's toast, as long as a page may send them, over the card's button; the pointer still goes through to it. */
     cover: async (kind: Kind) => {
       await main.evaluate(`pageHost.showToast(${JSON.stringify(LONG)}, { duration: 30000 })`);
-      const point = JSON.stringify(await at(kind));
-      await browser.waitFor(`(() => { const box = ${toast}?.getBoundingClientRect(), at = ${point}; return box && box.left < at.x && box.right > at.x && box.top < at.y && box.bottom > at.y; })()`);
-      assert.equal(await browser.evaluate(`(() => { const at = ${point}, frame = ${view}.frameElement, box = frame?.getBoundingClientRect() ?? { x: 0, y: 0 };
-        return (!frame || document.elementFromPoint(at.x, at.y) === frame) && ${button(kind)}.contains(${view}.document.elementFromPoint(at.x - box.x, at.y - box.y)); })()`), true, `${kind}: the pointer goes through the toast to the button`);
+      const point = await at(kind);
+      await browser.waitFor(`(() => { const box = ${toast}?.getBoundingClientRect(), at = ${JSON.stringify(point)}; return box && box.left < at.x && box.right > at.x && box.top < at.y && box.bottom > at.y; })()`);
+      assert.equal(await hitAt(kind, point), true, `${kind}: the pointer goes through the toast to the button`);
     },
     uncover: async (kind: Kind) => cleared(browser, main, await browser.evaluate(`(() => { const box = ${find(kind)}.getBoundingClientRect(), around = ${view}.frameElement?.getBoundingClientRect() ?? { x: 0, y: 0 }; return { left: around.x + box.left, top: around.y + box.top, right: around.x + box.right, bottom: around.y + box.bottom }; })()`)),
     /** A layer of the workbench's that lets the pointer through, over one line of the card and not its button. */
@@ -265,6 +307,15 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
   await stage.waitFor("window.pageHost && document.querySelector('.rk-two')?.checkVisibility()", 60_000);
   const drawn = await cards(browser, side, stage, `document.querySelector(${JSON.stringify(frame)}).contentWindow`, "left:6px;bottom:6px;width:calc(100vw - 12px)");
   for (const kind of KINDS) await pressedUncovered(drawn, kind);
+  // Move the side card after measuring it. The old point is now outside the button. The first actual
+  // press must reach the new position and make exactly one request, without a second click.
+  await drawn.ask("send");
+  const stale = await drawn.at("send");
+  await side.evaluate("document.getElementById('card-place').style.bottom = '106px'");
+  await drawn.settled("send"); await drawn.ready("send");
+  assert.equal(await drawn.hitAt("send", stale), false, "the old point no longer hits the send button");
+  assert.equal(await drawn.pressAt("send", stale), "written");
+  assert.equal(await browser.evaluate("window.written"), 1, "one request at the new position");
   await written(browser);
   await drawn.ask("send", "left:6px;bottom:0;width:calc(100vw - 12px)");
   assert.deepEqual(await drawn.bar("send"), { box: true, input: false });

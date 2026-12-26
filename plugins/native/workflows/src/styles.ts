@@ -56,7 +56,7 @@ export const WORKFLOWS_STYLES = `
   ${W} .wf-steps[data-locked] .wf-word { border-color: transparent; margin: 0 2px; pointer-events: none; }
   ${W} .wf-steps[data-locked] .wf-more { display: none; }
   ${W} .wf-ask { margin-top: 8px; padding: 10px 14px; border-radius: 12px; outline: none; background: var(--control-fill); color: var(--ink); font-size: 15px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
-  ${W} .wf-ask:focus { box-shadow: inset 0 0 0 1.5px var(--accent); }
+  ${W} .wf-ask:focus { box-shadow: inset 0 0 0 1px var(--control-ring); }
   ${W} .wf-ask:empty::before { content: attr(data-placeholder); color: var(--faint); }
   ${W} .wf-steps[data-locked] .wf-ask { margin-top: 2px; padding: 0; background: none; color: var(--muted); font-size: 13px; }
 

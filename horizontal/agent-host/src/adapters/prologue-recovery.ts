@@ -1,5 +1,5 @@
-import { attemptPictures, forgetPictures } from "./prologue-pictures.js";
-import { type EnvelopeAttachment, type ExactRef, type Runtime, type QueuedInput, buildExport, readExport, redactText, type SessionExport, type ModelEvent, type PurgePreview, type Effect, type UnknownForHandoff } from "@prologue/sdk";
+import { attemptPictures, forgetKept } from "./prologue-pictures.js";
+import { type EnvelopeAttachment, type ExactRef, type Runtime, type QueuedInput, buildExport, isPrologueError, readExport, redactText, type SessionExport, type ModelEvent, type PurgePreview, type Effect, type UnknownForHandoff } from "@prologue/sdk";
 import { type PrologueEvent, turnChangeFacts } from "./prologue-stream.js";
 import { originalInputOf } from "./prologue-model-switch.js";
 import { withoutQueuedReminders } from "./prologue-execution-reminders.js";
@@ -9,7 +9,7 @@ import { readSdkRunEvents, savedRefusal } from "./prologue-refusals.js";
 import { AGENT_STOP_CATEGORIES, type AgentCapabilityWords, type AgentRecoveryReport, type AgentRunRef, type AgentStepOutcome, type AgentSavedHistoryRun, type AgentSavedHistoryView, type AgentHandoffWrite, type AgentSessionRef, type AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQueuedInput } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { PrologueRestoredSession, PrologueRuntimePort } from "./prologue.js";
-import type { PrologueAdapterPorts, RoundState } from "./prologue-node-kit.js";
+import type { PrologueAdapterPorts, RoundState, SettledStep } from "./prologue-node-kit.js";
 import { recordRecoveredRun } from "./prologue-effects.js";
 import { restorePrologueRun, type CommandEnd } from "./prologue-run-store.js";
 import { applyToolFailures, nameCapabilitySteps, replaceActivity, type ToolFailureRecords } from "./prologue-stream-helpers.js";
@@ -24,7 +24,7 @@ import { goalObjective, goalOf } from "./prologue-goal.js";
 import { toldBefore } from "./prologue-openings.js";
 import type { RunDeps } from "./prologue-node-port.js";
 import { answersTo } from "./prologue-network.js";
-import { calledOnBoard, saidOfRuns, settledOnBoard } from "./prologue-unknown-writes.js";
+import { confirmedSteps, saidOfRuns, settledOnBoard } from "./prologue-unknown-writes.js";
 
 const same = (left: ExactRef<string>, right: ExactRef<string>) => left.kind === right.kind && left.id === right.id && left.revision === right.revision;
 
@@ -105,6 +105,14 @@ export const queuedInput = (index: Pick<SessionIndex, "supplements">, input: Que
   ...(input.acceptedAtMs === undefined ? {} : { accepted_at_ms: input.acceptedAtMs }),
   source: input.source === "app" ? "host" : input.source, ...(input.key ? { key: input.key } : {}), ...(input.about ? { about: input.about } : {}),
   ...(input.from ? { left_by: { run_id: input.from.run, applied: input.from.applied } } : {}) });
+
+/** Local recovery and a saved copy read the same confirmed answers. Only sessions that called on the board need its records. */
+async function readSettlements(runtime: Runtime, index: SessionIndexStore, session: string) {
+  const said = await saidOfRuns(runtime, index, session);
+  let onBoard: ReturnType<typeof settledOnBoard> | undefined;
+  return (run: string, events: readonly (ModelEvent | PrologueEvent)[]) => confirmedSteps(events, said.get(run) ?? [],
+    async () => (await (onBoard ??= settledOnBoard(runtime, session))).get(run) ?? []);
+}
 
 export function createPrologueRecovery(deps: RecoveryDeps) {
   const { runtime, index: sessionIndex } = deps;
@@ -195,7 +203,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
   };
 
   // Both paths inspect every start and all SDK recovery facts; only transcript replay is selective.
-  const restore = async (id: string, statusOnly = false): Promise<(PrologueRestoredSession & { planned?: AgentRunRef }) | undefined> => {
+  const restore = async (id: string, statusOnly = false): Promise<(PrologueRestoredSession & { planned?: AgentRunRef; goes_on_runs: string[] }) | undefined> => {
     const index = await sessionIndex.read(id);
     if (!index) return undefined;
     const session = await runtime.sessions.open(index.ref);
@@ -205,8 +213,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
     const open = await runtime.listOpenWork(), items = openItems(runtime, open, id, idsOf(terminal));
     const uncertainRuns = new Set(runtime.effects.openEffects().filter(effect => effect.proposal.origin?.session === id)
       .map(effect => effect.proposal.origin?.run));
-    const { reasons, parkedRuns } = await restoreReasons(id, index, terminal, open, items), said = await saidOfRuns(runtime, sessionIndex, id);
-    let onBoard: ReturnType<typeof settledOnBoard> | undefined;
+    const { reasons, parkedRuns } = await restoreReasons(id, index, terminal, open, items), settlements = await readSettlements(runtime, sessionIndex, id);
     const runs: PrologueRestoredSession["runs"] = [];
     const reverse = [...index.attempts].reverse();
     const last = reverse.find(attempt => attempt.run_id);
@@ -226,7 +233,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
         && items.filter(item => !item.run || item.run === attempt.run_id || item.id === attempt.run_id)
           .every(item => item.id === parkedRun.ref.id || item.id === parkedRun.pendingId));
       const events = (await readSdkRunEvents(session, attempt.run_id, terminal)).map(event => projectHostInput(sessionIndex, id, projectPeerNotice(runtime, session.ref, event)));
-      const settled = [...said.get(attempt.run_id) ?? [], ...calledOnBoard(events) && (await (onBoard ??= settledOnBoard(runtime, id))).get(attempt.run_id) || []];
+      const settled = await settlements(attempt.run_id, events);
       runs.push({ ref: { run_id: attempt.run_id, session_id: id }, frozen: attempt.frozen,
         started_at: attempt.started_at, task: attempt.task, task_opening: attempt.paged_task?.opening,
         original_input: originalInputOf(index, attempt.original_input?.ref ?? attempt.original_input_ref),
@@ -251,7 +258,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
         events });
     }
     deps.state.sessions.set(id, index.ref);
-    return { title: index.title, owner: index.owner, runs, ...(index.continues ? { continues: index.continues } : {}), ...(index.forked_from ? { forked_from: index.forked_from } : {}),
+    return { title: index.title, owner: index.owner, runs, goes_on_runs: index.attempts.flatMap(({ run_id, frozen }) => run_id && frozen.goes_on ? [run_id] : []), ...(index.continues ? { continues: index.continues } : {}), ...(index.forked_from ? { forked_from: index.forked_from } : {}),
       ...(planned ? { planned: { session_id: id, run_id: planned.run_id! } } : {}),
       ...(reasons.length ? { recovery: { required: true as const, reason: [...new Set(reasons)].join(tryUiText("workbench.agent-host.recovery.joiner") ?? "; ") } } : {}) };
   };
@@ -310,6 +317,8 @@ export interface PrologueSavedHistoryPort {read(sessionId:string,owner:SavedHist
 type SavedRoundRecord = { request?: string; materials: AgentSavedHistoryRun["materials"][number][]; started_at: string; /** The round acted through actions: internal ids are kept out of its answer. */ acts?: true;
   /** Run-local ordinals in receipt order, only when export redaction would merge different files. */
   file_numbers?: number[];
+  /** Per-call outcomes only. A saved copy never carries the local decision, effect handle or authority to act. */
+  settled_steps?: readonly SettledStep[];
   /** What the round's events cannot say of its steps: who refused one and why, and how a command ended by its receipt. */
   failures?: ToolFailureRecords; ends?: Record<string, CommandEnd> } & Pick<SessionIndex["attempts"][number], "stop_intent" | "stop_reason" | "stop_category" | "capability_words" | "timing">;
 
@@ -351,10 +360,15 @@ const optional = (value: unknown, holds: (value: never) => boolean) => value ===
 const entries = (holds: (value: never) => boolean) => (value: unknown) => typeof value === "object" && value !== null && !Array.isArray(value) && Object.values(value).every(one => holds(one as never));
 const isFailure = (one: ToolFailureRecords[string] | null) => typeof one === "object" && one !== null && (one.reason === null || optional(one.reason, text)) && optional(one.code, text) && optional(one.kind, text)
   && optional(one.fields, (fields: NonNullable<ToolFailureRecords[string]["fields"]>) => Array.isArray(fields) && fields.every(field => text(field?.path) && text(field.rule)));
+const isSettledSteps = (steps: SettledStep[]) => Array.isArray(steps) && steps.every(step => text(step?.call_id) && text(step.settled?.at)
+  && (step.settled.outcome === "completed" || step.settled.outcome === "failed") && (step.settled.by === undefined || step.settled.by === "board"))
+  && new Set(steps.map(step => step.call_id)).size === steps.length;
+
 const isSavedRoundRecord = (value: unknown): value is SavedRoundRecord => {
   const round = value as SavedRoundRecord | undefined;
   return typeof round === "object" && round !== null && text(round.started_at) && optional(round.request, text) && optional(round.acts, (acts: unknown) => acts === true)
     && optional(round.file_numbers, (ids: number[]) => Array.isArray(ids) && ids.every(id => Number.isSafeInteger(id) && id >= 0))
+    && optional(round.settled_steps, isSettledSteps)
     && optional(round.stop_intent, (intent: string) => intent === "stopped" || intent === "cancelled") && optional(round.stop_reason, text) && optional(round.stop_category, (category: AgentStopCategory) => AGENT_STOP_CATEGORIES.includes(category))
     && optional(round.timing, validRunTiming) && optional(round.failures, entries(isFailure)) && optional(round.ends, entries((end: CommandEnd) => Number.isInteger(end) || ["cancelled", "timed-out", "signal"].includes(end as string)))
     && optional(round.capability_words, entries((one: AgentCapabilityWords | null) => text(one?.title) && text(one.provider?.title)))
@@ -416,14 +430,20 @@ export function createPrologueSavedHistory(runtime:Runtime,index:SessionIndexSto
    if(!saved.attempts.some(attempt=>attempt.run_id===run.runId))throw agentErrors.history_invalid("History lacks the original start record", { key: "common.error.invalid" });
    const events=await session.replay({kind:'run',id:run.runId,revision:1});authorize();
    // Preserve non-enumerable Error facts before the SDK's own export redaction.
-   const kept=JSON.parse(JSON.stringify(events,(_key,value)=>value instanceof Error?{name:value.name,...savedRefusal(value)}:value)) as ModelEvent[];
+   // The SDK redacts its own errors by safeMessage. Reducing one to a refusal first loses that field and breaks the export.
+   const kept=JSON.parse(JSON.stringify(events,(_key,value)=>value instanceof Error && !isPrologueError(value)?{name:value.name,...savedRefusal(value)}:value)) as ModelEvent[];
    runs.push({runId:run.runId,events:kept});
   }
   await settled();const current=await session.terminalRuns();authorize();if(JSON.stringify(current.map(ref=>ref.id))!==JSON.stringify(exported.runs.map(run=>run.runId)))throw agentErrors.history_waiting("Session history changed during export", { key: "workbench.prologue.error.history-changed" }, {sync_waiting:true});
   const portable=buildExport({sessionId:exported.sessionId,runs,...(exported.entries?{entries:exported.entries}:{})});
+  const settlements = await readSettlements(runtime, index, sessionId); authorize();
   const rounds=[];for(const run of portable.runs){
    const round=await savedRoundRecord(saved,saved.attempts.find(attempt=>attempt.run_id===run.runId)!,run.events,reads);authorize();
-   rounds.push({...run,round:{...round,...fileNumbers(runs[rounds.length]!.events)}});
+   const confirmed = await settlements(run.runId, run.events); authorize();
+   // A timeout can leave a call without a result. Match the call itself in the redacted export, and never guess between two.
+   const settled_steps = confirmed.map(({ call_id, settled }) => ({ call_id: redactText(call_id), settled }))
+     .filter(step => run.events.filter(event => event.type === "tool-call" && event.call.id === step.call_id).length === 1);
+   rounds.push({...run,round:{...round,...fileNumbers(runs[rounds.length]!.events),...(settled_steps.length ? { settled_steps } : {})}});
   }
   const result=JSON.stringify({...portable,runs:rounds});
   readSavedAgentHistory(result);authorize();return result;
@@ -480,7 +500,7 @@ export async function purgeConversations(deps: PurgeDeps, indexes: readonly Sess
   const mismatched = handed.find(target => target.preview!.sessionRef.id !== target.ref.id);
   if (mismatched) throw agentErrors.history_invalid(`Stored purge decision belongs to another session: ${mismatched.ref.id}`, { key: "common.error.invalid" });
   if (handed.length) await deps.runtime.sessions.purgeMany(handed.map(target => target.preview!));
-  for (const index of indexes) { await forgetPictures(deps.runtime, index); await deps.index.remove(index.ref.id); }
+  for (const index of indexes) { await forgetKept(deps.runtime, index); await deps.index.remove(index.ref.id); }
   return targets.map(target => target.ref.id);
 }
 
@@ -596,11 +616,15 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
         throw error;
       });
       const ids = checkFirst.map(item => item.effect.id);
-      if (!await index.read(next.id)) await index.save({ schema: SESSION_INDEX_SCHEMA, ref: next, title: saved.title, owner: saved.owner, attempts: [], conversation, continues: saved.ref.id, ...(saved.branch_of ? { branch_of: saved.branch_of } : {}), ...(saved.item_id === undefined ? {} : { item_id: saved.item_id }),
-        earlier_plan: latestPlan(saved), ...(saved.step_pause_mode ? { step_pause_mode: saved.step_pause_mode } : {}), ...(saved.network_off ? { network_off: true as const } : {}), ...(ids.length ? { handoff_effects: ids } : {}),
-        ...(saved.handed_out ? { handed_out: saved.handed_out } : {}), ...(saved.handed_back ? { handed_back: saved.handed_back } : {}), ...(saved.handed_from ? { handed_from: saved.handed_from } : {}) });
-      await boards.moved(saved.ref.id, next.id);
-      await index.update(saved.ref.id, held => { held.continued_by = next.id; });
+      // Serialize the transfer with network changes. In particular, deletion of a conversation we took work from
+      // may have switched us off while the SDK was handing over. Publish the successor only with the latest switch.
+      await index.update(saved.ref.id, async held => {
+        if (!await index.read(next.id)) await index.save({ schema: SESSION_INDEX_SCHEMA, ref: next, title: held.title, owner: held.owner, attempts: [], conversation, continues: held.ref.id, ...(held.branch_of ? { branch_of: held.branch_of } : {}), ...(held.item_id === undefined ? {} : { item_id: held.item_id }),
+          earlier_plan: latestPlan(held), ...(held.step_pause_mode ? { step_pause_mode: held.step_pause_mode } : {}), ...(held.network_off ? { network_off: true as const } : {}), ...(ids.length ? { handoff_effects: ids } : {}),
+          ...(held.handed_out ? { handed_out: held.handed_out } : {}), ...(held.handed_back ? { handed_back: held.handed_back } : {}), ...(held.handed_from ? { handed_from: held.handed_from } : {}) });
+        await boards.moved(held.ref.id, next.id);
+        held.continued_by = next.id;
+      });
       state.sessions.set(next.id, next);
       return { ...ref, session_id: next.id };
     },
@@ -615,7 +639,7 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
       try {
         const after = receipt.inherited.at(-1);
         await index.save({ schema: SESSION_INDEX_SCHEMA, ref: branch.ref, title: saved.title, owner: saved.owner, attempts: [], ...(await deps.network.switchedOff(saved.ref.id) ? { network_off: true as const } : {}),
-          branch_of: answersTo(index, boards.conversationOf, saved.ref.id).flat(), forked_from: { session: saved.ref.id, ...(after ? { run: after.id } : {}), inherited: receipt.inherited.map(run => run.id), told: toldBefore(saved, receipt.inherited.map(run => run.id)) } });
+          branch_of: answersTo(index, boards.conversationOf, saved.ref.id).flat(), forked_from: { session: saved.ref.id, ...(after ? { run: after.id } : {}), inherited: receipt.inherited.map(run => run.id), told: toldBefore(saved, receipt.inherited.map(run => run.id)).map(({ whole: _whole, ...told }) => told) } });
       } catch (error) {
         // A branch no owner record names is no one's: it goes again with the conversation it copied, as a new session would.
         try { if (!await index.read(branch.ref.id)) await effects.detach(async () => branch.purge(await branch.previewPurge())); }

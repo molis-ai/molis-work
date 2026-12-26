@@ -300,7 +300,7 @@ export class PartitionPluginHost {
   enabling(pluginId: string, partitionId: string): Promise<void> | undefined { return partitionEnabling(this.state, pluginId, partitionId); }
 
   /**
-   * Has the plugin that owns a session start its next round (`onContinue`), its instance started for it when it does not run there. A plugin
+   * Has a session's next round started for the plugin that owns it, by that plugin where it queued the round (`onContinue`), its instance started for it when it does not run there. A plugin
    * that is off, gone or stopping, or whose grant ended, starts nothing now and leaves no record: the session stays ready and is asked
    * about again once the plugin runs (C-09). Any other failure is a refusal the person sees.
    */
@@ -318,7 +318,7 @@ export class PartitionPluginHost {
       // What the plugin's Agent handed to a role is a conversation the platform carries on; the plugin is only woken for its grant.
       const answered = await agents?.dispatches({ project_id, ...owner })?.goOn(session);
       if (answered) return answered;
-      const answer = await platform.continueRound(owner, { runtime_id: session.runtime_id, session_id: session.session_id, request_key: session.request_key, wait_id: session.wait_id });
+      const answer = await platform.continueRound(owner, { runtime_id: session.runtime_id, session_id: session.session_id, request_key: session.request_key, wait_id: session.wait_id }, queued);
       if (!isContinuationAnswer(answer)) throw new TypeError("The plugin's onContinue did not say what came of the start");
       return answer;
     } catch (error) { return failedStart(error, { owner, project_id, session_id: session.session_id }); }

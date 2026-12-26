@@ -52,7 +52,7 @@ import { nodeSubagentsPort } from "./prologue-subagent-continuation.js";
 import { withoutQueuedReminders } from "./prologue-execution-reminders.js";
 import { askHandout } from "./prologue-person-asks.js";
 import { heldByWrite, unsettledBelow } from "./prologue-unknown-writes.js";
-import { forgetPictures, readPicture } from "./prologue-pictures.js";
+import { forgetKept, readPicture } from "./prologue-pictures.js";
 
 /** What every stage of a round is given: the runtime, the Host's ports and the live state, and the shapes the stages hand each other. */
 
@@ -536,9 +536,9 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
       async remove(ref) {
         const { index } = await open(ref), ended = await end(ref);
         // Those of the sessions it went on from are this conversation's as well.
-        for (let at: typeof index | undefined = index; at; at = at.continues && !index.continued_by ? await deps.index.read(at.continues) : undefined) await forgetPictures(deps.runtime, at);
+        for (let at: typeof index | undefined = index; at; at = at.continues && !index.continued_by ? await deps.index.read(at.continues) : undefined) await forgetKept(deps.runtime, at);
         if (index.continued_by) return ended;
-        await deps.network.handDown(ref.session_id, await deps.conversationBoards.read(ref.session_id));
+        await deps.network.handDown(ref.session_id, (await deps.conversationBoards.open(ref.session_id)).id);
         await deps.conversationBoards.remove(ref.session_id);
         return ended;
       },
@@ -614,7 +614,7 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
     },
     async readStatus(id) {
       const saved = await deps.recovery.restore(id, true);
-      return saved ? { owner: saved.owner, recovery: saved.recovery, latest: saved.runs.at(-1), planned: saved.planned } : undefined;
+      return saved ? { owner: saved.owner, recovery: saved.recovery, latest: saved.runs.at(-1), planned: saved.planned, goes_on_runs: saved.goes_on_runs } : undefined;
     },
   };
 }

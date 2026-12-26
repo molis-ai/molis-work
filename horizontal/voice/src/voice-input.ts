@@ -1,8 +1,114 @@
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import fs from "node:fs";
+import os from "node:os";
+import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
-import type { VoiceAvailability, VoiceRoute, VoiceServerMessage } from "@molis-ai/molis-work-contracts/services/voice";
-import { voiceError, voiceProblem } from "./voice-errors.js";
-import type { VoiceHelperEvent, VoiceHelperPort } from "./voice-helper.js";
+import type { VoiceAvailability, VoiceProblem, VoiceRoute, VoiceServerMessage } from "@molis-ai/molis-work-contracts/services/voice";
+import { NativeHelperConnection, type NativeHelperClosed } from "@molis-ai/molis-work-host-base";
+
+/** What voice input refuses or fails with. The words are the platform's (`workbench.voice.error.*`). */
+export const voiceErrors = defineErrorCodes("voice", {
+  unsupported: "unavailable",
+  missing: "unavailable",
+  service_required: "unavailable",
+  service_unavailable: "unavailable",
+  busy: "conflict",
+  microphone_denied: "forbidden",
+  no_microphone: "unavailable",
+  language_unsupported: "unavailable",
+  language_download: "unavailable",
+  recorder_failed: "unavailable",
+  nothing_heard: "invalid",
+  not_transcribed: "unavailable",
+});
+
+type VoiceReason = keyof typeof voiceErrors;
+const WORDS: Readonly<Record<VoiceReason, readonly [message: string, text_key: string]>> = {
+  unsupported: ["Recording requires macOS 14 or newer", "common.voice.problem-unsupported"],
+  missing: ["Voice helper missing", "common.voice.problem-missing"],
+  service_required: ["This macOS cannot turn speech into text by itself and no service is chosen", "common.voice.problem-service-required"],
+  service_unavailable: ["The chosen transcription service cannot be used", "common.voice.problem-service-unavailable"],
+  busy: ["Another input is being dictated into", "workbench.voice.error.busy"],
+  microphone_denied: ["The microphone is not allowed", "workbench.voice.error.microphone_denied"],
+  no_microphone: ["No microphone could be started", "workbench.voice.error.no_microphone"],
+  language_unsupported: ["This language has no recognizer on this computer", "workbench.voice.error.language_unsupported"],
+  language_download: ["The language could not be fetched", "workbench.voice.error.language_download"],
+  recorder_failed: ["The voice helper stopped or could not be started", "workbench.voice.error.recorder_failed"],
+  nothing_heard: ["No speech was heard", "workbench.voice.error.nothing_heard"],
+  not_transcribed: ["The recording was not turned into text", "workbench.voice.error.not_transcribed"],
+};
+
+const voiceError = (reason: VoiceReason): ActionError => voiceErrors[reason](WORDS[reason][0], { key: WORDS[reason][1] });
+const voiceProblem = (problem: VoiceProblem): ActionError => voiceError(problem);
+
+/** The helper's own codes, as this service words them; one it does not know is a recorder that failed. */
+const FROM_HELPER: Readonly<Record<string, VoiceReason>> = {
+  "voice.microphone_denied": "microphone_denied",
+  "voice.no_microphone": "no_microphone",
+  "voice.language_unsupported": "language_unsupported",
+  "voice.language_download": "language_download",
+  "voice.recognizer": "not_transcribed",
+  "voice.empty": "nothing_heard",
+};
+const helperError = (code: string | undefined): ActionError => voiceError(FROM_HELPER[code ?? ""] ?? "recorder_failed");
+
+export interface VoiceHelperStatus {
+  readonly version: string;
+  readonly pid: number;
+  /** Whether macOS turns speech into text by itself here. */
+  readonly device_recognition: boolean;
+}
+
+export type VoiceHelperEvent =
+  /** While it records: how long, how loud (0 to 1), and how many bytes a compressed recording has. */
+  | { readonly event: "level"; readonly seconds: number; readonly level: number; readonly bytes: number }
+  | { readonly event: "fetching_language" }
+  /** The microphone went away; what was recorded until then is kept. */
+  | { readonly event: "interrupted" }
+  | NativeHelperClosed;
+
+interface VoiceHelperOptions {
+  /** The built `Molis Work Voice Helper.app`; null when this install has none. */
+  readonly appPath: string | null;
+  /** Starts the helper. Defaults to LaunchServices; tests start a stand-in that speaks the same lines. */
+  readonly launch?: (appPath: string, args: readonly string[]) => void;
+  readonly platform?: { readonly os: NodeJS.Platform; readonly darwinMajor: number };
+}
+
+/** Darwin 23 is macOS 14, the oldest the helper is built for; Darwin 25 is macOS 26, the first whose recognizer has no length limit. */
+const RECORDS_FROM = 23, RECOGNIZES_FROM = 25;
+
+/** What the voice service needs of the helper. */
+export type VoiceHelperPort = Pick<VoiceHelperConnection, "problemBefore" | "recognizes" | "ready" | "call" | "on">;
+
+/** The connection to the macOS voice helper (`apps/local-host/native/voice`), the only process that opens the microphone. */
+export class VoiceHelperConnection extends NativeHelperConnection<VoiceHelperStatus, VoiceHelperEvent> {
+  private readonly install: VoiceHelperOptions;
+
+  constructor(options: VoiceHelperOptions) {
+    super({
+      ...options, name: "voice",
+      unsupported: () => { const problem = this.problemBefore(); return problem && voiceProblem(problem); },
+      failures: {
+        closed: () => voiceError("recorder_failed"), startTimedOut: () => voiceError("recorder_failed"), restartingTooOften: () => voiceError("recorder_failed"),
+        exitedDuringRequest: () => voiceError("recorder_failed"), notRunning: () => voiceError("recorder_failed"), requestTimedOut: () => voiceError("recorder_failed"),
+        refused: ({ code }) => helperError(code),
+      },
+    });
+    this.install = options;
+  }
+
+  private platform() { return this.install.platform ?? { os: process.platform, darwinMajor: Number(os.release().split(".")[0]) || 0 }; }
+
+  /** What keeps this install from recording at all, known without starting anything. */
+  problemBefore(): Extract<VoiceProblem, "unsupported" | "missing"> | null {
+    const { os: system, darwinMajor } = this.platform();
+    if (system !== "darwin" || darwinMajor < RECORDS_FROM) return "unsupported";
+    return this.install.appPath && fs.existsSync(this.install.appPath) ? null : "missing";
+  }
+
+  /** Whether this computer turns speech into text by itself: what the helper said once it ran, and what the system's version says before. */
+  recognizes(): boolean { return this.status()?.device_recognition ?? (this.platform().os === "darwin" && this.platform().darwinMajor >= RECOGNIZES_FROM); }
+}
 
 /** The transcription service the person chose, as the Host reaches it. Each send asks again whether that same choice still stands. */
 export interface VoiceTranscriptionService {

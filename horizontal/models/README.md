@@ -28,4 +28,4 @@ What stays with the Host: the settings routes and pages (`web-model-settings.ts`
   - A connection disabled, replaced or re-keyed while a call is under way ends that call, even when it comes back (C-09).
   - Only the person at this computer changes the model settings; the backup model is used only with the receiving address they confirmed.
 - Run after a change: `node scripts/run-tests.mjs --jobs 2 tests/model-provider-store.test.ts tests/host-configured-text.test.ts tests/host-model-fallback.test.ts tests/assistant-model-idle-setting.test.ts tests/connector-model-evidence.test.ts tests/managed-models-dual-track.test.ts tests/managed-models-t12.test.ts tests/security-invariants-model-key-follows.test.ts`.
-- Related handbooks: [Prologue and AI](../../docs/platform/PROLOGUE-AI.md), [Service connections](../../docs/horizontal/connector-host.md), [Security invariants](../../docs/system/SECURITY-INVARIANTS.md).
+- Related handbooks: [Prologue and AI](../../docs/platform/PROLOGUE-AI.md), [Service connections](../../docs/horizontal/connectors.md), [Security invariants](../../docs/system/SECURITY-INVARIANTS.md).

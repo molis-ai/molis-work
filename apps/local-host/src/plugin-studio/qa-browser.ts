@@ -7,8 +7,7 @@ import { LOOPBACK_BIND_HOST, loopbackOrigin } from "@molis-ai/molis-work-contrac
 import type { HostSurfaceAction, HostSurfaceContext, HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { homeBinding, hostLog, runWithLocale, trackHostListener } from "@molis-ai/molis-work-host-base";
 import { type StudioQaBrowserPort, type StudioQaStep, type StudioSandboxRef, studioErrors } from "@molis-ai/molis-work-plugin-studio";
-import { BrowserHost, createBrowserSurfaceDriver, isBrowserError, type LocatedBrowser } from "@molis-ai/molis-work-service-browser";
-import { fetchHomeBrowser, FIXED_BROWSER, homeBrowser } from "../fixed-browser.js";
+import { BrowserHost, createBrowserSurfaceDriver, fetchHomeBrowser, FIXED_BROWSER, homeBrowser, isBrowserError, type LocatedBrowser } from "@molis-ai/molis-work-service-browser";
 import { createFrameAssets } from "../web-assets.js";
 import { isWebLocale } from "../web-locale.js";
 import { handlePluginStudioSandboxPreviewHttp } from "./preview.js";

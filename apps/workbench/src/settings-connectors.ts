@@ -7,7 +7,8 @@ import { connectorMarkFallback, renderConnectionProgress } from "./service-conne
 import { checkable, connectionLineState, renderConnectionBox, renderConnectionLine, renderJudgmentSentence, renderWebSearchSentence } from "./settings-connection-lines.js";
 import { renderPluginSlots } from "./settings-plugins.js";
 import { WEB_SEARCH_BUILTIN_SOURCE } from "@molis-ai/molis-work-contracts/services/web-search";
-import { RuntimePluginDirectory } from "./plugin-catalog.js";
+import { pluginDirectoryFor, pluginUsingService } from "./plugin-catalog.js";
+import type { PluginDirectory } from "./plugin-directory.js";
 
 /** Kept in the existing connection detail; the four dimensions are never collapsed into one success badge. */
 export function renderConnectionStatus(status: ConnectorConnectionStatus | undefined, p: { readText(text: string, values?: Record<string, string | number>): string; escapeHtml(value: unknown): string }): string {
@@ -251,7 +252,7 @@ export function renderConnectorMark(connectorId: string, escapeHtml: ConnectorsS
   return `<span class="settings-connector-mark" data-connector-mark="${escapeHtml(connectorId)}" data-on="light" aria-hidden="true">${mark}</span>`;
 }
 
-function renderNextSteps(card: ConnectorSettingsCardView, connections: readonly ConnectorConnectionView[], plugins: RuntimePluginDirectory, p: ConnectorsSettingsPrimitives): string {
+function renderNextSteps(card: ConnectorSettingsCardView, connections: readonly ConnectorConnectionView[], plugins: PluginDirectory, p: ConnectorsSettingsPrimitives): string {
   const { escapeHtml: e } = p;
   const active = connections.filter(connection => connection.state === "connected" && connection.enabled !== false);
   if (!active.length || card.availability !== "live") return "";
@@ -260,7 +261,7 @@ function renderNextSteps(card: ConnectorSettingsCardView, connections: readonly 
   if (active.some(row => row.auth_method === "mcp" && row.agent_available === false)) instructions.push({ text: uiText.text("workbench.settings-connectors.connection-uses-provider-s-native-transport-under-advanced") });
   if (active.some(row => row.auth_method === "cli")) instructions.push({ text: uiText.text("workbench.settings-connectors.account-managed-client-machine-can-check-connection-view") });
   if (active.some(row => row.auth_method === "oauth" || row.auth_method === "token")) {
-    const sourcePlugin = plugins.using(PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION);
+    const sourcePlugin = pluginUsingService(plugins, PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION);
     if (card.ui_kind === "models" && card.declared_by === null) instructions.push({ text: uiText.text("workbench.settings-connectors.choose-connection-model-settings-then-pick-model-check"), label: uiText.text("workbench.settings-connectors.open-model-settings"), href: "/settings/models" });
     else if (card.uses?.includes("source_pull")) instructions.push(!sourcePlugin ? { text: uiText.text("workbench.settings-connectors.no-plugin-takes-sources") } : { text: uiText.text("workbench.settings-connectors.add-source-in-plugin", { plugin: sourcePlugin.name }), label: uiText.text("workbench.settings-connectors.choose-project-add-source"), projectLabel: uiText.text("workbench.connectors-settings.open-plugin-add-source", { plugin: sourcePlugin.name }), href: "/", plugin: sourcePlugin.plugin_id });
     else if (card.ui_kind !== "mcp" || card.declared_by !== null) instructions.push({ text: uiText.text("workbench.settings-connectors.can-check-account-s-authorization-api-connection-doesn") });
@@ -275,7 +276,7 @@ function renderAdvanced(body: string, _p: ConnectorsSettingsPrimitives): string 
 }
 
 /** A service's own part: where it comes from, its accounts, the way to connect it (or one more account), what to do next, and 高级. */
-function renderServiceBody(card: ConnectorSettingsCardView, connections: readonly ConnectorSettingsConnection[], plugins: RuntimePluginDirectory, p: ConnectorsSettingsPrimitives): string {
+function renderServiceBody(card: ConnectorSettingsCardView, connections: readonly ConnectorSettingsConnection[], plugins: PluginDirectory, p: ConnectorsSettingsPrimitives): string {
   const { escapeHtml: e } = p;
   // null is the platform's own; an object names the declaring package; undefined means nothing said where the service comes from, so
   // no source line is shown rather than a trust label the page cannot back.
@@ -311,7 +312,7 @@ export function renderConnectorsSettings(
   const cards = view.connectors ?? [];
   if (view.connector_setup !== undefined) return renderConnectorRequest(view.connector_setup, cards, primitives);
   const connections = [...view.connector_connections ?? []].sort((a, b) => connectionOrder(a) - connectionOrder(b));
-  const plugins = new RuntimePluginDirectory(view.plugin_directory);
+  const plugins = pluginDirectoryFor(view.plugin_directory);
   const cardOf = (serviceId: string) => cards.find(card => card.connector_id === serviceId);
   const of = (serviceId: string) => connections.filter(connection => connection.service_id === serviceId);
   const lines = connections.map(connection => ({ connection, card: cardOf(connection.service_id) }))

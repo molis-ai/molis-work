@@ -18,7 +18,7 @@ import { openAcceptance, type AcceptanceService } from "@molis-ai/molis-work-mod
 import { ACCEPTANCE_PROVIDER_ID, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { GoalAcceptanceReading, GoalHungRequirement } from "@molis-ai/molis-work-plugin-goals/contract";
 import {
-  createGoalsApplication, GOALS_PLUGIN_ID, GoalInputBindings, GoalsModule, GovernanceCollaborationModule, GovernanceEventDecisions, GovernanceProvenance, readMolisWorkSnapshot,
+  createGoalsApplication, createGovernanceEventDecisions, GOALS_PLUGIN_ID, GoalInputBindings, GoalsModule, GovernanceCollaborationModule, governanceProvenance, readMolisWorkSnapshot,
   type GoalsApplication,
 } from "./goals-modules.js";
 import { goalsSqlite, governanceSqlite, withLibraryPartition } from "./governance-sqlite.js";
@@ -44,7 +44,7 @@ export function fixtureApprovals(store: LocalProjectDatabase, clock: () => Date,
     clock().toISOString(), () => undefined).record;
     return store.db.inTransaction ? run() : store.db.transaction(run).immediate();
   };
-  const provenance = new GovernanceProvenance();
+  const provenance = governanceProvenance;
   const finish = (project: string, id: string, kind: TestDecisionSubject["kind"]) => {
     const decisions = history(project), record = decisions.findCommitted(id);
     // The platform reads the result where Goals' Manifest declares it (44B).
@@ -63,7 +63,7 @@ export function fixtureApprovals(store: LocalProjectDatabase, clock: () => Date,
         return result;
       }).immediate();
     },
-    eventDecisions: new GovernanceEventDecisions((input: RecordGoalUserDecisionInput) => {
+    eventDecisions: createGovernanceEventDecisions((input: RecordGoalUserDecisionInput) => {
       const authority = provenance.validateEventDecisionAuthority(input.authority);
       return commit(input.project_id, { kind: "goal", id: input.goal_id }, authority, input.idempotency_key, input);
     }),

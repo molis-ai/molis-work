@@ -748,6 +748,21 @@ function sendPaths(actions: unknown, integration: unknown): readonly string[] {
   });
 }
 
+const READ_POST_FORBIDDEN_FIELDS = new Set(["operationName", "extensions", "_method"]);
+
+function normalizedPathSegments(path: string): string[] | null {
+  try { return decodeURIComponent(path).replace(/\/+$/u, "").split("/"); }
+  catch { return null; }
+}
+
+function isGraphqlReadPostBody(schema: JsonSchema): boolean {
+  if (!("type" in schema) || schema.type !== "object") return false;
+  const query = schema.properties.query;
+  if (!query || !("type" in query) || query.type !== "string" || typeof query.const !== "string" || !isGraphqlRead(query.const)) return false;
+  if (!Array.isArray(schema.required) || !schema.required.includes("query")) return false;
+  return Object.keys(schema.properties).every(key => key === "query" || key === "variables");
+}
+
 /** A read by POST: an exact address of the plugin's own service, and a body with nothing left open but the values of named fields. */
 function validReadPost(post: unknown, origins: readonly string[], sends: readonly string[]) {
   if (!isRecord(post) || Object.keys(post).sort().join() !== "body,url" || typeof post.url !== "string") return false;
@@ -755,10 +770,13 @@ function validReadPost(post: unknown, origins: readonly string[], sends: readonl
   if (!url || url.href !== post.url || url.search || url.hash || !origins.includes(url.origin) || !fixedPath(url.pathname)) return false;
   try { assertJsonSchema(post.body, () => { throw null; }); } catch { return false; }
   if (!("type" in post.body) || post.body.type !== "object" && post.body.type !== "null" || !closedShape(post.body)) return false;
-  // Where the plugin's own actions send, only a document that reads is a read (S-69).
-  const parts = url.pathname.split("/"), query = post.body.type === "object" ? post.body.properties.query : undefined;
-  return query && "const" in query && isGraphqlRead(query.const) || !sends.some(path => {
-    const sent = path.split("?", 1)[0]!.split("/");
+  if (post.body.type === "object" && Object.keys(post.body.properties).some(key => READ_POST_FORBIDDEN_FIELDS.has(key))) return false;
+  // Where the plugin's own actions send, only a closed GraphQL read envelope (`{ query, variables? }`) is a read (S-69).
+  const parts = normalizedPathSegments(url.pathname);
+  if (!parts) return false;
+  return isGraphqlReadPostBody(post.body) || !sends.some(path => {
+    const sent = normalizedPathSegments(path.split("?", 1)[0]!);
+    if (!sent) return true;
     return sent.length === parts.length && sent.every((part, index) => part.startsWith("{") || part === parts[index]);
   });
 }
@@ -767,9 +785,13 @@ function closedShape(schema: JsonSchema): boolean {
   if ("anyOf" in schema) return schema.anyOf.every(closedShape);
   if (schema.type === "array") return closedShape(schema.items);
   if (schema.type !== "object") return true;
-  return schema.additionalProperties === false && Object.entries(schema.properties).every(([name, field]) =>
-    // C-08: what a service may run as a document is written here, never by the worker.
-    (name !== "query" || "type" in field && (field.type === "object" || typeof field.const === "string")) && closedShape(field));
+  if (schema.additionalProperties !== false) return false;
+  const query = schema.properties.query;
+  if (query !== undefined) {
+    // C-08: what a service may run as a document is written here, never by the worker; a GraphQL read envelope cannot mix REST fields.
+    if (!("type" in query) || (query.type !== "object" && !isGraphqlReadPostBody(schema))) return false;
+  }
+  return Object.values(schema.properties).every(closedShape);
 }
 
 function connectionMethodProblems(id: string, value: unknown, declared: ReadonlySet<string> | undefined): string[] {

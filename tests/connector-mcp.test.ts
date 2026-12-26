@@ -450,6 +450,29 @@ test("S-95 calls of different projects over one MCP connection renew its sign-in
   } finally { release.resolve(); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
 
+test("P2-8 S-95 concurrent remote MCP renewals through symlinked Home paths share one refresh via homeKey", { skip: process.platform === "win32", timeout: 30_000 }, async () => {
+  const temp = await home(), aliasRoot = mkdtempSync(join(tmpdir(), "molis-mcp-alias-")), alias = join(aliasRoot, "home-link");
+  symlinkSync(temp, alias);
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let paused = false, clock = Date.now();
+  const remote = await fixture({ oauth: true, beforeToken: async () => { if (paused) { entered.resolve(); await release.promise; } } });
+  const host = createConnectorMcpHost({ testServers: { notion: { endpoint: remote.endpoint, auth: "oauth" as const } }, now: () => clock });
+  try {
+    const started = await host.startMcpConnection(temp, { serviceId: "notion", displayName: "Workspace", origin: callbackOrigin });
+    const { connectionId } = await host.completeMcpAuthorization(temp, { state: remote.authorize(started.authorizationUrl!), code: "valid-code", origin: callbackOrigin });
+    const sent = remote.stats().tokenRequestCount;
+    clock += 3_700_000; paused = true;
+    const one = host.callMcpConnectionTool(temp, connectionId, "echo", { message: "real" }, { session: { project: "p1", subject: "person" } });
+    await entered.promise;
+    const two = host.callMcpConnectionTool(alias, connectionId, "echo", { message: "link" }, { session: { project: "p2", subject: "person" } });
+    await new Promise(resolve => setTimeout(resolve, 50));
+    release.resolve();
+    await Promise.all([one, two]);
+    assert.equal(remote.stats().tokenRequestCount - sent, 1, "symlinked Home paths share the same renewal key");
+    assert.equal(remote.stats().callCount, 2);
+  } finally { release.resolve(); await remote.close(); rmSync(aliasRoot, { recursive: true, force: true }); rmSync(temp, { recursive: true, force: true }); }
+});
+
 test("D5-01 a refresh that discovers the authorization server again on an open MCP connection writes back its discovery only: an edit made since it opened is kept", async () => {
   const temp = await home(); const remote = await fixture({ oauth: true });
   let clock = Date.now();

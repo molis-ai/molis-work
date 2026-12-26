@@ -1,6 +1,6 @@
 {
   "revision": "095ddea79ad1ea10af1f7fe82a04aa6099dc0c24",
-  "generatedAt": "2026-12-26T10:39:42Z",
+  "generatedAt": "2026-12-26T10:41:19Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -8082,8 +8082,8 @@
       "batch": "132",
       "title": "IM · 本地联验与团队交接",
       "kind": "验收运维",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -10158,6 +10158,10 @@
     {
       "number": 4127,
       "title": "包边界收口与前置解耦：出站网络、同步存储单写主人、用量覆盖度及宿主目录解耦"
+    },
+    {
+      "number": 4128,
+      "title": "记忆卡保存期间保留续写和焦点，再次提交更新原卡"
     }
   ]
 }

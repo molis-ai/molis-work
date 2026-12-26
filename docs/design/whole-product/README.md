@@ -81,6 +81,7 @@
 | 91-2T 任务板（用户 2026-12-15 定稿，[需求](../../../specs/conversation-execution-ui/spec.md#conversation-board-placement)） | 只讲办到哪了：一行一件，只有字和一列记号，办完的灰、在办的深、等你的一个橙点；没有总数、结果、下一步和按钮。办完的和没轮到的段各收成一行，只展开在办的。助理的板在对话旁边，Coding 的在右边那一列撑满；旁边放不下时，对话末尾留一句，点它看板。点一件，在这条对话自己的标签里看它的过程，左上角是路径；交给 Coding 的也先在这里看，再分屏打开；等你的去原来那张卡。进展只在板上说一遍，对话正文不再抄一份清单；框里的状态圆和事项清单也只算眼前这段对话 | `tb` `tb-live` `tb-talk` `tb-run` `tb-code` `tb-split` `tb-deep` `tb-coding` `tb-coding-open` `tb-you` `tb-long` `tb-long-deep` `tb-none` `tb-narrow` `tb-tab` `tb-bad` `tb-odd` `tb-off` `tb-err` |
 | 111-3a 空间、发布与引用（2026-12-17 按[决定 105](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-105) 重做，[做法](#space-publish)） | 个人空间排第一，第一次打开直接进去；一行随手记，后面选存到哪。个人空间看到想发的点「＋」，输入框那一行就多出一个「待发布」圆圈，点开选一次项目、一起发；项目里的引用是目录里单独一组，正文只读，先看改了什么再换，想改就另存 | `me-first` `me` `switch` `jot` `pick-pub` `pick-far` `publish` `publish-many` `publish-part` `publish-lost` `uses` `withdraw` `ref` `ref-look` `ref-copy` `ref-gone` `ref-away` `ref-bad` `library` `disk` `disk-load`；骨架：`shell` `plug` `plug-open` `plug-find` `pack-add` `plus` `layout` `rail` `floats` `floats-fold` `side-files` `side-idea` `side-talk` `split` `stack` |
 | 114-2 创作台（**待用户确认**，2026-12-26 第二版，换成报销的例子；[怎么做](#studio-114)，[源码](b-studio.js)） | 把你总在手工做的一件事，变成工作台里一直在的工具。先摆出你现在的六步、以后剩哪两步；挑一个看法，工具就用你自己的数在右边长出来，旁边只有一行话；装上以后在来信、对话、提醒和交单四处碰到它。方案、试过什么、代码收在「细节」里 | `studio` `studio-now` `studio-pick` `studio-make` `studio-self` `studio-try` `studio-match` `studio-sheet` `studio-change` `studio-detail` `studio-code` `studio-install` `studio-in` `studio-mail` `studio-ask` `studio-due` `studio-hand` `studio-edit` `studio-nofile` `studio-box` `studio-bad` `studio-resume` `studio-browser` `studio-sample` `studio-nomodel` `studio-set` |
+| 114-2B 创作台 · 做一个应用（**待用户确认**，2026-12-26；[怎么做](#studio-114-app)，[源码](b-studio-app.js)） | 同一个入口做一整套：三个人的客户系统，客户、报价、回款、今天四页连着动。先看全貌、定规矩，做好一页先用一页；改大的先说会动到哪；能换个人看；装上后在项目里三个人一起用 | `app-map` `app-grow` `app-early` `app-board` `app-move` `app-one` `app-quote` `app-money` `app-today` `app-run` `app-change` `app-margin` `app-as` `app-ship` `app-in` `app-day` `app-ask` `app-edit` |
 | 115-1 Coding 日常（**已确认**，2026-12-21，[体检](../../../specs/post-anticorruption-roadmap/reference/batches/115.md#batch-115-review)） | 四个入口为标准／Goal、联网、旁问和分叉。点任务看回执，暂停时可收结果，恢复后再返修。项目和任务分别断网。比较仅本次、精确命令和同类测试并撤销。项目外写入逐条决定，缺少沙箱先知情再审命令。外发结果不明先核对，不自动补发。接管、交接和回执均为模拟。 | `coding` `goal` `recover` `net` `coding-rule` `approve-out` `approve-box` `hooks` `coding-hooks-change` `browser` `browser-ai` `computer-ask` `computer` `fork` `btw` `outside` `handoff` `coding-no-ack` `coding-readonly` `coding-empty` `coding-load` `coding-error` `coding-denied` |
 | 115-6 外部会话的真实状态（**已确认**，用户 2026-12-21，[说明](../../../specs/post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-6-sample)，[源码](b-sessions-115.js)） | 接着 115-1 的外部会话、交接和只读来源细化。状态和「恢复、停止、交接」固定在页头。输入框默认给助理，恢复后才改成发给外部工具，随时能切回。没回执先对原记录，不重发。停不了的不放「停止」。交接写一句接着做什么，每一条能回看原话，「并行交接」和「停止并交接」各写清后果，两边的结果分开写。全部是模拟数据 | `ses-idle` `ses-linked` `ses-run` `ses-ask` `ses-lost` `ses-unsent` `ses-stuck` `ses-away` `ses-unknown` `ses-view` `ses-fail` `hand-prep` `hand-pick` `hand-nomodel` `hand-stop` `hand-stuck` `hand-failed` `hand-par` `hand-away` `hand-paste` `hand-took` |
 | 115-10 Coding 第二波 | 计划页把主张、代码、要你定的放一起，能批注后送回；老代码一片一片换，对不上只停那一片；深查前先说开几路、花多少 | `plan` `modern` `modern-diff` `review` `ci` `deep` |
@@ -243,10 +244,28 @@
 
 另有三处移动：点的卡长成右边那页；归类时每一笔走到自己那一组；发票从手里飞到它那一行。总数接着上一次的值走。减少动态效果时都直接切换。
 
+<a id="studio-114-app"></a>
+
+### 做一个应用（114-2B）
+
+用户看过报销后问：「能有更复杂的场景吗，比如真的做一个应用这样」。`b-studio-app.js` 一组 18 屏，三语写全。例子是「纸船工作室」三个人做自己的客户系统，从首页第二个例子进，和报销同一个入口、同一条路，只多三件事：先看全貌、一页一页交、改大的先说影响。
+
+| 在哪 | 做法 | 为什么 |
+| --- | --- | --- |
+| 先看全貌 | 四页各画一张小图，用他给的 46 家客户和报价模板。用不上的可以先不做，或者先要两页。下面是几条规矩，带线的地方点着换，空着的由助理定 | 复杂的东西先对齐有哪几块、守什么规矩，比先问十个问题快。「四页都要」和「先要两页」就是两个方案 |
+| 一页一页长 | 最要紧的「客户」先做，46 家分进四列；做好的那页马上能用，别的在页签上转着。人已经在用哪一页，就不替他翻页 | 不用等全做完 |
+| 一处动，几处跟着动 | 把一家拖到「签了」：回款排好三笔，今天多一件寄合同，给负责的人建待办。列出来，每处能点过去看 | 这是应用和一张表的差别 |
+| 四页各自能用 | 点开一家看往来；报价改平米数，左右一起变；回款收到就勾；今天写明该找谁、为什么 | 每一页都是真的，不是贴图 |
+| 看它走一单 | 一家客户从刚聊到收完款，四页走一遍，上面一行话写着走到哪 | 检查应用的办法是把一件真事走完 |
+| 加个大的 | 说「只有我能看的毛利」，先列会动到哪两页、谁看得到，页签上圈出来，点头才改 | 大改动先看影响 |
+| 换个人看 | 切到林夏：只剩她自己的客户，毛利那一行没有了 | 权限用看的，不用读说明 |
+| 给三个人用 | 原处确认谁能看什么、它会做什么，先装到个人空间再发布到项目。装上后在项目里打开就是「今天」；在这里改的时候，他们照常用 | 照「归个人、发布到项目」的规定 |
+
 **和已定做法不同、要一起确认的**
 
 1. 阶段条换成了一行话，五步收进「细节」。114.md 原定开工后显示阶段条。
 2. 试用时认一张新发票要用模型。114.md 定的是付费动作在试用时只展示预期效果。原型里那三张按做的时候已经认过来画；允不允许试用时真认，写底座前要定。
+3. 三个人用同一份数据，要等 M1 之后的服务端批。在那之前发布到项目，只在这台电脑上用得到。原型按到位以后画，做进产品时先不做「给三个人用」，还是先写明只有这台电脑，要定。
 
 **做进产品前底座要补的**（对照 114-1 合入后的代码）
 
@@ -262,6 +281,10 @@
 | 改回去 | 草稿不留旧版本 | 每次改之前留一份能退回的 |
 | 11 月这 9 笔带过去 | 装上时是空的库 | 安装时把样例数按本人的选择写进新库 |
 | 来信附件上「放进报销」 | [决定 123](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-123) 的「挂到…」 | 核对附件这一级能不能接，不能就补 |
+| 做好一页先用一页 | 每次构建整包换 | 按页排任务，能用的那几页先给预览，后面的构建不清掉人已经改的样例 |
+| 一处动，几处跟着动 | 沙箱不报插件自己改了什么 | 列出这一下动了哪几处、哪些是正式才做的 |
+| 改大的先说影响 | 没有 | 改之前给出会动到哪几页、谁看得到，点头才改 |
+| 换个人看 | 沙箱里只有本人 | 用另一个成员的身份开同一份预览 |
 | 高级设置 | 读写动作都有 | 还没有界面 |
 
 <a id="saved-setups-118"></a>
@@ -616,7 +639,7 @@
 
 **别的**：
 
-- 日文界面：外观页里有选项，111-3a、114-2、116-1、117-1、118-1、124-1 和 126-1 的屏写了日文，其余各批只有中文和英文。
+- 日文界面：外观页里有选项，111-3a、114-2、114-2B、116-1、117-1、118-1、124-1 和 126-1 的屏写了日文，其余各批只有中文和英文。
 - 评测、用量、同步、更新和备份的数字都是编的，只看摆法。
 - 91-0c 的开发示例和评审指引是文档，不在原型里。
 - 128-1 选了六种有代表性的去处，没有把 31 个场景逐个画出。

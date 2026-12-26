@@ -5,6 +5,8 @@
    想看方案、步骤、试过什么、代码的，点「细节」展开，开着就一直开着。
    动效只用产品里留下的七个（as-shimmer、as-arrive、as-wiring、as-wired、as-click、as-pop、as-rise），各对应一件真在发生的事。
    全部是模拟数据，时间是演示用的；黑色的「快进」只在原型里有。 */
+/* 做一个应用那条路在 b-studio-app.js，共用这里的动效和开始页 */
+const SX = { pages: new Set(["studio", "try", "sxset", "bx", "bxm"]), asks: [], app: null };
 (() => {
 Object.assign(P, {
   slip: "M6 3.500l2 1.300 2-1.300 2 1.300 2-1.300 2 1.300 2-1.300v17l-2-1.300-2 1.300-2-1.300-2 1.300-2-1.300-2 1.300zM9.500 9h5M9.500 13h5", car: "M4.500 16.500V12l2-5h11l2 5v4.500zM4.500 12h15M7 16.500v2M17 16.500v2M8 14.300h.01M16 14.300h.01",
@@ -139,8 +141,9 @@ const OPS = () => { const x = SXD(); return [["bell", L(`${DUE()}前三天看一
 
 const sxLive = () => { const x = SXD(); return x.real && !x.edit; };
 REG.try = {
-  meta: () => { const x = SXD(); return { t: NAME(), i: x.kind === "sample" ? "todo" : "slip", sub: x.kind === "sample" ? L("样例，能直接用", "A sample, ready to use", "サンプル。このまま使えます") : x.real ? (x.edit ? L("在改的这份，装着的照常用", "The one being changed. Yours keeps working", "変更中のもの。いまのものはそのまま") : L("装好了", "Installed", "導入済み")) : x.g === "done" ? L("还没装，随便试", "Not installed yet. Try anything", "まだ入れていません。自由に試せます") : "" }; },
+  meta: () => { const x = SXD(); if (x.kind === "app") return SX.app.viewMeta(); return { t: NAME(), i: x.kind === "sample" ? "todo" : "slip", sub: x.kind === "sample" ? L("样例，能直接用", "A sample, ready to use", "サンプル。このまま使えます") : x.real ? (x.edit ? L("在改的这份，装着的照常用", "The one being changed. Yours keeps working", "変更中のもの。いまのものはそのまま") : L("装好了", "Installed", "導入済み")) : x.g === "done" ? L("还没装，随便试", "Not installed yet. Try anything", "まだ入れていません。自由に試せます") : "" }; },
   render(id) {
+    if (SXD().kind === "app") return SX.app.view(id);
     const x = SXD(), ph = kind() === "phone", code = x.view === "code", tail = (code ? bt(I("play") + L("回到试用", "Back to trying", "試用に戻る"), "sxview", "me", "s q") : "") + (ph ? bt(L("回到对话", "Conversation", "会話へ"), "sxpane", "0", "s q") : "");
     if (code) return hd(id, tail) + CODE(); if (x.kind === "sample") return hd(id, tail) + SAMPLE();
     const st = x.g === "make" ? x.step : 5, can = x.g === "done" || x.edit;
@@ -156,13 +159,13 @@ const SAMPLE = () => `<div class="sc"><div class="sxcap"><span class="el">${L("�
 /* ==== 左边：对话 ==== */
 const EGS = () => [
   [SAID(), L("每月贴发票、填报销表", "Pasting receipts into a sheet every month", "毎月、領収書を貼って表に記入"), L("拖进来，月底一键出单", "Drop them in, get the report in one tap", "入れるだけ。月末にワンタップで精算書")],
-  ["", L("客户聊到哪了，全靠记", "Remembering where each client stands", "取引先との話の続きを記憶だけで管理"), L("该联系谁，自己排到最前", "Whoever is due comes to the top", "次に連絡すべき相手が先頭に来る")],
+  ["", L("客户、报价、收款，各记各的表", "Clients, quotes and payments in separate sheets", "顧客・見積・入金を別々の表で管理"), L("一套自己的客户系统，三个人用", "Your own client system, for three people", "自分たちの顧客システム。3 人で使う")],
   ["", L("合同快到期才想起来", "Noticing a contract only as it expires", "契約の期限に、直前で気づく"), L("提前一个月告诉你", "You hear a month ahead", "1 か月前に知らせてくれる")]
 ];
 const HOME = () => {
   const x = SXD(), no = x.nomodel;
   return `<div class="sxhome"><h1>${L("哪件事，你总在手工做？", "What do you keep doing by hand?", "いつも手でやっていることは？")}</h1><p class="sxeg">${no ? L("先连一个模型，助理才能动手。样例现在就能用。", "Connect a model first so the assistant can work. Samples work right now.", "先にモデルをつなぐと、アシスタントが作業できます。サンプルはすぐ使えます。") : L("说一句，它就变成工作台里的一个工具。正在用的表和文件，也能一起拖进来。", "Say it in a sentence and it becomes a tool in your workbench. Drop in the sheet or files you use now, too.", "ひとこと伝えると、ワークベンチの道具になります。いま使っている表やファイルも一緒にどうぞ。")}</p>${no ? `<div class="fx" style="margin:0 0 18px">${bt(L("去连模型", "Connect a model", "モデルをつなぐ"), "toast", none(), "p")}</div>` : EGS().map(([s, a, b], i) => `<button class="sxba" data-a="sxeg" data-v="${i}"><span class="was">${a}</span>${I("send")}<span class="will">${b}</span></button>`).join("")}
-    ${no ? "" : `<p class="sxs" style="margin-top:12px">${L("也可以直接说想要的样子，比如「一张能拖着换班的值班表」。", "Or describe what you want, like “a rota where people can drag to swap shifts”.", "ほしい形をそのまま伝えても。たとえば「ドラッグで交代できる当番表」。")}</p>`}
+    ${no ? "" : `<p class="sxs" style="margin-top:12px">${L("小到一页，大到几个人一起用的一整套，都从一句话开始。", "One page, or a whole system for a team. Both start with a sentence.", "1 ページの道具から、数人で使う仕組みまで。どちらもひとことから。")}</p>`}
     <div class="fx wrap" style="margin:16px -10px 0">${bt(L("从做好的样例开始", "Start from a sample", "サンプルから始める"), "sxsample", "", "s q")}${x.draft === false ? "" : bt(L("没做完的 1 个", "1 unfinished", "作りかけ 1 件"), "sxdraft", "", "s q")}<span class="sp"></span>${bt(L("高级设置", "Advanced settings", "詳細設定"), "open", "sxset", "s q")}</div></div>`;
 };
 /* 六步：现在怎么做 → 以后谁来做。剩给你的只有两步 */
@@ -207,9 +210,10 @@ const LIFE = () => [["mail", "mail", L("收到发票时", "When a receipt arrive
 const INW = () => `<div data-k="in" data-in="rise"><div class="sxlead">${L("装好了。以后你会在这几处碰到它。", "Installed. Here is where you'll meet it.", "入れました。これから、ここで出会います。")}</div><div style="margin-top:14px">${LIFE().map(([v, i, a, b], n) => `<button class="sxlf" data-a="sxlife" data-v="${v}" data-k="lf-${n}" data-in="arrive">${I(i)}<span><b>${a}</b><br><span class="low">${b}</span></span>${I("chev")}</button>`).join("")}</div></div>`;
 
 REG.studio = {
-  meta: () => { const x = SXD(); return { t: x.g === "home" ? L("创作台", "Studio", "スタジオ") : NAME(), i: "brush", list: "made", self: 1, ...(x.g === "pick" ? { wide: 860 } : {}) }; },
+  meta: () => { const x = SXD(); if (x.kind === "app") return SX.app.chatMeta(); return { t: x.g === "home" ? L("创作台", "Studio", "スタジオ") : NAME(), i: "brush", list: "made", self: 1, ...(x.g === "pick" ? { wide: 860 } : {}) }; },
   render(id) {
     const x = SXD(), ph = kind() === "phone", ex = ph && (sxBuilt() || x.kind) ? bt(L("看工具", "See the tool", "道具を見る"), "sxpane", "1", "s") : "";
+    if (x.kind === "app") return SX.app.chat(id);
     if (x.g === "home" && !x.kind) return `${hd(id)}<div class="sc">${HOME()}</div>`;
     if (x.kind === "sample") return `${hd(id, ex)}<div class="sc"><div class="th">${says(0, L("这个是做好的，能直接用。想改哪里，说一句。", "This one is ready to use. To change something, just say it.", "これは完成品で、そのまま使えます。直したいところがあれば、ひとことどうぞ。"))}<div class="fx">${bt(L("装到我的工作台", "Add to my workbench", "ワークベンチに入れる"), "toast", none(), "p")}</div>${msgs("studio")}</div></div>`;
     const me = `${x.file ? `<div class="mh"><span class="chip">${I("table")}<span class="el">${FILE()}</span></span><span class="chip">${I("slip")}<span class="el">${L("7 张发票", "7 receipts", "領収書 7 枚")}</span></span></div>` : ""}<div class="me" data-fl="me">${esc(x.said || SAID())}</div>`;
@@ -224,7 +228,7 @@ REG.studio = {
     return `${hd(id, ex)}<div class="sc"><div class="th ${x.inst ? "sxback" : ""}" style="gap:22px">${x.edit || x.g === "in" ? "" : `<div class="th" style="gap:8px">${me}</div>`}${SAYS()}${body}${x.g === "in" && !x.edit || x.held || x.nobr ? "" : DETAIL()}</div>${x.inst ? `<div style="height:18px"></div>${INST()}` : ""}${msgs("studio")}</div>`;
   }
 };
-LIST.made = () => ({ t: L("创作台", "Studio", "スタジオ"), add: L("做个新的", "Make a new one", "新しく作る"), g: [["", [{ v: "studio", n: L("报销", "Expenses", "経費精算"), cur: cur() === "studio" && SXD().g !== "home", r: { make: st("run"), done: L("能装了", "ready", "準備完了") }[SXD().g] || "" }, { a: "sxdraft", n: L("片单卡片", "Film cards", "作品カード") }]]] });
+LIST.made = () => ({ t: L("创作台", "Studio", "スタジオ"), add: L("做个新的", "Make a new one", "新しく作る"), g: [["", [{ v: "studio", n: SXD().kind === "app" ? L("客户", "Clients", "顧客") : L("报销", "Expenses", "経費精算"), cur: cur() === "studio" && SXD().g !== "home", r: { make: st("run"), done: L("能装了", "ready", "準備完了") }[SXD().g] || "" }, { a: "sxdraft", n: L("片单卡片", "Film cards", "作品カード") }]]] });
 
 /* ==== 装上以后：工具就是工作台里的一页 ==== */
 const DAY = () => ({ mail: L("12 月 17 日", "December 17", "12 月 17 日"), ask: L("12 月 18 日", "December 18", "12 月 18 日"), due: L("12 月 22 日", "December 22", "12 月 22 日"), sheet: L("12 月 25 日", "December 25", "12 月 25 日") })[SXD().life] || "";
@@ -236,7 +240,7 @@ REG.bxm = {
 const ANSWER = () => { const q = SXD().q, taxi = /打车|出租|taxi|cab|タクシー/i.test(q); if (!taxi) return says(0, /上海|shanghai/i.test(q) ? L("¥2,796，3 天 6 笔，酒店占了快一半。", "¥2,796 over 3 days and 6 items. The hotel is nearly half.", "¥2,796、3 日間で 6 件。半分近くがホテルです。") : L("原型里只准备了打车和上海那趟的答案。", "This prototype only has answers for taxis and the Shanghai trip.", "原型にあるのはタクシー代と上海出張の答えだけです。"), `<div class="low sm" style="grid-column:2;margin-top:6px">${L("数从「报销」来", "from Expenses", "「経費精算」から")}</div>`); const l = [["11/10", 46], ["11/11", 38], ["11/26", 52]]; return says(0, L("¥136，一共 3 趟。11/11 那趟还没有发票。", "¥136 over 3 rides. The one on 11/11 has no receipt yet.", "¥136、3 回分です。11/11 の分はまだ領収書がありません。"), `<div style="grid-column:2" data-k="ans" data-in="rise"><div class="sxrd">${l.map(([d, a]) => `<div><span class="low num">${d}</span><span class="bar" style="width:${(a / 52) * 100}%"></span><span class="num">¥${a}</span><span class="sm" style="color:var(--wait);min-width:4em">${a === 38 ? L("缺发票", "no receipt", "領収書なし") : ""}</span></div>`).join("")}</div><div class="fx" style="margin-top:12px">${bt(I("slip") + L("打开报销", "Open Expenses", "経費精算を開く"), "sxopen", "", "s")}<span class="low sm">${L("数从「报销」来", "from Expenses", "「経費精算」から")}</span></div></div>`); };
 const askOn = () => { const x = F().sx; return x && x.life === "ask" && S.m === "p:me" && S.last === "doc:notes"; };
 /* 对话那块是别的批次画的，等都加载完了再接上 */
-const hookChat = () => { if (REG.chat.sx) return; const r0 = REG.chat.render; REG.chat.sx = 1; REG.chat.render = id => (askOn() ? `${hd(id)}<div class="sc"><div class="th">${SXD().q ? `<div class="me">${esc(SXD().q)}</div>${SXD().ans ? ANSWER() : says(0, L("在看你的报销…", "Checking your expenses…", "経費を確認中…"))}` : ""}</div></div>` : r0(id)); };
+const hookChat = () => { if (REG.chat.sx) return; const r0 = REG.chat.render; REG.chat.sx = 1; REG.chat.render = id => (SX.asks.some(a => a.on()) ? SX.asks.find(a => a.on()).render(id) : askOn() ? `${hd(id)}<div class="sc"><div class="th">${SXD().q ? `<div class="me">${esc(SXD().q)}</div>${SXD().ans ? ANSWER() : says(0, L("在看你的报销…", "Checking your expenses…", "経費を確認中…"))}` : ""}</div></div>` : r0(id)); };
 const QUEST = () => L("上个月打车花了多少？", "What did I spend on taxis last month?", "先月のタクシー代は？");
 const FF = () => ({ mail: ["ask", L("快进到第二天", "Skip to the next day", "翌日へ進む")], ask: ["due", L("快进到 22 号", "Skip to the 22nd", "22 日へ進む")], due: ["sheet", L("快进到 25 号", "Skip to the 25th", "25 日へ進む")], sheet: ["edit", L("用了一阵，想改一改", "Later, you want a change", "しばらくして、直したくなった")] })[SXD().life];
 const NTC = (t, d, more = "") => { $(".sxntc")?.remove(); $(".app").insertAdjacentHTML("beforeend", `<div class="ntc menu sxntc" role="status" style="z-index:70"><div class="fx">${I("bell")}<div style="flex:1;min-width:0"><b class="b">${t}</b><div class="sm" style="line-height:1.6">${d}</div>${more}</div></div></div>`); const e = $(".sxntc"); if (!still()) e.animate([{ opacity: 0, transform: "translateX(24px)" }, { opacity: 1, transform: "none" }], { duration: 300, easing: "cubic-bezier(.2,.8,.2,1)" }); return e; };
@@ -262,8 +266,8 @@ A.sxdef = () => { const old = F().sxc; F().sxc = { m: {}, off: {}, o: "" }; draw
 /* ==== 动 ==== */
 /* 重画前记下位置和数，重画后只让变了的动：新来的进场，留下的移过去（归类时每一笔走到自己那一组），数接着上次的走 */
 let sxT = [];
-const sxHalt = () => { sxT.forEach(clearTimeout); sxT = []; }, sxHere = () => S.p.some(p => ["studio", "try", "sxset", "bx", "bxm"].includes(p.cur));
-const sxLater = (ms, f) => sxT.push(setTimeout(() => { if (S.bat !== null && TOPICS()[S.bat]?.n !== "114-2") return sxHalt(); f(); }, ms));
+const sxHalt = () => { sxT.forEach(clearTimeout); sxT = []; }, sxHere = () => S.p.some(p => SX.pages.has(p.cur));
+const sxLater = (ms, f) => sxT.push(setTimeout(() => { if (S.bat !== null && !/^114-2/.test(TOPICS()[S.bat]?.n)) return sxHalt(); f(); }, ms));
 function sxPaint(from = {}) {
   if (!sxHere()) return; const M = $("#main"), was = new Map($$("[data-fl]", M).map(e => [e.dataset.fl, e.getBoundingClientRect()])), keys = new Set($$("[data-k]", M).map(e => e.dataset.k)), nums = new Map($$("[data-n]", M).map(e => [e.dataset.n, +e.dataset.q])), a = document.activeElement, foc = a && M.contains(a) && a.dataset.a ? [a.dataset.a, a.dataset.v] : null;
   Object.entries(from).forEach(([k, r]) => was.set(k, r)); draw();
@@ -288,7 +292,7 @@ const sxBuild = () => {
   const step = () => { x.step++; if (x.step >= 5) return self(); sxPaint(); sxLater([0, 2300, 2300, 1700, 1800][x.step], step); }; x.step >= 5 ? self() : sxLater(1500, step);
 };
 const sxPick = (k, r) => { const x = SXD(); Object.assign(x, { plan: k, g: "make", step: 0, self: 0, swap: 0, tk: {}, open: "", sheet: 0, ops: [], view: "me", pts: [], split: 0 }); wideSplit(); sxPaint(r ? { frame: r } : {}); sxHalt(); sxBuild(); };
-A.sxeg = v => { const e = EGS()[+v]; if (!e[0]) return toast(L("原型里只演报销这一个", "Only expenses is played in this prototype", "原型では経費精算だけを再現")); S.att = [{ n: FILE(), i: "table" }, { n: L("7 张发票", "7 receipts", "領収書 7 枚"), i: "slip" }]; foot(); type(e[0]); };
+A.sxeg = v => { const e = EGS()[+v]; SXD().next = ""; if (v === "1") return SX.app.type(); if (!e[0]) return toast(L("原型里只演报销这一个", "Only expenses is played in this prototype", "原型では経費精算だけを再現")); S.att = [{ n: FILE(), i: "table" }, { n: L("7 张发票", "7 receipts", "領収書 7 枚"), i: "slip" }]; foot(); type(e[0]); };
 A.sxans = (v, el) => { const x = SXD(), r = el?.getBoundingClientRect(); x.due = v || "25"; sxPaint(); const t = $('#main [data-tk="due"]'), b = t?.getBoundingClientRect(); if (r && b && !still()) t.animate([{ display: "inline-block", transform: `translate(${r.left - b.left}px,${r.top - b.top}px)`, opacity: .4 }, { display: "inline-block", transform: "none", opacity: 1 }], { duration: 420, easing: "cubic-bezier(.2,.8,.2,1)" }); sxHalt(); sxLater(still() ? 0 : 900, () => { x.g = "pick"; sxPaint(); $("#main .ct .sc").scrollTop = 0; }); };
 A.sxpick = (k, el) => sxPick(k, $("[data-pl]", el)?.getBoundingClientRect());
 A.sxgo = () => { SXD().due ||= "25"; sxPick("trip"); };
@@ -349,7 +353,7 @@ A.sxswitch = () => { const x = SXD(); Object.assign(x, { edit: 0, pts: [] }); sx
   const x = SXD(), v = (text ?? $("#say").value).trim(), clear = () => { $("#say").value = ""; Object.assign(S, { att: [], grown: false, pop: null }); }; if (!v) return s0(text);
   if (askOn() && S.tag === null) { clear(); return sxAsk(v); }
   if (cur() !== "studio" && cur() !== "try" || S.tag !== null || S.conv || x.kind) return s0(text); const from = $("#cap").getBoundingClientRect();
-  if (x.g === "home") { if (x.nomodel) return toast(L("先连一个模型，你写的还在", "Connect a model first. Your words are kept", "先にモデルをつないでください。入力は残っています")); const file = S.att.length ? 1 : 0; clear(); F().sx = sxNew({ g: "now", said: v, file }); return sxPaint({ me: from }); }
+  if (x.g === "home") { if (x.nomodel) return toast(L("先连一个模型，你写的还在", "Connect a model first. Your words are kept", "先にモデルをつないでください。入力は残っています")); const file = S.att.length ? 1 : 0; if (x.next === "app") { clear(); return SX.app.begin(v, from); } clear(); F().sx = sxNew({ g: "now", said: v, file }); return sxPaint({ me: from }); }
   if (["now", "pick"].includes(x.g) && /直接做|just make|そのまま/i.test(v)) { clear(); return A.sxgo(); }
   if (x.g === "make") { clear(); x.pts = [...x.pts, { t: v, s: 3 }]; return sxPaint(); }
   if (x.g === "done" && !x.inst || x.edit) { const p = { r: x.aim || "", t: v, s: 1 }; x.aim = ""; x.pts = [p]; x.sheet = 0; clear(); sxPaint(); sxLater(still() ? 0 : 1600, () => { p.s = 2; x.split = 1; sxPaint(); }); return; }
@@ -358,6 +362,7 @@ A.sxswitch = () => { const x = SXD(); Object.assign(x, { edit: 0, pts: [] }); sx
 
 /* ==== 屏 ==== */
 const SXB = { plan: "trip", due: "25" };
+Object.assign(SX, { new: sxNew, d: SXD, paint: sxPaint, later: sxLater, halt: sxHalt, split: wideSplit, hook: hookChat, ME, cursor: CURSOR });
 const sxAt = (o, more = {}) => { sxHalt(); $(".sxntc")?.remove(); F().sx = sxNew(o); F().sxdet = !!more.det; S.msgs.studio = []; const two = o.kind || ["make", "done", "in"].includes(o.g); two ? at([[[...ME, "studio"], "studio"], [["try"], "try"]], { m: "p:me", ratio: .4, f: more.right && kind() === "phone" ? 1 : 0 }) : one("studio", { m: "p:me" }); };
 const lifeAt = (k, f) => () => { F().sx = sxNew(SXB); sxLife(k); f?.(); };
 batch("114-2", () => ({ n: L("创作台", "Studio", "スタジオ"), s: [

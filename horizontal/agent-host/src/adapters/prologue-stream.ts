@@ -1,7 +1,7 @@
 import { commandLine } from "./prologue-common.js";
 import { DELEGATION_TOOLS } from "../gateway-prompts.js";
 import { answeredWords, takenUpAnswer } from "./prologue-questions.js";
-import { roundMaterialReads, applyMemoryContext, applyMemoryRecalled, askedOf, closeAwaitingApproval, closeInterruptedPrologueStream, closeReasoning, closeSleep, closeStreaming, closeStreamingText, failureOf, noteSkill, rememberOffer, replaceActivity, runtimeStopCategory, updateUsage, USAGE_HANDLERS, waitForApproval, type ApprovalCallReader } from "./prologue-stream-helpers.js";
+import { roundMaterialReads, applyMemoryContext, applyMemoryRecalled, askedOf, closeAwaitingApproval, closeOpenCalls, closeInterruptedPrologueStream, closeReasoning, closeSleep, closeStreaming, closeStreamingText, failureOf, rememberOffer, replaceActivity, runtimeStopCategory, updateUsage, USAGE_HANDLERS, waitForApproval, type ApprovalCallReader } from "./prologue-stream-helpers.js";
 import type { CapabilityWords, StepSubjects } from "./prologue-stream-helpers.js";
 import type { AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -9,7 +9,7 @@ import { isTerminalAgentPhase, type AgentStopCategory } from "@molis-ai/molis-wo
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { modelFailureReason, type PrologueUsageReceipt } from "../inference.js";
 import type { ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/services/models";
-import type { AgentControlState, ModelEvent } from "@prologue/sdk";
+import { redactText, type AgentControlState, type ModelEvent } from "@prologue/sdk";
 export type { PrologueUsageReceipt } from "../inference.js";
 import type {
   AgentRunOffer,
@@ -39,7 +39,6 @@ export type PrologueControlState = AgentControlState;
 
 /** The event shapes this projection reads. Anything else is left alone. */
 export type PrologueEvent =
-  | Extract<ModelEvent, { type: "skill-invoked" }>
   | { type: "prompt"; role: "system" | "user"; text: string; steerId?: string; key?: string; source?: "person" | "app" | "peer"; acceptedAtMs?: number; injection?: import("@prologue/sdk").ExactRef<"envelope">; carried?: Extract<ModelEvent, { type: "prompt" }>["carried"]; notice?: AgentTurnView["notice"]; reportedChild?: string; reportedRun?: string; selfUpdate?: true;
       /** Set by the Host's own projection of an app input (`projectHostInput`), never by the runtime. */
       shown?: ShownHostInput; original?: Extract<ModelEvent, { type: "prompt" }>["original"] }
@@ -94,6 +93,8 @@ export interface PrologueStreamState {
   command_calls: string[];
   tool_previews?: AgentRunView["tool_previews"];
   command_preview?: AgentRunView["command_preview"];
+  /** What the round took of a page for the person, oldest first. */
+  pictures?: AgentRunView["pictures"];
   submission?: { call_id: string; input?: Record<string, unknown>; accepted: boolean };
   turns: AgentTurnView[];
   activity: AgentToolActivity[];
@@ -136,13 +137,14 @@ export interface PrologueStreamState {
   turn_changes: AgentTurnChanges[];
   /** What the round suggested, each as its own suggest tool recorded it in its result (never the model's account of it). */
   offers: AgentRunOffer[];
+  /** Long paths by step, while the write still has only a preview. Call ids can repeat. */
+  pending_write_paths: Map<number, string>;
   /** The catalog reads still under way, by ledger sequence, and the Skill bodies the round's reads returned (the catalog's own answers). */
   skill_read_calls: Map<number, { capability: string; handles: readonly (string | undefined)[] }>;
   skill_read_pages?: SkillReadPages;
   /** The round's own record, which the gateway adds to while it runs. */
   capability_words?: CapabilityWords;
   step_subjects?: StepSubjects;
-  methods?: AgentFrozenStart["skills"];
   skill_reads: AgentRunSkillRead[];
   /** While the Run sleeps on its own: when it wakes. */
   sleeping_until?: string;
@@ -175,6 +177,7 @@ export function emptyPrologueStreamState(): PrologueStreamState {
     streaming_at: null,
     turn_changes: [],
     offers: [],
+    pending_write_paths: new Map(),
     skill_read_calls: new Map(),
     skill_reads: [],
   };
@@ -225,6 +228,7 @@ export interface RoundDesk {
   readonly skill_read_pages?: SkillReadPages;
   readonly capability_words?: CapabilityWords;
   readonly step_subjects?: StepSubjects;
+  readonly pictures?: AgentRunView["pictures"];
   /** The model the person last switched the round to, with its provider: asked for until the round's own events say it was taken. */
   readonly switched_to?: { readonly provider_id: string; readonly model_id: string };
   readonly desktop_target?: string;
@@ -235,13 +239,13 @@ export interface RoundDesk {
  * A run's stream state before its first event, the same for a run just started and one restored. A call to any desk target
  * this session was given is a desktop step whether or not the round listed the surfaces.
  */
-export function runStreamState(promptIncludesCache: boolean, desk: RoundDesk, frozen?: Pick<AgentFrozenStart, "skills" | "text_materials" | "action_tools">): PrologueStreamState {
+export function runStreamState(promptIncludesCache: boolean, desk: RoundDesk, frozen?: Pick<AgentFrozenStart, "text_materials" | "action_tools">): PrologueStreamState {
   const state = emptyPrologueStreamState();
   state.prompt_includes_cache = promptIncludesCache;
-  state.methods = frozen?.skills;
   if (desk.skill_read_pages) state.skill_read_pages = desk.skill_read_pages;
   if (desk.capability_words) state.capability_words = desk.capability_words;
   if (desk.step_subjects) state.step_subjects = desk.step_subjects;
+  if (desk.pictures?.length) state.pictures = desk.pictures;
   if (desk.switched_to) { state.model_requested = desk.switched_to.model_id; state.model_requested_provider = desk.switched_to.provider_id; }
   if (frozen?.text_materials.length) state.material_reads = roundMaterialReads(frozen);
   if (desk.desktop_target) remember(desktopSurfaces, state, desk.desktop_target);
@@ -309,7 +313,6 @@ function noteToolCall(state: PrologueStreamState, event: Extract<PrologueEvent, 
   if (state.tool_previews) state.tool_previews = state.tool_previews.filter(item => item.call_id !== call.id);
   closeStreaming(state);
   if (call.name === SUBMIT_RESULT_TOOL) state.submission = { call_id: call.id, input: call.input, accepted: false };
-  const named = call.name === "ask-user" ? askedOf(call.input) ?? target(call.input) : target(call.input);
   const sequence = state.next_sequence++;
   state.material_reads?.start(sequence, call.name, call.input);
   const capability = skillReadCapability(call.name, call.input);
@@ -317,6 +320,10 @@ function noteToolCall(state: PrologueStreamState, event: Extract<PrologueEvent, 
   // The one place a step's kind is written: the catalog's, for a tool it lists.
   const nested = call.name === DELEGATION_TOOLS.start && call.input && Object.hasOwn(call.input, "subagent");
   const kind = agentToolActivityKind(nested ? "dispatch-subagent" : call.name);
+  const path = kind === "file-change" ? call.input?.path ?? call.input?.file_path : undefined;
+  const file = typeof path === "string" ? redactText(path) : undefined;
+  const named = file !== undefined ? clip(file) : call.name === "ask-user" ? askedOf(call.input) ?? target(call.input) : target(call.input);
+  if (file !== undefined && file !== named) state.pending_write_paths.set(sequence, file);
   state.activity.push({
     call_id: call.id,
     name: call.name,
@@ -336,8 +343,7 @@ function noteToolCall(state: PrologueStreamState, event: Extract<PrologueEvent, 
 function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent, { type: "tool-result" }>, at: string | null): boolean {
   // The SDK emits parallel tool results in call order. Match their tool as
   // well as their id. The corresponding reads are held by ledger sequence.
-  const index = state.activity.findIndex(entry => entry.call_id === event.callId && entry.name === event.name
-    && (entry.state === "started" || (entry.skill && entry.output === undefined)));
+  const index = state.activity.findIndex(entry => entry.call_id === event.callId && entry.name === event.name && entry.state === "started");
   if (index < 0) return false;
   if (state.command_preview?.call_id === event.callId) delete state.command_preview;
   const prior = state.activity[index]!;
@@ -347,6 +353,9 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
   if (event.name === "surface-observe" && prior.surface === "desktop") rememberDesktopObservation(state, event);
   if ((event.name === GATEWAY_TOOLS.suggest || event.name.startsWith(SUGGEST_TOOL_PREFIX)) && event.outcome === "returned") rememberOffer(state, event.text);
   const { sequence } = prior;
+  // Completed writes are grouped by file in the conversation and its report. Two previews can be identical.
+  const path = sequence === undefined ? undefined : state.pending_write_paths.get(sequence);
+  if (sequence !== undefined && path !== undefined) state.pending_write_paths.delete(sequence);
   const skill = sequence === undefined ? undefined : state.skill_read_calls.get(sequence);
   if (skill && sequence !== undefined) {
     state.skill_read_calls.delete(sequence);
@@ -364,14 +373,15 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
   const output = failure.ended_by === "person-declined" ? "" : event.text.slice(0, ACTIVITY_PREVIEW_CHARS);
   state.activity[index] = {
     ...prior,
+    ...(path !== undefined && event.outcome === "returned" && !event.errorCode ? { target: path } : {}),
     ...(materialId ? { read_material_id: materialId } : {}),
     ...(read?.length ? { read_delegated_runs: read } : {}),
     ...failure,
     state: event.errorCode === "EFFECT_RECONCILE_REQUIRED"
       ? "unknown"
-      : event.outcome === "failed" || prior.skill?.status === "failed"
+      : event.outcome === "failed"
         ? "failed"
-        : event.outcome === "returned" || (prior.skill?.status === "succeeded" && !event.errorCode)
+        : event.outcome === "returned"
           ? "completed"
           : "unknown",
     summary: event.errorCode ? `${event.name} · ${event.errorCode}` : event.name,
@@ -424,7 +434,10 @@ function applyTurnChanges(state: PrologueStreamState, event: PrologueEvent, at: 
     || state.turn_changes.some(entry => entry.turn === changed.turn)) return false;
   closeStreaming(state);
   state.turn_changes = [...state.turn_changes, { turn: changed.turn, sequence: state.next_sequence++, at,
-    files: changed.changes.map(file => ({ path: file.path, byte_length: file.byteLength, digest: file.digest, checkpoint_id: file.checkpointId })) }];
+    files: changed.changes.map(file => {
+      const shown = redactText(file.path);
+      return { path: file.path, ...(shown !== file.path ? { display_path: shown } : {}), byte_length: file.byteLength, digest: file.digest, checkpoint_id: file.checkpointId };
+    }) }];
   return true;
 }
 
@@ -629,6 +642,7 @@ function endRound(state: PrologueStreamState, phase: AgentRunPhase, stopReason?:
   closeStreaming(state);
   closeSleep(state);
   closeAwaitingApproval(state, readCall);
+  if (phase !== "completed") closeOpenCalls(state);
   state.phase = phase;
   if (stopReason !== undefined) state.stop_reason = stopReason;
   if (category !== undefined) state.stop_category = category;
@@ -688,7 +702,6 @@ function applySubagent(state: PrologueStreamState, event: PrologueEvent, at: str
 
 /** Every event the stream reads, by type; anything else is an unknown frame. */
 const HANDLERS: Readonly<Record<string, Handler>> = {
-  "skill-invoked": (state, event, at) => noteSkill(state, event as Extract<ModelEvent, { type: "skill-invoked" }>, at),
   "tool-generation": applyToolGeneration,
   "command-progress": applyCommandProgress,
   "subagent-started": applySubagent,
@@ -754,6 +767,12 @@ export function applyRunEvent(state: PrologueStreamState, event: PrologueEvent, 
   return noteInputEvent(state, event) || changed;
 }
 
+/** After a complete ledger, an empty list confirms that successful write calls changed nothing. */
+export function turnChangeFacts(state: PrologueStreamState): Pick<AgentRunView, "turn_changes"> {
+  return state.turn_changes.length || state.phase === "completed" && state.activity.some(item => item.activity_kind === "file-change" && item.state === "completed")
+    ? { turn_changes: state.turn_changes } : {};
+}
+
 /**
  * The facts a Run's view carries beside its turns, as the projection holds them now: what it took from memory,
  * the files each turn wrote, a wait it sleeps in. A fact that no longer holds is not carried forward.
@@ -789,7 +808,7 @@ export function withRunFacts(state: PrologueStreamState, ended: boolean, view: A
     ...(view.frozen.host_tools.includes(SUBMIT_RESULT_TOOL) && state.submission?.accepted && state.submission.input
       ? { submitted_result: state.submission.input } : {}),
     ...(state.memory_recalled ? { memory_recalled: state.memory_recalled } : {}),
-    ...(state.turn_changes.length ? { turn_changes: state.turn_changes } : {}),
+    ...turnChangeFacts(state),
     ...(state.offers.length ? { offers: state.offers } : {}),
     ...(state.skill_reads.length ? { skill_reads: state.skill_reads } : {}),
     ...(state.sleeping_until !== undefined && !ended ? { sleeping_until: state.sleeping_until } : {}),

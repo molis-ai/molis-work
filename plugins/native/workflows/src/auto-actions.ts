@@ -292,7 +292,7 @@ export function createAuto({ ports, commands, executor, standing, isActive, move
   const over = async (workflowId: string): Promise<void> => {
     const { workflow, record, busy } = ports.read(store => ({ workflow: found(store, workflowId), record: store.auto(workflowId), busy: store.openRuns(workflowId).length > 0 }));
     if (!record?.owes || busy || !workflow?.start?.watch || !isOn(workflow, record)) return;
-    await ports.unattended!.run(workflowId, record.version, commands.begin, { id: workflowId, by: { kind: "change", ...record.owes } });
+    await ports.unattended!.run(workflowId, record.version, commands.begin, { id: workflowId, by: { kind: "owed" } });
   };
 
   /** Runs that were going on by themselves when this computer stopped: nobody else would hear of them. */
@@ -353,10 +353,13 @@ export function createAuto({ ports, commands, executor, standing, isActive, move
   };
   const begin = async (input: { readonly id: string; readonly by: object }, caller: ActionExecutionContext): Promise<WorkflowRun> => {
     assertItself(caller, input.id);
-    const by = input.by as StartedBy;
+    const asked = input.by as StartedBy | { readonly kind: "owed" };
     return moves(async mark => {
       const { run, isNew } = await ports.write(store => {
-        const before = store.startedAt(input.id, by.at);
+        // What is owed is what the record says, and it is over with this very write: when it came says nothing about whether it was taken up.
+        const owed = store.auto(input.id)?.owes;
+        if (asked.kind === "owed" && !owed) throw workflowsErrors.conflict("Nothing is owed any more", { key: "workflows.auto.error.changed" });
+        const by: StartedBy = asked.kind === "owed" ? { kind: "change", ...owed! } : asked, before = asked.kind === "owed" ? undefined : store.startedFor(input.id, asked);
         if (before) return { run: before, isNew: false };
         // The person may have changed it since the time came.
         if (!startsIn(store, input.id)) throw workflowsErrors.conflict("It is not turned on as it stands", { key: "workflows.auto.error.changed" });

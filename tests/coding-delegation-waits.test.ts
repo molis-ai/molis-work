@@ -1,5 +1,5 @@
-import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { requestData } from "./coding-request-data.js";
+import { fencedMaterialText, joinMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { requestEnvelope } from "./coding-request-data.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -50,16 +50,16 @@ const view = (wait: Partial<AgentCollaborationWait>, continuation?: Partial<NonN
   ...(continuation ? { continuation: { taskboard_id: "b1", node_id: "session", session_id: "rt-a", request_key: "b1.w1", state: "eligible", auto: true, ...continuation } } : {}),
 });
 
-test("a wait that is over goes on to the next round with how things stand and the original task", () => {
-  const woke = wakeBodyOf(view({}, {}), { actor_id: "web-user", origin_run_id: "registered", origin_task: "修复登录", model: "m" });
-  assert.equal((woke as Record<string, unknown>).model, "m");
-  assert.equal((woke as Record<string, unknown>).resumes, "wait");
-  assert.equal((woke as Record<string, unknown>).actor_id, undefined);
-  const task = String((woke as Record<string, unknown>).task);
-  assert.ok(task.startsWith("修复登录\n\n"));
-  assert.deepEqual(requestData(task, "resume_event").conditions, [{ kind: "command", ref: "task-1", status: "satisfied" }]);
-  const early = String((wakeBodyOf(view({ state: "waiting" }), { origin_run_id: "registered" }, true) as Record<string, unknown>).task);
-  assert.equal(requestData(early, "resume_event").continued_by_person, true);
+/** What the round is told, in the platform's words for it. */
+const told = (body: object) => requestEnvelope((body as { task: string }).task, "wait") as ReturnType<typeof JSON.parse>;
+
+test("a wait that is over goes on to the next round with how things stand and nothing else: what Coding keeps of the round that waited goes along, and the task is in the conversation", () => {
+  const kept = { origin_run_id: "registered", origin_task: "修复登录", caller_tells: ["end"] }, woke = wakeBodyOf(view({}, {}), kept);
+  const { task, material_notice_offsets, ...rest } = woke as { task: string; material_notice_offsets?: number[] };
+  assert.deepEqual([rest, material_notice_offsets], [{ ...kept, resumes: "wait" }, [0]]);
+  assert.ok(!task.includes("修复登录"));
+  assert.deepEqual(told(woke).conditions, [{ kind: "command", ref: "task-1", status: "satisfied" }]);
+  assert.equal(told(wakeBodyOf(view({ state: "waiting" }), { origin_run_id: "registered" }, true)).continued_by_person, true);
   // The wait's registering run is distinct from a continuation's later run.
   const packs = chinesePagePacks("coding");
   const missing = { code: "coding.invalid", text_key: "coding.server.start-unknown" };
@@ -90,18 +90,10 @@ test("a wait that did not succeed, or needs checking after a restart, is held fo
   assert.deepEqual(waitViewOf(view({ state: "waiting" }), "等你决定"), { wait_id: "w1", after_title: "后台命令 构建结束", waiting_for: "command", reason: "等构建结束", at: "2026-09-28T02:00:00.000Z", note: "等你决定" });
 });
 
-test("a wait keeps the original's material receipts and adds only the new event, whereas an app queue forwards its request", () => {
-  const words = "📮 要求\n\n";
-  const original = joinMaterialText(words, fencedMaterialText({ source: "supplement", selection: "资料" }));
-  const last = { origin_run_id: "registered", origin_task: original.text, origin_material_notice_offsets: original.material_notice_offsets };
-  const next = wakeBodyOf(view({}, {}), last);
-  assert.ok("task" in next);
-  const offset = original.text.length + 2;
-  assert.deepEqual(next.material_notice_offsets, [words.length, offset]);
-  assert.equal(next.task.slice(offset).split("\n")[0], MATERIALS_NOTICE.body);
-  assert.equal(requestData(next.task, "resume_event").event, "wait");
+test("what the person queued behind another is sent as they queued it", () => {
+  const words = "📮 要求\n\n", original = joinMaterialText(words, fencedMaterialText({ source: "supplement", selection: "资料" }));
   const queued = { task: original.text, material_notice_offsets: original.material_notice_offsets };
-  assert.deepEqual(wakeBodyOf(view({ by: "app" }), last, false, { body: queued }), { ...queued, queued_wait_id: "w1" });
+  assert.deepEqual(wakeBodyOf(view({ by: "app" }), { origin_run_id: "registered" }, false, { body: queued }), { ...queued, queued_wait_id: "w1" });
 });
 
 test("a resumed external check keeps its state and reason without recycling a local caption as evidence", () => {
@@ -112,7 +104,7 @@ test("a resumed external check keeps its state and reason without recycling a lo
     const next = wakeBodyOf(waiting, { origin_run_id: "registered", origin_task: "Use the final value." });
     assert.ok("task" in next);
     assert.ok(!next.task.includes(note));
-    return requestData(next.task, "resume_event");
+    return told(next);
   });
   for (const data of requests) {
     assert.equal(data.reason, "Watch my file");

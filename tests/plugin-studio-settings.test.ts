@@ -25,7 +25,7 @@ test("SLIM-17 every built-in standard is on by default and reaches the builder's
   const effective = effectiveStudioSettings();
   assert.equal(effective.standards.length, STUDIO_STANDARDS.length);
   assert.ok(effective.standards.every(item => item.enabled && !item.custom_text));
-  assert.equal(effective.agent.max_turns, 40);
+  assert.equal(effective.agent.max_turns, null, "as many as the work takes");
   assert.equal(effective.agent.model, null);
   const prompt = renderStudioStandardsPrompt();
   for (const item of effective.standards) assert.ok(prompt.includes(item.text), item.id);

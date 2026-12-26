@@ -3,9 +3,9 @@ import type { STATE_VOCABULARIES } from "../platform/state-vocabulary.js";
 import type { AgentMemoryExecutionControl, AgentMemoryCapability } from "./agent-host-memory.js";
 import type { AgentRecoveryCapability, AgentScheduleCapability, AgentCheckpointsCapability, AgentMcpLibrary, AgentSubagentsCapability } from "./agent-host-ports.js";
 import type { AgentCreateSessionRequest, AgentSessionOwner, AgentStartExecution, AgentStartRequest } from "./agent-host-start.js";
-import type { AgentSessionView, AgentSessionStatus, AgentRunHandle, AgentRunView, AgentRunControl, AgentCommandOutputRef, AgentCommandOutput, AgentWriteCheckResult } from "./agent-host-run-view.js";
+import type { AgentToolActivity, AgentSessionView, AgentSessionStatus, AgentRunHandle, AgentRunView, AgentRunControl, AgentCommandOutputRef, AgentCommandOutput, AgentWriteCheckResult } from "./agent-host-run-view.js";
 import type { AgentCollaborationPort } from "./agent-collaboration.js";
-import type { AgentOriginalInput, AgentOriginalInputRef } from "./agent-inputs.js";
+import type { AgentOriginalInput, AgentOriginalInputDraft, AgentOriginalInputRef } from "./agent-inputs.js";
 
 // ── agent-host-conversation-board.ts ──
 
@@ -19,8 +19,8 @@ import type { AgentOriginalInput, AgentOriginalInputRef } from "./agent-inputs.j
 
 /**
  * Where a task stands, for the person. `waiting` is only what a person can unblock (a question or approval in its round, a
- * step the board stopped for a person, a step a person holds); a task waiting on another task is `queued`. `held`: its round
- * or sub-task was stopped and nothing goes on until someone continues it. `checking`: its outcome is not known (the line dropped while it
+ * step the board stopped for a person, a step a person holds and can begin); a task waiting on another task is `queued`. `held`: its round
+ * or sub-task was stopped or is over, and nothing goes on until someone continues it. `checking`: its outcome is not known (the line dropped while it
  * was doing something outside); it is checked, never done again. `skipped` is a person's skip or a cancelled step. `unknown`: a
  * session of another tool that cannot say whether it is running.
  */
@@ -97,6 +97,8 @@ export interface AgentBoardStepWork {
   readonly commands: readonly { readonly command: string; readonly end?: number | "cancelled" | "timed-out" | "signal" }[];
   /** Receipts that can no longer be read: there was more than is listed. */
   readonly unreadable?: number;
+  /** Some of it was done in a conversation of another owner's, such as a plugin it was handed to: what was done there is told there, not here. */
+  readonly elsewhere?: true;
 }
 
 /**
@@ -279,9 +281,33 @@ export function isTerminalAgentPhase(phase: string): boolean {
   return TERMINAL_AGENT_PHASES.some(terminal => terminal === phase);
 }
 
+/** Whether a round is over by the person's own stop. Whatever else ended it early (the app closed, its start was taken back, the Host stopped it) cut it off: it did not get done. */
+export function stoppedByPerson({ phase, stop_reason_code }: { readonly phase: string; readonly stop_reason_code?: "person" | "host" | undefined }): boolean {
+  return phase === "stopped" && stop_reason_code !== "host";
+}
+
+/**
+ * Whether a round ended on a write nobody knew the outcome of. The person is told of that as it ends, and says themselves what became of it: that it
+ * reads as failed from then on is no news to them, whatever else ended it, such as its time limit.
+ */
+export function endedOnUnknownWrite({ stop_category, activity }: { readonly stop_category?: string | undefined; readonly activity?: readonly Pick<AgentToolActivity, "settled">[] | undefined }): boolean {
+  return stop_category === "outcome-unknown" || activity?.some(({ settled }) => settled && settled.by !== "board") === true;
+}
+
 /** The round has stopped progressing, including when a previous effect still needs a decision. */
 export function isTerminalOrReconcilingAgentPhase(phase: string): boolean {
   return isTerminalAgentPhase(phase) || phase === "reconcile-required";
+}
+
+/**
+ * Whether the round itself has ended, so the next one may begin. One that ended on a write nobody knows the outcome of has: what is
+ * left is that write, which stops every other write of the conversation's tree by itself until the person says what became of it.
+ *
+ * Whoever waits for a round, keeps something for it, would stop it or goes on after it asks this. That the person has not answered yet
+ * keeps nobody: they can take days. `isTerminalAgentPhase` alone says that the round reads as it always will.
+ */
+export function agentRoundOver(round: { readonly phase: string; readonly ended_at: string | null }): boolean {
+  return isTerminalAgentPhase(round.phase) || round.phase === "reconcile-required" && round.ended_at !== null;
 }
 
 /**
@@ -390,6 +416,11 @@ export interface AgentRuntimeAdapter {
   /** The session's standing without copying its rounds; a Runtime without it is read through readSession. */
   readSessionStatus?(session: AgentSessionRef): Promise<{ owner: AgentSessionView["owner"]; status: AgentSessionStatus }>;
   /**
+   * What holds a conversation that says nothing of it itself (`AgentSessionView.unsettled_below`): the conversations at the head of what works for it with a write in it nobody knows
+   * the outcome of, as their cards name them (`AgentReviewReceipt.holds_session`).
+   */
+  unsettledBelow?(session: AgentSessionRef): Promise<readonly string[]>;
+  /**
    * The conversations this installation began for this person in this project, newest change first, by the record kept of each and not by its rounds:
    * neither a sub-task's nor a part handed to a role nor a single call of the plugin's is among them. `damaged`: how many records could not be read well enough to say whose they are.
    */
@@ -419,6 +450,11 @@ export interface AgentRuntimeAdapter {
     session: AgentSessionRef,
     ref: AgentCommandOutputRef,
   ): Promise<AgentCommandOutput>;
+  /**
+   * One of a round's pictures (`AgentRunView.pictures`). Only a Host entry that acts for the person at their own page may call it: it is
+   * no registered capability, so nothing can ask for it as an action.
+   */
+  readPicture?(run: AgentRunRef, picture_id: string): Promise<{ media_type: string; bytes: Uint8Array }>;
   readonly checkpoints?: AgentCheckpointsCapability;
   readonly mcpLibrary?: AgentMcpLibrary;
   readonly subagents?: AgentSubagentsCapability;
@@ -465,9 +501,12 @@ export interface AgentProjectBoardCapability {
   read(project: string, probe?: { session_id?: string; directory: string; text: string }): Promise<{ items: AgentProjectConversation[]; overlaps: AgentProjectConversationOverlap[] }>;
   /**
    * Hold a conversation's next round until another conversation (`after`, its session id) has nothing in hand; the person
-   * decided. A cell on the waiting conversation's board waits on the other's cell on the project board.
+   * decided. A cell on the waiting conversation's board waits on the other's cell on the project board. `words`: what they typed for
+   * it, by the Host's own stamp; the round that takes the place up is started with it.
    */
-  queue(project: string, input: { session: AgentSessionRef; directory: string; task: string; after: string; title?: string }, actorId: string): Promise<AgentProjectConversation>;
+  queue(project: string, input: { session: AgentSessionRef; directory: string; task: string; after: string; title?: string }, actorId: string, words?: AgentOriginalInputDraft): Promise<AgentProjectConversation>;
+  /** What the person typed for the round queued last in this conversation (its session id). */
+  queuedWords(session: string): Promise<AgentOriginalInputDraft | undefined>;
   /** Give up a wait (`wait_id` from `queue`); `note` says why. */
   release(project: string, waitId: string, actorId: string, note: string): Promise<void>;
 }

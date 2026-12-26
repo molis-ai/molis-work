@@ -1,5 +1,5 @@
 import type { AssistantTokenUsage, AssistantUsageTotals as UsageTotals, AssistantUsage, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { type AgentRunUsage, type AgentUsageCoverage, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentRunUsage, type AgentUsageCoverage, agentRoundOver } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { zonedParts } from "@molis-ai/molis-work-plugin-sdk";
 import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import type { AssistantDelegations } from "./assistant-delegation.js";
@@ -125,7 +125,7 @@ export class AssistantUsageStats {
     const adapter = host.adapter(RUNTIME);
     for (const { work_id, session_id, run_id } of pending) {
       const view = await adapter.read({ session_id, run_id }).catch(() => null);
-      if (!view || !isTerminalAgentPhase(view.phase)) continue;
+      if (!view || !agentRoundOver(view)) continue;
       this.store.usage.record(this.actorId, { work_id, run_id, ended_at: view.ended_at ?? this.now().toISOString(), ...assistantTokenUsage(view.usage) });
     }
   }

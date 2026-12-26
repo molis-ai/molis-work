@@ -9,22 +9,29 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { workExecutorRoleOf } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { agentHostCapabilities, agentRoundMessages, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import { heldForPerson, openWait } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { ASSISTANT_PLUGIN_ID, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ensureSystemAgentService, molisWorkHostProjectReference, PLUGIN_INSTALL_PERMISSIONS, pluginControlActions } from "@molis-ai/molis-work-app-local-host";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
+import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { finishSteps } from "./fixtures/board-report.js";
+import { mailDesk } from "./fixtures/mail-desk.js";
+import { existingPartitionPluginHost } from "@molis-ai/molis-work-app-local-host";
+import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { handOut, OWNER, said, step, world, type Body } from "./fixtures/dispatch-world.js";
 import { MAKER, TAKER } from "./fixtures/work-taker.js";
-import { openThere, standingThere, stopThere, takenFor, theirOwn } from "@molis-ai/molis-work-service-agent-host";
+import { openThere, partsOfTurnedOff, standingThere, stopThere, takenFor, theirOwn } from "@molis-ai/molis-work-service-agent-host";
 import { endPartsOfTurnedOff } from "../apps/local-host/dist/plugin-subagent-recovery.js";
+import { mayWork } from "../apps/local-host/dist/may-run-agents.js";
 import { keepPluginUp } from "../apps/local-host/dist/partition-plugin-hosts.js";
 import { workTakers } from "../apps/local-host/dist/work-takers.js";
+import { assistantBackgroundTasks } from "../apps/local-host/dist/assistant/assistant-line-actions.js";
 import { WorkExecutor } from "../apps/local-host/dist/work-executor.js";
 import { executorInputActions } from "../apps/local-host/dist/assistant/assistant-action-policy.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../apps/local-host/dist/local-web-actions.js";
@@ -57,7 +64,7 @@ async function until<T>(read: () => Promise<T>, stands: () => unknown = () => ""
 }
 
 /** One project with Coding, and two scripts: what the Assistant's rounds answer their model calls with, and what Coding's do. */
-async function chain(t: TestContext, script: { assistant: Reply[]; coding: Reply[] }) {
+async function chain(t: TestContext, script: { assistant: Reply[]; coding: Reply[] }, others: readonly PluginDefinition[] = []) {
   const seen = { assistant: [] as CodingProviderRequest[], coding: [] as CodingProviderRequest[] };
   const f = await codingProductHost(t, async request => {
     const names = request.tools?.map(tool => tool.name) ?? [];
@@ -67,7 +74,7 @@ async function chain(t: TestContext, script: { assistant: Reply[]; coding: Reply
     let next: string | Call = "好的。";
     try { next = await script[who].shift()?.(said, request) ?? next; } catch (error) { problems.push(error); }
     return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
-  }, { memoryExtractAside: true });
+  }, { memoryExtractAside: true, ...(others.length ? { pluginFixtures: { project: [...others] } } : {}) });
   const { project_id } = f.project;
   const api = async <T>(path: string, body?: unknown, method?: string) => { const { status, body: answer } = await f.call<T>(project_id, path, body, "zh", method); assert.equal(status, 200, JSON.stringify(answer)); return answer; };
   const read = (work_id: string) => api<AssistantWorkView>(`/api/assistant/works/${work_id}`);
@@ -82,8 +89,102 @@ async function chain(t: TestContext, script: { assistant: Reply[]; coding: Reply
     decide: async (work_id: string, decision: "approve" | "reject", more: object = {}) => { const card = (await pending(work_id))[0]!; return f.call<AssistantWorkView>(project_id, `/api/assistant/works/${work_id}/reviews/${encodeURIComponent(card.review_id)}`, { decision, version: card.version, ...more }, "zh"); },
     parts: async (work_id: string) => (await read(work_id)).delegated ?? [],
     sessions: async () => (await api<{ sessions: { session_id: string; title: string }[] }>(`/api/plugins/${CODING}/state`)).sessions,
-    settled: (work_id: string, rounds: number) => until(async () => { const view = await read(work_id); return view.rounds.length === rounds && view.work.state === "completed" ? view : undefined; }, async () => { const { work, rounds: had, reviews, delegated } = await read(work_id); return [work.state, had.map(round => [round.phase, round.turns.map(turn => turn.text)]), reviews.map(review => review.summary), delegated]; }) };
+    settled: (work_id: string, rounds: number, state = "completed") => until(async () => { const view = await read(work_id); return view.rounds.length === rounds && view.work.state === state ? view : undefined; }, async () => { const { work, rounds: had, reviews, delegated } = await read(work_id); return [work.state, had.map(round => [round.phase, round.turns.map(turn => turn.text)]), reviews.map(review => review.summary), delegated]; }) };
 }
+
+test("S-agent-handover a part Coding does for the Assistant that ends on a letter nobody knows was sent: the Assistant goes on, Coding may sleep, and the person is told once and answers on the part, also after a restart", { timeout: 300_000 }, async t => {
+  const letter = (outcome: string) => new RegExp(`"title":"登录页按钮".*"writes":\\[\\{"write":"mail-desk · Send a letter","outcome":"${outcome}"\\}\\]`, "u");
+  const mail = mailDesk(), h = await chain(t, { assistant: [() => hand(), () => "交给 Coding 了。", said => { assert.match(said.replaceAll("\\", ""), letter("unknown"), "which kind of write it was"); return "信有没有寄出，得你看一下。"; }],
+    coding: [() => mail.call("desk.send", { text: "九点开门。" })] }, [mail.definition]);
+  const id = await h.say("把登录页按钮改成蓝色");
+  await h.card(id);
+  assert.equal((await h.decide(id, "approve")).status, 200);
+  const { work_id: part } = await until(async () => (await h.parts(id))[0]);
+  await h.card(part);
+  assert.equal((await h.decide(part, "approve")).status, 200);
+  // Held with the part, it waits for the person as well, and shows the same card.
+  const giver = await h.settled(id, 2, "needs-check");
+  assert.match(JSON.stringify(giver.unsettled_writes), /九点开门/u);
+  const about = () => withPersonNotices(h.f.home, false, ({ all }) => all.current().filter(({ content: { text } }) => JSON.stringify(text).includes("登录页按钮")).map(({ key, work_id }) => [key, work_id])) ?? [], asks = async () => (await h.read(part)).unsettled_writes ?? [];
+  const [told, ...more] = await until(async () => about().length ? about() : undefined);
+  assert.deepEqual([told![1], more, (await h.parts(id))[0]!.state], [part, [], "needs-check"], "it opens the part");
+  await until(async () => !existingPartitionPluginHost(h.f.home)!.inUse(h.project_id));
+  assert.match(JSON.stringify(await asks()), /九点开门/u, "and there it is asked");
+  await h.f.restart();
+  const [card, ...others] = await asks();
+  assert.deepEqual(others, []);
+  await h.api("/api/agent/reviews/recovery", { review_id: card!.review_id, action: "happened" });
+  assert.deepEqual([(await h.parts(id))[0]!.state, await asks(), (await h.read(id)).unsettled_writes, (await h.read(id)).work.state], ["failed", [], undefined, "completed"]);
+  await new Promise(resolve => setTimeout(resolve, 500));
+  assert.deepEqual([about(), (await h.read(id)).rounds.length, mail.sent.length], [[told], 2, 1], "what they said is no news to them, and starts nothing");
+  const before = h.seen.assistant.length;
+  await h.say("信的事怎么样了？", id);
+  await h.settled(id, 3);
+  assert.match(JSON.stringify(h.seen.assistant[before]!.messages).replaceAll("\\", ""), letter("happened"), "the next round there knows what they said");
+});
+
+test("S-agent-handover a part that ended on a letter nobody knows was sent, and that the round which handed it out has looked at, is not handed back once more", { timeout: 300_000 }, async t => {
+  const mail = mailDesk(), looks = Array.from({ length: 12 }, () => (said: string): string | Call => said.includes("needs-check") ? "信有没有寄出，得你看一下。" : { name: "check-delegated-work", input: { wait_seconds: 20 } });
+  const h = await chain(t, { assistant: [() => hand(), ...looks], coding: [() => mail.call("desk.send", { text: "九点开门。" })] }, [mail.definition]);
+  const id = await h.say("把登录页按钮改成蓝色");
+  await h.card(id);
+  assert.equal((await h.decide(id, "approve")).status, 200);
+  const { work_id: part } = await until(async () => (await h.parts(id))[0]);
+  await h.card(part);
+  assert.equal((await h.decide(part, "approve")).status, 200);
+  await h.settled(id, 1, "needs-check");
+  assert.match(JSON.stringify(h.seen.assistant.at(-1)!.messages).replaceAll("\\", ""), /"state":"needs-check","result_run_id":"/u, "what it was told is that part's last word, so it counts as read");
+  const before = h.seen.assistant.length;
+  await h.say("还有别的吗？", id);
+  await h.settled(id, 2, "needs-check");
+  assert.doesNotMatch(JSON.stringify(h.seen.assistant[before]!.messages.at(-1)).replaceAll("\\", ""), /"source":"delegate"/u);
+});
+
+test("S-agent-handover what the person said became of a part's letter is told once: not again when the part is called back and returns", { timeout: 300_000 }, async t => {
+  const deeper = Promise.withResolvers<string>();
+  t.after(() => deeper.resolve(""));
+  const mail = mailDesk(), h = await chain(t, { assistant: [() => hand(), () => "交给 Coding 了。", () => "信有没有寄出，得你看一下。", () => "知道了，寄出了。",
+    () => ({ name: "board-open", input: { id: "again", title: "再改一次", onFailure: "block-for-human" } }), () => ({ name: "follow-up-delegated-work", input: { work_id: part, text: "再深一点。" } }), () => "又交给它了。", () => "改好了。"],
+    coding: [() => mail.call("desk.send", { text: "九点开门。" }), () => deeper.promise] }, [mail.definition]);
+  let part = "";
+  /** How often what the last call was sent says that it happened. */
+  const told = () => JSON.stringify(h.seen.assistant.at(-1)!.messages).replaceAll("\\", "").split('"outcome":"happened"').length - 1;
+  const id = await h.say("把登录页按钮改成蓝色");
+  await h.card(id);
+  assert.equal((await h.decide(id, "approve")).status, 200);
+  ({ work_id: part } = await until(async () => (await h.parts(id))[0]));
+  await h.card(part);
+  assert.equal((await h.decide(part, "approve")).status, 200);
+  await h.settled(id, 2, "needs-check");
+  const [card] = await until(async () => { const { unsettled_writes } = await h.read(part); return unsettled_writes?.length ? unsettled_writes : undefined; });
+  await h.api("/api/agent/reviews/recovery", { review_id: card!.review_id, action: "happened" });
+  await h.say("信的事怎么样了？", id);
+  await h.settled(id, 3);
+  assert.equal(told(), 1);
+  await h.say("再深一点", id);
+  await until(async () => (await h.read(id)).rounds[3]?.phase === "completed");
+  const before = told();
+  deeper.resolve("改深了。");
+  await h.settled(id, 5);
+  assert.match(JSON.stringify(h.seen.assistant.at(-1)!.messages), /改深了/u);
+  assert.equal(told(), before);
+});
+
+for (const gap of [0, 400]) test(`S-agent-handover the person lets a part go to Coding and stops the reply ${gap ? "a moment later" : "in the same breath"}: nothing is asked about it, and their next words can hand work out`, { timeout: 300_000 }, async t => {
+  const h = await chain(t, { assistant: [() => hand(), ...Array.from({ length: 6 }, () => (said: string): string | Call => said.includes("再交一次") && !said.includes("AGAIN") ? hand({ title: "登录页标题", brief: "AGAIN 把标题改短" }) : "好的。")], coding: [() => "改好了。", () => "改好了。", () => "改好了。"] });
+  const id = await h.say("把登录页按钮改成蓝色");
+  await h.card(id);
+  assert.equal((await h.decide(id, "approve")).status, 200);
+  await new Promise(resolve => setTimeout(resolve, gap));
+  const { rounds: [first] } = await h.read(id);
+  await h.f.call(h.project_id, `/api/assistant/works/${id}/control`, { kind: "stop", run_id: first!.run_id }, "zh");
+  await until(async () => { const { rounds } = await h.read(id); return rounds[0]!.phase !== "running" && rounds[0]!.phase !== "awaiting-review"; });
+  await new Promise(resolve => setTimeout(resolve, 500));
+  const stopped = await h.read(id);
+  assert.deepEqual([stopped.rounds[0]!.phase, stopped.unsettled_writes, stopped.reviews], ["stopped", undefined, []]);
+  await h.say("再交一次", id);
+  assert.equal((await h.card(id)).summary, "把「登录页标题」交给 Coding 做");
+});
 
 test("S-agent-handover the Assistant's AI hands a part to Coding: asked once, done in Coding, its approval answered from here, the result back, and called back once", { timeout: 300_000 }, async t => {
   const h = await chain(t, { assistant: [
@@ -99,6 +200,9 @@ test("S-agent-handover the Assistant's AI hands a part to Coding: asked once, do
   assert.deepEqual([card.kind, card.hand_over, card.remember_tool, card.summary], ["tool-operation", {}, true, "把「登录页按钮」交给 Coding 做"]);
   assert.deepEqual(card.fields.map(({ label, value }) => [label, value]), [["由谁做", "Coding"], ["怎么做", "执行"], ["在哪个文件夹", "work"], ["要做的事", "把登录页按钮改成蓝色"], ["做到什么算完", "按钮是蓝色的\n- 字号不变"], ["一起交过去的 · 备注", `${NOTE}\n${"很长的说明。".repeat(40)}`]]);
   assert.deepEqual([await h.sessions(), await h.parts(id)], [[], []], "nothing exists before the yes");
+  // The work line has no second card with fewer words: it says what is asked and leads to this one.
+  const waiting = await h.read(id), [row] = assistantBackgroundTasks([{ work: assistantStoreFor(h.f.home)().get("web-user", id), state: waiting.work.state, reviews: waiting.reviews }]);
+  assert.deepEqual(row!.decisions, [{ id: card.review_id, ask: card.summary, changes: [], answers: [] }]);
   assert.equal((await h.decide(id, "approve")).status, 200);
   // It runs in Coding, in the project's folder, and its own approval is on this conversation's part.
   const part = await until(async () => (await h.parts(id))[0]);
@@ -115,6 +219,10 @@ test("S-agent-handover the Assistant's AI hands a part to Coding: asked once, do
   assert.equal((await h.decide(part.work_id, "approve")).status, 200);
   const done = await h.settled(id, 3);
   assert.match(JSON.stringify(done.rounds.at(-1)!.turns), /都好了/u);
+  // Its step says who did it and that it was done there, never that nothing was done.
+  const [did] = await h.parts(id);
+  assert.deepEqual(did!.by, { title: "Coding", plugin: true });
+  assert.deepEqual(await h.api(`/api/assistant/works/${id}/steps/${encodeURIComponent(did!.steps![0]!.task_id)}`), { files: [], commands: [], elsewhere: true });
   assert.equal(readFileSync(join(h.f.directory, "button.css"), "utf8"), "navy");
   assert.deepEqual([(await h.sessions()).length, (await h.parts(id)).length, (await h.grants()).length], [1, 1, 0], "one conversation, one part, and nothing kept by a yes for once");
   const there = await h.api<{ runs: AgentRunView[] }>(`/api/plugins/${CODING}/sessions/${session!.session_id}`);
@@ -133,8 +241,9 @@ test("S-agent-handover C-08 a no hands nothing over, and 「以后都行」 stan
   const say = () => h.say("把登录页按钮改成蓝色"), first = await say();
   await h.card(first);
   assert.equal((await h.decide(first, "reject")).status, 200);
-  await h.settled(first, 1);
+  const no = await h.settled(first, 1);
   assert.deepEqual([await h.sessions(), await h.parts(first), await h.grants()], [[], [], []], "nothing was opened there and nothing is kept");
+  assert.deepEqual(no.rounds[0]!.activity.filter(step => step.verb === "delegate").map(({ state, reason }) => [state, reason]), [["failed", "declined"]], "the step is on record as the person's own no, which is no failure (decision 120)");
   const second = await say();
   await h.card(second);
   assert.equal((await h.decide(second, "approve", { remember: "permanent" })).status, 200);
@@ -214,7 +323,7 @@ for (const whose of ["the Assistant's AI handed over", "the person gave it"] as 
 
 // What a round changes was changed for the piece of work it is at: else a workflow whose step hands work to Coding would be woken by what Coding changes.
 for (const giver of ["the Assistant", "another plugin"] as const) test(`S-agent-handover S-partition-wake-scope what Coding does of a part ${giver} handed it is done for the work that is at, in its first round, called back, and gone on with by itself`, { timeout: 300_000 }, async t => {
-  const FOR = [{ plugin_uuid: TAKER, work: "run-7" }], done = Promise.withResolvers<string>(), begun = Promise.withResolvers<void>();
+  const FOR = [{ plugin_uuid: TAKER, work: "run-7" }], OTHER = [{ plugin_uuid: TAKER, work: "run-8" }], done = Promise.withResolvers<string>(), begun = Promise.withResolvers<void>();
   let part = "";
   const assistant: Array<() => string | Call | Promise<Call>> = [() => begun.promise.then(() => hand()), () => "交给 Coding 了。", () => ({ name: "follow-up-delegated-work", input: { work_id: part, text: "再深一点" } }), () => "让它再改深一点。"];
   const coding: Array<string | Call | Promise<string>> = [done.promise, { name: "board-open", input: { id: "ours", title: "Wait for ours.txt", onFailure: "block-for-human" } }, { name: "board-wait", input: { on: [{ kind: "external", checker: "molis.file-present", params: { path: "ours.txt" } }], reason: "ours.txt" } }, "等 ours.txt。"];
@@ -252,8 +361,8 @@ for (const giver of ["the Assistant", "another plugin"] as const) test(`S-agent-
     ({ runtime_session_id: there } = (await call<{ sessions: { runtime_session_id: string }[] }>(`/api/plugins/${CODING}/state`)).sessions[0]!);
     callBack = async () => {};
   } else {
-    // As the round of a plugin that works for that piece hands it on.
-    const takers = workTakers({ localHost: f.host, homeDirectory: f.home, project: async () => reference }), caller = { actor_id: "web-user", project_id, audience: "plugin", pieces_of_work: FOR } as never;
+    // As the platform hands it on for a round that works for that piece, in whatever call there is room for it: that one's own piece is not it.
+    const takers = workTakers({ localHost: f.host, homeDirectory: f.home, project: async () => reference }), caller = { actor_id: "web-user", project_id, audience: "plugin", pieces_of_work: OTHER } as never;
     const within = <T>(run: () => Promise<T>) => runInPluginAction({ caller, install_id: TAKER, definition: {} as never } as never, run), words = (text: string) => ({ input_id: randomUUID(), text, written_by: "host" as const, occurred_at: new Date().toISOString() });
     const opened = await within(() => takers.open(project_id, { plugin_id: CODING, role_id: "builder", workspace_id: f.workspaceId } as never, { title: "按钮", done_when: "是蓝色的" }, () => {}));
     const start = (task: string) => within(() => takers.start(project_id, { plugin_id: CODING, session_id: opened.session_id }, { task, original_input: words(task), caller_tells: ["asks", "end"], pieces_of_work: FOR }, () => {}));
@@ -410,29 +519,36 @@ test("S-agent-handover an approval is told in the name of whoever's work asks fo
   assert.deepEqual([theirs!.from, theirs!.work_id, theirs!.open?.surface], ["Coding", undefined, CODING]);
 });
 
-test("S-agent-handover C-09 whatever turns a plugin off here, asleep or not, has what it handed out ended, and it is not started for a part any more", { timeout: 300_000 }, async t => {
-  const f = await codingProductHost(t, () => cogniaModelResponse("好的。")), project_id = f.project.project_id, owner = { project_id, plugin_id: CODING, install_id: CODING, actor_id: "web-user" };
-  // Coding is enabled in both projects, and is turned off in one.
-  const other = { ...owner, project_id: f.other.project_id }, asked: string[] = [], over = new AbortController(), answers = Promise.withResolvers<void>();
+test("S-agent-handover C-09 whatever takes a plugin's AI its work here, asleep or not, ends what it handed out, and turned off also what it had taken, and it is not started for a part any more", { timeout: 300_000 }, async t => {
+  const f = await codingProductHost(t, () => cogniaModelResponse("好的。")), project_id = f.project.project_id, other_id = f.other.project_id;
+  // Coding is enabled in both projects, and is turned off in one. In each it handed one part out and took one from the Assistant.
+  const at = (id: string) => ({ project_id: id, install_id: "one", actor_id: "web-user" }), over = new AbortController(), answers = Promise.withResolvers<void>(), ended: string[] = [];
   t.after(() => { over.abort(); answers.resolve(); });
   await f.call(project_id, `/api/plugins/${CODING}/state`);
-  const boards = { handouts: { givers: async () => [owner, other, { ...owner, plugin_id: ASSISTANT_PLUGIN_ID }], parents: async (whose: typeof owner) => { asked.push(`${whose.project_id} ${whose.plugin_id}`); if (whose.project_id === project_id) await answers.promise; return []; } } };
-  endPartsOfTurnedOff(f.home, { adapter: () => ({ collaboration: { boards } }) } as never, {} as never, over.signal);
+  const sessions: Record<string, object> = Object.fromEntries([project_id, other_id].flatMap(id => [[`gives ${id}`, { title: "Gives", board: `gives ${id}`, owner: { ...at(id), plugin_id: CODING } }], [`given ${id}`, { title: "Given", owner: { ...at(id), plugin_id: ASSISTANT_PLUGIN_ID }, handed_from: { taken_as: "x" } }],
+    [`asks ${id}`, { title: "Asks", board: `asks ${id}`, owner: { ...at(id), plugin_id: ASSISTANT_PLUGIN_ID } }], [`takes ${id}`, { title: "Takes", owner: { ...at(id), plugin_id: CODING }, handed_from: { taken_as: "y" } }]]));
+  const boards = { read: async (board: string) => { if (board === `gives ${project_id}`) await answers.promise; return [{ node_id: "p-00000000-000", state: "ready" }]; }, end: async ({ taskboard_id, actor_id, failed }: { taskboard_id: string; actor_id?: string; failed?: true }) => { ended.push(`${taskboard_id} ${actor_id ?? (failed ? "failed" : "")}`); },
+    handouts: { taken: async () => [project_id, other_id].flatMap(id => [{ giver: `gives ${id}`, part: `given ${id}`, node_id: "p-00000000-000" }, { giver: `asks ${id}`, part: `takes ${id}`, node_id: "p-00000000-000" }]), session: (id: string) => sessions[id], of: () => [], load: async () => {}, conversationOf: () => undefined } };
+  const service = f.host.permissions!.service, works = (plugin: { plugin_id: string; project_id: string }) => mayWork(f.home, () => service, plugin);
+  endPartsOfTurnedOff(f.home, { adapter: () => ({ collaboration: { boards, read: async () => [], control: async () => {} }, readSession: async () => ({ latest_run: null }) }) } as never, {} as never, works, over.signal);
   (await keepPluginUp(f.home, project_id, CODING))!.release();
-  assert.equal(asked.length, 0, "it is on");
+  assert.deepEqual([ended, works({ plugin_id: CODING, project_id })], [[], true], "it is on");
   const turnOff = (of: { project_id: string; database_path: string }) => f.host.actionClient(molisWorkHostProjectReference({ databasePath: of.database_path, projectId: of.project_id }))
     .invoke({ actor_id: "web-user", project_id: of.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...PLUGIN_INSTALL_PERMISSIONS], user_action: { source: "management", conversation_ref: "off", message_ref: "off" } }, { capability_id: pluginControlActions.disable.capability_id }, { plugin_id: CODING });
   await turnOff(f.project);
-  await until(async () => asked.length);
-  assert.deepEqual([...new Set(asked)], [`${project_id} ${CODING}`]);
+  await until(async () => ended.length);
+  assert.deepEqual([...new Set(ended)], [`asks ${project_id} failed`], "what it had taken did not get done, and what it gave is still being looked at");
   assert.equal(await keepPluginUp(f.home, project_id, CODING), null);
-  (await keepPluginUp(f.home, f.other.project_id, CODING))!.release();
-  // What the first handed out is still being looked at. Turned off in the other project too, that is looked at all the same, and the first once more after.
-  await turnOff(f.other);
-  await until(async () => asked.includes(`${f.other.project_id} ${CODING}`));
-  assert.equal(asked.filter(one => one.startsWith(project_id)).length, 1, "one look at a time for each");
+  (await keepPluginUp(f.home, other_id, CODING))!.release();
+  // In the other project the person takes back only its leave to start rounds: what it handed out ends all the same, whoever is still being looked at. What it
+  // had taken is held for them there, for they may give that back.
+  await service.recordGrant({ principal: { kind: "human", entry: "workbench" }, project_id: other_id }, { scope: { kind: "partition", partitionId: other_id }, subjectKey: `plugin:${CODING}`, capability: capability.action(agentHostCapabilities.startRun.capability_id), origin: "explicit_grant", effect: "deny" });
+  await until(async () => ended.includes(`gives ${other_id} web-user`));
+  assert.ok(!ended.some(one => one.startsWith(`asks ${other_id}`)));
+  assert.equal(works({ plugin_id: CODING, project_id: other_id }), false);
+  assert.ok(!ended.some(one => one.startsWith(`gives ${project_id}`)));
   answers.resolve();
-  await until(async () => asked.filter(one => one.startsWith(project_id)).length === 2);
+  await until(async () => ended.includes(`gives ${project_id} web-user`));
 });
 
 // The rest is the platform's own, whichever plugin hands out and whichever takes: here neither is the Assistant nor Coding.
@@ -504,7 +620,7 @@ for (const how of ["works", "asks", "waits for its turn", "waits for something o
   if (how === "works") await until(async () => w.seen.part.length);
   if (how === "asks") await until(async () => await there() === "waiting-person");
   if (own) await until(async () => await there() === "waiting");
-  assert.equal(w.taker.up, how === "works" || how === "asks" ? 1 : 0, "it is kept up for as long as a round of the part is on there");
+  assert.equal(w.taker.up, how === "waits for its turn" ? 0 : 1, "it is kept up for as long as a round of the part is on there, or a helper of one works");
   await w.dispatches.end(w.session.session_id, { beforeEffect: async () => {}, assertCurrent: () => {} });
   const { boards } = w.adapter.collaboration!;
   await until(async () => (await boards!.read(boards!.handouts.session(w.session.session_id)!.board!)).find(node => node.node_id === node_id)!.state === "cancelled" && ["idle", "ended"].includes(await there()));
@@ -540,6 +656,26 @@ test("S-agent-handover S-executor-handed C-09 no round of a part in another plug
   assert.equal((await w.subtasks().command!(from, id, { kind: "continue", child_run: child_run!, request_id: "go-on", text: "Just March." }, { actor_id: OWNER.actor_id, original_text: "Just March.", execution: {} } as never)).state, "applied");
   await until(async () => (await w.rounds(id))[2]?.ended_at);
   assert.deepEqual([w.worked.length, (await w.dispatches.parts(w.session.session_id))[0]!.works_for], [2, undefined], "what they start themselves is theirs, and goes on by itself when its helper is back");
+});
+
+test("S-agent-handover S-executor-handed C-09 what a part waits for is asked about for the work it is for, whatever the person said there meanwhile: taken back, it does not go on", { timeout: 120_000 }, async t => {
+  const held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  const w = await world(t, { parent: [() => step, () => handOut(MAKER), () => "Handed over."], part: [() => helper("CHECK_THE_FIGURES: find the sources"), ...Array.from({ length: 4 }, () => async (body: Body) => {
+    if (!body.tools!.some(tool => tool.name === "delegate-work")) { await held.promise; return "Sources listed."; }
+    return said(body).includes("in the title too") ? "The title too." : "The helper is looking.";
+  })] }, { taker: true });
+  const { ref: from } = await w.start("WRITE_THE_REPORT");
+  await answer(w, "approve", { remember: "permanent" });
+  await w.ended(from);
+  const id = (await w.parts())[0]!.part_id, waits = async () => openWait((await w.adapter.collaboration!.read(OWNER.project_id, id))[0]);
+  await until(async () => (await waits())?.wait.state === "waiting");
+  await theyAsk(w, id, "CHECK_THE_FIGURES in the title too.");
+  await until(async () => (await w.rounds(id))[1]?.ended_at);
+  assert.equal((await w.dispatches.parts(w.session.session_id))[0]!.works_for, from.run_id, "it is at work for the one above as before");
+  w.takeBack(); held.resolve();
+  await until(async () => (await waits())?.continuation?.reason?.code === "agent.continuation_stopped");
+  assert.deepEqual([(await w.rounds(id)).length, w.worked], [2, [from, from]]);
 });
 
 test("S-agent-handover S-executor-handed C-09 a part for another plugin that waited for its turn while the work was taken back never runs", { timeout: 120_000 }, async t => {
@@ -692,7 +828,7 @@ test("S-agent-handover a part another plugin took is answered and stopped from t
     const { part_id } = (await w.parts())[0]!, shown = async () => (await w.subtasks().list(from))[0]!;
     await until(async () => stops ? w.seen.part.length : (await w.rounds(part_id))[0]?.awaiting_input.length);
     if (what.endsWith("restart")) await w.restart();
-    const command = async (more: object) => w.subtasks().command!(from, part_id, { child_run: (await shown()).child_run!, request_id: "one", ...more } as never, { actor_id: OWNER.actor_id, execution: {} } as never);
+    const command = async (more: object) => w.subtasks().command!(from, part_id, { child_run: (await shown()).child_run!, request_id: "one", ...more } as never, { actor_id: OWNER.actor_id, by_person: true, execution: {} } as never);
     if (what === "stopped") assert.equal((await command({ kind: "stop" })).state, "applied");
     else if (stops) await w.adapter.control((await w.rounds(part_id))[0]!.ref, { kind: "stop" });
     else {
@@ -701,7 +837,7 @@ test("S-agent-handover a part another plugin took is answered and stopped from t
     }
     await until(async () => (await shown()).state === (stops ? "cancelled" : "completed"));
     // A part that only came back stopped wakes nobody: the person's next word there is told.
-    if (stops) { assert.equal((await w.rounds()).length, 1); await w.start("WRITE_THE_REPORT without them."); }
+    if (stops) { await until(async () => w.answers.length); assert.deepEqual([(await w.rounds()).length, w.answers.filter(answer => "run" in answer)], [1, []]); await w.start("WRITE_THE_REPORT without them."); }
     await until(async () => { const all = await w.rounds(); return all.length === 2 && all[1]!.ended_at; });
     assert.deepEqual(w.failures, []);
   });
@@ -709,7 +845,7 @@ test("S-agent-handover a part another plugin took is answered and stopped from t
 
 /** The person's own words in the conversation there, sent on that plugin's page. */
 const theyAsk = (w: Awaited<ReturnType<typeof world>>, part_id: string, task: string) => w.takers.start(OWNER.project_id, { plugin_id: TAKER, session_id: `made:${part_id}` },
-  { task, caller_tells: [], original_input: { input_id: randomUUID(), text: task, written_by: "person", occurred_at: new Date().toISOString() } } as never, () => {});
+  { task, caller_tells: [], pieces_of_work: [], original_input: { input_id: randomUUID(), text: task, written_by: "person", occurred_at: new Date().toISOString() } } as never, () => {});
 /** One part that Workshop did, and is over. */
 const handedOver = async (t: TestContext, more: { parent?: Array<(body: Body) => ReturnType<Parameters<typeof world>[1]["parent"][number]>>; part?: Parameters<typeof world>[1]["part"] } = {}) => {
   const w = await world(t, { parent: [() => step, () => handOut(MAKER), () => "Handed over.", ...Array.from({ length: 4 }, () => (body: Body) => finishSteps(body.messages as never) ?? "Ready.")], part: [() => "March is right.", ...more.part ?? []] }, { taker: true });
@@ -823,6 +959,38 @@ test("S-agent-handover C-09 what is held there for the person waits no more once
   assert.equal(await waits(), undefined);
 });
 
+for (const role of [undefined, MAKER]) test(`S-agent-handover S-partition-wake-scope a part for ${role ? "another plugin" : "a role"} that waited for its turn is done for the work it was handed out for`, { timeout: 60_000 }, async t => {
+  const FOR = [{ plugin_uuid: TAKER, work: "run-7" }];
+  const w = await world(t, { parent: [() => step, () => handOut(role), () => "Handed over."], part: [() => "March is right."] }, { taker: true, limit: 0 });
+  w.holds({ pieces_of_work: FOR });
+  const { ref } = await w.start("WRITE_THE_REPORT");
+  w.holds({});
+  if (role) await answer(w, "approve");
+  await w.ended(ref);
+  const { part_id } = (await w.parts())[0]!;
+  w.allow(3);
+  await until(async () => (await w.rounds(part_id))[0]?.ended_at);
+  assert.deepEqual(w.adapter.collaboration!.boards!.handouts.session(part_id)!.rounds.map(round => round.pieces_of_work), [FOR]);
+});
+
+for (const ended of ["the person stopped it there", "it was cut off"] as const) test(`S-agent-handover a round of a part that is over there as ${ended} is ${ended === "it was cut off" ? "no stop of the person's" : "stopped until they go on with it"}`, { timeout: 120_000 }, async t => {
+  const held = Promise.withResolvers<void>(), cut = ended === "it was cut off";
+  t.after(() => held.resolve());
+  const w = await world(t, { parent: [() => step, () => handOut(MAKER), () => "Handed over."], part: [async () => { await held.promise; return "Too late."; }] }, { taker: true });
+  const { ref } = await w.start("WRITE_THE_REPORT");
+  await answer(w, "approve", { remember: "permanent" });
+  await w.ended(ref);
+  const { part_id } = (await w.parts())[0]!, { handouts } = w.adapter.collaboration!.boards!;
+  await until(async () => w.seen.part.length);
+  await w.adapter.control((await w.rounds(part_id))[0]!.ref, { kind: cut ? "cancel" : "stop" });
+  await until(async () => (await w.rounds(part_id))[0]!.phase === (cut ? "cancelled" : "stopped"));
+  if (!cut) { await until(async () => handouts.session(part_id)!.handed_from!.stopped); return; }
+  // Its end was heard by whoever would mark it: the conversation above may call it back.
+  await until(async () => !w.slots.reserved(part_id));
+  await w.dispatches.parts(w.session.session_id);
+  assert.equal(handouts.session(part_id)!.handed_from!.stopped, undefined);
+});
+
 /** What the page of a plugin takes for the end of a sub-task (Coding's `changeCodingSessionLifecycle`, `stopSubtasks`): all else keeps a conversation from being put away, and is stopped with the others. */
 const OVER = ["completed", "failed", "cancelled", "tripped"];
 for (const how of ["works", "waits for its turn", "waits for something of its own", "needs a check"] as const) test(`S-agent-handover a part another plugin took that ${how} is at work for the conversation above like any other: its page says so, and stopping it there ends it`, { timeout: 120_000 }, async t => {
@@ -841,7 +1009,7 @@ for (const how of ["works", "waits for its turn", "waits for something of its ow
   const at_work = await shown();
   assert.deepEqual([OVER.includes(at_work.state), at_work.state === "reconcile-required", at_work.queued ?? false], [false, how === "needs a check", how === "waits for its turn"]);
   t.mock.restoreAll();
-  assert.equal((await w.subtasks().command!(from, part_id, { kind: "stop", ...(at_work.child_run ? { child_run: at_work.child_run } : {}), request_id: "stop" } as never, { actor_id: OWNER.actor_id, execution: {} } as never)).state, "applied");
+  assert.equal((await w.subtasks().command!(from, part_id, { kind: "stop", ...(at_work.child_run ? { child_run: at_work.child_run } : {}), request_id: "stop" } as never, { actor_id: OWNER.actor_id, by_person: true, execution: {} } as never)).state, "applied");
   await until(async () => OVER.includes((await shown()).state));
   assert.equal(openWait((await w.adapter.collaboration!.read(OWNER.project_id, part_id))[0]), undefined);
 });
@@ -858,6 +1026,19 @@ test("S-agent-handover a round that begins there while it is looked at is seen: 
   const stopped: string[] = [], takers = { control: async (_space: string, _taken: unknown, run_id: string) => { stopped.push(run_id); } };
   assert.equal(await stopThere(looked(), { takers, actor_id: "web-user" }, { space: "space", session_id: "there" }, mayPutAway, "part"), "round");
   assert.deepEqual(stopped, ["two"]);
+});
+
+test("S-agent-handover C-09 a part whose round is cut off while a letter of it is out ends on not knowing: stopping it waits for nothing more, and there is nothing left to stop", async () => {
+  const run = { session_id: "part", run_id: "one" }, owner = { project_id: "p", actor_id: OWNER.actor_id, install_id: "i" }, stopped: string[] = [], steps: string[] = [], failed: unknown[] = [];
+  let latest: object = { ref: run, phase: "running", ended_at: null }, heard = 0;
+  const adapter = { collaboration: { read: async () => [], control: async () => ({}), boards: { read: async () => [{ node_id: "n", state: "running" }], end: async ({ node_id }: { node_id: string }) => { steps.push(node_id); },
+    handouts: { load: async () => {}, taken: async () => [{ giver: "giver", part: "part", node_id: "n" }], of: () => [], conversationOf: () => "giver", session: (id: string) => id === "giver" ? { owner: { ...owner, plugin_id: MAKER }, board: "b", title: "", rounds: [] } : { owner: { ...owner, plugin_id: TAKER }, title: "", rounds: [], handed_from: { board: "b", taken_as: "x" } } } } },
+    readSession: async () => ({ recovery: null, latest_run: latest }), observe: (_run: unknown, listener: (view: object) => void) => { heard++; listener(latest); return () => {}; } };
+  const takers = { control: async (_space: string, _taken: unknown, run_id: string) => { stopped.push(run_id); latest = { ref: run, phase: "reconcile-required", ended_at: "2026-12-24T00:00:00.000Z" }; } };
+  const end = partsOfTurnedOff(adapter as never, { takers, isOff: (_plugin, as) => as === "giver", over: () => {}, failed: (_part, error) => { failed.push(error); } });
+  await end();
+  await end();
+  assert.deepEqual([stopped, heard, steps, failed], [["one"], 1, ["n", "n"], []]);
 });
 
 const ofItsOwn = [() => ({ name: "delegate-work", input: { subagent: { instruction: "CHECK_THE_FIGURES: find the sources", idempotencyKey: "sources", background: true } } })];
@@ -896,7 +1077,7 @@ test("S-agent-handover what the person asks of the part from the page above is t
   const held = Promise.withResolvers<void>();
   t.after(() => held.resolve());
   const { w, from, part_id } = await handedOver(t, { part: [async () => { await held.promise; return "Too late."; }] });
-  const shown = async () => (await w.subtasks().list(from))[0]!, command = async (more: object) => w.subtasks().command!(from, part_id, { child_run: (await shown()).child_run!, request_id: randomUUID(), ...more } as never, { actor_id: OWNER.actor_id, original_text: "And May?", execution: {} } as never);
+  const shown = async () => (await w.subtasks().list(from))[0]!, command = async (more: object) => w.subtasks().command!(from, part_id, { child_run: (await shown()).child_run!, request_id: randomUUID(), ...more } as never, { actor_id: OWNER.actor_id, by_person: true, original_text: "And May?", execution: {} } as never);
   await command({ kind: "continue", text: "And May?" });
   await until(async () => w.seen.part.length === 2);
   assert.equal((await shown()).state, "running");
@@ -955,8 +1136,13 @@ for (const why of ["is off", "may start no rounds"] as const) test(`S-agent-hand
   if (why === "is off") {
     w.stopPlugin();
     await until(async () => !(await waits()) && (await stepsOf(w)).every(state => state === "cancelled"));
+    const [firstRound] = await w.rounds(part_id);
     held.resolve();
-    await new Promise(resolve => setTimeout(resolve, 600));
+    await until(async () => {
+      const children = await w.adapter.subagents!.list(firstRound!.ref);
+      return children.length > 0 && children.every(child => child.state !== "running");
+    });
+    for (let tick = 0; tick < 5; tick++) await new Promise(resolve => setImmediate(resolve));
   } else {
     w.letStart(false); held.resolve();
     // It was asked whether it may go on, and may not.
@@ -1011,7 +1197,7 @@ test("S-agent-handover C-09 a part whose plugin is turned off while its first ro
   await until(async () => (await w.rounds(part_id))[0]?.phase === "stopped");
 });
 
-test("S-agent-handover C-09 only a plugin that is off stops a round of its part: one that could not be started is said, and the round goes on; what the person starts there needs neither", async () => {
+test("S-agent-handover C-09 only a plugin that is off stops a round of its part: one that could not be started is said, and the round goes on; what the person starts there does not need the one that handed the part out", async () => {
   const told: unknown[] = [], stopped: string[] = [], crash = new Error("it did not start"), run = { session_id: "there", run_id: "one" };
   const boards = (known: boolean) => ({ handouts: { load: async () => {}, conversationOf: () => known ? "above" : undefined, of: () => [], session: (id: string) => id === "there" ? { rounds: [], handed_from: { board: "b", taken_as: "x" } } : { owner: { plugin_id: "giver" }, rounds: [] } } }) as never;
   let hear = (_view: { phase: string }) => {};
@@ -1027,9 +1213,10 @@ test("S-agent-handover C-09 only a plugin that is off stops a round of its part:
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(stopped, ["one"]);
   await assert.rejects(follows(giver), { code: "agent.delegation_ended" }, "and none of it begins");
-  const there = (part: boolean) => keptFor(boards(false), async () => ({ release() {} }), "there", { space: "p", plugin_id: "taker", part });
+  const asked: string[] = [], there = (part: boolean) => keptFor(boards(false), async (_space, plugin_id, as) => { asked.push(`${plugin_id} ${as}`); return { release() {} }; }, "there", { space: "p", plugin_id: "taker", part });
   await assert.rejects(there(true), { code: "agent.handout_changed" }, "whose part it is cannot be told");
-  assert.equal(await there(false), undefined);
+  (await there(false)).release();
+  assert.deepEqual(asked, ["taker taker"], "only the one whose conversation it is");
 });
 
 test("S-agent-handover a part that is held there for the person is told to them also when the plugin that handed it out had gone to sleep", { timeout: 120_000 }, async t => {
@@ -1065,8 +1252,9 @@ for (const whose of ["the person's own round", "a round of the part"] as const) 
   await until(async () => (await w.rounds(part_id))[at + 1]?.ended_at);
   assert.equal(w.seen.part[before]!.tools!.some(tool => tool.name === "follow-up-delegated-work"), own);
   assert.equal(theirOwn(w.adapter.collaboration!.boards!, part_id), own);
-  const { messages } = await w.subtasks().conversation!(ref, part_id), words = own ? "CHECK_THE_FIGURES in the title too." : "CHECK_THE_FIGURES in the draft.";
-  assert.equal(messages.filter(one => one.text === words).length, 1, "the page above shows what a round opened with there, and not again where it goes on");
+  const { messages } = await w.subtasks().conversation!(ref, part_id), words = own ? "CHECK_THE_FIGURES in the title too." : "CHECK_THE_FIGURES in the draft.", shown = (all: typeof messages) => all.filter(one => one.text === words).length;
+  assert.equal(shown(agentRoundMessages(await w.rounds(part_id))), 1, "what a round opened with is shown there, and not again where it goes on");
+  assert.equal(shown(messages), own ? 0 : 1, "the page above shows the part's alone");
 });
 
 test("S-agent-handover S-surface-round a plugin that takes work cannot borrow the person's round for a call-back: whatever it says that goes on from, it is the part's, and so is what goes on from it", { timeout: 120_000 }, async t => {
@@ -1087,3 +1275,231 @@ test("S-agent-handover S-surface-round a plugin that takes work cannot borrow th
   assert.deepEqual([all[2]!.original_input?.text, all[2]!.original_input?.written_by, all[2]!.frozen.continued_from], ["April is missing.", "host", undefined]);
   assert.equal(roundOfPart(w.adapter.collaboration!.boards!.handouts, part_id, { from: all[2]!.ref.run_id }), true);
 });
+
+/** One part handed to Workshop. `told`: what the round that hears of it is told; it then asks for more of it, which is answered with one of `codes`. */
+async function handing(t: TestContext, told: (body: Body) => void, part: Parameters<typeof world>[1]["part"], more: { limit?: number } = {}) {
+  const codes: Array<string | undefined> = [];
+  let id = "";
+  const w = await world(t, { parent: [() => step, () => handOut(MAKER), () => "Handed over.", body => { told(body); return { name: "follow-up-delegated-work", input: { work_id: id, text: "Go on." } }; },
+    body => { codes.push(/agent\.\w+/u.exec(last(body))?.[0]); return "I go on without it."; }, ...Array.from({ length: 4 }, () => (body: Body) => finishSteps(body.messages as never) ?? "Ready.")], part }, { taker: true, ...more });
+  const { ref } = await w.start("WRITE_THE_REPORT");
+  await answer(w, "approve", { remember: "permanent" });
+  await w.ended(ref);
+  id = (await w.parts())[0]!.part_id;
+  /** Its next round, by itself or because the person asks. */
+  const heard = async () => {
+    await until(async () => (await w.rounds()).every(round => round.ended_at));
+    if (!codes.length) await w.start("WRITE_THE_REPORT: how does it stand?").catch(error => { if (error.code !== "agent.session_busy") throw error; });
+    await until(async () => codes.length);
+    return codes;
+  };
+  return { w, id, ref, heard, waits: () => until(async () => { const open = openWait((await w.adapter.collaboration!.read(OWNER.project_id, id))[0]); return open?.wait.state === "waiting" ? open.wait : undefined; }) };
+}
+/** The person puts that conversation away, or deletes it, on the other plugin's page. */
+async function gone(w: Awaited<ReturnType<typeof world>>, id: string, how: "archive" | "remove") {
+  const theirs = w.host.dispatches(w.theirs.owner)!;
+  await theirs.end(id, mayPutAway);
+  await w.adapter.sessionLifecycle![how]({ runtime_id: "prologue", session_id: id });
+  theirs.over(id);
+}
+const isStopped = (body: Body) => { assert.match(said(body), /Figures[^}]*stopped/u, "what became of it"); };
+
+for (const how of ["gives that up", "puts its conversation away", "deletes its conversation"] as const) test(`S-agent-handover a part that waits there for something of its own is stopped as the person ${how} on that plugin's page: whoever handed it out waits no more, is told, and cannot call it back`, { timeout: 120_000 }, async t => {
+  const held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  const { w, id, ref, heard, waits } = await handing(t, isStopped, waitsForHelper(held.promise)), { wait_id } = await waits();
+  if (how === "gives that up") await w.adapter.collaboration!.control(OWNER.project_id, { kind: "cancel-wait", wait_id }, OWNER.actor_id);
+  else await gone(w, id, how === "deletes its conversation" ? "remove" : "archive");
+  assert.equal((await stepsOf(w))[0], "cancelled");
+  if (how !== "deletes its conversation") assert.equal((await w.subtasks().list(ref))[0]!.state, "cancelled", "the page above does not call it done");
+  assert.deepEqual(await heard(), ["agent.handout_invalid"]);
+});
+
+test("S-agent-handover a part that waits for its turn is stopped as the person puts its conversation away there: it never starts, and nobody is told a code of the runtime's for it", { timeout: 120_000 }, async t => {
+  const { w, id, heard } = await handing(t, body => { isStopped(body); assert.doesNotMatch(said(body), /SESSION_/u); }, [], { limit: 0 });
+  await gone(w, id, "archive");
+  assert.deepEqual([await stepsOf(w), (await w.parts())[0]!.pending], [["cancelled"], undefined]);
+  w.allow(3);
+  assert.deepEqual(await heard(), ["agent.handout_invalid"]);
+  assert.deepEqual([(await w.rounds(id)).length, w.failures], [0, []]);
+});
+
+test("S-agent-handover S-agent-handout what the AI above stops while it waits there is not said to be stopped by the person", { timeout: 120_000 }, async t => {
+  const held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  const { w, id, waits } = await handing(t, () => {}, waitsForHelper(held.promise));
+  await waits();
+  w.script.parent.splice(0, Infinity, () => ({ name: "stop-delegated-work", input: { work_id: id } }), () => "Stopped it.");
+  await w.start("WRITE_THE_REPORT without the figures.");
+  await until(async () => (await stepsOf(w))[0] === "cancelled");
+  const { boards } = w.adapter.collaboration!, [cell] = (await boards!.read(boards!.handouts.session(w.session.session_id)!.board!)).filter(node => /^p-/u.test(node.node_id));
+  assert.deepEqual([cell!.ended_by_person, boards!.handouts.session(id)!.handed_from!.stopped], [undefined, undefined]);
+});
+
+for (const how of ["waits for something of its own", "waits for its turn"] as const) test(`S-agent-handover C-09 a part whose plugin is turned off while it ${how} did not get done: whoever handed it out goes on, told that and nothing of what was done`, { timeout: 120_000 }, async t => {
+  const held = Promise.withResolvers<void>(), waiting = how !== "waits for its turn";
+  t.after(() => held.resolve());
+  const { w, id, heard, waits } = await handing(t, body => { assert.match(said(body), /Figures[^}]*failed/u); assert.doesNotMatch(said(body), /The helper is looking/u); }, waitsForHelper(held.promise), waiting ? {} : { limit: 0 });
+  if (waiting) await waits();
+  w.taker.on = false;
+  await w.turnedOff();
+  assert.deepEqual([(await stepsOf(w))[0], (await w.parts())[0]!.pending], ["failed", undefined]);
+  w.allow(3); held.resolve();
+  assert.match((await heard())[0]!, /^agent\./u, "and it takes no more while it is off");
+  assert.equal((await w.rounds(id)).length, waiting ? 1 : 0);
+});
+
+for (const how of ["the app is closed", "the Host itself stops its round"] as const) test(`S-agent-handover S-agent-handout a part that is cut off there as ${how} did not get done, and whoever handed it out is told so`, { timeout: 120_000 }, async t => {
+  const held = Promise.withResolvers<void>(), unreadable = () => ({ name: "ask-user", input: { purpose: 7, questions: "none" } });
+  t.after(() => held.resolve());
+  const { w, heard } = await handing(t, body => { assert.match(said(body), /Figures[^}]*failed/u); }, how === "the app is closed" ? [async () => { await held.promise; return "Too late."; }] : [unreadable, unreadable]);
+  await until(async () => w.seen.part.length);
+  if (how === "the app is closed") await w.restart();
+  await until(async () => (await stepsOf(w))[0] === "failed");
+  await heard();
+});
+
+const WHO = [["a role", undefined], ["another plugin", MAKER]] as const;
+for (const [who, role] of WHO) for (const speaks of [false, true]) test(`S-agent-handout S-agent-handover what the app was killed over is held for the person, and once they close it it did not get done: whoever handed it out goes on, told so, however long that took them${speaks ? " and whatever they said there meanwhile" : ""}, from ${who}`, { timeout: 120_000 }, async t => {
+  const held = Promise.withResolvers<void>(), closed: boolean[] = [];
+  t.after(() => held.resolve());
+  const w = await world(t, { parent: [() => step, () => handOut(role), () => "Handed over.", ...(speaks ? [() => "It is not back yet."] : []), ...Array.from({ length: 5 }, () => (body: Body) => { closed.push(/Figures[^}]*failed/u.test(said(body))); return finishSteps(body.messages as never) ?? "I go on without it."; })],
+    part: [async () => { await held.promise; return "Too late."; }] }, { taker: true });
+  const { ref } = await w.start("WRITE_THE_REPORT");
+  if (role) await answer(w, "approve");
+  await w.ended(ref);
+  const { part_id } = (await w.parts())[0]!, at = { runtime_id: "prologue" as const, session_id: part_id }, state = async () => (await w.dispatches.standing(await w.dispatches.own(w.session.session_id))).state;
+  await until(async () => w.seen.part.length);
+  await w.kill();
+  // The runtime asks whether the conversation may go on: not yet, and nobody stopped anything.
+  await until(async () => w.answers.length);
+  assert.deepEqual([w.answers.at(-1), await state()], [{ later: { code: "agent.handout_changed" } }, "waiting"], "nobody can say yet what it did");
+  if (speaks) await w.ended((await w.start("WRITE_THE_REPORT: how is it going?")).ref);
+  const before = (await w.rounds()).length, [cut] = (await w.adapter.recovery!.inspect(at)).runs;
+  assert.deepEqual([before, (await stepsOf(w)).includes("failed")], [speaks ? 2 : 1, false]);
+  await w.adapter.recovery!.close(at, cut!.run_id, cut!.version);
+  await until(async () => (await w.rounds())[before]?.ended_at, async () => [await stepsOf(w), w.answers, w.failures.map(String)]);
+  assert.deepEqual([await stepsOf(w), (await w.rounds())[before]!.phase, closed.every(Boolean), (await w.rounds()).length, w.failures], [["failed"], "completed", true, before + 1, []]);
+});
+
+for (const [who, role] of WHO) test(`S-agent-handout S-continuation-start C-09 once the person stopped all it had handed out, a conversation is theirs to go on with and does not read as at work, also after a restart: from ${who}`, { timeout: 120_000 }, async t => {
+  const held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  const w = await world(t, { parent: [() => step, () => handOut(role), () => "Handed over.", ...Array.from({ length: 5 }, () => (body: Body) => finishSteps(body.messages as never) ?? "I do it myself.")], part: [async () => { await held.promise; return "Too late."; }] }, { taker: true, answered: true });
+  const { ref } = await w.start("WRITE_THE_REPORT");
+  if (role) await answer(w, "approve");
+  await w.ended(ref);
+  const { part_id } = (await w.parts())[0]!, state = async () => (await w.dispatches.standing(await w.dispatches.own(w.session.session_id))).state;
+  await until(async () => w.seen.part.length);
+  assert.equal(await state(), "waiting");
+  const shown = (await w.subtasks().list(ref)).find(one => one.subagent_id === part_id)!;
+  await w.subtasks().command!(ref, part_id, { kind: "stop", child_run: shown.child_run!, request_id: "stop-it" }, { actor_id: OWNER.actor_id, by_person: true, execution: {} });
+  await until(async () => await state() === "waiting-person", state);
+  assert.deepEqual(w.answers.at(-1), { refused: { code: "agent.stopped_by_person" } });
+  await w.restart();
+  await until(async () => await state() === "waiting-person", state);
+  assert.equal((await w.rounds()).length, 1, "nothing starts by itself");
+  await w.ended((await w.start("WRITE_THE_REPORT yourself.")).ref);
+  await until(async () => await state() === "ended", state);
+  assert.deepEqual(w.failures, []);
+});
+
+for (const how of ["archive", "remove"] as const) test(`S-agent-handover S-continuation-start C-09 what the app was killed over ends as the person puts its conversation away there: the one that handed it out does not wait for ever, and is theirs to go on with: ${how}`, { timeout: 120_000 }, async t => {
+  const held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  const w = await world(t, { parent: [() => step, () => handOut(MAKER), () => "Handed over.", ...Array.from({ length: 5 }, () => (body: Body) => finishSteps(body.messages as never) ?? "I do it myself.")], part: [async () => { await held.promise; return "Too late."; }] }, { taker: true });
+  const { ref } = await w.start("WRITE_THE_REPORT"), state = async () => (await w.dispatches.standing(await w.dispatches.own(w.session.session_id))).state;
+  await answer(w, "approve");
+  await w.ended(ref);
+  const { part_id } = (await w.parts())[0]!;
+  await until(async () => w.seen.part.length);
+  await w.kill();
+  await until(async () => w.answers.length);
+  assert.equal(await state(), "waiting");
+  await gone(w, part_id, how);
+  await until(async () => await state() === "waiting-person", async () => [await state(), await stepsOf(w), w.answers]);
+  assert.deepEqual([await stepsOf(w), "refused" in w.answers.at(-1)!, (await w.rounds()).length], [["cancelled"], true, 1]);
+});
+
+for (const spoke of [false, true]) test(`S-agent-handout S-continuation-start C-09 what comes back after the person gave up waiting for it starts nothing by itself${spoke ? ", also where they had said something there before" : ""}, and their next round is told of it`, { timeout: 120_000 }, async t => {
+  const held = Promise.withResolvers<void>(), told: string[] = [];
+  t.after(() => held.resolve());
+  const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed over.", ...(spoke ? [() => "Not yet."] : []), ...Array.from({ length: 5 }, () => (body: Body) => { told.push(said(body)); return finishSteps(body.messages as never) ?? "Ready."; })], part: [async () => { await held.promise; return "March is right."; }] });
+  await w.ended((await w.start("WRITE_THE_REPORT")).ref);
+  await until(async () => w.seen.part.length);
+  if (spoke) await w.ended((await w.start("WRITE_THE_REPORT: how is it going?")).ref);
+  const before = (await w.rounds()).length, wait = await until(async () => openWait((await w.adapter.collaboration!.read(OWNER.project_id, w.session.session_id))[0])?.wait);
+  await w.adapter.collaboration!.control(OWNER.project_id, { kind: "cancel-wait", wait_id: wait.wait_id }, OWNER.actor_id);
+  held.resolve();
+  await until(async () => (await stepsOf(w))[0] === "succeeded");
+  await new Promise(resolve => setTimeout(resolve, 2_500));
+  assert.deepEqual([(await w.rounds()).length, told.length], [before, 0]);
+  await w.ended((await w.start("WRITE_THE_REPORT: go on.")).ref);
+  assert.match(told[0]!, /March is right/u);
+  assert.deepEqual(w.failures, []);
+});
+
+test("S-agent-handout S-continuation-start C-09 a conversation whose part may not go back to it, with nobody having stopped anything, waits for the person and does not say that they stopped it", { timeout: 120_000 }, async t => {
+  const held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed over.", ...Array.from({ length: 5 }, () => (body: Body) => finishSteps(body.messages as never) ?? "I do it myself.")], part: [async () => { await held.promise; return "March is right."; }] }, { answered: true });
+  await w.ended((await w.start("WRITE_THE_REPORT")).ref);
+  await until(async () => w.seen.part.length);
+  w.choose(false); held.resolve();
+  const state = async () => (await w.dispatches.standing(await w.dispatches.own(w.session.session_id))).state;
+  await until(async () => await state() === "waiting-person", state);
+  assert.deepEqual([w.answers.at(-1), (await w.rounds()).length], [{ refused: { code: "agent.handout_changed" } }, 1]);
+  await until(async () => w.told.get(w.session.session_id)?.what === "held");
+  w.choose(true);
+  await w.ended((await w.start("WRITE_THE_REPORT yourself.")).ref);
+  await until(async () => await state() === "ended", state);
+});
+
+for (const [who, role] of WHO) for (const what of ["a part", "a call-back"] as const) test(`S-agent-handout S-agent-handover what the app closed on before it began, though its step was there, did not start, and whoever handed it out is told and goes on: ${what} for ${who}`, { timeout: 120_000 }, async t => {
+  const reached = Promise.withResolvers<void>(), told: string[] = [], again = what === "a call-back";
+  let id = "", lets = again;
+  const w = await world(t, { parent: [() => step, () => handOut(role), ...(again ? [() => "Handed over.", () => ({ name: "follow-up-delegated-work", input: { work_id: id, text: "Once more." } })] : []),
+    ...Array.from({ length: 6 }, () => (body: Body) => { told.push(said(body)); return finishSteps(body.messages as never) ?? "I do it myself."; })], part: [() => "March is right."] }, { taker: true });
+  const start = w.host.start.bind(w.host);
+  t.mock.method(w.host, "start", (...asked: Parameters<typeof start>) => {
+    if ((asked[1] as { session: { session_id: string } }).session.session_id === w.session.session_id) return start(...asked);
+    if (lets) { lets = false; return start(...asked); }
+    reached.resolve();
+    return new Promise(() => {});
+  });
+  await w.start("WRITE_THE_REPORT");
+  if (role) await answer(w, "approve", { remember: "permanent" });
+  id = (await until(async () => (await w.parts())[0])).part_id;
+  await reached.promise;
+  await w.restart();
+  await until(async () => told.length, async () => [await stepsOf(w), w.failures.map(String)]);
+  assert.match(told[0]!, again ? /Figures[^}]*follow-up-not-started/u : /Figures[^}]*[^-]not-started/u);
+  await until(async () => (await w.rounds()).at(-1)!.ended_at);
+  assert.deepEqual([(await w.rounds(id)).length, (await stepsOf(w)).includes("ready"), w.slots.reserved(id), w.slots.waiting(id)], [again ? 1 : 0, false, false, false]);
+  assert.deepEqual(w.failures, []);
+});
+
+for (const what of ["the part itself", "a call-back"] as const) for (const where of ["there", "on the page above"] as const) if (what === "a call-back" || where === "there")
+  test(`S-agent-handover what the person says ${where} while ${what} waits for its turn does not take that turn: each is answered for itself`, { timeout: 120_000 }, async t => {
+    let id = "";
+    const again = what === "a call-back", results: string[] = [], hears = (body: Body) => { results.push(...[...said(body).matchAll(/delegate_reply[\\": ]+([^"\\]+)/gu)].map(([, words]) => words!)); return finishSteps(body.messages as never) ?? "Ready."; };
+    const w = await world(t, { parent: [() => step, () => handOut(MAKER), () => "Handed over.", ...Array.from({ length: 6 }, () => hears)], part: [...(again ? [() => "March is right."] : []), () => "The title is done.", () => "April too."] }, { taker: true, limit: again ? 3 : 0 });
+    const { ref: from } = await w.start("WRITE_THE_REPORT");
+    await answer(w, "approve", { remember: "permanent" });
+    await w.ended(from);
+    id = (await w.parts())[0]!.part_id;
+    if (again) {
+      await until(async () => { const all = await w.rounds(); return all.length === 2 && all[1]!.ended_at; });
+      w.allow(0);
+      w.script.parent.splice(0, Infinity, () => ({ name: "board-open", input: { id: "again", title: "Again", onFailure: "block-for-human" } }), () => ({ name: "follow-up-delegated-work", input: { work_id: id, text: "CHECK_THE_FIGURES of April." } }), () => "Asked again.", ...Array.from({ length: 6 }, () => hears));
+      await w.ended((await w.start("WRITE_THE_REPORT with April.")).ref);
+    }
+    if (where === "there") await theyAsk(w, id, "CHECK_THE_FIGURES in the title too.");
+    else assert.equal((await w.subtasks().command!(from, id, { kind: "continue", child_run: (await w.subtasks().list(from))[0]!.child_run!, request_id: "go-on", text: "CHECK_THE_FIGURES in the title too." }, { actor_id: OWNER.actor_id, execution: {} } as never)).state, "applied");
+    await until(async () => (await w.rounds(id)).at(-1)?.turns.some(turn => turn.text === "The title is done."));
+    assert.ok((await w.parts())[0]!.pending, "it still waits for its turn");
+    results.length = 0;
+    w.allow(3);
+    await until(async () => results.includes("April too."));
+    assert.deepEqual((await w.rounds(id)).slice(-2).map(({ original_input }) => original_input!.written_by), ["person", "host"]);
+  });

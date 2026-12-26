@@ -23,10 +23,12 @@ type Register<C extends Call> = <Input, Output>(definition: ActionDefinition<Inp
 /** What the Agent Host's registration already resolves for every call: who calls, in which project, through which runtime. */
 interface SessionActionPorts<C extends Call> {
   pluginFor(call: C): HostPluginCaller | undefined;
+  /** The person asked for it: their own action, or the calling plugin's open page (`from_page`). */
+  byPerson(call: C): Promise<boolean>;
   adapter(call: C, runtimeId: string): AgentRuntimeAdapter;
   projectId(call: C): string;
   /** What a session of the caller's waits for, as it can go on now (`PluginDispatches.seen`). */
-  seen(call: C, view: AgentCollaborationSessionView): AgentCollaborationSessionView;
+  seen(call: C, view: AgentCollaborationSessionView): Promise<AgentCollaborationSessionView>;
   /** The session is in the caller's project and is the caller's own (its plugin, installation and person). */
   ownsSession(call: C, session: AgentSessionRef): Promise<boolean>;
   /** The round belongs to this session, and the session to the caller's project and plugin; gives the session's owner. */
@@ -82,7 +84,7 @@ export function registerSessionActions<C extends Call>(register: Register<C>, po
       if (!adapter.collaboration) return { sessions: [] };
       const sessions = [];
       for (const view of await adapter.collaboration.read(ports.projectId(call), input.session_id, input.wait_id))
-        if (await ports.ownsSession(call, { runtime_id: input.runtime_id, session_id: view.session_id })) sessions.push(ports.seen(call, view));
+        if (await ports.ownsSession(call, { runtime_id: input.runtime_id, session_id: view.session_id })) sessions.push(await ports.seen(call, view));
       await fresh(call);
       return { sessions };
     }),
@@ -107,10 +109,11 @@ export function registerSessionActions<C extends Call>(register: Register<C>, po
       await fresh(call);
       return work;
     }),
-    // A person's change to a conversation's board: the conversation must be the caller's own.
+    // A person's change to a conversation's board: the conversation must be the caller's own, and the plugin's code alone changes none.
     register(agentCollaborationActions.revise, async (call, input) => {
       const { runtime_id, session_id, change } = input, session = { runtime_id, session_id };
       if (!await ports.ownsSession(call, session)) throw agentErrors.session_unknown("Session not found in this project", { key: "workbench.agent-host.error.session-missing" });
+      if (!await ports.byPerson(call)) throw agentErrors.capability_unavailable("Only the person changes the steps of a conversation's board", { key: "common.error.invalid" });
       const { collaboration } = ports.adapter(call, runtime_id);
       if (!collaboration) throw agentErrors.capability_unavailable("Runtime keeps no board to change", { key: "common.error.invalid" });
       await fresh(call);

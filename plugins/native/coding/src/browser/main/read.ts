@@ -41,8 +41,11 @@ function adoptRuns(page: Page, id: string, data: SessionData) {
   s.allRuns = [...s.earlierRuns.map(summary => s.olderViews.get(summary.ref.run_id) || summary), ...data.runs];
   s.recovery = Boolean(data.recovery_required);
   s.checkpointBusy = Boolean(data.checkpoint_busy);
+  // Said just now: the round that was the latest then is where the way on stands, until another begins.
+  if (s.unsettledWrite && !data.unsettled_write) s.answeredAfter = data.runs.at(-1)?.ref.run_id ?? "";
+  s.unsettledWrite = Boolean(data.unsettled_write);
   q("[data-coding-recovery]").hidden = !s.recovery;
-  const label = s.recovery || s.checkpointBusy || data.runs.some(run => run.phase === "awaiting-review") ? uiText.text("coding.results.pending") : uiText.text("coding.results.title");
+  const label = s.recovery || s.checkpointBusy || s.unsettledWrite || data.runs.some(run => run.phase === "awaiting-review") ? uiText.text("coding.results.pending") : uiText.text("coding.results.title");
   q("[data-coding-results-label]").textContent = label;
   q("[data-coding-results-open]").setAttribute("aria-label", label);
   if (s.recovery && s.recoveryKey !== id) {
@@ -116,6 +119,7 @@ function drawSession(page: Page, id: string, data: SessionData, fresh: boolean) 
   const { q, root, s } = page, { cooperationUi, plans, stepReports, subagents, usageMeter } = page.refs;
   s.runtimeSessionId = data.session.runtime_session_id;
   const { runtime_id, runtime_session_id } = data.session;
+  s.runtimeId = runtime_id ?? null;
   page.host.showNetwork(q("[data-coding-network]"), runtime_id && runtime_session_id ? { runtime_id, session_id: runtime_session_id } : null);
   s.queuedInputs = data.session.queued_inputs;
   page.refs.inputReceipts.observe(id, (s.queuedInputs ?? []).map(input => input.key));

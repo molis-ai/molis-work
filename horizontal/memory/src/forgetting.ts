@@ -108,7 +108,7 @@ export function createMemoryPromotion(ports: {
       const trigger_evidence = facts.evidence.length ? facts.evidence
         : sources.map(source => ({ kind: "said" as const, ref: { kind: "memory-source", id: source.event_id, revision: source.version }, at: input.at }));
       const change: MemoryChangeRecord = { change_id, operation_id: input.operation_id, applied_version: entry.version, actor_id: caller.actor_id,
-        spaces: facts.spaces, memory_id: entry.memory_id,
+        spaces: facts.spaces, memory_kind: facts.kind, memory_id: entry.memory_id,
         kind: before !== undefined ? "auto_replaced" : "auto_kept", text: entry.text, by: "policy", rule: memoryGateRuleText(),
         policy: { policy: input.policy.policy, version: input.policy.version }, ...(trigger_evidence.length ? { trigger_evidence } : {}),
         reason: tryUiText("workbench.memory.change.promoted") ?? "Noted from what you said, checked against your own words", work: note.work ?? null, at: input.at, undoable: true, state: "active",

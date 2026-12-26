@@ -494,7 +494,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     focus(subject) { focused = subject ? keyOf(subject) : ""; try { sessionStorage.setItem(focusKey(), focused); } catch { /* window only */ } pressing = ""; list.draw(); cardStack.paint(); },
     conversation(now) {
       // Told of every change in the discussion, most of which are nothing to the bar.
-      if (now.discussion !== null && now.discussion !== undefined && now.discussion === discussion) return;
+      if (now.discussion !== null && now.discussion !== undefined && now.discussion === discussion && now.unread === undefined) return;
       if (now.discussion !== undefined) discussion = now.discussion;
       if (now.unread && dialog.hidden) unread = true;
       paintKey(); cardStack.paint();

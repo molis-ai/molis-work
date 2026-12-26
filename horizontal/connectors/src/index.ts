@@ -30,7 +30,7 @@ export {
   EXTERNAL_MCP_PERMISSION, isMcpToolCapability,
 } from "./connector-permissions.js";
 export {
-  connectorDirectory, connectorLoginReady, connectorSetupChecker, type ConnectorSetupCheckScope, homeConnectorDirectory,
+  CONNECTOR_SETUP_CHECKER, connectorDirectory, connectorLoginReady, connectorSetupChecker, type ConnectorSetupCheckScope, homeConnectorDirectory,
   listConnectorSettingsCards, supportsConnectorRecords,
 } from "./directory.js";
 export {

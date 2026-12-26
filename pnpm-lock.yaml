@@ -898,6 +898,9 @@ importers:
       '@molis-ai/molis-work-contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@molis-ai/molis-work-host-base':
+        specifier: workspace:*
+        version: link:../../packages/host-base
     optionalDependencies:
       node-pty:
         specifier: 1.1.0

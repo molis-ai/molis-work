@@ -323,19 +323,18 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
   const caller = memoryCaller;
   const { upkeepNow, learnLater, pluginLearning, removeAfter } = memoryBackgroundWork({ ports, service, servicePorts, store, businessAlive, assertBusiness, refreshProjects, shutdownSignal: shutdown.signal });
   /** Once 无痕 was on in a conversation, what its AI asks to keep says when the person said it, by their own messages there. */
-  const dated = async (who: MemoryCaller, { text, said }: { text: string; said?: string }): Promise<MemoryCaller> => {
+  const dated = async (who: MemoryCaller, { text }: { text: string }): Promise<MemoryCaller> => {
     if (who.person || !who.session_id || service.keeps(who) || service.conversation(who.actor_id, who.session_id).incognito) return who;
     const adapter = ports.agentHost.adapter(RUNTIME);
+    const heard: { text: string; occurred_at_ms: number }[] = [];
     // Here, and in what this conversation works for or was taken from. What a round merely opened with is nobody's message: a handover or another AI may repeat there what was said in 无痕.
     for (const session_id of new Set([who.session_id, ...(answersTo(who.session_id) ?? []).flat()])) {
       const runs = await adapter.readSession({ runtime_id: RUNTIME, session_id }).then(one => one.runs, error => { if (sessionGone(error)) return []; throw error; });
       const typed = memoryInputSnapshots(who.actor_id, await Promise.all(runs.map(run => adapter.read(run))));
-      for (const read of [() => typed, () => assistantWordsFor(ports.homeDirectory, who.actor_id, session_id, runs.at(-1)?.run_id)]) {
-        const heard = await read(), said_at = lastSaid(text, heard) ?? (said ? lastSaid(said, heard) : undefined), dated = { ...who, ...(said_at ? { said_at } : {}) };
-        if (service.keeps(dated)) return dated;
-      }
+      heard.push(...typed, ...await assistantWordsFor(ports.homeDirectory, who.actor_id, session_id, runs.at(-1)?.run_id));
     }
-    return who;
+    const said_at = lastSaid(text, heard);
+    return said_at ? { ...who, said_at } : who;
   };
   // Only words known to carry a provider's key: the store's code also stands for a changed retry and a damaged row, whose outcome is not known.
   const vendorKeyInWords = (error: unknown): never => {
@@ -389,7 +388,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     bindActionHandler(memoryActions.directory, (_input, context) => ({ sections: [{ rows: [...forCall(context).cards(caller(context)).map(({ category_id, name }) => ({ id: category_id, title: name, opens: "collection" as const })),
       { id: MEMORY_UNFILED, title: t.text("workbench.memory-page.unfiled"), opens: "collection" as const }] }], more: 0 })),
     bindActionHandler(memoryActions.cards, (_input, context) => ({ categories: forCall(context).cards(caller(context)) })),
-    bindActionHandler(memoryActions.changeCards, async (input, context) => { const call = forCall(context); await context.beforeEffect(); return call.changeCards(caller(context), input); }),
+    bindActionHandler(memoryActions.changeCards, async (input, context) => { const call = forCall(context); await context.beforeEffect(); return call.changeCards(caller(context), input).catch(vendorKeyInWords); }),
     bindActionHandler(memoryActions.cardReaders, (input, context) => ({ readers: readCardReaders(ports.homeDirectory, permissions, forCall(context).cards(caller(context)), input.card_id) })),
     bindActionHandler(memoryActions.saveCardReader, async (input, context) => {
       if (!isDirectPerson(context)) throw memoryErrors.forbidden("Only the person chooses who opens a card", { key: "workbench.memory.error.person-only" });
@@ -409,7 +408,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     bindActionHandler(memoryActions.clear, async (input, context) => { const call = forCall(context); await context.beforeEffect(); return call.clear(caller(context), input.spaces); }),
     bindActionHandler(memoryActions.export, async (input, context) => ({ package: await forCall(context).exportPackage(caller(context), input.spaces) })),
     bindActionHandler(memoryActions.import, async (input, context) => { const call = forCall(context); await context.beforeEffect();
-      return call.importPackage(caller(context), input.spaces, input.package); }),
+      return call.importPackage(caller(context), input.spaces, input.package).catch(vendorKeyInWords); }),
   ];
   const dispose = ports.localHost.actionRegistry().registerProvider({ provider: { provider_id: MEMORY_PROVIDER_ID, title: "记忆", title_text: { owner: "workbench", key: "workbench.provider.memory" }, kind: "system" },
     definitions: [memoryWorkEventsAction, ...Object.values(memoryActions), ...Object.values(memorySettingActions), memoryLearningActions.enqueue, memoryLearningActions.form], handlers: bindings });
@@ -700,9 +699,11 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
       if (parts.length === 3 && parts[0] === "pairs" && parts[2] === "resolve") return { status: 200, body: await call(memoryActions.resolvePair, { pair_id: parts[1], keep: body.keep }) };
       if (parts.length === 1 && parts[0] === "upkeep") return { status: 200, body: await call(memoryActions.upkeep, {}) };
       if (parts.length === 1 && parts[0] === "clear") {
-        // Asked for without spaces it is everything there is, wherever it is used.
-        const spaces = body.spaces ?? [...new Set([MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID, ...((await call(memoryActions.list, {})) as MemoryListResponse).items.flatMap(one => one.spaces),
-          ...((await call(memoryActions.candidates, {})) as { candidates: MemoryCandidate[] }).candidates.flatMap(one => one.spaces)])];
+        // Asked for without spaces it is everything in this page's scope (all spaces from Home, or this project and personal from a project page).
+        const spaces = body.spaces ?? (projectRef
+          ? [...new Set([projectRef.project_id, MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID])]
+          : [...new Set([MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID, ...((await call(memoryActions.list, {})) as MemoryListResponse).items.flatMap(one => one.spaces),
+            ...((await call(memoryActions.candidates, {})) as { candidates: MemoryCandidate[] }).candidates.flatMap(one => one.spaces)])]);
         return { status: 200, body: await call(memoryActions.clear, { ...body, spaces }) };
       }
       if (parts.length === 1 && parts[0] === "export") return { status: 200, body: await call(memoryActions.export, body) };

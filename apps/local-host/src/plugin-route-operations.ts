@@ -268,16 +268,20 @@ interface RuntimePluginRouteControls {
   platformWords?: boolean;
 }
 
-/** A transport envelope, removed before the plugin's Action input is built. No business parameters decide authorship. */
+/** Names the field for whoever wrote the page (`details.field`); the person reads the platform's own words. */
+const badOriginalInput = (field: string, must: string) => new ActionError("actions.input_invalid", `${field} ${must}`, { text_key: "common.error.invalid", details: { field } });
+
+/** A transport envelope, removed before the plugin's Action input is built. No business parameters decide authorship: who wrote it and when is the Host's to say. */
 function takeOriginalInput(body: unknown, installId: string | null | undefined, control: PluginExecutionControl | undefined): unknown {
   if (!body || typeof body !== "object" || Array.isArray(body) || !Object.hasOwn(body, "original_input")) return body;
   const { original_input: offered, ...input } = body as Record<string, unknown>;
-  if (!installId || !control || !offered || typeof offered !== "object" || Array.isArray(offered)) throw new ActionError("actions.input_invalid", "Invalid original input envelope", { text_key: "common.error.invalid" });
-  const value = offered as Record<string, unknown>;
-  if (Object.keys(value).some(key => key !== "input_id" && key !== "text" && key !== "use") || typeof value.input_id !== "string"
-    || value.use !== undefined && value.use !== "supplement" || !/^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/.test(value.input_id) || typeof value.text !== "string" || !value.text.trim()) {
-    throw new ActionError("actions.input_invalid", "Invalid original input envelope", { text_key: "common.error.invalid" });
-  }
+  if (!installId || !control) throw badOriginalInput("original_input", "is taken on a route of an installed plugin only");
+  if (!offered || typeof offered !== "object" || Array.isArray(offered)) throw badOriginalInput("original_input", "must be { input_id, text }");
+  const value = offered as Record<string, unknown>, unknown = Object.keys(value).find(key => !["input_id", "text", "use"].includes(key));
+  if (unknown !== undefined) throw badOriginalInput(`original_input.${unknown}`, "is not taken: send { input_id, text } alone");
+  if (typeof value.input_id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/.test(value.input_id)) throw badOriginalInput("original_input.input_id", "must be an id of 1 to 128 letters, digits and . _ ~ -");
+  if (typeof value.text !== "string" || !value.text.trim()) throw badOriginalInput("original_input.text", "must be the person's words, and not empty");
+  if (value.use !== undefined && value.use !== "supplement") throw badOriginalInput("original_input.use", 'must be "supplement", or left out for words that begin a turn');
   offerRoutedOriginalInput(control, { ...(value.use === "supplement" ? { use: "supplement" as const } : {}), install_id: installId, input_id: value.input_id, text: value.text, written_by: "person", occurred_at: new Date().toISOString() });
   return input;
 }

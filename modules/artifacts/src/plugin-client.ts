@@ -159,7 +159,7 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
         listed.push(...page.filter(value => !consumptionIssue(boundActor, manifest, value, "artifact")).map(value => summary(value, "artifact", "title" in value ? value.title : null)));
       });
       walk(process.query, manifest.process_items?.consumes ?? [], page => {
-        listed.push(...page.filter(value => !consumptionIssue(boundActor, manifest, value, "process_item")).map(value => summary(value, "process_item", value.metadata.title)));
+        listed.push(...page.filter(value => !consumptionIssue(boundActor, manifest, value, "process_item") && !(value.metadata[PERSON_ONLY_ITEM] === true && !personActs?.())).map(value => summary(value, "process_item", value.metadata.title)));
       }, actor_id);
       requirePermission("artifact:read");
       return listed;

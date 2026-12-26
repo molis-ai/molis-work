@@ -178,11 +178,12 @@ for (const scenario of ["live", "parked", "stop parent", "refused take-back"] as
   assert.ok(!codingBodies[1]!.includes("我回答了你在服务重启前问我的那个问题"), "the executor must never receive the localized conversation label as a request");
   const registry = homePrompts(f.home);
   const next = registry.inForce("system:agent-host", "question.resume");
-  assert.equal(systems[1]!.split(next.body).length - 1, Number(parked));
+  // How to take up a parked answer is said ahead of the round's task, once, and leaves the system part as it was: that is read again at its cached price.
+  assert.ok(!systems[1]!.includes(next.body));
+  assert.equal(codingBodies[1]!.split(JSON.stringify(next.body).slice(1, -1)).length - 1, Number(parked));
   assert.equal(registry.uses(next.use.key).length, Number(parked));
   if (parked) {
     assert.ok(codingBodies[1]!.includes("parked-answer"));
-    assert.ok(!codingBodies[1]!.includes(next.body));
     const shown = after.rounds.at(-1)!;
     assert.ok(!codingBodies[1]!.includes(shown.text));
     assert.equal(shown.turns.find(turn => turn.kind === "user" && !turn.steer)?.text, shown.text);

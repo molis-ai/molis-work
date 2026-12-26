@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { requireSynchronous, type WorkExecutorSession, type WorkExecutorSessionState } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRefKey, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { heldForPerson, openWaits, queuedByPerson, type AgentConversationBoardPort, type AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentHandoutInput, type AgentHandoutPermit, type AgentRunPhase, type AgentRunRef, type AgentRuntimeAdapter, type AgentToolOperationReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundOver, isTerminalAgentPhase, type AgentActionReviewControl, type AgentHandoutInput, type AgentHandoutPermit, type AgentRunPhase, type AgentRunRef, type AgentRuntimeAdapter, type AgentToolOperationReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { DELEGATION_TOOLS } from "../gateway-prompts.js";
 import { askInQueue, type Asking } from "../person-asks.js";
@@ -21,7 +21,7 @@ import { dispatchRole, type DispatchRole, type RolePlaces } from "./roles.js";
 /** The person said no to work that a plugin would hand to another. */
 export const workDeclined = () => refusal.declined();
 const refusal = {
-  declined: () => agentErrors.handout_scope("The person did not let this work go to another plugin", { key: "workbench.agent-host.error.handout-declined" }, { reason: "delegateDeclined" }),
+  declined: () => agentErrors.handout_scope("The person did not let this work go to another plugin", { key: "workbench.agent-host.error.handout-declined" }, { reason: "delegateDeclined", person_declined: true }),
   withdrawn: () => agentErrors.handout_scope("The person no longer lets work go to that plugin", { key: "workbench.agent-host.error.handout-let-withdrawn" }, { reason: "delegateDeclined" }),
   folder: () => agentErrors.handout_invalid("The plugin does not work in that folder", { key: "workbench.agent-host.error.handout-folder" }, { reason: "delegateFolder" }),
   gone: (title: string) => agentErrors.handout_invalid("The plugin takes no work now", { key: "workbench.agent-host.error.handout-role", args: { title } }, { reason: "delegateRoleUnavailable" }),
@@ -47,12 +47,15 @@ export async function roleNamed(scene: DispatchScene, from: DispatchConversation
   return dispatchRole(await scene.roles?.(from) ?? null, wanted, places);
 }
 
-/** What counts as done for whoever does it elsewhere, in words: what the result must satisfy item by item is part of it, as nobody there reports against it. */
-const doneWhen = ({ acceptance, requirements = [] }: Pick<AgentHandoutInput, "acceptance" | "requirements">): string =>
-  [acceptance, ...requirements.map(({ statement, expected }) => `- ${statement}${expected ? ` (${expected})` : ""}`)].join("\n");
+/**
+ * What counts as done for whoever does it elsewhere, in words: what the result must satisfy item by item is part of it, as nobody there reports against
+ * it. `theirs`: said with each the person wants to look at themselves, which the card has a line of its own for.
+ */
+const doneWhen = ({ acceptance, requirements = [] }: Pick<AgentHandoutInput, "acceptance" | "requirements">, theirs = ""): string =>
+  [acceptance, ...requirements.map(({ statement, expected, requires_person }) => `- ${statement}${expected ? ` (${expected})` : ""}${requires_person ? theirs : ""}`)].join("\n");
 
 /** What the card says of it: `way`, how that plugin does it, in its own word for it. */
-type Asked = Pick<AgentHandoutInput, "title" | "brief"> & Partial<Pick<AgentHandoutInput, "materials">> & { readonly done?: string; readonly way?: string };
+type Asked = Pick<AgentHandoutInput, "title" | "brief"> & Partial<Pick<AgentHandoutInput, "materials" | "requirements">> & { readonly done?: string; readonly way?: string };
 
 /**
  * Where it is to be done. Nobody has to say for one that works in one folder or none, nor when the folder that was named is the one the
@@ -83,12 +86,13 @@ async function maySend(scene: DispatchScene, from: DispatchConversation, to: Pic
 }
 
 /** The card: everything that goes there. */
-const handCard = (to: DispatchTaker, { title, brief, done, way, materials = [] }: Asked, { folder, asks }: Awaited<ReturnType<typeof folderFor>>): AgentToolOperationReviewDocument => {
+const handCard = (to: DispatchTaker, { title, brief, done, way, materials = [], requirements = [] }: Asked, { folder, asks }: Awaited<ReturnType<typeof folderFor>>): AgentToolOperationReviewDocument => {
+  const look = requirements.flatMap(({ statement, requires_person }) => requires_person ? [`- ${statement}`] : []).join("\n");
   const place = asks ? undefined : to.folders.find(one => one.workspace_id === folder);
   return { kind: "tool-operation", tool: DELEGATION_TOOLS.start,
     summary_text: [reviewText("workbench.assistant-review.hand-over", { title, plugin: to.title })],
     fields: [reviewField("hand-to", { value: to.title }), ...(way ? [reviewField("hand-way", { value: way })] : []), ...(place ? [reviewField("hand-folder", { value: place.name })] : []),
-      reviewField("hand-task", { value: brief }), ...(done ? [reviewField("hand-done", { value: done })] : []),
+      reviewField("hand-task", { value: brief }), ...(done ? [reviewField("hand-done", { value: done })] : []), ...(look ? [reviewField("hand-look", { value: look })] : []),
       ...materials.map(({ title: opens, text }) => reviewField("hand-material", { value: text, opens }))],
     ...(asks ? { folders: { chosen: folder!, items: to.folders.map(({ workspace_id, name }) => ({ workspace_id, name })) } } : {}) };
 };
@@ -193,7 +197,7 @@ async function lookThere(adapter: Runtime, space: string, session_id: string, wh
   // In this order: a round that begins meanwhile has let go of the wait, and then is the latest.
   const waits = openWaits((await adapter.collaboration?.read(space, session_id))?.[0]).filter(({ wait }) => !queuedByPerson(wait) && meant(wait.run_id));
   const { latest_run, recovery } = await adapter.readSession({ runtime_id: "prologue", session_id });
-  return { waits, latest_run, recovery, going: latest_run && !isTerminalAgentPhase(latest_run.phase) && meant(latest_run.ref.run_id) ? latest_run.ref : undefined };
+  return { waits, latest_run, recovery, going: latest_run && !agentRoundOver(latest_run) && meant(latest_run.ref.run_id) ? latest_run.ref : undefined };
 }
 
 /** Where a whole conversation stands, by its latest round, whether it has to be checked, and what it waits for after that round. */
@@ -215,14 +219,15 @@ export async function standingThere(adapter: Runtime, space: string, session_id:
 
 /**
  * Stop it there: a round is its plugin's to stop, and all the conversation waits for is taken back by the runtime that keeps it, what is held for
- * the person included, so nothing of it is left there to go on. `running`: hears of the round before it is stopped. Answers whether one was.
+ * the person included, so nothing of it is left there to go on. `actor_id`: the person, where it is their doing; what a part waited for ends its step with
+ * that. `running`: hears of the round before it is stopped. Answers whether one was.
  */
-export const stopThere = (adapter: AgentRuntimeAdapter, { takers, actor_id }: { readonly takers: Pick<DispatchTakers, "control">; readonly actor_id: string }, { space, session_id, taken }: Pick<DispatchConversation, "space" | "session_id" | "taken">,
+export const stopThere = (adapter: AgentRuntimeAdapter, { takers, actor_id }: { readonly takers: Pick<DispatchTakers, "control">; readonly actor_id: string | undefined }, { space, session_id, taken }: Pick<DispatchConversation, "space" | "session_id" | "taken">,
   control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">, what: There, running?: (run: AgentRunRef) => void): Promise<"round" | "wait" | undefined> =>
   stopAll(adapter, { space, session_id, actor_id }, control, what, run => takers.control(space, taken!, run.run_id, { kind: "stop" }, () => { requireSynchronous(control.assertCurrent()); }), running);
 
 /** The same wherever its rounds are run: `stop` ends the one that is on. */
-export async function stopAll(adapter: AgentRuntimeAdapter, { space, session_id, actor_id }: Pick<DispatchConversation, "space" | "session_id"> & { readonly actor_id: string },
+export async function stopAll(adapter: AgentRuntimeAdapter, { space, session_id, actor_id }: Pick<DispatchConversation, "space" | "session_id"> & { readonly actor_id: string | undefined },
   control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">, what: There, stop: (run: AgentRunRef) => Promise<void>, running: (run: AgentRunRef) => void = () => {}): Promise<"round" | "wait" | undefined> {
   // What it waits for goes first, all of it: a round that is stopped would be an answer to it. A round that begins meanwhile is seen after it.
   const { waits } = await lookThere(adapter, space, session_id!, what);
@@ -242,7 +247,7 @@ export async function openPart(scene: Pick<DispatchScene, "host" | "takers">, fr
   assertCurrent: () => void): Promise<DispatchTaken & { readonly runtime_session_id: string }> {
   const { boards } = await boardsOf(scene);
   assertCurrent();
-  const { session_id, runtime_session_id } = await scene.takers!.open(from.space, there, { title: given.title, done_when: doneWhen(given) }, assertCurrent);
+  const { session_id, runtime_session_id } = await scene.takers!.open(from.space, there, { title: given.title, done_when: doneWhen(given, " (the user looks at this one themselves: say where they find it)") }, assertCurrent);
   await boards.handouts.load(runtime_session_id);
   await boards.handouts.adopt(runtime_session_id, { board: from.board!, role_id: there.role_id, as: { id: characterRefKey(as.ref), character_id: as.character_id, title: as.title }, taken_as: session_id, ...answering(boards, from) });
   return { plugin_id: there.plugin_id, session_id, runtime_session_id };
@@ -272,10 +277,10 @@ export async function takenFor(boards: AgentConversationBoardPort, session: stri
   return { plugin_id: owner.plugin_id, ...(round ? { round } : {}) };
 }
 
-/** How a round of a part ended or stands, and what it said last in its own words. */
-export async function replyIn(adapter: Pick<AgentRuntimeAdapter, "read">, run: AgentRunRef): Promise<{ readonly run_id: string; readonly phase: AgentRunPhase; readonly text?: string }> {
-  const { phase, turns } = await adapter.read(run), said = turns.filter(turn => turn.kind === "assistant" && turn.text.trim()).at(-1);
-  return { run_id: run.run_id, phase, ...(said ? { text: said.text } : {}) };
+/** Whether a round of a part is over, and what it said last in its own words. */
+export async function replyIn(adapter: Pick<AgentRuntimeAdapter, "read">, run: AgentRunRef): Promise<{ readonly run_id: string; readonly over: boolean; readonly text?: string }> {
+  const round = await adapter.read(run), said = round.turns.filter(turn => turn.kind === "assistant" && turn.text.trim()).at(-1);
+  return { run_id: run.run_id, over: agentRoundOver(round), ...(said ? { text: said.text } : {}) };
 }
 
 /**

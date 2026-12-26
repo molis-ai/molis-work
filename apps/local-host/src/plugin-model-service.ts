@@ -14,7 +14,7 @@ import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { declaredMethods } from "./agent-definitions/agent-definitions.js";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import {
-  configuredModelChoices, defaultTextModel, openConfiguredModels, selectConfiguredTextModel, hostTextGeneration, type HostTextGenerationFailure, type HostTextReceipt,
+  configuredModelChoices, openConfiguredModels, selectConfiguredTextModel, hostTextGeneration, type HostTextGenerationFailure, type HostTextReceipt,
   type HostTextRequestOptions, isModelCallFailureCode, textModelAvailability, textModelRequired, textModelUnavailable, observeHostTextUsage,
   resolvePrologueInference, readManagedPreferences, MANAGED_PROVIDER_ID,
 } from "@molis-ai/molis-work-service-models";
@@ -78,9 +78,7 @@ function modelHome(home: PluginPlatformHome, selection: PluginModelSelection | u
 
 function configuredTextModel(home: PluginPlatformHome, selection: PluginModelSelection | undefined, team: ReturnType<typeof teamPluginModelHome>) {
   if (!team || modelHome(home, selection, team) === home.directory) return hostTextGeneration({ homeDirectory: home.directory, selection });
-  const selected = selection ?? defaultTextModel(team.directory);
-  if (!selected) return undefined;
-  return hostTextGeneration({ homeDirectory: team.directory, selection: selected, resolveInference: () => resolvePrologueInference(home.directory) });
+  return hostTextGeneration({ homeDirectory: team.directory, savedOnly: true, ...(selection ? { selection } : {}), resolveInference: () => resolvePrologueInference(home.directory) });
 }
 
 function classifyPluginModelFailure(error: unknown, receipts: readonly HostTextReceipt[]): unknown {

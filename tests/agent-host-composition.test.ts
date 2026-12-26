@@ -68,7 +68,7 @@ function readOnlyRuntime(runtimeId: string): AgentRuntimeAdapter {
     },
     async readSession(session) { assert.deepEqual(session, created.session); return created; },
     start: unused, read: unused, control: unused, readCommandOutput: unused,
-    observe() { throw new Error("Not used by this fixture"); },
+    observe() { return () => {}; },
   };
 }
 
@@ -147,7 +147,7 @@ test("Agent Host loads current guidance through actions and freezes each real re
     async health() { return { ok: true, status: "ready", message: "ready" }; },
     async createSession() { throw new Error("Not used by this read fixture"); },
     async read() { throw new Error("Not used by this read fixture"); },
-    observe() { throw new Error("Not used by this read fixture"); },
+    observe() { return () => {}; },
     async control() { throw new Error("Not used by this read fixture"); },
     async readCommandOutput() { throw new Error("Not used by this read fixture"); },
     async readSession(session) { return { session, owner: owner!, title: "Read", runs: [], latest_run: null }; },
@@ -219,7 +219,7 @@ test("an Agent round carries the number of the call that started it: its tool ca
     async health() { return { ok: true, status: "ready", message: "ready" }; },
     async createSession() { throw new Error("Not used by this fixture"); },
     async read() { throw new Error("Not used by this fixture"); },
-    observe() { throw new Error("Not used by this fixture"); },
+    observe() { return () => {}; },
     async control() { throw new Error("Not used by this fixture"); },
     async readCommandOutput() { throw new Error("Not used by this fixture"); },
     async readSession(session) { return { session, owner: owner!, title: "Read", runs: [], latest_run: null }; },

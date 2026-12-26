@@ -291,6 +291,7 @@ export interface FailureFacts {
   readonly error_code?: string;
   readonly stop_category?: AgentStopCategory;
   readonly model_failure?: ModelProviderCheckReason;
+  readonly phase?: string;
 }
 
 const FAILURE_KEYS = {
@@ -321,6 +322,7 @@ const FAILURE_KEYS = {
   memory: ["coding.failure.memory", "coding.failure.memory.hint"],
   "compaction-cancelled": ["coding.failure.compaction-cancelled", "coding.failure.compaction-cancelled.hint"],
   unconfirmed: ["coding.failure.unconfirmed", "coding.failure.unconfirmed.hint"],
+  confirmed: ["coding.failure.confirmed", "coding.failure.confirmed.hint"],
   question: ["coding.failure.question", "coding.failure.question.hint"],
   suggestion: ["coding.failure.suggestion", "coding.failure.suggestion.hint"],
   supplement: ["coding.failure.supplement", "coding.failure.supplement.hint"],
@@ -377,6 +379,8 @@ const failureKindOf = (input: FailureFacts): FailureKind | null => {
     if (code.startsWith("CONTEXT_COMPACTION")) return "compaction";
   }
   const category = input.stop_category;
+  // The runtime ends such a round only once nothing of it is unknown any more (`reconcile-required` until then).
+  if (category === "outcome-unknown" && input.phase === "failed") return "confirmed";
   return category && category !== "stopped" && category !== "cancelled" ? STOP_CATEGORY_FAILURE[category] : null;
 };
 export function explainCodingFailure(input: FailureFacts, readText: (key: string) => string) {

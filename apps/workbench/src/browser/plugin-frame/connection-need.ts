@@ -180,14 +180,15 @@ function createConnectionCard(
         if (failure.code === "connector.setup.unsupported") { entry.stage = "unsupported"; return; }
         entry.failure = error;
         c.fail(entry, failure.code === "connector.check.rate_limited" ? wordsFor(entry.target)("common.connection-need.name-limiting-requests-right-now-so-key-wasn", { name: entry.read!.service_title }) : undefined);
-      } finally { if (live(entry)) { entry.busy = false; if (entry.stage !== "line") draw(entry); } }
+      } finally { if (live(entry) && entry.busy) { entry.busy = false; if (entry.stage !== "line") draw(entry); } }
     },
   };
   const { connect, save } = loginSteps(c);
   const begin = async (entry: Entry) => {
     Object.assign(entry.heights, { narrow: CONNECTION_NEED_HEIGHTS.narrow, wide: CONNECTION_NEED_HEIGHTS.wide });
     await c.load(entry); if (!live(entry)) return;
-    entry.note = ""; entry.danger = false; entry.failure = undefined; c.settle(entry, entry.read!); if (entry.stage !== "line") draw(entry);
+    entry.note = ""; entry.danger = false; entry.failure = undefined; c.settle(entry, entry.read!);
+    if (entry.stage !== "line") { entry.busy = false; draw(entry); entry.area.unread(); }
   };
   const steps: Record<string, (entry: Entry) => void> = {
     cancel: entry => {

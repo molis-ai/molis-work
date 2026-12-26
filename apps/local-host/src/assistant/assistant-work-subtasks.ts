@@ -1,7 +1,7 @@
 import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { ActionError, requireSynchronous, type HostOfferedOriginalInput, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { type AgentActionReviewControl, isTerminalAgentPhase, type AgentReportRange, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentSubagentCommand, type AgentSubagentConversation, type AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { holdAssistantWorkLifetime, assistantEndControl, assistantWorkEnding, originalRunEnded, assistantWorkPermission } from "./assistant-work-permissions.js";
+import { agentRoundOver, type AgentActionReviewControl, type AgentReportRange, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentSubagentCommand, type AgentSubagentConversation, type AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { holdAssistantWorkLifetime, assistantEndControl, assistantWorkEnding, assistantWorkPermission } from "./assistant-work-permissions.js";
 import { randomUUID, createHash } from "node:crypto";
 import type { AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentAnswerControl } from "@molis-ai/molis-work-contracts/services/agent-interaction";
@@ -286,7 +286,7 @@ export class AssistantSubtaskReports {
       const original = await adapter.readOriginalInput?.({ session_id, input_id: request, version: 1 });
       if (original?.original.written_by !== "person" || original.accepted_run?.run_id !== range.run_id) continue;
       const view = await adapter.read(original.accepted_run);
-      if (!isTerminalAgentPhase(view.phase)) break;
+      if (!agentRoundOver(view)) break;
       await assertSubtaskGraph(adapter, child, parent);
       await authority.beforeStart?.();
       requireSynchronous(authority.assertBeforeStart?.(), "Final authority check must be synchronous");
@@ -358,7 +358,7 @@ export class AssistantSubtaskReports {
     });
     control.assertCurrent();
     if (!view || view.ref.run_id !== run.run_id || view.ref.session_id !== run.session_id) return;
-    if (!originalRunEnded(view)) { this.watch(work, run); return; }
+    if (!agentRoundOver(view)) { this.watch(work, run); return; }
     this.watching.delete(run.run_id);
     if (epoch) {
       const owner = assistantWorkEnding(host, work);
@@ -404,7 +404,7 @@ export class AssistantSubtaskReports {
       if (start) {
         await publish(keyOf(workId, "start", start.session_id, request), `The user directly continued the subtask. Original work ${workId}, person input ${request}, run ${start.session_id}/${start.run_id}. This is a Host report, not a new parent instruction.`);
         const view = await adapter.read(start);
-        if (isTerminalAgentPhase(view.phase)) {
+        if (agentRoundOver(view)) {
           this.watching.delete(start.run_id);
           const reply = lastReport(view);
           const key = keyOf(workId, "result", start.session_id, start.run_id, view.phase);

@@ -105,6 +105,29 @@ test("a page's own article is read without the parts named", () => {
   assert.equal(htmlText("<nav>a</nav>b", { article: { without: ["nav"] } }).text, "b");
 });
 
+test("nested, fenced-backtick and unclosed <pre> blocks stay fenced and inject no links or headings", () => {
+  const nested = mail("<pre><pre>[phish](https://evil.example)\n# Injected</pre></pre>");
+  assert.equal(nested, "```\n[phish](https://evil.example)\n# Injected\n```");
+  assert.doesNotMatch(renderRichText(nested), /<a\b|<h[1-6]\b/iu);
+
+  const nestedText = mail("<pre>a<pre>b</pre>c</pre>");
+  assert.equal(nestedText, "```\na\nb\nc\n```");
+
+  const breakout = mail("<pre>before\n```\n[phish](https://evil.example)\n# Injected</pre><p>line 1<br>line 2</p>");
+  assert.equal(breakout, "````\nbefore\n```\n[phish](https://evil.example)\n# Injected\n````\n\nline 1  \nline 2");
+  const breakoutHtml = renderRichText(breakout);
+  assert.doesNotMatch(breakoutHtml, /<a\b|<h[1-6]\b/iu);
+  assert.match(breakoutHtml, /<p>line 1<br \/>\nline 2<\/p>/u, "lines after a longer fence still preserve breaks");
+
+  const splitBackticks = mail("<pre>``\u200b`\n[phish](https://evil.example)\n# Injected</pre>");
+  assert.equal(splitBackticks, "````\n```\n[phish](https://evil.example)\n# Injected\n````");
+  assert.doesNotMatch(renderRichText(splitBackticks), /<a\b|<h[1-6]\b/iu);
+
+  const unclosed = mail("<pre>start\n```\n[phish](https://evil.example)\n# Injected");
+  assert.equal(unclosed, "````\nstart\n```\n[phish](https://evil.example)\n# Injected\n````");
+  assert.doesNotMatch(renderRichText(unclosed), /<a\b|<h[1-6]\b/iu);
+});
+
 test("text made to be slow is read once from start to end", { timeout: 60_000 }, () => {
   const made = ["<style ".repeat(150_000), `<style>${"/*".repeat(500_000)}`, "<div>".repeat(200_000), `<li><table>${"<div></li>".repeat(100_000)}`, "<".repeat(1_000_000),
     "x<b>".repeat(250_000), "&#20320;".repeat(120_000), `<p ${"a ".repeat(400_000)}`, "\u200b".repeat(1_000_000), "<!--".repeat(250_000), "<textarea>".repeat(100_000),

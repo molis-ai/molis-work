@@ -259,19 +259,30 @@ function readSelection(): { root: Element; focus: SurfaceFocus } | null {
 export function listenToSelection() {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let seen: Element | null = null;
+  // `selected`: whether words were, when the browser last told of the selection. `letGo`: they have been let go of since `flush` said them.
+  let selected = false, letGo = false;
+  const empty = () => { const now = getSelection(); return !now || now.isCollapsed; };
+  const say = (root: Element, focus: SurfaceFocus | null) => root.dispatchEvent(new CustomEvent("molis:surface-focus", { bubbles: true, detail: focus }));
   function flush() {
     timer = undefined;
-    const next = readSelection();
-    const root = next?.root ?? seen;
+    const next = readSelection(), before = seen;
     seen = next?.root ?? null;
-    if (root && (next || root.isConnected)) {
-      root.dispatchEvent(new CustomEvent("molis:surface-focus", { bubbles: true, detail: next?.focus ?? null }));
-    }
+    // The same words selected anew, there or where they stand again, are new in hand: the bar may have been put away since they were said.
+    if (before?.isConnected && (!next || letGo && before === next.root)) say(before, null);
+    letGo = false;
+    if (next) say(next.root, next.focus);
   }
   document.addEventListener("selectionchange", () => {
+    selected = !empty();
+    if (!selected) letGo = true;
     clearTimeout(timer);
     timer = setTimeout(flush, 120);
   });
+  // The browser tells of a selection a while after it changed, and once for all that changed meanwhile. In a busy page the words are let go of
+  // and selected again within that while, and an editor, which reads its own selection when told, sees no change. The next press or key tells it.
+  for (const step of ["pointerdown", "keydown"]) document.addEventListener(step, () => {
+    if (selected && empty()) document.dispatchEvent(new Event("selectionchange"));
+  }, true);
   // A press may begin a drag of the words just selected: they are said before it, and while a drag is followed Chrome reads none.
   document.addEventListener("pointerdown", () => { if (timer === undefined) return; clearTimeout(timer); flush(); }, true);
   const cancel = () => { clearTimeout(timer); timer = undefined; seen = null; };

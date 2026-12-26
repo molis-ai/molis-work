@@ -3,7 +3,7 @@ import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-i
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundOver, isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type {
   AgentMcpLibrary,
@@ -116,7 +116,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
       const id = await this.#runtime.sessions.inputIdByKey?.(sessionId, key);
       return id ? this.inputs.read!({ session_id: sessionId, input_id: id }) : undefined;
     },
-    ...inputsPort(async run => { await this.read(run); const record = this.#store.requireRun(run.run_id); return { ended: isTerminalAgentPhase(record.view.phase), control: record.control, turns: record.view.turns }; }, () => {
+    ...inputsPort(async run => { await this.read(run); const record = this.#store.requireRun(run.run_id); return { ended: agentRoundOver(record.view), control: record.control, turns: record.view.turns }; }, () => {
       const queue = this.#runtime.queue;
       return queue && { add: queue.add.bind(queue),
         withdraw: (session, input) => this.#store.withQueuedInput(session, input, "withdraw", () => queue.withdraw(session, input)) };
@@ -201,6 +201,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
   }
 
   async readSession(session: AgentSessionRef): Promise<AgentSessionView> {
+    const unsettled = this.#runtime.sessions.unsettledWrite?.(session.session_id);
     const record = await this.#store.loadSession(session.session_id);
     const latest = record.runs.at(-1), view = latest ? structuredClone(this.#store.current(this.#store.requireRun(latest.run_id))) : null;
     // Read only while no round is live (ended, stopped for checking, or restored parked on Q&A): what a live round takes is its own (specs/ai-input-receipts D31).
@@ -215,7 +216,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
       checkpoint_busy: this.#runtime.checkpoints?.busy?.(session) ?? false,
       latest_run: view,
       ...this.#compaction?.standing(session.session_id, latest?.run_id),
-      ...(record.recovery ? { recovery: { ...record.recovery } } : {}), ...(queued ? { queued_inputs: queued } : {}),
+      ...(record.recovery ? { recovery: { ...record.recovery } } : {}), ...(unsettled && await unsettled ? { unsettled_write: true as const } : {}), ...((await this.unsettledBelow(session)).length ? { unsettled_below: true as const } : {}), ...(queued ? { queued_inputs: queued } : {}),
     };
   }
 
@@ -223,7 +224,12 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     return this.#runtime.sessions.readOriginalInput?.({ ...ref });
   }
 
+  async unsettledBelow({ session_id }: AgentSessionRef): Promise<readonly string[]> {
+    return await this.#runtime.sessions.unsettledBelow?.(session_id) ?? [];
+  }
+
   async readSessionStatus(session: AgentSessionRef): Promise<{ owner: AgentSessionView["owner"]; status: AgentSessionStatus }> {
+    const unsettled = this.#runtime.sessions.unsettledWrite?.(session.session_id);
     let projected: Awaited<ReturnType<NonNullable<PrologueRuntimePort["sessions"]["readStatus"]>>>;
     if (!this.#store.sessions.has(session.session_id) && this.#runtime.sessions.readStatus) {
       // A detail restore already under way must win over a second cold projection.
@@ -246,8 +252,14 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     const phase = record ? (latest ? this.#store.requireRun(latest.run_id).view.phase : null)
       : (projected!.latest ? restorePrologueRun(projected!.latest, waiting => this.#runtime.unexecutedApprovalCall?.(projected!.latest!.ref, waiting)).phase : null);
     return { owner: { ...facts.owner }, status: { session_id: session.session_id, latest_phase: phase,
-      recovery: Boolean(facts.recovery), checkpoint_busy: this.#runtime.checkpoints?.busy?.(session) ?? false,
+      recovery: Boolean(facts.recovery), ...(unsettled && await unsettled ? { unsettled_write: true as const } : {}), ...((await this.unsettledBelow(session)).length ? { unsettled_below: true as const } : {}), checkpoint_busy: this.#runtime.checkpoints?.busy?.(session) ?? false,
       ...(steps && (steps.mine || steps.subtasks || steps.unowned) ? { steps } : {}) } };
+  }
+
+  async readPicture(run: AgentRunRef, picture_id: string): Promise<{ media_type: string; bytes: Uint8Array }> {
+    const session = await this.#store.loadSession(run.session_id);
+    if (!session.runs.some(item => item.run_id === run.run_id) || !this.#runtime.readPicture) throw agentErrors.run_unknown("Run does not belong to this session", { key: "common.error.invalid" });
+    return this.#runtime.readPicture(run, picture_id);
   }
 
   sessionTransitionPending(session: AgentSessionRef): boolean {
@@ -270,7 +282,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
       if (request.resume_answer) {
         const expected = request.resume_answer, current = await this.readSession(request.session);
         if (!expected.run_id || !expected.pending_id || !expected.queued_input_id || current.latest_run?.ref.run_id !== expected.run_id
-          || !isTerminalAgentPhase(current.latest_run.phase)
+          || !agentRoundOver(current.latest_run)
           || queuedAnswerFor(current.queued_inputs, expected.run_id, expected.pending_id)?.input_id !== expected.queued_input_id) throw agentErrors.input_not_queued("Accepted answer is no longer queued on this run", { key: "workbench.prologue.error.answer-unqueued" });
         // A normal answer starts the next session turn with its other waiting inputs. A narrow subtask
         // continuation can consume only the indicated answer, even if more inputs have arrived by now.

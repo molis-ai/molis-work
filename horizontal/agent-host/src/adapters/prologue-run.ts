@@ -12,12 +12,12 @@ import { modelIdleMsOf } from "./prologue-common.js";
 import { goingOnFrom, heldByStop, stillThere } from "./prologue-collaboration.js";
 import { resultSubmissionTool } from "./prologue-round-lifecycle.js";
 import { roundTextReader } from "./prologue-common.js";
-import { bindChildGateway, attachChildTail, childSetup, keepWithinCall, limitHelperTools } from "./prologue-round-children.js";
+import { bindChildGateway, attachChildTail, childSetup, keepHelpersOnStep, keepWithinCall, limitHelperTools } from "./prologue-round-children.js";
 import { sessionOpeningReader } from "./prologue-session-index.js";
 import { recordOriginalInput } from "./prologue-model-switch.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { isTerminalEventType, type DynamicTool, type ExactRef, type ResolveCheck, type Runtime } from "@prologue/sdk";
+import { isTerminalEventType, type DynamicTool, type ExactRef, type ResolveCheck, type Run, type Runtime } from "@prologue/sdk";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isAskedEachUse, permissionScopeKey, subjectKeyOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -30,7 +30,7 @@ import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
 import { bindRoundTools } from "./prologue-action-tools.js";
 import { createPrologueCompactor, type CompactionConnection } from "./prologue-round-lifecycle.js";
 import { mcpConnectionId } from "./prologue-mcp-dispatch.js";
-import { inlineMethods } from "./prologue-round-children.js";
+import { isSkillSource } from "../start-materials.js";
 import { roundReferenceKinds } from "./prologue-model-switch.js";
 import { DEFAULT_ROUND_EXTENSIONS, type PreparedRoundExtension } from "./prologue-round-extension.js";
 import { roundGateway } from "./prologue-round-gateway.js";
@@ -41,7 +41,6 @@ import { childGrant, type PrologueSubagentRoot } from "./prologue-subagents.js";
 import type { SurfaceAttachment } from "./prologue-surfaces.js";
 import type { PrologueEvent } from "./prologue-stream.js";
 import type { PrologueRuntimePort, PrologueStartInput } from "./prologue.js";
-import { prologueToolName } from "./prologue-node-kit.js";
 import type { SessionIndex } from "./prologue-session-index.js";
 import { watchReplyIds } from "./prologue-reply-ids.js";
 import { roundMcp } from "./prologue-mcp-dispatch.js";
@@ -51,7 +50,7 @@ import type { ReviewDecisionControl } from "../review-decisions.js";
 import { worksOnBoard } from "../tool-catalog.js";
 import { readerFacts } from "./prologue-memory-values.js";
 import type { RunDeps, Session, ChildRole, ChildMaterials, ChildDispatches, Started } from "./prologue-node-port.js";
-import { roundCharacter, roundChecks, hostSystemTools, roundMaterials, roundPanel, roundSurface, roundBinding, roundFocus, systemTools } from "./prologue-round-setup.js";
+import { conversationRoot, roundCharacter, roundChecks, roundMaterials, roundPanel, roundSurface, roundBinding, roundFocus, systemTools } from "./prologue-round-setup.js";
 import { watchChild } from "./prologue-round-children.js";
 import { watchRoundLifecycle, roundReminders, attachStartedRound, roundHandle } from "./prologue-round-lifecycle.js";
 import { observationRetention } from "./prologue-frozen.js";
@@ -98,7 +97,7 @@ function assertRound(input: PrologueStartInput, index: SessionIndex | undefined)
  */
 async function recordAttempt(deps: RunDeps, input: PrologueStartInput, attempt: SessionIndex["attempts"][number], openings: Pick<RoundOpenings, "needed">) {
   const intent = structuredClone({ ...attempt, ...(input.memory ? { memory_context: {
-    spaces: input.memory.spaces, ...(input.memory.character_id ? { character_id: input.memory.character_id } : {}), consumer: input.memory.consumer, current_scene: input.memory.current_scene,
+    spaces: input.memory.spaces, ...(input.memory.character_id ? { character_id: input.memory.character_id } : {}), consumer: input.memory.consumer, ...(input.memory.for_plugin ? { for_plugin: input.memory.for_plugin } : {}), current_scene: input.memory.current_scene,
     ...(input.memory.facts ? { facts: input.memory.facts } : {}),
     ...(input.memory.usage ? { usage: input.memory.usage } : {}),
   } } : {}) });
@@ -146,6 +145,8 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
   readonly childRoles: Map<string, ChildRole>; readonly childMaterials: ChildMaterials; readonly childDispatches: ChildDispatches;
   readonly childRoots: PrologueSubagentRoot[]; readonly runTools: string[];
   readonly isRevoked: () => boolean;
+  /** `watchChild`: a helper's run holds what the round's sends are checked by until it is over. */
+  readonly holds: (run: Run) => void;
   readonly usePolicy: (id: string, assertCurrent: () => void) => void;
   readonly childScope: (enter: () => void) => void;
   readonly character: { ref: ExactRef<"character"> }; readonly textResources: MountedOpening[];
@@ -182,7 +183,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
       ...(childRoots.length ? { workspaces: childRoots.map(({ id, rootRef }) => ({ id, rootRef })), requireWorkspace: true, parentReads: true } : {}),
       ...(input.childSlot && { admission: "app" as const, dispatchAs: DELEGATION_TOOLS.start, childScope: parts.childScope }),
       onStarted: watchChild(deps, input, index, parts.attemptIndex, {
-        roles: childRoles, materials: parts.childMaterials, dispatches: parts.childDispatches, roots: childRoots, root, work: parts.work, isRevoked: parts.isRevoked, usePolicy: parts.usePolicy,
+        roles: childRoles, materials: parts.childMaterials, dispatches: parts.childDispatches, roots: childRoots, root, work: parts.work, isRevoked: parts.isRevoked, usePolicy: parts.usePolicy, holds: parts.holds,
       }),
     } } : parts.runTools.includes(DELEGATION_TOOLS.start) ? {
       // Keep the SDK's pre-pruning argument check even when this Character has no native child role.
@@ -342,6 +343,10 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
   const openings = roundOpenings(runtime, index);
   let unsubMcp: (() => void) | undefined;
   const onAborted = () => { aborted = true; };
+  // What the round's sends are checked by is let go when the round and every helper it sent are over: a helper's sends pass the same checks, and one
+  // sent off in the background goes on after the round.
+  const sending = new Set(["round"]), over = (who: string) => { if (sending.delete(who) && !sending.size) input.disposeDispatch?.(); };
+  const holds = (run: Run) => { sending.add(run.ref.id); run.subscribe(event => { if (isTerminalEventType(event.type)) over(run.ref.id); }); };
   const onRevocation = () => {
     if (revoked) return;
     revoked = true;
@@ -428,16 +433,14 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     if (session === undefined) throw agentErrors.session_unknown("Session not found", { key: "workbench.prologue.error.session-missing" });
     // A read-only round's directory is read-only in the runtime itself: a write, an edit or a command there is refused by the
     // directory, whatever tools the round holds (a coordinator holds the writing tools only to hand them to children in their own trees).
-    const root = input.root_path === undefined ? undefined : await runtime.workspace.authorize({ path: input.root_path,
-      ...(input.provenance.frozen.execution === "read-only" || input.provenance.frozen.directory?.read_only ? { posture: "read-only" as const } : {}) });
-    const resolveHostTool = (tool: string) => toolOverrides.get(tool) ?? prologueToolName(tool);
-    const methods = inlineMethods(runtime, state.registeredMethods, input.skills ?? [],
-      hostSystemTools(input).filter(tool => !excludedHostTools.has(tool) || toolOverrides.has(tool)), resolveHostTool, input.provenance.frozen.skills);
+    const root = input.root_path === undefined ? undefined
+      : await conversationRoot(runtime, index, input.root_path, input.provenance.frozen.execution === "read-only" || input.provenance.frozen.directory?.read_only === true);
     // Admission binds the reader before the SDK starts the child. Its observer must use the same
     // selection, even if several children were given the same role and frozen documents.
     const { childRoots, childRoles, childInstructions, childMaterials, helper } = await childSetup(deps, input, actionTools?.names ?? [], work);
     if (helper) limitHelperTools(runtime, input.session_id, helper.tools, runDone.signal);
     if (input.provenance.frozen.one_call) keepWithinCall(runtime, input.session_id, feedbackFor(input.selectPrompt)("oneCall"), runDone.signal);
+    else if (childRoles.size && input.character.tools.includes("board-open")) keepHelpersOnStep(runtime, input.session_id, () => feedbackFor(input.selectPrompt)("delegateStep"), runDone.signal);
     const plan = input.provenance.frozen.execution_plan;
     // A round works on the board when it carries a plan, may hand out sub-tasks, or holds any tool the catalog marks as
     // working on the board (a delegation tool of the capability gateway included): it stands on its conversation's board,
@@ -497,7 +500,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         tryUiText("workbench.agent-host.wait.started-without-waiting") ?? "You started this turn without waiting"))
         throw agentErrors.queue_given_up("The queued round was given up or already started", { key: "workbench.agent-host.error.wait-given-up" });
     }
-    const binding = await roundBinding(deps, index, session, onBoard, input.background_wait_id);
+    const binding = await roundBinding(deps, index, session, onBoard, input);
     if (input.background_wait_id) {
       const continuation = binding?.requestKey && binding.node
         ? runtime.boards.get({ kind: "task-board", id: binding.board, revision: 1 }).nodes.find(node => node.id === binding.node)?.continuation : undefined;
@@ -507,7 +510,10 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     // Read once and staged with the round's opening materials, so every model call of the round, a role retry included, reads the same bytes.
     const focus = binding && onBoard ? await roundFocus(deps, input, session, binding, systemTools(input, toolOverrides, excludedHostTools)) : undefined;
     if (focus) materials.textResources.splice(materials.boardAt, 0, ...await openings.stage([{ text: focus, name: OPENING.board, label: "agent-board-focus" }]));
-    const roleParts = { hasTextReader: !!reader, methods, childInstructions, childNeedsReader: childMaterials.size > 0, childRoles, surface, stepBoard: materials.stepBoard, onBoard, actionTools, toolOverrides, excludedHostTools };
+    // What was asked in the round it goes on from was asked to be done by the Skills chosen there.
+    const goes_on_from = await openBefore(deps, input, goingOn);
+    if (goes_on_from && (!goes_on_from.said || input.takes_up_wait)) materials.textResources.push(...await openings.again(goes_on_from.rounds, isSkillSource));
+    const roleParts = { hasTextReader: !!reader, childInstructions, childNeedsReader: childMaterials.size > 0, childRoles, surface, stepBoard: materials.stepBoard, onBoard, actionTools, toolOverrides, excludedHostTools };
     // Packing against the real conversation can displace additional documents. The retry for the same
     // frozen role walks the same largest-first order, so keep each previous resource and receipt once.
     const stagedRoleMaterials = new Set<string>();
@@ -547,7 +553,6 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     }
     // For what a plugin's job starts: the Assistant has its own word on a stop, and a part it handed out still comes back after one.
     if (goingOn && input.started_by === "job" && await heldByStop(runtime, goingOn)) throw agentErrors.queue_given_up("The person stopped the session while this round was prepared", { key: "workbench.agent-host.error.wait-given-up" });
-    const goes_on_from = await openBefore(deps, input, goingOn);
     assertStillThere();
     const { attemptIndex, abandon, recordMaterials } = await recordAttempt(deps, input, { ...input.provenance, task: input.task, ...(root ? { root_ref: root.ref } : {}),
       ...(input.model_selection ? { model_selection: structuredClone(input.model_selection) } : {}),
@@ -566,7 +571,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         compactionConnection,
         childScope: enter => deps.dispatchGuards.run({ ...dispatchGuard, assertCurrent: assertChild,
           prepareDispatch: () => prepare(assertChild), beforeEffect: async () => (await prepare(assertChild))() }, enter),
-        attemptIndex, session, root, bare: reach.bare, credentialRef, childRoles, childMaterials, childDispatches, childRoots, isRevoked: () => revoked, usePolicy: (id, assert) => { appliedPolicies.set(id, assert); }, ...prepared, work, reader, readOpening, submitResult, textResources: [...materials.textResources, ...ended], binding, referenceKinds,
+        attemptIndex, session, root, bare: reach.bare, credentialRef, childRoles, childMaterials, childDispatches, childRoots, isRevoked: () => revoked, holds, usePolicy: (id, assert) => { appliedPolicies.set(id, assert); }, ...prepared, work, reader, readOpening, submitResult, textResources: [...materials.textResources, ...ended], binding, referenceKinds,
         ...(resolveCheck ? { resolveCheck } : {}),
         ...(modelIdleMs === undefined ? {} : { modelIdleMs }),
         repeatNotice: switches.repeat_notice,
@@ -581,7 +586,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         catch (error) {
           // The SDK packs the actual history before accepting a run. Only this pre-dispatch refusal may retry.
           if ((error as { code?: string }).code !== "CONTEXT_BUDGET_EXCEEDED" || deps.effects.accepted()
-            || (!methods.length && !input.character.instructions.some(part => part.on_demand_id))) throw error;
+            || !input.character.instructions.some(part => part.on_demand_id)) throw error;
           assertDispatchCurrent();
           const deferred = await prepareRole(true);
           if (deferred.paged <= prepared.paged) throw error;
@@ -592,7 +597,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
           await recordMaterials(input.provenance.frozen.text_materials, openings.told);
           return start();
         }
-      }), prepareDispatch, input.disposeDispatch).catch(async (error: unknown) => {
+      }), prepareDispatch, () => over("round")).catch(async (error: unknown) => {
       onAborted(); actionController?.abort();
       // Not accepted by the SDK: refused while the context was still being packed (the runtime creates the run only after
       // that) is a settled refusal; anything else, or a caller no longer current, takes the intent back.

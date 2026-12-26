@@ -525,6 +525,7 @@ export const WORKSPACE_PACKAGES = [
       "runtime.host.v1",
       "runtime.terminal-pty.v1"
     ],
+    extraWorkspaceDependencies: ["@molis-ai/molis-work-host-base"],
     extraOptionalDependencies: { "node-pty": "1.1.0" }
   }),
   entry("horizontal/scheduler", "@molis-ai/molis-work-contracts/services/scheduler", {

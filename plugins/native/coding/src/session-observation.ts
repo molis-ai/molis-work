@@ -91,7 +91,9 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
         if (!persist) record = { ...record, state: stateFromStatus(status) };
       }
     }
-    return { ...record, background_unreadable, ...(status_unreadable ? { status_unreadable: true } : {}), checkpoint_busy: checkpointBusy, ...(steps ? { steps } : {}), ...(priorityOf(a, record.session_id) ? { priority: true } : {}), goal_title: record.goal_id ? execution.goalTitles.known(record.goal_id) ?? null : null };
+    // Held for a write of something that works for it, it is shown to wait for the person's word; what is recorded, and told of it, goes by its own state.
+    const held = status && !("error" in status) && status.unsettled_below && ["done", "failed", "stopped", "cancelled"].includes(record.state) ? { state: "reconcile-required" as const } : {};
+    return { ...record, ...held, background_unreadable, ...(status_unreadable ? { status_unreadable: true } : {}), checkpoint_busy: checkpointBusy, ...(steps ? { steps } : {}), ...(priorityOf(a, record.session_id) ? { priority: true } : {}), goal_title: record.goal_id ? execution.goalTitles.known(record.goal_id) ?? null : null };
   };
   const sessions = [];
   for (const record of records) sessions.push(await describe(record));
@@ -117,6 +119,8 @@ async function tellMoved(a: CodingActivation, execution: CodingExecution, record
   // follower just told stands: taken down, it could not be told again.
   const ended = ["done", "failed", "stopped", "cancelled"].includes(state);
   if (was === "waiting-answer" || was === "queued" || was === "reconcile-required" && ended || !ended && state !== "waiting-answer") await notices.over();
+  // One that asked as it was being started may be on record as going on still: its question goes, whichever way it ended.
+  else if (ended) await notices.askedOver();
   // What it waited for was given up elsewhere, as by Stop on Git's page: how that came to an end is no news.
   if (was === "queued" && ended) return;
   if (!runtime_session_id || !ended && state !== "waiting-answer") return;

@@ -1,6 +1,6 @@
 import { DEFAULT_ASSISTANT_BUDGETS, type AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import type { AsyncLocalStorage } from "node:async_hooks";
-import { CODING_TOOLS, SYSTEM_TOOL_NAMES, type ExactRef, type ModelDispatchAttempt, type ModelEvent, type ModelRequestObserved, type PolicySnapshot, type Runtime, type Skill } from "@prologue/sdk";
+import { CODING_TOOLS, SYSTEM_TOOL_NAMES, type ExactRef, type ModelDispatchAttempt, type ModelEvent, type ModelRequestObserved, type PolicySnapshot, type Runtime } from "@prologue/sdk";
 import type { createNodeHost } from "@prologue/sdk/node";
 import type { McpDispatch, RoundMcp } from "./prologue-mcp-dispatch.js";
 import type { AgentStartExecution, AgentWriteChecks, AgentImageMaterial, AgentRoundSkill, AgentSessionOwner, AgentTextMaterial, AgentRuntimeAdapter, AgentRecalledMemory, AgentMemoryUseReceipt, AgentMcpLibrary, AgentMcpToolRef, AgentMcpSourceRef, AgentCommandOutput, AgentWriteCheckResult, AgentCommandOutputRef, AgentCreateSessionRequest, AgentRunControl, AgentRunRef, AgentSubagentView, AgentRunView, AgentRuntimeCapabilityMatrix, AgentSessionView, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -129,10 +129,31 @@ export type DispatchGuards = AsyncLocalStorage<DispatchControl>;
 
 export type CommandEvent = Extract<ModelEvent, { type: "command-receipt" }>;
 
+/** The step whose write the person settled, and what they said became of it. */
+export interface SettledStep { readonly call_id: string; readonly settled: NonNullable<import("@molis-ai/molis-work-contracts/services/agent-host").AgentToolActivity["settled"]> }
+
 /** What the rounds of this runtime keep beside the SDK, in memory, by session or by run. */
+/** Runs one of whose writes a person settled: such a round reads as ended from then on, and who follows it hears of it. */
+export class SettledRuns {
+  readonly #runs = new Set<string>();
+  readonly #listeners = new Map<string, Set<() => void>>();
+  /** Hears of every such run: a round read back after a restart has no control of its own to tell it. */
+  readonly any = new Set<(run: string, step?: SettledStep) => void>();
+  has(run: string): boolean { return this.#runs.has(run); }
+  add(run: string, step?: SettledStep): void {
+    this.#runs.add(run);
+    for (const listener of this.any) listener(run, step);
+    for (const listener of [...this.#listeners.get(run) ?? []]) listener();
+  }
+  observe(run: string, listener: () => void): () => void {
+    const held = this.#listeners.get(run) ?? new Set();
+    this.#listeners.set(run, held.add(listener));
+    return () => { if (held.delete(listener) && !held.size) this.#listeners.delete(run); };
+  }
+}
+
 export interface RoundState {
   childPromptDispatch?: import("../model-dispatch.js").ChildPromptDispatch;
-  readonly registeredMethods: Map<string, Skill>;
   readonly sessions: Map<string, ExactRef<"session">>;
   readonly actionToolSessions: Set<string>;
   /** The gateway a session's latest round runs with, for describing a held change to the person. */
@@ -168,6 +189,9 @@ export interface RoundState {
   readonly runSessions: Map<string, string>;
   readonly runRefs: Map<string, ExactRef<"run">>;
   readonly reviewEffects: Map<string, ExactRef<"effect">>;
+  readonly settledRuns: SettledRuns;
+  /** Who hears of a picture a round took for the person (the run store, which shows it on its view). */
+  readonly pictureListeners: Set<PictureListener>;
   readonly commandEvents: Map<string, CommandEvent[]>;
   /** SDK handles are immutable. A retry or cancellation replaces the handle and cannot inherit this read failure. */
   readonly unconfirmedQueues: WeakSet<import("@prologue/sdk").SubagentHandle>;
@@ -179,6 +203,8 @@ export interface RoundState {
   readonly dispatchChecks: Map<string, DispatchGuard>;
   /** Runs' first-dispatch bindings; invoked before the SDK freezes the child's first run. */
   readonly childSlots: Map<string, Awaited<ReturnType<NonNullable<AgentStartExecution["childSlot"]>>>>;
+  /** Per conversation, whom its latest round may hand a small piece to: Characters by id, and the tools of a helper that has none. */
+  readonly childRoles: Map<string, { readonly characters: readonly string[]; readonly helper?: readonly string[] }>;
   readonly childAdmissions: Map<string, NonNullable<import("./prologue-collaboration.js").DispatchChecks["onAdmitted"]>>;
   readonly subagentListeners: Set<(parentRunId: string, kind?: "delta") => void>;
   readonly childActionControllers: Map<string, AbortController>;
@@ -190,15 +216,16 @@ export interface RoundState {
   readonly stepLets: Map<string, () => void>;
 }
 
+export type PictureListener = (run_id: string, picture: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunPicture) => void;
 export type PersonAskListener = (run: AgentRunRef, review_id: string, asking: boolean, kind: string) => void;
 
 export function createRoundState(): RoundState {
   return {
-    registeredMethods: new Map(), sessions: new Map(), actionToolSessions: new Set(), gatewayRuns: new Map(), gatewayKnown: new Map(), gatewayOffered: new Map(),
+    sessions: new Map(), actionToolSessions: new Set(), gatewayRuns: new Map(), gatewayKnown: new Map(), gatewayOffered: new Map(),
     gatewayHooks: new Set(), actionReviews: new Map(), writeChecks: new Map(),
     replyScopes: new Map(), replyIds: new Map(), heldSteps: new Set(), actionControllers: new Map(), runRoots: new Map(), activeRuns: new Map(), sessionRuns: new Set(), runSessions: new Map(),
-    runRefs: new Map(), reviewEffects: new Map(), commandEvents: new Map(), subagentBridgeErrors: new Map(), unconfirmedQueues: new WeakSet(), queueChanges: new Set(),
-    liveSessions: new Map(), dispatchChecks: new Map(), childSlots: new Map(), childAdmissions: new Map(), subagentListeners: new Set(), childActionControllers: new Map(), modelRequests: new Set(), personAsks: new Set(), stepLets: new Map(),
+    runRefs: new Map(), reviewEffects: new Map(), settledRuns: new SettledRuns(), pictureListeners: new Set(), commandEvents: new Map(), subagentBridgeErrors: new Map(), unconfirmedQueues: new WeakSet(), queueChanges: new Set(),
+    liveSessions: new Map(), dispatchChecks: new Map(), childSlots: new Map(), childRoles: new Map(), childAdmissions: new Map(), subagentListeners: new Set(), childActionControllers: new Map(), modelRequests: new Set(), personAsks: new Set(), stepLets: new Map(),
   };
 }
 
@@ -244,7 +271,12 @@ export async function readResourceText(runtime: Runtime, ref: ExactRef<"resource
 export async function readResource(runtime: Runtime, ref: ExactRef<"resource">) {
   const handle = runtime.resources.inspect(ref);
   if (!handle || handle.byteLength > 8 * 1024 * 1024) throw new Error("Complete execution resource unavailable");
-  const bytes = new Uint8Array(handle.byteLength);
+  return JSON.parse(new TextDecoder().decode(await readResourceBytes(runtime, handle)));
+}
+
+/** Every byte of a kept resource, in order. */
+export async function readResourceBytes(runtime: Pick<Runtime, "resources">, { ref, byteLength }: { readonly ref: ExactRef<"resource">; readonly byteLength: number }): Promise<Uint8Array> {
+  const bytes = new Uint8Array(byteLength);
   let offset = 0;
   while (offset < bytes.byteLength) {
     const chunk = await runtime.resources.readChunk(ref, offset, Math.min(64 * 1024, bytes.byteLength - offset));
@@ -252,7 +284,7 @@ export async function readResource(runtime: Runtime, ref: ExactRef<"resource">) 
     bytes.set(chunk.bytes, offset); offset += chunk.bytes.byteLength;
     if (chunk.done && offset !== bytes.byteLength) throw new Error("Execution resource ended early");
   }
-  return JSON.parse(new TextDecoder().decode(bytes));
+  return bytes;
 }
 
 /** Translate the Host vocabulary at the SDK boundary; unknown tools fail before a Run. */
@@ -431,7 +463,7 @@ export interface PrologueStartInput {
    * character's instructions, so those stay byte for byte the same from round to round (KV-cache prefix, decision 92 ⑤).
    */
   round_tail?: readonly InstructionPart[];
-  /** The plugin's own check of the conversation's goal, for this round (prologue-goals.ts). */
+  /** The plugin's own check of the conversation's goal, for this round (prologue-board-view.ts). */
   goal_check?: import("./prologue-board-view.js").GoalCheck;
   compaction?: { prompt: string; above_tokens: number; keep_ratio?: number };
   /** Replies in a row that moved nothing on before the round stops (`AgentFrozenRole.stuck_after`). */
@@ -449,6 +481,8 @@ export interface PrologueStartInput {
   mode: "plan" | "build";
   /** The wait this round was queued behind; it takes that wait's cell over. */
   queued_wait_id?: string;
+  /** The round takes up what an earlier one waited for (`AgentStartInput.takes_up_wait`), also where the person goes on before that is over. */
+  takes_up_wait?: true;
   /** The round whose question it brings the kept answer to. */
   answers?: string;
   background_wait_id?: string;
@@ -510,7 +544,7 @@ export interface PrologueRuntimePort {
   checkpoints?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentCheckpointsCapability;
   mcpLibrary?: AgentMcpLibrary;
   saveRunTiming?(run: AgentRunRef, timing: PrologueRunTiming, stopCategory?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStopCategory): Promise<void>;
-  /** This runtime prepares selected bounded text methods through SDK public APIs. */
+  /** This runtime tells a round the Skills chosen for it. */
   inlineMethods?: boolean;
   /** Node composition actually supplies a cancellable SDK ContextCompactor. */
   compaction?: boolean;
@@ -523,6 +557,12 @@ export interface PrologueRuntimePort {
   listenModelRequests?(listen: (request: import("@prologue/sdk").ModelRequestObserved, lineage: () => readonly string[]) => void): () => void;
   /** Hear each question the Host puts to the person for a round (`askPerson`), and its end. */
   listenPersonAsks?(listen: PersonAskListener): () => void;
+  /** Hears of each picture a round takes for the person, once it is kept. */
+  listenPictures?(listen: PictureListener): () => void;
+  /** One of a round's pictures, for the person. */
+  readPicture?(run: AgentRunRef, picture_id: string): Promise<{ media_type: string; bytes: Uint8Array }>;
+  /** Hears that the person said what became of a run's write nobody knew the outcome of. */
+  listenSettledRuns?(listen: (run: string, step?: SettledStep) => void): () => void;
   readWriteChecks?(sessionId: string, runId: string, writeIds: string[]): Promise<AgentWriteCheckResult[]>;
   readCommandOutput?(sessionId: string, ref: AgentCommandOutputRef): Promise<AgentCommandOutput>;
   /** The Host's original gateway refusals (label and code) and SDK approval decisions, addressed by this run and its call ids. */
@@ -546,6 +586,8 @@ export interface PrologueRuntimePort {
       latest?: PrologueRestoredSession["runs"][number];
       planned?: AgentRunRef;
     } | undefined>;
+    /** `AgentSessionView.unsettled_write`; answered at once while no write is unknown. */ unsettledWrite?(sessionId: string): false | Promise<boolean>;
+    /** `AgentRuntimeAdapter.unsettledBelow`. */ unsettledBelow?(sessionId: string): Promise<readonly string[]>;
     /** Supplements waiting for the next round; undefined when unreadable. */ queued?(sessionId: string): Promise<import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentQueuedInput[] | undefined>;
   };
   startAgentRun(input: PrologueStartInput): Promise<{
@@ -582,6 +624,9 @@ export interface PrologueRestoredSession {
     terminal?: boolean;
     /** The original SDK effect still has no verified result. */
     uncertain_effect?: true;
+    /** What the person said since became of this run's writes nobody knew the outcome of. */
+    settled_steps?: readonly SettledStep[];
+    pictures?: AgentRunView["pictures"];
     /** Parked at a normal shutdown on an answerable pure Q&A question with no uncertain effects. */
     parked?: true;
     timing?: PrologueRunTiming;

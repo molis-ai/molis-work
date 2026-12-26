@@ -9,6 +9,7 @@ import { codeBundle, PACKAGE_PLUGIN_ID, packageAuthor } from "./fixtures/code-pa
 import { sandboxTimeout } from "./fixtures/home-sandbox.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { currentProjectPluginPlatforms } from "../apps/local-host/dist/project-plugin-state.js";
+import { packageInstallHtml, packageInstallTiles, type PackageInstallSheet } from "../apps/workbench/dist/package-install-card.js";
 
 const GIT = builtinPluginUuid("git");
 type Overview = { plugins: ProjectPluginInstalledView[]; restorable?: RestorablePlugin[] };
@@ -162,4 +163,121 @@ test("C-09 C-11 agreeing to install again turns on what the sheet marked, and no
   await confirm(marked.preview_id, { reopen_permissions: true });
   assert.deepEqual([f.holds(PACKAGE_PLUGIN_ID, "vcs:run", "exec"), f.holds(PACKAGE_PLUGIN_ID, "connections:use", "external_send")], [true, false]);
   assert.deepEqual(await f.off(PACKAGE_PLUGIN_ID), ["connections:use"]);
+});
+
+test("C-09 closing a permission awaits onRevoked shutdown promises through both HTTP close and service.apply", { timeout: 90_000 }, async t => {
+  const f = await person(t, [GIT]), service = f.home.host.permissions!.service;
+  const row = (await f.row(GIT))!;
+  const me = { principal: { kind: "human", entry: "workbench" }, project_id: f.project } as const;
+
+  let releaseHttpStop!: () => void;
+  const httpStopGate = new Promise<void>(resolve => { releaseHttpStop = resolve; });
+  let sawEvent = false, hadWaitUntil = false;
+  const offHttp = service.onRevoked((event, waitUntil) => {
+    if (event.capability !== "service:vcs:run") return;
+    sawEvent = true;
+    hadWaitUntil = typeof waitUntil === "function";
+    waitUntil?.(httpStopGate);
+  });
+  t.after(offHttp);
+
+  let settled = false;
+  const closing = f.send(f.base + "/installed/permissions", {
+    plugin_id: GIT, target: row.uninstall_target, close: [{ permission: "vcs:run", scopes: ["project"] }],
+  }).then(result => { settled = true; return result; });
+  for (let i = 0; i < 40 && !sawEvent; i += 1) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(sawEvent, true, "onRevoked fires immediately on commit");
+  assert.equal(hadWaitUntil, true, "closePluginPermissions passes waitUntil through service.apply");
+  assert.equal(f.holds(GIT, "vcs:run", "exec"), false, "permission is already denied while worker stops");
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(settled, false, "HTTP close response waits until registered shutdown finishes");
+  releaseHttpStop();
+  const response = await closing;
+  assert.equal(response.status, 200);
+  assert.equal(settled, true);
+  offHttp();
+
+  // Transient (once) revocations through service.apply also await waitUntil, and failures propagate rather than being swallowed.
+  const { grantId } = await service.recordGrant(me, {
+    scope: { kind: "partition", partitionId: f.project },
+    subjectKey: `plugin:${GIT}`,
+    capability: "service:vcs:run",
+    origin: "explicit_grant",
+    lifespan: "once",
+    call_id: "call-apply-wait",
+  });
+  let releaseTransient!: () => void;
+  const transientGate = new Promise<void>(resolve => { releaseTransient = resolve; });
+  let transientDone = false;
+  const offTransient = service.onRevoked((event, waitUntil) => {
+    if (event.grantId === grantId) waitUntil?.(transientGate);
+  });
+  const revokingTransient = service.apply(me, [{ kind: "revoke", grantId }]).then(() => { transientDone = true; });
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(transientDone, false, "service.apply awaits waitUntil for transient revocations");
+  releaseTransient();
+  await revokingTransient;
+  assert.equal(transientDone, true);
+  offTransient();
+
+  const offFail = service.onRevoked((event, waitUntil) => {
+    if (event.capability === "service:connections:use") waitUntil?.(Promise.reject(new Error("worker-stop-failed")));
+  });
+  t.after(offFail);
+  await assert.rejects(
+    service.apply(me, [{ kind: "store", effect: "deny", input: { scope: { kind: "partition", partitionId: f.project }, subjectKey: `plugin:${GIT}`, capability: "service:connections:use", origin: "explicit_grant", source: "ui_toggle" } }]),
+    /worker-stop-failed/,
+    "service.apply surfaces shutdown rejection from waitUntil",
+  );
+});
+
+test("C-09 packageInstallTiles unions closed.scopes when collapsing multiple network:* permissions", () => {
+  const makeSheet = (closed: PackageInstallSheet["closed_permissions"]): PackageInstallSheet => ({
+    preview_id: "p-1", plugin_id: PACKAGE_PLUGIN_ID, name: "Multi-host", replacing: false, runtime_scope: "project",
+    publisher: { label: "Fixture" }, already_installed: false,
+    permissions: [
+      { permission: "network:a.example", reason: "Reach A", fresh: false },
+      { permission: "network:b.example", reason: "Reach B", fresh: false },
+    ],
+    jobs: [],
+    closed_permissions: closed,
+  });
+  const cases: Array<{ label: string; closed: NonNullable<PackageInstallSheet["closed_permissions"]>; expectedScopes: readonly ("home" | "project")[] }> = [
+    {
+      label: "home first, project second",
+      closed: [
+        { permission: "network:a.example", scopes: ["home"], expected: "g-a" },
+        { permission: "network:b.example", scopes: ["project"], expected: "g-b" },
+      ],
+      expectedScopes: ["home", "project"],
+    },
+    {
+      label: "project first, home second",
+      closed: [
+        { permission: "network:a.example", scopes: ["project"], expected: "g-a" },
+        { permission: "network:b.example", scopes: ["home"], expected: "g-b" },
+      ],
+      expectedScopes: ["home", "project"],
+    },
+    {
+      label: "first closed at home, second not closed",
+      closed: [{ permission: "network:a.example", scopes: ["home"], expected: "g-a" }],
+      expectedScopes: ["home"],
+    },
+    {
+      label: "first not closed, second closed at home",
+      closed: [{ permission: "network:b.example", scopes: ["home"], expected: "g-b" }],
+      expectedScopes: ["home"],
+    },
+  ];
+  for (const entry of cases) {
+    const sheet = makeSheet(entry.closed);
+    const tiles = packageInstallTiles(sheet);
+    assert.equal(tiles.length, 1, `${entry.label}: collapses into one network tile`);
+    assert.deepEqual(tiles[0]!.addresses?.map(item => item.text), ["a.example", "b.example"], entry.label);
+    assert.deepEqual(tiles[0]!.row.closed?.scopes, entry.expectedScopes, entry.label);
+    const html = packageInstallHtml(key => key, "Studio", { stage: "review", sheet, step: 0, note: "", busy: false, answered: false });
+    assert.ok(html.includes("workbench.closed-permissions.every-project"), `${entry.label}: renders every-project scope warning`);
+    assert.ok(html.includes("workbench.closed-permissions.you-took-it-back"), `${entry.label}: renders took-it-back badge`);
+  }
 });

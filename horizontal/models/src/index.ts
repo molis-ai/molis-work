@@ -10,7 +10,7 @@ export {
 } from "./model-provider-setup.js";
 export { testConfiguredModel } from "./model-provider-test.js";
 export {
-  configuredModelChoices, configuredRunModel, configuredTranscriptionModels, createModelSecretPort, defaultTextModel, modelSendBinding,
+  configuredModelChoices, configuredRunModel, configuredTranscriptionModels, createModelSecretPort, modelSendBinding,
   openConfiguredModels, selectConfiguredTextModel, typeSafeAccess, typeSafeSetup,
 } from "./configured-models.js";
 export {

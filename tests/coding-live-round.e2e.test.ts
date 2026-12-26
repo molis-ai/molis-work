@@ -8,6 +8,7 @@ import { openCoding } from "./fixtures/coding-browser.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { asideReply } from "./fixtures/background-calls.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 
 // specs/conversation-execution-ui CUI-01, CUI-05: the conversation grows over the platform's stream, and a long one is read back without a jump.
 
@@ -38,9 +39,9 @@ async function writingModel(t: TestContext, answer: (response: ServerResponse) =
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/messages`;
 }
 
-async function openSession(t: TestContext, answer: (response: ServerResponse) => void) {
+async function openSession(t: TestContext, answer: (response: ServerResponse) => void, ownHost = false) {
   const endpoint = await writingModel(t, answer);
-  const page = await openCoding(t, "", home => seedConfiguredModels(home, [{ provider_id: "fixture", model_id: "writer" }], endpoint));
+  const page = await openCoding(t, "", home => seedConfiguredModels(home, [{ provider_id: "fixture", model_id: "writer" }], endpoint), ownHost);
   if (!page) return null;
   const id = await page.start(), project = `/projects/${page.projectId}`, session = `${project}/api/plugins/${codingManifest.plugin_uuid}/sessions/${id}`;
   const { directories } = await page.web.get<{ directories: { default: boolean; workspace_id: string }[] }>(project + "/api/project-settings/directories");
@@ -144,4 +145,38 @@ test("CUI-05: scrolling back through 200 rounds keeps what is being read in plac
   const walked = await page.evaluate<{ worst: number; rounds: number }>("walked");
   assert.equal(walked.rounds, 200, "every round was read back");
   assert.ok(walked.worst <= 1, `nothing jumps while scrolling back: ${JSON.stringify(walked)}`);
+});
+
+const ONE_PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+test("the screenshots a round took show under its reply: three, the rest behind one press, each larger when pressed, and one that is gone says so", { timeout: 240_000 }, async t => {
+  const opened = await openSession(t, response => { response.end(delta("页面都打开了。") + CLOSE); }, true); if (!opened) return;
+  const { page, ask, ended } = opened, runId = await ask("打开这几个页面给我看"), done = await ended(runId);
+  assert.ok(page.localHost);
+  // The round is real, and so is the way to its pictures; only the browser that would have taken them is not there.
+  const adapter = ensureSystemAgentService(page.localHost, page.homeDirectory).agentHost.adapter("prologue"), read = adapter.read.bind(adapter), asked: string[] = [];
+  const pictures = [1, 2, 3, 4, 5].map(n => ({ picture_id: `p${n}`, call_id: `c${n}`, media_type: "image/png", ...(n === 2 ? {} : { site: "https://shop.example" }), at: "2026-12-24T00:00:00.000Z" }));
+  t.mock.method(adapter, "read", async (ref: AgentRunRef) => ({ ...await read(ref), ...(ref.run_id === runId ? { pictures } : {}) }));
+  adapter.readPicture = async (ref, id) => {
+    assert.deepEqual(ref, { session_id: done.ref.session_id, run_id: runId });
+    asked.push(id);
+    if (id === "p5") throw new Error("gone");
+    return { media_type: "image/png", bytes: new Uint8Array(Buffer.from(ONE_PIXEL, "base64")) };
+  };
+  await page.comeBack();
+  const row = `document.querySelector('[data-run="${runId}"] > [data-taken-pictures]')`, thumbs = `[...${row}.querySelectorAll('img')]`, buttons = `[...${row}.querySelectorAll('li:not([hidden])>button')]`;
+  await page.waitFor(`${row} && ${thumbs}.length===3 && ${thumbs}.every(img=>img.naturalWidth>0)`, 30_000);
+  assert.deepEqual(asked.toSorted(), ["p1", "p2", "p3"], "what is folded away is not read");
+  assert.equal(await page.evaluate(`${row}.previousElementSibling.dataset.kind`), "assistant", "right under the reply");
+  assert.deepEqual(await page.evaluate(`${buttons}.map(button=>button.title||button.textContent)`), ["第 1 张截图 · shop.example", "第 2 张截图", "第 3 张截图 · shop.example", "再看 2 张"]);
+  assert.equal(await page.evaluate(`(()=>{const box=${row}.getBoundingClientRect();return ${buttons}.every(button=>{const at=button.getBoundingClientRect();return at.left>=box.left-1&&at.right<=box.right+1;});})()`), true, "inside the reading column");
+  await page.evaluate(`${buttons}.at(-1).click()`);
+  await page.waitFor(`${thumbs}.length===4 && ${row}.textContent.includes('第 5 张截图 · shop.example 读不出来了')`, 15_000);
+  assert.equal(await page.evaluate(`${buttons}.length`), 5, "nothing is left to unfold");
+  assert.equal(await page.evaluate(`document.activeElement===${buttons}[3]`), true, "the keyboard goes on at the first one that came");
+  // Drawn again, the row stays as it was: unfolded, and nothing read twice.
+  await page.afterAStateRead();
+  assert.deepEqual([await page.evaluate(`${buttons}.length`), asked.toSorted()], [5, ["p1", "p2", "p3", "p4", "p5"]]);
+  await page.evaluate(`${buttons}[0].click()`);
+  await page.waitFor(`document.querySelector('dialog.mw-picture[open] img')?.src===${thumbs}[0].src`, 15_000);
 });

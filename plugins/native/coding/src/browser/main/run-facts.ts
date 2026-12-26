@@ -1,3 +1,4 @@
+import { toldSince } from "../../page/round-reading.js";
 import { catalogLabels, isRoundDirectory, materialLabels, methodLabel } from "../../words.js";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { format, listArg, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -85,7 +86,8 @@ export function renderFacts(page: Page, all: readonly RunView[]) {
   // the run's structured facts (its `stop_reason` is for developers).
   if (s.statusKey !== next) {
     s.statusKey = next;
-    const explained = run.phase === "failed" ? page.refs.roundView.explainFailure(run) : null;
-    status(page, run.phase === "failed" ? explained?.title || s.phases.failed || "" : "", run.phase === "failed");
+    // Stopped for no progress, or at a write that has been told of since, nothing broke: the round says it under its answer, with the way on, once.
+    const failed = run.phase === "failed" && run.stop_category !== "no-progress" && !toldSince(run), explained = failed ? page.refs.roundView.explainFailure(run) : null;
+    status(page, failed ? explained?.title || s.phases.failed || "" : "", failed);
   }
 }

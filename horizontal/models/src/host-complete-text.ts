@@ -60,7 +60,15 @@ export const isModelCallFailureCode = (code: string): boolean => code.startsWith
 export type HostTextGeneration = (prompt: string, options?: HostTextRequestOptions) => Promise<HostTextGenerationResult>;
 export type HostTextCommitResult = Pick<HostTextGenerationResult, "value" | "structured" | "kept" | "validateResult">;
 export type HostTextForCommit = (prompt: string, options?: HostTextRequestOptions) => Promise<HostTextCommitResult>;
-export interface HostTextOptions { homeDirectory?: string; selection?: TextModelSelection; resolveInference?: typeof resolvePrologueInference; env?: NodeJS.ProcessEnv }
+export interface HostTextOptions {
+  homeDirectory?: string;
+  /** The model somebody named. A call that takes the default names none, so that it may go on to the person's backup. */
+  selection?: TextModelSelection;
+  /** Only the models kept in that Home, never a key from this process's environment. */
+  savedOnly?: true;
+  resolveInference?: typeof resolvePrologueInference;
+  env?: NodeJS.ProcessEnv;
+}
 interface TextConfiguration { base_url: string; api_format: ModelApiFormat; model_id: string; prompt_cache?: ModelPromptCacheMode; context_tokens?: number; max_output_tokens?: number;
   /** Thinking is off and the model takes an explicit "off". */ thinking_off?: true }
 const unavailable = () => new ActionError("actions.model_required", "The chosen text model or its connection is no longer available", { text_key: "common.error.model-required" });
@@ -132,7 +140,7 @@ export function hostHasTextModel(options: HostTextOptions = {}): boolean {
 export function hostTextGeneration(options: HostTextOptions = {}): HostTextGeneration | undefined {
   if (options.env !== undefined || options.resolveInference) return readHostTextGeneration(options);
   const home = options.homeDirectory ?? hostProcess().configuredHome();
-  return rememberInDirectoryPass(hostTextGeneration, JSON.stringify([home, options.selection ?? null]), () => readHostTextGeneration({ ...options, homeDirectory: home }));
+  return rememberInDirectoryPass(hostTextGeneration, JSON.stringify([home, options.selection ?? null, options.savedOnly ?? false]), () => readHostTextGeneration({ ...options, homeDirectory: home }));
 }
 
 function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | undefined {
@@ -194,7 +202,7 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
     // A disabled/invalid saved provider must not silently activate an environment credential.
     if (opened.store.list().length) return undefined;
   } finally { opened.storage.close(); }
-  if (options.selection) return undefined;
+  if (options.selection || options.savedOnly) return undefined;
   const env = options.env ?? process.env;
   const initial = environmentModel(env);
   if (!initial) return undefined;

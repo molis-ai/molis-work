@@ -1,6 +1,6 @@
 import type { MemoryForgetting, MemoryLedgerPort } from "@molis-ai/molis-work-contracts/services/memory";
 import type { MemoryOperations } from "./operations.js";
-import type { MemoryScopeCommandsApi } from "./scope-commands.js";
+import { reachedFrom, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { isErrorCode, memoryErrors, personOnly, type MemoryCaller } from "./support.js";
 import { readTask, saveTask } from "./tasks.js";
 
@@ -17,6 +17,7 @@ export interface ForgetSoonPlan { memory_ids: string[]; until: string; begun?: t
  */
 export function createMemoryForgetSoon(ports: {
   ledger: MemoryLedgerPort; operations: MemoryOperations; scopes: Pick<MemoryScopeCommandsApi, "find">;
+  lastKnown(memoryId: string): { spaces: readonly string[] };
   remove(caller: MemoryCaller, memoryId: string): Promise<unknown>;
   bindEditTargets?(ids: readonly string[], effect?: "local_write" | "destructive"): void;
   beforeEffect?(): void | Promise<void>; assertCurrent?(): void;
@@ -43,6 +44,8 @@ export function createMemoryForgetSoon(ports: {
       return ports.ledger.transaction(() => {
         const plan = readTask(ports.ledger, "forget-soon", caller.actor_id, forgetId);
         if (!plan || plan.begun) throw memoryErrors.conflict("This memory is already forgotten", { key: "workbench.memory.error.forgotten-for-good" });
+        if (plan.memory_ids.some(id => !reachedFrom(caller, ports.lastKnown(id).spaces)))
+          throw memoryErrors.not_found("Memory not found in the current scope", { key: "workbench.memory.error.not-found" });
         ports.ledger.dropTask("forget-soon", caller.actor_id, forgetId);
         return { memory_ids: plan.memory_ids };
       });

@@ -108,6 +108,14 @@ test("a step left waiting for words that were changed gets its place back with t
   assert.deepEqual(b.seen().filter(line => /try/u.test(line)), ["Second try queued changeable"]);
 });
 
+test("a step the person took on is their turn once what comes before it is done, and not before", async t => {
+  const b = await board(t, [{ id: "a" }, { id: "b", dependsOn: ["a"] }]);
+  await b.change({ kind: "assign", node: "b", to: "me" });
+  assert.deepEqual(b.seen(), ["A queued changeable", "B queued changeable"], "nothing for them to do yet");
+  await b.put("a", "running", "succeeded");
+  assert.equal(b.seen().at(-1), "B waiting changeable");
+});
+
 test("rewording the only step left does not let on a round queued behind the conversation", async t => {
   const b = await board(t, [{ id: "a" }]);
   const failed: unknown[] = [];

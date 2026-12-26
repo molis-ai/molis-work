@@ -148,7 +148,7 @@ export function askOverlap(page: Page, overlaps: readonly Overlap[]): Promise<Ov
 // Merged from browser/main/history-folds.ts
 // CUI-06 and D-41 measure the laid out historical user message, independent of script or line count.
 const HISTORY_HEIGHT = 300;
-const EXTRA = ".coding-turn__pictures, .coding-title-reply, .coding-turn-receipt, [data-receipt], .mw-receipt";
+const EXTRA = ".mw-pictures, .coding-title-reply, .coding-turn-receipt, [data-receipt], .mw-receipt";
 
 const isExtra = (node: Node): boolean => node instanceof Element && node.matches(EXTRA);
 

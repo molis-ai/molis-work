@@ -60,16 +60,20 @@ export interface SessionIndex {
    * carried over with it: those are its history, not rounds this session started.
    */
   forked_from?: { session: string; run?: string; inherited: string[]; /** What those rounds were told as they opened. */ told?: ToldOpening[] };
-  /** What that conversation answered to then, by the ids of `AgentHandoutsPort.answersTo`: what was chosen for it holds here until this one is chosen for. */
+  /** What that conversation, or the one whose AI asked for the work this was opened for, answered to then, by the ids of `AgentHandoutsPort.answersTo`: what was chosen for it holds here until this one is chosen for. */
   branch_of?: string[];
   /** The latest plan those earlier sessions put on the conversation's board: this session numbers its own after it. */
   earlier_plan?: number;
+  /** What the person typed for the round they queued last here, as the Host heard it. */
+  queued_words?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInputDraft;
   /** The person asked to approve each next step of this conversation. Absent: rounds go from step to step. */
   step_pause_mode?: "ask_before_next_step";
   /** The person turned the network off for this conversation (115-2). Absent: only the project's switch says. Its sub-tasks, the parts it handed out and its branches follow it: what a part has of its own here says nothing, unless another plugin took it: that one has a page to turn it off on, and is off by its own once a conversation it came from is deleted while off. */
   network_off?: true;
   /** What compacting this session between its rounds came to (prologue-compact-session.ts). */
   compactions?: import("@molis-ai/molis-work-contracts/services/agent-conversations").AgentConversationCompactions;
+  /** What the person said of the writes in this conversation's tree nobody knew the outcome of, by effect. */
+  settled_writes?: Record<string, import("./prologue-unknown-writes.js").SettledWrite>;
   /** Exact effect identities from this successor's SDK receipt, including any inherited from earlier sessions. */
   handoff_effects?: string[];
   /** Frozen intent and display times only; streamed output stays in the SDK ledger. */
@@ -100,7 +104,9 @@ export interface SessionIndex {
     capability_words?: import("./prologue-stream-helpers.js").CapabilityWords;
     step_subjects?: import("./prologue-stream-helpers.js").StepSubjects;
     /** Trusted applicability facts for this attempt; body-free and never inferred from the model's query. */
-    memory_context?: { spaces: string[]; character_id?: string; consumer: string; current_scene: string; facts?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["facts"]; usage?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["usage"] };
+    memory_context?: { spaces: string[]; character_id?: string; consumer: string; for_plugin?: string; current_scene: string; facts?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["facts"]; usage?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["usage"] };
+    /** What the round took of a page for the person (prologue-pictures.ts). */
+    pictures?: import("./prologue-pictures.js").KeptPicture[];
     /** The round's after-write checks, by the SDK's key for each: which checker answered (prologue-write-checks.ts). */
     write_checks?: Record<string, AgentWriteCheckNote>;
     /** The texts stored as this round opened, by the name each has in the conversation (`prologue-openings.ts`). References only. */
@@ -153,7 +159,7 @@ export interface SessionIndexStore {
   /** The session was purged: its index goes too. One already gone is fine. */
   remove(id: string): Promise<void>;
   /** All of it but what only the boards know: which board is whose. */
-  readonly handouts: Omit<AgentHandoutsPort, "session" | "conversationOf" | "answersTo" | "parents" | "givers"> & { session(id: string): Omit<import("@molis-ai/molis-work-contracts/services/agent-collaboration").AgentHandoutSession, "board"> | undefined };
+  readonly handouts: Omit<AgentHandoutsPort, "session" | "conversationOf" | "answersTo" | "parents" | "taken"> & { session(id: string): Omit<import("@molis-ai/molis-work-contracts/services/agent-collaboration").AgentHandoutSession, "board"> | undefined };
 }
 
 /** A round of this session the Host accounts for: one it started, or one carried over when the conversation branched off another. */

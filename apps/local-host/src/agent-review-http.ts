@@ -22,6 +22,7 @@ import { reviewProposalVersion, type AgentHost } from "@molis-ai/molis-work-serv
 import { projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { localizeActionErrorResponse, runWithRegisteredText, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
+import { attentionChanged } from "./attention-reader.js";
 import { authorizationOwnerTitles, invokeAuthorizationManagement, type AuthorizationManagementPorts } from "./authorization-management.js";
 import { authorizationSettingsControl, webEffectControl } from "./authorization-settings-control.js";
 import { commandSandbox, commandSandboxConsent, commandTierCall, storedCommandTier, type CommandTier } from "./board-permission.js";
@@ -169,12 +170,12 @@ export const agentReviewActions = {
         return { results };
       }
       return { receipt: await queue.respond({ review_id: input.review_id, version: input.version, decision: input.decision, actor_id: ports.actorId,
-        ...(input.note ? { note: input.note } : {}), ...(input.remember ? { remember: input.remember } : {}), ...(input.lifespan ? { lifespan: input.lifespan } : {}) }, boundary) };
+        ...(input.note ? { note: input.note } : {}), ...(input.remember ? { remember: input.remember } : {}), ...(input.lifespan ? { lifespan: input.lifespan } : {}), ...(input.folder ? { folder: input.folder } : {}) }, boundary) };
     } catch (error) { throw conflict(error, "decide"); }
   }),
   recover: door.define({ capability_id: "agent.reviews.recover", scope: "home", effect: "local_write",
-    title: "核对一项结果未知的原操作", description: "本人按原执行记录重新核对，一步按未发生收口，看过现状后继续用这个文件夹（结果仍未知），或撤销未发生收口（SUP-04）。",
-    input_schema: { type: "object", properties: { review_id: reviewId, action: { enum: ["refresh", "not-happened", "acknowledge", "undo"] },
+    title: "核对一项结果未知的原操作", description: "本人按原执行记录重新核对，说明原操作已经发生或没有发生，看过现状后继续用这个文件夹（结果仍未知），或撤销未发生收口（SUP-04）。",
+    input_schema: { type: "object", properties: { review_id: reviewId, action: { enum: ["refresh", "happened", "not-happened", "acknowledge", "undo"] },
       revision: { type: "string", maxLength: 200 }, reason: { type: "string" } }, required: ["review_id", "action"] } },
   async ({ ports, page }, input, caller) => {
     const assertCurrent = () => {
@@ -186,21 +187,31 @@ export const agentReviewActions = {
     await ports.agentHost.reviews.refresh(ports.projectId);
     assertCurrent();
     if (ports.agentHost.reviews.get(input.review_id)?.project_id !== ports.projectId) throw missingOperation();
-    const observe = ports.observe;
+    const observe = observerFor(ports, input.review_id);
     try {
       if (!observe) throw unavailable();
-      return { view: await ports.agentHost.reviews.recover({ review_id: input.review_id, action: input.action, actor_id: ports.actorId,
+      const view = await ports.agentHost.reviews.recover({ review_id: input.review_id, action: input.action, actor_id: ports.actorId,
         ...(input.revision !== undefined ? { revision: input.revision } : {}), ...(input.reason !== undefined ? { reason: input.reason } : {}) }, observe, {
         beforeEffect: async () => { await caller.beforeEffect(); await page?.beforeEffect(); }, assertCurrent,
-      }) };
+      });
+      // Answered, it waits for the person nowhere any more: the pages that say so look again now.
+      if (input.action !== "refresh") attentionChanged(ports.projectId);
+      return { view };
     } catch (error) { throw conflict(error, "check"); }
   }),
 };
 export const agentReviewProvider = () => webEntryProvider("system.agent-reviews", "审批", Object.values(agentReviewActions), { owner: "workbench", key: "workbench.provider.agent-reviews" });
 
+/** The person picks a folder with their yes: only a card that draws the choice takes the answer, and an event card leads to the conversation instead. */
+export const picksFolder = ({ document }: Pick<AgentReviewRequest, "document">): boolean => document.kind === "tool-operation" && document.folders !== undefined;
+/** Who looks at how things stand for an uncertain operation. An agent's own write has nobody who could (`holds_session`): the person alone says. */
+const observerFor = (ports: AgentReviewHttpPorts, id: string): AgentReviewHttpPorts["observe"] =>
+  ports.observe ?? (ports.agentHost.reviews.receipt(id)?.holds_session ? async () => { throw unavailable(); } : undefined);
+
 /** Give an authorized event card the same original document and available answers as the review surface. */
 export function projectReviewForTask(row: AgentReviewRow): BackgroundTaskHeldReview | null {
   const { request, decisions } = row;
+  if (picksFolder(request)) return null;
   const change = request.document.kind === "text-edit" ? reviewTextChange(request.document) : undefined;
   const readable = isReviewDocumentReadable(request.document, change);
   if (!isDecidable(row, readable)) return null;
@@ -301,7 +312,7 @@ async function handleReviewRecoveryHttp(request: IncomingMessage, response: Serv
     const control = webEffectControl(request, response, ports.host, ports.assertAccountCurrent);
     const body = await readLocalWebBody(request);
     if (typeof body.review_id !== "string" || body.review_id === "") { refuse(response, missingOperation()); return true; }
-    if (body.action !== "refresh" && body.action !== "not-happened" && body.action !== "acknowledge" && body.action !== "undo") { refuse(response, new ActionError("actions.conflict", "Invalid recovery action", { text_key: "workbench.agent-review.bad-recovery-action" })); return true; }
+    if (body.action !== "refresh" && body.action !== "happened" && body.action !== "not-happened" && body.action !== "acknowledge" && body.action !== "undo") { refuse(response, new ActionError("actions.conflict", "Invalid recovery action", { text_key: "workbench.agent-review.bad-recovery-action" })); return true; }
     try {
       const { view } = await door.invoke({ ...asPerson(request, ports, responseAbortSignal(response)), assertCurrent: control.assertCurrent },
         agentReviewActions.recover.definition, { review_id: body.review_id, action: body.action,
@@ -316,15 +327,19 @@ async function handleReviewRecoveryHttp(request: IncomingMessage, response: Serv
   if (typeof id !== "string" || ports.agentHost.reviews.get(id)?.project_id !== ports.projectId) {
     refuse(response, missingOperation()); return true;
   }
-  if (!ports.observe) { refuse(response, unavailable()); return true; }
+  const observe = observerFor(ports, id);
+  if (!observe) { refuse(response, unavailable()); return true; }
   try {
-    const view = await ports.agentHost.reviews.inspectRecovery(id, ports.observe);
+    const view = await ports.agentHost.reviews.inspectRecovery(id, observe);
     sendLocalWebJson(response, 200, { view, html: await recoveryHtml(view, ports) });
   } catch (error) {
     refuse(response, conflict(error, "check"));
   }
   return true;
 }
+
+/** Work that plugin's own call hands to another one (`permitWork`). */
+const handedBy = (review: AgentReviewRequest, plugin_id: string | undefined) => review.operation?.kind === "hand-work" && review.plugin_id === plugin_id;
 
 async function handleReviewListHttp(request: IncomingMessage, response: ServerResponse, url: URL, ports: AgentReviewHttpPorts): Promise<true> {
   // Every run of one runtime session, without naming each: a long session's history is not a list of ids.
@@ -343,9 +358,16 @@ async function handleReviewListHttp(request: IncomingMessage, response: ServerRe
     refuse(response, new ActionError("actions.input_invalid", "Invalid review limit", { text_key: "workbench.agent-review.bad-limit" }));
     return true;
   }
+  // What works for that conversation, a sub-task or a part it handed out, asks the person there as well while it waits for their yes; so does whatever holds it
+  // for a write that nobody else can say the outcome of, work its AI asked a plugin for included.
+  const below = new Set<string>(), held = runSessionId ? await ports.agentHost.unsettledBelow(runSessionId) : [];
+  if (runSessionId) for (const { review_id, run } of ports.agentHost.reviews.list(projectId)) {
+    const receipt = ports.agentHost.reviews.receipt(review_id);
+    if (receipt?.holds_session ? held.includes(receipt.holds_session) : run && receipt?.status === "pending" && (await ports.agentHost.allAbove(run.session_id)).includes(runSessionId)) below.add(review_id);
+  }
   const candidates = ports.agentHost.reviews.list(projectId, status)
-    .filter(review => handing ? review.operation?.kind === "hand-work" && review.plugin_id === asker : runIds.length === 0 && !sessionId && !workspaceId && !runSessionId || review.run && runIds.includes(review.run.run_id)
-      || runSessionId && review.run?.session_id === runSessionId
+    .filter(review => handing ? handedBy(review, asker) : runIds.length === 0 && !sessionId && !workspaceId && !runSessionId || review.run && runIds.includes(review.run.run_id)
+      || runSessionId && (review.run?.session_id === runSessionId || ports.agentHost.reviews.receipt(review.review_id)?.holds_session === runSessionId) || below.has(review.review_id)
       || sessionId && review.operation?.session_id === sessionId || workspaceId && review.operation?.workspace_id === workspaceId);
   const key = url.searchParams.get("submission_key");
   if (key) {
@@ -434,6 +456,18 @@ async function handleReviewDecideHttp(request: IncomingMessage, response: Server
 }
 
 /**
+ * What a plugin's own call waits for lives no longer than that call. With none waiting that is said without waking the Agents: the shell asks it of
+ * every plugin's page it opens, for the ones that keep no place for such a card.
+ */
+export function noneHandedOver(request: IncomingMessage, response: ServerResponse, url: URL, { agentHost, projectId }: Pick<AgentReviewHttpPorts, "agentHost" | "projectId">): boolean {
+  if (request.method !== "GET" || url.pathname !== "/api/agent/reviews" || !url.searchParams.has("handing")) return false;
+  const asker = pluginPageRequest(request)?.plugin_id;
+  if (agentHost.reviews.list(projectId).some(review => handedBy(review, asker))) return false;
+  sendLocalWebJson(response, 200, { reviews: [], html: "", total: 0, omitted: 0 });
+  return true;
+}
+
+/**
  * Confirm cards on the project list, where no project is open.
  * Personal work stores them under the home owner. A round that holds the computer
  * still resolves to that round's project when the request names its session.
@@ -444,7 +478,8 @@ export async function handleUnscopedAgentReviews(
   url: URL,
   ports: Pick<AgentReviewHttpPorts, "host" | "agentHost" | "actorId" | "computerHolder" | "assertAccountCurrent" | "now"> & { ready?: () => Promise<void> },
 ): Promise<boolean> {
-  if (url.pathname !== "/api/agent/reviews" && url.pathname !== "/api/agent/reviews/decide" && url.pathname !== "/api/agent/reviews/workspace-tier") return false;
+  if (!["", "/decide", "/recovery", "/workspace-tier"].some(path => url.pathname === "/api/agent/reviews" + path)) return false;
+  if (noneHandedOver(request, response, url, { agentHost: ports.agentHost, projectId: PERSONAL_SPACE_PROJECT_ID })) return true;
   await ports.ready?.();
   return handleAgentReviewHttp(request, response, url, {
     host: ports.host,

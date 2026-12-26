@@ -1,14 +1,15 @@
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { pendingAssistantControl, RUNTIME, sessionRef, workPartition } from "./assistant-service-shared.js";
-import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { heldForPerson, openWaits, waitingRounds, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentCollaborationWaitState, type AgentContinuationStartAnswer, type AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { agentRoundOver, type AgentActionReviewControl, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { heldForPerson, openWaits, waitingRounds, type AgentCollaborationCondition, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentCollaborationWaitState, type AgentContinuationStartAnswer, type AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantWorkState, assistantStateResumes } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { reaskBusy, whenThere, handoffBlocked, roundLimit, savedFailure } from "./assistant-errors.js";
 import { assistantWorkEnding, inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import { agentContinuationStarts } from "../agent-continuation-starts.js";
 import { attentionChanged } from "../attention-reader.js";
-import { type AssistantDelegations, roundsOnItsOwn } from "./assistant-delegation.js";
+import { CONNECTOR_SETUP_CHECKER } from "@molis-ai/molis-work-service-connectors";
+import type { AssistantDelegations } from "./assistant-delegation.js";
 import type { HandBackEvent } from "./assistant-inputs.js";
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -28,8 +29,9 @@ type Ports = {
   /** Start the round the work goes on in: from a wait of its own rounds, or from what its parts handed back. */
   start(work: StoredWork, from: { readonly rounds: readonly string[] } & ({ wait: AgentCollaborationWait; continued_from?: AgentRunRef } | { event: HandBackEvent }), current: () => boolean): Promise<{ run_id?: string } | unknown>;
   handedBack?: AssistantDelegations["handedBack"];
+  nothingBack?: AssistantDelegations["nothingBack"];
   sdkReturn?: import("./assistant-work-subtasks.js").AssistantSdkSubtasks["returnGuard"];
-  delegation?: (work: StoredWork, run: string, phase: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunPhase) => void;
+  delegation?: (work: StoredWork, round: Pick<AgentRunView, "ref" | "phase" | "stop_reason_code">) => void;
   unconfirmed?: (id: string) => boolean;
   queued?: (id: string) => boolean;
   /** An accepted part whose input nobody has taken up yet. */
@@ -196,14 +198,14 @@ export class AssistantContinuations {
     if (this.busy.has(work.work_id)) return { later: { code: "assistant.send_in_progress", again: true } };
     const adapter = (await this.ports.host()).adapter(RUNTIME);
     const session = await adapter.readSession({ runtime_id: RUNTIME, session_id: request.session_id });
-    if (session.recovery || session.latest_run && !isTerminalAgentPhase(session.latest_run.phase)) return laterAnswer("agent.session_busy");
+    if (session.recovery || session.latest_run && !agentRoundOver(session.latest_run)) return laterAnswer("agent.session_busy");
     const native = wait?.background_subtasks && await this.ports.sdkReturn?.(work, wait.background_subtasks);
     const back = wait ? undefined : await this.ports.handedBack?.(work, session.latest_run);
-    if (wait ? wait.background_subtasks && !native : !back) return laterAnswer("assistant.work_changed");
+    if (wait?.background_subtasks && !native) return laterAnswer("assistant.work_changed");
+    if (!wait && !back) return seen && await this.ports.nothingBack?.(work, seen) || laterAnswer("assistant.work_changed");
     // So many rounds in a row that no person wrote: the work stops here and says so; the person's next word starts the count again.
-    const auto = roundsOnItsOwn(this.ports.store.rounds(work.work_id));
     const { autoRounds } = this.ports.store.preferences.budgets(this.ports.actorId);
-    if (auto >= autoRounds) {
+    if (request.rounds_alone >= autoRounds) {
       this.ports.notify?.(work, handoffBlocked(work.title, roundLimit(autoRounds)), `auto-cap-${request.request_key}`.slice(0, 80));
       return { refused: { code: "assistant.auto_round_cap" } };
     }
@@ -234,6 +236,9 @@ export class AssistantContinuations {
     } finally { this.end(work.work_id); }
   }
 }
+
+/** What only the person can bring about: their answer, or an account they connect. Any other wait ends by itself, and is told as work that goes on. */
+const personsPart = ({ kind, ref }: AgentCollaborationCondition): boolean => kind === "pending" || kind === "external" && ref === CONNECTOR_SETUP_CHECKER;
 
 async function readContinuationState(
   ports: Ports,
@@ -270,11 +275,11 @@ async function readContinuationState(
     let state: AssistantWorkState = fallback;
     if (next?.state === "blocked" || next?.state === "needs-reconciliation" || next?.reason) state = "needs-check";
     else if (view?.wait?.state === "waiting" || next?.state === "eligible") {
-      state = hold === "paused" ? "paused" : "waiting-input";
-      if (state !== "paused" && view?.wait?.background_subtasks && (next?.state !== "eligible" || next.auto)) {
+      state = hold === "paused" ? "paused" : heldForPerson(view!) || view!.wait?.conditions.some(personsPart) ? "waiting-input" : "running";
+      if (state === "running" && view!.wait?.background_subtasks) {
         const board = await (await ports.host()).adapter(RUNTIME).conversationBoard?.read(sessionRef(work));
         if (!board) return "unreadable";
-        if (!board.tasks.some(task => task.state === "waiting" && task.holder?.kind === "session" && task.holder.relation === "subtask")) state = "running";
+        if (board.tasks.some(task => task.state === "waiting" && task.holder?.kind === "session" && task.holder.relation === "subtask")) state = "waiting-input";
       }
     }
     waitReads.worked("home");
@@ -309,8 +314,8 @@ function watchContinuationRun(
     };
     const progress = () => { if (!replaying && !ended) ports.onProgress?.(); };
     const offRun = adapter.observe(run, view => {
-      if (work.delegated_by) ports.delegation?.(work, run.run_id, view.phase);
-      if (!isTerminalAgentPhase(view.phase)) { progress(); return; }
+      if (work.delegated_by) ports.delegation?.(work, view);
+      if (!agentRoundOver(view)) { progress(); return; }
       if (!ended && view.activity.some(step => step.child_run && step.state === "started")) onSubagent(run, work.work_id);
       finish();
     });

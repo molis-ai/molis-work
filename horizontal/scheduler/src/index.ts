@@ -238,8 +238,10 @@ export class DueRegistry {
     let others = false;
     for (const { seq, work } of rows) {
       const mine = behind.get(seq)?.filter(piece => piece.plugin_uuid === own) ?? [];
-      if (work !== null) works.add(work);
-      else if (mine.length) for (const piece of mine) led.add(piece.work);
+      if (work !== null) {
+        works.add(work);
+        for (const piece of mine) if (piece.work !== work) led.add(piece.work);
+      } else if (mine.length) for (const piece of mine) led.add(piece.work);
       else others = true;
     }
     const last = rows.at(-1);

@@ -531,6 +531,26 @@ test("APR-11 / BL-360: a failed stop save keeps the original Surface and waiter;
   assert.deepEqual(page.inputs, [context]); assert.equal(page.releases.length, 1);
 });
 
+for (const partial of [true, false]) test(`ASC-51/52 C-08: a step on the panel the person cut into ${partial ? "half-way is unknown, and holds the conversation until they say what became of it" : "before it began was not done, and holds nothing"}`, { timeout: 30_000 }, async t => {
+  const page = driver();
+  page.surface.perform = async (_action, context) => { page.inputs.push(context); throw Object.assign(new Error("the person took over"), { refusal: "person-present", partial }); };
+  let turn = 0;
+  const f = await sdkFixture(t, page.surface, body => ++turn === 1 ? cogniaScriptedResponse({ name: "surface-list", input: {} })
+    : turn === 2 ? cogniaScriptedResponse({ name: "surface-observe", input: { target: targetId(body, "browser"), kind: "dom" } })
+      : turn === 3 ? cogniaScriptedResponse({ name: "surface-act", input: { observation: observationId(body), do: "key", keys: ["Enter"] } }) : cogniaScriptedResponse());
+  const over = (ref: Parameters<typeof f.adapter.read>[0]) => until(async () => { const view = await f.adapter.read(ref); return view.ended_at && !f.adapter.sessionTransitionPending(f.request.session) ? view : undefined; }, "the round did not end");
+  const asked = (run_id: string) => f.queue.list(f.owner.project_id, "pending").find(({ run }) => run?.run_id === run_id);
+  const first = (await f.adapter.start(f.request)).ref, review = await until(async () => asked(first.run_id), "original review did not appear");
+  await f.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "person" });
+  await over(first);
+  await f.queue.refresh(f.owner.project_id);
+  assert.deepEqual([f.queue.receipt(review.review_id)!.effect_uncertain !== undefined, (await f.adapter.readSession(f.request.session)).unsettled_write === true], [partial, partial]);
+  if (!partial) return;
+  turn = 0;
+  const next = (await f.adapter.start(f.request)).ref, { activity } = await over(next);
+  assert.deepEqual([activity.find(({ name }) => name === "surface-act")!.error_code, asked(next.run_id), page.inputs.length], ["EFFECT_PAUSED_FOR_RECONCILE", undefined, 1]);
+});
+
 test("APR-13: an otherwise approvable browser card refuses a forged permanent remember option before saving any decision", { timeout: 30_000 }, async t => {
   const page = driver();
   const f = await sdkFixture(t, page.surface, (body, turn) => turn === 0 ? cogniaScriptedResponse({ name: "surface-list", input: {} })

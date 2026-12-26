@@ -55,6 +55,7 @@ const ROLE_WORD = {
 const settingsRoles = codingAgentManifest.roles.map(role => {
   const name = ROLE_WORD[role.role_id as CodingRoleId];
   const hint = role.role_id === "writers" ? "coding.settings.role.writers"
+    : role.role_id === "reviewer" ? "coding.settings.role.reviewer"
     : role.execution === "operate" ? "coding.settings.execution.command"
     : role.execution === "text-edit" ? "coding.settings.execution.text-edit" : "coding.settings.execution.read-only";
   return { name: { key: name }, hint: { key: hint } };

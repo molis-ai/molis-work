@@ -35,7 +35,7 @@
 
 - **单主人、插件同等待遇与调用链**：模型与运行调用只经 `horizontal/agent-host`；跨模块只走 `packages/contracts` 与 `packages/plugin-sdk` 公开合同；不建第二套会话或运行状态机（[SSOT 矩阵](../../docs/SSOT-MATRIX.md)）；插件运行流走统一平台合同与 `molisWorkRequest` 客户端，不写裸浏览器 `fetch` 或裸 `new EventSource`，不给 Coding 开宿主私路。
 - **Prologue 无 UI 与安全底线**：上游 `molis-prologue` 保持纯无 UI 内核与 29 个封闭模块；进度落盘屏障置于 `session/core/run.ts` 内部——仅纯展示增量可超前内存广播，凡持久事件（工具调用／结果、进入 `awaiting-*`／`pending-*`、状态控制、模型切换与终态结算）必须在 `onProgress` 落盘完成后才对外可见，`seal()` 前冲刷齐平，绝不削弱恢复与未知副作用对账。
-- **Soft Workbench 视觉与性能纪律**（[`DESIGN.md`](../../DESIGN.md)、[界面工艺规范](../craft-finish/spec.md)、[视觉与 UI 体验](../visual-ui-experience/spec.md)）：严守固定字阶、字重、圆角阶梯与语义色彩变量（琥珀只表示「轮到你」）；仅使用设计系统时长与曲线令牌，`prefers-reduced-motion: reduce`、`[data-craft-still]` 与 `navigator.webdriver` 下动效归零／单帧到位；严禁在大容器锚定 `:has()` 或 `:has()` 后接裸标签；单一滚动主人 `window.molisFollow`，保持全局隐藏滚动条；用户手动展开的 `<details>`（`data-user-toggled`）完成时不自动合上（守 `VUX-13`）；界面文字全部走 `t("<owner>.<place>.<element>", args)`；守住健康门禁与单资源 `+10KB` 体积门禁。
+- **Soft Workbench 视觉与性能纪律**（[`DESIGN.md`](../../DESIGN.md)、[界面工艺规范](../archive/craft-finish/spec.md)、[视觉与 UI 体验](../visual-ui-experience/spec.md)）：严守固定字阶、字重、圆角阶梯与语义色彩变量（琥珀只表示「轮到你」）；仅使用设计系统时长与曲线令牌，`prefers-reduced-motion: reduce`、`[data-craft-still]` 与 `navigator.webdriver` 下动效归零／单帧到位；严禁在大容器锚定 `:has()` 或 `:has()` 后接裸标签；单一滚动主人 `window.molisFollow`，保持全局隐藏滚动条；用户手动展开的 `<details>`（`data-user-toggled`）完成时不自动合上（守 `VUX-13`）；界面文字全部走 `t("<owner>.<place>.<element>", args)`；守住健康门禁与单资源 `+10KB` 体积门禁。
 
 ---
 
@@ -483,6 +483,12 @@ Coding  › 看了 6 个文件，跑了 2 个检查
 <a id="conversation-134-checks"></a>
 
 ### 8.7 定样、验收与证据
+
+**134-6 补验，从预览打开原件。** 助理最大化时，在上一轮的文档旁点「··· → 先看一眼 → 打开」，文档页已切换却被对话挡住。沿用现有的项目、窗口和对象权限检查。工作台接受这次跳转后收起助理，正文能直接看到和点到。只关预览、打开失败或已离开的预览收到迟到的结果时，保留当前页面和对话。直接点名字的行为不变。用 `node scripts/run-tests.mjs --fail-on-all-skipped tests/assistant-turn-reading.e2e.test.ts` 核对正文、取消和返回原对话。
+
+**134-6 补验，执行失败时的原答。** 隔离现场里模型说「提醒已经设好了」，新建提醒的执行回执却是「没有完成」。本轮确有未补救的操作失败、有效检查没有通过，或原本存疑的操作经核对确认没有发生时，直接显示真实成果、失败原因与可用操作，AI 原答默认收起，展开后仍可查找和复制原文。用户原话、补充、审批和通知始终留在原位。正常回答、单纯拒绝、旧检查、尚待核对的结果及同一操作已补救的失败不触发收起。不解析模型措辞，不重发任务，不修改历史。两端在共享阅读层判定，Coding 的保存历史使用相同口径。用 `tests/conversation-reading.test.ts`、`tests/assistant-turn-cases.e2e.test.ts`、`tests/coding-round-reading.e2e.test.ts` 对照失败、部分成功、展开、重绘与后续恢复。
+
+**保存历史的核对结果。** 已由本人或任务板核实的单步结果和原来的轮次一起保存。只保留该轮内的调用对应关系、结果、时间及可选的任务板来源。不能带出审批权限、核对理由、执行凭据或新增原始参数。跨设备只读，不能套用本机同名调用的临时答复。没有可唯一对应的结果时保留待核对。用 `agent-action-tools-prologue`、`prologue-stream` 和 `coding-round-results` 对比真实恢复记录、导出读回、异常记录与只读展示。
 
 1. **CUI-24 · 看懂这一轮。** 用同一内容对照现状、就近放置方案与统一资料入口方案。先让试用者不展开详情，五秒内说出有没有创建提醒、有无已证实的文档变化、还要不要操作。再找回上一轮原件并解释为什么出现。记录误解、找不到的入口和误点，不能用控件数替代试用结论。
 2. **CUI-25 · 内部与可见内容。** 两端分别做有理由和无理由的拒绝、主动补充与合法系统通知。核对模型收到决定、受拒动作零执行，正文、折叠详情、朗读、复制、查找和重开历史不出现内部载荷。用户自己发送与载荷外观相似的文字仍逐字可读、可复制。既有审批凭据和审计记录仍能核对。

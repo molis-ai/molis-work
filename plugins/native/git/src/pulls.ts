@@ -59,7 +59,7 @@ const MEMBERS = new Set(["owner", "member", "collaborator"]);
 type FromGitHub<T> = Omit<T, "standing" | "here" | "can_merge" | "hidden" | "rules" | "read_at">;
 type SaidOnGitHub = Omit<PullMessage, "hidden" | "outside" | "note"> & { readonly association: string; /** Folded away on its page. */ readonly hidden: boolean; /** In a review its author has not sent yet; nobody else sees it. */ readonly draft: boolean };
 /** What the person is told is there and not shown. The odd invisible character that came with a paste is not worth telling. */
-const unseen = (body: string) => visibleText(body).hidden.filter(part => !part.stray);
+export const unseen = (body: string) => visibleText(body).hidden.filter(part => !part.stray);
 const rowOf = <T extends SaidOnGitHub>({ association, hidden: folded, draft, ...row }: T): Omit<T, "association" | "hidden" | "draft"> & Pick<PullMessage, "hidden" | "outside" | "note"> => {
   const hidden = unseen(row.body);
   return { ...row, hidden, outside: !row.mine && !row.bot && !MEMBERS.has(association), note: noteOf({ ...row, folded, draft, unseen: hidden.length > 0 }) };

@@ -24,6 +24,7 @@ import { autoSchemas, type AutoLook, type AutoView } from "./auto-actions.js";
 import { type ActionReach } from "./execute.js";
 import { beganAgain, currentStep, endedAt, goesByItself, goesOn, isSettled, jobSteps, leftOut, OPEN_RUN_STATES, stepToAnswer, withStep, type RunItem, type RunStep, type Workflow, type WorkflowRun } from "./run.js";
 import { createRuns, type RunPorts } from "./runs.js";
+import { bindWorkflowsPresentation, workflowsPresentationValues } from "./presentation.js";
 import { createWorkflowsSearchHandlers, workflowsSearchActions } from "./search.js";
 import { choicePage, pageFields, pageOutput, type RunSummary, type WorkflowSummary, type WorkflowsStore } from "./store.js";
 import { resultName } from "./shape.js";
@@ -140,6 +141,7 @@ export const workflowsActions = {
   searchEntries: workflowsSearchActions.entries,
   directoryList: workflowsSearchActions.directoryList,
   subject: workflowsSearchActions.subject,
+  presentation: workflowsPresentationValues,
 };
 
 type PublishedDefinition = { title: string; steps: readonly WorkflowStep[] };
@@ -398,6 +400,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     bind(workflowsActions.carriedRevert, async input => carried.revert(input as unknown as ContentAdoptionRevertInput)),
     bind(workflowsActions.usages, async input => ({ usages: ports.read(store => store.list()).flatMap(flow => usagesOf(flow, input.action)) })),
     ...createWorkflowsSearchHandlers(projectId, ports.read, standing),
+    bindWorkflowsPresentation(ports.read, standing),
   ];
 }
 

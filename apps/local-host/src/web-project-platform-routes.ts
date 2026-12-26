@@ -16,12 +16,11 @@ import { pluginOperationOf, waitingPlace, type AgentHost } from "@molis-ai/molis
 import { platformSurface } from "@molis-ai/molis-work-ui-host";
 import { handleAcceptanceHttp } from "./acceptance-http.js";
 import { handleSkillSettingsHttp } from "./agent-definitions/skill-settings-http.js";
-import { handleAgentReviewHttp, handleUnscopedAgentReviews } from "./agent-review-http.js";
+import { handleAgentReviewHttp, handleUnscopedAgentReviews, noneHandedOver } from "./agent-review-http.js";
 import { AGENT_NETWORK_PATH, handleAgentNetworkHttp } from "./agent-network.js";
 import { assistantWords } from "./assistant/assistant-errors.js";
 import { assistantNotifications, assistantServiceFor, handleAssistantHttp, type AssistantHttpPorts } from "./assistant/assistant-http.js";
 import { handleAttentionHttp } from "./attention-http.js";
-import { tellPluginEvents } from "./notifications/platform-notices.js";
 import { handleNotificationsHttp } from "./notifications/http.js";
 import { installedPagesPort } from "./notifications/quiet-pages.js";
 import { handleAuthorizationManagementHttp } from "./agent-review-http.js";
@@ -54,6 +53,7 @@ import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { personalAccessAttention } from "./personal-access-http.js";
 import { handlePersonalCrossSpaceHttp } from "./personal-access-http.js";
 import { handlePlacementHttp } from "./placement-actions.js";
+import { projectActionLocaleReaders } from "./web-mcp-action-settings.js";
 import { handlePluginContextSettingsHttp } from "./plugin-context-settings-http.js";
 import { handlePluginConsentSettingsHttp, handleDirectoryGrantHttp, handlePluginPermissionSettingsHttp, handlePluginTrustHttp } from "./plugin-page-install-http.js";
 import { mergePluginDirectories, pagePluginDirectory } from "./plugin-directory.js";
@@ -65,7 +65,7 @@ import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import { webProjectDeletionPorts } from "./project-deletion-service.js";
 import { handleProjectGuidanceHttp } from "./project-arrival.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { handleInstalledPluginHttp, handleProjectPluginHttp, waitingPluginEvents } from "./project-plugin-http.js";
+import { handleInstalledPluginHttp, handleProjectPluginHttp } from "./project-plugin-http.js";
 import { runtimePanelView } from "./project-plugin-stages.js";
 import { projectPluginPlatform } from "./project-plugin-state.js";
 import { PROJECT_RUNTIME_KEY, runtimeSettingsActions } from "./project-guidance-actions.js";
@@ -429,8 +429,9 @@ export const agentNetworkRoute: WebRoute<ProjectRuntimeContext> = { id: "agent-n
  */
 export const agentReviewsRoute: WebRoute<ProjectRuntimeContext> = { id: "agent-reviews", handle: async ({ request, response, url, store, localHost, hostReference, options, agentHost, agentReady, serverOptions }) => {
   if (url.pathname !== "/api/agent/reviews" && !url.pathname.startsWith("/api/agent/reviews/")) return false;
-  await agentReady();
   const projectId = options.projectId;
+  if (noneHandedOver(request, response, url, { agentHost, projectId })) return true;
+  await agentReady();
   return handleAgentReviewHttp(request, response, url, {
     host: localHost,
     projectId,
@@ -503,8 +504,11 @@ export const directoryRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
   { id: "observation-api", handle: ({ request, response, url, localHost, hostReference }) => handleObservationHttp(request, response, url, localHost, hostReference) },
   // 设置 › 评测 opened inside a project: the evaluation is the Home's, the same as from the Home.
   { id: "evaluation-api", handle: ({ request, response, url, localHost }) => handleEvaluationHttp(request, response, url, localHost) },
-  { id: "placement", handle: ({ request, response, url, localHost, hostReference }) =>
-    handlePlacementHttp(request, response, url, () => bindLocalWebActions(localHost, hostReference, LOCAL_OWNER_PERMISSIONS)) },
+  { id: "placement", handle: ({ request, response, url, localHost, hostReference, serverOptions }) =>
+    handlePlacementHttp(request, response, url, () => bindLocalWebActions(localHost, hostReference, LOCAL_OWNER_PERMISSIONS), {
+      homeDirectory: serverOptions.homeDirectory, projectId: hostReference.project_id, host: localHost,
+      projectReaders: () => projectActionLocaleReaders(localHost, hostReference),
+    }) },
   { id: "publishing", handle: ({ request, response, url, localHost, hostReference }) =>
     handlePublishingHttp(request, response, url, () => bindLocalWebActions(localHost, hostReference, LOCAL_OWNER_PERMISSIONS)) },
   // What the person has in hand, ranked from the same directory under their own authority (specs/archive/contextual-interaction).
@@ -543,15 +547,10 @@ export const projectAssistantRoutes: readonly WebRoute<ProjectRuntimeContext>[] 
   } },
   { id: "attention", handle: async context => {
     const assistant = projectAssistant(context);
-    const { request, response, url, store, options, pluginPorts, localHost, hostReference, serverOptions } = context;
+    const { request, response, url, store, options, localHost, hostReference, serverOptions } = context;
     const home = url.searchParams.get("view") === "home" && !pluginPageRequest(request);
     return Boolean(assistant) && await handleAttentionHttp(request, response, url, {
-      notifications: async surface => {
-        // Reading is what notices deliveries that wait here, as it notices a conversation's change of state.
-        if (options.project) await waitingPluginEvents(pluginPorts).then(waiting => tellPluginEvents(assistant!.homeDirectory, options.projectId, waiting))
-          .catch(error => hostLog.warn("notifications", "plugin_events_unread", error, { project_id: options.projectId }));
-        return assistantNotifications(assistant!, surface);
-      }, personalAccess: personalAccessAttention(localHost, context.runtimeIntegrations),
+      notifications: surface => assistantNotifications(assistant!, surface), personalAccess: personalAccessAttention(localHost, context.runtimeIntegrations),
       ...(home ? backgroundTaskAttention(localHost)
         : { boardCursor: () => projectBoardCursor(store, options.projectId, serverOptions.homeDirectory), mainline: mainlineAttention(request, localHost, hostReference, true) }),
     });

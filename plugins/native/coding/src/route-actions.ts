@@ -110,7 +110,8 @@ const ACTION_TEXT = {
 const define = <O>() => <const S extends ActionSchema>(name: keyof typeof ACTION_TEXT, title: string, description: string, operation: ActionShape, input: S,
   permissions: readonly string[], audiences: readonly ActionAudience[], execution?: ActionDefinition["action"]["execution"], scheduling?: "concurrent") =>
   createActionDefinition<InferActionInput<S>, O>(`coding.${name}`, operation, { owner_only: true, title, title_text: { key: ACTION_TEXT[name][0] }, description, description_text: { key: ACTION_TEXT[name][1] }, ...(execution ? { execution } : {}), ...(scheduling ? { scheduling } : {}),
-    audiences, permissions, subject_kinds: ["coding_session"], input_schema: input, output_schema: result });
+    audiences, permissions, subject_kinds: ["coding_session"], input_schema: input, output_schema: result,
+    ...(operation === "query" && (input.properties as Readonly<Record<string, unknown>> | undefined)?.session_id ? { input_subject: { id: "session_id" } } : {}) });
 function withActionText<I, O>(definition: ActionDefinition<I, O>, description: string, titleKey: string, descriptionKey: string): ActionDefinition<Readonly<I>, O> {
   return {
     capability_id: definition.capability_id,

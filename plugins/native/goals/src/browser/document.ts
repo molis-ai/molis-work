@@ -1,7 +1,7 @@
 import { GOALS_PLUGIN_ID } from "../identity.js";
 import type { ReadGoalView } from "./dom.js";
 import { GOAL_NOT_FOUND } from "../document-routes.js";
-import { failureOf } from "./dom.js";
+import { failureOf, keepUnsent } from "./dom.js";
 import type { GoalCollection } from "./dom.js";
 
 export interface DocumentHost {
@@ -10,7 +10,7 @@ export interface DocumentHost {
   readonly readGoalView: ReadGoalView;
   readonly recordGone?: (goalId: string) => void;
   readonly beforeReplace?: () => void;
-  readonly afterReplace: (goalId: string, html: unknown) => void;
+  readonly afterReplace: (goalId: string, html: string) => void;
   readonly isAbortError: (error: unknown) => boolean;
   readonly showError: (fallback: string, error?: unknown) => void;
 }
@@ -26,8 +26,11 @@ export function documentClient(host: DocumentHost) {
     template.innerHTML = String(html || "").trim();
     const nextView = template.content.querySelector("[data-goal-view]");
     if (!nextView) throw new Error(globalThis.t.text("goals.document-client.incomplete-response"));
+    const drawnFrom = nextView.outerHTML;
+    const putBack = keepUnsent(documentPane);
     (documentPane.querySelector('[data-goal-surface]') || documentPane).replaceChildren(nextView);
-    afterReplace(goalId, html);
+    putBack();
+    afterReplace(goalId, drawnFrom);
   };
 
   const setGoalDocumentBusy = (busy: boolean) => {

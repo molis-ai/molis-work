@@ -16,7 +16,7 @@ import {
   type KnowledgeSectionNote,
 } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { SearchIndexPort } from "@molis-ai/molis-work-contracts/services/search";
-import { failureReason, isAbortError, knowledgeErrors, knowledgeFailure, requireProject, subjectKey } from "./context.js";
+import { failureReason, isAbortError, knowledgeErrors, knowledgeFailure, requireProject, sameSubject, subjectKey } from "./context.js";
 import { outlineOf } from "./text.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { readTextRange } from "@molis-ai/molis-work-contracts/text-range";
@@ -137,10 +137,12 @@ export interface KnowledgeOrganizerOptions {
   catalog(projectId: string): Promise<KnowledgeCatalogSnapshot | null>;
   /** Undefined only for a current, available provider that does not adopt owner state. Failures are unknown. */
   sourceState?(projectId: string, source: KnowledgeSource, subject: ActionSubject): Promise<KnowledgeSourceState>;
-  /** The project's text model now; null when there is none, and pending cards wait for one. */
-  writer(): KnowledgeWriter | null;
+  /** The model that writes a project's cards now; null when there is none, and pending cards wait for one. Which project it writes for goes on the usage record. */
+  writer(projectId: string | null): KnowledgeWriter | null;
   /** An explicitly configured daily allowance. Without one, usage is recorded and organizing continues. */
   quota?: { pieces: number; chars: number };
+  /** Which pieces of a project are the same content as another (a message, and the matters it stands as): the person keeps them from AI together. Nothing while the project is closed. */
+  sameContent?(projectId: string): ((subject: ActionSubject) => (other: ActionSubject) => boolean) | undefined;
   clock?: () => Date;
   onError?(error: unknown, where: string): void;
 }
@@ -300,6 +302,15 @@ export class KnowledgeOrganizer {
     if (!catalog || this.closed || this.removed.has(projectId)) return null;
     const { pieces, unsettled } = catalog;
     const cards = new Map(store.list(projectId).map(card => [subjectKey(card.subject), card]));
+    const kept = [...cards.values()].filter(card => card.excluded);
+    let same: ReturnType<NonNullable<KnowledgeOrganizerOptions["sameContent"]>> | null = null;
+    /** A piece that comes in later is kept from AI too when it is the content of one that is. */
+    const keptWith = (subject: ActionSubject) => {
+      if (!kept.length) return false;
+      if (same === null) same = this.options.sameContent?.(projectId);
+      const is = same?.(subject);
+      return is !== undefined && kept.some(card => is(card.subject));
+    };
     // The search index inserts sources concurrently. Its row order is not a stable order for new card IDs.
     for (const piece of [...pieces].sort((left, right) =>
       compareCodeUnits(left.subject.kind, right.subject.kind)
@@ -308,7 +319,7 @@ export class KnowledgeOrganizer {
       piece.assertCurrent?.();
       const card = cards.get(subjectKey(piece.subject));
       cards.delete(subjectKey(piece.subject));
-      const next = card ? cardSeen(card, piece) : cardFor(projectId, piece);
+      const next = card ? cardSeen(card, piece) : { ...cardFor(projectId, piece), excluded: keptWith(piece.subject) };
       if (!card || !sameFields(card, next)) store.put(next);
     }
     let yielded = false;
@@ -324,6 +335,8 @@ export class KnowledgeOrganizer {
     }
     return yielded ? null : catalog;
   }
+
+  sameContent(projectId: string, subject: ActionSubject): ((other: ActionSubject) => boolean) | undefined { return this.options.sameContent?.(projectId)?.(subject); }
 
   /**
    * Named pieces are organized again from their text now. Without names, the ones that did not get done (failed, or stopped at
@@ -351,7 +364,7 @@ export class KnowledgeOrganizer {
   }
 
   /** Whether there is a text model to organize with now. */
-  modelReady(): boolean { return this.options.writer() !== null; }
+  modelReady(): boolean { return this.options.writer(null) !== null; }
 
   /** Stop this deleted project's queued and running work before its owner clears the records. */
   removeProject(projectId: string): void {
@@ -367,7 +380,7 @@ export class KnowledgeOrganizer {
   }
 
   private async organizePending(projectId: string, signal: AbortSignal, initialCatalog?: KnowledgeCatalogSnapshot): Promise<void> {
-    const writer = this.options.writer();
+    const writer = this.options.writer(projectId);
     if (!writer) return;
     // Reuse the immediately preceding catalog snapshot only across zero-yield transitions (reconcile -> card 0, skipped cards,
     // or a post-writer fresh catalog when no external state query yielded after it); always refresh after every `writer()` call (C-09).
@@ -549,11 +562,15 @@ export class KnowledgeCards {
     return cardForReader(next);
   }
 
-  /** A piece let back to agents that waited is organized now; one kept back waits (its text goes to no model meanwhile). */
+  /**
+   * A piece let back to agents that waited is organized now; one kept back waits (its text goes to no model meanwhile). Whatever else is the same
+   * content goes with it, both ways.
+   */
   exclude(caller: ActionCallContext, input: KnowledgeExcludeRequest): KnowledgeCardRecord {
-    const next = { ...this.card(caller, input), excluded: input.excluded };
-    this.store.put(next);
-    if (!next.excluded && next.state === "pending") void this.organizer.kick(next.project_id);
+    const next = { ...this.card(caller, input), excluded: input.excluded }, same = this.organizer.sameContent(next.project_id, next.subject);
+    const others = same ? this.store.list(next.project_id).filter(card => card.excluded !== input.excluded && same(card.subject) && !sameSubject(card.subject, next.subject)) : [];
+    for (const card of [next, ...others]) this.store.put({ ...card, excluded: input.excluded });
+    if (!next.excluded && [next, ...others].some(card => card.state === "pending")) void this.organizer.kick(next.project_id);
     return cardForReader(next);
   }
 

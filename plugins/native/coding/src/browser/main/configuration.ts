@@ -334,7 +334,7 @@ export function currentSelection(page: Page, id: string): RoundSelection {
 }
 
 /** Continues an unfinished round (the Host states what already happened), or starts one for what the page `asks`: a closed question again, or the rest of the board. The composer draft stays untouched. */
-export async function continueRound(page: Page, runId: string | null, asks?: { readonly reask: { readonly run_id: string; readonly pending_id: string } } | { readonly board_go_on: true }) {
+export async function continueRound(page: Page, runId: string | null, asks?: { readonly reask: { readonly run_id: string; readonly pending_id: string } } | { readonly board_go_on: true | "answered" }) {
   const { readText, refs, s } = page;
   if (!s.current || sessionSending(page, s.current)) return;
   const id = s.current, modelValue = refs.composerModels.value();

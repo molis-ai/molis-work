@@ -7,14 +7,15 @@ import {
 } from "@molis-ai/molis-work-service-models";
 import { resolveConfiguredHome } from "./product-home.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
-import type { HostPersonEntry, HostProjects } from "./project-host-ports.js";
+import type { HostActionClients, HostPersonEntry, HostProjects } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ALL_MODEL_API_FORMATS, MODEL_FAILURE_TEXT_KEYS, isModelPrice, isModelThinkingMode, type ModelApiFormat, type ModelAuthMode, type ModelPromptCacheMode, type ModelRecord, type ModelThinkingMode } from "@molis-ai/molis-work-contracts/services/models";
-import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ALL_MODEL_API_FORMATS, MODEL_FAILURE_TEXT_KEYS, isModelPrice, isModelThinkingMode, type ModelApiFormat, type ModelAuthMode, type ModelPrice, type ModelPromptCacheMode, type ModelRecord, type ModelThinkingMode } from "@molis-ai/molis-work-contracts/services/models";
+import { ActionError, defineErrorCodes, requireSynchronous, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
 import { webEffectControl } from "./authorization-settings-control.js";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { pluginPageRequest } from "./plugin-page-authority.js";
+import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import { readLocalWebBody, respondLocalWebRefusal, sendLocalWebJson, sendLocalWebRefusal, sendMethodNotAllowed, writeLocalJson } from "./web-http.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
@@ -31,27 +32,240 @@ const modelSettingsErrors = defineErrorCodes("model_provider", {
   settings_not_saved: "invalid", settings_invalid: "invalid",
 });
 
+interface ModelSettingsEntry {
+  readonly withCatalog: LocalWebCatalogRunner;
+  readonly homeDirectory?: string;
+}
+
+const modelSettingsDoor = webEntryDoor<ModelSettingsEntry>("models");
+
+async function executeModelPriceSet(
+  entry: ModelSettingsEntry,
+  input: { readonly provider_id: string; readonly model_id?: string; readonly protocol?: string; readonly updated_at?: string; readonly price: unknown },
+  assertCurrent: () => void,
+) {
+  assertCurrent();
+  if (!isModelPrice(input.price)) throw modelSettingsErrors.settings_invalid("Invalid model price", { key: "workbench.model-provider-setup.error.model-price" });
+  const price: ModelPrice = input.price;
+  return await entry.withCatalog({ homeDirectory: entry.homeDirectory }, catalog => {
+    assertCurrent();
+    const providers = catalog.models.list();
+    const matching = modelPriceChoices(providers).filter(item => item.model_id === input.model_id && item.protocol === input.protocol);
+    const target = matching[0], provider = providers.find(item => item.provider_id === input.provider_id);
+    if (!provider || !target || matching.length !== 1 || target.local || target.price || target.provider_id !== input.provider_id || target.updated_at !== input.updated_at) {
+      throw modelSettingsErrors.settings_invalid("The price target has changed", { key: "workbench.model-price.changed" });
+    }
+    assertCurrent();
+    catalog.models.upsert({ ...provider, models: provider.models.map(item => item.model_id === input.model_id ? { ...item, price } : item) });
+    return { price };
+  });
+}
+
+export interface ManagedModelSetResult {
+  readonly managed: unknown;
+  readonly default_ready: boolean;
+}
+
+export interface ModelProviderDeleteResult {
+  readonly removed: boolean;
+  readonly released_key?: { readonly connection_id: string; readonly revision: string };
+}
+
+async function executeManagedModelSet(
+  entry: ModelSettingsEntry,
+  input: { readonly active_track?: ManagedTrack; readonly model_id?: string },
+  assertCurrent: () => void,
+): Promise<ManagedModelSetResult> {
+  assertCurrent();
+  if ((input.active_track !== undefined && input.active_track !== "managed" && input.active_track !== "byok")
+    || (input.model_id !== undefined && !isManagedModelId(input.model_id))
+    || (input.active_track === undefined && input.model_id === undefined)) {
+    throw modelSettingsErrors.settings_invalid("Invalid managed model selection", { key: "workbench.model-settings-http.provider-form-invalid" });
+  }
+  const home = entry.homeDirectory ?? resolveConfiguredHome();
+  const { preferences, default_ready } = await entry.withCatalog({ homeDirectory: entry.homeDirectory }, catalog => {
+    assertCurrent();
+    const preferences = saveManagedPreferences(home, {
+      ...(input.active_track === undefined ? {} : { active_track: input.active_track }),
+      ...(input.model_id === undefined ? {} : { model_id: input.model_id as ManagedModelId }),
+    }, catalog.models);
+    return { preferences, default_ready: selectConfiguredTextModel(home, catalog.models) !== undefined };
+  });
+  assertCurrent();
+  const managed = await managedSettingsView(home, { preferences });
+  return { managed, default_ready: defaultReady(default_ready, managed) };
+}
+
+async function executeModelProviderTest(
+  entry: ModelSettingsEntry,
+  input: { readonly provider_id: string; readonly model_id?: string },
+  assertCurrent: () => void,
+  signal?: AbortSignal,
+) {
+  assertCurrent();
+  const selection = await entry.withCatalog({ homeDirectory: entry.homeDirectory }, (catalog) => {
+    assertCurrent();
+    return catalog.models.resolveConfiguration({
+      provider_id: input.provider_id, model_id: typeof input.model_id === "string" ? input.model_id : "",
+    });
+  });
+  if (!selection) throw modelSettingsErrors.settings_not_saved("Model provider not saved", { key: "workbench.model-settings-http.save-provider-first" });
+  const target = entry.homeDirectory ? modelCheckTarget(entry.homeDirectory, selection.provider) : undefined;
+  let result: Awaited<ReturnType<typeof testConfiguredModel>>;
+  try {
+    assertCurrent();
+    result = await testConfiguredModel(selection, { ...(entry.homeDirectory ? { home: entry.homeDirectory } : {}), ...(signal ? { signal } : {}) });
+  } catch (error) {
+    if (signal?.aborted) throw new ActionError("actions.cancelled", "Request disconnected", { text_key: "common.error.cancelled" });
+    assertCurrent();
+    const reason = modelCheckReason(error);
+    if (entry.homeDirectory) rememberModelCheck(entry.homeDirectory, selection.provider, target, "failed", reason);
+    // The person reads the same reason a save would give, not the provider's raw error (PF-A04).
+    throw new ActionError(`model_provider.${reason}`, "Model connection check failed", { kind: "invalid", cause: error, text_key: MODEL_FAILURE_TEXT_KEYS[reason] });
+  }
+  assertCurrent();
+  if (entry.homeDirectory) rememberModelCheck(entry.homeDirectory, selection.provider, target, "connected");
+  return result;
+}
+
+async function executeModelProviderDelete(
+  entry: ModelSettingsEntry,
+  input: { readonly provider_id: string; readonly expected_updated_at?: string },
+  assertCurrent: () => void,
+): Promise<ModelProviderDeleteResult> {
+  assertCurrent();
+  return await entry.withCatalog({ homeDirectory: entry.homeDirectory }, (catalog) => {
+    assertCurrent();
+    return removeModelProvider(catalog, entry.homeDirectory, input.provider_id, input.expected_updated_at);
+  });
+}
+
+export const modelWebSettingsActions = {
+  deleteProvider: modelSettingsDoor.define({
+    capability_id: "models.provider.delete",
+    scope: "home",
+    effect: "destructive",
+    title: "Remove model provider",
+    description: "Remove a saved model provider configuration without exposing credentials.",
+    input_schema: {
+      type: "object",
+      properties: {
+        provider_id: { type: "string", minLength: 1 },
+        expected_updated_at: { type: "string" },
+      },
+      required: ["provider_id"],
+    },
+  }, async (entry, input, caller) => {
+    await caller.beforeEffect();
+    const assertCurrent = () => { requireSynchronous(caller.assert_authority_current?.()); caller.signal?.throwIfAborted(); };
+    return executeModelProviderDelete(entry, input, assertCurrent);
+  }),
+  setManaged: modelSettingsDoor.define({
+    capability_id: "models.managed.set",
+    scope: "home",
+    effect: "local_write",
+    title: "Update platform credit model selection",
+    description: "Switch between platform credits and own providers or choose the default managed model.",
+    input_schema: {
+      type: "object",
+      properties: {
+        active_track: { enum: ["managed", "byok"] },
+        model_id: { type: "string", minLength: 1 },
+      },
+    },
+  }, async (entry, input, caller) => {
+    await caller.beforeEffect();
+    const assertCurrent = () => { requireSynchronous(caller.assert_authority_current?.()); caller.signal?.throwIfAborted(); };
+    return executeManagedModelSet(entry, input, assertCurrent);
+  }),
+  testProvider: modelSettingsDoor.define({
+    capability_id: "models.provider.test",
+    scope: "home",
+    effect: "local_write",
+    metered: true,
+    title: "Test saved model provider",
+    description: "Verify connectivity of a saved model provider and record its health check status.",
+    input_schema: {
+      type: "object",
+      properties: {
+        provider_id: { type: "string", minLength: 1 },
+        model_id: { type: "string" },
+      },
+      required: ["provider_id"],
+    },
+  }, async (entry, input, caller) => {
+    await caller.beforeEffect();
+    const assertCurrent = () => { requireSynchronous(caller.assert_authority_current?.()); caller.signal?.throwIfAborted(); };
+    return executeModelProviderTest(entry, input, assertCurrent, caller.signal);
+  }),
+  setPrice: modelSettingsDoor.define({
+    capability_id: "models.price.set",
+    scope: "home",
+    effect: "local_write",
+    title: "Set model pricing",
+    description: "Fill in missing per-token pricing for a saved model.",
+    input_schema: {
+      type: "object",
+      properties: {
+        provider_id: { type: "string", minLength: 1 },
+        model_id: { type: "string" },
+        protocol: { type: "string" },
+        updated_at: { type: "string" },
+        price: {
+          type: "object",
+          properties: {
+            currency: { type: "string" },
+            input: { type: "number" },
+            output: { type: "number" },
+            cache_read: { type: "number" },
+            cache_write: { type: "number" },
+          },
+          required: ["currency", "input", "output"],
+        },
+      },
+      required: ["provider_id", "price"],
+    },
+  }, async (entry, input, caller) => {
+    await caller.beforeEffect();
+    const assertCurrent = () => { requireSynchronous(caller.assert_authority_current?.()); caller.signal?.throwIfAborted(); };
+    return executeModelPriceSet(entry, input, assertCurrent);
+  }),
+};
+
+export const modelWebSettingsProvider = (): ActionProviderRegistration =>
+  webEntryProvider("system.models.setup", "模型配置", Object.values(modelWebSettingsActions), { owner: "workbench", key: "workbench.provider.models" });
+
+type ModelSettingsHost = Pick<HostProjects, "lifecycle"> & Partial<Pick<HostActionClients, "actionClient" | "homeActionClient">>;
+
+function doorClients(host: ModelSettingsHost | undefined): Pick<HostActionClients, "actionClient" | "homeActionClient"> | undefined {
+  if (!host?.actionClient || !host.homeActionClient) return undefined;
+  return {
+    actionClient: reference => host.actionClient!(reference),
+    homeActionClient: () => host.homeActionClient!(),
+  };
+}
+
 async function handleModelPricePost(
   request: IncomingMessage, response: ServerResponse, providerId: string,
-  withCatalog: LocalWebCatalogRunner, homeDirectory: string | undefined, control: ModelEffectControl,
+  withCatalog: LocalWebCatalogRunner, homeDirectory: string | undefined, control: ModelEffectControl, host?: ModelSettingsHost,
 ): Promise<void> {
   control.assertCurrent();
   // The usage page may fill a missing price only. Re-read under the catalog lock and touch no other field.
   const { model_id, protocol, updated_at, price } = await readLocalWebBody(request);
   control.assertCurrent();
   if (!isModelPrice(price)) throw modelSettingsErrors.settings_invalid("Invalid model price", { key: "workbench.model-provider-setup.error.model-price" });
-  const saved = await withCatalog({ homeDirectory }, catalog => {
-    control.assertCurrent();
-    const providers = catalog.models.list();
-    const matching = modelPriceChoices(providers).filter(item => item.model_id === model_id && item.protocol === protocol);
-    const target = matching[0], provider = providers.find(item => item.provider_id === providerId);
-    if (!provider || !target || matching.length !== 1 || target.local || target.price || target.provider_id !== providerId || target.updated_at !== updated_at) {
-      throw modelSettingsErrors.settings_invalid("The price target has changed", { key: "workbench.model-price.changed" });
-    }
-    control.assertCurrent();
-    catalog.models.upsert({ ...provider, models: provider.models.map(item => item.model_id === model_id ? { ...item, price } : item) });
-    return { price };
-  });
+  const entry: ModelSettingsEntry = { withCatalog, ...(homeDirectory !== undefined ? { homeDirectory } : {}) };
+  const input = {
+    provider_id: providerId,
+    ...(typeof model_id === "string" ? { model_id } : {}),
+    ...(typeof protocol === "string" ? { protocol } : {}),
+    ...(typeof updated_at === "string" ? { updated_at } : {}),
+    price,
+  };
+  const clients = doorClients(host);
+  const saved = clients
+    ? await modelSettingsDoor.invoke({ host: clients, request, entry, signal: control.signal, assertCurrent: control.assertCurrent }, modelWebSettingsActions.setPrice.definition, input)
+    : await executeModelPriceSet(entry, input, control.assertCurrent);
   control.assertCurrent();
   sendLocalWebJson(response, 200, saved);
 }
@@ -185,7 +399,7 @@ async function handleModelProviderSave(
 
 async function handleModelProviderDelete(
   request: IncomingMessage, response: ServerResponse, providerId: string,
-  withCatalog: LocalWebCatalogRunner, homeDirectory: string | undefined, control: ModelEffectControl,
+  withCatalog: LocalWebCatalogRunner, homeDirectory: string | undefined, control: ModelEffectControl, host?: ModelSettingsHost,
 ): Promise<void> {
   control.assertCurrent();
   const { expected_updated_at } = await readLocalWebBody(request);
@@ -193,10 +407,14 @@ async function handleModelProviderDelete(
   if (expected_updated_at !== undefined && typeof expected_updated_at !== "string") {
     throw modelSettingsErrors.settings_invalid("Invalid provider version", { key: "workbench.model-settings-http.provider-form-invalid" });
   }
-  sendLocalWebJson(response, 200, await withCatalog({ homeDirectory }, (catalog) => {
-    control.assertCurrent();
-    return removeModelProvider(catalog, homeDirectory, providerId, expected_updated_at);
-  }));
+  const entry: ModelSettingsEntry = { withCatalog, ...(homeDirectory !== undefined ? { homeDirectory } : {}) };
+  const input = { provider_id: providerId, ...(expected_updated_at !== undefined ? { expected_updated_at } : {}) };
+  const clients = doorClients(host);
+  const removed = clients
+    ? await modelSettingsDoor.invoke({ host: clients, request, entry, signal: control.signal, assertCurrent: control.assertCurrent }, modelWebSettingsActions.deleteProvider.definition, input)
+    : await executeModelProviderDelete(entry, input, control.assertCurrent);
+  control.assertCurrent();
+  sendLocalWebJson(response, 200, removed);
 }
 
 /** The person's backup model, judgment model and model wait (`models.preferences.*`): read and written from the settings pages. */
@@ -224,11 +442,13 @@ export async function handleModelPreferencesHttp(request: IncomingMessage, respo
 export async function handleModelSettingsHttp(
   request: IncomingMessage, response: ServerResponse, url: URL,
   withCatalog: LocalWebCatalogRunner, homeDirectory?: string,
-  options?: { assertAccountCurrent?: () => void; host?: Pick<HostProjects, "lifecycle"> },
+  options?: { assertAccountCurrent?: () => void; host?: ModelSettingsHost },
 ): Promise<boolean> {
   const match = url.pathname.match(/^\/api\/settings\/models(?:\/([a-z0-9-]+)(\/test|\/models|\/price)?)?$/);
   if (!match) return false;
   const control = webEffectControl(request, response, options?.host, options?.assertAccountCurrent);
+  const entry: ModelSettingsEntry = { withCatalog, ...(homeDirectory !== undefined ? { homeDirectory } : {}) };
+  const clients = doorClients(options?.host);
   try {
     const providerId = match[1];
     const choices = request.method === "GET" && !providerId && url.searchParams.get("prices") === "1";
@@ -238,29 +458,27 @@ export async function handleModelSettingsHttp(
     if (choices) {
       sendLocalWebJson(response, 200, await withCatalog({ homeDirectory }, catalog => modelPriceChoices(catalog.models.list())));
     } else if (request.method === "POST" && providerId && match[2] === "/price") {
-      await handleModelPricePost(request, response, providerId, withCatalog, homeDirectory, control);
+      await handleModelPricePost(request, response, providerId, withCatalog, homeDirectory, control, options?.host);
     } else if (request.method === "GET" && !providerId) {
       await handleModelListGet(response, url, withCatalog, homeDirectory);
     } else if (request.method === "POST" && providerId === "managed" && !match[2]) {
       control.assertCurrent();
       const body = await readLocalWebBody(request);
+      control.assertCurrent();
       if ((body.active_track !== undefined && body.active_track !== "managed" && body.active_track !== "byok")
         || (body.model_id !== undefined && !isManagedModelId(body.model_id)) || (body.active_track === undefined && body.model_id === undefined)
         || Object.keys(body).some(key => !["active_track", "model_id"].includes(key))) {
         throw modelSettingsErrors.settings_invalid("Invalid managed model selection", { key: "workbench.model-settings-http.provider-form-invalid" });
       }
-      const home = homeDirectory ?? resolveConfiguredHome();
-      const { preferences, default_ready } = await withCatalog({ homeDirectory }, catalog => {
-        control.assertCurrent();
-        const preferences = saveManagedPreferences(home, {
-          ...(body.active_track === undefined ? {} : { active_track: body.active_track as ManagedTrack }),
-          ...(body.model_id === undefined ? {} : { model_id: body.model_id as ManagedModelId }),
-        }, catalog.models);
-        return { preferences, default_ready: selectConfiguredTextModel(home, catalog.models) !== undefined };
-      });
+      const input = {
+        ...(body.active_track === undefined ? {} : { active_track: body.active_track as ManagedTrack }),
+        ...(body.model_id === undefined ? {} : { model_id: body.model_id as ManagedModelId }),
+      };
+      const result = clients
+        ? await modelSettingsDoor.invoke({ host: clients, request, entry, signal: control.signal, assertCurrent: control.assertCurrent }, modelWebSettingsActions.setManaged.definition, input)
+        : await executeManagedModelSet(entry, input, control.assertCurrent);
       control.assertCurrent();
-      const managed = await managedSettingsView(home, { preferences });
-      sendLocalWebJson(response, 200, { managed, default_ready: defaultReady(default_ready, managed) });
+      sendLocalWebJson(response, 200, result);
     } else if (request.method === "POST" && providerId && match[2] === "/models") {
       control.assertCurrent();
       // The models the service offers, to pick from (§13.2). Nothing is stored; the key is resolved inside the catalog,
@@ -277,33 +495,16 @@ export async function handleModelSettingsHttp(
       control.assertCurrent();
       const body = await readLocalWebBody(request);
       control.assertCurrent();
-      const selection = await withCatalog({ homeDirectory }, (catalog) => {
-        control.assertCurrent();
-        return catalog.models.resolveConfiguration({
-          provider_id: providerId, model_id: typeof body.model_id === "string" ? body.model_id : "",
-        });
-      });
-      if (!selection) throw modelSettingsErrors.settings_not_saved("Model provider not saved", { key: "workbench.model-settings-http.save-provider-first" });
-      const target = homeDirectory ? modelCheckTarget(homeDirectory, selection.provider) : undefined;
-      let result: Awaited<ReturnType<typeof testConfiguredModel>>;
-      try {
-        control.assertCurrent();
-        result = await testConfiguredModel(selection, { ...(homeDirectory ? { home: homeDirectory } : {}), signal: control.signal });
-      } catch (error) {
-        if (control.signal.aborted) throw new ActionError("actions.cancelled", "Request disconnected", { text_key: "common.error.cancelled" });
-        control.assertCurrent();
-        const reason = modelCheckReason(error);
-        if (homeDirectory) rememberModelCheck(homeDirectory, selection.provider, target, "failed", reason);
-        // The person reads the same reason a save would give, not the provider's raw error (PF-A04).
-        throw new ActionError(`model_provider.${reason}`, "Model connection check failed", { kind: "invalid", cause: error, text_key: MODEL_FAILURE_TEXT_KEYS[reason] });
-      }
+      const input = { provider_id: providerId, ...(typeof body.model_id === "string" ? { model_id: body.model_id } : {}) };
+      const result = clients
+        ? await modelSettingsDoor.invoke({ host: clients, request, entry, signal: control.signal, assertCurrent: control.assertCurrent }, modelWebSettingsActions.testProvider.definition, input)
+        : await executeModelProviderTest(entry, input, control.assertCurrent, control.signal);
       control.assertCurrent();
-      if (homeDirectory) rememberModelCheck(homeDirectory, selection.provider, target, "connected");
       sendLocalWebJson(response, 200, result);
     } else if (request.method === "POST" && providerId && !match[2]) {
       await handleModelProviderSave(request, response, providerId, withCatalog, homeDirectory, control);
     } else if (request.method === "DELETE" && providerId && !match[2]) {
-      await handleModelProviderDelete(request, response, providerId, withCatalog, homeDirectory, control);
+      await handleModelProviderDelete(request, response, providerId, withCatalog, homeDirectory, control, options?.host);
     } else {
       writeLocalJson(response, 405, { error: "Method not allowed" });
     }

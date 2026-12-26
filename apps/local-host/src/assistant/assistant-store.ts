@@ -10,11 +10,11 @@ import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { DispatchSlots } from "@molis-ai/molis-work-service-agent-host";
 import { AssistantSettingRecords } from "./assistant-setting-records.js";
 import { AssistantActionPolicies, AssistantPermissionTransitions, AssistantRequests, AssistantObservedStates } from "./assistant-requests.js";
-import type { ActionCallContext, ActionResultPresentation, ActionView, DeclaredChangeView, EffectClass, ExactActionReference, WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionResultPresentation, type ActionView, type DeclaredChangeView, type EffectClass, type ExactActionReference, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantThreadRound } from "./assistant-threads.js";
 import { randomUUID } from "node:crypto";
 import { AssistantFollowUpRecords } from "./assistant-followups.js";
-import { applySqliteBaseline, openHomeBlockDatabase, registerHomeTables } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, openHomeBlockDatabase, registerHomeTables, type PartitionLibrary } from "@molis-ai/molis-work-storage";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-ledger";
 import { AssistantRelations } from "./assistant-relations.js";
@@ -59,6 +59,8 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "pending_contr
   told_as?: Pick<NoticeSource, "plugin_id" | "install_id"> & Readonly<Record<"done" | "stuck", NoticeChannel>>;
   /** What the plugin that had this done tells the person of it itself (`services.agents.start`), until they go on there. */
   caller_tells?: readonly WorkExecutorTelling[];
+  /** The plugin that had it done (`services.agents.start`), or had the work done that handed this part out: what it answers for that goes there. */
+  handed_by?: string;
   /** Whose piece of work it is, as the plugin's call said it (`ActionCallContext.pieces_of_work`): what this conversation changes for it was changed for that work. */
   handed_for?: ActionCallContext["pieces_of_work"];
   /** The Host binds executable works to the destination partition when it creates them. */
@@ -84,12 +86,13 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "pending_contr
   /** Half-written answers to the questions its rounds wait on, by pending id, as the question card's fields hold them. Never shown as the work. */
   question_drafts?: Record<string, Record<string, unknown>>;
   /** The person's explicit choice to hold automatic continuation; the SDK still owns the actual wait. */
-  stopped_reply?: string;
   continuation_hold?: "input" | "paused" | "stopped";
   /** 「每步先问我」 turned on before the work had a conversation: its next round puts it on that one, which keeps it from then on (`step_pause_mode`). */
   ask_each_step?: true;
   /** 无痕 (116-3) of a work with no conversation of its own to keep it on: not started yet, or carried in a plugin's. */
   remembering?: MemoryConversationState;
+  /** Work items created by this conversation via `assistant.work-item.join`, until undone. */
+  created_work_items?: string[];
 }
 
 /** Preserve the original action separately from both its display label and the command that undoes it. */
@@ -421,7 +424,7 @@ export class AssistantStore extends AssistantStoreEntries {
   }
 
   create(input: { title_is_words?: true; handoff?: StoredWork["handoff"]; character?: AssistantCharacter; actor_id: string; title: string; scope: PartitionId; scope_title?: string; origin: AssistantSurfaceRef | null; project_ref: LocalHostProjectReference; executor?: AssistantExecutor;
-    report?: StoredWork["report"]; delegated_by?: StoredWork["delegated_by"]; work_item_id?: string; serves?: StoredWork["serves"]; line_event?: true; scheduled_by?: string; told_as?: StoredWork["told_as"]; arrangement?: StoredWork["arrangement"]; caller_tells?: StoredWork["caller_tells"]; handed_for?: StoredWork["handed_for"] }): StoredWork {
+    report?: StoredWork["report"]; delegated_by?: StoredWork["delegated_by"]; work_item_id?: string; serves?: StoredWork["serves"]; line_event?: true; scheduled_by?: string; told_as?: StoredWork["told_as"]; arrangement?: StoredWork["arrangement"]; caller_tells?: StoredWork["caller_tells"]; handed_by?: string | undefined; handed_for?: StoredWork["handed_for"] }): StoredWork {
     const at = this.now().toISOString();
     if (input.project_ref.project_id !== input.scope) throw assistantErrors.scope("Work partition does not match project", { key: "common.error.forbidden" });
     const work: StoredWork = { work_id: `work-${randomUUID()}`, revision: 1, title: input.title, ...(input.title_is_words ? { title_is_words: true as const } : {}), scope: { kind: "project", project_id: input.scope }, origin: input.origin ? structuredClone(input.origin) : null,
@@ -432,7 +435,7 @@ export class AssistantStore extends AssistantStoreEntries {
       session_id: input.handoff?.session_id ?? null, ...(input.handoff ? { handoff: input.handoff } : {}), draft: "", draft_revision: 1, created_at: at, updated_at: at, archived: false, actor_id: input.actor_id,
       project_ref: structuredClone(input.project_ref),
       ...(input.delegated_by ? { delegated_by: { ...input.delegated_by } } : {}), ...(input.work_item_id ? { work_item_id: input.work_item_id } : {}), ...(input.serves?.length ? { serves: input.serves.map(one => ({ ...one })) } : {}), ...(input.line_event ? { line_event: true as const } : {}),
-      ...(input.arrangement ? { arrangement: { id: input.arrangement.id } } : {}), ...(input.scheduled_by ? { scheduled_by: input.scheduled_by } : {}), ...(input.told_as ? { told_as: structuredClone(input.told_as) } : {}), ...(input.caller_tells?.length ? { caller_tells: [...input.caller_tells] } : {}), ...(input.handed_for?.length ? { handed_for: structuredClone(input.handed_for) } : {}) };
+      ...(input.arrangement ? { arrangement: { id: input.arrangement.id } } : {}), ...(input.scheduled_by ? { scheduled_by: input.scheduled_by } : {}), ...(input.told_as ? { told_as: structuredClone(input.told_as) } : {}), ...(input.caller_tells?.length ? { caller_tells: [...input.caller_tells] } : {}), ...(input.handed_by ? { handed_by: input.handed_by } : {}), ...(input.handed_for?.length ? { handed_for: structuredClone(input.handed_for) } : {}) };
     this.db.prepare("INSERT INTO assistant_works(work_id,actor_id,revision,updated_at,archived,predecessor_id,body) VALUES (?,?,?,?,0,?,?)")
       .run(work.work_id, work.actor_id, work.revision, work.updated_at, work.handoff?.source ?? null, JSON.stringify(work));
     this.emitChange(work.work_id);
@@ -476,7 +479,7 @@ export class AssistantStore extends AssistantStoreEntries {
   }
 
   /** Optimistic: a caller holding an older revision gets a conflict instead of overwriting a newer change. */
-  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "title_is_words" | "terminal_hidden" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "held_drafts" | "archived" | "executor" | "pending_handover" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "stopped_reply" | "serves" | "line_event" | "ask_each_step" | "remembering" | "handoff_preview">>, touch = true): StoredWork {
+  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "title_is_words" | "terminal_hidden" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "held_drafts" | "archived" | "executor" | "pending_handover" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "line_event" | "ask_each_step" | "remembering" | "handoff_preview" | "created_work_items">>, touch = true): StoredWork {
     const current = this.get(actorId, workId);
     if (expected !== null && current.revision !== expected) throw assistantErrors.conflict("Work revision changed", { key: "workbench.assistant.error.refresh-work" });
     if (Object.hasOwn(patch, "session_id")) {
@@ -545,6 +548,20 @@ export class AssistantStore extends AssistantStoreEntries {
   private savePath(workId: string, round: StoredRound, path: StoredPathNote[]): void {
     this.db.prepare("UPDATE assistant_rounds SET body=? WHERE work_id=? AND run_id=?").run(JSON.stringify({ ...round, path: path.length ? path : undefined }), workId, round.run_id);
     this.emitChange(workId, "round");
+  }
+
+  /** Remember a work item created by this conversation (`assistant.work-item.join`) until undone. */
+  recordCreatedWorkItem(actorId: string, workId: string, itemId: string): void {
+    const work = this.get(actorId, workId), current = work.created_work_items ?? [];
+    if (!current.includes(itemId)) this.update(actorId, workId, work.revision, { created_work_items: [...current, itemId] }, false);
+  }
+
+  /** Forget a work item created by this conversation once it leaves that item. */
+  clearCreatedWorkItem(actorId: string, workId: string, itemId: string): void {
+    const work = this.get(actorId, workId), current = work.created_work_items ?? [];
+    if (!current.includes(itemId)) return;
+    const next = current.filter(id => id !== itemId);
+    this.update(actorId, workId, work.revision, { created_work_items: next.length ? next : undefined }, false);
   }
 
   /** Takes back what the Assistant noted; what the person settled stays as it was. */
@@ -672,6 +689,36 @@ export function assistantWorkForSession(db: DatabaseSync, actorId: string, sessi
 export function assistantWorkCarriedIn(db: DatabaseSync, actorId: string, conversationId: string): StoredWork | undefined {
   const row = db.prepare("SELECT work_id FROM assistant_works WHERE actor_id=? AND json_extract(body,'$.executor.runtime_session_id')=? LIMIT 1").get(actorId, conversationId);
   return row && new AssistantStore(db).get(actorId, String(row.work_id));
+}
+
+export interface RecoveredAssistantDraft {
+  owner: "assistant";
+  projectId: string | null;
+  key: string;
+  revision: number;
+  text: string;
+}
+
+/** The device's composer starts empty. Sending clears its matching draft; questions retain the unanswered fields. */
+export function recoverAssistantDrafts(
+  db: PartitionLibrary["reader"],
+  readHeld: (raw: unknown) => string[],
+): RecoveredAssistantDraft[] {
+  if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='assistant_works'").get()) return [];
+  const rows = db.prepare(`SELECT work_id, json_extract(body,'$.project_ref.project_id') AS project_id,
+    json_extract(body,'$.draft') AS draft, json_extract(body,'$.draft_revision') AS revision,
+    json_extract(body,'$.held_drafts') AS held, json_extract(body,'$.question_drafts') AS questions FROM assistant_works WHERE actor_id=?`).all(LOCAL_PERSON_ACTOR_ID);
+  return rows.flatMap(row => {
+    if (typeof row.draft !== "string" || typeof row.revision !== "number") throw new Error("TEAM_DRAFT_UNREADABLE");
+    const source = { owner: "assistant" as const, projectId: row.project_id === null ? null : String(row.project_id), key: String(row.work_id), revision: row.revision };
+    const drafts: RecoveredAssistantDraft[] = row.draft ? [{ ...source, text: row.draft }] : [];
+    if (row.held !== null) drafts.push(...readHeld(row.held).map((text, index) => ({ ...source, key: source.key + ":held:" + index, text })));
+    const questions = row.questions === null ? {} : JSON.parse(String(row.questions)) as Record<string, unknown>;
+    for (const [id, values] of Object.entries(questions)) {
+      drafts.push({ ...source, key: source.key + ":question:" + id, text: JSON.stringify(values, null, 2) });
+    }
+    return drafts;
+  });
 }
 
 /**

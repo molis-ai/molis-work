@@ -21,7 +21,7 @@ import { WEB_ACCOUNT_COOKIE, type WebAccountSession } from "./personal-auth.js";
 import { PluginRealtimeRooms } from "./plugin-stage-data-http.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import type { ProjectDeletionService } from "./project-deletion-service.js";
-import { sendTeamReadOnly } from "./space-sync-http.js";
+import { bindHomeSyncReadSource, sendTeamReadOnly } from "./space-sync-http.js";
 import { bindManagedAccount } from "@molis-ai/molis-work-service-models";
 import { bindTeamAi } from "./team-ai.js";
 import { bindTeamCatalogAuthority } from "./team-spaces.js";
@@ -402,7 +402,22 @@ function openSpaceSurface(state: SpaceState, selected: SelectedSpace): Surface {
       },
     }) : undefined;
     const releaseCatalog = teamId ? bindTeamCatalogAuthority(directory, { readStatus: () => readTeamStatus(surfaceLease, teamId), assertCurrent: assertAccountCurrent }) : undefined;
-    result.releaseAuthority = () => { retired.abort(); releaseCatalog?.(); releaseAi?.(); releaseManaged(); release(); };
+    const releaseSyncRead = bindHomeSyncReadSource(directory, {
+      local: false,
+      team: space.kind === "team",
+      expired: () => auth.expired(),
+      assertCurrent: () => {
+        assertAccountCurrent();
+        if (state.stopping || state.surfaces.get(space.spaceId) !== result) throw spaceChangedError("REPLICA_ACCOUNT_MISMATCH");
+      },
+      service: async () => {
+        assertAccountCurrent();
+        if (auth.expired()) return null;
+        const currentSync = state.syncs.get(space.spaceId);
+        return currentSync?.active() ? currentSync.service : null;
+      },
+    });
+    result.releaseAuthority = () => { retired.abort(); releaseSyncRead(); releaseCatalog?.(); releaseAi?.(); releaseManaged(); release(); };
   }
   state.surfaces.set(space.spaceId, result);
   return result;

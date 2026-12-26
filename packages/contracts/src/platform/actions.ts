@@ -110,6 +110,25 @@ export interface ActionUserAction {
 /** A piece of a plugin's own work, by the plugin's name for it. `led`: not the work something is done for, but what set that work off. */
 export interface PieceOfWork { readonly plugin_uuid: string; readonly work: string; readonly led?: true }
 
+/**
+ * Each piece of work once, wherever lists of them come together: one that is worked for is that, also where the same piece set something off (`led`) in another
+ * list. It stands where it was first worked for, not where it had only set something off: the first of a plugin's that is worked for is whose change it is.
+ */
+export function piecesOnce(pieces: readonly PieceOfWork[]): readonly PieceOfWork[] {
+  const once = new Map<string, PieceOfWork>();
+  for (const piece of pieces) {
+    const name = JSON.stringify([piece.plugin_uuid, piece.work]), before = once.get(name);
+    if (before && (piece.led || !before.led)) continue;
+    once.delete(name); once.set(name, piece);
+  }
+  return [...once.values()];
+}
+
+/** Adds a plugin's current `work` to the causal chain `prior`: what else of that plugin's was worked for is kept as what set this off (`led`), and other plugins' pieces stay as they came. */
+export function withPluginWork(prior: readonly PieceOfWork[] | undefined, pluginUuid: string, work: string): readonly PieceOfWork[] {
+  return piecesOnce([...(prior ?? []).map(piece => piece.plugin_uuid === pluginUuid && !piece.led ? { ...piece, led: true as const } : piece), { plugin_uuid: pluginUuid, work }]);
+}
+
 /** Supplied by the authenticated host, never taken from model/tool arguments. */
 export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSource {
   /** Host-only capture for one exact subject-state call; never business input. */
@@ -196,6 +215,11 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * person's approval of exactly that call. It means nothing on any other caller, and nothing the action goes on to call carries it.
    */
   readonly asks_person?: true;
+  /**
+   * Host only: what this call answers is put before a model, though it is made with the person's own access or by a plugin (the Host gathering
+   * a round's materials; whatever an Agent's or an MCP client's call goes on to read). See `answersModel`. It only narrows.
+   */
+  readonly for_model?: true;
   readonly project_id: string | null;
   readonly audience: ActionAudience;
   /**
@@ -240,7 +264,7 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
     readonly owner: { plugin_id: string; install_id: string; project_id: string | null };
     readonly refs: readonly import("./project-materials.js").MaterialRef[];
   };
-  readonly account_visible?: (id: string) => boolean;
+  readonly account_visible?: (id: string, action?: ActionReference) => boolean;
   /**
    * On work with nobody there, which sees only the actions of its grant. `own`, the provider whose work it is, goes by that. Any other action would
    * take the few for all there is: a listing it asks for is refused, and so is an action it asks for by name that is there and not given (never "not
@@ -321,6 +345,10 @@ export interface ServiceSelection {
 
 export interface ActionInputAuthority {
   assertCurrent(): void;
+  /** What the caller is given of the answer, asked once, right before it is handed over: the answer itself, or with things it may not see left out. */
+  deliver?(result: unknown): unknown;
+  /** Which of these the handler leaves out of what it reads by itself (`ActionExecutionContext.kept_from_ai`). */
+  kept?(subjects: readonly import("./action-presentation.js").ActionSubject[]): readonly import("./action-presentation.js").ActionSubject[];
   readonly selection?: ServiceSelection;
   open?(caller: ActionExecutionContext): ActionAccountClient;
   /** A sent operation can lose its reply at any point, including during the last authority check. */
@@ -337,6 +365,12 @@ export interface ActionAccountClient {
 
 export interface ActionExecutionContext extends ActionCallContext, ActionPersonEntry {
   readonly account?: ActionAccountClient;
+  /**
+   * There when what this handler answers goes to a model: asks which of these objects the person keeps from AI in this project, as of now.
+   * The platform takes them out of the answer; a handler that reads its store by itself and hands text on (to a model of its own, into a
+   * summary) asks right before it does, and leaves them out. Undefined for the person's own call, which reads everything.
+   */
+  readonly kept_from_ai?: (subjects: readonly import("./action-presentation.js").ActionSubject[]) => readonly import("./action-presentation.js").ActionSubject[];
   /** Cooperative work stops on caller cancellation, provider disposal or the declared timeout. Never a caller credential. */
   readonly execution_signal?: AbortSignal;
   /** Kernel-issued, once while this handler is active; only a synchronous owner reader. */
@@ -736,6 +770,11 @@ export interface ActionView extends ActionReference {
 /** This concerns the result's wording only. Access still depends on the caller's permissions. */
 export function modelReadsAction(caller: Pick<ActionCallContext, "audience">): boolean {
   return caller.audience === "agent" || caller.audience === "mcp";
+}
+
+/** Whether what this call answers reaches a model, however many plugins it has passed through: what a person keeps from AI is kept from it. */
+export function answersModel(caller: Pick<ActionCallContext, "audience" | "for_model">): boolean {
+  return caller.for_model === true || modelReadsAction(caller);
 }
 
 /** Query results carrying an optional action's availability keep the same decision for both audiences. */

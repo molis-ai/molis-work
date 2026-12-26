@@ -4,7 +4,7 @@ import test from "node:test";
 import { materialUse, mayHaveRead, mayHaveReadLater, type RecordedStep } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { citedPositions } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { assistantCitedMaterials } from "@molis-ai/molis-work-app-workbench";
-import { buildRoundMaterialsHtml, type CodingRoundMaterialsRunInput } from "../plugins/native/coding/dist/page/recovery-parts.js";
+import { buildRoundMaterialsHtml, roundMaterialTally, type CodingRoundMaterialsRunInput } from "../plugins/native/coding/dist/page/recovery-parts.js";
 import { withPageText } from "./fixtures/page-text.js";
 
 test("a citation outranks having opened it, and only the record says it was never opened or that only its beginning was given", () => {
@@ -60,4 +60,30 @@ test("Coding's materials card: a finished round says cited or never opened; a ro
   assert.doesNotMatch(after(run("completed", listed)), /没打开过/u, "given again, also past the inline ones: the later round says what became of it");
   assert.match(card(run("completed", { turns: [{ kind: "assistant", text: "照[去年](#ref-ab-1-L2)的办。" }] })), /回答引用了/u);
   assert.doesNotMatch(card(run("completed", { turns: [{ kind: "user", text: "照[去年](#ref-ab-1-L2)的办。" }] })), /回答引用了/u, "the person's own words cite nothing for the AI");
+});
+
+test("Coding's roundMaterialTally and materials card drop the clipped mark when cited, read in the round, or read in a later round", () => {
+  const clippedRun = (extra: Partial<CodingRoundMaterialsRunInput> = {}): CodingRoundMaterialsRunInput => ({ phase: "completed", activity: [], turns: [],
+    frozen: { text_materials: [{ material_id: "c1", title: "设计稿", delivery: "clipped", cite: { anchor: "#ref-cl-1", lines: 5 },
+      material_ref: { subject: { kind: "workspace_file", id: "w:docs/spec.md" } } }] }, ...extra });
+  const card = (input: CodingRoundMaterialsRunInput, later: readonly CodingRoundMaterialsRunInput[] = []) => withPageText("zh", ["coding"], () => buildRoundMaterialsHtml(input, later));
+  // Unread clipped material stays clipped in both tally and card.
+  assert.deepEqual(roundMaterialTally(clippedRun()), { count: 1, clipped: 1 });
+  assert.match(card(clippedRun()), /前 12,000 字/u);
+  // Cited in reply -> not clipped.
+  const cited = clippedRun({ turns: [{ kind: "assistant", text: "见[这里](#ref-cl-1-L2)。" }] });
+  assert.deepEqual(roundMaterialTally(cited), { count: 1, clipped: 0 });
+  assert.match(card(cited), /回答引用了/u);
+  // File read in same round -> mayHaveRead drops clipped mark and attention badge.
+  const readInRound = clippedRun({ activity: [{ name: "read-file", state: "completed", activity_kind: "file-read" }] });
+  assert.deepEqual(roundMaterialTally(readInRound), { count: 1, clipped: 0 });
+  assert.doesNotMatch(card(readInRound), /前 12,000 字|attention/u);
+  // File read in a later round -> mayHaveReadLater drops clipped mark in tally and attention badge in card.
+  const laterRead: CodingRoundMaterialsRunInput = { phase: "completed", frozen: {}, activity: [{ name: "read-file", state: "completed", activity_kind: "file-read" }] };
+  assert.deepEqual(roundMaterialTally(clippedRun(), [laterRead]), { count: 1, clipped: 0 });
+  assert.doesNotMatch(card(clippedRun(), [laterRead]), /前 12,000 字|attention/u);
+  // Unrelated later round leaves clipped intact.
+  const laterOther: CodingRoundMaterialsRunInput = { phase: "completed", frozen: {}, activity: [{ name: "search", state: "completed", activity_kind: "web-search" }] };
+  assert.deepEqual(roundMaterialTally(clippedRun(), [laterOther]), { count: 1, clipped: 1 });
+  assert.match(card(clippedRun(), [laterOther]), /前 12,000 字/u);
 });

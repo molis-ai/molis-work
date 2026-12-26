@@ -10,10 +10,10 @@ import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-
 import { memoryStorePlace } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type MemoryCardAccess, MEMORY_CONSUMERS, MEMORY_EVERYWHERE, type MemoryConsumer, type MemoryPrefs } from "@molis-ai/molis-work-contracts/services/memory";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
-import { formationAllowed, MEMORY_MAY_CHANGE, memoryErrors, pluginReadsKind, spaceOf, usedIn, type MemoryForgettingPhase, type MemoryReaderIdentity } from "@molis-ai/molis-work-service-memory";
-import { assistantMemorySourceWork } from "../assistant/assistant-memory-bridge.js";
+import { formationAllowed, MEMORY_MAY_CHANGE, memoryErrors, pluginReadsKind, reachesPlugin, spaceOf, usedIn, type MemoryForgettingPhase, type MemoryReaderIdentity } from "@molis-ai/molis-work-service-memory";
 import { onPluginChanged } from "../effective-plugin-manifests.js";
 import { PROLOGUE_APP_ID } from "../product-version.js";
+import type { AssistantMemorySourceWork } from "./memory-learning.js";
 import { memorySceneTaxonomy, pluginMemoryScene, readMemoryInputSource } from "./memory-plugin-scene.js";
 
 type Options = NonNullable<PrologueNodeAdapterOptions["memory"]>;
@@ -46,7 +46,7 @@ export interface MemorySessionPurgeRequest {
   selection: { session_ref: { kind: "session"; id: string; revision: 1 }; operation_id: string };
   ids: readonly string[];
 }
-type Reader = Pick<AgentMemoryCaller, "actor_id" | "project_id" | "plugin_id" | "session_id"> & { consumer: MemoryConsumer; person?: boolean };
+type Reader = Pick<AgentMemoryCaller, "actor_id" | "project_id" | "plugin_id" | "for_plugin" | "session_id"> & { consumer: MemoryConsumer; person?: boolean };
 
 export type { MemoryForgettingPhase };
 
@@ -80,7 +80,7 @@ function declaredPolicy(scenes: readonly string[], extractor?: AgentMemoryExtrac
 }
 
 type State = { owner: MemoryRuntimePolicyOwner; deletion: boolean };
-const readerOf = (caller: AgentMemoryCaller): Reader => ({ actor_id: caller.actor_id, project_id: caller.project_id, plugin_id: caller.plugin_id,
+const readerOf = (caller: AgentMemoryCaller): Reader => ({ actor_id: caller.actor_id, project_id: caller.project_id, plugin_id: caller.plugin_id, ...(caller.for_plugin ? { for_plugin: caller.for_plugin } : {}),
   consumer: MEMORY_CONSUMERS.find(value => value === caller.consumer)!, ...(caller.session_id ? { session_id: caller.session_id } : {}), ...(caller.person ? { person: true } : {}) });
 
 /** The person clearing one Session's memories from its own page: the plan names each entry before any delete. */
@@ -158,7 +158,7 @@ function judgeMemoryOperation(caller: AgentMemoryCaller, request: Request, state
     if (!boundStill(caller, state)) return named.length ? withheld : deny;
     // One on no card open to this reader is not handed over by name either.
     if (named.some(ref => cards.access(ref.id) === "none")) return withheld;
-    if (!caller.plugin_id) return { allowed: true };
+    if (!reachesPlugin(caller)) return { allowed: true };
     // What a plugin's AI is never given is closed in the store itself, but for the cards it was let into: of every memory when it names none,
     // where what depends on the memory's spaces is checked for each one (`readable`, the service's own reads); of the ones it names, by the
     // kind and the places of each.
@@ -246,7 +246,7 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
         const owner = ownerFor();
         if (!owner?.alive() || owner.forgettingPhase().cleanupPending(entry.memory_id) || !usedIn(entry.spaces, owner.bindableSpaces(readerOf(caller), true))) return false;
         const access = owner.cards(readerOf(caller)).access(entry.memory_id);
-        return access === "full" || access === "usual" && (!caller.plugin_id || pluginReadsKind(entry.kind, entry.spaces, spaceOf(caller)));
+        return access === "full" || access === "usual" && (!reachesPlugin(caller) || pluginReadsKind(entry.kind, entry.spaces, spaceOf(caller)));
       } } } : {}),
     async authorize(caller, request, session, target) {
       const state = await current(caller);
@@ -283,6 +283,8 @@ export interface MemorySourceOwner {
   sourceAllowed(actorId: string, refs: readonly AgentMemorySourceRef[]): boolean;
   /** Current installation/owner grant, from the existing Host rather than the source locator. */
   sessionAllowed(owner: AgentSessionView["owner"]): Promise<boolean>;
+  /** Current active Assistant work owner for canonical Assistant sessions; absent fails closed for Assistant sources. */
+  assistantSourceWork?: AssistantMemorySourceWork;
 }
 
 /** The space something formed from this source is used in: the one the source's own work is in. Undefined when it may not be formed there. */
@@ -308,7 +310,7 @@ function sourceFormationAllowed(owner: MemorySourceOwner, caller: AgentMemoryCal
 }
 
 /** Reads only the canonical input and its existing owners; body text is never copied into a source ledger. */
-async function readSource(home: string, owner: MemorySourceOwner, caller: AgentMemoryCaller, request: AgentMemorySourceRequest, ref: AgentMemorySourceRef): Promise<AgentMemorySourceSnapshot | undefined> {
+async function readSource(owner: MemorySourceOwner, caller: AgentMemoryCaller, request: AgentMemorySourceRequest, ref: AgentMemorySourceRef): Promise<AgentMemorySourceSnapshot | undefined> {
   const identity = readMemoryInputSource(ref);
   if (!identity || request.app_id !== PROLOGUE_APP_ID || request.signal?.aborted || !owner.policy.alive()
     || identity.actor_id !== caller.actor_id || caller.actor_id !== LOCAL_PERSON_ACTOR_ID) return undefined;
@@ -332,8 +334,13 @@ async function readSource(home: string, owner: MemorySourceOwner, caller: AgentM
   }
   const space = sourceSpace(caller, request.target, projectId);
   if (!space || projectId && await owner.policy.projectExists(projectId) !== true || !await owner.sessionAllowed(session.owner)) return undefined;
-  const work = () => !assistant || assistantMemorySourceWork(home, identity.actor_id, identity.session_id,
-    caller.source_use === "explicit" && caller.session_id === identity.session_id)?.project_id === projectId;
+  const work = () => {
+    if (!assistant) return true;
+    if (owner.assistantSourceWork === undefined) return false;
+    const found = owner.assistantSourceWork(identity.actor_id, identity.session_id,
+      caller.source_use === "explicit" && caller.session_id === identity.session_id);
+    return found !== undefined && found.project_id === projectId;
+  };
   if (!work() || !sourceFormationAllowed(owner, caller, space, sourcePluginId, ref)) return undefined;
 
   let text: string, at: number, runRef;
@@ -371,14 +378,14 @@ async function readSource(home: string, owner: MemorySourceOwner, caller: AgentM
 }
 
 /** App SourcePort, sharing the SDK's existing bound caller and current scope authorization. */
-export function memorySources(home: string, ownerFor: () => MemorySourceOwner | undefined): SourcePort {
+export function memorySources(ownerFor: () => MemorySourceOwner | undefined): SourcePort {
   const resolve: SourcePort["resolve"] = async (caller, request) => {
     const owner = ownerFor();
     if (!owner || request.signal?.aborted || !request.refs.length || new Set(request.refs.map(ref => ref.event_id)).size !== request.refs.length) return [];
     const fixedCaller = structuredClone(caller), refs = request.refs.map(ref => ({ ...ref })), fixed = { ...request, target: { ...request.target } };
     const sources: AgentMemorySourceSnapshot[] = [];
     for (const ref of refs) {
-      const source = await readSource(home, owner, fixedCaller, fixed, ref).catch(() => undefined);
+      const source = await readSource(owner, fixedCaller, fixed, ref).catch(() => undefined);
       const current = ownerFor();
       if (!source || request.signal?.aborted || current?.adapter !== owner.adapter || current.policy !== owner.policy) return [];
       sources.push(source);

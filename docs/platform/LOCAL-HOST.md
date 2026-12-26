@@ -12,7 +12,7 @@ The web page and the management CLI and MCP each take their permissions from the
 
 ## What exists today
 
-Projects and the personal space start plugins through the same partition plugin host, with one instance per partition. When no project is open, global settings use the personal space's instance, and listing services loads no plugin code. Binding (`bind`), web search and source display pick only the instance in the caller's partition. When an instance stops, the Host withdraws it at once. The plugin and service IDs in the build catalog stay reserved: an installed package cannot take them.
+Projects and the personal space start plugins through the same partition plugin host, with one instance per partition. When no project is open, global settings use the personal space's instance, and listing services loads no plugin code. Web search and source display pick only the instance in the caller's partition. When an instance stops, the Host withdraws it at once. The plugin and service IDs in the build catalog stay reserved: an installed package cannot take them.
 
 - `@molis-ai/molis-work-contracts/platform/app-host` defines the versioned Capability, the Project reference, the Host Client and the state types.
 - The Host finds a project's Runtime by `storage_key`. When several entry points connect to the same project at once, the Host calls the factory only once. Capability calls are serialized per project, and closing waits for the Runtime that is in use.

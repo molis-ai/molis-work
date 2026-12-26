@@ -520,7 +520,7 @@
     "todo.work-event.follow-up-with": "今日 {who} にフォローアップする約束です",
     "todo.work-event.planned-today": "今日やる予定です",
     "todo.organize.relative-day-no-time": "資料に日時が書かれていないため、「{phrase}」は今日から数えて {date} としています",
-    "todo.organize.dates-differ": "資料によって「{phrase}」の指す日が違います（{dates}）。確認してください",
+    "todo.organize.dates-differ": "「{phrase}」が指す日が複数あります（{dates}）。確認してください",
     "todo.organize.day-estimated": "「{phrase}」は具体的な日を示していません。{date} は推定にすぎません",
     "todo.organize.day-unread": "「{phrase}」がどの日か読み取れませんでした。日付はご自身で決めてください",
     "todo.organize.due-guessed": "原文に締め切りは書かれていません。これは推測した日付です",

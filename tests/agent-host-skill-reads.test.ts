@@ -1,3 +1,4 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { installTextForTest, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -7,13 +8,13 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentRoundCalls, type AgentRoundSkillCatalog } from "@molis-ai/molis-work-service-agent-host";
-import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, skillSource, type AgentRoundCalls, type AgentRoundSkillCatalog } from "@molis-ai/molis-work-service-agent-host";
+import { emptyCapabilityMatrix, goneSources, skillMaterials } from "@molis-ai/molis-work-service-agent-host/testing";
 import { roundSkillCatalog } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import type { AgentRunView, AgentRunHandle, AgentRuntimeAdapter, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { actionSource, type AgentRunView, type AgentRunHandle, type AgentRuntimeAdapter, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SKILLS_READ_PERMISSION, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -143,14 +144,14 @@ test("SKC-13: a catalog Skill that names a tool the role lacks starts the round,
   assert.equal(run.frozen.reply_locale, "en", "the record names the language the round replies in");
 });
 
-test("SKC-13: the Prologue registration of a catalog Skill names only the role's tools, so the model is never offered the other one", { timeout: 30_000 }, async t => {
+test("SKC-13: a catalog Skill that names a tool the role lacks brings its text to a Prologue round, never that tool", { timeout: 30_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "agent-skill-tools-"));
   const offered: string[][] = [];
-  const systems: string[] = [];
+  const systems: string[] = [], messages: string[] = [];
   const modelEndpoint = await loopbackModel(t, async (input: string | URL | Request, init?: RequestInit) => {
-    const body = JSON.parse(await new Request(input, init).text()) as { tools?: Array<{ name: string }>; system?: unknown };
+    const body = JSON.parse(await new Request(input, init).text()) as { tools?: Array<{ name: string }>; system?: unknown; messages?: unknown };
     offered.push((body.tools ?? []).map(tool => tool.name));
-    systems.push(JSON.stringify(body.system ?? ""));
+    systems.push(JSON.stringify(body.system ?? "")); messages.push(JSON.stringify(body.messages));
     return cogniaModelResponse("Done.");
   });
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "c4adb8d0-db3a-429c-9385-aa9ffce62491", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"),
@@ -162,23 +163,23 @@ test("SKC-13: the Prologue registration of a catalog Skill names only the role's
   const session = await adapter.createSession({ ...owner, role_id: "helper", title: "Skills" });
   const skill = { ref: ref(1), origin: "catalog" as const, name: "Write a weekly review", tools: ["ask-user", "change-capability"], named: false, body: "Use the review template." };
   const role = { role_id: "helper", execution: "operate" as const, prompts: [], host_tools: ["ask-user"], skills: [skill] };
-  // Before 9-5 the registration carried the Skill's own tools and the SDK refused it (SKILL_PERMISSION_ESCALATION): the round never started.
   const handle = await adapter.start({ ...owner, session, role_id: "helper", role, skills: [skill.ref], task: "写周报" });
   for (const deadline = Date.now() + 20_000; !offered.length;) { assert.ok(Date.now() < deadline, "the model was never called"); await new Promise(resolve => setTimeout(resolve, 20)); }
   assert.ok(offered[0]!.some(name => name.includes("ask-user")), "the role's own tool is offered");
   assert.ok(!offered[0]!.some(name => name.includes("change-capability")), "the Skill's other tool is not");
-  assert.match(systems.join(""), /Use the review template\./, "the Skill's body reaches the round");
+  assert.match(messages.join(""), /Use the review template\./, "the Skill's body reaches the round");
+  assert.doesNotMatch(systems.join(""), /Use the review template\./, "and leaves the system part as in every other round");
   assert.deepEqual(handle.frozen.host_tools, ["ask-user"]);
 });
 
-test("a long selected Skill survives the catalog, freeze, registration and scoped SDK read without changing its tools or substituting author text", { timeout: 30_000 }, async t => {
+test("a long selected Skill survives the catalog, freeze and scoped SDK read without changing its tools or substituting author text", { timeout: 30_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "agent-skill-long-"));
   const before = "技能方法\n".repeat(23_000), last = "最后一句 $ARGUMENTS {{original}}";
   const requests: Array<{ tools: { name: string }[]; system: unknown; messages: unknown }> = [];
   const endpoint = await loopbackModel(t, async (input, init) => {
     requests.push(await new Request(input, init).json());
-    return requests.length === 1 ? cogniaScriptedResponse({ name: "read-role-prompt",
-      input: { prompt: "method:1", offset: before.length - 50, characters: 512 } }) : cogniaModelResponse("Done.");
+    const pointer = JSON.stringify(requests[0]!.messages).match(/method-[0-9a-f]{16}/)?.[0];
+    return requests.length === 1 ? cogniaScriptedResponse({ name: "read-round-text", input: { id: pointer, offset: before.length - 50 } }) : cogniaModelResponse("Done.");
   });
   const queue = new AgentReviewQueue({ permissions: testPermissionService() });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
@@ -201,10 +202,44 @@ test("a long selected Skill survives the catalog, freeze, registration and scope
   });
   assert.equal(terminal.phase, "completed", terminal.stop_reason);
   assert.ok(!JSON.stringify(requests[0]).includes(last));
-  assert.ok(requests[0]!.tools.some(tool => tool.name === "read-role-prompt"));
+  assert.ok(requests[0]!.tools.some(tool => tool.name === "read-round-text"));
   assert.ok(!requests[0]!.tools.some(tool => tool.name === "ask-user"));
   assert.ok(requests.slice(1).some(request => JSON.stringify(request.messages).includes(last)));
   assert.deepEqual(handle.frozen.host_tools, ["read-file"]);
+});
+
+test("a Skill a conversation was told of is gone once it is off, uninstalled or cannot run; the plugin's own goes with the plugin, and one nobody can answer for goes too", async () => {
+  const own: SkillSelection = { source: { kind: "plugin", plugin_id: PLUGIN }, skill_id: "mine", install_id: "install-1" }, { catalog } = countingCatalog();
+  const now: SkillCatalogEntry[] = [entry(ref(1)), { ...entry(ref(2)), state: "off" }, { ...entry(ref(3)), availability: { available: false, reason: "plugin_disabled" } }];
+  const page = { subject: { kind: "page", id: "1" }, pin: { mode: "current" as const, read_revision: "1" } }, asked: string[] = [];
+  const caller = { manifest: { ...manifest, skills: [{ skill_id: "mine", name: "Mine", summary: "", tools: [] }] }, skill_source: { source: own.source, install_id: own.install_id },
+    skillCatalog: { ...catalog, list: async () => now }, sourceStands: async (source: typeof page) => { asked.push(source.subject.kind); } };
+  const gone = async (skillCatalog = caller.skillCatalog) => (await goneSources({ ...caller, skillCatalog } as never, [own, ref(1), ref(2), ref(3), ref(4)].map(skillSource).concat(page as never), 1_000, "prologue")).map(({ subject }) => JSON.parse(subject.id)[1]);
+  assert.deepEqual(await gone(), ["skill-2", "skill-3", "skill-4"]);
+  assert.deepEqual(asked, ["page"], "any other source is asked of its own reader");
+  assert.deepEqual(await gone({ ...catalog, list: async () => { throw new Error("The catalog is closed"); } }), ["skill-1", "skill-2", "skill-3", "skill-4"]);
+});
+
+test("what an action listed stands while an Agent may call that action, and goes where nobody can say", async () => {
+  const list = { capability_id: "pages.list", provider_id: "pages" }, view = (available: boolean) => ({ capability_id: list.capability_id, provider: { provider_id: list.provider_id }, availability: { available } });
+  const stands = async (discover?: () => Promise<unknown[]>) => (await goneSources({ manifest, sourceStands: async () => {}, ...(discover ? { actions: async (runtime: string) => { assert.equal(runtime, "prologue"); return { discover }; } } : {}) } as never, [actionSource(list)], 1_000, "prologue")).length === 0;
+  assert.deepEqual([await stands(async () => [view(true)]), await stands(async () => [view(false)]), await stands(async () => [{ ...view(true), provider: { provider_id: "others" } }]), await stands(async () => { throw new Error("Closed"); }), await stands()], [true, false, false, false, false]);
+});
+
+test("a source its owner says changed while it was read is asked for again, and goes if it is refused then or never answers; any other refusal is an answer", async () => {
+  const page = { subject: { kind: "page", id: "1" }, pin: { mode: "current" as const, read_revision: "1" } }, refusal = (kind: "conflict" | "forbidden") => new ActionError("page.refused", "No", { kind, text_key: "common.error.unavailable" });
+  for (const [answers, stands, looks] of [[["conflict", null], true, 2], [["conflict", "forbidden"], false, 2], [["conflict", "conflict", "conflict", "conflict", null], true, 5], [["conflict", "conflict", "conflict", "conflict", "conflict", null], false, 5], [["forbidden", null], false, 1]] as const) {
+    let look = 0;
+    const gone = await goneSources({ manifest, sourceStands: async () => { const refused = answers[look++]; if (refused) throw refusal(refused); } } as never, [page], 1_000, "prologue");
+    assert.deepEqual([gone.length === 0, look], [stands, looks], answers.join());
+  }
+});
+
+test("the Skills chosen for a round are told in full while they fit their share of its window, and else read by range", () => {
+  const skills = [1, 2, 3].map(n => ({ ref: ref(n), origin: "catalog" as const, name: `Skill ${n}`, tools: [], named: false, body: `${n}`.repeat(3_000) }));
+  const ways = (room: number, each?: number) => skillMaterials(skills, room, each).map(one => one.read_by_range ?? false);
+  assert.deepEqual([ways(100_000), ways(8_000), ways(100_000, 2_000)], [[false, false, false], [false, false, true], [true, true, true]]);
+  for (const one of skillMaterials(skills, 100)) assert.ok(one.text.endsWith(one.title.at(-1)!.repeat(3_000)), "nothing of it is lost");
 });
 
 // SKL-16 (the basic layer): the round says every Skill it could not read, each with its own reason, that it did not start and that

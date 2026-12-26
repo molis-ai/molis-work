@@ -28,7 +28,7 @@ export const TODO_STYLES = `
     display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 0 4px;
     padding: 4px; border-radius: var(--r-card, 12px); background: var(--control-fill);
     transition: background-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-hover) var(--ease-quint);
-    &:has(> .todo-quick-input:focus) { background: var(--paper); box-shadow: 0 0 0 1.35px color-mix(in srgb, var(--accent) 50%, transparent); }
+    &:has(> .todo-quick-input:focus) { background: var(--paper); box-shadow: inset 0 0 0 1px var(--control-ring); }
     > .todo-quick-input { &, &:hover, &:focus { padding-inline: 12px 4px; border-color: transparent; background: none; box-shadow: none; } }
   }
   .todo-quick-meta { display: contents; > .mw-btn { grid-area: 1 / 3; } > [data-todo-quick-draft] { grid-column: 2; } }

@@ -1,5 +1,5 @@
 import type { PromptDefinition } from "../platform/model-prompts.js";
-import type { AgentRoleExecution } from "../platform/plugin-agent.js";
+import type { AgentRoleDeclaration, AgentRoleExecution } from "../platform/plugin-agent.js";
 
 /** Stable identity shared by every installation of the same Skill. */
 export interface SkillRef {
@@ -26,6 +26,8 @@ export interface AgentRoleRegistration {
   execution: AgentRoleExecution;
   /** The prompts it is composed from, in order. */
   prompt_ids: string[];
+  /** What the declaration itself says of its reach, tools and Skills, for a round that works as this role somewhere else. A field not written there is not here either; a child role has none. */
+  brings?: Pick<AgentRoleDeclaration, "execution" | "host_tools" | "skills">;
   /** A child role another role dispatches. */
   subagent?: boolean;
 }

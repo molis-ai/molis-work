@@ -76,6 +76,7 @@ export interface TurnView {
   readonly kind: string;
   readonly text: string;
   readonly notice?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentTurnView["notice"];
+  readonly self_update?: true;
   /** With a Host notice: the facts the page words it from. */
   readonly recovered?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentTurnView["recovered"];
   readonly history?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentTurnView["history"];
@@ -132,6 +133,7 @@ export interface FrozenSetup {
   readonly model_id: string;
   /** Whose model it is, when the round was started with a chosen one. */
   readonly provider_id?: string;
+  readonly reasoning_effort?: string;
   readonly role_id: string;
   readonly directory?: { readonly canonical_path: string };
   readonly subagent_workspaces?: readonly { readonly directory: { readonly canonical_path: string } }[];
@@ -186,6 +188,7 @@ export interface RunView {
   readonly awaiting_input?: readonly PendingQuestion[];
   readonly turn_changes?: readonly ChangeView[];
   readonly command_outputs?: readonly CommandOutput[];
+  readonly pictures?: readonly import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunPicture[];
   readonly frozen: FrozenSetup;
   readonly usage: AgentRunUsage;
   readonly step_board?: {
@@ -289,6 +292,7 @@ export interface SessionData extends UsageData {
   readonly earlier_fingerprint?: string;
   readonly recovery_required?: boolean;
   readonly checkpoint_busy?: boolean;
+  readonly unsettled_write?: true;
   readonly configuration?: SessionConfiguration | null;
   readonly mcp_sources?: readonly McpSourceRef[];
   readonly materials?: readonly unknown[];

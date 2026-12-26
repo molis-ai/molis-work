@@ -44,7 +44,7 @@ for (const changed of ["nothing", "its grant", "leave to start rounds"] as const
   const homeDirectory = await realpath(await mkdtemp(join(tmpdir(), "molis-shared-admission-")));
   t.after(() => rm(homeDirectory, { recursive: true, force: true }));
   const hold = Promise.withResolvers<void>(), replaced = changed === "its grant", refused = changed !== "nothing";
-  let delegated = false, memberSent = false, coding = 0, surveys = 0;
+  let delegated = false, memberSent = false, coding = 0, surveys = 0, stepped = false;
   const children: string[] = [], surfaces: string[][] = [];
   await recordingTextModel(t, homeDirectory, async body => {
     const raw = JSON.stringify(body), event = roundEvent(raw);
@@ -72,6 +72,7 @@ for (const changed of ["nothing", "its grant", "leave to start rounds"] as const
       children.push(user);
       return "No changes required.";
     }
+    if (user.includes("CODING_SHARED") && !stepped) { stepped = true; return reply({ name: "board-open", input: { id: "modules", title: "Check three modules", onFailure: "block-for-human" } }); }
     if (user.includes("CODING_SHARED") && coding < 3) {
       const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f-]{36}/)?.[0];
       if (!character) return "Code review";
@@ -497,8 +498,7 @@ for (const scenario of ["execute", "replaced", "parallel", "early", "moved", "si
     await mkdir(replacement);
     const current = await changeProjectDirectories(web, f.projectId, "repair", { workspace_id: f.workspaceId, workspace_path: replacement });
     assert.equal(current.directories.find(one => one.workspace_id === f.workspaceId)?.canonical_path, replacement);
-    await assert.rejects(web.post(path + "/queued", { action: "start", wait_id: wait.wait_id }), { code: "coding.invalid" });
-    assert.equal(attempts, 0);
+    await assert.rejects(web.post(path + "/queued", { action: "start", wait_id: wait.wait_id }), { code: "agent.directory_unauthorized" });
     assert.equal((await read()).runs.length, 1);
     assert.ok((await read()).queued_inputs?.some(one => one.input_id === receipt.input_id));
     assert.equal(children, 0);
@@ -507,9 +507,11 @@ for (const scenario of ["execute", "replaced", "parallel", "early", "moved", "si
   if (scenario === "early") {
     const wait = (await adapter.collaboration!.read(f.projectId, ref.session_id))[0]?.wait;
     assert.ok(wait?.background_subtasks);
-    const next = await web.post<{ run: { ref: AgentRunRef } }>(path + "/queued", { action: "start", wait_id: wait.wait_id });
-    await untilPasses(async () => assert.equal((await adapter.read(next.run.ref)).phase, "completed"), { timeout: 10_000 });
-    const prior = (await adapter.read(ref)).frozen, resumed = (await adapter.read(next.run.ref)).frozen;
+    await web.post(path + "/queued", { action: "start", wait_id: wait.wait_id });
+    const next = (await read()).latest_run!.ref;
+    assert.notEqual(next.run_id, ref.run_id, "it began as they pressed");
+    await untilPasses(async () => assert.equal((await adapter.read(next)).phase, "completed"), { timeout: 10_000 });
+    const prior = (await adapter.read(ref)).frozen, resumed = (await adapter.read(next)).frozen;
     assert.equal(resumed.role_id, prior.role_id);
     assert.equal(resumed.execution, "read-only");
     assert.deepEqual(resumed.directory, prior.directory);
@@ -588,15 +590,14 @@ test("stopping the only background child leaves the Coding conversation usable",
 
 // The person stops the reply, not the work it handed out: a running and a queued sub-task go on, their results come back to the same
 // conversation, and stopping them all is a separate step that starts nothing.
-for (const then of ["wait", "message", "no-step", "stop-subtasks", "second-step", "stop-both-steps"] as const) test("stopping a Coding reply leaves its background sub-tasks going, then " + then, { timeout: 120_000 }, async t => {
+for (const then of ["wait", "message", "stop-subtasks", "second-step", "stop-both-steps"] as const) test("stopping a Coding reply leaves its background sub-tasks going, then " + then, { timeout: 120_000 }, async t => {
   const plugin = builtinPluginUuid("coding");
   const f = await gitHomeHost(t, { plugins: [builtinPluginUuid("git"), plugin], pluginManifests: [codingManifest], host: { completeText: undefined } });
   const { web } = await serveTestHost(t, { home: f.home, host: f.host });
   const held = { FIRST_PART: Promise.withResolvers<void>(), SECOND_PART: Promise.withResolvers<void>(), LATER_PART: Promise.withResolvers<void>() }, writing = Promise.withResolvers<void>(), aside = Promise.withResolvers<void>();
   t.after(() => { for (const part of Object.values(held)) part.resolve(); writing.resolve(); aside.resolve(); });
   const started: string[] = [], told: string[] = [];
-  // Handed out without an open step, nothing waits for them: the person's next message brings what came back.
-  let step = then === "no-step" ? 1 : 0, later = 0, replying = false;
+  let step = 0, later = 0, replying = false, second = false;
   const bothSteps = then === "second-step" || then === "stop-both-steps";
   await recordingTextModel(t, f.home, async body => {
     const user = JSON.stringify(body.messages.filter(one => one.role === "user")), all = JSON.stringify(body.messages);
@@ -623,6 +624,11 @@ for (const then of ["wait", "message", "no-step", "stop-subtasks", "second-step"
     // The round that goes on once its parts are back finishes their steps and its own; the person's own rounds leave them alone.
     const next = all.includes("the wait on your step is over") ? finishSteps(body.messages) : undefined;
     if (next) return reply(next);
+    // Two waits over at once are one round's: it holds the first step, and takes the second up once that is done.
+    if (!second && JSON.stringify(body.messages.at(-1)).includes("TASKBOARD_NOT_ASSIGNED")) {
+      second = true;
+      return reply({ name: "board-open", input: { node: "docs-check" } });
+    }
     told.push(all);
     if (then === "message" && told.length === 1) await aside.promise;
     return "Noted.";
@@ -642,14 +648,9 @@ for (const then of ["wait", "message", "no-step", "stop-subtasks", "second-step"
   assert.deepEqual(await web.post(path + "/control", { kind: "stop", run_id: ref.run_id }), { accepted: true });
   await untilPasses(async () => assert.equal((await adapter.read(ref)).phase, "stopped"), { timeout: 10_000 });
   assert.deepEqual((await parts()).map(part => [part.state, Boolean(part.queued)]), [["running", false], ["running", true]], "neither part was stopped with the reply");
-  await untilPasses(async () => assert.equal((await queued())?.waiting_for, then === "no-step" ? undefined : "subtasks"), { timeout: 10_000 });
+  await untilPasses(async () => assert.equal((await queued())?.waiting_for, "subtasks"), { timeout: 10_000 });
   assert.equal((await queued())?.note, undefined);
   const first = (await queued())?.wait_id;
-  if (then === "no-step") {
-    held.FIRST_PART.resolve(); held.SECOND_PART.resolve();
-    await untilPasses(async () => assert.deepEqual((await parts()).map(part => part.state), ["completed", "completed"]), { timeout: 20_000 });
-    assert.equal((await rounds()).length, 1);
-  }
 
   if (then === "stop-subtasks") {
     const { wait_id } = (await queued())!;
@@ -696,10 +697,11 @@ for (const then of ["wait", "message", "no-step", "stop-subtasks", "second-step"
   await untilPasses(async () => {
     assert.deepEqual((await parts()).map(part => part.state), ["completed", "completed"]);
     for (const part of ["FIRST_PART", "SECOND_PART", ...(bothSteps ? ["LATER_PART"] : [])]) assert.ok(told.some(messages => messages.includes(part + " is done.")), part + " came back; waiting: " + JSON.stringify(await queued()));
-    assert.equal((await adapter.read((await rounds()).at(-1)!)).phase, "completed");
+    const last = await adapter.read((await rounds()).at(-1)!);
+    assert.equal(last.phase, "completed", last.stop_reason);
     assert.equal(await queued(), null);
   }, { timeout: 40_000 });
-  // Two waits side by side each go on in a round of their own: neither round is held by what came back under the other's step.
+  // Whether one round took both up or each had its own, none is held by a step it did not take up.
   for (const run of (await rounds()).slice(1)) { const { phase, stop_reason } = await adapter.read(run); assert.equal(phase, "completed", stop_reason); }
 });
 

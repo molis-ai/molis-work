@@ -2,13 +2,22 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { MemoryBoard, MemoryCandidate, MemoryForgetting, MemoryItem, MemoryPrefs, MemoryReaderCards, MemoryReadersView, MemoryRound, MemoryTidied, MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
+import type { MemoryBoard, MemoryCardChangeResult, MemoryCandidate, MemoryForgetting, MemoryItem, MemoryPrefs, MemoryReaderCards, MemoryReadersView, MemoryRound, MemoryTidied, MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 // What the 「记忆」 page, the block beside a conversation and 「设置 › 记忆」 read, over the page's own door (116-3).
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8", TALK = "system.assistant/conversation", NOTICES = `${TALK}/notices`;
 const write = (f: Awaited<ReturnType<typeof openTestHome>>, text: string, extra: object = {}) => f.web.post<MemoryWriteResult>("/api/memory/items", { text, kind: "convention", ...extra }).then(one => one.memory!);
+
+test("the page can save a long card name and both guides through the action contract", { timeout: 60_000 }, async t => {
+  const f = await openTestHome(t), name = "🌕".repeat(81), keeps = "说明".repeat(111), open_when = "写通知时".repeat(56);
+  const { id } = await f.web.post<MemoryCardChangeResult>("/api/memory/cards", { action: "add-card", category_id: TALK, name, keeps });
+  await f.web.post("/api/memory/cards", { action: "edit", id, open_when });
+  const board = await f.web.get<MemoryBoard>("/api/memory/board");
+  const card = board.categories.find(group => group.category_id === TALK)!.cards.find(one => one.card_id === id)!;
+  assert.deepEqual([card.name, card.keeps, card.open_when], [name, keeps, open_when]);
+});
 
 test("the page is one read: every memory once with its cards and places, the projects to pick from, and what waits", { timeout: 60_000 }, async t => {
   const f = await openTestHome(t), project = await f.createProject("河岸放映会"), service = memoryHostFor(f.host)!.service;
@@ -30,8 +39,9 @@ test("forgotten, it is off the page at once and back within the minute; what was
   assert.deepEqual(await texts(), ["用短句"]);
   const service = memoryHostFor(f.host)!.service, tidied = () => f.web.get<MemoryTidied>("/api/memory/tidied");
   assert.deepEqual(await tidied(), { changes: [], pairs: [], last_upkeep: null }, "what the person did themselves is not listed");
-  await write(f, "过期的例外", { expires_at: new Date(Date.now() + 500).toISOString() });
-  await new Promise(resolve => setTimeout(resolve, 600));
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ["Date"], now: now - 5_000 });
+  try { await write(f, "过期的例外", { expires_at: new Date(now - 1_000).toISOString() }); } finally { t.mock.timers.reset(); }
   await f.web.post("/api/memory/upkeep", {});
   const { changes, last_upkeep } = await tidied();
   assert.deepEqual([changes.map(one => [one.kind, one.text, one.undoable]), last_upkeep?.expired, service.lastUpkeep(LOCAL_PERSON_ACTOR_ID)?.expired], [[["auto_disabled", "过期的例外", true]], 1, 1]);

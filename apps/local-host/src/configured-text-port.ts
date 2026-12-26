@@ -12,8 +12,8 @@ import type { AsideMaterial, PrologueSavedHistoryPort } from "@molis-ai/molis-wo
 import { materialPrompt, preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { SESSIONS_ORGANIZE } from "./agent-definitions/system-prompts.js";
 import {
-  openConfiguredModels, selectConfiguredTextModel, hostTextGeneration, hostTextOrigin, observeHostTextUsage, textModelRequired,
-  type HostTextCommitResult, type HostTextObservationOrigin, type HostTextOptions, type HostTextRequestOptions, CONVERSATION_ASIDE,
+  openConfiguredModels, selectConfiguredTextModel, hostTextGeneration, textModelRequired,
+  type HostTextCommitResult, type HostTextOptions, type HostTextRequestOptions, CONVERSATION_ASIDE,
 } from "@molis-ai/molis-work-service-models";
 import { homeBinding } from "@molis-ai/molis-work-host-base";
 import { draftMaterials } from "./model-draft.js";
@@ -32,6 +32,7 @@ export async function sessionReviewModel(homeDirectory: string, injected?: (home
   try {
     const selected = catalog && selectConfiguredTextModel(homeDirectory, catalog.store);
     if (!selected) return {};
+    // Named, so that it stays with the model the person was shown before they agreed to send: the backup would be another recipient.
     const complete = hostTextGeneration({ homeDirectory, selection: { provider_id: selected.provider.provider_id, model_id: selected.model.model_id } });
     const managed = selected.provider.auth_mode === "molis_account";
     return { runtimeLabel: managed
@@ -39,8 +40,7 @@ export async function sessionReviewModel(homeDirectory: string, injected?: (home
         : `Prologue · ${selected.provider.display_name} · ${selected.model.model_id}`,
       ...(complete ? { completeText: (prompt, request) => {
         const sent = preparePrompt(homeDirectory, { material_notice_offsets: [0], owner_id: SESSIONS_ORGANIZE.owner_id, prompt_id: prompt.prompt_id, data: prompt.data, caller: SESSIONS_ORGANIZE.owner_id });
-        const onReceipt = observeHostTextUsage(homeDirectory, hostTextOrigin(), prompt.prompt_id);
-        return complete(sent.user, promptRequest(sent, { ...request, ...(onReceipt ? { onReceipt } : {}) }));
+        return complete(sent.user, promptRequest(sent, request));
       } } : {}),
     };
   } finally { catalog?.storage.close(); }
@@ -49,15 +49,13 @@ export async function sessionReviewModel(homeDirectory: string, injected?: (home
 // ---- Conversation aside single-shot text call ----
 
 export async function answerAside(options: HostTextOptions & { homeDirectory: string }, { conversation, ...aside }: AsideMaterial,
-  execution: Pick<HostTextRequestOptions, "signal" | "beforeDispatch"> & { readonly origin?: HostTextObservationOrigin }): Promise<AgentConversationAskResult> {
+  execution: Pick<HostTextRequestOptions, "signal" | "beforeDispatch" | "origin">): Promise<AgentConversationAskResult> {
   const generate = hostTextGeneration(options);
   if (!generate) throw textModelRequired();
   const { materials, deliver } = draftMaterials();
   const prompt = materialPrompt(options.homeDirectory, CONVERSATION_ASIDE,
     fencedMaterials({ source: "conversation", conversation: deliver(conversation, "Conversation so far"), ...aside }, "ASIDE_" + randomUUID()));
-  const { origin, ...requestExecution } = execution;
-  const onReceipt = observeHostTextUsage(options.homeDirectory, origin ?? hostTextOrigin(), CONVERSATION_ASIDE.prompt_id);
-  const result = await generate(prompt.user, promptRequest(prompt, { ...requestExecution, ...(materials.length ? { text_materials: materials } : {}), ...(onReceipt ? { onReceipt } : {}) }));
+  const result = await generate(prompt.user, promptRequest(prompt, { ...execution, ...(materials.length ? { text_materials: materials } : {}) }));
   return { answer: result.value, kept: result.kept === "truncated" ? "truncated" : "complete" };
 }
 

@@ -241,8 +241,8 @@ test("a work waits on every part handed out, however many: the SDK sets no count
   assert.equal(after.find(node => node.node_id === "work")?.continuation?.state, "armed", "the work waits for all nine");
   go.resolve();
   assert.equal((await w.ended(round.ref)).phase, "completed");
-  // The first of them to end lets the work go on (work-line §9); the others are still under way.
-  await w.works.end({ taskboard_id: w.taskboard_id, node_id: parts[0]!, note: "做完了" });
+  // One that did not get done lets the work go on (work-line §9); the others are still under way.
+  await w.works.end({ taskboard_id: w.taskboard_id, node_id: parts[0]!, note: "没做成", failed: true });
   await until("the work may go on", async () => (await w.rootStep()).continuation?.state === "eligible");
   assert.deepEqual((await w.read()).filter(node => node.node_id !== "work" && node.state === "ready").map(node => node.node_id), parts.slice(1));
 });
@@ -258,7 +258,7 @@ test("W2-18-HANDBACK-ARM-FAILED-01: a hand-out whose wait cannot be armed takes 
     effects: { pendings: { subscribe: () => () => {} } },
     boards: { get: () => ({ nodes }), subscribe: () => () => {} },
     waits: {
-      list: () => waits.filter(wait => wait.state === "waiting"), get: () => undefined,
+      subscribe: () => () => {}, list: () => waits.filter(wait => wait.state === "waiting"), get: () => undefined,
       cancel: async (id: string) => { const held = waits.find(wait => wait.ref.id === id); if (held) held.state = "cancelled"; return held; },
       // The SDK refuses this one (a conflict on the step, say) before it writes anything.
       arm: async ({ reason, arrangement }: { reason: string; arrangement: { on: Array<{ kind: string; node?: string }> } }) => {
@@ -269,7 +269,7 @@ test("W2-18-HANDBACK-ARM-FAILED-01: a hand-out whose wait cannot be armed takes 
       },
     },
   };
-  const works = createWorkWaits(runtime as never, "work", () => {}, { read: async () => undefined });
+  const works = createWorkWaits(runtime as never, "work", () => {}, { read: async () => undefined }, { waitsForOthers: () => false, gathering: () => false });
   const part = (id: string) => ({ node: id, add: async () => { nodes.push({ id, state: "ready", assignee: { kind: "session", id: `s-${id}` } }); },
     remove: async () => { nodes.splice(nodes.findIndex(node => node.id === id), 1); } });
   await works.handOut("g", "work", part("p-1"), "等交出去的子任务都结束");
@@ -280,7 +280,7 @@ test("W2-18-HANDBACK-ARM-FAILED-01: a hand-out whose wait cannot be armed takes 
 });
 
 // specs/work-line/contract-design.md §9: a work goes on each time one of its parts ends, not only when all have.
-test("WLN-RETURN-01: the work may go on as soon as one part ends while another is still under way, and its next round waits again for the rest", { timeout: 60_000 }, async t => {
+test("WLN-RETURN-01: the work may go on as soon as one part did not get done while another is still under way, and its next round waits again for the rest", { timeout: 60_000 }, async t => {
   let first!: PromiseWithResolvers<void>, firstHolding!: PromiseWithResolvers<void>, second!: PromiseWithResolvers<void>, secondHolding!: PromiseWithResolvers<void>;
   const w = await world(t, hold => {
     first = hold(); firstHolding = hold(); second = hold(); secondHolding = hold();
@@ -300,8 +300,8 @@ test("WLN-RETURN-01: the work may go on as soon as one part ends while another i
   assert.equal((await w.ended(round.ref)).phase, "completed");
   assert.equal((await w.rootStep()).continuation?.state, "armed");
   assert.deepEqual(ready, []);
-  // One part ends, the other is still under way: the work may go on now.
-  await w.works.end({ taskboard_id: w.taskboard_id, node_id: "p-1", note: "做完了" });
+  // One part did not get done, the other is still under way: the work may go on now.
+  await w.works.end({ taskboard_id: w.taskboard_id, node_id: "p-1", note: "没做成", failed: true });
   await until("the work may go on after one part", async () => (await w.rootStep()).continuation?.state === "eligible");
   await until("the one starter is asked", () => ready.length === 1);
   assert.equal((await w.read()).find(node => node.node_id === "p-2")?.state, "ready", "the other part is untouched");
@@ -318,6 +318,19 @@ test("WLN-RETURN-01: the work may go on as soon as one part ends while another i
   await until("the starter is asked for the second", () => ready.length === 2);
 });
 
+test("a stop of the whole work holds what the Host waits for of its parts, and not a wait for helpers, whoever registered it", async () => {
+  for (const [what, by, asks, held] of [["the Host's, for parts", "app", undefined, 1], ["the Host's in the runtime's place, for helpers", "app", {}, 0], ["the runtime's own, for helpers", "agent", {}, 0]] as const) {
+    const session = { kind: "session", id: "s" }, wait = { ref: { id: "w" }, by, state: "satisfied", scope: { kind: "board-step", board: "g", node: "work" }, on: [{ kind: "node", board: "g", node: "part", ...(asks ? { asks } : {}) }], observations: [{ status: "satisfied" }] };
+    const nodes = [{ id: "work", state: "waiting", generation: 1, assignee: session, attempts: [], continuation: { state: "eligible", wait: { ref: wait.ref }, target: { session }, requestKey: "g.w" } }];
+    let handed = 0;
+    const works = createWorkWaits({ readClock: async () => ({ wallTimeMs: 1 }), subagents: { subscribe: () => () => {}, list: () => [] }, effects: { pendings: { subscribe: () => () => {} } },
+      boards: { get: () => ({ nodes }), subscribe: () => () => {}, handOver: async () => { handed++; } }, waits: { subscribe: () => () => {}, list: () => [], get: () => wait } } as never,
+    "work", () => {}, { read: async () => undefined }, { waitsForOthers: () => false, gathering: () => false });
+    await works.hold({ taskboard_id: "g", note: "Stopped" });
+    assert.equal(handed, held, what);
+  }
+});
+
 test("RT-2 restart reconciles the last settled round of a part for every terminal event and preserves the open work root", async () => {
   for (const [type, state] of [["completed", "succeeded"], ["failed", "failed"], ["cancelled", "cancelled"],
     ["tripped", "cancelled"], ["text-delta", "running"]] as const) {
@@ -327,7 +340,7 @@ test("RT-2 restart reconciles the last settled round of a part for every termina
     const reports: string[] = [];
     const runtime = {
       subagents: { subscribe: () => () => {} },
-      effects: { pendings: { subscribe: () => () => {} } },
+      effects: { pendings: { subscribe: () => () => {} } }, waits: { subscribe: () => () => {} },
       sessions: { open: async () => ({ terminalRuns: async () => [run], replay: async () => [{ type }] }) },
       boards: { subscribe: () => () => {}, refs: () => [board], get: () => ({ nodes: [root, part], version: 5 }),
         report: async (input: { nodeId: string; to: string; scope: { generation: number } }) => {
@@ -425,7 +438,7 @@ test("P1-6: nativeBack uses delivery receipts rather than clock comparisons for 
         run: childRun,
         attempts: [childRun],
         state: childState,
-        authority: { board: { kind: "task-board" as const, id: "g", revision: 1 }, node: "n-child", generation: 1 },
+        authority: { board: { kind: "task-board" as const, id: "g", revision: 1 }, node: "n-child", generation: 1, parentNode: "work", parentGeneration: 1 },
       }],
     },
     effects: {
@@ -444,11 +457,11 @@ test("P1-6: nativeBack uses delivery receipts rather than clock comparisons for 
       }),
     },
     boards: { get: () => ({ nodes: [rootNode, childNode] }), subscribe: () => () => {} },
-    waits: { list: () => [], get: () => undefined },
+    waits: { subscribe: () => () => {}, list: () => [], get: () => undefined },
   };
   const works = createWorkWaits(runtime as never, "work", () => {}, {
     read: async () => ({ attempts }) as never,
-  });
+  }, { waitsForOthers: () => false, gathering: () => false });
 
   // 1. Open information question with preparedAtMs < last.startedAtMs is returned until durably receipted.
   assert.equal((await works.returned("g")).length, 1, "unreceipted question earlier than last.startedAtMs still wakes");

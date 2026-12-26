@@ -9,17 +9,17 @@
   "source": {
     "repository": "git+https://github.com/molis-ai/molis-prologue.git",
     "path": "packages/sdk",
-    "commit": "b727b752fa628d3eee1298ac755526014ddd6883",
+    "commit": "654115d8280d1aefe64ec27f1a79730feb25c058",
     "dirty": false,
     "dirtyPaths": [],
     "patches": [],
-    "note": "Official main commit b727b752fa (Prologue PRs #279 and #280, tree 5513f4550ebda33049ab4ceebbac0cddd5569f95), after #278. A run that ends to wait, or for want of progress, first answers what the person said during its last reply and marks what was read, once. A file or command receipt a run records on its own step no longer makes its next report conflict. What the runtime tells the model itself stays where it was said until a compaction passes it. A later run sends the earlier run's steps, letters and wait results in the same place and the same words, the model's own reasoning with them: in memory only, and dropped once anything shown is withdrawn or the front of the conversation changed. An opening text or a recalled memory may stay in the conversation by name, by reference in the ledger; revoking it takes it out, and what the current run mounts is never compacted while it runs. A compaction records exactly which row it reached, so the next run brings back neither what was taken nor less than what was left. A letter that does not fit an opening is recorded as not read, and the next run reads it once. Kept reasoning is found by run and call, and goes only with a reply of the same words. No local SDK patches."
+    "note": "Official main commit 654115d828 (Prologue PRs #281 to #287, tree 2e0d3acefa0d9f61e3282798f0c1292571ef31b6), after #280. A sub-task taken up again keeps the context settings and checks it was started with, and may be given its summarizer again. A wait can hold until everything it named is back, and when the App says it is busy the runtime asks again. The App can ask what a gateway answered and whether a call may be sent again; a model that never sends its first word is stopped by the idle limit too. The runtime records results that arrive after their run ended, and programs the App started end with the Host. What a secret looks like is one exported table. Duplicate entry points only tests used are gone. Speech and transcription hand the caller the usage of that one request. No local SDK patches."
   },
   "artifact": {
     "file": "prologue-sdk-0.1.0-rc.4.tgz",
-    "bytes": 2076889,
-    "sha256": "2446a8d55a08ffd67cf1fcfe863e24ba27ae0c4416aee16bc9145d3583e7994e",
-    "integrity": "sha512-IMRW7B7yeDM0NfERUubSx09QSdpGwGH3fTMQpT5YdMSBmdnKxw0DHwYkbUQCIv1L1/jbUxRsAiaSkSO0OfyChg=="
+    "bytes": 2082228,
+    "sha256": "da607ce5770d6b2d1ac3f19af9ba3d1a26dbb9b91302f7d7281ea43e6dbe30ef",
+    "integrity": "sha512-IdOYaUdMFBJ/MOljSz0uQldEjsxjokna3+/OZhsk5pVE4IrGkOAPXEZ0W0d7aHwO3vYlghL4XuGclNcM6vaOTQ=="
   },
   "build": {
     "node": "24.15.0",
@@ -27,11 +27,11 @@
     "platform": "darwin",
     "architecture": "arm64",
     "steps": [
-      "Extract git archive b727b752fa628d3eee1298ac755526014ddd6883 into two clean source directories (scratch pack/a and pack/b).",
+      "Extract git archive 654115d8280d1aefe64ec27f1a79730feb25c058 into two clean source directories (scratch pack/a and pack/b).",
       "In each, run pnpm install --frozen-lockfile --offline, pnpm --filter @prologue/sdk build, and pnpm pack in packages/sdk with Node 24.15.0 and pnpm 11.9.0.",
       "Compare the tarballs byte for byte and compute the size, SHA-256 and SHA-512 integrity of the matching archive."
     ],
-    "packedOn": "2026-12-24",
-    "note": "Both clean archives built with Node 24.15.0 and pnpm 11.9.0 matched byte for byte (2076889 bytes)."
+    "packedOn": "2026-12-25",
+    "note": "Both clean archives built with Node 24.15.0 and pnpm 11.9.0 matched byte for byte (2082228 bytes)."
   }
 }

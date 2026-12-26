@@ -106,7 +106,9 @@ export const CODING_STYLES = `
 /* The tab names the subtask, the path leads back and the bar takes its words: the shared part says only what is its own. */
 .coding-record-child .mw-subtask { border:0; border-radius:0; box-shadow:none; background:none; }
 .coding-record-child :is(.mw-subtask__head,.mw-subtask__parent,.mw-subtask__intro > :is(h3,p)) { display:none; }
-.coding-record-child :is(.mw-subtask__context,.mw-subtask__feedback) { box-sizing:border-box; width:min(100%,calc(var(--coding-reading) + 48px)); margin:0 auto; padding:8px 24px 0; border:0; background:none; }
+.coding-record-child .mw-subtask__feedback { box-sizing:border-box; width:min(100%,calc(var(--coding-reading) + 48px)); margin:0 auto; padding:8px 24px 0; border:0; background:none; }
+.coding-record-child .mw-subtask__context { box-sizing:border-box; width:min(calc(100% - 48px),var(--coding-reading)); margin:0 auto; padding:8px 0; background:none; }
+.coding-record-child .mw-subtask__context:not(:has([data-subtask-action])) { display:none; }
 .coding-record-child .mw-subtask__thread { padding:16px max(24px,calc((100% - var(--coding-reading)) / 2)) 32px; }
 [data-coding-workbench]:is([data-coding-showing=child],[data-coding-showing=plan],[data-coding-showing=board]) :is([data-coding-turns],[data-coding-latest]) { display:none !important; }
 [data-coding-workbench][data-coding-showing=plan] .coding-record:not(.coding-record-tasks), [data-coding-workbench][data-coding-showing=board] .coding-record-tasks { display:block; }
@@ -241,6 +243,7 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 /* The person's own words sit as a bubble on the column's right edge; the Agent's reply reads as the page. */
 .coding-turn[data-kind=user] { width:fit-content; max-width:min(64ch,85%); margin-left:auto; margin-right:max(0px,calc((100% - var(--coding-reading)) / 2)); padding:12px 16px; border-radius:18px 18px 6px 18px; background:var(--rail); }
 .coding-turn p { margin:0 0 .8em; }.coding-turn p:last-child { margin-bottom:0; }
+.coding-turn[data-kind=user] > p { white-space:pre-wrap; }
 .coding-turn ul,.coding-turn ol { margin:.2em 0 .9em; padding-left:1.4em; }.coding-turn li + li { margin-top:.25em; }.coding-turn li > ul,.coding-turn li > ol { margin:.25em 0; }
 .coding-turn :not(pre) > code { padding:.12em .38em; border-radius:5px; background:color-mix(in srgb,var(--ink) 6%,transparent); font-size:.86em; }
 .coding-turn-receipt { display:block; margin-top:8px; color:var(--muted); font-size:12px; }.coding-turn[data-kind=notice] { padding-left:12px; border-left:2px solid var(--line); color:var(--muted); }.coding-turn.is-sending,.coding-turn.is-dropped { opacity:.7; }
@@ -599,6 +602,8 @@ button.coding-given__item:focus-visible { outline:var(--focus-stroke); outline-o
 .coding-turn.is-writing > :is(ul,ol):last-child > li:last-child::after { content:""; display:inline-block; width:.45em; height:1.05em; margin-left:4px; vertical-align:-.15em; border-radius:1px; background:var(--ink); opacity:.55; }
 .coding-turn.is-writing > :is(ul,ol,pre,table):last-child::after { content:none; }
 
+/* Words an AI handed over read as a note at the start of the round, on the reading's own side. */
+.coding-turn[data-kind=user][data-handed] { width:auto; max-width:var(--coding-reading); margin-inline:auto; padding:0 0 0 12px; border-left:2px solid var(--line); border-radius:0; background:none; color:var(--muted); }
 /* A Host-composed continuation reads as a quiet marker in the conversation, not a wall of text from the person. */
 .coding-turn.is-continuation[data-kind=user] { width:auto; max-width:var(--coding-reading); margin-inline:auto; padding:0; border-radius:0; background:none; }
 .coding-turn.is-continuation details > summary { list-style:none; display:flex; align-items:center; gap:8px; width:fit-content; max-width:100%; padding:4px 12px; border:1px dashed var(--line); border-radius:var(--r-row); color:var(--muted); font-size:13px; cursor:pointer; }
@@ -679,14 +684,8 @@ dialog.mw-dialog--form.coding-rules { width:min(560px,calc(100vw - 32px)); }
 
 
 
-/* A round's pictures under the person's words (A3): thumbnails that open larger; a row that scrolls sideways when narrow. */
-/* Its height stands before the pictures are read back, so the conversation below never moves when they come. */
-.coding-turn__pictures { display:flex; gap:8px; min-height:82px; margin:8px 0 0; padding:0; list-style:none; overflow-x:auto; overscroll-behavior-x:contain; }
-.coding-turn__picture { display:grid; place-items:center; width:120px; height:82px; padding:0; overflow:hidden; border:0; border-radius:var(--r-row); background:var(--wash); box-shadow:0 0 0 1px var(--line); color:var(--muted); font:inherit; font-size:12px; cursor:zoom-in; }
-.coding-turn__picture img { width:100%; height:100%; object-fit:cover; }
-.coding-turn__picture:hover { box-shadow:0 0 0 1px var(--line-strong); }
-.coding-turn__picture:focus-visible { outline:var(--focus-stroke) solid var(--accent); outline-offset:2px; }
-.coding-turn__picture:disabled { cursor:default; padding:6px; text-align:center; }
+/* The pictures a round took of pages, under its reply. */
+[data-taken-pictures] { box-sizing:border-box; width:min(100%,var(--coding-reading)); margin:0 auto 24px; }
 
 
 /* 6.1 Directory column. The tab on show carries its name; the others are their icon, named on hover. */

@@ -8,7 +8,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import {
-  effectiveStudioSettings, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, renderStudioStandardsPrompt,
+  effectiveStudioSettings, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, renderStudioStandardsPrompt,
   STUDIO_LEAD, STUDIO_STANDARDS, type PluginStudioAdvancedSettings, type StudioSettingsView,
 } from "@molis-ai/molis-work-plugin-studio";
 
@@ -25,7 +25,7 @@ test("SLIM-17 every built-in standard is on by default and reaches the builder's
   const effective = effectiveStudioSettings();
   assert.equal(effective.standards.length, STUDIO_STANDARDS.length);
   assert.ok(effective.standards.every(item => item.enabled && !item.custom_text));
-  assert.equal(effective.agent.max_turns, 40);
+  assert.equal(effective.agent.max_turns, null, "as many as the work takes");
   assert.equal(effective.agent.model, null);
   const prompt = renderStudioStandardsPrompt();
   for (const item of effective.standards) assert.ok(prompt.includes(item.text), item.id);
@@ -80,7 +80,7 @@ test("SLIM-17 saving takes any shape and reads it back as saved; nothing is refu
   try {
     const service = new ActionService();
     service.registerProvider(pluginStudioActionProvider(home, () => join(home, "projects", "personal")));
-    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [] };
+    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [...PLUGIN_STUDIO_PERMISSIONS] };
     const call = (capability: string, input: Record<string, unknown>) =>
       service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: capability }, input) as Promise<StudioSettingsView>;
 

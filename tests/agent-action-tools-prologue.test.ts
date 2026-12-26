@@ -1,6 +1,7 @@
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { roundReadResults } from "../horizontal/agent-host/dist/adapters/prologue-action-invocation.js";
+import { newsHere } from "../horizontal/agent-host/dist/dispatch/news.js";
 import { declaredPrompts, agentPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -8,7 +9,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, savedAgentHistoryView, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentFrozenCharacter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LocalHost, homePrompts, createHostPermissions, hostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
 import { authorizeMcpActions, prepareMcpActionReview } from "../apps/local-host/dist/mcp-action-client.js";
@@ -333,6 +334,55 @@ test("APR-08/C-08 a stopped fixed write keeps its original SDK receipt unknown a
   await queue.refresh("board");
   assert.deepEqual(queue.receipt(review.review_id), unknown);
   assert.equal(writes, 1);
+});
+
+for (const how of ["is out when the round is stopped", "runs out of its time", "is out when its round's time is up", "says itself that nobody knows"] as const) test(`APR-08/C-08 a sent action that ${how} holds the conversation by the same word as its card and its step, until the person says, and is told once`, { timeout: 30_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "fixed-action-unknown-")), queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["board"] }) });
+  const view: ActionView = { capability_id: "notes.save", operation: "command", provider: { kind: "plugin", provider_id: "notes", title: "Notes" }, availability: { available: true },
+    action: { kind: "operation", title: "Write one note", description: "Write one reviewed note", effect: "external_send", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" },
+      ...(how === "runs out of its time" ? { execution: { timeout_ms: 300 } } : {}) } };
+  let ask = false, writes = 0;
+  const endpoint = await loopbackModel(t, async (_url, init) => {
+    const tool = (JSON.parse(String(init.body)) as { tools: Array<{ name: string; description: string }> }).tools.find(item => item.description.includes(view.action.description));
+    return ask ? (ask = false, response(tool!.name, {})) : response();
+  });
+  const open = () => createPrologueNodeAdapter({ permissions: queue.permissions, app: { appId: "molis.test.fixed-unknown", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), boardPermission: sameProjectBoards, reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
+  let adapter = await open();
+  const entered = Promise.withResolvers<void>();
+  t.after(async () => { try { await adapter.close(); } finally { queue.close(); await rm(root, { recursive: true, force: true }); } });
+  const owner = { project_id: "board", plugin_id: "writer", install_id: "original", actor_id: "person" }, session = await adapter.createSession({ ...owner, title: "Receipt" });
+  const invoke = async () => { writes++; entered.resolve(); if (how === "says itself that nobody knows") throw new ActionError("actions.outcome_unknown", "The line went dead", { text_key: "common.error.unavailable" }); return new Promise(() => {}); };
+  const tries = async () => { ask = true; return (await adapter.start({ ...owner, session, directory: { canonical_path: root, realpath_verified: true }, task: "Write one note", role_id: "writer", ...(how === "is out when its round's time is up" && !writes ? { budget: { max_duration_ms: 1500 } } : {}), action_tools: [{ capability_id: view.capability_id, provider_id: view.provider.provider_id }],
+    role: { role_id: "writer", execution: "operate", host_tools: ["read-file"], prompts: [], actions: { tools: [view], client: { discover: async () => [view], invoke } } } })).ref; };
+  const asked = (run_id: string) => queue.list("board", "pending").find(row => row.run?.run_id === run_id);
+  const over = (ref: Awaited<ReturnType<typeof tries>>) => until(async () => { const read = await adapter.read(ref); return read.ended_at && !adapter.sessionTransitionPending(session) ? read : undefined; });
+  const same = async () => { await queue.refresh("board"); return [queue.receipt(review.review_id)!.effect_uncertain !== undefined, (await adapter.readSession(session)).unsettled_write === true]; };
+  const step = async () => (await adapter.read(first)).activity.map(({ state, settled }) => [state, settled?.outcome]);
+  const first = await tries(), review = await until(() => asked(first.run_id));
+  await queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "person" });
+  await entered.promise;
+  if (how === "is out when the round is stopped") { assert.deepEqual(await same(), [false, false], "still out"); await adapter.control(first, { kind: "stop" }); }
+  await over(first);
+  assert.deepEqual([await same(), await step()], [[true, true], [["unknown", undefined]]]);
+  // What there is to tell of that round, were it the latest one.
+  const news = async () => (await newsHere({ readSession: async () => ({ latest_run: await adapter.read(first) }) as never, collaboration: adapter.collaboration }, "board", session.session_id))?.news.key;
+  assert.equal(await news(), `look-first:${first.run_id}`);
+  const next = await tries(), { activity } = await over(next);
+  assert.deepEqual([activity.map(({ error_code }) => error_code), asked(next.run_id), writes], [["EFFECT_PAUSED_FOR_RECONCILE"], undefined, 1]);
+  await queue.recover({ review_id: review.review_id, action: "not-happened", actor_id: "person" }, async () => { throw new Error("nothing to observe"); }, { beforeEffect() {}, assertCurrent() {} });
+  assert.deepEqual([await same(), await step(), await news()], [[false, false], [["unknown", "failed"]], undefined], "their own word is no news to them");
+  const free = await tries(), again = await until(() => asked(free.run_id));
+  await queue.respond({ review_id: again.review_id, version: again.reference.version, decision: "reject", actor_id: "person" });
+  await over(free);
+  await adapter.close();
+  adapter = await open();
+  assert.deepEqual([await step(), await news()], [[["unknown", "failed"]], undefined], "as after a restart");
+  const saved = savedAgentHistoryView(await adapter.savedHistory.read(session.session_id, owner, () => {}));
+  assert.deepEqual(saved.runs.find(run => run.ref.run_id === first.run_id)?.activity.map(a => [a.state, a.settled?.outcome]),
+    [["unknown", "failed"]], "a saved copy keeps the person's answer on that step");
+  assert.equal(saved.runs.filter(run => run.ref.run_id !== first.run_id).some(run => run.activity.some(a => a.settled)), false);
+  assert.equal(writes, 1, "reading the saved copy never runs the write again");
 });
 
 test("Agent tool declarations preserve each provider's own deadline and leave undeclared actions unlimited", async () => {

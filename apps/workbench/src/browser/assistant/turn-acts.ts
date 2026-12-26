@@ -6,7 +6,9 @@ import { escapeHtml, icon, renderMenuItem, type PluginIconName } from "@molis-ai
 import { presentationWord } from "../project-home-render.js";
 import type { ReadingContext, StepAnswer } from "./reading.js";
 import type { createSideKit } from "./side-kit.js";
+import type { AssistantTaskPage } from "./subtask-entry.js";
 import { el, moveFocusByArrow, workApiPath } from "./stage.js";
+import { answeredSince, goOnAfterAnswer } from "./work-objects.js";
 import type { Api, Host, ReadText, Session, Store, Subject, View } from "./types.js";
 
 /** What pressing a name does in this project's conversations: `mix` looks at what was given and opens what was made (decision 120). */
@@ -17,6 +19,9 @@ interface Options {
   thread: HTMLElement; panel: HTMLElement; session: Session; api: Api; host: Host; readText: ReadText; store: Store;
   kit: Pick<ReturnType<typeof createSideKit>, "surfaceName" | "objectGlyph">;
   showObject(object: Pick<AssistantWorkObject, "subject" | "title" | "open">): void;
+  fold(): void;
+  /** A plugin's own conversation, in front. */
+  openThere: AssistantTaskPage["openSession"];
   adoptView(id: string, view: View): boolean; reload(): Promise<void>; render(): void;
   /** The person is about to read something here: the page lets go of the end of the conversation. */
   release(): void;
@@ -32,7 +37,7 @@ const SIDE = { workspace_id: "", workspace_name: "", path: "", source_plugin_id:
  * handing it over go through the position's own guarded list (`/surfaces`); opening it is the page's ordinary way there.
  */
 export function createTurnActs(options: Options) {
-  const { thread, panel, session, api, host, readText, store, kit, showObject, adoptView, reload, render, release } = options;
+  const { thread, panel, session, api, host, readText, store, kit, showObject, openThere, adoptView, reload, render, release } = options;
   const asked = new Map<string, StepAnswer>(), dismissedAiRead = new Set<string>();
   let listed: ReturnType<NonNullable<NonNullable<Host["positions"]>["objects"]>> | undefined, listedWork: string | null = null, signature = "";
   const work = (): AssistantWork | undefined => session.view?.work.work_id === session.curId ? session.view?.work : undefined;
@@ -43,7 +48,10 @@ export function createTurnActs(options: Options) {
     const id = here() ? session.curId : null;
     if (id !== listedWork) {
       listed?.destroy(); listed = undefined; listedWork = id; signature = "";
-      if (id) { const path = "/api/assistant" + workApiPath(id, "/surfaces"); listed = host.positions!.objects!(thread, (body, signal) => host.positionRead!(path, body, signal), () => ({})); }
+      if (id) {
+        const path = "/api/assistant" + workApiPath(id, "/surfaces");
+        listed = host.positions!.objects!(thread, (body, signal) => host.positionRead!(path, body, signal), { source: () => ({}), onNavigate: options.fold });
+      }
     }
     const next = listed ? JSON.stringify((session.view!.objects ?? []).map(object => [object.subject, object.relation, object.current_revision, object.state])) : "";
     if (next !== signature) { signature = next; listed?.invalidate(); }
@@ -117,6 +125,13 @@ export function createTurnActs(options: Options) {
   const check = async (button: HTMLElement) => {
     const current = work(), run = button.closest<HTMLElement>("[data-round]")?.dataset.round, call = button.dataset.checkStep!;
     if (!current || !run || asked.get(run + ":" + call) === "checking") return;
+    // What a plugin did is known where it did it, in its own conversation, and is answered there: the Assistant keeps no receipt of that round.
+    if (session.view?.rounds.find(round => round.run_id === run)?.executor === "plugin") {
+      const { executor } = current, sessions = session.view.objects.filter(object => object.relation === "session" && object.open);
+      const there = sessions.find(object => executor.kind === "plugin" && object.subject.id === executor.session_id) ?? sessions.at(-1);
+      if (there) openThere(there.open!, there.title, current.scope.project_id); else host.showToast?.(readText("workbench.assistant-reading.no-look"), true);
+      return;
+    }
     const id = current.work_id, key = run + ":" + call;
     asked.set(key, "checking"); render();
     try {
@@ -131,11 +146,20 @@ export function createTurnActs(options: Options) {
     finally { if (session.curId === id) render(); }
   };
 
+  const goOn = async (button: HTMLButtonElement) => {
+    const id = session.curId;
+    button.disabled = true;
+    try { await api("/send", "POST", goOnAfterAnswer(session)); if (session.curId === id) await reload(); }
+    catch (error) { if (session.curId === id) host.showToast?.(error, true); }
+    finally { button.disabled = false; }
+  };
+
   const subjectAt = (node: HTMLElement): Subject => ({ kind: node.dataset.madeKind!, id: node.dataset.madeId! });
   thread.addEventListener("click", event => {
-    const target = event.target as Element, button = target.closest?.<HTMLElement>("[data-check-step],[data-ai-permit-skip],[data-made-open],[data-made-more]");
+    const target = event.target as Element, button = target.closest?.<HTMLElement>("[data-check-step],[data-word-go-on],[data-ai-permit-skip],[data-made-open],[data-made-more]");
     if (!button || !thread.contains(button)) return;
     if (button.dataset.checkStep !== undefined) { void check(button); return; }
+    if (button.dataset.wordGoOn !== undefined) { void goOn(button as HTMLButtonElement); return; }
     if (button.dataset.aiPermitSkip !== undefined) { dismissedAiRead.add(button.dataset.aiPermitSkip); render(); return; }
     if (button.dataset.madeOpen !== undefined) { void open(subjectAt(button), button, "made"); return; }
     void openMenu(button, subjectAt(button), button.closest<HTMLElement>("[data-round]")?.dataset.round ?? "");
@@ -160,5 +184,5 @@ export function createTurnActs(options: Options) {
 
   return { sync, peek, open, choice, choose, canPeek: here,
     clear: () => { listed?.clear(); if (menu.matches(":popover-open")) menu.hidePopover(); },
-    reading: (reports: ReadonlyMap<string, readonly string[]>): ReadingContext => ({ objects: session.view?.objects ?? [], surface: kit.surfaceName, glyph: kit.objectGlyph, asked, undone: (run, subject) => session.view?.undoable?.filter(one => one.state === "undone" && one.made?.run_id === run && sameSubject(one.made, subject)).length ?? 0, reports, dismissedAiRead }) };
+    reading: (reports: ReadonlyMap<string, readonly string[]>): ReadingContext => ({ objects: session.view?.objects ?? [], surface: kit.surfaceName, glyph: kit.objectGlyph, asked, askedByCard: run => session.view?.unsettled_writes?.filter(one => one.run_id === run).length ?? 0, goesOn: run => session.view?.rounds.at(-1)?.run_id === run && answeredSince(session)?.run_id === run, undone: (run, subject) => session.view?.undoable?.filter(one => one.state === "undone" && one.made?.run_id === run && sameSubject(one.made, subject)).length ?? 0, reports, dismissedAiRead }) };
 }

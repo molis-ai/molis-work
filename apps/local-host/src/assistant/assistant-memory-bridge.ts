@@ -12,18 +12,22 @@ import { lastSaid, memoryInputSnapshots, memoryInputSource } from "../memory/mem
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { hasExternalSessionContext } from "./assistant-external-sessions.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
+import type { AssistantDelegations } from "./assistant-delegation.js";
+import { answersPlugin } from "./assistant-hosted.js";
 import { workPartition, type AssistantServicePorts } from "./assistant-service-shared.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import { PROLOGUE_APP_ID } from "../product-version.js";
 import { isDeepStrictEqual } from "node:util";
-import type { memorySources } from "../memory/memory-runtime-policy.js";
+import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { openReadOnlyHomeSqlite } from "@molis-ai/molis-work-storage";
-import type { MemoryLearningRequest } from "../memory/memory-learning.js";
+import { sessionGone, type AssistantMemoryLearningRequest, type AssistantMemorySourcePort, type MemoryLearningRequest } from "../memory/memory-learning.js";
 import { saidAt } from "../memory/memory-plugin-scene.js";
 import { typedMemorySources, memorySourceIdentity, type AssistantMemorySourceRef } from "./assistant-inputs.js";
 
-export type AssistantMemoryBridgeLinks = Pick<AssistantWorkReads, "assistantPart"> & { continuations: Pick<AssistantContinuations, "currentInput"> };
+export { sessionGone, type AssistantMemoryLearningRequest };
+
+export type AssistantMemoryBridgeLinks = Pick<AssistantWorkReads, "assistantPart"> & { continuations: Pick<AssistantContinuations, "currentInput">; delegations: Pick<AssistantDelegations, "parentOf"> };
 
 /**
  * The Assistant's side of the platform memory: the person's memories and suggestions, the round's memory tools and
@@ -121,8 +125,7 @@ export class AssistantMemoryBridge {
     if (remembering) this.keepRemembering(workId, remembering);
   }
 
-  /** The round's memory tools (see assistant-memory-tools.ts), or none when forming memories is off. */
-  /** `hostStarted`: a round the Host started itself, not on the person's words; it is given nothing that rests on their asking (erase). */
+  /** The round's memory tools, or none when forming memories is off. `hostStarted`: a round the Host started itself, not on the person's words; its erase tool only refuses, since that rests on their asking. */
   memoryTools(work: StoredWork, hostStarted = false): AgentMemoryTools | undefined {
     const memory = work.arrangement ? undefined : this.ports.memory?.();
     if (!memory) return undefined;
@@ -130,7 +133,7 @@ export class AssistantMemoryBridge {
     if (!recipe) return undefined;
     return assistantMemoryTools({ memory, controlled: (control, bindChangeTarget, checked) => checked
       ? this.ports.memory?.(control, bindChangeTarget, assistantActionContext(work)) : this.ports.memory?.(control, bindChangeTarget), sources: this.ports.memorySources, currentWork: () => this.store.get(this.actorId, work.work_id), currentInput: this.link.continuations.currentInput(work.work_id), actorId: this.actorId, work, projectId, hostStarted, caller: { ...this.memoryCaller(work, projectId),
-      current_scene: recipe.current_scene, spaces: [...recipe.spaces] },
+      current_scene: recipe.current_scene, spaces: [...recipe.spaces], ...(recipe.for_plugin ? { for_plugin: recipe.for_plugin } : {}) },
       onSourceWithdrawal: listener => { this.memorySourceWithdrawals.add(listener); return () => { this.memorySourceWithdrawals.delete(listener); }; },
       spoken: async () => {
         // A work deleted meanwhile has spoken nothing more; a store that cannot be read is thrown, not taken for that.
@@ -142,9 +145,9 @@ export class AssistantMemoryBridge {
   /**
    * The memories this round is given (specs/archive/memory-system §7.2): the platform recall for the Assistant, handed to the
    * runtime as exact entries it re-reads and injects as data. Chosen once as the round is prepared (so its materials can
-   * say what did not fit); the Agent Host asks for the same choice while starting the round.
+   * say what did not fit); the Agent Host asks for the same choice while starting the round. `from`: the rounds it goes on from (`answersPlugin`).
    */
-  async memoryForRound(work: StoredWork, task: string, context: AssistantContextSnapshot | null = null): Promise<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory | null> {
+  async memoryForRound(work: StoredWork, task: string, context: AssistantContextSnapshot | null = null, from?: readonly string[]): Promise<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory | null> {
     const prepared = this.chosenMemory.get(work.work_id);
     if (prepared !== undefined) return prepared ? structuredClone(prepared) : null;
     const memory = this.ports.memory?.();
@@ -156,7 +159,9 @@ export class AssistantMemoryBridge {
     const owner = !external && context.object ? await this.objectOwner(work, context.object.kind, context.source.plugin_id) ?? context.source.plugin_id : undefined;
     const situation = context && !external ? { ...(context.source.plugin_id ? { plugin_id: context.source.plugin_id } : {}), ...(context.object ? { object_kind: context.object.kind } : {}),
       ...(context.object && owner ? { objects: [{ plugin_id: owner, kind: context.object.kind, id: context.object.id }] } : {}) } : {};
-    const chosen = await memory.forRun(this.memoryCaller(work, null), { query: task === work.title ? task : `${task} ${work.title}`,
+    // A part that is called back is at what the work it belongs to is at now.
+    const for_plugin = answersPlugin(this.store, work.delegated_by && !from && this.link.delegations.parentOf(work) || work, from);
+    const chosen = await memory.forRun({ ...this.memoryCaller(work, null), ...(for_plugin ? { for_plugin } : {}) }, { query: task === work.title ? task : `${task} ${work.title}`,
       ...(Object.keys(situation).length ? { situation } : {}) }).catch(() => null);
     this.chosenMemory.set(work.work_id, chosen);
     return chosen && structuredClone(chosen);
@@ -197,7 +202,7 @@ interface AssistantMemoryToolsInput {
   memory: MemoryService;
   /** `checked`: every edit is asked of the permission service for the Assistant's own call, as the directory's memory actions are. */
   controlled(control: AgentMemoryExecutionControl, bindChangeTarget: NonNullable<MemoryServicePorts["bindChangeTarget"]>, checked?: true): MemoryService | undefined;
-  sources?: Pick<ReturnType<typeof memorySources>, "check">;
+  sources?: Pick<NonNullable<NonNullable<PrologueNodeAdapterOptions["memory"]>["sources"]>, "check">;
   currentWork(): StoredWork;
   currentInput(): boolean;
   onSourceWithdrawal(listener: (eventId: string) => void): () => void;
@@ -305,6 +310,8 @@ const prefsIn = (input: Pick<AssistantMemoryToolsInput, "memory" | "actorId">, s
  */
 export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMemoryTools | undefined {
   const { memory, work, projectId, caller } = input, here = spaceOf({ project_id: projectId });
+  // In a part, and in a plugin's work until the person speaks there, nobody of theirs asked for anything to be kept or put away: it may suggest.
+  const lent = !!work.delegated_by || !!caller.for_plugin && !!input.hostStarted;
   // 允许记住 is set on the personal page and holds everywhere: off there, no project of theirs forms anything either.
   const prefs = prefsIn(input, here), bound = memory.bindableSpaces(caller), mayRead = bound.length > 0;
   const quiet = !!work.session_id && memory.conversation(input.actorId, work.session_id).incognito;
@@ -323,7 +330,7 @@ export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMem
   return {
     // Suggesting is its own switch in each space.
     ...(forms && prefs.learn_from_work && memory.keeps(caller) ? { propose } : {}),
-    ...(work.delegated_by || !forms ? {} : { remember: async (request: Parameters<NonNullable<AgentMemoryTools["remember"]>>[0], call: ToolControl) => {
+    ...(lent || !forms ? {} : { remember: async (request: Parameters<NonNullable<AgentMemoryTools["remember"]>>[0], call: ToolControl) => {
       if (request.for_character && !caller.character) throw assistantErrors.scope("Character memory requires a character", { key: "workbench.assistant.error.no-character" }, { reason: "no-character" });
       // Calling remember is the model's judgment that the person asked to keep this. “You said” is the person's only when the text is found word for word in one message they typed
       // in this work: the gate judges it against these saved messages (not against the quote the model gives), and what is kept is that whole message as they wrote it.
@@ -336,7 +343,7 @@ export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMem
         const asked = latest.filter(source => theirMessage(request.said, [source.text]) !== null).slice(0, 1);
         return asked.length ? asked : standing(sources);
       }), { sources: selected, available } = invocation, originals = [...available].reverse().map(source => source.text);
-      const said_at = lastSaid(request.text, available) ?? lastSaid(request.said, available);
+      const said_at = lastSaid(request.text, available);
       try {
         const result = await invocation.memory.write({ ...invocation.caller, ...(said_at ? { said_at } : {}), ...(request.replaces ? { context_selection: true } : {}) }, { ...(request.for_character ? { for_character: true } : {}), text: request.text, said: request.said, ...(request.card_id ? { card_id: request.card_id } : {}), ...(request.kind ? { kind: request.kind } : {}), ...(request.replaces ? { replaces: request.replaces } : {}),
           ...(request.expires_at ? { expires_at: request.expires_at } : {}) },
@@ -365,7 +372,7 @@ export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMem
         return { ...(directory ? { directory } : {}), items: items.map(item => memoryLine(item, projectId)) };
       } finally { invocation.dispose(); }
     },
-    ...(work.delegated_by || !mayRead ? {} : { forget: async (memoryId: string, call: ToolControl) => {
+    ...(lent || !mayRead ? {} : { forget: async (memoryId: string, call: ToolControl) => {
       // Forgetting is switching off, in the Assistant's name: it is no longer used, stays the person's to switch back on or delete in settings.
       const invocation = await memoryInvocation(input, call);
       try { await invocation.memory.change({ ...invocation.caller, context_selection: true }, { memory_id: memoryId, action: "disable" }); return { forgotten: true, note: "memoryForgotten" as const }; }
@@ -373,9 +380,9 @@ export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMem
       finally { invocation.dispose(); }
     } }),
     // The person asking is the consent (user decision 61, their answer of 2026-12-05 「助理直接抹」), so only a round their own input started
-    // has it: not a delegated work, and not one the Host started itself, whose words may be anyone's. The same erase as the directory's
+    // has it: a delegated work has none, and one the Host started itself, whose words may be anyone's, has the tool only refuse. The same erase as the directory's
     // memory.erase, and the same one permission check (`memoryEditCheck` for the Assistant's own call): only their own space, nothing else.
-    ...(work.delegated_by || !mayRead || input.hostStarted ? {} : { erase: async (request: { memory_id: string; passage: string }, call: ToolControl) => {
+    ...(lent || !mayRead ? {} : input.hostStarted ? { erase_unasked: true as const } : { erase: async (request: { memory_id: string; passage: string }, call: ToolControl) => {
       const invocation = await memoryInvocation(input, call, false, undefined, false, true);
       try {
         const result = await invocation.memory.change({ ...invocation.caller, context_selection: true }, { memory_id: request.memory_id, action: "erase", passage: request.passage });
@@ -425,15 +432,6 @@ export function assistantMemoryTrail(fact: AgentMemoryRecallFact, items: Readonl
     ...(unverified ? { unverified: true } : {}), ...(fact.recording_error ? { recording_error: fact.recording_error } : {}) };
 }
 
-/** Only references cross the durable learning queue. Their bodies stay with the original owners. */
-export interface AssistantMemoryLearningRequest {
-  actor_id: string;
-  work_id: string;
-  session_id: string;
-  run_id: string;
-  sources: AssistantMemorySourceRef[];
-}
-
 type LearningTask = Pick<AgentScheduledTask, "key" | "session_id" | "payload">;
 
 const object = (value: unknown): Record<string, unknown> | null => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -451,8 +449,6 @@ export function assistantMemorySourceWork(home: string, actorId: string, session
       ? { project_id: workPartition(work) } : undefined;
   } finally { db.close(); }
 }
-
-export const sessionGone = (error: unknown) => (error as { code?: unknown } | null)?.code === "agent.session_unknown";
 
 /**
  * What the person typed to the Assistant in the work a plugin's conversation carries, and when. That conversation's rounds only open with it, as
@@ -551,4 +547,13 @@ export async function assistantMemorySources(home: string, adapter: AgentRuntime
       && JSON.stringify(now.request.caller.spaces) === JSON.stringify(first.request.caller.spaces)
       && JSON.stringify([now.request.sources, now.request.earlier]) === JSON.stringify([first.request.sources, first.request.earlier]);
   } };
+}
+
+/** Narrow port passed by the Host composition root into Memory so memory/ never imports assistant/. */
+export function assistantMemorySourcePort(home: string): AssistantMemorySourcePort {
+  return {
+    sourceWork: (actorId, sessionId, explicit) => assistantMemorySourceWork(home, actorId, sessionId, explicit),
+    wordsFor: (actorId, conversationId, latest) => assistantWordsFor(home, actorId, conversationId, latest),
+    queuedSources: (adapter, task) => assistantMemorySources(home, adapter, task),
+  };
 }

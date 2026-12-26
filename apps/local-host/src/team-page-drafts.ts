@@ -258,14 +258,13 @@ export function recoverPageDrafts(db: PartitionLibrary["reader"]): TeamDraft[] {
     };
     if (typeof row.value !== "string") throw new Error("TEAM_DRAFT_UNREADABLE");
     if (typeof row.typed_base === "string") { add(null, row.value, row.typed_base); continue; }
-    // A new conversation's drafts and messages, of every window (the workbench's assistant/drafts.ts). A message is a whole text the
-    // person wrote; a draft may have been filled from the team's pages, so only what was typed over its `base` is theirs.
+    // A new conversation's drafts and held messages, of every window (the workbench's assistant/drafts.ts). Either may have
+    // started from text filled from the team's pages, so only what was typed over its `base` is theirs.
     if (row.plugin === "assistant" && /-drafts(:|$)/u.test(String(row.key))) {
-      const texts = heldDraftTexts(row.value), entries: { draft?: unknown; base?: unknown }[] = JSON.parse(row.value);
+      const texts = heldDraftTexts(row.value), entries: { base?: unknown }[] = JSON.parse(row.value);
       texts.forEach((text, index) => {
-        const { draft, base } = entries[index]!;
-        if (!draft) add(String(index), text, "");
-        else if (typeof base === "string") add(String(index), text, base);
+        const { base } = entries[index]!;
+        if (typeof base === "string") add(String(index), text, base);
       });
       continue;
     }
@@ -297,4 +296,34 @@ export function pendingPublications(home: string, team: string, publisher: strin
     return db.prepare("SELECT client, text FROM team_publications_pending WHERE team=? AND publisher=? ORDER BY rowid").all(team, publisher)
       .map(row => ({ owner: "team-memory", projectId: null, key: String(row.client), revision: 1, text: String(row.text) }));
   } finally { db.close(); }
+}
+
+export interface PendingTeamPublication { clientId: string; text: string }
+
+export function listPendingPublications(home: string, teamId: string, publisher: string): PendingTeamPublication[] {
+  return withHomeDatabase(home, TEAM_PUBLICATION_TABLES, ({ reader }) =>
+    reader.prepare("SELECT client AS clientId,text FROM team_publications_pending WHERE team=? AND publisher=? ORDER BY rowid")
+      .all(teamId, publisher)
+      .map(row => ({ clientId: String(row.clientId), text: String(row.text) })));
+}
+
+/** A retry is lookup-only. It cannot replace the confirmed text or create another intent. */
+export function preparePendingPublication(home: string, teamId: string, publisher: string, clientId: string, text?: string): { teamId: string; clientId: string; confirmed: true; text: string } | null {
+  return withHomeDatabase(home, TEAM_PUBLICATION_TABLES, ({ writer }) => {
+    if (text !== undefined) {
+      writer.prepare(`INSERT INTO team_publications_pending VALUES(?,?,?,?)
+        ON CONFLICT(team,publisher,client) DO NOTHING`).run(teamId, publisher, clientId, text);
+    }
+    const saved = writer.prepare("SELECT text FROM team_publications_pending WHERE team=? AND publisher=? AND client=?")
+      .get(teamId, publisher, clientId)?.text;
+    if (typeof saved !== "string" || (text !== undefined && text !== saved)) return null;
+    return { teamId, clientId, confirmed: true, text: saved };
+  });
+}
+
+export function settlePendingPublication(home: string, teamId: string, publisher: string, clientId: string, text: string): void {
+  withHomeDatabase(home, TEAM_PUBLICATION_TABLES, ({ writer }) => {
+    writer.prepare("DELETE FROM team_publications_pending WHERE team=? AND publisher=? AND client=? AND text=?")
+      .run(teamId, publisher, clientId, text);
+  });
 }

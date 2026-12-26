@@ -21,6 +21,7 @@ import { pageText } from "./fixtures/page-text.js";
 import { openCharacters } from "./fixtures/characters-store.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { roundsWithPicture } from "./fixtures/round-pictures.js";
 
 // specs/archive/repository-anti-corruption PG-036 (C8-2): Coding takes on work from the Assistant as an executor of the work-executor
 // protocol v1. Its six roles answer through the code its page runs, so a work handed over is a Coding session the page shows.
@@ -96,10 +97,9 @@ test("W5-01-CODING-71..76 the roles open, read and set a Coding session the page
     await seedConfiguredModels(home, undefined, undefined, withCatalog);
 
     // W5-01-CODING-73: the state names Coding's ways, the directory new rounds run in, and the project's directories.
-    const state = await invoke<{ modes: { id: string; role_id: string }[]; default_mode: string; images: boolean; workspace_id: string | null; workspaces: unknown[]; mcp: unknown[] }>("state", {});
+    const state = await invoke<{ modes: { id: string; role_id: string }[]; default_mode: string; workspace_id: string | null; workspaces: unknown[]; mcp: unknown[] }>("state", {});
     assert.deepEqual(state.modes.map(mode => [mode.id, mode.role_id]), [["discuss", "reader"], ["plan", "planner"], ["edit", "writer"], ["execute", "builder"], ["review", "reviewer"]], "each way is one of Coding's roles");
     assert.equal(state.default_mode, "execute");
-    assert.equal(state.images, false);
     assert.equal(state.workspace_id, workspace.workspace_id);
     assert.deepEqual(state.workspaces, [{ workspace_id: workspace.workspace_id, name: "fixture", path: workspace.canonical_path }]);
     assert.ok(Array.isArray(state.mcp));
@@ -253,7 +253,7 @@ test("W5-01-CODING-77..81 a round the Assistant starts is the page's round: same
   const f = await codingProductHost(t, async () => { await held; return cogniaModelResponse("好的。"); });
   t.after(() => release());
   const { project, owner, client, invoke } = executorClient(f);
-  const page = (sessionId: string) => f.call<{ session: { runtime_session_id: string | null }; configuration: unknown; runs: Array<{ ref: { run_id: string }; frozen: { provider_id?: string; model_id: string } }> }>(project, `/api/plugins/${CODING}/sessions/${sessionId}`);
+  const page = (sessionId: string) => f.call<{ session: { runtime_session_id: string | null }; configuration: unknown; runs: Array<{ ref: { run_id: string }; pictures?: unknown; frozen: { provider_id?: string; model_id: string } }> }>(project, `/api/plugins/${CODING}/sessions/${sessionId}`);
 
   // W5-01-CODING-77: with nothing chosen, the round runs with Coding's defaults on the person's default model, and keeps that nobody chose one.
   const { session_id } = await invoke<{ session_id: string }>("session.open", { title: "把登录改到新接口" });
@@ -311,6 +311,10 @@ test("W5-01-CODING-77..81 a round the Assistant starts is the page's round: same
   // Stopping is a durable SDK settlement, not only a transient page projection.
   const system = ensureSystemAgentService(f.host, f.home), adapter = system.agentHost.adapter("prologue");
   assert.deepEqual(adapter.diagnostics?.().ledger_failures, []);
+  // A picture of the person's page shows on Coding's own page and goes to nobody who handed Coding the work (S-round-pictures).
+  const picture = roundsWithPicture(adapter);
+  assert.deepEqual((await page(session_id)).body.runs.map(run => run.pictures), [[picture]]);
+  assert.deepEqual((await invoke<Session>("session.read", { session_id })).runs.map(run => "pictures" in run), [false]);
   assert.ok(read.runtime_session_id);
   const stoppedRef = { session_id: read.runtime_session_id, run_id };
   const supplementRef = { session_id: read.runtime_session_id, input_id: String(steered.receipt!.input_id) };
@@ -555,7 +559,7 @@ test("Long Goal and earlier words reach the directory reader in full, counting a
   const pick = await f.call<{ selected: { reference: { version_uuid: string }; material: { text: string } } }>(project, path(goal) + "/goal",
     { goal_id: "long-goal", expected_digest: preview.body.digest }, "zh", "PUT");
   assert.equal(pick.status, 200);
-  const id = "coding-goal-context:" + pick.body.selected.reference.version_uuid;
+  const id = "coding-goal";
   const end = pick.body.selected.material.text.lastIndexOf("目标最后一句🌲");
   assert.ok(end > 21_000);
   pages.push({ id, offset: 0 }, { id, offset: end - 60 });

@@ -15,7 +15,7 @@ interface PageState {
   /** The cards whose put-away rows are open. */
   opened: Set<string>;
   /** The card being added, as far as it is written. */
-  adding: { name: string; keeps: string } | undefined;
+  adding: { category_id: string; id?: string; words: { name: string; keeps: string } } | undefined;
   /** What the selection bar has open under it. */
   choosing: "cards" | "places" | undefined;
 }
@@ -62,6 +62,8 @@ export function mountMemoryPage(root: HTMLElement, signal?: AbortSignal): void {
     return list(rows.map(row => { const [first] = onCards(row, cards); return rowHtml(row, state, front, [row.state === "disabled" ? say("workbench.memory-page.away") : "", first ? cardPath(first) : say("workbench.memory-page.unfiled")].filter(Boolean).join(" · ")); }));
   }
 
+  const cardActions = (editing: boolean) => `<button class="mw-btn mw-btn--primary mw-btn--sm" type="submit">${e(editing ? say("common.control.save") : say("workbench.memory-page.add-it"))}</button>${act(editing ? say("workbench.memory-page.save-not") : say("workbench.memory-page.add-not"), "add-card", "", { variant: "ghost" })}`;
+
   function body(): string {
     const { board, failure } = store;
     if (!board) return failure
@@ -73,9 +75,10 @@ export function mountMemoryPage(root: HTMLElement, signal?: AbortSignal): void {
     const filed = here ? here.cards.map(card => cardHtml(card.card_id, card.name, rows.filter(row => row.cards.includes(card.card_id)), state, front, true)).join("")
       : cardHtml(UNFILED, say("workbench.memory-page.to-place"), rows.filter(row => !onCards(row, cards).length), state, front, false);
     const empty = !board.rows.length && !(board.waiting?.length) && here === board.categories[0] ? renderEmpty({ title: say("workbench.memory-page.empty"), body: say("workbench.memory-page.empty-body") }) : "";
-    const { adding } = state, add = here ? adding ? `<form class="memory-add" data-memory-add><label>${e(say("workbench.memory-page.card-name"))}<input class="mw-input" name="name" required maxlength="80" autocomplete="off" value="${e(adding.name)}" placeholder="${e(say("workbench.memory-page.card-name-example"))}"></label>
-        <label>${e(say("workbench.memory-page.keeps"))}<input class="mw-input" name="keeps" maxlength="200" autocomplete="off" value="${e(adding.keeps)}" placeholder="${e(say("workbench.memory-page.keeps-example"))}"></label>
-        <div class="memory-actions"><button class="mw-btn mw-btn--primary mw-btn--sm" type="submit">${e(say("workbench.memory-page.add-it"))}</button>${act(say("workbench.memory-page.add-not"), "add-card", "", { variant: "ghost" })}</div></form>`
+    const adding = state.adding?.category_id === here?.category_id ? state.adding : undefined;
+    const add = here ? adding ? `<form class="memory-add" data-memory-add><label>${e(say("workbench.memory-page.card-name"))}<input class="mw-input" name="name" required autocomplete="off" value="${e(adding.words.name)}" placeholder="${e(say("workbench.memory-page.card-name-example"))}"></label>
+        <label>${e(say("workbench.memory-page.keeps"))}<input class="mw-input" name="keeps" autocomplete="off" value="${e(adding.words.keeps)}" placeholder="${e(say("workbench.memory-page.keeps-example"))}"></label>
+        <div class="memory-actions">${cardActions(!!adding.id)}</div></form>`
       : act(say("workbench.memory-page.add-card"), "add-card", "", { variant: "ghost", icon: "plus", className: "memory-fold" }) : "";
     return `<header class="memory-head"><div><h1>${e(here?.name ?? say("workbench.memory-page.unfiled"))}</h1><p>${e(here ? here.from ? say(here.from.installed ? "workbench.memory-page.category-from" : "workbench.memory-page.category-left", { name: here.from.name }) : say("workbench.memory-page.category-own") : say("workbench.memory-page.unfiled-hint"))}</p></div>
       <div class="memory-tools">${glyphAct(say("workbench.memory-page.find-key"), "search", "find")}${glyphAct(board.waiting?.length ? say("workbench.memory-page.tidied-waiting", { count: board.waiting.length }) : say("workbench.memory-page.tidied"), "history", "tidied", "", board.waiting?.length ? { className: "memory-dot" } : {})}${here ? glyphAct(say("workbench.memory-page.category-settings"), "settings", "category-settings", here.category_id) : ""}${glyphAct(say("workbench.memory-page.add-category"), "plus", "add-category")}</div></header>
@@ -140,7 +143,13 @@ export function mountMemoryPage(root: HTMLElement, signal?: AbortSignal): void {
     "put-back": id => void change({ memory_id: id, action: "enable" }, say("workbench.memory-page.put-back-done")),
     keep: id => void settle(id, true), decline: id => void settle(id, false), tidied: () => openSide({ view: "tidied" }),
     "card-settings": id => openSide({ view: "card", id }), "category-settings": id => openSide({ view: "category", id }),
-    "add-card": () => { state.adding = state.adding ? undefined : { name: "", keeps: "" }; paint(); root.querySelector<HTMLElement>("[data-memory-add] input, [data-memory-act='add-card']")?.focus(); },
+    "add-card": () => {
+      const here = store.board && category(store.board);
+      if (!here) return;
+      state.adding = state.adding?.category_id === here.category_id ? undefined : { category_id: here.category_id, words: { name: "", keeps: "" } };
+      paint();
+      root.querySelector<HTMLElement>("[data-memory-add] input, [data-memory-act='add-card']")?.focus();
+    },
     "add-category": () => void make({ action: "add-category", name: say("workbench.memory-page.category-new") }).then(result => { if (!result?.id) return; state.category = result.id; paint(); openSide({ view: "category", id: result.id }); }),
     choose: what => { state.choosing = state.choosing === what ? undefined : what as PageState["choosing"]; paint(); },
     "put-on": id => { const memory_ids = [...state.selected], name = cardsById(store.board!).get(id)?.card.name ?? ""; state.selected.clear(); paint();
@@ -154,19 +163,35 @@ export function mountMemoryPage(root: HTMLElement, signal?: AbortSignal): void {
     if (target.closest("[data-selection-clear]")) { state.selected.clear(); paint(); return; }
     if (button) actions[button.dataset.memoryAct!]?.(button.dataset.memoryArg ?? "");
   }, { signal });
+  const cardWords = (form: HTMLFormElement) => {
+    const data = new FormData(form);
+    return { name: String(data.get("name") ?? ""), keeps: String(data.get("keeps") ?? "") };
+  };
   root.addEventListener("input", event => {
     const box = (event.target as Element).closest<HTMLInputElement>("[data-memory-find]"), form = (event.target as Element).closest<HTMLFormElement>("[data-memory-add]");
     // Half written, it is there after whatever else is pressed.
-    if (form && state.adding) state.adding = { name: String(new FormData(form).get("name") ?? ""), keeps: String(new FormData(form).get("keeps") ?? "") };
+    if (form && state.adding) state.adding.words = cardWords(form);
     if (box && store.board) { state.query = box.value; root.querySelector("[data-memory-found]")!.innerHTML = results(store.board); }
   }, { signal });
   root.addEventListener("submit", event => {
     const form = (event.target as Element).closest<HTMLFormElement>("[data-memory-add]"), here = store.board && category(store.board);
     if (!form || !here) return;
     event.preventDefault();
-    const data = new FormData(form);
-    void make({ action: "add-card", category_id: here.category_id, name: String(data.get("name")), keeps: String(data.get("keeps") ?? "") }).then(result => {
-      if (!result?.id) return;
+    const draft = state.adding;
+    if (making || !draft || draft.category_id !== here.category_id) return;
+    const words = cardWords(form);
+    draft.words = words;
+    void make(draft.id ? { action: "edit", id: draft.id, ...words } : { action: "add-card", category_id: draft.category_id, ...words }).then(result => {
+      if (!result?.id || state.adding !== draft) return;
+      // New words belong to the same card. Leave its fields, selection and composition in place.
+      if (draft.words !== words) {
+        if (!draft.id) {
+          draft.id = result.id;
+          const buttons = root.querySelector<HTMLElement>("[data-memory-add] .memory-actions");
+          if (buttons) buttons.innerHTML = cardActions(true);
+        }
+        return;
+      }
       state.adding = undefined; paint();
       root.querySelector<HTMLElement>(`[data-memory-card="${CSS.escape(result.id)}"] [data-memory-act]`)?.focus();
     });

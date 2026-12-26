@@ -366,6 +366,7 @@ const FIELD_KEYS = {
   "hand-folder": "workbench.assistant-review.field.hand-folder",
   "hand-task": "workbench.assistant-review.field.hand-task",
   "hand-done": "workbench.assistant-review.field.hand-done",
+  "hand-look": "workbench.assistant-review.field.hand-look",
   "hand-material": "workbench.assistant-review.field.hand-material",
 } as const;
 

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { act, backTo, below, bottom, bottomInput, bottomNotice, colleague, conclusions, connect, decided, discussion, dockLists, highlighted, hold, holdAnswer, holdOffers, homes, live, loseAnswer, noteForm, noteSave, noteText, noticeButton, pause, pointOf, press, rail, railInput, railNotice, reload, returnToBottom, said, saveDrafts, secondWindow, side, stepFirst, stepSend, stepTitle, tick, topicTitles, unreadableAfter, write, type Page } from "./fixtures/discussion-page.js";
+import { holdWords } from "./fixtures/hold-words.js";
 
 test("IM-05 a lost answer to a quoted reply is checked under its own receipt after a restart, and stays one message", { timeout: 90_000 }, async t => {
   const page = await discussion(t), kim = await colleague(t, page);
@@ -120,6 +121,10 @@ test("IM-05 IM-07 a topic whose answer was lost is checked under its own receipt
   await page.click(`${rail} ${stepSend}`);
   await page.wait(`document.querySelector('${side} .mw-disc-msg-body')?.textContent === 'another start'`);
   assert.deepEqual(await page.evaluate(topicTitles), ["Same name", "Same name"]);
+  const names = await page.evaluate<string[]>(`[...document.querySelectorAll('[data-discussion-dock-topics] [data-discussion-topic]:not([data-discussion-topic=main]) .mw-disc-topic-name')].map(node => node.textContent)`);
+  assert.equal(names.length, 2);
+  assert.equal(new Set(names).size, 2, "the two topics are distinguishable before opening either");
+  assert.deepEqual(await page.evaluate("molisWorkDiscussion.topics().map(topic => topic.label)"), names);
   assert.ok(await page.evaluate(`document.activeElement.matches('${railInput}')`), "ready to go on writing in the topic");
 });
 
@@ -958,7 +963,9 @@ test("IM-11 where conclusions are not recorded nothing offers to, one that does 
   await page.command("Network.setBlockedURLs", { urls: [] });
   await act(page, agreed, "note");
   await page.wait(`document.querySelector('${rail} ${noteText}')`);
-  assert.deepEqual(await page.evaluate(`[document.querySelector('${noteForm} details').open, ${said(side, agreed)}.getBoundingClientRect().bottom <= document.querySelector('${side}').getBoundingClientRect().bottom + 1]`), [false, true]);
+  assert.equal(await page.evaluate(`document.querySelector('${noteForm} details').open`), false);
+  // The form takes some of the messages' room. What is ticked is put back in view in the frame after that, not with the form.
+  await page.wait(`${said(side, agreed)}.getBoundingClientRect().bottom <= document.querySelector('${side}').getBoundingClientRect().bottom + 1`);
   await page.command("Page.enable");
   await page.command("Page.addScriptToEvaluateOnNewDocument", { source: `{
     const send = window.fetch;
@@ -1071,6 +1078,7 @@ test("IM-05 a line dragged out of a preview waits in the discussion's draft with
     })()`);
     const start = await page.evaluate<{ x: number; y: number }>("(() => { const box = getSelection().getRangeAt(0).getBoundingClientRect(); return { x: box.left + 20, y: box.top + box.height / 2 }; })()");
     await mouse("mousePressed", start);
+    await holdWords();
     const end = await middle(to);
     for (let step = 1; step <= 10; step++) await mouse("mouseMoved", { x: start.x + (end.x - start.x) * step / 10, y: start.y + (end.y - start.y) * step / 10 });
     return end;

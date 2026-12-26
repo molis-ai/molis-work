@@ -1,6 +1,6 @@
 import { markDispatchRefusal } from "../inference.js";
 import type { SelectPrompt, Sent } from "../model-dispatch.js";
-import type { ModelRequestObserved, ExactRef, ResolveCheck, Runtime } from "@prologue/sdk";
+import type { AuthorizedRoot, ModelRequestObserved, ExactRef, ResolveCheck, Runtime } from "@prologue/sdk";
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { type OwnedPrompt, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { TOOL_PROMPTS, WAIT_FILE, WAIT_QUERY, ACTION_EFFECTS, FIXED_SUGGEST, GATEWAY_GUIDES, GATEWAY_TOOLS, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
@@ -9,14 +9,15 @@ import { SYMBOL_TOOL_PREFIX } from "./prologue-symbol-tools.js";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { ACTION_QUERY_CHECKER, FILE_PRESENT_CHECKER } from "./prologue-checkers.js";
 import { READ_ROLE_PROMPT, rolePromptDelivery } from "./prologue-model-switch.js";
-import { BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, BOARD_IDS, CHECKPOINT, CONFIRMED_PLAN, GOAL_OPEN, PLAN_OPEN, PLAN_SNAPSHOT, SESSION_HANDOFF, hostNote, ROLE_POINTER, DESKTOP_GUIDANCE, SURFACE_GUIDANCE, SURFACE_UNAVAILABLE, TASKBOARD_PROMPT } from "../run-prompts.js";
+import { BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, BOARD_IDS, CHECKPOINT, CONFIRMED_PLAN, GOAL_OPEN, PLAN_OPEN, PLAN_SNAPSHOT, SESSION_HANDOFF, hostNote, ROLE_POINTER, WRITES_SETTLED, DESKTOP_GUIDANCE, SURFACE_GUIDANCE, SURFACE_UNAVAILABLE, TASKBOARD_PROMPT } from "../run-prompts.js";
 import { boardFocus, boardFocusText, hasFollowed } from "./prologue-plan-progress.js";
 import { conversationBoardPort } from "./prologue-board-view.js";
 import { goalOf, keepToSteps } from "./prologue-goal.js";
 import { isWorkPart } from "./prologue-work-graphs.js";
 import { composePrompt, fillPrompt, instructionBudgetText, type InstructionPart } from "@molis-ai/molis-work-service-prompts";
 import { OPENING, materialOpening, recordOpening } from "../rounds/openings.js";
-import type { OpeningText, RoundOpenings } from "./prologue-openings.js";
+import { wholeOf, type OpeningText, type RoundOpenings } from "./prologue-openings.js";
+import { isSkillSource } from "../start-materials.js";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentTextMaterialContent } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -28,8 +29,9 @@ import { roundGateway } from "./prologue-round-gateway.js";
 import { placeOf, type PlanPlace } from "./prologue-confirmed-plan.js";
 import { emptySurfaceAttachment, type SurfaceAttachment } from "./prologue-surfaces.js";
 import type { PrologueStartInput } from "./prologue.js";
-import { prologueToolName, stageInstructions, type DispatchGuards, type RoundState } from "./prologue-node-kit.js";
+import { prologueToolName, sameRef, stageInstructions, type DispatchGuards, type RoundState } from "./prologue-node-kit.js";
 import { latestPlan, type SessionIndex } from "./prologue-session-index.js";
+import { saidSinceLastRound } from "./prologue-unknown-writes.js";
 import { goesOnFrom } from "./prologue-work-graphs.js";
 import type { RunDeps, Session, ChildRole } from "./prologue-node-port.js";
 
@@ -140,7 +142,7 @@ function toolClauses(request: ModelRequestObserved, effects?: ActionLabels): Own
 /** What a round is put together from before it starts: its checks, its materials and board, its side panel, and its Character with its tools. */
 
 /** The action pack and round-local tools register their own implementations; a tool that works in a folder only in a round given one. */
-export const hostSystemTools = (input: PrologueStartInput) => input.character.tools.filter(tool => tool !== SUGGEST_HOST_TOOL && tool !== STEP_PROGRESS_TOOL && tool !== SUBMIT_RESULT_TOOL
+const hostSystemTools = (input: PrologueStartInput) => input.character.tools.filter(tool => tool !== SUGGEST_HOST_TOOL && tool !== STEP_PROGRESS_TOOL && tool !== SUBMIT_RESULT_TOOL
   && (input.root_path !== undefined || !worksInFolder(tool)));
 
 export const systemTools = (input: PrologueStartInput, overrides?: ReadonlyMap<string, string>, excluded?: ReadonlySet<string>) =>
@@ -154,7 +156,7 @@ export const systemTools = (input: PrologueStartInput, overrides?: ReadonlyMap<s
  * directory whose workspace has the person's checkers now. The checkers belong to the workspace, so every round writing there
  * is checked; without checkers nothing is asked.
  */
-export async function roundChecks(deps: RunDeps, input: PrologueStartInput, index: SessionIndex): Promise<ResolveCheck | undefined> {
+export async function roundChecks(deps: RunDeps, input: Pick<PrologueStartInput, "root_path" | "session_id" | "beforeDispatch" | "selectPrompt">, index: SessionIndex): Promise<ResolveCheck | undefined> {
   const workspaceAt = deps.options.checks?.workspaceAt, projectId = index.owner.project_id, store = createPrologueWriteCheckers(deps.runtime);
   const workspace = !input.root_path || !workspaceAt ? undefined : await workspaceAt(projectId, input.root_path);
   if (!workspace || !(await store.read(projectId, workspace)).checkers.length) return undefined;
@@ -177,7 +179,23 @@ export async function roundChecks(deps: RunDeps, input: PrologueStartInput, inde
  */
 export async function roundMaterials(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, session: Session, openings: RoundOpenings, onBoard: boolean, plan: PrologueStartInput["provenance"]["frozen"]["execution_plan"], reports: boolean) {
   const { stepBoards, conversationBoards, messages } = deps;
-  const continued = input.provenance.frozen.continues_plan_of;
+  const { continues_plan_of: continued, goes_on, continued_from, text_materials } = input.provenance.frozen;
+  const given: OpeningText[] = (input.text_materials ?? []).map(item => {
+    const text = agentTextMaterialContent(item, deps.options.budgets?.untrustedChars);
+    return { text, label: "agent-material", ...(item.this_round_only ? {} : item.told_once ? { name: recordOpening(text), once: true as const } : { name: materialOpening(item.material_id) }), ...(item.stands ? { stands: true as const } : {}),
+      ...(item.read_by_range && (item.stands || item.told_once || item.quotes?.some(isSkillSource)) && item.material_id !== input.provenance.paged_task?.id ? { whole: wholeOf(item) } : {}), ...(item.quotes ? { quotes: item.quotes } : {}), ...(item.unread === undefined ? {} : { unread: item.unread }) };
+  });
+  const before = goes_on && continued_from ? index.attempts.find(({ run_id }) => run_id === continued_from.run_id) : undefined;
+  const titles = new Map(before?.frozen.text_materials.flatMap(item => item.must_hold ? [[materialOpening(item.material_id), item.title ?? ""] as const] : []));
+  await openings.withdraw(given, input.goneSources, before && { run: before.run_id!, names: [...titles.keys()],
+    lost: name => agentErrors.material_unreadable("What the round is for can no longer be read", { key: "workbench.agent-host.error.material-unreadable", args: { title: titles.get(name)! } }) });
+  const textResources = await openings.stage(given);
+  // What the round it goes on from was given of how things are, and any other text it was given to read by range, stand for one the platform starts, and are on its record too: whoever reads what it went by finds them there.
+  const still = before ? await openings.again([before.run_id!], ({ stands, once, whole }) => stands || once && Boolean(whole)) : { mounts: [], wholes: [] };
+  textResources.push(...still.mounts);
+  for (const item of before?.frozen.text_materials ?? [])
+    if (still.mounts.some(({ stays }) => stays === materialOpening(item.material_id)) || still.wholes.some(({ id }) => id === item.material_id)) text_materials.push(structuredClone(item));
+  await deps.waitsPort.giveBack(session.ref.id);
   // A confirmed plan's steps become cells on the conversation's board; a continued plan keeps its cells — with every
   // step a person inserted, skipped or reordered — rather than starting over.
   let stepBoard: PlanPlace | undefined;
@@ -188,10 +206,7 @@ export async function roundMaterials(deps: RunDeps, input: PrologueStartInput, i
   const earlier = earlierAttempt ? placeOf(earlierAttempt, await conversationBoards.open(session.ref.id)) : undefined;
   // The plan as it stands travels with this round's task, where it reads as newer than the conversation before it.
   const digest = stepBoard ? await stepBoards.digest(stepBoard, session.ref.id) : earlier ? await stepBoards.standing(earlier, session.ref.id) : "";
-  const blocks: OpeningText[] = (input.text_materials ?? []).map(item => {
-    const text = agentTextMaterialContent(item, deps.options.budgets?.untrustedChars);
-    return { text, label: "agent-material", ...(item.this_round_only ? {} : item.told_once ? { name: recordOpening(text), once: true as const } : { name: materialOpening(item.material_id) }), ...(item.quotes ? { quotes: item.quotes } : {}), ...(item.unread === undefined ? {} : { unread: item.unread }) };
-  });
+  const blocks: OpeningText[] = [];
   if (digest) {
     input.selectPrompt?.(PLAN_SNAPSHOT);
     input.selectPrompt?.(MATERIALS_NOTICE);
@@ -199,13 +214,13 @@ export async function roundMaterials(deps: RunDeps, input: PrologueStartInput, i
     blocks.push({ text: digest, name: OPENING.plan, label: "agent-board-digest" });
   }
   // The board as the round starts on it goes right after where the plan stands, once the round knows where it stands (`roundFocus`).
-  const boardAt = blocks.length;
+  const boardAt = textResources.length + blocks.length;
   // Where this round's board and its project's board are: a delegated part round stands on its parent work's board
   // (`boardFor`), so `Conversation board` names that board rather than the part's own empty conversation board.
   if (onBoard && !index.parent_run) {
     const [ids, conversation] = await Promise.all([
       conversationBoards.ids(session.ref.id),
-      conversationBoards.boardFor(session.ref.id, input.background_wait_id),
+      conversationBoards.boardFor(session.ref.id, roundOpens(input)),
     ]);
     input.selectPrompt?.(BOARD_IDS);
     blocks.push({ text: fillPrompt(BOARD_IDS.body, { conversation, project: ids.project }), name: OPENING.boards, label: "agent-boards" });
@@ -238,10 +253,18 @@ export async function roundMaterials(deps: RunDeps, input: PrologueStartInput, i
     input.selectPrompt?.(MATERIALS_NOTICE);
     blocks.push({ text: composePrompt(CHECKPOINT.body, rewinds), name: OPENING.rewinds, label: "agent-rewinds" });
   }
-  await openings.withdraw(blocks, input.goneSources);
+  const settled = saidSinceLastRound(deps.runtime, index);
+  if (settled.length) {
+    input.selectPrompt?.(WRITES_SETTLED);
+    input.selectPrompt?.(MATERIALS_NOTICE);
+    const text = hostNote(WRITES_SETTLED, { source: "write-settled", writes: settled });
+    blocks.push({ text, name: recordOpening(text), once: true, label: "agent-writes-settled" });
+  }
   // The board and inbox can add text after the submitted materials passed the first check.
-  return { textResources: await openings.stage(blocks), boardAt, stepBoard, projectDirectory };
+  return { textResources: [...textResources, ...await openings.stage(blocks)], wholes: still.wholes, boardAt, stepBoard, projectDirectory };
 }
+
+const roundOpens = ({ background_wait_id, original_input }: Pick<PrologueStartInput, "background_wait_id" | "original_input">) => ({ wait: background_wait_id, theirs: original_input?.written_by === "person" });
 
 /**
  * Where a round that works on the board stands (the user's 12-01 plan): on its conversation's board — under a
@@ -249,10 +272,11 @@ export async function roundMaterials(deps: RunDeps, input: PrologueStartInput, i
  * session stands on the work's root step. A subtask session and a round that does not work on the board stand nowhere, except on what was
  * handed to the conversation: that is done when its round is, whatever tools the round has.
  */
-export async function roundBinding(deps: RunDeps, index: SessionIndex, session: Session, onBoard: boolean, wait?: string) {
+export async function roundBinding(deps: RunDeps, index: SessionIndex, session: Session, onBoard: boolean, input: Pick<PrologueStartInput, "background_wait_id" | "original_input">) {
   if (index.parent_run || !onBoard && !deps.runtime.boards.assignedTo(session.ref).some(({ ref, nodes }) => ref.id !== deps.conversationBoards.boardOf(session.ref.id)
     && nodes.some(node => isWorkPart(node, session.ref.id)))) return undefined;
-  return deps.workGraphs.binding(session.ref.id, index.owner.actor_id ?? "user", wait);
+  const at = await deps.workGraphs.binding(session.ref.id, index.owner.actor_id ?? "user", roundOpens(input));
+  return onBoard || at.node ? at : undefined;
 }
 
 /**
@@ -304,14 +328,14 @@ export async function roundSurface(deps: RunDeps, input: PrologueStartInput, ind
 }
 
 /**
- * The round's Character: its instructions (role, methods, guidance), its tools, and the memories chosen for it; and the round's
+ * The round's Character: its instructions (role, guidance), its tools, and the memories chosen for it; and the round's
  * own words for the tail of the dynamic system part (decision 92 ⑤): how the plan it carries out is followed, why the browser is not this
  * round's, then the start's own tail with the reply language last. Nothing that changes from round to round goes into the instructions, so
  * the cached prefix stays byte for byte the same. A sentence that comes or goes in the tail makes many services read the whole
  * conversation again, so only what no opening can say is said there.
  */
 export async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, parts: {
-  readonly hasTextReader: boolean; readonly methods: readonly InstructionPart[]; readonly childInstructions: string; readonly childNeedsReader: boolean; readonly childRoles: Map<string, ChildRole>;
+  readonly hasTextReader: boolean; readonly childInstructions: string; readonly childNeedsReader: boolean; readonly childRoles: Map<string, ChildRole>;
   readonly surface: Awaited<ReturnType<typeof roundSurface>>; readonly stepBoard: Awaited<ReturnType<typeof roundMaterials>>["stepBoard"]; readonly onBoard: boolean;
   readonly actionTools: ReturnType<typeof roundGateway>["actionTools"];
   readonly toolOverrides?: ReadonlyMap<string, string>;
@@ -323,7 +347,7 @@ export async function roundCharacter(deps: RunDeps, input: PrologueStartInput, i
   const surfaces = surface.surfaces.map(kind => kind === "browser" ? SURFACE_GUIDANCE : DESKTOP_GUIDANCE);
   for (const part of [...surfaces, ...surface.notices]) input.selectPrompt?.(part);
   // Child role IDs are content-addressed (deterministic across rounds/restarts), so childInstructions stays in the cached static prefix.
-  const additional: InstructionPart[] = [...(onBoard ? [TASKBOARD_PROMPT] : []), ...(parts.childInstructions ? [{ body: parts.childInstructions }] : []), ...parts.methods, ...surfaces];
+  const additional: InstructionPart[] = [...(onBoard ? [TASKBOARD_PROMPT] : []), ...(parts.childInstructions ? [{ body: parts.childInstructions }] : []), ...surfaces];
   if (stepBoard) input.selectPrompt?.(CONFIRMED_PLAN);
   const dynamic = [...(stepBoard ? [stepBoards.instructions(stepBoard)] : []), ...surface.notices.map(notice => notice.body)].filter(Boolean);
   const roundTail = input.round_tail ?? [];
@@ -375,6 +399,34 @@ export async function roundCharacter(deps: RunDeps, input: PrologueStartInput, i
  * summary made from them, only under the same id: a fresh one each round lost both.
  */
 export const conversationCharacterId = (sessionId: string): string => `molis-role-${sessionId}`;
+
+/** The conversation's last round that ran: the next one goes on with its model and folder, unless the person picks others. */
+export const lastRan = ({ attempts }: Pick<SessionIndex, "attempts">) => [...attempts].reverse().find(attempt => attempt.run_id && !attempt.refused);
+
+/**
+ * The runtime's handle on the folder the conversation's last round worked in, while this process has it. The same rule holds for it as for the
+ * Character: what a round read there is read again only under the handle it was read by. It is found in the conversation's own record, so no other
+ * conversation comes by it, and a round in another folder ends it.
+ */
+export function heldRoot(runtime: Runtime, index: Pick<SessionIndex, "attempts">, path: string): AuthorizedRoot | undefined {
+  const last = lastRan(index);
+  return last?.root_ref && last.frozen.directory?.canonical_path === path ? runtime.workspace.get(last.root_ref) : undefined;
+}
+
+const registeredAs = ({ posture, ignoreLines, workingDirectory, trusted }: AuthorizedRoot) => JSON.stringify([posture, ignoreLines, workingDirectory, trusted]);
+
+/**
+ * The folder a round works in, under the handle the conversation has on it, with the ignore files as they are now and this round's posture. Where
+ * neither changed the handle stays as it is, with what was read under it: a sub-task tried again may change a file it had read. Else it is
+ * registered anew. A sub-task keeps the posture it was handed the folder with, whenever it goes on, so a round that may only read then takes a
+ * handle of its own.
+ */
+export async function conversationRoot(runtime: Runtime, index: Pick<SessionIndex, "attempts">, path: string, readOnly: boolean): Promise<AuthorizedRoot> {
+  const held = heldRoot(runtime, index, path), posture = readOnly ? { posture: "read-only" as const } : {}, now = await runtime.workspace.authorize({ path, ...posture });
+  if (!held || registeredAs(held) === registeredAs(now)) return held ?? now;
+  const handedOn = index.attempts.some(attempt => attempt.child_openings?.length && sameRef(attempt.root_ref, held.ref));
+  return handedOn && readOnly && held.posture !== "read-only" ? now : runtime.workspace.adopt(held, posture);
+}
 
 /**
  * How long a round's working resources stay readable after the round ends. The conversation goes on pointing at them: once one is gone the

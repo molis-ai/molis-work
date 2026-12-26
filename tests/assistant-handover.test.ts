@@ -173,6 +173,45 @@ test("a part the person stops stays stopped: the work is told and cannot send it
   assert.equal((await b.read(work_id)).rounds[1]!.written_by, undefined, "their words are theirs there too");
 });
 
+for (const kind of ["stop", "cancel"] as const) test(`a round of a part that ${kind === "stop" ? "the person stopped on that plugin's page stays stopped" : "was cut off there is no stop of the person's"}`, { timeout: 90_000 }, async t => {
+  const held = Promise.withResolvers<void>(), running = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  const b = await bench(t, { assistant: [() => HAND, () => "交出去了。"], maker: [async () => { running.resolve(); await held.promise; return "太晚了。"; }] });
+  const id = await b.say("把按钮改成蓝色");
+  await b.allow(id);
+  await running.promise;
+  const { work_id } = (await b.part(id))!, hold = () => b.store.get("web-user", work_id).continuation_hold;
+  await b.adapter.control((await there(b, work_id))[0]!.ref, { kind });
+  await until(async () => (await there(b, work_id))[0]!.ended_at, "its end");
+  if (kind === "stop") await until(() => hold() === "stopped", "that it stays stopped");
+  else { await new Promise(resolve => setTimeout(resolve, 300)); assert.equal(hold(), undefined); }
+});
+
+test("what the person said they want to look at themselves is said on the card and to whoever does it in the other plugin", { timeout: 90_000 }, async t => {
+  const requirements = [{ statement: "是蓝色的", expected: "#0000ff" }, { statement: "看着舒服", requires_person: true }];
+  const b = await bench(t, { assistant: [() => ({ ...HAND, input: { ...HAND.input, requirements } }), () => "交出去了。"], maker: [() => "蓝色好了。"] }), id = await b.say("把按钮改成蓝色");
+  const [card] = await until(async () => { const { reviews } = await b.read(id); return reviews.length ? reviews : undefined; }, "the card");
+  assert.deepEqual(card!.fields.filter(({ label }) => ["做到什么算完", "由你自己看"].includes(label)).map(({ value }) => value), ["按钮是蓝色的\n- 是蓝色的 (#0000ff)\n- 看着舒服", "- 看着舒服"]);
+  await b.allow(id);
+  const { given: { done_when } } = (await until(() => b.taker.opened[0], "the part there")) as { given: { done_when: string } };
+  assert.deepEqual(done_when.split("\n").map(line => line.includes("themselves")), [false, false, true]);
+});
+
+test("the person hears that it is done once nothing it handed out is still to come back, not after each reply before that", { timeout: 90_000 }, async t => {
+  const held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  const b = await bench(t, { assistant: [() => HAND, () => "交出去了。", () => "都好了。"], maker: [async () => { await held.promise; return "蓝色好了。"; }] });
+  const told: string[] = [], { notices } = b.store, raise = notices.raise.bind(notices);
+  t.mock.method(notices, "raise", (...args: Parameters<typeof raise>) => { if (args[0] === "done") told.push(args[3]); return raise(...args); });
+  const id = await b.say("把按钮改成蓝色");
+  await b.allow(id);
+  await b.ended(id, 1);
+  held.resolve();
+  const { rounds } = await b.ended(id, 2);
+  await until(() => told.length, "that it is done");
+  assert.deepEqual(told, [`${id}:${rounds[1]!.run_id}:completed`]);
+});
+
 test("a part the person takes back, or gives to somebody else, is not called back", { timeout: 90_000 }, async t => {
   for (const how of ["taken back", "given to the Assistant"] as const) await t.test(how, async t => {
     let refused = "";
@@ -327,7 +366,7 @@ test("a part that is over is taken back also while its plugin is off", { timeout
 
 /** The person's own words in the part's conversation, sent on that plugin's page; and the rounds there. */
 const theyAsk = async (b: Awaited<ReturnType<typeof bench>>, work_id: string, task: string) => { const { executor } = b.store.get("web-user", work_id); assert.ok(executor.kind === "plugin");
-  await b.takers.start(PROJECT.project_id, { plugin_id: TAKER, session_id: executor.session_id! }, { task, caller_tells: [], original_input: { input_id: randomUUID(), text: task, written_by: "person", occurred_at: new Date().toISOString() } }, () => {}); };
+  await b.takers.start(PROJECT.project_id, { plugin_id: TAKER, session_id: executor.session_id! }, { task, caller_tells: [], pieces_of_work: [], original_input: { input_id: randomUUID(), text: task, written_by: "person", occurred_at: new Date().toISOString() } }, () => {}); };
 const there = async (b: Awaited<ReturnType<typeof bench>>, work_id: string) => { const { executor } = b.store.get("web-user", work_id); assert.ok(executor.kind === "plugin");
   const { runs } = await b.adapter.readSession({ runtime_id: "prologue", session_id: executor.runtime_session_id! }); return Promise.all(runs.map(run => b.adapter.read(run))); };
 
@@ -365,6 +404,41 @@ for (const how of ["the whole work is stopped", "the part is taken back", "the w
   }
   await new Promise(resolve => setTimeout(resolve, 300));
   assert.equal((await there(b, work_id))[1]!.phase, "running");
+});
+
+for (const how of ["the part is stopped", "the whole work is stopped", "nothing is stopped"] as const) test(`what the person begins there while the part waits for a helper is theirs as well, and leaves the part's step to the part: ${how}`, { timeout: 90_000 }, async t => {
+  const held = Promise.withResolvers<void>(), mine = Promise.withResolvers<void>(), running = Promise.withResolvers<void>(), results: string[] = [];
+  t.after(() => { held.resolve(); mine.resolve(); });
+  const b = await bench(t, { assistant: [() => HAND, () => "交出去了。", said => { results.push(said); return "收到。"; }],
+    maker: [() => ({ name: "delegate-work", input: { subagent: { instruction: "MIX_THE_PAINT", idempotencyKey: "paint", background: true } } }), ...Array.from({ length: 4 }, () => async (said: string) => {
+      if (said.includes("MIX_THE_PAINT") && !said.includes("PAINT_THE_BUTTON")) { await held.promise; return "调好了。"; }
+      if (said.includes("调好了")) return "蓝色好了。";
+      if (said.includes("标题也改")) { running.resolve(); await mine.promise; return "标题好了。"; }
+      return "先等颜料。";
+    })] });
+  const id = await b.say("把按钮改成蓝色");
+  await b.allow(id);
+  const { work_id } = await until(() => b.part(id), "the part"), subtask = await until(async () => (await b.waits(work_id)).some(wait => wait.state === "waiting") && await binding(b, work_id), "its own wait");
+  await b.ended(id, 1);
+  await theyAsk(b, work_id, "标题也改");
+  await running.promise;
+  if (how !== "nothing is stopped") {
+    await b.service.control(how === "the part is stopped" ? work_id : id, { kind: "stop", ...(how === "the part is stopped" ? { request_id: randomUUID(), subtask: { ...subtask, ...(await binding(b, work_id)) } } : {}) });
+    await until(async () => (await b.part(id))!.state === "stopped", "the part's end");
+    assert.deepEqual((await b.waits(work_id)).filter(wait => wait.state === "waiting"), [], "nothing of the part goes on");
+    await new Promise(resolve => setTimeout(resolve, 300));
+    assert.equal((await there(b, work_id))[1]!.phase, "running", "theirs does");
+  }
+  mine.resolve();
+  await until(async () => (await there(b, work_id))[1]!.ended_at, "the end of theirs");
+  assert.deepEqual([(await there(b, work_id))[1]!.phase, results], ["completed", []], "which is no result of the part");
+  held.resolve();
+  if (how === "nothing is stopped") {
+    await b.ended(id, 2);
+    assert.match(results[0]!, /蓝色好了/u);
+    assert.doesNotMatch(results[0]!, /标题好了/u);
+    assert.equal((await b.part(id))!.state, "completed");
+  }
 });
 
 test("what the person asks of the part here ends with the whole work, and what runs there of the part does when the record of it cannot be read", { timeout: 90_000 }, async t => {

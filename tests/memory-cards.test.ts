@@ -13,6 +13,8 @@ const FILMS = "36c0caec-8f06-4e7a-b6a8-e3842d06334e";
 const person = (project_id: string | null = null): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id, consumer: "ui", person: true });
 const assistant = (project_id = "project-a"): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id, consumer: "assistant", current_scene: "assistant" });
 const plugin = (project_id = "project-a"): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id, consumer: "agent", current_scene: "common", plugin_id: FILMS });
+/** The Assistant doing a piece of that plugin's work. */
+const helping: MemoryCaller = { ...assistant(), for_plugin: FILMS };
 const guide = (name: string, keeps: string, open_when: string, model = name) => ({ suggests_everywhere: false, shown: { name, keeps, open_when }, model: { keeps: `${model}: what belongs`, open_when: `${model}: when` } });
 const VENUE = `${FILMS}/films/venue`, KIT = `${FILMS}/films/kit`;
 const films: BroughtCategories = { provider_id: FILMS, name: "放映", categories: [{ category_id: "films", ...guide("放映", "放映会的事", "安排放映时", "Screenings"),
@@ -89,13 +91,34 @@ test("a name and a guide are one line each, and only the person changes cards", 
   const f = await home(t);
   await assert.rejects(f.change({ action: "add-category", name: "  " }), { code: "memory.invalid", text_key: "workbench.memory.error.card-name" });
   await assert.rejects(f.change({ action: "edit", id: VENUE, keeps: "第一行\n第二行" }), { code: "memory.invalid", text_key: "workbench.memory.error.card-words" });
-  await assert.rejects(f.change({ action: "edit", id: VENUE, keeps: "长".repeat(201) }), { text_key: "workbench.memory.error.card-words" });
   await assert.rejects(f.change({ action: "remove", id: "own/none" }), { code: "memory.not_found" });
   await assert.rejects(f.change({ action: "remove", id: VENUE }, assistant()), { code: "memory.forbidden" });
   // From a project's page only what it shows is put on a card.
   const other = await f.keep("乙的约定", ["project-b"]);
   await assert.rejects(f.change({ action: "file", id: VENUE, memory_ids: [other.memory_id] }, person("project-a")), { code: "memory.not_found" });
   assert.deepEqual(await f.on(VENUE), []);
+});
+
+test("personal card words survive creation, editing, reopening and a package round trip with their memory", { timeout: 60_000 }, async t => {
+  const f = await home(t), name = "🌕".repeat(41), keeps = "长".repeat(201), open_when = "看  放映表".repeat(60);
+  const category = (await f.change({ action: "add-category", name: "影".repeat(81), keeps, open_when })).id!;
+  const id = (await f.change({ action: "add-card", category_id: category, name, keeps })).id!;
+  const read = (service: typeof f.service) => {
+    const group = service.cards(person()).find(one => one.category_id === category)!;
+    const card = group.cards.find(one => one.card_id === id)!;
+    return [group.name, group.keeps, group.open_when, card.name, card.keeps, card.open_when];
+  };
+  assert.deepEqual(read(f.service), ["影".repeat(81), keeps, open_when, name, keeps, open_when]);
+  await f.change({ action: "edit", id, name: name + " 新", keeps: keeps + "  指引", open_when });
+  await f.keep("客户先选场次", ["*"], id);
+  const expected = ["影".repeat(81), keeps, open_when, name + " 新", keeps + "  指引", open_when];
+  await f.close();
+  const reopened = await f.open();
+  assert.deepEqual(read(reopened), expected);
+  const there = await home(t);
+  await there.service.importPackage(person(), ["*"], await reopened.exportPackage(person()));
+  assert.deepEqual(read(there.service), expected);
+  assert.deepEqual(await there.on(id), ["客户先选场次"]);
 });
 
 test("what is filed on a card is used everywhere only once the person chose so for that card", { timeout: 60_000 }, async t => {
@@ -145,7 +168,7 @@ test("an AI is given a directory of the cards it may read here, then opens them;
   assert.deepEqual((await f.given(assistant("project-b"))).cards, [["体检安排", 1]], "in the project it is used in, it is there");
 });
 
-test("a card closed to a reader gives it nothing, by every way in; open to a plugin in full, it gives everything on it", { timeout: 90_000 }, async t => {
+test("a card closed to a reader gives it nothing, by every way in; open to a plugin in full, it gives everything on it; the Assistant at that plugin's work gets what both may have", { timeout: 90_000 }, async t => {
   const f = await home(t), policy = memoryRuntimePolicy(() => ({ ...policyFacts(() => f.service), alive: () => true, projectExists: async () => true, deletingProject: () => undefined }));
   await f.keep("场地是露台", ["*"], VENUE, "fact"); await f.keep("露台风大，上次音箱倒过", ["*"], VENUE, "experience"); const both = await f.keep("用短句", ["*"], VENUE, "preference");
   await f.keep("我住在河边", ["*"], undefined, "fact");
@@ -162,15 +185,19 @@ test("a card closed to a reader gives it nothing, by every way in; open to a plu
     return listed;
   };
   assert.deepEqual(await reads(assistant()), ["场地是露台", "我住在河边", "用短句", "露台风大，上次音箱倒过"].sort());
-  assert.deepEqual(await reads(plugin()), ["用短句"], "a plugin's AI: preferences and conventions, as without cards");
+  assert.deepEqual([await reads(plugin()), await reads(helping)], [["用短句"], ["用短句"]], "a plugin's AI: preferences and conventions, as without cards");
   f.opens.set(`${VENUE} ${FILMS}`, "full");
-  assert.deepEqual(await reads(plugin()), ["场地是露台", "用短句", "露台风大，上次音箱倒过"].sort(), "the card, and still nothing of the person's own background elsewhere");
-  f.opens.set(`${VENUE} ${FILMS}`, "none"); f.opens.set(`${VENUE} assistant`, "none");
+  for (const who of [plugin(), helping]) assert.deepEqual(await reads(who), ["场地是露台", "用短句", "露台风大，上次音箱倒过"].sort(), "the card, and still nothing of the person's own background elsewhere");
+  f.opens.set(`${VENUE} assistant`, "none");
+  assert.deepEqual([(await reads(plugin())).length, await reads(helping)], [3, []], "closed to the Assistant");
+  f.opens.set(`${VENUE} ${FILMS}`, "none"); f.opens.delete(`${VENUE} assistant`);
+  assert.deepEqual([(await reads(assistant())).length, await reads(helping)], [4, []], "closed to the plugin");
+  f.opens.set(`${VENUE} assistant`, "none");
   assert.deepEqual([await reads(plugin()), await reads(assistant())], [[], ["我住在河边"]]);
   assert.deepEqual((await f.given(assistant())).cards, []);
   // Another card with it that is open lets it through.
   await f.change({ action: "file", id: KIT, memory_ids: [both.memory_id] });
-  assert.deepEqual([await reads(plugin()), await reads(assistant())], [["用短句"], ["我住在河边", "用短句"].sort()]);
+  assert.deepEqual([await reads(plugin()), await reads(assistant()), await reads(helping)], [["用短句"], ["我住在河边", "用短句"].sort(), ["用短句"]]);
 });
 
 test("a package carries the cards and what is on them; imported where they are not, they become the person's own", { timeout: 60_000 }, async t => {
@@ -218,4 +245,32 @@ test("a card an AI suggests is made only when the person takes the suggestion, o
   await f.service.discard(person(), declined.candidate_id);
   assert.ok(!names().includes("自行车棚"));
   assert.ok(!storedText(f.home, ["memory_cards", "memory_pending", "memory_events"]).includes("自行车棚"));
+});
+
+test("vendor keys in card names, guides, proposed new cards, or imported categories are refused without persisting", { timeout: 60_000 }, async t => {
+  const f = await home(t), key = `sk-proj-${"a".repeat(32)}`, vendorErr = { text_key: "workbench.memory.refused.vendor-key" };
+  await assert.rejects(f.change({ action: "add-category", name: `凭证 ${key}` }), vendorErr);
+  await assert.rejects(f.change({ action: "add-card", category_id: `${FILMS}/films`, name: "密钥卡", keeps: `使用 ${key}` }), vendorErr);
+  await assert.rejects(f.change({ action: "edit", id: VENUE, open_when: `涉及 ${key} 时` }), vendorErr);
+  await assert.rejects(f.service.propose(assistant(), {
+    text: "周报写短一点", kind: "convention", basis: "inferred", why: "提过两次", from: "work",
+    new_card: { beside: VENUE, name: "新卡", keeps: `保存 ${key}`, open_when: "写作时" },
+  }), vendorErr);
+  assert.ok(!storedText(f.home, ["memory_cards", "memory_pending", "memory_events"]).includes(key));
+
+  const ticket = await f.keep("票提前一天发", ["*"], VENUE);
+  const pack = await f.service.exportPackage(person());
+  const poisonedCategory = {
+    ...pack,
+    categories: [{ category_id: "own/poison", name: "外部类", keeps: `带 ${key}`, open_when: "用时", cards: [] }],
+  };
+  const poisonedCard = {
+    ...pack,
+    categories: [{ category_id: "own/clean", name: "外部类", keeps: "", open_when: "", cards: [{ card_id: "own/poison-card", name: "子卡", keeps: `含 ${key}`, open_when: "" }] }],
+  };
+  const there = await home(t); there.brought.length = 0;
+  await assert.rejects(there.service.importPackage(person(), ["*"], poisonedCategory), vendorErr);
+  await assert.rejects(there.service.importPackage(person(), ["*"], poisonedCard), vendorErr);
+  assert.ok(!storedText(there.home, ["memory_cards", "memory_pending", "memory_events"]).includes(key));
+  assert.ok(ticket.memory_id);
 });

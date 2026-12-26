@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { MEMORY_PROVIDER_ID, memoryActions, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_PROVIDER_ID, memoryActions, type MemoryCardAccess, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { MemoryCaller } from "@molis-ai/molis-work-service-memory";
+import type { BroughtCategories, MemoryCaller, MemoryCardsPort } from "@molis-ai/molis-work-service-memory";
 import { grantMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { memoryServiceHome } from "./fixtures/memory-service-home.js";
+import { memoryServiceHome, originalMemorySources, scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
 import { roundLookups } from "../horizontal/agent-host/dist/rounds/memory.js";
 import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 
@@ -136,4 +136,50 @@ test("what a round looked up stands until the person takes it back from this rea
   assert.deepEqual([stands(byAi), stands(reworded), stands(stopped), stands(limited), stands(limited, { ...ai, character: mina })], [false, false, false, false, true]);
   await service.change(person, { memory_id: stopped, action: "enable" });
   assert.equal(stands(stopped), true, "switched on again it is given again");
+});
+
+test("assertStands stops a plugin reader on card downgrade full->usual and bridged fact move to personal, while keeping promoted preferences", { timeout: 60_000 }, async t => {
+  const PERSONAL = PERSONAL_SPACE_PROJECT_ID;
+  const opens = new Map<string, MemoryCardAccess>([[`${NOTICES} ${CODING}`, "full"]]);
+  const brought: BroughtCategories[] = [{ provider_id: "system.assistant", name: "助理", categories: [{
+    category_id: "conversation", suggests_everywhere: false, shown: { name: "会话", keeps: "会话", open_when: "会话" }, model: { keeps: "k", open_when: "o" },
+    cards: [{ card_id: "notices", suggests_everywhere: false, shown: { name: "通知", keeps: "通知", open_when: "通知" }, model: { keeps: "k", open_when: "o" } }],
+  }] }];
+  const cards: MemoryCardsPort = { brought: () => brought, opens: (at, reader) => opens.get(`${at.card_id} ${reader.plugin_id ?? reader.consumer}`) ?? "usual" };
+  const originals = originalMemorySources(["here"]), extraction = scriptedMemoryExtraction();
+  const env = await memoryServiceHome(t, {
+    projects: ["here", PERSONAL], cards, sources: originals.port, generate: extraction.generate,
+    access: { crosses: project => project === "here", projects: () => ["here"] },
+  }), service = await env.open();
+  const person: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "here", consumer: "ui", person: true };
+  const plugin: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "here", consumer: "agent", plugin_id: CODING, session_id: "talk", spaces: ["*", "here", PERSONAL] };
+  const assistant: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "here", consumer: "assistant", current_scene: "assistant" };
+  const stands = (id: string, reader = plugin) => { try { service.assertStands(reader, [id]); return true; } catch (error) { assert.equal((error as { code: string }).code, "memory.forbidden"); return false; } };
+
+  // 1) Experience on a card opened in full stands until the card downgrades to usual.
+  const exp = (await service.write(person, { text: "上次部署前忘了清缓存", kind: "experience", spaces: ["here"], card_id: NOTICES })).memory!.memory_id;
+  assert.equal(stands(exp), true);
+  opens.set(`${NOTICES} ${CODING}`, "usual");
+  assert.equal(stands(exp), false, "downgrading full->usual revokes experience from a plugin round");
+  assert.equal(stands(exp, { ...assistant, session_id: "talk", spaces: ["*", "here", PERSONAL] }), true, "assistant still reads experiences");
+
+  // 2) Project fact stands while in the project, then stops once moved to personal (even when bridged).
+  const fact = (await service.write(person, { text: "本项目使用 PostgreSQL 16", kind: "fact", spaces: ["here"] })).memory!.memory_id;
+  assert.equal(stands(fact), true);
+  await service.change(person, { memory_id: fact, action: "spaces", spaces: [PERSONAL] });
+  assert.equal(stands(fact), false, "moving a project fact to personal revokes it from a plugin round");
+
+  // 3) Auto-promoted preference records memory_kind in recordPromoted so plugin assertStands does not false-fail.
+  const quote = "以后代码评审意见都先写结论再列问题";
+  extraction.set([{ text: quote, kind: "preference", basis: "explicit", quote }]);
+  const { learned } = await service.learnFromWork({ ...assistant, operation_id: randomUUID() }, { said: [quote], sources: [originals.add(randomUUID(), quote)] });
+  assert.equal(learned[0]?.outcome, "written");
+  const promotedId = learned[0]!.memory_id!;
+  assert.equal(service.lastKnown(promotedId).kind, "preference");
+  assert.equal(stands(promotedId), true);
+
+  // 4) What the log knows no kind of is nothing a plugin's AI is given, nor the Assistant at a piece of that plugin's work.
+  const { memory_kind: _kind, ...unknown } = env.ledger().changesOf(promotedId)[0]!, assistantHere = { ...assistant, session_id: "talk", spaces: ["*", "here", PERSONAL] };
+  env.ledger().saveChange({ ...unknown, change_id: "no-kind", memory_id: "no-kind" });
+  assert.deepEqual([plugin, { ...assistantHere, for_plugin: CODING }, assistantHere].map(reader => stands("no-kind", reader)), [false, false, true]);
 });

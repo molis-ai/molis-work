@@ -46,7 +46,7 @@ function lookupPage(args: Record<string, unknown>): PageRequest {
 
 export const isGatewayChange = (name: string) => name === GATEWAY_TOOLS.change || name === GATEWAY_TOOLS.direct;
 
-type Gateway = NonNullable<AgentFrozenRole["action_gateway"]> & { /** The capability a call names was found: what people call it, and the object its input names, are kept for the step. */ note?(view: ActionView, callId: string | undefined, input: unknown): Promise<void>; meet?(view: ActionView): void; declare?(view: ActionView): void; drop?(reference: ExactActionReference): void; feedback?: GatewayFeedback; suggests?: boolean };
+type Gateway = NonNullable<AgentFrozenRole["action_gateway"]> & { /** The capability a call names was found: what people call it, and the object its input names, are kept for the step. */ note?(view: ActionView, callId: string | undefined, input: unknown): Promise<void>; meet?(view: ActionView): void; declare?(view: ActionView): void; drop?(reference: ExactActionReference): void; feedback?: GatewayFeedback; suggests?: boolean; /** The round can hand small pieces to helpers, under the same tool as its assignments (`dispatchAs`). */ helpers?: boolean };
 
 /**
  * What the owner of an entry says to have before making one (`IntakeNeed`, 119-2), so what is missing can be asked for in one go. The
@@ -74,10 +74,10 @@ const describe = (view: ActionView, direct = false) => {
     input_schema: actionSchemaForModel(view.action.input_schema) };
 };
 
-/** A memory tool is offered where the round was given memory, and remember, forget, erase and suggest-memory only where it was given that one. */
+/** A memory tool is offered where the round was given memory, and remember, forget, erase and suggest-memory only where it was given that one (erase also where it only refuses). */
 const memoryToolOffered = (name: string, memory: AgentActionClient["memory"]): boolean => !(Object.values(MEMORY_TOOLS) as string[]).includes(name)
   || (!!memory && (name !== MEMORY_TOOLS.remember || !!memory.remember) && (name !== MEMORY_TOOLS.forget || !!memory.forget)
-    && (name !== MEMORY_TOOLS.erase || !!memory.erase) && (name !== MEMORY_TOOLS.propose || !!memory.propose));
+    && (name !== MEMORY_TOOLS.erase || !!memory.erase || !!memory.erase_unasked) && (name !== MEMORY_TOOLS.propose || !!memory.propose));
 
 /** Whether a round of this gateway may call the tool: each is offered only where the caller gave what it calls into. */
 const toolOffered = (name: string, gateway: Gateway): boolean => Boolean((name !== GATEWAY_TOOLS.suggest || maySuggest(gateway)) && (name !== GATEWAY_TOOLS.direct || (gateway.operate && gateway.client.direct))
@@ -156,6 +156,7 @@ function memoryExecutors(reader: string, given: AgentActionClient["memory"], gua
     }),
     // The person asking is the consent (user decision 61, their answer of 2026-12-05): it runs at once, as the person's own memory tools do.
     [MEMORY_TOOLS.erase]: memoryTool(async (args, { signal, dispatchWrite }, operation_id) => {
+      if (available().erase_unasked) throw toolFeedback(new ActionError("actions.forbidden", feedback("memoryEraseUnasked"), { text_key: "common.error.forbidden" }));
       const erase = available().erase ?? without(MEMORY_TOOLS.erase);
       const result = await dispatchWrite(MEMORY_TOOLS.erase, () => erase({ memory_id: text(args.memory_id, "memory_id"), passage: text(args.passage, "passage") }, { signal, operation_id }));
       return JSON.stringify(receipt(result));
@@ -223,6 +224,9 @@ function capabilityDirectory(items: readonly ActionView[], total: number, next_c
   });
 }
 
+/** How much of the catalog one page puts into the conversation, whatever page size was asked for: some twenty entries with their schemas. One entry may be larger. */
+const CAPABILITY_PAGE_BYTES = 24 * 1024;
+
 /** Stay inside this round's actual SDK observation limit. A cursor continues the same ordered catalog.
  * Do not note an entry as met while sizing a page: the model has not received it yet. */
 function findCapabilityPage(views: readonly ActionView[], args: Record<string, unknown>, reader: string,
@@ -230,15 +234,16 @@ function findCapabilityPage(views: readonly ActionView[], args: Record<string, u
   const provider_id = args.provider_id == null ? undefined : requireText(feedback, args.provider_id, "provider_id");
   const catalog = views.filter(view => view.action.audiences.includes("agent") && (provider_id === undefined || view.provider.provider_id === provider_id));
   const request = lookupPage(args);
-  const maxBytes = results?.maxBytes ?? DEFAULT_ASSISTANT_BUDGETS.observationBytes;
+  const maxBytes = results?.maxBytes ?? DEFAULT_ASSISTANT_BUDGETS.observationBytes, fits = Math.min(maxBytes, CAPABILITY_PAGE_BYTES);
   const key = (view: ActionView) => JSON.stringify([view.availability.available ? 0 : 1, view.provider.provider_id, view.capability_id]);
   let page_size = request.page_size ?? Math.max(1, catalog.length);
   for (;;) {
     const { items, next_cursor } = pageByKey(catalog, { cursor: request.cursor }, page_size, key, reader, ["capabilities", provider_id ?? null]);
     const text = capabilityDirectory(items, catalog.length, next_cursor, gateway, feedback, provider_id);
     const bytes = Buffer.byteLength(text);
-    if (bytes <= maxBytes || !items.length) return { items, text };
+    if (bytes <= fits || !items.length) return { items, text };
     if (items.length === 1) {
+      if (bytes <= maxBytes) return { items, text };
       if (!results) throw new Error(feedback("pointerBudget"));
       const original = items[0]!, total = catalog.length;
       return { items, text: results.holdDirectoryEntry(text, async () => {
@@ -250,7 +255,7 @@ function findCapabilityPage(views: readonly ActionView[], args: Record<string, u
       }) };
     }
     // A large schema can dominate a page. Recheck the encoded size including the cursor and provider groups.
-    page_size = Math.max(1, Math.min(Math.ceil(items.length / 2), Math.floor(items.length * maxBytes / bytes)));
+    page_size = Math.max(1, Math.min(items.length - 1, Math.floor(items.length * fits / bytes)));
   }
 }
 
@@ -319,9 +324,9 @@ export function refusedFields(error: ActionError): AgentToolActivity["error_fiel
   }).slice(0, 3) : undefined;
 }
 
-/** What the Host records of an error it refused a call with: the code and its sort. */
+/** What the Host records of an error it refused a call with: the code and its sort, and that it was the person's own no to hand the work over, which is no failure (decision 120). */
 export function refusalOf(error: ActionError): ToolFailureRecords[string] {
-  return { code: error.code, ...(error.kind ? { kind: error.kind } : {}) };
+  return { code: error.code, ...(error.kind ? { kind: error.kind } : {}), ...(error.code === "agent.handout_scope" && error.details?.person_declined === true ? { reason: "declined" as const } : {}) };
 }
 
 function guardGatewayTool(run: GatewayToolRun, feedback: GatewayFeedback, runSignal?: AbortSignal, reviews?: PrologueActionReviews, refused?: GatewayRefusalRecorder): ToolRunner {
@@ -385,10 +390,10 @@ export function changeTool(timeoutMs: number) {
     description: GATEWAY_GUIDES[name].description.body } };
 }
 
-function gatewayToolDefinitions(timeoutMs: number, concurrentRead: ReturnType<typeof declaredCapabilities>["concurrentRead"], { itemized, permit: elsewhere }: Pick<NonNullable<AgentActionClient["delegate"]>, "itemized" | "permit"> = {}) {
+function gatewayToolDefinitions(timeoutMs: number, concurrentRead: ReturnType<typeof declaredCapabilities>["concurrentRead"], { itemized, permit: elsewhere }: Pick<NonNullable<AgentActionClient["delegate"]>, "itemized" | "permit"> = {}, helpers = false) {
   const tool = (name: keyof typeof GATEWAY_GUIDES, parameters: Record<string, unknown>, effectKind: "read" | "external_send"): RoundTool => ({
     executor: name,
-    registration: { name, description: GATEWAY_GUIDES[name].description.body, parameters, timeoutMs,
+    registration: { name, description: (helpers && name === DELEGATION_TOOLS.start ? GATEWAY_GUIDES[name].withHelper : GATEWAY_GUIDES[name].description).body, parameters, timeoutMs,
       ...(effectKind === "read" ? repeatableRead(name === GATEWAY_TOOLS.read ? concurrentRead : false) : { effectKind }) },
   });
   return [
@@ -548,7 +553,7 @@ export function prologueActionGateway(
       return JSON.stringify({ result: JSON.parse(output), ...(view.action.undo ? { note: feedback("undo") } : {}) });
     }),
   };
-  const tools: RoundTool[] = [...gatewayToolDefinitions(timeoutMs, declared.concurrentRead, gateway.client.delegate)];
+  const tools: RoundTool[] = [...gatewayToolDefinitions(timeoutMs, declared.concurrentRead, gateway.client.delegate, gateway.helpers)];
   const report = gateway.report;
   if (report) {
     const { input_schema, execution } = report.view.action;
@@ -610,6 +615,7 @@ function delegationTool<Port>(given: Port | undefined, guarded: (run: GatewayToo
         const message = feedback(error.details.reason, typeof limit === "number" ? { limit } : undefined);
         throw toolFeedback(new ActionError(error.code, message, {
           kind: error.kind, text_key: error.text_key ?? ACTION_ERROR_TEXT_KEYS[error.kind ?? "invalid"], text_args: error.text_args,
+          ...(error.details.person_declined === true ? { details: { person_declined: true } } : {}),
         }));
       }
     });
@@ -684,7 +690,7 @@ function delegationExecutors(given: Gateway["client"]["delegate"], guarded: (run
   const tool = delegationTool(given, guarded, feedback, "noDelegate");
   const receipt = (work: AgentDelegatedWork) => work.taken_back ? { ...work, note: feedback("delegateTakenBack") } : work;
   return {
-    [DELEGATION_TOOLS.start]: tool(async (delegate, args, { signal, dispatchWrite }) => {
+    [DELEGATION_TOOLS.start]: tool(async (delegate, args, { signal, dispatchWrite, callId }) => {
       // Passed whole: the delegation says when there are too many, and each text keeps the rule for brought text where it lands.
       const materials = Array.isArray(args.materials) ? args.materials.flatMap(item => item && typeof item === "object" && typeof (item as { title?: unknown }).title === "string" && typeof (item as { text?: unknown }).text === "string"
         ? [{ title: (item as { title: string }).title, text: (item as { text: string }).text }] : []) : [];
@@ -704,7 +710,7 @@ function delegationExecutors(given: Gateway["client"]["delegate"], guarded: (run
       // The person's yes comes before anything is written: a round they stop meanwhile leaves nothing in doubt.
       const permit = role ? await delegate.permit?.({ ...handed, role, ...(folder ? { folder } : {}) }, signal) : undefined;
       const started = await dispatchWrite(DELEGATION_TOOLS.start, () => delegate.start({ ...handed, ...(role ? { role } : {}), ...(permit ? { permit } : {}),
-        ...(for_event ? { for_event } : {}), ...(args.track === true ? { track: true } : {}) }, signal));
+        ...(for_event ? { for_event } : {}), ...(args.track === true ? { track: true } : {}), ...(callId ? { call_id: callId } : {}) }, signal));
       return JSON.stringify({ delegated: receipt(started), ...(started.taken_back ? {} : { note: feedback("delegated") }) });
     }),
     [DELEGATION_TOOLS.check]: tool(async (delegate, args, { signal }) => {
@@ -721,9 +727,9 @@ function delegationExecutors(given: Gateway["client"]["delegate"], guarded: (run
     }),
     [DELEGATION_TOOLS.follow]: tool(async (delegate, args, execution) => {
       if (args.pending_id !== undefined || args.facts !== undefined) return supplyInformation(args, execution, delegate.inform?.bind(delegate), feedback);
-      const { signal, dispatchWrite } = execution;
+      const { signal, dispatchWrite, callId } = execution;
       const work = requireText(feedback, args.work_id, "work_id"), text = requireText(feedback, args.text, "text"), permit = await delegate.permit?.({ work_id: work, text }, signal);
-      return JSON.stringify({ work: receipt(await dispatchWrite(DELEGATION_TOOLS.follow, () => delegate.follow_up(work, text, signal, permit))) });
+      return JSON.stringify({ work: receipt(await dispatchWrite(DELEGATION_TOOLS.follow, () => delegate.follow_up(work, text, signal, permit, callId))) });
     }),
     [DELEGATION_TOOLS.stop]: tool(async (delegate, args, { signal, dispatchWrite }) => JSON.stringify({ work: receipt(await dispatchWrite(DELEGATION_TOOLS.stop,
       () => delegate.stop(requireText(feedback, args.work_id, "work_id"), signal))) })),

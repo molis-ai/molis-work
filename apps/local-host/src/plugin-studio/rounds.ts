@@ -9,7 +9,7 @@ import { type AgentActionClient, type AgentFrozenCharacter, type AgentRunControl
 import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
 import {
-  builderManifest, PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_MEMBER_AGENT, PLUGIN_STUDIO_PROMPTS, PLUGIN_STUDIO_PROVIDER_ID, PLUGIN_STUDIO_ROLE_ID, PLUGIN_STUDIO_STANDARDS,
+  builderManifest, PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_MEMBER_AGENT, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROMPTS, PLUGIN_STUDIO_PROVIDER_ID, PLUGIN_STUDIO_ROLE_ID, PLUGIN_STUDIO_STANDARDS,
   STUDIO_LEAD, STUDIO_MEMBERS, type StudioAgentPort, type StudioCall, type StudioDraftWork, studioDraftInstallId, studioErrors, studioMember, type StudioMember, type StudioRound, type StudioSandboxRef,
   type StudioSpeaker, studioStandardsText,
 } from "@molis-ai/molis-work-plugin-studio";
@@ -215,10 +215,11 @@ export class PluginStudioRounds implements StudioAgentPort {
       onward: (_round, start) => start(),
       // The Studio hands out from its own conversation alone; it has nothing done through `services.agents`.
       atWork: () => [],
-      tell: (of, part, news) => tellPart(homeDirectory, owner, of, part, news) }, bound.over.signal);
+      // Of the draft's own conversation the person is told what waits for their word; how a turn of it ended its page shows.
+      answered: { changed: () => {} }, tell: (of, part, news) => tellPart(homeDirectory, owner, of, part, of.id !== part.id || news?.what === "held" ? news : null) }, bound.over.signal);
     agentHost.bindDispatches(owner, dispatches, bound.over.signal);
     const withdraw = continuations.serve(owner, async request => mayGoOnAlone(request, PLUGIN_STUDIO_AGENT)
-      ?? (await dispatches.carries(request.session_id) ? dispatches.goOn(request) : goOn(agentHost, request, owner, this.#authority(bound, {}))));
+      ?? await dispatches.goOn(request) ?? goOn(agentHost, request, owner, this.#authority(bound, {})));
     bound.over.signal.addEventListener("abort", withdraw, { once: true });
     // Helpers that were still waiting for their turn when the Home closed come up again with the draft, each under the round that called it.
     this.ports.recoverHelpers({ ...owner, signal: bound.over.signal, assertActive }, async session => {
@@ -303,7 +304,7 @@ export class PluginStudioRounds implements StudioAgentPort {
   }
 
   #context(call_id: string, locale: string, runtimeId = PROLOGUE_RUNTIME_ID, session?: AgentSessionRef): ActionCallContext {
-    return { actor_id: `agent:${runtimeId}`, call_id, project_id: null, audience: "agent", principal: { kind: "system" }, permissions: [], locale,
+    return { actor_id: `agent:${runtimeId}`, call_id, project_id: null, audience: "agent", principal: { kind: "system" }, permissions: [...PLUGIN_STUDIO_PERMISSIONS], locale,
       ...(session ? { runtime_session_id: session.session_id, audit_actor_id: `agent:${runtimeId}:${session.session_id}` } : {}) };
   }
 
@@ -322,7 +323,7 @@ export class PluginStudioRounds implements StudioAgentPort {
     // What the Agent Host asks for the round itself names the plugin as provider; the Studio's actions are offered by the platform's one for it.
     const own = (reference: ActionReference) => reference.provider_id === PLUGIN_STUDIO_AGENT_OWNER && (reference.capability_id === done?.done_action || reference.capability_id === materials_action);
     const calling = (reference: ActionReference, signal?: AbortSignal): ActionCallContext => ({ ...context, ...(signal ? { signal } : {}),
-      ...(skill(reference) || lists(reference) ? { permissions: [SKILLS_READ_PERMISSION], skill_round: { ...structuredClone(skillRound ?? { consumer: "agent", named: [] }), assembled: structuredClone([...skills]), ...(auto_chars === undefined ? {} : { auto_chars }) } } : {}) });
+      ...(skill(reference) || lists(reference) ? { permissions: [...PLUGIN_STUDIO_PERMISSIONS, SKILLS_READ_PERMISSION], skill_round: { ...structuredClone(skillRound ?? { consumer: "agent", named: [] }), assembled: structuredClone([...skills]), ...(auto_chars === undefined ? {} : { auto_chars }) } } : {}) });
     const viewed = (view: ActionView) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
     const current = async () => { await validate?.(); this.#assertActive(bound); };
     const discoverOne = async (reference: ActionReference) => {
@@ -363,7 +364,7 @@ export class PluginStudioRounds implements StudioAgentPort {
 /** The model, effort and turns the person chose for a role in Advanced Settings; what they left open is as the round that hands out works. */
 function preferencesOf(draft: StudioDraftWork, role_id: string) {
   const { model, reasoning_effort, max_turns } = draft.settings(role_id).agent;
-  return { budget: { max_turns }, ...(model ? { model_selection: { ...model } } : {}), ...(reasoning_effort ? { reasoning_effort } : {}) };
+  return { ...(max_turns ? { budget: { max_turns } } : {}), ...(model ? { model_selection: { ...model } } : {}), ...(reasoning_effort ? { reasoning_effort } : {}) };
 }
 
 /** The Studio's rounds in each running Host, once its Agent service is up. */

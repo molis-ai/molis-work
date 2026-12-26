@@ -151,13 +151,14 @@ test("S-character-role-scope G-10: a stored or sent plugin role is its two ids a
     assert.equal(parseCharacterChoiceRef(forged), null, JSON.stringify(forged));
 });
 
-test("S-character-role-scope a Character can withhold the planner result tool", async t => {
+for (const whose of ["one of the person's own can withhold it", "a plugin's, which may not name it, leaves it"] as const) test(`S-character-role-scope the planner result tool is the mode's: ${whose}`, async t => {
+  const theirs = whose.startsWith("one");
   const f = await suggestRound(t);
   t.after(() => f.close());
   const authority = f.authority("read-only", ["read-file", "submit-result"]);
   authority.manifest.roles[0]!.result_schema = { type: "object", properties: { title: { type: "string" } }, required: ["title"] };
-  const character: AgentFrozenCharacter = { ref: { kind: "personal", character_id: "reader" }, character_id: "reader", title: "Reader",
-    owner_actor_id: f.owner.actor_id, project_id: null, instructions: "Read the project.", saved_at: "2026-12-10T00:00:00Z", host_tools: ["read-file"] };
+  const character: AgentFrozenCharacter = { ref: theirs ? { kind: "personal", character_id: "reader" } : REVIEWER, character_id: "reader", title: "Reader",
+    owner_actor_id: f.owner.actor_id, project_id: theirs ? null : f.owner.project_id, instructions: "Read the project.", saved_at: "2026-12-10T00:00:00Z", host_tools: ["read-file"] };
   authority.resolveCharacter = () => character;
   authority.readCharacter = () => character;
   const run = await f.host.start("prologue", { ...f.owner, session: f.session, directory: f.directory, task: "Read.", role_id: "writer", character: character.ref }, authority);
@@ -165,8 +166,23 @@ test("S-character-role-scope a Character can withhold the planner result tool", 
   const unsubscribe = f.adapter.observe(run.ref, view => { if (["completed", "failed", "cancelled"].includes(view.phase)) ended.resolve(view); });
   const view = await ended.promise.finally(unsubscribe);
   assert.equal(view.phase, "completed", view.stop_reason);
-  assert.deepEqual(view.frozen.host_tools, ["read-file"]);
+  assert.deepEqual([...view.frozen.host_tools].sort(), theirs ? ["read-file"] : ["read-file", "submit-result"]);
   assert.ok(f.requests.length > 0);
-  assert.ok(f.requests.every(request => !request.tools?.some(tool => tool.name === "submit-result")));
+  assert.ok(f.requests.every(request => Boolean(request.tools?.some(tool => tool.name === "submit-result")) !== theirs));
   assert.equal(view.submitted_result, undefined);
+});
+
+test("S-character-role-scope a mode of the caller's own that only reads, as a conversation a time opened, still gives a change as a suggestion; a role chosen for a round that only reads does not, and neither hands work on without a tool for it", async t => {
+  const f = await suggestRound(t);
+  t.after(() => f.close());
+  const offered = async (execution: "read-only" | "operate", chosen?: AgentFrozenCharacter) => {
+    const authority = f.authority(execution, ["read-file"]), actions = authority.actions!, unused = async () => { throw new Error("nothing is called here"); };
+    authority.actions = async (...asked) => ({ ...await actions(...asked), offer: unused, delegate: { start: unused, status: unused, follow_up: unused, stop: unused } });
+    if (chosen) authority.resolveCharacter = authority.readCharacter = () => structuredClone(chosen);
+    const from = f.requests.length, { ref } = await f.host.start("prologue", { ...f.owner, session: f.session, directory: f.directory, task: "Look at the notes.", role_id: "writer", action_gateway: true, ...(chosen ? { character: chosen.ref } : {}) }, authority);
+    assert.equal((await f.finished(ref)).phase, "completed");
+    return f.requests[from]!.tools!.map(tool => tool.name).filter(name => ["suggest-action", "delegate-work"].includes(name));
+  };
+  const reader: AgentFrozenCharacter = { ref: REVIEWER, character_id: "reader", title: "Reader", owner_actor_id: f.owner.actor_id, project_id: f.owner.project_id, instructions: "Read the notes.", saved_at: "2026-12-10T00:00:00Z", host_tools: null, execution: "read-only" };
+  assert.deepEqual([await offered("read-only"), await offered("operate"), await offered("operate", reader)], [["suggest-action"], ["suggest-action"], []]);
 });

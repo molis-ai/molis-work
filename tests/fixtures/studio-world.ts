@@ -11,7 +11,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { homePrompts, hostBoardPermission, hostPermissionAnswers, PluginStudioRounds } from "@molis-ai/molis-work-app-local-host";
 import {
-  PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type SandboxDraftRef, type StudioDraft, type StudioQaState, type StudioSandboxPort, type StudioSandboxRef,
+  PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type SandboxDraftRef, type StudioDraft, type StudioQaState, type StudioSandboxPort, type StudioSandboxRef,
 } from "@molis-ai/molis-work-plugin-studio";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, DispatchSlots } from "@molis-ai/molis-work-service-agent-host";
 import { createPermissionService, memoryPermissionDatabase } from "@molis-ai/molis-work-service-permissions";
@@ -97,6 +97,8 @@ export async function studioWorld(t: TestContext, script: Partial<Record<string,
       checks: { directoryAuthorized: async (_project, path) => rounds.holdFolder(path) !== undefined, holdWorkspaceDirectory: async (_project, path) => rounds.holdFolder(path) },
       modelConfiguration: async chosen => ({ protocol: "anthropic-compatible", endpoint, model: chosen?.model_id ?? "default-model", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
     host.register(adapter);
+    // What shows a conversation that was refused is told, as the Host composes it.
+    agentContinuationStarts(host).servePlugins(async () => { throw new Error("no plugin here"); }, ({ owner, project_id, session_id }) => { host.dispatches({ project_id, ...owner })?.held(session_id); });
     service = new ActionService();
     const made = rounds = new PluginStudioRounds({ homeDirectory: home, agentHost: host, ready: async () => {}, homeActionClient: () => service, lifecycle: () => running ? "running" : "closed",
       continuations: { serve: (owner, starter) => { starters.set(owner.install_id, starter); return agentContinuationStarts(host).serve(owner, starter); } }, hands: { slots: () => slots, limits: () => ({ materials: 3, followUps: 2 }) }, memberOver: ref => sandbox.reset(ref),
@@ -107,7 +109,7 @@ export async function studioWorld(t: TestContext, script: Partial<Record<string,
   const close = async () => { running = false; await adapter.close(); slots.close(); };
   await open();
   t.after(async () => { await close().catch(() => {}); await rm(home, { recursive: true, force: true }); });
-  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [], locale: "en" };
+  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [...PLUGIN_STUDIO_PERMISSIONS], locale: "en" };
   const call = <T>(capability_id: string, input: object, caller = person) => service.invoke(caller, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: `plugin_builder.${capability_id}` }, input) as Promise<T>;
   const session = (build_uuid: string) => adapter.readSession({ runtime_id: "prologue", session_id: drafts.session(build_uuid)! });
   return {

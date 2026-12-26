@@ -1,7 +1,7 @@
 import { ActionError, defineErrorCodes, pluginMayNameTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t, tryUiText, t as uiText, type MwComposerAiLabels } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { CodingSessionState } from "./projection.js";
-import { STOPPED_ROUND_MATERIAL_PREFIX, type AgentFrozenSkill, type AgentRunUsage, type AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentUsageFieldCoverage, STOPPED_ROUND_MATERIAL_PREFIX, type AgentFrozenSkill, type AgentRunUsage, type AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { MaterialNotices, MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -244,12 +244,11 @@ export function codingUsageSummary(usage: AgentRunUsage, readText: (text: string
     ["cost_usd", readText("coding.usage-line.cost_usd"), usage.cost_usd],
   ] as const;
   const rows = fields.map(([key, label, value]) => {
-    // A runtime that reports no per-field provenance and gives a warning does not tell placeholders from known values.
-    const coverage = usage.coverage?.[key] ?? (usage.unavailable_reason || value === undefined ? "unknown" : "reported");
-    if (coverage === "unknown" || value === undefined || !Number.isFinite(value) || value < 0) return readText("coding.usage-line.unknown", { label });
+    const coverage = agentUsageFieldCoverage(usage, key);
+    if (coverage === "unknown") return readText("coding.usage-line.unknown", { label });
     const qualifier = coverage === "partial-estimated" ? readText("coding.usage-line.partial-estimated") : coverage === "partial" ? readText("coding.usage-line.partial")
       : coverage === "estimated" ? readText("coding.usage-line.estimated") : usage.unavailable_reason ? readText("coding.usage-line.recorded") : "";
-    return `${label} ${key === "cost_usd" ? `$${value.toFixed(4)}` : value}${qualifier}`;
+    return `${label} ${key === "cost_usd" ? `$${value!.toFixed(4)}` : value!}${qualifier}`;
   });
   if (usage.unavailable_reason) {
     const reasons = { unreported: "common.agent.usage.unreported", partial: "common.agent.usage.partial",
@@ -291,6 +290,7 @@ export interface FailureFacts {
   readonly error_code?: string;
   readonly stop_category?: AgentStopCategory;
   readonly model_failure?: ModelProviderCheckReason;
+  readonly phase?: string;
 }
 
 const FAILURE_KEYS = {
@@ -321,6 +321,7 @@ const FAILURE_KEYS = {
   memory: ["coding.failure.memory", "coding.failure.memory.hint"],
   "compaction-cancelled": ["coding.failure.compaction-cancelled", "coding.failure.compaction-cancelled.hint"],
   unconfirmed: ["coding.failure.unconfirmed", "coding.failure.unconfirmed.hint"],
+  confirmed: ["coding.failure.confirmed", "coding.failure.confirmed.hint"],
   question: ["coding.failure.question", "coding.failure.question.hint"],
   suggestion: ["coding.failure.suggestion", "coding.failure.suggestion.hint"],
   supplement: ["coding.failure.supplement", "coding.failure.supplement.hint"],
@@ -377,6 +378,8 @@ const failureKindOf = (input: FailureFacts): FailureKind | null => {
     if (code.startsWith("CONTEXT_COMPACTION")) return "compaction";
   }
   const category = input.stop_category;
+  // The runtime ends such a round only once nothing of it is unknown any more (`reconcile-required` until then).
+  if (category === "outcome-unknown" && input.phase === "failed") return "confirmed";
   return category && category !== "stopped" && category !== "cancelled" ? STOP_CATEGORY_FAILURE[category] : null;
 };
 export function explainCodingFailure(input: FailureFacts, readText: (key: string) => string) {

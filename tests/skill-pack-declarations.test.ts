@@ -335,9 +335,9 @@ test("a plugin's own Agent may not write applies_to, user_invocable or argument_
   const bare = { skill_id: "draft", name: "Draft", summary: "Draft it", tools: [] };
   const twice = refused(() => parsePluginManifest(declarationManifest({ prompts: declarationsOf([agentPrompt("writer", "")]), agent: { ...agent, skills: [bare, bare] } })));
   assert.deepEqual(twice, [
-    { skill_id: "draft", reason: "Agent 方法 draft 必须声明可用工具" },
-    { skill_id: "draft", reason: "Agent 方法重复：draft" },
-    { skill_id: "draft", reason: "Agent 方法 draft 必须声明可用工具" },
+    { skill_id: "draft", reason: "Agent skill draft must name the tools it uses" },
+    { skill_id: "draft", reason: "Agent skill draft is declared twice" },
+    { skill_id: "draft", reason: "Agent skill draft must name the tools it uses" },
   ]);
   // SKC-03 with C-3: in `agent.skills` the new fields stay optional; a plugin's own Agent writes none of them and parses.
   parsePluginManifest(declarationManifest({ prompts: declarationsOf([agentPrompt("writer", "")]), agent: { ...agent, skills: [{ skill_id: "draft", name: "Draft", summary: "Draft it", tools: ["read"] }] } }));
@@ -350,7 +350,7 @@ test("SKC-03 SKC-06: a plugin's own Agent Skill and a method it offers other Age
     skills: [{ skill_id: "draft", name: "Draft", summary: "Draft it", tools: ["read"] }] };
   const method = { skill_id: "draft", name: "Draft", summary: "Draft it", tools: [], description: "要起草时用。", applies_to: "both" };
   const problems = refused(() => parsePluginManifest(declarationManifest({ prompts: declarationsOf([agentPrompt("writer", "")]), agent, methods: [method] })));
-  assert.deepEqual(problems, [{ skill_id: "draft", reason: "Agent 方法 draft 与 methods 里的方法同名：自己的方法和给别的 Agent 的方法不能用同一个 skill_id" }]);
+  assert.deepEqual(problems, [{ skill_id: "draft", reason: "Agent skill draft has the skill_id of one of methods: a Skill of the plugin's own Agent and one it offers to others cannot share it" }]);
   // Named once however often it repeats, and only the shared id: the other method is fine.
   const again = refused(() => parsePluginManifest(declarationManifest({ prompts: declarationsOf([agentPrompt("writer", "")]), agent, methods: [method, { ...method, skill_id: "outline" }] })));
   assert.deepEqual(again.map(problem => problem.skill_id), ["draft"]);

@@ -4,7 +4,7 @@ export { Dispatches } from "./dispatch.js";
 export { eachRound, givenIn, openPart, openThere, permitWork, replyIn, rolesFor, standing, standingThere, stopThere, takenFor, workDeclined, takenState, type There } from "./hand-over.js";
 export { askedNow, tellsOf } from "./port.js";
 export type { KeepUp, PartKeeper } from "./kept.js";
-export { endHandedOut, type TurnedOffPorts } from "./turned-off.js";
+export { partsOfTurnedOff, type TurnedOffPorts } from "./turned-off.js";
 export type { DispatchConversation, DispatchFacts, DispatchInput, DispatchPermission, DispatchPlace, DispatchScene, DispatchTaken, DispatchTaker, DispatchTakers, HandedBackNow } from "./port.js";
 export { callerTells } from "./news.js";
 export { cameAlone, cameOf, partSteps, theirOwn, worksFor } from "./parts.js";

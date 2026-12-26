@@ -43,7 +43,7 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
   });
   let submitPlan = plannerTurn();
 
-  const { host, home, project, workspaceId, call } = await codingProductHost(t, (req) => {
+  const { host, home, project, workspaceId, call, onPage } = await codingProductHost(t, (req) => {
     if (phase === "plan") return submitPlan();
     const snapshot = compactionAnswer(req);
     if (snapshot !== undefined) return cogniaModelResponse(snapshot);
@@ -109,7 +109,7 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
     const sid = created.body.session.session_id;
     // The person changes a step of the conversation; what the plan says then is read back from its round.
     const change = async (ref: AgentRunRef, change: AgentBoardChange) => {
-      const answer = await call<object>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/steps`, { change });
+      const answer = await onPage<object>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/steps`, { change });
       return { status: answer.status, body: { ...answer.body, board: (await getAdapter().read(ref)).step_board! } };
     };
     const planRun = await call<{ run: { ref: AgentRunRef } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs`, {
@@ -322,7 +322,7 @@ test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) 
     change_reason: "",
   });
 
-  const { host, home, project, workspaceId, call } = await codingProductHost(t, (req) => {
+  const { host, home, project, workspaceId, call, onPage } = await codingProductHost(t, (req) => {
     if (phase === "plan") return submitPlan();
     const snapshot = compactionAnswer(req);
     if (snapshot !== undefined) return cogniaModelResponse(snapshot);
@@ -395,7 +395,7 @@ test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) 
   const sid = (await call<{ session: { session_id: string } }>(project.project_id, `${CODING_PREFIX}/sessions`, {})).body.session.session_id;
   // The person changes a step of the conversation; what the plan says then is read back from its round.
   const change = async (ref: AgentRunRef, change: AgentBoardChange) => {
-    const answer = await call<object>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/steps`, { change });
+    const answer = await onPage<object>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/steps`, { change });
     return { status: answer.status, body: { ...answer.body, board: (await getAdapter().read(ref)).step_board! } };
   };
   const planRun = await call<{ run: { ref: AgentRunRef } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs`, {

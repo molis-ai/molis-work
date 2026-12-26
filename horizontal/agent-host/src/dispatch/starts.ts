@@ -1,9 +1,10 @@
-import type { AgentConversationBoardPort, AgentHandout, AgentHandoutPending } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import type { AgentActionReviewControl } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentConversationBoardPort, AgentHandout, AgentHandoutPending, AgentUnstartedReason } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { AgentActionReviewControl, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { savedRefusal } from "../adapters/prologue-refusals.js";
+import { agentErrors } from "../errors.js";
 import { holdPermit } from "./hand-over.js";
 import { assertAssignedRole, dispatchRole } from "./roles.js";
-import { boardsOf, checked, handoutChanged as changed, handoutOf, handoutRequest, inHandoutEffect, openSteps, permissionOf, WAITS_FOR_PARTS } from "./parts.js";
+import { boardsOf, checked, handoutChanged as changed, handoutOf, handoutRequest, inHandoutEffect, openSteps, partSteps, permissionOf, personsOwn, theirOwn, WAITS_FOR_PARTS } from "./parts.js";
 import type { DispatchConversation, DispatchInput, DispatchScene } from "./port.js";
 
 /** A part that waits for its turn is already assigned on the board. Its record holds just the input nobody has taken up yet. */
@@ -113,6 +114,30 @@ export class DispatchStarts {
     }
   }
 
+  /**
+   * After a restart: what was handed out, or called back, just as the Host went down, so that nothing of it ran and nobody has it to start. That it did not
+   * begin is all there is to say: whoever handed it out is told, and hands it out again if it is still wanted.
+   */
+  async neverBegan(parent: DispatchConversation, part: DispatchConversation, handout: AgentHandout) {
+    if (handout.pending || !parent.board || !part.session_id || this.slots.closed || this.slots.reserved(part.id) || this.slots.waiting(part.id)) return;
+    const { adapter, boards } = await this.boards(parent);
+    await boards.handouts.load(part.session_id);
+    const steps = partSteps(await boards.read(parent.board), handout.node_id), step = openSteps(steps).find(one => one.state === "ready" && !one.attempted && one.session_id === part.session_id && !personsOwn(one));
+    // A round of it that is on no step yet: what became of that one is the runtime's to say.
+    const last = boards.handouts.session(part.session_id)?.rounds.at(-1)?.run_id;
+    if (!step || last !== undefined && !steps.some(one => one.attempt_run === last) && !theirOwn(boards, part.session_id)) return;
+    const guard = await this.permits(parent, part);
+    await this.unstarted(adapter, boards, parent, part, step.node_id, agentErrors.handout_state("The app closed before it began", { key: "workbench.agent-host.error.handout-not-started" }), guard, guard);
+  }
+
+  /** It ends without a round: why is written down before its step ends, as the conversation goes on then and is told so. `after`: what still holds once its input is gone. */
+  private async unstarted(adapter: AgentRuntimeAdapter, boards: AgentConversationBoardPort, parent: DispatchConversation, part: DispatchConversation, node_id: string, why: unknown, check: () => void, after: () => void) {
+    const { words: _theirs, ...failure } = savedRefusal(why), effect = checked(check), at = { taskboard_id: parent.board!, node_id };
+    await inHandoutEffect(adapter, effect, () => this.update(boards, parent, part, now => ({ ...now, unstarted: { node_id, failure: failure satisfies AgentUnstartedReason } }), check));
+    await inHandoutEffect(adapter, effect, () => boards.end({ ...at, note: "Assignment could not start", if_ready: true, outcome: true }));
+    await inHandoutEffect(adapter, checked(after), () => boards.goOn(at.taskboard_id, node_id, after));
+  }
+
   private enqueue(id: string, pending: AgentHandoutPending) {
     this.slots.wait(id, { owner: this, accepted: Date.parse(pending.accepted_at), grant: () => {
       void this.launch(id, pending).then(() => this.scene.failures.worked(id), error => {
@@ -168,12 +193,8 @@ export class DispatchStarts {
       if (scene.startOf(part, request) !== "none") throw error;
       const ready = await read();
       if (!ready || ready.state !== "ready" || ready.attempted || ready.session_id !== part.session_id || ready.generation !== generation) throw changed();
-      // Why is written down before the step ends: the conversation goes on then, and is told so.
-      const { words: _theirs, ...failure } = savedRefusal(error), unstarted = { node_id, failure };
-      await inHandoutEffect(adapter, effect, () => this.update(boards, parent, part, now => ({ ...now, unstarted }), check));
-      await inHandoutEffect(adapter, effect, () => boards.end({ taskboard_id: parent.board!, node_id, note: "Queued assignment could not start", if_ready: true, outcome: true }));
       // The conversation goes on past this input's removal, so only on the permissions it was handed out under.
-      await inHandoutEffect(adapter, checked(guard), () => boards.goOn(parent.board!, node_id, guard));
+      await this.unstarted(adapter, boards, parent, part, node_id, error, check, guard);
       check();
       // Only called back so, it stands as it did before.
       if (node_id === handout.node_id) await scene.hold(part);

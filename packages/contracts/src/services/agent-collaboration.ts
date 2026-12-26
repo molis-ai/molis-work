@@ -1,6 +1,7 @@
 import { inputSchemaFor } from "../platform/action-types-meta.js";
 import type { ActionDefinition, ExactActionReference } from "../platform/actions.js";
 import type { AgentBoardChange, AgentBoardChangeResult, AgentBoardStepWork, AgentRunRef } from "./agent-host-runtime.js";
+import type { AgentPendingQuestion } from "./agent-interaction.js";
 
 /** What was last seen of one condition: not yet, yes (with grounds), it failed, or it could not be told. */
 export type AgentCollaborationObservation = "pending" | "satisfied" | "failed" | "unknown";
@@ -49,7 +50,7 @@ export interface AgentCollaborationWait {
   deadline_at?: string;
   conditions: AgentCollaborationCondition[];
   state: AgentCollaborationWaitState;
-  /** The person went on before it was over: nothing it waited for is counted as done. */
+  /** The person had it go on before all it waited for was back; `conditions` says what was. Absent when it went on by itself for what was back or asks. */
   continued?: true;
   created_at: string;
   settled_at?: string;
@@ -93,6 +94,22 @@ export interface AgentCollaborationSessionView {
   continuation?: AgentContinuationView;
   /** All open waits on this session (newest first) when more than one is open at once. */
   waits?: AgentCollaborationOpenWait[];
+  /** Something that works for this conversation waits for the person's approval, however many steps down: it is given here as well. */
+  asks_approval?: true;
+  /** What its parts ask that is the person's to answer. */
+  asks?: AgentPartQuestion[];
+}
+
+/**
+ * A question of a part that the conversation which handed it out leaves to the person: it was for them from the start, or that conversation was told it
+ * and did not answer. `agent.subagents.command` brings the answer, by the round that handed the part out and the part's id.
+ */
+export interface AgentPartQuestion {
+  readonly question: AgentPendingQuestion;
+  readonly parent_run: AgentRunRef;
+  readonly subagent_id: string;
+  /** The round that asks. */
+  readonly child_run: AgentRunRef;
 }
 
 /** All a session still waits for or is held at after its last round, newest first: what it read last may be a wait that is over and gone on from. */
@@ -117,12 +134,15 @@ export const heldForPerson = ({ continuation }: Pick<AgentCollaborationSessionVi
 export type AgentCollaborationControl =
   /**
    * The person gives the wait up: the step stops waiting and its continuation is cancelled. A wait already over whose
-   * step is held for the person (it failed, expired, or needs reconciling) gives the step back instead.
+   * step is held for the person (it failed, expired, or needs reconciling) gives the step back instead. The step of a part that was handed
+   * to the session ends with its wait, as stopped: nothing is left it could go on from.
    */
   | { kind: "cancel-wait"; wait_id: string; note?: string }
   /**
    * The person goes on before it is over: the continuation is eligible at once and nothing waited for is counted as
-   * done. Whether the steps it waited on keep going was frozen when the wait was registered.
+   * done. Whether the steps it waited on keep going was frozen when the wait was registered. Pressed by the person themselves it is their
+   * round, begun at once and whatever holds the wait for them: it failed, the most rounds in a row were run, they had stopped the
+   * conversation, or a start came to nothing. Such a start that comes to nothing again is refused with why. Only they, or the plugin's open page, may ask.
    */
   | { kind: "continue-now"; wait_id: string; note?: string };
 
@@ -155,8 +175,12 @@ export interface AgentContinuationStartRequest {
  */
 export type AgentContinuationStartAnswer =
   | { run: AgentRunRef }
-  | { refused: { code: string } }
+  | { refused: { code: string; /** The dictionary's words for it. */ text_key?: string; text_args?: import("../platform/ui.js").TextArgs } }
   | { later: { code: string; again?: true } };
+/** The person stopped the conversation, or all it waited for. */
+export const STOPPED_BY_PERSON = { refused: { code: "agent.stopped_by_person" } } as const satisfies AgentContinuationStartAnswer;
+/** All it waited for is over, nothing of it may go back, and it was not the person who stopped it. */
+export const NOTHING_BACK = { refused: { code: "agent.handout_changed" } } as const satisfies AgentContinuationStartAnswer;
 
 /** The most rounds in a row a plugin's session goes on in by itself, whatever it declares (`agent.conversation.rounds_alone`); then it stops and says so (`agent.auto_round_cap`), and the person's next word starts the count again. */
 export const AGENT_ROUNDS_ALONE = 50;
@@ -180,7 +204,8 @@ export interface AgentCollaborationPort {
    * included. With a session, in that one alone: the person let it go on.
    */
   ownerRuns(owner: { project_id?: string; plugin_id: string; install_id: string }, session_id?: string): void;
-  control(project: string, control: AgentCollaborationControl, actorId: string): Promise<AgentCollaborationSessionView>;
+  /** `actorId`: the person whose doing it is. None where the conversation that handed a part out has it wait no more. */
+  control(project: string, control: AgentCollaborationControl, actorId?: string, /** With `continue-now`: the person's own round, started once the wait lets it. */ start?: () => Promise<unknown>): Promise<AgentCollaborationSessionView>;
   /** A person changes the steps of a conversation's board. It applies to the board as it is now; the step's own state guards it (decision 88 D6). */
   revise(sessionId: string, change: AgentBoardChange, actorId: string): Promise<AgentBoardChangeResult>;
   /** The Host's own works on their conversations' boards (an Assistant Work and the parts it hands out); absent where the runtime keeps none. */
@@ -268,6 +293,8 @@ export interface AgentHandout {
   instruction_session?: string;
   /** The round that last called it back: what it does since is for that one. */
   called_by?: AgentRunRef;
+  /** The model's calls that handed it out and called it back since, each with its round and the step it made: what became of a call is what became of that step. */
+  calls?: ReadonlyArray<{ readonly run_id?: string; readonly call_id: string; readonly node_id: string }>;
   /** The two permissions it was handed out under. A later grant of either never takes it up. */
   parent_version: string;
   child_version: string;
@@ -320,12 +347,14 @@ export interface AgentHandoutSession {
   readonly handed_from?: AgentHandedFrom;
   /** How its next round starts, where its latest one does not say. */
   readonly next?: import("./agent-host-start.js").AgentSessionNext;
+  /** The role the person last picked for it: a round that was begun with that pick at hand says so (`rounds[].saw_pick`). */
+  readonly picked?: import("./agent-host-start.js").AgentChosenNow & { readonly id: string };
   /** What counts as done for the work it was opened for. */
   readonly done_when?: string;
   /** What its plugin's page knows it by, as its latest round said (`AgentStartInput.session_item`). */
   readonly item_id?: string;
   /** Its rounds, oldest first: the plugin's role each ran in, and the words it was started with (`person`: theirs). One it went on with by itself (`by_itself`) has none. `given_up`: when something the conversation waited for was given up, with that its latest round. */
-  readonly rounds: readonly { readonly run_id: string; readonly role_id: string; readonly by_itself?: true; readonly goes_on_from?: AgentRoundOrigin; readonly given_up?: string; readonly given?: { readonly text: string; readonly person: boolean };
+  readonly rounds: readonly { readonly run_id: string; readonly role_id: string; readonly by_itself?: true; readonly goes_on_from?: AgentRoundOrigin; readonly given_up?: string; readonly saw_pick?: string; readonly given?: { readonly text: string; readonly person: boolean };
     /** Whose work it is (`AgentStartExecution.pieces_of_work`). */ readonly pieces_of_work?: readonly import("../platform/actions.js").PieceOfWork[] }[];
 }
 
@@ -346,18 +375,20 @@ export interface AgentHandoutsPort {
   /**
    * The conversations of the person's a session answers to, the nearest first, as far up as is loaded: a sub-task and a part that was handed
    * out are of the one they work for; one another plugin took has a page of its own there, and answers to both. Each by the ids to look for
-   * it under: the one it began with, which going on in a new session does not change, then those of what it branched off, or was taken from
-   * and outlived.
+   * it under: the one it began with, which going on in a new session does not change, then those of what it branched off, was asked for
+   * in (`AgentCreateSessionRequest.asked_in`), or was taken from and outlived.
    */
   answersTo(session_id: string): readonly (readonly string[])[];
   /** Say whose part this conversation is, before anything of it runs. */
   adopt(session_id: string, from: AgentHandedFrom): Promise<void>;
   /** Say how its next round starts, in place of what was said before. */
   expect(session_id: string, next: import("./agent-host-start.js").AgentSessionNext): Promise<void>;
+  /** Keep the role the person picked for it, in place of the one before. */
+  pick(session_id: string, chosen: import("./agent-host-start.js").AgentChosenNow): Promise<void>;
   /** This installation's conversations that handed something out, themselves and their parts loaded: what a restart takes up again. */
   parents(owner: import("./agent-host-start.js").AgentSessionOwner): Promise<string[]>;
-  /** Every installation with such conversations, whether it runs or not. */
-  givers(): Promise<import("./agent-host-start.js").AgentSessionOwner[]>;
+  /** Every part another plugin took that is not over, by the two conversations, which are loaded, and its first step, whether or not either plugin runs. */
+  taken(): Promise<ReadonlyArray<{ readonly giver: string; readonly part: string; readonly node_id: string }>>;
 }
 
 /**
@@ -393,19 +424,20 @@ export interface AgentConversationBoardPort {
   /** Every board change, with its current original projection when available. A missing projection cannot prove an unchanged assignment. */
   watch(taskboard_id: string, listener: (nodes?: readonly AgentBoardCell[]) => void): () => void;
   /**
-   * End a step that is not done: as the person `actor_id` did, or (without one) as its holder gave it up. With `if_ready`,
+   * End a step that is not done: as the person `actor_id` did, or (without one) as its holder gave it up, or could not do it (`failed`). With `if_ready`,
    * only while no round has started on it (`ready`): the state is checked and the step ended against the same read of
    * the board, so a step a round took up in between is left to that round, and a change in between fails the end. The step above no longer
    * waits for one nobody ran, whose end wakes nothing, unless that is an `outcome` it is to go on from (`goOn`): it could not be started.
    */
-  end(input: { taskboard_id: string; node_id: string; note: string; actor_id?: string; if_ready?: true; outcome?: true }): Promise<void>;
+  end(input: { taskboard_id: string; node_id: string; note: string; actor_id?: string; failed?: true; if_ready?: true; outcome?: true }): Promise<void>;
   /** Only the owner can revalidate a settled cross-session assignment on restart. No proof leaves the step untouched. */
   reconcileDelegations?(verify: (board: string, owner: string, step: AgentBoardCell, run: AgentRunRef) => Promise<(() => void) | undefined>): Promise<void>;
   /**
    * A part (`node_id`) has something for the conversation that no wait of it brings: it asks a question, or it came back as a round was
-   * starting or under way and that round was not told what it brought. The step it was handed out from may go on now, as when a part ends.
+   * starting or under way and that round was not told what it brought (`brought`). The step it was handed out from may go on now, as when a part ends:
+   * with what a part brought, once the others the same round handed out are back too.
    */
-  goOn(taskboard_id: string, node_id: string, check: () => void): Promise<void>;
+  goOn(taskboard_id: string, node_id: string, check: () => void, brought?: true): Promise<void>;
   /** The sub-tasks of the work's latest round that came back, or ask, and that no round was told of: the Host's wait on the root leaves them none of their own. */
   returned(taskboard_id: string): Promise<AgentSubagentReturn[]>;
   /** Of these, only those that ask: no past round is read for it. */
@@ -427,7 +459,8 @@ export interface AgentConversationBoardPort {
 const SESSION_VIEWS_OUTPUT = {
   type: "object", required: ["sessions"],
   properties: { sessions: { type: "array", items: { type: "object", required: ["session_id"], properties: {
-    session_id: { type: "string" }, wait: { type: "object" }, continuation: { type: "object" },
+    session_id: { type: "string" }, wait: { type: "object" }, continuation: { type: "object" }, asks_approval: { const: true },
+    asks: { type: "array", items: { type: "object", required: ["question", "parent_run", "subagent_id", "child_run"], properties: { question: { type: "object" }, parent_run: { type: "object" }, subagent_id: { type: "string" }, child_run: { type: "object" } } } },
     waits: { type: "array", items: { type: "object", required: ["wait"], properties: { wait: { type: "object" }, continuation: { type: "object" } } } },
   } } } },
 } as const;
@@ -464,7 +497,7 @@ export const AGENT_BOARD_CHANGE_SCHEMA = { oneOf: [
     properties: { kind: { const: "progress" }, node: STEP, progress: { type: "number", minimum: 0, maximum: 1 }, basis: SAID } },
 ] } as const;
 
-/** Read and control the project's waits. A plugin is given a session that may go on through its `onContinue`. */
+/** Read and control the project's waits. */
 export const agentCollaborationActions = {
   read: {
     capability_id: "agent.collaboration.read", operation: "query",
@@ -489,12 +522,12 @@ export const agentCollaborationActions = {
       audiences: ["plugin"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<AgentCollaborationStepInput>()({ type: "object", required: ["runtime_id", "session_id", "node"], properties: {
         runtime_id: { type: "string", minLength: 1 }, session_id: { type: "string", minLength: 1 }, node: STEP } }),
-      output_schema: { type: "object", required: ["files", "commands"], properties: { files: { type: "array", items: { type: "object" } }, commands: { type: "array", items: { type: "object" } }, unreadable: { type: "integer" } } } },
+      output_schema: { type: "object", required: ["files", "commands"], properties: { files: { type: "array", items: { type: "object" } }, commands: { type: "array", items: { type: "object" } }, unreadable: { type: "integer" }, elsewhere: { const: true } } } },
   } as ActionDefinition<AgentCollaborationStepInput, AgentBoardStepWork>,
   /** The person changes the steps of a conversation's board: each change is a report on the board itself, and a round running there is told. */
   revise: {
     capability_id: "agent.collaboration.revise", operation: "command",
-    action: { title: "Change a conversation's steps", description: "Let the person add a step to the task board of one of the calling plugin's conversations, take one off, reword it, say what comes first and who does it, or report their own result. Only a step nobody has begun is changed. The change applies to the board as it is now, and a running round is told of it.", kind: "operation", scope: "project", effect: "local_write", scheduling: "concurrent",
+    action: { title: "Change a conversation's steps", description: "Let the person add a step to the task board of one of the calling plugin's conversations, take one off, reword it, say what comes first and who does it, or report their own result. Refused unless the person, or the calling plugin's open page, asks for it. Only a step nobody has begun is changed. The change applies to the board as it is now, and a running round is told of it.", kind: "operation", scope: "project", effect: "local_write", scheduling: "concurrent",
       audiences: ["plugin"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<AgentCollaborationReviseInput>()({ type: "object", required: ["runtime_id", "session_id", "change"], properties: {
         runtime_id: { type: "string", minLength: 1 }, session_id: { type: "string", minLength: 1 }, change: AGENT_BOARD_CHANGE_SCHEMA } }),

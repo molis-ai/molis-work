@@ -13,7 +13,9 @@ import { withPersonNotices } from "../apps/local-host/dist/notifications/person-
 import { tellDirectoryRead } from "../apps/local-host/dist/plugin-directory-service.js";
 import { tellDiscussions } from "../apps/local-host/dist/notifications/platform-notices.js";
 import { tellReviews } from "../apps/local-host/dist/notifications/reviews.js";
+import { readDiscussionPlace } from "@molis-ai/molis-work-contracts/services/im";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
@@ -118,9 +120,21 @@ test("what a sub-task waits for opens the conversation the person started, howev
   store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: "session-1" });
   const parents: Record<string, string> = { grandchild: "child", child: "session-1" }, queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
   t.after(() => queue.close());
-  tellReviews(home, queue, session => parents[session]);
+  tellReviews(home, queue, { above: session => parents[session], conversation: () => undefined });
   queue.request(asked("r1", { run: { session_id: "grandchild", run_id: "run-1" } }));
   assert.deepEqual(listed(queue).map(one => [one.work_id, one.open, one.asks]), [[work.work_id, undefined, ["r1"]]]);
+});
+
+test("what a plugin's conversation waits for is opened by what that plugin's page knows it by, from however deep it is asked, and in the plugin that does it", t => {
+  const { home, listed } = setup(t), OTHER = "6e4b2f90-1a3d-4c58-a7b1-0c9d8e7f6a12", queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
+  t.after(() => queue.close());
+  const parents: Record<string, string> = { helper: "part", part: "mine", taken: "mine" }, owned = (plugin_id: string, title: string, item_id?: string) => ({ owner: { plugin_id }, title, rounds: [], ...(item_id ? { item_id } : {}) });
+  const known: Record<string, object> = { mine: owned(PLUGIN, "March"), part: owned(PLUGIN, "The figures"), taken: owned(OTHER, "The form", "its-own-7") };
+  tellReviews(home, queue, { above: session => parents[session], conversation: session => known[session] as never });
+  const from = (session_id: string, plugin_id = PLUGIN) => queue.request(asked(session_id, { plugin_id, reference: { ...asked(session_id).reference, owner: { ...asked(session_id).reference.owner, plugin_id } } as AgentReviewRequest["reference"], run: { session_id, run_id: "run" } }));
+  from("mine"); from("helper"); from("taken", OTHER); from("unknown");
+  const at = (plugin_id: string, more: object = {}) => ({ surface: plugin_id, project_id: "project", ...more });
+  assert.deepEqual(new Map(listed(queue).map(one => [one.asks![0], one.open])), new Map([["mine", at(PLUGIN, { id: "mine", title: "March" })], ["helper", at(PLUGIN, { id: "mine", title: "March" })], ["taken", at(OTHER, { id: "its-own-7", title: "The form" })], ["unknown", at(PLUGIN)]]));
 });
 
 test("the reads of a day through one grant are one notification, news again with each; another folder of the same name is another", t => {
@@ -151,14 +165,62 @@ test("after a restart what waited is shown again only once the queue says it sti
   assert.deepEqual(now().map(one => [one.notification_id, one.unseen]), [[notification_id, false]]);
 });
 
+test("IM-10 naming a second topic does not wake an old notification", t => {
+  const { home, listed } = setup(t);
+  const old = { project_id: "project", thread_id: "one", title: "移动端", author: "Kim", message_id: "old", body: "已复测" };
+  tellDiscussions(home, [old]);
+  const id = listed()[0]!.notification_id;
+  withPersonNotices(home, false, notices => {
+    notices.settle({ notice_id: id }, "seen");
+    assert.ok(notices.all.later(id, new Date(Date.now() + 60_000).toISOString()));
+  });
+  const other = { ...old, thread_id: "two", message_id: "new", topic_number: 2 };
+  tellDiscussions(home, [{ ...old, topic_number: null }, other]);
+  assert.deepEqual(listed().map(row => readDiscussionPlace(row.open!.id!).message_id), ["new"]);
+  withPersonNotices(home, false, ({ all }) => {
+    assert.equal(all.earlier(null, 10).items.length, 0);
+    assert.ok(all.later(id, null));
+    assert.deepEqual(all.earlier(null, 10).items.map(row => [row.notification_id, row.state]), [[id, "seen"]]);
+  });
+});
+
+test("IM-10 two namesake notifications say which topic before opening, and keep the original words", t => {
+  const { home, listed } = setup(t);
+  const replies = [1, 2].map(number => ({
+    project_id: "project", thread_id: "topic-" + number, topic_number: number === 1 ? null : number, title: "移动端",
+    author: "Kim", message_id: "reply-" + number, body: "已复测",
+  }));
+  tellDiscussions(home, replies);
+  for (const language of ["zh", "en", "ja"] as const) runWithLocale(language, () => {
+    const rows = listed(), names = rows.map(row => say.text(row.text));
+    assert.equal(new Set(names).size, 2);
+    for (const row of rows) {
+      const message = replies.find(r => r.message_id === readDiscussionPlace(row.open!.id!).message_id)!;
+      const name = say.text(row.text);
+      assert.ok(name.includes(message.title) && name.includes(message.author));
+      assert.equal(name.includes("2"), message.topic_number === 2);
+      assert.deepEqual(row.detail, { literal: message.body });
+    }
+  });
+});
+
 test("others' words in a discussion are told once each, one notice for a discussion, and are over once read; they only mark the icon", t => {
   const { home, listed } = setup(t);
   const said = (message_id: string, body: string, thread_id: string | null = null) => ({ project_id: "project", title: "周会", thread_id, message_id, author: "林夏", body });
   tellDiscussions(home, [said("m1", "好"), said("t1", "看这里", "topic")]);
-  assert.deepEqual(listed().map(one => [one.channel_id, one.level, one.open?.id, one.detail]).sort(), [["message", "silent", "topic", { literal: "看这里" }], ["message", "silent", undefined, { literal: "好" }]].sort());
+  const places = () => listed().map(({ channel_id, level, open, detail }) => ({
+    channel_id, level, project: open?.project_id, surface: open?.surface, ...readDiscussionPlace(open?.id ?? ""), detail,
+  })).sort((a, b) => a.thread_id.localeCompare(b.thread_id));
+  const expected = { channel_id: "message", level: "silent", project: "project", surface: "discussion" };
+  assert.deepEqual(places(), [
+    { ...expected, thread_id: "", message_id: "m1", detail: { literal: "好" } },
+    { ...expected, thread_id: "topic", message_id: "t1", detail: { literal: "看这里" } },
+  ]);
   const before = listed().map(one => one.notification_id).sort();
   tellDiscussions(home, [said("m1", "好"), said("t1", "看这里", "topic")]);
   assert.deepEqual(listed().map(one => one.notification_id).sort(), before, "looking again tells nothing new");
+  tellDiscussions(home, [said("m2", "好"), said("t2", "看这里", "topic")]);
+  assert.deepEqual(places().map(place => [place.thread_id, place.message_id]), [["", "m2"], ["topic", "t2"]]);
   tellDiscussions(home, [said("m2", "好")]);
   const [only, ...rest] = listed();
   assert.deepEqual([rest.length, only?.detail, before.includes(only!.notification_id)], [0, { literal: "好" }, false], "the same words in another message are news; the topic was read");

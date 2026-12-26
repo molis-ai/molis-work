@@ -73,7 +73,9 @@ test("PG062-05, PG062-06: Coding sends the original words over HTTP and draws sa
     const page = await read<ReadBody>("");
     const [asked, answered] = page.runs.find(entry => entry.ref.run_id === "talk")!.turns!;
     assert.ok(page.runs.every(run => run.turns?.every(turn => turn.html === undefined)));
-    assert.equal(turnHtml(asked!), renderRichText("请看 **这里**"));
+    // CUI-25: only the reply interprets Markdown. A search for the person's exact request must still find it.
+    assert.equal(asked!.text, "请看 **这里**");
+    assert.equal(turnHtml(asked!), "<p>请看 **这里**</p>");
     // Compaction labels the model copied at the very start are dropped; the answer as the model wrote it is kept.
     assert.equal(answered!.text, answer);
     assert.equal(turnHtml(answered!), renderRichText("**完成**：见 [附注] 与 `cart.js`。<script>bad()</script>"));

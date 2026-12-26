@@ -204,7 +204,10 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
         pluginPermits: actionPermission(() => this.permissions?.service),
         inputAuthority: (caller, definition, provider, input) => {
           const document = documentAuthority(caller, definition, provider, input);
-          if (!definition.action.account) return document;
+          if (!definition.action.account) {
+            const reading = this.search?.aiReading(caller, definition, input);
+            return document && reading ? { ...reading, assertCurrent() { document.assertCurrent(); reading.assertCurrent(); } } : document ?? reading;
+          }
           if (!home || document) throw new ActionError("actions.forbidden", "Invalid service action context", { text_key: "common.error.forbidden" });
           return resolveActionAccount(home, caller, definition, provider, input, this.permissions?.service,
             projectSavedFiles(home, projectId => this.host.openRuntimes().find(runtime => runtime.project_id === projectId), () => this.permissions?.service));
@@ -336,13 +339,13 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
   }
 
   async sleepIfIdle(reference: LocalHostProjectReference, idleMs: number): Promise<boolean> {
-    const slept = await this.host.sleepIfIdle(reference.storage_key, idleMs, async () => {
+    const projectId = reference.project_id.trim(), slept = await this.host.sleepIfIdle(reference.storage_key, idleMs, async () => {
       const running = await this.host.withExistingRuntime(reference, runtime => projectPluginsHaveWork(runtime.store, runtime.project_id) || installedPluginsStarting(runtime.store, runtime.project_id));
-      if (running !== false) return true;
+      if (running !== false || existingPartitionPluginHost(this.catalog.home)?.inUse(projectId)) return true;
       const source = hostOverviewSource(this);
       return source ? backgroundWorkUnderWay(source, { project_id: reference.project_id, display_name: reference.project_id }) : false;
     });
-    if (slept) { const projectId = reference.project_id.trim(); this.dueWokenPartitions.delete(projectId); this.search?.projectClosed(projectId); }
+    if (slept) { this.dueWokenPartitions.delete(projectId); this.search?.projectClosed(projectId); }
     return slept;
   }
 
@@ -372,7 +375,7 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
   }
 
   activeWorkCount(): number {
-    let count = 0;
+    let count = this.sessions?.service.control.running ?? 0;
     for (const runtime of this.host.openRuntimes()) count += projectPluginsActiveWorkCount(runtime.store, runtime.project_id);
     return count;
   }

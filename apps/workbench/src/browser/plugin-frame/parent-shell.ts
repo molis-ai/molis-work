@@ -507,8 +507,8 @@ export function createPluginFrame(root: HTMLElement, pack: FramePack, settingsSl
   frame.setAttribute("sandbox", "allow-scripts allow-forms"); frame.setAttribute("referrerpolicy", "no-referrer");
   frame.title = root.dataset.workSurfaceLabel || uiText.text("workbench.immersive-shell.plugin");
   frame.dataset.pluginFrame = settingsSlot ? pack.id + ":settings" : root.dataset.workSurface || pack.id;
-  frame.style.cssText = pack.toolbarActions?.length
-    ? "position:absolute;top:var(--mw-plugin-toolbar-h,40px);right:0;bottom:0;left:0;width:100%;height:calc(100% - var(--mw-plugin-toolbar-h,40px));border:0;padding:0;background:transparent"
-    : "position:absolute;inset:0;width:100%;height:100%;border:0;padding:0;background:transparent";
+  // Under the platform's own row of actions and what of the plugin's waits for the person (`pageReviews`): the page gives way to both.
+  const top = `calc(${pack.toolbarActions?.length ? "var(--mw-plugin-toolbar-h,40px)" : "0px"} + var(--mw-review-head,0px))`;
+  frame.style.cssText = `position:absolute;top:${top};right:0;bottom:0;left:0;width:100%;height:calc(100% - ${top});border:0;padding:0;background:transparent`;
   return frame;
 }

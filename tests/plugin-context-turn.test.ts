@@ -15,7 +15,7 @@ import type { StoredWork } from "../apps/local-host/dist/assistant/assistant-sto
 const ref = (run_id: string) => ({ session_id: "s", run_id });
 /** A session with `said` rounds before the one being started; the runtime would already list the running one when a plugin asks. */
 function started(said: readonly (readonly [string, string])[], request: Partial<AgentStartRequest> = {}, picks: readonly AgentPickText[] = [], rest: Partial<Parameters<typeof turnContext>[0]> = {}, added: readonly object[] = []) {
-  const runs = new Map(said.map(([person, agent], at) => [`r${at}`, { original_input: { text: person, written_by: person.startsWith("宿主") ? "host" : "person" }, ...(person.startsWith("没记") ? { original_input: undefined } : {}), turns: [{ turn_id: "a", kind: "user", text: person, at: null, sequence: 1 }, { turn_id: "b", kind: "assistant", text: agent, at: null, sequence: 3 }, ...added],
+  const runs = new Map(said.map(([person, agent], at) => [`r${at}`, { frozen: {}, original_input: { text: person, written_by: person.startsWith("宿主") ? "host" : "person" }, ...(person.startsWith("没记") ? { original_input: undefined } : {}), turns: [{ turn_id: "a", kind: "user", text: person, at: null, sequence: 1 }, { turn_id: "b", kind: "assistant", text: agent, at: null, sequence: 3 }, ...added],
     activity: [{ call_id: "c", name: "read-file", target: "a.md", state: "completed", summary: "", at: null, sequence: 2 }] }]));
   const session = { session: { session_id: "s", runtime_id: "probe" }, title: "整理周报", runs: [...runs.keys()].map(ref) } as unknown as AgentSessionView;
   const running = { ref: ref("now"), frozen: { model_id: "minimax-m4" } } as AgentRunView;
@@ -61,6 +61,30 @@ test("PCX-T03 files, materials, role, folder, plan and the turn's settings come 
   assert.deepEqual(await context.plan!({}, "p"), { title: "周报计划", acceptance: null, steps: [{ id: "1", title: "收集", acceptance: "三条进展" }] });
   assert.deepEqual({ ...await context.turn!(), time_zone: "" }, { model_id: "minimax-m4", reply_language: "zh", time_zone: "" });
   assert.equal(context.page, undefined, "only the turn's starter knows the page");
+});
+
+test("PCX-T03b non-Assistant turns can pass starter page, selection, open object and work subject without hardcoding null", async () => {
+  const starterPage = { url: "/projects/p1/plugins/coding", title: "Coding", provenance: "client_reported" as const };
+  const starterSelection = { text: "const x = 1;", truncated: false, unsaved: true };
+  const starterObject = { kind: "file", id: "src/app.ts", title: "app.ts", unsaved: false, cursor: null };
+  const starterSubject = { provider_id: "coding-plugin", kind: "coding_task", id: "task-9" };
+  const context = started([], {}, [], {
+    starter: {
+      page: () => starterPage,
+      selection: () => starterSelection,
+      object: () => starterObject,
+      work_subject: starterSubject,
+    },
+  });
+  assert.deepEqual(await context.page!({}, "p"), starterPage);
+  assert.deepEqual(await context.selection!({}, "p"), starterSelection);
+  assert.deepEqual(await context.object!({}, "p"), starterObject);
+  assert.deepEqual(await context.work!({}, "p"), { title: "整理周报", subject: starterSubject });
+
+  const asyncSubject = started([], {}, [], {
+    starter: { work_subject: async reader => ({ provider_id: "p", kind: "item", id: `for-${reader}` }) },
+  });
+  assert.deepEqual(await asyncSubject.work!({}, "plugin-a"), { title: "整理周报", subject: { provider_id: "p", kind: "item", id: "for-plugin-a" } });
 });
 
 const work = { work_id: "w1", title: "整理周报", scope: { kind: "project", project_id: "p1" }, project_ref: { kind: "project", project_id: "p1" } } as unknown as StoredWork;

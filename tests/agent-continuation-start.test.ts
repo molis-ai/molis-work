@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AGENT_ROUNDS_ALONE, type AgentContinuationStartAnswer, type AgentContinuationStartRequest, type AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { agentContinuationStarts, type ContinuationStartHost } from "@molis-ai/molis-work-app-local-host";
 import { createCollaborationHost, createContinuationStarts, roundsAlone, stoppedByPerson } from "@molis-ai/molis-work-service-agent-host/testing";
@@ -17,7 +18,7 @@ const PLUGIN = { plugin_id: OWNER.plugin_id, install_id: OWNER.install_id };
 const due = (session_id = "s1", request_key = "k1") => ({ session_id, request_key, wait_id: "w1", taskboard_id: "g1", node_id: "n1" });
 type Known = Parameters<ReturnType<typeof createContinuationStarts>["reads"]>[1];
 /** What the boards say of a continuation: nothing special, unless a test says otherwise. */
-const known = (more: Partial<Known> = {}): Known => ({ queued: () => false, subtasks: () => false, claimed: () => false, ...more });
+const known = (more: Partial<Known> = {}): Known => ({ queued: () => false, subtasks: () => false, gathering: () => false, state: () => "eligible", ...more });
 const standing = async () => ({ alone: 0, stopped: false });
 const settled = async () => { for (let turn = 0; turn < 10; turn++) await new Promise(resolve => setImmediate(resolve)); };
 
@@ -56,6 +57,50 @@ test("S-continuation-start the start ask names the owner the session index holds
   assert.deepEqual(await host.startContinuation!(asked()), { later: { code: "agent.continuation_failed" } });
   assert.deepEqual(starts.refusal("k1"), { code: "agent.continuation_failed" });
   withdraw(); starts.close();
+});
+
+test("S-continuation-start one put off is asked for again when there is something new to go on from, and one the runtime has still to ask about is left to it", async () => {
+  const starts = createContinuationStarts(async () => OWNER, standing, async () => true), open = new Map([["k1", due()]]), heard: string[] = [];
+  starts.serve(async request => { heard.push(request.request_key); return { later: { code: "agent.handout_changed" } }; });
+  starts.reads(session => [...open.values()].filter(one => session === undefined || one.session_id === session), known());
+  starts.again(due()); await settled();
+  assert.deepEqual(heard, [], "what comes close together still gathers");
+  await createCollaborationHost(checks, starts).startContinuation!(asked());
+  starts.again(due()); await settled();
+  assert.deepEqual(heard, ["k1", "k1"]);
+  starts.close();
+});
+
+test("S-continuation-start one that waits for the rest of what its round sent off is put off without asking anybody, and goes on once it is asked for again; taken together with one that is ready, it goes along", async () => {
+  const starts = createContinuationStarts(async () => OWNER, standing, async () => true), open = new Map([["k1", due()]]), heard: string[] = [];
+  let gathers: readonly string[] = ["k1"];
+  starts.serve(async request => { heard.push(request.request_key); return { run: { run_id: "r1", session_id: "s1" } }; });
+  starts.reads(session => [...open.values()].filter(one => !gathers.includes(one.request_key) && (session === undefined || one.session_id === session)), known({ gathering: next => gathers.includes(next.request_key) }));
+  const host = createCollaborationHost(checks, starts);
+  assert.deepEqual([await host.startContinuation!(asked()), heard], [{ later: { code: "agent.gathering" } }, []]);
+  await host.startContinuation!({ ...(asked() as object), coalesced: [asked("s1", "k2")] } as never);
+  assert.deepEqual(heard, ["k1"]);
+  heard.length = 0;
+  await host.startContinuation!(asked());
+  gathers = [];
+  starts.again(due()); await settled();
+  assert.deepEqual(heard, ["k1"]);
+  starts.close();
+});
+
+test("S-continuation-start one that waits for the rest of what its round sent off is still asked for once that is back, whatever other sessions were asked about in between", async () => {
+  const starts = createContinuationStarts(async () => OWNER, standing, async () => true), open = new Map([["k1", due()], ["k2", due("s2", "k2")]]), heard: string[] = [];
+  let gathers: readonly string[] = ["k1"];
+  starts.serve(async request => { heard.push(request.request_key); return { run: { run_id: `r-${request.request_key}`, session_id: request.session_id } }; });
+  starts.reads(session => [...open.values()].filter(one => !gathers.includes(one.request_key) && (session === undefined || one.session_id === session)), known({ gathering: next => gathers.includes(next.request_key) }));
+  await settled();
+  const host = createCollaborationHost(checks, starts);
+  assert.deepEqual(await host.startContinuation!(asked()), { later: { code: "agent.gathering" } });
+  await host.startContinuation!(asked("s2", "k2")); open.delete("k2");
+  gathers = []; heard.length = 0;
+  starts.again(due()); await settled();
+  assert.deepEqual(heard, ["k1"]);
+  starts.close();
 });
 
 test("S-continuation-start what waited for the starter or for its owner is asked for once they are there, one session at a time, and never twice at once", async () => {
@@ -245,7 +290,7 @@ test("S-continuation-start an owner's own start hears only its own sessions, any
   const own: AgentContinuationStartRequest[] = [], plugins: AgentContinuationStartRequest[] = [], held: string[] = [];
   let answer: AgentContinuationStartAnswer = { later: { code: "plugin" } };
   hub.servePlugins(async heard => { plugins.push(heard); return answer; }, heard => held.push(heard.session_id));
-  const withdraw = hub.serve(assistant, async heard => { own.push(heard); return { run: { run_id: "r1", session_id: "s1" } } satisfies AgentContinuationStartAnswer; });
+  hub.serve(assistant, async heard => { own.push(heard); return { run: { run_id: "r1", session_id: "s1" } } satisfies AgentContinuationStartAnswer; });
   assert.deepEqual(back, [assistant], "what was put off while nobody started this owner's sessions is asked for again, in every project");
   assert.deepEqual(await ask(request(assistant, "assistant-personal")), { run: { run_id: "r1", session_id: "s1" } });
   // The same plugin under another installation, and another plugin, are not this owner: its start is never asked for them.
@@ -257,6 +302,21 @@ test("S-continuation-start an owner's own start hears only its own sessions, any
   assert.deepEqual(await ask(request(PLUGIN)), answer);
   await settled(); assert.deepEqual(held, ["s1"]);
   answer = { later: { code: "plugin" } };
+  // One that starts its own rounds, the Assistant and the Studio, is no different: what it refuses, or cannot do for good, waits for the person and is told; what the Host broke on is asked for again.
+  let own_start = async (): Promise<AgentContinuationStartAnswer> => answer;
+  const studio = { plugin_id: "studio", install_id: "draft" }; hub.serve(studio, () => own_start());
+  const withdraw = hub.serve(assistant, () => own_start());
+  for (const owner of [assistant, studio]) for (const [start, comes, tells] of [
+    [async () => ({ refused: { code: "agent.auto_round_cap" } }), { refused: { code: "agent.auto_round_cap" } }, true],
+    [async () => { throw new ActionError("actions.model_required", "No model", { text_key: "common.error.model-required" }); }, { refused: { code: "actions.model_required", text_key: "common.error.model-required" } }, true],
+    [async () => { throw new ActionError("actions.host_closed", "Closed", { text_key: "common.error.unavailable" }); }, { later: { code: "actions.host_closed" } }, false],
+  ] as Array<[typeof own_start, AgentContinuationStartAnswer, boolean]>) {
+    own_start = start; held.length = 0;
+    assert.deepEqual(await ask(request(owner)), comes);
+    await settled(); assert.deepEqual(held, tells ? ["s1"] : []);
+  }
+  own_start = async () => { throw Object.assign(new Error("database is locked"), { code: "SQLITE_BUSY" }); };
+  for (const owner of [assistant, studio]) await assert.rejects(async () => ask(request(owner)), /locked/u);
   withdraw();
   assert.deepEqual(await ask(request(assistant, "assistant-personal")), { later: { code: "plugin" } }, "withdrawn, the owner starts nothing");
 });

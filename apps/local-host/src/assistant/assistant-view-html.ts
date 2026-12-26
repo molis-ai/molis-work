@@ -4,7 +4,7 @@ import type { InteractionNextStep } from "@molis-ai/molis-work-contracts/platfor
 import type { InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { renderInteractionNextSteps, renderInteractionOperation, type InteractionOperationView, type InteractionField } from "@molis-ai/molis-work-design-system";
 import type { AssistantCard, AssistantWorkView, AssistantActivity, AssistantWorkObject, AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
-import { assistantTextHtml, assistantReviewHtml } from "@molis-ai/molis-work-app-workbench";
+import { assistantTextHtml, assistantReviewHtml, assistantUnsettledHtml } from "@molis-ai/molis-work-app-workbench";
 import { escapeHtml, renderSkillLine, say as uiSay, say as stored } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { factualQuestion } from "@molis-ai/molis-work-service-agent-host";
 import { agentQuestionHtml, thisTimeOnly } from "../agent-question-card.js";
@@ -134,11 +134,13 @@ export function drawAssistantReply(body: unknown, ports: { say: (text: string, v
         if (draft) drafts[question.pending_id] = draft;
       }
       drawAssistantRounds(candidate.rounds, candidate.objects, ports.say, drafts, candidate.work.executor.kind !== "plugin");
-      for (const review of candidate.reviews) {
-        const display = assistantReviewDisplay(review);
+      const drawAsked = <T extends Parameters<typeof assistantReviewDisplay>[0]>(asked: T, draw: (asked: T, say: typeof ports.say, display: ReturnType<typeof assistantReviewDisplay>) => string) => {
+        const display = assistantReviewDisplay(asked);
         const words = display ? [display.summary, ...display.fields.flatMap(field => typeof field.value === "string" ? [field.label] : [field.label, field.value])] : [];
-        Object.assign(review, { html: drawReviewWords(words, () => assistantReviewHtml(review, ports.say, display)) });
-      }
+        Object.assign(asked, { html: drawReviewWords(words, () => draw(asked, ports.say, display)) });
+      };
+      for (const review of candidate.reviews) drawAsked(review, assistantReviewHtml);
+      for (const write of candidate.unsettled_writes ?? []) drawAsked(write, assistantUnsettledHtml);
       candidate.cards.forEach(drawCard);
       // The work's delivery note (receipts 3e-2a), worked out once for the row's outcome step and for the note itself: drawn here, placed after the rounds by the page; empty when there is none.
       const note = deliveryNote(candidate);
@@ -387,7 +389,8 @@ function cardOutcome<Word>(view: AssistantWorkView, say: NextStepSay<Word>): Nex
 /** What the latest round made, by its own record: what an earlier one made stays under that one (decision 120). A failed round offers a retry instead. */
 function roundOutcome<Word>(view: AssistantWorkView, say: NextStepSay<Word>): NextStep<Word>[] {
   const last = view.rounds.at(-1);
-  if (last?.phase === "failed") return [{ id: "retry", label: say("workbench.assistant-outcome.try-the-same-words-again"), source: last.text }];
+  // Stuck, it has just been told to say more or try another way: not the same words again. Nor where something of it turned out to be done: they would do that twice.
+  if (last?.phase === "failed") return last.stuck || last.activity.some(item => item.settled === "completed") ? [] : [{ id: "retry", label: say("workbench.assistant-outcome.try-the-same-words-again"), source: last.text }];
   if (last?.phase !== "completed") return [];
   const made = new Set(last.made?.map(item => JSON.stringify([item.subject.kind, item.subject.id])));
   return view.objects.filter(object => object.relation === "result" && isOpenable(object) && made.has(JSON.stringify([object.subject.kind, object.subject.id]))).slice(0, OUTCOME_STEPS)

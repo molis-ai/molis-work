@@ -1,3 +1,7 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { blocksInstall, installDetails } from "../../../install-details.js";
+import { HANDED_PACKAGE_KEY, installApi, turnOnDependency, type InstallSpace } from "../../install-target.js";
+import { runBusy } from "../../browser-utils.js";
 import type {
   ClosedPluginPermission,
   PluginInstalledView,
@@ -43,11 +47,11 @@ export interface Preview {
     excerpt: string;
     change?: "added" | "body_changed" | "removed";
   }[];
-  requires?: { capability_id: string; reason: string; satisfied: boolean; provider?: string }[];
   origins?: { title: string; origins: string[]; added?: string[] }[];
   auth_pins?: { title: string; method: string; addresses: string[]; added?: string[] }[];
   local_access?: { files: boolean; network: boolean; reason: string };
   memory?: { brings: { name: string; cards: string[] }[]; reads: { from: string; category: string; reason: string }[] };
+  turns_on?: readonly string[];
   predecessor?: { plugin_id: string; name: string | null; can_inherit_grants: boolean };
   closed_permissions?: readonly ClosedPluginPermission[];
 }
@@ -61,7 +65,7 @@ const closedMark = (closed: readonly ClosedPluginPermission[], permission: strin
 export function pluginPage(root: HTMLElement) {
   const readText = globalThis.t.text;
   const projectApi = "/projects/" + encodeURIComponent(root.dataset.project || "") + "/api";
-  const base = projectApi + "/plugin-trust";
+  const api = installApi(root.dataset.project!);
   const $ = <T extends HTMLElement = HTMLElement>(name: string) => root.querySelector<T>("[data-plugin-trust-" + name + "]")!;
   const button = (text: string, variant: string) => actionButton(text, variant.replace(/^mw-btn--/, ""));
   const error = $("error");
@@ -87,7 +91,6 @@ export function pluginPage(root: HTMLElement) {
     return Boolean(failure && (failure.code === "plugin.declaration_invalid" || failure.code === "plugin.package_invalid"));
   };
   const toast = (text: string, undo?: () => void) => window.molisToast?.(text, { undo });
-  const api = <T = unknown>(path: string, payload?: object) => molisWorkRequest<T>(base + path, { body: payload });
   const homeApi = (name: string, payload = {}) =>
     molisWorkRequest<PluginList>("/api/settings/plugin-permissions/" + name, { body: payload });
   const ask = (title: string, body: string, confirmLabel: string) =>
@@ -244,17 +247,20 @@ export function restoreChoices(page: PluginPage, refresh: Refresh) {
 
 function buildInstallReview(page: PluginPage, shown: Preview, fromRelease: boolean) {
   const readText = globalThis.t.text;
-  const { button, group, row, permissions, jobs, artifactReads } = page;
+  const { group, row, permissions, jobs, artifactReads } = page;
   const view = shown.preview;
-  const panel = el("div", "plugin-trust-review");
-  panel.style.overflowWrap = "anywhere";
-  panel.append(
-    el("h3", "", shown.name),
-    el("span", "settings-muted", readText(fromRelease ? "workbench.package-install-card.ships-with-molis-work" : "workbench.package-install-card.installed-from-package")),
-  );
-  if (!fromRelease && shown.publisher.publisher_id)
-    panel.append(el("span", "settings-muted", readText("workbench.package-install-card.package-author", { author: shown.publisher.publisher_id })));
-  panel.append(el("p", "settings-muted", readText(shown.runtime_scope === "home" ? "workbench.settings-plugins.install-personal-space" : "workbench.settings-plugins.install-project")));
+  const panel = el("div", "plugin-trust-facts");
+  const heading = el("div", "plugin-trust-source");
+  heading.append(el("h3", "", shown.name),
+    el("span", "settings-muted", readText(fromRelease ? "workbench.package-install-card.ships-with-molis-work" : "workbench.package-install-card.installed-from-package")));
+  if (shown.publisher.publisher_id)
+    heading.append(el("span", "settings-muted", readText("workbench.package-install-card.package-author", { author: shown.publisher.publisher_id })));
+  panel.append(heading);
+  if (!shown.already_installed_here) heading.insertAdjacentHTML("afterend", installDetails(readText, view, "settings"));
+  if (shown.already_installed) {
+    panel.append(el("p", "", readText(shown.already_installed_here ? "workbench.install-review.here" : "workbench.install-review.joined")));
+    return { panel, inheritPredecessorCheckbox: null };
+  }
   if (shown.runtime_scope === "home") {
     const warn = el("p", "mw-alert mw-alert--warning", readText("workbench.plugins.install.personal-space-scope-warning"));
     warn.dataset.personalSpaceWarning = "";
@@ -290,7 +296,9 @@ function buildInstallReview(page: PluginPage, shown: Preview, fromRelease: boole
   }
   panel.append(el("p", "settings-muted", readText(seesWorkKey([...view.permissions.map(item => item.permission), ...(shown.local_access?.network ? ["local:network"] : [])]))));
   const closed = shown.closed_permissions ?? [], reopens = "workbench.closed-permissions.agreeing-reopens";
-  panel.append(permissions(view.permissions, closed, reopens), artifactReads(view.artifact_reads), jobs(view.jobs));
+  if (view.permissions.length) panel.append(permissions(view.permissions, closed, reopens));
+  panel.append(artifactReads(view.artifact_reads));
+  if (view.jobs.length) panel.append(jobs(view.jobs));
   if (shown.local_access) {
     const local = shown.local_access;
     panel.append(
@@ -325,18 +333,10 @@ function buildInstallReview(page: PluginPage, shown: Preview, fromRelease: boole
       ),
     );
   }
-  if (shown.requires?.length) {
-    panel.append(
-      group(
-        readText("workbench.settings-plugins.required-capabilities"),
-        "",
-        shown.requires.map((item) =>
-          row(item.capability_id, item.reason, item.satisfied ? readText("workbench.settings-agent-diagnostics.present")
-            : item.provider ? readText("workbench.settings-plugins.turn-on-provider", { plugin: item.provider }) : readText("workbench.settings-plugins.not-available")),
-        ),
-      ),
-    );
+  if (view.permissions.length || shown.local_access || shown.memory?.reads.length) {
+    panel.append(el("p", "settings-muted", readText("workbench.install-review.lasting")));
   }
+  if (shown.turns_on?.length) panel.append(el("p", "", readText("workbench.package-install-card.turns-on", { list: globalThis.listArg([...shown.turns_on]) })));
   const accountAddresses = [
     ...(shown.origins || []),
     ...(shown.auth_pins || []).map((pin) => ({ title: pin.title + " · " + pin.method, origins: pin.addresses, added: pin.added })),
@@ -363,80 +363,165 @@ function buildInstallReview(page: PluginPage, shown: Preview, fromRelease: boole
     box.append(el("strong", "", readText("workbench.settings-plugins.addresses-reached-with-your-account")), services);
     panel.append(box);
   }
-  const footer = el("div", "plugin-trust-actions");
-  footer.style.flexWrap = "wrap";
-  const cancel = button(readText("common.control.cancel"), "secondary");
-  const install = button(readText("workbench.settings-plugins.agree-install"), "primary");
-  install.style.maxWidth = "100%";
-  install.style.whiteSpace = "normal";
-  footer.append(cancel, install);
-  panel.append(footer);
-  return { panel, cancel, install, inheritPredecessorCheckbox };
+  return { panel, inheritPredecessorCheckbox };
 }
 
 export function bindInstall(page: PluginPage, load: (added?: Preview) => void) {
   const readText = globalThis.t.text;
   const { root, $, button, error, showFailure, fail, badPackage, toast, api } = page;
-  const preview = $("preview");
+  const preview = $("preview"), origin = root.dataset.project!;
+  let request = 0, writing = false;
+  const lockPicker = (busy: boolean) => {
+    writing = busy;
+    $<HTMLButtonElement>("choose").disabled = busy;
+    $("bundled").inert = busy;
+  };
   const close = () => {
+    request++;
     preview.replaceChildren();
     preview.hidden = true;
     $("choose").focus();
   };
-  const review = async (shown: Preview, { fromRelease = false, picked = true } = {}) => {
-    if (shown.already_installed) {
+  const finish = (shown: Preview, selected: InstallSpace) => {
+    if (shown.already_installed && selected.project_id === origin) {
       const here = shown.already_installed_here;
-      if (picked || !here) await api("/install/confirm", { preview_id: shown.preview_id, consent: false });
       close();
       load(here ? undefined : shown);
-      toast(readText(here ? "workbench.settings-plugins.installed" : "workbench.settings-plugins.already-installed-join"));
+      const together = !here && shown.turns_on?.length ? " " + readText("workbench.package-install-card.turns-on", { list: globalThis.listArg([...shown.turns_on]) }) : "";
+      toast(readText(here ? "workbench.settings-plugins.installed" : "workbench.settings-plugins.already-installed-join") + together);
       return;
     }
-    const { panel, cancel, install, inheritPredecessorCheckbox } = buildInstallReview(page, shown, fromRelease);
+    load(selected.project_id === origin ? shown : undefined);
+    toast(readText("workbench.install-review.complete", { plugin: shown.name, space: selected.display_name }));
+    if (!shown.skills?.length || shown.already_installed) close();
+    else return enableSkills(preview, selected.project_id, shown.preview.plugin_id, close).catch(failure => { close(); fail(failure); });
+  };
+  const review = async (source: { bundle: unknown } | { bundled: { plugin_id: string; package_digest: string } }, space = origin, spaces?: InstallSpace[]) => {
+    if (writing) return;
+    const current = ++request;
+    const live = () => current === request && root.isConnected;
+    const sheet = el("div", "plugin-trust-review");
+    const status = el("p", "settings-muted", readText("workbench.package-install-card.checking-the-package"));
+    status.setAttribute("role", "status");
+    const cancel = button(readText("common.control.cancel"), "secondary"), footer = el("div", "plugin-trust-actions");
     cancel.addEventListener("click", close);
-    install.addEventListener("click", async () => {
-      install.disabled = true;
-      error.hidden = true;
-      const inheritPredecessor = Boolean(inheritPredecessorCheckbox?.checked);
-      try {
-        await api("/install/confirm", {
-          preview_id: shown.preview_id,
-          consent: true,
-          ...(inheritPredecessor ? { inherit_predecessor_grants: true } : {}),
-          // The sheet above marked each one the person had turned off.
-          ...(shown.closed_permissions?.length ? { reopen_permissions: true } : {}),
-        });
-        toast(readText("workbench.settings-plugins.installed"));
-        load(shown);
-        await enableSkills(preview, root.dataset.project!, shown.preview.plugin_id, close);
-      } catch (failure) {
-        close();
-        fail(failure, badPackage(failure));
-      }
-    });
-    preview.replaceChildren(panel);
+    footer.append(cancel);
+    sheet.append(status, footer);
+    preview.replaceChildren(sheet);
     preview.hidden = false;
-    panel.scrollIntoView?.({ block: "nearest" });
+    error.hidden = true;
+    const select = el("select", "mw-select");
+    select.dataset.installSpace = "";
+    const target = el("label", "plugin-trust-target");
+    target.append(el("span", "", readText("workbench.install-review.target")), select);
+    select.addEventListener("change", () => { if (live()) void review(source, select.value, spaces); });
+    const showTargets = (choices: InstallSpace[]) => {
+      select.replaceChildren(...choices.map(item => el("option", "", item.display_name, {
+        value: item.project_id, disabled: !item.canManagePlugins, selected: item.project_id === space,
+      })));
+      sheet.prepend(target);
+    };
+    if (spaces) { showTargets(spaces); select.focus({ preventScroll: true }); }
+    const retry = (failure: unknown) => {
+      if (!live()) return;
+      const again = button(readText("workbench.install-review.check"), "secondary");
+      again.addEventListener("click", () => { if (live()) void review(source, space); });
+      status.setAttribute("role", "alert");
+      molisWorkRequest.show(status, failure, readText("common.request-client.can-t-do-that-right-now-try-again"));
+      sheet.replaceChildren(...(target.isConnected ? [target] : []), status, footer);
+      footer.replaceChildren(cancel, again);
+      again.focus();
+    };
+    try {
+      const targetApi = installApi(space);
+      // A package can need a skill scene unavailable in this space. Keep the other targets usable even then.
+      const choices = spaces ?? molisWorkRequest<{ projects: InstallSpace[] }>("/api/settings/project-plugins").then(({ projects }) => {
+        if (live()) { spaces = projects; showTargets(projects); }
+        return projects;
+      });
+      const check = targetApi<Preview>("/install/preview", source).then(shown => {
+        if (live() && shown.already_installed_here && space === origin) load();
+        return shown;
+      });
+      const [shown, available] = await Promise.all([check, choices]);
+      if (!live()) return;
+      if (shown.runtime_scope === "home" && space !== PERSONAL_SPACE_PROJECT_ID)
+        return void review(source, PERSONAL_SPACE_PROJECT_ID, available);
+      const selected = available.find(item => item.project_id === space);
+      if (!selected?.canManagePlugins) {
+        select.selectedIndex = selected ? select.selectedIndex : -1;
+        throw new Error(readText("workbench.install-review.unavailable"));
+      }
+      if (shown.runtime_scope === "home") {
+        target.replaceChildren(el("strong", "", readText("workbench.settings-plugins.install-personal-space")));
+      }
+      const { panel, inheritPredecessorCheckbox } = buildInstallReview(page, shown, "bundled" in source);
+      status.replaceWith(panel);
+      const act = async (control: HTMLButtonElement, action: () => Promise<void>) => {
+        if (!live() || writing) return;
+        lockPicker(true);
+        cancel.disabled = select.disabled = true;
+        sheet.setAttribute("aria-busy", "true");
+        try { await runBusy(control, action); }
+        catch (failure) { retry(failure); }
+        finally {
+          lockPicker(false);
+          cancel.disabled = select.disabled = false;
+          sheet.removeAttribute("aria-busy");
+        }
+      };
+      for (const enable of panel.querySelectorAll<HTMLButtonElement>("[data-install-enable]")) {
+        enable.addEventListener("click", async () => {
+          let enabled = false;
+          await act(enable, async () => {
+            await turnOnDependency(space, enable.dataset.installEnable!);
+            enabled = true;
+          });
+          if (live() && enabled) { load(); void review(source, space); }
+        });
+      }
+      if (shown.already_installed_here) {
+        cancel.textContent = readText("common.control.done");
+        cancel.removeEventListener("click", close);
+        cancel.addEventListener("click", () => { if (live()) void finish(shown, selected); });
+      } else {
+        const install = button(readText(shown.already_installed ? "workbench.install-review.join" : "workbench.settings-plugins.agree-install"), "primary");
+        install.dataset.installConfirm = "";
+        if (shown.preview.dependencies?.some(blocksInstall)) {
+          install.disabled = true;
+          footer.prepend(el("span", "settings-muted", readText("workbench.install-review.blocked")));
+        }
+        footer.append(install);
+        install.addEventListener("click", () => void act(install, async () => {
+          await targetApi("/install/confirm", {
+            preview_id: shown.preview_id, consent: true,
+            ...(inheritPredecessorCheckbox?.checked ? { inherit_predecessor_grants: true } : {}),
+            ...(!shown.already_installed && shown.closed_permissions?.length ? { reopen_permissions: true } : {}),
+          });
+          if (!live()) return;
+          await finish(shown, selected);
+        }));
+      }
+      sheet.scrollIntoView?.({ block: "nearest" });
+      if (!sheet.contains(document.activeElement)) (select.isConnected ? select : cancel).focus({ preventScroll: true });
+    } catch (failure) { retry(failure); }
   };
   $("choose").addEventListener("click", () => $("pick").click());
   const picker = $<HTMLInputElement>("pick");
   picker.addEventListener("change", async () => {
     const file = picker.files && picker.files[0];
     picker.value = "";
-    if (!file) return;
+    if (!file || writing) return;
     error.hidden = true;
     close();
-    try {
-      let bundle;
-      try {
-        bundle = JSON.parse(await file.text());
-      } catch {
-        throw new Error(readText("workbench.settings-plugins.file-not-plugin-package"));
-      }
-      await review(await api<Preview>("/install/preview", { bundle }));
-    } catch (failure) {
-      showFailure(failure, badPackage(failure));
+    const reading = request;
+    let bundle: unknown;
+    try { bundle = JSON.parse(await file.text()); }
+    catch {
+      if (reading === request) showFailure(new Error(readText("workbench.settings-plugins.file-not-plugin-package")));
+      return;
     }
+    if (reading === request && root.isConnected) await review({ bundle });
   });
   void api<Bundled>("/bundled/list", {})
     .then((data) => {
@@ -449,10 +534,7 @@ export function bindInstall(page: PluginPage, load: (added?: Preview) => void) {
         pick.addEventListener("click", async () => {
           pick.disabled = true;
           try {
-            await review(
-              await api<Preview>("/install/preview", { bundled: { plugin_id: item.plugin_id, package_digest: item.package_digest } }),
-              { fromRelease: true },
-            );
+            await review({ bundled: { plugin_id: item.plugin_id, package_digest: item.package_digest } });
           } catch (cause) {
             fail(cause, badPackage(cause));
           } finally {
@@ -472,15 +554,15 @@ export function bindInstall(page: PluginPage, load: (added?: Preview) => void) {
   load();
   let handed = null;
   try {
-    handed = sessionStorage.getItem("molis-work:kit-package");
-    sessionStorage.removeItem("molis-work:kit-package");
+    handed = sessionStorage.getItem(HANDED_PACKAGE_KEY);
+    sessionStorage.removeItem(HANDED_PACKAGE_KEY);
   } catch {
     /* no storage here: nothing was handed */
   }
   if (handed)
     void (async () => {
       try {
-        await review(await api<Preview>("/install/preview", { bundle: JSON.parse(handed) }), { picked: false });
+        await review({ bundle: JSON.parse(handed) });
       } catch (failure) {
         fail(failure, badPackage(failure));
       }

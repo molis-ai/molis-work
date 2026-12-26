@@ -21,6 +21,7 @@ use objc2_user_notifications::{
 };
 use std::ptr::NonNull;
 use std::sync::mpsc::sync_channel;
+use std::sync::Mutex;
 use std::time::Duration;
 use tauri::AppHandle;
 
@@ -28,6 +29,10 @@ const SAMPLE: &str = "sample";
 const CATEGORY: &str = "notice";
 const LATER: &str = "later-hour";
 const ANSWER_WAIT: Duration = Duration::from_secs(2);
+
+/// Generation of the latest `take_down_all_but` call paired with the latest standing notice identifiers.
+/// Newly posted banners are recorded here too so an in-flight removal callback never deletes a freshly delivered banner.
+static STANDING: Mutex<(u64, Vec<String>)> = Mutex::new((0, Vec::new()));
 
 define_class!(
     #[unsafe(super(NSObject))]
@@ -149,6 +154,7 @@ pub(crate) fn ask(answered: impl Fn(bool) + 'static) {
 }
 
 pub(crate) fn post(banner: &Banner) {
+    note_posted(&STANDING, &banner.notification_id);
     let space = banner.partition_id.as_deref().unwrap_or_default();
     add(
         &banner.notification_id,
@@ -204,20 +210,55 @@ fn category() -> Retained<UNNotificationCategory> {
     )
 }
 
+fn begin_take_down(state: &Mutex<(u64, Vec<String>)>, standing: Vec<String>) -> u64 {
+    let mut guard = state.lock().unwrap_or_else(|poison| poison.into_inner());
+    guard.0 = guard.0.wrapping_add(1);
+    guard.1 = standing;
+    guard.0
+}
+
+fn note_posted(state: &Mutex<(u64, Vec<String>)>, id: &str) {
+    if id == SAMPLE {
+        return;
+    }
+    let mut guard = state.lock().unwrap_or_else(|poison| poison.into_inner());
+    if !guard.1.iter().any(|kept| kept == id) {
+        guard.1.push(id.to_owned());
+    }
+}
+
+fn stale_delivered<T>(
+    state: &Mutex<(u64, Vec<String>)>,
+    generation: u64,
+    delivered: impl IntoIterator<Item = (T, String)>,
+) -> Vec<T> {
+    let guard = state.lock().unwrap_or_else(|poison| poison.into_inner());
+    if guard.0 != generation {
+        return Vec::new();
+    }
+    delivered
+        .into_iter()
+        .filter(|(_, id)| id != SAMPLE && !guard.1.iter().any(|kept| kept == id))
+        .map(|(item, _)| item)
+        .collect()
+}
+
 /// Seen, done or no longer news: it leaves Notification Center too, those of an earlier run among them.
 pub(crate) fn take_down_all_but(standing: Vec<String>) {
+    let generation = begin_take_down(&STANDING, standing);
     let Some(center) = center() else {
         return;
     };
     let delivered = RcBlock::new(move |delivered: NonNull<NSArray<UNNotification>>| {
-        let gone: Vec<Retained<NSString>> = unsafe { delivered.as_ref() }
-            .iter()
-            .map(|one| one.request().identifier())
-            .filter(|id| {
-                let id = id.to_string();
-                id != SAMPLE && !standing.contains(&id)
-            })
-            .collect();
+        let gone = stale_delivered(
+            &STANDING,
+            generation,
+            unsafe { delivered.as_ref() }.iter().map(|one| {
+                let id = one.request().identifier();
+                let text = id.to_string();
+                (id, text)
+            }),
+        );
         if gone.is_empty() {
             return;
         }
@@ -277,5 +318,40 @@ mod tests {
         let at = in_an_hour();
         assert_eq!(at.len(), "2026-12-24T16:00:00.000Z".len(), "{at}");
         assert!(at.ends_with('Z') && at.as_bytes()[19] == b'.', "{at}");
+    }
+
+    #[test]
+    fn stale_take_down_callbacks_and_newly_posted_banners_do_not_drop_live_notices() {
+        let state = Mutex::new((0, Vec::new()));
+        let delivered = |ids: &[&str]| {
+            ids.iter()
+                .map(|id| ((*id).to_owned(), (*id).to_owned()))
+                .collect::<Vec<_>>()
+        };
+
+        let first = begin_take_down(&state, vec!["a".into()]);
+        note_posted(&state, "b");
+        assert_eq!(
+            stale_delivered(&state, first, delivered(&["old", "a", "b", SAMPLE])),
+            vec!["old".to_owned()],
+            "newly posted banner stays even if an earlier take_down_all_but callback finishes afterward"
+        );
+
+        let second = begin_take_down(&state, vec!["c".into()]);
+        assert_eq!(
+            stale_delivered(&state, first, delivered(&["old", "a", "b", "c"])),
+            Vec::<String>::new(),
+            "superseded take_down_all_but generation must not remove anything"
+        );
+        assert_eq!(
+            stale_delivered(&state, second, delivered(&["old", "b", "c", SAMPLE])),
+            vec!["old".to_owned(), "b".to_owned()]
+        );
+
+        let signed_out = begin_take_down(&state, Vec::new());
+        assert_eq!(
+            stale_delivered(&state, signed_out, delivered(&["c", SAMPLE])),
+            vec!["c".to_owned()]
+        );
     }
 }

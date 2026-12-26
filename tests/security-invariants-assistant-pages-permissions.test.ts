@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import test, { type TestContext } from "node:test";
-import { assistantServiceFor, ensureSystemAgentService, installHostUiText, molisWorkHostProjectReference, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { assistantBackgroundTasks, assistantServiceFor, ensureSystemAgentService, installHostUiText, molisWorkHostProjectReference, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -659,6 +659,10 @@ test("APR-07/08/11 ASC-51/52: Assistant reuses one real connector MCP tool acros
     return state.rounds.at(-1)?.phase === "reconcile-required" ? state : undefined;
   });
   assert.equal(unresolved.work.work_id, work.work_id);
+  // That round is over, and the person's list of work still offers to stop the work.
+  const stored = next.store.get(f.caller.actor_id, work.work_id), offers = (one: typeof stored) => assistantBackgroundTasks([{ work: one, state: unresolved.work.state }]).flatMap(row => row.commands.map(({ role }) => role));
+  assert.deepEqual(offers(stored), ["stop"]);
+  assert.deepEqual(offers({ ...stored, executor: { kind: "plugin", plugin_id: "coding", title: "Coding" } as typeof stored.executor }), [], "what a plugin did of it is over there: nothing to stop");
   // Ending the grant must not close, repeat, or retarget the already dispatched remote effect.
   await next.service.control(work.work_id, { kind: "stop" });
   const closed = await next.person.invoke(agentDelegationActions.prepare, { work_id: work.work_id, lifetime: "work", choices: [] });

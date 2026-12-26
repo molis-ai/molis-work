@@ -51,6 +51,7 @@ import {
   WORKSPACE_FILE_SUBJECT_KIND,
   type WorkspaceFileResult,
 } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { assertGivenToAi } from "./ai-reading.js";
 import {
   apartFromPerson,
   failureReason,
@@ -77,6 +78,7 @@ import { knowledgeCardSource, type KnowledgeSource, type KnowledgeSourceState } 
 import { afterLines, grepLines, lineAt, lineStarts, outlineOf, rangeOf, RELATED_POOL, relatedCards, relatedFirst } from "./text.js";
 
 export { knowledgeErrors, knowledgeReader, knowledgeRef, namedSubject, namedSubjects, RoundBudget, type KnowledgeAccess, type KnowledgeErrorCode } from "./context.js";
+export { aiReadingAuthority } from "./ai-reading.js";
 export { grepLines, lineAt, lineStarts, outlineOf, rangeOf, PLAIN_SECTION_CHARS } from "./text.js";
 export { KnowledgeCards, KnowledgeOrganizer, knowledgeCatalog, knowledgeCutPieces, ORGANIZE_TEXT_CHARS, OUTLINE_MIN_CHARS, cardFor, cardOrganized, cardSeen, draftInput,
   type KnowledgeCatalogSnapshot, type KnowledgeDraft, type KnowledgeDraftInput, type KnowledgeOrganizerOptions, type KnowledgePiece, type KnowledgeWriter, type KnowledgeSource, type KnowledgeSourceState, contentRevision, knowledgeCardSource } from "./organize.js";
@@ -431,7 +433,7 @@ async function filterActiveResults<T extends { subject: ActionSubject }>(deps: S
 async function assertSubjectActive(deps: SourceReaderDeps, access: KnowledgeAccess, subject: ActionSubject, views?: readonly ActionView[], known?: KnowledgeCardRecord | null): Promise<void> {
   if (subject.kind === WORKSPACE_FILE_SUBJECT_KIND) return;
   const card = known === undefined ? storedCard(deps, projectOf(access), subject) : known;
-  if (card?.excluded) throw knowledgeErrors.excluded("Knowledge source excluded from AI access", { key: "workbench.knowledge.error.excluded" });
+  assertGivenToAi(card);
   if (!deps.sourceState) return;
   const state = await deps.sourceState(access, subject, card ? knowledgeCardSource(card) : undefined, views);
   if (state !== undefined && state !== "active") throw knowledgeErrors.unreadable("Knowledge source is not confirmed active", { key: "workbench.knowledge.error.inactive" });
@@ -575,8 +577,8 @@ export interface KnowledgeLocateDraftInput {
   pieces: Array<{ piece: number; title: string; sections: Array<{ anchor: string; title: string; level: number; summary: string | null }> }>;
 }
 export interface KnowledgeLocateDraft { sections: Array<{ piece: number; anchor: string; reason: string }> }
-/** The project's text model choosing sections with the registered instruction. */
-export type KnowledgeLocator = (input: KnowledgeLocateDraftInput) => Promise<KnowledgeLocateDraft>;
+/** The project's text model choosing sections with the registered instruction. `beforeDispatch` is asked last before anything is sent, and `signal` ends the wait. */
+export type KnowledgeLocator = (input: KnowledgeLocateDraftInput, signal?: AbortSignal, beforeDispatch?: () => Promise<void>) => Promise<KnowledgeLocateDraft>;
 
 const LOCATE_BOUNDARY_HEX_CHARS = 16;
 const codePoints = (text: string) => [...text].length;
@@ -622,7 +624,7 @@ function shownPieces(question: string, trees: readonly KnowledgeOutline[], maxCh
  * likely to hold the answer. Only sections that exist come back, with the line `read` starts from; no body text is sent or returned.
  */
 export async function locateSections(input: { question: string; subjects: readonly ActionSubject[]; max_data_chars?: number }, outline: (subject: ActionSubject) => Promise<KnowledgeOutline>, locator: KnowledgeLocator | null,
-  beforeEffect?: () => Promise<void>): Promise<KnowledgeLocateResponse> {
+  beforeEffect?: () => Promise<void>, signal?: AbortSignal): Promise<KnowledgeLocateResponse> {
   if (!locator) throw new ActionError("actions.model_required", "Section selection requires a text model", { text_key: "common.error.model-required" });
   const subjects = uniqueSubjects(input.subjects);
   if (!subjects.length) throw knowledgeErrors.invalid("Section lookup requires a source", { key: "workbench.knowledge.error.select-material" });
@@ -643,7 +645,7 @@ export async function locateSections(input: { question: string; subjects: readon
     return { sections: [], unread, unsummarized, omitted: 0 };
   }
   const shown = shownPieces(input.question, trees, input.max_data_chars);
-  const draft = shown.pieces.length ? await locator({ question: input.question, pieces: shown.pieces }) : { sections: [] };
+  const draft = shown.pieces.length ? await locator({ question: input.question, pieces: shown.pieces }, signal, beforeEffect) : { sections: [] };
   const sections: KnowledgeLocatedSection[] = [];
   for (const chosen of Array.isArray(draft?.sections) ? draft.sections : []) {
     const piece = shown.pieces.find(item => item.piece === chosen?.piece);

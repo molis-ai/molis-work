@@ -1,7 +1,7 @@
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { isTerminalAgentPhase, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundOver, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { promptIncludesCache } from "../inference.js";
 import { dispatchParts } from "../model-dispatch.js";
@@ -15,7 +15,11 @@ import type { PrologueRunStore, RunRecord, SessionRecord } from "./prologue-run-
 import { createRunMemoryBinding } from "./prologue-memory.js";
 import { runStreamState } from "./prologue-stream.js";
 import { promptInstruction } from "./prologue-model-switch.js";
-import { modelPersona, TASK_POINTER, UNMARKED_IMAGES } from "../run-prompts.js";
+import { modelPersona, CHOSEN_SKILL, TASK_POINTER, UNMARKED_IMAGES } from "../run-prompts.js";
+import { skillMaterials } from "../start-materials.js";
+import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
+import { DEFAULT_CONTEXT_WINDOW_TOKENS } from "@prologue/sdk";
 
 /** What starting a round needs from the adapter (prologue.ts). */
 interface RunStartContext {
@@ -51,7 +55,7 @@ async function checkRoundStartable(context: RunStartContext, request: AgentStart
     // Continuing a graph is only ever the same plan, in the same session, while that graph is unfinished.
     if (!request.execution_plan) throw agentErrors.capability_unavailable("Plan continuation requires a confirmed plan", { key: "workbench.prologue.error.plan-required" });
     const earlier = await context.read({ session_id: request.session.session_id, run_id: request.continue_plan_of });
-    if (!isTerminalAgentPhase(earlier.phase)) throw agentErrors.session_busy("Previous plan run is still active", { key: "workbench.prologue.error.plan-running" });
+    if (!agentRoundOver(earlier)) throw agentErrors.session_busy("Previous plan run is still active", { key: "workbench.prologue.error.plan-running" });
     if (JSON.stringify(earlier.frozen.execution_plan) !== JSON.stringify(request.execution_plan)) throw agentErrors.capability_unavailable("Continuation does not match the confirmed plan revision", { key: "workbench.prologue.error.plan-version" });
     if (!earlier.step_board || earlier.step_board.terminal) throw agentErrors.capability_unavailable("Plan board has ended", { key: "workbench.prologue.error.plan-ended" });
   }
@@ -136,7 +140,7 @@ function startInput(request: AgentStartRequest, role: FrozenRole, persona: Retur
     ...(request.queued_wait_id ? { queued_wait_id: request.queued_wait_id } : {}), ...(request.queued ? { queued: request.queued } : {}), ...(request.resume_answer ? { answers: request.resume_answer.run_id } : {}),
     ...(request.session_title ? { session_title: request.session_title } : {}),
     ...(request.session_item ? { session_item: request.session_item } : {}),
-    ...(role.side_panel ? { side_panel: role.side_panel } : {}), ...(role.started_by ? { started_by: role.started_by } : {}),
+    ...(role.side_panel ? { side_panel: role.side_panel } : {}), ...(role.started_by ? { started_by: role.started_by } : {}), ...(execution?.saw_pick ? { saw_pick: execution.saw_pick } : {}),
   };
 }
 
@@ -187,7 +191,7 @@ export async function startPrologueRun(context: RunStartContext, asked: AgentSta
   const request = withPreferred(asked, role, model);
   const at = store.now().toISOString();
   const frozen = { ...freezeRunStart({ request, role, model, textMaterials, imageMaterials, defaultWindow: runtime.defaultContextWindowTokens, callId: execution?.call_id }),
-    ...(original ? { original_input: original.ref } : {}), ...(request.continued_from ? { continued_from: request.continued_from } : {}) };
+    ...(original ? { original_input: original.ref } : {}), ...(request.continued_from ? { continued_from: request.continued_from } : {}), ...(execution?.goes_on ? { goes_on: execution.goes_on } : {}) };
 
   // The pictures are taken in for this Run only and let go when it is over (or refused): their own copy is the caller's attachment.
   const { check, sent, select, materials: materialDispatch } = dispatchParts(execution?.beforeDispatch);
@@ -205,7 +209,12 @@ export async function startPrologueRun(context: RunStartContext, asked: AgentSta
     requireSynchronous(execution?.assertBeforeStart?.(), "Final authorization check must be synchronous");
   } catch (error) { images.release(); throw error; }
   const memoryBinding = createRunMemoryBinding(role.memory, check);
-  const input = { selectPrompt: select, materialDispatch, onModelDispatch: sent, ...startInput(request, memoryBinding.role(role), persona, model, mode, { text_materials: textMaterials, image_materials: images.materials },
+  // The share of the window a round's own picks have is what those chosen for it may fill.
+  const chosen = skillMaterials(role.skills ?? [], skillAutoChars(frozen.model_context?.window_tokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS), (runtime.budgets ?? DEFAULT_ASSISTANT_BUDGETS).untrustedChars);
+  if (chosen.length) select?.(CHOSEN_SKILL);
+  // One read by range is named where the round's steps are shown, as a role's prompt read so is.
+  frozen.text_materials.push(...chosen.flatMap(({ material_id, title, delivery }) => delivery === "on-demand" ? [{ material_id, title, delivery }] : []));
+  const input = { selectPrompt: select, materialDispatch, onModelDispatch: sent, ...startInput(request, memoryBinding.role(role), persona, model, mode, { text_materials: [...textMaterials, ...chosen], image_materials: images.materials },
     { frozen, started_at: at, ...(execution?.pieces_of_work?.length ? { pieces_of_work: execution.pieces_of_work } : {}), ...(paged ? { paged_task: paged } : {}), ...(materialDispatch?.taskSpans ? { task_spans: materialDispatch.taskSpans } : {}) }, held), ...(original ? { original_input: original } : {}) };
   // Every check before the hand-off is behind us: from here a refusal of the Host's or the runtime's leaves the outcome unknown.
   try {

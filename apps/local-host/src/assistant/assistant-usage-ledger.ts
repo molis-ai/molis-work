@@ -1,5 +1,5 @@
 import type { AssistantTokenUsage, AssistantUsageTotals as UsageTotals, AssistantUsage, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { type AgentRunUsage, type AgentUsageCoverage, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentRunUsage, type AgentUsageCoverage, agentRoundOver, agentUsageFieldCoverage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { zonedParts } from "@molis-ai/molis-work-plugin-sdk";
 import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import type { AssistantDelegations } from "./assistant-delegation.js";
@@ -10,9 +10,13 @@ type DatabaseSync = ReturnType<typeof openHomeSqliteDatabase>;
 
 /** The provider's totals and provenance for the three token fields shown by the Assistant. */
 export function assistantTokenUsage(usage?: AgentRunUsage): AssistantTokenUsage {
-  const source = (field: keyof AssistantTokenUsage["coverage"]) => usage?.tokens[field] == null ? "unknown" : usage.coverage?.[field] ?? "unknown";
-  return { input: usage?.tokens.input ?? 0, output: usage?.tokens.output ?? 0, cached_input: usage?.tokens.cached_input ?? 0,
-    coverage: { input: source("input"), output: source("output"), cached_input: source("cached_input") } };
+  const coverage = {
+    input: agentUsageFieldCoverage(usage, "input"),
+    output: agentUsageFieldCoverage(usage, "output"),
+    cached_input: agentUsageFieldCoverage(usage, "cached_input"),
+  };
+  const value = (field: keyof AssistantTokenUsage["coverage"]) => coverage[field] === "unknown" ? 0 : usage!.tokens[field]!;
+  return { input: value("input"), output: value("output"), cached_input: value("cached_input"), coverage };
 }
 
 export type RoundUsage = AssistantTokenUsage & { work_id: string; run_id: string; ended_at: string };
@@ -125,7 +129,7 @@ export class AssistantUsageStats {
     const adapter = host.adapter(RUNTIME);
     for (const { work_id, session_id, run_id } of pending) {
       const view = await adapter.read({ session_id, run_id }).catch(() => null);
-      if (!view || !isTerminalAgentPhase(view.phase)) continue;
+      if (!view || !agentRoundOver(view)) continue;
       this.store.usage.record(this.actorId, { work_id, run_id, ended_at: view.ended_at ?? this.now().toISOString(), ...assistantTokenUsage(view.usage) });
     }
   }

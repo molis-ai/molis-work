@@ -1,6 +1,6 @@
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { submittedOpening } from "./prologue-session-index.js";
-import { isTerminalAgentPhase, type AgentRunView, freezeAgentRunView, type AgentCommandOutputRef, type AgentRunRef, type AgentSessionView, type AgentCommandOutput, type AgentWriteCheckNote } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundOver, isTerminalAgentPhase, type AgentRunView, freezeAgentRunView, type AgentCommandOutputRef, type AgentRunRef, type AgentSessionView, type AgentCommandOutput, type AgentWriteCheckNote } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { type PrologueControlPort, type PrologueRestoredSession, type PrologueRuntimePort, type PrologueAdapterPorts, type PrologueModelConfiguration, type PrologueRunPort, type PrologueRunTiming, readResource, sameRef, type CommandEvent } from "./prologue-node-kit.js";
 import { sanitizeInternalIds, savedRunIds } from "./internal-ids.js";
@@ -12,7 +12,7 @@ import { observeRun, type RoundObserver, type RunObservationStart } from "./prol
 import { WORKSPACE_COMMAND_RECEIPT_KIND, type ExactRef, type Runtime } from "@prologue/sdk";
 import type { RunDeps } from "./prologue-node-port.js";
 import { readSdkRunEvents } from "./prologue-refusals.js";
-import { closeInterruptedPrologueStream, nameCapabilitySteps, replaceActivity, settleProloguePending, waitForApproval } from "./prologue-stream-helpers.js";
+import { closeInterruptedPrologueStream, nameCapabilitySteps, replaceActivity, settleActivity, settleProloguePending, waitForApproval } from "./prologue-stream-helpers.js";
 
 /** Restore only immutable observations. SDK reads and active execution stay with their existing owners. */
 function restoredSessionRecords(restored: PrologueRestoredSession, readCall?: PrologueRuntimePort["unexecutedApprovalCall"]): { session: SessionRecord; records: RunRecord[] } {
@@ -87,6 +87,9 @@ export function restorePrologueRun(saved: Omit<SavedRun, "frozen"> & { frozen: P
       state.stop_category = "outcome-unknown";
     }
   }
+  for (const step of saved.settled_steps ?? []) settleActivity(state, step);
+  // Over, for the runtime, on a write nobody knows the outcome of, and the app closed before its times were saved: since the last that is known of it.
+  if (saved.terminal && saved.uncertain_effect) endedAt ??= [...state.turns, ...state.activity].flatMap(({ at }) => at ?? []).sort().at(-1) ?? saved.started_at;
   if (actions) {
     const ids = savedRunIds(saved.events ?? [], saved.tool_refusals);
     for (const turn of state.turns) {
@@ -155,6 +158,8 @@ export class PrologueRunStore {
   readonly #startingSessions = new Map<string, Promise<void>>();
   readonly #changingInputs = new Map<string, { operation: "withdraw" | "resume"; count: number }>();
   readonly #restoring = new Map<string, Promise<SessionRecord>>();
+  /** Who follows a round that is being closed, by the round: they hear how it then stands (`reloadSession`). */
+  readonly #following = new Map<string, RunRecord["listeners"]>();
   /** When each held session was last read or written (ms), for letting a rested one go. */
   readonly #touched = new Map<string, number>();
   readonly #runtime: PrologueRuntimePort;
@@ -175,6 +180,19 @@ export class PrologueRunStore {
         const parents = lineage(), above = parents.find(id => this.#requests.has(id));
         if (above) this.#requests.get(above)!(request, parents[0]);
       } catch { /* a record that cannot be made never touches the round */ }
+    });
+    runtime.listenPictures?.((run, picture) => {
+      const record = this.#runs.get(run);
+      if (!record) return;
+      record.state.pictures = [...record.state.pictures ?? [], picture];
+      this.publish(run);
+    });
+    // Read back after a restart, a round says for good that its write is unknown: it is read again once the person has said.
+    runtime.listenSettledRuns?.((run, step) => {
+      const record = this.#runs.get(run);
+      if (!record) return;
+      if (step) settleActivity(record.state, step);
+      if (record.control.state === "reconcile-required") this.invalidateSession(record.view.ref.session_id);
     });
     // A question of the Host's own (before a next step, before work goes to another plugin) is not the runtime's: the round waits for approval like at any other one.
     runtime.listenPersonAsks?.((run, review_id, asking, why) => {
@@ -224,22 +242,23 @@ export class PrologueRunStore {
     finally { if (!--pending.count) this.#changingInputs.delete(key); }
   }
 
-  invalidateSession(sessionId: string): void {
+  invalidateSession(sessionId: string, closing = false): void {
     const session = this.#sessions.get(sessionId);
     const runIds = new Set(session?.runs.map(ref => ref.run_id));
     for (const [runId, record] of this.#runs) {
       if (!runIds.has(runId) && record.view.ref.session_id !== sessionId) continue;
       clearNotifyTimer(record);
       record.unsubscribe();
-      record.listeners.clear();
+      if (closing) this.#following.set(runId, record.listeners); else record.listeners.clear();
       this.#runs.delete(runId);
     }
     this.#sessions.delete(sessionId);
     this.#touched.delete(sessionId);
   }
 
-  reloadSession(sessionId: string): Promise<SessionRecord> {
-    this.invalidateSession(sessionId);
+  /** `closing`: the person closed a round there, so whoever follows it is told that it is over. One whose kept question they answered goes on as the next round, and nobody is told that. */
+  reloadSession(sessionId: string, closing = false): Promise<SessionRecord> {
+    this.invalidateSession(sessionId, closing);
     return this.loadSession(sessionId);
   }
 
@@ -286,7 +305,7 @@ export class PrologueRunStore {
   /** The session's latest round has ended (or it has none). */
   latestEnded(session: SessionRecord): boolean {
     const latest = session.runs.at(-1);
-    return latest === undefined || isTerminalAgentPhase(this.requireRun(latest.run_id).view.phase);
+    return latest === undefined || agentRoundOver(this.requireRun(latest.run_id).view);
   }
 
   async #restoreSession(sessionId: string): Promise<SessionRecord> {
@@ -294,11 +313,14 @@ export class PrologueRunStore {
     if (!restored) return this.requireSession(sessionId);
     const { session, records } = restoredSessionRecords(restored, (run, waiting) => this.#runtime.unexecutedApprovalCall?.(run, waiting));
     for (const record of records) {
-      this.#runs.set(record.view.ref.run_id, record);
-      this.publish(record.view.ref.run_id, false);
+      const { run_id } = record.view.ref;
+      record.listeners = this.#following.get(run_id) ?? record.listeners;
+      this.#following.delete(run_id);
+      this.#runs.set(run_id, record);
     }
     this.#sessions.set(sessionId, session);
     this.#touch(sessionId);
+    for (const record of records) this.publish(record.view.ref.run_id, false);
     return session;
   }
 
@@ -465,6 +487,7 @@ export class PrologueRunStore {
         sequence: record.state.streaming_sequence,
       }])],
       activity: [...record.state.activity],
+      ...(record.state.pictures ? { pictures: record.state.pictures } : {}),
       command_outputs: projectCommandOutputs(record.view.command_outputs, record.state.command_calls, runId),
       usage: record.state.usage,
       // read() resolves frozen questions through the original Pending owner.

@@ -15,15 +15,17 @@ import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
  */
 
 /** Asks its questions about one piece of material. The answer body is `{ answers: { next, surface, place? } }`: each a picked `choice`, or `probabilities` over the options. */
-export interface ContextualEvaluate {
-  (input: { state: string; questions: JudgmentQuestions; signal: AbortSignal; recordUse(): void }): Promise<{ readonly body: unknown; readonly model?: string }>;
+export interface ContextualEvaluate<Caller> {
+  (input: { state: string; questions: JudgmentQuestions; caller: Caller; signal: AbortSignal; recordUse(): void }): Promise<{ readonly body: unknown; readonly model?: string }>;
 }
 
 export interface ContextualJudgmentPorts<Caller> {
   /** The caller's authorized directory; never widened here. */
   directory(caller: Caller): Promise<readonly ActionView[]>;
+  /** Whether the person keeps this object from AI. */
+  keptFromAi?(caller: Caller, subject: { readonly kind: string; readonly id: string }): boolean;
   /** Absent means there is no Home, so no model. */
-  readonly evaluate?: ContextualEvaluate;
+  readonly evaluate?: ContextualEvaluate<Caller>;
   /** Whether a model is there to ask right now; false reads as “unconfigured”, not a failure. */
   configured?(): boolean;
   /** Preferences and conventions for this context, through `memory.recall`; absent or failing is not an error. */
@@ -158,11 +160,11 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
       try {
         const views = await ports.directory(caller);
         const candidates = contextualCandidates(views, request.focus, request.landing);
-        // A person's own space (Shelf and the like): what is in it never goes to the judgment, only its shape and kind.
+        // A person's own space (Shelf and the like), and what they keep from AI: nothing in it ever goes to the judgment, only its shape and kind.
         const privateKinds = privateObjectKinds(views);
-        const { object, belongs_to } = request.focus;
-        const personal = privateKinds.has(object.kind) || Boolean(belongs_to && privateKinds.has(belongs_to.kind));
-        const privateLanding = Boolean(request.landing && privateKinds.has(request.landing.object.kind));
+        const isPrivate = (subject: { readonly kind: string; readonly id: string } | undefined) => !!subject && (privateKinds.has(subject.kind) || ports.keptFromAi?.(caller, subject) === true);
+        const personal = isPrivate(request.focus.object) || isPrivate(request.focus.belongs_to);
+        const privateLanding = isPrivate(request.landing?.object);
         if (!candidates.some(item => item.available)) return judgmentResponse(request, candidates, null, { digest: null, screened: [], fallback: "no_candidates" });
         // A judgment asked under other words or another locale is not this one's answer: the person may have edited the questions or switched language since.
         const locale = ports.locale?.();
@@ -194,12 +196,12 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
         screened.push(...cleaned.notes);
         const digest = contextualDigest(cleaned.text);
         const started = now();
-        let evaluation: Awaited<ReturnType<ContextualEvaluate>>;
+        let evaluation: Awaited<ReturnType<ContextualEvaluate<Caller>>>;
         try {
           // Words from a person's own space are not sent, so there is nothing to tell a place by.
           const places = personal ? [] : placesToJudge(candidates, request.focus), prepared = ports.wording.text(request.focus, { place: places.length > 0 });
           evaluation = await ports.evaluate({ state: cleaned.text, questions: judgmentQuestions(candidates, request.focus, prepared.words, places),
-            signal: controller.signal, recordUse: prepared.recordUse });
+            caller, signal: controller.signal, recordUse: prepared.recordUse });
         } catch {
           return judgmentResponse(request, candidates, null, { digest, screened, fallback: controller.signal.aborted ? "aborted" : "failed" });
         }

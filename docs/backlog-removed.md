@@ -6,6 +6,12 @@
 
 | 编号 | 处置 | 依据 / 替代 |
 | --- | --- | --- |
+| BL-314 | 已并入 120-3 并删除 | 2026-12-24，[#4007](https://github.com/molis-ai/molis-work/pull/4007)（第 120-3 批）：消息与附件去向追踪统一落定，原回执阶段 4（Goal 页独立 Context Ledger 边提议）随旧回执线收尾移除。 |
+| BL-316 | 已随 120-3 统一按轮回执删除 | 2026-12-24，[#4007](https://github.com/molis-ai/molis-work/pull/4007)（第 120-3 批）：助理回执与交付说明已按统一按轮读与消息/附件去向重做，原 `step_board` 旧记录核对项不再保留。 |
+| BL-arrange-own-folder | 已实现并删除 | 2026-12-23，[#3803](https://github.com/molis-ai/molis-work/pull/3803)（第 118-3 批后续）：助理自己摆的方案里包含需要代码文件夹的插件时，引导页同样按插件声明询问代码文件夹。 |
+| BL-assistant-source-finding | 已修复并删除 | 2026-12-23，[#3852](https://github.com/molis-ai/molis-work/pull/3852)（第 117-3 批后续）：修正个人助理能力目录展示、不完整附件标注与技能错误句柄指引，结清来源查找缺口。 |
+| BL-declared-labels | 已实现并删除 | 2026-12-23，[#3857](https://github.com/molis-ai/molis-work/pull/3857)（第 118-3 批后续）：插件在 `presentation` 里声明的状态名与字段名在首页、速看、对话、讨论与事项页按主人词典统一显示。 |
+| BL-search-quota-words | 已实现并删除 | 2026-12-23，[#3911](https://github.com/molis-ai/molis-work/pull/3911)：内置网页搜索免费额度用完时结构化识别并在搜索入口、Feed 与外部连接设置中明示原因与切换去处。 |
 | BL-043 | 已实现并删除 | 2026-12-23，[#3759](https://github.com/molis-ai/molis-work/pull/3759) 结清：[#3734](https://github.com/molis-ai/molis-work/pull/3734) 工作流重构已支持只读查询独立作为步骤，后续步骤可引用前面任意步骤的输出。 |
 | BL-discussion-recipient-without-room | 实测不成立并删除 | 2026-12-23，第 132 批：选择项目页装着讨论。在那一页用「发给」选「项目主讨论」，历史读得出，写的话也发得出去。 |
 | BL-memory-contract-residues | 已清完并删除 | 2026-12-23，第 116-2 批：合同里的旧字段说明和 `used` 状态都已去掉，剩下两处注释改成现在的说法。 |

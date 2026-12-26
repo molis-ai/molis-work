@@ -201,10 +201,10 @@ test("Skill redo rechecks a closed question and reads only its saved draft throu
   const checkDraft = (value: string) => {
     const request = f.requests.findLast(item => item.tools?.some(tool => tool.name === "ask-user"))!;
     const rule = RUN_PROMPTS.find(item => item.prompt_id === "question.reask")!;
-    assert.ok(JSON.stringify(request.system).includes(rule.body));
+    assert.ok(!JSON.stringify(request.system).includes(rule.body), "the system part is the same from round to round");
     const messages = request.messages.flatMap(({ content }) => typeof content === "string" ? [content] : content.map(block => block.text ?? ""));
-    const event = messages.lastIndexOf(QUESTION_REASK.task);
-    assert.ok(event >= 0, "the current turn includes the reask event");
+    const event = messages.lastIndexOf(`${rule.body}\n\n${QUESTION_REASK.task}`);
+    assert.ok(event >= 0, "the current turn includes the reask event, the rule for it first");
     const message = messages.slice(event).join("\n").replaceAll('\\"', '"');
     assert.ok(message.includes(QUESTION_REASK.title));
     assert.ok(message.includes('"confirmed":false') && message.includes('"submitted":false'));
@@ -274,9 +274,11 @@ test("Long question drafts are paged on reask and skill redo. A parked answer re
     const current = builders().filter(item => !prior.includes(item));
     assert.equal(current.length, 1);
     for (const key of ["question.reask", "question.resume"]) {
-      assert.deepEqual(calls("system:agent-host/" + key).filter(item => current.includes(item)), prompt === key ? current : []);
+      // What was said ahead of an earlier round's task is sent again with the conversation, and counts as sent.
+      assert.deepEqual(calls("system:agent-host/" + key).filter(item => current.includes(item)), prompt === key || key === "question.reask" ? current : []);
       const body = RUN_PROMPTS.find(item => item.prompt_id === key)!.body;
-      assert.equal(JSON.stringify(f.requests.at(-1)!.system).includes(body), key === prompt);
+      assert.ok(!JSON.stringify(f.requests.at(-1)!.system).includes(body), "the system part is the same from round to round");
+      if (key === prompt) assert.ok(JSON.stringify(f.requests.at(-1)!.messages).includes(`${body}\\n\\n`), "it stands ahead of the task");
     }
   };
   const readDraft = async (tail: string, priorRun?: string) => {
@@ -313,18 +315,20 @@ test("Long question drafts are paged on reask and skill redo. A parked answer re
   assert.equal(parked.status, 200);
   assert.ok(parked.body.session.queued_inputs?.some(input => input.input_id === queued.body.receipt.input_id && input.text === supplement));
   const prior = builders(), answer = "本人对新问题的答复";
-  const submit = () => f.call<{ accepted: boolean; next_round: { started: boolean; run_id: string } }>(project, path + "/control", {
+  const submit = () => f.call<{ accepted: boolean; next_round: { started: boolean } }>(project, path + "/control", {
     kind: "answer", run_id: round.run_id, pending_id: next!.pending_id, pending_revision: next!.pending_revision, answers: [{ question: 0, value: answer }],
   });
   const accepted = await submit();
   assert.equal(accepted.body.accepted, true);
   assert.equal(accepted.body.next_round?.started, true, JSON.stringify(accepted.body));
-  const resumed = await f.ended({ session_id: round.session_id, run_id: accepted.body.next_round.run_id });
+  const begun = (await f.call<{ runs: Array<{ ref: AgentRunRef }> }>(project, path)).body.runs.at(-1)!.ref;
+  assert.notEqual(begun.run_id, round.run_id);
+  const resumed = await f.ended(begun);
   assert.equal(resumed.phase, "completed", resumed.stop_reason);
   checkUsage(prior, "question.resume");
   const opening = resumed.turns.find(turn => turn.kind === "user" && !turn.steer)!.text;
   assert.ok(!opening.includes(QUESTION_REASK.task));
-  assert.deepEqual(requestData(opening, "resume_event"), { event: "parked_question_answered" });
+  assert.ok(opening.includes('"event":"parked_question_answered"'));
   assert.ok(!resumed.frozen.text_materials.some(row => row.material_id === materialId));
   const messages = JSON.stringify(f.requests.at(-1)!.messages);
   assert.ok(messages.includes("answered-after-interruption"));
@@ -528,6 +532,11 @@ test("「接着做」 on the task board starts a round that is the page's reques
   assert.match(view.turns.find(turn => turn.kind === "user")!.text, /"written_by":"page","request":"Go on with this conversation's task board/);
   const read = await f.call<{ runs: { round?: { request: string } }[] }>(f.project.project_id, `${coding}/sessions/${id}`);
   assert.equal(read.body.runs[0]!.round?.request, "按任务板接着做剩下的步骤。");
+  // Pressed after an unknown write was answered, with nothing on the board: the same press, asked for as what it is.
+  const answered = await completed(f, await start(f, id, undefined, { board_go_on: "answered" }));
+  assert.equal(answered.original_input, undefined);
+  assert.match(answered.turns.find(turn => turn.kind === "user")!.text, /"written_by":"page","request":"The person has said what became of the change/);
+  assert.equal((await f.call<typeof read.body>(f.project.project_id, `${coding}/sessions/${id}`)).body.runs.at(-1)!.round?.request, "结果已经核对过了，接着做吧。");
 });
 
 test("a second start in one Session is refused while the original is in flight, then reuses its first canonical time", { timeout: 60_000 }, async t => {
@@ -555,7 +564,7 @@ test("the shipped Coding input sender retains a failed command's identity and ex
   assert.deepEqual(sent[0]!.original_input, sent[1]!.original_input);
   await client.start("session", { ...command, task: "新任务" });
   assert.notEqual(sent[2]!.original_input!.input_id, sent[1]!.original_input!.input_id);
-  for (const derived of [{ reask: "question" }, { board_go_on: true }, { plan_revision: 1 }, { continued_from: { session_id: "session", run_id: "run" } }, { wait_for: "other" }]) {
+  for (const derived of [{ reask: "question" }, { board_go_on: true }, { board_go_on: "answered" }, { plan_revision: 1 }, { continued_from: { session_id: "session", run_id: "run" } }, { wait_for: "other" }]) {
     await client.start("session", { ...command, ...derived }); assert.equal(sent.at(-1)!.original_input, undefined);
   }
 });

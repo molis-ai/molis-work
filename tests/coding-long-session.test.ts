@@ -1,3 +1,4 @@
+import { visibleRun } from "../plugins/native/coding/dist/rounds.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -31,6 +32,9 @@ test("决定 90：一轮的原话、原任务和续轮来自开轮时的记录�
   assert.equal(roundRequest(unrecorded), "", "a missing receipt cannot make a model transcript a personal request");
   const accepted = { ...unrecorded, original_input: { written_by: "person" as const, text: "再看看 @mine.ts" } };
   assert.equal(roundRequest(accepted), "再看看 @mine.ts");
+  const goesOn = { ...accepted, frozen: { ...accepted.frozen, continued_from: { session_id: "s", run_id: "earlier" } } };
+  const opens = (run: object) => visibleRun({ ...run as AgentRunView, turns: [{ turn_id: "t", kind: "user", text: "assembled", at: "", sequence: 0 }] }).turns[0]!.text;
+  assert.deepEqual([opens(accepted), opens(goesOn), roundTask(goesOn)], ["再看看 @mine.ts", "", "再看看 @mine.ts"], "one that goes on by itself repeats nobody's words, and still knows what it is for");
 });
 
 test("发给页面的轮次：工具输出只带时间线会显示的行，并记下省略的行数；指纹只随内容变", () => {
@@ -98,6 +102,31 @@ test("session totals distinguish a missing input from a reported or estimated ze
     assert.equal(usage.coverage.input, input);
     assert.equal(usage.uncertain_rounds, input === "reported" ? 0 : 1);
   }
+});
+
+test("session totals reject non-finite or negative values and unknown cost placeholders", () => {
+  const mixed = codingSessionUsage([
+    {
+      tokens: { input: Number.NaN, output: -3, cached_input: Number.POSITIVE_INFINITY },
+      cost_usd: 0.5,
+      coverage: { input: "reported", output: "reported", cached_input: "reported", cache_creation: "unknown", cost_usd: "unknown" },
+    },
+    { tokens: { input: 100, output: 20 }, cost_usd: 0.015 },
+    { tokens: { input: 0, output: 0 }, cost_usd: 0.99, unavailable_reason: "unreported" },
+    { tokens: { input: 50, output: 5 }, cost_usd: -1 },
+  ]);
+  assert.deepEqual(mixed.tokens, { input: 150, output: 25 });
+  assert.deepEqual(mixed.coverage, { input: "partial", output: "partial", cached_input: "unknown" });
+  assert.equal(mixed.cost_usd, 0.015);
+  assert.equal(mixed.uncertain_rounds, 2);
+
+  const placeholderOnly = codingSessionUsage([{
+    tokens: { input: 10, output: 5 },
+    cost_usd: 0.25,
+    coverage: { input: "reported", output: "reported", cached_input: "unknown", cache_creation: "unknown", cost_usd: "unknown" },
+  }]);
+  assert.equal("cost_usd" in placeholderOnly, false);
+  assert.equal(placeholderOnly.uncertain_rounds, 0);
 });
 
 test("P1-51: summaryCache isolates per-caller abort and revocation while coalescing concurrent reads", async () => {

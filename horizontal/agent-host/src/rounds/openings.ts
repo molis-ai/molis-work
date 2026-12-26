@@ -51,7 +51,7 @@ export function goesUnder(under: string, name: string): boolean {
 export const recordOpening = (text: string): string => `record:${digest(text).slice(0, 40)}`;
 
 /** One text as a round opened with it: where the runtime keeps it, and whose content it repeats. Without a name it was lent to that round alone. */
-export interface ToldOpening { name?: string; /** True for good (`AgentTextMaterial.told_once`). */ once?: true; digest: string; ref: ExactRef<"resource">; quotes?: readonly MaterialRef[] }
+export interface ToldOpening { name?: string; /** True for good (`AgentTextMaterial.told_once`). */ once?: true; /** Given by whoever started that round (`AgentTextMaterial.stands`). */ stands?: true; digest: string; ref: ExactRef<"resource">; /** The text it only points to, by the id a round reads that by: kept for one that goes on from this round. */ whole?: { readonly id: string; readonly header: number; readonly ref: ExactRef<"resource"> }; quotes?: readonly MaterialRef[] }
 
 /**
  * Data in a fence named by its own digest: the same data is the same bytes, so a text given again is known for the one already said, and

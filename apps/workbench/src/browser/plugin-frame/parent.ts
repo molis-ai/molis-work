@@ -21,7 +21,7 @@ import { copyFromPage, dragOutLeave, handoffPageFiles, nativeFileInvoke, pageFil
 import { pageVoice } from "./voice.js";
 import { frameContext, pageCharacterRun, pageNavigation } from "./navigation.js";
 import { embeddedView, pageEmbeds, pageModal } from "./over-frame.js";
-import { pagePackageInstall } from "./package-install.js";
+import { pagePackageInstall } from "./install-loader.js";
 import {
   bindFrameDocument, claimShellRefresh, codePageFiles, createPluginFrame, frameAssistantContext,
   frameUi, handleSurfaceBridgeMessage, matchesDeclaredRoute, navigate, openFrameGrant, ownItemTab, ownProjectRouteUrl,
@@ -76,12 +76,15 @@ function setupFrameFocusAndSelection(
   visible: () => boolean, state: () => void, takeStateRecords: () => MutationRecord[], placeKey: () => string,
   childExpanded: () => string | null,
 ): void {
+  let handing = false;
   scope.listen(root, "molis-work:focus-object", () => {
     if (!visible() || frame.hidden) return;
+    // A tab click can reveal the frame and request focus before its visibility observer runs.
+    if (takeStateRecords().length) state();
     frame.focus({ preventScroll: true }); frame.contentWindow?.focus();
+    handing = document.hasFocus() && document.activeElement === frame;
     port.postMessage({ type: "focus" } satisfies FrameDown);
   });
-  let handing = false;
   const handoffEnded = () => {
     if (!handing || document.activeElement === frame) return;
     handing = false; port.postMessage({ type: "focus-left" } satisfies FrameDown);
@@ -314,7 +317,7 @@ function dispatchFrameUiEffect(message: FrameUp, d: MessageRouterDeps): void {
       if (own) setSurfaceState(root, "ready");
       const sideRoot = root.closest<HTMLElement>("[data-side-view-root]");
       if (sideRoot) { sideRoot.inert = false; sideRoot.removeAttribute("aria-busy"); }
-      root.removeAttribute("data-deferred-surface"); h.toolbar.enable(); d.state(); h.navigation.focus(); d.flushBridge(); d.readyResolve();
+      root.removeAttribute("data-deferred-surface"); h.toolbar.enable(); d.state(); h.reviews.ready(); h.navigation.focus(); d.flushBridge(); d.readyResolve();
     } else if (message.type === "failed") d.fail(new Error(message.message));
     else if (message.type === "ui") frameUi(host, pack, message, route(""), ownItemTab(root, pack)?.tabId, root, d.claimReload, port, scope, h.interactionGate.consume);
     else if (message.type === "link") {
@@ -375,7 +378,7 @@ function createFrameHandlers(ctx: {
       () => { port.postMessage({ type: "refresh-revoke" } satisfies FrameDown); embed.revoke(); },
       error => { if (scope.alive) toastFailure(error); });
   const modal = pageModal(scope, frame, visible);
-  const reviews = pageReviews(port, scope, root, frame, grant.page_id, route, host, visible);
+  const reviews = pageReviews(port, scope, root, frame, grant.page_id, route, host, visible, !staticFrame && !slot && !task && !host.side && (!mount || mount.target_slot_id === "workbench.main"));
   const network = pageNetwork(port, scope, root, frame, grant.page_id, route, host, visible);
   const areas = pageFramedAreas(scope, root, frame, visible, uiText.text), owner = frame.title;
   let childSubscribed = false, slotsSubscribed = false;

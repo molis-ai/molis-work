@@ -32,6 +32,8 @@ Object.assign(globalThis, {
   t,
   say: { text: (ref: { key: string }) => `[${ref.key}]` },
   document: { activeElement: null, createElement: (tag: string) => new FakeEl(tag) },
+  // No press is ever under way here, so what is asked to be drawn is drawn at once.
+  window: { addEventListener() {} },
   CSS: { escape: (value: string) => value },
   molisWorkRequest: {
     show(target: FakeEl, error: unknown, fallback: string, actions?: ShowCall["actions"]) {

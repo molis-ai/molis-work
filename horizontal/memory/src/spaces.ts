@@ -17,8 +17,15 @@ export interface MemoryReaderAccess {
   /** The projects there are, for a reader in the personal space. */
   projects(): readonly string[];
 }
-/** Who reads: a plugin is known by its UUID, its Agents included; the platform's own AI has none. */
-export interface MemoryReaderIdentity { consumer: MemoryConsumer; plugin_id?: string | null }
+/**
+ * Who reads: a plugin is known by its UUID, its Agents included; the platform's own AI has none. `for_plugin`: the Assistant is doing a piece of that
+ * plugin's work, and what it answers goes there.
+ */
+export interface MemoryReaderIdentity { consumer: MemoryConsumer; plugin_id?: string | null; for_plugin?: string }
+/** Everyone a memory given to this reader reaches: each of them must be allowed it. */
+export const reached = (reader: MemoryReaderIdentity): MemoryReaderIdentity[] => reader.for_plugin ? [reader, { consumer: "agent", plugin_id: reader.for_plugin }] : [reader];
+/** Whether what it is given reaches a plugin's AI, which gets less of a memory than the Assistant does. */
+export const reachesPlugin = (reader: Pick<MemoryReaderIdentity, "plugin_id" | "for_plugin">): boolean => !!(reader.plugin_id || reader.for_plugin);
 
 /** The space a call works in. One that belongs to no project works in the personal space. */
 export const spaceOf = (caller: Pick<MemoryCaller, "project_id">): string => caller.project_id ?? PERSONAL_SPACE_PROJECT_ID;
@@ -28,7 +35,7 @@ export const switchesOf = (space: string): { scope: MemoryScope; project_id: str
   space === MEMORY_EVERYWHERE || space === PERSONAL_SPACE_PROJECT_ID ? { scope: "personal", project_id: null } : { scope: "project", project_id: space };
 
 type PrefsFor = (actorId: string, scope: MemoryScope, projectId: string | null) => MemoryPrefs;
-type Reader = Pick<MemoryCaller, "actor_id" | "project_id" | "consumer" | "plugin_id" | "session_id"> & { person?: boolean };
+type Reader = Pick<MemoryCaller, "actor_id" | "project_id" | "consumer" | "plugin_id" | "for_plugin" | "session_id"> & { person?: boolean };
 /** What the rule asks: the switches, the permission service, and whether this conversation is given anything from before (无痕). */
 export interface MemorySpaceRule { prefsFor: PrefsFor; access: MemoryReaderAccess; gives(reader: Reader): boolean }
 
@@ -39,13 +46,14 @@ export interface MemorySpaceRule { prefsFor: PrefsFor; access: MemoryReaderAcces
  *  - the personal space, under the same switches, from inside it or while it and this project may read each other;
  *  - from inside the personal space, each project it may read across to, under that project's own switches;
  *  - none in a conversation the person keeps from everything earlier.
+ * Whoever does a piece of another's work may use what both of them may.
  * `automatic` leaves out the spaces the person set not to come up by themselves (`task_recall`).
  */
 export function bindableSpaces(reader: Reader, ports: MemorySpaceRule, automatic = false): string[] {
   if (!ports.gives(reader)) return [];
   const here = spaceOf(reader), open = (space: string) => {
     const { scope, project_id } = switchesOf(space), prefs = ports.prefsFor(reader.actor_id, scope, project_id);
-    return prefs.enabled && (!automatic || prefs.task_recall) && ports.access.mayUse(space === MEMORY_EVERYWHERE ? PERSONAL_SPACE_PROJECT_ID : space, reader);
+    return prefs.enabled && (!automatic || prefs.task_recall) && reached(reader).every(one => ports.access.mayUse(space === MEMORY_EVERYWHERE ? PERSONAL_SPACE_PROJECT_ID : space, one));
   };
   const inPersonal = here === PERSONAL_SPACE_PROJECT_ID, own = open(MEMORY_EVERYWHERE), spaces: string[] = [];
   if (own) spaces.push(MEMORY_EVERYWHERE);
@@ -64,12 +72,12 @@ export const pluginReadsKind = (kind: MemoryFormalKind | string | undefined, spa
  * Whether a reader's call may be handed this memory once its spaces allow it: a plugin's own memories are read by that plugin alone, and
  * what a card lets through is `access` (谁会翻), as any AI is given when no card says otherwise.
  */
-export function readableBy(caller: Pick<MemoryCaller, "person" | "consumer" | "plugin_id" | "project_id">, meta: Pick<MemoryMetaRecord, "kind" | "spaces" | "plugin_id">,
+export function readableBy(caller: Pick<MemoryCaller, "person" | "consumer" | "plugin_id" | "for_plugin" | "project_id">, meta: Pick<MemoryMetaRecord, "spaces" | "plugin_id"> & { readonly kind: MemoryFormalKind | undefined },
   access: MemoryCardAccess = "usual"): boolean {
   if (caller.person) return true;
   if (meta.plugin_id && meta.plugin_id !== caller.plugin_id || access === "none") return false;
   if (access === "full") return true;
-  return !caller.plugin_id && caller.consumer !== "plugin" || pluginReadsKind(meta.kind, meta.spaces, spaceOf(caller));
+  return !reachesPlugin(caller) && caller.consumer !== "plugin" || pluginReadsKind(meta.kind, meta.spaces, spaceOf(caller));
 }
 
 export const usedIn = (spaces: readonly string[], wanted: readonly string[] | undefined): boolean => !wanted || spaces.some(space => wanted.includes(space));

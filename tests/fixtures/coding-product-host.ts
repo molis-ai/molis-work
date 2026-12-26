@@ -14,6 +14,7 @@ import { ensureSystemAgentService, LOCALE_COOKIE, MolisWorkLocalHost, recordProj
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { LocalSqliteStorage, createFileSecretStore, runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { closeInOrder } from "./ordered-cleanup.js";
 import { cogniaModelResponse } from "./cognia-model-response.js";
 import { isKnowledgeOrganize, organizedCard } from "./knowledge-organize.js";
 import { isMemoryExtract, MEMORY_EXTRACT_EMPTY } from "./memory-extract.js";
@@ -68,10 +69,12 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
   let release = async () => {};
   let closing: Promise<void> | undefined;
   const close = () => closing ??= release();
-  t.after(async () => { try { await close(); } finally {
+  let stopProvider = async () => {};
+  // One hook for everything: a hook that fails stops the ones after it, and a server left open keeps the test process alive.
+  t.after(() => closeInOrder("Coding product host", [["Local Host", close], ["model server", () => stopProvider()], ["secret backend", () => {
     if (previousBackend === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = previousBackend;
-    resetSecretStoreCache(); await rm(home, { recursive: true, force: true });
-  } });
+    resetSecretStoreCache();
+  }], ["temporary Home", () => rm(home, { recursive: true, force: true })]]));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   await mkdir(directory);
   const project = await catalog.createProject({ display_name: "Coding product path", actor_id: "web-user" });
@@ -100,7 +103,7 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
   });
   {
     await new Promise<void>(resolve => provider.listen(0, "127.0.0.1", resolve));
-    t.after(async () => { provider.closeAllConnections(); await new Promise<void>(resolve => provider.close(() => resolve())); });
+    stopProvider = async () => { provider.closeAllConnections(); await new Promise<void>(resolve => provider.close(() => resolve())); };
   }
   const providerAddress = provider.address(); assert.ok(providerAddress && typeof providerAddress === "object");
   const base = `http://127.0.0.1:${providerAddress.port}`, endpoint = base + (options.chatCompletions ? "/chat/completions" : "/v1/messages"), credential = randomUUID();
@@ -132,7 +135,10 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
   const server = createSingleHomeTestWebServer({ homeDirectory: home, localHost: host, controlToken });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address === "object"); const origin = `http://127.0.0.1:${address.port}`;
-  const release = async () => { server.closeAllConnections(); await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); await host.close(); };
+  const release = () => closeInOrder("Coding product host", [
+    ["web server", () => { server.closeAllConnections(); return new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }],
+    ["Local Host", () => host.close()],
+  ]);
     return { host, origin, controlToken, release };
   };
   let current = await open(); release = current.release;
@@ -142,6 +148,20 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
       origin, "content-type": "application/json", "x-molis-work-control-token": controlToken, "x-molis-work-idempotency-key": randomUUID(),
       ...(locale ? { cookie: `${LOCALE_COOKIE}=${locale}` } : {}),
     }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    return { status: response.status, body: await response.json() as Output };
+  };
+  /** The same from Coding's own open page, as the shell sends what its frame asks for. */
+  const pages = new Map<string, string>();
+  const onPage = async <Output>(projectId: string, path: string, body: unknown): Promise<{ status: number; body: Output }> => {
+    const { origin, controlToken } = current, key = JSON.stringify([origin, projectId]);
+    const post = (at: string, sent: unknown, page?: string) => fetch(origin + `/projects/${projectId}` + at, { method: "POST", body: JSON.stringify(sent), headers: { origin, "content-type": "application/json",
+      "x-molis-work-control-token": controlToken, "x-molis-work-idempotency-key": randomUUID(), ...(page ? { "x-molis-plugin-page": page } : {}) } });
+    if (!pages.has(key)) {
+      const opened = await post("/api/host/plugin-pages", { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" });
+      assert.equal(opened.status, 200, await opened.clone().text());
+      pages.set(key, (await opened.json() as { page_id: string }).page_id);
+    }
+    const response = await post(path, body, pages.get(key));
     return { status: response.status, body: await response.json() as Output };
   };
   // The folder is the project's output, set in the project's settings as the person does: Coding writes and runs only there (SSC-15, SSC-17).
@@ -160,7 +180,7 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
     off = adapter.observe(ref, view => { if (!["completed", "failed", "cancelled"].includes(view.phase)) return;
       clearTimeout(timer); queueMicrotask(() => off()); resolve(view); });
   });
-  return { home, get origin() { return current.origin; }, get host() { return current.host; }, get controlToken() { return current.controlToken; }, directory, project, other, workspaceId, call, ended, requests, providerRequests, providerEndpoint: endpoint, close,
+  return { home, get origin() { return current.origin; }, get host() { return current.host; }, get controlToken() { return current.controlToken; }, directory, project, other, workspaceId, call, onPage, ended, requests, providerRequests, providerEndpoint: endpoint, close,
     get web() { return new LocalHostHttpClient(current); },
     async restart() { await close(); current = await open(); release = current.release; closing = undefined; },
   };

@@ -7,6 +7,7 @@ import { dialogsClient } from "./dialogs.js";
 import { documentClient } from "./document.js";
 import { elementOf, FOCUS_KEYS, isAbortError, requireFormFacts, restoreDisclosures, activateFocusSection, revealDeepLinkFromId, createFrameAssetService, showStoredReceipts, markSearchHit, handleCopyTrigger } from "./dom.js";
 import { type EventRestore, eventDocumentClient } from "./event-document.js";
+import { formDrafts } from "./form-drafts.js";
 import type { FrameAssetService } from "./frame-blocks.js";
 import { frameContainerClient } from "./frame-container.js";
 import { lifecycleClient } from "./lifecycle.js";
@@ -56,10 +57,12 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
   const canvasShell = root.querySelector<HTMLElement>("[data-goal-canvas-shell]");
   const workSurface = root.querySelector<HTMLElement>("[data-goal-node-workspace]");
   const initialState = JSON.parse(goalData.textContent || "null") as GoalsPageData;
+  const firstView = documentPane.querySelector<HTMLElement>("[data-goal-view]");
   const page: PageState = {
     state: initialState,
     selected: q<HTMLElement>("[data-goal-view]:not([hidden])")?.dataset.goalView || (collectionView ? "" : initialState.active_goal_id) || "",
     documentReplaceGeneration: 0,
+    drawn: firstView ? { id: firstView.dataset.goalView || "", html: firstView.outerHTML, generation: 0 } : undefined,
   };
   const visibleGoals = (source: GoalsPageData = page.state) => trashView ? source.trashed_goals : archiveView ? source.archived_goals : source.goals;
   const projectId = host.projectId() || page.state.project?.project_id || page.state.snapshot.board.project_id;
@@ -218,8 +221,10 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
     return true;
   };
 
+  const drafts = formDrafts({ root, drafts: host.drafts, signal,
+    failed: (error, retry) => toastError(error, undefined, { retry_save: retry }) });
   const eventDocument = eventDocumentClient({
-    documentPane, route, isAbortError,
+    documentPane, route, isAbortError, drafts,
     showError,
     showStatus: (message) => showToast(message, false),
     references: host,
@@ -230,6 +235,8 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
       pendingEventRestore = restore || null;
       return loadGoalDocument(goalId);
     },
+    // The page's own write is not sent back to it: what comes next is drawn even if it reads as before the answer.
+    changedInPlace: () => { page.drawn = undefined; },
   });
   const panels = panelsClient({
     documentPane, activateFocusSection, queueSave,
@@ -299,7 +306,7 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
     requestAnimationFrame(() => treeScroll?.focus({ preventScroll: true }));
   };
   const dialogs = dialogsClient({
-    dialog, form, route,
+    dialog, form, route, drafts,
     refreshBoard: refreshBoardSafely,
     updateRelationPreviews: relation.updateRelationPreviews,
     clearCollectionUiState: () => { writeStoredText(storageKey(), null, "session"); },
@@ -364,6 +371,7 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
     projectReview: host.projectReview,
     getHash: currentHash,
     clearHash,
+    decided: drafts.clear,
     decisionReceiptContext: refresh.decisionReceiptContext,
     refreshBoardWithDecisionReceipt: refresh.refreshBoardWithDecisionReceipt,
   });
@@ -763,6 +771,7 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
   relation.updateRelationPreviews();
   relation.updateAllRelationFormPreviews();
   eventDocument.bindGoalEventDocument();
+  void drafts.restorePlans(root);
   const initialGoalId = root.dataset.initialGoalId || page.selected;
   const restoredFocus = restoreUiState(directGoalRequested ? initialGoalId : undefined);
   panels.openEventReaderFromHash();

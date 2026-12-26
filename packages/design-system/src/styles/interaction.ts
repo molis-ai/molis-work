@@ -372,6 +372,19 @@ export const KEEP_EDITS_STYLES = `
   .mw-alert__title { display: flex; align-items: flex-start; gap: 6px; }
   .mw-alert__mark { display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; }
   .mw-alert[tabindex="-1"]:focus { outline: none; }
+  /* What became of something cut off (renderOutcomes): what is not known stands on its own ground, what is known is a plain list under it. */
+  .mw-outcomes { display: grid; gap: 8px; min-width: 0; color: var(--ink-soft); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+  .mw-outcomes :is(h4, p, ul) { margin: 0; }
+  .mw-outcomes > h4 { color: var(--ink); font-size: 13px; font-weight: 600; }
+  .mw-outcomes__group { display: grid; gap: 4px; min-width: 0; }
+  .mw-outcomes__group > strong { color: var(--ink); font-size: 13px; font-weight: 500; }
+  .mw-outcomes__group[data-known="false"] { padding: 10px 12px; border-radius: 12px; background: var(--amber-soft); }
+  .mw-outcomes__group > ul { display: grid; gap: 4px; padding: 0; list-style: none; }
+  .mw-outcomes li { display: grid; grid-template-columns: 14px minmax(0, 1fr); align-items: start; gap: 0 8px; color: var(--ink); }
+  .mw-outcomes li > .mw-state-ring { margin-top: 3px; }
+  .mw-outcomes li > small { grid-column: 2; color: var(--muted); font-size: 12px; line-height: 18px; }
+  .mw-outcomes__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .mw-outcomes__actions > .mw-btn { max-width: 100%; height: auto; min-height: 28px; white-space: normal; text-align: start; }
   /* It rises in when it first appears; on success its mark settles (the one bounce here, kept for a finished moment); it hops once
      when a blocked press sends someone back to it. A repaint leaves these off, so nothing moves twice. */
   .mw-alert--rise { animation: craft-rise var(--dur-move) var(--ease-quint); }
@@ -548,11 +561,11 @@ export const INTERACTION_TEXTURE_STYLES = `
   /* No scrollbar is drawn; the edge fade says where more is. */
   ${HIDDEN_SCROLLBAR_STYLES}
 
-  /* Fields answer focus with a 1px --ink stroke inside the control, never an outer halo. */
+  /* Fields answer focus with the thin grey line on their own edge, never an outer halo. */
   body :is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="range"], .mw-slider, .mw-input, .mw-textarea, .mw-select, [data-plain-field]):focus-visible {
     outline: var(--focus-stroke);
     outline-offset: var(--focus-stroke-inset);
-    border-color: var(--ink);
+    border-color: var(--control-ring);
     box-shadow: none;
   }
   body :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(.mw-slider):not(.mw-input), select:not(.mw-select), textarea:not(.mw-textarea)) {

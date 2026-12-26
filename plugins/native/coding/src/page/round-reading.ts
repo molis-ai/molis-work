@@ -3,7 +3,7 @@ import { readTurn, renderTurn, type ReadingOutcome, type ReadingParts, type Read
 import { dateArg, escapeHtml, format, listArg, renderMenuItem, t as uiText, type MwMadeRow, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { childStepLabel, materialLabel, type FailureFacts } from "../words.js";
 import type { RoundCommits } from "../rounds.js";
-import { checkWords, commandEnd, didNotPass, endWords, leftRunning, namesItsObject, roundChecks, writeCheckWords, type CommandCheck, type WriteCheck } from "../round-checks.js";
+import { checkWords, commandEnd, didNotPass, endWords, leftRunning, namesItsObject, roundChecks, writeCheckWords, type CommandCheck, type WriteCheck, type WriteRun } from "../round-checks.js";
 import type { codingTimelineWords } from "./timeline-words.js";
 
 /**
@@ -13,10 +13,10 @@ import type { codingTimelineWords } from "./timeline-words.js";
  */
 
 /** One tool call, sub-agent or thought of a round, as the run projection records it. */
-export interface RoundStep extends Pick<AgentToolActivity, "call_id" | "name" | "target" | "activity_kind" | "capability" | "surface" | "read_material_id" | "output" | "output_truncated" | "output_hidden_lines"
+export interface RoundStep extends Pick<AgentToolActivity, "call_id" | "settled" | "name" | "target" | "activity_kind" | "capability" | "surface" | "read_material_id" | "output" | "output_truncated" | "output_hidden_lines"
   | "compaction" | "error_code" | "failure_reason" | "ended_by" | "command_end" | "sequence"> { readonly state: string; readonly at?: string | null }
 
-export interface ReadRun extends FailureFacts, Partial<Pick<AgentRunView, "tool_previews" | "command_preview" | "retry_wait">> {
+export interface ReadRun extends WriteRun, FailureFacts, Partial<Pick<AgentRunView, "tool_previews" | "command_preview" | "retry_wait">> {
   readonly ref: { readonly run_id: string };
   readonly phase: string;
   readonly started_at?: string | null;
@@ -49,15 +49,19 @@ export interface ReadContext {
   readonly lines: { readonly added: number; readonly removed: number } | null;
   /** A saved copy of another device's round: it is only read. */
   readonly passive?: true;
+  /** A card at the end of the conversation asks what became of this round's write: the round does not ask as well. */
+  readonly asked?: boolean;
+  /** The person has just said what became of a write of an earlier round, and this one came to its end: the AI goes on only by their press. */
+  readonly answered?: boolean;
 }
 
 /** What `draw` gives the page: the line before the answer, what goes under it, and for the end of a long answer what is under way and what already did not come out. */
-export interface DrawnRound { readonly process: string; readonly after: string; readonly now: string; readonly amiss: string }
+export interface DrawnRound { readonly process: string; readonly after: string; readonly originalReply?: string; readonly now: string; readonly amiss: string }
 
 /** Steps that change something wherever they reach, a file or a command aside. */
 const ACTS = new Set(["dispatch-subagent", "delegate-work", "follow-up-delegated-work", "steer-subagent", "change-capability", "surface-act", "session-send", "command-stop"]);
-/** So does the AI's memory of the person, which asks nobody first. */
-const CHANGES = new Set([...ACTS, "remember", "forget-memory", "erase-from-memory", "suggest-memory"]);
+/** Taking work back and updating memory also change the outcome without asking for a review. */
+const CHANGES = new Set([...ACTS, "stop-delegated-work", "remember", "forget-memory", "erase-from-memory", "suggest-memory"]);
 /** Only these go through review; a read started beside one is merely held until the round resumes. */
 const REVIEWED = new Set([...ACTS, "edit", "write", "run-command", "start-command"]);
 /** What came back is worth reading on its own. The rest answers with data for the model. */
@@ -102,6 +106,9 @@ function stoppedAt(run: ReadRun): string | undefined {
   return run.ended_at ?? [...run.activity.map(item => item.at), ...(run.turns ?? []).map(turn => turn.at)].filter((at): at is string => typeof at === "string" && (!run.started_at || at > run.started_at)).sort().at(-1);
 }
 
+/** It stopped at a write nobody knew the outcome of, and is over: the runtime ends such a round only once somebody or a receipt has said what became of it. */
+export const toldSince = ({ phase, stop_category }: Pick<ReadRun, "phase" | "stop_category">): boolean => phase === "failed" && stop_category === "outcome-unknown";
+
 export function createRoundReading(words: ReturnType<typeof codingTimelineWords>) {
   const { kindOf, toolHint, tally } = words;
   const RETRY = { "rate-limited": "coding.live.retry-limited", unavailable: "coding.live.retry-unavailable", "not-sent": "coding.live.retry-not-sent" } as const;
@@ -120,9 +127,8 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
   };
 
   /** What came back of a step, as far as it is for people: a command's lines, what a read found. Never the runtime's own wording of a refusal. */
-  const detailOf = (item: RoundStep, key: string, run: ReadRun, child: string | undefined): string => {
+  const detailOf = (item: RoundStep, key: string, check: WriteCheck | undefined, child: string | undefined): string => {
     if (child !== undefined) return `<button class="mw-btn mw-btn--link" type="button" data-coding-child-conversation="${escapeHtml(child)}">${escapeHtml(uiText.text("coding.subtask.open-result"))}</button>`;
-    const check = item.activity_kind === "file-change" ? run.write_checks?.find(one => one.call_id === item.call_id) : undefined;
     if (check) return `<p data-coding-write-check>${escapeHtml(check.unreadable ? uiText.text("coding.timeline.check.unreadable") : uiText.text("coding.timeline.check.ran", { checker: check.checker || uiText.text("coding.timeline.check.unnamed"),
       result: check.timed_out ? uiText.text("coding.commands.timed-out") : check.cancelled ? uiText.text("coding.state.cancelled") : typeof check.exit_code === "number" ? endWords(check.exit_code) : uiText.text("coding.commands.exit-unknown") }))}</p>`;
     const text = !READABLE.has(key) || item.state === "failed" ? "" : (item.name === "compaction" ? compactionWords(item) : item.output ?? "").trim();
@@ -131,16 +137,16 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     return `<pre class="mw-process__tail coding-step-output" translate="no" tabindex="0">${escapeHtml([all.slice(0, SHOWN_LINES).join("\n"), ...(hidden ? [uiText.text("coding.timeline.more-lines", { count: hidden })] : []), ...(item.output_truncated ? [uiText.text("coding.timeline.truncated")] : [])].join("\n"))}</pre>`;
   };
 
-  const stepOf = (item: RoundStep, run: ReadRun, context: ReadContext, over: boolean, said: ReadonlySet<string>): ReadingStep => {
+  const stepOf = (item: RoundStep, run: ReadRun, context: ReadContext, over: boolean, said: ReadonlySet<string>, check: WriteCheck | undefined): ReadingStep => {
     const command = item.activity_kind === "command", kind = kindOf(item), on = stepTarget(item, run), label = command && !on ? uiText.text("coding.round.command") : [kind.verb, on].filter(Boolean).join(" "), outcome = outcomeOf(item, run.phase === "awaiting-review", over), end = commandEnd(item);
     // Tidying its context is the platform's, not a thing it was to read or do; a call it wrote wrong and then wrote again never reached anything.
     const aside = kind.tally === "aside" || item.name === "compaction" || writtenAgain(item, run.activity), child = context.children.get(item.call_id), subtask = item.name === "subagent", change = item.activity_kind === "file-change";
     // In a round that is over, one nobody saw end is as much in doubt as one that says so; only a subtask may go on by itself.
     const doubtful = outcome === "unknown" || over && outcome === "running" && !subtask;
     const matters = !aside && (change || CHANGES.has(item.name) || (command || subtask) && outcome !== "done");
-    const answer = context.answers.get(item.call_id), settled = answer !== undefined && answer in CHECKED ? { happened: answer === "completed", text: uiText.text(CHECKED[answer as keyof typeof CHECKED], { what: label }) } : undefined;
+    const answer = item.settled?.outcome ?? (context.passive ? undefined : context.answers.get(item.call_id)), settled = answer !== undefined && answer in CHECKED ? { happened: answer === "completed", text: uiText.text(CHECKED[answer as keyof typeof CHECKED], { what: label }) } : undefined;
     const reason = outcome !== "failed" ? undefined : item.compaction ? compactionWords(item) : toolHint(item.error_code) || (item.failure_reason && item.failure_reason !== "declined" ? uiText.text(REASON[item.failure_reason]) : subtask ? childStepLabel(item) : undefined);
-    const detail = detailOf(item, kind.key, run, child);
+    const detail = detailOf(item, kind.key, check, child);
     return { id: `${item.sequence ?? ""}:${item.call_id}`, icon: kind.icon as PluginIconName, outcome,
       words: { name: label, doing: [kind.doing, on, ...(item.state === "queued" ? [uiText.text("coding.timeline.queued")] : [])].filter(Boolean).join(" "), done: label },
       ...(kind.tally === "targets" || kind.tally === "calls" ? NAMED.has(kind.key) ? {} : { tally: { key: kind.key === "other" ? `other:${item.name}` : kind.key, ...(kind.tally === "targets" && item.target ? { thing: item.target } : {}), ...(command ? { ran: true as const } : {}), say: (count: number) => tally(kind, count) } } : {}),
@@ -150,7 +156,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
       // Its task board is the AI's to put right: a report that met a newer board and then went through is one thing done.
       ...(item.name === "board-report" ? { same: item.name } : command ? namesItsObject(item.target) ? { same: JSON.stringify([leftRunning(item) ? item.name : "command", item.target]) } : {} : namesItsObject(item.target) && kind.tally === "targets" ? { same: JSON.stringify([item.name, item.target]) } : {}),
       ...(reason ? { reason } : {}), ...(detail ? { detail } : {}),
-      ...(doubtful && matters && !context.passive ? settled ? { checked: settled } : answer === "checking" ? { checked: answer }
+      ...(doubtful && matters ? settled ? { checked: settled } : context.passive ? {} : answer === "checking" ? { checked: answer }
         : { ...(answer === "no-word" ? { checked: answer } : {}), action: { label: uiText.text("coding.reading.check"), attrs: { "data-coding-check-step": item.call_id } } } : {}) };
   };
 
@@ -203,12 +209,13 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
   /** Why it did not come to its end, and the way on. Only the newest round can be gone on from; one that was cut off is closed first. */
   const wayOn = (run: ReadRun, context: ReadContext, steps: readonly ReadingStep[]): MwMadeRow | undefined => {
     const left = planLeft(run), id = run.ref.run_id, cut = run.phase === "reconcile-required", explained = run.phase === "completed" ? null : explainFailure(run), open = ["failed", "stopped", "cancelled"].includes(run.phase);
-    const attrs = context.passive ? undefined : context.goesOn ? cut ? { "data-coding-recover-continue": id } : open || left ? { "data-coding-continue": id } : undefined : context.planOpen && left ? { "data-coding-continue": id } : undefined;
+    const attrs = context.passive ? undefined : context.goesOn ? cut ? { "data-coding-recover-continue": id } : open || left ? { "data-coding-continue": id } : context.answered ? { "data-coding-answered-go-on": "" } : undefined : context.planOpen && left ? { "data-coding-continue": id } : undefined;
     if (!attrs && !explained && !left) return undefined;
-    // Only while a step's end is still not known is there something to check first.
-    const doubt = cut && steps.some(step => step.action || step.checked === "checking");
-    const name = explained?.title ?? (left ? uiText.text("coding.reading.plan-left", { count: left }) : uiText.text(doubt ? "coding.reading.cut-off" : "coding.reading.can-go-on"));
-    return { mark: explained || doubt ? "failed" : left ? "partial" : "stopped", name, meta: [explained?.hint, explained && left ? uiText.text("coding.reading.plan-left", { count: left }) : ""].filter(Boolean).join(" "), ...(explained || doubt ? { attention: true } : {}),
+    // Only while a step's end is still not known is there something to check first. One that has been told since leaves nothing amiss.
+    const doubt = cut && steps.some(step => step.action || step.checked === "checking"), amiss = doubt || explained !== null && !toldSince(run);
+    const name = explained?.title ?? (attrs && "data-coding-answered-go-on" in attrs ? uiText.text("coding.failure.confirmed") : left ? uiText.text("coding.reading.plan-left", { count: left }) : uiText.text(doubt ? "coding.reading.cut-off" : "coding.reading.can-go-on"));
+    // 「可以接着做」 is said where it can be pressed.
+    return { mark: amiss ? "failed" : left ? "partial" : "stopped", name, meta: [attrs || !toldSince(run) ? explained?.hint : "", explained && left ? uiText.text("coding.reading.plan-left", { count: left }) : ""].filter(Boolean).join(" "), ...(amiss ? { attention: true } : {}),
       ...(attrs ? { actions: [{ variant: "secondary", label: uiText.text(left && !cut ? "coding.round.continue-plan" : "coding.reading.go-on"), attrs }] } : {}), ...rowKey(run, "way-on") };
   };
 
@@ -216,7 +223,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     const over = isTerminalOrReconcilingAgentPhase(run.phase), phase = PHASE[run.phase] ?? "live", tools = run.activity.filter(item => item.name !== "reasoning");
     const said = new Set([...checks.failed, ...(checks.passed ? [checks.passed] : [])].map(check => check.call_id)), thinking = thinkingStep(run, over, !tools.length);
     const prep = context.prep && (context.prep.alone || tools.length || thinking) ? context.prep : undefined, end = over ? stoppedAt(run) : undefined;
-    const steps = [...(prep ? [{ id: "prep", icon: "folder" as const, outcome: "done" as const, words: { name: prep.words, doing: prep.words, done: prep.words }, detail: folded(prep.detail) }] : []), ...(thinking ? [thinking] : []), ...tools.map(item => stepOf(item, run, context, over, said))];
+    const steps = [...(prep ? [{ id: "prep", icon: "folder" as const, outcome: "done" as const, words: { name: prep.words, doing: prep.words, done: prep.words }, detail: folded(prep.detail) }] : []), ...(thinking ? [thinking] : []), ...tools.map(item => stepOf(item, run, context, over, said, checks.writeByStep.get(item)))];
     const now = over ? undefined : between(run);
     return { id: run.ref.run_id, phase, steps, writing: context.writing, ...(end && run.started_at ? { seconds: (Date.parse(end) - Date.parse(run.started_at)) / 1000 } : {}),
       ...(!over && run.started_at ? { since: run.started_at } : {}), ...(now ? { now } : {}), ...(run.command_preview?.tail.length ? { tail: run.command_preview.tail } : {}),
@@ -231,7 +238,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
 
   /** The round's parts, before they are markup: its line, what it changed, what its checks and failures came to, and what is not known. */
   function read(run: ReadRun, context: ReadContext): ReadingParts {
-    const turn = turnOf(run, context, roundChecks(run)), parts = readTurn(turn), on = isTerminalOrReconcilingAgentPhase(run.phase) ? wayOn(run, context, turn.steps) : undefined;
+    const turn = turnOf(run, context, roundChecks(run)), drawn = readTurn(turn), parts = context.asked ? { ...drawn, unsettled: drawn.unsettled.filter(one => one.state === "settled") } : drawn, on = isTerminalOrReconcilingAgentPhase(run.phase) ? wayOn(run, context, turn.steps) : undefined;
     return on ? { ...parts, results: [...parts.results, on] } : parts;
   }
   function draw(run: ReadRun, context: ReadContext): DrawnRound {

@@ -390,16 +390,21 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
         definition.action.permissions, assertCurrent, checkDecision?.beforeEffect ? async (caller, target) => {
           await checkDecision.beforeEffect!(); await beforeEffect(caller, target);
         } : beforeEffect, registry, ref => resolve(context, ref), effects.assertCurrent, provider.plugin_id, checkDecision && definition.action.trusted_send ? { afterSend: beforeEffect } : undefined), ...(run ? { signal: run.signal } : {}), execution_signal: executionSignal };
+      if (checkInputAuthority?.kept) Object.assign(execution, { kept_from_ai: checkInputAuthority.kept });
       if (checkInputAuthority?.open) {
         Object.assign(execution, { account: checkInputAuthority.open(execution) });
       }
       checkDecision?.attach(execution);
-      const checked = prepareSubjectStateResult(execution, definition, provider, input, registry, () => executing, value => checkedActionResult(context, validateOutput, value), () => outsideDirectoryPass(() => {
+      const checkedResult = prepareSubjectStateResult(execution, definition, provider, input, registry, () => executing, value => checkedActionResult(context, validateOutput, value), () => outsideDirectoryPass(() => {
         assertCurrent();
         assertCurrentAuthority(context, reference, definition.action.permissions);
       }));
+      const checked = (value: unknown) => {
+        const answer = checkedResult(value);
+        return checkInputAuthority?.deliver ? requireSynchronous(checkInputAuthority.deliver(answer), "Input authority delivery must be synchronous") : answer;
+      };
       // The call is settled by whoever dispatched it (ActionService.invoke / invokeSync), where refusals before this point are seen too.
-      const result = runActionHandler(context, execution, () => executing, () => handler.handle(execution, checkDecision ? checkDecision.input : input));
+      const result = runActionHandler(context, execution, provider.plugin_install_id, () => executing, () => handler.handle(execution, checkDecision ? checkDecision.input : input));
       if (handler.execution === "sync") {
         try { return checked(requireSynchronous(result, "Synchronous action returned a promise")); }
         finally { executing = false; checkInputAuthority?.dispose?.(); run?.dispose(); clock?.dispose(); }

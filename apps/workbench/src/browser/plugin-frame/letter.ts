@@ -24,7 +24,7 @@ function maybeSent(error: unknown): boolean {
 interface Entry {
   readonly id: number; readonly area: FramedArea; readonly heights: { narrow: number; wide: number };
   draft: UiLetterDraft; stage: LetterStage; note: string; failure?: unknown; accounts: readonly Mailbox[]; chosen: number;
-  services: readonly { service_id: string; title: string }[]; repair?: string; recipients: readonly string[]; written: boolean; changedAt: number; pressedAt: number;
+  services: readonly { service_id: string; title: string }[]; repair?: string; recipients: readonly string[]; written: boolean; undrawn: boolean; drawFrame?: number; changedAt: number; pressedAt: number;
 }
 
 /**
@@ -57,6 +57,7 @@ export function pageLetter(port: MessagePort, scope: FrameScope, areas: PageFram
     if (!entry) return;
     const own = entry;
     entry = null;
+    if (own.drawFrame !== undefined) { cancelAnimationFrame(own.drawFrame); own.drawFrame = undefined; }
     own.area.close();
     // A letter on its way cannot be called back: the page still hears what became of it (`deliver`).
     if (error && own.stage !== "sending") send("done", own.id, { error });
@@ -70,6 +71,7 @@ export function pageLetter(port: MessagePort, scope: FrameScope, areas: PageFram
       if (entry !== own) return;
       Object.assign(own, { accounts, services, chosen: Math.min(own.chosen, Math.max(0, accounts.length - 1)) });
       say(own, accounts.length ? "ready" : "none");
+      own.area.unread();
     } catch (error) { if (entry === own && (error as { name?: string }).name !== "AbortError") say(own, "failed", t("workbench.letter-card.mailboxes-unread"), error); }
   };
   const deliver = async (own: Entry) => {
@@ -106,7 +108,7 @@ export function pageLetter(port: MessagePort, scope: FrameScope, areas: PageFram
     else if (name.startsWith("connect:")) trip(name.slice("connect:".length), null, () => { if (entry === own) void read(own); });
     else if (name === "send") {
       // By when the press was made: a busy shell can get to it long after, or the button is held down while the page changes the words, and the person had not read them.
-      if ((event.detail === 0 ? event.timeStamp : own.pressedAt) - own.changedAt < FRAMED_AREA_STEADY_MS) { say(own, own.stage, t("workbench.letter-card.just-changed")); return; }
+      if (own.undrawn || (event.detail === 0 ? event.timeStamp : own.pressedAt) - own.changedAt < FRAMED_AREA_STEADY_MS) { say(own, own.stage, t("workbench.letter-card.just-changed")); return; }
       void deliver(own);
     }
   };
@@ -120,7 +122,7 @@ export function pageLetter(port: MessagePort, scope: FrameScope, areas: PageFram
       surface.className = "mw-platform-area letter-area";
       surface.dataset.letterArea = "";
       surface.setAttribute("aria-label", t("workbench.letter-card.label", { owner }));
-      surface.addEventListener("pointerdown", event => { own.pressedAt = event.timeStamp; });
+      surface.addEventListener("pointerdown", event => { if (event.isTrusted) own.pressedAt = event.timeStamp; });
       surface.addEventListener("click", event => press(own, event));
       surface.addEventListener("change", event => { const picked = (event.target as Element).closest<HTMLSelectElement>("[data-letter-account]"); if (picked) own.chosen = Number(picked.value); });
       surface.addEventListener("input", event => {
@@ -138,7 +140,7 @@ export function pageLetter(port: MessagePort, scope: FrameScope, areas: PageFram
       fill(own);
       foot(own);
     } });
-    const own: Entry = entry = { id: message.id, area, heights, draft, stage: "asking", note: "", accounts: [], chosen: 0, services: [], recipients: letterRecipients(draft.to), written: false, changedAt: performance.now(), pressedAt: -Infinity };
+    const own: Entry = entry = { id: message.id, area, heights, draft, stage: "asking", note: "", accounts: [], chosen: 0, services: [], recipients: letterRecipients(draft.to), written: false, undrawn: false, changedAt: performance.now(), pressedAt: -Infinity };
     send("shown", own.id);
     void read(own);
   };
@@ -151,9 +153,18 @@ export function pageLetter(port: MessagePort, scope: FrameScope, areas: PageFram
     else if (message.type === "letter-update") {
       const words = letterWords(message.draft, ["subject", "text"]);
       if (!words || entry.written || entry.stage === "sending" || entry.stage === "sent") return;
-      entry.draft = { ...entry.draft, ...words };
-      entry.changedAt = performance.now();
-      fill(entry);
+      const own = entry;
+      own.draft = { ...own.draft, ...words };
+      own.changedAt = performance.now();
+      own.undrawn = true;
+      fill(own);
+      if (own.drawFrame !== undefined) cancelAnimationFrame(own.drawFrame);
+      own.drawFrame = requestAnimationFrame(() => {
+        own.drawFrame = undefined;
+        if (entry !== own) return;
+        own.undrawn = false;
+        if (!own.written) own.changedAt = performance.now();
+      });
     }
   };
 }

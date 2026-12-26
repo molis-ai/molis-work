@@ -1,3 +1,4 @@
+import { FIELD_FOCUS } from "@molis-ai/molis-work-design-system";
 import { SETUP_PART_STYLES } from "./setup-parts.js";
 /** The parts of the onboarding round, for its page and the component board (`onboarding-parts.ts`). */
 export const ONBOARDING_PART_STYLES = String.raw`
@@ -518,16 +519,6 @@ export const LOGIN_ENTRY_STYLES = `
 .login-sheet .account-form:has(> button[type=submit]) { min-height: 0; }
 .login-sheet .mw-field > span { color: var(--ink-soft); font-size: 13px; }
 .login-sheet .mw-field .mw-input { height: 44px; width: 100%; font-size: 14px; padding-inline: 14px; }
-.login-sheet .account-label { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.login-sheet .account-input { position: relative; }
-.login-sheet .account-input:has(> .account-reveal) .mw-input { padding-inline-end: 46px; }
-.login-sheet .account-input:has(> .account-prefix) .mw-input { padding-inline-start: 50px; }
-.login-sheet .account-prefix { position: absolute; inset-block: 0; inset-inline-start: 15px; display: flex; align-items: center; color: var(--muted); font-size: 14px; pointer-events: none; }
-.login-sheet .account-reveal {
-  position: absolute; inset-block: 0; inset-inline-end: 4px; margin-block: auto; width: 36px; height: 36px; min-height: 0; padding: 0;
-  display: flex; align-items: center; justify-content: center; color: var(--muted); background: transparent; border-color: transparent; box-shadow: none;
-}
-.login-sheet .account-reveal:hover:not(:disabled) { color: var(--ink); background: var(--surface-soft); }
 .login-sheet .account-form > button[type=submit] {
   min-height: 44px; margin-top: 6px; gap: 8px; border-radius: 9px;
   font-size: 14px; font-weight: var(--weight-control); background: var(--action); color: var(--action-ink);
@@ -545,7 +536,7 @@ export const LOGIN_ENTRY_STYLES = `
 .login-sheet .mw-input-group {
   padding: 0; min-height: 0; background: transparent; border-color: var(--control-border); border-radius: 9px; box-shadow: none;
 }
-.login-sheet .mw-input-group:focus-within { border-color: var(--accent); box-shadow: none; outline: var(--focus-stroke); }
+.login-sheet .mw-input-group:focus-within { ${FIELD_FOCUS}; }
 .login-sheet .login-field > span {
   position: absolute; left: 15px; color: var(--muted); font-size: 14px; font-weight: inherit;
   line-height: 18px; transform-origin: left center; transform: var(--login-label-transform, none); pointer-events: none;
@@ -579,8 +570,6 @@ export const LOGIN_ENTRY_STYLES = `
 .login-sheet > .mw-disclosure { margin-top: 18px; }
 .login-sheet .account-message { margin: 8px 0 0; line-height: 20px; overflow-wrap: anywhere; color: var(--ink-soft); }
 .login-sheet .account-form:empty + .account-message { text-align: center; }
-.login-sheet .account-message[data-error] { color: var(--red); }
-.login-sheet .account-message .account-icon { margin-inline-end: 6px; vertical-align: -2px; }
 .login-sheet .account-form p { overflow-wrap: anywhere; }
 .login-sheet .account-form input[name="code"] { font-variant-numeric: tabular-nums; letter-spacing: .34em; }
 .login-sheet .account-form input[type="checkbox"] { accent-color: var(--action); margin: 0 8px 0 0; vertical-align: middle; }
@@ -599,7 +588,6 @@ export const LOGIN_ENTRY_STYLES = `
 }
 @media (pointer: coarse) {
   .login-sheet .account-back, .login-layout .opening-caption .mw-caption { min-height: 44px; }
-  .login-sheet .account-reveal { width: 44px; height: 44px; inset-inline-end: 0; }
   .login-sheet .login-methods .mw-btn { width: calc(50% - 9px); min-height: 44px; height: auto; display: flex; gap: 8px; font-size: 13px; line-height: 1.3; border-radius: 9px; white-space: normal; }
 }
 @media (max-height: 610px) {

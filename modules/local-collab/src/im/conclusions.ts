@@ -5,6 +5,9 @@ import { ImError, textInput } from "../errors.js";
 
 type Db = Pick<SqliteDatabase, "prepare">;
 
+/** Maximum number of source messages a single conclusion may cite (L5). */
+export const MAX_CONCLUSION_SOURCES = 100;
+
 /** What the person asked to keep, checked as far as it can be without reading the room. */
 export interface ConclusionInput { body: string; open: boolean; sourceIds: string[]; revisesId: string | null }
 
@@ -14,22 +17,36 @@ export function conclusionInput(value: Record<string, unknown>): ConclusionInput
     throw new ImError("im.invalid_input", "Invalid conclusion request", 400, { text_key: "common.error.invalid" });
   }
   const body = textInput(value.body, "conclusion");
-  const sourceIds = [...new Set((value.source_ids as unknown[] | undefined ?? []).map(id => textInput(id, "id", 100)))];
+  const rawSourceIds = (value.source_ids as unknown[] | undefined) ?? [];
+  if (rawSourceIds.length > MAX_CONCLUSION_SOURCES) {
+    throw new ImError("im.invalid_input", `Conclusion cannot exceed ${MAX_CONCLUSION_SOURCES} source messages`, 400, { text_key: "common.error.invalid" });
+  }
+  const sourceIds = [...new Set(rawSourceIds.map(id => textInput(id, "id", 100)))];
   if (!sourceIds.length) throw new ImError("im.conclusion_source_required", "Conclusion lacks a source message", 400, { text_key: "workbench.local-collab.error.conclusion-source-required" });
   return { body, open: value.open, sourceIds, revisesId: value.revises_id === undefined ? null : textInput(value.revises_id, "id", 100) };
 }
 
 /** Whether these messages may be what a conclusion rests on, and whether this member may revise that version here. */
-export function assertConclusion(memberId: string, threadId: string | null, sources: readonly ImMessage[], revised: ImMessage | null): void {
+export function assertConclusion(
+  memberId: string,
+  threadId: string | null,
+  sources: readonly ImMessage[],
+  revised: ImMessage | null,
+  threadContextIds?: ReadonlySet<string>,
+): void {
   if (sources.some(source => source.conclusion || source.shared_reply?.conclusion)) {
     throw new ImError("im.invalid_conclusion_source", "A conclusion cannot rest on another conclusion", 400, { text_key: "workbench.local-collab.error.conclusion-source-invalid" });
   }
-  if (!revised) return;
-  if (!revised.conclusion || revised.thread_id !== threadId) {
-    throw new ImError("im.invalid_revision", "Revised message holds no conclusion of this conversation", 400, { text_key: "workbench.local-collab.error.conclusion-revision-invalid" });
+  if (revised) {
+    if (!revised.conclusion || revised.thread_id !== threadId) {
+      throw new ImError("im.invalid_revision", "Revised message holds no conclusion of this conversation", 400, { text_key: "workbench.local-collab.error.conclusion-revision-invalid" });
+    }
+    if (revised.author.id !== memberId) {
+      throw new ImError("im.revision_forbidden", "Only the member who recorded a conclusion may revise it", 403, { text_key: "workbench.local-collab.error.conclusion-revision-owner" });
+    }
   }
-  if (revised.author.id !== memberId) {
-    throw new ImError("im.revision_forbidden", "Only the member who recorded a conclusion may revise it", 403, { text_key: "workbench.local-collab.error.conclusion-revision-owner" });
+  if (sources.some(source => source.thread_id !== threadId && !(threadId !== null && threadContextIds?.has(source.id)))) {
+    throw new ImError("im.invalid_conclusion_source", "Conclusion source does not belong to this conversation", 400, { text_key: "workbench.local-collab.error.conclusion-source-invalid" });
   }
 }
 

@@ -14483,6 +14483,7 @@
     "workbench.prompt-overrides.workspace-name": "プロンプト",
     "workbench.plugin-studio.warning.package-json-invalid": "package.json は有効な JSON ではないため、ビルドでは使用されませんでした。",
     "workbench.plugin-studio.warning.package-scripts-not-run": "{script} は実行されず、package.json もビルド済みパッケージには含まれません。",
+    "workbench.plugin-studio.warning.entry-shadowed": "{file} も存在し、ビルドにはそちらを使うため、このファイルはパッケージに入りません。どちらか一方だけを残してください。",
     "workbench.plugin-studio.warning.tsconfig-ignored": "ビルドでは tsconfig.json を読み込まず、プラットフォームの固定設定でコンパイルします。",
     "workbench.sessions.usage.title": "外部セッションの読み取り範囲：{tool}",
     "workbench.sessions.usage.allowed": "現在は読み取りを許可しています",

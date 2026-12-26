@@ -3,6 +3,8 @@ import { escapeHtml, safeJsonScriptLiteral } from "@molis-ai/molis-work-plugin-s
 export interface SandboxPreviewSrcdocOptions {
   readonly origin: string;
   readonly clientUrl: string;
+  /** The draft's own stylesheet; it comes last, over the platform's, as on an installed page. */
+  readonly styleUrl?: string;
   readonly challenge: string;
   readonly buildUuid: string;
   readonly pluginUuid: string;
@@ -30,11 +32,12 @@ export function studioSandboxPreviewSources(origin: string): { readonly scripts:
 export function renderStudioSandboxPreviewSrcdoc(options: SandboxPreviewSrcdocOptions): string {
   const origin = new URL(options.origin).origin;
   const fullClient = new URL(options.clientUrl, origin);
+  const style = options.styleUrl === undefined ? null : new URL(options.styleUrl, origin);
   const { scripts, styles } = studioSandboxPreviewSources(origin);
   const csp = [
     "default-src 'none'",
     `script-src 'nonce-${options.nonce}' ${fullClient.origin + fullClient.pathname} ${scripts.join(" ")}`,
-    `style-src 'unsafe-inline' ${styles}`,
+    `style-src 'unsafe-inline' ${styles}${style ? ` ${style.origin + style.pathname}` : ""}`,
     `img-src data: blob: ${styles}`,
     `font-src data: ${styles}`,
     "connect-src 'none'",
@@ -45,6 +48,7 @@ export function renderStudioSandboxPreviewSrcdoc(options: SandboxPreviewSrcdocOp
     + `<meta http-equiv="Content-Security-Policy" content="${escapeHtml(csp)}">`
     + `<link rel="stylesheet" href="${escapeHtml(styles)}molis-work-plugin-base.css">`
     + `<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--surface);color:var(--ink)}body{container:plugin-stage / inline-size}body>[data-work-surface]{position:relative;width:100%;height:100%;min-width:0}</style>`
+    + (style ? `<link rel="stylesheet" crossorigin="anonymous" href="${escapeHtml(style.href)}">` : "")
     + `</head><body class="immersive-workbench">${options.iconSprite ?? ""}`
     + `<section class="desktop-work-surface plugin-stage-shell" data-ui-client-root data-work-surface="${escapeHtml(options.pluginUuid)}" data-studio-sandbox-root="${escapeHtml(options.buildUuid)}"></section>`
     + ["rich-text", "plugin-frame"].map(name => `<script src="${escapeHtml(styles)}molis-work-${name}.js"></script>`).join("")

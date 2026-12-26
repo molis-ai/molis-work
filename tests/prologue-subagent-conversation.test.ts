@@ -724,7 +724,7 @@ for (const scenario of ["live", "shared", "worktree"] as const) test(`child orig
     }
     if (++childCalls === 1) {
       await ask.promise;
-      return reply({ name: "ask-user", input: { why: "约复盘会", questions: [{ id: "minutes", type: "number", prompt: "时长", min: 15, max: 120, integer: true }] } });
+      return reply({ name: "ask-user", input: { ...(scenario === "shared" ? { purpose: "information" } : {}), why: "约复盘会", questions: [{ id: "minutes", type: "number", prompt: "时长", min: 15, max: 120, integer: true }] } });
     }
     assert.match(JSON.stringify(body.messages), /45/u, "the actual child model consumes the original answer");
     if (parked && childCalls === 2) return reply({ name: "read", input: { path: "placement.txt" } });
@@ -783,6 +783,7 @@ for (const scenario of ["live", "shared", "worktree"] as const) test(`child orig
       stop = observe();
       await f.until(() => seen.length > 0);
       assert.equal(seen[0], "waiting");
+      assert.deepEqual((await f.adapter.recovery!.inspect(ownerSession)).runs.map(run => run.subagent), [{ subagent_id: child.subagent_id, ...(separate ? {} : { asks_parent: true }) }], "a fact its parent may know waits for this conversation, anything else for the person");
     }
     const view = await port().conversation!(parent.ref, child.subagent_id), question = view.questions[0]!;
     assert.equal(question.questions?.[0]?.prompt, "时长"); assert.equal(question.questions?.[0]?.type, "number");

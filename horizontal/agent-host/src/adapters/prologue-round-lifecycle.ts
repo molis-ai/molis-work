@@ -401,7 +401,7 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
       pause: () => control.pause(), resume: () => control.resume(),
       // The new model's key is exchanged first; the runtime refuses a target or frozen settings it cannot carry.
       beforeModelSwitch: deps.effects.beforeEffect,
-      ...(at.surface.sight ? { sight: at.surface.sight } : {}),
+      get sight() { return at.surface.sight; },
       switchModel: async (target, beforeAccept) => {
         const credentialRef = await deps.credentials.modelRefFor(target.credential_ref);
         if (target.managed_response_metadata === true) markManagedCredentialRef(credentialRef);

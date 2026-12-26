@@ -238,7 +238,7 @@ test("CCR-06 actual repository build measures all served workbench, plugin and /
     for (const asset of paths) {
       const bytes = report.measured[asset];
       assert.ok(bytes > 0, asset);
-      const { totals } = routeTotals({ [asset]: bytes }, budgets);
+      const { totals }: { totals: Record<string, number> } = routeTotals({ [asset]: bytes }, budgets);
       assert.equal(totals[route], bytes, `${route} must include ${asset}`);
     }
   }

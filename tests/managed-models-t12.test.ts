@@ -739,7 +739,7 @@ test("sending again is the runtime's: whoever carries the call, the Host itself 
     const failing = fakeResolver(() => { throw Object.assign(new Error("The model provider rejected the request (503)"), { status: 503, gateway: { code: "UPSTREAM_RETRYABLE", retryable: true } }); });
     const complete = hostCompleteText({ homeDirectory: home, resolveInference: failing.resolveInference });
     assert.ok(complete);
-    await assert.rejects(complete("sent once"), /rejected the request \(503\)/u);
+    await assert.rejects(complete("sent once"), { code: "model_provider.provider_failed" });
     assert.equal(failing.calls.length, 1);
   }
 });

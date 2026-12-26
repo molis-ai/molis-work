@@ -202,6 +202,39 @@ test("CUI-29: reconnect saves an offline draft without more typing and leaves an
       assert.equal(final.rounds.length, 1);
       assert.equal(browser.model!.requests.length, 1);
     } finally { await barrier.close(); }
+    await browser.evaluate(`document.querySelector('${send}').click()`);
+    const posted = await waitWork(browser, id, view => view.rounds.length === 2 && view.work.state === "completed");
+    assert.equal(posted.rounds.at(-1)?.text, a);
+    assert.equal(posted.work.draft, "以另一窗口刚保存的清单为准");
+    assert.equal(browser.model!.requests.length, 2);
+  } finally { await network(false); }
+});
+
+test("CUI-29: when Send's receipt is late, the following offline edit survives reconnection and reload", { timeout: 120_000 }, async t => {
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
+  const id = await seedWork(browser, "核对当天要发的单据");
+  await openWork(browser, id);
+  await browser.command("Network.enable", {}, browser.sessionId);
+  const network = (offline: boolean) => browser.command("Network.emulateNetworkConditions",
+    { offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }, browser.sessionId);
+  try {
+    const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Response" }]);
+    try {
+      await putInput(browser, a); await browser.evaluate(flush); await browser.click(send);
+      const response = await barrier.next();
+      await network(true); await browser.waitFor("!navigator.onLine");
+      await putInput(browser, b); await browser.evaluate(flush);
+      await browser.waitFor(`!${field}.hasAttribute("data-draft-kept")`);
+      await network(false); await browser.waitFor("navigator.onLine");
+      await barrier.release(response);
+      await browser.waitFor(`${idle} && ${field}.hasAttribute("data-draft-kept")`);
+      const posted = await waitWork(browser, id, view => view.work.draft === b && view.work.state === "completed");
+      assert.equal(posted.rounds.length, 2);
+      assert.equal(posted.rounds.at(-1)?.text, a);
+      assert.equal(browser.model!.requests.length, 2);
+    } finally { await barrier.close(); }
+    await browser.reloadPage(); await openWork(browser, id);
+    await browser.waitFor(`${field}.value === ${JSON.stringify(b)}`);
   } finally { await network(false); }
 });
 

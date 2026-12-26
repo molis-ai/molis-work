@@ -480,7 +480,7 @@ test("Feed add-source panel sends GitHub and Gmail to project-scoped Connectors"
 test("Functions and judgment sources do not talk to GitHub", async () => {
   const files = [
     "modules/judgment-rules/src/service.ts",
-    "apps/local-host/src/judgment-rules-http/routes.ts",
+    "apps/local-host/src/judgment-rules-http.ts",
     "apps/workbench/src/judgment-rules/client.ts",
     ...["entry", "bootstrap", "context", "view"]
       .map(name => `apps/workbench/src/browser/settings/judgment/${name}.ts`),

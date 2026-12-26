@@ -8,7 +8,8 @@ import { LocalSqliteStorage, acquireStorageOwner, ensureStorageSpace } from "@mo
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { applyRunEvent, emptyPrologueStreamState } from "@molis-ai/molis-work-service-agent-host/testing";
 import type { PrologueInferenceClient, PrologueUsageReceipt } from "@molis-ai/molis-work-service-agent-host";
-import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { createPrologueNodeAdapter, describeManagedBillingTask, withManagedBillingTask } from "@molis-ai/molis-work-service-agent-host";
+import { hostWorkTitler } from "@molis-ai/molis-work-app-local-host";
 import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
 import { defaultPrefs, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { bindManagedAccount, ModelProviderStore, saveManagedPreferences, managedSettingsView, hostTextGeneration, configuredRunModel, openConfiguredModels, selectConfiguredTextModel, runManagedWithRetry } from "@molis-ai/molis-work-service-models";
@@ -544,10 +545,38 @@ test("managed real transport reads X-Molis-Effective-Max-Output-Tokens on downgr
   t.after(() => adapter.close());
   const generate = hostTextGeneration({ homeDirectory: home, resolveInference: async () => adapter.inference });
   assert.ok(generate);
-  const result = await generate("hello downgraded success");
+  const result = await withManagedBillingTask(async () => {
+    describeManagedBillingTask("DOCUMENT", "整理活动方案");
+    await generate("first part");
+    return generate("hello downgraded success");
+  });
   assert.equal(result.value, "downgraded ok");
   assert.equal(result.effective_max_output_tokens, "10000");
-  assert.equal(gateway.requests.length, 1);
+  assert.equal(gateway.requests.length, 2);
+  const task = gateway.requests[0]!.headers["x-molis-task-id"];
+  assert.ok(task);
+  assert.equal(gateway.requests[0]!.headers["x-molis-task-type"], "DOCUMENT");
+  assert.equal(gateway.requests[0]!.headers["x-molis-call-type"], "DOCUMENT");
+  assert.equal(gateway.requests[0]!.headers["x-molis-task-detail"], encodeURIComponent("整理活动方案"));
+  assert.equal(gateway.requests[1]!.headers["x-molis-task-id"], task);
+  await withManagedBillingTask(() => generate("another task"));
+  assert.notEqual(gateway.requests[2]!.headers["x-molis-task-id"], task);
+  assert.equal(gateway.requests[2]!.headers["x-molis-task-detail"], undefined);
+  const title = hostWorkTitler(home, () => generate);
+  await withManagedBillingTask(async () => {
+    describeManagedBillingTask("TASK", "长".repeat(81));
+    await title("private input", { signal: new AbortController().signal });
+    await generate("task step");
+  });
+  const titleHeaders = gateway.requests[3]!.headers;
+  assert.equal(titleHeaders["x-molis-task-id"], gateway.requests[4]!.headers["x-molis-task-id"]);
+  assert.equal(titleHeaders["x-molis-task-type"], "TASK");
+  assert.equal(titleHeaders["x-molis-call-type"], "TITLE");
+  assert.equal(titleHeaders["x-molis-task-detail"], undefined);
+  assert.equal(gateway.requests[4]!.headers["x-molis-call-type"], "TASK");
+  await title("standalone", { signal: new AbortController().signal });
+  assert.equal(gateway.requests[5]!.headers["x-molis-task-type"], "TITLE");
+  assert.notEqual(gateway.requests[5]!.headers["x-molis-task-id"], titleHeaders["x-molis-task-id"]);
 });
 
 test("managed real transport agent-loop calls do not stack SDK retries", async t => {
@@ -567,6 +596,8 @@ test("managed real transport agent-loop calls do not stack SDK retries", async t
   const material = { material_id: "m1", title: "Material", text: "material body", delivery: "on-demand" as const };
   assert.equal(await complete("hello agent loop", { text_materials: [material] }), "recovered");
   assert.equal(gateway.requests.length, 3, "1 initial + 2 managed retries; the SDK agent loop adds none");
+  assert.ok(gateway.requests[0]!.headers["x-molis-task-id"]);
+  assert.equal(new Set(gateway.requests.map(request => request.headers["x-molis-task-id"])).size, 1);
   assert.equal(new Set(gateway.requests.map(request => request.requestId)).size, 3);
 });
 
@@ -598,11 +629,12 @@ test("managed real transport leaves BYOK calls on the SDK shared retry policy", 
   t.after(() => adapter.close());
   const complete = hostCompleteText({ homeDirectory: home, resolveInference: async () => adapter.inference });
   assert.ok(complete);
-  await assert.rejects(complete("hello byok"), (error: unknown) => {
+  await assert.rejects(withManagedBillingTask(() => complete("hello byok")), (error: unknown) => {
     assert.ok(error instanceof Error);
     assert.equal((error as { status?: unknown }).status, 503);
     return true;
   });
+  assert.ok(gateway.requests.every(request => !request.headers["x-molis-task-id"]));
   assert.equal(gateway.requests.length, 3, "main SDK performs its configured retries; the managed retry layer adds none");
 });
 

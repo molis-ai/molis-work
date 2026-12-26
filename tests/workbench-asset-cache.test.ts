@@ -8,6 +8,7 @@ import { runInNewContext } from "node:vm";
 import { constants, gunzipSync, gzipSync } from "node:zlib";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { compactPluginModule } from "../scripts/compact-plugin-module.mjs";
+import { renderMolisWorkArrivalStylesheet } from "../apps/workbench/dist/page-assets.js";
 import { renderWorkbenchDocument, workbenchLanguageResource } from "@molis-ai/molis-work-app-workbench";
 import { createLocalWebAssets } from "../apps/local-host/dist/web-assets.js";
 import { currentLocale } from "@molis-ai/molis-work-app-local-host";
@@ -56,7 +57,7 @@ test("FSS-20 FSS-34 FSS-35: Workbench language and arrival scripts negotiate gzi
   const unexpected = () => assert.fail("a static script never renders another Workbench asset");
   const assets = createLocalWebAssets({ ptyClientFilePath: unexpected, renderer: {
     renderMolisWorkWorkbenchStylesheet: unexpected, renderMolisWorkWorkbenchClientScript: unexpected,
-    renderMolisWorkArrivalStylesheet: unexpected, renderMolisWorkSettingsStylesheet: unexpected,
+    renderMolisWorkArrivalStylesheet, renderMolisWorkSettingsStylesheet: unexpected,
   } });
   const server = createServer((request, response) => {
     if (!assets.serveWorkbenchAsset(request, response, request.url!)) { response.writeHead(404); response.end(); }
@@ -86,6 +87,20 @@ test("FSS-20 FSS-34 FSS-35: Workbench language and arrival scripts negotiate gzi
   const cached = await read(arrival, { headers: { "accept-encoding": "gzip", "if-none-match": compressed.headers.etag } });
   assert.deepEqual([cached.status, cached.headers.vary, cached.body.length], [304, "Accept-Encoding", 0]);
   assert.equal((await read(arrival, { headers: { "if-none-match": compressed.headers.etag } })).status, 200);
+
+  const sheet = "/assets/molis-work-arrival.css";
+  const identity = await read(sheet, { headers: { "accept-encoding": "gzip;q=0" } });
+  const gzip = await read(sheet, { headers: { "accept-encoding": "gzip", "if-none-match": identity.headers.etag } });
+  assert.deepEqual([identity.status, identity.headers["content-encoding"], gzip.status, gzip.headers["content-encoding"]], [200, undefined, 200, "gzip"]);
+  assert.equal(gzip.headers["content-type"], "text/css; charset=utf-8");
+  assert.equal(gzip.headers["cache-control"], "private, max-age=0, must-revalidate");
+  assert.deepEqual(gunzipSync(gzip.body), identity.body);
+  assert.ok(gzip.body.length < identity.body.length);
+  assert.notEqual(gzip.headers.etag, identity.headers.etag);
+  const hits = await read(sheet, { headers: { "accept-encoding": "gzip", "if-none-match": gzip.headers.etag } });
+  assert.deepEqual([hits.status, hits.headers.vary, hits.body.length], [304, "Accept-Encoding", 0]);
+  assert.equal((await read(sheet, { headers: { "if-none-match": gzip.headers.etag } })).status, 200);
+  assert.equal((await read(sheet, { headers: { "accept-encoding": "*;q=0" } })).status, 406);
 
   for (const lang of ["zh", "en"]) {
     const page = renderWorkbenchDocument({ lang, title: "Probe", body_html: "" });

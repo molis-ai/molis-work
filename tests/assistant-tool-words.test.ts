@@ -141,9 +141,9 @@ test("Memory exceptions and missing, truncated or incomplete receipts never beco
 test("a successful desktop action reads as operating an app, and the same browser receipt stays a web action", () => {
   const desktop = played([
     { type: "tool-call", call: { id: "list", name: "surface-list", input: {} } },
-    { type: "tool-result", callId: "list", name: "surface-list", outcome: "returned", text: "desk-1 — desktop, open\nbrowser-1 — browser, open" },
+    { type: "tool-result", callId: "list", name: "surface-list", outcome: "returned", text: "desk-1 — desktop, open\nbrowser-1 — browser, open", meta: { desktopSurfaceIds: ["desk-1"] } },
     { type: "tool-call", call: { id: "look", name: "surface-observe", input: { target: "desk-1", kind: "accessibility-tree" } } },
-    { type: "tool-result", callId: "look", name: "surface-observe", outcome: "returned", text: "observation obs-desk (accessibility-tree)\n应用：TextEdit" },
+    { type: "tool-result", callId: "look", name: "surface-observe", outcome: "returned", text: "observation obs-desk (accessibility-tree)\n应用：TextEdit", meta: { observationId: "obs-desk" } },
     { type: "tool-call", call: { id: "act", name: "surface-act", input: { observation: "obs-desk", do: "pointer" } } },
     { type: "tool-result", callId: "act", name: "surface-act", outcome: "returned", text: "committed; 1 action(s) performed" },
   ]);

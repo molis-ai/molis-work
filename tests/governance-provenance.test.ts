@@ -1,9 +1,7 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { GovernanceProvenance } from "./fixtures/goals-modules.js";
-
-const provenance = new GovernanceProvenance();
+import { governanceProvenance as provenance } from "./fixtures/goals-modules.js";
 
 // I2-01: current owner refusals use the shared model and preserve input and aggregate issues.
 test("native proposal provenance sorts sources and rejects premature confirmation without changing input", () => {

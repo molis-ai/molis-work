@@ -293,28 +293,33 @@ const [
   { workbenchClientSource },
   { ACCOUNT_CLIENT_SCRIPT },
   { capabilitiesClientSource },
+  { RUNTIME_PANEL_CLIENT_SCRIPT, CAPABILITY_ASSET_LOADER, AUTOMATION_RECOMMENDATIONS_LOADER },
 ] = await Promise.all([
   import("../dist/page-assets.js"),
   import("../dist/scripts/account.js"),
   import("../dist/scripts/capabilities-client.js"),
+  import("../dist/scripts/control.js"),
 ]);
 
 // Phase 3: compact client scripts and assemble dist/workbench-client.js keeping UI_REQUEST_CLIENT_SCRIPT byte-for-byte first.
-const kit = new URL("../dist/kit-client.js", import.meta.url);
-writeFileSync(kit, compactClientScript(readFileSync(kit, "utf8")));
+// The chooser embeds this program in each fresh document. Share bindings across
+// its static programs at build time. Page data and the optional side panel stay separate.
+const chooser = new URL("../dist/chooser-client.js", import.meta.url);
+writeFileSync(chooser, compactClientScript(`(() => {
+  ${COMPOSER_LOADER_CLIENT_SCRIPT}
+  ${readFileSync(chooser, "utf8")}({ interaction: (${INTERACTION_CLIENT_SCRIPT_TYPED_DATES}), receipts: (${INPUT_RECEIPTS_CLIENT_SCRIPT}) });
+  ${RUNTIME_PANEL_CLIENT_SCRIPT}${CAPABILITY_ASSET_LOADER}${AUTOMATION_RECOMMENDATIONS_LOADER}${ACCOUNT_CLIENT_SCRIPT}
+})();`));
+
+// Each deferred entry stays an independent program. Pool within its own functions, never across loads.
+for (const asset of [
+  "kit-client", "work-records-client", "evaluation-client", "sessions-client", "memory-client", "settings-memory-client",
+  "mainline-client", "characters-client", "knowledge-client", "publishing", "make", "carry", "note", "setup-save", "side-arrival",
+]) {
+  const file = new URL(`../dist/${asset}.js`, import.meta.url);
+  writeFileSync(file, compactClientScript(readFileSync(file, "utf8")));
+}
 writeFileSync(new URL("../dist/capabilities-client.js", import.meta.url), compactClientScript(capabilitiesClientSource()));
-const workRecords = new URL("../dist/work-records-client.js", import.meta.url);
-writeFileSync(workRecords, compactClientScript(readFileSync(workRecords, "utf8")));
-const evaluationClient = new URL("../dist/evaluation-client.js", import.meta.url);
-writeFileSync(evaluationClient, compactClientScript(readFileSync(evaluationClient, "utf8")));
-const sessions = new URL("../dist/sessions-client.js", import.meta.url);
-writeFileSync(sessions, compactClientScript(readFileSync(sessions, "utf8")));
-const memory = new URL("../dist/memory-client.js", import.meta.url);
-writeFileSync(memory, compactClientScript(readFileSync(memory, "utf8")));
-const memorySettings = new URL("../dist/settings-memory-client.js", import.meta.url);
-writeFileSync(memorySettings, compactClientScript(readFileSync(memorySettings, "utf8")));
-const mainline = new URL("../dist/mainline-client.js", import.meta.url);
-writeFileSync(mainline, compactClientScript(readFileSync(mainline, "utf8")));
 
 const source = workbenchClientSource();
 if (!source.startsWith(UI_REQUEST_CLIENT_SCRIPT)) throw new Error("Workbench request bootstrap must be first");

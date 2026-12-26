@@ -42,6 +42,8 @@ export interface CodingRound {
   readonly continues?: { readonly line: string };
   /** The linked Goal had changed since the conversation last used it: this round goes by its content as it was when the round started. */
   readonly goal_changed?: true;
+  /** The linked Goal had changed as this round began by itself, and not by the person last: it goes by what the round before had. */
+  readonly goal_passed_over?: true;
   /** Original reply when the Host could not validate the title drafted during this round. */
   readonly title_draft_reply?: string;
   readonly title_draft_truncated?: boolean;

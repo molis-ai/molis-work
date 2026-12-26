@@ -95,6 +95,9 @@ test("IM-05 IM-07 a topic whose answer was lost is checked under its own receipt
   await page.click(`${rail} ${stepSend}`);
   await page.wait(`document.querySelector('${side} .mw-disc-msg-body')?.textContent === 'another start'`);
   assert.deepEqual(await page.evaluate(topicTitles), ["Same name", "Same name"]);
+  const names = await page.evaluate<string[]>(`[...document.querySelectorAll('[data-discussion-topics] [data-discussion-topic]:not([data-discussion-topic=main]) .mw-disc-topic-name')].map(node => node.textContent)`);
+  assert.equal(names.length, 2);
+  assert.equal(new Set(names).size, 2, "the two topics are distinguishable before opening either");
   assert.ok(await page.evaluate(`document.activeElement.matches('${railInput}')`), "ready to go on writing in the topic");
 });
 
@@ -313,8 +316,13 @@ test("IM-05 closing the window while a refused message is tried again settles it
   await page.evaluate("globalThis.retried = true");
   await page.click("[data-discussion-pane] [data-discussion-notices] button");
   await page.wait("globalThis.landed");
-  await reload(page);
-  await page.wait(`document.querySelector('${side} > [data-message]')?.textContent.includes('try me twice') && !${railNotice}.querySelector('button')`);
+  // The window is back within the second in which another window might still be sending it.
+  await page.command("Page.addScriptToEvaluateOnNewDocument", { source: `for (const [key, kept] of Object.entries(localStorage)) if (key.includes(":sent:") && kept) localStorage.setItem(key, JSON.stringify({ ...JSON.parse(kept), at: Date.now() + 900 }));` });
+  await page.command("Page.navigate", { url: await page.evaluate<string>("(window.beforeReload = true, location.href)") });
+  await page.wait("!window.beforeReload && globalThis.molisWorkDiscussion && document.readyState === 'complete'");
+  await page.evaluate("openDiscussion()");
+  await page.wait(`document.querySelector('${side} > [data-message]')?.textContent.includes('try me twice') && Object.keys(localStorage).every(key => !key.includes(':sent:') || !localStorage[key]) && !${railNotice}.querySelector('button')`);
+  await connect(page);
   assert.deepEqual(await page.evaluate("readMessages()"), ["try me twice"]);
 });
 
@@ -556,6 +564,7 @@ test("IM-06 what the person lets go of before it is settled leaves this device, 
   await waits(words);
   // It had arrived all along: asked again under its own receipt, it is not written twice.
   await act("send-again");
+  await page.wait("sentIds.at(-1) === sentIds[0]");
   await confirmed();
   const ids = await page.evaluate<string[]>("sentIds"), [first] = ids;
   assert.deepEqual([new Set(ids).size, ids.at(-1) === first, ids.at(-2) !== first], [2, true, true]);

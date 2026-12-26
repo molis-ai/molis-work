@@ -5,12 +5,13 @@ import type { AgentTurnView } from "@molis-ai/molis-work-contracts/services/agen
 import type { AgentQueuedInput, AgentTurnSteer } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { AssistantActivity, AssistantWorkObject, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { pagePack, pageText } from "./fixtures/page-text.js";
-import { assistantOutcomeSteps, assistantStepRow, deliveryNote, deliveryNoteHtml, deliverySteps, drawAssistantReply, isOpenable } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, assistantOutcomeSteps, assistantStepRow, deliveryNote, deliveryNoteHtml, deliverySteps, drawAssistantReply, isOpenable } from "@molis-ai/molis-work-app-local-host";
 
 // specs/ai-input-receipts §9.2, stage 3e-2a: the work's delivery note. The Host draws it from the records the view already
 // carries: the runtime's ledger for the person's supplements, the AI's own statement kept apart, the round's activity, the
 // sub-tasks, the `result` edges and the session's queue. `say` stands in for the request's translation.
 const say = pageText("zh");
+installHostUiText();
 
 const steer = (id: string, state: AgentTurnSteer["state"], extra: Partial<AgentTurnSteer> = {}): AgentTurnSteer => ({ id, state, ...extra });
 const turn = (id: string, text: string, steered?: AgentTurnSteer, kind: AgentTurnView["kind"] = "user"): AgentTurnView => ({ turn_id: id, kind, text, at: null, ...(steered ? { steer: steered } : {}) });

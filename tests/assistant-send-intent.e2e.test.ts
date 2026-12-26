@@ -773,12 +773,12 @@ test("PWA-130: viewing a background task's progress does not change where the co
     if (await browser.evaluate(`${CARD}?.dataset.taskCard === ${JSON.stringify(taskRow.id)} && ${CARD}.checkVisibility()`)) return;
     if (await browser.evaluate("!document.querySelector('[data-assistant-panel]').hidden")) await browser.click("[data-assistant-panel-close]");
     await browser.click("[data-work-state]");
-    if (await browser.evaluate("document.querySelector('[data-work-overview-open]')?.checkVisibility()")) {
-      await browser.click("[data-work-overview-open]");
-    }
-    const row = `[data-work-overview] [data-task-open=${JSON.stringify(taskRow.id)}]`;
-    await browser.waitFor(`document.querySelector(${JSON.stringify(row)})?.checkVisibility()`, 20_000);
-    await browser.click(row);
+    // The conversation is an event of the line: its row opens in the list, and there is the way to how its task goes.
+    const way = `[data-work-overview] [data-task-open=${JSON.stringify(taskRow.id)}]`;
+    await browser.waitFor("document.querySelector('[data-work-overview] .work-stack-head')?.checkVisibility()", 20_000);
+    if (!await browser.evaluate(`Boolean(document.querySelector(${JSON.stringify(way)}))`)) await browser.click("[data-work-overview] .work-stack-head");
+    await browser.waitFor(`document.querySelector(${JSON.stringify(way)})?.checkVisibility()`, 20_000);
+    await browser.click(way);
     await browser.waitFor(`${CARD}?.dataset.taskCard === ${JSON.stringify(taskRow.id)} && ${CARD}.checkVisibility()`, 20_000);
   };
   await viewTask();

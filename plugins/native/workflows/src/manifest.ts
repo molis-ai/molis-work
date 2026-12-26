@@ -5,6 +5,7 @@ import { WORKFLOWS_UI_CONTRIBUTION_ID } from "./ui.js";
 import { WORKFLOWS_ACTIONS, workflowPublication } from "./actions.js";
 import { CARRIED_SCHEMA, CARRIED_TYPE } from "./carried.js";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
+import { workflowsPresentation } from "./presentation.js";
 import { workflowsSync } from "./replication.js";
 import { WORKFLOWS_DATABASE } from "./store.js";
 
@@ -52,6 +53,7 @@ const ACTION_TEXT = {
   "workflows.carried.revert": ["workflows.actions.carried-revert.title", "workflows.actions.carried-revert.description"],
   "workflows.usages": ["workflows.actions.usages.title", "workflows.actions.usages.description"],
   "workflows.search.entries": ["workflows.actions.search-entries.title", "workflows.actions.search-entries.description"],
+  "workflows.presentation.values": ["workflows.actions.presentation-values.title", "workflows.actions.presentation-values.description"],
   "workflows.subject.read": ["workflows.actions.subject-read.title", "workflows.actions.subject-read.description"],
 } as const;
 
@@ -119,6 +121,7 @@ export const workflowsManifest: PluginManifest = {
     { channel_id: "cut", name: "没跑完", name_text: { key: "workflows.auto.kind.cut" }, description: "自己跑的工作流跑到一半断了", description_text: { key: "workflows.auto.kind.cut-about" }, recommended: "gentle" },
     { channel_id: "off", name: "自己关上了", name_text: { key: "workflows.auto.kind.off" }, description: "自己跑的工作流没法再跑，已经关上", description_text: { key: "workflows.auto.kind.off-about" }, recommended: "gentle" },
   ] },
+  presentation: workflowsPresentation,
   background: { jobs: [{ job_id: WORKFLOWS_RECHECK_JOB, reason: "启动时核对打开过的工作流和上次中断的运行", permissions: ["storage:private", "workflows:read", "workflows:write", "notifications:write"] }] },
   observation: {
     coverage: [

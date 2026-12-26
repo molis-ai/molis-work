@@ -4,7 +4,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ModelProviderRecord, ModelRecord } from "@molis-ai/molis-work-contracts/services/models";
 import { dropHomeTable, dropHomeTablesWhere, existingHomeTable, homeSlot, homeTable, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { PrologueInferenceError } from "@molis-ai/molis-work-service-agent-host";
-import type { ManagedModelRetryControl, ManagedResponseSnapshot, PrologueInferenceClient, PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
+import type { ManagedModelRetryControl, PrologueInferenceClient, PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
 import { LocalSqliteStorage, readStorageSpace } from "@molis-ai/molis-work-storage";
 import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/storage";
 import type { ModelProviderStore } from "./model-provider-store.js";
@@ -759,17 +759,6 @@ export function managedModelRetryControl(): ManagedModelRetryControl {
     ),
     retryDelayMs: attempt => 200 * attempt,
   };
-}
-
-const managedRuntimeSnapshots = homeSlot<{ value?: ManagedResponseSnapshot }>("managed-runtime-response-snapshot", () => ({}));
-
-/** Last managed gateway metadata observed by the real system agent runtime for one Home (never body or credentials). */
-export function recordManagedRuntimeResponse(home: string, snapshot: ManagedResponseSnapshot): void {
-  homeTable(home, managedRuntimeSnapshots).value = snapshot;
-}
-
-export function managedRuntimeResponseSnapshot(home: string): ManagedResponseSnapshot | undefined {
-  return existingHomeTable(home, managedRuntimeSnapshots)?.value;
 }
 
 function abortableWait(delayMs: number, signal?: AbortSignal, sleep?: ManagedRetryOptions["sleep"]): Promise<void> {

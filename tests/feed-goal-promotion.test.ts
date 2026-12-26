@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
@@ -8,6 +8,7 @@ import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { GOAL_PLUGIN_OBJECT_SOURCE, goalPluginObjectRef } from "@molis-ai/molis-work-plugin-goals/contract";
 import { goalApplicationOf } from "./fixtures/goal-application.js";
 import { PROJECT, afterGoalsCall, fixture, withFeedText } from "./fixtures/feed-goal-promotion.js";
+import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 
 test("Feed promotion has Goals make the Goal with the item as its input, links the item and reuses a live Goal", async () => {
   const f = await fixture(["Review external input"]);
@@ -170,6 +171,77 @@ test("a promotion that fails between Goals and Feed leaves one Goal that the ret
     assert.equal((await receipts(retried.goal_id)).length, 1);
     assert.equal((await f.person.invoke(feedQueryActions.item, { item_id: item!.item_id })).item.linked_goal_id, retried.goal_id);
   } finally { await f.done(); }
+});
+
+/** Cancel after the owner has recorded both the Goal and its input, just before Feed can record the link. */
+async function interruptedPromotion(t: TestContext, title = "Review venue change") {
+  const f = await fixture([title]);
+  t.after(() => f.done());
+  const original = f.items[0]!, at = { item_id: original.item_id };
+  const item = async () => (await f.person.invoke(feedQueryActions.item, at)).item;
+  const goals = async () => (await f.person.invoke(goalsActions.list, { limit: 100 })).goals.map(goal => goal.goal_id);
+  const receipts = () => f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list());
+  const stop = new AbortController();
+  afterGoalsCall(f, goalsActions.attachCreate.capability_id, () => stop.abort());
+  await assert.rejects(f.client.invoke({ ...f.personContext, signal: stop.signal }, feedItemActions.promote, at), { name: "AbortError" });
+  const live = await goals(), [first] = live, made = await receipts();
+  assert.ok(first);
+  assert.deepEqual(live, [first]);
+  assert.deepEqual(made.map(input => [input.goal_id, input.state]), [[first, "confirmed"]]);
+  assert.equal((await item()).linked_goal_id, null);
+  return { f, original, at, item, goals, receipts, first, made };
+}
+
+for (const [status, title] of [["read", "Review venue change"], ["saved", "Review venue change"], ["saved", ""]] as const) {
+  test(`retry after marking ${title ? "a titled" : "an untitled"} item ${status} finishes the same Goal and input`, async t => {
+    const { f, at, item, goals, receipts, first, made } = await interruptedPromotion(t, title);
+    if (status === "read") {
+      await f.person.invoke(feedItemActions.read, at);
+      assert.ok((await item()).read_at);
+    } else {
+      await f.person.invoke(feedItemActions.disposition, { ...at, disposition: "saved" });
+      assert.equal((await item()).disposition, "saved");
+    }
+    const retried = await f.person.invoke(feedItemActions.promote, at);
+    assert.deepEqual(await goals(), [first]);
+    assert.deepEqual(await receipts(), made);
+    assert.equal(retried.goal_id, first);
+    assert.equal((await item()).linked_goal_id, first);
+  });
+}
+
+for (const field of ["title", "body"]) test(`a source that changed the ${field} after an interrupted promotion starts a new request`, async t => {
+  const { f, original, at, item, goals, receipts, first } = await interruptedPromotion(t);
+  const title = field === "title" ? "Review the new date" : original.title;
+  const body = field === "body" ? "The hall is now closed." : original.body;
+  await f.host.withProject(f.reference, runtime => {
+    const feed = createLocalFeedApplication(runtime.store.db);
+    feed.ingestItem({ source: feed.sources.get(PROJECT, original.source_id!), externalId: original.external_id!, refresh: true,
+      title, body, summary: original.summary, priority: original.priority, occurredAt: original.source_created_at, attention: false });
+  });
+  const changed = await item();
+  assert.deepEqual([changed.title, changed.body], [title, body]);
+  const next = await f.person.invoke(feedItemActions.promote, at);
+  assert.notEqual(next.goal_id, first);
+  assert.equal((await f.person.invoke(goalsActions.contract, { goal_id: next.goal_id })).goal.title, title);
+  assert.deepEqual((await goals()).sort(), [first, next.goal_id].sort());
+  assert.deepEqual((await receipts()).map(input => input.goal_id).sort(), [first, next.goal_id].sort());
+  assert.equal((await item()).linked_goal_id, next.goal_id);
+});
+
+test("retry replaces an archived Goal without claiming the Goal the person attached the item to", async t => {
+  const { f, original, at, item, goals, receipts, first } = await interruptedPromotion(t);
+  await f.person.invoke(goalsActions.archive, { goal_id: first, archived: true, idempotency_key: "archive-interrupted" });
+  const { goal: other } = await f.person.invoke(goalsActions.create, { title: "Organize events", idempotency_key: "other" });
+  const { binding } = await f.person.invoke(goalsActions.inputsBind, { goal_id: other.goal_id, subject: { kind: "feed_item", id: at.item_id }, title: original.title });
+  assert.equal(binding.state, "confirmed");
+  const retried = await f.person.invoke(feedItemActions.promote, at);
+  assert.notEqual(retried.goal_id, first);
+  assert.notEqual(retried.goal_id, other.goal_id);
+  assert.deepEqual((await goals()).sort(), [other.goal_id, retried.goal_id].sort());
+  assert.deepEqual((await receipts()).map(input => input.goal_id).sort(), [first, other.goal_id, retried.goal_id].sort());
+  assert.equal((await item()).linked_goal_id, retried.goal_id);
+  assert.ok((await f.person.invoke(goalsActions.contract, { goal_id: first })).goal.archived_at);
 });
 
 test("a leftover Goal the person has discarded is not taken up again: promoting again makes a fresh Goal and links it", async () => {

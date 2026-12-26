@@ -225,7 +225,7 @@ test("ONB-FOLDER-01 menu selections, shared date range and recovery keep the oth
       if (command === 'context_directory_preview') {
         window.scans.push([args.id, args.days]);
         if (window.dialog === 'unreadable') throw 'private read diagnostic';
-        return { files: window.dialog === 'empty' ? [] : [{ path: args.id + '.md', size: 42, modified_ms: Date.now() }], skipped: 0, truncated: false };
+        return { files: window.dialog === 'empty' ? [] : [{ path: args.id + '.md', size: 42, modified_ms: Date.now(), identity: args.id }], skipped: 0, truncated: false };
       }
       throw new Error('Unexpected native operation ' + command);
     } } };
@@ -236,7 +236,7 @@ test("ONB-FOLDER-01 menu selections, shared date range and recovery keep the oth
     await click("#ob-sources-button");
     await waitFor("document.querySelector('#ob-sources').matches(':popover-open')");
     await click(`#ob-sources [data-bring="${kind}"]`);
-    await waitFor(`${on("ask")} && !document.querySelector('#ob-sources').matches(':popover-open')`);
+    await waitFor(`${on("ask")} && document.activeElement.id === 'ob-wish' && !document.querySelector('#ob-sources').matches(':popover-open')`);
   };
   const picked = () => evaluate("[...document.querySelectorAll('.ob-brought [data-remove]')].map(el => el.dataset.remove).sort()");
   const alert = () => evaluate<string>("document.querySelector('.cx-error')?.textContent ?? ''");
@@ -246,8 +246,14 @@ test("ONB-FOLDER-01 menu selections, shared date range and recovery keep the oth
   assert.deepEqual(await picked(), ["documents"]);
   assert.deepEqual(await evaluate("[...document.querySelectorAll('#ob-sources [aria-checked=true]')].map(el => el.dataset.bring)"), ["documents"]);
   await click("[data-action=begin]"); await waitFor(on("materials"));
-  await click("[data-folder-days]");
-  await waitFor(`${on("materials")} && window.scans.at(-1)[1] === 90`);
+  const nextRange = async () => {
+    const label = "document.querySelector('[data-folder-days]').textContent";
+    const before = await evaluate(label);
+    await click("[data-folder-days]");
+    await waitFor(`${on("materials")} && ${label} !== ${JSON.stringify(before)}`);
+  };
+  await nextRange();
+  assert.deepEqual(await evaluate("window.scans.at(-1)"), ["documents", 90]);
   await click("[data-action=back]"); await waitFor(on("ask"));
   await choose("downloads");
   assert.deepEqual(await evaluate("window.picks"), ["downloads", "documents"], "removing a selection kept its grant");
@@ -266,8 +272,7 @@ test("ONB-FOLDER-01 menu selections, shared date range and recovery keep the oth
   await choose("desktop");
   assert.deepEqual(await picked(), ["desktop", "documents", "downloads"]);
   await click("[data-action=begin]"); await waitFor(on("materials"));
-  await click("[data-folder-days]");
-  await waitFor(`${on("materials")} && window.scans.at(-1)[1] === 0`);
+  await nextRange();
   assert.deepEqual(await evaluate("window.scans.slice(-3).sort()"), [["desktop", 0], ["documents", 0], ["downloads", 0]]);
   const saved = page.round(await page.id()).sources.filter(source => source.selected);
   assert.deepEqual(saved.map(source => [source.kind, source.days]).sort(), [["desktop", 0], ["documents", 0], ["downloads", 0]]);

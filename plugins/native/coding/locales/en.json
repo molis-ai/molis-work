@@ -2358,6 +2358,8 @@
     "coding.notice.held": "“{title}” stopped and waits for you to decide whether it goes on",
     "coding.notice.finished": "“{title}” finished its turn",
     "coding.notice.unfinished": "“{title}” could not finish its turn",
+    "coding.action.round-materials.title": "Renew the Goal of a Coding turn",
+    "coding.action.round-materials.description": "Where a Coding conversation goes on by itself, gives the turn its Goal as you changed it meanwhile. Read only",
     "coding.action.subtasks-conversation.title": "View sub-task conversation",
     "coding.action.subtasks-conversation.description": "Read the sub-task’s original conversation history and exact execution binding",
     "coding.action.subtasks-wait.title": "Wait for sub-task progress",

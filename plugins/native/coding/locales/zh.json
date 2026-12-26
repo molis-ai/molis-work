@@ -2076,6 +2076,8 @@
     "coding.notice.held": "「{title}」停下来等你决定，接着做还是算了",
     "coding.notice.finished": "「{title}」这一轮办完了",
     "coding.notice.unfinished": "「{title}」这一轮没办成",
+    "coding.action.round-materials.title": "给 Coding 接着做的这一轮换上新目标",
+    "coding.action.round-materials.description": "Coding 对话自己接着做时，把你在等待期间改过的目标交给这一轮。只读取，不改动",
     "coding.action.subtasks-conversation.title": "查看子任务对话",
     "coding.action.subtasks-conversation.description": "读取子任务的原始对话记录与精确执行绑定",
     "coding.action.subtasks-wait.title": "等待子任务进展",

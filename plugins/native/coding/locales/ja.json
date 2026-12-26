@@ -2236,6 +2236,8 @@
     "coding.notice.held": "「{title}」が止まり、続けるかどうかあなたの判断を待っています",
     "coding.notice.finished": "「{title}」のターンが終わりました",
     "coding.notice.unfinished": "「{title}」のターンは完了できませんでした",
+    "coding.action.round-materials.title": "Coding の続きの回に新しい目標を渡す",
+    "coding.action.round-materials.description": "Coding の会話が自動で続くとき、待っている間にあなたが変えた目標をその回に渡します。読み取りのみです",
     "coding.action.subtasks-conversation.title": "サブタスクの会話を表示",
     "coding.action.subtasks-conversation.description": "サブタスクの元の会話履歴と正確な実行バインドを読み取ります",
     "coding.action.subtasks-wait.title": "サブタスクの進捗を待機",

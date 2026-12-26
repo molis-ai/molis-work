@@ -36,4 +36,7 @@ export const codingResultDocument: ActionDefinition<InferActionInput<typeof docu
 };
 
 /** What Coding gives a round to read as it starts (`agent.conversation.materials_action`): only where the platform has the conversation go on, the Goal the person changed meanwhile. */
-export const codingRoundMaterials = defineRoundMaterialsAction("coding.round.materials", []);
+const roundMaterials = defineRoundMaterialsAction("coding.round.materials", []);
+export const codingRoundMaterials: typeof roundMaterials = { ...roundMaterials, action: { ...roundMaterials.action,
+  title: "Renew the Goal of a Coding turn", title_text: { key: "coding.action.round-materials.title" },
+  description: "Where a Coding conversation goes on by itself, give the turn its Goal as the person changed it meanwhile. Asked by the platform as the turn starts. Read only.", description_text: { key: "coding.action.round-materials.description" } } };

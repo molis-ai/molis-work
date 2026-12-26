@@ -1,7 +1,8 @@
 import type { HostAuthorizationAccess, HostPluginReach } from "./project-host-ports.js";
 import { spaceName } from "./personal-space.js";
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, requireSynchronous, BACKGROUND_TASK_DONE_STATES, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, answersModel, isSearchEntriesSource, requireSynchronous, BACKGROUND_TASK_DONE_STATES, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { excludedKnowledgeCards, type ExcludedKnowledgeCard } from "@molis-ai/molis-work-service-knowledge";
 import { STATE_RING_FAMILIES, type StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { OverviewIndexRow, OverviewKind, OverviewOpen, OverviewReadResult, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -40,12 +41,15 @@ export interface HomeOverviewSource {
   readable?(caller: ActionCallContext, candidates: readonly string[]): readonly string[];
   currentReach?(partitionId: string): ((pluginId: string) => boolean | undefined) | undefined;
   reach(partitionId: string): Promise<(pluginId: string) => boolean | undefined>;
+  /** Live AI-exclusion check (with `isOrPart` and `sameContent`) when the Host runs knowledge cards. */
+  keptFromAi?(partitionId: string, subject: ActionSubject): boolean;
 }
 
 /** The Home's source as this Host serves it, or undefined before its catalog is bound. */
-export function hostOverviewSource(host: Pick<HostAuthorizationAccess & HostPluginReach, "overviewHome" | "projectPluginReach"> & Partial<Pick<HostAuthorizationAccess & HostPluginReach, "overviewReadable" | "currentProjectPluginReach">>): HomeOverviewSource | undefined {
+export function hostOverviewSource(host: Pick<HostAuthorizationAccess & HostPluginReach, "overviewHome" | "projectPluginReach"> & Partial<Pick<HostAuthorizationAccess & HostPluginReach, "overviewReadable" | "currentProjectPluginReach"> & { readonly search?: { keptFromAi(projectId: string, subject: ActionSubject): boolean } }>): HomeOverviewSource | undefined {
   const home = host.overviewHome();
-  return home ? { home, currentReach: host.currentProjectPluginReach?.bind(host), readable: host.overviewReadable?.bind(host), reach: partitionId => host.projectPluginReach(partitionId) } : undefined;
+  return home ? { home, currentReach: host.currentProjectPluginReach?.bind(host), readable: host.overviewReadable?.bind(host), reach: partitionId => host.projectPluginReach(partitionId),
+    ...(host.search ? { keptFromAi: (partitionId, subject) => host.search!.keptFromAi(partitionId, subject) } : {}) } : undefined;
 }
 
 export const overviewPerson: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [] };
@@ -89,6 +93,66 @@ export interface OverviewRowsOptions {
 export async function homeOverviewRows(source: HomeOverviewSource, partitions: readonly HomeOverviewPartition[], kinds: readonly OverviewKind[]):
   Promise<ProjectedOverview | null> {
   return overviewRowsFor(source, overviewPerson, partitions, () => [], { kinds });
+}
+
+const isOrPart = (id: string, whole: string): boolean => id.startsWith(whole) && (id.length === whole.length || "@#:/".includes(id[whole.length]!));
+
+function manifestSubjectKinds(manifest: PluginManifest | undefined): readonly string[] {
+  if (!manifest?.actions?.length) return [];
+  const kinds = new Set<string>();
+  for (const definition of manifest.actions) {
+    if (isSearchEntriesSource(definition.action)) {
+      for (const entry of definition.action.search_source?.kinds ?? []) kinds.add(entry.kind);
+    }
+    for (const kind of definition.action.subject_kinds) kinds.add(kind);
+  }
+  return [...kinds];
+}
+
+function overviewExcludedFilter(
+  home: string,
+  keptFromAi: HomeOverviewSource["keptFromAi"],
+  manifests: ReadonlyMap<string, PluginManifest>,
+): (row: OverviewIndexRow) => boolean {
+  const byPartition = new Map<string, readonly ExcludedKnowledgeCard[]>();
+  const kindsByPlugin = new Map<string, readonly string[]>();
+  const excludedIn = (partitionId: string): readonly ExcludedKnowledgeCard[] => {
+    let entries = byPartition.get(partitionId);
+    if (!entries) {
+      entries = excludedKnowledgeCards(home, partitionId);
+      byPartition.set(partitionId, entries);
+    }
+    return entries;
+  };
+  const pluginKinds = (pluginId: string): readonly string[] => {
+    let kinds = kindsByPlugin.get(pluginId);
+    if (!kinds) {
+      kinds = manifestSubjectKinds(manifests.get(pluginId));
+      kindsByPlugin.set(pluginId, kinds);
+    }
+    return kinds;
+  };
+  return row => {
+    const excluded = excludedIn(row.partition_id);
+    if (!excluded.length) return false;
+    const open = openOf(row);
+    const ids = open ? [row.row_id, open.id] : [row.row_id];
+    if (row.install_id === ATTENTION_OVERVIEW_SOURCE) {
+      const sourcePlugin = stringField(row, "source") ?? open?.surface;
+      if (excluded.some(card => isOrPart(row.row_id, card.id)
+        || (open !== undefined && isOrPart(open.id, card.id) && (!sourcePlugin || card.plugin_id === sourcePlugin)))) return true;
+      // Same-content check catches newly-admitted attention entries before Inbox re-indexes them.
+      if (keptFromAi?.(row.partition_id, { kind: "", id: row.row_id })) return true;
+      return false;
+    }
+    if (excluded.some(card => card.plugin_id === row.plugin_id && ids.some(id => isOrPart(id, card.id)))) return true;
+    if (keptFromAi) {
+      for (const kind of pluginKinds(row.plugin_id)) {
+        if (ids.some(id => keptFromAi(row.partition_id, { kind, id }))) return true;
+      }
+    }
+    return false;
+  };
 }
 
 /**
@@ -136,12 +200,16 @@ export async function overviewRowsFor(source: HomeOverviewSource, caller: Action
   const enabled = new Set(libraries.map(library => `${library.partition_id}\u0000${library.install_id}`));
   const access = () => ({ readable: readableNow(), grants: grants() });
   const read = services.readOverview(caller, libraries, access, query);
-  const planned = (row: OverviewIndexRow) => enabled.has(`${row.partition_id}\u0000${row.install_id}`);
+  const excluded = answersModel(caller) ? overviewExcludedFilter(home, source.keptFromAi, manifests) : undefined;
+  const planned = (row: OverviewIndexRow) => enabled.has(`${row.partition_id}\u0000${row.install_id}`) && !excluded?.(row);
   // A joined HTTP response may wait for other sources. Read the clean index and held membership again at delivery, opening no source library.
   const currentPage = (request: PageRequest = query) => {
     const reach = new Map(partitionsToRead.map(({ project_id }, index) => [project_id, source.currentReach?.(project_id) ?? fallbacks[index]!]));
     const page = services.overview.read(() => overviewReach(caller, access()), { ...query, ...request }, pageCaller(caller));
-    return { ...page, items: page.items.filter(row => planned(row) && (row.install_id === ATTENTION_OVERVIEW_SOURCE || reach.get(row.partition_id)?.(row.plugin_id) === true)) };
+    const currentExcluded = answersModel(caller) ? overviewExcludedFilter(home, source.keptFromAi, manifests) : undefined;
+    return { ...page, items: page.items.filter(row => enabled.has(`${row.partition_id}\u0000${row.install_id}`)
+      && !currentExcluded?.(row)
+      && (row.install_id === ATTENTION_OVERVIEW_SOURCE || reach.get(row.partition_id)?.(row.plugin_id) === true)) };
   };
   return { ...read, items: read.items.filter(planned), manifests, currentPage };
 }

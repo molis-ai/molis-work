@@ -1,14 +1,23 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { ActionError, isSearchEntriesSource, isSubjectReader, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ActionError, defineSearchEntriesAction, isSearchEntriesSource, isSubjectReader, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { OVERVIEW_PROVIDER_ID, overviewReadAction, type OverviewReadResult, type PluginDefinition, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
+import { materialsActions, type MaterialsCaptureResult, type MaterialsPinnedResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { knowledgeActions, knowledgeManageActions, type KnowledgeReceiptsResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { searchActions } from "@molis-ai/molis-work-contracts/services/search";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { ARTIFACT_ACTIONS } from "@molis-ai/molis-work-module-artifacts";
-import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
-import { aiReadingAuthority } from "@molis-ai/molis-work-service-knowledge";
+import { ARTIFACT_ACTIONS, artifactsActions } from "@molis-ai/molis-work-module-artifacts";
+import { pagesActions, pagesCommentActions } from "@molis-ai/molis-work-plugin-pages";
+import { todoOrganizeActions } from "@molis-ai/molis-work-plugin-todo";
+import { aiReadingAuthority, openKnowledgeCards } from "@molis-ai/molis-work-service-knowledge";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
@@ -113,7 +122,7 @@ for (const road of ["dependencies", "directory"] as const) test(`a plugin asked 
  * reads is there (`input_subject`, or `id`), so a kept one is refused by it with the platform's own sentence.
  */
 const ELSEWHERE: Readonly<Record<string, string>> = {
-  "ppt.charts.read": "a table of another plugin", "artifacts.references.open": "a file's path in the project's folder", "artifacts.subject.embeds": "the object whose links are asked for",
+  "ppt.charts.read": "a table of another plugin", "artifacts.references.open": "a file's path in the project's folder",
   "feed.rules.preview": "a source to try a filter on", "diff.state": "a fixed version, which it reads through the platform's artifacts", "goals.tree.read": "a proposal", "coding.state": "a folder", "coding.artifacts.list": "a version, for a list", "pages.generations.get": "a generation",
   "cognia.workspace.get": "a domain and a source to list by", "cognia.material.search": "a domain and a source to search in",
 };
@@ -531,4 +540,396 @@ test("the Assistant is not given a document kept from AI, neither as the one ope
   assert.ok(read.total > 0, "what the Assistant did read beside the message is on the record");
   assert.ok(read.receipts.every(receipt => receipt.agent?.startsWith("assistant:")), "as the Assistant's reading, not the person's");
   assert.equal((await me(pagesActions.get, { id: open.id })).document.id, open.id);
+});
+
+test("P1-1: artifacts.subject.embeds is person-only and refuses agent and MCP callers", { timeout: 90_000 }, async t => {
+  const f = await serveHomeRuntime(t);
+  const project = await f.project("嵌入", [builtinPluginUuid("goals")]);
+  const client = f.host.actionClient(project.reference), person = await f.host.localPersonContext(project.reference);
+  const agent: ActionCallContext = { ...person, audience: "agent", principal: { kind: "assistant" } };
+  const outside: ActionCallContext = { ...person, actor_id: "mcp:client", audience: "mcp", principal: { kind: "mcp_client", client_id: "client" } };
+  const run = async <T = never>(caller: ActionCallContext, capability_id: string, input: unknown) => await client.invoke(caller, { capability_id } as never, input as never) as T;
+  const { goal } = await run<{ goal: { goal_id: string } }>(person, "goals.create", { title: "保密目标", outcome: SECRET, why: SECRET, idempotency_key: randomUUID() });
+  const { version_uuid } = await run<{ version_uuid: string }>(person, "artifacts.import.file", { source: "file", filename: "bonus.md", content: SECRET });
+  await run(person, "goals.deliverables.add", { goal_id: goal.goal_id, reference: { version_uuid } });
+  const subject = { kind: "goal", id: goal.goal_id };
+  await untilSetup(async () => (await client.invoke(person, knowledgeManageActions.cards, { subjects: [subject] }) as { cards: unknown[] }).cards.length || undefined, "goal listed");
+  await client.invoke(person, knowledgeManageActions.exclude, { subject, excluded: true });
+
+  assert.deepEqual(artifactsActions.subjectEmbeds.action.audiences, ["user"]);
+  const mine = await client.invoke(person, artifactsActions.subjectEmbeds, { subject_id: goal.goal_id }) as { embeds: Array<{ view: { selected: { version_uuid: string } | null } }> };
+  assert.ok(mine.embeds.some(item => item.view.selected?.version_uuid === version_uuid), "the person still reads embedded links");
+  for (const caller of [agent, outside]) {
+    await assert.rejects(client.invoke(caller, artifactsActions.subjectEmbeds, { subject_id: goal.goal_id }), (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden");
+  }
+});
+
+test("P1-2: overview.read filters excluded tasks, repeating events, briefs and notifications for assistant and advances empty pages", { timeout: 120_000 }, async t => {
+  const f = await serveHomeRuntime(t);
+  const project = await f.project("总览过滤", ["todo", "jelly", "work-brief", "feed", "inbox"].map(builtinPluginUuid));
+  const client = f.host.actionClient(project.reference), person = await f.host.localPersonContext(project.reference);
+  const run = async <T = never>(caller: ActionCallContext, capability_id: string, input: unknown) => await client.invoke(caller, { capability_id } as never, input as never) as T;
+  const keep = async (subject: { kind: string; id: string }) => {
+    await untilSetup(async () => (await client.invoke(person, knowledgeManageActions.cards, { subjects: [subject] }) as { cards: unknown[] }).cards.length || undefined, `${subject.kind} listed`);
+    await client.invoke(person, knowledgeManageActions.exclude, { subject, excluded: true });
+  };
+  const today = new Date().toISOString().slice(0, 10);
+  const keptTodo = (await run<{ item: { id: string } }>(person, "todo.items.create", { title: `秘密待办 ${SECRET}`, planned_date: today })).item.id;
+  const openTodo = (await run<{ item: { id: string } }>(person, "todo.items.create", { title: "公开待办", planned_date: today })).item.id;
+  const keptSeries = (await run<{ series: { id: string } }>(person, "jelly.series.create", { series: { title: `秘密例会 ${SECRET}`, notes: SECRET, start_date: today, rule: { unit: "week", every: 1, weekdays: [1, 2, 3, 4, 5, 6, 7] } } })).series.id;
+  const category = (await run<{ category: { id: string } }>(person, "jelly.category.save", { name: "公开", color: "#224466", sort_index: 1 })).category.id;
+  await run(person, "jelly.item.create", { item: { id: randomUUID(), title: "公开日程", kind: "event", category_id: category, notes: "ok", start_date: today, end_date: today, is_all_day: true } });
+  const keptBrief = (await run<{ brief: { brief_id: string } }>(person, "work-brief.briefs.save", { title: `秘密简报 ${SECRET}`, request_id: randomUUID(), draft: { claims: [{ text: SECRET, cites: [] }] } })).brief.brief_id;
+  const keptFeed = (await run<{ subject: { kind: string; id: string } }>(person, "feed.content.receive", { title: `秘密来信 ${SECRET}`, body: SECRET, request_id: randomUUID() })).subject;
+  const admitted = await run<{ owner_plugin_uuid: string; entry_id: string }>(person, "feed.items.admit", { item_id: keptFeed.id });
+  const keptEntryKey = `${admitted.owner_plugin_uuid}:${admitted.entry_id}`;
+  const openFeed = (await run<{ subject: { kind: string; id: string } }>(person, "feed.content.receive", { title: "公开来信", body: "公开通知", request_id: randomUUID() })).subject;
+  const openAdmitted = await run<{ owner_plugin_uuid: string; entry_id: string }>(person, "feed.items.admit", { item_id: openFeed.id });
+  const openEntryKey = `${openAdmitted.owner_plugin_uuid}:${openAdmitted.entry_id}`;
+
+  const permissions = f.host.permissions!.service;
+  const toggleCross = (cap: string, enabled: boolean) => permissions.patchToggle(
+    { principal: { kind: "human", entry: "workbench" }, project_id: PERSONAL_SPACE_PROJECT_ID },
+    { scope: { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID }, subjectKey: `space:${PERSONAL_SPACE_PROJECT_ID}`, capability: cap, enabled },
+  );
+  await toggleCross(capability.spaceCross, true);
+  await toggleCross(capability.spaceUse(project.project_id), true);
+
+  const homeClient = f.host.homeActionClient(), readAction = { ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID };
+  const homePerson: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], project_id: null };
+  const homeAssistant: ActionCallContext = { ...homePerson, audience: "agent", principal: { kind: "assistant" }, audit_actor_id: "assistant:overview-test" };
+  const readAll = async (caller: ActionCallContext, kinds: readonly string[]) => {
+    const items: OverviewReadResult["items"][number][] = [];
+    await untilSetup(async () => {
+      items.length = 0;
+      let cursor: string | null = null;
+      do {
+        const page = await homeClient.invoke(caller, readAction, { kinds, ...(cursor ? { cursor } : {}) }) as OverviewReadResult;
+        if (page.updating) return undefined;
+        items.push(...page.items);
+        cursor = page.next_cursor;
+      } while (cursor !== null);
+      return items.length > 0 ? items : undefined;
+    }, `overview ready for ${kinds.join(",")}`);
+    return items.filter(row => row.partition_id === project.project_id);
+  };
+
+  // Before excluding the home brief, the assistant can read it in overview.
+  assert.ok((await readAll(homeAssistant, ["brief"])).some(row => row.row_id === keptBrief), "home brief is visible in overview before exclusion");
+
+  await keep({ kind: "todo_item", id: keptTodo });
+  await keep({ kind: "jelly_item", id: keptSeries });
+  await keep({ kind: "brief", id: keptBrief });
+  await keep(keptFeed);
+
+  const personRows = await readAll(homePerson, ["task", "event", "brief", "notification"]);
+  assert.ok(JSON.stringify(personRows).includes(SECRET), "the person still sees excluded rows in overview");
+  assert.ok(personRows.some(row => row.row_id === keptBrief), "the person still sees the excluded brief");
+  assert.ok(personRows.some(row => row.row_id === keptEntryKey), "the person still sees the kept notification");
+
+  const assistantRows = await readAll(homeAssistant, ["task", "event", "brief", "notification"]);
+  const serialized = JSON.stringify(assistantRows);
+  assert.ok(!serialized.includes(SECRET), `assistant overview must omit all excluded rows: ${serialized}`);
+  assert.ok(!assistantRows.some(row => row.row_id === keptTodo || row.row_id.startsWith(`${keptSeries}@`) || row.row_id === keptBrief || row.row_id === keptEntryKey),
+    "no excluded task, repeating occurrence, brief or notification reaches the assistant");
+  assert.ok(assistantRows.some(row => row.row_id === openTodo), "visible task stays");
+  assert.ok(assistantRows.some(row => row.fields.title === "公开日程"), "visible event stays");
+  assert.ok(assistantRows.some(row => row.row_id === openEntryKey), "visible notification stays");
+
+  // Page advancing: even with page_size: 1 where an excluded row sits first, assistant gets the non-excluded task without an empty first page.
+  const paged = await homeClient.invoke(homeAssistant, readAction, { kinds: ["task"], page_size: 1 }) as OverviewReadResult;
+  assert.deepEqual(paged.items.filter(row => row.partition_id === project.project_id).map(row => row.row_id), [openTodo]);
+});
+
+test("P1-2: materials.read and materials.pinned enforce direct AI exclusion without cascading from origin documents", { timeout: 120_000 }, async t => {
+  const f = await serveHomeRuntime(t);
+  const project = await f.project("资料阅读", [builtinPluginUuid("pages")]);
+  const folder = await realpath(await mkdtemp(join(tmpdir(), "ai-excl-materials-")));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const secretText = `保密文件 ${SECRET}\n`, openText = "公开文件\n";
+  await writeFile(join(folder, "secret.md"), secretText);
+  await writeFile(join(folder, "open.md"), openText);
+  const settings = `/projects/${project.project_id}/api/project-settings/directories`;
+  const { revision } = await (await f.request(settings)).json() as ProjectDirectories;
+  const changed = await (await f.request(settings, { method: "POST", body: { change: "set_default", input: { workspace_path: folder, expected_revision: revision } } })).json() as ProjectDirectories;
+  const workspaceId = changed.directories.find(row => row.default)!.workspace_id;
+
+  const client = f.host.actionClient(project.reference), person = await f.host.localPersonContext(project.reference);
+  const agent: ActionCallContext = { ...person, audience: "agent", principal: { kind: "assistant" } };
+  const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+  const secretSnap = await client.invoke(person, materialsActions.capture, { workspace_id: workspaceId, path: ["secret.md"], fingerprint: sha(secretText) }) as MaterialsCaptureResult;
+  const openSnap = await client.invoke(person, materialsActions.capture, { workspace_id: workspaceId, path: ["open.md"], fingerprint: sha(openText) }) as MaterialsCaptureResult;
+
+  // Exclude the workspace file directly (workspace files do not use search_entries; persist the exclusion card directly in home.db).
+  const cardStore = openKnowledgeCards({ homeDirectory: f.home });
+  try {
+    cardStore.put({
+      project_id: project.project_id, subject: secretSnap.ref.subject, source_key: "system.materials", provider_id: "system.materials",
+      plugin_id: "system.materials", plugin_title: "Materials", content_policy: "context", revision: sha(secretText), organized_revision: null,
+      state: "listed", title: "secret.md", brief: "", keywords: [], outline: [], edited: [], suggestion: null, excluded: true, error: null, updated_at: null, organized_at: null, open: null,
+    });
+  } finally {
+    cardStore.close();
+  }
+
+  await assert.rejects(client.invoke(agent, materialsActions.read, { ref: { subject: secretSnap.ref.subject, pin: { mode: "current", read_revision: sha(secretText) } }, mode: "text" }), kept);
+  await assert.rejects(client.invoke(agent, materialsActions.read, { ref: secretSnap.ref, mode: "text" }), kept);
+  const pinned = await client.invoke(agent, materialsActions.pinned, {
+    versions: [secretSnap.ref.pin.mode === "snapshot" ? secretSnap.ref.pin.version : assert.fail(), openSnap.ref.pin.mode === "snapshot" ? openSnap.ref.pin.version : assert.fail()],
+  }) as MaterialsPinnedResult;
+  assert.equal(pinned.items[0]!.ref, null, "excluded snapshot is nulled in materials.pinned for AI");
+  assert.equal(pinned.items[0]!.title, null);
+  assert.ok(pinned.items[1]!.ref !== null, "non-excluded snapshot stays readable");
+  assert.equal((await client.invoke(person, materialsActions.read, { ref: secretSnap.ref, mode: "text" }) as { text: string }).text, secretText, "person still reads excluded snapshot");
+
+  // Direct exclusion on a fixed 成果库 artifact refuses materials.read; excluding only an origin page does NOT cascade (§2D #2 guard).
+  const fixedArt = await client.invoke(person, { capability_id: "artifacts.import.file" } as never, { source: "file", filename: "direct.md", content: SECRET } as never) as { version_uuid: string };
+  await untilSetup(async () => (await client.invoke(person, knowledgeManageActions.cards, { subjects: [{ kind: "artifact", id: fixedArt.version_uuid }] }) as { cards: unknown[] }).cards.length || undefined, "artifact listed");
+  await client.invoke(person, knowledgeManageActions.exclude, { subject: { kind: "artifact", id: fixedArt.version_uuid }, excluded: true });
+  await assert.rejects(client.invoke(agent, materialsActions.read, {
+    ref: { subject: { kind: "artifact", id: fixedArt.version_uuid }, pin: { mode: "fixed", version: { version_uuid: fixedArt.version_uuid } } }, mode: "head",
+  }), kept);
+
+  const originDoc = (await client.invoke(person, pagesActions.create, { title: "源文档", body: body(SECRET) }) as { document: { id: string } }).document;
+  const { artifact: published } = await client.invoke(person, pagesActions.artifactPin, { subject_id: originDoc.id }) as { artifact: { version_uuid: string } };
+  const publishedUuid = published.version_uuid;
+  assert.ok(publishedUuid, "pinned page creates a fixed artifact version");
+  await untilSetup(async () => (await client.invoke(person, knowledgeManageActions.cards, { subjects: [{ kind: "pages_document", id: originDoc.id }, { kind: "artifact", id: publishedUuid }] }) as { cards: unknown[] }).cards.length === 2 || undefined, "origin and artifact listed");
+  await client.invoke(person, knowledgeManageActions.exclude, { subject: { kind: "pages_document", id: originDoc.id }, excluded: true });
+  const nonCascaded = await client.invoke(agent, materialsActions.read, {
+    ref: { subject: { kind: "artifact", id: publishedUuid }, pin: { mode: "fixed", version: { version_uuid: publishedUuid } } }, mode: "head",
+  }) as { state: string };
+  assert.equal(nonCascaded.state, "ok", "excluding the origin doc does NOT cascade to an already-published non-excluded pinned artifact");
+});
+
+test("P1-2: Assistant @ pick refuses an excluded summary-only search source without falling back to snippet", { timeout: 90_000 }, async t => {
+  const base = callerPlugin("summaryonly", {});
+  const entriesAction = defineSearchEntriesAction(`${base.id}.search.entries`, [{ kind: "summary_note", title: "摘要笔记", surface: base.id }], "摘要笔记", []);
+  const summaryPlugin: PluginDefinition = {
+    ...base.definition,
+    manifest: { ...base.definition.manifest, actions: [entriesAction] },
+    async start(context: PluginStartContext) {
+      await base.definition.start(context);
+      return {
+        views: [],
+        actions: [{
+          ...entriesAction,
+          handle: async () => ({
+            entries: [{
+              subject: { kind: "summary_note", id: "note-1" }, revision: "r1", title: "绝密摘要",
+              summary: `摘要内容 ${SECRET}`, updated_at: "2026-12-25T00:00:00.000Z", content: "summary" as const, open: null,
+            }],
+            next_cursor: null,
+            collection_revision: "c1",
+          }),
+        }],
+      };
+    },
+  };
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [summaryPlugin] } });
+  const project = await f.project("纯摘要", []);
+  await grantPartitionFixture(f.host, project, base.id, base.held);
+  const model = await connectorAssistantModel(t, f.home, () => "好的。", f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog));
+  const client = f.host.actionClient(project.reference), person = await f.host.localPersonContext(project.reference);
+  const subject = { kind: "summary_note", id: "note-1" };
+  const hit = await untilSetup(async () => {
+    const res = await client.invoke(person, searchActions.query, { query: "三个月", scope: "project" }) as { hits: Array<{ hit_id: string; subject: { kind: string; id: string }; title: string; snippet: string; plugin_id: string; plugin_title: string }> };
+    return res.hits.find(h => h.subject.id === "note-1");
+  }, "person finds summary-only hit before exclusion");
+  const cardStore = openKnowledgeCards({ homeDirectory: f.home });
+  try {
+    cardStore.put({
+      project_id: project.project_id, subject, source_key: `${project.project_id}:${base.id}:${entriesAction.capability_id}`,
+      provider_id: base.id, plugin_id: base.id, plugin_title: "Summary", content_policy: "summary", revision: "r1", organized_revision: null,
+      state: "listed", title: "绝密摘要", brief: `摘要内容 ${SECRET}`, keywords: [], outline: [], edited: [], suggestion: null,
+      excluded: true, error: null, updated_at: null, organized_at: null, open: null,
+    });
+  } finally {
+    cardStore.close();
+  }
+
+  const response = await f.request(`/projects/${project.project_id}/api/assistant/send`, {
+    method: "POST",
+    body: {
+      request_id: randomUUID(), text: "总结这个摘要",
+      materials: [{ material_id: "ref-summary", kind: "object", title: hit.title, explicit: true, reference: { hit_id: hit.hit_id },
+        object: hit.subject, source: { surface: hit.plugin_id, plugin_id: hit.plugin_id, title: hit.plugin_title }, text: hit.snippet }],
+    },
+  });
+  const reply = await response.json() as { error?: string };
+  assert.equal(response.status, 400, JSON.stringify(reply));
+  assert.ok(reply.error?.includes("绝密摘要") && reply.error.includes("不允许 AI"), `expected clear AI-excluded refusal: ${JSON.stringify(reply)}`);
+  assert.equal(model.allRequests.length, 0, "summary-only excluded hit must never fall back to snippet or reach the model");
+});
+
+test("P1-3: todo.organize.extract filters kept todos and materials for AI while preserving person calls; comment @助理 refuses excluded documents", { timeout: 120_000 }, async t => {
+  const asked: string[] = [];
+  const f = await serveHomeRuntime(t, { completeText: async prompt => {
+    asked.push(JSON.stringify(prompt));
+    return JSON.stringify({ candidates: [{ kind: "request", title: "跟进公开任务" }], reference_only: [] });
+  } });
+  const project = await f.project("隔离整理", ["todo", "pages"].map(builtinPluginUuid));
+  const client = f.host.actionClient(project.reference), person = await f.host.localPersonContext(project.reference);
+  const agent: ActionCallContext = { ...person, audience: "agent", principal: { kind: "assistant" } };
+  const run = async <T = never>(caller: ActionCallContext, capability_id: string, input: unknown) => await client.invoke(caller, { capability_id } as never, input as never) as T;
+  const keep = async (subject: { kind: string; id: string }) => {
+    await untilSetup(async () => (await client.invoke(person, knowledgeManageActions.cards, { subjects: [subject] }) as { cards: unknown[] }).cards.length || undefined, `${subject.kind} listed`);
+    await client.invoke(person, knowledgeManageActions.exclude, { subject, excluded: true });
+  };
+
+  // Part 1: todo.organize.extract
+  const keptTodo = (await run<{ item: { id: string } }>(person, "todo.items.create", { title: `秘密待办 ${SECRET}` })).item.id;
+  await run(person, "todo.items.create", { title: "公开待办" });
+  const secretDoc = (await client.invoke(person, pagesActions.create, { title: "薪酬方案", body: body(SECRET) }) as { document: { id: string } }).document;
+  const openDoc = (await client.invoke(person, pagesActions.create, { title: "公开方案", body: body("公开正文") }) as { document: { id: string } }).document;
+  await keep({ kind: "todo_item", id: keptTodo });
+  await keep({ kind: "pages_document", id: secretDoc.id });
+
+  asked.length = 0;
+  const mixed = await client.invoke(agent, todoOrganizeActions.extract, {
+    request_id: randomUUID(),
+    materials: [
+      { title: "薪酬方案", text: SECRET, subject: { kind: "pages_document", id: secretDoc.id } },
+      { title: "公开方案", text: "明天完成公开任务", subject: { kind: "pages_document", id: openDoc.id } },
+    ],
+  }) as { batch: { batch_id: string } };
+  assert.equal(asked.length, 1);
+  assert.ok(!asked[0]!.includes(SECRET), `excluded todo and material must not reach model: ${asked[0]}`);
+  assert.ok(asked[0]!.includes("公开待办") && asked[0]!.includes("明天完成公开任务"));
+  const savedBatch = (await client.invoke(person, todoOrganizeActions.get, { id: mixed.batch.batch_id }) as { batch: { materials: Array<{ title: string; read: string; failure: string | null }> } }).batch;
+  assert.equal(savedBatch.materials[0]!.read, "failed");
+  assert.equal(savedBatch.materials[0]!.failure, "permission");
+
+  asked.length = 0;
+  await assert.rejects(client.invoke(agent, todoOrganizeActions.extract, {
+    request_id: randomUUID(),
+    materials: [{ title: "薪酬方案", text: SECRET, subject: { kind: "pages_document", id: secretDoc.id } }],
+  }), (error: unknown) => error instanceof ActionError && error.code === "knowledge.excluded");
+  assert.equal(asked.length, 0, "all-excluded materials never invoke the model");
+
+  // §2D #1 guard: person's direct call (audience: "user") stays untouched.
+  asked.length = 0;
+  await client.invoke(person, todoOrganizeActions.extract, {
+    request_id: randomUUID(),
+    materials: [{ title: "薪酬方案", text: SECRET, subject: { kind: "pages_document", id: secretDoc.id } }],
+  });
+  assert.equal(asked.length, 1);
+  assert.ok(asked[0]!.includes(SECRET), "user-audience organize remains unchanged per docs/horizontal/knowledge.md:19");
+
+  // Part 2: pages.comments.context with for_model: true & AssistantThreads.start
+  const secretThread = (await client.invoke(person, pagesCommentActions.append, {
+    page_id: secretDoc.id, thread_id: "t-secret", request_id: randomUUID(), body: "请总结这篇文档", anchor: { kind: "document" },
+  }) as { thread: { thread_id: string; messages: Array<{ message_id: string }> } }).thread;
+  const secretMsgId = secretThread.messages[0]!.message_id;
+  assert.ok((await client.invoke(person, pagesCommentActions.context, { subject_id: secretDoc.id, thread_id: "t-secret", message_id: secretMsgId }) as { text: string }).text.includes(SECRET));
+  await assert.rejects(client.invoke({ ...person, for_model: true }, pagesCommentActions.context, { subject_id: secretDoc.id, thread_id: "t-secret", message_id: secretMsgId }), kept);
+
+  const model = await connectorAssistantModel(t, f.home, () => "收到。", f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog));
+  const startSecret = await f.request(`/projects/${project.project_id}/api/assistant/threads/start`, {
+    method: "POST",
+    body: {
+      target: { provider_id: builtinPluginUuid("pages"), subject_kind: "pages_document", subject_id: secretDoc.id, thread_id: "t-secret" },
+      message_id: secretMsgId,
+    },
+  });
+  const startSecretBody = await startSecret.json() as { code?: string; error?: string };
+  assert.ok(startSecret.status >= 400, JSON.stringify(startSecretBody));
+  assert.equal(startSecretBody.code, "knowledge.excluded");
+  assert.equal(model.allRequests.length, 0, "excluded document comment @助理 must never reach the model");
+
+  const openThread = (await client.invoke(person, pagesCommentActions.append, {
+    page_id: openDoc.id, thread_id: "t-open", request_id: randomUUID(), body: "请回复公开文档", anchor: { kind: "document" },
+  }) as { thread: { thread_id: string; messages: Array<{ message_id: string }> } }).thread;
+  const startOpen = await f.request(`/projects/${project.project_id}/api/assistant/threads/start`, {
+    method: "POST",
+    body: {
+      target: { provider_id: builtinPluginUuid("pages"), subject_kind: "pages_document", subject_id: openDoc.id, thread_id: "t-open" },
+      message_id: openThread.messages[0]!.message_id,
+    },
+  });
+  assert.equal(startOpen.status, 200, "non-excluded document comment @助理 still succeeds");
+  const startOpenBody = await startOpen.json() as { status?: { work_id?: string } };
+  if (startOpenBody.status?.work_id) {
+    await f.request(`/projects/${project.project_id}/api/assistant/threads/stop`, { method: "POST", body: { work_id: startOpenBody.status.work_id } });
+  }
+});
+
+test("P1-4 & P2-5: live sameContent blocks newly admitted inbox entries immediately without inbox.capture, auto-invalidates Inbox search, and keptFromAi + action.account compose aiReadingAuthority", { timeout: 120_000 }, async t => {
+  const f = await serveHomeRuntime(t);
+  await homeIntegrationRegistry(f.home);
+  const project = await f.project("即时同源", ["feed", "inbox", "jelly", "pages"].map(builtinPluginUuid));
+  const client = f.host.actionClient(project.reference), person = await f.host.localPersonContext(project.reference);
+  const agent: ActionCallContext = { ...person, audience: "agent", principal: { kind: "assistant" } };
+  const run = async <T = never>(caller: ActionCallContext, capability_id: string, input: unknown) => await client.invoke(caller, { capability_id } as never, input as never) as T;
+  type Card = { subject: { kind: string; id: string }; excluded: boolean };
+  const cards = async (...subjects: { kind: string; id: string }[]) => untilSetup(async () => {
+    const found = (await client.invoke(person, knowledgeManageActions.cards, { subjects }) as { cards: Card[] }).cards;
+    return found.length === subjects.length ? new Map(found.map(card => [card.subject.kind, card.excluded])) : undefined;
+  }, "each is listed");
+
+  // P1-4: admit an excluded feed_item and check IMMEDIATELY with zero inbox.capture calls.
+  const late = (await run<{ subject: { kind: string; id: string } }>(person, "feed.content.receive", { title: "即时来信", body: SECRET, request_id: randomUUID() })).subject;
+  await cards(late);
+  await client.invoke(person, knowledgeManageActions.exclude, { subject: late, excluded: true });
+  const admitted = await run<{ owner_plugin_uuid: string; entry_id: string }>(person, "feed.items.admit", { item_id: late.id });
+  const matter = { kind: "inbox_entry", id: `${admitted.owner_plugin_uuid}:${admitted.entry_id}` };
+
+  // Immediate live sameContent checks BEFORE card reconciliation and WITHOUT inbox.capture.
+  assert.equal(f.host.search!.keptFromAi(project.project_id, matter), true, "keptFromAi matches sameContent immediately");
+  await assert.rejects(run(agent, "inbox.subject.read", { subject_id: matter.id }), kept, "inbox.subject.read refuses immediately via live sameContent");
+  assert.ok(!JSON.stringify(await run(agent, "inbox.list", {})).includes(SECRET), "inbox.list omits newly admitted secret immediately via live sameContent");
+  // Inbox search auto-invalidates on feed.items.admit without needing inbox.capture, so cards settle to [true, true].
+  assert.deepEqual([...(await cards(late, matter)).values()], [true, true], "Inbox search re-indexed automatically without inbox.capture");
+
+  // P2-5 part 1: keptFromAi uses isOrPart for repeating jelly occurrences.
+  const day = new Date().toISOString().slice(0, 10);
+  const { series } = await run<{ series: { id: string } }>(person, "jelly.series.create", { series: { title: "周会", notes: SECRET, start_date: day, rule: { unit: "week", every: 1, weekdays: [1, 2, 3, 4, 5, 6, 7] } } });
+  await cards({ kind: "jelly_item", id: series.id });
+  await client.invoke(person, knowledgeManageActions.exclude, { subject: { kind: "jelly_item", id: series.id }, excluded: true });
+  assert.equal(f.host.search!.keptFromAi(project.project_id, { kind: "jelly_item", id: `${series.id}@${day}` }), true, "keptFromAi matches repeating occurrence via isOrPart");
+  assert.equal(f.host.search!.keptFromAi(project.project_id, { kind: "jelly_item", id: `${series.id}-other` }), false, "keptFromAi does not match unrelated prefix");
+
+  // P2-5 part 2: project-host inputAuthority composes resolveActionAccount with aiReadingAuthority.
+  const secretDoc = (await client.invoke(person, pagesActions.create, { title: "账户文档", body: body(SECRET) }) as { document: { id: string } }).document;
+  const openDoc = (await client.invoke(person, pagesActions.create, { title: "公开账户文档", body: body("公开内容") }) as { document: { id: string } }).document;
+  await cards({ kind: "pages_document", id: secretDoc.id });
+  await client.invoke(person, knowledgeManageActions.exclude, { subject: { kind: "pages_document", id: secretDoc.id }, excluded: true });
+  const linearOwner = (await homeIntegrationRegistry(f.home)).connectionService("linear")!.owner;
+  withConnectorConnections(f.home, store => store.createToken({ serviceId: "linear", displayName: "Linear test", token: "tok-linear-test" }));
+  let observedKept: readonly { kind: string; id: string }[] = [];
+  const accountReadAction: ActionDefinition<{ doc_id: string }, { items: Array<{ id: string; text: string }> }> = {
+    capability_id: "linear.test.ai_reading_composed",
+    operation: "query",
+    action: {
+      title: "Composed account read", description: "Read with account and AI reading authority",
+      kind: "query", effect: "read", scope: "project", scheduling: "concurrent",
+      audiences: ["user", "agent"], permissions: [],
+      subject_kinds: ["pages_document"], input_subject: { id: "doc_id" },
+      account: { service_id: "linear", methods: ["token"] },
+      input_schema: { type: "object", properties: { doc_id: { type: "string" } }, required: ["doc_id"] },
+      output_schema: { type: "object" },
+    },
+  };
+  const stopAccountAction = await f.host.withProject(project.reference, () =>
+    f.host.actionRegistry(project.reference).registerProvider({
+      provider: { provider_id: linearOwner, plugin_id: linearOwner, title: "Linear", kind: "plugin", project_id: project.project_id },
+      definitions: [accountReadAction],
+      handlers: [{
+        ...accountReadAction,
+        handle: async (caller: ActionExecutionContext) => {
+          observedKept = caller.kept_from_ai?.([{ kind: "pages_document", id: secretDoc.id }, { kind: "pages_document", id: openDoc.id }]) ?? [];
+          return { items: [{ id: secretDoc.id, text: SECRET }, { id: openDoc.id, text: "公开内容" }] };
+        },
+      }],
+    }));
+  try {
+    const freshAgent: ActionCallContext = { ...(await f.host.localPersonContext(project.reference)), actor_id: "agent:assistant", audience: "agent", principal: { kind: "assistant" } };
+    await assert.rejects(client.invoke(freshAgent, { capability_id: accountReadAction.capability_id, provider_id: linearOwner }, { doc_id: secretDoc.id }), kept,
+      "account-backed action must still refuse excluded input_subject via composed aiReadingAuthority");
+    const delivered = await client.invoke(freshAgent, { capability_id: accountReadAction.capability_id, provider_id: linearOwner }, { doc_id: openDoc.id }) as { items: Array<{ id: string; text: string }> };
+    assert.deepEqual(observedKept, [{ kind: "pages_document", id: secretDoc.id }], "composed authority exposes kept_from_ai to handler");
+    assert.deepEqual(delivered.items, [{ id: openDoc.id, text: "公开内容" }], "composed authority filters excluded items on delivery");
+  } finally {
+    stopAccountAction();
+  }
 });

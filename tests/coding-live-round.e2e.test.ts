@@ -153,7 +153,7 @@ test("CUI-05: scrolling back through 200 rounds keeps what is being read in plac
   assert.equal(await page.evaluate(`document.activeElement === ${marks}[194]`), true, "prepending earlier turns keeps keyboard focus on the same answer");
   assert.equal(await page.evaluate("document.activeElement.getAttribute('aria-label')"), "第 195 轮");
   // In a tall viewport the second answer has already started a short way down the page.
-  await page.viewport(1440, 1200);
+  await page.setViewport(1440, 1200);
   const turns = "document.querySelector('[data-coding-turns]')";
   const current = `document.querySelector('${index} [aria-current="location"]')`;
   await page.evaluate(`${turns}.scrollTop = 0`);

@@ -49,7 +49,7 @@ test("a matter handed to the Assistant: what it asks stands on the line and open
   assert.equal(await evaluate("!!document.querySelector('[data-matters-rail], [data-matters-strip]')"), false, "it opens beside the page, so the line stays in it");
   await shot("assistant-2-conversation");
   await foldConversation(page);
-  await new Promise(resolve => setTimeout(resolve, 500));
+  await waitFor("!document.querySelector('[data-calm]')");
   await click(`${now} .mw-btn--primary`);
   const done = await waitWork(page, work_id, view => view.work.state === "completed");
   const made = done.rounds[0]!.made![0]!.subject;

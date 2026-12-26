@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { GoalChangeImpact, GoalRecord, GoalRelationRecord, PlanningGraphIssue, PlanningMetric, PlanningProposalItem, PlanningRelationChange, AddGoalRelationInput, GoalsPlanningApi } from "../contract/goals.js";
 import { GoalsCommandContext } from "./command-support.js";
 
@@ -40,9 +41,7 @@ export function projectPlanningRelations(
 type ProposalItem = PlanningProposalItem;
 
 function object(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : null;
+  return isRecord(value) ? value : null;
 }
 
 const RELATION_TYPES = new Set<GoalRelationRecord["type"]>([

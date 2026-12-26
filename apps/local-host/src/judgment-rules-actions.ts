@@ -5,12 +5,15 @@ import {
   ActionError, bindActionHandler, retainActionAuthority,
   type ActionCallContext, type ActionProvider, type ActionRegistryPort, type JudgmentUse, type JudgmentUseReference,
 } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { RegisteredJudgmentUses } from "@molis-ai/molis-work-kernel";
 import { judgmentMismatchUnavailable } from "@molis-ai/molis-work-kernel";
 import { FUNCTIONS_PROVIDER_ID, functionContextActions, functionsActionProvider, functionsErrors, isReadyToEvaluate, ruleFunctionAction, ruleFunctionProvider, ruleFunctionReference, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
 import { refusalFromAvailability } from "@molis-ai/molis-work-plugin-runtime";
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
+import { scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { holdAssetEditPermission } from "./board-permission.js";
+import { effectivePluginManifests, homeInstallationDirectory } from "./effective-plugin-manifests.js";
 import {
   admitUseRules, functionsModelAvailable, openFunctionsService,
   projectRules, ruleDeclarer, type FunctionsHostOptions, type SubjectOfferSource,
@@ -24,21 +27,34 @@ import { liveHostJudgmentRuleAuthoringCatalog } from "./recommendation-catalog.j
 
 // ---- Default-rule admission ----
 
-let owners: ReadonlyMap<string, string> | undefined;
+function collectDefaultRuleOwners(manifests: Iterable<PluginManifest>, map: Map<string, string>): void {
+  for (const manifest of manifests) {
+    for (const use of manifest.judgment_uses ?? []) {
+      if (use.default_rule && !map.has(use.default_rule.function_key)) {
+        map.set(use.default_rule.function_key, manifest.plugin_uuid);
+      }
+    }
+  }
+}
 
-export function hostRuleKeyOwners(): ReadonlyMap<string, string> {
-  owners ??= new Map([
-    ...shippedParts().flatMap(({ manifest }) => (manifest.judgment_uses ?? []).flatMap(use => use.default_rule ? [[use.default_rule.function_key, manifest.plugin_uuid] as const] : [])),
-    [SYSTEM_HOME_DOCK_FUNCTION_KEY, HOME_PROVIDER_ID],
-  ]);
+export function hostRuleKeyOwners(homeDirectory = scopedMolisWorkHome()): ReadonlyMap<string, string> {
+  const owners = new Map<string, string>([[SYSTEM_HOME_DOCK_FUNCTION_KEY, HOME_PROVIDER_ID]]);
+  collectDefaultRuleOwners(effectivePluginManifests(undefined, homeDirectory), owners);
+  if (homeDirectory) {
+    // Before a fresh Home reconciles its release packages, unrecorded shipped declarations keep their reserved keys;
+    // any plugin explicitly recorded (installed, running, or uninstalled) is governed solely by live effective manifests.
+    const directory = homeInstallationDirectory(homeDirectory);
+    collectDefaultRuleOwners(shippedParts().filter(({ manifest }) => !directory.has(manifest.plugin_uuid)).map(({ manifest }) => manifest), owners);
+  }
   return owners;
 }
 
 export function admitProviderRules(homeDirectory: string | undefined, provider: ActionProvider, uses: readonly JudgmentUse[] | undefined): void {
   if (!homeDirectory || !uses?.length) return;
   const declarer = ruleDeclarer(provider);
+  const ruleOwners = hostRuleKeyOwners(homeDirectory);
   for (const { default_rule: rule } of uses) {
-    const owner = rule ? hostRuleKeyOwners().get(rule.function_key) : undefined;
+    const owner = rule ? ruleOwners.get(rule.function_key) : undefined;
     if (rule && owner !== undefined && owner !== declarer) throw functionsErrors.rule_key_taken("Default rule key belongs to another provider", { key: "common.error.conflict" });
   }
   admitUseRules(homeDirectory, provider, uses);

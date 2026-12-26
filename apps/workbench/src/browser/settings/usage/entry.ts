@@ -697,8 +697,6 @@ export function mount(root: HTMLElement): void {
     watchUsage(() => void reloadUsage(ctx), signal);
     window.addEventListener("focus", check, { signal });
     window.addEventListener("pagehide", leave, { signal });
-    const tick = window.setInterval(check, 10_000);
-    signal.addEventListener("abort", () => clearInterval(tick), { once: true });
     void reloadUsage(ctx);
   };
   let visible: AbortController | undefined;

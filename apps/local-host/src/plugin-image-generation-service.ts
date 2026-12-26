@@ -29,17 +29,14 @@ export function imageBaseUrl(value: string): string {
   return url.href.replace(/\/+$/u, "");
 }
 
-/** Pure metadata projection: never calls assertTarget (which pins an origin). */
-export function imageConnectionSnapshot(home: string, namespace: string, target: PluginImageTarget) {
-  const base = imageBaseUrl(target.base_url), origin = new URL(base).origin;
-  const bound = hasConnectorsStore(home) ? withConnectorConnections(home, store => {
-    const binding = store.binding("home", namespace, target.slot_id);
-    const selected = binding && store.get(binding.connection_id);
-    const sealed = selected?.credential_ref ? runWithMolisWorkHome(home, () => peekSealedEntry(selected.credential_ref!)) : null;
-    const targetOrigin = selected ? store.targetOrigin(selected.connection_id) : null;
-    return { binding, selected, sealed, targetOrigin };
-  }, true) ?? null : null;
-  const { binding = null, selected = null, sealed = null, targetOrigin = null } = bound ?? {};
+type ConnectorStore = Parameters<Parameters<typeof withConnectorConnections>[1]>[0];
+
+function imageSnapshotFromStore(home: string, namespace: string, target: { readonly slot_id: string; readonly base_url: string }, store: ConnectorStore | null) {
+  const origin = new URL(target.base_url).origin;
+  const binding = store?.binding("home", namespace, target.slot_id) ?? null;
+  const selected = binding && store ? store.get(binding.connection_id) : null;
+  const sealed = selected?.credential_ref ? runWithMolisWorkHome(home, () => peekSealedEntry(selected.credential_ref!)) : null;
+  const targetOrigin = selected && store ? store.targetOrigin(selected.connection_id) : null;
   // Only a keyed connection the person pinned through the connection card (or a unified ModelProviderRecord's model-api connection) is usable; nothing bound is never usable (decision 98).
   const available = !!selected && selected.service_id === "model-api" && selected.enabled && !selected.disconnected_at && !!sealed
     && (!targetOrigin || targetOrigin === origin);
@@ -47,6 +44,14 @@ export function imageConnectionSnapshot(home: string, namespace: string, target:
   const revision = createHash("sha256").update(JSON.stringify([binding?.connection_id ?? null, selected?.updated_at ?? null,
     selected?.enabled ?? null, selected?.disconnected_at ?? null, targetOrigin, sealed, authorization_id])).digest("hex");
   return { connection_id: binding?.connection_id ?? null, available, has_key: available, revision, authorization_id };
+}
+
+/** Pure metadata projection: never calls assertTarget (which pins an origin). */
+export function imageConnectionSnapshot(home: string, namespace: string, target: PluginImageTarget) {
+  const normalized = { slot_id: target.slot_id, base_url: imageBaseUrl(target.base_url) };
+  if (!hasConnectorsStore(home)) return imageSnapshotFromStore(home, namespace, normalized, null);
+  return withConnectorConnections(home, store => imageSnapshotFromStore(home, namespace, normalized, store), true)
+    ?? imageSnapshotFromStore(home, namespace, normalized, null);
 }
 
 /** Discovery only checks sealed-key presence, as the Images picker has always done. */
@@ -110,9 +115,13 @@ function pinnedImagePort(home: string, namespace: string, activation: PluginStar
       store.bind({ scopeId: "home", pluginId: namespace, slotId: target.slot_id, serviceId: "model-api", connectionId });
     }),
     generate: async (request, dispatch) => {
-      const connectionId = imageConnectionSnapshot(home, namespace, request).connection_id;
-      if (!connectionId) throw imagePortErrors.image_connection_unavailable("No connection bound to the image slot", { key: "workbench.plugin-image.error.not-bound" });
-      requirePinnedTo(withConnectorConnections(home, store => store.targetOrigin(connectionId)), request.base_url);
+      const base = imageBaseUrl(request.base_url);
+      const pinned = hasConnectorsStore(home) ? withConnectorConnections(home, store => {
+        const connectionId = store.binding("home", namespace, request.slot_id)?.connection_id ?? null;
+        return connectionId ? { connectionId, targetOrigin: store.targetOrigin(connectionId) } : null;
+      }, true) ?? null : null;
+      if (!pinned) throw imagePortErrors.image_connection_unavailable("No connection bound to the image slot", { key: "workbench.plugin-image.error.not-bound" });
+      requirePinnedTo(pinned.targetOrigin, base);
       return shared.generate(request, dispatch);
     },
   };
@@ -154,11 +163,14 @@ async function generate(home: string, namespace: string, request: PluginImageGen
   const connectionId = snapshot.connection_id;
   await dispatch.beforeEffect();
   dispatch.assertCurrent();
-  const beforePin = imageConnectionSnapshot(home, namespace, target);
-  if (beforePin.revision !== snapshot.revision) throw imagePortErrors.image_connection_changed("Image connection changed before dispatch", { key: "workbench.plugin-image.error.changed" });
-  // Pin only in this authorized effect. Accept our own first pin before capturing the dispatch snapshot.
-  withConnectorConnections(home, store => store.assertTarget(connectionId, "model-api", target.base_url));
-  const pinned = imageConnectionSnapshot(home, namespace, target);
+  // Pin only in this authorized effect, reusing one connectors.db borrow to verify the revision and capture the pinned snapshot.
+  const pinned = withConnectorConnections(home, store => {
+    const beforePin = imageSnapshotFromStore(home, namespace, target, store);
+    if (beforePin.revision !== snapshot.revision) throw imagePortErrors.image_connection_changed("Image connection changed before dispatch", { key: "workbench.plugin-image.error.changed" });
+    const hadOrigin = store.targetOrigin(connectionId);
+    store.assertTarget(connectionId, "model-api", target.base_url);
+    return hadOrigin === new URL(target.base_url).origin ? beforePin : imageSnapshotFromStore(home, namespace, target, store);
+  });
   const current = () => {
     dispatch.assertCurrent();
     const state = imageConnectionSnapshot(home, namespace, target);
@@ -168,8 +180,9 @@ async function generate(home: string, namespace: string, request: PluginImageGen
     // Decision 88 / Ruling 28 D8: no platform wall-clock timeout — image generation waits until cancelled, revoked, or completed. A changed
     // connection or binding aborts `signal` (`withConnectorRequest`); a revocation or the plugin's stop re-checks at once (C-09).
     const lifetime = createExecutionLifetime({ signal, watch: { check: current, subscribe: changed => onPluginAuthorityChanged(home, activation, changed) },
-      // Events cover Home revocations and the activation's end; this interval covers the calling action's pull-only authority (`dispatch.assertCurrent`), which only asking can notice.
-      monitor: { intervalMs: 200, check: current } });
+      // Events cover Home revocations, connection/binding changes (`withConnectorRequest`), and the activation's end;
+      // this interval only polls the calling action's pure in-memory pull authority (`dispatch.assertCurrent`) without touching SQLite.
+      monitor: { intervalMs: 200, check: () => dispatch.assertCurrent() } });
     const beforeDispatch = async () => { lifetime.assertActive(); await dispatch.beforeEffect(); lifetime.assertActive(); current(); };
     try {
       const pending = (async () => {

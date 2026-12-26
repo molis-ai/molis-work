@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { fencedMaterials, internalPrompt, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -266,7 +267,7 @@ export function judgmentQuestions(candidates: readonly ContextualCandidate[], fo
   };
 }
 
-function record(value: unknown): Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {}; }
+function record(value: unknown): Record<string, unknown> { return isRecord(value) ? value : {}; }
 function probabilities(answer: Record<string, unknown>, allowed: ReadonlySet<string>): Record<string, number> {
   const raw = record(answer.probabilities);
   const out = Object.fromEntries(Object.entries(raw).filter((entry): entry is [string, number] => allowed.has(entry[0]) && typeof entry[1] === "number" && Number.isFinite(entry[1])));

@@ -4,7 +4,7 @@ import type { FormKind, OwnedPresentationObject, PresentationValueItem } from "@
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { HomeCustomPageAsset, HomeLayoutState, SurfaceCorrectionInput, SurfaceDescription, SurfaceInstallationRef, SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { PresentationFormValues } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { VISUAL_FOUNDATION_CLIENT_SCRIPT as PREFERENCE_CLIENT_SCRIPT } from "./preferences.js";
+import { DEVICE_PREFERENCES_CLIENT_SCRIPT } from "./preferences.js";
 import { SELECT_MENU_CLIENT_SCRIPT } from "./select-menu-client.js";
 import { STATE_RING_CLIENT_SCRIPT } from "./state-ring-client.js";
 import { DESKTOP_TITLEBAR_STYLES, DIRECTORY_LEDGER_STYLES, NAVIGATION_OWNERSHIP_STYLES, WORKSPACE_PANES_STYLES } from "./styles/chrome-layout.js";
@@ -73,7 +73,7 @@ export {
   type MolisWorkTheme,
 } from "./preferences.js";
 
-export { VISUAL_FOUNDATION_CLIENT_SCRIPT as DEVICE_PREFERENCES_CLIENT_SCRIPT } from "./preferences.js";
+export { DEVICE_PREFERENCES_CLIENT_SCRIPT } from "./preferences.js";
 
 /** Shared foundation, before the control overlay. */
 const FOUNDATION_LAYERS = [
@@ -91,7 +91,7 @@ export const VISUAL_FOUNDATION_PAGE_STYLES = FOUNDATION_LAYERS + ARRIVAL_COMPONE
 export const VISUAL_FOUNDATION_STYLES = FOUNDATION_LAYERS + COSS_CONTROL_STYLES + PRIMITIVE_STYLES + ARRIVAL_COMPONENT_STYLES;
 
 /** Theme preferences plus the measured micro-interactions; every page renderer inlines this. */
-export const VISUAL_FOUNDATION_CLIENT_SCRIPT = `${PREFERENCE_CLIENT_SCRIPT}${MICRO_INTERACTION_CLIENT_SCRIPT}${OVERFLOW_FADE_CLIENT_SCRIPT}
+export const VISUAL_FOUNDATION_CLIENT_SCRIPT = `${DEVICE_PREFERENCES_CLIENT_SCRIPT}${MICRO_INTERACTION_CLIENT_SCRIPT}${OVERFLOW_FADE_CLIENT_SCRIPT}
 ${COPY_FEEDBACK_CLIENT_SCRIPT}${FEEDBACK_CLIENT_SCRIPT}${SCROLL_FOLLOW_CLIENT_SCRIPT}${SHOW_MORE_CLIENT_SCRIPT}${MEDIA_ZOOM_CLIENT_SCRIPT}${STREAM_TEXT_CLIENT_SCRIPT}${FIELD_FIT_CLIENT_SCRIPT}${ROVING_FOCUS_CLIENT_SCRIPT}${FLOATING_DETAILS_CLIENT_SCRIPT}${TIP_CLIENT_SCRIPT}${REFLOW_CLIENT_SCRIPT}${SELECT_MENU_CLIENT_SCRIPT}${CRAFT_FINISH_CLIENT_SCRIPT}${TRANSFER_CLIENT_SCRIPT}${STATE_RING_CLIENT_SCRIPT}${ON_DEMAND_HELP_CLIENT_SCRIPT}`;
 
 export { COSS_CONTROL_STYLES, PLUGIN_COSS_CONTROL_STYLES } from "./styles/controls.js";

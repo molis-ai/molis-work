@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { QueuedInput } from "@prologue/sdk";
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
+import { compareCodeUnits, isRecord, parseJson } from "@molis-ai/molis-work-plugin-sdk";
 import type { AgentExecutionReminderFacts, AgentExecutionReminders, AgentStructureChange } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
 import { LIVING_DOCUMENT, MACRO_REMINDER, SCOPE_REMINDER, hostNote } from "../run-prompts.js";
 import { supplementIdentity } from "../material-instructions.js";
@@ -76,17 +76,16 @@ const LOCAL_PROTOCOLS = ["workspace:", "file:", "link:"] as const;
 const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const parentOf = (path: string) => path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
 const sorted = (values: Iterable<string>) => [...values].sort(compareCodeUnits);
-const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const json = (text: string | undefined): Record<string, unknown> | undefined => {
-  if (text === undefined) return undefined;
-  try { const value: unknown = JSON.parse(text); return record(value) ? value : undefined; } catch { return undefined; }
+  const value = parseJson<unknown>(text, undefined);
+  return isRecord(value) ? value : undefined;
 };
 /** Each dependency a `package.json` lists, by name, with the version string it gives (the first list naming it). */
 const dependenciesOf = (manifest: Record<string, unknown>) => {
   const named = new Map<string, unknown>();
   for (const list of DEPENDENCY_LISTS) {
     const entries = manifest[list];
-    if (record(entries)) for (const [name, version] of Object.entries(entries)) if (!named.has(name)) named.set(name, version);
+    if (isRecord(entries)) for (const [name, version] of Object.entries(entries)) if (!named.has(name)) named.set(name, version);
   }
   return named;
 };

@@ -2,7 +2,8 @@ import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { withFunctionsService, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
+import { withFunctionsService, HOST_CODE_OWNERS, watchPluginManifests } from "@molis-ai/molis-work-app-local-host";
+import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { SYSTEM_HOME_DOCK_FUNCTION_KEY } from "@molis-ai/molis-work-contracts/modules/functions";
 import { SYSTEM_INBOX_ADMIT_FUNCTION_KEY } from "@molis-ai/molis-work-plugin-feed";
 import { INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, SYSTEM_INBOX_NEXT_FUNCTION_KEY } from "@molis-ai/molis-work-plugin-inbox";
@@ -156,4 +157,40 @@ test("BL-531 a subject-offers rule takes its targets from the offers registered 
     disposers.push(registry.registerProvider(offering(second, [DONE, LATER])));
     assert.deepEqual(targets(), { [DONE]: key(first, DONE), [LATER]: key(second, LATER) }, "a target already written stays; one only the new plugin offers is added");
   } finally { for (const dispose of disposers.reverse()) dispose(); }
+});
+
+test("C2-1: hostRuleKeyOwners derives from live effective plugin manifests without a static shippedParts cache", async t => {
+  const home = await openTestHome(t, { host: { functions: OPTIONS } });
+  const liveOwner = testPluginUuid("com.example.live-rule-owner");
+  const liveKey = "live_dynamic_owner_rule";
+  assert.equal(runWithMolisWorkHome(home.home, () => HOST_CODE_OWNERS.ruleKeyOwners().get(liveKey)), undefined);
+  const stop = watchPluginManifests({
+    alive: () => true,
+    knownPluginIds: () => [liveOwner],
+    effectiveManifests: () => [{
+      plugin_uuid: liveOwner,
+      name: "Live rule owner",
+      publisher: { publisher_id: "example" },
+      entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+      permissions: [],
+      capabilities: { provides: [] },
+      artifacts: { produces: [], consumes: [] },
+      ui: { contributions: [] },
+      actions: [],
+      judgment_uses: [use("live.pick", rule(liveKey))],
+    }],
+  }, null, home.home);
+  try {
+    assert.equal(runWithMolisWorkHome(home.home, () => HOST_CODE_OWNERS.ruleKeyOwners().get(liveKey)), liveOwner,
+      "live effective manifest immediately registers its default-rule owner");
+    assert.throws(
+      () => home.host.actionRegistry().registerProvider(registration(testPluginUuid("com.example.live-squatter"), [use("squat.pick", rule(liveKey))])),
+      (error: { code?: string }) => error.code === "functions.rule_key_taken",
+      "admitProviderRules checks live effective manifests for this Home",
+    );
+  } finally {
+    stop();
+  }
+  assert.equal(runWithMolisWorkHome(home.home, () => HOST_CODE_OWNERS.ruleKeyOwners().get(liveKey)), undefined,
+    "disposing live manifest view clears ownership immediately (no stale cache)");
 });

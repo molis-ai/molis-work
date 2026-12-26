@@ -43,6 +43,8 @@ export interface ObservationLayerOptions {
   readonly extraCoverage?: readonly CoveragePlanEntry[] | (() => readonly CoveragePlanEntry[]);
   /** Plugin ids whose observation records belong to the `"flow"` bucket (static or resolved dynamically at read time). */
   readonly flowOwners?: ReadonlySet<string> | (() => ReadonlySet<string>);
+  /** Notified synchronously after observation settings, preferences, or manual cleanup commit. */
+  readonly onSettingsChanged?: () => void;
 }
 
 /**
@@ -102,6 +104,7 @@ export class ObservationLayer {
       writer: this.writer,
       ...(this.options.extraCoverage ? { extraCoverage: this.options.extraCoverage } : {}),
       ...(this.options.flowOwners ? { flowOwners: this.options.flowOwners } : {}),
+      ...(this.options.onSettingsChanged ? { onSettingsChanged: this.options.onSettingsChanged } : {}),
     };
     const bound = [
       this.reportAction(shellEntry),

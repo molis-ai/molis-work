@@ -23,6 +23,7 @@ import { hostLog } from "@molis-ai/molis-work-host-base";
 import { modelBillingLookup } from "@molis-ai/molis-work-service-models";
 import { observationShellDoor } from "./observation-http.js";
 import { liveObservation, setLiveObservation } from "./observation-live.js";
+import { platformChanged } from "./platform-sync-catalog.js";
 import { PRODUCT_VERSION } from "./product-version.js";
 import { WORK_RECORDS_PRIORITY, projectDeletedRegistrar } from "./project-deleted-hooks.js";
 import type { ProjectVersionStores } from "./project-version-stores.js";
@@ -198,18 +199,19 @@ export function createHostObservation(home: string, ports: HostObservationPorts 
   };
   const secrets = createLazyFileSecretStore(home);
   const automaticSecrets = createLazyFileSecretStore(home, { keychain: "cached" });
+  let closed = false, stepDown = () => {};
   const layer = new ObservationLayer({
     home,
     env,
     extraCoverage: () => runtimeObservationCoverage(home).extraCoverage,
     flowOwners: () => runtimeObservationCoverage(home).flowOwners,
+    onSettingsChanged: () => { if (!closed) platformChanged(home, "observation"); },
     keys: hasEvidence => {
       const automatic = observationKeys(automaticSecrets, hasEvidence), explicit = observationKeys(secrets, hasEvidence);
       return { digest: automatic.digest, seal: automatic.seal, open: explicit.open };
     },
   });
   const bound = layer.actions(caller => { observationShellDoor.entryOf(caller); });
-  let closed = false, stepDown = () => {};
   const { id, label } = OBSERVATION_HOME_TABLES.forgetProject!;
   const disposeOwner = projectDeletedRegistrar(home).register({ id, label, priority: WORK_RECORDS_PRIORITY, survivesRebuild: false, alive: () => !closed,
     clear: projectId => { seenAnyProject = true; projects.delete(projectId); layer.clearProject(projectId); } });

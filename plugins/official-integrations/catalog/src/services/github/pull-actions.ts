@@ -1,4 +1,4 @@
-import { arraySchema, nullableSchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema, isRecord, nullableSchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import { cursor, nonNegativeIntSchema as count, segment, str, stringSchema as text } from "../action-helpers.js";
 
 /**
@@ -12,7 +12,7 @@ const which = { ...repo, number: { type: "integer", minimum: 1 } } as const;
 const graphql = (query: string, parameters: readonly string[]) => ({ service_id: "github", methods: ["oauth", "token"], post: { path: "/graphql", parameters, graphql: query } }) as const;
 
 type Json = Readonly<Record<string, unknown>>;
-const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
+const isObject = (value: unknown): value is Json => isRecord(value);
 /** A nested value of an answer, or undefined. GitHub leaves out what the account may not read, so every step may be missing. */
 const at = (value: unknown, ...path: readonly string[]): unknown => path.reduce<unknown>((now, key) => isObject(now) ? now[key] : undefined, value);
 const rows = (value: unknown, ...path: readonly string[]): readonly Json[] => { const found = at(value, ...path, "nodes"); return Array.isArray(found) ? found.filter(isObject) : []; };

@@ -111,6 +111,7 @@ interface ManagementActionDeps {
   readonly env: ObservationEnvironment;
   readonly writer: ObservationWriter;
   readonly flowOwners?: ReadonlySet<string> | (() => ReadonlySet<string>);
+  readonly onSettingsChanged?: () => void;
 }
 
 interface SpaceRecordRow {
@@ -377,6 +378,7 @@ export function retentionSettingHandlers(deps: ManagementActionDeps) {
         if ((swept?.result.deleted_records ?? 0) > 0) deps.writer.clearFolds();
         if (swept?.more) deps.writer.continueRetentionSweep();
       }
+      deps.onSettingsChanged?.();
       return result;
     },
   };
@@ -445,6 +447,7 @@ export async function handleSettingsSet(
       }
     }, "horizontal/observation");
     deps.writer.setPaused(nextPaused);
+    deps.onSettingsChanged?.();
     return settingsViewOf(db, readStoredSettings(db), readable, computeEvaluationHoldsSummary(db, nowIso, readable));
   });
 }
@@ -477,7 +480,10 @@ export async function handleCleanupApply(
   caller.signal?.throwIfAborted();
   const flowOwners = resolveOption(deps.flowOwners);
   const result = deps.writer.withDatabaseForAction((db) => applyCleanup(db, input, deps.env.now(), flowOwners));
-  if (result.deleted_records > 0) deps.writer.clearFolds();
+  if (result.deleted_records > 0) {
+    deps.writer.clearFolds();
+    deps.onSettingsChanged?.();
+  }
   return result;
 }
 

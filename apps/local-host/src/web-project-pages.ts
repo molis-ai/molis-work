@@ -7,6 +7,7 @@ import { homeAssistant } from "./assistant/assistant-http.js";
 import { currentLocale } from "./web-locale.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionClientControl, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { PLUGIN_ROUTE_OWNER_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
 import { placementActions, type PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
 import { SESSIONS_HISTORY_PERMISSION, SESSIONS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/sessions";
@@ -64,7 +65,7 @@ interface StageRoutePayload {
 }
 
 function asStagePayload(value: unknown): StageRoutePayload | null {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as StageRoutePayload : null;
+  return isRecord(value) ? value as StageRoutePayload : null;
 }
 
 /** The later view may reflect a membership change since the URL was matched. */

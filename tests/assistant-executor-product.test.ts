@@ -13,6 +13,7 @@ import type { PersonNotifications } from "@molis-ai/molis-work-contracts/service
 import { toldOnce } from "@molis-ai/molis-work-contracts/services/work-line";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { roundPointers } from "./fixtures/round-parts.js";
+import { untilPasses } from "./fixtures/until-passes.js";
 import { hostBackgroundTasks } from "../apps/local-host/dist/home-overview.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -318,5 +319,6 @@ test("MLN-33 work Coding does for the Assistant is on the line once: what it ask
   const { ref, awaiting_input: [pending] } = (await f.call<{ runs: AgentRunView[] }>(project, page)).body.runs.at(-1)!;
   assert.equal((await f.call(project, page + "/control", { run_id: ref.run_id, kind: "answer", pending_id: pending!.pending_id, pending_revision: pending!.pending_revision, answers: [{ question: 0, value: "标题" }] })).status, 200);
   await reaches("waiting-review");
-  assert.deepEqual(await line(), once, "an approval");
+  // Coding says so of its own accord, a moment before the Assistant or after it.
+  await untilPasses(async () => assert.deepEqual(await line(), once, "an approval"), { timeout: 20_000 });
 });

@@ -117,7 +117,7 @@ export async function stageFiles(page: GitPage, action: "stage" | "unstage", pat
   const side = action === "stage" ? "worktree" : "index", selection = page.resultSelection, workspace = page.workspace;
   const files = paths?.map(path => ({ path, ...(item ? { revision: item.revision } : {}) }));
   const asked = JSON.stringify([workspace, action, files ?? null]);
-  const operationId = page.indexAttempt?.asked === asked ? page.indexAttempt.operationId : crypto.randomUUID();
+  const again = page.indexAttempt?.asked === asked, operationId = again ? page.indexAttempt!.operationId : crypto.randomUUID();
   page.indexAttempt = { asked, operationId };
   const here = () => page.workspace === workspace && page.lifetime.alive && page.lifetime.visible && stillOpen(page, selection);
   const end = begin(page), back = { ...placeOf(page) };
@@ -138,7 +138,8 @@ export async function stageFiles(page: GitPage, action: "stage" | "unstage", pat
     leftOut = (answer.left_out ?? []).map(text => say.text(text)).join(" ");
     asks(answer.review_id, answer.paths);
   } catch (error) {
-    const made = wasRefused(error) ? null : await reviewAsked(page, operationId);
+    // Refused as the change is gone, a second try may only be late: the first one, whose answer was lost, had done it.
+    const made = wasRefused(error) && !again ? null : await reviewAsked(page, operationId);
     if (made) { pressed = made.outcome !== "pending"; asks(made.review_id, made.paths ?? []); }
     else {
       if (codeOf(error) === "reviews.conflict") page.indexAttempt = null;

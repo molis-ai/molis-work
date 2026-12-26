@@ -23,7 +23,7 @@ import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_FOLLOW_UP_ACTIONS, registerAssistantRuleActions } from "../apps/local-host/dist/assistant/assistant-line-actions.js";
 import { answeringTitles } from "./fixtures/background-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
-import { dueClock } from "./fixtures/due-clock.js";
+import { dueClock, minuteClock } from "./fixtures/due-clock.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
@@ -54,9 +54,7 @@ test("a standing request waits in the platform's registry: it runs once per due 
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-followups-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
-  // A rule keeps time by the minute: this clock stands two seconds before one, so that the first time comes while the test waits.
-  const ahead = 58_000 - Date.now() % 60_000;
-  const store = new AssistantStore(new DatabaseSync(":memory:")), now = () => new Date(Date.now() + ahead), clock = dueClock({ live: true, now });
+  const store = new AssistantStore(new DatabaseSync(":memory:")), time = minuteClock(), now = time.now, clock = dueClock({ live: true, now });
   const service = new AssistantService(store, { personalSpace, host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目", timeZone: "Asia/Shanghai", due: clock.port }, "web-user", now);
   try {
     assert.equal(await service.notices.attachSchedule(), true);
@@ -65,8 +63,10 @@ test("a standing request waits in the platform's registry: it runs once per due 
     // Added the way the Assistant adds it: through its own action, attached to the work its round acts for.
     const actions = new ActionService();
     registerAssistantRuleActions(actions, () => service, home);
-    const due = new Date(Math.ceil(now().getTime() / 60_000) * 60_000);
-    await actions.invoke({ actor_id: "web-user", project_id: null, audience: "agent", principal: { kind: "assistant" }, permissions: [], audit_actor_id: `assistant:${sent.work.work_id}` },
+    const caller = { actor_id: "web-user", project_id: null, audience: "agent", principal: { kind: "assistant" }, permissions: [], audit_actor_id: `assistant:${sent.work.work_id}` } as const;
+    // Set up the next whole minute after the initial turn, however long that turn took.
+    const due = time.toMinute(2_000);
+    await actions.invoke(caller,
       ASSISTANT_FOLLOW_UP_ACTIONS.add, { text: "汇总今天的进展", at: due.toISOString(), repeat: { unit: "day", every: 1 }, label: "每天六点汇总" });
     const [followUp] = service.followUps.list(sent.work.work_id);
     const waiting = () => clock.entries().map(entry => [entry.entry_key, entry.due_at]);
@@ -98,6 +98,15 @@ test("a standing request waits in the platform's registry: it runs once per due 
     const kept = await service.followUps.save({ work_id: sent.work.work_id, text: `  ${long}  `, at: new Date(now().getTime() + 3600_000).toISOString(), label: longLabel });
     assert.deepEqual([kept.text, kept.label], [long, longLabel]);
     await service.followUps.remove(kept.followup_id);
+
+    const delay = { text: "核对场地费", label: "两分钟后", after_seconds: 120 };
+    const previous = waiting();
+    await assert.rejects(actions.invoke(caller, ASSISTANT_FOLLOW_UP_ACTIONS.add, { ...delay, at: due.toISOString() }), { code: "actions.input_invalid" });
+    assert.deepEqual(waiting(), previous);
+    await actions.invoke(caller, ASSISTANT_FOLLOW_UP_ACTIONS.add, delay);
+    const added = service.followUps.list(sent.work.work_id).find(item => item.text === delay.text)!;
+    assert.equal(Date.parse(added.next_at!) - Date.parse(added.created_at), 120_000);
+    await service.followUps.remove(added.followup_id);
 
     // The person is still in a round of this work when a time comes: this time is skipped, not queued behind it.
     t.signal.throwIfAborted();

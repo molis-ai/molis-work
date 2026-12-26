@@ -438,8 +438,8 @@ const defineFollowUp = <const S extends ActionSchema>(capability: string, operat
 /** Timed rounds of a work: “每天六点汇总今天的工作”. They run only while Molis Work runs here; missed times are not replayed. */
 export const ASSISTANT_FOLLOW_UP_ACTIONS = {
   list: defineFollowUp("assistant.followups.list", "query", "List scheduled turns", "workbench.capability-library.system-assistant-rules--assistant-followups-list.title", "List scheduled turns for this work, their instructions, next run and previous outcome (started, missed, skipped or failed).", { type: "object", properties: {} }),
-  add: defineFollowUp("assistant.followups.add", "local_write", "Add scheduled turn", "workbench.capability-library.system-assistant-rules--assistant-followups-add.title",
-    "Come back to this same conversation at a time, at the person’s request: text is sent here then as its next turn, at the exact time at, with an explicit time zone offset. This is the way when they want to be told here later. A scheduled task opens a conversation of its own instead. Set repeat for a turn by day, week, month, quarter or year, always at the same local time. Molis Work must be running here then. Missed runs are reported and never replayed automatically. Use the person’s wording for label.",
+  add: defineFollowUp("assistant.followups.add", "local_write", "Schedule a follow-up in this conversation", "workbench.capability-library.system-assistant-rules--assistant-followups-add.title",
+    "Remind the person or resume work in this conversation. At the person's request, send text as the next turn here. A to-do reminder sends a notification and a scheduled task opens a separate conversation. For a delay, use after_seconds from when the reminder is saved. For a clock time, use at with its time zone offset and optionally repeat by day, week, month, quarter or year at that local time. Molis Work must be running here then. Missed runs are reported and never replayed automatically. Use the person’s wording for label.",
     addFollowUpInput),
   remove: defineFollowUp("assistant.followups.remove", "local_write", "Cancel scheduled turn", "workbench.capability-library.system-assistant-rules--assistant-followups-remove.title", "Cancel a scheduled turn for this work. Use a followup_id returned by assistant.followups.list.",
     { type: "object", required: ["followup_id"], properties: { followup_id: { type: "string", title: "Follow-up ID" } } }),
@@ -476,7 +476,8 @@ export function registerAssistantRuleActions(registry: ActionRegistryPort, servi
     bindActionHandler(ASSISTANT_FOLLOW_UP_ACTIONS.add, async (value, context) => {
       const work = callingWork(context);
       if (!work) throw assistantErrors.invalid("Scheduled follow-up requires a work", { key: "workbench.assistant.error.schedule-work" });
-      await service().followUps.save({ work_id: work, text: value.text, at: value.at, label: value.label, ...(value.repeat ? { repeat: value.repeat } : {}) }, assistantPermissionCaller(context));
+      const { text, label, at, after_seconds, repeat } = value;
+      await service().followUps.save({ work_id: work, text, label, at, after_seconds, repeat }, assistantPermissionCaller(context));
       return { followups: service().followUps.list(work) };
     }),
     bindActionHandler(ASSISTANT_METHOD_ACTIONS.read, async (input, context) => {

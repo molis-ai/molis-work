@@ -54,6 +54,32 @@ function harness(start = "2026-10-15T08:00:00.000Z", options: { file?: string; t
     close: async () => { await clock.close(); db.close(); }, working: (running: boolean) => { workState = running ? "running" : "idle"; }, state: (state: AssistantWorkState) => { workState = state; } };
 }
 
+test("a delay starts when the follow-up takes effect and keeps the same instant across a clock change and restart", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "assistant-delay-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const options = { file: join(directory, "assistant.db"), timeZone: "America/Los_Angeles" };
+  const live = harness("2026-03-08T09:58:12.000Z", options);
+  const due = "2026-03-08T10:01:59.375Z";
+  const request = { text: "核对场地费", label: "两分钟后" };
+  try {
+    const saved = await live.followUps.save({ work_id: "w1", ...request, after_seconds: 120 }, {
+      beforeEffect: () => live.set("2026-03-08T09:59:59.375Z"), assertCurrent() {},
+    });
+    assert.equal(saved.next_at, due);
+    assert.deepEqual(live.waiting(), [[saved.followup_id, due]]);
+  } finally { await live.close(); }
+  const reopened = harness("2026-03-08T10:00:30.000Z", options);
+  try {
+    await reopened.at("2026-03-08T10:01:59.374Z");
+    assert.equal(reopened.sent.length, 0);
+    await reopened.at(due);
+    await reopened.at("2026-03-08T10:04:00.000Z");
+    assert.deepEqual(reopened.sent.map(item => item.request), [request]);
+    assert.deepEqual(reopened.waiting(), []);
+    assert.equal(reopened.followUps.list("w1")[0]?.last?.outcome, "started");
+  } finally { await reopened.close(); }
+});
+
 test("FSS-38 FSS-39 nonempty follow-ups and notices retain stable keys, zoned instants and whole failure arguments after a restart", async t => {
   const directory = await mkdtemp(join(tmpdir(), "molis-assistant-saved-text-"));
   t.after(() => rm(directory, { recursive: true, force: true }));

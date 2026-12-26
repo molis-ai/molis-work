@@ -116,8 +116,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
   pending(): boolean { return this.list().some(item => item.enabled && item.next_at); }
 
   /**
-   * A standing request on a work: at `at`, and then by its rule, start a round of it with these words. The time is kept in the
-   * platform's due registry (it survives a restart), not by a timer of the Assistant's own.
+   * A delay becomes one instant when the request takes effect. The platform's due registry keeps that instant across restarts.
    */
   async save(input: AddFollowUpInput & { work_id: string; time_zone?: string }, control?: AgentActionReviewControl): Promise<AssistantFollowUp> {
     const { ports } = this, work = ports.work(String(input?.work_id ?? ""));
@@ -127,13 +126,8 @@ export class AssistantFollowUps<W extends FollowUpWork> {
     const label = typeof input.label === "string" ? input.label.trim() : "";
     if (!text || !label) throw assistantErrors.invalid("Follow-up needs instructions and a label", { key: "workbench.assistant.error.schedule-fields" });
     if (ports.textLimit !== undefined && text.length > ports.textLimit) throw assistantErrors.invalid("Follow-up instructions exceed the text limit", { key: "workbench.assistant.error.schedule-limit", args: { limit: ports.textLimit } });
-    const at = new Date(String(input.at)), now = ports.now().getTime();
-    if (Number.isNaN(at.getTime()) || at.getTime() <= now) throw assistantErrors.invalid("Follow-up must have a future date and time", { key: "workbench.assistant.error.schedule-time" });
     const time_zone = input.time_zone || ports.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
     if (typeof time_zone !== "string" || !isTimeZone(time_zone)) throw assistantErrors.invalid("Follow-up has an unrecognized time zone", { key: "workbench.assistant.error.report-zone" });
-    // A rule keeps time by the minute: a first time with seconds goes to the next whole one, so that it is not past already.
-    const repeat = input.repeat ? timingOf(input.repeat, new Date(Math.ceil(at.getTime() / 60_000) * 60_000).toISOString(), time_zone) : null;
-    if (repeat && recurrenceProblem(repeat.rule, repeat.start)) throw assistantErrors.invalid("Follow-up has an unusable repeat rule", { key: "workbench.assistant.error.schedule-repeat" });
     if (!work.session_id) throw assistantErrors.state("Scheduling requires a previous turn", { key: "workbench.assistant.error.schedule-first" });
     const held = await ports.holdWork?.(work);
     try {
@@ -143,8 +137,14 @@ export class AssistantFollowUps<W extends FollowUpWork> {
         if (current.archived || current.session_id !== work.session_id) throw assistantErrors.state("Work changed before scheduling", { key: "workbench.assistant.error.schedule-changed" });
       };
       await control?.beforeEffect(); assertCurrent();
-      const followUp: AssistantFollowUp = { followup_id: randomUUID(), work_id: work.work_id, label, text, repeat, time_zone, enabled: true, created_at: ports.now().toISOString() };
-      const next = repeat ? nextOf(followUp, now) : at.toISOString();
+      const now = ports.now();
+      const at = input.after_seconds === undefined ? new Date(input.at ?? "") : new Date(now.getTime() + input.after_seconds * 1_000);
+      if (Number.isNaN(at.getTime()) || at <= now) throw assistantErrors.invalid("Follow-up must have a future date and time", { key: "workbench.assistant.error.schedule-time" });
+      // Only repeating rules keep time by the minute. Round up so the first occurrence is still ahead.
+      const repeat = input.repeat ? timingOf(input.repeat, new Date(Math.ceil(at.getTime() / 60_000) * 60_000).toISOString(), time_zone) : null;
+      if (repeat && recurrenceProblem(repeat.rule, repeat.start)) throw assistantErrors.invalid("Follow-up has an unusable repeat rule", { key: "workbench.assistant.error.schedule-repeat" });
+      const followUp: AssistantFollowUp = { followup_id: randomUUID(), work_id: work.work_id, label, text, repeat, time_zone, enabled: true, created_at: now.toISOString() };
+      const next = repeat ? nextOf(followUp, now.getTime()) : at.toISOString();
       if (!next) throw assistantErrors.invalid("Follow-up rule has no time ahead", { key: "workbench.assistant.error.schedule-repeat" });
       const saved = { ...followUp, next_at: next };
       // The record, then its entry in the registry: one without its entry is given it again when the Assistant starts (`attach`).

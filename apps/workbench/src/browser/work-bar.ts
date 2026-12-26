@@ -269,8 +269,8 @@ function bindWorkBarInteractions(
     if (later !== undefined) { takeBack(later); return; }
     // The board it opens is the conversation's (`assistant/work-objects.ts`); the list over it has done its part.
     if (target.closest("[data-work-own] [data-board-open]")) { cardStack.close(); return; }
-    // A task's card opens in the conversation, which this list stands over.
-    if (target.closest("[data-work-pop] :is([data-task-open], [data-subtask-open])")) { cardStack.close(); return; }
+    // A task's card, or what it asks, opens in the conversation, which this list stands over.
+    if (target.closest("[data-work-pop] :is([data-task-open], [data-subtask-open], [data-decision-go])")) { cardStack.close(); return; }
     const looked = target.closest<HTMLElement>("[data-work-stack-look]");
     if (looked) { host.openAttention?.(looked, toLook()); return; }
     if (target.closest("[data-work-stack-other]")) {

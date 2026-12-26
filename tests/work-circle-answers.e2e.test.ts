@@ -124,6 +124,10 @@ test("121-2 a digit answers the question that has the focus, once; a refused ans
   await refresh();
   await page.wait("document.querySelector('[data-work-state]').dataset.state === 'wait'");
   await page.click("[data-work-state]"); await open("tent");
+  // It names no answer to give here: the way to it leads into the conversation, and the list over that goes.
+  await page.click(`${card("tent")} [data-decision-go]`);
+  await page.wait("document.querySelector('[data-work-pop]').hidden");
+  await page.click("[data-work-state]"); await open("tent");
   await page.click(`${card("tent")} [data-work-stack-later]`);
   await page.wait("document.querySelector('[data-work-stack-when] button')");
   await page.click("[data-work-stack-when] button");
@@ -140,7 +144,7 @@ test("121-2 a digit answers the question that has the focus, once; a refused ans
   const last = await page.evaluate<Array<{ stage: string }>>("facts.filter(fact => fact.work.work_ref === facts.findLast(one => one.detail.how === 'later').work.work_ref)");
   assert.ok(!last.some(fact => fact.stage === "dismissed"));
   assert.deepEqual(await page.evaluate("facts.filter(fact => fact.stage === 'chosen').map(fact => [fact.subjects[0].id, fact.detail.how])"),
-    [["pay", "answer"], ["pay", "answer"], ["mail", "answer"], ["book", "answer"], ["tent", "later"]], "opening the field for words is no answer; a refused one is still what the person chose");
+    [["pay", "answer"], ["pay", "answer"], ["mail", "answer"], ["book", "answer"], ["tent", "open"], ["tent", "later"]], "opening the field for words is no answer; a refused one is still what the person chose");
 
   // A source that cannot be read once and answers again brings nothing new.
   await page.evaluate("globalThis.rung = 0, globalThis.molisCraft = { ...molisCraft, ask() { rung++; } }, globalThis.kept = { ...tasks[0], id: 'lamp', title: '借灯', subject: { kind: 'sample', id: 'lamp' } }, undefined");

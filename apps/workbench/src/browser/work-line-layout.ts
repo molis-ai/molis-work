@@ -501,7 +501,7 @@ export function installStack({ state, stack, pop, overview }: Pick<FootParts, "s
     const asked = target.closest<HTMLElement>("[data-task-decision]"), role = target.closest<HTMLElement>("[data-decision-answer]")?.dataset.decisionAnswer;
     // 「改一下」 only opens the field, and an empty one is not sent.
     const answers = role ? role !== "revise" : Boolean(target.closest("[data-decision-send]") && asked?.querySelector<HTMLTextAreaElement>("[data-decision-note]")?.value.trim());
-    const how = answers ? "answer" : target.closest("[data-work-stack-open], [data-task-open], [data-subtask-open]") ? "open" : target.closest("[data-work-stack-object] button, [data-task-control]") ? "act" : undefined;
+    const how = answers ? "answer" : target.closest("[data-work-stack-open], [data-task-open], [data-subtask-open], [data-decision-go]") ? "open" : target.closest("[data-work-stack-object] button, [data-task-control]") ? "act" : undefined;
     if (how) log.took(id, how, asked?.dataset.reviewVersion);
   });
   pop.addEventListener("keydown", event => {

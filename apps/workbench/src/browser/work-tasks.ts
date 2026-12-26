@@ -297,9 +297,10 @@ export function installTasks(host: WorkBarHost, line: TaskPanelLine): WorkTasks 
     take(result, started, sequence, sources) {
       unread = new Set(result.issues.map(issue => issue.source.provider_id));
       const commandChanged = accepted.observe(result.issues, started, sequence, sources);
+      // Also when the list reads as before: a source that could not be read then may say now that nothing is asked.
+      settle(result.tasks);
       const next = JSON.stringify(result.tasks);
       if (next === tasksShown && !commandChanged) { wanted = ""; return false; }
-      settle(result.tasks);
       tasksShown = next; st[0] = result.tasks;
       const asked = wanted ? st[0].find(task => keyOf(task.subject) === wanted) : undefined;
       wanted = "";

@@ -295,7 +295,7 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
     let binding: ReturnType<typeof bindPluginTransaction> | undefined;
     return runLibraryTransaction({ exec: sql => writer.exec(sql), inTransaction: () => connections.inTransaction() }, hooks => {
       const handle: PluginDatabaseTransaction = Object.freeze({ ...reads(writer, check),
-        requests: requests.writer(check),
+        requests: requests.writer(check, body => hooks.savepoint(body)),
         ...(journal ? { journal: journal.writer(() => check(false)) } : {}),
         get decision() { check(); return record === undefined ? undefined : structuredClone(record); },
         run(sql: string, parameters: readonly PluginSqlValue[] = []) {

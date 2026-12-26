@@ -559,7 +559,7 @@ An event's day decides how the person meets it. One with `scheduled_at` in the c
 
 | Field | Action, from the SDK | What the person gets |
 | --- | --- | --- |
-| `create` | `defineItemCreateAction` | “Make it a …” on a matter that has only a name. The same `request_id` must return the same object |
+| `create` | `defineItemCreateAction` | “Make it a …” on a matter that has only a name. The same `request_id` for the same thing must return the same object ([A request that is done once](#done-once)) |
 | `date` | `"optional"` or `"required"`, with the same value given to `defineItemCreateAction` | With `required` the page asks for the day first; it is never filled in for the person |
 | `complete` | `defineItemCompleteAction` | “Done” on the line. Only a kind that declares it is something *to do* on its day; for any other kind the day is only a time |
 | `related` | `defineItemRelatedAction` | What else of yours belongs with that object |

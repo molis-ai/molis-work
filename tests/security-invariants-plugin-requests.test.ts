@@ -5,6 +5,8 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { openPartitionPluginDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { openDatasetStore, openFormStore, openPartitionLibraryDatabase, openPptStore } from "./fixtures/plugin-home-stores.js";
+import { createFormOnce } from "../plugins/native/form/dist/store.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // `services.database.requests`: a request is done once, whoever repeats it. The platform keeps the record in the plugin's own library, in the very
@@ -28,7 +30,8 @@ async function library(t: TestContext) {
     if (fail) throw new Error("later in the same write");
     return done;
   });
-  return { grants, note, count: () => Number(opened.client.get("SELECT count(*) AS n FROM notes")!.n), done: (key: string, operation = "create") => opened.client.requests.done<number>(operation, key), client: () => opened.client,
+  return { grants, note, count: () => Number(opened.client.get("SELECT count(*) AS n FROM notes")!.n), done: (key: string, operation = "create") => opened.client.requests.done<number>(operation, key), client: () => opened.client, id,
+    records() { opened.close(); const db = openPartitionLibraryDatabase(home, "p", id); try { return (db.prepare("SELECT operation, actor_id FROM idempotency_records").all() as { operation: string; actor_id: string }[]).map(({ operation, actor_id }) => ({ operation, actor_id })); } finally { db.close(); opened = open(); } },
     restart() { opened.close(); opened = open(); } };
 }
 
@@ -52,8 +55,33 @@ test("what a request made and the record of it are there together or not at all"
   await assert.rejects(s.client().transaction(tx => tx.requests.once({ operation: "create", key: "r2", input: null }, () => { tx.run("INSERT INTO notes (body) VALUES ('x')"); throw new Error("no"); })), /no/u);
   await assert.rejects(s.client().transaction(tx => tx.requests.once({ operation: "create", key: "r3", input: null }, async () => 1)), { code: "actions.async_required" });
   assert.deepEqual([s.count(), s.done("r2"), s.done("r3")], [0, null, null]);
+  // A plugin that catches it and goes on with the same write keeps that write, and nothing of the request.
+  assert.equal(await s.client().transaction(tx => {
+    tx.run("INSERT INTO notes (body) VALUES ('before')");
+    try { tx.requests.once({ operation: "create", key: "r4", input: null }, () => { tx.run("INSERT INTO notes (body) VALUES ('half')"); throw new Error("no"); }); } catch { return "went on"; }
+  }), "went on");
+  assert.deepEqual([s.count(), s.client().get("SELECT body FROM notes")!.body, s.done("r4")], [1, "before", null]);
   await s.note("r1", "milk");
-  assert.equal(s.count(), 1);
+  assert.equal(s.count(), 2);
+});
+
+test("what is asked for is told apart as JSON has it: another date is another request, and a key left out is one that is not there", async t => {
+  const s = await library(t), ask = (input: unknown) => s.client().transaction(tx => tx.requests.once({ operation: "remind", key: "r1", input }, () => "made"));
+  assert.deepEqual(await ask({ at: new Date(1), note: undefined }), { value: "made", again: false });
+  assert.deepEqual(await ask({ at: new Date(1).toISOString() }), { value: "made", again: true });
+  await assert.rejects(ask({ at: new Date(2) }), REUSED);
+});
+
+test("a table, a deck and a form made by an id are given back to it, and what else is asked for under that id is refused", async t => {
+  const home = await mkdtemp(join(tmpdir(), "plugin-requests-made-")), dataset = openDatasetStore(home, "p"), deck = openPptStore(home, "p"), form = openFormStore(home, "p");
+  t.after(async () => { for (const store of [dataset, deck, form]) store.close(); await rm(home, { recursive: true, force: true }); });
+  for (const [store, make] of [[dataset, (title: string) => dataset.createOnce(title, "r1")], [deck, (title: string) => deck.createOnce(title, "r1")], [form, (title: string) => createFormOnce(form, title, "r1")],
+    [dataset, (title: string) => dataset.receiveCsv("r2", title, "a,b\n1,2")], [deck, (title: string) => deck.receive("r2", title, [{ title: "One", bullets: [], notes: "" }])]] as const) {
+    const made = make("First"), all = store.list().length;
+    assert.equal(make("First").id, made.id);
+    assert.throws(() => make("Second"), REUSED);
+    assert.equal(store.list().length, all);
+  }
 });
 
 test("S-63 C-09 the record asks the plugin's grants before each call, and no statement of the plugin reaches it", async t => {
@@ -65,4 +93,6 @@ test("S-63 C-09 the record asks the plugin's grants before each call, and no sta
   assert.throws(() => s.done("r1"), /revoked/u);
   s.grants.revoked = false;
   assert.deepEqual([s.count(), s.done("r9"), s.done("r1")], [1, null, { value: 1 }]);
+  // The operations a journal takes to other computers are declared by their bare names, which hold no colon: this one is never among them.
+  assert.deepEqual(s.records(), [{ operation: `${s.id}:request:create`, actor_id: "" }]);
 });

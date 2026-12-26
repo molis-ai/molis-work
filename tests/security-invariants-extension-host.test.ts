@@ -1158,11 +1158,17 @@ test("a third-party plugin has a request done once in its worker as any plugin h
       }));
     },
     done(db, key) { return db.requests.done("create", key); },
+    async caught(db) {
+      return db.transaction(tx => {
+        try { tx.requests.once({ operation: "create", key: "r3", input: null }, () => { tx.run("INSERT INTO notes (body) VALUES ('half')"); throw new Error("make failed"); }); } catch { return "went on"; }
+      });
+    },
   };`);
   assert.deepEqual(await definition.note(client, "r1", "milk"), { value: { id: 1 }, again: false });
   assert.deepEqual([await definition.note(client, "r1", "milk"), definition.done(client, "r1"), count()], [{ value: { id: 1 }, again: true }, { value: { id: 1 } }, 1]);
   await assert.rejects(async () => definition.note(client, "r1", "bread"), (error: unknown) => error instanceof ActionError && error.code === "actions.request_reused");
   await assert.rejects(async () => definition.note(client, "r2", "bad"), /make failed/);
+  assert.deepEqual([await definition.caught(client), definition.done(client, "r3")], ["went on", null]);
   assert.deepEqual([count(), definition.done(client, "r2")], [1, null]);
 });
 

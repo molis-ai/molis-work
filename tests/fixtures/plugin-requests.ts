@@ -12,4 +12,14 @@ export function requestRecords(writer: Connection, reader = writer, project_id =
 }
 
 /** The same for a store that a test opens over a connection of its own: nobody is asked before a call. */
-export const requestsOver = (db: Connection, project_id?: string, owner?: string): PluginRequestWriter => requestRecords(db, db, project_id, owner).writer(() => {});
+export const requestsOver = (db: Connection, project_id?: string, owner?: string): PluginRequestWriter => requestRecords(db, db, project_id, owner).writer(() => {}, body => {
+  db.exec("SAVEPOINT request");
+  try {
+    const { value } = body();
+    db.exec("RELEASE request");
+    return value;
+  } catch (error) {
+    db.exec("ROLLBACK TO request; RELEASE request");
+    throw error;
+  }
+});

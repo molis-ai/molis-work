@@ -112,6 +112,7 @@ export function renderAssistantDock(primitives: { readText(value: string): strin
                 ${key("data-assistant-terminal", "terminal", uiText.text("workbench.assistant-terminal.title"), ` aria-pressed="false" hidden`)}
                 <button class="dock-window-action assistant-library-key" type="button" data-assistant-library-key aria-haspopup="dialog" aria-expanded="false" hidden>${icon("paperclip")}<span>${uiText("workbench.assistant-reading.library-short")}</span> <span class="mw-num" data-assistant-library-count></span></button>
                 ${key("data-assistant-side-toggle", "list", uiText.text("workbench.assistant-dock.information"), ` aria-expanded="false" aria-controls="assistant-side"`, `<span class="assistant-side-dot" data-assistant-side-dot hidden></span>`)}
+                ${key("data-assistant-pair", "columns", uiText.text("workbench.assistant-dock.pair"), ' aria-pressed="false" hidden')}
                 ${key("data-assistant-expand", "maximize", uiText.text("workbench.assistant-dock.maximize"))}
                 ${key("data-assistant-retract", "minus", uiText.text("workbench.assistant-dock.restore"), " hidden")}
                 ${key("data-assistant-more", "more", uiText.text("workbench.assistant-dock.more"), ` aria-haspopup="menu" aria-expanded="false" aria-controls="assistant-more"`)}

@@ -114,6 +114,7 @@ export const CODING_STYLES = `
 [data-coding-workbench][data-coding-showing=plan] .coding-record:not(.coding-record-tasks), [data-coding-workbench][data-coding-showing=board] .coding-record-tasks { display:block; }
 [data-coding-workbench][data-coding-showing=child] [data-coding-composer] { display:none; }
 [data-coding-workbench][data-coding-showing=round] [data-coding-turns] > :not([data-record-item]) { display:none; }
+[data-coding-workbench][data-coding-showing=round] .mw-turn-index { display:none; }
 /* What a round carries out and whom it handed work to, each one quiet line that leads to the record. */
 .coding-round-line { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; max-width:var(--coding-reading); margin:0 auto 16px; font-size:12px; line-height:20px; color:var(--muted); }
 .coding-round-line .mw-btn--link { min-width:0; max-width:100%; height:auto; min-height:20px; padding:0; font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -155,6 +156,14 @@ export const CODING_STYLES = `
 /* Tab and return-to-opener must leave room for the floating jump button. */
 /* What is placed inside it, such as words only a screen reader gets, scrolls with it instead of making the page longer. */
 .coding-turns { position:relative; overflow-anchor:none; overscroll-behavior:contain; scroll-padding-block-end:64px; }
+.mw-layout-primitives .coding-dialogue > [data-coding-turns]:has(+ .mw-turn-index:not([hidden])) {
+  padding-left:max(calc(var(--index-width, 24px) + 6px), var(--coding-pad-start, 0px));
+}
+@container molis-coding (max-width:760px) {
+  .coding-dialogue { --index-width:44px }
+  .coding-dialogue .mw-turn-index__marks button { height:44px; padding-inline:9px }
+}
+@media (pointer:coarse) { .coding-dialogue { --index-width:44px } }
 /* A long session keeps dozens of rounds in the page. Rounds out of view skip layout and paint, so drawing earlier rounds while
    scrolling does not relayout every round already there. A round is skipped once it has ended and its height is known (round-heights.ts); its
    margins stay inside it either way, so that height is the same skipped or not, and so does the focus ring of a line that starts at its edge. */
@@ -241,7 +250,8 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 .coding-report-source,[data-coding-report-status] { font-size:12px; color:var(--muted); }
 .coding-turn,[data-run] > .mw-tray { max-width:var(--coding-reading); margin:0 auto 24px; font-size:13px; }.coding-turn { line-height:1.7; overflow-wrap:anywhere; }
 /* The person's own words sit as a bubble on the column's right edge; the Agent's reply reads as the page. */
-.coding-turn[data-kind=user] { width:fit-content; max-width:min(64ch,85%); margin-left:auto; margin-right:max(0px,calc((100% - var(--coding-reading)) / 2)); padding:12px 16px; border-radius:18px 18px 6px 18px; background:var(--rail); }
+.coding-turn[data-kind=user] { box-sizing:border-box; width:fit-content; max-width:min(64ch,85%); margin-left:auto; margin-right:max(0px,calc((100% - var(--coding-reading)) / 2)); padding:11px 16px; border-radius:19px 19px 5px 19px; background:var(--control-fill); }
+.coding-turn:is([data-kind=user],[data-kind=assistant]) { font-size:15px; line-height:1.75; }
 .coding-turn p { margin:0 0 .8em; }.coding-turn p:last-child { margin-bottom:0; }
 .coding-turn[data-kind=user] > p { white-space:pre-wrap; }
 .coding-turn ul,.coding-turn ol { margin:.2em 0 .9em; padding-left:1.4em; }.coding-turn li + li { margin-top:.25em; }.coding-turn li > ul,.coding-turn li > ol { margin:.25em 0; }
@@ -367,7 +377,12 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
   .coding-stage > [data-coding-tools][data-coding-reading] > :not([data-coding-change-reader]):not(.coding-tool-tabs) { display:none; }
 
 /* How a round reads is the platform's (conversation-reading); here only where its parts sit in the column, and what Coding puts inside them. */
-.coding-reading { box-sizing:border-box; width:min(100%,var(--coding-reading)); min-width:0; margin:0 auto 12px; }
+.coding-reading { box-sizing:border-box; width:min(100%,var(--coding-reading)); min-width:0; margin:0 auto 6px; }
+.coding-reading .mw-made__row > .mw-state-ring + .mw-made__name { font-size:13px; font-weight:500; }
+@container (min-width:481px) {
+  .coding-reading .mw-made__row > .mw-state-ring ~ small { text-align:end; padding-inline-end:8px; }
+}
+.coding-reading .mw-made__changes { border:1px solid var(--line); border-radius:12px; }
 .coding-reading[hidden] { display:none; }
 /* What the round came to belongs to the answer right above it. */
 .coding-reading--after { margin:-12px auto 24px; }
@@ -392,8 +407,8 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 /* What came with the person's words, at the same edge as the words. */
 .coding-given { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:6px; max-width:min(64ch,85%); margin:-16px max(0px,calc((100% - var(--coding-reading)) / 2)) 24px auto; padding:0; list-style:none; }
 .coding-given > li { min-width:0; max-width:100%; }
-.coding-given__item { display:inline-flex; align-items:center; gap:6px; box-sizing:border-box; max-width:100%; height:26px; padding:0 10px; border:0; border-radius:999px; background:var(--control-fill); color:var(--ink-soft); font:inherit; font-size:12px; }
-.coding-given__item > svg { flex:none; width:13px; height:13px; color:var(--muted); }
+.coding-given__item { display:inline-flex; align-items:center; gap:6px; box-sizing:border-box; max-width:100%; height:30px; padding:0 10px; border:1px solid var(--line); border-radius:9px; background:var(--paper); color:var(--ink-soft); font:inherit; font-size:12px; }
+.coding-given__item > svg { flex:none; width:14px; height:14px; color:var(--muted); }
 .coding-given__item > span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .coding-given__use { flex:none; padding-left:6px; border-left:1px solid var(--line); color:var(--muted); font-size:12px; }
 .coding-given__use[data-coding-use=unopened] { color:var(--ink-soft); font-weight:500; }
@@ -406,7 +421,7 @@ button.coding-given__item:focus-visible { outline:var(--focus-stroke); outline-o
 .coding-inline-review { max-width:var(--coding-reading); margin:0 auto 16px; animation:craft-rise var(--dur-move) var(--ease-quint); }
 .coding-inline-review .agent-review { padding:0; border:0; }
 .coding-inline-review [data-agent-review-item]:not([data-agent-review-phase=pending]) { display:none; }
-.coding-inline-review [data-agent-review-phase=pending] { border-color:color-mix(in srgb, var(--amber) 45%, var(--line)); box-shadow:0 0 0 3px color-mix(in srgb, var(--amber) 10%, transparent), var(--lift-1); }
+.coding-inline-review [data-agent-review-phase=pending] { border-radius:16px; border-color:color-mix(in srgb, var(--amber) 30%, var(--line)); box-shadow:var(--lift-1); }
 .coding-inline-review .agent-review-actions .mw-btn--primary { min-width:96px; }
 .coding-live-quiet { margin:6px 0 0 22px; color:var(--muted); font-size:12px; line-height:1.5; }
 @media (prefers-reduced-motion: reduce) { .coding-inline-review { animation:none; } }

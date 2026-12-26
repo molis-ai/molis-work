@@ -99,6 +99,24 @@ test("134-4 what a round made stays under its own answer, a refusal is no failur
   // 120-3: another page opens this conversation at the round that acted on its object, from that round's first line.
   const topOf = (run: string) => evaluate<number>(`Math.round(document.querySelector('[data-round="${run}"]').getBoundingClientRect().top - document.querySelector('[data-assistant-thread]').getBoundingClientRect().top)`);
   await page.setViewport(1440, 560);
+  const outline = "[data-assistant-panel] nav[aria-label='对话目录']", marks = outline + " button";
+  const key = async (name: string, number: number) => {
+    const key = { key: name, code: name, windowsVirtualKeyCode: number };
+    await command("Input.dispatchKeyEvent", { type: "keyDown", ...key, ...(name === "Enter" ? { text: "\r", unmodifiedText: "\r" } : {}) }, sessionId);
+    await command("Input.dispatchKeyEvent", { type: "keyUp", ...key }, sessionId);
+  };
+  await waitFor(`document.querySelectorAll("${marks}").length === 3`);
+  await evaluate(`document.querySelector("${marks}").focus()`);
+  await key("ArrowDown", 40);
+  const text = `document.querySelector("${outline}").innerText`;
+  assert.match(await evaluate<string>(text), /把回复客户那句写具体点，加上时间。/);
+  assert.match(await evaluate<string>(text), /明早 10 点前回复客户/);
+  await key("Escape", 27);
+  assert.doesNotMatch(await evaluate<string>(text), /明早 10 点前回复客户/);
+  await key("ArrowUp", 38);
+  await key("Enter", 13);
+  await waitFor(`document.activeElement === document.querySelector('[data-round="${r1}"]')`);
+  assert.ok(Math.abs(await topOf(r1)) <= 30, "the first message is in sight");
   for (const run of [r1, r2]) {
     await evaluate(`document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: ${JSON.stringify({ work_id: work, run_id: run })} }))`);
     await waitFor(`Math.abs(document.querySelector('[data-round="${run}"]').getBoundingClientRect().top - document.querySelector('[data-assistant-thread]').getBoundingClientRect().top) < 2`).catch(async error => { throw new Error(`${run} stands at ${await topOf(run)}`, { cause: error }); });
@@ -138,5 +156,46 @@ test("134-4 what a round made stays under its own answer, a refusal is no failur
   })()`), true, "the document line is reachable without having to close the assistant");
   await openWork(page, work);
   await waitFor(`document.querySelector('[data-round="${r2}"] [data-made-more]')?.checkVisibility()`);
+
+  // CUI-30: the page keeps its real editor while the person consults the answer beside it.
+  if (await evaluate("document.querySelector('[data-assistant-retract]')?.checkVisibility()")) await click("[data-assistant-retract]");
+  const pair = "[data-assistant-pair]";
+  const alongside = `(() => {
+    const panel = document.querySelector('[data-assistant-panel]'), doc = document.querySelector('${frame}');
+    const left = panel.getBoundingClientRect(), right = doc.getBoundingClientRect();
+    return panel.checkVisibility() && doc.checkVisibility() && left.right <= right.left + 1 && right.right <= innerWidth + 1
+      && document.querySelector('${pair}').getAttribute('aria-pressed') === 'true';
+  })()`;
+  await click(pair);
+  await waitFor(alongside);
+  await editor.click("[data-pages-editor] .ProseMirror > p:first-of-type");
+  await editor.waitFor("document.activeElement.matches('.ProseMirror')");
+  assert.equal(await evaluate(alongside), true);
+  await shot(page, "alongside");
+  assert.equal(await evaluate("getComputedStyle(document.querySelector('[data-assistant-thread]')).scrollbarWidth"), "none");
+  const point = await evaluate<{ x: number; y: number }>(`(() => {
+    const tick = document.querySelectorAll("${marks}")[1].getBoundingClientRect();
+    return { x: tick.left + tick.width / 2, y: tick.top + tick.height / 2 };
+  })()`);
+  await command("Input.dispatchMouseEvent", { type: "mouseMoved", ...point }, sessionId);
+  await waitFor(`${text}.includes('明早 10 点前回复客户')`);
+  await shot(page, "turn-index");
+  await click(marks);
+  await waitFor(`document.activeElement === document.querySelector('[data-round="${r1}"]')`);
+  assert.doesNotMatch(await evaluate<string>(text), /明早 10 点前回复客户/);
+  assert.equal(await evaluate(alongside), true);
+  // Returning to the same document from its preview has no overlay to put away in this layout.
+  await peek();
+  await click(open);
+  await waitFor(`!document.querySelector('${dialog}')`);
+  assert.equal(await evaluate(alongside), true, "opening an original from its preview keeps the paired answer in sight");
+  await page.setViewport(600, 760);
+  await waitFor(`innerWidth === 600 && !document.querySelector('${pair}').checkVisibility() && document.documentElement.scrollWidth <= innerWidth`);
+  await shot(page, "narrow");
+  await page.setViewport(1440, 900);
+  await waitFor(alongside);
+  await editor.waitFor("document.querySelector('[data-pages-editor] .ProseMirror')?.innerText.includes('明早 10 点前回复客户，报复点后的准数。')");
+  await click(pair);
+  await waitFor(`document.querySelector('${pair}').getAttribute('aria-pressed') === 'false'`);
   assert.equal((await readWork(page, work)).rounds.length, 3);
 });

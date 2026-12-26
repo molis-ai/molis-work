@@ -50,7 +50,7 @@ export interface AgentCollaborationWait {
   deadline_at?: string;
   conditions: AgentCollaborationCondition[];
   state: AgentCollaborationWaitState;
-  /** The person went on before it was over: nothing it waited for is counted as done. */
+  /** The person had it go on before all it waited for was back; `conditions` says what was. Absent when it went on by itself for what was back or asks. */
   continued?: true;
   created_at: string;
   settled_at?: string;

@@ -164,6 +164,31 @@ test("Gmail thread and onboarding read separate body parts through the chosen ac
     await assert.rejects(recent(), { code: "actions.input_invalid", text_key: "workbench.context-onboarding.error.mail-large" });
   });
 
+  await t.test("use a complete alternative, and stop fetching as soon as one is complete", async () => {
+    const full = old + " " + correction;
+    const nested = { id: "m1", payload: { mimeType: "multipart/alternative", headers: [], parts: [
+      { mimeType: "multipart/mixed", parts: [first, separate("TAIL")] },
+      { mimeType: "text/html", body: inline("<p>" + full + "</p>") },
+    ] } };
+    const remote = { id: "m2", payload: { mimeType: "multipart/alternative", headers: [], parts: [
+      separate("PLAIN"), { ...separate("HTML"), mimeType: "text/html" },
+    ] } };
+    routes.set(root + "/threads/t1", () => Response.json({ messages: [nested, remote] }));
+    routes.set(root + "/messages/m1", () => Response.json(nested));
+    routes.set(root + "/messages/m2", () => Response.json(remote));
+    const plain = root + "/messages/m2/attachments/PLAIN";
+    routes.set(plain, () => Response.json(inline(correction)));
+    routes.set(root + "/messages/m2/attachments/HTML", () => Response.json({}, { status: 404 }));
+    const start = sent.length;
+    assert.deepEqual((await thread()).map(message => message.body), [full, correction]);
+    const { files } = await recent();
+    assert.ok(files[0]!.bytes!.toString().endsWith(full));
+    assert.ok(files[1]!.bytes!.toString().endsWith(correction));
+    assert.deepEqual(sent.slice(start).map(({ url }) => url.pathname),
+      [root + "/threads/t1", plain, root + "/messages", root + "/messages/m1", root + "/messages/m2", plain]);
+    routes.set(root + "/messages/m2", () => Response.json(other));
+  });
+
   await t.test("a missing body with no download ID is reported without importing the warning as an email", async () => {
     const missing = { id: "m1", payload: { mimeType: "text/plain", headers: [], body: { size: correction.length } } };
     routes.set(root + "/threads/t1", () => Response.json({ messages: [missing, other] }));

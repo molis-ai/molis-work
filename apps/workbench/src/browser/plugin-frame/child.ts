@@ -148,39 +148,44 @@ function bindChildReadingsAndFocus(scope: FrameScope, side: boolean, send: (mess
     signal.addEventListener("abort", () => { if (readings.delete(reading)) send({ type: "side-reading-end", reading }); }, { once: true });
     send({ type: "page-message", message: { ...detail, target: { ...target, preview: { ...preview, reading } }, type: "molis:side-open" } });
   });
-  // Chromium can reset a contenteditable caret when its frame is hidden. Remember
-  // only a collapsed position in the same live text node, never the document's words.
-  let caret: { node: Text; offset: number } | null = null;
-  const remember = () => {
-    if (!lastEditor?.isContentEditable) return;
-    const selection = getSelection(), node = selection?.anchorNode;
-    if (selection && node instanceof Text && lastEditor.contains(node))
-      caret = selection.isCollapsed ? { node, offset: selection.anchorOffset } : null;
+  // Returning to a tab can focus the document before its root is shown, or the
+  // other way round. Consume the handoff once both are true. A later click wins.
+  let resuming = false;
+  const cancelResume = () => { resuming = false; };
+  const resume = () => {
+    if (!resuming || !scope.visible || !document.hasFocus()) return;
+    resuming = false;
+    if (document.activeElement !== document.body) return;
+    // Chromium can retain the exact caret but give focus to BODY. Use the live
+    // selection in this document, without copying offsets between editors.
+    const selection = getSelection(), at = selection?.anchorNode;
+    const editable = at instanceof Element ? at : at?.parentElement;
+    const writing = editable?.closest<HTMLElement>("[contenteditable]");
+    const editor = lastEditor?.isConnected && lastEditor.checkVisibility() ? lastEditor : writing?.isContentEditable ? writing : null;
+    if (!editor) return;
+    const offset = selection?.isCollapsed && at instanceof Text && editor.contains(at) ? selection.anchorOffset : null;
+    editor.focus({ preventScroll: true });
+    if (offset !== null && at instanceof Text && document.activeElement === editor && editor.contains(at) && offset <= at.length)
+      selection?.collapse(at, offset);
   };
   if (!side) {
     scope.listen(document, "focusin", event => {
       const node = event.target;
-      if (node !== lastEditor) caret = null;
+      if (node === document.body) return;
       lastEditor = node instanceof HTMLElement && (node.isContentEditable || node.matches("textarea,input")) ? node : null;
     });
-    scope.listen(document, "focusout", remember);
+    scope.listen(document, "pointerdown", cancelResume);
+    scope.whenVisible(() => { if (resuming) scope.frame(resume); return cancelResume; });
   }
-  scope.listen(window, "blur", () => { blurs++; remember(); });
+  scope.listen(window, "blur", () => { blurs++; cancelResume(); });
   const deliver = () => { const run = waiting; waiting = null; run?.(); };
-  scope.listen(window, "focus", () => { if (document.hasFocus()) deliver(); });
+  scope.listen(window, "focus", () => { if (document.hasFocus()) { deliver(); if (resuming) scope.frame(resume); } });
   scope.own(() => { waiting = null; });
   return {
-    readings, deliver,
+    readings, deliver, cancelResume,
     getBlurs: () => blurs,
-    resumeEditor() {
-      const editor = lastEditor, at = caret;
-      if (!document.hasFocus() || !editor?.isConnected || (document.activeElement !== document.body && document.activeElement !== editor)) return;
-      if (document.activeElement !== editor) editor.focus({ preventScroll: true });
-      if (at && document.activeElement === editor && editor.isContentEditable && editor.contains(at.node) && at.offset <= at.node.length)
-        getSelection()?.collapse(at.node, at.offset);
-      caret = null;
-    },
-    clearLastEditor: () => { lastEditor = null; caret = null; },
+    resumeEditor() { resuming = true; scope.frame(resume); },
+    clearLastEditor: () => { lastEditor = null; cancelResume(); },
     deferSelection: (fn: () => void) => { waiting = fn; },
     hasWaiting: () => Boolean(waiting),
   };
@@ -210,12 +215,12 @@ function bindChildMessages(ctx: {
       if (prior !== document.documentElement.dataset.resolvedTerminalTheme) dispatchEvent(new CustomEvent("molis-work:terminal-theme-change"));
       if (!message.visible) updateAppearance(undefined);
     } else if (message.type === "environment") updateAppearance({ snapshot: message.snapshot, stylesheet: message.skin_href });
+    else if (message.type === "focus-left") focus.cancelResume();
     else if (message.type === "focus") {
+      if (!config.side) return focus.resumeEditor();
       const asked = focus.getBlurs();
       scope.frame(() => {
-        if (!scope.visible || focus.getBlurs() !== asked) return;
-        if (config.side) dispatchEvent(new Event("focus"));
-        else focus.resumeEditor();
+        if (scope.visible && focus.getBlurs() === asked) dispatchEvent(new Event("focus"));
       });
     } else if (message.type === "select") {
       const give = () => {

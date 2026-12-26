@@ -252,7 +252,7 @@ test("while a round runs the bar shows that round's own way of working, and its 
   let answer = () => {}; const { home, page, start } = await openConversation(t, async () => { await new Promise<void>(resolve => { answer = resolve; }); return cogniaModelResponse("好的。"); });
   await page.wait(CODING_READONLY_READY, { timeoutMs: 30_000 });
   // The next round is set to discuss; the one under way may write, so nothing may say that it changes no files.
-  for (const [intent, lock] of [["execute", false], ["discuss", true]] as const) {
+  for (const [intent, lock] of [["execute", false], ["review", false], ["discuss", true]] as const) {
     await page.viewport(1440, 900);
     const ref = await start("看看登录入口", intent);
     await page.wait(`document.querySelector('${CODING_COMPOSER} [data-composer-stop]')?.checkVisibility()`, { timeoutMs: 60_000 });

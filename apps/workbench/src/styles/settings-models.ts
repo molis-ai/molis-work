@@ -193,7 +193,7 @@ const CONNECTOR_EXPERIENCE_BODY_0 = /* @__PURE__ */ (() => `
   [data-connectors-settings] .mw-input { min-width: 0; width: 100%; min-height: 42px; }
   [data-connectors-settings] .mw-btn:not(.mw-settings-help-btn) { min-height: 40px; max-width: 100%; white-space: normal; }
   [data-connectors-settings] a { text-underline-offset: 3px; }
-  [data-connectors-settings] :is(button, a, input, select, textarea, summary):focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
+  [data-connectors-settings] :is(button, a, input, select, textarea, summary):focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
   [data-connectors-settings] .settings-state { line-height: 1.5; }
   .settings-connector-panel { display: grid; gap: 16px; min-width: 0; }
   .settings-connector-source { margin: 0; }
@@ -401,7 +401,7 @@ export const CAPABILITIES_STYLES = `
   .mw-settings-section__rows > .capability-history > article:last-child { border-bottom: 0; }
   .capability-history article header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
   .capability-history :is(p, time) { color: var(--muted); font-size: 12px; }
-  :is(.settings-page, .settings-stage) :is(a, input, select, summary, button):focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
+  :is(.settings-page, .settings-stage) :is(a, input, select, summary, button):focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
   .mcp-access { margin-bottom: 32px; }
   .mcp-access-search { margin: 0; }
   .mcp-access [hidden] { display: none !important; }

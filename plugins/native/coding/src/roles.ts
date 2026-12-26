@@ -48,11 +48,8 @@ export const codingAgentManifest: AgentManifest = {
   },
   // A named child role brings the tools it declares, as far as its parent holds them (the user's "just give the tools"):
   // a parent that leaves one out of its dispatch list no longer fails the dispatch, and a child never exceeds its parent.
-  subagents: { parent_role_ids: ["builder", "writers"], roles: [
-    // The independent reviewer may run checks such as tests in the main workspace; commands stay subject to Host permissions and it has no file-writing tool.
-    // It may read and wait on a background command its parent started (a long test run, say), without asking again and again.
-    { role_id: "coding-reviewer", name: "独立评审", parent_role_ids: ["builder"], execution: "operate", host_tools: ["ask-user", "read-file", "list", "search", "run-command", "command-output", "await-commands"] },
-    { role_id: "coding-builder", name: "独立实现", parent_role_ids: ["writers"], execution: "operate", host_tools: ["ask-user", "read-file", "list", "search", "write", "edit-file", "run-command"] },
+  subagents: { parent_role_ids: ["writers"], roles: [
+    { role_id: "coding-builder", name: "独立实现", execution: "operate", host_tools: ["ask-user", "read-file", "list", "search", "write", "edit-file", "run-command"] },
   ] },
   mcp: true,
   skills: codingSkills.map(({ body: _body, ...declaration }) => ({ ...declaration, body: skillBodyPath(declaration.skill_id) })),
@@ -74,11 +71,11 @@ export const codingAgentManifest: AgentManifest = {
     {
       role_id: CODING_REVIEWER_ROLE,
       name: "评审者",
-      // Reviewing is reading with a different question in mind, so it stays
-      // read-only: a reviewer that could edit would be fixing, not reviewing.
-      execution: "read-only",
+      // It runs checks such as tests, each command as the person's permissions say, and holds no tool that writes a file: one that could edit
+      // would be fixing, not reviewing.
+      execution: "operate",
       prompts: ["coding-base", "coding-reviewer"], skills: ROLE_SKILLS,
-      host_tools: ["context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "read-file", "list", "search", "find-symbol"],
+      host_tools: ["context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "read-file", "list", "search", "find-symbol", "run-command"],
     },
     {
       role_id: CODING_WRITERS_ROLE,
@@ -96,7 +93,7 @@ export const codingAgentManifest: AgentManifest = {
       role_id: CODING_BUILDER_ROLE,
       name: "构建者",
       // Edits and runs commands. Needs a Runtime that supports both under Host
-      // approval, so it stays unavailable until one does. It hands parts out: to helpers, to the independent reviewer, to a role of the space.
+      // approval, so it stays unavailable until one does. It hands parts out: to helpers, to a role of the space.
       execution: "operate",
       prompts: ["coding-base", "coding-builder"],
       skills: BUILDER_SKILLS,

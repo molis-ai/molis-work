@@ -342,8 +342,7 @@ export function subagentGroups(ports: SubagentPorts): SubagentGroups {
 export function roleNames(): Record<string, string> {
   return {
     planner: text("coding.role.planner"), reader: text("coding.role.reader"), reviewer: text("coding.role.reviewer"), writers: text("coding.role.writers"),
-    builder: text("coding.role.builder"), writer: text("coding.role.writer"), "coding-reviewer": text("coding.role.coding-reviewer"),
-    "coding-builder": text("coding.role.coding-builder"),
+    builder: text("coding.role.builder"), writer: text("coding.role.writer"), "coding-builder": text("coding.role.coding-builder"),
   };
 }
 

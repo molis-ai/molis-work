@@ -376,7 +376,11 @@ export function pageRefresh(context: RefreshContext) {
       applyRefresh(collection, state, true, stage, signal);
     } else {
       applyRefresh(projection, nextState, onlyCollection, stage, signal, next);
-      if (sameDocument) parts().readConversations();
+      if (sameDocument) {
+        // The document stays, but its tab still takes the Goal's name from here: it may show another one.
+        parts().applySelection(selected, false);
+        parts().readConversations();
+      }
     }
   };
 

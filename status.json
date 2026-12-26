@@ -1,6 +1,6 @@
 {
-  "revision": "d0e4ab23fe1aa188a9699422f28524c81170bf7d",
-  "generatedAt": "2026-12-26T03:24:22Z",
+  "revision": "fff6e13821d19400fbd75abe9a18560c947311e4",
+  "generatedAt": "2026-12-26T03:40:12Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -8962,7 +8962,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/d0e4ab23fe1aa188a9699422f28524c81170bf7d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/fff6e13821d19400fbd75abe9a18560c947311e4/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10107,14 +10107,6 @@
       "title": "拖动：点过别处再回来，仍选着的文字还能拖；修好 Mac 上全红的拖动用例"
     },
     {
-      "number": 4067,
-      "title": "团队空间里也会换到备用模型；停下「定位章节」当场断开"
-    },
-    {
-      "number": 4068,
-      "title": "远程 MCP 续登录时点停止，不再丢掉刚换到的登录"
-    },
-    {
       "number": 4070,
       "title": "议题、工作流、风险的列表：人按住一行时不重画，松手后再画"
     },
@@ -10197,6 +10189,10 @@
     {
       "number": 4097,
       "title": "fix(permissions): await withdrawal on close, filter person-only snapshots, union closed network scopes, and remove e2e sleeps"
+    },
+    {
+      "number": 4098,
+      "title": "124-7 · 修复 GitHub Blog 预设同步失败，保留跨域拦截"
     }
   ]
 }

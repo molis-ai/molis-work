@@ -1286,6 +1286,7 @@ test("WBR-04 WBR-25 publishing and comparing after a source is revoked use the v
   const full = await read(first.artifact.version_uuid);
   assert.ok(full.includes("Private supplier") && full.includes("Private escalation"));
   const originalVersion = first.version, originalCite = originalVersion.claims[0]!.cites[0]!;
+  assert.ok(originalVersion.sources.every(row => row.names === undefined), "translation tables stay out of the action response");
   for (const locale of ["zh", "en", "ja"] as const) {
     const markdown = await read(first.artifact.version_uuid, locale);
     const text = pageText(locale, "work-brief");
@@ -1311,6 +1312,11 @@ test("WBR-04 WBR-25 publishing and comparing after a source is revoked use the v
   assert.notEqual(uuid, first.artifact.version_uuid);
   const filtered = await read(uuid);
   assert.ok(filtered.includes("Check delivery"));
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const text = pageText(locale, "work-brief", "risk");
+    const line = text("work-brief.fixed.source", { name: text("risk.directory.name"), status: text("work-brief.read.unauthorized") });
+    assert.ok((await read(uuid, locale)).includes(line), "the source stays named after permission is revoked");
+  }
   assert.ok(!filtered.includes("Private supplier") && !filtered.includes("Private escalation"));
   const { selected } = await own.invoke(artifactsActions.read, { reference: { version_uuid: uuid }, with_content: true });
   const body = selected!.payload as { claims: Array<{ cites: unknown[] }>; attention: unknown[] };

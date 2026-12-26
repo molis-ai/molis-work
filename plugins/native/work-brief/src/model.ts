@@ -41,6 +41,8 @@ export interface SourceRow {
   plugin_id: string;
   /** The source plugin's name as its Manifest's `name_text`, with the name it had then as the fallback: it reads in the language shown. */
   name: OwnedTextRef;
+  /** Public display labels captured with the source. They survive withdrawal without a new read. */
+  names?: Readonly<Record<string, string>>;
   read: "ok" | "stale" | "unreadable" | "unauthorized" | "none";
   read_at?: string;
   summary?: OwnedTextRef;

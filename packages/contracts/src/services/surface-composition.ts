@@ -102,6 +102,8 @@ export interface SurfacePluginCard {
   start?: SurfaceHomeStart[];
   open?: { kind: "stage"; installation: SurfaceInstallationRef; view_id: string };
   enable?: SurfaceHomeEnable;
+  /** How many more the plugin has than the home read of it. */
+  rest?: number;
   /**
    * The plugin's overview `lede`: a few sentences for the head of the first page, with the label of the writing they are from. The
    * sentences are the plugin's stored words; the label and the invitation are bound to it like every other word of the card.
@@ -261,7 +263,7 @@ const PLUGIN_CARD_SCHEMA = { type: "object", properties: {
   start: { type: "array", minItems: 1, uniqueItems: true, items: START_SCHEMA },
   open: { type: "object", required: ["kind", "installation", "view_id"],
     properties: { kind: { const: "stage" }, installation: INSTALLATION, view_id: text } },
-  enable: ENABLE_SCHEMA,
+  enable: ENABLE_SCHEMA, rest: { type: "integer", minimum: 1 },
   lede: { type: "object", required: ["label", "sentences"], properties: {
     label: OWNED_TEXT_REF_SCHEMA, as_of: { type: "string", format: "date-time" }, sentences: PRESENTATION_LEDE_SENTENCES_SCHEMA,
     invite: { type: "object", required: ["text", "action"], properties: { text: OWNED_TEXT_REF_SCHEMA, action: OWNED_TEXT_REF_SCHEMA } } } },

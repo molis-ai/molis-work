@@ -267,7 +267,7 @@ export function createInboxPresentationHandlers(ports: InboxContentPorts, recomm
     }),
     bindPresentationOverviewHandler(presentationOverview, 50, async (_input, caller) => {
       const entries = sortWaitingEntries(openEntries(ports));
-      const readable = (await visibleEntries(ports, caller, entries)).slice(0, 5);
+      const readable = await visibleEntries(ports, caller, entries);
       return { summary: { key: readable.length ? "inbox.presentation.summary" : "inbox.presentation.empty" },
         subjects: readable.map(({ entry }) => ({ kind: "inbox_entry", id: attentionEntryKey(entry) })), start: [] };
     }),

@@ -4,7 +4,7 @@ import type { AttentionSurfaceEntry } from "@molis-ai/molis-work-contracts/modul
 import { CONTEXT_RELATION_TYPES } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { ActionError, defineSubjectContextAction, type ActionAvailability, type ActionDefinition, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { definePresentationOverviewAction, definePresentationValuesAction, type PresentationObject, type PresentationOverview, type PresentationOverviewDeclaration, type PresentationValueItem, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { type SurfaceDescription, type SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { type HomeLayout, type SurfaceDescription, type SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { readSurfaceValues, startSurfaceRead, SurfaceCompositionService, type SurfaceComposePorts, type SurfaceHomePlugin, type SurfaceHomePorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
@@ -147,6 +147,20 @@ test("SCS-08: a dual owner's identical provider and action refs cannot mix Home 
     ]);
     assert.equal(results.size, 3);
   } finally { budget.dispose(); }
+});
+
+test("the home reads of a plugin what the person has a place for: the rows they set and one more for each they took off, and says how many it left", async () => {
+  const notes = installation("notes", 0), asks: number[] = [];
+  const layouts: Array<[HomeLayout | null, number]> = [[null, 20], [{ blocks: [{ kind: "plugin", plugin_id: notes.plugin_id, count: 3 }] }, 20],
+    [{ blocks: [{ kind: "plugin", plugin_id: notes.plugin_id, count: 40 }], row_overrides: [{ subject: subject("note", "a"), hidden: true }, { subject: subject("note", "b"), form: "card" }] }, 41]];
+  for (const [layout, wanted] of layouts) {
+    const h = harness([notes], [overview("notes", notes, [object("note")]), ...readers(notes, "note")], { homeLayout: () => layout }, { overview: async (_view, _signal, _current, many) => {
+      asks.push(many);
+      return { summary: { key: "notes.home.summary" }, subjects: Array.from({ length: many }, (_, at) => subject("note", "n" + at)), total: 100, revision: "r1", start: [] };
+    } });
+    const group = card(await h.compose(), notes);
+    assert.deepEqual([asks.at(-1), group.items.length, group.plugin_card?.rest, group.plugin_card?.revision], [wanted, wanted, 100 - wanted, "r1"]);
+  }
 });
 
 test("SCS-08 SCS-11 SCS-12 SSC-18 cards preserve exact starts and restore routes, distinguish failed and disabled, and read a dual owner only if unique", async () => {

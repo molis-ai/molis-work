@@ -536,11 +536,15 @@ function pluginSection(data: SurfaceHomeDisplay, block: Extract<HomeBlock, { kin
   const key = blockKey(block), opened = view.opened?.has(key) ?? false, rows = opened ? items : items.slice(0, block.count ?? BLOCK_ROWS.plugin);
   const more = items.length - rows.length, unread = group.state === "unreadable" || group.state === "reading" ? group.state : null;
   if (!rows.length && !unread) return "";
-  const fold = more > 0 ? { key: "more:" + key, label: home("workbench.home.since-more", more) } : opened && items.length > (block.count ?? BLOCK_ROWS.plugin) ? { key: "less:" + key, label: home("workbench.home.show-less") } : null;
+  // What the home has not read of this plugin is on the plugin's own page. While rows are folded away one count says both.
+  const rest = group.plugin_card?.rest ?? 0, open = rest && !more ? group.plugin_card?.open : undefined, restKey = controlKey(block.plugin_id, "rest");
+  if (open) controls.set(restKey, { owner_plugin_id: block.plugin_id, target: open });
+  const fold = more > 0 ? { key: "more:" + key, label: home("workbench.home.since-more", more + rest) } : opened && items.length > (block.count ?? BLOCK_ROWS.plugin) ? { key: "less:" + key, label: home("workbench.home.show-less") } : null;
   const summary = group.plugin_card?.summary ? say.text(group.plugin_card.summary) : undefined;
   return renderFirstPageSection({ title: ownerOf(data, block.plugin_id).name, ...(summary ? { note: summary } : {}), attrs: { "data-home-group": key },
     body: `<div class="home-rows mw-first-page__rows">${rows.map(({ item, row }) => rowHtml(row, item, group, data, controls, false, undefined, fix, { page: true, overrides })).join("")}</div>`
       + (fold ? `<p class="mw-first-page__quiet"><button type="button" class="mw-first-page__link" data-home-control="${e(fold.key)}" aria-expanded="${fold.key.startsWith("less:")}">${e(fold.label)}</button></p>` : "")
+      + (rest && !more ? `<p class="mw-first-page__quiet">${open ? `<button type="button" class="mw-first-page__link" data-home-control="${e(restKey)}">${e(home("workbench.home.since-more", rest))}</button>` : e(home("workbench.home.since-more", rest))}</p>` : "")
       + (unread ? `<p class="mw-first-page__quiet">${e(home(unread === "reading" ? "workbench.home.word.reading" : "workbench.home.word.unreadable"))}</p>` : "") });
 }
 

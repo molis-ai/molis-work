@@ -139,7 +139,7 @@ export function createCodingPresentationHandlers(projectId: string, sessions: Pi
     }),
     bindPresentationOverviewHandler(overview, 50, (_input, caller) => {
       assertOwner(caller);
-      const recent = sessions.begun(projectId).slice(0, 5);
+      const recent = sessions.begun(projectId);
       return { summary: { key: recent.length ? "coding.presentation.summary" : "coding.presentation.empty" },
         subjects: recent.map(session => ({ kind: "coding_session", id: session.session_id })), start: [start] };
     }),

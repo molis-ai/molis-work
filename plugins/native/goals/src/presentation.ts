@@ -143,13 +143,13 @@ export function createGoalsPresentationHandlers(projectId: string, query: Pick<G
       await ready;
       caller.signal?.throwIfAborted();
       return read(() => {
-        // The Goals and each one's state are read once; the count, the recent few and the tree are all made of that one reading.
+        // The Goals and each one's state are read once; the count, the list and the tree are all made of that one reading.
         const all = query.listGoals(projectId).filter(currentGoal);
         const batchStatus = batch ? batch.readWorkStatuses(projectId) : null;
         const status = batchStatus
           ? new Map(all.map(goal => [goal.goal_id, batchStatus.get(goal.goal_id) ?? "open"]))
           : new Map(all.map(goal => [goal.goal_id, events.readWorkStatus(projectId, goal.goal_id)]));
-        const recent = [...all].sort((a, b) => b.updated_at.localeCompare(a.updated_at) || a.goal_id.localeCompare(b.goal_id)).slice(0, 5);
+        const recent = [...all].sort((a, b) => b.updated_at.localeCompare(a.updated_at) || a.goal_id.localeCompare(b.goal_id));
         const outline = goalsOutline(projectId, query, all, status);
         const number = (name: string, value: number) => ({ name, kind: "number" as const, number: value });
         const open = all.filter(goal => status.get(goal.goal_id) === "open").length;

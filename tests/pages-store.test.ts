@@ -423,7 +423,7 @@ test("118-3 the home gets the documents edited last, newest first, with their na
   f.sql.length = 0;
   const { subjects, start } = await f.overview();
   // Being starred moves nothing up, a template is not a document here, and what the library no longer has is not named.
-  assert.deepEqual(subjects.map(subject => subject.id), ["Oldest", "Sixth", "", "Fourth", "Third"].map(idOf));
+  assert.deepEqual(subjects.map(subject => subject.id), ["Oldest", "Sixth", "", "Fourth", "Third", "Second"].map(idOf));
   assert.equal(subjects.some(subject => subject.id === template.id), false);
   assert.deepEqual(start, [{ capability_id: pagesActions.create.capability_id }]);
 

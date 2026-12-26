@@ -1,7 +1,7 @@
 import { actionReachesAudience, requireSynchronous, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PresentationOverview, PresentationOverviewDeclaration } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { SurfaceGroup, SurfaceHomeEnable, SurfaceHomeStart, SurfaceInstallationRef, SurfaceLede, SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { HomeLayout, SurfaceGroup, SurfaceHomeEnable, SurfaceHomeStart, SurfaceInstallationRef, SurfaceLede, SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { actionReferenceOf, compareCodeUnits, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationOverviewReader, presentationOverviewProblems } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { tryOwnedTextRef, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -65,6 +65,14 @@ function groupInstallations(plugins: readonly SurfacePlugin[]) {
   return groups;
 }
 
+/** What the home reads of each plugin beyond the rows it opens with: what may have changed since the person was last here is found among these. */
+const READ_AHEAD = 20;
+/** How many objects of one plugin the home reads: the rows the person asked for, and one more for each they took off the page. */
+function wantedOf(layout: HomeLayout | null | undefined, owner: string): number {
+  const block = layout?.blocks.find(entry => entry.kind === "plugin" && entry.plugin_id === owner), count = block?.kind === "plugin" ? block.count ?? 0 : 0;
+  return Math.max(READ_AHEAD, count) + (layout?.row_overrides?.filter(entry => entry.hidden).length ?? 0);
+}
+
 async function readOverviews(read: ComposeRead, home: SurfaceHomePorts, groups: ReadonlyMap<string, HomePlugin[]>, considered: Set<ActionView>) {
   const jobs = [...groups.values()].flatMap(entries => {
     const matches: OverviewJob[] = [];
@@ -79,8 +87,8 @@ async function readOverviews(read: ComposeRead, home: SurfaceHomePorts, groups: 
     return matches.length === 1 ? matches : [];
   });
   read.retain(jobs.map(job => job.view));
-  const overviews = new Map<string, OverviewAnswer>();
-  const unanswered = await read.deadline.read(jobs, read.current, ({ view }, signal) => home.overview(view, signal, read.current), (job, result) => {
+  const overviews = new Map<string, OverviewAnswer>(), layout = read.ports.homeLayout?.();
+  const unanswered = await read.deadline.read(jobs, read.current, ({ view, plugin }, signal) => home.overview(view, signal, read.current, wantedOf(layout, plugin.plugin_id)), (job, result) => {
     const owner = job.plugin.plugin_id, words = job.plugin.text_owner;
     if ("value" in result) {
       const answer = result.value;
@@ -168,7 +176,7 @@ function cardPlans(read: ComposeRead, home: SurfaceHomePorts, groups: ReadonlyMa
     if (overview) {
       const start = startsFor(overview, read, home, considered, used);
       return { owner, order, state: "ok", card: { ...card, ...(overview.answer.revision === undefined ? {} : { revision: overview.answer.revision }), summary: overview.summary, ...(overview.note ? { note: overview.note } : {}), ...(start.length ? { start } : {}),
-        ...(overview.lede ? { lede: overview.lede } : {}) } };
+        ...(overview.answer.total === undefined ? {} : { rest: overview.answer.total - overview.answer.subjects.length }), ...(overview.lede ? { lede: overview.lede } : {}) } };
     }
     const undeclared = entries.some(plugin => plugin.state === "running" && !plugin.home.unavailable) && entries.every(plugin => !plugin.presentation?.overview);
     return { owner, order, state: undeclared ? "undeclared" : reading.has(owner) ? "reading" : "unreadable", card };

@@ -227,9 +227,11 @@ function checkCardEnable(value: unknown, at: string): void {
 
 function checkedPluginCard(value: SurfacePluginCard, owner: string | undefined, state: SurfaceGroup["state"], at: string): SurfacePluginCard {
   if (!owner) throw malformed(at);
-  const card = closed(value, at, ["summary", "note", "start", "open", "enable", "lede"]);
+  const card = closed(value, at, ["revision", "summary", "note", "start", "open", "enable", "lede", "rest"]);
   if ((state === "disabled" || state === "undeclared") && (card.summary !== undefined || card.start !== undefined || card.lede !== undefined)) throw malformed(at);
   if ((card.start !== undefined || card.lede !== undefined) && card.summary === undefined) throw malformed(at);
+  if (card.rest !== undefined && (!Number.isSafeInteger(card.rest) || (card.rest as number) < 1 || card.summary === undefined)) throw malformed(`${at}.rest`);
+  if (card.revision !== undefined) text(card.revision, `${at}.revision`);
   if (card.lede !== undefined) checkCardLede(card.lede, owner, `${at}.lede`);
   if (card.summary !== undefined) cardWord(card.summary, owner, `${at}.summary`, true);
   if (card.note !== undefined) cardWord(card.note, owner, `${at}.note`, false);

@@ -48,7 +48,8 @@ export interface SurfaceHomePlugin extends Omit<SurfaceInstallationRef, "scope" 
 export interface SurfaceHomePorts {
   /** A protected display read can extend the same time and in-flight budget through its final field projection. */
   readonly deadline?: ReturnType<typeof startDeadline>;
-  overview(action: ActionView, signal: AbortSignal, assertCurrent: () => void): Promise<PresentationOverview>;
+  /** `wanted`: how many of its objects the home has a place for. */
+  overview(action: ActionView, signal: AbortSignal, assertCurrent: () => void, wanted: number): Promise<PresentationOverview>;
   acceptsEmptyInput(action: ActionView): boolean;
   /** Synchronous recheck of the original visible directory, release identities, routes and member revision. */
   retainCatalog(plugins: readonly SurfacePlugin[]): () => void;

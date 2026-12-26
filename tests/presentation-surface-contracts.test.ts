@@ -4,13 +4,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { bindPresentationOverviewHandler, collectPages, definePresentationOverviewAction, definePresentationValuesAction, bindPresentationValuesHandler, inspectActionDeclarations, isPresentationValuesAction,
-  parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+  parsePluginManifest, readPresentationOverview } from "@molis-ai/molis-work-plugin-sdk";
 import { assertSurfaceDescription, presentationCatalog, presentationFormFields, presentationOverviewProblems, presentationText, presentationValuesProblems,
   validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { installTextForTest, platformTextOwner, say, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, defineSearchEntriesAction, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONTEXT_RELATION_TYPES } from "@molis-ai/molis-work-contracts/modules/context-ledger";
-import { PRESENTATION_OVERVIEW_INPUT_SCHEMA, PRESENTATION_OVERVIEW_OUTPUT_SCHEMA, PRESENTATION_VALUES_INPUT_SCHEMA, PRESENTATION_VALUES_OUTPUT_SCHEMA, type OwnedPresentationObject, type PresentationObject,
+import { PRESENTATION_OVERVIEW_INPUT_SCHEMA, PRESENTATION_OVERVIEW_OUTPUT_SCHEMA, PRESENTATION_VALUES_INPUT_SCHEMA, PRESENTATION_VALUES_OUTPUT_SCHEMA, type OwnedPresentationObject, type PresentationObject, type PresentationOverviewPage,
   type PresentationValueItem, type PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { SURFACES_PROVIDER_ID, surfaceCompositionActions, type SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { DECLARATION_PLUGIN_ID, DECLARATION_TEXT_OWNER, DECLARATION_TEXT_PREFIX, DECLARATION_UI, declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
@@ -605,6 +605,25 @@ test("SLIM-20-L1s direct overview binding rejects invalid page sizes before invo
   }
   assert.equal(reads, 0);
   assert.deepEqual(await binding.handle(caller, { page_size: 1 }), { summary: { key: "notes.summary" }, start: [], items: [note], next_cursor: null });
+});
+
+test("an overview is read as far as its reader has a place for, and says how many there are in all", async () => {
+  const subjects = Array.from({ length: 7 }, (_, at) => ({ kind: "note", id: "n" + at })), asked: unknown[] = [];
+  const binding = bindPresentationOverviewHandler(overview, 3, () => ({ subjects, summary: { key: "notes.summary" }, start: [] }));
+  const caller = { ...context("user"), beforeEffect: async () => {} };
+  const read = async (request: object) => { asked.push(request); return await binding.handle(caller, request) as PresentationOverviewPage; };
+  const signal = new AbortController().signal;
+  const some = await readPresentationOverview(read, signal, 4);
+  assert.deepEqual([some.subjects.map(row => row.id), some.total, asked], [["n0", "n1", "n2", "n3"], 7, [{ page_size: 4 }]], "one page, and the count of all");
+  const all = await readPresentationOverview(read, signal);
+  assert.deepEqual([all.subjects.length, all.total], [7, undefined]);
+  assert.equal((await readPresentationOverview(read, signal, 7)).total, undefined, "nothing is left over");
+  // An owner that pages by itself: smaller pages are read on, and where it does not say how many there are, everything is read.
+  const own = (total?: number) => async ({ cursor }: { cursor?: string | null }) => {
+    const at = Number(cursor ?? 0);
+    return { summary: { key: "notes.summary" }, start: [], items: subjects.slice(at, at + 2), next_cursor: at + 2 < subjects.length ? String(at + 2) : null, ...(total === undefined ? {} : { total }) };
+  };
+  assert.deepEqual([(await readPresentationOverview(own(7), signal, 3)).subjects.length, (await readPresentationOverview(own(), signal, 3)).subjects.length], [4, 7]);
 });
 
 test("SLIM-20-L1s cancel stops a sequence of distinct page cursors and discards a page cancelled during its read", async () => {

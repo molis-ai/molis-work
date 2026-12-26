@@ -64,9 +64,8 @@ export function createFeedPresentationHandlers(projectId: string, items: ReturnT
       };
     }),
     bindPresentationOverviewHandler(presentationOverview, 50, async () => {
-      const limit = 5;
-      const faults = sources.list(projectId).filter(source => source.status === "error" || source.status === "disconnected").slice(0, limit).map(source => ({ kind: "source", id: source.source_id }));
-      const subjects = [...faults, ...items.recent(limit - faults.length).map(item => ({ kind: "feed_item", id: item.item_id }))];
+      const faults = sources.list(projectId).filter(source => source.status === "error" || source.status === "disconnected").map(source => ({ kind: "source", id: source.source_id }));
+      const subjects = [...faults, ...items.recent().map(item => ({ kind: "feed_item", id: item.item_id }))];
       return { summary: { key: subjects.length ? "feed.presentation.summary" : "feed.presentation.empty" }, subjects, start: [] };
     }),
   ];

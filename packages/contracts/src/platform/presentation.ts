@@ -86,6 +86,8 @@ export interface PresentationOverview {
   revision?: string;
   summary: TextRef;
   subjects: ActionSubject[];
+  /** How many there are in all, where fewer were read than the owner has. `bindPresentationOverviewHandler` counts them. */
+  total?: number;
   start: Array<{ capability_id: string }>;
   /** How far the plugin's own work has come, as a short tree of its objects (the project's first page shows it under `title`). Optional. */
   outline?: PresentationOutline;
@@ -150,7 +152,7 @@ export const PRESENTATION_OVERVIEW_INPUT_SCHEMA = { type: "object", properties: 
 export const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA = { type: "object", required: ["summary", "items", "next_cursor", "start"], properties: {
   revision: { type: "string" },
   summary: TEXT_REF_SCHEMA,
-  items: { type: "array", items: ACTION_SUBJECT_SCHEMA }, next_cursor: NEXT_CURSOR_SCHEMA,
+  items: { type: "array", items: ACTION_SUBJECT_SCHEMA }, next_cursor: NEXT_CURSOR_SCHEMA, total: { type: "integer", minimum: 0 },
   start: { type: "array", items: ACTION_TARGET },
   outline: PRESENTATION_OUTLINE_SCHEMA, lede: PRESENTATION_LEDE_SCHEMA } } as const;
 

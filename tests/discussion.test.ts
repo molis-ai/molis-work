@@ -105,6 +105,8 @@ async function openDiscussion(body: string, search?: () => Promise<unknown>, bri
     Notification: class { constructor() { assert.fail("the discussion never requests an OS notification"); } },
     localStorage: { getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) },
     setTimeout: (fn: () => void) => queueMicrotask(fn), clearTimeout() {},
+    // That it is still on its way is said again for another window: there is none here.
+    setInterval() {}, clearInterval() {},
     crypto: { randomUUID: () => "c-" + ++nextId },
     molisWorkSubscribeShellEvents() {
       const id = project.projectId;

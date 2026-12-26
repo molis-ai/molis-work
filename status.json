@@ -1,6 +1,6 @@
 {
   "revision": "e379c83167efb1b574b6f9aba777aaabbf264584",
-  "generatedAt": "2026-12-26T14:12:10Z",
+  "generatedAt": "2026-12-26T14:15:24Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -10148,6 +10148,10 @@
     {
       "number": 4143,
       "title": "124-7 · 历史评测对照打开决定旧判分的那次回答"
+    },
+    {
+      "number": 4150,
+      "title": "docs(skill): 提纯代码审查盲区与反误杀直觉入 molis-code-review 分册"
     }
   ]
 }

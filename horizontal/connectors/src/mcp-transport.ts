@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isIP } from "node:net";
-import { type OAuthClientProvider, UnauthorizedError, auth, extractWWWAuthenticateParams } from "@modelcontextprotocol/sdk/client/auth.js";
+import { resolve } from "node:path";
+import { type AuthResult, type OAuthClientProvider, UnauthorizedError, auth, extractWWWAuthenticateParams } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import type { AnySchema, SchemaOutput } from "@modelcontextprotocol/sdk/server/zod-compat.js";
 import { fetchWithinOrigin } from "@modelcontextprotocol/sdk/shared/transport.js";
@@ -13,7 +14,7 @@ import { type CallPrincipal, capability, mcpActionReference, type PermissionRevo
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { McpClientError, type McpSession } from "@molis-ai/molis-work-contracts/services/mcp-client";
 import { assertSecretStoreWritable } from "@molis-ai/molis-work-storage";
-import { publicAddress } from "@molis-ai/molis-work-host-base";
+import { publicAddress, untilAborted } from "@molis-ai/molis-work-host-base";
 import { connectorHost } from "./connector-host.js";
 import { CONNECTOR_MCP_CAPABILITY_PREFIX, connectorMcpProviderId, CUSTOM_MCP_SERVICE, EXTERNAL_MCP_PERMISSION } from "./connector-permissions.js";
 import {
@@ -27,8 +28,9 @@ import {
   mcpSourcePin, mcpWithdrawalOf, noOperation, type OpenedMcpConnection, type PooledMcpConnection, productMcpClientEligible, resolveMcpServer,
   type StoredMcpConfiguration,
 } from "./mcp-pool.js";
-import { beginConnectorAuthorization, checkConnectorSetupSubmission, connectorProductAuth, finishConnectorAuthorization } from "./oauth-authorization.js";
+import { beginConnectorAuthorization, checkConnectorSetupSubmission, connectionAuthorization, connectorProductAuth, finishConnectorAuthorization } from "./oauth-authorization.js";
 import { mcpAuthentication, mcpServerFor } from "./oauth-declarations.js";
+import { type SharedRefresh, type SharedRefreshRun, startSharedRefresh } from "./oauth-refresh.js";
 import { assertConnectorCredentialVault, MCP_CALLBACK as CALLBACK, saveConnectorAuthorizationPresentation } from "./service-records.js";
 import { type StdioMcpLaunch, stdioMcpLaunch } from "./stdio-mcp-launch.js";
 import {
@@ -94,10 +96,10 @@ function checkedConnectionChoices(input: StartMcpConnectionInput): Pick<McpConfi
 
 /**
  * The person's connect wait over one whole attempt: finding the sign-in, the handshake and reading what the server offers. Silence at any
- * of them ends the attempt; without a wait only the caller's own signal does.
+ * of them ends the attempt; without a wait only the caller's own signal does. It is over as a timeout is: nobody's authority went with it.
  */
 const connectWait = (waits: McpWaits | undefined, signal?: AbortSignal) => mcpConnectWait(waits?.connect_timeout_ms,
-  () => connectorErrors["connector.mcp.provider"]("MCP server did not answer while connecting", { key: "workbench.connectors.error.mcp-no-answer", args: { seconds: (waits?.connect_timeout_ms ?? 0) / 1000 } }), signal);
+  () => new ActionError("connector.mcp.provider", "MCP server did not answer while connecting", { kind: "timeout", text_key: "workbench.connectors.error.mcp-no-answer", text_args: { seconds: (waits?.connect_timeout_ms ?? 0) / 1000 } }), signal);
 type ConnectWait = ReturnType<typeof connectWait>;
 
 /**
@@ -202,7 +204,7 @@ function keepsConnection(error: unknown): boolean {
 // Decomposed MCP host operations
 // ---------------------------------------------------------------------------
 
-function createMcpOAuthSession(env: McpHostEnv, home: string, config: McpConfiguration, authority: McpOperationAuthority, state?: string, operation: () => McpRequestOptions = noOperation, answered: () => void = () => {}) {
+function createMcpOAuthSession(env: McpHostEnv, home: string, config: McpConfiguration, authority: McpOperationAuthority, state?: string, operation: () => McpRequestOptions = noOperation, answered: () => void = () => {}, settle?: () => Promise<() => void>) {
   const secrets = connectorProtocolSecrets(home, config.sessionId);
   const checkActive = () => {
     const control = operation();
@@ -233,8 +235,9 @@ function createMcpOAuthSession(env: McpHostEnv, home: string, config: McpConfigu
     clientInformation: () => { checkActive(); return storedClient(home, secrets, Boolean(authority.server.stdio)); },
     saveClientInformation: client => { checkActive(); secrets.put("client", JSON.stringify(client)); },
     tokens: () => { checkActive(); return readOAuthCredential<OAuthTokens>(secrets.get("oauth")); },
-    saveTokens: tokens => {
-      checkActive();
+    saveTokens: async tokens => {
+      const mayKeep = await settle?.();
+      mayKeep?.(); checkActive();
       secrets.put("oauth", JSON.stringify(tokens));
       secrets.put("access", tokens.access_token);
       if (tokens.expires_in !== undefined) secrets.put("expires", String(env.now() + tokens.expires_in * 1000));
@@ -264,8 +267,9 @@ function createMcpOAuthSession(env: McpHostEnv, home: string, config: McpConfigu
       config.discovery = discovery;
       saveDiscovery();
     },
-    invalidateCredentials: scope => {
-      checkActive();
+    invalidateCredentials: async scope => {
+      const mayKeep = await settle?.();
+      mayKeep?.(); checkActive();
       if (scope === "all" || scope === "tokens") for (const name of ["oauth", "access", "expires"]) secrets.delete(name);
       if (scope === "all" || scope === "client") secrets.delete("client");
       if (scope === "all" || scope === "verifier") secrets.delete("verifier");
@@ -276,15 +280,64 @@ function createMcpOAuthSession(env: McpHostEnv, home: string, config: McpConfigu
   const reached: typeof fetch = async (input, init) => { const response = await send(input, init); answered(); return response; };
   /** What a sign-in reads: discovery, registration and tokens. The SDK reads each answer whole, so it is bounded here (L5-16). */
   const signIn: typeof fetch = async (input, init) => boundedAnswer(await reached(input, init));
-  return { oauth, secrets, checkActive, authorizationUrl: () => authorizationUrl, fetch: reached, signIn };
+  /** Signs in again as this connection: during its authorization by itself, afterwards for everyone who uses it. */
+  const renew = (asked: McpSignInAsked = {}): Promise<AuthResult> => state ? auth(oauth, { serverUrl: config.endpoint, ...asked, fetchFn: signIn })
+    : renewMcpSignIn(env, home, config, authority, operation, answered, asked);
+  return { oauth, secrets, checkActive, authorizationUrl: () => authorizationUrl, fetch: reached, signIn, renew };
 }
 
 type McpOAuthSession = ReturnType<typeof createMcpOAuthSession>;
+/** What a server that refused a request said to sign in with. */
+interface McpSignInAsked { readonly resourceMetadataUrl?: URL; readonly scope?: string }
+
+const renewals = new Map<string, SharedRefresh<AuthResult>>();
+const RENEWAL_REQUEST_MS = 25_000;
+
+/**
+ * Renews a connection's expired sign-in, once for everyone who waits for it. A refresh token is often good for one use, so a renewal that was sent
+ * goes on by its own clock when its callers stop, and its tokens are kept: the connection stays signed in. When a caller lost its authority meanwhile,
+ * or the connection was turned off, signed in again or changed, nothing of the answer is kept (S-95).
+ */
+async function renewMcpSignIn(env: McpHostEnv, home: string, config: McpConfiguration, authority: McpOperationAuthority, operation: () => McpRequestOptions,
+  answered: () => void, asked: McpSignInAsked): Promise<AuthResult> {
+  const held = operation(), signal = held.signal ?? new AbortController().signal;
+  const call = { signal, beforeEffect: async () => { await held.beforeDispatch?.(); }, current: () => {
+    requireSynchronous(held.assertCurrent?.());
+    // Another control is in its place once the operation is over; one that refuses says the session was withdrawn.
+    const now = operation();
+    if (now !== held) requireSynchronous(now.assertCurrent?.());
+  } };
+  const key = JSON.stringify([resolve(home), config.connectionId]);
+  let going = renewals.get(key);
+  while (going && !going.open) { await untilAborted(going.done, signal); going = renewals.get(key); }
+  if (going) return untilAborted(going.join(call), signal);
+  const started = startSharedRefresh(call, refresh => sendRenewal(env, home, config, authority, refresh, answered, asked));
+  renewals.set(key, started);
+  void started.done.then(() => { if (renewals.get(key) === started) renewals.delete(key); });
+  return untilAborted(started.first, signal);
+}
+
+async function sendRenewal(env: McpHostEnv, home: string, config: McpConfiguration, authority: McpOperationAuthority, refresh: SharedRefreshRun,
+  answered: () => void, asked: McpSignInAsked): Promise<AuthResult> {
+  const read = { authorization: connectionAuthorization(home, config.connectionId), token: connectorProtocolSecrets(home, config.sessionId).get("oauth") };
+  const dispatch = trackMcpDispatch();
+  // Up to the moment the refresh token leaves it is the callers' request; from then on only the connection itself is asked about.
+  const control: McpRequestOptions = { beforeDispatch: () => refresh.control.beforeEffect(), assertCurrent: () => { if (!dispatch.dispatched()) refresh.control.current(); }, dispatch };
+  // Asked once more right before anything is written, with no wait in between.
+  const mayKeep = () => {
+    if (refresh.outcome() === "discard") throw connectorErrors["connector.mcp.authorization"]("Renewal callers lost authorization", { key: "workbench.connectors.error.refresh-withdrawn" });
+    if (connectorProtocolSecrets(home, config.sessionId).get("oauth") !== read.token || connectionAuthorization(home, config.connectionId) !== read.authorization)
+      throw connectorErrors["connector.mcp.authorization"]("Connection reauthorized during renewal", { key: "workbench.connectors.error.reauthorized" });
+  };
+  const settle = async () => { await refresh.settle(); return mayKeep; };
+  const session = createMcpOAuthSession(env, home, config, authority, undefined, () => control, answered, settle);
+  return auth(session.oauth, { serverUrl: config.endpoint, ...asked, fetchFn: (input, init) => session.signIn(input, { ...init, signal: AbortSignal.timeout(RENEWAL_REQUEST_MS) }) });
+}
 
 async function refreshRemoteMcp(now: () => number, config: McpConfiguration, session: McpOAuthSession, state?: string): Promise<string | undefined> {
   const expires = Number(session.secrets.get("expires"));
   if (config.mode === "oauth" && ((state && !session.secrets.get("access")) || (expires > 0 && expires <= now() + 30_000))) {
-    await auth(session.oauth, { serverUrl: config.endpoint, fetchFn: session.signIn });
+    await session.renew();
     session.checkActive();
     return session.authorizationUrl();
   }
@@ -309,7 +362,7 @@ function signedFetch(config: McpConfiguration, authority: McpOperationAuthority,
     if (response.status === 401 ? renewed : error !== "insufficient_scope" || scopeAsked === challenge) return response;
     if (response.status === 401) renewed = true; else scopeAsked = challenge ?? undefined;
     await response.body?.cancel();
-    if (await auth(session.oauth, { serverUrl: config.endpoint, resourceMetadataUrl, scope, fetchFn: session.signIn }) !== "AUTHORIZED") throw new UnauthorizedError();
+    if (await session.renew({ resourceMetadataUrl, scope }) !== "AUTHORIZED") throw new UnauthorizedError();
     return signed(input, init);
   };
   return signed;

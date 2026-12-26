@@ -72,9 +72,10 @@ export async function confinedLanguageServer(
     typescript = await typescriptBeside(code);
     if (typescript) packages.push(typescript.real);
   }
-  let launcher: string, launchArgs: string[], scratch: string | undefined;
+  // On Linux a folder in memory at a path of the namespace's own, which hides nothing that is mounted in it.
+  let launcher: string, launchArgs: string[], scratch: string | undefined, own = "/scratch";
   if (process.platform === "darwin") {
-    scratch = await mkdtemp(path.join(await realpath(tmpdir()), "molis-language-server-"));
+    own = scratch = await mkdtemp(path.join(await realpath(tmpdir()), "molis-language-server-"));
     launcher = "/usr/bin/sandbox-exec";
     launchArgs = ["-p", seatbeltProfile({ node: executable, roots: packages, libraries: files, startsItself: true, scratch }), executable, ...args];
   } else if (process.platform === "linux") {
@@ -89,8 +90,7 @@ export async function confinedLanguageServer(
       ...mounts.flatMap(source => ["--ro-bind", source, source]),
       // Node finds the package under the name it has beside the service, which pnpm makes a link.
       ...(typescript && !mounts.some(mounted => `${typescript.link}/`.startsWith(`${mounted}/`)) ? ["--ro-bind", typescript.real, typescript.link] : []), "--proc", "/proc", "--remount-ro", "/proc",
-      // In memory, and this namespace's own.
-      "--tmpfs", "/tmp", "--remount-ro", "/", "--", restrict, executable, ...args];
+      "--tmpfs", own, "--remount-ro", "/", "--", restrict, executable, ...args];
   } else {
     throw new Error("Read-only language services are unavailable on this platform");
   }
@@ -98,7 +98,6 @@ export async function confinedLanguageServer(
   try {
     signal?.throwIfAborted();
     control.assert_authority_current?.();
-    const own = scratch ?? "/tmp";
     // `tsserver` asks where the person's folder is and does not start without an answer: it is told this one, never theirs.
     const child = spawn(launcher, launchArgs, { ...OWN_PROCESS_GROUP, cwd: "/", env: { TMPDIR: own, HOME: own }, stdio: ["pipe", "pipe", "pipe"] });
     const stop = () => signalProgram(child, "SIGKILL");

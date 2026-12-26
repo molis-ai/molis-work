@@ -215,7 +215,7 @@ The guardrails have two layers:
 The structural numbers that `pnpm health:check` used to compare against the merge-base and allow only to shrink (`contractsPurity`, `hostEntryExports`, `moduleRepositoryExports`, `typedCapabilities`, the `layerExceptions` count, `hostPluginFiles`, `registerProviderSites`, `hybridPlugins`, `pluginOutsideMentions`) and the K1–K5 rules for contextual ranking (`scripts/gates/kernel-contextual.mjs`) retired with `113-2` (decision 70). The rules they guarded still hold; authors check them themselves, and code review checks them:
 
 - The contracts package holds only types, Schemas and small side-effect-free functions (N-11).
-- The Host entry `apps/local-host/src/index.ts` adds no `export *`.
+- The Host entry `apps/local-host/src/index.ts` adds no `export *`, and holds only what product code takes. A name only a test, a bench or an evaluation takes goes to `src/testing.ts` (`./testing`), which no product code imports.
 - Module entries add no `…Repository`/`…Store` exports (§3).
 - Everything outward goes through actions; no new typed host capability definitions or registration points are added (N-12).
 - `APP_IMPORT_ALLOWLIST` and `PLUGIN_MODULE_IMPORT_ALLOWLIST` only lose entries, never gain them; unused edges in the lists are still refused by `layer-exception-unused` in `pnpm boundary:check`.

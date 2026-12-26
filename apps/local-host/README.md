@@ -71,7 +71,7 @@ pnpm --filter @molis-ai/molis-work-app-local-host build
 
 - Owns: the only composition root on this machine: databases, Modules, horizontal services, plugins, the action catalog, the installer, and the Web and MCP gateways.
 - Does not own: a second business coordinator, or a shell facing the person.
-- Public entry: `@molis-ai/molis-work-app-local-host` (`src/index.ts`, exported through `dist`, with no deep imports into `src/`); contract `@molis-ai/molis-work-contracts/platform/app-host`.
+- Public entry: `@molis-ai/molis-work-app-local-host` (`src/index.ts`: what the desktop, the command line and the MCP entry take) and, for tests, benches and evaluations that take one part of the Host, `@molis-ai/molis-work-app-local-host/testing` (`src/testing.ts`), both exported through `dist`, with no deep imports into `src/`; contract `@molis-ai/molis-work-contracts/platform/app-host`.
 - Depends on: composition root: assembles the registered packages as listed in `package.json`, and does only assembly and IO, with no business rules. For the direction see the [package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md), section 1.
 - Invariants:
   - One execution process and the single-Home write lock (`C-12`): before it initializes business databases, plugins and background services, it must take the exclusive lock `agent-runtime/.molis-runtime-owner.db` through `acquireHomeOwner`. Other processes forward to the resident Host; on a failure or an unknown outcome they do not fall back to opening the database directly and do not replay automatically.

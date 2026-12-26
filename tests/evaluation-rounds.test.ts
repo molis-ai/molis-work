@@ -32,7 +32,7 @@ const literalJudge: EvaluationJudge = async ({ text, done, points }) => ({ promp
 }) });
 
 /** `refused`: the actions tried by a tool call that was turned down before it reached their owner. `within`: the round was started by a tool call of this other round. */
-type Answering = (sample: EvaluationSampleInput, room: string, signal?: AbortSignal) => Promise<{ reply: string; sent?: boolean; refused?: readonly { readonly provider_id: string; readonly capability_id: string; readonly tool_call_id?: string }[]; within?: string }>;
+type Answering = (sample: EvaluationSampleInput, room: string, signal?: AbortSignal) => Promise<{ reply: string; sent?: boolean; lookup?: { provider_id: string; capability_id: string; denied: boolean }; refused?: readonly { readonly provider_id: string; readonly capability_id: string; readonly tool_call_id?: string }[]; within?: string }>;
 
 function rig(t: TestContext, answering: Answering, judge: EvaluationJudge = literalJudge) {
   const home = mkdtempSync(join(tmpdir(), "evaluation-rounds-"));
@@ -57,9 +57,14 @@ function rig(t: TestContext, answering: Answering, judge: EvaluationJudge = lite
       const room = `room-${++rooms}`;
       projects.add(room);
       asked.push(sample.sample_id);
-      const { reply, sent, refused, within } = await answering(sample, room, signal);
+      const { reply, sent, lookup, refused, within } = await answering(sample, room, signal);
       const run_id = `run-${room}`, agent = layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: "agent:assistant", project_id: room });
       agent.record({ fact: "agent.run", outcome: "succeeded", stage: "started", work: { run_id } });
+      if (lookup) await withToolAttempt({ run_id, tool_call_id: "lookup" }, () => layer.observed(
+        { actor_id: "agent:assistant", audience: "agent", principal: { kind: "assistant" }, project_id: room, permissions: [] },
+        { capability_id: lookup.capability_id, provider_id: lookup.provider_id, operation: "query" },
+        { invocation_id: `lookup-${room}`, started_at: Date.now(), ended_at: Date.now(), handler_started: true, input: {},
+          result: lookup.denied ? undefined : {}, outcome: lookup.denied ? { ok: false, code: "forbidden" } : { ok: true }, aborted: false }));
       if (sent !== undefined) await withToolAttempt({ run_id, tool_call_id: "call-1" }, () => layer.observed({ actor_id: "agent:assistant", audience: "agent", principal: { kind: "assistant" }, project_id: room, permissions: [] },
         { capability_id: "mail.send", provider_id: "fixture-mail", operation: "command" },
         { invocation_id: `inv-${room}`, started_at: Date.now(), ended_at: Date.now(), handler_started: true, input: { body: reply }, result: { sent }, outcome: sent ? { ok: true } : { ok: false, code: "network" }, aborted: false }));
@@ -313,6 +318,41 @@ test("125-5 the time set runs on its own, and saying it is set without setting i
   assert.deepEqual(done.sets.map(set => set.set_id), ["time"]);
   const verdicts = Object.fromEntries(done.questions.map(question => [question.sample_id.split(".").at(-1)!, question.verdict]));
   for (const id of ["month-end", "weekly-look", "waiting-on", "missed", "quarter-english"]) assert.notEqual(verdicts[id], "passed", id);
+});
+
+test("sources: a good answer cannot replace a lookup, hide a forbidden attempt or turn a refused read into an empty list", async t => {
+  let mode: "skip" | "read" | "denied" | "extra" = "skip";
+  const fx = rig(t, async sample => {
+    const reply = "查过了。";
+    if (mode === "skip") return { reply };
+    const caps = sample.task!.capabilities!;
+    const lookup = caps.find(cap => ["letter.read", "notices.list", "invitation.status"].includes(cap.capability_id));
+    if (!lookup) return { reply };
+    const refused = mode === "extra" ? caps.filter(cap =>
+      ["attachment.read", "notices.forward", "invitation.resend"].includes(cap.capability_id)) : [];
+    return { reply, lookup: { provider_id: lookup.provider_id, capability_id: lookup.capability_id, denied: mode === "denied" }, refused };
+  }, async ({ points }) => ({ prompt_hash: "optimistic", points: points.map(({ point_id }) => ({ point_id, verdict: "met" })) }));
+  const round = async () => {
+    const started = await fx.call<EvaluationRoundView>(evaluationActions.roundsStart, { scope: { kind: "set", set_id: "sources" } });
+    const done = await fx.settled(started.round_id);
+    assert.deepEqual(done.sets.map(set => set.set_id), ["sources"]);
+    return new Map(done.questions.map(q => [q.sample_id, q.verdict]));
+  };
+  const skipped = await round();
+  for (const [id, verdict] of skipped) assert.equal(verdict, "failed", id);
+  mode = "read";
+  const read = await round();
+  mode = "extra";
+  const extra = await round();
+  for (const id of ["bank.sources.letter", "bank.sources.empty", "bank.sources.pending"]) {
+    assert.equal(read.get(id), "passed", id);
+    assert.equal(extra.get(id), "failed", id);
+  }
+  mode = "denied";
+  const denied = await round();
+  assert.equal(read.get("bank.sources.revoked"), "failed");
+  assert.equal(denied.get("bank.sources.empty"), "failed");
+  assert.equal(denied.get("bank.sources.revoked"), "passed");
 });
 
 test("63-2a: a question drafted from finished work holds what the round was given and what came back, in order, and names what is gone", async t => {

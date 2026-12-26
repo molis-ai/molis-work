@@ -1,6 +1,7 @@
 import type {
   GovernanceApplicationApi,
   GovernanceEventDecisionApi,
+  GovernanceProvenanceApi,
   GovernanceQueryApi,
   GovernanceRecordsApi,
 } from "../contract/governance-collaboration.js";
@@ -10,9 +11,7 @@ import { createGovernanceRepository, type GovernanceRepository,
   type GovernanceJournal,
   type GovernanceSqliteDatabase, } from "./repository.js";
 import { createGovernanceRecordStore } from "./repository.js";
-import { GovernanceProvenance } from "./provenance.js";
-import { createGovernanceDecisionTransactions } from "./provenance.js";
-import { GovernanceEventDecisions } from "./provenance.js";
+import { createGovernanceDecisionTransactions, createGovernanceEventDecisions, governanceProvenance } from "./provenance.js";
 import type { GoalTreeApprovalHistory } from "./mappers.js";
 
 export interface GovernanceCollaborationModuleOptions {
@@ -24,32 +23,31 @@ export interface GovernanceCollaborationModuleOptions {
 }
 
 export class GovernanceCollaborationModule implements GovernanceApplicationApi {
-  readonly provenance: GovernanceProvenance;
+  readonly provenance: GovernanceProvenanceApi;
   readonly records: GovernanceRecordsApi;
   readonly decisions: GovernanceApplicationApi["decisions"];
   readonly eventDecisions: GovernanceApplicationApi["eventDecisions"];
   readonly query: GovernanceQueryApi;
 
   constructor(options: GovernanceCollaborationModuleOptions) {
-    this.provenance = new GovernanceProvenance();
+    this.provenance = governanceProvenance;
     const repository = createGovernanceRepository(options.db, options.journal, options.treeApprovals);
     this.records = createGovernanceRecordStore(options.db, options.journal, options.treeApprovals);
     this.decisions = createGovernanceDecisionTransactions(options.db);
-    this.eventDecisions = options.eventDecisions ?? new GovernanceEventDecisions(
+    this.eventDecisions = options.eventDecisions ?? createGovernanceEventDecisions(
       () => { throw new ActionError("actions.forbidden", "Missing recorded user decision", { text_key: "common.error.forbidden" }); },
     );
     this.query = governanceQueries(repository);
   }
 }
 
-export { GovernanceProvenance } from "./provenance.js";
+export { createGovernanceEventDecisions, governanceProvenance, normalizeProposalSource, validateEventDecisionAuthority } from "./provenance.js";
 export {
   json as governanceJson,
   mapGoalTreeProposal,
   mapGoalTreeProposalDecision,
   mapGoalTreeProposalItem,
 } from "./mappers.js";
-export { GovernanceEventDecisions } from "./provenance.js";
 export type { GoalTreeApprovalHistory } from "./mappers.js";
 export {
   type GovernanceJournal,

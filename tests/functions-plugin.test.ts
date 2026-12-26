@@ -30,8 +30,7 @@ import {
   readAnswer,
   type JudgmentProvider,
 } from "@molis-ai/molis-work-module-judgment-rules";
-import { FunctionsHttpRouteTable } from "../apps/local-host/dist/judgment-rules-http/routes.js";
-import { createFunctionsRouteHandlers } from "../apps/local-host/dist/judgment-rules-http/routes.js";
+import { dispatchFunctionsHttpRoute } from "../apps/local-host/dist/judgment-rules-http.js";
 import { browserBundle, browserModule } from "./fixtures/workbench-browser-module.js";
 import { renderFunctionsWorkbench } from "../apps/workbench/dist/judgment-rules/ui.js";
 
@@ -212,11 +211,12 @@ test("changing instructions invalidates the previous preview", async () => {
 test("route table lists, saves, previews, and maps missing functions to 404", async () => {
   await withHome(async (home) => {
     const service = createFunctionsService({ home, provider: fixtureProvider({ choice: null }) });
-    const routes = new FunctionsHttpRouteTable(createFunctionsRouteHandlers({ actions: registeredFunctionActions(service) }));
-    const created = await routes.handle({ method: "POST", pathname: "/api/functions", query: new URLSearchParams(), body: { name: "复核" } });
+    const actions = registeredFunctionActions(service);
+    const dispatch = (request: Parameters<typeof dispatchFunctionsHttpRoute>[1]) => dispatchFunctionsHttpRoute(actions, request);
+    const created = await dispatch({ method: "POST", pathname: "/api/functions", query: new URLSearchParams(), body: { name: "复核" } });
     assert.equal(created?.status, 200);
     const { id } = (created?.body as { function: { id: string } }).function;
-    const saved = await routes.handle({
+    const saved = await dispatch({
       method: "POST",
       pathname: `/api/functions/${id}`,
       query: new URLSearchParams(),
@@ -225,7 +225,7 @@ test("route table lists, saves, previews, and maps missing functions to 404", as
         criteria: [{ key: "yes", description: "要" }, { key: "no", description: "不要" }],
       },
     });
-    const preview = await routes.handle({
+    const preview = await dispatch({
       method: "POST",
       pathname: `/api/functions/${id}/preview`,
       query: new URLSearchParams(),
@@ -233,7 +233,7 @@ test("route table lists, saves, previews, and maps missing functions to 404", as
     });
     assert.equal(saved?.status, 200);
     assert.equal((preview?.body as { function: { last_preview: { outcome: string } } }).function.last_preview.outcome, "needs_review");
-    assert.equal(await routes.handle({ method: "POST", pathname: `/api/functions/${id}/publish`, query: new URLSearchParams(), body: {} }), null, "there is no publish step");
+    assert.equal(await dispatch({ method: "POST", pathname: `/api/functions/${id}/publish`, query: new URLSearchParams(), body: {} }), null, "there is no publish step");
     const missing = actionErrorResponse(functionsErrors.not_found("函数不存在", { key: "" }));
     assert.equal(missing.status, 404);
 
@@ -526,8 +526,8 @@ test("invoke by key goes through the Functions actions, unfinished rules stay hi
       instructions: "要不要？",
       criteria: [{ key: "yes", description: "要" }, { key: "no", description: "不要" }],
     });
-    const routes = new FunctionsHttpRouteTable(createFunctionsRouteHandlers({ actions: registeredFunctionActions(service) }));
-    const listed = await routes.handle({
+    const routeActions = registeredFunctionActions(service);
+    const listed = await dispatchFunctionsHttpRoute(routeActions, {
       method: "GET",
       pathname: "/api/functions/published",
       query: new URLSearchParams(),
@@ -539,7 +539,7 @@ test("invoke by key goes through the Functions actions, unfinished rules stay hi
     assert.equal(publishedKeys.includes(draft.function_key), false);
     // BL-081 ②: the HTTP spelling of describe and invoke by key was deleted; the route table answers neither (the request falls through to the Host's generic refusal).
     for (const [method, pathname] of [["GET", `/api/functions/by-key/${live.function_key}`], ["POST", `/api/functions/by-key/${live.function_key}/invoke`]] as const) {
-      assert.equal(await routes.handle({ method, pathname, query: new URLSearchParams(), body: { input: "调用" } }), null, `${method} ${pathname}`);
+      assert.equal(await dispatchFunctionsHttpRoute(routeActions, { method, pathname, query: new URLSearchParams(), body: { input: "调用" } }), null, `${method} ${pathname}`);
     }
     const invoked = await registeredFunctionActions(service).invoke(functionsActions.invoke, { function_key: live.function_key, input: "调用" }) as { status: string; data: { choice: string } };
     assert.equal(invoked.status, "ok");

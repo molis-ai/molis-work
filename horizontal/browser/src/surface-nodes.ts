@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { browserErrors } from "./errors.js";
 import { contentFrame, type FrameTreeNode } from "./surface-observation.js";
-import type { BrowserPage } from "./browser-host.js";
+import type { BrowserPage } from "./browser-page.js";
 import type { SurfaceElementOutline as ElementOutline, SurfaceOutline } from "./surface-node-types.js";
 
 type PageSession = Awaited<ReturnType<BrowserPage["session"]>>;

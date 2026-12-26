@@ -3,7 +3,7 @@ import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import type { HostSurfaceAction, HostSurfaceExpectedTarget } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import type { BrowserLoadFailureDetail } from "@molis-ai/molis-work-contracts/services/browser";
-import { shortcutCommands } from "./browser-host.js";
+import { shortcutCommands } from "./browser-page.js";
 import { browserErrors } from "./errors.js";
 import { KEY_MODIFIER, parseKeyChord } from "./key-chord.js";
 import { surfacePoint, withSurfaceField, withSurfaceFocus } from "./surface-observation.js";

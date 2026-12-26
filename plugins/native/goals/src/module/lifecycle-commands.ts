@@ -8,7 +8,7 @@ import type { GoalsCommandLifecycleHooks } from "./goal-commands.js";
 
 type Row = Record<string, unknown>;
 
-export function createGoalArchiveCommands(context: GoalsCommandContext, hooks: GoalsCommandLifecycleHooks = {}) {
+export function createGoalArchiveCommands(context: GoalsCommandContext, hooks: GoalsCommandLifecycleHooks = {}): GoalsLifecycleApi {
   function restoreRelations(projectId: string, goalId: string, now: string) {
     const recoverableRelations = context.repository.db.prepare(`
       SELECT DISTINCT relation.relation_id, relation.from_goal_id, relation.to_goal_id
@@ -261,31 +261,3 @@ export function createGoalArchiveCommands(context: GoalsCommandContext, hooks: G
   };
 }
 export type GoalArchiveCommands = ReturnType<typeof createGoalArchiveCommands>;
-
-export class GoalLifecycleCommands implements GoalsLifecycleApi {
-  private readonly archive: GoalArchiveCommands;
-
-  constructor(context: GoalsCommandContext, hooks: GoalsCommandLifecycleHooks = {}) {
-    this.archive = createGoalArchiveCommands(context, hooks);
-  }
-
-  setArchived(
-    projectId: string,
-    input: ArchiveGoalInput,
-    write: GoalsActorWrite,
-  ): GoalArchiveResult {
-    return this.archive.setArchived(projectId, input, write);
-  }
-
-  setTrashed(
-    projectId: string,
-    input: TrashGoalInput,
-    write: GoalsActorWrite,
-  ): GoalTrashResult & { replayed: boolean; observed_event_cursor: number } {
-    return this.archive.setTrashed(projectId, input, write);
-  }
-
-  listTrashed(projectId: string): GoalRecord[] {
-    return this.archive.listTrashed(projectId);
-  }
-}

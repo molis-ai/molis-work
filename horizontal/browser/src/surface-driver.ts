@@ -1,6 +1,6 @@
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostSurfaceContext, HostSurfaceDriver, HostSurfaceExpectedTarget } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import type { BrowserPage } from "./browser-host.js";
+import type { BrowserPage } from "./browser-page.js";
 import { browserErrors } from "./errors.js";
 import { BrowserSurfaceRound, OBSERVATION_ID_PREFIX, type SurfaceReading } from "./surface-round.js";
 import { observeBrowserSurface, withSurfaceField } from "./surface-observation.js";

@@ -1,6 +1,6 @@
 import { dateArg, escapeHtml as esc, icon, localDate, recurrenceTimingText, renderAlert, renderButton, renderEmpty, renderInput, renderSkeleton, renderStateRing, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { RecurrenceDraft } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
-import type { ScheduleItem, ScheduleRunView } from "../actions.js";
+import type { ScheduleItem, ScheduleRunView } from "../manifest.js";
 
 const uiText = globalThis.t;
 

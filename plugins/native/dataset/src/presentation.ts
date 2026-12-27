@@ -1,6 +1,7 @@
 import { bindPresentationValuesHandler, definePresentationBlockAction, definePresentationValuesAction, type PresentationBlockInput, type PresentationBlockPoint, type PresentationBlockSeries,
   type PresentationBlockValue, type PresentationDeclaration } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { ActionError, bindActionHandler, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isCalendarDate } from "@molis-ai/molis-work-plugin-sdk";
 import type { DatasetColumn, DatasetTable } from "./contract.js";
 import { datasetDisplayTitle } from "./display-title.js";
 import { datasetErrors } from "./errors.js";
@@ -56,7 +57,6 @@ function asked(store: DatasetStore, { subject, choice }: PresentationBlockInput,
 const named = (columns: readonly DatasetColumn[]) => columns.map(column => ({ id: column.id, label: { literal: column.name } }));
 /** Enough parts for a chart to be read. The rest are counted and stay in the total. */
 const SHOWN_GROUPS = 24;
-const DAY = /^\d{4}-\d{2}-\d{2}$/u;
 
 function tallyOf(store: DatasetStore, input: PresentationBlockInput): PresentationBlockSeries {
   const groups = (table: DatasetTable, column: string, page_size: number) => store.summary(table.id, { group_by: column, cursor: null, page_size }).groups!;
@@ -66,17 +66,13 @@ function tallyOf(store: DatasetStore, input: PresentationBlockInput): Presentati
     return found.next_cursor === null && found.items.length > 0 && found.items.length < table.row_count;
   }) ?? table.columns[0])?.id);
   if (chosen === undefined) return { ...base, points: [] };
-  const all: { value: string; row_count: number }[] = [];
-  let cursor: string | null = null;
-  do {
-    const page: ReturnType<typeof groups> = store.summary(table.id, { group_by: chosen, cursor, page_size: 500 }).groups!;
-    all.push(...page.items);
-    cursor = page.next_cursor;
-  } while (cursor);
-  const dated = table.columns.find(column => column.id === chosen)?.type === "date" && all.length > 0 && all.every(group => DAY.test(group.value));
+  // In one read: each page of groups scans the table again, so a column that differs on every row would be read once per page.
+  const all = [...groups(table, chosen, Math.max(1, table.row_count)).items];
+  // A row with no day is still in the total, and is no point on a line in time.
+  const days = all.filter(group => group.value !== ""), dated = table.columns.find(column => column.id === chosen)?.type === "date" && days.length > 0 && days.every(group => isCalendarDate(group.value));
   // Days run in time and end with the latest; anything else is read from the most rows to the fewest.
-  const ordered = dated ? all.sort((a, b) => a.value < b.value ? -1 : 1) : all.sort((a, b) => b.row_count - a.row_count);
-  const shown = dated ? ordered.slice(-SHOWN_GROUPS) : ordered.slice(0, SHOWN_GROUPS), rest = ordered.length - shown.length;
+  const ordered = dated ? days.sort((a, b) => a.value < b.value ? -1 : 1) : all.sort((a, b) => b.row_count - a.row_count);
+  const shown = dated ? ordered.slice(-SHOWN_GROUPS) : ordered.slice(0, SHOWN_GROUPS), rest = all.length - shown.length;
   return { ...base, unit: { key: "dataset.presentation.rows-unit" }, total: table.row_count, ...(rest ? { rest } : {}),
     points: shown.map((group): PresentationBlockPoint => ({ name: group.value ? { literal: group.value } : { key: "dataset.presentation.blank" }, value: group.row_count, ...(dated ? { at: group.value } : {}) })) };
 }

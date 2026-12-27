@@ -7,6 +7,7 @@ import { PRESENTATION_BLOCK_LOOKS, PRESENTATION_FORM_KINDS, type PresentationBlo
   type PresentationOverviewDeclaration, type PresentationValueItem, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "./json-value.js";
+import { isCalendarDate } from "./local-date.js";
 import { PLATFORM_TEXT_OWNER } from "./ui/text-lookup.js";
 import { say } from "#ui-text";
 import { tryOwnedTextRef } from "./ui/text-lookup.js";
@@ -221,14 +222,46 @@ function seriesLooks({ points, total }: PresentationBlockSeries) {
     share: positive && !dated && known.length === points.length && total !== undefined && total > 0 && sum <= total * (1 + 1e-9) };
 }
 
+/** A path a browser resolves under the prefix it is joined to: one leading slash, no backslash (read as a slash), no query and no dot segment. */
+const OWN_PATH = /^\/(?!\/)[^\\\s?#]+$/u;
 const DOT_SEGMENT = /(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/iu;
 
+const isFigure = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+const isWord = (value: unknown) => isRecord(value) && (typeof value.literal === "string" || typeof value.key === "string");
+const isSubject = (value: unknown) => isRecord(value) && typeof value.kind === "string" && value.kind !== "" && typeof value.id === "string" && value.id !== "";
+const isMoment = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value));
+const optional = (value: unknown, holds: (value: unknown) => boolean) => value === undefined || holds(value);
+const isNamedFigure = (value: unknown) => isRecord(value) && isFigure(value.value) && isWord(value.label);
+
 /**
- * What is wrong with an owner's answer to a block read, beyond its schema: an answer for a variant that was not asked for or that it does
+ * The parts of an answer that are not what the block says it gives. The gateway hands an owner's answer over even where it does not fit its
+ * schema (decision 70, D-34), so whoever reads a block for a page checks the shape itself before drawing or counting anything in it.
+ */
+function blockShapeProblems(gives: PresentationBlockGives, answer: unknown): string[] {
+  if (!isRecord(answer)) return ["the answer must be an object"];
+  const wrong = (at: string, holds: boolean) => holds ? [] : [`${at} is missing or has the wrong type`];
+  const list = (at: string, value: unknown, each: (item: unknown) => boolean) =>
+    Array.isArray(value) ? value.flatMap((item, index) => wrong(`${at}[${index}]`, each(item))) : wrong(at, false);
+  const { choices, choice, rest } = answer;
+  const base = [...wrong("as_of", isMoment(answer.as_of)), ...wrong("choice", optional(choice, value => typeof value === "string")),
+    ...(choices === undefined ? [] : list("choices", choices, item => isRecord(item) && typeof item.id === "string" && isWord(item.label))),
+    ...wrong("rest", optional(rest, value => Number.isSafeInteger(value) && Number(value) > 0)), ...wrong("unit", optional(answer.unit, isWord))];
+  if (gives === "value") return [...base, ...wrong("value", answer.value === null || isFigure(answer.value)), ...wrong("max", optional(answer.max, value => isFigure(value) && value > 0)),
+    ...wrong("previous", optional(answer.previous, isNamedFigure))];
+  if (gives === "series") return [...base, ...wrong("total", optional(answer.total, value => isFigure(value) && value >= 0)), ...wrong("reference", optional(answer.reference, isNamedFigure)),
+    ...list("points", answer.points, item => isRecord(item) && isWord(item.name) && (item.value === null || isFigure(item.value))
+      && optional(item.at, value => typeof value === "string" && isCalendarDate(value)) && optional(item.subject, isSubject))];
+  return [...base, ...list("items", answer.items, item => isRecord(item) && typeof item.path === "string" && isWord(item.alt) && optional(item.subject, isSubject))];
+}
+
+/**
+ * What is wrong with an owner's answer to a block read: a part that is not of the type the block gives, an answer for a variant that was not asked for or that it does
  * not list, a choice listed twice, days on some points only or out of order, and a picture path that leaves the plugin's own routes. The
  * composition service shows an answer with a problem as unreadable; an author runs it in its tests.
  */
 export function presentationBlockProblems(declaration: Pick<PresentationBlockDeclaration, "gives">, input: PresentationBlockInput, answer: PresentationBlockAnswer): string[] {
+  const shape = blockShapeProblems(declaration.gives, answer);
+  if (shape.length) return shape;
   const problems: string[] = [], ids = answer.choices?.map(choice => choice.id) ?? [];
   if (new Set(ids).size !== ids.length) problems.push("choices lists the same id twice");
   if (answer.choices && (answer.choice === undefined || !ids.includes(answer.choice))) problems.push("choice must be one of choices");
@@ -240,7 +273,7 @@ export function presentationBlockProblems(declaration: Pick<PresentationBlockDec
   }
   if (declaration.gives === "media") {
     (answer as PresentationBlockAnswers["media"]).items.forEach((item, index) => {
-      if (item.path.startsWith("//") || DOT_SEGMENT.test(item.path)) problems.push(`items[${index}].path must be a path under this plugin's own routes`);
+      if (!OWN_PATH.test(item.path) || DOT_SEGMENT.test(item.path)) problems.push(`items[${index}].path must be a path under this plugin's own routes`);
     });
   }
   return problems;

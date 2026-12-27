@@ -76,7 +76,9 @@ function drawSeries(answer: PresentationBlockSeries, look: PresentationBlockLook
     // The year is said only when the line crosses into another one.
     const style = points[0]?.at?.slice(0, 4) === points.at(-1)?.at?.slice(0, 4) ? "month-day" : "date";
     const day = (point: PresentationBlockPoint | undefined) => point?.at ? formatDate(point.at, style, draw.format ?? undefined) : "", last = points.filter(point => point.value !== null).at(-1);
-    return renderTrendChart({ caption: draw.title, start: day(points[0]), end: day(points.at(-1)),
+    // Days stand where they are in time: two months between two of them is not the width of one day.
+    const when = points.map(point => Date.parse(point.at ?? "")), first = when[0]!, span = when.at(-1)! - first;
+    return renderTrendChart({ caption: draw.title, start: day(points[0]), end: day(points.at(-1)), ...(span > 0 ? { positions: when.map(at => (at - first) / span) } : {}),
       series: [{ name: day(last), values: points.map(point => point.value), summary: withUnit(last?.value ?? null, unit, draw) }],
       ...(answer.reference ? { reference: { value: answer.reference.value, label: `${draw.owned(answer.reference.label)} ${withUnit(answer.reference.value, unit, draw)}`.trim() } } : {}) });
   }

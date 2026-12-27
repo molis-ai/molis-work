@@ -67,6 +67,16 @@ test("an answer that goes beyond its schema's shape is named by its place", () =
 });
 
 const english = () => installTextForTest({ locale: "en", packs: [shippedPack(new URL("../apps/workbench/resources/locales/en.json", import.meta.url))] });
+test("an answer that is not what the block gives is refused by its place, whatever a plugin hands over", () => {
+  const ask = (gives: PresentationBlockDeclaration["gives"], answer: unknown) => presentationBlockProblems({ gives }, {}, answer as PresentationBlockAnswer).join("\n");
+  for (const [gives, answer, said] of [
+    ["value", null, /must be an object/], ["value", { as_of }, /^value is missing/], ["value", { as_of, value: "3" }, /^value/], ["value", { as_of: "soon", value: 3 }, /^as_of/], ["value", { as_of, value: 1, max: 0 }, /^max/],
+    ["series", { as_of }, /^points/], ["series", { as_of, points: [null] }, /points\[0\]/], ["series", { as_of, points: [{ name: { literal: "a" } }] }, /points\[0\]/],
+    ["series", { as_of, points: [{ name: "a", value: 1 }] }, /points\[0\]/], ["series", { as_of, points: [point("a", 1, "2026-02-30")] }, /points\[0\]/], ["media", { as_of, items: [{ path: "/a" }] }, /items\[0\]/],
+  ] as const) assert.match(ask(gives, answer), said, JSON.stringify(answer));
+  for (const path of ["https://elsewhere.example/1.png", "/a\\..\\..\\api/x", "\\\\elsewhere/1.png", "a.png", "/a?token=1"]) assert.match(ask("media", { as_of, items: [{ path, alt: { literal: "a" } }] }), /items\[0\]\.path/, path);
+});
+
 const draw = (answer: PresentationBlockAnswer, gives: PresentationBlockDeclaration["gives"], look?: Parameters<typeof renderPresentationBlock>[1]) =>
   renderPresentationBlock({ owner: WEATHER, owner_prefix: "weather", gives, answer } as Parameters<typeof renderPresentationBlock>[0], look, { locale: "en", title: "Rain", media: path => `/own${path}` });
 
@@ -81,6 +91,15 @@ test("a missing figure is said to be missing in every look and never drawn as 0"
   assert.match(draw(answer, "series", "list"), /<span>Tue<\/span><strong class="mw-num" data-missing="true">No data/);
   assert.match(draw({ as_of, value: null }, "value"), /No data/);
   assert.doesNotMatch(draw({ as_of, value: null, previous: { value: 4, label: { literal: "last week" } } }, "value"), /mw-figure__change/);
+});
+
+test("shares of a whole they do not fill leave the rest empty, and days stand where they are in time", t => {
+  t.after(english());
+  const bar = (points: PresentationBlockSeries["points"], total: number) => [...draw(series(points, { total }), "series", "share").matchAll(/<i class="mw-share__(seg|rest)[^>]*flex-grow:([\d.]+)/gu)].map(([, part, grow]) => [part, Number(grow)]);
+  assert.deepEqual(bar([point("a", 60), point("b", 60)], 240), [["seg", 25], ["seg", 25], ["rest", 50]]);
+  assert.deepEqual(bar([point("a", 1), point("b", 1), point("c", 1)], 3).map(([part]) => part), ["seg", "seg", "seg"], "a rounding error is no remainder");
+  const line = draw(series([point("a", 1, "2026-01-01"), point("b", 2, "2026-01-02"), point("c", 3, "2026-01-11")]), "series", "trend");
+  assert.deepEqual([.../points="([^"]+)"/u.exec(line)![1]!.matchAll(/([\d.]+),/gu)].map(([, x]) => Number(x)), [0, 10, 100]);
 });
 
 test("a look the answer cannot take falls to one it can, and what a person wrote is text", t => {
@@ -132,6 +151,9 @@ test("one block that cannot be shown says why and costs the others nothing", asy
   assert.deepEqual(results.map(result => result.state), ["deleted", "ok", "forbidden", "unreadable", "unreadable", "unoffered", "unreadable", "unreadable"]);
   assert.equal(h.asked.length, 5, "a block about an object is not asked without one, nor the other way round");
   assert.equal(h.said.length, 2);
+  // The gateway hands over what does not fit an action's schema, so one plugin's nonsense stays its own.
+  const odd = service({ answer: id => id === days.capability_id ? { as_of, points: [null] } : { as_of, value: 1 } });
+  assert.deepEqual((await readBlocks([want("days"), of("ok")], odd.ports)).map(result => result.state), ["unreadable", "ok"]);
   const off = service({ plugin: { state: "disabled" } });
   assert.deepEqual([await listBlocks(off.ports), (await readBlocks([want("days")], off.ports)).map(result => result.state), off.asked], [[], ["disabled"], []]);
   // Another installation, another project's or one the person may not use now: not this block's reader.

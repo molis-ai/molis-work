@@ -121,6 +121,22 @@ test("standalone sign-in retries an unavailable method list and uses only the of
   }
 });
 
+test("the desktop entry offers email and both providers alongside password when Auth enables them", { timeout: 60_000 }, async t => {
+  const entry = await openEntry(t, methodList(() => ["ACCOUNT_PASSWORD", "EMAIL_CODE", "GOOGLE", "GITHUB"]), configuration);
+  if (!entry) return;
+  const { page } = entry;
+  await arrive(entry);
+  await page.wait("document.querySelector('.account-form input[type=password]')?.checkVisibility() && document.querySelector('.account-form button[type=submit]')?.disabled === false");
+  const providers = alternatives + ".filter(b => b.dataset.method && !b.disabled).map(b => b.dataset.method).sort()";
+  assert.deepEqual(await page.evaluate(providers), ["GITHUB", "GOOGLE"]);
+  const switchMethod = ".account-modes button:not([hidden])[aria-pressed=false]";
+  await page.click(switchMethod);
+  await page.wait("document.querySelector('.account-form input[type=email]')?.checkVisibility()");
+  assert.deepEqual(await page.evaluate(providers), ["GITHUB", "GOOGLE"]);
+  await page.click(switchMethod);
+  await page.wait("document.querySelector('.account-form input[type=password]')?.checkVisibility()");
+});
+
 test("standalone sign-in offers the other methods beside the one in use", { timeout: 60_000 }, async t => {
   const entry = await openEntry(t, methodList(() => ["ACCOUNT_PASSWORD", "PHONE_OTP"]), configuration);
   if (!entry) return;

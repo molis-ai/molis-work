@@ -69,6 +69,22 @@ test("V2-03: source and installed Work use distinct loopback clients and validat
   assert.equal(select("dev").syncOrigin, "http://127.0.0.1:45321");
 });
 
+test("installed Work uses the production Auth domain with its own client and desktop callback", async t => {
+  const settings = { publicOnly: true, installed: true };
+  const prod = workEnvironment("prod", undefined, settings);
+  assert.equal(prod.authOrigin, "https://auth.molis.ai");
+  assert.equal(prod.clientId, "molis-work-production");
+  assert.deepEqual(prod.redirectAllowlist, ["http://127.0.0.1:4173/account/callback"]);
+  const directory = await mkdtemp(join(tmpdir(), "molis-auth-origin-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await cp(join(root, "config"), join(directory, "config"), { recursive: true });
+  const file = join(directory, "config", "prod.properties");
+  const text = await readFile(file, "utf8");
+  const testOrigin = workEnvironment("test", undefined, settings).authOrigin;
+  await writeFile(file, text.replace(prod.authOrigin, testOrigin));
+  assert.throws(() => workEnvironment("prod", pathToFileURL(directory + "/"), settings), /invalid field authOrigin/u);
+});
+
 test("26-9 C-1: report identifies the unfilled production fields and a mismatched carrier", () => {
   const complete = {
     accountEnvironment: "prod", signingIdentity: "configured", notarization: "configured", entitlements: "configured",

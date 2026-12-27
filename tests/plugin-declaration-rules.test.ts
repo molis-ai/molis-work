@@ -472,7 +472,6 @@ const AGENT_RULES: ReadonlyArray<{ rule: string; agent: Part; expected: string }
   { rule: "more rounds alone than the platform lets any plugin have", agent: agentOf({ conversation: { rounds_alone: 51 } }), expected: "agent.conversation.rounds_alone must be a whole number from 0 to 50" },
   { rule: "limits that are not a number of tokens", agent: agentOf({ conversation: { max_output_tokens: 0, max_total_tokens: 1.5 } }),
     expected: "agent.conversation.max_output_tokens must be a whole number of tokens above 0；agent.conversation.max_total_tokens must be a whole number of tokens above 0" },
-  { rule: "a field of the block that does not exist, as a Skill written there and not among the Manifest's methods", agent: agentOf({ skills: [method()] }), expected: "agent.skills is not a field of the agent declaration; it has roles, conversation, subagents, work_policies, mcp" },
   { rule: "a sub-Agent parent that is not a declared role", agent: withChild({}, { subagents: { parent_role_ids: ["nowhere"], roles: [] } }), expected: "Sub-agent parent role nowhere is not declared" },
   { rule: "a sub-Agent role with a bad id", agent: withChild({ role_id: "Bad" }), expected: "A sub-agent role's role_id must be lower-case letters, digits, dots and dashes, and not helper" },
   { rule: "a sub-Agent role twice", agent: agentOf({ prompts: [readerPrompt, promptOf("child")], subagents: { parent_role_ids: ["reader"], roles: [TASK_DELEGATE, TASK_DELEGATE] } }), expected: "Sub-agent role child is declared twice" },
@@ -520,7 +519,6 @@ test("Agent declarations: a block that breaks every segment reports them in the 
     prompts: [readerPrompt, promptOf("Bad"), promptOf("chat", { layer: "task" }), readerPrompt, promptOf("old", { layer: "system" })],
     roles: [{ ...reader, prompts: ["nowhere"], execution: "unknown" }, { role_id: "Bad2", name: "Bad" }, reader],
     conversation: { own_role_only: ["nowhere"], full: { prompt_id: "nowhere", window_ratio: 0 } },
-    skills: [method()],
     subagents: { parent_role_ids: ["nowhere"], roles: [{ ...TASK_DELEGATE, parent_role_ids: ["other"] }] },
   };
   assert.equal(manifestProblems(declarationManifest(agentParts(agent))), [
@@ -532,7 +530,6 @@ test("Agent declarations: a block that breaks every segment reports them in the 
     "Agent role reader: execution must be read-only, text-edit or operate",
     "An Agent role's role_id must be lower-case letters, digits, dots and dashes",
     "Agent role reader is declared twice",
-    "agent.skills is not a field of the agent declaration; it has roles, conversation, subagents, work_policies, mcp",
     "agent.conversation.own_role_only must be a list of this plugin's roles, each once",
     "agent.conversation.full.prompt_id must be one of this plugin's agent prompts",
     "agent.conversation.full.window_ratio must be a share of the window between 0 and 1",

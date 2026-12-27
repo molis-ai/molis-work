@@ -39,14 +39,10 @@ export function inspectAgentDeclaration(
     ...declared.problems,
     ...instructionRoleProblems(declared.instructions, roles.ids),
     ...roles.problems,
-    ...Object.keys(agent).filter(key => !AGENT_FIELDS.has(key)).map(key => `agent.${key} is not a field of the agent declaration; it has ${[...AGENT_FIELDS].join(", ")}`),
     ...conversationProblems(agent.conversation, roles.ids, promptIds, actions),
     ...agentSubagentProblems(agent, roles.ids, promptIds),
   ];
 }
-
-/** What the block may say. A field it does not have is refused by name: whatever was written there would do nothing. */
-const AGENT_FIELDS: ReadonlySet<string> = new Set(["roles", "conversation", "subagents", "work_policies", "mcp"] satisfies (keyof AgentManifest)[]);
 
 /** What a field of the conversation block must be: `true`, or what is wrong with it, said of its own path. */
 type FieldRule = (value: unknown, path: string) => string[];

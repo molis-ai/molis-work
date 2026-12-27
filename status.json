@@ -1,6 +1,6 @@
 {
   "revision": "ae5cb7c066b7caa40f7b3816b2cccf677b2caacd",
-  "generatedAt": "2026-12-27T05:22:26Z",
+  "generatedAt": "2026-12-27T05:25:00Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10148,6 +10148,10 @@
     {
       "number": 4186,
       "title": "修复内置插件资源超限与首次设置重启恢复，附 58 项复验记录"
+    },
+    {
+      "number": 4189,
+      "title": "refactor(primitives): promote shared abort/tx/date/field/error primitives and split host-base/testing (B-7, B-11, D-01, D-03, D-04, D-06, D-08)"
     }
   ]
 }

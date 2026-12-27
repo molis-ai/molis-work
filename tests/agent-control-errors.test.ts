@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentHostCapabilities as agent, type AgentRunControl, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { PrologueAgentAdapter, type PrologueEvent, type PrologueRuntimePort } from "@molis-ai/molis-work-service-agent-host/testing";
-import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host/testing";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";

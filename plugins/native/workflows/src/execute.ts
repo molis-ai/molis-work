@@ -6,7 +6,7 @@ import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-p
 import type { PluginAgentClient, PluginAgentStartInput, PluginExecutionControl, PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
-import { ACTION_ERROR_TEXT_KEYS, isActionErrorKind, platformErrorKind, isPlatformTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, isActionErrorKind, platformErrorKind, isPlatformTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { pluginTextOwner, textArgs, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { abilityGap, abilityOf, asksPerson, isAbility, ownerOf, unavailableReason, type Ability } from "./catalog.js";
@@ -65,7 +65,10 @@ export function problemOf(error: unknown): OwnedTextRef {
 }
 
 /** What stopped a step, and whether it only waits for the person: whoever refused it says so (`recovery`), and its words are not read for that. */
-const stoppedBy = (error: unknown): Pick<RunStep, "problem" | "press"> => ({ problem: problemOf(error), ...(asCodedError(error)?.recovery === "ask_person" ? { press: true as const } : {}) });
+const stoppedBy = (error: unknown): Pick<RunStep, "problem" | "press" | "because"> => {
+  const coded = asCodedError(error), because = error instanceof ActionError ? error.details?.because as OwnedTextRef | undefined : undefined;
+  return { problem: problemOf(error), ...(coded?.recovery === "ask_person" ? { press: true as const } : {}), ...(because ? { because } : {}) };
+};
 
 /**
  * Whether a send that failed is known not to have gone out. Only an action that sends through the person's account tells the two apart: the
@@ -288,9 +291,9 @@ export function createExecutor(ports: ExecutionPorts) {
       run = await save(control, run, withStep(run, index, { state: "running", conversation: id, changed: true }, ["problem"]));
     }
     for (let wait = 1_000; ; wait = Math.min(wait * 2, 15_000)) {
-      const { state, reply, open } = await ports.agents.read(id), opens = open && !run.steps[index]!.open ? { open } : undefined;
+      const { state, reply, open, problem } = await ports.agents.read(id), opens = open && !run.steps[index]!.open ? { open } : undefined;
       if (state === "succeeded") return { run: await save(control, run, finish(run, index, { output: { text: reply ?? "" }, ...opens })), go: true };
-      if (state === "failed" || state === "gone") throw workflowsErrors.unavailable("Handed work did not finish", { key: state === "gone" ? "workflows.work.gone" : "workflows.work.failed" });
+      if (state === "failed" || state === "gone") throw workflowsErrors.unavailable("Handed work did not finish", { key: state === "gone" ? "workflows.work.gone" : "workflows.work.failed" }, problem && { because: problem });
       if (run.steps[index]!.state !== state || opens) run = await save(control, run, withStep(run, index, { state, ...opens }));
       if (state === "waiting") return { run, go: false };
       await pause(wait, control.signal);

@@ -4,7 +4,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { libraryOriginalUuid } from "@molis-ai/molis-work-module-artifacts";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
-import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import {
   createPluginConnectionsPort, inspectApiConnection, resolveActionAccount, withConnectorConnections, withConnectorProtocols,
 } from "@molis-ai/molis-work-service-connectors";

@@ -16,7 +16,7 @@ import { promisify } from "node:util";
 import {
   createVcsInstall, createVcsReadClient, createVcsWriteClient, planVcsRun, pluginVcsFor, readKeptPackage, spawnVcsProcess,
   type VcsDirectoryPort, type VcsProcessPort, type VcsProcessRequest, type VcsReadCall, type VcsReviewBinding,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
@@ -604,6 +604,28 @@ test("S-git-plugin-command-scope ⑩ writing outside a review's execution, a fai
   // A disposed installation refuses everything.
   await guarded.dispose();
   await refused(f, () => readAs(coding).run(status), "vcs.not_given", "disposed");
+});
+
+test("S-git-plugin-command-scope ⑩ what the person's press approved, with no card read, only stages, commits and takes the last commit back; every other write starts nothing", async () => {
+  const f = await fixture(), directory = { workspace_id: "out" }, w = f.writer({ local_press: true }), head = (await git(f.out, "rev-parse", "HEAD")).trim();
+  const write = (...args: string[]) => () => w.run({ program: "git", args, directory });
+  for (const args of [["push", "--no-force", "--no-follow-tags", "--recurse-submodules=no", "--end-of-options", "origin", `${head}:refs/heads/main`], ["pull", "--no-rebase", "--no-edit"], ["merge", "--no-edit", "--end-of-options", "main"],
+    ["merge", "--abort"], ["switch", "--create=pressed"], ["switch", "--end-of-options", "main"]]) await refused(f, write(...args), "vcs.call_unbound", args.join(" "));
+  await refused(f, () => w.writeReviewedFiles({ directory, files: [{ path: "a.txt", before_fingerprint: sha256("one\n"), after_text: "uno\n", after_mode: "100644" }] }), "vcs.call_unbound", "a file on disk");
+  await refused(f, () => w.allocate({ workspace_id: "out", name: "pressed" }), "vcs.call_unbound", "a directory");
+  assert.equal(await readFile(path.join(f.out, "a.txt"), "utf8"), "one\n");
+  // Taking a commit back is one form only, on whatever client; reading has none.
+  for (const args of [["reset", "--hard", "HEAD^"], ["reset", "--soft", "HEAD~2"], ["reset", "--soft", head], ["reset", "--soft"], ["reset", "HEAD^"]]) for (const client of [w, f.writer()])
+    await refused(f, () => client.run({ program: "git", args, directory }), "vcs.value_invalid", args.join(" "));
+  await refused(f, () => f.read.run({ program: "git", args: ["reset", "--soft", "HEAD^"], directory }), "vcs.call_unbound", "reset while reading");
+
+  await writeFile(path.join(f.out, "pressed.txt"), "new\n"); await git(f.out, "add", "pressed.txt");
+  assert.equal((await w.run({ program: "git", args: ["commit", "--cleanup=verbatim", "-F", "-"], directory, stdin: "pressed" })).exit_code, 0);
+  assert.equal((await git(f.out, "rev-parse", "HEAD^")).trim(), head);
+  assert.equal((await w.run({ program: "git", args: ["reset", "--soft", "HEAD^"], directory })).exit_code, 0);
+  assert.deepEqual([(await git(f.out, "rev-parse", "HEAD")).trim(), await git(f.out, "status", "--porcelain")], [head, "A  pressed.txt\n"], "the commit is gone, and what it held is staged");
+  await w.close();
+  await git(f.out, "rm", "-qf", "pressed.txt");
 });
 
 test("S-git-plugin-command-scope a scratch area belongs to its call and is removed when the call ends", async () => {

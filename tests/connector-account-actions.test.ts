@@ -9,12 +9,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { actionReachesAudience, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import {
   CONNECTOR_ACCOUNT_PERMISSIONS, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, connectorManagementActions, withConnectorConnections,
 } from "@molis-ai/molis-work-service-connectors";
 import { connectorAccountActions } from "@molis-ai/molis-work-service-connectors/testing";
-import { ensureSystemAgentService, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 
 test("a connected account is read through one registered connector action; connecting grants nothing else", { timeout: 60_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "connector-account-"));

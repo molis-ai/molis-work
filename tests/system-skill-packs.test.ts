@@ -13,7 +13,8 @@ import { SHELF_BUTTONS } from "@molis-ai/molis-work-module-shelf";
 import { createShelfPart, SHELF_PLUGIN_ID, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
-import { DEMO_PROJECT_ID, MolisWorkLocalHost, homeAgentDefinitions, molisWorkHostProjectReference, preparePrompt, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, homeAgentDefinitions, molisWorkHostProjectReference, preparePrompt, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { caller, installedPackageHost, sandboxTimeout } from "./fixtures/installed-package-host.js";
 
 // Batch 41, 41-2 (用户 2026-11-14 定, specs/prologue-strategies/skill.md §10): the planning and breakdown methods are a Skill pack

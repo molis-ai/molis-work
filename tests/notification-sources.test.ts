@@ -224,6 +224,11 @@ test("others' words in a discussion are told once each, one notice for a discuss
   tellDiscussions(home, [said("m2", "好")]);
   const [only, ...rest] = listed();
   assert.deepEqual([rest.length, only?.detail, before.includes(only!.notification_id)], [0, { literal: "好" }, false], "the same words in another message are news; the topic was read");
+  // The newer one is taken back by whoever said it: the older one is still unread, and is told again.
+  tellDiscussions(home, [said("m1", "好")]);
+  assert.deepEqual(listed().map(one => [one.notification_id === before[0] || one.notification_id === before[1], one.detail]), [[true, { literal: "好" }]]);
+  tellDiscussions(home, [said("m2", "好")]);
+  assert.deepEqual(listed().map(one => one.notification_id), [only!.notification_id]);
   withPersonNotices(home, false, ({ all }) => all.later(only!.notification_id, new Date(Date.now() - 1).toISOString()));
   tellDiscussions(home, []);
   withPersonNotices(home, false, ({ all }) => all.comeBackDue());

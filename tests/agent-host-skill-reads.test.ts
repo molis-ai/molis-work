@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, skillSource, type AgentRoundCalls, type AgentRoundSkillCatalog } from "@molis-ai/molis-work-service-agent-host";
 import { emptyCapabilityMatrix, goneSources, skillMaterials } from "@molis-ai/molis-work-service-agent-host/testing";
-import { roundSkillCatalog } from "@molis-ai/molis-work-app-local-host";
+import { roundSkillCatalog } from "@molis-ai/molis-work-app-local-host/testing";
 import type { ActionCallContext, ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -22,7 +22,7 @@ import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
-// specs/capability-pack/contract-design.md §3.2–§3.4 (batch 09, 9-5): a round reads the shared Skill catalog once, whatever it selects;
+// specs/archive/capability-pack/contract-design.md §3.2–§3.4 (batch 09, 9-5): a round reads the shared Skill catalog once, whatever it selects;
 // a catalog Skill's `tools` only describe it and never widen the role, at the Agent Host and at the Prologue registration alike; and the
 // round's record names the language it replies in.
 

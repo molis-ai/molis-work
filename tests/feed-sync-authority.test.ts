@@ -14,16 +14,17 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { FEED_ACTION_PERMISSIONS, FEED_PLUGIN_ID, FEED_SOURCE_ACTIONS, createFeedRouteHandlers, createFeedSourceHandlers, feedManifest, feedQueryActions, feedSourceActions, type FeedRouteHandlerPorts } from "@molis-ai/molis-work-plugin-feed";
 import { fromProjectConnection, SignalsModule } from "@molis-ai/molis-work-plugin-feed/store";
-import { DEMO_PROJECT_ID, seedDemoBoard, LocalProjectDatabase, partitionPluginScope, runningPartitionPlatformServices, startWebProjectSchedulers } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, seedDemoBoard, LocalProjectDatabase, partitionPluginScope, runningPartitionPlatformServices, startWebProjectSchedulers } from "@molis-ai/molis-work-app-local-host/testing";
 import { sourceContentReplicationDefinition } from '@molis-ai/molis-work-plugin-feed/store';
 import { LocalSqliteStorage } from '@molis-ai/molis-work-storage';
 import { replicaTransaction } from '@molis-ai/molis-work-sync-journal';
 import { createProjectReplicaSection } from '@molis-ai/molis-work-module-sync-replication';
 import { accountSourceRecord } from "./fixtures/feed-account-source.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, recordInstallConsent } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, recordInstallConsent } from "@molis-ai/molis-work-app-local-host/testing";
 import { authorizeMcpActions } from "../apps/local-host/dist/mcp-action-client.js";
-import { IntegrationRegistry, PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host";
+import { IntegrationRegistry, PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { bindLocalFeedSourceAccount, createLocalFeedSourceService, createLocalFeedApplication, createLocalFeedConnectorSync, feedDatabaseOf, seedLocalFeedSourceAccount } from "./fixtures/feed-library.js";
@@ -132,7 +133,7 @@ test("BL-feed-precise-wakeup a Feed project idles to sleep with manual or far-fu
   await feedTurnedOn(host);
   // The project has on what it uses: Feed, and the plugin its source is from.
   const plugins = [builtinPluginUuid("feed"), PREINSTALLED_LIST.find(entry => entry.manifest.integrations?.some(one => one.integration_id === "custom-rss"))!.plugin_uuid];
-  const withCatalog = async <T>(_options: unknown, operation: (catalog: { assertCurrentSchema: () => void; catalogDataStamp: () => null; listPartitions: () => Array<{ database_path: string; project_id: string }>; listProjects: () => Array<{ project_id: string; data_class: string }>; projectPluginMembership: () => { plugins: string[] }; disabledPartitionPlugins: () => string[] }) => Promise<T> | T) =>
+  const withCatalog = async <T>(_options: unknown, operation: (catalog: { assertCurrentSchema: () => void; catalogDataStamp: () => null; listPartitions: () => Array<{ database_path: string; project_id: string }>; listProjects: () => Array<{ project_id: string }>; projectPluginMembership: () => { plugins: string[] }; disabledPartitionPlugins: () => string[] }) => Promise<T> | T) =>
     operation({
       assertCurrentSchema: () => {},
       catalogDataStamp: () => null,

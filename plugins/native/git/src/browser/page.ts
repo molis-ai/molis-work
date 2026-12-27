@@ -13,8 +13,8 @@ const uiText = globalThis.t;
 /** The requests Git makes on its own isolated page: Git's routes for itself, and `diff.state` via page actions. */
 export function gitRequests(host: GitFactoryHost): Pick<GitHost, "request" | "diffState"> {
   const send = pluginRequest(host, { fallback: () => uiText.text("git.error.workspace-unreadable") });
-  const request: GitHost["request"] = (path, method = "GET", body, signal) =>
-    send(method, path, method === "GET" ? undefined : (body as Record<string, unknown> | undefined) ?? {}, signal);
+  const request: GitHost["request"] = (path, method = "GET", body, signal, pressed) =>
+    send(method, path, method === "GET" ? undefined : (body as Record<string, unknown> | undefined) ?? {}, signal, undefined, pressed);
   const diffState: GitHost["diffState"] = (reference, signal) =>
     molisWorkRequest(host.route("/api/host/plugin-page-actions"), { body: { reference: { capability_id: "diff.state" }, input: { reference } }, signal });
   return { request, diffState };
@@ -53,6 +53,10 @@ export interface Prepared {
   readonly back: Place;
   readonly rows?: readonly string[];
   readonly following?: readonly string[];
+  /** Approved by the press itself: what was open then, and stays open while it runs. */
+  readonly from?: ResultSelection;
+  /** The files it left alone and why, which its card would have named. */
+  readonly leftOut?: string;
 }
 
 /** Cross-view callbacks wired once during `mountGit` so browser modules stay acyclic. */
@@ -67,6 +71,8 @@ export interface GitHooks {
   openPullRequest(source?: HTMLElement | null): Promise<void>;
   paintPullRequest(): void;
   openReview(source?: HTMLElement | null, back?: Place): Promise<void>;
+  /** Reads what became of the operation asked for last. */
+  refreshPrepared(): Promise<void>;
   stageFiles(action: "stage" | "unstage", paths: readonly (readonly string[])[] | null, item?: Selected): Promise<void>;
   prepare(operation: { action: string } & Record<string, unknown>, title: string, source?: HTMLElement | null, revision?: string): Promise<void>;
   clearOutcome(): void;
@@ -80,7 +86,7 @@ export interface GitHooks {
 const noopAsync = async () => {};
 const defaultHooks: GitHooks = {
   paintPager: () => {}, paintFoot: () => {}, paintSource: () => {}, refresh: noopAsync, loadSource: async () => true,
-  openDiff: noopAsync, openConflict: async () => ({ kind: "list" }), openPullRequest: noopAsync, paintPullRequest: () => {}, openReview: noopAsync,
+  openDiff: noopAsync, openConflict: async () => ({ kind: "list" }), openPullRequest: noopAsync, paintPullRequest: () => {}, openReview: noopAsync, refreshPrepared: noopAsync,
   stageFiles: noopAsync, prepare: noopAsync, clearOutcome: () => {}, refusedElsewhere: () => {}, remember: () => false, settleFocus: () => {}, readPulls: () => {},
 };
 
@@ -129,12 +135,22 @@ export interface GitPage {
   drawRows?: () => void;
   readonly unshown: Set<string>;
   nextStep: "push" | "pr" | null;
+  /** The commit made here last, and what the person wrote for it: taken back, the words are theirs again. */
+  /** What was written for the commit under way. */
+  committing: string | null;
+  committed: { readonly commit: string; readonly message: string } | null;
   directoryItem?: ReturnType<typeof readChangeId>;
   records: OperationRecord[];
   operationsCursor: string | null;
   operationsTicket: number;
   summary: SourceSummary | null;
+  /** The message offered while the box is empty: what was handed over with the changes, else one written from what is staged. */
   draft: string;
+  /** The folder this page was opened on for something handed over, until it is read and that is taken; and the message that came along. */
+  handing: string | null;
+  /** The folder this page's tab is for, once something was handed over there: the next one comes to the same tab. */
+  handedTo: string | null;
+  handedMessage: string;
   busy: boolean;
   lastPrepared: Prepared | null;
   /** What waits for the folder to be read: a refresh that takes another's place does it in its stead. */
@@ -161,8 +177,8 @@ export function createPage(host: GitHost, lifetime: GitLifetime): GitPage {
     message: q("[data-git-commit-message]"), scStatus: q("[data-git-sc-status]"), heard: q("[data-git-heard]"), operations: q("[data-git-operations]"), conflictText: q("[data-git-conflict-text]"),
     drafts: null, formDraft: null, conflictDraft: null, viewSignal: undefined, initialRead: true, working: 0, whenIdle: () => {}, opener: null,
     folder: undefined, elsewhere: false, workspace: "", workspaceName: "", generation: 0, resultSelection: { kind: "list" }, reopen: null, view: null,
-    changeRows: [], changesCursor: null, picks: { staged: new Set(), changes: new Set() }, landed: new Set(), unshown: new Set(), nextStep: null,
-    records: [], operationsCursor: null, operationsTicket: 0, summary: null, draft: "", busy: false, lastPrepared: null, afterRead: null, asked: null, waiting: null, inPlace: null, indexAttempt: null,
+    changeRows: [], changesCursor: null, picks: { staged: new Set(), changes: new Set() }, landed: new Set(), unshown: new Set(), nextStep: null, committing: null, committed: null,
+    records: [], operationsCursor: null, operationsTicket: 0, summary: null, draft: "", handing: null, handedTo: null, handedMessage: "", busy: false, lastPrepared: null, afterRead: null, asked: null, waiting: null, inPlace: null, indexAttempt: null,
     comparison: null, layout: "unified", conflictSides: { ours: ":ours", theirs: ":theirs" },
   };
 }
@@ -200,8 +216,9 @@ async function whileShown<T>(page: GitPage, send: (signal: AbortSignal) => Promi
   return value as T;
 }
 
-export const request = <T>(page: GitPage, path: string, method: "GET" | "POST" = "GET", body?: unknown): Promise<T> =>
-  whileShown<T>(page, signal => page.host.request(path, method, body, signal), method !== "GET");
+/** `pressed`: what the person has just pressed for, which their press may approve (`local_press`). */
+export const request = <T>(page: GitPage, path: string, method: "GET" | "POST" = "GET", body?: unknown, pressed?: boolean): Promise<T> =>
+  whileShown<T>(page, signal => page.host.request(path, method, body, signal, pressed), method !== "GET");
 
 export const inFolder = (path: string, id: string): string => id ? path + (path.includes("?") ? "&" : "?") + "workspace_id=" + encodeURIComponent(id) : path;
 

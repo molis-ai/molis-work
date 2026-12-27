@@ -178,7 +178,6 @@ const BROWSER_BUNDLES = [
   },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/owner-unavailable-copy.ts"], outfile: "dist/owner-unavailable-copy-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings-update.ts"], outfile: "dist/settings-update-client.js" },
-  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/runtime-panel.ts"], outfile: "dist/runtime-panel-client.js" },
   {
     ...DEFAULT_BROWSER,
     entryPoints: ["src/browser/language-entry.ts"],
@@ -293,7 +292,7 @@ const [
   { workbenchClientSource },
   { ACCOUNT_CLIENT_SCRIPT },
   { capabilitiesClientSource },
-  { RUNTIME_PANEL_CLIENT_SCRIPT, CAPABILITY_ASSET_LOADER, AUTOMATION_RECOMMENDATIONS_LOADER },
+  { CAPABILITY_ASSET_LOADER, AUTOMATION_RECOMMENDATIONS_LOADER },
 ] = await Promise.all([
   import("../dist/page-assets.js"),
   import("../dist/scripts/account.js"),
@@ -308,7 +307,7 @@ const chooser = new URL("../dist/chooser-client.js", import.meta.url);
 writeFileSync(chooser, compactClientScript(`(() => {
   ${COMPOSER_LOADER_CLIENT_SCRIPT}
   ${readFileSync(chooser, "utf8")}({ interaction: (${INTERACTION_CLIENT_SCRIPT_TYPED_DATES}), receipts: (${INPUT_RECEIPTS_CLIENT_SCRIPT}) });
-  ${RUNTIME_PANEL_CLIENT_SCRIPT}${CAPABILITY_ASSET_LOADER}${AUTOMATION_RECOMMENDATIONS_LOADER}${ACCOUNT_CLIENT_SCRIPT}
+  ${CAPABILITY_ASSET_LOADER}${AUTOMATION_RECOMMENDATIONS_LOADER}${ACCOUNT_CLIENT_SCRIPT}
 })();`));
 
 // Each deferred entry stays an independent program. Pool within its own functions, never across loads.

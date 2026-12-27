@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { assistantServiceFor, ensureSystemAgentService, LOCAL_OWNER_PERMISSIONS, memoryInputSnapshots } from "@molis-ai/molis-work-app-local-host";
+import { assistantServiceFor, ensureSystemAgentService, LOCAL_OWNER_PERMISSIONS, memoryInputSnapshots } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";

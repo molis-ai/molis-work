@@ -12,7 +12,7 @@ import { declarationManifest, declarationIssues, declarationRefusal } from "./fi
 // An earlier import of the package root can hide an initialization cycle in these handlers.
 test("ARCV-08 plugin action and sync handlers load before their manifest is imported", () => {
   for (const file of [
-    "../plugins/native/schedule/dist/runs-overview.js",
+    "../plugins/native/schedule/dist/directory.js",
     "../plugins/native/coding/dist/onboarding-take.js",
   ]) {
     execFileSync(process.execPath, ["--input-type=module", "--eval", "await import(process.argv[1])", new URL(file, import.meta.url).href]);
@@ -68,16 +68,16 @@ function currentManifest(): Record<string, unknown> {
     agent: {
       roles: [
         { role_id: "reader", name: "Reader" },
-        { role_id: "writers", name: "Writers", subagent_workspaces: "required" },
+        { role_id: "builder", name: "Builder" },
       ],
       subagents: {
-        parent_role_ids: ["writers"],
+        parent_role_ids: ["builder"],
         roles: [
-          { role_id: "subagent-writer", name: "Writer", execution: "operate", parent_role_ids: ["writers"] },
+          { role_id: "subagent-reviewer", name: "Reviewer", execution: "read-only", parent_role_ids: ["builder"] },
         ],
       },
     },
-    prompts: declarationsOf(["reader", "writers", "subagent-writer"].map(id => agentPrompt(id, ""))),
+    prompts: declarationsOf(["reader", "builder", "subagent-reviewer"].map(id => agentPrompt(id, ""))),
   };
 }
 
@@ -117,30 +117,30 @@ test("port declarations reject duplicates and groups that name an undeclared por
   rejects((manifest) => {
     const ports = manifest.ports as { inputs: unknown[] };
     ports.inputs.push({ port: "project", artifact_type_id: "projects.project", schema_version: 1 });
-  }, "输入端口重复");
+  }, "Input port is repeated");
   rejects((manifest) => {
     const ports = manifest.ports as { input_groups: Array<{ ports: string[] }> };
     ports.input_groups[0]!.ports = ["nowhere"];
-  }, "未声明的输入端口");
+  }, "undeclared input port");
 });
 
 test("events stay inside the Plugin namespace and subscriptions must name their sources", () => {
   rejects((manifest) => {
     const events = manifest.events as { publishes: Array<{ event_type_id: string }> };
     events.publishes[0]!.event_type_id = "4d58cf59-d69d-4fb8-8bfe-246a66520f93.refreshed";
-  }, "命名空间");
+  }, "namespace");
   rejects((manifest) => {
     const events = manifest.events as { publishes: Array<{ event_type_id: string }> };
     events.publishes[0]!.event_type_id = "host.shutdown";
-  }, "保留事件");
+  }, "reserved event");
   rejects((manifest) => {
     const events = manifest.events as { subscribes: Array<{ from_plugin_ids: string[] }> };
     events.subscribes[0]!.from_plugin_ids = [];
-  }, "显式限定来源");
+  }, "name its source plugins explicitly");
   rejects((manifest) => {
     const events = manifest.events as { subscribes: Array<{ from_plugin_ids: string[] }> };
     events.subscribes[0]!.from_plugin_ids = ["*"];
-  }, "来源声明无效");
+  }, "invalid source declaration");
 });
 
 test("views must resolve to declared contributions; ui.commands is retired and refused (BL-363)", () => {
@@ -173,26 +173,20 @@ test("agent block is checked against the Plugin's own prompts and subagent paren
   // instructions at all, so it is still rejected — only the wording moved once
   // roles were allowed to name their own prompts.
   rejects((manifest) => {
-    manifest.prompts = declarationsOf([agentPrompt("writers", ""), agentPrompt("subagent-writer", "")]);
+    manifest.prompts = declarationsOf([agentPrompt("builder", ""), agentPrompt("subagent-reviewer", "")]);
   }, "names no prompts, and no agent prompt has its id");
   // Naming a prompt the Manifest never declared is its own error.
   rejects((manifest) => {
     const agent = manifest.agent as { roles: Array<{ prompts?: string[] }> };
     agent.roles[0]!.prompts = ["nowhere"];
   }, "which is not declared as an agent prompt");
-  // A child in the main workspace may run commands (each reviewed) but never write files.
+  // A child may run commands (each reviewed) but never write files.
   const checker = currentManifest(), declared = checker.agent as { subagents: { parent_role_ids: string[]; roles: Array<Record<string, unknown>> } };
   declared.subagents.parent_role_ids.push("reader");(checker.prompts as unknown[]).push(...declarationsOf([agentPrompt("checker", "")]));
   declared.subagents.roles.push({ role_id: "checker", name: "Checker", execution: "operate", parent_role_ids: ["reader"], host_tools: ["read-file", "run-command"] });
   assert.doesNotThrow(() => parsePluginManifest(checker));
   (declared.subagents.roles.at(-1)!.host_tools as string[]).push("write");
-  assert.throws(() => parsePluginManifest(checker), declarationRefusal(/writes files, so each of its parents/));
-  rejects((manifest) => {
-    const agent = manifest.agent as {
-      roles: Array<{ role_id: string; subagent_workspaces?: string }>;
-    };
-    delete agent.roles[1]!.subagent_workspaces;
-  }, "writes files, so each of its parents");
+  assert.throws(() => parsePluginManifest(checker), declarationRefusal(/Sub-agent role checker may not write files/));
 });
 
 test("a goal check must be the plugin's own action, written with defineGoalCheckAction", () => {

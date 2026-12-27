@@ -197,11 +197,11 @@ export const goalsManifest: PluginManifest = {
     record_row: { selector: "[data-tree-item][data-goal-id]", id_dataset: "goalId" },
     page_routes: GOALS_PAGE_ROUTES,
     views: [
-      { view_id: "stage", refresh: { revalidate_on_visible: true, triggers: [HOST_ASSISTANT_WORK_CHANGED_EVENT] }, slot: "stage", title: "Goals", contribution_id: GOALS_STAGE_CONTRIBUTION_ID,
+      { view_id: "stage", refresh: { revalidate_on_visible: true, triggers: [HOST_ASSISTANT_WORK_CHANGED_EVENT] }, slot: "stage", title: "Goals", title_text: { key: "goals.directory.name" }, contribution_id: GOALS_STAGE_CONTRIBUTION_ID,
         record_kinds: ["goal"],
         stage_data: { action: "goals.stage.read", input: ["collection", "goal_id"],
           read_input: ["view", "projection", "route_kind"], context: ["creatable_kinds", "artifacts"] } },
-      { view_id: "tree", refresh: { revalidate_on_visible: true }, slot: "navigator", title: "Goals", contribution_id: GOALS_STAGE_CONTRIBUTION_ID, icon: "target", order: 10, group: "advance", rail: "core", pinned_default: true, accepts_objects: true },
+      { view_id: "tree", refresh: { revalidate_on_visible: true }, slot: "navigator", title: "Goals", title_text: { key: "goals.directory.name" }, contribution_id: GOALS_STAGE_CONTRIBUTION_ID, icon: "target", order: 10, group: "advance", rail: "core", pinned_default: true, accepts_objects: true },
     ],
   },
 };

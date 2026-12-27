@@ -1,4 +1,4 @@
-import { pluginSyncDatabaseDeclaration, pluginSyncTriggers, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { pluginSyncDatabaseDeclaration, pluginSyncTriggers, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { governanceSqlite, withLibraryPartition } from "./governance-sqlite.js";
 import type { GovernanceSqliteDatabase } from "./goals-modules.js";
 import { partitionGoalsStoreFor } from "./goal-application.js";

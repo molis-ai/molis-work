@@ -4,7 +4,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { buildSync } from "esbuild";
-import { LocalProjectDatabase, pluginPagesFor, rereadSurfaceFallback } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, pluginPagesFor, rereadSurfaceFallback } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError, defineSubjectContextAction, subjectContext, type ActionCallContext, type ActionClient, type ActionProviderRegistration, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -80,7 +80,7 @@ test("IUI-07 IUI-08 IUI-10 IUI-13: Inbox's real mount has one current trusted re
   const { result } = await read<{ result: { item_id: string } }>(await activate(first, "打开"));
   assert.equal(result.item_id, material.item_id, "the original read HTTP request has finished; its exact registration still resolves");
   const initialOffers = await read<{ choices: View["controls"] }>(await activate(first, "更多操作"));
-  assert.ok(!initialOffers.choices.some(choice => choice.label === "加入 Inbox"), "an unavailable offer is not proposed for an item already in Inbox");
+  assert.ok(!initialOffers.choices.some(choice => choice.label === "加入收件箱"), "an unavailable offer is not proposed for an item already in Inbox");
   const prepareOffer = async (view: View, label: string) => {
     const { choices } = await read<{ choices: View["controls"] }>(await activate(view, "更多操作"));
     return read<{ preparation: string }>(await activate({ ...view, controls: choices }, label));

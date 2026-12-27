@@ -4,7 +4,7 @@ import { proposeChildGoal } from "./fixtures/project-review-entry.js";
 import { managementGoals } from "./goal-management-caller.js";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createStandaloneProject } from "./fixtures/standalone-project.js";
-import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host/testing";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -13,7 +13,8 @@ import { mkdtemp, readdir, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { LocalMcpServer, createMolisWorkLocalHost, runV1Cli, type MolisWorkLocalHostOptions } from "@molis-ai/molis-work-app-local-host";
+import { LocalMcpServer } from "@molis-ai/molis-work-app-local-host";
+import { createMolisWorkLocalHost, runV1Cli, type MolisWorkLocalHostOptions } from "@molis-ai/molis-work-app-local-host/testing";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
@@ -24,7 +25,8 @@ import { FORGED_CALL, MANAGEMENT_ROUTE, residentManagement } from "./fixtures/re
 import { storageOwnerProcesses } from "./fixtures/home-storage-owner.js";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { ACTION_GATEWAY_PATH, createPersonalNativeSession, sendWebHealth, WEB_CONTROL_TOKEN_RELATIVE_PATH } from "@molis-ai/molis-work-app-local-host";
+import { WEB_CONTROL_TOKEN_RELATIVE_PATH } from "@molis-ai/molis-work-app-local-host";
+import { ACTION_GATEWAY_PATH, createPersonalNativeSession, sendWebHealth } from "@molis-ai/molis-work-app-local-host/testing";
 import { createHash } from "node:crypto";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 import { existsSync, readFileSync } from "node:fs";
@@ -211,9 +213,9 @@ test("W3-07-7-03 an authorized management action tool still executes through the
 });
 
 // C-05 / C-11: the management port is the person's on this machine. A Runtime's MCP connection that sits beside a running resident, with
-// the resident's address and starter configured the way the installed composition has them, still holds no management port: both
-// review tools are refused before anything is forwarded, and the resident is neither started nor asked.
-test("C-05 C-11 W3-07-7-03 a Runtime's MCP connection beside a running resident gets no management port: the review tools are refused and nothing reaches the resident", async t => {
+// the resident's address and starter configured the way the installed composition has them, still holds no management port: the
+// review tool, and the decision no tool has, are refused before anything is forwarded, and the resident is neither started nor asked.
+test("C-05 C-11 W3-07-7-03 a Runtime's MCP connection beside a running resident gets no management port: the review tool is refused and nothing reaches the resident", async t => {
   const env = await residentManagement(t);
   let forwarded = 0, started = 0;
   env.server.on("request", (request: { url?: string }) => { if (request.url === MANAGEMENT_ROUTE) forwarded += 1; });
@@ -224,11 +226,11 @@ test("C-05 C-11 W3-07-7-03 a Runtime's MCP connection beside a running resident 
     fallbackHost, env.origin, async () => { started += 1; });
   t.after(async () => { await runtime.close(); await fallbackHost.close(); });
   const facts = await env.facts(), rows = env.host.callLog!.list(env.project.project_id).length;
-  for (const name of ["molis_work_v1_review_request", "molis_work_v1_review_decide"]) {
+  for (const [name, code] of [["molis_work_v1_review_request", "mcp.authority_denied"], ["molis_work_v1_review_decide", "mcp.tool_unknown"]] as const) {
     const reply = await runtime.handleMessage({ id: 1, method: "tools/call", params: { name,
       arguments: { database_path: env.project.database_path, project_id: env.project.project_id, request_key: "k" } } }) as { result: McpToolResult };
     assert.equal(reply.result.isError, true, `${name}: ${JSON.stringify(reply.result)}`);
-    assert.equal((JSON.parse(reply.result.content[0]!.text) as { code?: string }).code, "mcp.authority_denied", name);
+    assert.equal((JSON.parse(reply.result.content[0]!.text) as { code?: string }).code, code, name);
   }
   assert.equal(forwarded, 0, "no management request reached the resident");
   assert.equal(started, 0, "the resident was not started for a Runtime");

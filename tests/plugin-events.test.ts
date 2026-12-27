@@ -153,7 +153,8 @@ const CHANGED = `${CODING}.file-changed`;
 
 test("a shared plugin definition validates events with the publishing project's current worker", async t => {
   const { gitManifest, GIT_FILE_CHANGED_EVENT } = await import("@molis-ai/molis-work-plugin-git");
-  const { installHostUiText, PREINSTALLED_LIST } = await import("@molis-ai/molis-work-app-local-host");
+  const { installHostUiText } = await import("@molis-ai/molis-work-app-local-host");
+  const { PREINSTALLED_LIST } = await import("@molis-ai/molis-work-app-local-host/testing");
   const { codePackageDefinition } = await import("../apps/local-host/dist/installed-code-definition.js");
   const { preinstalledRelease } = await import("../apps/local-host/dist/preinstalled-packages.js");
   const { standaloneExtensionHost, closeStandaloneExtensionHost } = await import("../apps/local-host/dist/extension-host/extension-host.js");

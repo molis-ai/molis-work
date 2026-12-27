@@ -19,7 +19,7 @@ import {
   connectorAuthorizationStatus, connectorSetupAction, createPluginConnectionsPort, HomeServices, startConnectorSetupSubmission, uninstallConnectionServices,
   withConnectorConnections, withConnectorRequest,
 } from "@molis-ai/molis-work-service-connectors";
-import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import { packageAuthor } from "./fixtures/code-package.js";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";
 

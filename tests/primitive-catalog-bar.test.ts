@@ -1,4 +1,5 @@
-import { installHostUiText, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { BUILDER_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";

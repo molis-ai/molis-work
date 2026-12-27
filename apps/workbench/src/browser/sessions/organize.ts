@@ -388,12 +388,20 @@ function reviewJourney(ctx: DialogCtx, journey: SessionJourney, warning: string)
         }, back);
     },
     draft: async (btn) => { await runBusy(btn, () => ctx.editor!.flush()); },
+    "close-unsaved": () => ctx.finish(),
     save: (btn) => saveJourney(ctx, journey, btn),
   }, async () => {
     ctx.locked = view.shell.inert = true;
+    let saved = false;
     try {
-      if ((!ctx.editor || await ctx.editor.flush()) && view.visible()) ctx.finish();
-    } finally { ctx.locked = view.shell.inert = false; }
+      saved = !ctx.editor || await ctx.editor.flush();
+      if (saved && view.visible()) ctx.finish();
+    } finally {
+      ctx.locked = view.shell.inert = false;
+      if (!saved && view.visible()) {
+        view.shell.querySelector<HTMLButtonElement>('[data-draft-error] [data-organize="draft"], [data-draft-error] [data-organize="close-unsaved"]')?.focus({ preventScroll: true });
+      }
+    }
   });
   if (editable) ctx.editor = editNote(view.shell, journey, takers, receiver, ctx.alive, () => {
     ctx.editor?.dispose();

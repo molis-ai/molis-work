@@ -767,7 +767,7 @@ test("118-4 a project is kept as a setup where it stands, put in order in the li
 
   await look();
   assert.equal(await evaluate("document.querySelector('.app > .immersive-workspace').inert"), true, "the work stands back until this is decided");
-  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-tab-pane]')].map(pane => pane.dataset.setupShown)"), ["Pages", "Dataset"], "and is named as it stood, not as a project just entered");
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-tab-pane]')].map(pane => pane.dataset.setupShown)"), ["文档", "数据表"], "and is named as it stood, not as a project just entered");
   await press("Escape");
   // Opened again before the workbench is back in its place: the last leave is over at once and puts nothing back under this one.
   assert.deepEqual(await evaluate("document.querySelector('[data-setup-save-open]').click(), new Promise(done => setTimeout(() => done([document.querySelectorAll('.su-save').length, document.querySelector('.app').dataset.setupSave]), 100))"), [1, "open"]);
@@ -810,8 +810,8 @@ test("118-4 a project is kept as a setup where it stands, put in order in the li
     ["工作台设置完成", "", "打开工作台"], "no message is promised when the template has no draft");
   await enter(page);
   await waitFor("document.querySelectorAll('[data-tab-pane]').length === 2", 20_000);
-  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-tab-pane]')].map(pane => [...pane.querySelectorAll('.tab-item-name')].map(name => name.textContent.trim()).at(-1))"), ["Pages", "Dataset"]);
-  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-tab-pane]')].map(pane => pane.querySelector('.tab-item-trigger[aria-selected=\"true\"]')?.textContent.trim())"), ["Pages", "Dataset"], "and shows them");
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-tab-pane]')].map(pane => [...pane.querySelectorAll('.tab-item-name')].map(name => name.textContent.trim()).at(-1))"), ["文档", "数据表"]);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-tab-pane]')].map(pane => pane.querySelector('.tab-item-trigger[aria-selected=\"true\"]')?.textContent.trim())"), ["文档", "数据表"], "and shows them");
   await navigate(() => evaluate("setTimeout(() => location.reload())"));
   await waitFor("document.querySelectorAll('[data-tab-pane]').length === 2", 20_000);
 });

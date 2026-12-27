@@ -6,7 +6,8 @@ import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-
 import assert from "node:assert/strict";
 import test from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { assistantRoundActions, assistantServiceFor, BUILTIN_PLUGIN_IDS, ensureSystemAgentService, existingPartitionPluginHost, homeIntegrationRegistry, LocalMcpServer, PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_IDS, LocalMcpServer } from "@molis-ai/molis-work-app-local-host";
+import { assistantRoundActions, assistantServiceFor, ensureSystemAgentService, existingPartitionPluginHost, homeIntegrationRegistry, PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host/testing";
 import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";

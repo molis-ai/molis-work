@@ -10,7 +10,7 @@ import {join} from 'node:path';
 import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
 import {codingManifest} from '@molis-ai/molis-work-plugin-coding';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
-import {recordProjectEnabledConsentAtHome} from '@molis-ai/molis-work-app-local-host';
+import {recordProjectEnabledConsentAtHome} from '@molis-ai/molis-work-app-local-host/testing';
 import {createPrologueNodeAdapter,savedAgentHistoryView} from '@molis-ai/molis-work-service-agent-host';
 import {loopbackModel} from '@molis-ai/molis-work-test-kit';
 import {cloudFixture} from './testing.mjs';

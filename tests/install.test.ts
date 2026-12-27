@@ -1,5 +1,5 @@
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { memoryActions, MEMORY_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/memory";
 import { acquireStorageOwner, homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { defaultPrefs, MEMORY_LEDGER_STORE, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import assert from "node:assert/strict";
@@ -13,8 +13,10 @@ import { join } from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { writeMolisWorkBuildManifest } from "@molis-ai/molis-work-service-installer";
-import { hostInstaller, readHostEndpoint, MolisWorkLocalHost, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { hostInstaller, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { readHostEndpoint, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { pageText } from "./fixtures/page-text.js";
+import { readMemoryPrefs } from "./fixtures/memory-prefs.js";
 
 const execFileAsync = promisify(execFile);
 const zh = pageText("zh");
@@ -205,8 +207,6 @@ test("IMETA-01 home install is scoped, idempotent, and produces the complete cur
     await writeFile(runtimeConfig, "{\"runtime\":\"unchanged\"}");
     await mkdir(home, { recursive: true });
     await writeFile(join(home, "notes.txt"), "user-owned");
-    await mkdir(join(home, "config", "postinstall-project-selections"), { recursive: true });
-    await writeFile(join(home, "config", "postinstall-project-selections", "obsolete.json"), "{}\n");
 
     const first = await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source });
     assert.equal(first.status, "installed");
@@ -214,8 +214,7 @@ test("IMETA-01 home install is scoped, idempotent, and produces the complete cur
     assert.match(first.next_steps.message, /没有创建项目/);
     assert.deepEqual(first.next_steps.web_command, [first.launchers.web, "--home", home]);
     assert.equal((await lstat(join(first.release_directory, "node_modules"))).isSymbolicLink(), false);
-    assert.deepEqual(first.removed_paths, [join(home, "config", "postinstall-project-selections")]);
-    await assert.rejects(stat(join(home, "config", "postinstall-project-selections")), { code: "ENOENT" });
+    assert.deepEqual(first.removed_paths, []);
     assert.equal(await readFile(projectFile, "utf8"), "do-not-touch");
     assert.equal(await readFile(runtimeConfig, "utf8"), "{\"runtime\":\"unchanged\"}");
     assert.equal(await readFile(join(home, "notes.txt"), "utf8"), "user-owned");
@@ -475,7 +474,7 @@ test("the embedded Web launcher finishes a program-only install without reinstal
         if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
         await closed;
       }
-      const edited = { ...defaultPrefs("reviewed"), auto: true, form: false };
+      const edited = { ...defaultPrefs(), auto: true, form: false };
       const saved = openMemoryLedger({ homeDirectory: home });
       try {
         assert.equal(saved.prefs(LOCAL_PERSON_ACTOR_ID, "personal")?.form, true);
@@ -556,7 +555,7 @@ test("a new Home notes by itself from the start, and an interrupted install pres
         await ensureSystemAgentService(host, home).ready;
         const actions = bindActionClient(host.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID,
           project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
-        assert.equal((await actions.invoke(memoryActions.prefs, { scope: "personal" })).prefs.auto, true);
+        assert.equal((await readMemoryPrefs(actions, { scope: "personal" })).prefs.auto, true);
       } finally { await host.close(); }
     }
   });

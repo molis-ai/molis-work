@@ -17,7 +17,7 @@ import { MATERIAL_RECENT_USES_SCHEMA_SQL, MaterialRecentUses, readMaterialOrigin
 import type { MaterialOriginPorts } from "@molis-ai/molis-work-service-materials/testing";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 
-import { checkWorkspaceFile, projectWorkspaceActionProvider } from "@molis-ai/molis-work-app-local-host";
+import { checkWorkspaceFile, projectWorkspaceActionProvider } from "@molis-ai/molis-work-app-local-host/testing";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
 // specs/shared-sources-and-surfaces §2, §2.1 (SSC-02, SSC-12, SSC-25, SSC-28, SSC-30): where a reference comes from is read now, under the

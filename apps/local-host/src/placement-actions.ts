@@ -14,18 +14,18 @@ import {
   type PlacedObject, type PlacementConvertRequest, type PlacementCreateRequest, type PlacementSpaceView,
 } from "@molis-ai/molis-work-contracts/services/placement";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
-import { CONTEXT_LEDGER_HOME_TABLES, CONTEXT_LEDGER_SCHEMA, createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
+import { CONTEXT_LEDGER_HOME_TABLES, createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
-  CarrySettling, PLACEMENT_HOME_TABLES, PLACEMENT_LEDGER_ACCESS, PLACEMENT_TITLES_SCHEMA_SQL, PlacementService,
-  carryObjectKeptVersions, discoverConvertTargets, placementRelationsFor, placementTitles,
+  CarrySettling, PLACEMENT_HOME_TABLES, PLACEMENT_LEDGER_ACCESS, PlacementService,
+  carryObjectKeptVersions, discoverConvertTargets, placementRelationsFor, placementTitles, publisherOf,
   publishedVersionUuids as readPublishedVersionUuids,
   type KeptVersionLibraryPort, type PlacementPorts, type PublishingService,
 } from "@molis-ai/molis-work-service-placement";
 import {
   fixedVersionRows, hasFixedVersionsTable, openAssetBlobStore, openHomeBlockDatabase, openHomeSqliteFile, registerHomeTables,
-  homeTransaction, scopedMolisWorkHome, type FixedVersionsDatabase, type SqliteBaseline,
+  homeTransaction, scopedMolisWorkHome, type FixedVersionsDatabase,
 } from "@molis-ai/molis-work-storage";
 import { raisePublishedNotices } from "./notifications/platform-notices.js";
 import { sameReference } from "./contextual/contextual-service.js";
@@ -41,11 +41,10 @@ import { receiverTitle, resolveActionLibraryWords, type ActionLocaleReaders } fr
 import type { HostHomeParts } from "./project-host-ports.js";
 import { keptVersionsChanged } from "./plugin-route-operations.js";
 import { createPublishing, publishingHandlers, type PublishingHostPorts } from "./publishing-host.js";
-import { hasPersonalLibrary, onPublishingArrived, publisherOf, withPartitionLibrary } from "./publishing-record.js";
+import { hasPersonalLibrary, onPublishingArrived, withPartitionLibrary } from "./publishing-record.js";
 import { homeChanged, homeReference as ref, observeSurfaceCommand, type SurfaceReceiver } from "./surface-home-display.js";
 import { readLocalWebBody as readBody, requestAbortSignal, sendLocalWebJson as sendJson, writeLocalJson } from "./web-http.js";
 
-export const PLACEMENT_BASELINE: SqliteBaseline = { version: 1, schema: `${CONTEXT_LEDGER_SCHEMA}${PLACEMENT_TITLES_SCHEMA_SQL}` };
 export { PLACEMENT_HOME_TABLES };
 
 // ---- Placement call lifetime & authority ports ----

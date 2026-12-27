@@ -18,10 +18,11 @@ import type { CharacterRoleCatalog, CharacterTaskSelection } from "@molis-ai/mol
 // The Assistant words every round's materials in the language it runs in (`format.date`): the process needs the
 // Host's text context installed, as a running Host has it.
 installHostUiText();
-import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
-import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
-import { homePrompts, AssistantService } from "@molis-ai/molis-work-app-local-host";
-import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
+import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
+import { homePrompts, AssistantService } from "@molis-ai/molis-work-app-local-host/testing";
+import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { answeringTitles } from "./fixtures/background-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";

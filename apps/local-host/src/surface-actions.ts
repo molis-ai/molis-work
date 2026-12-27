@@ -12,7 +12,8 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { UiSlotDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { homeLayoutActions, surfaceCompositionActions, SURFACES_PROVIDER_ID, type SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { attentionSurfaceEntries } from "./attention-reader.js";
+import { attentionSurfaceEntries } from "@molis-ai/molis-work-service-attention";
+import { attentionIn } from "./attention-owners.js";
 import { createHomeLayouts, createSurfaceCorrections, surfaceCandidates, SurfaceCompositionService, type SurfaceComposePorts, type SurfaceCorrectPorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 import type { PlacementHost } from "./placement-actions.js";
 import { isMcpToolCapability } from "@molis-ai/molis-work-service-connectors";
@@ -114,7 +115,7 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
       subject: read<SubjectContextRequest, ActionSubjectContext>,
       corrections: createSurfaceCorrections(store.db, caller), now: () => ports.now().toISOString(),
       attention: () => {
-        const entries = attentionSurfaceEntries(store.db, ports.homeDirectory, projectId);
+        const entries = attentionSurfaceEntries(attentionIn(store.db, ports.homeDirectory, projectId));
         if (sample) sample.attention = entries;
         return entries;
       },
@@ -176,7 +177,7 @@ function homePorts(host: SurfaceHostPorts, homeDirectory: string, sample: Return
   read: (view: ActionView, input: PageRequest, signal: AbortSignal, assertCurrent: () => void) => Promise<PresentationOverviewPage>) {
   let catalog: ReturnType<typeof surfaceHomeDirectory> | undefined;
   const ports: NonNullable<SurfaceComposePorts["home"]> = {
-    overview: (view, signal, assertCurrent) => readPresentationOverview(page => read(view, page, signal, assertCurrent), signal),
+    overview: (view, signal, assertCurrent, wanted) => readPresentationOverview(page => read(view, page, signal, assertCurrent), signal, wanted),
     acceptsEmptyInput: view => compileActionSchema(view.action.input_schema)({}) === true,
     hiddenAboveLabel: count => ({ owner: "workbench", key: "workbench.home.hidden-above", args: [{ name: "count", kind: "number", number: count }] }),
     ...(sample?.deadline ? { deadline: sample.deadline } : {}),

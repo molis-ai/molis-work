@@ -1,5 +1,5 @@
 import { mkdirSync } from "node:fs";
-import { partitionPluginScope, PREINSTALLED_LIST, pluginSyncDatabaseDeclaration } from "@molis-ai/molis-work-app-local-host";
+import { partitionPluginScope, PREINSTALLED_LIST, pluginSyncDatabaseDeclaration } from "@molis-ai/molis-work-app-local-host/testing";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { applySqliteBaseline, openPartitionLibrary, openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { COGNIA_PLUGIN_ID, CogniaStore } from "@molis-ai/molis-work-plugin-cognia";

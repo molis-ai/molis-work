@@ -171,13 +171,6 @@ export const AGENT_RUNTIME_CAPABILITIES = [
   "session.create",
   "session.read",
   "session.resume",
-  /**
-   * Can carry a letter between two of its own sessions on a person's behalf (send it, then deliver, accept or settle it).
-   *
-   * The Host reports it from what the adapter really wired (`messages.sendForPeople` and `messages.act`), the same two
-   * entry points its letter actions refuse without, so a caller such as a delegation checks it before making anything.
-   */
-  "session.message",
   "run.start",
   "run.observe",
   "run.control",
@@ -501,7 +494,7 @@ export interface AgentProjectBoardCapability {
   read(project: string, probe?: { session_id?: string; directory: string; text: string }): Promise<{ items: AgentProjectConversation[]; overlaps: AgentProjectConversationOverlap[] }>;
   /**
    * Hold a conversation's next round until another conversation (`after`, its session id) has nothing in hand; the person
-   * decided. A cell on the waiting conversation's board waits on the other's cell on the project board. `words`: what they typed for
+   * decides it, by their own action (a job or an Agent is refused). A cell on the waiting conversation's board waits on the other's cell on the project board. `words`: what they typed for
    * it, by the Host's own stamp; the round that takes the place up is started with it.
    */
   queue(project: string, input: { session: AgentSessionRef; directory: string; task: string; after: string; title?: string }, actorId: string, words?: AgentOriginalInputDraft): Promise<AgentProjectConversation>;
@@ -525,32 +518,9 @@ export interface AgentSessionMessage {
   in_reply_to?: string;
   /** The sender waits for the answer before going on. */
   await_reply?: true;
-  /** For the people working the sessions (a delegation), never handed to a model. */
-  audience?: "people";
-  /** The App's own references it carries (fixed outputs, materials). */
-  attachments?: AgentMessageAttachment[];
   /** Every step it went through, oldest first. */
-  history?: Array<{ event: string; state: AgentSessionMessage["state"]; at_ms: number; by?: string; note?: string; attachments?: AgentMessageAttachment[]; late?: true }>;
-  /** How many times the work has been passed on. */
-  hops?: number;
+  history?: Array<{ event: string; state: AgentSessionMessage["state"]; at_ms: number; by?: string; note?: string; late?: true }>;
 }
-
-export interface AgentMessageAttachment { kind: string; id: string; version?: number; title?: string }
-
-/** A message the App sends for a person, to the people working another session. */
-export interface AgentPeopleMessageInput {
-  from_session: string;
-  to_session: string;
-  kind: "request" | "reply";
-  body: string;
-  in_reply_to?: string;
-  attachments?: AgentMessageAttachment[];
-  ttl_ms?: number;
-  hops?: number;
-}
-
-/** What a person does with a message for people; `event` names it in the App's words, `note` says why. */
-export type AgentPeopleMessageAction = "deliver" | "accept" | "reject" | "complete" | "cancel" | "record";
 
 export interface AgentSessionMessagesCapability {
   read(project: string, sessionId?: string): Promise<AgentSessionMessage[]>;
@@ -560,10 +530,6 @@ export interface AgentSessionMessagesCapability {
    * told, on its behalf, to make way for those files. Nothing is paused; who stops is still the person's call.
    */
   prioritize?(project: string, sessionId: string, actorId: string): Promise<{ notified: string[]; paths: string[] }>;
-  /** Send a message for people (a delegation, a delivery) on a person's behalf. */
-  sendForPeople?(project: string, input: AgentPeopleMessageInput, actorId: string): Promise<AgentSessionMessage>;
-  /** Move a message for people on: delivered, accepted or rejected (with why), completed, cancelled, or a note. */
-  act?(project: string, messageId: string, action: AgentPeopleMessageAction, detail: { event?: string; note?: string; attachments?: AgentMessageAttachment[] }, actorId: string): Promise<AgentSessionMessage>;
 }
 
 /** A background command of a session: it keeps running after the round that started it, until it ends or is stopped. */

@@ -65,7 +65,7 @@ await permissions.revokeAllForPlugin(pluginUuid); // ❌ uninstalling must not c
 
 ## Development requirements
 
-- Owns: the one `UnifiedPermissionService` implementation in the whole repository (`createPermissionService`, persisted in `permission_grants` of `home/home.db`, with an in-memory index and revocation notices), and the committed trusted person decision records, the project approval rules, versions and references to the original record (`listGrants` checks direct person access and binds an opaque paging cursor).
+- Owns: the one `UnifiedPermissionService` implementation in the whole repository (`createPermissionService`, persisted in `permission_grants` of `home/home.db`, with an in-memory index and revocation notices), and the committed trusted person decision records, the project approval rules, versions and references to the original record, and the table a plugin's own library uses up each decision in (`molis_consumed_decisions`, written in the plugin's own transaction) (`listGrants` checks direct person access and binds an opaque paging cursor).
 - Does not own: business objects, versions awaiting review and materialized results (they belong to their own action providers); parallel permission caches or custom TTL grant ledgers.
 - Public entry: `@molis-ai/molis-work-service-permissions` (`src/index.ts`, exported through `dist`); the project approval tables are created with the Host's project database baseline, and the permission tables are registered in `home/home.db` through `PERMISSIONS_HOME_TABLES`.
 - Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`, `@molis-ai/molis-work-storage`, `@molis-ai/molis-work-sync-journal`.

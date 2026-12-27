@@ -19,7 +19,8 @@ import {
 } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { createHostObservation, installHostUiText, observationPluginDataCleared } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { createHostObservation, observationPluginDataCleared } from "@molis-ai/molis-work-app-local-host/testing";
 import { EvaluationService, type EvaluationBench } from "@molis-ai/molis-work-service-evaluation";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";

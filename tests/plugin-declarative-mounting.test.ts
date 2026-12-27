@@ -1,4 +1,5 @@
-import { installHostUiText, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { HOST_FRAMED_SURFACES } from "@molis-ai/molis-work-app-workbench";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
@@ -273,21 +274,22 @@ test("route parameters reach the handler as declared", async () => {
 
 test("the bundled catalog reproduces the shell's navigation exactly", async () => {
   const { railEntries, islandEntries, settingsEntries } = await import("@molis-ai/molis-work-app-workbench");
-  const { BUILTIN_PLUGIN_IDS, BUILTIN_PLUGIN_REGISTRY, PREINSTALLED_LIST } = await import("@molis-ai/molis-work-app-local-host");
+  const { BUILTIN_PLUGIN_IDS } = await import("@molis-ai/molis-work-app-local-host");
+  const { BUILTIN_PLUGIN_REGISTRY, PREINSTALLED_LIST } = await import("@molis-ai/molis-work-app-local-host/testing");
 
   const everything = ["jelly", "goals", "todo", "inbox", "feed", "lingguang", "pages", "form", "dataset", "ppt"].map(builtinPluginUuid);
   assert.deepEqual(
     railEntries(everything, pagePluginDirectory()).map((entry) => [entry.surface, entry.label, entry.glyph]),
     [
-      [builtinPluginUuid("goals"), "Goals", "target"],
+      [builtinPluginUuid("goals"), "目标", "target"],
       [builtinPluginUuid("todo"), "待办", "list"],
-      [builtinPluginUuid("inbox"), "Inbox", "inbox"],
+      [builtinPluginUuid("inbox"), "收件箱", "inbox"],
       [builtinPluginUuid("jelly"), "Jelly", "calendar"],
-      [builtinPluginUuid("feed"), "Feed", "rss"],
-      [builtinPluginUuid("pages"), "Pages", "note"],
-      [builtinPluginUuid("form"), "Forms", "clipboard"],
-      [builtinPluginUuid("dataset"), "Dataset", "database"],
-      [builtinPluginUuid("ppt"), "PPT", "presentation"], // its own glyph; "image" belongs to 图片 (spec → 第三轮 · 图标)
+      [builtinPluginUuid("feed"), "订阅", "rss"],
+      [builtinPluginUuid("pages"), "文档", "note"],
+      [builtinPluginUuid("form"), "问卷", "clipboard"],
+      [builtinPluginUuid("dataset"), "数据表", "database"],
+      [builtinPluginUuid("ppt"), "演示稿", "presentation"], // its own glyph; "image" belongs to 图片 (spec → 第三轮 · 图标)
       ["artifacts", "成果", "package"],
       ["sessions", "外部会话", "history"],
       ["memory", "记忆", "note"],
@@ -431,7 +433,7 @@ test("RAC-84 PG-060 a plugin's tab opens one object when a Manifest view of it a
   }
   // The workbench writes no plugin's tab title: each is its navigator or island view's, in the page's language.
   const zh = runWithLocale("zh", () => pluginTabTitles(pagePluginDirectory())), en = runWithLocale("en", () => pluginTabTitles(pagePluginDirectory()));
-  assert.deepEqual([zh[builtinPluginUuid("feed")], zh[builtinPluginUuid("lingguang")], zh[builtinPluginUuid("ppt")], zh[builtinPluginUuid("workflows")]], ["Feed", "灵光", "PPT", "工作流"]);
+  assert.deepEqual([zh[builtinPluginUuid("feed")], zh[builtinPluginUuid("lingguang")], zh[builtinPluginUuid("ppt")], zh[builtinPluginUuid("workflows")]], ["订阅", "灵光", "演示稿", "工作流"]);
   assert.deepEqual([en[builtinPluginUuid("lingguang")], en[builtinPluginUuid("workflows")]], ["Lingguang", "Workflows"]);
 });
 

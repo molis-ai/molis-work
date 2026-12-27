@@ -5,7 +5,7 @@ import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/servic
 import type { AssistantCard, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import {
   agentQuestionHtml, assistantCardHtml, assistantOutcomeSteps, assistantStepRow, drawAssistantReply, questionErrors,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { assistantReviewHtml } from "@molis-ai/molis-work-app-workbench";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { cardInputValues, instantIn, questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
@@ -18,7 +18,7 @@ const optionTag = (html: string, field: string, value: string) => html.slice(htm
 const say = pageText("zh");
 
 test("SAI-07: Assistant renders empty peer notices in its page language", () => {
-  for (const [locale, words] of [["zh", ["收到一条会话更新", "有人向这项子任务补充了输入"]], ["en", ["Conversation update received", "A person added input to this sub-task"]]] as const) {
+  for (const [locale, words] of [["zh", ["收到一条对话更新", "有人向这项子任务补充了输入"]], ["en", ["Conversation update received", "A person added input to this sub-task"]]] as const) {
     const shown = view("completed");
     shown.rounds[0]!.turns = [
       { turn_id: "peer", kind: "notice", text: "", notice: "peer-update", at: null },

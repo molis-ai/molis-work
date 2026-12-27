@@ -1,3 +1,4 @@
+import { fileText } from "@molis-ai/molis-work-plugin-sdk/file-text";
 import { defineErrorCodes, type ActionError, type ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MaterialExtraction, MaterialFormat, MaterialLimits } from "@molis-ai/molis-work-contracts/services/materials";
 import { htmlText } from "@molis-ai/molis-work-plugin-sdk/html-text";
@@ -62,12 +63,13 @@ export function isMaterialFailure(error: unknown): error is ActionError {
 
 /**
  * Workers return the refusal words, never a parser message or file contents. The caller owns the extraction failure code, except for
- * the two Office refusals each reader answers in its own words: the person can take the password off, or save a newer format.
+ * the Office refusals each reader answers in its own words: the person can take the password off, save a newer format, or split the file.
  */
-export interface MaterialWorkerRefusal { text: ActionErrorText; reason?: "locked_office" | "office_too_old" }
+const SAID_BY_READERS = ["locked_office", "office_too_old", "too_large"] as const;
+export interface MaterialWorkerRefusal { text: ActionErrorText; reason?: (typeof SAID_BY_READERS)[number] }
 export function materialWorkerRefusal(error: unknown): MaterialWorkerRefusal {
-  const code = isMaterialFailure(error) ? error.code : undefined;
-  return { ...(code === "material.locked_office" ? { reason: "locked_office" } : code === "material.office_too_old" ? { reason: "office_too_old" } : {}), text: isMaterialFailure(error) && error.text_key ? { key: error.text_key, args: error.text_args }
+  const reason = isMaterialFailure(error) ? SAID_BY_READERS.find(one => error.code === `material.${one}`) : undefined;
+  return { ...(reason ? { reason } : {}), text: isMaterialFailure(error) && error.text_key ? { key: error.text_key, args: error.text_args }
     : { key: "workbench.material-native.error.extraction-failed" } };
 }
 
@@ -95,14 +97,11 @@ export function extractMaterialHtml(source: string, markdown: boolean): { text: 
   return htmlText(source, { markdown, scripted: true, ...(markdown ? { article: { without: ["nav", "footer"] } } : {}) });
 }
 
-export function decodeMaterialText(bytes: Uint8Array, options: { allowUtf16Bom?: boolean } = {}): string {
-  let source: string;
-  const encoding = options.allowUtf16Bom && bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le"
-    : options.allowUtf16Bom && bytes[0] === 0xfe && bytes[1] === 0xff ? "utf-16be" : "utf-8";
-  try { source = new TextDecoder(encoding, { fatal: true }).decode(bytes); }
-  catch { throw materialErrors.encoding("Invalid text encoding", { key: "workbench.material.error.encoding" }); }
-  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(source)) throw materialErrors.encoding("Binary content in text file", { key: "workbench.material.error.binary" });
-  return source;
+export function decodeMaterialText(bytes: Uint8Array): string {
+  const source = fileText(bytes);
+  if (source !== null) return source;
+  if (bytes.includes(0)) throw materialErrors.encoding("Binary content in text file", { key: "workbench.material.error.binary" });
+  throw materialErrors.encoding("Unknown text encoding", { key: "workbench.material.error.encoding" });
 }
 
 export function extractMaterialTextRaw(bytes: Uint8Array, format: MaterialFormat["document"], markdown: boolean, limits: MaterialLimits): RawMaterialTextExtraction {

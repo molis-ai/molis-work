@@ -5,13 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createActionMcpPorts, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import {
   DEMO_PROJECT_ID,
-  MolisWorkLocalHost,
   molisWorkHostProjectReference,
   seedDemoBoard,
   syncDocumentFiles,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openShelfService, SHELF_DOCUMENT_PATH } from "@molis-ai/molis-work-module-shelf";
 import {

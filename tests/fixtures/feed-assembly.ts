@@ -6,7 +6,7 @@ import { attentionErrors, type AttentionEntryRecord } from "@molis-ai/molis-work
 import type { ContextAccess, ContextEdge, ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { listProjectRoots, partitionOfDatabasePath } from "@molis-ai/molis-work-module-projects";
-import { bindPluginSyncProject, partitionPluginScope, pluginSyncDatabaseDeclaration } from "@molis-ai/molis-work-app-local-host";
+import { bindPluginSyncProject, partitionPluginScope, pluginSyncDatabaseDeclaration } from "@molis-ai/molis-work-app-local-host/testing";
 import { attentionEntries } from "@molis-ai/molis-work-plugin-sdk";
 import { applySqliteBaseline, LocalSqliteJournal, LocalSqliteStorage, openPartitionLibrary, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import {

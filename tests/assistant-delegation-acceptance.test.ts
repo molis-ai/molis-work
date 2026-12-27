@@ -1,4 +1,4 @@
-import { homePrompts } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts } from "@molis-ai/molis-work-app-local-host/testing";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { AssistantService, AssistantStore, LocalMcpServer, assistantRoundActions, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { LocalMcpServer, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
@@ -160,7 +161,7 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
   assert.deepEqual([v1R1Check.method, v1R1Check.verdict, v1R1Check.gap, v1R1Check.command_receipts], ["读了页面", "supports", null, undefined]);
   assert.ok(v1R1Check.reported_by.length > 0);
   assert.deepEqual([v1R2Check.method, v1R2Check.verdict, v1R2Check.gap, v1R2Check.command_receipts], ["读了页面", "contradicts", null, undefined]);
-  const v1Decided = await mcp<{ record: ProjectTrustedDecision }>("molis_work_v1_review_decide", { reference: v1Review.reference, choice_id: "accept:r3", request_key: "accept-r3-v1" });
+  const v1Decided = await served.web.post<{ record: ProjectTrustedDecision }>(`/projects/${encodeURIComponent(project.project_id)}/api/project-approvals/decide`, { reference: v1Review.reference, choice_id: "accept:r3", request_key: "accept-r3-v1" });
   await delegation.follow_up(pricing.work_id, "补上年付折扣");
   await until(async () => (await read()).version === "v2", "the second delivered version");
   await until(async () => (await service.read(pricing.work_id)).work.state === "completed", "the follow-up round ended");

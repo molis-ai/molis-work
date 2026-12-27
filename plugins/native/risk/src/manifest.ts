@@ -73,7 +73,7 @@ export const riskManifest: PluginManifest = {
     { permission: "artifact:write", reason: "将所选内容固定为可发布的版本", reason_text: { key: "risk.permission.artifact-write.reason" } },
     ...ACTION_PERMISSIONS.map(permission => ({ permission, reason: "按你的权限读取或管理项目里的风险", reason_text: { key: "risk.permission.action.reason" } })),
     { permission: "storage:private", reason: "保存这个项目里的风险、关联内容和进展记录", reason_text: { key: "risk.permission.storage-private.reason" } },
-    { permission: "actions:delegate", reason: "按你的权限核对要关联的内容，并在 Schedule 里安排或删除风险复查", reason_text: { key: "risk.permission.actions-delegate.reason" } },
+    { permission: "actions:delegate", reason: "按你的权限核对要关联的内容，并在「自动」里安排或删除风险复查", reason_text: { key: "risk.permission.actions-delegate.reason" } },
   ],
   home: { refresh: {} },
   presentation: riskPresentation,
@@ -89,7 +89,7 @@ export const riskManifest: PluginManifest = {
   capabilities: { provides: [] },
   artifacts: { produces: [riskPublication.produces], consumes: [] },
   push: { kinds: [{ ...riskPublication.push, local_refs: [{ path: "/links", on_push: "remap" }] }] },
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "risk" },
+  ui: { style_features: ["composition"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "risk" },
     help: {
       default_topic: "page",
       topics: [{

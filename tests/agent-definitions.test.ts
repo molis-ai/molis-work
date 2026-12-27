@@ -1,3 +1,4 @@
+import { codingWithChild } from "./fixtures/coding-child.js";
 import { inPluginChangeRound } from "../apps/local-host/dist/partition-plugin-scope.js";
 import { resolvePrologueInference, bindPrologueInference } from "@molis-ai/molis-work-service-models";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
@@ -29,9 +30,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, WORK_POLICIES, createPrologueNodeAdapter, type PrologueInferenceClient } from "@molis-ai/molis-work-service-agent-host";
 import { readFileSync } from "node:fs";
-import {
-  AssistantService, AssistantStore, LocalHost, assistantRoundActions, homeAgentDefinitions, installHostUiText,
-  pluginAgentRegistration, pluginPackageText, resolveConfiguredHome } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, resolveConfiguredHome } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, LocalHost, assistantRoundActions, homeAgentDefinitions, pluginAgentRegistration, pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import type { PromptView } from "@molis-ai/molis-work-contracts/services/prompts";
 import { bindActionClient, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ContextualCandidate, SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
@@ -49,7 +49,7 @@ import { AgentDefinitions, agentDeclarationsFor, agentDefinitionsFor, agentRegis
 import { bindAgentDisplayWords } from "../apps/local-host/dist/agent-definitions/display-words.js";
 import { builtinAgents, builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { handleContextualHttp, judgmentWording, judgmentWordingRevision } from "../apps/local-host/dist/contextual/contextual-http.js";
-import { HOST_METHOD_OWNERS, hostJudgmentRuleEditPermission } from "@molis-ai/molis-work-app-local-host";
+import { HOST_METHOD_OWNERS, hostJudgmentRuleEditPermission } from "@molis-ai/molis-work-app-local-host/testing";
 import { ASSISTANT_AGENT, ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_PROMPTS } from "../apps/local-host/dist/assistant/assistant-agent.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -89,6 +89,9 @@ test("every built-in Agent is registered: its prompts named for the roles that u
   assert.ok(coding.length >= 5, "Coding's base, role and compaction prompts");
   assert.ok(coding.some(prompt => prompt.prompt_id === "coding-base" && prompt.title === "基础约束"));
   assert.ok(coding.some(prompt => prompt.title === "上下文整理"));
+  // No built-in declares a child role, so this Coding is given one: what a plugin declares is listed with the rest.
+  const own = createCodingPlugin();
+  definitions.register(pluginAgentRegistration({ ...own, manifest: { ...own.manifest, agent: codingWithChild() } })!, "coding-install");
   const roles = definitions.roles();
   const delegated = roles.filter(role => role.owner_id === ASSISTANT_PLUGIN_ID && role.role_id === ASSISTANT_DELEGATED_ROLE_ID);
   assert.equal(delegated.length, 1, "SAI-01: what the Assistant hands to a conversation of its own has one role in Settings; the platform's helper is none of its roles");
@@ -510,6 +513,18 @@ test("SKC-12: Skill use history retains the accepted reference after uninstall",
     store.recordUse({ ref, name: "Review", scope_ref: "project-a", caller: "assistant", run_ref: "round-1", at: "2026-11-08T10:00:00.000Z" });
     store.forget("project-a", "install");
     assert.deepEqual(store.uses("install", "review"), [{ ref, name: "Review", scope_ref: "project-a", caller: "assistant", run_ref: "round-1", at: "2026-11-08T10:00:00.000Z" }]);
+  } finally { db.close(); }
+});
+
+test("a role a plugin offers is given as the prompt that is its own, never as the one every role of that plugin opens with", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    const definitions = new AgentDefinitions(db);
+    definitions.register(pluginAgentRegistration(createCodingPlugin())!, "install-1");
+    const offered = definitions.offeredRoles("en").map(role => role.role_id);
+    assert.ok(offered.includes("builder") && offered.includes("reader"), JSON.stringify(offered));
+    for (const role_id of offered) assert.notEqual(definitions.roleMaterial("install-1", codingManifest.plugin_uuid, role_id).prompt_id, "coding-base", role_id);
+    assert.equal(definitions.roleMaterial("install-1", codingManifest.plugin_uuid, "builder").prompt_id, "coding-builder");
   } finally { db.close(); }
 });
 

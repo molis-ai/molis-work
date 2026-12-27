@@ -7,9 +7,10 @@ export { isInvalidateTopic } from "./refresh.js";
 
 /**
  * Platform state a shell page shows: the Home's appearance, the sync status, connection authorizations (a login a page is
- * waiting for ended, connected or not), live Assistant work / subtask updates, and discussion / cloud-IM updates.
+ * waiting for ended, connected or not), live Assistant work / subtask updates, discussion / cloud-IM updates, evaluation,
+ * overview, and observation/usage settings updates.
  */
-export type PlatformShellTopic = "appearance" | "sync" | "connections" | "assistant" | "cloud-im" | "discussion" | "evaluation" | "overview";
+export type PlatformShellTopic = "appearance" | "sync" | "connections" | "assistant" | "cloud-im" | "discussion" | "evaluation" | "overview" | "observation";
 
 /** Host-to-shell frames on the shared SSE stream. Only the shell sees partition and installation identities. */
 export type ShellEventFrame =
@@ -32,10 +33,10 @@ export type ShellEventFrame =
   /** Update the directory in place when a plugin is enabled or disabled in this partition. */
   | { readonly seq: number; readonly kind: "directory"; readonly partition_id: string | null }
   /**
-   * Home-wide state the shell itself shows, owned by the platform rather than a plugin: the page rereads it with its own authority.
-   * Carries nothing beyond the topic.
+   * State the shell itself shows, owned by the platform rather than a plugin: the page rereads it with its own authority.
+   * Home-wide without a partition; with one, a change of that project's alone (its discussion). Carries nothing else.
    */
-  | { readonly seq: number; readonly kind: "platform"; readonly partition_id: null; readonly topic: PlatformShellTopic }
+  | { readonly seq: number; readonly kind: "platform"; readonly partition_id: string | null; readonly topic: PlatformShellTopic }
   /**
    * One plugin's output just reached another in this partition, for a page that shows them (spatial transfer, T-25). Plugin ids
    * only, never what moved; nothing is read again because of it, it is never replayed, and a page that misses it misses nothing.

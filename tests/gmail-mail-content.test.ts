@@ -94,7 +94,13 @@ test("a text Google keeps apart from the mail is read too, and one that cannot b
   const apart = (attachmentId: string) => ({ partId: "0", mimeType: "text/html", filename: "", body: { size: 400_000, attachmentId } });
   const plain = { partId: "1", mimeType: "text/plain", filename: "", body: { size: 5, data: text("Short") } };
   const payloads: Record<string, unknown> = { apart: { mimeType: "multipart/mixed", headers, parts: [apart("T-1")] }, vast: { mimeType: "multipart/mixed", headers, parts: [apart("T-big")] },
-    both: { mimeType: "multipart/alternative", headers, parts: [apart("T-big"), plain] } };
+    both: { mimeType: "multipart/alternative", headers, parts: [apart("T-big"), plain] },
+    nested: { mimeType: "multipart/alternative", headers, parts: [
+      { mimeType: "multipart/mixed", parts: [plain, apart("T-big")] }, apart("T-1"),
+    ] },
+    partial: { mimeType: "multipart/alternative", headers, parts: [
+      { mimeType: "multipart/mixed", parts: [plain, apart("T-big")] }, apart("T-big"),
+    ] } };
   const provider = createGmailProvider({ accessToken: "token", fetchImpl: async input => {
     const url = new URL(input), id = url.pathname.split("/").at(-1)!;
     if (id === "T-big") throw new ActionError("connector.plugin_requests.too_large", "too large", { kind: "too_large", text_key: "common.error.too-large" });
@@ -105,7 +111,8 @@ test("a text Google keeps apart from the mail is read too, and one that cannot b
   const result = await provider.sync({ cursor: null }, connectorControl());
   assert.ok(result.ok);
   assert.deepEqual(result.items.map(item => [item.externalId, item.body, item.body_omitted]),
-    [["gmail-msg-apart", "The whole letter", undefined], ["gmail-msg-vast", undefined, "too_large"], ["gmail-msg-both", "Short", undefined]]);
+    [["gmail-msg-apart", "The whole letter", undefined], ["gmail-msg-vast", undefined, "too_large"], ["gmail-msg-both", "Short", undefined],
+      ["gmail-msg-nested", "The whole letter", undefined], ["gmail-msg-partial", "Short", "too_large"]]);
 });
 
 test("an account Google refuses is said to be refused, not that the file failed", async () => {

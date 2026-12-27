@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import type { HostSurfaceAction, HostSurfaceRoundEnd } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import { ComputerSettings } from "@molis-ai/molis-work-app-local-host";
+import { ComputerSettings } from "@molis-ai/molis-work-app-local-host/testing";
 import { ComputerDesk, ComputerRecords } from "@molis-ai/molis-work-service-computer";
 
 const presence = { locked: false, screensaver: false, displays_asleep: false, on_console: true, idle_seconds: 0 };

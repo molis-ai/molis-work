@@ -192,11 +192,11 @@ export function createContinuationStarts(ownerOf: SessionOwnerOf, standing: (ses
 }
 export type ContinuationStarts = ReturnType<typeof createContinuationStarts>;
 
-/** The rounds in a row, up to the latest, that the Host started because a wait was over: one the person started ends the run, "start now" included. One that never got a run is none. */
-export function roundsAlone(attempts: readonly { readonly run_id?: string; readonly by_itself?: true }[]): number {
+/** The rounds in a row, up to the latest, that the Host started because a wait was over: one the person started ends the run, "start now" included. One that never got a run is none, and one that only told them something is neither. */
+export function roundsAlone(attempts: readonly { readonly run_id?: string; readonly by_itself?: true; readonly telling?: true }[]): number {
   let count = 0;
   for (const attempt of [...attempts].reverse()) {
-    if (attempt.run_id === undefined) continue;
+    if (attempt.run_id === undefined || attempt.telling) continue;
     if (!attempt.by_itself) break;
     count++;
   }
@@ -204,8 +204,8 @@ export function roundsAlone(attempts: readonly { readonly run_id?: string; reado
 }
 
 /** The round somebody last started, and the latest (`upTo`: as of that one): the rounds `roundsAlone` counts are those after the first of the two. */
-export function lastStarted(attempts: readonly { readonly run_id?: string; readonly by_itself?: true }[], upTo?: string): { started: string; latest: string } | undefined {
-  const rounds = attempts.slice(0, upTo === undefined ? attempts.length : attempts.findIndex(attempt => attempt.run_id === upTo) + 1).filter((attempt): attempt is typeof attempt & { readonly run_id: string } => attempt.run_id !== undefined), started = rounds.filter(attempt => !attempt.by_itself).at(-1);
+export function lastStarted(attempts: readonly { readonly run_id?: string; readonly by_itself?: true; readonly telling?: true }[], upTo?: string): { started: string; latest: string } | undefined {
+  const rounds = attempts.slice(0, upTo === undefined ? attempts.length : attempts.findIndex(attempt => attempt.run_id === upTo) + 1).filter((attempt): attempt is typeof attempt & { readonly run_id: string } => attempt.run_id !== undefined), started = rounds.filter(attempt => !attempt.by_itself && !attempt.telling).at(-1);
   return started && { started: started.run_id, latest: rounds.at(-1)!.run_id };
 }
 
@@ -213,11 +213,11 @@ export function lastStarted(attempts: readonly { readonly run_id?: string; reado
  * Whether the person stopped the session and no round of theirs has run since: what sub-tasks bring back may have run some of its own in
  * between. A stop of the Host's own says why it was (`stop_category`); a round whose plugin was turned off has neither.
  */
-export function stoppedByPerson(attempts: readonly { readonly run_id?: string; readonly by_itself?: true; readonly stop_intent?: string; readonly stop_category?: string }[]): boolean {
-  for (const { run_id, by_itself, stop_intent, stop_category } of [...attempts].reverse()) {
+export function stoppedByPerson(attempts: readonly { readonly run_id?: string; readonly by_itself?: true; readonly telling?: true; readonly stop_intent?: string; readonly stop_category?: string }[]): boolean {
+  for (const { run_id, by_itself, telling, stop_intent, stop_category } of [...attempts].reverse()) {
     if (run_id === undefined) continue;
     if (stop_intent !== undefined && stop_category === undefined) return true;
-    if (!by_itself) return false;
+    if (!by_itself && !telling) return false;
   }
   return false;
 }

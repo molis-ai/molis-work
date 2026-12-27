@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { seedUseRules, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
+import { seedUseRules, withFunctionsService } from "@molis-ai/molis-work-app-local-host/testing";
 import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-files.js";
 import { DECLARED_RULE_OPTIONS as OPTIONS, declaredRule, declaredUse } from "./fixtures/declared-rules.js";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";

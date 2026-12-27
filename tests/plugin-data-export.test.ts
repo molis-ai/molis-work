@@ -13,7 +13,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
-import { partitionPluginScope, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { partitionPluginScope, pluginInstallActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { packageAuthor, codeBundle, type PackageFiles } from "./fixtures/code-package.js";

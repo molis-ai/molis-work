@@ -5,7 +5,7 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } fr
 import { APPEARANCE_READ_PERMISSION, APPEARANCE_WRITE_PERMISSION, appearanceSelectionActions } from '@molis-ai/molis-work-contracts/platform/ui';
 import { PARTITION_ENABLEMENT_SYNC_KIND } from '@molis-ai/molis-work-contracts/modules/sync-replication';
 import { PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, publishingActions } from '@molis-ai/molis-work-contracts/services/placement';
-import { artifactSyncSelection, molisWorkHostProjectReference } from '@molis-ai/molis-work-app-local-host';
+import { artifactSyncSelection, molisWorkHostProjectReference } from '@molis-ai/molis-work-app-local-host/testing';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, PAGES_SUBJECT_KIND } from '@molis-ai/molis-work-plugin-pages';
 import { createAppearanceOwner } from '@molis-ai/molis-work-service-appearance';

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
+import { pluginInstallRecords } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
 import { connectionsProbe } from "./fixtures/connections-runtime.js";

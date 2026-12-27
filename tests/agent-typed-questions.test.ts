@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { QUESTION_CARD_TYPES } from "@molis-ai/molis-work-app-local-host";
+import { QUESTION_CARD_TYPES } from "@molis-ai/molis-work-app-local-host/testing";
 import { AGENT_QUESTION_PROBLEM_REASONS, AGENT_QUESTION_TYPES } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { answerProblems, projectQuestion } from "@molis-ai/molis-work-service-agent-host/testing";
 

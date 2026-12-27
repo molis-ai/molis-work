@@ -4,7 +4,8 @@ import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { LocalMcpServer, MolisWorkLocalHost, projectActionAvailability, type RuntimeWorkContext } from "@molis-ai/molis-work-app-local-host";
+import { LocalMcpServer, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { projectActionAvailability, type RuntimeWorkContext } from "@molis-ai/molis-work-app-local-host/testing";
 
 test("W1-18-SESSION-CONFIRM-01 a fresh Session in a folder linked to one Project connects to it without writing a binding (user decision 2026-12-10)", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "molis-work-workspace-suggestion-"));

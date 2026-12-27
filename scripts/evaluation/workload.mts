@@ -9,15 +9,14 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { ModelApiFormat } from "@molis-ai/molis-work-contracts/services/models";
 import type { AgentRunHandle, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { MolisWorkLocalHost, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import {
-  MolisWorkLocalHost,
   ensureSystemAgentService,
-  installHostUiText,
   molisWorkHostProjectReference,
   projectActionAvailability,
   registerEvaluationReplayScenario,
   type LocalWebCatalogRunner,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { PAGES_SUBJECT_KIND, pagesActions, pagesManifest } from "@molis-ai/molis-work-plugin-pages";
 import { todoActions, todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import {

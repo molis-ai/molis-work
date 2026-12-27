@@ -3,7 +3,7 @@ import test from "node:test";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { issuePluginCaller, LocalHost, personalPromptCommands, projectPromptCommands, registerProjectCapabilities } from "@molis-ai/molis-work-app-local-host";
+import { issuePluginCaller, LocalHost, personalPromptCommands, projectPromptCommands, registerProjectCapabilities } from "@molis-ai/molis-work-app-local-host/testing";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { personalPromptCommandsCapability, projectPromptCommandsCapability, PROMPT_COMMANDS_READ_PERMISSION, type PromptCommandFile } from "@molis-ai/molis-work-contracts/services/prompt-commands";

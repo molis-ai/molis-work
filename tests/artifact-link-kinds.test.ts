@@ -5,7 +5,7 @@ import test from "node:test";
 import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { artifactLinkKindKey, linkKindOf } from "@molis-ai/molis-work-module-artifacts";
-import { artifactLinkKinds, artifactProducerSources } from "@molis-ai/molis-work-app-local-host";
+import { artifactLinkKinds, artifactProducerSources } from "@molis-ai/molis-work-app-local-host/testing";
 
 // ac-artifacts A3, PG-077 (slices/ac-artifacts.md §3.5): the kinds of link from a Goal to a 成果 version are Goals' Manifest
 // (`artifacts.links`), and the 成果库 reads them by kind. RAC-419 no literal in the library, RAC-420 the kinds come from the Manifest,
@@ -47,7 +47,7 @@ test("RAC-421: link kinds are scoped by (plugin_uuid, kind) with strict per-plug
   assert.equal(linkKindOf(both, { type: "goal.input", source: { module: "plugins", plugin_id: "undeclared-plugin" } }), null);
   const twice = structuredClone(goalsManifest);
   twice.artifacts.links = [...twice.artifacts.links!, { kind: "goal.input", role: "input" }];
-  assert.throws(() => parsePluginManifest(twice), declarationRefusal(/声明了不止一次/));
+  assert.throws(() => parsePluginManifest(twice), declarationRefusal(/is declared more than once/));
   const bad = structuredClone(goalsManifest);
   bad.artifacts.links = [{ kind: "Goal Input", role: "input" }, { kind: "x.y", role: "sideways" as "input" }];
   assert.throws(() => parsePluginManifest(bad), { code: "plugin.declaration_invalid" });

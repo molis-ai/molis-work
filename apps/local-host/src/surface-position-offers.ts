@@ -8,7 +8,8 @@ import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationValuesReader, presentationFormFields, presentationValuesProblems } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { receiverTitle, resolveActionLibraryWords } from "./action-words.js";
-import { attentionSurfaceEntries } from "./attention-reader.js";
+import { attentionSurfaceEntries } from "@molis-ai/molis-work-service-attention";
+import { attentionIn } from "./attention-owners.js";
 import { confirmSubjectOffer, prepareSubjectOffers, sameReference, type PreparedSubjectOffer } from "./contextual/contextual-service.js";
 import { withSurfacePlacementCall, type SurfacePlacementCall } from "./placement-actions.js";
 import { withSlotCorrectionCatalog } from "./surface-home-directory.js";
@@ -333,7 +334,7 @@ export function attentionPositionGuard(sample: HomeReadSample, { runtime, homeDi
   const original = sample.attention?.find(entry => entry.owner_plugin_id === owner && sameSubject(entry.subject, subject));
   if (!original) throw homeChanged();
   return () => {
-    const [entry] = attentionSurfaceEntries(store.db, homeDirectory, projectId, original);
+    const [entry] = attentionSurfaceEntries(attentionIn(store.db, homeDirectory, projectId), original);
     if (!entry || entry.revision !== original.revision || entry.entered_at !== original.entered_at || entry.reason !== original.reason) throw homeChanged();
   };
 }

@@ -9,7 +9,7 @@ import { DatabaseSync } from "node:sqlite";
 import { bindActionClient, defineSubjectContextAction, type ActionCallContext, type ActionDefinition, type ActionView, type BoundActionClient,
   ActionError, type WorkExecutorNews, type WorkExecutorRole, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { AssistantService, AssistantStore, assistantServiceFor, ensureSystemAgentService, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, assistantServiceFor, ensureSystemAgentService, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { toldNow } from "./fixtures/told-now.js";
 import { EXECUTOR_MODES, standingOf, roleDefinitions, roleOfCapability, roleViews } from "./fixtures/work-executor-fake.js";
@@ -827,7 +827,7 @@ test("CHO-04 an executor that cannot be found says why: a version short of the p
     else exec.views.length = 0;
     // The project's plugin membership, read only when the directory says nothing about the plugin.
     const invoke = exec.actions.invoke;
-    exec.actions.invoke = (async (definition: ActionDefinition<unknown, unknown>, input: unknown) => definition.capability_id === "projects.plugins.get"
+    exec.actions.invoke = (async (definition: ActionDefinition<unknown, unknown>, input: unknown) => definition.capability_id === "partitions.plugins.get"
       ? { plugins, revision: 1 } : await invoke(definition, input)) as BoundActionClient["invoke"];
     await assert.rejects(inAssistantPage("zh", () => service.send({ work_id: sent.work.work_id, text: "再加 multiply", request_id: randomUUID() }, caller)),
       (error: unknown) => { assert.ok(error instanceof ActionError && error.text_key); reasons.push(error.text_key); return error.code === "assistant.executor_unavailable"; });

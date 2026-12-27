@@ -5,9 +5,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import {
-  createSourcePullPort, DEMO_PROJECT_ID, ExtensionHost, homeIntegrationRegistry, IntegrationRegistry, MolisWorkLocalHost, pluginInstallActions,
-} from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { createSourcePullPort, DEMO_PROJECT_ID, ExtensionHost, homeIntegrationRegistry, IntegrationRegistry, pluginInstallActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { homeConnectorDirectory, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionAudience } from "@molis-ai/molis-work-contracts/platform/actions";
 import { WEB_SEARCH_BUILTIN_SOURCE, WEB_SEARCH_QUOTA_EXHAUSTED, type WebSearchSettingsView, type WebSearchQueryResponse } from "@molis-ai/molis-work-contracts/services/web-search";
@@ -543,6 +542,8 @@ test("ASC-55: only an actual search answer records a last use, even when it has 
         ["an error alongside empty results", { ...packet([]), error }],
         ["an object instead of a list", packet({ items: [hit] })],
         ["a null result list", packet(null)],
+        ["only malformed rows", packet([null, {}, { error }])],
+        ["only unusable links", packet([{ title: "Missing host", url: "https://" }, { title: "Not web", url: "file:///tides" }])],
         ["missing result data", {}],
       ] as const) {
         await t.test(`${service} rejects an HTTP 200 with ${name}`, async () => {
@@ -559,6 +560,11 @@ test("ASC-55: only an actual search answer records a last use, even when it has 
       const recovered = await search.query(input);
       assert.deepEqual(recovered.results, [{ ...hit, snippet: "" }]);
       assert.equal((await search.settings()).last_use?.audience, "agent");
+      const capitalized = { title: "Tides", url: "HTTPS://example.com/Tides?q=Utc" };
+      answer(() => Response.json(packet([capitalized])));
+      const next = await search.query(input, "user");
+      assert.deepEqual(next.results, [{ ...capitalized, snippet: "" }]);
+      assert.equal((await search.settings()).last_use?.used_at, next.searched_at);
     }
   });
 });

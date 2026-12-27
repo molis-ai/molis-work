@@ -9,7 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { createMolisWorkLocalHost, type MolisWorkLocalHostOptions, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { createMolisWorkLocalHost, type MolisWorkLocalHostOptions, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { startProjectPlugins } from "./plugin-callers.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./local-web-core.js";
@@ -52,7 +52,7 @@ export async function residentManagement(t: TestContext, options: MolisWorkLocal
   const headers = (overrides: Record<string, string | undefined> = {}) => Object.fromEntries(Object.entries({
     origin, "content-type": "application/json", "x-molis-work-control-token": token,
     "x-molis-work-idempotency-key": randomUUID(), ...overrides }).filter((pair): pair is [string, string] => pair[1] !== undefined));
-  // The management gateway serves only the platform's review operations (44B). By default a read of a review that is not there: it reaches
+  // The management gateway serves only the platform's review read (44B, 2026-12-24). By default a read of a review that is not there: it reaches
   // the platform and is refused there (`actions.missing`), writing nothing.
   const body = (input: unknown = { reference: { owner: { kind: "trusted-decision", project_id: project.project_id, scope: "project", provider_id: "management-probe" },
     id: randomUUID(), version: "1" } }) => ({

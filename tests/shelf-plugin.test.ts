@@ -49,7 +49,7 @@ import { renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture
 import type { PluginOwnerFilesClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openTestShelfFiles, openTestShelfStore } from "./shelf-direct-actions.js";
 import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
-import { pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import { releaseHomeTables, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { pagePack, pageText } from "./fixtures/page-text.js";
 
@@ -513,6 +513,8 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(withClip, /data-shelf-clip="clip_url"[^>]*data-shelf-name="cdn\.example\.com"/, "a link is listed by its site");
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /href="#icon-/);
   assert.ok(withClip.includes('<span class="shelf-name">原文 https://cdn.example.com/file.pdf</span>'), "a URL in text stays whole even when it ends in a file extension");
+  // The build may keep a name it uses often once, as a word of its own.
+  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-expanded|dataset\.expanded|"expanded"/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-collapse/);
   // Soft Workbench (DESIGN.md → Typography): the confirm heading takes the 600 title role.
   assert.match(SHELF_STYLES, /shelf-confirm-title \{[^}]*font-weight: var\(--weight-title, 600\)/);
@@ -541,7 +543,7 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.equal(english("将生成 pdf.md。原文件保持不变。"), "Creates pdf.md. Your original file stays unchanged.");
   assert.equal(english("整理做法"), "Arrange recipes");
   assert.equal(english("快捷键"), "Shortcuts");
-  assert.equal(english("打开 / 关闭 Shelf"), "Open / close Shelf");
+  assert.equal(english("打开 / 关闭置物架"), "Open / close Shelf");
   assert.equal(english("按下…"), "Press…");
   assert.equal(english("默认"), "Default");
   assert.equal(english("这个组合被占用。"), "This shortcut is already in use.");
@@ -561,6 +563,7 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(SHELF_STYLES, /\.shelf-row:is\(:hover, :focus-within, \.is-on\):not\(\.is-child\) \.shelf-ops \{ opacity: 1/);
   assert.doesNotMatch(SHELF_STYLES, /\.shelf-ops \{[^}]*display: none/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /shelf-name__stem/);
+  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /\(":\/\/"\)/);
   assert.doesNotMatch(SHELF_STYLES, /shelf-cap/);
   assert.doesNotMatch(SHELF_CLIENT_FACTORY_SCRIPT, /shelf-cap/);
   assert.match(SHELF_STYLES, /\.shelf-row \.shelf-when \{[\s\S]*color: var\(--da-faint\)/);

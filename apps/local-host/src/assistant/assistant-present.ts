@@ -1,8 +1,8 @@
 import { personalInputText, type AgentQueuedInput } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import { tryUiText, format, textArgs, listArg, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { tryUiText, format, textArgs, listArg, say, t as uiText, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantTokenUsage } from "./assistant-usage-ledger.js";
 import { workPartition } from "./assistant-service-shared.js";
-import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { readWorkbenchRef, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { actionDotPathValue, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { directoryKey, roundMaterialId } from "./assistant-external-sessions.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -41,7 +41,7 @@ export function spokenTurns(turns: readonly AgentTurnView[], opening: string): A
     if (index === first) return opening ? [{ ...turn, text: opening }] : [];
     // The conversation's own mark that a part came back: the round that takes the result up says what it was.
     if (turn.kind === "notice" && turn.self_update && !turn.text) return [];
-    // The platform's repeat and reminder notices (62-4B-1f) carry facts this page does not word yet: they are left out. Host notices are worded when drawn.
+    // Host notices are worded when drawn; a note with nothing for people is left out.
     if (turn.notice !== undefined && !isAgentPeerNotice(turn.notice) && !isAgentHostNotice(turn.notice)) return [];
     if (turn.steer && (turn.kind === "user" || turn.kind === "notice")) {
       const text = personalInputText(turn.text, turn.steer);
@@ -100,7 +100,6 @@ export function roundDiagnostics(
     materials: round.materials.map(material => ({ kind: material.kind,
       title: round.opening?.kind === "reask" && material.draft ? tryUiText("common.question.reask-draft") ?? material.title : material.title, explicit: material.explicit, ...(material.draft ? { draft: true } : {}),
       ...(material.object ? { object: { ...material.object } } : {}),
-      ...(material.capability ? { capability: { capability_id: material.capability.capability_id, provider_id: material.capability.provider_id } } : {}),
       ...(material.method ? { method: { ...material.method } } : {}) })),
     usage: view?.usage ? assistantTokenUsage(view.usage) : null,
     failures: (view?.activity ?? []).filter(item => item.state === "failed" || item.state === "unknown")
@@ -162,16 +161,18 @@ const SIMPLE_STOP_KEYS = {
  * failed, the provider's reason, in the same words a single call gets. A limit is a boundary the round kept, not a crash: what it did
  * stays, and the person can let it go on. The run's `stop_reason` is for developers and is never read here.
  */
-export function stopInWords(stop: Pick<AgentRunView, "stop_category" | "model_failure"> & Partial<Pick<AgentRunView, "phase">>, maxTurns?: number): string {
-  const category = stop.stop_category;
+export function stopInWords(stop: Pick<AgentRunView, "stop_category" | "model_failure"> & Partial<Pick<AgentRunView, "phase">>, maxTurns?: number): string { return readWorkbenchRef(stopWords(stop, maxTurns)); }
+/** The same words as data, for a page that reads them in its own language. */
+export function stopWords(stop: Pick<AgentRunView, "stop_category" | "model_failure"> & Partial<Pick<AgentRunView, "phase">>, maxTurns?: number): Extract<OwnedTextRef, { readonly key: string }> {
+  const category = stop.stop_category, owner = WORKBENCH_TEXT_OWNER.owner;
   // The runtime ends such a round only once nothing of it is unknown any more (`reconcile-required` until then).
-  if (category === "outcome-unknown" && stop.phase === "failed") return readWorkbenchText("workbench.assistant-stop.outcome-checked");
+  if (category === "outcome-unknown" && stop.phase === "failed") return { owner, key: "workbench.assistant-stop.outcome-checked" };
   if (category === "turn-limit") {
-    if (maxTurns === undefined) return readWorkbenchText("workbench.assistant-stop.turn-budget");
-    return readWorkbenchText("workbench.assistant-stop.turn-limit", undefined, [{ name: "count", kind: "number", number: maxTurns, style: "decimal" }]);
+    if (maxTurns === undefined) return { owner, key: "workbench.assistant-stop.turn-budget" };
+    return { owner, key: "workbench.assistant-stop.turn-limit", args: [{ name: "count", kind: "number", number: maxTurns, style: "decimal" }] };
   }
-  if (category === "model-failed") return readWorkbenchText(stop.model_failure ? MODEL_FAILURE_TEXT_KEYS[stop.model_failure] : "workbench.assistant-stop.model-error");
-  return readWorkbenchText(category ? SIMPLE_STOP_KEYS[category] : "common.error.internal");
+  if (category === "model-failed") return { owner, key: stop.model_failure ? MODEL_FAILURE_TEXT_KEYS[stop.model_failure] : "workbench.assistant-stop.model-error" };
+  return { owner, key: category ? SIMPLE_STOP_KEYS[category] : "common.error.internal" };
 }
 
 /** A returned Memory tool can mean a pending candidate or no change; only its whole receipt says which, so a cut one is not read. */

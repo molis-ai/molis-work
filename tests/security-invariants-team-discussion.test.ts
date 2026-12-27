@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import type { PlatformShellTopic } from "@molis-ai/molis-work-contracts/platform/shell-events";
-import { onPlatformChange } from "@molis-ai/molis-work-app-local-host";
+import { onPlatformChange } from "@molis-ai/molis-work-app-local-host/testing";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 test("S-team-discussion a delayed submit after revocation cannot enqueue or send", async (t) => {

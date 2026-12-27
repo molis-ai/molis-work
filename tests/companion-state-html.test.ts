@@ -7,7 +7,7 @@ import type { ActionCallContext, ActionLocale } from "@molis-ai/molis-work-contr
 import type { PluginDefinition, PluginManifest, PluginOutputsClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { DIFF_CHANGESET_SCHEMA_VERSION, DIFF_CHANGESET_TYPE, FILE_SNAPSHOT_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { createDiffPlugin, DIFF_LABELS, DIFF_PLUGIN_ID, diffActions, type DiffSource, type DiffView } from "@molis-ai/molis-work-plugin-diff";
 import { renderDiff } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { escapeHtml, icon, installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -80,13 +80,13 @@ async function withPlatform(run: (project: Platform) => Promise<void>) {
       // A 成果 keeps its body as a reference (batch 111-3b); the project database is outside a Home, so its directory keeps it.
       pinBefore: async text => {
         const { artifact } = await keepLibraryVersion(directory, artifacts, { ...pinnedArtifact("before"), project_id: DEMO_PROJECT_ID, actor_id: ACTOR, artifact_id: "before", version: 1, ...type,
-          producer: { plugin_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93", binding_signature: "official-files-binding" },
+          producer: { plugin_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93" },
           payload: snapshot(text) });
         platform.wiring.bindArtifact({ target_plugin_id: DIFF_PLUGIN_ID, target_port: "before", actor_id: ACTOR, version_uuid: artifact.version_uuid });
       },
       archiveChange: async () => {
         const { artifact } = await keepLibraryVersion(directory, artifacts, { ...pinnedArtifact("change"), project_id: DEMO_PROJECT_ID, actor_id: ACTOR, artifact_id: "change", version: 1, ...changeType,
-          producer: { plugin_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93", binding_signature: "official-files-binding" }, payload: gitChange });
+          producer: { plugin_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93" }, payload: gitChange });
         platform.wiring.bindArtifact({ target_plugin_id: DIFF_PLUGIN_ID, target_port: "git-changeset", actor_id: ACTOR, version_uuid: artifact.version_uuid });
         artifacts.commands.archiveVersion({ version_uuid: artifact.version_uuid, project_id: DEMO_PROJECT_ID, actor_id: ACTOR });
       },

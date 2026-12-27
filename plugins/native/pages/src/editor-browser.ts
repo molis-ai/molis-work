@@ -23,7 +23,7 @@ import { keymap } from "prosemirror-keymap";
 import { mentionPlugin, slashPlugin } from "./editor-insert-menu.js";
 import { nodesToMarkdown } from "./markdown.js";
 import { pagesFocusPlugin } from "./focus.js";
-import { activeUiIntlLocale, firstDayOfWeek, format } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { activeUiIntlLocale, firstDayOfWeek, format, mountReadingIndex, type ReadingIndexItem } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { hoverHandlePlugin } from "./editor-block-handle.js";
 import { absorbBlocks, blockIdsPlugin, withBlockIds } from "./editor-block-ids.js";
 import { createBlockForms, createEditorAi, createEditorPopup, createTextForms } from "./editor-popup.js";
@@ -240,14 +240,30 @@ function renderCalendar(host: HTMLElement, doc: Node): void {
   host.replaceChildren(header, grid);
 }
 
-function refreshToc(view: EditorView, translate?: Translate): void {
-  const headings: Array<{ level: number; text: string }> = [];
-  view.state.doc.descendants((node) => {
+function jumpToHeading(view: EditorView, at: number, scroll?: HTMLElement): void {
+  const tr = revealHeading(view.state, at);
+  if (!tr) return;
+  view.dispatch(tr);
+  view.focus();
+  // ProseMirror only scrolls far enough to expose the caret. Bring the chosen section up to the reading line.
+  if (scroll) {
+    const heading = view.nodeDOM(tr.selection.$from.before());
+    if (heading instanceof HTMLElement && heading.getClientRects().length) {
+      scroll.scrollTop += heading.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 16;
+    }
+  }
+}
+
+function refreshToc(view: EditorView, translate?: Translate): ReadingIndexItem[] {
+  const headings: ReadingIndexItem[] = [];
+  view.state.doc.descendants((node, pos) => {
     if (node.type === pagesSchema.nodes.heading) {
-      headings.push({ level: safePagesHeadingLevel(node.attrs.level), text: node.textContent });
+      const target = view.nodeDOM(pos);
+      if (target instanceof HTMLElement) headings.push({
+        target, level: safePagesHeadingLevel(node.attrs.level), title: node.textContent || t(translate, "pages.doc.untitled"),
+      });
     }
   });
-  const current = headingIndexAt(view.state.doc, view.state.selection.from);
   view.dom.querySelectorAll("[data-pages-toc]").forEach((nav) => {
     if (!(nav instanceof HTMLElement) || !nav.isConnected) return;
     nav.replaceChildren();
@@ -267,31 +283,49 @@ function refreshToc(view: EditorView, translate?: Translate): void {
       li.dataset.level = String(item.level);
       const button = document.createElement("button");
       button.type = "button";
-      button.className = "pages-toc-jump" + (index === current ? " is-on" : "");
-      if (item.text) button.textContent = item.text;
-      else button.textContent = t(translate, "pages.doc.untitled");
+      button.className = "pages-toc-jump";
+      button.textContent = item.title;
       button.addEventListener("mousedown", keepFocus);
-      button.addEventListener("click", () => {
-        const tr = revealHeading(view.state, index);
-        if (!tr) return;
-        view.dispatch(tr);
-        view.focus();
-      });
+      button.addEventListener("click", () => jumpToHeading(view, index));
       li.append(button);
       list.append(li);
     });
     nav.append(list);
   });
+  return headings;
 }
 
 function tocPlugin(translate: Translate | undefined) {
   return new Plugin({
     view(view) {
-      const paint = (next: EditorView) => refreshToc(next, translate);
-      paint(view);
-      return { update: (next, previous) => {
-        if (next.state.doc !== previous.doc || !next.state.selection.eq(previous.selection)) paint(next);
-      } };
+      const scroll = view.dom.closest<HTMLElement>(".pages-workspace");
+      const index = scroll ? mountReadingIndex(scroll, {
+        mode: "headings",
+        label: t(translate, "pages.editor.table-of-contents"),
+        go: at => jumpToHeading(view, at, scroll),
+      }) : null;
+      const paint = (documentChanged: boolean) => {
+        if (documentChanged) {
+          const headings = refreshToc(view, translate);
+          index?.update(headings);
+        }
+        // Inline tables of contents track the caret, independently of where the person is reading.
+        const tables = view.dom.querySelectorAll("[data-pages-toc]");
+        if (!tables.length) return;
+        const at = headingIndexAt(view.state.doc, view.state.selection.from);
+        tables.forEach(table => {
+          table.querySelector(".is-on")?.classList.remove("is-on");
+          table.querySelectorAll(".pages-toc-jump")[at]?.classList.add("is-on");
+        });
+      };
+      paint(true);
+      return {
+        update(next, previous) {
+          const changed = next.state.doc !== previous.doc;
+          if (changed || !next.state.selection.eq(previous.selection)) paint(changed);
+        },
+        destroy() { index?.destroy(); },
+      };
     },
   });
 }
@@ -400,7 +434,6 @@ export function mount(host: HTMLElement, options: PagesEditorMountOptions = {}):
     view.focus();
   };
   document.addEventListener("keydown", onPopEscape, true);
-  refreshToc(view, options.translate);
   const stopPreviews = previews.follow(view, () => options.onScreen?.());
   return { view, runCommand: (command, style, preset) => runAiCommand(view, command, style, preset), tools: () => editorToolGroups(view, toolDefs), runTool, screen: () => editorSelectionScreen(view),
     release: () => {

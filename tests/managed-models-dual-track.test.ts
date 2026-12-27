@@ -13,7 +13,8 @@ import { ModelProviderStore, bindManagedAccount, configuredModelChoices, configu
 import { clearManagedStatusCache, hostCompleteText, managedModelRecord } from "@molis-ai/molis-work-service-models/testing";
 import { JUDGMENT_MODEL_SETTING } from "@molis-ai/molis-work-contracts/services/models";
 import { keepModelSetting } from "./fixtures/model-settings.js";
-import { MolisWorkLocalHost, ensureSystemAgentService, initializeCatalog } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, initializeCatalog } from "@molis-ai/molis-work-app-local-host/testing";
 import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
 import { defaultPrefs, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -326,8 +327,8 @@ test("system agent service uses managed track when selected and never silently f
   const memory = openMemoryLedger({ homeDirectory: home });
   try {
     memory.transaction(() => {
-      memory.savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", defaultPrefs("reviewed"));
-      memory.savePrefs(LOCAL_PERSON_ACTOR_ID, "project-default", defaultPrefs("reviewed"));
+      memory.savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", { ...defaultPrefs(), auto: false });
+      memory.savePrefs(LOCAL_PERSON_ACTOR_ID, "project-default", { ...defaultPrefs(), auto: false });
     });
   } finally {
     memory.close();

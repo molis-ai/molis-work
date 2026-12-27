@@ -8,7 +8,8 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { MolisWorkLocalHost, homeAgentDefinitions, ensureSystemAgentService, molisWorkHostProjectReference, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { homeAgentDefinitions, ensureSystemAgentService, molisWorkHostProjectReference, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host/testing";
 import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 import { AgentHost, createPrologueNodeAdapter, RUN_PROMPTS } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest, codingManifest } from "@molis-ai/molis-work-plugin-coding";
@@ -26,6 +27,7 @@ import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platfo
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { asked, changeMemoryPrefsByPage } from "./fixtures/memory-prefs.js";
 
 const receiptsFactory = codingPiece("input-receipts");
 
@@ -425,7 +427,7 @@ test("Coding protected HTTP keeps the exact original separately from the assembl
 test("reusing an input identity retains its first time; changed words are refused before another request", { timeout: 60_000 }, async t => {
   const f = await codingProductHost(t, () => cogniaModelResponse("好的。")), id = await session(f), task = "检查本仓库的安装约定", inputId = randomUUID();
   // This case counts only dispatch caused by original-input reuse/refusal. Background automatic formation has its own C2 production tests.
-  for (const scope of ["project", "personal"]) assert.equal((await f.call(f.project.project_id, "/api/memory/prefs", { scope, prefs: { learn_from_work: false } })).status, 200);
+  for (const scope of ["project", "personal"] as const) await changeMemoryPrefsByPage(asked(f, f.project.project_id), scope, { learn_from_work: false });
   const envelope = { original_input: { input_id: inputId, text: task } };
   const first = await completed(f, await start(f, id, task, envelope));
   const retried = await completed(f, await start(f, id, task, envelope));

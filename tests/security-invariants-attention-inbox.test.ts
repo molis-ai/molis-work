@@ -6,7 +6,8 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { assertAttentionEntryShape, attentionReader, createPluginPlatform, forgetAttentionHandlingEverywhere, LocalProjectDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
+import { attentionIn, createPluginPlatform, forgetAttentionHandlingEverywhere, LocalProjectDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host/testing";
+import { assertAttentionEntryShape, attentionReader } from "@molis-ai/molis-work-service-attention";
 import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AttentionSubjectType } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { ATTENTION_TABLE_SQL, PLUGIN_ATTENTION_WRITE_PERMISSION, type PluginLifecycleState, type PluginManifest, type PluginSqlValue } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -82,7 +83,7 @@ function fixture() {
   const owned = openOwnerAttentionStore(directory);
   const install = (manifest: PluginManifest, state: PluginLifecycleState = "running", options: { grants?: readonly string[] } = GRANTED) =>
     recordInstallation(store.db, manifest, state, options);
-  return { directory, store, owned, entry: owned.entry, install, reader: (scope?: string) => attentionReader(store.db, directory, PROJECT, scope),
+  return { directory, store, owned, entry: owned.entry, install, reader: (scope?: string) => attentionReader(attentionIn(store.db, directory, PROJECT), scope),
     close: () => { owned.close(); store.close(); rmSync(directory, { recursive: true, force: true }); } };
 }
 
@@ -382,7 +383,7 @@ test("RAC-809 a Manifest's attention.waiting lists some of its attention.subject
   for (const inbox of [[], ["feed_item"], ["goal_decision", "goal_decision"], "goal_decision", [1]]) {
     assert.throws(() => parsePluginManifest(manifest({ subjects, waiting: inbox })), declarationRefusal(/attention\.waiting/u), JSON.stringify(inbox));
   }
-  assert.throws(() => parsePluginManifest(manifest({ subjects, inbox_all: true })), declarationRefusal(/attention 不认这些字段/u));
+  assert.throws(() => parsePluginManifest(manifest({ subjects, inbox_all: true })), declarationRefusal(/attention does not accept these fields/u));
 });
 
 test("P0-08 local Attention writes and personal sync replication share one validator for all Feed/Gmail structured details", () => {
@@ -600,7 +601,7 @@ test("RAC-807 an owner's own library: what it raises is read from there, the per
 /** What the platform reads of the partition's Attention, from outside every owner: the overview's and the Inbox's one read. */
 async function partitionAttention(f: Awaited<ReturnType<typeof ownLibraryOwner>>) {
   return f.host.withProject(f.space.reference, runtime => {
-    const reader = attentionReader(runtime.store.db, f.home, f.space.project_id);
+    const reader = attentionReader(attentionIn(runtime.store.db, f.home, f.space.project_id));
     const handled = (runtime.store.db.prepare("SELECT entry_id, status FROM attention_dispositions WHERE owner_plugin_uuid = ? ORDER BY entry_id")
       .all(f.owner.id) as Array<{ entry_id: string; status: string }>).map(row => [row.entry_id, row.status]);
     return { entries: reader.page(undefined).items.map(entry => [entry.entry_id, entry.status]), handled };

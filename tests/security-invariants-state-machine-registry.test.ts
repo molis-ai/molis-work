@@ -18,7 +18,8 @@ import {
   lifecycleGuarded, pluginManifestDigest, projectStateMachines, stateMachineActionProvider, type PluginStartNotice,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
-import { PREINSTALLED_LIST, installedPluginDeclarations, openHomePluginStore, MolisWorkLocalHost, molisWorkHostProjectReference, PluginPackageStore, readCodePackage, readKeptPackage, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { PREINSTALLED_LIST, installedPluginDeclarations, openHomePluginStore, molisWorkHostProjectReference, PluginPackageStore, readCodePackage, readKeptPackage, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host/testing";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { codeBundle, PACKAGE_PLUGIN_ID, packageFiles, payloadOf } from "./fixtures/code-package.js";

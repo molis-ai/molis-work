@@ -1,4 +1,4 @@
-import { escapeHtml, renderButton, renderMadeList, renderMaterialList, renderProcessLine, renderProcessTail, renderOutcomes, renderUnsettled } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, READING_INDEX_STYLES, renderButton, renderMadeList, renderMaterialList, renderProcessLine, renderProcessTail, renderOutcomes, renderUnsettled } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readTurn, renderTurn, type ReadingTurn } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { CONVERSATION_READING_STYLES } from "@molis-ai/molis-work-design-system";
 import { sampleDiff } from "./catalog-display.js";
@@ -8,7 +8,21 @@ import { readingChecked, readingTurns, type ReadingEnd } from "./reading-turns.j
 // The parts one turn of a conversation is read with (docs/design/conversation-reading/README.md, decision 120), in the states a page meets.
 // The story is the sample's: a handover note, a reminder the person refused, an email that lost its connection, a fix with one check not run.
 
-export const READING_BOARD_STYLES = CONVERSATION_READING_STYLES + `
+export const READING_BOARD_STYLES = CONVERSATION_READING_STYLES + READING_INDEX_STYLES.headings + `
+  #reading-index .mw-catalog__row { display: block; min-width: 0; }
+  .mw-index-sample { position: relative; display: flex; flex-direction: column; height: 340px; min-width: 0; max-width: 880px; margin: auto; }
+  .mw-index-sample[data-narrow] { max-width: 390px; }
+  .mw-index-sample__text { min-height: 0; overflow: auto; overscroll-behavior: contain; flex: 1; padding-inline: 20px 48px; }
+  .mw-index-sample__text h3, .mw-index-sample__text h4 { color: var(--ink); margin: 16px 0 6px; font-weight: 600; }
+  .mw-index-sample__text h3 { font-size: 20px; }
+  .mw-index-sample__text h4 { font-size: 16px; }
+  .mw-index-sample__text p { font-size: 14px; line-height: 1.8; margin: 0 0 25px; }
+  .mw-index-sample__text p:last-child { margin-bottom: 240px; }
+  .mw-index-sample__text[data-index-turns] { padding-inline: 50px 14px; }
+  .mw-index-sample__text[data-index-turns] section { padding: 8px 0; }
+  .mw-index-sample__text[data-index-turns] section:last-child { padding-bottom: 190px; }
+  .mw-index-sample__text[data-index-turns] p { margin: 4px 0 16px; }
+  .mw-index-sample__text[data-index-turns] strong { font-weight: 550; line-height: 1.6; }
   #conversation-reading .mw-catalog__specimens { grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); align-items: start; }
   #conversation-reading .mw-catalog__row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; justify-items: stretch; min-width: 0; }
   #conversation-reading .mw-reading-turn { display: grid; gap: 10px; min-width: 0; padding-block: 6px 14px; }
@@ -23,6 +37,25 @@ function wholeTurn(turn: ReadingTurn & { readonly asked: string; readonly answer
   const { process, after } = renderTurn(readTurn(turn));
   return `<div class="mw-reading-turn" data-reading-turn="${turn.id}"><p class="is-asked">${escapeHtml(turn.asked)}</p><div data-reading-process>${process}</div>${turn.answer ? `<p>${escapeHtml(turn.answer)}</p>` : ""}`
     + `<div data-reading-after>${after}</div>${next.map(one => `<template data-reading-next>${renderTurn(readTurn(one)).after}</template>`).join("")}</div>`;
+}
+
+export function readingIndexSection(say: CatalogSay): string {
+  const part = (level: number, title: string, text: string) =>
+    `<h${level}>${escapeHtml(title)}</h${level}><p>${escapeHtml(text)}</p>`;
+  const article = part(3, say("workbench.catalog-reading.dispatch"), say("workbench.catalog-reading.dispatch-note"))
+    + part(4, say("workbench.catalog-reading.recount"), say("workbench.catalog-reading.recount-note"))
+    + part(4, say("workbench.catalog-reading.handover"), say("workbench.catalog-reading.handover-note"))
+    + part(3, say("workbench.catalog-reading.notify"), say("workbench.catalog-reading.notify-note"))
+    + part(3, say("workbench.catalog-reading.evening"), say("workbench.catalog-reading.evening-note"));
+  const documentSample = (narrow: boolean) => `<div class="mw-index-sample"${narrow ? " data-narrow" : ""}><div class="mw-index-sample__text" data-index-headings>${article}</div></div>`;
+  const scenes = readingTurns(say, "assistant");
+  const turns = [scenes.declined, scenes.made, scenes.mixed, scenes.plain].map(turn =>
+    `<section><strong>${escapeHtml(turn.asked)}</strong><div><p>${escapeHtml(turn.answer)}</p></div></section>`).join("");
+  return section("reading-index", say, `<div class="mw-catalog__specimens">
+    ${specimen(escapeHtml(say("workbench.catalog-reading.headings")), documentSample(false))}
+    ${specimen(escapeHtml(say("workbench.catalog-reading.narrow")), documentSample(true))}
+    ${specimen(escapeHtml(say("workbench.catalog-reading.turns")), `<div class="mw-index-sample"><div class="mw-index-sample__text" data-index-turns>${turns}</div></div>`)}
+  </div>`);
 }
 
 export function conversationReadingSection(say: CatalogSay): string {

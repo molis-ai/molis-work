@@ -137,7 +137,7 @@ test("A4-1 只读本轮的目录；没有登记的服务器就明确拒绝", { t
 });
 
 test("A4-1 可选的 language-servers.json 写坏了：只关代码智能并说明原因，不打死 Agent", async () => {
-  const { codeIntelligenceConfig } = await import("@molis-ai/molis-work-app-local-host");
+  const { codeIntelligenceConfig } = await import("@molis-ai/molis-work-app-local-host/testing");
   const dir = mkdtempSync(join(tmpdir(), "molis-language-servers-broken-"));
   try {
     // No file: the built-in servers found on this machine still answer (A4-2, batch 35); nothing is downloaded.
@@ -270,12 +270,12 @@ test("A4-1 软链根目录归一相对路径，目录外 URI 只报文件名不�
   }
 });
 
-test("A4-1 Coding 全部 6 个主角色开放 find-symbol，目录模式子角色沿系统工具上限不挂会话包工具且分派不升级越界", { timeout: 45_000 }, async (t) => {
-  for (const roleId of ["reader", "planner", "reviewer", "writers", "builder", "writer"]) {
+test("A4-1 Coding 全部 5 个主角色开放 find-symbol，目录模式子角色沿系统工具上限不挂会话包工具且分派不升级越界", { timeout: 45_000 }, async (t) => {
+  for (const roleId of ["reader", "planner", "reviewer", "builder"]) {
     const role = codingAgentManifest.roles.find((entry) => entry.role_id === roleId);
     assert.ok(role?.host_tools?.includes("find-symbol"), `${roleId} declares find-symbol`);
   }
-  assert.deepEqual(codingAgentManifest.subagents!.roles.map(({ role_id, host_tools }) => [role_id, host_tools!.includes("find-symbol")]), [["coding-builder", false]], "its child stays within system tools");
+  assert.equal(codingAgentManifest.subagents, undefined, "it declares no child role of its own");
 
   const home = workspace();
   const runtimeDir = mkdtempSync(join(tmpdir(), "molis-coding-child-symbol-"));

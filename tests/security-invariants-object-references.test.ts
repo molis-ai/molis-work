@@ -16,7 +16,8 @@ import { mkdtemp as m_draft_references_mkdtemp, rm as m_draft_references_rm } fr
 import { tmpdir as m_draft_references_tmpdir } from "node:os";
 import { join as m_draft_references_join } from "node:path";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 

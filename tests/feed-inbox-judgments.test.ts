@@ -5,7 +5,8 @@ import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/func
 import type { PluginJudgmentInput, PluginJudgmentsClient } from "@molis-ai/molis-work-contracts/platform/plugin-judgments";
 import { createFeedJudgments, FEED_CAPTURE_USE_ID, feedCaptureContent, feedCaptureSubjectRevision, feedInformationPlanContext, feedInformationPlanPrompt, type FeedApplication, type FeedItemRecord, type FeedOutRuleRecord } from "@molis-ai/molis-work-plugin-feed";
 import { createInboxJudgments, INBOX_NEXT_USE_ID, inboxManifest, type InboxJudgmentSlot } from "@molis-ai/molis-work-plugin-inbox";
-import { installHostUiText, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 

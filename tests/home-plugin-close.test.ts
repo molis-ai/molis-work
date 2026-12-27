@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { ShelfPart } from "@molis-ai/molis-work-app-local-host";
+import { ShelfPart } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SHELF_ACTION_PERMISSIONS, shelfActions, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 

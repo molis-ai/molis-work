@@ -1,6 +1,6 @@
 # Service connections
 
-The person's connections to outside services: the accounts, how a sign-in starts, waits and ends, the tokens and their refresh, the requests an account makes, MCP servers and the tools they bring, and what a plugin's Manifest declares of a service. The package is `@molis-ai/molis-work-service-connectors`. What a person and a plugin see of it is in [Service connections](../../docs/horizontal/connector-host.md).
+The person's connections to outside services: the accounts, how a sign-in starts, waits and ends, the tokens and their refresh, the requests an account makes, MCP servers and the tools they bring, and what a plugin's Manifest declares of a service. The package is `@molis-ai/molis-work-service-connectors`. What a person and a plugin see of it is in [Service connections](../../docs/horizontal/connectors.md).
 
 ## Integration and boundaries
 
@@ -30,4 +30,4 @@ What stays with the Host: the HTTP routes and settings pages, the models' keys a
   - An MCP session belongs to one identity, and ends when its connection, declaration or permission changes (S-mcp-session-pool).
   - A command-line sign-in or a local MCP server starts only as the release declares it (S-36).
 - Run after a change: `node scripts/run-tests.mjs --jobs 2 tests/connector-connections.test.ts tests/connector-api-oauth.test.ts tests/connector-mcp.test.ts tests/external-mcp-actions.test.ts tests/declared-connection-services.test.ts`, and when a request, a sign-in or a switch changes `tests/security-invariants-connection-refresh.test.ts tests/security-invariants-connection-switch.test.ts tests/action-service-transport.test.ts`.
-- Related handbooks: [Service connections](../../docs/horizontal/connector-host.md), [Runtime Host](../../docs/horizontal/runtime-host.md) (the environment of a child process), [Plugin development](../../docs/platform/PLUGIN-DEVELOPMENT.md), [Security invariants](../../docs/system/SECURITY-INVARIANTS.md).
+- Related handbooks: [Service connections](../../docs/horizontal/connectors.md), [Runtime Host](../../docs/horizontal/runtime-host.md) (the environment of a child process), [Plugin development](../../docs/platform/PLUGIN-DEVELOPMENT.md), [Security invariants](../../docs/system/SECURITY-INVARIANTS.md).

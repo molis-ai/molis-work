@@ -27,9 +27,6 @@
  * names none of them (ac-artifacts A4, PG-096). Platform owners use only the prefixes below.
  */
 // A packaged component command can also declare a local ui_event. Only its installation's stage receives
-// plugin:<plugin_id>/<ui_event> after the Host accepts the submit. The event carries no payload and does not bubble.
-export const DOM_EVENT_PREFIXES = ["molis-work:", "molis:"] as const;
-
 /**
  * The module that holds a piece of page state. The rule: it is the only place that changes it, and the one other modules
  * ask (a `request`) or listen to (an `announcement`). The gate checks the owner's side only (its files send the
@@ -155,7 +152,7 @@ export const PAGE_STATE_OWNERS = {
   },
   discussion: {
     files: ["apps/workbench/src/browser/side-tools/discussion/entry.ts"],
-    state: "The project discussion: its room, topics and unread counts, which topic is open, and whether it is shown in the bottom bar or docked on the right side.",
+    state: "The project discussion: its room, topics and unread counts, and which topic is open.",
   },
   "mainline-switcher": {
     files: [
@@ -166,7 +163,7 @@ export const PAGE_STATE_OWNERS = {
   },
   "spatial-transfer": {
     files: ["apps/workbench/src/browser/shell/spatial-transfer.ts"],
-    state: "The flights of spatial transfer drawn above the page (specs/spatial-transfer): where each named place is on screen now, what the person last pressed (in the page or in which plugin frame), and the flights under way. It holds no record and changes no other state.",
+    state: "The flights of spatial transfer drawn above the page (specs/archive/spatial-transfer): where each named place is on screen now, what the person last pressed (in the page or in which plugin frame), and the flights under way. It holds no record and changes no other state.",
   },
 } as const satisfies Readonly<Record<string, PageStateOwner>>;
 
@@ -518,16 +515,6 @@ export const DOM_EVENTS = [
     summary: "A plugin offers its tools for the context it names, as ordered data. The toolbar draws them at the left of the bar and ignores ones for another context.",
   },
   {
-    name: "molis:discussion-return-bottom", kind: "announcement", owner: "discussion", on: "document",
-    detail: "{ threadId }: the topic that was open on the right side, or an empty string",
-    summary: "The person moved the discussion from the right side back to the bottom bar; the bottom input enters discussion mode on that topic.",
-  },
-  {
-    name: "molis:discussion-state", kind: "announcement", owner: "discussion", on: "document",
-    detail: "{ room, threads, unread, unreadCount, target: { threadId }, dockedRight, bottomActive }",
-    summary: "The discussion's room, topics, unread counts, open topic or placement changed; the bottom input follows the open topic.",
-  },
-  {
     name: "molis:help-retry", kind: "announcement", owner: "on-demand-help", on: "document",
     detail: "{ topic: string }",
     summary: "The person clicked Try again inside a failed on-demand help card; topic providers may clear cached failures before the card re-reads the topic.",
@@ -585,7 +572,7 @@ export const DOM_EVENTS = [
   {
     name: "molis:shelf-refresh", kind: "request", owner: "shelf", on: "window",
     detail: "{ item_ids? }",
-    summary: "Reload the Shelf list and select the last of item_ids. Sent when something landed in the Shelf outside its page (desktop shell, drop wheel, Shelf settings).",
+    summary: "Select what the desktop shell just put on the Shelf: the list is read again and the last of item_ids is opened. A change made anywhere else reaches the Shelf as the platform's own refresh (`host.onRefresh`).",
   },
   {
     name: "molis:side-browser-control", kind: "announcement", owner: "side-panel", on: "document",

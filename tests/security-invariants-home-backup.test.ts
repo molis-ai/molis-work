@@ -14,9 +14,11 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_PERMISSIONS, memoryActions, type MemoryItem, type MemoryPageResponse } from "@molis-ai/molis-work-contracts/services/memory";
-import { changeMcpClientCredential, createHomeSnapshot, createMcpClientProof, createMolisWorkLocalHost, hasMcpClientCredential, listRestoredOriginals,
-  mcpClientCredentialRef, MolisWorkLocalHost, removeRestoredOriginals, restoreHomeSnapshot,
-  type HomeSnapshotManifest } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import {
+  changeMcpClientCredential, createHomeSnapshot, createMcpClientProof, createMolisWorkLocalHost, hasMcpClientCredential,
+  listRestoredOriginals, mcpClientCredentialRef, removeRestoredOriginals, restoreHomeSnapshot, type HomeSnapshotManifest,
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { acquireStorageOwner, createLazyFileSecretStore, readExistingSecret, registerHomeTables, releaseHeldHomeSqlite, resetSecretStoreCache, withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";

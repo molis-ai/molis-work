@@ -8,7 +8,7 @@ import { access, chmod, mkdtemp, readFile, realpath, rm, writeFile } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { endProgram, OWN_PROCESS_GROUP, PROGRAM_STOP_GRACE_MS, programRunning, ProgramStopped, runProgram, signalProgram } from "@molis-ai/molis-work-host-base";
-import { spawnVcsProcess } from "@molis-ai/molis-work-app-local-host";
+import { spawnVcsProcess } from "@molis-ai/molis-work-app-local-host/testing";
 import { connectLanguageServer } from "@molis-ai/molis-work-service-code-intelligence";
 import { ensureTool } from "@molis-ai/molis-work-service-code-intelligence/testing";
 

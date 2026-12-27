@@ -45,6 +45,7 @@ export function createPersonalPageHttp(refreshPages: AccountRefreshPages) {
       preparation = refreshPages.start(page, lease, intent);
     } else if (action === "ack") preparation = refreshPages.acknowledge(page, lease, id);
     else if (action === "cancel") refreshPages.cancel(page, lease, id);
+    else if (action === "rest") refreshPages.rest(page, lease);
     else if (action === "leave") refreshPages.leave(page, lease);
     else { sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Invalid account preparation request", { text_key: "common.error.invalid" })); return true; }
     sendLocalWebJson(response, 200, preparation ?? { ready: false, preparation: null }); return true;
@@ -444,7 +445,7 @@ export function createPersonalAccountHttp(isNativeRequest: (request: IncomingMes
     const loaded = loadPersonalAuth(); state.setupErrorKey = loaded.errorKey; return state.auth = loaded.auth;
   }
   const protocol = createPersonalAccountProtocol(() => buildInstallationLogin(state, webSessions, environment));
-  async function handle(request: IncomingMessage, response: ServerResponse, url: URL, origin: string, _controlToken: string, _desktopScript: string): Promise<boolean> {
+  async function handle(request: IncomingMessage, response: ServerResponse, url: URL, origin: string): Promise<boolean> {
     const desktop = isNativeRequest(request), home = personalReturnPath(url.searchParams.get("returnTo"));
     if (request.method === "GET" && url.pathname === "/") return false;
     // The personal route owns only these names; the installation callback is handled by the account protocol.

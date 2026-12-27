@@ -170,18 +170,26 @@ function homeState(view: ActionView, stored: readonly PermissionGrantRecord[]): 
     : { status: "public", can_enable: false, can_revoke: true };
 }
 
+/**
+ * What the page of a client in a space (or in the Home) lists and changes. An outside client let into one space reaches the Home's own actions
+ * from there as well (decision 88 D4), so they stand with the space's.
+ */
+const shownIn = (caller: Pick<ActionCallContext, "actor_id" | "project_id">, view: ActionView) =>
+  view.action.scope === (caller.project_id ? "project" : "home") || view.action.scope === "home" && !isHostAgentClient(caller.actor_id);
+
 /** Derived management view only: the catalog's declarations and the permission service's answers, each read where it lives. */
 export async function readMcpActionAccess(host: HostPersonEntry, caller: ActionCallContext, reference?: LocalHostProjectReference, scopeMissing = false) {
   const service = host.permissions?.service;
   const all = scopeMissing ? [] : await host.inspectActions(caller, reference);
   const context = { ...caller, ...resolveMcpActionContext(caller, all, service) };
   const current = scopeMissing ? [] : await (reference ? host.actionClient(reference) : host.homeActionClient()).discover(context);
-  const catalog = all.filter(view => view.action.scope === (caller.project_id ? "project" : "home"));
+  const outside = !isHostAgentClient(caller.actor_id);
+  const catalog = all.filter(view => shownIn(caller, view));
   const projectReaders = await projectActionLocaleReaders(host, reference);
   const reader = actionProviderReaders(owner => projectReaders.get(owner), host.shelf);
   const words = resolveActionLibraryWords(catalog, { host, projectReaders, locale: caller.locale ?? null });
-  const clientSwitch = isHostAgentClient(caller.actor_id) || !caller.project_id || scopeMissing || !service ? null : clientSwitchOn(service, caller.actor_id, caller.project_id);
-  const outsideAtHome = !isHostAgentClient(caller.actor_id) && !caller.project_id && service;
+  const clientSwitch = !outside || !caller.project_id || scopeMissing || !service ? null : clientSwitchOn(service, caller.actor_id, caller.project_id);
+  const outsideAtHome = outside && !caller.project_id && service;
   const homeGrants = outsideAtHome ? (await listClientGrants(service, settingsReader(null), "action:"))
     .filter(grant => grant.subjectKey === clientSubjectKey(caller.actor_id) && grant.scope.kind === "home") : [];
   const entries: McpAccessEntry[] = catalog.map(view => {
@@ -193,7 +201,8 @@ export async function readMcpActionAccess(host: HostPersonEntry, caller: ActionC
       provider_title: words.providers.get(view) ?? view.provider.title,
       description: words.descriptions.get(view) ?? view.action.description,
       kind: view.action.kind, permissions: view.action.permissions,
-      ...outsideAtHome ? homeState(view, homeGrants) : accessState(view, clientCheck(service, caller, view), accepted, clientSwitch === false, isHostAgentClient(caller.actor_id), reader, caller.locale),
+      ...(caller.project_id && view.action.scope === "home" ? { everywhere: true as const } : {}),
+      ...outsideAtHome ? homeState(view, homeGrants) : accessState(view, clientCheck(service, caller, view), accepted, clientSwitch === false, !outside, reader, caller.locale),
     };
   });
   return {
@@ -267,7 +276,7 @@ export async function changeMcpActionAccess(home: string, host: HostPersonEntry,
   const projectCurrent = reference && host.holdAuthorizationProject(reference);
   const all = await host.inspectActions(caller, reference);
   const view = all.find(row => row.capability_id === input.capability_id && row.provider.provider_id === input.provider_id
-    && row.action.scope === (caller.project_id ? "project" : "home"));
+    && shownIn(caller, row));
   if (!view) throw new ActionError("actions.missing", "Grant target or provider no longer available", { text_key: "workbench.mcp-access.error.action-gone" });
   if (openByDefault(view)) throw mcpErrors.grant_invalid("Permission-free reversible action has no client switch", { key: "workbench.mcp-access.error.always-available" });
   const targets: ActionView[] = [view];

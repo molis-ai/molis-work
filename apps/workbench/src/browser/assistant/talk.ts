@@ -2,10 +2,10 @@ import { motionCurve, motionDuration } from "@molis-ai/molis-work-plugin-sdk/bro
 import type { createStarters } from "./catalog.js";
 import { problemAction } from "./render.js";
 import { el } from "./stage.js";
-import type { Display, Problem, ReadText, Session } from "./types.js";
+import type { Problem, ReadText, Session } from "./types.js";
 
 interface Options {
-  island: HTMLElement; panel: HTMLElement; workspace: HTMLElement; session: Session; display: Display; signal: AbortSignal;
+  island: HTMLElement; panel: HTMLElement; workspace: HTMLElement; session: Session; signal: AbortSignal;
   starters: Pick<ReturnType<typeof createStarters>, "startersFor" | "useStarter">; input: HTMLTextAreaElement;
   say: ReadText; glyph(name: string): HTMLElement; restore(): void; paintSide(): void;
 }
@@ -28,7 +28,7 @@ function greeting(say: ReadText) {
  * The maximized conversation: the input stands in the reading column, in the middle while nothing has been said and at the
  * foot from the first accepted message on. It is the floating sheet's own editor; only its place changes here.
  */
-export function createTalk({ island, panel, workspace, session, display, signal, starters, input, say, glyph, restore, paintSide }: Options) {
+export function createTalk({ island, panel, workspace, session, signal, starters, input, say, glyph, restore, paintSide }: Options) {
   const slot = island.closest<HTMLElement>("[data-work-line-slot]") ?? island;
   const bar = island.closest<HTMLElement>(".workbench-bar"), main = panel.querySelector<HTMLElement>(".assistant-main")!, thread = panel.querySelector<HTMLElement>("[data-assistant-thread]")!;
   const hello = el("div", "talk-hello"), title = el("h2", "talk-greeting"), offers = el("div", "talk-offers"), unsent = el("div", "talk-unsent");
@@ -38,7 +38,7 @@ export function createTalk({ island, panel, workspace, session, display, signal,
 
   /** Nothing has been said here yet. A work whose first message never started counts: its text is still in the input. */
   const starting = () => {
-    if (!on || session.curEvent || display.discussionMode || island.dataset.receiver === "page") return false;
+    if (!on || session.curEvent || island.dataset.receiver === "page") return false;
     if (!session.curId) return true;
     if (session.justSent?.work === session.curId) return false;
     const view = session.view?.work.work_id === session.curId ? session.view : null;

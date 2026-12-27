@@ -1,7 +1,8 @@
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
-import type { MolisWorkProjectCatalog, RuntimeWorkContext } from "@molis-ai/molis-work-app-local-host";
+import type { MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
+import type { RuntimeWorkContext } from "@molis-ai/molis-work-app-local-host/testing";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import assert from "node:assert/strict";

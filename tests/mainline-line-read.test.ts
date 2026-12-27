@@ -5,7 +5,7 @@ import test from "node:test";
 // WLHR-04: load the mainline contract first, before any other import initializes the action schemas.
 import { MAINLINE_READ_PERMISSION, mainlineActions } from "@molis-ai/molis-work-contracts/services/mainline";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { gatherWorkEvents, isWorkEventSource, workLineContains } from "@molis-ai/molis-work-service-mainline";
 import { BACKGROUND_PLUGIN_ID, backgroundPlugin, backgroundRig } from "./fixtures/home-background-plugin.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";

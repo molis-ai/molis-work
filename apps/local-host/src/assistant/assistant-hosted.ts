@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { actionErrorFromAvailability, requireSynchronous, type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
 import { agentRoundOver, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -8,7 +9,7 @@ import { homeBinding } from "@molis-ai/molis-work-host-base";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import type { SendIntent } from "./assistant-inputs.js";
-import { stateOf } from "./assistant-present.js";
+import { stateOf, stopWords } from "./assistant-present.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 import { PART_ENDED, type RoundsKeeper } from "./handed-conversation.js";
 import { cameAlone, cameOf } from "@molis-ai/molis-work-service-agent-host";
@@ -22,14 +23,14 @@ export interface HostedPorts {
   state(work: StoredWork): Promise<AssistantWorkState>;
   /** Whether it goes on from the parts these rounds handed out, which its state leaves to them: by itself, or once the person says so. */
   goesOnFromParts(work: StoredWork, rounds: readonly string[]): Promise<Extract<HostedState, "running" | "waiting"> | null>;
-  round(work: StoredWork, runId: string): Promise<Pick<AgentRunView, "phase" | "ended_at" | "turns">>;
+  round(work: StoredWork, runId: string): Promise<Pick<AgentRunView, "phase" | "ended_at" | "turns" | "stop_category" | "model_failure">>;
   start(work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, intent: SendIntent, caller: { beforeStart(): Promise<void>; assertBeforeStart(): void }): Promise<AssistantSendResult>;
 }
 /** The project's default folder, held for the round; none when the project has none the Assistant may read. */
 export type HoldFolder = (project: string) => SendIntent["folder"];
 
 export type HostedState = "running" | "waiting" | "succeeded" | "failed";
-/** What a conversation's state says of its first round. One the Host cannot read now is not called over. */
+/** What a conversation's state says of its first round. One the Host cannot read now is not called over; one that ended on something only the person can check is, and says so (`problem`). */
 export const HOSTED_STATE: Readonly<Record<AssistantWorkState, HostedState>> = {
   idle: "failed", queued: "running", running: "running", "waiting-input": "waiting", "waiting-review": "waiting", paused: "waiting", completed: "succeeded",
   failed: "failed", stopped: "failed", "needs-check": "failed", unreadable: "running",
@@ -95,18 +96,20 @@ export const stillHosted = (store: Pick<AssistantStore, "rounds">, workId: strin
 };
 /** What came of the request it was opened for (`cameOf`). */
 const hostedRounds = (rounds: readonly StoredRound[]) => rounds[0] ? cameOf(originsOf(rounds), rounds[0].run_id) : [];
+const problemOf = (read: Parameters<typeof stopWords>[0], now: AssistantWorkState): { problem?: OwnedTextRef } =>
+  read.stop_category ? { problem: stopWords(read) } : now === "needs-check" ? { problem: stopWords({ stop_category: "outcome-unknown" }) } : {};
 /**
  * How the request went: the round it was asked in, those the Host went on with by itself, after a wait or a part handed back, and one of the person's
  * that took that up meanwhile. It is over with the last of them and what they handed out. What else they said there changes neither how it went nor
  * what it answered.
  */
-export async function hostedOutcome(ports: HostedPorts, work: StoredWork, withReply: boolean): Promise<{ state: HostedState; reply: string | null }> {
+export async function hostedOutcome(ports: HostedPorts, work: StoredWork, withReply: boolean): Promise<{ state: HostedState; reply: string | null; problem?: OwnedTextRef }> {
   const rounds = ports.store.rounds(work.work_id), came = hostedRounds(rounds), last = came.at(-1)?.run_id, latest = last === rounds.at(-1)?.run_id;
   const read = last !== undefined && (!latest || withReply) ? await ports.round(work, last).catch(() => null) : null;
   const now = latest ? await ports.state(work) : read ? stateOf(read.phase, false) : "unreadable";
   const state = now === "completed" && await ports.goesOnFromParts(work, came.map(round => round.run_id)) || HOSTED_STATE[now];
   const said = state === "running" ? undefined : read?.turns.filter(turn => turn.kind === "assistant" && turn.text?.trim()).at(-1);
-  return { state, reply: withReply ? said?.text ?? null : null };
+  return { state, reply: withReply ? said?.text ?? null : null, ...(state === "failed" && read ? problemOf(read, now) : {}) };
 }
 
 /**
@@ -167,7 +170,7 @@ export interface HostedPlace {
    */
   start(work: HostedWork, project: LocalHostProjectReference, caller: Pick<ActionExecutionContext, "beforeEffect" | "signal" | "assert_authority_current">): Promise<{ work_id: string; session_id: string; run_id: string }>;
   /** Undefined once it was deleted. `last`: the round that says how it stands. `rounds`: those of what it was opened for, without what the person went on with there. */
-  look(workId: string): Promise<{ readonly state: HostedState; readonly reply: string | null; readonly last: AgentRunRef; readonly rounds: readonly AgentRunRef[] } | undefined>;
+  look(workId: string): Promise<{ readonly state: HostedState; readonly reply: string | null; readonly problem?: OwnedTextRef; readonly last: AgentRunRef; readonly rounds: readonly AgentRunRef[] } | undefined>;
   /** Whether a part of it asks something that is the person's to answer. */
   partsAsk(workId: string): Promise<boolean>;
   /** Whether the conversation is at what it was opened for, now or as of its round `runId`. */

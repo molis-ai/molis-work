@@ -96,7 +96,9 @@ export function beginConnectorAuthorization(home: string, state: string, connect
 
 /** Expires pending/prepared authorizations without creating a connectors store on a clean Home. */
 export function expireConnectorAuthorizations(home: string, now = Date.now()): void {
-  if (!hasConnectorsStore(home)) return;
+  // Asked every two seconds: with nothing overdue it only reads, and takes no write lock.
+  const overdue = readConnectorsStore(home, false, db => db.prepare("SELECT 1 FROM connector_authorization_results WHERE status IN ('prepared','pending') AND expires_at<? LIMIT 1").get(now) !== undefined);
+  if (!overdue) return;
   const rows = withConnectorsStore(home, db => db.prepare("UPDATE connector_authorization_results SET status='expired' WHERE status IN ('prepared','pending') AND expires_at<? RETURNING id").all(now)) as Array<{ id: string }>;
   endAuthorizations(home, rows);
 }

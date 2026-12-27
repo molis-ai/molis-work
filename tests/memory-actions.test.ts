@@ -10,14 +10,15 @@ import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PR
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions, type MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services/memory";
 import type { AgentMemoryCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ASSISTANT_STORE_NAME, AssistantStore, MolisWorkLocalHost, assistantMemorySourcePort, memoryRuntimePolicy, memorySources, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_NAME, AssistantStore, assistantMemorySourcePort, memoryRuntimePolicy, memorySources, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host/testing";
 import { ASSISTANT_PLUGIN_ID, ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { acquireStorageOwner, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { memoryHostFor, registerMemoryHost } from "../apps/local-host/dist/memory/memory-host.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../apps/local-host/dist/local-web-actions.js";
-import { assistantRoundActions, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { assistantRoundActions, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -25,6 +26,7 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
 import { inspectMemoryForgetting } from "./fixtures/memory-forgetting.js";
 import { operationStep } from "./fixtures/memory-operation-steps.js";
 import { memoryUses, noteUse } from "./fixtures/memory-uses.js";
+import { savePrefs } from "./fixtures/memory-prefs.js";
 
 function freshMemoryOwner(home: string) {
   return acquireStorageOwner(join(home, "agent-runtime"));
@@ -93,8 +95,8 @@ test("the production learning Host queues original identities only, and respects
     const queued = await enqueue(...args);
     if (args[0].kind === "memory.learn") {
       learningEnqueues++;
-      memory.service.savePrefs({ ...person, consumer: "ui", person: true }, "personal", { learn_from_work: false });
-      memory.service.savePrefs({ ...person, project_id: owner.project_id, consumer: "ui", person: true }, "project", { learn_from_work: false });
+      savePrefs(memory.service, { ...person, consumer: "ui", person: true }, "personal", { learn_from_work: false });
+      savePrefs(memory.service, { ...person, project_id: owner.project_id, consumer: "ui", person: true }, "project", { learn_from_work: false });
     }
     return queued;
   });
@@ -156,7 +158,7 @@ test("memory is one system.memory provider in the shared directory: the person m
   const views = await client.discover(person);
   const memoryViews = views.filter(view => view.provider.provider_id === MEMORY_PROVIDER_ID);
   assert.deepEqual(memoryViews.map(view => view.capability_id).sort(), ["memory.batch.change", "memory.candidates.accept", "memory.candidates.discard", "memory.candidates.list", "memory.cards.change", "memory.cards.list", "memory.cards.readers.read", "memory.cards.readers.write", "memory.change", "memory.changes.list",
-    "memory.changes.undo", "memory.conversation.set", "memory.directory.list", "memory.erase", "memory.events", "memory.export", "memory.forget", "memory.forget.undo", "memory.history", "memory.import", "memory.list", "memory.operations.list", "memory.page", "memory.pairs.list", "memory.pairs.resolve", "memory.preferences.read", "memory.preferences.write", "memory.prefs.read", "memory.prefs.write", "memory.readers.read", "memory.readers.write",
+    "memory.changes.undo", "memory.conversation.set", "memory.directory.list", "memory.erase", "memory.events", "memory.export", "memory.forget", "memory.forget.undo", "memory.history", "memory.import", "memory.list", "memory.operations.list", "memory.page", "memory.pairs.list", "memory.pairs.resolve", "memory.preferences.read", "memory.preferences.write", "memory.readers.read", "memory.readers.write",
     "memory.recall", "memory.remove", "memory.scope.clear", "memory.session.clear", "memory.signals.report", "memory.upkeep.run", "memory.write"]);
   const agentViews = (await client.discover(currentAgent)).filter(view => view.provider.provider_id === MEMORY_PROVIDER_ID).map(view => view.capability_id).sort();
   assert.deepEqual(agentViews, ["memory.erase", "memory.list", "memory.preferences.read", "memory.recall", "memory.write"],

@@ -1,10 +1,15 @@
+import { READING_INDEX_STYLES } from "@molis-ai/molis-work-plugin-sdk/ui";
+
 /**
  * The brief page's style sheet; the client bundle carries it minified (tooling/minify-styles.mjs). Controls, cards, notices and marks
  * are the design system's `mw-*`; this only places them, with the design system's semantic variables.
  */
-export const WORK_BRIEF_STYLES = `
+export const WORK_BRIEF_STYLES = READING_INDEX_STYLES.base + READING_INDEX_STYLES.headings + `
 [data-work-brief=workbench] [hidden]{display:none!important}
-.wb{position:absolute;inset:0;overflow:auto;overscroll-behavior:contain;padding-block:16px 72px;padding-inline:var(--mw-page-insets,20px);background:var(--paper);color:var(--ink)}
+.wb-reader{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--paper);color:var(--ink)}
+.wb{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding-block:16px 72px;padding-inline:var(--mw-page-insets,20px)}
+.wb-reader > .mw-heading-index:not([hidden],[data-compact]) + .wb .wb-frame{max-width:min(960px,100vw - 104px)}
+.wb-h:focus-visible{outline:var(--focus-stroke);outline-offset:var(--focus-stroke-inset);border-radius:3px}
 .wb-frame{min-width:0;max-width:960px;margin-inline:auto}
 .wb .wb-frame :is(.mw-frame__header,.mw-frame__panel){padding-inline:0}
 .wb-frame .mw-frame__panel{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:28px}
@@ -46,6 +51,7 @@ export const WORK_BRIEF_STYLES = `
 .wb-pop-foot>.mw-btn{margin-inline-start:auto}
 .wb-pop-note{margin:0;max-width:280px;font-size:12px;color:var(--muted)}
 .wb-slot{min-width:0;max-width:100%}
+.wb-slot[data-wb-covered]{visibility:hidden}
 .wb-conflict{display:grid;gap:10px;padding:12px;border-radius:var(--r-card);background:var(--surface-soft);box-shadow:inset 0 0 0 1px var(--line)}
 .wb-conflict__title{margin:0;display:flex;align-items:center;gap:6px;font-size:13px;font-weight:var(--weight-control,560)}
 .wb-conflict__title svg{width:var(--icon-md);height:var(--icon-md);color:var(--tone-attention)}
@@ -70,7 +76,8 @@ export const WORK_BRIEF_STYLES = `
 @media (prefers-reduced-motion:reduce){.wb-pop{animation:none}}
 /* The pane's own width (the frame's body is the plugin-stage container), not the window's. */
 @container plugin-stage (max-width:640px){
-.wb{padding-block:12px 72px;padding-inline:var(--mw-page-insets,12px)}
+.wb{padding-block:12px;padding-inline:var(--mw-page-insets,12px)}
+.wb .wb-frame .mw-frame__panel{padding-bottom:72px}
 .wb-conflict__pair{grid-template-columns:1fr}
 .wb-head-actions{justify-content:flex-start}
 .wb-frame .mw-frame__header{flex-wrap:wrap}

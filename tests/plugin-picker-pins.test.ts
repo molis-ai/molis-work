@@ -1,4 +1,4 @@
-import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";

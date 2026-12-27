@@ -131,7 +131,7 @@ export function regexPatternSafetyProblem(
   const maxLength = options.maxLength ?? MAX_PATTERN_LENGTH;
   const maxRepeatCount = options.maxRepeatCount ?? MAX_REGEX_REPEAT_COUNT;
   if (source.length === 0 || source.length > maxLength) {
-    return "正则表达式长度超过安全上限";
+    return "Regular expression is longer than the safety limit";
   }
   const stack: GroupState[] = [{ hasQuantifier: false, hasAlternation: false, openRepeats: [] }];
   let inClass = false;
@@ -156,9 +156,9 @@ export function regexPatternSafetyProblem(
     const ch = source[index]!;
     if (ch === "\\") {
       const next = source[index + 1];
-      if (!next) return "正则表达式转义不完整";
+      if (!next) return "Regular expression has an incomplete escape";
       if (!inClass && ((next >= "1" && next <= "9") || next === "k")) {
-        return "正则表达式不能使用反向引用";
+        return "Regular expression cannot use backreferences";
       }
       index += 1;
       if (!inClass) {
@@ -195,7 +195,7 @@ export function regexPatternSafetyProblem(
         } else if (marker === "<" && source[index + 3] !== "=" && source[index + 3] !== "!") {
           index += 2;
         } else {
-          return "正则表达式不能使用环视断言";
+          return "Regular expression cannot use lookaround assertions";
         }
       }
       stack.push({ hasQuantifier: false, hasAlternation: false, openRepeats: [] });
@@ -205,7 +205,7 @@ export function regexPatternSafetyProblem(
     }
     if (ch === ")") {
       commitPending();
-      if (stack.length <= 1) return "正则表达式括号不匹配";
+      if (stack.length <= 1) return "Regular expression has unmatched parentheses";
       lastGroup = stack.pop()!;
       const parent = stack[stack.length - 1]!;
       if (lastGroup.hasQuantifier) parent.hasQuantifier = true;
@@ -229,7 +229,7 @@ export function regexPatternSafetyProblem(
       let variableLength = true;
       if (ch === "{") {
         const brace = readBraceQuantifier(source, index, maxRepeatCount);
-        if (brace === "too_large") return "正则表达式重复次数超过安全上限";
+        if (brace === "too_large") return "Regular expression repeat count exceeds the safety limit";
         if (!brace) {
           commitPending();
           pendingAtom = { kind: "literal", literal: ch };
@@ -244,16 +244,16 @@ export function regexPatternSafetyProblem(
       } else if (source[index + 1] === "?") {
         index += 1;
       }
-      if (lastAtom === "quantifier" || lastAtom === "none") return "正则表达式包含连续量词";
+      if (lastAtom === "quantifier" || lastAtom === "none") return "Regular expression has consecutive quantifiers";
       if (repeatsMultiple && lastAtom === "group" && lastGroup && (lastGroup.hasQuantifier || lastGroup.hasAlternation)) {
-        return "正则表达式包含嵌套量词或重复分支，存在性能风险";
+        return "Regular expression has nested quantifiers or repeated alternatives, which is a performance risk";
       }
       const current = stack[stack.length - 1]!;
       const atom = pendingAtom ?? { kind: "any" };
       pendingAtom = null;
       if (repeatsMultiple && variableLength) {
         if (current.openRepeats.some(prev => atomsCanOverlap(prev, atom))) {
-          return "正则表达式包含相邻重叠量词，存在性能风险";
+          return "Regular expression has adjacent overlapping quantifiers, which is a performance risk";
         }
         current.openRepeats.push(atom);
       } else if (min === 0) {
@@ -276,7 +276,7 @@ export function regexPatternSafetyProblem(
     lastGroup = null;
   }
   commitPending();
-  if (inClass || stack.length !== 1) return "正则表达式括号不匹配";
+  if (inClass || stack.length !== 1) return "Regular expression has unmatched parentheses";
   return null;
 }
 

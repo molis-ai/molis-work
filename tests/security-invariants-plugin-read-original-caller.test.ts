@@ -6,7 +6,7 @@ import { assertPluginReadCurrent, runInPluginAction } from "@molis-ai/molis-work
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { partitionPluginScope, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
+import { partitionPluginScope, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host/testing";
 import { openTestHome } from "./fixtures/test-home.js";
 import { clientGrants } from "./fixtures/mcp-client-grants.js";
 
@@ -150,10 +150,10 @@ test("BL-read-check-generation a project membership change invalidates the same 
     runInPluginAction({ ...instance, definition: origin, caller }, () => {
       assertPluginReadCurrent(instance);
       // No await here. A later turn would recheck even if the membership writer never invalidated the first read.
-      const removed = catalog.setProjectPlugin(project_id, LOCAL_PERSON_ACTOR_ID, { plugin_id, enabled: false });
+      const removed = catalog.setPartitionPlugins(project_id, LOCAL_PERSON_ACTOR_ID, { changes: [{ plugin_id, enabled: false }] });
       assert.ok(!removed.plugins.includes(plugin_id));
       assert.throws(() => assertPluginReadCurrent(instance), { code: "actions.plugin_disabled" });
-      catalog.setProjectPlugin(project_id, LOCAL_PERSON_ACTOR_ID, { plugin_id, enabled: true });
+      catalog.setPartitionPlugins(project_id, LOCAL_PERSON_ACTOR_ID, { changes: [{ plugin_id, enabled: true }] });
       assertPluginReadCurrent(instance);
     });
   });

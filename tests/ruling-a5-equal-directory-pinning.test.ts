@@ -4,11 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import {
-  pagePluginDirectory, defaultNavigationPinSeed, installHostUiText,
-  pinNavigationPlugin, readNavigationPins, readStoredNavigationPins,
-  reorderNavigationPins, seedNavigationPinsIfAbsent, unpinNavigationPlugin, writeNavigationPins,
-} from "@molis-ai/molis-work-app-local-host";
+  pagePluginDirectory, defaultNavigationPinSeed, pinNavigationPlugin, readNavigationPins, readStoredNavigationPins, reorderNavigationPins,
+  seedNavigationPinsIfAbsent, unpinNavigationPlugin, writeNavigationPins,
+} from "@molis-ai/molis-work-app-local-host/testing";
 import {
   extendPluginIds, hostSurfaceDirectory, islandEntries, pluginMarketCards,
   railEntries, renderPickerExtend, renderPluginRail, sanitizePluginDirectory,

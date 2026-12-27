@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { LocalHost } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
 import { JUDGMENT_RESULT_TYPE, type ActionCallContext, type ActionDefinition, type JudgmentUse } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createProjectJudgments } from "../apps/local-host/dist/judgment-uses.js";
 

@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import { createServer as createLocalServer, type Socket } from "node:net";
-import { homePrompts } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts } from "@molis-ai/molis-work-app-local-host/testing";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";

@@ -13,7 +13,8 @@ import { tmpdir } from "node:os";
 import { join, resolve as resolvePath } from "node:path";
 import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { changeMcpClientCredential, createMcpClientProof, LocalActionGatewayClient, mcpClientCredentialRef } from "@molis-ai/molis-work-app-local-host";
+import { LocalActionGatewayClient } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential, createMcpClientProof, mcpClientCredentialRef } from "@molis-ai/molis-work-app-local-host/testing";
 import { createLazyFileSecretStore, readExistingSecret } from "@molis-ai/molis-work-storage";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 

@@ -7,7 +7,7 @@ import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { reaskBusy, whenThere, handoffBlocked, roundLimit, savedFailure } from "./assistant-errors.js";
 import { assistantWorkEnding, inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import { agentContinuationStarts } from "../agent-continuation-starts.js";
-import { attentionChanged } from "../attention-reader.js";
+import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { CONNECTOR_SETUP_CHECKER } from "@molis-ai/molis-work-service-connectors";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import type { HandBackEvent } from "./assistant-inputs.js";
@@ -32,7 +32,7 @@ type Ports = {
   start(work: StoredWork, from: { readonly rounds: readonly string[] } & ({ wait: AgentCollaborationWait; continued_from?: AgentRunRef } | { event: HandBackEvent }), current: () => boolean): Promise<{ run_id?: string } | unknown>;
   handedBack?: AssistantDelegations["handedBack"];
   nothingBack?: AssistantDelegations["nothingBack"];
-  sdkReturn?: import("./assistant-work-subtasks.js").AssistantSdkSubtasks["returnGuard"];
+  sdkReturn?: import("./assistant-sdk-subtasks.js").AssistantSdkSubtasks["returnGuard"];
   delegation?: (work: StoredWork, round: Pick<AgentRunView, "ref" | "phase" | "stop_reason_code">) => void;
   unconfirmed?: (id: string) => boolean;
   queued?: (id: string) => boolean;
@@ -43,8 +43,8 @@ type Ports = {
   changed(work: StoredWork, current: () => boolean): Promise<void>;
   /** A live run, subagent, or board changed: signal the Home's `/api/events` SSE stream. */
   onProgress?(): void;
-  /** A notice for the person (the work stopped going on by itself), raised once per key. */
-  notify?(work: StoredWork, text: ReturnType<typeof handoffBlocked>, key: string): void;
+  /** The work could not go on by itself and waits for the person: why. */
+  held?(work: StoredWork, text: ReturnType<typeof handoffBlocked>): void;
 };
 
 /**
@@ -205,10 +205,10 @@ export class AssistantContinuations {
     const back = wait ? undefined : await this.ports.handedBack?.(work, session.latest_run);
     if (wait?.background_subtasks && !native) return laterAnswer("assistant.work_changed");
     if (!wait && !back) return seen && await this.ports.nothingBack?.(work, seen) || laterAnswer("assistant.work_changed");
-    // So many rounds in a row that no person wrote: the work stops here and says so; the person's next word starts the count again.
+    // So many rounds in a row it went on in by itself, as the platform counts them: the work stops here and says so. What somebody starts begins the count again, a time the person set included.
     const { autoRounds } = this.ports.store.preferences.budgets(this.ports.actorId);
     if (request.rounds_alone >= autoRounds) {
-      this.ports.notify?.(work, handoffBlocked(work.title, roundLimit(autoRounds)), `auto-cap-${request.request_key}`.slice(0, 80));
+      this.ports.held?.(work, handoffBlocked(work.title, roundLimit(autoRounds)));
       return { refused: { code: "assistant.auto_round_cap" } };
     }
     let entered = false;
@@ -231,8 +231,7 @@ export class AssistantContinuations {
     } catch (error) {
       // A revoked or stale start changes no wait and writes no business record: it stays eligible for the next round.
       if (!current()) return laterAnswer("assistant.work_changed");
-      // A wait of the work's own shows why it is held; the one for its parts is not shown, so the person is told.
-      if (back) this.ports.notify?.(work, handoffBlocked(work.title, savedFailure(error)), `hand-back-${request.request_key}`.slice(0, 80));
+      this.ports.held?.(work, handoffBlocked(work.title, savedFailure(error)));
       const code = (error as { code?: unknown } | undefined)?.code;
       return { refused: { code: typeof code === "string" ? cutHead(code, 64) : "assistant.start_failed" } };
     } finally { this.end(work.work_id); }

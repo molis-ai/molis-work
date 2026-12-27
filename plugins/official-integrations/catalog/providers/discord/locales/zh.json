@@ -4,7 +4,7 @@
   "locale": "zh",
   "messages": {
     "discord.connection.auth-help": "Discord Bot Token。本机用 Bot 前缀调用；Bot 必须在要读的服务器里。",
-    "discord.connection.inbound": "Feed 读取服务器列表",
+    "discord.connection.inbound": "订阅读取服务器列表",
     "discord.connection.summary": "服务器与频道。",
     "discord.connection.token-label": "Discord Bot Token",
     "discord.guide.oauth-link": "查看 Discord OAuth2",

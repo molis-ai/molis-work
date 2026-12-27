@@ -6,13 +6,14 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { openAccess, STORE } from "./fixtures/memory-service-home.js";
-import { AssistantStore, DEMO_PROJECT_ID, isPreinstalledDefinition } from "@molis-ai/molis-work-app-local-host";
+import { AssistantStore, DEMO_PROJECT_ID, isPreinstalledDefinition } from "@molis-ai/molis-work-app-local-host/testing";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { inspectMemoryForgetting } from "./fixtures/memory-forgetting.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { MEMORY_PROVIDER_ID, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
+import { asked, changeMemoryPrefsByPage } from "./fixtures/memory-prefs.js";
 
 test("A4-M binding: Coding accepts one execution identity and retains it after a competing first binding and reopen", async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-session-binding-coding-"));
@@ -160,7 +161,7 @@ test("A4-M global selected-remove and scope-clear retain their existing person s
       classification: { scenes: ["coding"], lifecycle }, operation_id: crypto.randomUUID() });
     assert.equal(result.status, 200, JSON.stringify(result.body)); return result.body.memory!;
   };
-  const { ensureSystemAgentService } = await import("@molis-ai/molis-work-app-local-host");
+  const { ensureSystemAgentService } = await import("@molis-ai/molis-work-app-local-host/testing");
   const { LOCAL_PERSON_ACTOR_ID } = await import("@molis-ai/molis-work-contracts/platform/actions");
   const raw = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue").memory!.withCaller({ actor_id: LOCAL_PERSON_ACTOR_ID,
     project_id: project, person: true, consumer: "ui", current_scene: "common", purpose: "management" });
@@ -269,7 +270,8 @@ test(`bound single remove resumes ${failure} after reopening without forgotten r
 
 test("accepted bound removal is told in the settings, the reopened Home finishes it, and only its original request is answered again", { timeout: 60_000 }, async t => {
   const { codingProductHost } = await import("./fixtures/coding-product-host.js"), { cogniaModelResponse } = await import("./fixtures/cognia-model-response.js");
-  const { ensureSystemAgentService, MolisWorkLocalHost, workspaceRefFor } = await import("@molis-ai/molis-work-app-local-host");
+  const { MolisWorkLocalHost } = await import("@molis-ai/molis-work-app-local-host");
+  const { ensureSystemAgentService, workspaceRefFor } = await import("@molis-ai/molis-work-app-local-host/testing");
   const { withMolisWorkProjectCatalog } = await import("@molis-ai/molis-work-app-desktop"), { createSingleHomeTestWebServer } = await import("./fixtures/local-web-core.js");
   const { LocalHostHttpClient } = await import("@molis-ai/molis-work-test-kit/local-host-http");
   const f = await codingProductHost(t, () => cogniaModelResponse("已完成。")), project = f.project.project_id, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
@@ -326,7 +328,7 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   const { cogniaModelResponse } = await import("./fixtures/cognia-model-response.js");
   const { untilSetup } = await import("./fixtures/connector-assistant-model.js");
   const { ALT_CODER_ACTIONS, ALT_CODER_NAME, ALT_CODER_PLUGIN_ID, createSharedScenePlugin } = await import("./fixtures/shared-scene-plugin.js");
-  const { ensureSystemAgentService, memoryRuntimePolicy, runningPluginPlatform } = await import("@molis-ai/molis-work-app-local-host");
+  const { ensureSystemAgentService, memoryRuntimePolicy, runningPluginPlatform } = await import("@molis-ai/molis-work-app-local-host/testing");
   const { LOCAL_PERSON_ACTOR_ID } = await import("@molis-ai/molis-work-contracts/platform/actions");
 
   const alt = createSharedScenePlugin();
@@ -360,7 +362,7 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   const projectRef = { project_id: project, storage_key: f.project.database_path };
   const codingPrefix = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   // Asked about each: whose suggestion is seen where is what this looks at.
-  assert.equal((await f.call(project, "/api/memory/prefs", { scope: "project", preset: "reviewed" })).status, 200);
+  await changeMemoryPrefsByPage(asked(f, project), "project", "reviewed");
   const system = ensureSystemAgentService(f.host, f.home);
   await system.ready;
   const schedule = system.agentHost.adapter("prologue").schedule!;
@@ -486,7 +488,7 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   assert.equal(altMem.status, 200, JSON.stringify(altMem.body));
 
   // Verify the Session deletion's authorization refuses a cross-plugin owner even when both share `memory_scene: "coding"`.
-  const policyOwner: import("@molis-ai/molis-work-app-local-host").MemoryRuntimePolicyOwner = {
+  const policyOwner: import("@molis-ai/molis-work-app-local-host/testing").MemoryRuntimePolicyOwner = {
     alive: () => true,
     projectExists: async () => true,
     deletingProject: () => undefined,

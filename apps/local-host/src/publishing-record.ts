@@ -1,17 +1,14 @@
 import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { ArtifactsCommandApi, KeptVersionsAnswer } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PUSH_POINTER_PATTERN, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginFixedVersion } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import type { PushLocalRefDeclaration } from "@molis-ai/molis-work-contracts/platform/push-publication";
-import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ARTIFACTS_PLUGIN_ID } from "@molis-ai/molis-work-module-artifacts";
 import { partitionDatabasePath } from "@molis-ai/molis-work-module-projects";
 import { homeListeners, hostLog } from "@molis-ai/molis-work-host-base";
-import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { lineageIdOf, publishingTargets, type PublishingDatabase } from "@molis-ai/molis-work-service-placement";
+import { publishingTargets, type PublishingDatabase } from "@molis-ai/molis-work-service-placement";
 import { fixedVersionRows, hasFixedVersionsTable, openHomeSqliteFile, type FixedVersionsDatabase } from "@molis-ai/molis-work-storage";
 import { effectivePluginManifests, partitionReachesPlugin } from "./effective-plugin-manifests.js";
 import { assertOwnPartitionFile, partitionPluginScope, readPartitionReachSync } from "./partition-plugin-scope.js";
@@ -56,7 +53,7 @@ export function refreshKeptVersionIndex(home: string, projectId: string, artifac
   let complete = true;
   const reconcile = (owner: string, answer: KeptVersionsAnswer) => {
     if ("unavailable" in answer && answer.reason === "owner_unreadable") complete = false;
-    const { skipped } = artifacts.reconcileOwnerVersions(projectId, { plugin_id: owner, binding_signature: owner }, answer);
+    const { skipped } = artifacts.reconcileOwnerVersions(projectId, owner, answer);
     if (skipped) hostLog.warn("artifacts", "kept_versions_skipped", null, { project_id: projectId, plugin_id: owner, count: skipped });
   };
   for (const { plugin_uuid: owner } of producers) {
@@ -133,60 +130,4 @@ function fromLibrary<T>(home: string, projectId: string, pluginId: string, read:
     return read(fixedVersionRows(db as unknown as FixedVersionsDatabase));
   } catch { return "unreadable"; }
   finally { db.close(); }
-}
-
-// ---- Fixed-version local references & publisher lookup ----
-
-export function publisherOf(manifests: readonly PluginManifest[], kind: string) {
-  for (const { plugin_uuid, push, artifacts } of manifests) {
-    const declared = push?.kinds.find(item => item.kind === kind);
-    if (declared) return { plugin_uuid, preview_action: declared.preview_action, continue_action: declared.continue_action,
-      compare_action: artifacts?.produces?.find(type => type.pin?.capability_id === declared.pin_action)?.compare?.capability_id ?? null };
-  }
-  return null;
-}
-
-interface Correspondence { path: string; subjects: ActionSubject[]; lineages: (string | null)[] }
-
-const isActionSubject = (value: unknown): value is ActionSubject => isRecord(value) && Object.keys(value).length === 2
-  && typeof value.kind === "string" && value.kind.length > 0 && typeof value.id === "string" && value.id.length > 0;
-
-export function validCorrespondence(json: unknown): boolean {
-  if (json === null) return true;
-  if (typeof json !== "string") return false;
-  try {
-    const data: unknown = JSON.parse(json);
-    return Array.isArray(data) && data.every(item => isRecord(item) && Object.keys(item).length === 3
-      && typeof item.path === "string" && PUSH_POINTER_PATTERN.test(item.path)
-      && Array.isArray(item.subjects) && item.subjects.every(isActionSubject)
-      && Array.isArray(item.lineages) && item.lineages.length === item.subjects.length && item.lineages.every(id => id === null || isUuid(id)));
-  } catch { return false; }
-}
-
-export const relatedLineages = (json: string) => (JSON.parse(json) as Correspondence[]).flatMap(entry => entry.lineages);
-
-function at(value: unknown, [field, ...tail]: readonly string[], replace: (item: unknown) => unknown): unknown {
-  if (!isRecord(value) || !Object.hasOwn(value, field!)) return value;
-  const { [field!]: item, ...others } = value;
-  const next = tail.length ? at(item, tail, replace) : replace(item);
-  return next === undefined ? others : { ...others, [field!]: next };
-}
-
-export function portableContent(content: unknown, declarations: readonly PushLocalRefDeclaration[],
-  owners: () => { spaceId: string; manifests: readonly PluginManifest[] }) {
-  const mapping: Correspondence[] = [];
-  let context: ReturnType<typeof owners> | undefined;
-  const json = declarations.reduce((data, ref) => at(data, ref.path.slice(1).split("/"), items => {
-    if (ref.on_push === "strip") return undefined;
-    if (!Array.isArray(items) || !items.every(isActionSubject)) throw new ActionError("actions.input_invalid", "Expected related subjects at " + ref.path, { text_key: "common.error.invalid" });
-    context ??= owners();
-    const { spaceId, manifests } = context;
-    const lineages = items.map(({ kind, id }) => {
-      const owner = publisherOf(manifests, kind)?.plugin_uuid;
-      return owner ? lineageIdOf(spaceId, { owner, kind, id }) : null;
-    });
-    mapping.push({ path: ref.path, subjects: items, lineages });
-    return lineages;
-  }), content);
-  return { json, correspondence: mapping.length ? JSON.stringify(mapping) : null };
 }

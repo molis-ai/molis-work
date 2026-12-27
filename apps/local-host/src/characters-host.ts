@@ -20,7 +20,7 @@ import { pluginPageRequest } from "./plugin-page-authority.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import type { MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host-options.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
-import { ProjectRuntimeSettings } from "./project-database-schema.js";
+import { ProjectRuntimeSettings } from "@molis-ai/molis-work-module-projects";
 import { invokePersonPageAction } from "./side-files-http.js";
 import { openTerminal, terminalPanelId } from "./terminal-launch.js";
 

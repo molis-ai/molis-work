@@ -8,6 +8,8 @@ For the general UI, component and interaction requirements see the [design guide
 
 ## Local development
 
+The [reading index](../../packages/plugin-sdk/src/ui/reading-index.ts) is under Platform at `/__ui/catalog?chapter=platform#reading-index`. Try a long document, the same document in a phone-width pane, and a conversation. Each example uses the SDK control with local sample content. Scroll the text, open the index, try the arrow keys and jump to a heading or an exchange.
+
 Open `/__ui/catalog` in development mode to operate the examples. The to-dos, attachments and send in the overview are demonstrated only in the current page and are restored by a reset. Press `⌘ K`, `Ctrl K` or `/` to search all chapters. In the overview, "Specs" shows measured sizes, and in a chapter it shows usage and copyable class names.
 
 Each chapter is grouped by purpose. Click an example name to choose a state, or step through them one by one with the left and right arrows. "Expand all" at the top right restores the continuous specimens of this chapter, and `?chapter=all` opens the whole catalog. The old `#anchor` and `?section=anchor` still locate. The catalog, the specs and the size comparison keep the development information.

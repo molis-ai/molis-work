@@ -1,7 +1,7 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { IMAGES_PAGE_SIZE } from "../constants.js";
-import { syncParameters } from "./connections.js";
+import { syncModel } from "./models.js";
 import { listFailure, paintList, paintResult, showCompose } from "./history.js";
 import type { ImageJob, ImagesPage } from "./page.js";
 
@@ -25,7 +25,7 @@ export function ensureContext(page: ImagesPage): void {
   s.resultSignature = "";
   page.restoreDraft();
   paintList(page);
-  syncParameters(page);
+  syncModel(page);
   el.result.hidden = true;
   el.compose.hidden = false;
   page.say("");

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import type { PlatformDueOwner } from "../apps/local-host/dist/partition-platform-services.js";
-import { AssistantService, AssistantStore } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
 import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 
 /**
@@ -20,7 +20,7 @@ function assistant(t: { after: (fn: () => void) => void }) {
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   let attached: PlatformDueOwner | undefined;
   const service = new AssistantService(store, { personalSpace, host: async () => { throw new Error("no runtime here"); }, authority: noRounds,
-    due: { register: (_partition, entry) => entry.due_at, repeat: () => null, cancel: () => undefined, attach: owner => { attached = owner; return () => undefined; } } }, "web-user");
+    due: { register: (_partition, entry) => entry.due_at, repeat: () => null, missedAt: () => true, next: () => null, cancel: () => undefined, attach: owner => { attached = owner; return () => undefined; } } }, "web-user");
   t.after(() => service.continuations.close());
   const work = () => store.create({ actor_id: "web-user", title: "整理", scope: "project", origin: null, project_ref: project });
   const read = store.get.bind(store), seen: string[] = [];

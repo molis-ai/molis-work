@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { ensureSystemAgentService, molisWorkHostProjectReference, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { openKnowledgeCards } from "@molis-ai/molis-work-service-knowledge";
@@ -16,13 +17,11 @@ import { isKnowledgeOrganize, organizedCardFor } from "./fixtures/knowledge-orga
 import { titleReply } from "./fixtures/background-calls.js";
 import { isWorkTitle } from "./fixtures/work-title.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
+import { asked, changeMemoryPrefsByPage } from "./fixtures/memory-prefs.js";
 
 // These checks count every non-organizer request. Background memory learning uses the same provider.
 async function setLearningFromWork(f: Awaited<ReturnType<typeof codingProductHost>>, enabled: boolean) {
-  for (const scope of ["project", "personal"]) {
-    const saved = await f.call(f.project.project_id, "/api/memory/prefs", { scope, prefs: { learn_from_work: enabled } });
-    assert.equal(saved.status, 200);
-  }
+  for (const scope of ["project", "personal"] as const) await changeMemoryPrefsByPage(asked(f, f.project.project_id), scope, { learn_from_work: enabled });
 }
 
 // Original red evidence is retained in the frozen handoff. This exercises the same real dispatch boundary.

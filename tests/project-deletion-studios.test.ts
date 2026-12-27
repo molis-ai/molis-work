@@ -9,7 +9,7 @@ import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { installTestRelease } from "./fixtures/plugin-installations.js";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { createMolisWorkLocalHost, pluginPagesFor, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
+import { createMolisWorkLocalHost, pluginPagesFor, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { IMAGES_DATABASE, IMAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-images";
 
 type Catalog = Awaited<ReturnType<typeof openMolisWorkProjectCatalog>>;

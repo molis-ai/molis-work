@@ -3,6 +3,7 @@
   "owner": "1057ecf4-58a6-4c70-9d49-8f55c16483f6",
   "locale": "ja",
   "messages": {
+    "cognia.reading.outline": "資料の目次",
     "cognia.source.artifact": "情報源",
     "cognia.source.artifact.pin.title": "情報源の現在の版を固定",
     "cognia.source.artifact.pin.description": "元の内容を編集できる状態で、今の版を保存します。",

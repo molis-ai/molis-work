@@ -10,7 +10,8 @@ import { join } from "node:path";
 import nodeTest from "node:test";
 import type { PersonIntake } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { watchPluginManifests, DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, ensureProjectPlugins, mergePluginDirectories, openProjectVersionStores, projectPluginPlatform, projectPluginPlatforms, pluginPackageText, installHostUiText, pagePluginDirectory, PREINSTALLED_LIST, releaseProjectPlugins, runningPluginDirectory, seedDemoBoard, BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, installHostUiText, BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
+import { watchPluginManifests, DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, ensureProjectPlugins, mergePluginDirectories, openProjectVersionStores, projectPluginPlatform, projectPluginPlatforms, pluginPackageText, pagePluginDirectory, PREINSTALLED_LIST, releaseProjectPlugins, runningPluginDirectory, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { keptPluginDeclarations, spacePlugins } from "../apps/local-host/dist/plugin-directory.js";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -209,7 +210,7 @@ test("RAC-605-KEY-01 a Runtime publisher sharing a built-in Manifest id is refus
     assert.deepEqual(running, [], "a rejected publisher cannot supply any view or creation action");
     const directory = pluginDirectoryFor([...running, ...pagePluginDirectory()]);
     const rail = railEntries([pluginId], directory).filter(entry => entry.id === pluginId);
-    assert.deepEqual(rail.map(entry => [entry.surface, entry.label]), [[pluginId, "Pages"]]);
+    assert.deepEqual(rail.map(entry => [entry.surface, entry.label]), [[pluginId, "文档"]]);
     assert.equal("chosen" in rail[0]!, false);
     assert.equal(creatableKinds([pluginId], directory).some(entry => entry.station === "publisher-notes"), false);
   } finally {
@@ -304,7 +305,10 @@ test("RAC-605 the Host reads the directory from the Manifests the project's Runt
     const running = directory();
     const diff = running.find(entry => entry.plugin_id === diffId)!;
     assert.equal("chosen" in diff, false, "Ruling A5: built-in entries carry no `chosen` runtime privilege flag");
-    assert.deepEqual(diff.ui.views, PAGE_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("diff"))!.manifest.ui.views, "it declares what its Manifest declares");
+    // A title is worded in the reader's language on the way; everything else is as the Manifest has it.
+    const wordless = (views: readonly object[]) => views.map(view => { const { title: _title, title_text: _text, ...rest } = view as { title?: string; title_text?: unknown }; return rest; });
+    assert.deepEqual(wordless(diff.ui.views ?? []), wordless(PAGE_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("diff"))!.manifest.ui.views ?? []), "it declares what its Manifest declares");
+    assert.equal(diff.ui.views[0]!.title, "差异对比");
     const fixture = running.find(entry => entry.plugin_id === pluginId)!;
     assert.deepEqual([fixture.plugin_id, "chosen" in fixture, fixture.name], [pluginId, false, "Directory fixture"], "an installed plugin has the exact same shape as a built-in, keyed by its Manifest id");
     // The directory the shell is given keeps every built-in's rail declarations whole once taken in.
@@ -518,7 +522,7 @@ test("what a round is told of a space follows the space's own switch: a plugin t
     const [here, there] = await withMolisWorkProjectCatalog({ homeDirectory: home }, async catalog => {
       const made = [await catalog.createProject({ display_name: "甲", actor_id: "owner" }), await catalog.createProject({ display_name: "乙", actor_id: "owner" })];
       const only = (project_id: string, plugin_id: string) => {
-        for (const id of catalog.projectPluginMembershipWithRevision(project_id).plugins) if (id !== plugin_id) catalog.setProjectPlugin(project_id, "owner", { plugin_id: id, enabled: false });
+        for (const id of catalog.projectPluginMembershipWithRevision(project_id).plugins) if (id !== plugin_id) catalog.setPartitionPlugins(project_id, "owner", { changes: [{ plugin_id: id, enabled: false }] });
         catalog.addProjectPlugin({ project_id, plugin_id, actor_id: "owner" });
       };
       only(made[0]!.project_id, pages); only(made[1]!.project_id, todo);

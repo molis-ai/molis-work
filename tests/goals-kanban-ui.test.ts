@@ -6,7 +6,8 @@ import { GOAL_DISPLAY_STATUSES, type GoalsMomentumItem, type GoalsMomentumBoardV
 import type { GoalRelationRecord } from "@molis-ai/molis-work-plugin-goals/contract";
 import { icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-import { currentLocale, tightenServedCss } from "@molis-ai/molis-work-app-local-host";
+import { tightenServedCss } from "@molis-ai/molis-work-app-local-host";
+import { currentLocale } from "@molis-ai/molis-work-app-local-host/testing";
 import { workbench } from "@molis-ai/molis-work-plugin-goals/registration";
 
 const GOAL_CANVAS_STYLES = workbench.stylesheet;

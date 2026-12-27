@@ -9,7 +9,7 @@ import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
 import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
 import {createDesktopWebHost,openMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
-import {createWebCatalogAccess,ProjectDeletionService,NATIVE_SESSION_FILE,NATIVE_SESSION_HEADER} from '@molis-ai/molis-work-app-local-host';
+import {createWebCatalogAccess,ProjectDeletionService,NATIVE_SESSION_FILE,NATIVE_SESSION_HEADER} from '@molis-ai/molis-work-app-local-host/testing';
 
 // PTR-01 / S-124: a forged confirmation cannot bypass the trusted personal Home policy.
 test('PTR-01 S-124 personal permanent deletion retains unique database and attachment before any runtime release',async t=>{

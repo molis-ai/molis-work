@@ -1,5 +1,5 @@
 import type { Server } from "node:http";
-import type { WebCoreAttachments } from "@molis-ai/molis-work-app-local-host";
+import type { WebCoreAttachments } from "@molis-ai/molis-work-app-local-host/testing";
 import { receiveUpgrades, type UpgradeHandler } from "@molis-ai/molis-work-host-base";
 
 /** A test's own listener lent the way a Home's web core lends itself: its upgrades, and a signal that fires when it closes. */

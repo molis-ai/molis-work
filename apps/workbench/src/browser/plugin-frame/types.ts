@@ -52,7 +52,6 @@ export interface FrameHost {
   openItem?(...args: unknown[]): void;
   openBeside?(...args: unknown[]): void;
   openPlugin?(...args: unknown[]): void;
-  setItemView?(plugin: string, view: string | undefined, paneId?: string): void;
   focusPane?(paneId: string): void;
   hideDirectory?(): void;
   showToast?(message: string, failureOrOptions?: boolean | UiShowToastOptions): void;
@@ -100,7 +99,6 @@ export interface FrameConfig {
   subjectSurfaces: Readonly<Record<string, string>>;
   /** Surface id → localized display title, from the shell's plugin catalog. */
   pluginTitles: Readonly<Record<string, string>>;
-  stage: { title: string; description: string };
   shortcuts: string[];
   search?: string;
   /** The page is in a workbench pane under the bar: its AI composer is a receiver of the bar's one input (composer-bridge.ts). */
@@ -118,6 +116,8 @@ export interface FrameConfig {
 }
 export interface FrameFetch {
   type: "fetch"; id: number; url: string; method: string; headers: [string, string][]; body: ArrayBuffer | null;
+  /** For a request the page says a press was for (`PAGE_PRESS_HEADER`): the shell checks it and says so to the Host itself. */
+  credential?: string;
 }
 export type FrameRequest = FrameFetch | { type: "abort" | "pull"; id: number };
 export type FrameAnswer = { type: "response"; id: number; status: number; statusText: string; headers: [string, string][] }
@@ -249,9 +249,10 @@ export type FrameUp =
   | { type: "skill-pick"; reply: string; consumer: SkillPickConsumer; picks: import("@molis-ai/molis-work-contracts/services/skills").SkillPick[]; index: number | null; box: { x: number; y: number; width: number; height: number }; credential?: string }
   | { type: "knowledge-pick"; request_id: string; selected: Array<{ ref: MaterialRef; title: string }>; max?: number; credential?: string }
   | { type: "terminal"; id: number; command: UiTerminalCommand }
-  | { type: "download"; filename: string; mime: string; bytes: ArrayBuffer; credential?: string } | { type: "print"; html: string; credential?: string }
+  | { type: "download"; id: number; files: readonly { filename: string; mime: string; bytes: ArrayBuffer }[]; credential?: string }
+  | { type: "print"; id: number; html: string; credential?: string }
   | { type: "page-message"; message: UiPageMessage }
-  | { type: "ui"; name: "openItem" | "openBeside" | "openPlugin" | "setItemView" | "recordGone" | "recordSelected" | "setTitle" | "hideDirectory" | "showToast" | "status"; args: unknown[]; itemTabId?: string; credential?: string }
+  | { type: "ui"; name: "openItem" | "openBeside" | "openPlugin" | "recordGone" | "recordSelected" | "setTitle" | "hideDirectory" | "showToast" | "status"; args: unknown[]; itemTabId?: string; credential?: string }
   | { type: "navigate-own"; path: string; replace?: boolean }
   | { type: "replace-own-url"; path: string; push?: boolean }
   | { type: "frame-assets-list"; id: number }
@@ -294,6 +295,8 @@ export type FrameDown =
   | { type: "review-decided"; id: number; outcome: UiPageReviewOutcome }
   | { type: "workspace-result"; id: number; workspace?: { workspace_id: string }; instructions?: UiPageInstructionSettings; error?: string; status?: number }
   | { type: "embedded"; id: number; error?: string }
+  /** What became of a `download` or `print`: `done` is false when the person closed the card that asked for one more press. */
+  | { type: "output-done"; id: number; done: boolean; error?: string }
   | ConnectionNeedDown | LetterDown | SendCardDown | PackageInstallDown | ReturnDown | ComposerDown | SurfaceSlotDown
   | { type: "focus" } | FrameAnswer | ContextDown | { type: "state"; visible: boolean; theme: Record<string, string> }
   | { type: "page-column"; insets: string }
@@ -345,6 +348,8 @@ declare global {
     paintTargets(root: HTMLElement): void;
     paintMaterials?(container?: ParentNode): void;
     addTargetInput?(targetId: string, targetKind: string): Promise<void>;
+    /** The workbench's card over the page; `stay` keeps it until the person answers it. */
+    card?(title: string, detail: unknown, actions: { label: string; primary?: boolean; run(): void }[], tone?: string, onDismiss?: () => void): HTMLElement;
     createAttached?(station: string, kind: string, attachTo: { kind: string; id: string } | null): Promise<{ kind: string; id: string; title: string; targetKind: string; targetId: string } | null>;
   } | undefined;
   var molisPageTerminal: UiPageTerminal;

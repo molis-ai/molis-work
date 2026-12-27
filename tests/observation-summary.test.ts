@@ -7,7 +7,7 @@ import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-p
 import { observationActions, type ObservationFactInput, type ObservationModelBilling } from "@molis-ai/molis-work-contracts/services/observation";
 import { withObservationSource, withToolAttempt, type ExitAction, type ExitObservation } from "@molis-ai/molis-work-service-observation";
 import { hostTextGeneration, type HostTextOptions, observeHostTextUsage, hostTextOrigin } from "@molis-ai/molis-work-service-models";
-import { hostWorkTitler } from "@molis-ai/molis-work-app-local-host";
+import { hostWorkTitler } from "@molis-ai/molis-work-app-local-host/testing";
 import { liveObservation, setLiveObservation } from "../apps/local-host/dist/observation-live.js";
 import { managedTeamReceipt } from "../apps/local-host/dist/team-ai.js";
 import { materialPrompt, promptRequest } from "../apps/local-host/dist/agent-definitions/instructions.js";
@@ -425,6 +425,7 @@ test("75-A: day, model and plugin reconcile across midnight and partial cache re
   assert.deepEqual(day.groups.map(g => [g.key, g.model.requests]), [["2026-12-02", 2], ["2026-12-01", 1]]);
   const { model } = day.totals;
   assert.equal(model.inference, 3);
+  assert.equal(model.requests_without_usage, 3, "one call lacks both counts and two lack only output");
   assert.deepEqual(model.cost.by_currency, [
     { currency: "CNY", amount: 4, estimated_amount: 0, estimated: 0, requests: 1 },
     { currency: "USD", amount: 8, estimated_amount: 3, estimated: 1, requests: 2 },

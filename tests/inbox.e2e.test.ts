@@ -44,6 +44,9 @@ test("BL-003 opening the receipt for an Inbox task names its tab from the create
       return Math.abs(holder.top - Math.max(start + ${edge.top}, content.top)) <= 1
         && Math.abs(holder.bottom - Math.min(start + ${edge.bottom}, content.bottom)) <= 1;
     })()`);
+    const why = ".surface-slot-body [data-surface-correction-reason]";
+    assert.ok(await b.evaluate(`document.querySelector('${why} p')?.innerText.trim()`), "show why the source is here");
+    assert.equal(await b.evaluate(`!!document.querySelector('${why} small')`), false, "no settings notice on an unchanged reference");
   };
   await checkOriginal();
   await inbox.click(make);

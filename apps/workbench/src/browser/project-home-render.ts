@@ -89,9 +89,10 @@ export function correctionHeader(data: SurfaceHomeDisplay, index: number, option
   // A page that says how it is ordered in its own headings (`quiet`) shows this line only once the person has changed something.
   if (options.quiet && expected_revision === "0" && !recovery) return "";
   const reason = options.quiet ? undefined : position.reasons?.[index] ?? data.reason;
+  const showScope = position.kind !== "plugin-slot" || settings || recovery;
   return '<div class="surface-correction-reason" data-surface-correction-reason><div>'
     + (reason ? "<p>" + say(reason) + "</p>" : "")
-    + "<small>" + e(correctionText(position.kind)) + "</small></div>"
+    + (showScope ? "<small>" + e(correctionText(position.kind)) + "</small>" : "") + "</div>"
     + (settings ? restoreButton() : "")
     + (recovery ? '<div class="surface-correction-recovery" role="status">' + e(correctionText("removed")) + renderButton({
       label: correctionText("restore"), variant: "ghost", attrs: { "data-presentation-action": restoreObject },

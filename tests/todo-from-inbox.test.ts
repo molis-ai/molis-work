@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import type { InboxUiEntry } from "@molis-ai/molis-work-plugin-inbox";
-import { TODO_ACTION_PERMISSIONS, createTodoActionHandlers, todoActions, todoManifest, type TodoCreateInput } from "@molis-ai/molis-work-plugin-todo";
+import { TODO_ACTION_PERMISSIONS, createTodoActionHandlers, todoActions, todoManifest, type TodoCreateInput, type TodoItem } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { pageText, withPageText } from "./fixtures/page-text.js";
 
@@ -78,8 +78,13 @@ test("RAC-135 a whole object or a passage made into a todo lands in the partitio
         targets: [{ kind: granularity === "object" ? "object" : "text_range", text }] } }) as { offers: Array<{ input: TodoCreateInput }> };
     const input = offered.offers[0]!.input;
     assert.equal("placement" in input || "project_id" in input, false);
-    const created = await actions.invoke(caller, todoActions.create, input) as { item: { title: string } };
+    const created = await actions.invoke(caller, todoActions.create, input) as { item: TodoItem };
     assert.equal(created.item.title, text);
+    const [source] = created.item.sources;
+    assert.ok(source);
+    assert.deepEqual(source.subject, { kind: object.kind, id: "entry-" + granularity });
+    assert.equal(source.excerpt, text);
+    assert.equal(Boolean(source.reason), granularity === "range", "only a text selection gets the selection note");
     assert.ok((await titles(partition)).includes(text));
     assert.equal((await titles(other)).includes(text), false);
   }

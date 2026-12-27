@@ -123,7 +123,7 @@ export const ROLE_CREATION_STYLES = `
   .roles-drawer[data-role-view] .roles-compose textarea.mw-textarea {
     display: block; resize: none; min-width: 0; min-height: 0; max-height: none; height: auto; padding: 0; margin: 0; border: none;
     background: transparent; color: var(--ink-soft); font: inherit; font-size: 17px; line-height: 1.9; text-align: inherit;
-    border-radius: 0; box-shadow: none; outline: none; overflow: hidden; field-sizing: content; overflow-wrap: anywhere;
+    border-radius: 0; box-shadow: none; outline: none; overflow: hidden; overflow-wrap: anywhere;
   }
   .roles-drawer[data-role-view] .roles-compose .mw-textarea::placeholder { color: var(--muted); opacity: .84; }
   .roles-drawer[data-role-view] .roles-compose [data-character-title-field] {

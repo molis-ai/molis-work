@@ -10751,7 +10751,7 @@
     "workbench.surfaces.reason.conversation": "参照はチップ、成果物はカードで表示されます。",
     "workbench.surfaces.reason.discussion": "メッセージ内の参照順で表示し、固定項目を上部に配置しています。",
     "workbench.surfaces.reason.home": "プラグインごとにまとめ、対応が必要な項目を上部に表示しています。",
-    "workbench.surfaces.reason.plugin-slot": "ここに表示する形式と件数はプラグインが指定します。",
+    "workbench.surfaces.reason.plugin-slot": "このページで参照している内容",
     "workbench.surfaces.reason.simpler": "一部の項目はこの場所では簡潔な形式で表示されます。",
     "workbench.surfaces.error.attention-permission": "このプラグインには、あなたの対応を待つ項目を読む権限がありません。",
     "workbench.surfaces.error.home-changed": "ホームの内容が変わりました。ホームを更新してください。",

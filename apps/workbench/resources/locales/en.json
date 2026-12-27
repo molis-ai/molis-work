@@ -11713,7 +11713,7 @@
     "workbench.surfaces.reason.conversation": "References use chips; delivered results use cards.",
     "workbench.surfaces.reason.discussion": "Follows the order of the message references, with pinned items first.",
     "workbench.surfaces.reason.home": "Grouped by plugin, with items that need you above.",
-    "workbench.surfaces.reason.plugin-slot": "The plugin sets the display format and number of items shown here.",
+    "workbench.surfaces.reason.plugin-slot": "Referenced on this page",
     "workbench.surfaces.reason.simpler": "Some objects use a simpler form in this position.",
     "workbench.surfaces.error.attention-permission": "This plugin doesn’t have permission to read items waiting for you.",
     "workbench.surfaces.error.home-changed": "The home page changed. Refresh it to see the latest content.",

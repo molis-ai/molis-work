@@ -3,7 +3,7 @@ import type { UiSerializedFrameAsset } from "@molis-ai/molis-work-contracts/plat
 import type { FrameAsset, FrameAssetService } from "./frame-blocks.js";
 import { type UiRequest, UI_HOST_CLIENT_CODES, type UiRequestFailure, type UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { prefixLocalLinks, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbortError, readStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { GOALS_PLUGIN_ID } from "../identity.js";
 import { composeGoalsPage } from "../page/composition.js";
 
@@ -150,7 +150,7 @@ export function mountGoals(host: GoalHost): ReadGoalView {
 }
 
 export const FOCUS_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"];
-export const isAbortError = (error: unknown): boolean => error instanceof DOMException && error.name === "AbortError";
+export { isAbortError };
 
 export function requireFormFacts(form: HTMLFormElement, errorBox: HTMLElement | null): boolean {
   const controls = [...form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("[required]")];

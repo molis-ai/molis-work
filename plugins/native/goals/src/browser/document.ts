@@ -1,3 +1,4 @@
+import { isAbortError as defaultIsAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { GOALS_PLUGIN_ID } from "../identity.js";
 import type { ReadGoalView } from "./dom.js";
 import { GOAL_NOT_FOUND } from "../document-routes.js";
@@ -11,13 +12,13 @@ export interface DocumentHost {
   readonly recordGone?: (goalId: string) => void;
   readonly beforeReplace?: () => void;
   readonly afterReplace: (goalId: string, html: string) => void;
-  readonly isAbortError: (error: unknown) => boolean;
+  readonly isAbortError?: (error: unknown) => boolean;
   readonly showError: (fallback: string, error?: unknown) => void;
 }
 
 /** Loads a Goal's document into the document pane. */
 export function documentClient(host: DocumentHost) {
-  const { documentPane, documentCollection, readGoalView, recordGone, beforeReplace, afterReplace, isAbortError, showError } = host;
+  const { documentPane, documentCollection, readGoalView, recordGone, beforeReplace, afterReplace, isAbortError = defaultIsAbortError, showError } = host;
   let goalDocumentRequest: AbortController | null = null;
 
   const replaceGoalDocument = (goalId: string, html: unknown) => {

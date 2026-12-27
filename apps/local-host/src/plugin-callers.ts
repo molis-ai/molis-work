@@ -480,7 +480,7 @@ export const HOST_SERVICE_EFFECTS: Readonly<Record<string, HostServiceEffect>> =
   // The person's own command files in their home folder (~/.molis/commands, ~/.claude/commands): reading this computer itself, so only the
   // person's agreement lets a plugin read them (统筹 12-05 security review, 口径二十四「读这台电脑本身的不放开」).
   [PROMPT_COMMANDS_READ_PERMISSION]: "local_read",
-  // The whole project's work records (S-observation-records ⑭): kept in and read from the project it was agreed in.
+  // The whole project's work records (S-observation-records ⑭): kept in and read from the project it was agreed in, or the Home for a Home-wide package.
   [WORK_RECORDS_READ_PERMISSION]: "local_read",
   "materials:fetch": "external_send", "connections:use": "external_send", "sources:read_repository": "external_send",
   "sources:pull_public_feed": "external_send", "sources:pull_query": "external_send", "sources:pull_connector": "external_send",

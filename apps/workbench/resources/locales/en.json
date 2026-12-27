@@ -14759,7 +14759,7 @@
     "workbench.permission-words.see-your-models": "See which models you have",
     "workbench.permission-words.act-as-you": "Act on your behalf",
     "workbench.permission-words.open-sites-in-side-browser": "Open sites in the side-panel browser",
-    "workbench.permission-words.read-work-records": "Read this project’s work records",
+    "workbench.permission-words.read-work-records": "Read project work records",
     "workbench.permission-words.read-document-text": "Read text in documents",
     "workbench.permission-words.read-pages-on-this-computer": "Read pages served on this computer",
     "workbench.permission-words.read-imported-files-again": "Reread the original files you imported",

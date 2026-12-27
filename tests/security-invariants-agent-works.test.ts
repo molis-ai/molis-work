@@ -1114,7 +1114,7 @@ test("S-agent-works S-memory-spaces a part of a plugin's work is given no more t
   assert.deepEqual([await rounds(), offered], [3, [[], ["list-memories", "suggest-memory"], []]]);
   const handedOut = w.host.assistantStore!()!.get(LOCAL_PERSON_ACTOR_ID, there.id);
   assert.equal(handedOut.handed_by, DESK, "and so is what the part goes on with by itself");
-  assert.equal(assistantActionContext(handedOut).answers_plugin, DESK, "S-observation-records 14: and what the plugin may not read is kept from the part");
+  assert.deepEqual(assistantActionContext(handedOut).answers_plugins, [DESK], "S-observation-records 14: and what the plugin may not read is kept from the part");
 });
 
 for (const [how, takeBack] of [["the plugin is closed", (_w, close) => close(DESK)], ["the memory is forgotten", async w => { const { rows } = await w.web.get<{ rows: { memory_id: string }[] }>(`/projects/${w.project.project_id}/api/memory/board`); await w.web.post("/api/memory/forget", { memory_ids: rows.map(row => row.memory_id), operation_id: crypto.randomUUID() }); }]] as [string, (w: Awaited<ReturnType<typeof world>>, close: (reader: string) => Promise<void>) => Promise<unknown>][])

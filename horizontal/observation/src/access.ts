@@ -21,7 +21,7 @@ const readingPlugins = (caller: ActionCallContext): readonly string[] => [...new
   ...(caller.host_plugin ? [caller.host_plugin.plugin_id] : []),
   ...(caller.delegated_by !== undefined ? [caller.delegated_by] : []),
   ...(caller.enclosing_plugins ?? []),
-  ...(caller.answers_plugin !== undefined ? [caller.answers_plugin] : []),
+  ...(caller.answers_plugins ?? []),
 ])];
 
 /**

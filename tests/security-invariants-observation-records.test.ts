@@ -304,13 +304,14 @@ test("S-observation-records 9: disabled or disallowed observation uses immediate
 
 test("S-observation-records 14: a read made by, through or for a plugin gives only what that plugin reported, until the person agreed to more", async t => {
   const holding = new Set<string>();
+  let whileResolving: (() => void) | undefined;
   const { service, observation, host } = home(t, { catalogProjects: async () => ["proj-a"], openProjects: () => [{ project_id: "proj-a", state: "ready" } as never],
-    permissions: () => ({ holdsService: ({ plugin_uuid, space, permission }) => space === "proj-a" && permission === "work-records:read" && holding.has(plugin_uuid) }) });
+    permissions: () => ({ holdsService: ({ plugin_uuid, space, permission }) => space === "proj-a" && permission === "work-records:read" && holding.has(plugin_uuid) }), resolveSubject: () => { whileResolving?.(); return "unverified"; } });
   const NOTES = "9a1f6c52-70de-4d0b-8f0a-31c2b7e4d501", OTHER = "9a1f6c52-70de-4d0b-8f0a-31c2b7e4d502";
   const callerOf = (plugin_id: string) => ({ plugin_id, install_id: `${plugin_id}-install`, actor_id: `plugin:${plugin_id}`, project_id: "proj-a", declaration: { manifest: {} as never }, assertActive: () => {} });
   const asPlugin = (plugin_id: string, extra: Partial<ActionCallContext> = {}) => plugin(plugin_id, { project_id: "proj-a", host_plugin: callerOf(plugin_id), ...extra });
   const report = (plugin_id: string, word: string) => service.invoke(asPlugin(plugin_id), observationActions.report, { facts: [{ fact: `${plugin_id}.saved`, outcome: "succeeded",
-    evidence: [{ role: "body", ref: { kind: "content", media_type: "text/plain", text: word } }] }] });
+    evidence: [{ role: "at", ref: { kind: "owner", owner: "notes", id: "n1", version: 1 } }, { role: "body", ref: { kind: "content", media_type: "text/plain", text: word } }] }] });
   const earlier = new Date(Date.now() - 86_400_000).toISOString();
   // What the person opened (a day before, with some reports of it lost), a call of another plugin's action, a round's words, the plugin's own report and another plugin's.
   await observationShellDoor.invoke({ host, request: { headers: {} } as never, entry: null, reference: { project_id: "proj-a" } as never },
@@ -339,7 +340,7 @@ test("S-observation-records 14: a read made by, through or for a plugin gives on
     ["a call its directory handed on", handedOn({ audience: "workflow", delegated_by: NOTES, delegated_audience: "user" })],
     ["a call made inside its action", handedOn({ audience: "agent", principal: { kind: "assistant" }, enclosing_plugins: [NOTES] })],
     ["the person's call made inside its action", handedOn({ enclosing_plugins: [NOTES] })],
-    ["a round of the Assistant's whose answer it is given", handedOn({ audience: "agent", principal: { kind: "assistant" }, answers_plugin: NOTES })],
+    ["a round of the Assistant's whose answer it is given", handedOn({ audience: "agent", principal: { kind: "assistant" }, answers_plugins: [NOTES] })],
   ];
   for (const [road, caller] of throughNotes) {
     for (const input of [{}, { use: "assistant" }, { record_ids: ids }, { fact: "ui.open" }, { owner_kind: "plugin", owner_id: OTHER }] as ObservationQueryInput[]) {
@@ -373,6 +374,11 @@ test("S-observation-records 14: a read made by, through or for a plugin gives on
     await assert.rejects(service.invoke(caller, observationActions.recordsQuery, { all_projects: true }), refused("observation.forbidden"), `${road} agreed to, other projects`);
   }
   await assert.rejects(service.invoke(both, observationActions.recordsQuery, {}), refused("observation.forbidden"), "one plugin's agreement is not lent to another");
+  for (const read of [() => service.invoke(asPlugin(NOTES), observationActions.recordsQuery, { resolve_subjects: true }), () => service.invoke(asPlugin(NOTES), observationActions.evidenceList, { record_ids: ids })]) {
+    holding.add(NOTES); whileResolving = () => { holding.delete(NOTES); };
+    await assert.rejects(read(), refused("observation.forbidden"), "taken back while the read waits for an owner");
+    whileResolving = undefined;
+  }
   holding.delete(NOTES);
   await assert.rejects(service.invoke(asPlugin(NOTES), observationActions.evidenceGet, { record_id: foreign[0]! }), refused("observation.forbidden"), "taken back");
 

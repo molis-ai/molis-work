@@ -227,10 +227,11 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    */
   readonly for_model?: true;
   /**
-   * Host only: the plugin that is given what this call's round answers, as in a conversation with the Assistant it opened
-   * (`assistant.scheduled.run`, `services.agents`) and the parts handed out there. What a plugin may not read is kept from such a round. It only narrows.
+   * Host only: the plugins that are given what this call's round answers: the one that opened the conversation with the Assistant it is in
+   * (`assistant.scheduled.run`, `services.agents`; the parts handed out there too), and those a plugin's round was started for. What one of them
+   * may not read is kept from the round. It only narrows.
    */
-  readonly answers_plugin?: string;
+  readonly answers_plugins?: readonly string[];
   readonly project_id: string | null;
   readonly audience: ActionAudience;
   /**

@@ -17,7 +17,7 @@ import {
 import { createContextLedger, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import { openHomeSqliteFile, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { documentImportConnections, documentImportConnectionStatus, documentImportOffers, importLocalArtifactDocument, readProjectReference } from "./artifact-document-import.js";
-import { artifactLinkKinds, artifactLinkSubjectActions, artifactProducerSources } from "./artifact-type-registry.js";
+import { artifactLinkKinds, artifactLinkSubjectActions, artifactProducerSources, hostArtifactWords } from "./artifact-type-registry.js";
 import { projectArtifactDeclaration } from "./version-bodies.js";
 import { homePermissionServiceNow } from "./home-side.js";
 import { refreshKeptVersionIndex } from "./publishing-record.js";
@@ -214,7 +214,7 @@ export function artifactActionProvider(runtime: MolisWorkProjectRuntime, options
       linkKinds: dynamicArtifactLinkKinds(runtime.project_id, options.homeDirectory),
       linkSubjects: artifactLinkSubjectsPort(client, () => artifactLinkSubjectActions(sources())),
       refreshKeptVersions: () => refreshKeptVersionIndex(home, runtime.project_id, runtime.artifacts.commands),
-      typeTitle: (_, record) => projectArtifactDeclaration(runtime.store.db, record)?.title ?? null,
+      typeTitle: (_, record) => hostArtifactWords(record)?.title ?? projectArtifactDeclaration(runtime.store.db, record)?.title ?? null,
       searchableFields: (_, record) => projectArtifactDeclaration(runtime.store.db, record)?.searchable_fields,
       // The owner's preview, with the caller's own authority; a version the caller may not read through it has no text here.
       previewText: async (artifact, caller) => {

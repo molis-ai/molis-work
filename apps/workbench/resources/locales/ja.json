@@ -15340,7 +15340,6 @@
     "workbench.matters.add": "ワーク項目を追加",
     "workbench.matters.add-placeholder": "例：会場を予約",
     "workbench.matters.add-hint": "名前を入力して Enter キーで作成できます。日付や資料はあとから追加できます。",
-    "workbench.matters.noted": "「{name}」を「未開始」に追加しました",
     "workbench.matters.loading": "ワーク項目を読み込み中",
     "workbench.matters.failed": "ワーク項目を読み込めませんでした。もう一度お試しください。",
     "workbench.matters.empty": "いま進めていることは何ですか？",

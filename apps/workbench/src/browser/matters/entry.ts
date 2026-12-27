@@ -442,7 +442,7 @@ export function createMatters(host: MattersHost) {
       const { item } = await host.call<{ item: { item_id: string } }>("/api/mainline/items/create", { name });
       await host.view.refresh();
       if (page === state.page) { state.list.jotting = undefined; showItem(item.item_id, state.face); }
-      host.toast(t.text("workbench.matters.noted", { name }));
+      host.toast(t.text("workbench.mainline.created-toast", { name }));
     } catch (error) { host.toast(error, true); if (page === state.page) again(); }
   };
   const putInto = (subject: ActionSubject, to: { readonly item_id: string } | { readonly name: string }) => putSubjectIntoMatter(host, change, draw, subject, to);

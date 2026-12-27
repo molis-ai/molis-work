@@ -16791,7 +16791,6 @@
     "workbench.matters.add": "New work item",
     "workbench.matters.add-placeholder": "e.g., Book the venue",
     "workbench.matters.add-hint": "Enter a name and press Enter to create. Dates and materials can be added later.",
-    "workbench.matters.noted": "Added “{name}” under Not started",
     "workbench.matters.loading": "Loading work items",
     "workbench.matters.failed": "Couldn’t load work items. Try again.",
     "workbench.matters.empty": "What are you working on?",

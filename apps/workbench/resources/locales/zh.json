@@ -15475,7 +15475,6 @@
     "workbench.matters.add": "新建事项",
     "workbench.matters.add-placeholder": "例如：预订场地",
     "workbench.matters.add-hint": "输入名称后按回车即可创建，日期和资料可稍后补充。",
-    "workbench.matters.noted": "已添加「{name}」，位于「未开始」",
     "workbench.matters.loading": "正在读取事项",
     "workbench.matters.failed": "暂时无法读取事项，请重试。",
     "workbench.matters.empty": "当前需要处理什么事项？",

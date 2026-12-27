@@ -44,7 +44,7 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
   const title = (stop: string) => `document.querySelector('.mt-face [data-stop="${stop}"] .mt-title')?.textContent`, rail = (stop: string) => `document.querySelector('[data-matters-rail] [data-stop="${stop}"] .mt-title')?.textContent`;
   const said = (selector: string) => evaluate<string[]>(`[...document.querySelectorAll(${JSON.stringify(selector)})].map(one => one.textContent)`);
   const type = (selector: string, words: string) => evaluate(`{ const input = document.querySelector(${JSON.stringify(selector)}); input.value = ${JSON.stringify(words)}; input.dispatchEvent(new Event('input', { bubbles: true })); input.form.requestSubmit(); }`);
-  const en = pageText("en", "jelly");
+  const en = pageText("en");
   const choose = async (from: string, words: string) => { await click(from); await waitFor("!!document.querySelector('[data-choice]')");
     await evaluate(`[...document.querySelectorAll('[data-choice]')].find(one => one.textContent.startsWith(${JSON.stringify(words)})).click()`); };
   const key = async (name: string) => { for (const step of ["rawKeyDown", "char", "keyUp"]) await command("Input.dispatchKeyEvent", { type: step, key: name, code: name, windowsVirtualKeyCode: 13, ...(step === "char" ? { text: "\r" } : {}) }, sessionId); };
@@ -209,11 +209,16 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await waitFor(`!!document.querySelector('[data-mt-ask="${id}"]')`);
     assert.equal(await evaluate("document.querySelectorAll('.mt-face [data-stop=now] [data-mt-put]').length"), 1);
     await shot("5-start");
-    await choose(`[data-mt-menu="${id}"]`, en("jelly.cap.work-item-create.title"));
-    await waitFor("!!document.querySelector('.mt-face [data-mt-day]')");
+    // The action library names this operation in the project. Its title can differ from the plugin's page dictionary.
+    const sources = await evaluate<Array<{ kind: string; label: string; create: boolean; create_title?: string }>>(`fetch("${api("items/view")}", { method: "POST", headers: molisWorkControlHeaders(), body: "{}" }).then(response => response.json()).then(view => view.sources)`);
+    const calendar = sources.find(source => source.kind === "jelly_item" && source.create);
+    assert.ok(calendar, "the calendar offers creation from a matter");
+    await choose(`[data-mt-menu="${id}"]`, calendar.create_title ?? en("workbench.mainline.convert-to", { kind: calendar.label }));
+    await waitFor(`!!document.querySelector('.mt-face [data-mt-day][data-mt-of="${id}"][data-mt-kind="jelly_item"]')`);
+    await shot("5-day");
     const kind = async () => (await web.post<{ mainline: { items: { item_id: string; source?: { kind: string } }[] } }>(api("items/view"), {})).mainline.items.find(one => one.item_id === id)?.source?.kind;
     assert.equal(await kind(), undefined, "asked for the day first; none is made up");
-    await click(`.mt-face [data-mt-day="${day(1)}"]`);
+    await click(`.mt-face [data-mt-of="${id}"][data-mt-kind="jelly_item"][data-mt-day="${day(1)}"]`);
     await waitFor(`[...document.querySelectorAll('.mt-face [data-stop="ahead"] [data-mt-text]')].some(one => one.textContent === 'Open day')`);
     assert.equal(await kind(), "jelly_item");
   });

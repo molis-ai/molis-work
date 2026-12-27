@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { ServerResponse } from "node:http";
 import test from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-memory";

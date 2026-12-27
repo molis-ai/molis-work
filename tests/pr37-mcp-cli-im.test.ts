@@ -13,7 +13,7 @@ import {
 } from "@molis-ai/molis-work-app-mcp";
 import { MolisWorkServer, openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { changeMcpClientCredential, createMcpClientProof, dispatchCli, readCliJsonPayload, requireMcpRuntimeContextHost, withCliText } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential, createMcpClientProof, dispatchCli, readCliJsonPayload, requireMcpRuntimeContextHost, withCliText } from "@molis-ai/molis-work-app-local-host/testing";
 import { withImCache } from "../apps/local-host/dist/cloud-im-client.js";
 import { actionGatewayHomeId } from "../apps/local-host/dist/action-gateway.js";
 import { serveRuntimeContext } from "../apps/local-host/dist/mcp-context-gateway.js";

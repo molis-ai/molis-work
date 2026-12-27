@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { PluginManifest, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { pluginInstallActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { codeBundle, packageAuthor, withActionNamespace } from "./fixtures/code-package.js";
 import { caller, installedPackageHost, sandboxTimeout } from "./fixtures/installed-package-host.js";
 

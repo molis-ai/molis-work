@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import test, { type TestContext } from "node:test";
 import type { AssistantWork, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { pluginInstallRecords, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
+import { pluginInstallRecords, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { SCHEDULE_PLUGIN_ID, scheduleActions, type ScheduleItem } from "@molis-ai/molis-work-plugin-schedule";
 import { existingPartitionPluginHost, startPartitionPeer } from "../apps/local-host/dist/partition-plugin-hosts.js";

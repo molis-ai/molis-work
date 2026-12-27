@@ -1,4 +1,5 @@
-import { MolisWorkLocalHost, ensureSystemAgentService, molisWorkHostProjectReference, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, molisWorkHostProjectReference, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host/testing";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 

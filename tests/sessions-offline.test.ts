@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { projectDeletedHooksFor, homeStores } from "@molis-ai/molis-work-app-local-host";
+import { projectDeletedHooksFor, homeStores } from "@molis-ai/molis-work-app-local-host/testing";
 
 // SC-4 (specs/archive/repository-anti-corruption/slices/sc-4-sessions-offline.md): the Sessions plugin is gone; what is left is the
 // clean Home has no retired sessions directory, offline reader or registry exemption.

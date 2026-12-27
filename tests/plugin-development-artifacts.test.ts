@@ -5,8 +5,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { bindProjectArtifacts, DEMO_PROJECT_ID, LocalProjectDatabase, openProjectVersionStores, pluginInstallRecords, runLocalPluginDevelopment,
-  runPluginDevelopment, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { runLocalPluginDevelopment } from "@molis-ai/molis-work-app-local-host";
+import {
+  bindProjectArtifacts, DEMO_PROJECT_ID, LocalProjectDatabase, openProjectVersionStores, pluginInstallRecords, runPluginDevelopment,
+  seedDemoBoard,
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { CODING_REPORT_TYPE } from "@molis-ai/molis-work-plugin-coding";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";

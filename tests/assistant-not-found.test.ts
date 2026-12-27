@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import type { PlatformDueOwner } from "../apps/local-host/dist/partition-platform-services.js";
-import { AssistantService, AssistantStore } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
 import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 
 /**

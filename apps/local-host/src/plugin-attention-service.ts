@@ -1,17 +1,15 @@
-import { assertAttentionTransition } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { ContextEdge } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { callFieldsFor } from "@molis-ai/molis-work-contracts/platform/action-call-fields";
 import { ActionError, type ActionCallContext, delegationPersonEntry, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_ATTENTION_READ_PERMISSION, PLUGIN_ATTENTION_WRITE_PERMISSION, PLUGIN_CONTEXT_LEDGER_READ_PERMISSION, PLUGIN_CONTEXT_LEDGER_WRITE_PERMISSION, PLUGIN_JUDGMENTS_READ_PERMISSION, PLUGIN_JUDGMENTS_USE_PERMISSION, PLUGIN_JUDGMENTS_WRITE_PERMISSION, type PluginAttentionClient, type PluginContextLedgerClient, type PluginContextLedgerWriter, type PluginDatabase, pluginErrors, type PluginInstanceRecord, type PluginJudgmentInput, type PluginJudgmentsClient, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_EVIDENCE_COLLECT_PERMISSION, type PluginEvidenceClient, type PluginEvidenceRelease } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
-import { attentionContentDigest, AttentionDispositions, type AttentionSqliteDatabase } from "./attention-dispositions.js";
 import { contextEdgeQueryKeys, type ContextLedgerDatabase, createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { ruleFunctionKey } from "@molis-ai/molis-work-module-judgment-rules";
-import { assertCapturedPluginActionCurrent, awaitPluginEffect, currentPluginAction, currentPluginInvocation, enclosingPluginsOf, inPluginInstance, pluginInvocationReadOnly, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
+import { assertCapturedPluginActionCurrent, awaitPluginEffect, currentPluginAction, currentPluginInvocation, enclosingPluginsOf, inPluginInstance, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import { createEvidenceContentStore, type EvidenceContentStore, type EvidenceHolder, type EvidenceLedger, openEvidenceLedger, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { attentionChanged } from "./attention-reader.js";
-import { attentionReader } from "./attention-reader.js";
+import { attentionReader, handleAttentionEntry } from "@molis-ai/molis-work-service-attention";
+import { attentionIn, type AttentionMainDatabase } from "./attention-owners.js";
 import { withFunctionsService } from "./judgment-rules-host.js";
 import type { ProjectJudgments } from "./judgment-uses.js";
 import { checkedReference } from "./plugin-action-query.js";
@@ -94,7 +92,7 @@ export function gateFor(context: PluginStartContext, projectId: string, assertAc
 const actorOf = (scope: Scope, fallback: string) => scope ? scope.caller.audit_actor_id ?? scope.caller.actor_id : fallback;
 
 /**
- * `services.attention` (batch 113 item 20). Reads need `attention:read` and go through the one merged reader (`attention-reader.ts`):
+ * `services.attention` (batch 113 item 20). Reads need `attention:read` and go through the one merged reader (`horizontal/attention`):
  * every owner's entries, read from where the owner keeps them, a page at a time. `setStatus` is the person's handling: it needs
  * `attention:write` in a writable concurrent call and waits for that call's `beforeEffect` before it
  * writes, checking the call again right after; it writes only the platform's `attention_dispositions` with the
@@ -106,11 +104,11 @@ export function pluginAttentionFor(manifest: PluginManifest, context: PluginStar
   const connection = ports.connection;
   // Given to every enabled plugin, declared or not; each use asks the permission service (batch 113 P3, 统筹口径二十四).
   if (!connection || !("prepare" in connection) || typeof connection.prepare !== "function") return undefined;
-  const main = connection as AttentionSqliteDatabase & PluginRuntimeDatabase;
+  const main = connection as AttentionMainDatabase;
   const projectId = ports.project_id, gate = gateFor(context, projectId, assertActive, record);
   const reading = (list = "all") => {
     const scope = gate.read(PLUGIN_ATTENTION_READ_PERMISSION);
-    return attentionReader(main, home, projectId, scope ? pageCaller(scope.caller) : ports.actor_id, [manifest.plugin_uuid, context.install_id, list]);
+    return attentionReader(attentionIn(main, home, projectId), scope ? pageCaller(scope.caller) : ports.actor_id, [manifest.plugin_uuid, context.install_id, list]);
   };
   return Object.freeze<PluginAttentionClient>({
     list: page => reading().page(page),
@@ -125,18 +123,7 @@ export function pluginAttentionFor(manifest: PluginManifest, context: PluginStar
       // A call stopped, revoked or cancelled while it waited writes nothing (S-18): its `beforeEffect`, then the same checks again.
       await awaitPluginEffect();
       gate.write(PLUGIN_ATTENTION_WRITE_PERMISSION);
-      const reader = attentionReader(main, home, projectId);
-      const current = reader.get(entry);
-      if (current.status === status) return current;
-      assertAttentionTransition(current.status, status);
-      // What the person saw is never past what the owner has written: a revision from the future is the one in effect now.
-      const seen = Math.min(seenRevision, current.revision);
-      new AttentionDispositions(main).record(projectId, current.owner_plugin_uuid, current.entry_id, {
-        status, seen_revision: seen, seen_incarnation: current.incarnation, content_digest: attentionContentDigest({ ...current, status: current.owner_status }),
-        by: actorOf(scope, ports.actor_id), at: new Date().toISOString(),
-      });
-      attentionChanged(projectId);
-      return reader.get(entry);
+      return handleAttentionEntry(attentionIn(main, home, projectId), entry, status, seenRevision, actorOf(scope, ports.actor_id));
     },
   });
 }

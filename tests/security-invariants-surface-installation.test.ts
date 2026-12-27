@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { pluginInstallRecords, runningProjectPluginPlatforms, PluginInstallService, PluginPackageStore, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { pluginInstallRecords, runningProjectPluginPlatforms, PluginInstallService, PluginPackageStore, pluginInstallActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError, defineSubjectContextAction, type ActionCallContext, type ActionClient, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, placementAttachActions, type PlacementCreateRequest } from "@molis-ai/molis-work-contracts/services/placement";
 import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";

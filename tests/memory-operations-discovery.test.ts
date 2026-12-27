@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MemoryPendingOperation } from "@molis-ai/molis-work-contracts/services/memory";
 import { MemoryService, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
-import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
+import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host/testing";
 import { openAccess, memoryServiceHome, observeMemoryBackend } from "./fixtures/memory-service-home.js";
 
 const person = (operation_id: string): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui", person: true,

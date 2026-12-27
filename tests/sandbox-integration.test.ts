@@ -6,7 +6,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConnectionServiceDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { definePlugin, parsePluginManifest, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
-import { IntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { IntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 
 // S-95, RAC-899: where an integration's service origins come from. A service the platform's request table has takes the table's origins
 // (the Host's request port, `connector-plugin-requests.ts`); any other service declares its own, each an exact public `https://` origin the

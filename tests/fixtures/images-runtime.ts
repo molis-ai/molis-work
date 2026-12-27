@@ -8,11 +8,11 @@ import type { TestContext } from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { installHostUiText, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import {
-  installHostUiText, LocalProjectDatabase, MolisWorkLocalHost, openHomePluginStore, openProjectVersionStores, type PartitionPluginInstance,
-  partitionPluginScope, type PartitionPluginScope, pluginPackageText, recordInstallConsent, servicePermission,
-  startPartitionPluginInstance,
-} from "@molis-ai/molis-work-app-local-host";
+  LocalProjectDatabase, openHomePluginStore, openProjectVersionStores, type PartitionPluginInstance, partitionPluginScope,
+  type PartitionPluginScope, pluginPackageText, recordInstallConsent, servicePermission, startPartitionPluginInstance,
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginActions } from "./plugin-actions.js";
@@ -175,7 +175,7 @@ export async function imageSyncFixture(runtime:Awaited<ReturnType<typeof imageRu
   }:method;}});
  },async prepare(key:string,value:unknown){check();await binding.content?.prepare?.(key,value);check();}};
 }
-import {withPluginSyncAuthority,openRuntimeProjectCopyDirectory} from '@molis-ai/molis-work-app-local-host';
+import {withPluginSyncAuthority,openRuntimeProjectCopyDirectory} from '@molis-ai/molis-work-app-local-host/testing';
 import type {AggregateReplicaContext,AggregateCopyContext} from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import { preinstalledEntry } from "./preinstalled-fixture.js";
 /** The copy owner of one partition's Images instance: the source project's partition, or the copy's own. */

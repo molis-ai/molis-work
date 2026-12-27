@@ -22,7 +22,7 @@ import {
   LocalProjectDatabase,
   PluginHostExecutor,
   seedDemoBoard,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { keepLibraryVersion } from "./fixtures/library-versions.js";
 import { artifactPreview } from "./fixtures/artifact-preview.js";

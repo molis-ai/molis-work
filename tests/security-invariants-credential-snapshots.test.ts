@@ -8,7 +8,7 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
+import { runningPluginPlatform } from "@molis-ai/molis-work-app-local-host/testing";
 import { DIFF_PLUGIN_ID, diffActions, type DiffSource, type DiffView } from "@molis-ai/molis-work-plugin-diff";
 import { person } from "./fixtures/home-runtime.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";

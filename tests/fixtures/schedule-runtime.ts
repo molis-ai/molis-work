@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
+import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
 import { SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
 import { withPersonNotices } from "../../apps/local-host/dist/notifications/person-notices.js";
 

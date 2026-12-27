@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { BACKGROUND_PLUGIN_ID, backgroundPlugin } from "./fixtures/home-background-plugin.js";
 import { seedBoard } from "./fixtures/goal-application.js";

@@ -6,7 +6,7 @@ import { projectInputReceipts, type Session } from "@prologue/sdk";
 import type { GatewayFeedback } from "../gateway-prompts.js";
 import { toolFeedback } from "./prologue-action-invocation.js";
 import { ACTION_TOOL_PREFIX, actionToolRefs } from "./prologue-action-tools.js";
-import { CALLING_TOOLS } from "./prologue-effects.js";
+import { CALLING_TOOLS } from "./prologue-run-observation.js";
 import { originalRunEvents, READ_ROLE_PROMPT } from "./prologue-model-switch.js";
 import type { RunDeps } from "./prologue-node-port.js";
 import type { SessionIndex } from "./prologue-session-index.js";

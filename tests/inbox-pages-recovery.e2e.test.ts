@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import test, { type TestContext } from "node:test";
-import { homePrompts, replyLanguage } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, replyLanguage } from "@molis-ai/molis-work-app-local-host/testing";
 import type { PagesGenerationRecord } from "@molis-ai/molis-work-plugin-pages/contract";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";

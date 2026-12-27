@@ -8,7 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { callerPlugin, startPlugin } from "./fixtures/plugin-callers.js";
 import { AgentHost, registerAgentHostCapabilities } from "@molis-ai/molis-work-service-agent-host";

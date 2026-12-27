@@ -16,11 +16,12 @@ import { defineArtifactPreviewAction } from "@molis-ai/molis-work-contracts/plat
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { MolisWorkLocalHost, openProjectVersionStores, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { openProjectVersionStores, pluginPagesFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
-import { DEMO_PROJECT_ID, seedDemoBoard} from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, seedDemoBoard} from "@molis-ai/molis-work-app-local-host/testing";
 import { catalogFixtureBoard, openFixtureBoard, seedDemoGoals } from "./fixtures/demo-seed.js";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";

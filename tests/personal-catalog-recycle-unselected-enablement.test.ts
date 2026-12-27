@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createPersonalSync, createWebCatalogAccess, ProjectDeletionService } from '@molis-ai/molis-work-app-local-host';
+import { createPersonalSync, createWebCatalogAccess, ProjectDeletionService } from '@molis-ai/molis-work-app-local-host/testing';
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { personalSyncFixture } from './fixtures/personal-sync-coordinator.js';
 

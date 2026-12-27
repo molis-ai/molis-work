@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { bindActionHandler } from "@molis-ai/molis-work-contracts/platform/actions";
-import { molisWorkHostProjectReference, runningPartitionPlatformServices, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
 import { createActionDefinition, objectSchema as object, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { WORKFLOWS_PLUGIN_ID, type AutoView, type RunSummary, type Workflow } from "@molis-ai/molis-work-plugin-workflows";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";

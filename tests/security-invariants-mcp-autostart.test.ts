@@ -8,7 +8,8 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { changeMcpClientCredential, createMcpResidentStarter, NATIVE_SESSION_FILE, runtimeContextHostFromEnvironment } from "@molis-ai/molis-work-app-local-host";
+import { createMcpResidentStarter, runtimeContextHostFromEnvironment } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential, NATIVE_SESSION_FILE } from "@molis-ai/molis-work-app-local-host/testing";
 import { MolisWorkServer } from "@molis-ai/molis-work-app-desktop";
 
 test("RAC-629-E1: spawned resident receives only OS settings and trusted startup context, not client configuration", async t => {

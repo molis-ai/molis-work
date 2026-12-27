@@ -9,7 +9,7 @@ import {ensureStorageSpace,personalStorageSpace,runWithMolisWorkHome,createEvide
 import {SignalsModule,SourcesModule,FeedModule,fromProjectConnection} from '@molis-ai/molis-work-plugin-feed/store';
 import {feedLedgerPort} from '../../tests/fixtures/feed-ledger.ts';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
-import {LocalProjectDatabase,recordProjectEnabledConsentAtHome} from '@molis-ai/molis-work-app-local-host';
+import {LocalProjectDatabase,recordProjectEnabledConsentAtHome} from '@molis-ai/molis-work-app-local-host/testing';
 import {createDemoFeedApplication,feedDatabaseOf,ownedFeedPartitionAttention} from '../../tests/fixtures/feed-assembly.ts';
 import {cloudFixture} from './testing.mjs';
 

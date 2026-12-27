@@ -211,9 +211,8 @@ function whyNotCompared(baseline: Runs, candidate: Runs): EvaluationExperimentVi
 
 type ComparedQuestion = { readonly baseline: Runs; readonly candidate: Runs };
 
-/** A different number of trials of even one question changes the workload. Missing usage or time leaves that measure undecided. */
+/** Missing usage or time leaves that measure undecided. */
 function comparableCosts(questions: readonly ComparedQuestion[]): [number, number][] {
-  if (questions.some(({ baseline, candidate }) => baseline.length !== candidate.length)) return [];
   const usage = (side: "baseline" | "candidate") => addUsage(questions.flatMap(question => question[side].map(run => run.usage)));
   const before = usage("baseline"), after = usage("candidate"), trials = questions.reduce((sum, question) => sum + question.baseline.length, 0);
   const costs: [number, number][] = [];
@@ -232,8 +231,11 @@ function gateOf(layers: readonly EvaluationLayerScore[], regressed: ReadonlySet<
   if (regressed.has("validation")) reasons.push("validation_worse");
   if (regressed.has("holdout_ood")) reasons.push("holdout_worse");
   if (layers.some(layer => layer.candidate.unknown > layer.baseline.unknown)) reasons.push("less_evidence");
-  const better = layers.some(layer => layer.candidate.passed > layer.baseline.passed);
-  const costs = comparableCosts(questions);
+  // Passing requires every trial to pass. Dropping a failed trial can change the displayed score
+  // without a single new answer. Only like-for-like workloads can earn admission, even on quality.
+  const sameTrials = questions.every(({ baseline, candidate }) => baseline.length === candidate.length);
+  const better = sameTrials && layers.some(layer => layer.candidate.passed > layer.baseline.passed);
+  const costs = sameTrials ? comparableCosts(questions) : [];
   const cheaper = costs.some(([was, is]) => is < was), dearer = costs.some(([was, is]) => is > was);
   if (layers.length && !better && (!cheaper || dearer)) reasons.push("nothing_better");
   if (dearer) reasons.push("cost_worse");

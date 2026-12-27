@@ -7,7 +7,7 @@ import { installIdentity, registerPluginOffHere, resolveActionProviderId } from 
 import { ownedTextRef, pluginTextOwner, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { DueEntryRecord } from "@molis-ai/molis-work-service-scheduler";
 import type { OverviewLibrary } from "@molis-ai/molis-work-service-search";
-import { onAttentionChangeOf } from "./attention-reader.js";
+import { onAttentionChangeOf } from "@molis-ai/molis-work-service-attention";
 import { partitionReachesPlugin, pluginReachDirectory } from "./effective-plugin-manifests.js";
 import { sweepHomeExtensionHosts } from "./extension-host/extension-host.js";
 import { isHomePluginStoreRefusal, openHomePluginStore } from "./home-plugin-store.js";

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { answerInRoom } from "@molis-ai/molis-work-app-local-host";
+import { answerInRoom } from "@molis-ai/molis-work-app-local-host/testing";
 import type { EvaluationSampleView, EvaluationTask } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { PROJECT_GUIDANCE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { pagesManifest } from "@molis-ai/molis-work-plugin-pages";

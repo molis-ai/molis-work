@@ -2,7 +2,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DEMO_PROJECT_ID, molisWorkHostProjectReference, openProjectVersionStores, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, molisWorkHostProjectReference, openProjectVersionStores, pluginInstallActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 

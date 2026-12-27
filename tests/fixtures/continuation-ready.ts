@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { AgentCollaborationPort, AgentCollaborationSessionView, AgentContinuationStartAnswer } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { existingPartitionPluginHost, runningPluginPlatform, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { existingPartitionPluginHost, runningPluginPlatform, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 
 const READY = ["eligible", "blocked", "needs-reconciliation"];
 

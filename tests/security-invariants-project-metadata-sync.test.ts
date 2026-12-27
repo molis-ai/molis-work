@@ -20,10 +20,10 @@ import { sqliteErrorName, ensureStorageSpace, personalStorageSpace, inspectCatal
 import { replicaSchemaSql, replicaMarkSql, initializeReplica, createSqliteReplica } from '@molis-ai/molis-work-sync-journal';
 import { borrowedReplicaDatabase } from '@molis-ai/molis-work-module-sync-replication';
 import {createSyncConflictState} from '@molis-ai/molis-work-plugin-sdk';
-import {createPersonalCatalogRegistration,createPersonalEnablementRegistration,CATALOG_SCHEMA_VERSION,ProjectDeletionService,handleProjectRecycleHttp} from '@molis-ai/molis-work-app-local-host';
+import {createPersonalCatalogRegistration,createPersonalEnablementRegistration,CATALOG_SCHEMA_VERSION,ProjectDeletionService,handleProjectRecycleHttp} from '@molis-ai/molis-work-app-local-host/testing';
 import {withMolisWorkProjectCatalog,openMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
 
-import { openHomePluginStore, PluginPackageStore, readKeptPackage, runningPluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { openHomePluginStore, PluginPackageStore, readKeptPackage, runningPluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codeBundle } from "./fixtures/code-package.js";

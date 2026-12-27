@@ -4,7 +4,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
-import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { goalApplicationFor, seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";

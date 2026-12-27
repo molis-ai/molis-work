@@ -6,7 +6,7 @@ import { capability } from "@molis-ai/molis-work-contracts/platform/permissions"
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { SEARCH_PROVIDER_ID, searchActions, type SearchOpenResponse, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
-import type { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import type { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";

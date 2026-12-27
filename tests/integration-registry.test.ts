@@ -18,7 +18,7 @@ import type {
 import {
   createConnectorSourcePort, homeIntegrationRegistry, IntegrationRegistry, PluginInstallService, PluginPackageStore, pluginPackageText, PREINSTALLED_LIST,
   readCodePackage,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { connectorDirectory, oauthEndpointFingerprint, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { resolveOAuthSettings } from "@molis-ai/molis-work-service-connectors/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";

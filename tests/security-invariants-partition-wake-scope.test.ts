@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { bindActionClient } from '@molis-ai/molis-work-contracts/platform/actions';
-import { discoverRuntimeSyncCollections, existingPartitionPluginHost, molisWorkHostProjectReference } from '@molis-ai/molis-work-app-local-host';
+import { discoverRuntimeSyncCollections, existingPartitionPluginHost, molisWorkHostProjectReference } from '@molis-ai/molis-work-app-local-host/testing';
 import { TODO_ACTION_PERMISSIONS, todoActions, todoManifest } from '@molis-ai/molis-work-plugin-todo';
 import { person } from './fixtures/home-runtime.js';
 import { syncOwnerPair } from './fixtures/runtime-personal-sync.js';

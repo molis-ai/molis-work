@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { PluginHostExecutor } from "@molis-ai/molis-work-app-local-host";
+import { PluginHostExecutor } from "@molis-ai/molis-work-app-local-host/testing";
 import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { PluginRuntime, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -15,8 +15,9 @@ import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module
 import { declarationManifest } from "./fixtures/declaration-manifest.js";
 import { parsePluginManifest, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
-import { LocalProjectDatabase, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host/testing";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 
 import { hostOwnClient } from "./fixtures/principals.js";
 /** The kind each Runtime refusal carries (P1-20): a denied grant is forbidden, a definition clash a conflict, the rest invalid. */

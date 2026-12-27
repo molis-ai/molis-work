@@ -137,7 +137,7 @@ test("A4-1 只读本轮的目录；没有登记的服务器就明确拒绝", { t
 });
 
 test("A4-1 可选的 language-servers.json 写坏了：只关代码智能并说明原因，不打死 Agent", async () => {
-  const { codeIntelligenceConfig } = await import("@molis-ai/molis-work-app-local-host");
+  const { codeIntelligenceConfig } = await import("@molis-ai/molis-work-app-local-host/testing");
   const dir = mkdtempSync(join(tmpdir(), "molis-language-servers-broken-"));
   try {
     // No file: the built-in servers found on this machine still answer (A4-2, batch 35); nothing is downloaded.

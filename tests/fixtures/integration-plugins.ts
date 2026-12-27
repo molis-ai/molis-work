@@ -3,9 +3,8 @@ import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { registration } from "@molis-ai/molis-work-integration-catalog/registration";
 import { definePlugin, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
-import {
-  homeIntegrationRegistry, installHostUiText, IntegrationRegistry, pluginPackageText, PREINSTALLED_LIST, preinstalledIcons,
-} from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry, IntegrationRegistry, pluginPackageText, PREINSTALLED_LIST, preinstalledIcons } from "@molis-ai/molis-work-app-local-host/testing";
 import { homeConnectorDirectory } from "@molis-ai/molis-work-service-connectors";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";

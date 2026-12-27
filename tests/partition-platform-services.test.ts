@@ -15,9 +15,9 @@ import { OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, type PluginDatabaseDeclaration, typ
 import {
   closePartitionLibraries, closePluginLibraries, createHostObservation, forgetInstallationPlatformRecords, forgetPartitionPlatformRecords, openPartitionPluginDatabase, overviewWriteJoiner, PartitionPlatformServices, partitionOverviewLibraries,
   partitionPluginScope, runningPartitionPlatformServices,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { DueTimer, openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
-import { openPersonSettings } from "@molis-ai/molis-work-app-local-host";
+import { openPersonSettings } from "@molis-ai/molis-work-app-local-host/testing";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { overviewReaderKind, openOverviewIndex } from "@molis-ai/molis-work-service-search";
 import { applySqliteBaseline, createEvidenceContentStore, createLazyFileSecretStore, EVIDENCE_HOME_TABLES, homeSqlitePath, openEvidenceLedger, openPartitionLibrary, registerHomeTables, releaseHeldHomeSqlite, runLibraryTransaction, runWithMolisWorkHome, type PartitionLibrary, type SecretStore } from "@molis-ai/molis-work-storage";

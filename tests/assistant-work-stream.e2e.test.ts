@@ -12,7 +12,7 @@ import { pageText } from "./fixtures/page-text.js";
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
 import { DatabaseSync } from "node:sqlite";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
-import { AssistantStore, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { AssistantStore, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { openDetails, openWork, putInput, readWork, seedWork, sendBarrier, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
 import { replayWork } from "./fixtures/assistant-stream-replay.js";
 
@@ -349,6 +349,8 @@ test("CUI-01/05: reopen the paragraph on an older page, with its actual reply an
   const firstReply = answer + "?.querySelector('strong')?.textContent";
   await openWork(browser, id);
   await waitFor(`document.querySelector('${earlier}')`);
+  const firstTurnName = `document.querySelector('[data-assistant-panel] nav[aria-label="对话目录"] button')?.getAttribute('aria-label')`;
+  assert.equal(await evaluate(firstTurnName), "已加载的第 1 轮");
   await evaluate(`${thread}.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 })); ${thread}.scrollTop = 0`);
   let pages = 0;
   while (await evaluate(`!!document.querySelector('${earlier}')`)) {
@@ -358,6 +360,7 @@ test("CUI-01/05: reopen the paragraph on an older page, with its actual reply an
     pages++;
   }
   assert.ok(pages > 1);
+  assert.equal(await evaluate(firstTurnName), "第 1 轮", "with the beginning loaded, numbers cover the entire conversation");
   assert.equal(await evaluate(firstReply), "第一份材料", "earlier rounds use the same Markdown rendering as the current one");
   await evaluate(`${thread}.scrollTop = 32`);
   await waitFor(`${thread}.scrollTop === 32 && ${thread}.dataset.follow === 'detached'`);

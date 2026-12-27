@@ -10,7 +10,8 @@ import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-cont
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { MemoryPluginRuntimeRepository, PluginRuntime, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, installHostUiText, runPluginDevelopment, seedDemoBoard, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, runPluginDevelopment, seedDemoBoard, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host/testing";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { PENDING, within } from "./fixtures/stopped-calls.js";

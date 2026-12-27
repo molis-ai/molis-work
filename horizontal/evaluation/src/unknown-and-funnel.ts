@@ -76,11 +76,13 @@ export function usageOf(model: ObservationModelSummary | undefined, records: rea
   return {
     elapsed_ms: times.length ? times.reduce((a, b) => Math.max(a, b)) - times.reduce((a, b) => Math.min(a, b)) : null,
     model_requests: model?.requests ?? 0,
-    // A receipt can include output but omit part of the prompt. The two unknown counts can overlap.
-    requests_without_usage: model ? Math.max(model.tokens.prompt.unknown, model.tokens.output.unknown) : 0,
+    requests_without_usage: model?.requests_without_usage ?? 0,
     input_tokens: model?.tokens.prompt.known ?? 0,
     output_tokens: model?.tokens.output.known ?? 0,
     cache_read_tokens: model?.tokens.cache_read.known ?? 0,
+    matched_prompt_tokens: model?.tokens.matched_prompt.known ?? 0,
+    matched_cache_read_tokens: model?.tokens.matched_read.known ?? 0,
+    requests_without_cache_pair: model?.tokens.matched_prompt.unknown ?? 0,
   };
 }
 
@@ -92,6 +94,8 @@ export function addUsage(usages: readonly EvaluationRunUsage[]): EvaluationRunUs
     elapsed_ms: timed.length ? timed.reduce((all, ms) => all + ms, 0) : null, timed_runs: timed.length,
     model_requests: sum("model_requests"), requests_without_usage: sum("requests_without_usage"),
     input_tokens: sum("input_tokens"), output_tokens: sum("output_tokens"), cache_read_tokens: sum("cache_read_tokens"),
+    matched_prompt_tokens: sum("matched_prompt_tokens"), matched_cache_read_tokens: sum("matched_cache_read_tokens"),
+    requests_without_cache_pair: sum("requests_without_cache_pair"),
   };
 }
 

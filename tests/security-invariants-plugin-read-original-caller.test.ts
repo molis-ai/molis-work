@@ -6,7 +6,7 @@ import { assertPluginReadCurrent, runInPluginAction } from "@molis-ai/molis-work
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { partitionPluginScope, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
+import { partitionPluginScope, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host/testing";
 import { openTestHome } from "./fixtures/test-home.js";
 import { clientGrants } from "./fixtures/mcp-client-grants.js";
 

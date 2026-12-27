@@ -5,7 +5,8 @@ import type { AgentTurnView } from "@molis-ai/molis-work-contracts/services/agen
 import type { AgentQueuedInput, AgentTurnSteer } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { AssistantActivity, AssistantWorkObject, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { pagePack, pageText } from "./fixtures/page-text.js";
-import { installHostUiText, assistantOutcomeSteps, assistantStepRow, deliveryNote, deliveryNoteHtml, deliverySteps, drawAssistantReply, isOpenable } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { assistantOutcomeSteps, assistantStepRow, deliveryNote, deliveryNoteHtml, deliverySteps, drawAssistantReply, isOpenable } from "@molis-ai/molis-work-app-local-host/testing";
 
 // specs/ai-input-receipts §9.2, stage 3e-2a: the work's delivery note. The Host draws it from the records the view already
 // carries: the runtime's ledger for the person's supplements, the AI's own statement kept apart, the round's activity, the

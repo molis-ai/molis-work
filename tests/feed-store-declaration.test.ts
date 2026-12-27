@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
-import { LocalProjectDatabase, partitionPluginScope, PROJECT_DATABASE_BASELINE, pluginSyncDatabaseDeclaration } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, partitionPluginScope, PROJECT_DATABASE_BASELINE, pluginSyncDatabaseDeclaration } from "@molis-ai/molis-work-app-local-host/testing";
 import { FEED_DATABASE, FEED_PLUGIN_ID, feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { FeedModule, ListenerHost, SignalsModule, SourcesModule, type FeedSql } from "@molis-ai/molis-work-plugin-feed/store";
 import { applySqliteBaseline, describeSqliteSchema, ensureStorageSpace, openPartitionLibrary } from "@molis-ai/molis-work-storage";

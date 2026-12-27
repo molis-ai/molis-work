@@ -16,7 +16,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import {
   codePackageDefinition, createConnectorSourcePort, type ExtensionHost, homeIntegrationRegistry, IntegrationRegistry, PluginInstallService,
   PluginPackageStore,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { createDeclaredSourceAccountClient, pluginBindingScope, sourceAccountClientFor, sourceAccountRequests } from "@molis-ai/molis-work-service-connectors/testing";
 import { withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-service-connectors";
 import { createSourceAccountClient, MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";

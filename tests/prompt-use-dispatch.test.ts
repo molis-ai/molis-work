@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { HostTextRequestOptions } from "@molis-ai/molis-work-service-models";
-import { homeAgentDefinitions, homePrompts, preparePrompt } from "@molis-ai/molis-work-app-local-host";
+import { homeAgentDefinitions, homePrompts, preparePrompt } from "@molis-ai/molis-work-app-local-host/testing";
 import { createPluginModelPort } from "../apps/local-host/dist/plugin-model-service.js";
 import { pluginPrompts, registerPluginAgentDefinitions } from "../apps/local-host/dist/plugin-instructions.js";
 import { createHostSessionsSuggester } from "../apps/local-host/dist/sessions-ports.js";

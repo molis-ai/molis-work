@@ -1,4 +1,4 @@
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import {
@@ -351,12 +351,15 @@ function uniqueIds(values: string[] | undefined): string[] {
   return [...new Set((values ?? []).map((value) => value.trim()).filter(Boolean))];
 }
 
-function intentHash(input: CreateGoalIntentInput, definition?: IntentDefinition): string {
+// Only the internal handoff from attach.create can carry this. A public goals.create request is always checked against its own words.
+export const OBJECT_INTENT = Symbol("goal made from an object");
+export type GoalObjectIntent = { subject: ActionSubject; name: string | null; title: string; excerpt: string };
+
+function intentHash(input: CreateGoalIntentInput & { [OBJECT_INTENT]?: GoalObjectIntent }, definition?: IntentDefinition): string {
+  const source = input[OBJECT_INTENT];
   return sha256Json({
     project_id: input.project_id,
-    title: input.title,
-    outcome: input.outcome ?? "",
-    why: input.why ?? "",
+    ...(source ? { source } : { title: input.title, outcome: input.outcome ?? "", why: input.why ?? "" }),
     business_logic: input.business_logic ?? "",
     priority: input.priority ?? null,
     goal_id: input.goal_id ?? "",

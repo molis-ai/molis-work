@@ -4,7 +4,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { AssistantService, AssistantStore } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentSessionRef, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AssistantQuestionDrafts } from "../apps/local-host/dist/assistant/assistant-store.js";

@@ -6,7 +6,8 @@ import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { hostInstaller, homeHostUrl, readHostEndpoint, removeHostEndpoint, residentHostAddress, runtimeContextHostFromEnvironment, selectAvailableHostPort, writeHostEndpoint } from "@molis-ai/molis-work-app-local-host";
+import { hostInstaller, homeHostUrl, runtimeContextHostFromEnvironment, selectAvailableHostPort } from "@molis-ai/molis-work-app-local-host";
+import { readHostEndpoint, removeHostEndpoint, residentHostAddress, writeHostEndpoint } from "@molis-ai/molis-work-app-local-host/testing";
 import { createDesktopWebHost } from "@molis-ai/molis-work-app-desktop";
 
 /** RES-07: the Home's address file — written once the Host listens, removed when it stops, no token in it, read before the default. */

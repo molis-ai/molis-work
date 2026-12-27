@@ -4,7 +4,7 @@ import {fixture,work,comparable} from './fixtures/personal-goals-sync.js';
 import {goalWire} from './fixtures/runtime-goal-sync.js';
 import type {ProjectReplicaRows} from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { MolisWorkServer } from '@molis-ai/molis-work-app-desktop';
-import { molisWorkHostProjectReference } from '@molis-ai/molis-work-app-local-host';
+import { molisWorkHostProjectReference } from '@molis-ai/molis-work-app-local-host/testing';
 import { goalsActions, goalsManifest } from '@molis-ai/molis-work-plugin-goals';
 import type { ReviewRequest } from '@molis-ai/molis-work-contracts/platform/ui';
 import type { TrustedReviewCommand } from '@molis-ai/molis-work-contracts/services/project-approvals';

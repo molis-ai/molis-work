@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { acquireStorageOwner, sqliteErrorName } from "@molis-ai/molis-work-storage";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import type { ProjectRecord } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { CatalogCommit } from "../apps/local-host/dist/catalog-lookup.js";
 import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";

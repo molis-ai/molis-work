@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { pluginVcsFor, vcsDerivedNamespace } from "@molis-ai/molis-work-app-local-host";
+import { pluginVcsFor, vcsDerivedNamespace } from "@molis-ai/molis-work-app-local-host/testing";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";

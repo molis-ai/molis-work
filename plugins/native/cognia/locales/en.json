@@ -3,6 +3,7 @@
   "owner": "1057ecf4-58a6-4c70-9d49-8f55c16483f6",
   "locale": "en",
   "messages": {
+    "cognia.reading.outline": "Document outline",
     "cognia.source.artifact": "Source",
     "cognia.source.artifact.pin.title": "Pin current source",
     "cognia.source.artifact.pin.description": "Keep this version while the original stays editable.",

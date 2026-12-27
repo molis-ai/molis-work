@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MemoryService } from "@molis-ai/molis-work-service-memory";
-import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
+import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host/testing";
 import { memoryServiceHome, observeMemoryBackend } from "./fixtures/memory-service-home.js";
 import { memoryUses } from "./fixtures/memory-uses.js";
 import { savePrefs } from "./fixtures/memory-prefs.js";

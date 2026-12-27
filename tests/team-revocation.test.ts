@@ -8,7 +8,7 @@ import { LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext } from "@molis-ai/mo
 import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { AssistantStore, ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME, LocalProjectDatabase,
-  markTeamRevoked, molisWorkHostProjectReference, projectGuidanceActionProvider, resumeTeamEvictions, syncDocumentFiles } from "@molis-ai/molis-work-app-local-host";
+  markTeamRevoked, molisWorkHostProjectReference, projectGuidanceActionProvider, resumeTeamEvictions, syncDocumentFiles } from "@molis-ai/molis-work-app-local-host/testing";
 import { partitionDatabasePath, projectGuidanceReplica } from "@molis-ai/molis-work-module-projects";
 import { openShelfService, SHELF_DOCUMENT_PATH } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_OWNER_FILES } from "@molis-ai/molis-work-module-shelf/surface";
@@ -180,7 +180,7 @@ test("T7 ordinary and form drafts keep only whole edited words on Shelf across t
   close();
 
   const restart = `
-    import { resumeTeamEvictions } from "@molis-ai/molis-work-app-local-host";
+    import { resumeTeamEvictions } from "@molis-ai/molis-work-app-local-host/testing";
     await resumeTeamEvictions({personalHome: process.argv[1], userId: process.argv[2], assertCurrent() {}});
   `;
   let previous: string[] | undefined;

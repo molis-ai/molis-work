@@ -8,7 +8,7 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { handleConnectorApiMethodsHttp, withContextJourneys } from "@molis-ai/molis-work-app-local-host";
+import { handleConnectorApiMethodsHttp, withContextJourneys } from "@molis-ai/molis-work-app-local-host/testing";
 import {
   connectorLoginReady, listConnectorConnectionViews, resolveApiConnection, startApiOAuth, withConnectorConnections,
 } from "@molis-ai/molis-work-service-connectors";

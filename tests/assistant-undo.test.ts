@@ -13,9 +13,10 @@ import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/a
 // Host's text context installed, as a running Host has it.
 installHostUiText();
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
-import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
-import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
-import { AssistantService } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
+import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
+import { AssistantService } from "@molis-ai/molis-work-app-local-host/testing";
 import { actionKey, assistantRoundActions } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
 import { observeRoundCatalog, roundMaterial, roundParts, roundSourceTexts } from "./fixtures/round-parts.js";
 import { answeringTitles } from "./fixtures/background-calls.js";

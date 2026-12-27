@@ -3,7 +3,8 @@ import test from "node:test";
 import { AGENT_ROUNDS_ALONE, type AgentContinuationStartAnswer, type AgentContinuationStartRequest, type AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import { agentContinuationStarts, type ContinuationStartHost, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { agentContinuationStarts, type ContinuationStartHost } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { createCollaborationHost, createContinuationStarts, roundsAlone, stoppedByPerson } from "@molis-ai/molis-work-service-agent-host/testing";
 

@@ -5,7 +5,7 @@ import { join as joinPath } from "node:path";
 import test from "node:test";
 import vm from "node:vm";
 import { DatabaseSync } from "node:sqlite";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { pageTextScript } from "./fixtures/page-text.js";
 import { bindActionClient, defineSubjectContextAction, defineWorkflowContentActions, LOCAL_PERSON_ACTOR_ID, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";

@@ -26,7 +26,7 @@ import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contr
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { eachListener, repeatingFailure } from "@molis-ai/molis-work-host-base";
-import { attentionChanged } from "../attention-reader.js";
+import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { NOTIFICATION_HOME_TABLES } from "@molis-ai/molis-work-service-notifications";
 import { type NoticeChannel, type NoticeSource, PersonNotices } from "../notifications/person-notices.js";
 import { ASSISTANT_HOME_TABLES, ASSISTANT_STORE_BASELINE } from "../home-plugin-store.js";

@@ -5,7 +5,7 @@ import { createConnection, createServer, type Server } from "node:net";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { HOME_CREDENTIAL_PATHS, installationCredentialFolders } from "@molis-ai/molis-work-app-local-host";
+import { HOME_CREDENTIAL_PATHS, installationCredentialFolders } from "@molis-ai/molis-work-app-local-host/testing";
 import { openCommandBoundary } from "@molis-ai/molis-work-service-agent-host/testing";
 
 // 65-0 (D-28, C-06): real commands, run through the very parameters the Agent Host gives the Node Host (`commandBoundary`), stay

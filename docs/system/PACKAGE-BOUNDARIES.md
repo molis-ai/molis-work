@@ -106,7 +106,7 @@ F2 creates every package in the target map. Every package must have:
 
 A package that exists must have a real implementation: no fake Provider, fake Store, UI entry or pseudo-success API is registered. A target not built yet stays only as an `absent` row in the SSOT. A separate package is a private Monorepo package by default; only Contracts, Plugin SDK and the necessary UI Extension types enter the potential public release surface.
 
-Avoid carving out a standalone workspace package under ~`1,000` source lines when it has only one runtime consumer and no independent [`SSOT-MATRIX`](../SSOT-MATRIX.md) write owner, published contract surface, or process/runtime isolation boundary — keep it as a cohesive module inside its consumer instead (as in §8, where `horizontal/kit`, `modules/attention-resumption`, `apps/cli`, and `apps/server` were folded into their sole consumers).
+Avoid carving out a standalone workspace package under ~`1,000` source lines when it has only one runtime consumer and no independent [`SSOT-MATRIX`](../SSOT-MATRIX.md) write owner, published contract surface, or process/runtime isolation boundary — keep it as a cohesive module inside its consumer instead (as in §8, where `horizontal/kit`, `apps/cli`, and `apps/server` were folded into their sole consumers).
 
 ### Host code checked and left where it is
 
@@ -215,7 +215,7 @@ The guardrails have two layers:
 The structural numbers that `pnpm health:check` used to compare against the merge-base and allow only to shrink (`contractsPurity`, `hostEntryExports`, `moduleRepositoryExports`, `typedCapabilities`, the `layerExceptions` count, `hostPluginFiles`, `registerProviderSites`, `hybridPlugins`, `pluginOutsideMentions`) and the K1–K5 rules for contextual ranking (`scripts/gates/kernel-contextual.mjs`) retired with `113-2` (decision 70). The rules they guarded still hold; authors check them themselves, and code review checks them:
 
 - The contracts package holds only types, Schemas and small side-effect-free functions (N-11).
-- The Host entry `apps/local-host/src/index.ts` adds no `export *`.
+- The Host entry `apps/local-host/src/index.ts` adds no `export *`, and holds only what product code takes. A name only a test, a bench or an evaluation takes goes to `src/testing.ts` (`./testing`), which no product code imports.
 - Module entries add no `…Repository`/`…Store` exports (§3).
 - Everything outward goes through actions; no new typed host capability definitions or registration points are added (N-12).
 - `APP_IMPORT_ALLOWLIST` and `PLUGIN_MODULE_IMPORT_ALLOWLIST` only lose entries, never gain them; unused edges in the lists are still refused by `layer-exception-unused` in `pnpm boundary:check`.
@@ -260,7 +260,7 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 | Package | Layer | Source files | Lines | Largest file | Public entries | Internal deps | Depended on by | Status | Planned depth | Review |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `apps/desktop` | app | 5 | 478 | `shell.ts` 224 | 1 | 6 | 0 | in use | medium | reviewed |
-| `apps/local-host` | app | 405 | 120,887 | `assistant/assistant-delegation.ts` 874 | 1 | 48 | 1 | in use | deep | pending |
+| `apps/local-host` | app | 429 | 126,912 | `agent-host-composition.ts` 1,010 | 2 | 49 | 1 | in use | deep | pending |
 | `apps/mcp` | app | 6 | 1,020 | `runtime-context-tools.ts` 269 | 1 | 2 | 1 | in use | medium | reviewed |
 | `apps/workbench` | app | 411 | 118,478 | `browser/shell/tab-workspace-menus.ts` 798 | 4 | 7 | 1 | in use | deep | reviewed |
 | `horizontal/account` | horizontal | 9 | 3,491 | `client.ts` 750 | 1 | 2 | 1 | in use | medium | pending |
@@ -280,9 +280,10 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 | `horizontal/materials` | horizontal | 21 | 4,017 | `ooxml-archive.ts` 542 | 2 | 6 | 1 | in use | medium | pending |
 | `horizontal/memory` | horizontal | 19 | 6,154 | `scope-commands.ts` 542 | 1 | 3 | 1 | in use | medium | reviewed |
 | `horizontal/observation` | horizontal | 13 | 3,957 | `management-actions.ts` 632 | 1 | 3 | 1 | in use | medium | pending |
-| `horizontal/permissions` | horizontal | 5 | 1,884 | `permission-service.ts` 668 | 1 | 4 | 1 | in use | medium | pending |
-| `horizontal/placement` | horizontal | 4 | 2,440 | `publishing.ts` 663 | 1 | 2 | 1 | in use | medium | reviewed |
-| `horizontal/notifications` | horizontal | 1 | 287 | `index.ts` 287 | 1 | 1 | 1 | in use | shallow | pending |
+| `horizontal/permissions` | horizontal | 5 | 1,953 | `permission-service.ts` 704 | 1 | 4 | 2 | in use | medium | pending |
+| `horizontal/placement` | horizontal | 7 | 2,712 | `publishing.ts` 663 | 1 | 3 | 1 | in use | medium | reviewed |
+| `horizontal/attention` | horizontal | 5 | 675 | `reader.ts` 264 | 1 | 5 | 1 | in use | shallow | pending |
+| `horizontal/notifications` | horizontal | 2 | 363 | `index.ts` 323 | 1 | 3 | 1 | in use | medium | pending |
 | `horizontal/plugin-studio` | horizontal | 9 | 2,036 | `build.ts` 465 | 2 | 3 | 2 | in use | medium | reviewed |
 | `horizontal/prompts` | horizontal | 3 | 739 | `index.ts` 528 | 1 | 4 | 3 | in use | shallow | pending |
 | `horizontal/runtime-host` | horizontal | 3 | 808 | `adapters/terminal-pty.ts` 633 | 1 | 1 | 6 | in use | shallow | reviewed |
@@ -297,7 +298,7 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 | `modules/judgment-rules` | module | 9 | 1,686 | `records.ts` 387 | 1 | 4 | 1 | in use | medium | reviewed |
 | `modules/local-collab` | module | 10 | 1,500 | `im/index.ts` 507 | 1 | 3 | 2 | in use | medium | reviewed |
 | `modules/private-work-context` | module | 5 | 1,198 | `context-bindings.ts` 409 | 1 | 2 | 1 | in use | medium | reviewed |
-| `modules/projects` | module | 11 | 2,869 | `project-guidance.ts` 524 | 1 | 3 | 1 | in use | medium | reviewed |
+| `modules/projects` | module | 12 | 2,937 | `project-guidance.ts` 548 | 1 | 3 | 1 | in use | medium | reviewed |
 | `modules/shelf` | module | 50 | 9,902 | `surface/styles.ts` 598 | 4 | 2 | 3 | in use | medium | reviewed |
 | `modules/sync-replication` | module | 17 | 3,750 | `sync-cycle.ts` 640 | 2 | 5 | 1 | in use | deep | pending |
 | `packages/contracts` | foundation | 156 | 41,120 | `platform/ui.ts` 980 | 126 | 0 | 74 | in use | deep | pending |
@@ -339,10 +340,10 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 
 Where each package went when batch 113 finished, with each package's single responsibility and fact owner, is written package by package in the [end-state package list](../../specs/slimming-and-unified-permissions/end-state-packages.md). Each batch 113 sub-PR is accepted against it, and `113-8` only reconciles (master spec §7.1). Section 7 is still the current inventory: when a package is removed or merged, the PR that does it changes that package's row in section 7 at the same time.
 
-**Package count:** batch 113 started with 75 workspace packages; there are now **75 workspace packages** (including `horizontal/notifications`, added in 125-3a, `horizontal/voice`, added in 120-2, `packages/sync-journal`, `tooling/translation-check` added in 127-4c, `horizontal/code-intelligence` split out of the Host in `62-4B-2a`, and `packages/host-base`, `horizontal/browser`, `horizontal/computer`, `horizontal/materials` and `horizontal/installer`, which `62-4B-2e` split out of `apps/local-host`, `horizontal/connectors`, which `62-4B-2f` split out of it, and `horizontal/models`, split out of it on 2026-12-23. `packages/plugin-sandbox`, `packages/im-ui`, `horizontal/home`, `horizontal/evidence`, `horizontal/connector-host`, `horizontal/person-settings`, `horizontal/automation-recommender`, `horizontal/kit`, `modules/attention-resumption`, `apps/cli`, and `apps/server` were removed or merged into their sole consumers, and the official integrations were merged from 4 into 1; `BLIND-27` split the component board out of `packages/design-system/src/board` into the development-only tool package `tooling/design-board`, which hangs only on `devDependencies` and enters neither production nor desktop packaging).
+**Package count:** batch 113 started with 75 workspace packages; there are now **76 workspace packages** (including `horizontal/notifications`, added in 125-3a, `horizontal/attention`, split out of `apps/local-host` on 2026-12-26 (user decision 2026-12-24), `horizontal/voice`, added in 120-2, `packages/sync-journal`, `tooling/translation-check` added in 127-4c, `horizontal/code-intelligence` split out of the Host in `62-4B-2a`, and `packages/host-base`, `horizontal/browser`, `horizontal/computer`, `horizontal/materials` and `horizontal/installer`, which `62-4B-2e` split out of `apps/local-host`, `horizontal/connectors`, which `62-4B-2f` split out of it, and `horizontal/models`, split out of it on 2026-12-23. `packages/plugin-sandbox`, `packages/im-ui`, `horizontal/home`, `horizontal/evidence`, `horizontal/connector-host`, `horizontal/person-settings`, `horizontal/automation-recommender`, `horizontal/kit`, `modules/attention-resumption` (its rules came back out as `horizontal/attention`), `apps/cli`, and `apps/server` were removed or merged into their sole consumers, and the official integrations were merged from 4 into 1; `BLIND-27` split the component board out of `packages/design-system/src/board` into the development-only tool package `tooling/design-board`, which hangs only on `devDependencies` and enters neither production nor desktop packaging).
 
 - **5 removed or moved into the Host or storage:** `packages/plugin-sandbox` (removed), `packages/im-ui` (removed), `horizontal/home` (removed), `horizontal/evidence` (merged into `packages/storage`), `horizontal/connector-host` (merged into `apps/local-host`).
-- **Small single-consumer packages merged (`BLIND-28` & Phase 2C B-01):** `horizontal/automation-recommender` and `horizontal/person-settings` were merged into `apps/local-host` (`67 → 65` packages). In Phase 2C B-01, the 4 thinnest single-consumer packages were folded into their sole runtime consumers (`70 → 66` packages): `horizontal/kit` (`apps/local-host/src/kit-catalog.ts`), `modules/attention-resumption` (`apps/local-host/src/attention-dispositions.ts`), `apps/cli` (`apps/local-host/src/cli-protocol.ts`), and `apps/server` (`apps/desktop/src/server.ts`).
+- **Small single-consumer packages merged (`BLIND-28` & Phase 2C B-01):** `horizontal/automation-recommender` and `horizontal/person-settings` were merged into `apps/local-host` (`67 → 65` packages). In Phase 2C B-01, the 4 thinnest single-consumer packages were folded into their sole runtime consumers (`70 → 66` packages): `horizontal/kit` (`apps/local-host/src/kit-catalog.ts`), `modules/attention-resumption`, `apps/cli` (`apps/local-host/src/cli-protocol.ts`), and `apps/server` (`apps/desktop/src/server.ts`).
 - **Development-only package isolated (`BLIND-27`):** the component board `packages/design-system/src/board` moved out into the development-only package `tooling/design-board` (`65 → 66` workspace packages; listed only in `devDependencies`, excluded from the production, Home and desktop payloads).
 - **Merging and runtime loading:**
   - The three official integration packages GitHub, Gmail and RSS were merged into `plugins/official-integrations/catalog` (done), and with Wave B2 (PR `#2754` / `#2756`) became a standard ExtensionHost integration package that is loaded dynamically at runtime (`apps/local-host` no longer imports it statically, so the static import reachability column of `package-inventory.mjs` shows "non-product");

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { BUILTIN_PLUGIN_REGISTRY, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_REGISTRY, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host/testing";
 import {
   PROJECT_WORKSPACE_PROVIDER_ID,
   partitionPluginActions,

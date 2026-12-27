@@ -2,7 +2,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { PluginHostExecutor } from "@molis-ai/molis-work-app-local-host";
+import { PluginHostExecutor } from "@molis-ai/molis-work-app-local-host/testing";
 import { keepCodingReport } from "./fixtures/coding-kept-report.js";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { codingResultDocument } from "@molis-ai/molis-work-plugin-coding/contract";

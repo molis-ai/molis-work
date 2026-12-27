@@ -13,7 +13,8 @@ import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent
 import { inspectActionCrossReferences, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { codingManifest, codingRouteActions } from "@molis-ai/molis-work-plugin-coding";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, homeAgentDefinitions, molisWorkHostProjectReference, ensureSystemAgentService, workspaceRefFor, recordProjectEnabledConsentAtHome, runningProjectPluginState } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { homeAgentDefinitions, molisWorkHostProjectReference, ensureSystemAgentService, workspaceRefFor, recordProjectEnabledConsentAtHome, runningProjectPluginState } from "@molis-ai/molis-work-app-local-host/testing";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { goalApplicationOf } from "./fixtures/goal-application.js";

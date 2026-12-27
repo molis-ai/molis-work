@@ -10,7 +10,8 @@ import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis
 import { createSingleHomeTestWebServer } from "./local-web-core.js";
 import { ModelProviderStore } from "@molis-ai/molis-work-service-models";
 import { MODEL_PROVIDER_TEMPLATES } from "@molis-ai/molis-work-service-models/testing";
-import { ensureSystemAgentService, LOCALE_COOKIE, MolisWorkLocalHost, recordProjectEnabledConsentAtHome, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, LOCALE_COOKIE, recordProjectEnabledConsentAtHome, workspaceRefFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { LocalSqliteStorage, createFileSecretStore, runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";

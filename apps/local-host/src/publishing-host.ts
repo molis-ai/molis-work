@@ -9,7 +9,7 @@ import { isDirectHuman, type UnifiedPermissionService } from "@molis-ai/molis-wo
 import type { PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
 import { subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
-import { PLACEMENT_LEDGER_ACCESS, PublishingService, publishingErrors, type PublishingPorts } from "@molis-ai/molis-work-service-placement";
+import { PLACEMENT_LEDGER_ACCESS, publisherOf, PublishingService, publishingErrors, type PublishingPorts } from "@molis-ai/molis-work-service-placement";
 import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
 import { effectivePluginManifests, partitionReachesPlugin } from "./effective-plugin-manifests.js";
 import { readPartitionReachSync } from "./partition-plugin-scope.js";
@@ -17,7 +17,7 @@ import { pluginRouteControl } from "./plugin-actions-client.js";
 import { assetRefOf } from "./plugin-fixed-versions.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { keptVersionsChanged } from "./plugin-route-operations.js";
-import { keptVersionIn, publisherOf, withdrawKeptVersion, withPartitionLibrary } from "./publishing-record.js";
+import { keptVersionIn, withdrawKeptVersion, withPartitionLibrary } from "./publishing-record.js";
 import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { openAssetBlob } from "./version-bodies.js";
 import { readLocalWebBody as readBody, requestAbortSignal, sendLocalWebJson as sendJson, writeLocalJson } from "./web-http.js";

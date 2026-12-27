@@ -1,5 +1,5 @@
 import type { TestContext } from "node:test";
-import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import { completeApiOAuth, startApiOAuth } from "@molis-ai/molis-work-service-connectors";
 import { oauthNetwork } from "./oauth-network.js";
 

@@ -1,13 +1,13 @@
 import type { OwnedTextRef, UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t as uiText, icon, renderArtifactReference, renderArtifactSourceLink, renderHelpButton, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { artifactSubjectId, isImportedDocumentVersion } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { artifactVersionPath, type ArtifactBrowserView, type SubjectArtifactEmbed } from "@molis-ai/molis-work-module-artifacts";
+import { artifactVersionPath, type ArtifactBrowserView } from "@molis-ai/molis-work-module-artifacts";
 import { FILE_PREVIEW_STYLES } from "@molis-ai/molis-work-design-system";
 import type { UiDeclaredMountHost } from "@molis-ai/molis-work-ui-host";
 import { platformNavigationLabel } from "../platform-surfaces.js";
 
 export { artifactVersionPath };
-export type { ArtifactBrowserView, SubjectArtifactEmbed };
+export type { ArtifactBrowserView };
 
 /**
  * A plugin input port that takes this version's type (artifact-positioning, 2026-10-04), and what it reads now: this very
@@ -402,7 +402,5 @@ export function createArtifactWorkbenchRenderer(host: UiDeclaredMountHost) {
     fragments: (model: ArtifactBrowserUiModel, surface: "detail" | "frame-block" = "detail", language?: string): string =>
       `<div data-artifact-directory>${mount("directory", model)}</div><div data-artifact-detail${language ? ` data-artifact-fragment-language="${model.primitives.escape(language)}"` : ""}>${surface === "frame-block" ? mount("frame-block", model) : mount("detail", model)}</div>`,
     embed: (model: ArtifactBrowserUiModel): string => mount("embed", model),
-    subjectContext: (items: readonly SubjectArtifactEmbed[], model: Omit<ArtifactBrowserUiModel, "view" | "relationship">): string =>
-      items.map((item) => mount("embed", { ...model, view: item.view, relationship: item.relationship })).join(""),
   };
 }

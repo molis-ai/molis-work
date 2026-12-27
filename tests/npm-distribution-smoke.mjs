@@ -105,7 +105,7 @@ try {
     `], installed.release_directory, 40_000);
     try {
       await run(process.execPath, ["--input-type=module", "-e", `
-        import { changeMcpClientCredential } from '@molis-ai/molis-work-app-local-host';
+        import { changeMcpClientCredential } from '@molis-ai/molis-work-app-local-host/testing';
         changeMcpClientCredential(${JSON.stringify(home)}, "runtime:codex", "connect");
       `], installed.release_directory);
       await probeMcp(false);

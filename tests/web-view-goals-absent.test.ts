@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cachedMolisWorkWebView } from "@molis-ai/molis-work-app-local-host";
+import { cachedMolisWorkWebView } from "@molis-ai/molis-work-app-local-host/testing";
 
 // ac-trust N3 (review of T7+T3b, RAC-400) + PEQ-03/PEQ-07: the platform WebView itself carries no Goals fields and
 // never calls Goals; Goals stage data is read only through declared stage reads when "goals" is among the shown plugins.

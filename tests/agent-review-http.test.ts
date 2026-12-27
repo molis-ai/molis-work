@@ -12,7 +12,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
 
-import { agentReviewActions, assistantServiceFor, ensureSystemAgentService, MolisWorkLocalHost, handleAgentReviewHttp, handleUnscopedAgentReviews, installHostUiText, resolveWebLocale } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, installHostUiText, resolveWebLocale } from "@molis-ai/molis-work-app-local-host";
+import { agentReviewActions, assistantServiceFor, ensureSystemAgentService, handleAgentReviewHttp, handleUnscopedAgentReviews } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale, WebSessions, webPageToken, withWebSessionRequest } from "@molis-ai/molis-work-host-base";
 import type { AgentReviewRequest, AgentReviewDecisions, AgentReviewBatchResult, AgentReviewReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 
@@ -49,7 +50,7 @@ function pending(reviewId: string, projectId = BOARD): AgentReviewRequest {
   };
 }
 
-async function fixture(observe?: import("@molis-ai/molis-work-app-local-host").AgentReviewHttpPorts["observe"], entry: Pick<import("@molis-ai/molis-work-app-local-host").AgentReviewHttpPorts, "computerHolder" | "now" | "assertAccountCurrent"> = {}, sessions?: WebSessions) {
+async function fixture(observe?: import("@molis-ai/molis-work-app-local-host/testing").AgentReviewHttpPorts["observe"], entry: Pick<import("@molis-ai/molis-work-app-local-host/testing").AgentReviewHttpPorts, "computerHolder" | "now" | "assertAccountCurrent"> = {}, sessions?: WebSessions) {
   const { AgentHost: Host } = await import("@molis-ai/molis-work-service-agent-host");
   const agentHost = new Host({ reviews: new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }) }), host = await hostForReviews();
   const server = createServer((request, response) => {

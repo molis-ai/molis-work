@@ -10,10 +10,10 @@ import { join } from "node:path";
 import test from "node:test";
 import { ArtifactsModule } from "@molis-ai/molis-work-module-artifacts";
 
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import {
   createHomeSnapshot, createMolisWorkLocalHost, listRestoredOriginals, molisWorkHostProjectReference, restoreHomeSnapshot,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { pinnedArtifact, withBody } from "./fixtures/artifacts.js";
 import { keepLibraryVersion } from "./fixtures/library-versions.js";
 import { boardSnapshot } from "./fixtures/goal-application.js";

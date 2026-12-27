@@ -12,7 +12,7 @@ import type { PluginInstalledView } from "@molis-ai/molis-work-contracts/platfor
 import { createDesktopWebHost } from "@molis-ai/molis-work-app-desktop";
 
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
-import { pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
+import { pluginInstallRecords } from "@molis-ai/molis-work-app-local-host/testing";
 import { runPluginCli, type PluginCliHost } from "@molis-ai/molis-work-plugin-cli";
 import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle } from "./fixtures/code-package.js";
 import { installedAccountAuth } from "./fixtures/installed-account.js";

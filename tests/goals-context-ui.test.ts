@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { goalsRenderers, testGoalUi as test } from "./goals-page-mount.js";
 import { type GoalsContextItem, type GoalsContextView } from "@molis-ai/molis-work-plugin-goals";
 import type { GoalRelationRecord } from "@molis-ai/molis-work-plugin-goals/contract";
-import { currentLocale } from "@molis-ai/molis-work-app-local-host";
+import { currentLocale } from "@molis-ai/molis-work-app-local-host/testing";
 import { createGoalStateExplainer } from "@molis-ai/molis-work-plugin-goals";
 import { icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 const { explainWorkState, explainParentCompletion } = createGoalStateExplainer(t.text);

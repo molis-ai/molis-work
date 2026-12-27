@@ -7,7 +7,7 @@ import test, { type TestContext } from "node:test";
 import { defineArtifactPreviewAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginHostServices } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, openProjectVersionStores, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, openProjectVersionStores, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { keepLibraryVersion } from "./fixtures/library-versions.js";
 

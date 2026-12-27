@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { imagesActions, IMAGES_ACTION_PERMISSIONS, imagesManifest } from '@molis-ai/molis-work-plugin-images';
-import { molisWorkHostProjectReference } from '@molis-ai/molis-work-app-local-host';
+import { molisWorkHostProjectReference } from '@molis-ai/molis-work-app-local-host/testing';
 import { bindActionClient } from '@molis-ai/molis-work-contracts/platform/actions';
 import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
 import { cloudFixture } from './testing.mjs';

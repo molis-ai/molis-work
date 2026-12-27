@@ -1,6 +1,6 @@
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
-import { ensureProjectPlugins, projectPluginProblem, type ProjectPluginHttpPorts } from "@molis-ai/molis-work-app-local-host";
+import { ensureProjectPlugins, projectPluginProblem, type ProjectPluginHttpPorts } from "@molis-ai/molis-work-app-local-host/testing";
 import { readRuntimeStageOwner, runtimeStageOwner, stageEntryFor } from "../../apps/local-host/dist/project-plugin-stages.js";
 import { codingFirstPaint } from "../coding-page.js";
 

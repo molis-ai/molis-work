@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { HostSleepWatch, SLEEP_AFTER_MS } from "@molis-ai/molis-work-app-local-host";
+import { HostSleepWatch, SLEEP_AFTER_MS } from "@molis-ai/molis-work-app-local-host/testing";
 import { onHostWake } from "../apps/local-host/dist/host-endpoint.js";
 
 test("RES-06 heartbeats more than three minutes apart are the computer asleep: whoever waits for a time is woken at once", t => {

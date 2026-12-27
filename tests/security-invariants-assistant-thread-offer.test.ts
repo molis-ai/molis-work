@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { buildSync } from "esbuild";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
-import { assistantThreadActions } from "@molis-ai/molis-work-app-local-host";
+import { assistantThreadActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { pageTextScript } from "./fixtures/page-text.js";
 
 const PAGES = builtinPluginUuid("pages");

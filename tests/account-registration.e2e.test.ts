@@ -7,7 +7,8 @@ import {addProjectPlugin} from '@molis-ai/molis-work-test-kit/local-host-http';
 import {PERSONAL_SPACE_PROJECT_ID} from '@molis-ai/molis-work-contracts/platform/actions';
 import {accountRefreshFixture} from './fixtures/account-refresh.js';
 import {createSingleHomeTestCore} from './fixtures/local-web-core.js';
-import {createLocalWebAssets,createLocalHostWorkbenchRenderer} from '@molis-ai/molis-work-app-local-host';
+import {createLocalHostWorkbenchRenderer} from '@molis-ai/molis-work-app-local-host';
+import {createLocalWebAssets} from '@molis-ai/molis-work-app-local-host/testing';
 import {desktopWorkbenchRendererPorts} from '@molis-ai/molis-work-app-desktop';
 
 test('ASR-04 first installation page stays inert until registration, while its real plugin frame can mount', {timeout:180_000}, async t => {

@@ -5,7 +5,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { EvaluationStep } from "@molis-ai/molis-work-contracts/services/evaluation";
-import { evaluationJudge, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { evaluationJudge } from "@molis-ai/molis-work-app-local-host/testing";
 
 // 63-2a: the judge reads a long round within bounds. Its material otherwise goes out of line and the judge reads it a piece at a time, which a
 // real model (MiniMax-M4, 2026-12-17) gave up on after a dozen turns, leaving the points unjudged.

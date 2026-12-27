@@ -13,11 +13,12 @@ import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { resolveLoginShell } from "@molis-ai/molis-work-service-runtime-host";
 import { homeSqlitePath, pluginLibraryFile, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import {
-  createLocalOnboardingHttp, createMolisWorkLocalHost, DEMO_PROJECT_ID, installHostUiText, LocalProjectDatabase, molisWorkOnboardingStatus,
-  openHomePluginStore, openProjectVersionStores, pluginInstallRecords, PluginPackageStore, projectDeletedHooksFor, readCodePackage, seedDemoBoard,
-  sendUnhandledWebError, withContextJourneys,
-} from "@molis-ai/molis-work-app-local-host";
+  createLocalOnboardingHttp, createMolisWorkLocalHost, DEMO_PROJECT_ID, LocalProjectDatabase, molisWorkOnboardingStatus,
+  openHomePluginStore, openProjectVersionStores, pluginInstallRecords, PluginPackageStore, projectDeletedHooksFor, readCodePackage,
+  seedDemoBoard, sendUnhandledWebError, withContextJourneys,
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { connectorProtocolSecrets, sourceAccountRequests } from "@molis-ai/molis-work-service-connectors/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";

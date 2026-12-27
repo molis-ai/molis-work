@@ -1,6 +1,6 @@
 {
-  "revision": "8a9a5e6e6f425e4eb05304e5257482eb74da26da",
-  "generatedAt": "2026-12-27T16:37:00Z",
+  "revision": "bdc15ed9d7c4e425b4e4b83573cbc9964bd02af4",
+  "generatedAt": "2026-12-27T17:00:07Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -8955,7 +8955,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/8a9a5e6e6f425e4eb05304e5257482eb74da26da/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/bdc15ed9d7c4e425b4e4b83573cbc9964bd02af4/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10149,14 +10149,6 @@
       "title": "问卷切换保留各自草稿，区分提交回执和读取失败"
     },
     {
-      "number": 4246,
-      "title": "验证工作台实际操作、焦点归还和收件箱标题宽度"
-    },
-    {
-      "number": 4247,
-      "title": "核实工作台回执与授权提示，跟踪同一条等待通知补上标题"
-    },
-    {
       "number": 4249,
       "title": "本地构建队列降容后仍计入高编号任务，保持工作树互斥"
     },
@@ -10193,24 +10185,12 @@
       "title": "问题记录保留原文和草稿，说明截图未发送的原因"
     },
     {
-      "number": 4261,
-      "title": "审批卡重新显示时，核验过早按下和延迟送达都必须再次确认"
-    },
-    {
       "number": 4262,
       "title": "避免迟到的文档点击关闭刚重新打开的助理对话"
     },
     {
-      "number": 4263,
-      "title": "按资料数量选择收件箱英文草稿标签，核对宿主与页面的完整句子"
-    },
-    {
       "number": 4264,
       "title": "用问题记录词典核对模型不接收截图时的完整提示"
-    },
-    {
-      "number": 4265,
-      "title": "终端中断测试在进程存活时确认 Ctrl-C 已送达，再验证退出和批量关闭"
     },
     {
       "number": 4266,
@@ -10235,6 +10215,10 @@
     {
       "number": 4271,
       "title": "在对话末尾展开执行过程时显示新增步骤，保留阅读位置"
+    },
+    {
+      "number": 4272,
+      "title": "恢复收件箱文稿时保留原文和请求编号，明确来源与下一步"
     }
   ]
 }

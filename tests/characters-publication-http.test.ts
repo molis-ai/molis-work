@@ -13,7 +13,8 @@ import { readCurrentRole, resolveRoleCharacter } from "../apps/local-host/dist/c
 /** No plugin here brings a role. */
 const noPlugins = (project_id: string) => ({ project_id, list: () => [], read: () => null });
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
-import { renderCharacters, platformSurfaceClientScript } from "@molis-ai/molis-work-app-workbench";
+import { platformSurfaceClientScript } from "@molis-ai/molis-work-app-workbench";
+import { renderCharacters } from "@molis-ai/molis-work-app-workbench/testing";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openCharacters } from "./fixtures/characters-store.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";

@@ -41,12 +41,9 @@ import {
 import { feedUiContribution } from "@molis-ai/molis-work-plugin-feed";
 import { inboxUiContribution } from "@molis-ai/molis-work-plugin-inbox";
 
-import {
-  WORKBENCH_UI_SLOTS,
-  createWorkbenchUiHost,
-  renderPlatformSettingsContribution,
-} from "@molis-ai/molis-work-app-workbench";
-import { findPluginSettingsNavItem, isHostGlobalSettingsSection, listPluginSettingsNavItems, pluginSettingsNavItemsFrom } from "@molis-ai/molis-work-app-workbench";
+import { createWorkbenchUiHost } from "@molis-ai/molis-work-app-workbench";
+import { WORKBENCH_UI_SLOTS, renderPlatformSettingsContribution } from "@molis-ai/molis-work-app-workbench/testing";
+import { findPluginSettingsNavItem, isHostGlobalSettingsSection, listPluginSettingsNavItems, pluginSettingsNavItemsFrom } from "@molis-ai/molis-work-app-workbench/testing";
 import { renderAppearanceSettingsDocument } from "../apps/workbench/dist/settings-appearance.js";
 import { renderSettingsDirectorySection } from "../apps/workbench/dist/settings-navigation.js";
 
@@ -401,7 +398,8 @@ for (const declared of [true, false]) {
       registration.manifest = parsed;
       const { installHostUiText } = await import("@molis-ai/molis-work-app-local-host");
       installHostUiText();
-      const { HOST_FRAMED_SURFACES, listPluginSettingsNavItems } = await import("@molis-ai/molis-work-app-workbench");
+      const { HOST_FRAMED_SURFACES } = await import("@molis-ai/molis-work-app-workbench");
+      const { listPluginSettingsNavItems } = await import("@molis-ai/molis-work-app-workbench/testing");
       const entry = HOST_FRAMED_SURFACES.find(item => item.manifest.plugin_uuid === SHELF_PLUGIN_ID);
       assert.equal(entry, registration, "the shell consumes the platform part's original registration object");
       assert.equal(entry.manifest, parsed, "the catalog consumes the parsed Manifest");

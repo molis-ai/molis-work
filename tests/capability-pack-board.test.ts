@@ -17,7 +17,7 @@ import {
   renderUsage,
 } from "@molis-ai/molis-work-design-system";
 import { CAPABILITY_PACK_BOARD_STYLES, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-board";
-import { workbenchClientSource } from "@molis-ai/molis-work-app-workbench";
+import { workbenchClientSource } from "@molis-ai/molis-work-app-workbench/testing";
 import { renderMolisWorkSettingsStylesheet } from "./workbench-renderer-fixture.js";
 // The board's words (`resources/locales/catalog/`) are registered by the board's own entry, as when the Host loads it in developer mode.
 import "@molis-ai/molis-work-app-workbench/board";

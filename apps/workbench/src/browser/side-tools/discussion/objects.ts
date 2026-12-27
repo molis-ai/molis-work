@@ -1,5 +1,6 @@
 import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { el, searchFailure, smallButton, type DiscussionState, type Room } from "./room.js";
+import type { Room } from "./room.js";
+import { el, searchFailure, smallButton, type DiscussionState } from "./room-state.js";
 import { askName, focusBox } from "./steps.js";
 import type { DiscussionView } from "./view.js";
 

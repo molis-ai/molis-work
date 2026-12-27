@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { FRAME_VISIBILITY_RELAY_SCRIPT, UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
-import { SESSION_CLIENT_SCRIPT } from "../scripts/control.js";
-import { ACCOUNT_CLIENT_SCRIPT } from "../scripts/account.js";
+import { ACCOUNT_CLIENT_SCRIPT, SESSION_CLIENT_SCRIPT } from "../browser-assets.js";
 import { t as uiText, escapeHtml, icon, renderButton, renderEmpty, renderKbd, renderSpinner, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   ARRIVAL_MOTION_CLIENT_SCRIPT,

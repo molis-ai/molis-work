@@ -1,6 +1,6 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { composerDraftKey } from "@molis-ai/molis-work-design-system/unsaved-inputs";
-import { imApi, projectId, wordsOf, type DiscussionState, type Quote } from "./room.js";
+import { imApi, projectId, wordsOf, type DiscussionState, type Quote } from "./room-state.js";
 import type { ImExcerptInput, ImExcerptOrigin, ImMessagePage } from "@molis-ai/molis-work-contracts/services/im";
 
 type Range = [start: number, end: number, direction: "forward" | "backward" | "none"];

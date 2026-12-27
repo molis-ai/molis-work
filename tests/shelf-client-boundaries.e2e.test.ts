@@ -1,6 +1,6 @@
 import "./fixtures/host-provisions.js";
 import { fileURLToPath } from "node:url";
-import { STYLES as BASE_STYLES } from "@molis-ai/molis-work-app-workbench";
+import { STYLES as BASE_STYLES } from "@molis-ai/molis-work-app-workbench/testing";
 import { SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { COPY_FEEDBACK_CLIENT_SCRIPT, ROVING_FOCUS_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, MEDIA_ZOOM_STYLES } from "@molis-ai/molis-work-design-system";
 import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT, UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";

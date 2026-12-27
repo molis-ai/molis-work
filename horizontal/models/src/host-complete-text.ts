@@ -4,7 +4,7 @@ import { composePrompt, fillPrompt, instructionBudgetText } from "@molis-ai/moli
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ObservationBackgroundOrigin, ObservationDetail } from "@molis-ai/molis-work-contracts/services/observation";
-import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { createFileSecretStore, KeychainUnavailableError, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { DEFAULT_PROMPT_CACHE_MODE, MANAGED_CREDENTIAL_REF, MODEL_FAILURE_TEXT_KEYS, TEXT_MODEL_API_FORMATS, modelEndpointUrl, modelProviderCheckErrors, type ModelApiFormat, type ModelPromptCacheMode } from "@molis-ai/molis-work-contracts/services/models";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
 import { checkPrologueLocalStructure, prologueProtocolFor, promptIncludesCache, fitsModelInput, isDispatchRefusal, modelFailureReason, PrologueInferenceError, runtimeFailureClass, usageFactDetail, UNMARKED_IMAGES, READ_MATERIALS, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest, type PrologueUsageReceipt } from "@molis-ai/molis-work-service-agent-host";
@@ -533,6 +533,8 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
       dispatched = true;
       const recheck = () => checkAuthority(Boolean(request.keepPartialOnCancel && answered && signal?.aborted));
       const infer = async (input: TextInput, defer = false) => {
+        // Inference sanitizes exceptions. Remember only a typed local refusal from this attempt's lazy key read.
+        let keychainStopped = false;
         const delivery = deliverInstructions(request, input, config.context_tokens, maxOutputTokens, defer);
         const pageSelection = delivery.instruction_pages || input.text_materials?.length
           ? request.prepared?.deferPages(delivery.instruction_pages?.keys() ?? [], input.task_material_id, input.text_materials) : undefined;
@@ -544,9 +546,14 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
           model: config.model_id, credential_ref: primaryRef,
           resolveCredential: (ref: string) => {
             live()?.throwIfAborted();
-            if (primaryRef && ref === primaryRef) return credential();
-            if (backupRef && ref === backupRef) return backup!.credential();
-            return null;
+            try {
+              if (primaryRef && ref === primaryRef) return credential();
+              if (backupRef && ref === backupRef) return backup!.credential();
+              return null;
+            } catch (error) {
+              keychainStopped = error instanceof KeychainUnavailableError;
+              throw error;
+            }
           },
           ...(backupTakes([delivery.system ?? "", input.prompt]) ? recovery : {}),
           prompt: input.prompt, ...(signal ? { signal } : {}), ...(maxOutputTokens !== undefined ? { max_output_tokens: maxOutputTokens } : {}), timeout_ms: timeoutMs,
@@ -569,6 +576,8 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
           const purpose = request.prepared ? promptIdFromKey(request.prepared.use.key) : undefined;
           return await withManagedBillingPurpose(purpose, () => inference.completeTextResult(prepared));
         } catch (error) {
+          if (keychainStopped) throw new ActionError("actions.configuration_unavailable", "The macOS Keychain is unavailable",
+            { text_key: "workbench.model-provider-setup.error.keychain-stopped" });
           if (!managedLease) throw error;
           try { managedLease.assertCurrent(); } catch { throw error; }
           const mapped = mapManagedGatewayError(error, { requestedMaxOutputTokens: maxOutputTokens });

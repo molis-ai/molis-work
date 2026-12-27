@@ -17,6 +17,7 @@ import type { ReplacedProposal } from "@molis-ai/molis-work-service-blueprints";
 import type { ArrangementProposal, ArrangementTargetKind } from "@molis-ai/molis-work-contracts/services/arrangement";
 import { readErrorWord, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { defineErrorCodes } from "@molis-ai/molis-work-plugin-sdk";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
@@ -45,7 +46,7 @@ export function contextFailure(error: unknown): ContextFailure {
     const key = error.text_key ?? ACTION_ERROR_TEXT_KEYS[error.kind ?? platformErrorKind(error.code) ?? "internal"];
     return { code: error.code, text_key: key, ...(error.text_args ? { text_args: error.text_args } : {}) };
   }
-  if (error instanceof Error && error.name === "AbortError") return { code: "actions.cancelled", text_key: "common.error.cancelled" };
+  if (isAbortError(error)) return { code: "actions.cancelled", text_key: "common.error.cancelled" };
   return { code: "actions.execution_failed", text_key: "common.error.internal" };
 }
 

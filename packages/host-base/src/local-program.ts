@@ -40,14 +40,14 @@ export function startProgram<Child extends ChildProcess = ChildProcess>(program:
 }
 
 /** Whether any process of the group `pid` leads is still there. */
-export function processGroupRunning(pid: number): boolean {
+function processGroupRunning(pid: number): boolean {
   if (!GROUPS) return false;
   try { process.kill(-pid, 0); return true; }
   catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
 }
 
 /** Signals the group `pid` leads; false when there is none. */
-export function signalProcessGroup(pid: number, signal: NodeJS.Signals): boolean {
+function signalProcessGroup(pid: number, signal: NodeJS.Signals): boolean {
   if (!GROUPS) return false;
   try { process.kill(-pid, signal); return true; } catch { return false; }
 }

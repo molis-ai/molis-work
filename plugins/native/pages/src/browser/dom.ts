@@ -1,4 +1,4 @@
-import { createElement, requiredQuery, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { collectPages, createElement, requiredQuery, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiClientTranslate as Translate, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PagesBody, PagesFolder, PagesRecord } from "../contract.js";
@@ -35,16 +35,7 @@ export function withCursor(path: string, cursor: string | null, size?: number): 
 
 /** Folder counts, local search and opening a comment by its mark all need the complete collection. */
 export async function readAllPages<T>(path: string, read: (path: string) => Promise<Page<T>>, signal?: AbortSignal): Promise<T[]> {
-  const items: T[] = [];
-  let cursor: string | null = null;
-  do {
-    signal?.throwIfAborted();
-    const page: Page<T> = await read(withCursor(path, cursor));
-    signal?.throwIfAborted();
-    for (const item of page.items) items.push(item);
-    cursor = page.next_cursor;
-  } while (cursor !== null);
-  return items;
+  return collectPages(cursor => read(withCursor(path, cursor)), { signal });
 }
 
 export type { Translate, PagesBody, PagesFolder, PagesRecord };

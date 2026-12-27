@@ -1,10 +1,19 @@
 import { workPathOf, type WorkPath, type WorkPathAhead, type WorkPathNow, type WorkPathReason } from "@molis-ai/molis-work-contracts/services/work-line";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { format, localDate, t, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { MatterGroupView, MatterRowView, PathNowView, PathRowView } from "../../matters-parts.js";
+import { addLocalDays, format, localDate, renderButton, t, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import {
+  type MatterGroupView, type MatterRowView, type MatterThingView, type PathNowView, type PathRowView, type PathView,
+  renderMatterDay, renderMatterStart, renderMatterThings,
+} from "../../matters-parts.js";
 import { groupDisplayName, itemDisplayTitle } from "../mainline-names.js";
-import type { MainlineViewResponse } from "../mainline-ui.js";
+import type { MainlineContentEntryView, MainlineViewResponse } from "../mainline-ui.js";
 import type { MattersLine } from "./ports.js";
+
+export const EARLIER = 3;
+
+/** The step that was just answered: kept as it stood, since the line no longer has it. */
+export interface Just { readonly step: WorkPathNow; readonly title: string; readonly undo?: () => void }
+export interface SettledStep { readonly key: string; readonly title: string; readonly undo?: () => void }
 
 export const subjectId = (subject: ActionSubject) => `${subject.kind}:${subject.id}`;
 export const itemName = (view: MainlineViewResponse, id: string) => itemDisplayTitle(view.resolved[id], view.mainline.items.find(item => item.item_id === id)?.name);
@@ -96,3 +105,134 @@ export function listGroups(view: MainlineViewResponse, path: WorkPath, by: Arran
 /** Whether making the matter one of that kind asks for a day first. One it was before is bound again as it is, with the day it has. */
 export const asksDay = (view: MainlineViewResponse, id: string, kind: string): boolean =>
   Boolean(view.sources.find(source => source.kind === kind)?.date) && view.mainline.items.find(item => item.item_id === id)?.was?.kind !== kind;
+
+/** The two places that are the platform's own are named by it, a plugin's page by the plugin. */
+export const placeName = (pluginTitle: (surface: string) => string, surface: string | undefined): string =>
+  surface === undefined ? "" : surface === "assistant" ? t.text("workbench.assistant-line.assistant") : surface === "discussion" ? t.text("workbench.provider.discussion") : pluginTitle(surface);
+
+/** The object the matter is, when it is one of a plugin, then what is in it. */
+export function matterThings(
+  view: MainlineViewResponse,
+  things: ReadonlyMap<string, readonly MainlineContentEntryView[]>,
+  id: string,
+): readonly MainlineContentEntryView[] | undefined {
+  const inside = things.get(id), item = view.resolved[id];
+  if (!inside || !item?.source) return inside;
+  const own = subjectId(item.source);
+  const open = item.open?.id ? { surface: item.open.surface, id: item.open.id, title: item.open.title } : null;
+  return [
+    { subject: item.source, origin: "association", removable: false, state: item.state, title: item.title, kind_label: "", plugin_title: item.plugin_title, open },
+    ...inside.filter(entry => subjectId(entry.subject) !== own),
+  ];
+}
+
+export function matterThingViews(
+  view: MainlineViewResponse,
+  things: ReadonlyMap<string, readonly MainlineContentEntryView[]>,
+  pluginTitle: (surface: string) => string,
+  id: string,
+): MatterThingView[] | undefined {
+  return matterThings(view, things, id)?.map(entry => ({
+    key: subjectId(entry.subject),
+    title: entry.state === "ok" ? entry.title : t.text(entry.state === "denied" ? "workbench.mainline.item-denied" : "workbench.mainline.item-missing"),
+    plugin: placeName(pluginTitle, entry.open?.surface) || entry.plugin_title || "",
+    gone: entry.state !== "ok",
+    removable: entry.removable,
+  }));
+}
+
+export const matterInside = (
+  view: MainlineViewResponse,
+  things: ReadonlyMap<string, readonly MainlineContentEntryView[]>,
+  pluginTitle: (surface: string) => string,
+  id: string,
+): string => renderMatterThings(id, matterThingViews(view, things, pluginTitle, id));
+
+export function renderDayAsk(view: MainlineViewResponse, asked: { id: string; kind: string } | undefined, id: string): string {
+  const source = asked?.id === id ? view.sources.find(one => one.kind === asked.kind) : undefined;
+  if (!source) return "";
+  const now = localDate(new Date());
+  const days = [0, 1, 2].map(after => {
+    const date = addLocalDays(now, after);
+    return { date, label: dayWords(new Date(date + "T00:00").toISOString()) };
+  });
+  return renderMatterDay(id, source.kind, days, source.date === "optional");
+}
+
+/** Something is in it or it is an object of a plugin: it was begun, though nothing about it goes on now. */
+const begunBefore = (view: MainlineViewResponse, id: string) =>
+  Object.values(view.subject_items).includes(id) || view.mainline.items.some(item => item.item_id === id && item.source);
+
+export interface PathProjectionInput {
+  readonly view: MainlineViewResponse;
+  readonly path: WorkPath;
+  readonly just: Just | undefined;
+  readonly starting: string;
+  readonly askingDay: { id: string; kind: string } | undefined;
+  readonly earlierOpen: boolean;
+  readonly open: string;
+  readonly settled: readonly SettledStep[];
+  readonly things: ReadonlyMap<string, readonly MainlineContentEntryView[]>;
+  pluginTitle(surface: string): string;
+  questions(asks: WorkPathNow["asks"]): string;
+}
+
+function projectNowView(step: WorkPathNow, { view, pluginTitle, questions: renderQuestions }: PathProjectionInput): PathNowView {
+  const questions = step.asks.some(task => task.decisions.length) ? renderQuestions(step.asks) : "";
+  const source = sourceOf(step, surface => placeName(pluginTitle, surface));
+  const can = view.sources.some(one => one.complete && one.kind === step.subject.kind);
+  const matter = step.item_id && itemName(view, step.item_id) || undefined;
+  const go = source ? renderButton({ variant: questions ? "ghost" : "primary", size: "sm", label: t.text(can ? "workbench.matters.go-on" : "workbench.matters.go-look"), attrs: { "data-mt-go": step.key } }) : "";
+  const pass = questions ? "" : can
+    ? renderButton({ variant: go ? "secondary" : "primary", size: "sm", label: t.text("workbench.matters.is-done"), attrs: { "data-mt-finish": step.key } })
+    : renderButton({ variant: "secondary", size: "sm", label: t.text("workbench.matters.next-one"), attrs: { "data-mt-pass": step.key } });
+  const there = questions ? undefined : renderButton({ variant: "primary", size: "sm", label: t.text(can ? "workbench.matters.done-next" : "workbench.matters.next-one"), attrs: { [can ? "data-mt-finish" : "data-mt-pass"]: step.key } });
+  const who = step.reason.code === "asked" || step.reason.code === "chosen" && step.asks.length ? step.asks[0]!.executor.label : "";
+  return {
+    key: step.key, state: "now", lead: leadOf(step.reason), why: whyOf(step, matter), title: titleOf(step), canPutOff: true,
+    ...(questions ? { body: questions } : {}), ...(source ? { source } : {}),
+    actions: questions ? "" : go + pass, ...(there ? { there } : {}),
+    ...(who && questions ? { after: { lead: t.text("workbench.matters.after"), rows: [t.text("workbench.matters.goes-on", { who, title: step.asks[0]!.title })] } } : {}),
+  };
+}
+
+function projectJustView({ step, title, undo }: Just, path: WorkPath): PathNowView {
+  const on = path.ahead.find(one => one.key === step.key || one.item_id !== undefined && one.item_id === step.item_id);
+  return {
+    key: step.key, state: "just", lead: t.text(step.asks.length ? "workbench.matters.decided" : "workbench.matters.done"), why: "", title, canPutOff: false,
+    actions: undo ? renderButton({ variant: "secondary", size: "sm", label: t.text("workbench.mainline.undo"), attrs: { "data-mt-undo": step.key } }) : "",
+    ...(on ? { after: { lead: t.text("workbench.matters.moving"), rows: [on.way.code === "running" ? t.text("workbench.matters.goes-on", { who: on.way.who, title: on.title }) : `${"at" in on.way && on.way.at ? dayWords(on.way.at) : ""} ${on.title}`.trim()] } } : {}),
+  };
+}
+
+function projectStartView(id: string, { view, askingDay, things, pluginTitle }: PathProjectionInput): PathNowView {
+  const begun = begunBefore(view, id);
+  const convert = view.resolved[id]?.light ? view.sources.filter(source => source.create).map(source => ({ key: "convert:" + source.kind, label: source.create_title ?? t.text("workbench.mainline.convert-to", { kind: source.label }), icon: "flag" as PluginIconName })) : [];
+  const makes = view.makes.map(make => ({ key: "make:" + make.station, label: t.text("workbench.matters.make", { kind: make.label }), icon: make.icon as PluginIconName }));
+  return {
+    key: "idle:" + id, state: "now",
+    lead: t.text(begun ? "workbench.matters.carry-on" : "workbench.matters.lead-start"),
+    why: t.text(begun ? "workbench.matters.why-resting" : "workbench.matters.why-start"),
+    title: itemName(view, id), canPutOff: false,
+    body: (renderDayAsk(view, askingDay, id) || renderMatterStart(id, [...convert, ...makes])) + matterInside(view, things, pluginTitle, id),
+    actions: "",
+  };
+}
+
+export function buildPathView(input: PathProjectionInput): PathView {
+  const { view, path: read, just, starting, earlierOpen, open, settled, things, pluginTitle } = input;
+  const now = just ? projectJustView(just, read) : starting ? projectStartView(starting, input) : read.now[0] ? projectNowView(read.now[0], input) : undefined;
+  const rest = just || starting ? read.now : read.now.slice(1);
+  const quiet = (begun: boolean) => read.idle.filter(id => id !== starting && begunBefore(view, id) === begun).map(id => ({ key: id, title: itemName(view, id) }));
+  return {
+    earlier: read.done.slice(0, earlierOpen ? undefined : EARLIER).map(event => ({ key: event.id, when: dayWords(event.occurred_at), title: event.title })).reverse(),
+    earlierMore: !earlierOpen && read.done.length > EARLIER,
+    settled: settled.map(one => ({ key: one.key, title: one.title, undo: Boolean(one.undo) })),
+    ...(now ? { now } : {}),
+    next: rest.map(step => ({ key: step.key, title: titleOf(step) })),
+    clear: clearWords(read, view),
+    ahead: read.ahead.map(step => ({ ...aheadRow(step, view), ...(open === "ahead:" + step.key && step.item_id ? { open: true, inside: matterInside(view, things, pluginTitle, step.item_id) } : {}) })),
+    resting: quiet(true),
+    idle: quiet(false),
+  };
+}

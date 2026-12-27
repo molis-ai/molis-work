@@ -8,8 +8,8 @@
     "sentry.issue.read": "Sentry · 读取报错和堆栈",
     "sentry.issue.read.help": "读取 Sentry 报错及最近一次事件的堆栈。",
     "sentry.cli.note": "此入口连接 Sentry 官方云服务 sentry.io。",
-    "sentry.connection.auth-help": "使用带 event:read 和 org:read 权限的 Sentry 用户或组织令牌。修改报错状态还需 event:write。",
-    "sentry.connection.inbound": "订阅读取当前连接的 Sentry 组织的报错列表",
+    "sentry.connection.auth-help": "使用带 event:read 和 org:read 权限的 Sentry 用户或组织令牌。可访问多个组织时，按组织 ID 排序后只同步第一个。修改报错状态还需 event:write。",
+    "sentry.connection.inbound": "同步当前连接的 Sentry 组织中的报错",
     "sentry.connection.summary": "报错和堆栈。",
     "sentry.connection.token-label": "Sentry 认证令牌",
     "sentry.guide.cli-link": "Sentry CLI",
@@ -21,7 +21,7 @@
     "sentry.permission.secret.reason": "使用已安全保存的 Sentry 连接凭据",
     "sentry.issue.status": "Sentry · 修改报错状态",
     "sentry.issue.status.help": "将 Sentry 报错设为已解决、已忽略或未解决。",
-    "sentry.does.things": "错误",
+    "sentry.does.things": "报错和堆栈",
     "sentry.does.writes": "修改报错状态",
     "sentry.does.watches": "当前组织的报错"
   }

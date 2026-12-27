@@ -5,11 +5,11 @@
   "messages": {
     "sentry.issue.search": "Sentry · エラーを検索",
     "sentry.issue.search.help": "指定した Sentry 組織のエラーを検索します。",
-    "sentry.issue.read": "Sentry · エラーとスタックを読む",
+    "sentry.issue.read": "Sentry · エラーとスタックトレースを取得",
     "sentry.issue.read.help": "Sentry のエラーと最新イベントのスタックフレームを読みます。",
     "sentry.cli.note": "Sentry の公式クラウドサービス（sentry.io）に接続します。",
-    "sentry.connection.auth-help": "event:read と org:read 権限のある Sentry ユーザーまたは組織の認証トークンを使います。エラーの状態変更には event:write も必要です。",
-    "sentry.connection.inbound": "フィードで接続中の Sentry 組織のエラー一覧を取得",
+    "sentry.connection.auth-help": "event:read と org:read 権限のある Sentry ユーザーまたは組織のトークンを使います。複数の組織にアクセスできる場合は、組織 ID 順で最初の組織のみを同期します。エラーの状態変更には event:write も必要です。",
+    "sentry.connection.inbound": "接続中の Sentry 組織のエラーを同期",
     "sentry.connection.summary": "エラーとスタックトレース。",
     "sentry.connection.token-label": "Sentry 認証トークン",
     "sentry.guide.cli-link": "Sentry CLI",
@@ -21,7 +21,7 @@
     "sentry.permission.secret.reason": "安全に保存された Sentry の接続資格情報を使用します",
     "sentry.issue.status": "Sentry · エラーの状態を変更",
     "sentry.issue.status.help": "Sentry のエラーの状態を「解決済み」「無視」「未解決」のいずれかに変更します。",
-    "sentry.does.things": "エラー",
+    "sentry.does.things": "エラーとスタックトレース",
     "sentry.does.writes": "エラーの状態変更",
     "sentry.does.watches": "接続中の組織のエラー"
   }

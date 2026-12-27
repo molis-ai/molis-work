@@ -10,8 +10,8 @@
     "onedrive.file.rename.description": "OneDrive のファイルを移動せずに名前だけを変更します。",
     "onedrive.file.upload": "OneDrive にファイルをアップロード",
     "onedrive.file.upload.description": "選択したファイルをルートに Upload.bin として保存します。同名のファイルがある場合は新しい名前が付きます。",
-    "onedrive.connection.auth-help": "Microsoft Graph トークンを使います。一覧の取得には Files.Read、検索には Files.Read.All、アップロードと名前の変更には Files.ReadWrite が必要です。",
-    "onedrive.connection.inbound": "OneDrive のファイルを検索してリンクを取得",
+    "onedrive.connection.auth-help": "アカウントの確認には User.Read 権限を持つ Microsoft Graph トークンを使います。ファイル一覧の取得には Files.Read、検索には Files.Read.All、アップロードと名前の変更には Files.ReadWrite が必要です。",
+    "onedrive.connection.inbound": "OneDrive のファイルとリンクを検索できます。初回の同期以降に追加・更新されたファイルを取得します。",
     "onedrive.connection.summary": "選択したアカウントの OneDrive ファイル。",
     "onedrive.connection.token-label": "Microsoft Graph アクセストークン",
     "onedrive.guide.cli-link": "Microsoft Graph PowerShell を見る",
@@ -27,6 +27,6 @@
     "onedrive.permission.secret.reason": "安全に保存された OneDrive の接続資格情報を使用します",
     "onedrive.does.things": "ファイル",
     "onedrive.does.writes": "アップロードと名前変更",
-    "onedrive.does.watches": "変更されたファイル"
+    "onedrive.does.watches": "新規・更新ファイル"
   }
 }

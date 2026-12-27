@@ -25,7 +25,7 @@ export class RoleEditor {
     this.scroll = 0;
     this.show(naming ? "name" : "compose");
     if (typeof ResizeObserver !== "undefined") {
-      this.observer = new ResizeObserver(() => this.align());
+      this.observer = new ResizeObserver(() => this.size());
       this.observer.observe(this.q("drawer-body"));
     }
   }

@@ -1,3 +1,4 @@
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { offerPackage } from "../install-target.js";
 import type { UiPackageInstallOutcome, UiPackageInstallTarget } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -103,7 +104,7 @@ function createInstallFlow(
       if (sheet.already_installed) { entry.stage = "done"; answer(entry, { status: "installed", plugin_id: sheet.plugin_id }); }
       else entry.stage = "review";
     } catch (error) {
-      if (!isLive(entry) || (error as { name?: string }).name === "AbortError") return;
+      if (!isLive(entry) || isAbortError(error)) return;
       recordInstallFailure(entry, error);
     }
     entry.busy = false; draw(entry, true);
@@ -118,7 +119,7 @@ function createInstallFlow(
       entry.stage = "done"; entry.surface = done.open_surface; entry.openable = typeof done.open_surface === "string";
       answer(entry, { status: "installed", plugin_id: String(done.plugin_id) });
     } catch (error) {
-      if (!isLive(entry) || (error as { name?: string }).name === "AbortError") return;
+      if (!isLive(entry) || isAbortError(error)) return;
       recordInstallFailure(entry, error);
     }
     entry.busy = false; draw(entry);

@@ -30,7 +30,7 @@ const ELLIPSIS = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
 const PHONE = "(max-width:760px)";
 
 const SHEET_0 = /* @__PURE__ */ (() => `
-${PAGE}{--frame-gap:8px;--desktop-titlebar-height:52px;--bar-h:88px;--foot:var(--bar-h);--dock-h:var(--bar-h);--side-top:var(--frame-gap);--strip-safe:14px;--strip-keys:105px;--stage-start:0px;--stage-end:0px;--side-bottom:var(--bar-h);--tab-strip-h:0px;--out:40px;--page:var(--paper);background:var(--page)}
+${PAGE}{--frame-gap:8px;--desktop-titlebar-height:52px;--strip-tab-h:33px;--bar-h:88px;--foot:var(--bar-h);--dock-h:var(--bar-h);--side-top:calc((var(--desktop-titlebar-height) - var(--strip-tab-h))/2);--strip-safe:14px;--strip-keys:105px;--stage-start:0px;--stage-end:0px;--side-bottom:var(--bar-h);--tab-strip-h:0px;--out:40px;--page:var(--paper);background:var(--page)}
 @media ${PHONE}{${PAGE}{--out:12px;--desktop-titlebar-height:48px;--bar-h:124px;--foot:var(--dock-h);--side-sheet-h:min(52dvh,max(calc((100dvh - 172px)*.5),calc(100dvh - 332px)));--side-top:auto}}
 
 ${NATIVE_PAGE}{--strip-safe:var(--desktop-window-safe-inline-start,88px)}
@@ -58,7 +58,7 @@ ${PAGE} .tab-strip{
   box-sizing:border-box;min-width:0;height:auto;min-height:0;padding:0;gap:2px;overflow:visible;background:none;border:0;
   &>.tab-scroll{flex:0 1 auto;align-self:stretch;align-items:center;box-sizing:border-box;width:auto;height:auto;min-width:0;gap:3px;padding:0 2px}
   & :is(.tab-group,.tab-group>.tab-group-pages){align-self:stretch;align-items:center;height:auto;min-height:0;padding:0;gap:3px;border-radius:0;background:none;box-shadow:none}
-  & .tab-item{height:33px;padding:0 11px;border-radius:9px;background:none;box-shadow:none;color:var(--muted);font-size:13px}
+  & .tab-item{height:var(--strip-tab-h);padding:0 11px;border-radius:9px;background:none;box-shadow:none;color:var(--muted);font-size:13px}
   & .tab-item:hover{background:none;color:var(--ink)}
   & .tab-item .tab-item-icon{width:15px;height:15px;color:currentColor}
   & .tab-item .tab-item-trigger{gap:7px}
@@ -164,9 +164,18 @@ ${PAGE} [data-directory="over"]>.workbench-directory{display:flex}
   @keyframes directory-line{from{opacity:0;filter:blur(4px);transform:translateY(4px)}}
 }
 
-/* The right column is the one thing that floats: whole cards from the top of the window to the bar, a tone up in the dark. What scrolls
+/* The right column is the one thing that floats: whole cards from the top of the tabs to the bar, a tone up in the dark. What scrolls
    in a card goes out over the padding at its foot; a writing field or a plugin's own view keeps its foot whole. */
 @media (min-width:761px){
+  /* Keep the skin's first shadow (the hairline) inside the edge shared with the tabs. */
+  ${PAGE}:not([data-assistant-max]) .mw-side-column>.mw-side-block{
+    box-shadow:inset var(--sheet-shadow);
+    /* Full-bleed views can paint their own background over the inset edge. */
+    &[data-flush]>.mw-side-block__body{margin:0 1px 1px;border-end-start-radius:inherit;border-end-end-radius:inherit}
+    @media (pointer:fine){
+      &:not([data-folded])>header{height:auto;min-height:var(--strip-tab-h);margin-bottom:var(--frame-gap)}
+    }
+  }
   /* The maximized assistant keeps its own keys at the end of the strip, so a card opened over it starts under them. */
   html body.immersive-workbench[data-assistant-max]:not(.arrival-page){--side-top:var(--desktop-titlebar-height)}
   html body[data-side-open=true].immersive-workbench:not(.arrival-page,[data-assistant-max]) .workbench-header.immersive-titlebar{margin-right:calc(var(--stage-end) - var(--frame-gap))}
@@ -376,7 +385,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   .bar-panel--plugins .plugin-rail-ops>.mw-btn{width:44px;min-width:44px;height:44px;min-height:44px}
   .bar-panel :is(.mw-menu__item,button,input){min-height:44px}
   ${PAGE} .tab-strip :is(.tab-item .tab-item-close,.tab-view-chip .tab-view-chip-close){width:44px;height:44px;flex:none;margin-right:0}
-  ${PAGE}{--strip-keys:144px}
+  ${PAGE}{--strip-keys:144px;--strip-tab-h:44px}
 }
 @media ${PHONE} and (pointer:coarse){${PAGE} .tab-workspace[data-split]{--strip-keys:44px}}
 /* The open page keeps its own editors, popovers and scroll position. Only the space it gets changes. */

@@ -1,4 +1,4 @@
-import { afterPress, createFailureToast, pluginRequest, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, collectPages, createFailureToast, pluginRequest, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { RecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
 import { mountPluginStage, renderButton, renderPageHead, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -131,12 +131,11 @@ export function mountWorkflows(root: HTMLElement): void {
 
 /** Every page of a list, for a picker that searches what it holds. */
 export async function everyPage<T, A extends Paged<T>>(page: WorkflowsPage, path: string): Promise<{ readonly items: T[]; readonly last: A }> {
-  const items: T[] = [];
-  let last: A, cursor: string | null = null;
-  do {
-    last = await page.api<A>(`${path}?page_size=1000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
-    items.push(...last.items); cursor = last.next_cursor;
-  } while (cursor !== null);
+  let last!: A;
+  const items = await collectPages<T, A>(
+    cursor => page.api<A>(`${path}?page_size=1000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`),
+    { onPage: answer => { last = answer; } },
+  );
   return { items, last };
 }
 

@@ -8,8 +8,7 @@ import { heldForPerson, openWaits, queuedByPerson } from "@molis-ai/molis-work-c
 import { standing } from "./dispatch/hand-over.js";
 import { withParts } from "./dispatch/part-view.js";
 import { agentErrors, notThePerson } from "./errors.js";
-import { withDefaults } from "./rounds/declaration.js";
-import { goOnNow } from "./rounds/going-on.js";
+import { goOnNow, withDefaults } from "./rounds/going-on.js";
 import { placeOf, sessionSubagentExecution } from "./run-start.js";
 import { waitForSubagentChange, waitForRunChange } from "./run-wait.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";

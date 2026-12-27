@@ -60,6 +60,7 @@ The public entry is [src/index.ts](src/index.ts) (the integration-test stand-in 
 | File | Purpose |
 | --- | --- |
 | [src/index.ts](src/index.ts) | `AgentHost` registration, the capability matrix and the frozen start authority |
+| [src/run-launch.ts](src/run-launch.ts) | Staged run preparation, capability/prompt freezing and runtime launch (`launchAgentRun`) |
 | [src/reviews.ts](src/reviews.ts) | The `AgentReviewQueue` review queue, one-time consumption and receipts |
 | [src/capability-registration.ts](src/capability-registration.ts) | The public Agent actions a plugin can call and the grant boundary |
 | [src/agent-actions.ts](src/agent-actions.ts) | Continuing a session turn, supplementary input (`agent.inputs.send` / `withdraw`), `agent.evidence.check` and recovery queries |

@@ -84,6 +84,10 @@ function declaredObjectsOf(tables: HomeTables): { readonly objects: ReadonlyMap<
     if (current.kind === "TABLE") hasTable = true;
     const end = i + 1 < matches.length ? matches[i + 1]!.index : stripped.length;
     const normalized = stripped.slice(current.index, end).replace(/\s+/gu, " ").trim().replace(/;$/u, "");
+    const previous = created.get(current.name);
+    if (previous !== undefined && previous !== normalized) {
+      throw invalid(`${tables.owner} registered conflicting schemas for ${current.name} in ${tables.block}.db`);
+    }
     created.set(current.name, normalized);
   }
   return { objects: created, hasTable };
@@ -294,23 +298,19 @@ export function homeTransaction<T>(db: PartitionLibrary["writer"], work: () => H
   let result: unknown;
   try {
     result = work();
-  } catch (error) {
-    abandon(db);
-    throw error;
-  }
-  if (isThenable(result)) {
-    abandon(db);
-    throw notSynchronous(owner, "transaction", result);
-  }
-  try {
-    db.exec("COMMIT");
+    // Inspecting the return value may itself throw, for example when it has a getter for then.
+    if (!isThenable(result)) {
+      db.exec("COMMIT");
+      return result as T;
+    }
   } catch (error) {
     // A COMMIT that fails (a disk full, an I/O error, a deferred constraint) can leave the transaction open on the shared writer, and every
     // later borrow is refused while it is: the work is undone instead, and the error is the caller's.
     abandon(db);
     throw error;
   }
-  return result as T;
+  abandon(db);
+  throw notSynchronous(owner, "transaction", result);
 }
 
 /**
@@ -326,7 +326,8 @@ function abandon(db: PartitionLibrary["writer"]): void {
 
 /** A borrow that is one transaction: `withHomeDatabase` and `homeTransaction` together. */
 export function withHomeTransaction<T>(home: string, tables: HomeTables, work: (db: PartitionLibrary["writer"]) => HomeDatabaseResult<T>): T {
-  return withHomeDatabase<T>(home, tables, ({ writer }) => homeTransaction<T>(writer, () => work(writer), tables.owner) as HomeDatabaseResult<T>);
+  // homeTransaction already checked the result before committing. Do not read a caller's then getter again on release.
+  return withHomeDatabase(home, tables, ({ writer }) => ({ value: homeTransaction<T>(writer, () => work(writer), tables.owner) })).value;
 }
 
 /**

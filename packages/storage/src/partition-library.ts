@@ -219,20 +219,20 @@ export function createLibraryPool<K extends string, C extends { close(): void }>
     acquire,
     with<T>(key: K, work: (connection: C) => T): T {
       const lease = acquire(key);
-      let result: T;
       try {
-        result = work(lease.connection);
+        const result = work(lease.connection);
+        const then = (result as { then?: unknown } | null)?.then;
+        if (typeof then === "function") {
+          const settle = () => lease.release();
+          then.call(result, settle, settle);
+        } else {
+          lease.release();
+        }
+        return result;
       } catch (error) {
         lease.release();
         throw error;
       }
-      if (typeof (result as { then?: unknown } | null)?.then === "function") {
-        const settle = () => lease.release();
-        (result as PromiseLike<unknown>).then(settle, settle);
-      } else {
-        lease.release();
-      }
-      return result;
     },
     openCount: () => entries.size,
     close(key: K) {
@@ -333,10 +333,11 @@ export function runLibraryTransaction<T>(connection: LibraryCommitConnection, bo
       try {
         const result = savepointBody();
         requireSynchronous(result, "Savepoint callback must be synchronous");
+        const { keep, value } = result;
         options.check?.();
-        if (!result.keep) undo();
+        if (!keep) undo();
         connection.exec(`RELEASE ${name}`);
-        return result.value;
+        return value;
       } catch (error) {
         try {
           if (connection.inTransaction()) {

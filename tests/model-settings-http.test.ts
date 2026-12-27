@@ -6,7 +6,9 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Server } from "node:http";
-import { bindManagedAccount, managedSettingsView, type ModelProviderStore } from "@molis-ai/molis-work-service-models";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { bindManagedAccount, managedSettingsView, openConfiguredModels, saveManagedPreferences, type ModelProviderStore } from "@molis-ai/molis-work-service-models";
+import type { CatalogRequestContext } from "../apps/local-host/dist/web-catalog.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 // Exercise the production route, catalog lifetime and encrypted secret store.
@@ -137,7 +139,7 @@ test("模型设置经正式 HTTP 保存、验证、重开与隔离，凭据不�
   }
 });
 
-test("managed GET shares preheat, forces a private refresh and preserves list and selection contracts", async t => {
+async function managedServer(t: test.TestContext) {
   const home = await mkdtemp(path.join(tmpdir(), "molis-managed-http-"));
   const controlToken = randomUUID();
   const server = createMolisWorkWebServer({ homeDirectory: home, controlToken });
@@ -158,6 +160,125 @@ test("managed GET shares preheat, forces a private refresh and preserves list an
   const address = server.address();
   assert.ok(address && typeof address === "object");
   const origin = `http://127.0.0.1:${address.port}`;
+  return { home, origin, native, controlToken };
+}
+
+async function modelPages(t: test.TestContext) {
+  const { home, origin, native, controlToken } = await managedServer(t);
+  const saved = await native(origin + "/api/settings/models/minimax", {
+    method: "POST", headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(),
+      "x-molis-work-control-token": controlToken },
+    body: JSON.stringify({ display_name: "Local provider", base_url: "https://api.minimaxi.com/anthropic",
+      api_format: "anthropic-messages", enabled: true, api_key: "synthetic-model-page-key",
+      models: [{ model_id: "MiniMax-M3", enabled: true }] }),
+  });
+  assert.equal(saved.status, 200, await saved.text());
+  saveManagedPreferences(home, { active_track: "managed", model_id: "molis/deepseek-v4-pro" });
+  const page = async (query: string) => {
+    const response = await native(origin + "/settings/models" + query);
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.ok(html.includes("data-model-settings"));
+    return html;
+  };
+  return { home, origin, native, page };
+}
+
+test("model list HTML precedes both token and status, and managed GET joins its preheat", { timeout: 30_000 }, async t => {
+  const { home, origin, native, page } = await modelPages(t);
+  const token = Promise.withResolvers<string>(), status = Promise.withResolvers<Response>();
+  const fetching = Promise.withResolvers<void>(), reading = Promise.withResolvers<void>();
+  let tokens = 0, observingGet = false;
+  const lease = { userId: "alice", applicationId: "app", authOrigin: "https://auth.test", signal: new AbortController().signal,
+    assertCurrent() { if (observingGet) reading.resolve(); }, accessToken() { tokens++; return token.promise; } };
+  t.after(bindManagedAccount(home, { lease, assertCurrent: lease.assertCurrent }));
+  const paths: string[] = [];
+  globalThis.fetch = async input => {
+    paths.push(String(input));
+    fetching.resolve();
+    return status.promise;
+  };
+  const pendingList = (html: string) => {
+    assert.ok(html.includes('data-managed-pending="1"'));
+    assert.ok(html.includes('data-model-provider="minimax"'));
+    assert.ok(html.includes('value="molis/deepseek-v4-pro" selected'));
+    assert.ok(html.includes("data-model-default") && html.includes("data-model-image") && html.includes("data-judgment-settings"));
+    assert.ok(!html.includes("data-model-detail="));
+  };
+  // An unknown id leaves the list visible. It must also initiate a cold read.
+  pendingList(await page("?embed=1&provider=missing"));
+  assert.equal(tokens, 1);
+  assert.deepEqual(paths, []);
+  token.resolve("managed-test-token");
+  await fetching.promise;
+  pendingList(await page(""));
+  observingGet = true;
+  const result = native(origin + "/api/settings/models/managed");
+  await reading.promise;
+  // Let the GET finish its catalog callback and join the outstanding status read.
+  await new Promise<void>(resolve => setImmediate(resolve));
+  status.resolve(Response.json({ available_credits: "125000000" }));
+  const response = await result;
+  assert.equal(response.status, 200);
+  const { managed, default_ready } = await response.json();
+  assert.equal(managed.available_credits, "125000000");
+  assert.equal(managed.selected_model_id, "molis/deepseek-v4-pro");
+  assert.equal(default_ready, true);
+  const warm = await page("?embed=1");
+  assert.ok(!warm.includes("data-managed-pending"));
+  assert.ok(warm.includes("data-managed-available>1.25"));
+  assert.equal(tokens, 1);
+  assert.deepEqual(paths, ["https://sync.example.test/v1/ai/status?spaceKind=local"]);
+});
+
+test("provider detail and drafts retain local account, track and choices without preheating", async t => {
+  const { home, origin, page } = await modelPages(t);
+  let tokens = 0, requests = 0;
+  const lease = { userId: "alice", applicationId: "app", authOrigin: "https://auth.test", signal: new AbortController().signal,
+    assertCurrent() {}, async accessToken() { tokens++; return "managed-test-token"; } };
+  t.after(bindManagedAccount(home, { lease, assertCurrent: lease.assertCurrent }));
+  globalThis.fetch = async () => { requests++; return Response.json({ available_credits: "0" }); };
+  const defaultText = readWorkbenchText("workbench.settings-models.default-used-wherever-no-model-chosen");
+  for (const embed of ["", "&embed=1"]) {
+    const detail = await page("?provider=minimax" + embed);
+    assert.ok(detail.includes('data-model-detail="minimax"') && detail.includes("data-model-save"));
+    assert.ok(detail.includes(readWorkbenchText("workbench.settings-models.used-only-where-chosen")));
+    assert.ok(!detail.includes(defaultText) && !detail.includes("data-managed-track"));
+    const draft = await page("?new=1&template=deepseek&provider=minimax" + embed);
+    assert.ok(draft.includes("data-model-draft") && draft.includes("deepseek-flash"));
+    assert.ok(!draft.includes("data-managed-track"));
+  }
+
+  // The form does not render the credit card. Inspect the same page data before rendering, too.
+  const { PLATFORM_SETTINGS_DATA } = await import("../apps/local-host/dist/web-catalog-settings.js");
+  const opened = openConfiguredModels(home)!;
+  try {
+    const withCatalog: CatalogRequestContext["composition"]["withCatalog"] = async (_options, read) =>
+      read({ models: opened.store } as import("@molis-ai/molis-work-app-local-host").MolisWorkProjectCatalog);
+    for (const query of ["?provider=minimax", "?new=1"]) {
+      const ctx = { serverOptions: { homeDirectory: home }, composition: { withCatalog }, url: new URL("/settings/models" + query, origin) } as CatalogRequestContext;
+      const { model_settings: settings } = await PLATFORM_SETTINGS_DATA.models!({ ctx, projects: [], contextProject: null });
+      assert.ok(settings?.managed);
+      const { managed } = settings;
+      assert.deepEqual([managed.signed_in, managed.space_kind, managed.owner_kind], [true, "local", "USER"]);
+      assert.equal(managed.active_track, "managed");
+      assert.equal(managed.selected_model_id, "molis/deepseek-v4-pro");
+      assert.deepEqual(managed.models.map(model => model.model_id), ["molis/deepseek-flash", "molis/deepseek-v4-pro"]);
+      assert.ok(!managed.status_pending && managed.available_credits === null);
+      assert.equal(settings.health[0]?.status, "ready");
+      const connection = settings.selected_connection_ids?.minimax;
+      assert.ok(connection && settings.connection_updated_at?.[connection]);
+      assert.ok(settings.connections?.some(row => row.connection_id === connection));
+      assert.ok("default_model" in settings && settings.image_model && settings.judgment);
+    }
+  } finally { opened.storage.close(); }
+  saveManagedPreferences(home, { active_track: "byok" });
+  assert.ok((await page("?provider=minimax&embed=1")).includes(defaultText));
+  assert.deepEqual({ tokens, requests }, { tokens: 0, requests: 0 });
+});
+
+test("managed GET shares preheat, forces a private refresh and preserves list and selection contracts", async t => {
+  const { home, origin, native, controlToken } = await managedServer(t);
   const list = origin + "/api/settings/models", endpoint = list + "/managed";
   const get = async (query = "") => {
     const response = await native(endpoint + query);

@@ -1,4 +1,4 @@
-import { managedPreferences, managedSettingsView, withModelChecks, modelTemplatePageData, modelAddressFromTemplate, modelKeyHint, modelTemplateIdForAddress, typeSafeSetup, judgmentModelOptions, judgmentModelStatus, imageModelStatus, savedDefaultModel, selectConfiguredTextModel } from "@molis-ai/molis-work-service-models";
+import { localManagedSettingsView, managedPreferences, managedSettingsView, withModelChecks, modelTemplatePageData, modelAddressFromTemplate, modelKeyHint, modelTemplateIdForAddress, typeSafeSetup, judgmentModelOptions, judgmentModelStatus, imageModelStatus, savedDefaultModel, selectConfiguredTextModel } from "@molis-ai/molis-work-service-models";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { manifestSettingsViews, platformSettingsAt, type CapabilitySection, type DynamicPluginSettingsNavItem, type MolisWorkSettingsView, type PlatformSettingsPage, type WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
 import { TEXT_MODEL_API_FORMATS } from "@molis-ai/molis-work-contracts/services/models";
@@ -159,7 +159,7 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
         }
         return { refs, revisions };
       }, "required") : { refs: new Map<string | null, string>(), revisions: new Map<string, string>() };
-      return { preferences: managedPreferences(catalog.models), model_settings: {
+      return { showingProvider: Boolean(shown), preferences: managedPreferences(catalog.models), model_settings: {
         providers, health: withModelChecks(homeDirectory, providers, catalog.models.health()), connections,
         provider_template_ids: Object.fromEntries(providers.map(p => [p.provider_id, modelTemplateIdForAddress(p.base_url)])),
         selected_connection_ids: Object.fromEntries(providers.map(provider => [provider.provider_id, refs.get(provider.credential_ref) ?? ""])),
@@ -169,7 +169,9 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
         ...templates,
       }};
     });
-    const managed = homeDirectory ? await managedSettingsView(homeDirectory, { preferences: read.preferences }) : undefined;
+    const managed = !homeDirectory ? undefined : read.showingProvider
+      ? localManagedSettingsView(homeDirectory, { preferences: read.preferences })
+      : await managedSettingsView(homeDirectory, { preferences: read.preferences, mode: "nonblocking" });
     return { model_settings: { ...read.model_settings, ...(managed ? { managed } : {}), ...(homeDirectory ? {
       default_model: savedDefaultModel(homeDirectory),
       image_model: imageModelStatus(homeDirectory),

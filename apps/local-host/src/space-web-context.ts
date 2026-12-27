@@ -42,6 +42,8 @@ export interface SpaceWebSurface {
   handleRequest(request: IncomingMessage, response: ServerResponse): void | Promise<void>;
   /** `false` when none of the Home's sockets is at this address: `receiveUpgrades` answers it. */
   handleUpgrade: UpgradeHandler;
+  /** Static sandbox assets only. No page, account or project request is dispatched. */
+  serveLinkBoardAsset?(request: IncomingMessage, response: ServerResponse, url: URL): void;
   /** Stops its streams, then the Home's transport and the Host it owns; settles once they have released the Home. */
   close(): Promise<void>;
   storageOwner?(): StorageOwner;
@@ -365,6 +367,8 @@ function openSpaceSurface(state: SpaceState, selected: SelectedSpace): Surface {
   try {
     core = runWithMolisWorkHome(directory, () => state.createCore({
     ...coreOptions, controlToken: token, webSessions: state.options.webSessions, accountRegistration: true, localWorkbench: space.kind === "local", teamReadOnly: readOnly, teamRealtime, onTeamRevoked,
+    // The local space keeps the installation token across accounts. Account pages already carry their draft owner's scope.
+    localBoardOwner: space.kind === "local" ? webPageScope("local-board\n" + accountDraftOwner(initialLease, space)) : undefined,
     account: { environment: auth.config, session: auth.sessions },
     mcpCredentialHomeDirectory: state.home, runtimeIntegrationService: state.options.runtimeIntegrationService,
     listener: { address: state.address },

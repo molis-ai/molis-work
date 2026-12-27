@@ -327,6 +327,12 @@ export interface UnifiedPermissionService {
   listGrants(caller: ActionCallContext, query: PermissionGrantQuery, page?: PageRequest): Promise<Page<PermissionGrantRecord>>;
 }
 
+/**
+ * The Manifest permission that lets a plugin read a project's whole work records (S-observation-records ⑭): declared, agreed to once at
+ * install or enable, turned off like any other. Without it a plugin reads back only what it reported itself.
+ */
+export const WORK_RECORDS_READ_PERMISSION = "work-records:read";
+
 // D-22. Reserve the switch itself without reserving the Manifest permission mcp:external.
 const MCP_TRUST_ANNOTATIONS = "mcp:trust-read-only-hint";
 

@@ -6,6 +6,7 @@ import type { AssistantWorkState } from "@molis-ai/molis-work-contracts/services
 import { assistantScheduledActions, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { AssistantStore, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { AssistantNotices } from "../apps/local-host/dist/assistant/assistant-notices.js";
+import { assistantActionContext } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
 import { assistantScheduledRegistration, createScheduledWorks } from "../apps/local-host/dist/assistant/assistant-scheduled.js";
 import { toldNow } from "./fixtures/told-now.js";
 
@@ -44,6 +45,8 @@ test("125-4b running the Assistant at a time takes the plugin's own declaration;
   assert.deepEqual([b.started, b.store.list("person", { archived: "any", limit: -1 }).length], [[], 0], "a refusal leaves nothing");
   const first = await b.run("one");
   assert.equal((await b.run("one")).work_id, first.work_id);
+  const opened = b.store.get("person", first.work_id);
+  assert.deepEqual(assistantActionContext(opened).answers_plugins, [KEEPER], "S-observation-records 14: every round there is kept from what the plugin may not read");
   assert.notEqual((await b.run("one", OTHER)).work_id, first.work_id, "the same words from another plugin are another request");
   assert.equal(b.started.length, 2);
 });
@@ -56,6 +59,9 @@ test("125-4b a plugin hears only of the conversations its own times opened", asy
   b.world.parts = "running";
   assert.deepEqual(await b.read(work_id), { work_id, state: "running", reply: null }, "a part it handed out is still being done, and it goes on from that");
   b.world.parts = null;
+  for (const behind of [{ enclosing_plugins: [OTHER] }, { answers_plugins: [OTHER] }, { delegated_by: OTHER }]) {
+    assert.deepEqual(await b.read(work_id, KEEPER, behind), { work_id, state: "succeeded", reply: null }, "S-observation-records 14: a plugin does not get the reply through the keeper");
+  }
   const gone = { work_id, state: "gone", reply: null };
   assert.deepEqual(await b.read(work_id, OTHER), gone, "another plugin that may run the Assistant too");
   assert.deepEqual(await b.read(work_id, KEEPER, { host_plugin: undefined }), gone);

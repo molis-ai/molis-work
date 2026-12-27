@@ -36,6 +36,7 @@ import {
 } from "./agent-host-composition-helpers.js";
 import { isLocalReport, startAuthority, type PluginRoundKind } from "./agent-host-start-authority.js";
 import { AgentWorks } from "./agent-works.js";
+import { answeredPlugins } from "./agent-works-store.js";
 import { storedSandboxConsent } from "./board-permission.js";
 import { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
 import { mayWork } from "./may-run-agents.js";
@@ -88,6 +89,8 @@ export interface AgentHostCompositionOptions {
   prepareDirectory?: PrepareProjectDirectory;
   /** The owning server supplies storage and credential access for this Home. */
   prologue?: Omit<PrologueNodeAdapterOptions, "app" | "permissions"> & { permissions?: UnifiedPermissionService };
+  /** The composition's own: the plugins given what comes of a conversation (`answeredPlugins`). */
+  answered?(runtimeId: string, sessionId: string): Promise<ReadonlySet<string>>;
 }
 
 /** Whether the call still counts: asked before each write, and in the tick it is made in. */
@@ -156,7 +159,8 @@ export interface AgentHostComposition {
  * Prologue is registered when its owning server supplies storage and secrets.
  * Its capability matrix stays read-only until effect approval is connected.
  */
-export function composeAgentHost(options: AgentHostCompositionOptions): AgentHostComposition {
+export function composeAgentHost(given: AgentHostCompositionOptions): AgentHostComposition {
+  const options: AgentHostCompositionOptions = { ...given, answered: (runtimeId, sessionId) => answeredPlugins({ homeDirectory: home, agentHost }, runtimeId, sessionId) };
   const permissions = options.localHost.permissions?.service;
   if (!permissions) throw new ActionError("actions.unavailable", "Agent Host requires the permissions service", { text_key: "common.error.unavailable" });
   const home = options.homeDirectory ?? resolveConfiguredHome();

@@ -71,6 +71,7 @@ function permissionTable(): { readonly exact: Readonly<Record<string, Permission
       "model:read": entry("sparkles", "accent", "workbench.permission-words.see-your-models", "workbench.permission-words.meaning-model-read"),
       "model:invoke": entry("sparkles", "accent", "workbench.permission-words.use-your-model", "workbench.permission-words.meaning-model-invoke"),
       "actions:delegate": entry("user", "amber", "workbench.permission-words.act-as-you", "workbench.permission-words.meaning-actions-delegate"),
+      "work-records:read": entry("clock", "amber", "workbench.permission-words.read-work-records", "workbench.permission-words.meaning-work-records-read"),
       "surface:browser": entry("globe", "blue", "workbench.permission-words.open-sites-in-side-browser", "workbench.permission-words.meaning-surface-browser"),
       "agent:run": entry("sparkles", "accent", "workbench.permission-words.have-ai-work-for-it"),
       "notifications:write": entry("bell", "plain", "workbench.permission-words.send-you-notifications"),

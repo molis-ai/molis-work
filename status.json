@@ -1,6 +1,6 @@
 {
   "revision": "e7f443600acffda13623a18d5c6037a85eebdccf",
-  "generatedAt": "2026-12-27T07:12:17Z",
+  "generatedAt": "2026-12-27T07:18:23Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10159,6 +10159,10 @@
     {
       "number": 4197,
       "title": "refactor(workbench): split 5 P2 giant units in settings and shell"
+    },
+    {
+      "number": 4198,
+      "title": "refactor(plugins): split 7 P2 giant units across git, feed, goals, and workflows"
     }
   ]
 }

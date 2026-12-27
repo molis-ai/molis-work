@@ -223,3 +223,23 @@ test("a conversation is in hand while a step of its own is open, not for the cel
   await boards.project.sync("p", "a");
   assert.deepEqual(await boards.project.inHand("p"), []);
 });
+
+test("a stale project scope cannot point to another project's conversation, title or wait", async () => {
+  const { runtime } = memoryBoards();
+  const store = { load: async () => ({
+    foreign: { task: "Other project", title: "Private", directory: "/w", paths: ["a.ts"], touched: [], queue: { after: "x", cell: "q", wait_id: "old" } },
+    local: { task: "In this project", title: "Local", directory: "/w", paths: ["b.ts"], touched: [] },
+  }), save: async () => assert.fail("an unrelated wait must not change the project") };
+  const index = { read: async (id: string) => ({ ref: { kind: "session", id, revision: 1 },
+    owner: { project_id: id === "local" ? "p" : "elsewhere", actor_id: "user", plugin_id: "task" }, title: id, attempts: [] }) };
+  const boards = createConversationBoards({ ...runtime, sessions: { open: async () => ({ state: "active" }) } } as never, index as never, store as never, () => true);
+  const { items, overlaps } = await boards.project.read("p", { directory: "/w", paths: ["a.ts"] });
+  assert.deepEqual(items.map(row => row.session_id), ["local"]);
+  assert.deepEqual(overlaps, []);
+  assert.equal(await boards.project.title("p", "foreign"), undefined);
+  assert.equal(await boards.project.title("p", "local"), "Local");
+  assert.equal(await boards.project.latest("p", ["task"]), "local");
+  assert.equal(await boards.project.release("p", { wait_id: "old" }, "person", "Stop"), false);
+  await assert.rejects(boards.project.sync("p", "foreign"), { code: "agent.history_scope" });
+  assert.equal(boards.boardOf("foreign"), undefined);
+});

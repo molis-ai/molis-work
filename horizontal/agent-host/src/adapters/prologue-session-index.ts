@@ -219,7 +219,7 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
       const value: SessionIndex = JSON.parse(new TextDecoder().decode(bytes));
       if (value.schema !== SESSION_INDEX_SCHEMA || value.ref?.id !== id || value.ref?.kind !== "session"
         || typeof value.title !== "string" || !Array.isArray(value.attempts)
-        || ![value.owner?.project_id, value.owner?.plugin_id, value.owner?.install_id].every(v => typeof v === "string" && v.length > 0)) {
+        || ![value.owner?.project_id, value.owner?.plugin_id, value.owner?.install_id, value.owner?.actor_id].every(v => typeof v === "string" && v.length > 0)) {
         throw new Error("Corrupt session ownership index");
       }
       // A root the runtime authorized is one the Host froze: a round recorded with a root but no frozen folder cannot be trusted.
@@ -276,6 +276,11 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
     let cursor: string | undefined;
     do {
       const page = await host.storage.list({ kind: indexKind, limit: 100, ...(cursor ? { cursor } : {}) });
+      // A damaged envelope is omitted from records. It still has to be accounted for before a destructive purge.
+      for (const id of page.damaged ?? []) {
+        const named = await projectNamedBy(id);
+        if (!named || named === projectId) throw agentErrors.history_invalid("Cannot determine ownership of a damaged session", { key: "workbench.prologue.error.purge-unreadable" });
+      }
       for (const record of page.records) {
         if (record.tombstoned) continue;
         let index: SessionIndex | undefined;
@@ -298,6 +303,7 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
     let cursor: string | undefined;
     do {
       const page = await host.storage.list({ kind: indexKind, limit: 100, ...(cursor ? { cursor } : {}) });
+      if (page.damaged?.length) throw agentErrors.history_invalid("Cannot verify every receiver of the offline conversation", { key: "workbench.prologue.error.offline-unverified" });
       for (const row of page.records) if (!row.tombstoned && row.metadata.taken_from === mark) ids.push(row.id);
       cursor = page.cursor;
     } while (cursor);
@@ -316,8 +322,10 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
       const row = { id, changed_at: new Date(at).toISOString() };
       try {
         const index = await read(id);
-        // Gone since it was listed.
-        return index ? [{ ...row, index }] : [];
+        if (!index) return []; // Gone since it was listed.
+        // The public mark narrows the search. Only the sealed record establishes who can see a session.
+        if (!sameSessionOwner(index.owner, owner)) { damaged++; return []; }
+        return [{ ...row, index }];
       } catch (unreadable) { return [{ ...row, unreadable }]; }
     }));
     return { found: found.flat(), damaged };

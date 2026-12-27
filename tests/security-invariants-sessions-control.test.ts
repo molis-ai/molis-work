@@ -199,17 +199,26 @@ test("SRB-04: a message on its way when the Host stopped is unconfirmed afterwar
   assert.equal((await lines("starts")).length, starts);
 });
 
-test("SRB-03: a new message while the previous process closes reaches the next turn once", async t => {
+for (const stop of [false, true]) test(stop ? "SRB-18: stopping a closing process also stops both queued sends"
+  : "SRB-03: a new message while the previous process closes reaches the next turn once", async t => {
   const { s, control, send, at, lines } = await setup(t, "claude-code");
-  const first = randomUUID(), second = randomUUID();
+  const first = randomUUID(), second = randomUUID(), started = Promise.withResolvers<void>();
   await send("hold exit", first);
   for (let tries = 0; tries < 200 && !(await lines("closing")).length; tries++) await new Promise(resolve => setTimeout(resolve, 25));
   assert.deepEqual(await lines("closing"), [s.id]);
-  const closing = await control().read({ session_key: s.key }, PERSON);
-  assert.deepEqual([closing.state, closing.delivered], ["running", first]);
-  await control().send({ session_key: s.key, message_id: second, text: "next" }, {
-    ...PERSON, beforeEffect: async () => writeFileSync(path.join(s.user, "release"), ""),
+  const { state, delivered } = await control().read({ session_key: s.key }, PERSON);
+  assert.deepEqual([state, delivered], ["running", first]);
+  const sending = control().send({ session_key: s.key, message_id: second, text: "next" }, {
+    ...PERSON, beforeEffect: async () => stop ? started.resolve() : writeFileSync(path.join(s.user, "release"), ""),
   });
+  if (stop) {
+    await Promise.race([started.promise, sending]);
+    const rejected = Promise.all([sending, send("queued")].map(p => assert.rejects(p, { code: "sessions.control_changed" })));
+    await control().stop({ session_key: s.key, force: true }, PERSON);
+    await rejected;
+    return assert.deepEqual([(await at("idle")).messages, (await lines("starts")).length], [[], 1]);
+  }
+  await sending;
   const after = await at("idle");
   assert.deepEqual([after.delivered, after.messages, after.failure], [second, [], null]);
   const record = await lines(path.join(".claude/projects/p", `${s.id}.jsonl`));
@@ -217,8 +226,8 @@ test("SRB-03: a new message while the previous process closes reaches the next t
 });
 
 for (const active of [false, true]) test(`SRB-18: another writer prevents a new run from an ${active ? "ending" : "idle"} session`, async t => {
-  const { s, control, send, asked, decide, at, lines } = await setup(t, "claude-code");
-  if (active) { await send("ask"); await asked(); }
+  const { s, control, send, decide, at, lines } = await setup(t, "claude-code");
+  if (active) await send("ask");
   await assert.rejects(control().send({ session_key: s.key, message_id: randomUUID(), text: "next" }, {
     ...PERSON, beforeEffect: async () => {
       if (active) { await decide("approve"); await at("idle"); }
@@ -414,7 +423,7 @@ test("S-sessions-control-person: what a tool asks waits in the person's approval
   for (const dir of [path.join(user, ".claude/projects/p"), bin, folder]) await mkdir(dir, { recursive: true });
   await writeSessionTools(bin);
   await writeFile(path.join(user, ".claude/projects/p", `${id}.jsonl`), `${JSON.stringify({ type: "user", uuid: randomUUID(), sessionId: id, cwd: folder, timestamp: "2026-12-21T06:00:00Z", message: { role: "user", content: "Fix the signup button" } })}\n`);
-  const home = path.join(root, "home"), sessions = { homeRoot: user, env: { PATH: bin, HOME: user } };
+  const home = path.join(root, "home"), sessions = { homeRoot: user, env: { PATH: bin, HOME: user } }, firstId = randomUUID(), secondId = randomUUID();
   await mkdir(home);
   const f = await serveHomeRuntime(t, { homeDirectory: home, sessions });
   const json = async <T>(route: string, body?: object, headers: Record<string, string> = {}) => {
@@ -439,7 +448,7 @@ test("S-sessions-control-person: what a tool asks waits in the person's approval
     const { state, failure, messages } = await standing();
     assert.fail(JSON.stringify({ state, failure, messages: messages.map(m => m.state) }));
   };
-  const say = (text: string, message_id: string) => json("/api/sessions/control/send", { session_key, message_id, text });
+  const say = (message_id: string) => json("/api/sessions/control/send", { session_key, message_id, text: "ask" });
   const standing = async (after_revision?: number, signal?: AbortSignal) => {
     const response = await f.request("/api/sessions/control", { method: "POST", body: { session_key, after_revision }, signal });
     assert.equal(response.status, 200);
@@ -447,8 +456,7 @@ test("S-sessions-control-person: what a tool asks waits in the person's approval
   };
   const answers = async () => (await readFile(path.join(user, "answers"), "utf8").catch(() => "")).split("\n").filter(Boolean).map(line => JSON.parse(line).behavior);
 
-  const firstId = randomUUID(), secondId = randomUUID();
-  assert.equal((await say("ask", firstId)).status, 200);
+  assert.equal((await say(firstId)).status, 200);
   const asked = await pending();
   assert.match(asked.html, /npm test/);
   assert.equal((await standing()).state, "asking");
@@ -472,7 +480,7 @@ test("S-sessions-control-person: what a tool asks waits in the person's approval
   const record = await json("/api/settings/authorizations/reviews?project=" + project_id);
   assert.ok(JSON.stringify(record.value).includes(asked.review_id), JSON.stringify(record).slice(0, 600));
 
-  assert.equal((await say("ask", secondId)).status, 200);
+  assert.equal((await say(secondId)).status, 200);
   const second = await pending();
   assert.notEqual(second.review_id, asked.review_id);
   const waiting = await standing();

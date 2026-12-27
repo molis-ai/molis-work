@@ -63,7 +63,7 @@ export async function selectMatter(browser: Workbench, id: string, name: string)
   if (await browser.evaluate(search)) {
     await browser.evaluate(`{ const input = document.querySelector('[data-mainline-search]');
       input.value = ${JSON.stringify(name)}; input.dispatchEvent(new Event('input', { bubbles: true })); }`);
-  } else if (await browser.evaluate(collapsed)) {
+  } else if (await browser.evaluate(`!${visible} && ${collapsed}`)) {
     await browser.click(group);
   }
   await browser.waitFor(visible);

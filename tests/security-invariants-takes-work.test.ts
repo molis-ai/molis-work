@@ -190,6 +190,13 @@ test("S-62 S-51 a plugin that only declares that it takes work is handed some by
   assert.deepEqual((await w.list()).sessions.map(({ session_id, title, state }) => [session_id, title, state]), [[handout!.part_id, "Figures", "ended"]]);
 });
 
+test("S-62 S-15 a plugin that takes work in the project's folder and may not read it takes none, and says why, though the project has a folder (decision 127)", { timeout: 90_000 }, async t => {
+  const w = await world(t);
+  await w.deny("service:workspace:read");
+  await assert.rejects(w.call("state", {}), { code: "actions.plugin_permission", message: /workspace:read/u });
+  await assert.rejects(w.call("session.open", { title: "Figures" }), { code: "actions.plugin_permission", message: /workspace:read/u });
+});
+
 test("S-62 the platform answers the protocol for it: only for the person, only what the plugin declares, and what cannot be had is refused before anything is opened", { timeout: 120_000 }, async t => {
   const w = await world(t, { shop: [() => ({ name: "ask-user", input: { purpose: "person", why: "Which month counts?" } }), said => { assert.match(said, /Just March\./u); return "March is right."; }, () => "And May."] });
   const views = await w.six();

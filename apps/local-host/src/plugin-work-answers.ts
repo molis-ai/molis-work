@@ -83,11 +83,13 @@ export function pluginWorkAnswers({ homeDirectory, manifest, caller, actions, ag
   const session = (session_id: string) => ({ runtime_id: "prologue", session_id });
   const definitions = Object.values(six) as ActionDefinition[];
   const handlers = [
-    bindActionHandler(six.state, (_input, context) => taking(context, async ({ folders, folder, ready }) => {
+    bindActionHandler(six.state, (_input, context) => taking(context, async ({ authority, folders, folder, ready }) => {
       if (!await ready()) throw refusal.model();
       const names = new Map(homeAgentDefinitions(homeDirectory).roles().filter(role => role.owner_id === manifest.plugin_uuid).map(({ role_id, name }) => [role_id, name]));
       // With no folder to work in, only the roles that need none take work; when that is none of them, there is no folder is what is said.
       const able = folders.length ? roles : roles.filter(role => !roleWorksInFolder(role)), offered = able.length ? able : roles, places = offered.some(roleWorksInFolder);
+      // That the plugin does not declare what its roles need is said as that, not as a folder the project lacks.
+      if (!able.length && authority.noFolderFor) throw authority.noFolderFor();
       return { modes: offered.map(({ role_id, name }) => ({ id: role_id, title: names.get(role_id) ?? name, role_id })), default_mode: (offered.includes(first) ? first : offered[0]!).role_id,
         ...(places ? { workspace_id: folder?.workspace_id ?? null, workspaces: folders.map(({ workspace_id, display_name, canonical_path }) => ({ workspace_id, name: display_name || canonical_path, path: canonical_path })) } : {}) };
     })),

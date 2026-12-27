@@ -1,6 +1,6 @@
 {
   "revision": "ea11059361795692651ac0ecc96535c0b78aa645",
-  "generatedAt": "2026-12-27T09:13:01Z",
+  "generatedAt": "2026-12-27T09:15:43Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10156,6 +10156,10 @@
     {
       "number": 4208,
       "title": "复验剩余 58 项，归档 3 项并修复隔离版实测问题"
+    },
+    {
+      "number": 4209,
+      "title": "refactor(plugins): split 6 giant browser client closures across feed, goals, and schedule"
     }
   ]
 }

@@ -1,6 +1,6 @@
 {
-  "revision": "ebdba218afe710d032bb3ed28685a65269c29e75",
-  "generatedAt": "2026-12-27T21:13:08Z",
+  "revision": "e1fd7b975dd36ac4db94cae414d0c65929ed8efa",
+  "generatedAt": "2026-12-27T21:22:09Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -7170,8 +7170,8 @@
       "batch": "121",
       "title": "自定义首页与按需组合跨插件界面",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -8969,7 +8969,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/ebdba218afe710d032bb3ed28685a65269c29e75/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/e1fd7b975dd36ac4db94cae414d0c65929ed8efa/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10291,10 +10291,6 @@
       "title": "修复待办跟进、整理和提醒边界，明确三语操作结果"
     },
     {
-      "number": 4295,
-      "title": "117-2 · 助理团定样：始终由助理负责，@ 谁就由助理转交给谁（决定 129）"
-    },
-    {
       "number": 4297,
       "title": "核对空间归属，保证 SQLite 异常回滚与提交后的项目通知一致"
     },
@@ -10385,6 +10381,18 @@
     {
       "number": 4324,
       "title": "撤回未使用的单次授权，避免同步后同一审批范围重复生效"
+    },
+    {
+      "number": 4325,
+      "title": "读取公开视频时核对编号，标明字幕、笔记和图片的读取范围"
+    },
+    {
+      "number": 4326,
+      "title": "恢复工作时核对原任务版本和权限，说明中断后的可用操作"
+    },
+    {
+      "number": 4327,
+      "title": "修复工作流重做后的发送确认与复用撤销，按查看语言展示运行结果"
     }
   ]
 }

@@ -50,6 +50,14 @@ export function feedDirectory(feed: FeedApplication, project: string, input: Dir
       sort: selected.get("order") === "oldest" ? "oldest" : "newest", offset: 0,
       countMatches: scoped, keepInUnread, limit: scoped ? Math.max(1, room) : RECENT,
     });
+    // An earlier source may have filled the last slot since this article was opened.
+    if (!room && keepInUnread && items[0]?.item_id === keepInUnread && items[0].read_at) {
+      const previous = sections.at(-1)!;
+      previous.rows.pop();
+      if (!previous.rows.length) sections.pop();
+      room++;
+      more++;
+    }
     const rows = items.slice(0, room).map(item => ({
       id: item.item_id, title: feedDisplayTitle(item),
       ...(keepInUnread === item.item_id && item.read_at && { retained: true }),

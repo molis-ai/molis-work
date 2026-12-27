@@ -48,9 +48,15 @@ export function createFeedRecords(db: FeedSql, goalLinks: FeedGoalLinks, options
     directory: (page: FeedDirectoryPage) => {
       const { where, values, order } = feedPageSelection(page, page.keepInUnread);
       const count = page.countMatches ? ", COUNT(*) OVER () AS total" : "";
-      const items = db.all<{ item_id: string; title: string; read_at: string | null; total?: number }>(
-        `SELECT item_id, title, read_at${count} FROM feed_items${where} ORDER BY ${order} LIMIT ?`,
-        ...values, page.limit);
+      // Only the open article may be read in this selection. Give it a slot before limiting,
+      // then put the bounded result back in the person's chosen order.
+      const query = page.unread && page.keepInUnread
+        ? `SELECT item_id, title, read_at, total FROM (
+             SELECT item_id, title, read_at, COUNT(*) OVER () AS total, ROW_NUMBER() OVER (ORDER BY ${order}) AS position
+             FROM feed_items${where} ORDER BY read_at IS NULL, position LIMIT ?
+           ) ORDER BY position`
+        : `SELECT item_id, title, read_at${count} FROM feed_items${where} ORDER BY ${order} LIMIT ?`;
+      const items = db.all<{ item_id: string; title: string; read_at: string | null; total?: number }>(query, ...values, page.limit);
       return { items, total: items[0]?.total ?? items.length };
     },
     list: (projectId: string, page: FeedItemPage): FeedItemRecord[] => {

@@ -171,7 +171,7 @@
   - 正文使用已有授权的来源摘要，和标题相同则不重复显示。保留直接打开原消息和展开原件操作的入口，原卡片仍由工作台通过 `inbox.origin` 绘制。不把原文或附件复制进事项，也不增加权限。来源失效仍可处理事项，写入失败留在原处。
   - 合入复查发现跨消息会混用草稿、返回后工作台仍指向原事项、刷新会打断键盘操作。从详情选择整理或核查只带当前消息和所选模式。手动编辑、主动多选与待重试的草稿可单独恢复，继续原请求保留身份。刷新同一事项时保留可用的菜单选项和焦点，操作失效时收起菜单。从目录打开的事项返回或处理至最后一条时回到工作台的收件箱列表，刷新后仍是列表。直接从列表阅读则保留筛选和行焦点。
   - 多条材料中有一条后来被处理或忽略，重载后恢复草稿仍保留原选择并显示状态。未提交的草稿沿用重新打开提示，人可以主动移除材料。直接重试已有请求仍用原快照并重新校验来源权限。
-  - 与[工作台目录](../directory-group-tools/spec.md)共验标题、来源、加入原因的查找，两处输入各自保留。用真实条目验证搜索空态按钮的当前文案、数量及跳转结果。下列浏览器用例另覆盖切换消息、失败重试、刷新和返回。
+  - 与[工作台目录](../../docs/platform/PLUGIN-DEVELOPMENT.md#optional-controls-on-a-directory-group)共验标题、来源、加入原因的查找，两处输入各自保留。用真实条目验证搜索空态按钮的当前文案、数量及跳转结果。下列浏览器用例另覆盖切换消息、失败重试、刷新和返回。
   - 在 `plugins/native/inbox` 更新展示与交互。构建后执行 `node scripts/run-tests.mjs tests/inbox-native-plugin.test.ts tests/inbox-plugin.test.ts tests/inbox.e2e.test.ts tests/inbox-pages-recovery.e2e.test.ts`，复核目录展开、收起、窄窗、长标题、菜单键盘操作和撤销。目录控制、底部输入框和其他插件不变。
 - **Feed + 3 个官方统一连接器驱动（`rss`［含 YouTube RSS］/ `gmail` / `github`）**：补齐 `zh`/`en`/`ja` 三语 `locales` 与 `icon`；关闭行严格仅展示来源与标题（去掉常驻摘要与「没有附加摘要」），点开后同步更新 `<svg class="mw-ring">`；拆 `.mw-detail` 二层阴影白卡收至 `680px` 阅读版心；搜索补防抖、忽略改 Undo Toast + `molisReflow`、去左栏重复 `<h1>`、清退 11 处裸 `<select>`、修英文断句 `"Every day at"` 与开发自证语。
 - **Todo**：接管 7 处原生日期框；去「重要 / 今天截止」的越界琥珀、删除 999px 胶囊与日期重复副标题；删除确认切危险红；勾选完成补 `optimisticToggle` 失败回滚、`molisReflow` 与 `molisCraft.celebrate`；拆收集箱卡套卡并切 `@container`。

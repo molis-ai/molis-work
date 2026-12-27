@@ -12,9 +12,11 @@ import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { SessionsService } from "@molis-ai/molis-work-service-sessions";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { createHostSessionAsksPort } from "../apps/local-host/dist/session-asks.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-prompts.js";
+import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { writeSessionTools } from "./fixtures/session-tools.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
@@ -54,10 +56,12 @@ async function setup(t: TestContext) {
     return { adapter, hosts: new Map([[CODING, await hostOf(CODING)], [OTHER, await hostOf(OTHER)]]) };
   };
   let now = await runtime();
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
   const service = new SessionsService(path.join(root, "home"), {
     ...createHostSessionsPorts(path.join(root, "home"), () => undefined, () => {}, { homeRoot: user, env: { PATH: bin, HOME: user } }),
     projects: { read: async op => op({ projects: [{ project_id: "web", display_name: "Riverside" }, { project_id: "other", display_name: "Other" }], directories: [], bindings: [] }) },
     board: { ready: async () => now.adapter.conversationBoard!.followed, plugins: async () => [CODING] },
+    asks: createHostSessionAsksPort(() => ({ ready: Promise.resolve(), agentHost: { reviews: queue } }) as never),
   });
   const commands = async () => (await readFile(path.join(user, "commands"), "utf8").catch(() => "")).split("\n").filter(Boolean);
   t.after(async () => {
@@ -84,6 +88,7 @@ async function setup(t: TestContext) {
   };
   const tasks = async (session: AgentSessionRef) => (await now.adapter.conversationBoard!.read(session)).tasks;
   return {
+    queue,
     service, session_key, allow, file, conversation, tasks, sent, round,
     adapter: () => now.adapter,
     follow: (follow = true) => service.follows.set({ session_key, follow }, PERSON),
@@ -140,8 +145,8 @@ test("a followed session is one task on the project's latest conversation: it sa
   await s.say("ask");
   await s.state(first, "waiting");
   assert.equal((await s.adapter().projectBoard!.read("web")).items.find(item => item.session_id === first.session_id)?.state, "waiting-person");
-  const { ask } = await s.service.control.read({ session_key: s.session_key }, PERSON);
-  await s.service.control.answer({ session_key: s.session_key, ask_id: ask!.ask_id, decision: "allow" }, PERSON);
+  const [asked] = s.queue.list("web", "pending");
+  await s.queue.respond({ review_id: asked!.review_id, version: asked!.reference.version, decision: "approve", actor_id: LOCAL_PERSON_ACTOR_ID });
   await s.state(first, "held");
   await s.say("slow");
   await s.state(first, "running");

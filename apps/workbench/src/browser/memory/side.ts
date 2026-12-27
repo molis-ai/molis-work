@@ -5,7 +5,7 @@ import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/
 import type { MemoryBoard, MemoryBoardRow, MemoryCard, MemoryConversation, MemoryCardGuide, MemoryCardReader, MemoryCategory, MemoryHistoryResponse, MemoryItem, MemoryRevisionView, MemoryRound, MemorySessionTarget, MemoryTidied } from "@molis-ai/molis-work-contracts/services/memory";
 import type { MemorySessionClearResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { ERASED_MARK, erasedParts } from "@molis-ai/molis-work-contracts/services/memory-erase";
-import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workHash } from "../assistant/work-hash.js";
 import { askHtml, didHtml, pairHtml } from "./asks.js";
@@ -330,7 +330,7 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget, along?:
   // Words are saved when the person leaves them, or with Enter; Escape puts them back.
   root.addEventListener("keydown", event => {
     const field = (event.target as Element).closest<HTMLElement>("[data-memory-edit]");
-    if (!field || event.isComposing) return;
+    if (!field || composing(event)) return;
     if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); field.blur(); }
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); field.textContent = field.dataset.was ?? ""; field.blur(); }
   });

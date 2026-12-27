@@ -19,7 +19,7 @@ import { agentErrors } from "./errors.js";
 import type { ReviewDecisionControl, ReviewDecisionStore, ReviewPermission, StoredReviewDecision } from "./review-decisions.js";
 import {
   deciderRow,
-  matchDesktopAppGrant,
+  matchSurfaceGrant,
   matchRuleGrant,
   pluginOperation,
   type DecisionBoundary,
@@ -112,7 +112,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   get permissions(): UnifiedPermissionService { return this.#state.permissions; }
 
   /** Bound by the one Home execution owner; a queue without durable storage cannot accept decisions. */
-  bindDecisionStore(store: ReviewDecisionStore): void { this.#state.decisionStore = store; }
+  bindDecisionStore(store: ReviewDecisionStore): void { this.#state.decisionStore = store; this.#state.alone = undefined; }
 
   /** Binds the Host's one UnifiedPermissionService so lasting command/desktop grants and C-09 revocations share one store. */
   bindPermissions(service: UnifiedPermissionService): void {
@@ -132,8 +132,8 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     return keepReviewRule(this.#state, request, permission, receipt);
   }
 
-  matchDesktopApp(projectId: string, pluginId: string, bundleId: string): Promise<{ source: PolicySource; assertCurrent(): void } | undefined> {
-    return matchDesktopAppGrant(this.#state.permissions, projectId, pluginId, bundleId);
+  matchSurface(projectId: string, pluginId: string, subject: Parameters<typeof matchSurfaceGrant>[3]): ReturnType<typeof matchSurfaceGrant> {
+    return matchSurfaceGrant(this.#state.permissions, projectId, pluginId, subject);
   }
 
   /**

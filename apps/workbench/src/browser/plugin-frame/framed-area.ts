@@ -1,6 +1,7 @@
 import { cardCover, covered, crosses, drawn, FRAMED_AREA_STEADY_MS, LOOK_EVERY, LOOK_MS, rect, TOAST, UNSEEN_MS, type Rect } from "./card-cover.js";
 import { childPlaces, frameLayout, overFrame, type PlaceBox } from "./over-frame.js";
 import type { FrameScope, Translate } from "./types.js";
+import { statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 export { FRAMED_AREA_STEADY_MS };
 
 /** Narrower than this the area is not drawn; a page narrower than it hides the area. */
@@ -402,6 +403,9 @@ export function watchDecisions(scope: FrameScope, root: HTMLElement, frame: HTML
 }
 
 /* ─── Shared parent press gate & child slot request bridge for framed areas ─── */
+
+/** What was sent from a card may have gone out: the failure says to look at the result, or the Host never worded a refusal. */
+export const maybeDone = (error: unknown): boolean => stepOf(error) === "check_result" || !((statusOf(error) ?? 0) >= 400);
 
 export function gateFramedAreaPress(
   event: MouseEvent,

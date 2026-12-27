@@ -53,14 +53,18 @@ export {
 } from "./home-tables.js";
 export {
   endProgram,
-  OWN_PROCESS_GROUP,
+  processGroupRunning,
   PROGRAM_STOP_GRACE_MS,
   programRunning,
+  programsEndWithHost,
   ProgramStopped,
   runProgram,
+  signalProcessGroup,
   signalProgram,
+  startProgram,
   type ProgramResult,
   type ProgramRun,
+  type ProgramWarden,
 } from "./local-program.js";
 export {
   NativeHelperConnection,

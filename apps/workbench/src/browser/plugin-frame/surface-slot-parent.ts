@@ -1,3 +1,4 @@
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { SurfaceDisplayCorrection, SurfaceHomeDisplay, SurfaceHomeRowDisplay } from "@molis-ai/molis-work-design-system";
 import { escapeHtml, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FramedSurfaceControl } from "../project-home-render.js";
@@ -188,7 +189,7 @@ async function handleSlotClick(
     }
   } catch (error) {
     const code = (error as { code?: string } | null)?.code;
-    const uncertain = id === "confirm" && (!code || code === "actions.outcome_unknown" || code === "actions.cancelled");
+    const uncertain = id === "confirm" && (!code || code === "actions.cancelled" || stepOf(error) === "check_result");
     if (finishing && !uncertain) ctx.unsettled.clear(finishing);
     if (ctx.current(entry) && entry.render === render) {
       entry.preparation = undefined; entry.choices = undefined; entry.description = undefined;

@@ -51,7 +51,7 @@ export async function serveMcpStdio(options: {
       options.signal?.removeEventListener("abort", onAbort);
       lines.removeListener("line", onLine);
       lines.removeListener("close", onClose);
-      input.removeListener("error", fail);
+      lines.removeListener("error", fail);
       output.removeListener("error", fail);
       lines.close();
     };
@@ -139,7 +139,8 @@ export async function serveMcpStdio(options: {
     }
     lines.on("line", onLine);
     lines.once("close", onClose);
-    input.once("error", fail);
+    // readline forwards input errors on its own interface before other input listeners run.
+    lines.once("error", fail);
     output.once("error", fail);
     if (options.signal?.aborted) onAbort();
     else options.signal?.addEventListener("abort", onAbort, { once: true });
@@ -182,13 +183,18 @@ export async function validateMolisWorkMcpLauncher(context: McpLauncherValidatio
       failed = true;
       if (!settled) child.kill();
     });
-    child.stderr.on("data", (chunk: Buffer) => {
-      stderr += chunk.toString("utf8");
-      if (stderr.length > MAX_LAUNCHER_STDERR_BYTES) stderr = stderr.slice(-MAX_LAUNCHER_STDERR_BYTES);
+    // Streams can split a character across chunks. Decode incrementally and keep only whole characters in the byte budget.
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+      stderr += chunk;
+      if (Buffer.byteLength(stderr) <= MAX_LAUNCHER_STDERR_BYTES) return;
+      const tail = Buffer.from(stderr).subarray(-MAX_LAUNCHER_STDERR_BYTES);
+      let start = 0;
+      while ((tail[start]! & 0xc0) === 0x80) start++;
+      stderr = tail.toString("utf8", start);
     });
-    child.stdout.on("data", (chunk: Buffer) => {
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
       if (settled || failed) return;
-      buffer += chunk.toString("utf8");
+      buffer += chunk;
       const lines = buffer.split("\n");
       buffer = lines.pop() ?? "";
       for (const line of lines.filter(Boolean)) {

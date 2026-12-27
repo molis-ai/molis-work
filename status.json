@@ -1,6 +1,6 @@
 {
-  "revision": "fa1d44cc3c3fcb20d6f945c442b52b1ce13a2071",
-  "generatedAt": "2026-12-27T15:24:42Z",
+  "revision": "210c5dc828fa58e8f8cef7e5a0e1af70a30662a2",
+  "generatedAt": "2026-12-27T15:32:37Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8958,7 +8958,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/fa1d44cc3c3fcb20d6f945c442b52b1ce13a2071/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/210c5dc828fa58e8f8cef7e5a0e1af70a30662a2/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10136,10 +10136,6 @@
       "title": "同步 Coding 写后检查三个用例的七处严格预期"
     },
     {
-      "number": 4235,
-      "title": "恢复 Coding 等待与报告测试的语言上下文，核对权限、状态和任务身份"
-    },
-    {
       "number": 4236,
       "title": "按实际三语回执验证插件与宿主，修复 macOS 混合材料 OCR 回归"
     },
@@ -10154,10 +10150,6 @@
     {
       "number": 4240,
       "title": "待办提醒核对三十分钟逾期边界，保留主线公开合同"
-    },
-    {
-      "number": 4242,
-      "title": "模型详情在窄卡片中完整显示服务、状态与默认用途"
     },
     {
       "number": 4243,
@@ -10202,6 +10194,14 @@
     {
       "number": 4253,
       "title": "窄窗下让工作简报的版本面板和查看按钮留在窗口内"
+    },
+    {
+      "number": 4254,
+      "title": "会话换轮时等待工具退出并核对回执、停止与写入者"
+    },
+    {
+      "number": 4255,
+      "title": "修复 Jelly 日程和随手记的保存、撤销与跨时区显示，校准三语提示"
     }
   ]
 }

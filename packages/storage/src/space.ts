@@ -22,16 +22,25 @@ function validate(value: StorageSpace): StorageSpace {
     const { applicationId, issuer, ownerUserId, teamId } = value;
     if (ownerUserId !== null || typeof issuer !== 'string' || !issuer.trim() || typeof applicationId !== 'string' || !applicationId.trim()
       || typeof teamId !== 'string' || !teamId.trim() || value.spaceId !== teamSpaceId(issuer, applicationId, teamId)) throw new Error('SPACE_METADATA_INVALID');
-  } else if (value.kind !== 'personal' || ![value.ownerUserId,value.issuer,value.applicationId].every(item=>typeof item==='string' && item.trim().length>0) || value.teamId !== null) {
-    throw new Error('SPACE_METADATA_INVALID');
+  } else {
+    const { applicationId, issuer, ownerUserId } = value;
+    if (value.kind !== 'personal' || value.teamId !== null ||
+        typeof issuer !== 'string' || !issuer.trim() || typeof applicationId !== 'string' || !applicationId.trim() ||
+        typeof ownerUserId !== 'string' || !ownerUserId.trim() || value.spaceId !== personalSpaceId(issuer, applicationId, ownerUserId)) {
+      throw new Error('SPACE_METADATA_INVALID');
+    }
   }
   return Object.freeze({spaceId:value.spaceId,kind:value.kind,ownerUserId:value.ownerUserId,teamId:value.teamId,issuer:value.issuer,applicationId:value.applicationId});
 }
 
 /** Stable across devices; never based on mutable names, emails or OS paths. */
-export function personalStorageSpace(issuer: string, applicationId: string, userId: string): StorageSpace {
+function personalSpaceId(issuer: string, applicationId: string, userId: string): string {
   const key = JSON.stringify([issuer, applicationId, userId]);
-  return validate({spaceId:'space_'+createHash('sha256').update(key).digest('hex'),kind:'personal',ownerUserId:userId,teamId:null,issuer,applicationId});
+  return 'space_' + createHash('sha256').update(key).digest('hex');
+}
+
+export function personalStorageSpace(issuer: string, applicationId: string, userId: string): StorageSpace {
+  return validate({spaceId:personalSpaceId(issuer, applicationId, userId),kind:'personal',ownerUserId:userId,teamId:null,issuer,applicationId});
 }
 
 function teamSpaceId(issuer: string, applicationId: string, teamId: string): string {
@@ -91,16 +100,18 @@ export function readDatabaseSpace(db: SpaceDatabase): StorageSpace | null {
  * Never enumerate business tables or relabel a database from another space.
  */
 export function bindDatabaseSpace(db:SpaceDatabase,space:StorageSpace):void {
-  validate(space);
-  const descriptor=JSON.stringify(validate(space));
-  if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='molis_storage_space'").get()){
-    const existing=db.prepare('SELECT descriptor FROM molis_storage_space WHERE singleton=1').get() as {descriptor:string}|undefined;
-    if(existing){if(existing.descriptor!==descriptor)throw new Error('SPACE_OWNERSHIP_MISMATCH');return;}
-  }
+  const owner = validate(space);
+  const descriptor = JSON.stringify(owner);
+  const verify = () => {
+    const row = db.prepare('SELECT space_id,descriptor FROM molis_storage_space WHERE singleton=1').get() as
+      { space_id: string; descriptor: string } | undefined;
+    if (row && (row.space_id !== owner.spaceId || row.descriptor !== descriptor)) throw new Error('SPACE_OWNERSHIP_MISMATCH');
+    return row !== undefined;
+  };
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='molis_storage_space'").get() && verify()) return;
   db.exec(STORAGE_SPACE_SCHEMA_SQL);
-  db.prepare('INSERT INTO molis_storage_space VALUES (1,?,?) ON CONFLICT(singleton) DO NOTHING').run(space.spaceId,descriptor);
-  const row=db.prepare('SELECT descriptor FROM molis_storage_space WHERE singleton=1').get() as {descriptor:string};
-  if(row.descriptor!==descriptor)throw new Error('SPACE_OWNERSHIP_MISMATCH');
+  db.prepare('INSERT INTO molis_storage_space VALUES (1,?,?) ON CONFLICT(singleton) DO NOTHING').run(owner.spaceId, descriptor);
+  if (!verify()) throw new Error('SPACE_OWNERSHIP_MISMATCH');
 }
 
 export function spaceAssetRef(space:StorageSpace,owner:string,assetId:string,projectId?:string):SpaceAssetRef {

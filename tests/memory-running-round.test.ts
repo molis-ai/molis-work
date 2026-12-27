@@ -11,7 +11,7 @@ import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { memoryServiceHome, originalMemorySources, scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
 import { createMemoryPromotion } from "../horizontal/memory/dist/forgetting.js";
-import { roundLookups } from "../horizontal/agent-host/dist/rounds/memory.js";
+import { roundLookups } from "../horizontal/agent-host/dist/rounds/going-on.js";
 import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 
 // MR-20, MR-24: what the person closes or forgets while a round runs is out of its next model request, and the round goes on to its answer.

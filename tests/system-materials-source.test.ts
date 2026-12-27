@@ -88,7 +88,7 @@ test("BSH-06 the Host agrees for its build to read system.materials by default o
 
 test("BSH-06 the person agrees to a shipped plugin's default from system.materials only through the Host's settings entry, and only to what its Manifest declares", { timeout: 60_000 }, async t => {
   const { openTestHome } = await import("./fixtures/test-home.js");
-  const { HomeConsentLedger, PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions } = await import("@molis-ai/molis-work-app-local-host/testing");
+  const { homeConsentLedger, PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions } = await import("@molis-ai/molis-work-app-local-host/testing");
   const { ActionError, LOCAL_PERSON_ACTOR_ID } = await import("@molis-ai/molis-work-contracts/platform/actions");
   const f = await openTestHome(t);
   const DIFF_ID = "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb";
@@ -99,7 +99,7 @@ test("BSH-06 the person agrees to a shipped plugin's default from system.materia
   assert.ok(target);
   const grant = (input: object) => f.web.post<{ consent: { subject: string; granted_by: string; revoked_at: string | null } }>("/api/settings/plugin-consents/grant-default-source", { target, ...input });
   const subject = consentSubject.defaultWiring("before", { plugin_id: MATERIALS_PROVIDER_ID, port: "before" });
-  const ledger = new HomeConsentLedger(f.home);
+  const ledger = homeConsentLedger(f.home);
   const active = () => ledger.consents(DIFF_ID).filter(row => row.subject === subject && row.revoked_at === null);
   const initial = active();
   assert.deepEqual(initial.map(row => row.granted_by), ["host_build"]);
@@ -115,22 +115,22 @@ test("BSH-06 the person agrees to a shipped plugin's default from system.materia
   await grant({ plugin_id: DIFF_ID, port: "before" });
   assert.deepEqual(active().map(row => row.granted_by), ["user"]);
   // A port whose default is another plugin's, a port it does not have, and a plugin the Host does not ship are refused, and nothing is written.
-  const rows = new HomeConsentLedger(f.home).consents(DIFF_ID).length;
+  const rows = homeConsentLedger(f.home).consents(DIFF_ID).length;
   for (const input of [{ plugin_id: DIFF_ID, port: "changeset" }, { plugin_id: DIFF_ID, port: "nothing" }, { plugin_id: "4bf7faa7-ba22-41cd-a4ff-972244eaa4b2", port: "before" }]) {
     await assert.rejects(grant(input), (error: unknown) => (error as { code?: string }).code === "actions.target_invalid", JSON.stringify(input));
   }
-  assert.equal(new HomeConsentLedger(f.home).consents(DIFF_ID).length, rows);
+  assert.equal(homeConsentLedger(f.home).consents(DIFF_ID).length, rows);
   // Not through the settings entry (a forged audit line, or none): refused before the ledger.
   for (const user_action of [undefined, { source: "web", conversation_ref: "web:settings:plugin-consents", message_ref: "web:request:forged" }] as const) {
     await assert.rejects(f.host.homeActionClient().invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PLUGIN_CONSENT_PERMISSIONS, ...(user_action ? { user_action } : {}) },
       pluginConsentActions.grantDefaultSource, { plugin_id: DIFF_ID, port: "after", target }), (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden");
   }
-  assert.ok(!new HomeConsentLedger(f.home).consents(DIFF_ID).some(row => row.subject.startsWith("after<-system.materials") && row.granted_by === "user"));
+  assert.ok(!homeConsentLedger(f.home).consents(DIFF_ID).some(row => row.subject.startsWith("after<-system.materials") && row.granted_by === "user"));
 });
 
 test("BSH-06 the settings page lists a shipped plugin's platform default the person has not agreed to now, and agreeing through the settings entry clears it", { timeout: 60_000 }, async t => {
   const { openTestHome } = await import("./fixtures/test-home.js");
-  const { HomeConsentLedger } = await import("@molis-ai/molis-work-app-local-host/testing");
+  const { homeConsentLedger } = await import("@molis-ai/molis-work-app-local-host/testing");
   const f = await openTestHome(t);
   const DIFF_ID = "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb";
   const project = await f.createProject("Pending defaults", [builtinPluginUuid("diff")]);
@@ -138,7 +138,7 @@ test("BSH-06 the settings page lists a shipped plugin's platform default the per
   const pending = async () => (await f.web.get<{ plugins: View[] }>(`/projects/${project.project_id}/api/plugin-trust/overview`)).plugins.find(row => row.plugin_id === DIFF_ID)!.pending_defaults;
   assert.deepEqual(await pending(), [], "a true first install was agreed by the Host's build");
   // The person takes one back, as after an upgrade the Host never agrees again: that port is offered for the person's own agreement.
-  const ledger = new HomeConsentLedger(f.home);
+  const ledger = homeConsentLedger(f.home);
   const before = consentSubject.defaultWiring("before", { plugin_id: MATERIALS_PROVIDER_ID, port: "before" });
   const row = ledger.consents(DIFF_ID).find(item => item.subject === before && item.revoked_at === null)!;
   await f.web.post("/api/settings/plugin-consents/revoke", { consent_id: row.consent_id });
@@ -153,7 +153,7 @@ test("BSH-06 the settings page lists a shipped plugin's platform default the per
 test("129-6 a manually installed reader can reapprove only the platform default of the exact installation shown", { timeout: 60_000 }, async t => {
   const { createPackageProject, openTestHome } = await import("./fixtures/test-home.js");
   const { codeBundle } = await import("./fixtures/code-package.js");
-  const { HomeConsentLedger } = await import("@molis-ai/molis-work-app-local-host/testing");
+  const { homeConsentLedger } = await import("@molis-ai/molis-work-app-local-host/testing");
   const f = await openTestHome(t);
   const project = await createPackageProject(f, "Reader");
   const bundle = codeBundle(undefined, (files, { plugin_uuid, publisher, entrypoints }) => {
@@ -169,7 +169,7 @@ test("129-6 a manually installed reader can reapprove only the platform default 
   });
   const id = bundle.payload.manifest.plugin_uuid;
   await project.install(bundle);
-  const ledger = new HomeConsentLedger(f.home);
+  const ledger = homeConsentLedger(f.home);
   const subject = consentSubject.defaultWiring("before", { plugin_id: MATERIALS_PROVIDER_ID, port: "before" });
   const active = () => ledger.consents(id).find(item => item.subject === subject && item.revoked_at === null);
   if (active()) await f.web.post("/api/settings/plugin-consents/revoke", { consent_id: active()!.consent_id });

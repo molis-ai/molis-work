@@ -1,5 +1,5 @@
 import type { PromptDeclaration } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { syncSection, syncSectionsDeclaration, syncSectionsTracking, definePublishedKind, attentionEntries, arraySchema, createInFlightCoalescer, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
+import { syncSection, syncSectionsDeclaration, syncSectionsTracking, definePublishedKind, attentionEntries, arraySchema, createInFlightCoalescer, isAbortError, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
 import type { SyncSectionsDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { goalReplicationDefinition } from "./module/replication.js";
 import { governanceReplicationDefinition } from "./governance/replication.js";
@@ -323,8 +323,8 @@ function stepProposal(input: GoalSplitInput, titles: string[]) {
 }
 
 // The caller ended, not the request: a live waiter of the same request carries on under its own authority.
-function interruption(error: unknown): error is Error {
-  return (error instanceof Error && error.name === "AbortError")
+function interruption(error: unknown): boolean {
+  return isAbortError(error)
     || (error instanceof ActionError && (
       error.code === "actions.cancelled"
       || error.code === "actions.forbidden"
@@ -341,7 +341,7 @@ function interruptedCall(error: unknown) {
 
 export function splitStepsHandler(model: PluginModelClient | undefined, window: GoalsProjectWindow, projectId: string, journal: GoalsJournal,
   submit: GoalTreeApplicationApi["submitGoalTreeProposal"], readProposal: (id: string) => Submitted["proposal"]) {
-  const coalescer = createInFlightCoalescer<Submitted | GoalSplitInvalidReply | { interrupted: Error }>();
+  const coalescer = createInFlightCoalescer<Submitted | GoalSplitInvalidReply | { interrupted: unknown }>();
   // A paid answer is not thrown away (decision 70). When the caller that asked ends before the answer is saved, the answer is kept
   // in this activation; the next live caller of the same request saves it once the platform has rechecked it, and nothing is asked again.
   const held = new Map<string, PluginModelResult>();

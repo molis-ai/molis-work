@@ -20,6 +20,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/skills";
 import { hostLog, repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk";
 import type { AgentRoleSkillList, AgentRoundSkillCatalog } from "@molis-ai/molis-work-service-agent-host";
 import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 
@@ -34,7 +35,7 @@ type Start = (request: AgentContinuationStartRequest) => Promise<AgentContinuati
  * asking again brings nobody to. Any other failure is a refusal the person sees, with the dictionary's words for it where it has some.
  */
 export function failedStart(error: unknown, { owner, project_id, session_id }: Pick<AgentContinuationStartRequest, "owner" | "project_id" | "session_id">): AgentContinuationStartAnswer {
-  const failure = (error ?? {}) as { code?: unknown; kind?: unknown; name?: unknown }, aborted = failure.name === "AbortError";
+  const failure = (error ?? {}) as { code?: unknown; kind?: unknown }, aborted = isAbortError(error);
   const code = typeof failure.code === "string" ? failure.code : aborted ? "actions.cancelled" : "agent.continuation_failed";
   const kind = aborted ? "cancelled" : failure.kind ?? platformErrorKind(code), reason = { code };
   if (kind === "forbidden" || kind === "cancelled" || code === "actions.plugin_unavailable" || code === "actions.host_closed") return { later: reason };

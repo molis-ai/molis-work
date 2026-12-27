@@ -16,7 +16,7 @@
   - 并发、取消、撤权（含撤权后立即重授权）与崩溃恢复用例必须真的产生异步交错并核对最终持久状态和副作用次数，**不得含 `>= 500ms` 墙钟 `sleep`、会过期的写死日历日期或与慢 CI runner 赛跑的时间窗口**；改动静态或打包检查器时，核对它能抓到声称拦住的写法且不误拒第三方合法写法。
   - 重点核查是否补齐**「换场景」行为测试**：① 外装/创作台插件与自带插件同权生效且免重启；② `ja` 语言 + 负时区（如 `TZ=America/Los_Angeles`）跨午夜本地日期与周首日；③ 超长用户输入一字不丢转 `on-demand` 材料；④ 超过一页且含并列排序值的游标续读与中途撤权；⑤ 模型回复夹杂说明文字或伪装状态文本时，仍只按结构化字段/工具参数取值（决定 90 / `R3`）。
 - **CI 集合映射、安全测试零重跑与用例增删改退役准则**：
-  - 从运行器与 `.github/workflows/`（`ci.yml`、`full-suite.yml`、`scripts/ci-test-selection.mjs`）核对测试会进入哪个集合（`T0`/`T1`、`test:security`、`test:security:macos`、`test:contracts`、`product-subset`、14 分片 `full-suite`），用 `node scripts/test-inventory.mjs` 列集合、用 `node scripts/check-spec-coverage.mjs` 找验收编号与测试文字的对应。**执行与否、断言强不强，必须分别取证。**
+  - 从运行器与 `.github/workflows/`（`ci.yml`、`full-suite.yml`、`scripts/ci-test-selection.mjs`）核对测试会进入哪个集合（`T0`/`T1`、`test:security`、`test:security:macos`、`test:contracts`、`product-subset`、14 分片 `full-suite`），用 `node scripts/test-inventory.mjs` 列集合、用 `node scripts/check-spec-coverage.mjs` 找验收编号与测试文字的对应。**执行与否、断言强不强，必须分别取证。** 审 PR 时同步交叉核实 PR 正文与变更说明（`CHANGELOG.md`）中的行为范围、PR 独立性与验证宣称——遇首错即停的半截运行队列，或因平台条件（如 Linux 跳过 macOS 用例）跳过受改分支的绿灯文件，一律不得当作已验证；跨越无关主线改动后的重跑绿灯亦不能反证旧失败原因。
   - 标出漏收、跳过、隔离（`tests/quarantine.json` 须有负责人与未过期到期日）、只在专用环境运行和不稳定的用例；确认 Linux `security-invariants` 已启用 Chrome preflight 与 `--fail-on-all-skipped`（决定 87 `A4-2`），确认**所有被 `S-*.md` 点名或以 `security-invariants-` 开头的安全测试在安全作业、`ci-product-subset` 与 `full-suite` 中均严禁重试（首次失败即计失败，决定 88 `D15`）**，并单独核查 macOS 专用安全与原生测试在日常 PR 跳过时的主干/夜间真实覆盖证据。
   - 具体写明要补、改、合并或退役的用例及文件：**合并用例前必须逐条核对独有断言、平台差异和执行入口，退役死符号对应测试文件前同样核查其是否混装了真实集成断言，避免连带删丢有效覆盖**；需求或裁定已变（如决定 69/70/88/90/91）时引用已批准新语义说明应更新的预期；需求仍有效时保留原约束并定位产品回归，给出能区分修复前后的最小行为断言。已获测试维护授权时，在原用例或合适入口落实修改、实跑受影响集合并记录结果。
 

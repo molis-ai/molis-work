@@ -297,11 +297,6 @@ export function renderMolisWorkPublishingClientScript(): string {
   return compiledPublishing ??= readFileSync(new URL("../dist/publishing.js", import.meta.url), "utf8");
 }
 
-let compiledLinkKit: string | undefined;
-export function renderMolisWorkLinkKitClientScript(): string {
-  return compiledLinkKit ??= readFileSync(new URL("../dist/link-kit.js", import.meta.url), "utf8");
-}
-
 let compiledSetupSave: string | undefined;
 /** 「把这套摆法存下来」, fetched the first time a project is saved as a setup (118-4). */
 export function renderMolisWorkSetupSaveClientScript(): string {

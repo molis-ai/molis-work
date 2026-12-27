@@ -77,7 +77,6 @@ const BROWSER_BUNDLES = [
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/arrival/search.ts"], outfile: "dist/chooser-search.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/publishing/entry.ts"], outfile: "dist/publishing.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/contextual/make.ts"], outfile: "dist/make.js" },
-  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/link-kit/view.ts"], outfile: "dist/link-kit.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/setup-save.ts"], outfile: "dist/setup-save.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/contextual/carry.ts"], outfile: "dist/carry.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/side-tools/discussion/note.ts"], outfile: "dist/note.js" },
@@ -327,7 +326,7 @@ writeFileSync(chooser, compactClientScript(`(() => {
 // Each deferred entry stays an independent program. Pool within its own functions, never across loads.
 for (const asset of [
   "kit-client", "work-records-client", "evaluation-client", "sessions-client", "memory-client", "settings-memory-client",
-  "mainline-client", "characters-client", "knowledge-client", "publishing", "make", "carry", "note", "setup-save", "link-kit", "side-arrival",
+  "mainline-client", "characters-client", "knowledge-client", "publishing", "make", "carry", "note", "setup-save", "side-arrival",
 ]) {
   compactFile(fileURLToPath(new URL(`../dist/${asset}.js`, import.meta.url)));
 }

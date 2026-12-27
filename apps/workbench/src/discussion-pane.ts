@@ -9,7 +9,6 @@ export function renderDiscussionTools(glyph: Glyph): string {
   return `<button type="button" class="mw-btn mw-btn--ghost mw-btn--sm mw-disc-now" data-discussion-topics-toggle aria-expanded="false" aria-controls="discussion-drawer"><span data-discussion-title>${uiText("workbench.discussion.main-title")}</span>${glyph("chevron-down")}</button>
     <span id="discussion-unread-elsewhere" hidden>${uiText("workbench.discussion.unread-elsewhere")}</span>
     <button type="button" class="mw-btn mw-btn--ghost mw-btn--sm mw-disc-people-key" data-discussion-people-toggle aria-expanded="false" aria-controls="discussion-people" hidden></button>
-    ${renderButton({ variant: "ghost", size: "sm", icon: "link", iconOnly: true, label: uiText.text("workbench.link.tools"), attrs: { "data-link-kit-open": "", "aria-haspopup": "dialog" } })}
     ${renderButton({ variant: "ghost", size: "sm", icon: "search", iconOnly: true, label: uiText.text("workbench.discussion.search-placeholder"), attrs: { "data-discussion-find": "", "aria-expanded": "false", "aria-controls": "discussion-drawer" } })}`;
 }
 

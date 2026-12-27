@@ -293,7 +293,7 @@ type Composer = ReturnType<typeof createComposer>;
 function idleComposer(): Composer {
   const unused = (name: string) => () => { throw new Error(`the strip does not use composer.${name}`); };
   return {
-    askAssistant() {}, usePersonalDraft: unused("usePersonalDraft"), checkingReceipt: () => false, unsent: async () => "",
+    askAssistant() {}, checkingReceipt: () => false, unsent: async () => "",
     syncComposer: unused("syncComposer"), stripPending: unused("stripPending"), hasPending: unused("hasPending"), hasMaterials: unused("hasMaterials"),
     externalMentions: unused("externalMentions"), addFiles: unused("addFiles"), bringFiles: unused("bringFiles"), pickFile: unused("pickFile"), getDraft: unused("getDraft"),
     openConversation: unused("openConversation"), say: unused("say"), destroyComposer: unused("destroyComposer"),

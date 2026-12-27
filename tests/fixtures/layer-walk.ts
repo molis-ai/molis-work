@@ -108,6 +108,8 @@ export async function walkLayers(browser: LayerWalkBrowser, screens: Array<[wher
     }
     // A browser's own confirm cannot be read, and would hold the page: it is counted and answered No.
     await evaluate("for (const name of ['confirm', 'alert', 'prompt']) window[name] = () => { (window.__cnNative ??= []).push(name); return name === 'confirm' ? false : null; }");
+    // Every navigation can restore a detail after the first list paint.
+    return browser.content?.(path);
   };
   const scoped = async (where: string) => {
     await evaluate("document.querySelector('[data-ov-layer]')?.setAttribute('data-audit-scope', '')");
@@ -138,8 +140,8 @@ export async function walkLayers(browser: LayerWalkBrowser, screens: Array<[wher
     return !(await evaluate<{ open: boolean }>(OVERLAY_AFTER)).open && await browser.evaluate<string>("location.href") === url;
   };
   for (const [screen, path] of screens) {
-    active = browser; await open(path);
-    const content = await browser.content?.(path);
+    active = browser;
+    const content = await open(path);
     for (const view of content ? [browser, content] : [browser]) {
     active = view;
     const url = await browser.evaluate<string>("location.href");

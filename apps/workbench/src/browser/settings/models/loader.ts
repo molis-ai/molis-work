@@ -20,8 +20,6 @@ if (!globalThis.molisWorkBindModelSettings) {
     /* A channel is optional. */
   }
   globalThis.molisWorkBindModelSettings = bind;
-  document.addEventListener("molis-work:settings-embed", (event) =>
-    bind((event as CustomEvent<{ root: HTMLElement }>).detail.root),
-  );
+  // Embedded pages are already bound with their saved callback by molisWorkBindSettingsPage.
   bind(document);
 }

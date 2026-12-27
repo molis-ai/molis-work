@@ -26,7 +26,7 @@ import { projectActionAvailability } from "./project-plugin-state.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import { ProjectDeletionService } from "./project-deletion-service.js";
 import { createMolisWorkLocalHost, type MolisWorkLocalHost } from "./project-host.js";
-import { connectResidentAccount, modelAccountUncertain, type ResidentAccountConnection } from "./management-action-client.js";
+import { connectResidentAccount, type ResidentAccountConnection } from "./management-action-client.js";
 import { createRuntimePanelSessionLinker, runtimeContextHostFromEnvironment, RuntimeProjectConnection } from "./runtime-context.js";
 import { ensureSystemAgentService } from "./system-agent-service.js";
 import { recordMcpProjectDeletionCall, type LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -331,7 +331,7 @@ async function coalesceResidentAccount(state: McpServerInternals, signal: AbortS
     const controller = new AbortController();
     const created: ResidentAttempt = {
       home, controller,
-      promise: connectResidentAccount(home, state.actionServiceUrl!, modelAccountUncertain, controller.signal),
+      promise: connectResidentAccount(home, state.actionServiceUrl!, controller.signal),
       waiters: 0, settled: false,
     };
     void created.promise.then(

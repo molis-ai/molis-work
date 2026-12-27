@@ -1,10 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHttpOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { NATIVE_SESSION_HEADER } from "./personal-auth.js";
-import { WEB_CONTROL_TOKEN_RELATIVE_PATH } from "./web-control-token.js";
+import { readResidentControlToken } from "./web-control-token.js";
 import { homeHostUrl } from "./host-endpoint.js";
 import { ACTION_GATEWAY_OPERATION_HEADER } from "./action-call-log.js";
 
@@ -35,22 +33,8 @@ export interface ResidentHostAnswer {
   body: Record<string, unknown>;
 }
 
-/** How far a request got before its result became unknown: the connection broke after it left, or the answer never completed. */
-export type UncertainStage = "interrupted" | "incomplete";
-
-/**
- * The whole sentence a caller's reader is told when a request left and its result is unknown, with how to ask again safely. A
- * person reads it from the catalog in their language (one key per stage, hint included); the model reads `modelUncertainDelivery`.
- */
-export type UncertainDelivery = (stage: UncertainStage) => string;
-
-/** The sentence for a reply the model reads: the stage and the caller's hint on asking again, in English. */
-export function modelUncertainDelivery(retryHint: string): UncertainDelivery {
-  return stage => `${stage === "interrupted" ? "The connection to the resident service broke" : "No complete answer came from the resident service"}; the result is not known yet. ${retryHint}`;
-}
-
 /** A disconnected write is never repeated here. Keep the operation-specific advice until the caller reads it. */
-function unknownDelivery(operation: unknown, stage: UncertainStage) {
+function unknownDelivery(operation: unknown, stage: "interrupted" | "incomplete") {
   const interrupted = stage === "interrupted";
   const text_key = operation === "home.snapshot" ? (interrupted ? "workbench.cli.home-snapshot-interrupted" : "workbench.cli.home-snapshot-incomplete")
     : operation === "plugin.install" ? (interrupted ? "workbench.cli.plugin-install-interrupted" : "workbench.cli.plugin-install-incomplete")
@@ -73,11 +57,10 @@ function unknownDelivery(operation: unknown, stage: UncertainStage) {
  * before it reads the body.
  */
 export async function postToResidentHost(options: {
-  origin: string; homeDirectory: string; controlToken?: string; nativeSession?: string; clientProof?: string; homeId?: string; path: string; body: Record<string, unknown>; uncertain: UncertainDelivery; signal?: AbortSignal;
+  origin: string; homeDirectory: string; controlToken?: string; nativeSession?: string; clientProof?: string; homeId?: string; path: string; body: Record<string, unknown>; signal?: AbortSignal;
 }): Promise<ResidentHostAnswer | null> {
-  let token: string;
-  try { token = options.controlToken ?? (await readFile(path.join(options.homeDirectory, WEB_CONTROL_TOKEN_RELATIVE_PATH), "utf8")).trim(); }
-  catch { return null; /* No control token written: no resident Host to forward to, which the caller answers. */ }
+  const token = options.controlToken ?? await readResidentControlToken(options.homeDirectory, options.signal);
+  if (token === null) return null;
   const payload = JSON.stringify(options.body);
   let response: Response;
   try {

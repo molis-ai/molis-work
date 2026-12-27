@@ -7429,6 +7429,7 @@
     "workbench.http.local-control-request-was-rejected": "ローカル制御リクエストの検証に失敗しました",
     "workbench.http.request-could-not-be-completed-please-try-again": "処理を完了できませんでした。少し待ってから再度お試しください。",
     "workbench.http.request-missing-valid-one-time-operation-key": "有効なワンタイムトークンがありません。前の画面に戻って操作をやり直してください。",
+    "workbench.http.service-credential-unreadable": "ローカルサービスの接続情報を読み取れませんでした。Molis Work を開き直してから、もう一度お試しください。",
     "workbench.http.service-unavailable": "ローカルサービスが一時的に利用できません",
     "workbench.http.service-unavailable-next": "少し待ってから再度お試しください。それでも開かない場合は、Molis Workを開き直してください。",
     "common.error.request-too-large": "送信内容が上限の {limit} バイトを超えています。一度に送る量を減らしてください。",

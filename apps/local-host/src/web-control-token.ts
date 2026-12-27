@@ -1,10 +1,27 @@
 import type { ServerResponse } from "node:http";
 import { createHmac, randomBytes } from "node:crypto";
 import fs from "node:fs";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import path from "node:path";
 import { resolveConfiguredHome } from "./product-home.js";
 
 export const WEB_CONTROL_TOKEN_RELATIVE_PATH = "config/web-control-token";
+
+function validStoredToken(token: string): boolean {
+  return token.length >= 32 && token.length <= 512 && !/[\r\n\0]/.test(token);
+}
+
+/** A missing credential permits an offline read where supported. A failed read proves nothing about the service. */
+export async function readResidentControlToken(home: string, signal?: AbortSignal): Promise<string | null> {
+  try {
+    const token = (await fs.promises.readFile(path.join(home, WEB_CONTROL_TOKEN_RELATIVE_PATH), { encoding: "utf8", signal })).trim();
+    if (validStoredToken(token)) return token;
+  } catch (error) {
+    signal?.throwIfAborted();
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+  }
+  throw new ActionError("actions.service_unavailable", "Cannot read the resident service credential", { text_key: "workbench.http.service-credential-unreadable" });
+}
 
 export function resolveWebControlToken(options: {
   controlToken?: string;
@@ -22,7 +39,7 @@ export function resolveWebControlToken(options: {
   const filePath = path.join(home, WEB_CONTROL_TOKEN_RELATIVE_PATH);
   if (!options.renew) try {
     const existing = fs.readFileSync(filePath, "utf8").trim();
-    if (existing.length >= 32 && existing.length <= 512 && !/[\r\n\0]/.test(existing)) {
+    if (validStoredToken(existing)) {
       return existing;
     }
   } catch {

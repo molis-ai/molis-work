@@ -10,7 +10,7 @@ import { agentInputActions, type AgentSteerReceipt } from "@molis-ai/molis-work-
 import { PROLOGUE_RUNTIME_ID } from "./adapters/prologue-adapter-capabilities.js";
 import type { AgentCallPorts } from "./capability-registration.js";
 import type { AgentStartAuthority } from "./index.js";
-import { withinCharacter } from "./rounds/character-scope.js";
+import { withinCharacter } from "./rounds/going-on.js";
 import { mayKeepWriting, mayWriteFiles } from "./tool-catalog.js";
 import { posix } from "node:path";
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";

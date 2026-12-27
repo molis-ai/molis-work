@@ -4,11 +4,11 @@ import { ActionError, sameCarriedRecord, type PlacementExport, type PlacementRec
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { canonicalJsonText, liveMarks, mergeLine, mergeLines } from "@molis-ai/molis-work-plugin-sdk";
 import { addDays, cursorKey, finishPage, isTodoDate, localDate, pageSize, todoErrors, type TodoBatchChange, type TodoCreateInput, type TodoFields, type TodoLinkChange, type TodoLinkInput, type TodoRevertInput } from "./action-schema.js";
-import { REMINDER_LATE_MINUTES, TODO_SUBJECT_KIND, type TodoChange, type TodoItem, type TodoLink, type TodoRepeat, type TodoSourceInput, type TodoStatus, type TodoView, type TodoWaitingPerson } from "./contract.js";
+import { TODO_SUBJECT_KIND, type TodoChange, type TodoItem, type TodoLink, type TodoRepeat, type TodoSourceInput, type TodoStatus, type TodoView, type TodoWaitingPerson } from "./contract.js";
 import { noteFollowUp, type FollowUpChanges } from "./reminders.js";
 import { nextRepeat, repeatWithReminder, startRepeat } from "./repeat.js";
 import { carriedTodo, todoRecord, validRepeat } from "./replication.js";
-import { TODO_BATCH_SUBJECT_KIND, showsText } from "./shared.js";
+import { REMINDER_LATE_MINUTES, TODO_BATCH_SUBJECT_KIND, showsText } from "./shared.js";
 import { EDITABLE, TODO_DATABASE, changeFromRow, findTodo, fromRow, itemWritten, normalizeFields, normalizeOpen, normalizeSources, overviewRemindAt, removeTodoOverview, restore, text, toRow, todoRequestKey, typedRows, writeTodoOverview, type ChangeRow, type ItemRow, type RecordChange, type TodoAccess, type TodoRead, type TodoSql } from "./store-support.js";
 import { compareKeys, sortKey, viewCounts, viewPage, waitingKeys, type ListView, type ViewItem } from "./views.js";
 import { mailContact, waitingFrom } from "./waiting.js";

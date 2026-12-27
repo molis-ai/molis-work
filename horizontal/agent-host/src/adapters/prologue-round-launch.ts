@@ -25,6 +25,7 @@ import { rolePromptReader, roundReferenceKinds } from "./prologue-model-switch.j
 import type { ChildDispatches, ChildMaterials, ChildRole, RunDeps, Session, Started } from "./prologue-node-port.js";
 import { roundOpenings, wholeOf, type RoundOpenings } from "./prologue-openings.js";
 import { watchReplyIds } from "./prologue-reply-ids.js";
+import { watchSourceLinks } from "./prologue-source-links.js";
 import { attachChildTail, bindChildGateway, childSetup, keepHelpersOnStep, keepWithinCall, limitHelperTools } from "./prologue-round-children.js";
 import { DEFAULT_ROUND_EXTENSIONS, type PreparedRoundExtension } from "./prologue-round-extension.js";
 import { roundGateway } from "./prologue-round-gateway.js";
@@ -533,6 +534,7 @@ export async function finalizeStartedRound(
     });
   }
   watchReplyIds(state, started.run);
+  watchSourceLinks(state, session.ref.id, started.run);
   // Every child this round dispatches is let out only after the round's own check passes again (the Runtime asks).
   state.dispatchChecks.set(started.run.ref.id, fences.prepareDispatch);
   if (childRoles.size) state.childAdmissions.set(started.run.ref.id, async request => {

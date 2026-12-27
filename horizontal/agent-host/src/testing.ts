@@ -15,6 +15,7 @@ export { saidSinceLastRound } from "./adapters/prologue-unknown-writes.js";
 export { createSessionMessages, sessionsReach } from "./adapters/prologue-messages.js";
 export { attachStartedRound, roundHandle, watchRoundLifecycle } from "./adapters/prologue-round-lifecycle.js";
 export { watchReplyIds } from "./adapters/prologue-reply-ids.js";
+export { SourceLinks } from "./adapters/prologue-source-links.js";
 export { createPrologueConditionCheckers } from "./adapters/prologue-checkers.js";
 export { createWorkGraphs } from "./adapters/prologue-work-graphs.js";
 export { createWorkWaits } from "./adapters/prologue-work-graphs.js";

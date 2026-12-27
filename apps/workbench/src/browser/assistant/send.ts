@@ -270,5 +270,6 @@ export function createSend(options: Options) {
     release: (id: string) => { for (const [key, entry] of receipts.retryable) if (entry.work === id) receipts.retryable.delete(key); receipts.clearLanded(id); conversation.pending.clear(id); },
     checkCorrection: async (id: string, key: string) => { const work = getWork(); if (!work || work.work_id !== id) return "unknown" as const; const result = await receipts.readReceipt(work.scope.project_id, key); return result.state === "sent" && result.result.work.work_id !== id ? "unknown" as const : result.state; },
     checkingReceipt: receipts.checkingReceipt,
+    hasPriorSend: () => Boolean(receipts.landed || receipts.unsent(receipts.unsentSlot()).id),
   };
 }

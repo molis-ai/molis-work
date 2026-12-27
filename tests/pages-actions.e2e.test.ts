@@ -269,22 +269,37 @@ test("Pages comments: new drafts stay with the document, replies keep their targ
   await browser.setViewport(1090, 670);
   await browser.click('[data-side-tool="files"]');
   await side.waitFor("innerHeight > 0 && innerHeight < 300");
-  for (const touch of [true, false]) {
+  const inReach = async (touch: boolean, scopeOpen: boolean) => {
+    const targets = ["[data-molis-failure-step]", "[data-comment-reply]", "[data-comment-draft]", "[data-comment-ai]", send];
+    // Opening the assistant scrolls the thread to the scope note. The composer stays put.
+    if (!scopeOpen) targets.push("[data-comment-mode=notes]");
+    assert.deepEqual(await side.evaluate(`${JSON.stringify(targets)}.flatMap(selector => {
+      const el = document.querySelector(selector), rect = el?.getBoundingClientRect();
+      if (!rect) return [selector];
+      const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+      return rect.top < 0 || rect.bottom > innerHeight || rect.left < 0 || rect.right > innerWidth ||
+        (${touch} && el.matches("button, textarea") && Math.min(rect.width, rect.height) < 44) || !el.contains(hit)
+        ? [{ selector, touch: ${touch}, panel: [innerWidth, innerHeight], box: [rect.x, rect.y, rect.width, rect.height] }] : [];
+    })`), [], "modes, recovery, reply, draft, assistant and send stay in reach after a failed reply");
+    assert.equal(await side.evaluate(draft + ".value"), second);
+  };
+  const checkPanel = async (touch: boolean) => {
     await command("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 1 }, sessionId);
     // The side panel is a plugin frame with a target of its own: touch emulation reaches it only through that target.
     await side.frameCommand("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 1 });
     await side.waitFor(`matchMedia("(pointer: coarse)").matches === ${touch}`);
-    const targets = ["[data-comment-mode=notes]", "[data-molis-failure-step]", "[data-comment-reply]", "[data-comment-draft]", send];
-    assert.deepEqual(await side.evaluate(`${JSON.stringify(targets)}.filter(selector => {
-      const el = document.querySelector(selector), rect = el?.getBoundingClientRect();
-      return !rect || rect.top < 0 || rect.bottom > innerHeight || rect.left < 0 || rect.right > innerWidth ||
-        (${touch} && el.matches("button") && Math.min(rect.width, rect.height) < 44) ||
-        !el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
-    })`), [], "modes, recovery, draft and send stay in reach after a failed reply");
+    await inReach(touch, false);
     await side.click("[data-comment-ai]");
+    await side.waitFor("document.querySelector('[data-comment-ai]').getAttribute('aria-pressed') === 'true'");
     assert.ok(await side.evaluate("document.querySelector('.pages-comment-context').clientHeight >= 44"), "assistant scope leaves a scrollable thread and mode switch");
+    await inReach(touch, true);
     await side.click("[data-comment-ai]");
-  }
+    await side.waitFor("document.querySelector('[data-comment-ai]').getAttribute('aria-pressed') === 'false'");
+  };
+  for (const touch of [true, false]) await checkPanel(touch);
+  await browser.setViewport(800, 670);
+  await side.waitFor("innerWidth > 0 && innerWidth < 200 && innerHeight > 0 && innerHeight < 300");
+  for (const touch of [true, false]) await checkPanel(touch);
   await side.click("[data-comment-draft]");
   for (const type of ["rawKeyDown", "keyUp"]) {
     await command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 2 }, sessionId);

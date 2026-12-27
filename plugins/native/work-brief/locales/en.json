@@ -144,7 +144,7 @@
     "work-brief.presentation.empty": "No brief yet",
     "work-brief.presentation.home-title": "Home brief",
     "work-brief.presentation.invite": "This brief has no text yet. Ask the Assistant to summarize progress in this space.",
-    "work-brief.presentation.invite-action": "Write a brief",
+    "work-brief.presentation.invite-action": "Generate brief",
     "work-brief.presentation.lede-label": "Brief · version {version}",
     "work-brief.presentation.lede-label-changed": {
       "plural_arg": "count",

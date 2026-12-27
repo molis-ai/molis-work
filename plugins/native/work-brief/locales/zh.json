@@ -138,7 +138,7 @@
     "work-brief.presentation.empty": "还没有简报",
     "work-brief.presentation.home-title": "首页简报",
     "work-brief.presentation.invite": "简报还没有正文。可请助理汇总当前空间的进展并撰写总结。",
-    "work-brief.presentation.invite-action": "撰写简报",
+    "work-brief.presentation.invite-action": "生成简报",
     "work-brief.presentation.lede-label": "简报 · 第 {version} 版",
     "work-brief.presentation.lede-label-changed": "简报 · 第 {version} 版 · 新增或改写 {count} 句",
     "work-brief.presentation.nothing-waiting": "没有待处理事项",

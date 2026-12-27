@@ -144,16 +144,16 @@ test("FSS-37 118-2 a new person's first run: the opening, two questions, one sen
   await write("#ob-wish", WISH);
   await press("Enter");
   await waitFor(on("asking"), 20_000);
-  assert.deepEqual(await evaluate(`[${text("#ob-title")}, ${text(".ob-said p")}, ${text(".ob-continue [data-slot=button-label]")}]`), ["听起来像要办一场活动，我按活动来摆。", WISH, "按默认推荐"], "the person's words stay above, exactly as written");
+  assert.deepEqual(await evaluate(`[${text("#ob-title")}, ${text(".ob-said p")}, ${text(".ob-continue [data-slot=button-label]")}]`), ["听起来像要办一场活动，我按活动来摆。", WISH, "让助理选择"], "the person's words stay above, exactly as written");
   await click("[data-question][data-option]");
-  await waitFor(`${text(".ob-continue [data-slot=button-label]")} === '生成推荐方案'`);
+  await waitFor(`${text(".ob-continue [data-slot=button-label]")} === '提交回答'`);
   await click("[data-own-open='2'], [data-own-open='1'] ~ [data-own-open], .ob-questions section:last-child [data-own-open]");
   await waitFor("!!document.querySelector('.ob-own')");
   await write(".ob-own", "只收会员的");
   await everyWidth("asking");
   await press("Enter");
   await waitFor(`${on("plan")} || ${on("failed")}`, 20_000);
-  assert.equal(await evaluate("(document.querySelector('.cx-error') ?? document.querySelector('.ob-sub'))?.textContent"), "点击带下划线的项目即可直接修改。");
+  assert.equal(await evaluate("(document.querySelector('.cx-error') ?? document.querySelector('.ob-sub'))?.textContent"), "点击带下划线的内容即可修改。");
   assert.ok(model.bodies.at(-1)!.includes("12 月 19 日") && model.bodies.at(-1)!.includes("只收会员的"), "both answers reach the model");
   assert.ok(JSON.stringify(model.bodies[0]).includes(JSON.stringify(JSON.stringify(WISH).slice(1, -1)).slice(1, -1)), "so does the sentence as it was written");
   await everyWidth("plan");
@@ -203,6 +203,81 @@ test("the opening lays out cleanly at every width, in light and dark", { timeout
   }
 });
 
+test("ONB-FOLDER-01 menu selections, shared date range and recovery keep the other folder intact", { timeout: 90_000 }, async t => {
+  const page = await openPage(t, { model: false });
+  if (!page) return;
+  const { go, click, evaluate, waitFor, command, sessionId } = page;
+  // Only the native dialog and scan are stood in. The page saves and restores its journey through the host.
+  await command("Page.addScriptToEvaluateOnNewDocument", { source: `{
+    const grants = new Map();
+    window.picks = [];
+    window.scans = [];
+    window.__TAURI__ = { core: { async invoke(command, args) {
+      if (command === 'context_directory_status') return [...grants.values()];
+      if (command === 'context_directory_authorize') {
+        window.picks.push(args.id);
+        if (window.dialog === 'cancel') return null;
+        if (window.dialog === 'reject') throw 'private native diagnostic';
+        const grant = { id: args.id, state: 'ready', path: '/qa/' + args.id };
+        grants.set(args.id, grant);
+        return grant;
+      }
+      if (command === 'context_directory_preview') {
+        window.scans.push([args.id, args.days]);
+        if (window.dialog === 'unreadable') throw 'private read diagnostic';
+        return { files: window.dialog === 'empty' ? [] : [{ path: args.id + '.md', size: 42, modified_ms: Date.now(), identity: args.id }], skipped: 0, truncated: false };
+      }
+      throw new Error('Unexpected native operation ' + command);
+    } } };
+  }` }, sessionId);
+  await go(NEW); await waitFor(on("ask"));
+  const choose = async (kind: string, dialog = "accept") => {
+    await evaluate(`window.dialog = ${JSON.stringify(dialog)}`);
+    await click("#ob-sources-button");
+    await waitFor("document.querySelector('#ob-sources').matches(':popover-open')");
+    await click(`#ob-sources [data-bring="${kind}"]`);
+    await waitFor(`${on("ask")} && document.activeElement.id === 'ob-wish' && !document.querySelector('#ob-sources').matches(':popover-open')`);
+  };
+  const picked = () => evaluate("[...document.querySelectorAll('.ob-brought [data-remove]')].map(el => el.dataset.remove).sort()");
+  const alert = () => evaluate<string>("document.querySelector('.cx-error')?.textContent ?? ''");
+  await choose("downloads"); await choose("documents");
+  assert.deepEqual(await picked(), ["documents", "downloads"]);
+  await choose("downloads");
+  assert.deepEqual(await picked(), ["documents"]);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('#ob-sources [aria-checked=true]')].map(el => el.dataset.bring)"), ["documents"]);
+  await click("[data-action=begin]"); await waitFor(on("materials"));
+  const nextRange = async () => {
+    const label = "document.querySelector('[data-folder-days]').textContent";
+    const before = await evaluate(label);
+    await click("[data-folder-days]");
+    await waitFor(`${on("materials")} && ${label} !== ${JSON.stringify(before)}`);
+  };
+  await nextRange();
+  assert.deepEqual(await evaluate("window.scans.at(-1)"), ["documents", 90]);
+  await click("[data-action=back]"); await waitFor(on("ask"));
+  await choose("downloads");
+  assert.deepEqual(await evaluate("window.picks"), ["downloads", "documents"], "removing a selection kept its grant");
+  assert.deepEqual(await evaluate("window.scans.at(-1)"), ["downloads", 90], "rejoining the current time range");
+  await choose("desktop", "cancel");
+  assert.equal(await alert(), "");
+  await choose("desktop", "reject");
+  const rejected = await alert();
+  assert.ok(rejected && !rejected.includes("private native diagnostic"));
+  await choose("desktop", "unreadable");
+  const unreadable = await alert();
+  assert.ok(unreadable && unreadable !== rejected && !unreadable.includes("private read diagnostic"));
+  await choose("desktop", "empty");
+  assert.ok(await alert());
+  assert.deepEqual(await picked(), ["documents", "downloads"]);
+  await choose("desktop");
+  assert.deepEqual(await picked(), ["desktop", "documents", "downloads"]);
+  await click("[data-action=begin]"); await waitFor(on("materials"));
+  await nextRange();
+  assert.deepEqual(await evaluate("window.scans.slice(-3).sort()"), [["desktop", 0], ["documents", 0], ["downloads", 0]]);
+  const saved = page.round(await page.id()).sources.filter(source => source.selected);
+  assert.deepEqual(saved.map(source => [source.kind, source.days]).sort(), [["desktop", 0], ["documents", 0], ["downloads", 0]]);
+});
+
 test("118-2 what the person brings is told apart by kind, a password-like file is asked about, and it all survives a reload", { timeout: 180_000 }, async t => {
   const page = await openPage(t, { round: inOrder([QUESTIONS, EVENT]) });
   if (!page) return;
@@ -223,7 +298,8 @@ test("118-2 what the person brings is told apart by kind, a password-like file i
   await press("Enter");
   await waitFor(on("materials"));
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-group]')].map(node => [node.dataset.group, node.textContent.trim(), node.getAttribute('aria-pressed')])"),
-    [["kind:document", "3 份文稿", "true"], ["kind:table", "1 张表", "true"], ["kind:secret", "1 份可能含密码的文件", "true"]]);
+    [["kind:document", "3 份文稿", "true"], ["kind:table", "1 张表", "true"], ["kind:secret", "1 份可能包含密码的文件", "true"]]);
+  assert.equal(await evaluate(text("[data-action=read] [data-slot=button-label]")), "读取所选资料", "group count is not the number of selected files");
   await click("[data-group='kind:table']");
   await waitFor("document.querySelector('[data-group=\"kind:table\"]').getAttribute('aria-pressed') === 'false'");
   await click("#ob-files summary");
@@ -308,13 +384,13 @@ test("118-3 a ready-made scene asks its one thing without a model, keeps the ans
   await go(NEW); await waitFor(on("ask"));
   await click(PICKED(uuid)); await waitFor(on("asking"));
   assert.deepEqual(await evaluate(`[document.querySelector('.ob-questions h2').textContent, [...document.querySelectorAll('[data-option]')].map(node => node.textContent.trim()), ${text(".ob-continue [data-slot=button-label]")}, document.querySelectorAll('.mw-steps li').length]`),
-    ["盯哪个行业？", ["人工智能", "新能源"], "按默认推荐", 5]);
+    ["盯哪个行业？", ["人工智能", "新能源"], "让助理选择", 5]);
   await everyWidth("scene-asking");
   await click("[data-option='2']");
-  await waitFor(`${text(".ob-continue [data-slot=button-label]")} === '生成推荐方案'`);
+  await waitFor(`${text(".ob-continue [data-slot=button-label]")} === '提交回答'`);
   await press("Enter"); await waitFor(on("plan"));
   assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, ${text("[data-where]")}, [...document.querySelectorAll('.ob-said p')].map(node => node.textContent.trim())]`),
-    ["给新能源找三个来源", "个人空间", ["使用模板「看一个行业」", "新能源"]]);
+    ["给新能源找三个来源", "个人空间", ["使用「看一个行业」", "新能源"]]);
   // The answer is the round's: it is there after a reload, and going back to the scenes asks again.
   await navigate(() => command("Page.reload", {}, sessionId)); await waitFor(on("plan"));
   assert.deepEqual([await evaluate(text("#ob-first-word")), await named()], ["给新能源找三个来源", "新能源观察"]);
@@ -357,7 +433,7 @@ test("118-3 the code of a scene goes in the default folder, or in the person's o
   await installScene(page, { uuid, name: "写程序", plugins: [builtinPluginUuid("coding"), todo], first: "读一遍代码" });
   await go(NEW); await waitFor(on("ask"));
   await click(PICKED(uuid)); await waitFor(on("plan"));
-  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, ${PLAN_WORDS}.includes('代码将保存在默认文件夹中'), ${text("[data-where]")}]`), ["读一遍代码", true, "新项目"]);
+  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, ${PLAN_WORDS}.includes('代码放在默认文件夹里'), ${text("[data-where]")}]`), ["读一遍代码", true, "新项目"]);
   await everyWidth("scene-no-folder");
 
   await click(CHOOSE); await waitFor(on("plan"));
@@ -366,7 +442,7 @@ test("118-3 the code of a scene goes in the default folder, or in the person's o
   await mkdir(folder); await writeFile(join(folder, "index.html"), "<h1>放映站</h1>\n");
   chooses(folder);
   await click(CHOOSE); await waitFor(`${on("plan")} && ${PLAN_WORDS}.includes('放映站')`);
-  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, ${PLAN_WORDS}.includes('代码将保存在默认文件夹中'), ${text("[data-take-next]")}]`), ["读一遍代码", false, "由 Coding 使用"]);
+  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, ${PLAN_WORDS}.includes('代码放在默认文件夹里'), ${text("[data-take-next]")}]`), ["读一遍代码", false, "用 Coding 打开"]);
   await everyWidth("scene-folder");
   // Out of the plan, the plugin takes no folder; back in it, it does.
   const coding = `[data-part="${builtinPluginUuid("coding")}"]`;
@@ -412,7 +488,7 @@ test("118-3 a plan of the Assistant's own choice takes a code folder too, stays 
   const dir = await mkdtemp(join(tmpdir(), "molis-own-plan-")), folder = join(dir, "小工具"), asked = model.bodies.length; t.after(() => rm(dir, { recursive: true, force: true }));
   await mkdir(folder); chooses(folder);
   await click(CHOOSE); await waitFor(`${on("plan")} && !!document.querySelector('[data-take-next]')`);
-  assert.deepEqual([await evaluate(`[${text("#ob-title-word")}, ${text("#ob-first-word")}, ${text("[data-take-next]")}]`), model.bodies.length], [["小工具", "先读一遍，再搭好目录", "由 Coding 使用"], asked], "the same plan, and nothing is asked of the model again");
+  assert.deepEqual([await evaluate(`[${text("#ob-title-word")}, ${text("#ob-first-word")}, ${text("[data-take-next]")}]`), model.bodies.length], [["小工具", "先读一遍，再搭好目录", "用 Coding 打开"], asked], "the same plan, and nothing is asked of the model again");
   await everyWidth("own-plan-folder");
   await evaluate("document.querySelector('[data-action=adopt]').click()"); await enter(page);
   assert.equal(await defaultFolder(page), await realpath(folder));
@@ -440,7 +516,8 @@ test("118-3 the coding scene is all set without a folder and without an account,
   await go(NEW); await waitFor(on("ask"));
   await click(PICKED("4c8f1a27-93be-4d65-8a10-6e2b7f50c9d4")); await waitFor(on("plan"));
   await press("Enter"); await waitFor(`${on("adopting")} && !!document.querySelector('[data-action=land]')`, 20_000);
-  assert.deepEqual(await evaluate(`[${text("#ob-title")}, ${text(".ob-continue [data-slot=button-label]")}, /没成|没弄好/u.test(document.querySelector('#cx-app').textContent)]`), ["项目设置已完成。首个任务已填入输入框，按回车即可开始。", "进入工作台", false]);
+  assert.deepEqual(await evaluate(`[${text("#ob-title")}, ${text(".ob-sub")}, ${text(".ob-continue [data-slot=button-label]")}, !!document.querySelector('.ob-ticks [data-state=failed], .cx-error')]`),
+    ["工作台设置完成", "首条消息会填入输入框，确认后再发送。", "打开工作台", false]);
   await everyWidth("scene-coding-ready");
   await enter(page);
   await waitFor("[...document.querySelectorAll('textarea')].some(field => field.value.startsWith('看一遍代码'))", 20_000);
@@ -578,7 +655,7 @@ test("a round that stopped while its materials went in says so on the way back, 
   const id = page.seed(journey => { journey.phase = "failed"; journey.adoption = { title: "接着放", body: "", blank: true, keep: [] }; journey.failure = { code: "onboarding.context.disk_full", text_key: "common.error.unavailable" }; });
   await page.go(`${NEW}&journey=${id}`);
   await page.waitFor(on("adopting"));
-  assert.equal(await page.evaluate(text("#ob-title")), "项目设置已完成，但部分资料未能导入。");
+  assert.equal(await page.evaluate(text("#ob-title")), "工作台设置完成，资料未能全部导入");
   await page.everyWidth("stopped");
   await page.navigate(() => page.press("Enter"));
   assert.ok((await page.projects()).some(project => project.name === "接着放"));
@@ -619,7 +696,7 @@ test("118-2 a scene that stops part way keeps its project and goes on in it; who
   };
   const made = async (name: string) => (await page.projects()).filter(project => project.name === name);
   await plan("停了再接", "Promise.reject(new TypeError('lost'))");
-  await waitFor(`${text("#ob-title")} === '配置过程中断，已完成的项目设置已保留。'`, 20_000);
+  await waitFor(`${text("#ob-title")} === '设置已中断'`, 20_000);
   assert.equal((await made("停了再接")).length, 1);
   await page.everyWidth("part-way");
   await press("Enter"); await enter(page);
@@ -629,7 +706,7 @@ test("118-2 a scene that stops part way keeps its project and goes on in it; who
   await plan("不等了", "new Promise(go => { window.release = () => go(send(at, ...rest)); })");
   await waitFor("typeof window.release === 'function'", 20_000);
   await click("#cx-skip");
-  await waitFor(`${text(".ob-sub")} === '好的，资料交接完成后将自动进入工作台。' && document.querySelector('#cx-skip').hidden`);
+  await waitFor(`${text(".ob-sub")} === '资料导入后将自动打开工作台。' && document.querySelector('#cx-skip').hidden`);
   await navigate(() => evaluate("window.release()"));
   assert.equal(await evaluate("location.pathname"), `/projects/${(await made("不等了"))[0]!.id}/`);
 });
@@ -643,7 +720,7 @@ test("118-2 what a model says at length still reads: a paragraph over the questi
   const { go, waitFor, write, press, evaluate, everyWidth } = page;
   await go(NEW); await waitFor(on("ask")); await write("#ob-wish", WISH); await press("Enter");
   await waitFor(on("asking"), 20_000);
-  assert.deepEqual(await evaluate(`[${text("#ob-title")}, ${text(".ob-sub")}]`), ["再问你 2 句：", why]);
+  assert.deepEqual(await evaluate(`[${text("#ob-title")}, ${text(".ob-sub")}]`), ["请补充以下 2 项信息", why]);
   await everyWidth("asking-long");
   await press("Enter"); await waitFor(on("plan"), 20_000);
   assert.equal(await evaluate(text("#ob-first-word")), first_task);
@@ -727,7 +804,11 @@ test("118-4 a project is kept as a setup where it stands, put in order in the li
   await evaluate("[...document.querySelectorAll('.su-pick')].find(one => one.querySelector('strong').textContent === '放映活动 二').click()");
   await waitFor(on("plan"), 20_000);
   assert.equal(await evaluate("!document.querySelector('#ob-first-word')"), true, "it brought no first task, so none is made up");
-  await press("Enter"); await enter(page);
+  await press("Enter");
+  await waitFor("!!document.querySelector('[data-action=land]')", 20_000);
+  assert.deepEqual(await evaluate(`[${text("#ob-title")}, ${text(".ob-sub")} ?? "", ${text(".ob-continue [data-slot=button-label]")}]`),
+    ["工作台设置完成", "", "打开工作台"], "no message is promised when the template has no draft");
+  await enter(page);
   await waitFor("document.querySelectorAll('[data-tab-pane]').length === 2", 20_000);
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-tab-pane]')].map(pane => [...pane.querySelectorAll('.tab-item-name')].map(name => name.textContent.trim()).at(-1))"), ["文档", "数据表"]);
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-tab-pane]')].map(pane => pane.querySelector('.tab-item-trigger[aria-selected=\"true\"]')?.textContent.trim())"), ["文档", "数据表"], "and shows them");

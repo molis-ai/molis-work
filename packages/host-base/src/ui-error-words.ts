@@ -1,4 +1,4 @@
-import { syncErrorKey } from "./sync-error-keys.js";
+import { syncErrorTextKey as syncErrorKey } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { isActionRecovery, isPlatformTextKey, isSharedRefusalTextKey, platformErrorKind, pluginMayNameTextKey, ACTION_ERROR_TEXT_KEYS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginRaised, refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
 import { readTextArgs, type OwnedTextRef, type TextArg } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -6,8 +6,7 @@ import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/stor
 import { actionErrorResponse, isRecord, syncReasonText, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader, firstLocaleMatch, matchLocale, say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import { defaultPlatformLocale, platformLanguage, platformLocales, platformText } from "./platform-text.js";
-import { activeLocale, pageLocale } from "./request-locale.js";
+import { activeLocale, defaultPlatformLocale, pageLocale, platformLanguage, platformLocales, platformText } from "./request-locale.js";
 
 // Centralized Host error localization edge (single source: `apps/workbench/resources/locales/*.json`).
 // Resolves owned `text_key` (or plugin dictionary words for a plugin's own refusal), sync/model reasons,
@@ -252,7 +251,7 @@ function modelFailureWords(code: unknown, details: unknown, localeOverride?: str
  * first: it knows what its action already did. Without one the Host offers only a step that repeats nothing, never `retry`: it cannot
  * tell whether the action wrote anything before its model call failed.
  */
-export function pluginModelFailure(body: { readonly code?: unknown; readonly details?: unknown; readonly recovery?: unknown }, localeOverride?: string | null):
+function pluginModelFailure(body: { readonly code?: unknown; readonly details?: unknown; readonly recovery?: unknown }, localeOverride?: string | null):
   Pick<ActionErrorBody, "error" | "recovery"> | null {
   const reason = body.code === "plugin.model_failed" ? modelFailureReason(body.code, body.details) : undefined;
   const error = reason ? platformText().modelFailureText(reason, localeOverride) : undefined;
@@ -373,7 +372,7 @@ export function actionErrorTextArgs(raw: unknown): TextArg[] | undefined {
 }
 
 /** A route response body carries no trusted owner, so it can name only shared refusal words. */
-export function sharedRefusalWords(body: { readonly text_key?: unknown; readonly text_args?: unknown }, localeOverride?: string | null): string | null {
+function sharedRefusalWords(body: { readonly text_key?: unknown; readonly text_args?: unknown }, localeOverride?: string | null): string | null {
   return pluginRefusalWords(body, null, localeOverride);
 }
 

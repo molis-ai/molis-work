@@ -1,4 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { openTestHome } from "./fixtures/test-home.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import { inboxActions, inboxContentActions, createInboxContentHandlers, inboxManifest, INBOX_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-inbox";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -43,6 +44,25 @@ test("W3-02-G1-05 Inbox refuses a Goal decision handover without changing the at
     assert.deepEqual(effects, []);
     assert.deepEqual(entry, before);
   } finally { dispose(); }
+});
+
+test("Inbox can read optional document history before a document provider is installed", async t => {
+  const home = await openTestHome(t);
+  const inboxId = builtinPluginUuid("inbox");
+  const project = await home.createProject("Inbox without documents", [builtinPluginUuid("feed"), inboxId]);
+  const prefix = `/projects/${project.project_id}/api/plugins`;
+  insertFeedItem(project, "no-document-provider");
+  await home.web.post(`${prefix}/${builtinPluginUuid("feed")}/items/no-document-provider/inbox`, {});
+  const entries = await home.web.get<{ items: { entry_key: string; status: string }[] }>(`${prefix}/${inboxId}/entries`);
+  assert.equal(entries.items.length, 1);
+  const key = entries.items[0]!.entry_key;
+  assert.ok(key);
+  const path = `${prefix}/${inboxId}/pages`;
+  assert.deepEqual(await home.web.get(path + "?entry_key=" + encodeURIComponent(key)), { items: [], next_cursor: null });
+  assert.deepEqual(await home.web.get(path), { items: [], next_cursor: null });
+  await assert.rejects(home.web.post(path, { entry_keys: [key], request_id: "no-provider", title: "Brief", mode: "compose", instructions: "" }),
+    { code: "actions.dependency_missing" });
+  assert.deepEqual(await home.web.get(`${prefix}/${inboxId}/entries`), entries);
 });
 
 test("Inbox plugin lists Attention entries, completes without deleting the Feed Item", async (t) => {
@@ -133,7 +153,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   assert.match(inboxDirectory, /data-inbox-row/);
   assert.match(inboxDirectory, new RegExp(`data-inbox-entry-key="${entryKey}"`));
   assert.match(page, /class="inbox-facts"/);
-  assert.match(inboxDirectory, /你手动加入|收件箱 · 手动加入/);
+  assert.match(inboxDirectory, /手动加入/);
   assert.doesNotMatch(inboxDirectory, /正文里包含需要核对的事实/);
   assert.doesNotMatch(inboxDirectory, /data-feed-directory|data-feed-list|data-feed-entry-id/);
   assert.match(page, /data-inbox-open-feed="inbox-plugin-item"/);
@@ -181,7 +201,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   const afterInbox = await readInboxFrame(webFetch, origin, prefix);
   assert.match(afterInbox, /data-inbox-status="done"/);
   assert.match(afterInbox, /data-inbox-view="done" aria-pressed="false"><span>已处理<\/span><small class="mw-num" data-inbox-view-count>1</);
-  assert.match(afterInbox, /现在没有需要你介入的事项/);
+  assert.match(afterInbox, /目前没有需要你处理的事项/);
   assert.match(await readFeed(), /data-feed-entry-id="inbox-plugin-item"/);
 
   insertFeedItem(project, "inbox-plugin-item-2");

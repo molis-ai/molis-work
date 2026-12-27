@@ -108,6 +108,7 @@ export function renderShelfWorkbench(model: ShelfListModel): string {
       <div class="shelf-tools">
         <button type="button" class="shelf-paper" data-shelf-compare aria-pressed="false">${SHELF_GLYPH.compare}${uiText("shelf.ui.compare-original")}</button>
         <span style="flex:1"></span>
+        <button type="button" class="shelf-paper" data-shelf-open-file hidden>${uiText("shelf.preview.open-copy")}</button>
         <button type="button" class="shelf-paper" data-shelf-copy-file>${SHELF_GLYPH.copy}${uiText("shelf.preview.copy-file")}</button>
         <button type="button" class="shelf-paper" data-shelf-use-material>${SHELF_GLYPH.download}${uiText("shelf.bar.use-as-material")}</button>
       </div>

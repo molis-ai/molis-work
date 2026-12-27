@@ -25,7 +25,8 @@ export interface EarlierText { readonly kind: "supplement" | "step"; readonly te
  * person can still take it back.
  *
  * What an action answered is given back only while this round may still use that action. A Skill's text is never given back here, nor a page
- * read of something else: the Skill catalog and the text's own reader each decide that now, as they did then.
+ * read of something else, nor what was read of a source the conversation was told of: the Skill catalog, the text's own reader and the
+ * source's owner each decide that now, as they did then.
  */
 export function earlierStepReader(deps: Pick<RunDeps, "runtime" | "index" | "state">, session: Session, client: AgentActionClient | undefined,
   feedback: GatewayFeedback, signal?: AbortSignal): (id: string, runId?: string) => Promise<EarlierText | undefined> {
@@ -59,7 +60,7 @@ export function earlierStepReader(deps: Pick<RunDeps, "runtime" | "index" | "sta
       if (result?.type !== "tool-result") continue;
       const asked = events.find(event => event.type === "tool-call" && event.call.id === callId);
       const input = asked?.type === "tool-call" ? asked.call.input as Record<string, unknown> : undefined;
-      if (result.name === ROUND_TEXT_READER || result.name === READ_ROLE_PROMPT) throw refuse("stepIsPage");
+      if (result.name === ROUND_TEXT_READER || result.name === READ_ROLE_PROMPT || result.observationIds?.some(id => id.startsWith("resource:"))) throw refuse("stepIsPage");
       const action = await actionOf(run.id, result.name, input);
       if (result.skillBound || action?.provider_id === SKILLS_PROVIDER_ID) throw refuse("stepIsSkill");
       if (action) {

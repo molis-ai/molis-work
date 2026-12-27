@@ -278,8 +278,10 @@ function prepareTodoFragmentOffers(input: FragmentOffersInput): FragmentActionOf
   const { object: target } = input.fragment, written = target.kind === "project";
   const chars = [...title];
   const snippet = chars.length <= 80 ? title : readText("todo.preview.truncated-chars", { text: chars.slice(0, 80).join(""), count: chars.length - 80 }, `${chars.slice(0, 80).join("")}… (${chars.length - 80} more characters)`);
-  const summary = target.title ? readText("todo.offer.summary-from-object", { title: snippet, source: target.title }, `Add “${snippet}” as a to-do from “${target.title}”`)
-    : readText("todo.offer.summary-from-selection", { title: snippet }, `Add “${snippet}” as a to-do from the selected text`);
+  // A whole Inbox item already supplies its title. Keep the full source on the to-do.
+  const summary = target.title === title ? snippet
+    : target.title ? readText("todo.offer.summary-from-object", { title: snippet, source: target.title }, `${snippet} · ${target.title}`)
+    : readText("todo.offer.summary-from-selection", { title: snippet }, snippet);
   return [{ offer_id: "todo", title: readText("todo.intake.todo.verb", {}, "Add as a to-do"), action: { capability_id: "todo.items.create" }, input: {
     title, ...(value !== title ? { notes: value } : {}), request_id: input.request_id,
     ...(written ? {} : { sources: [{ ...todoSourceRef("todo.source.material"), title: target.title || readText("todo.offer.selected-content", {}, "Selected text"), excerpt: value,

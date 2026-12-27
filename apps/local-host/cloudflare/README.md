@@ -2,7 +2,7 @@
 
 This Worker owns confidential OAuth application credentials. It keeps its own provider definitions in `providers.ts` (the Host reads each service's OAuth flow from the plugin that declares it; `tests/connector-provider-contracts.test.ts` keeps the two the same) and exchanges authorization codes and refresh tokens; it does not read user content or persist tokens in a cloud database. Official MCP dynamic-registration connections continue to authorize directly with their provider.
 
-Origin: `https://auth.molis.ai`. The initial Worker is deployed in the configured Molis account; HTTPS health and provider discovery are verified; real provider grants remain pending. Deploy only in this account with control of this domain. The current configuration intentionally disables `workers.dev` and request observability. Do not log request/response bodies, authorization headers, callback query strings, or secrets.
+The former domain now serves Molis account sign-in. The broker has no assigned origin or route in this template. Before deployment, follow [BL-b124-2-signin-broker](../../../specs/backlog/BL-b124-2-signin-broker.md) to confirm the account and a separate domain, then set `vars.PUBLIC_ORIGIN` to the approved HTTPS origin and configure its matching custom domain in `routes`. Keep `workers.dev` and request observability disabled. Do not log request or response bodies, authorization headers, callback query strings, or secrets.
 
 ## Secrets and deployment
 
@@ -14,7 +14,7 @@ Use Worker Secrets, never committed files, for:
 
 The release profile is a nonsecret `vars` entry in `wrangler.jsonc` (`MOLIS_WORK_RELEASE_PROFILE`, here `release`); it selects which app Secrets the Worker reads (`apps/local-host/src/release-profiles.json`). A Worker without a known profile answers every request, `/health` included, with `503 not_configured`; there is no fallback to the developer profile.
 
-Register `https://auth.molis.ai/callback` as the allowed redirect URL with each provider. Complete the provider's brand/domain/scope/distribution review; having a client ID alone does not establish approval. Do not use placeholder privacy-policy URLs.
+Register `<PUBLIC_ORIGIN>/callback` as the allowed redirect URL with each provider. Complete the provider's brand, domain, scope and distribution reviews. Do not use placeholder privacy-policy URLs.
 
 From the repository root:
 
@@ -26,7 +26,7 @@ pnpm dlx wrangler deploy --config apps/local-host/cloudflare/wrangler.jsonc
 
 Enter secrets through the secure CLI prompt or an approved secret delivery mechanism. Never paste secrets into chat or shell command arguments. Cloudflare account authentication and domain ownership must be available before deployment. The configuration includes a rate limiter (60 requests per minute, per path and hashed connecting IP, per Cloudflare location); confirm its namespace is unused in the destination account. Shared networks may hit the limit and receive a retryable 429. The OAuth app is public, so a shared key embedded in desktop binaries is not an access-control substitute.
 
-After deployment, verify `/health` and `/providers`, then set the Host's `MOLIS_WORK_CONNECTOR_BROKER_ORIGIN=https://auth.molis.ai` and `MOLIS_WORK_CONNECTOR_BROKER_SERVICES` to the comma-separated IDs actually configured in the Worker. These are nonsecret settings. Do not enable services before their real login and callback checks pass. Existing custom apps and account-specific reauthorization remain supported.
+After deployment, verify `/health` and `/providers`, then set the Host's `MOLIS_WORK_CONNECTOR_BROKER_ORIGIN` to the broker's approved HTTPS origin and `MOLIS_WORK_CONNECTOR_BROKER_SERVICES` to the comma-separated IDs actually configured in the Worker. These are nonsecret settings. Do not enable services before their real login and callback checks pass. Existing custom apps and account-specific reauthorization remain supported.
 
 ## Protocol
 

@@ -70,7 +70,7 @@ export function surface(direct: boolean) {
   close.onclick = () => {
     if (dialog instanceof HTMLDialogElement) dialog.close();
   };
-  const modes = node("div", "", "account-modes mw-toggle-group"),
+  const modes = node("div", "", entry ? "account-modes" : "account-modes mw-toggle-group"),
     form = document.createElement("form"),
     message = node("p", "", "account-message");
   form.className = "account-form";
@@ -103,7 +103,19 @@ export function surface(direct: boolean) {
     entry.append(dialog);
   } else document.querySelector(".arrival-stage")!.replaceChildren(dialog);
   const isOpen = () => (dialog instanceof HTMLDialogElement ? dialog.open : dialog.isConnected);
-  return { dialog, head, title, close, modes, form, message, social, help, isOpen };
+  const presentMethod = (button: HTMLButtonElement, method: "login" | "email" | "phone" | "GOOGLE" | "GITHUB") => {
+    button.hidden = true;
+    if (entry) {
+      const icon = entry.querySelector<HTMLTemplateElement>(`[data-login-mark="${method}"]`)!;
+      button.title = button.textContent ?? "";
+      button.prepend(icon.content.firstElementChild!.cloneNode(true));
+    } else if (method === "GOOGLE" || method === "GITHUB") {
+      button.prepend(mark(method));
+    } else {
+      button.className = "mw-toggle";
+    }
+  };
+  return { dialog, head, title, close, modes, form, message, social, help, isOpen, presentMethod };
 }
 
 export function loginField(

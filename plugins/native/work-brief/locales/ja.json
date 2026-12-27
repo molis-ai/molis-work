@@ -143,7 +143,7 @@
     "work-brief.presentation.empty": "まだブリーフがありません",
     "work-brief.presentation.home-title": "ホームのブリーフ",
     "work-brief.presentation.invite": "ブリーフに本文がありません。アシスタントにこのスペースの進捗をまとめてもらえます。",
-    "work-brief.presentation.invite-action": "ブリーフを作成",
+    "work-brief.presentation.invite-action": "ブリーフを生成",
     "work-brief.presentation.lede-label": "ブリーフ · 第 {version} 版",
     "work-brief.presentation.lede-label-changed": "ブリーフ · 第 {version} 版 · {count} 文を追加・変更",
     "work-brief.presentation.nothing-waiting": "対応待ちはありません",

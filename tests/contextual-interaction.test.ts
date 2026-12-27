@@ -978,6 +978,15 @@ for (const locale of ["zh", "en", "ja"] as const) test("Lingguang and Todo fragm
   }
   assert.ok(spark.summary!.includes("Follow up"));
   assert.ok(todo.summary!.includes("Spec"));
+  const title = "Confirm Friday's quote";
+  const object = { kind: "inbox_entry", id: "inbox-quote", title };
+  const whole = await todoOfferHandler.handle({ actor_id: "user", project_id: "p1", audience: "user", permissions: [] } as never, {
+    ...fragment, fragment: { ...fragment.fragment, object, targets: [{ kind: "text_range", text: title }] },
+  }) as { offers: Array<{ summary?: string; input: { sources: Array<{ title: string; subject: { id: string } }> } }> };
+  const [offer] = whole.offers;
+  assert.equal(offer!.summary, title, "the same title is shown just once");
+  assert.equal(offer!.input.sources[0]!.title, title);
+  assert.equal(offer!.input.sources[0]!.subject.id, object.id);
 }));
 
 test("a surface that opens one kind is named from the plugins' search sources; an ambiguous surface is not, and its items are named by whose owner reads them", async () => {

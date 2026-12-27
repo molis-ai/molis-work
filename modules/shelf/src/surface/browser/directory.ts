@@ -168,6 +168,9 @@ async function findLocalFiles(page: ShelfPage): Promise<void> {
 
 export function installDirectory(page: ShelfPage): void {
   const { lifetime, directory, search } = page;
+  lifetime.listen(page.bench.querySelector<HTMLElement>("[data-shelf-open-file]"), "click", () => {
+    if (page.selected && !page.selClip && page.host.nativeFiles) openItem(page, page.selected.item_id);
+  });
   lifetime.listen(directory, "click", (event) => directoryClick(page, event));
   lifetime.listen(directory, "dblclick", (event) => directoryDoubleClick(page, event));
   lifetime.listen(directory, SURFACE_CARRY_OUT_EVENT, (event) => carryOut(page, event));

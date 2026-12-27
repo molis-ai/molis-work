@@ -333,6 +333,10 @@ function syncButtons(page: ShelfPage): void {
   const { bench, host, selected, selClip, projectPrefix, editing } = page;
   const busy = stageBusy(page);
   const on = (selector: string) => bench.querySelector<HTMLElement>(selector);
+  // In the side panel a single click replaces the list with the preview, so the row may never receive a double click.
+  const open = on("[data-shelf-open-file]");
+  if (open) open.hidden = !host.nativeFiles || !hasFile(selected) || selected.group === "result" ||
+    selected.kind === "folder" || Boolean(selClip || editing || page.selectedChild);
   const copyBtn = on("[data-shelf-copy-file]");
   if (copyBtn) {
     copyBtn.hidden = !hasFile(selected) || Boolean(selClip);

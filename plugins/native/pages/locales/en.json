@@ -445,9 +445,9 @@
     "pages.import.too-many": "The files exceed 10 MiB in total. Import them in smaller batches.",
     "pages.landing.cannot-prepare": "Couldn’t prepare this action right now. Please select again.",
     "pages.landing.insert-after": "Insert after",
-    "pages.landing.moved": "The document position changed. Choose where to apply it again.",
+    "pages.landing.moved": "The target position changed. Choose where to apply it again.",
     "pages.landing.preparing": "Preparing…",
-    "pages.landing.put-in": "Apply here",
+    "pages.landing.put-in": "Apply to document",
     "pages.landing.unsaved": "This document is still saving. Try again in a moment.",
     "pages.landing.replace": "Replace",
     "pages.leave.stay": "Stay here",
@@ -466,7 +466,7 @@
       }
     },
     "pages.list.empty": "No documents yet",
-    "pages.list.empty-hint": "Create a document to start writing, use a template, or import existing files.",
+    "pages.list.empty-hint": "Create a document to start writing—changes save automatically. You can also use a template or import existing files.",
     "pages.list.no-match": "No matching documents",
     "pages.list.clear": "Clear selection",
     "pages.list.delete-confirm": {

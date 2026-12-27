@@ -4,7 +4,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo";
-import { openWork, readWork, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
+import { openWork, readWork, sendBarrier, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
 import type { IssueModelBehavior } from "./fixtures/issue-model.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
@@ -227,6 +227,32 @@ test("134-4 what a round made stays under its own answer, a refusal is no failur
   await editor.click("[data-pages-editor] .ProseMirror > p:first-of-type");
   await editor.waitFor("document.activeElement.matches('.ProseMirror')");
   assert.equal(await evaluate(alongside), true, "the second deliverable returns to the paired answer too");
+  // Hold the real source list until the person has moved on to the next round.
+  const nextRound = `[data-round="${r2}"] [data-made-open]`;
+  const changeWhileLoading = async () => {
+    const sources = await sendBarrier(page, [{ urlPattern: "*/api/side/files/sources*", requestStage: "Response" }]);
+    try {
+      await click(`[data-round="${r1}"] [data-made-open]`);
+      const first = await sources.next();
+      await click(nextRound);
+      await sources.release(first);
+    } finally {
+      await sources.close();
+    }
+    await waitFor(`document.querySelector('${intoPlugin}')?.checkVisibility()`);
+  };
+  // Both rounds name the same document. Back must return to the second round's own button.
+  await changeWhileLoading();
+  await click("[data-side-files-action=back]");
+  await waitFor(`document.activeElement === document.querySelector('${nextRound}')`);
+  await waitFor(alongside);
+  await changeWhileLoading();
+  await click(intoPlugin);
+  await shot(page, "paired-delayed-sources");
+  await waitFor(alongside);
+  await editor.click("[data-pages-editor] .ProseMirror > p:first-of-type");
+  await editor.waitFor("document.activeElement.matches('.ProseMirror')");
+  assert.equal(await evaluate(alongside), true, "switching rounds during loading restores the layout before the first click");
   await click("[data-directory-toggle]");
   await waitFor(`document.querySelector('[data-workspace]').dataset.directory === 'open' && !document.querySelector('${pair}').checkVisibility()`);
   await click("[data-directory-toggle]");

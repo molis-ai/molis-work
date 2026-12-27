@@ -370,13 +370,17 @@ function bindSideShown(rt: FilesRuntime): void {
       return;
     }
     if (target?.subject) {
+      // Another round can cancel this visit before the sources arrive. Restore its layout before the next visit starts.
+      if (target.origin) {
+        if (!rt.startReading(target.origin, detail.restore)) {
+          detail.restore?.();
+          return;
+        }
+        rt.show(false);
+      }
       const request = (rt.current = { source: target.source || "", kind: target.subject.kind, id: target.subject.id });
       await rt.load();
       if (rt.current !== request) return;
-      if (target.origin?.signal.aborted) {
-        detail.restore?.();
-        return;
-      }
       const source =
         target.source || rt.sources.find((item) => item.kinds.some((kind) => kind.kind === request.kind))?.id;
       if (source)
@@ -626,6 +630,8 @@ export function mountFiles(host: FilesHost) {
     },
     stopReading: (restore = false) => stopFilesReading(rt, drop, restore),
     startReading(from, restore) {
+      // A subject keeps the same return path while its source list becomes a preview.
+      if (rt.origin && rt.origin.signal === from?.signal && rt.origin.restore === restore) return true;
       drop();
       if (!from || !(from.signal instanceof AbortSignal) || typeof from.back !== "function") return true;
       if (from.signal.aborted) return false;

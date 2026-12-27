@@ -1,6 +1,6 @@
 {
   "revision": "a5ca94d38c7e147b9c0db71c7197e5ae27f7c461",
-  "generatedAt": "2026-12-27T07:40:49Z",
+  "generatedAt": "2026-12-27T07:45:43Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10159,6 +10159,14 @@
     {
       "number": 4199,
       "title": "refactor(agent-host): split P1 giant modules, delete dispatch barrel, fold rounds micro-files"
+    },
+    {
+      "number": 4200,
+      "title": "docs(skill): 提纯包边界审计法与多 PR 接缝原则，并同步 molis-code-review 现行事实"
+    },
+    {
+      "number": 4201,
+      "title": "修复记忆账本测试把自动生成的编号误认成原文的问题"
     }
   ]
 }

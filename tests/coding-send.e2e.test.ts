@@ -53,7 +53,7 @@ test("words sent stand in the conversation while the Host is still answering; re
   await page.wait(`${box}===''`, { timeoutMs: 30_000 });
   assert.deepEqual(await shown("再看一眼导出"), ["in a round"]);
   assert.equal(await evaluate("rounds.asked.length"), 3, "checking asks for nothing again");
-  assert.equal(await page.evaluate(`document.querySelector('${CODING_COMPOSER}').textContent.includes('查一下')`), false);
+  assert.equal(await page.evaluate(`document.querySelector('${CODING_COMPOSER}').textContent.includes('检查状态')`), false);
 });
 
 test("a message on its way, or whose answer was lost, when the person turns to another conversation is in its round and nowhere else when they come back", { timeout: 300_000 }, async t => {

@@ -144,8 +144,8 @@ test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation stat
   assert.match(html, new RegExp(String.raw`data-desktop-surface="${GOALS_PLUGIN_ID}"`));
   assert.match(html, /data-board-view="current"/);
   const chip = (page: string, goalId: string) => page.match(new RegExp('data-goal-id="' + goalId + '"[^>]*>[\\s\\S]*?class="mw-presentation mw-presentation--chip"([\\s\\S]*?)</div>', "u"))?.[1] ?? "";
-  assert.match(chip(goalsHtml, subjects[0]!.id), /等你决定|Needs your decision/u);
-  assert.match(chip(goalsHtml, subjects[1]!.id), /等你验收|Needs your acceptance/u);
+  assert.match(chip(goalsHtml, subjects[0]!.id), /待决定|Needs your decision/u);
+  assert.match(chip(goalsHtml, subjects[1]!.id), /待验收|Awaiting acceptance/u);
   // The criterion's words are on the platform's requirement list (contract-design §10).
   const listed = await served.host.withProject(project.reference, runtime => goalApplicationOf(runtime).acceptanceView(project.project_id, goal.goal_id));
   const requirement = listed.requirements.find(row => row.statement === "Check the new result");
@@ -153,7 +153,7 @@ test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation stat
   await command.invoke(goalsActions.requestDecision, { goal_id: goal.goal_id, idempotency_key: "later-request", purpose: "suggestion", question: "Wait for a decision?",
     options: [{ option_id: "yes", label: "Yes", impact: "Proceed" }, { option_id: "no", label: "No", impact: "Revise" }], scope: { requirement_ids: [requirement.id] } });
   const refreshed = await readGoalsStage(base, { route_kind: "refresh", goal_id: subjects[0]!.id });
-  assert.match(chip(goalParts(refreshed, project.project_id, "Goals stage").refresh(), goal.goal_id), /等你决定|Needs your decision/u, "the refresh reads the new state of a now unselected Goal");
+  assert.match(chip(goalParts(refreshed, project.project_id, "Goals stage").refresh(), goal.goal_id), /待决定|Needs your decision/u, "the refresh reads the new state of a now unselected Goal");
   assert.ok(goalsHtml.includes('id="molis-work-data"'), "the browser client places the Goals bootstrap inside its own frame");
   assert.doesNotMatch(html, /id="molis-work-data"/u);
   const initialIndex = html.indexOf("data-plugin-initial");

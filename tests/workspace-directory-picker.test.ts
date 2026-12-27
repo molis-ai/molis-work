@@ -87,9 +87,9 @@ test("folder window cancel, relative output, missing command, and a second click
   ];
   const picker = createDirectoryPicker(async () => outcomes.shift()!);
   assert.deepEqual(await picker.pick(), { status: "cancelled" });
-  assert.deepEqual(await picker.pick(), { status: "unavailable", message: "选中的路径不是这台电脑上的目录" });
-  assert.deepEqual(await picker.pick(), { status: "unavailable", message: "选中的路径不是这台电脑上的目录" });
-  assert.deepEqual(await picker.pick(), { status: "unavailable", message: "这台电脑打不开目录选择窗口" });
+  assert.deepEqual(await picker.pick(), { status: "unavailable", message: "所选路径不是本机的有效文件夹。" });
+  assert.deepEqual(await picker.pick(), { status: "unavailable", message: "所选路径不是本机的有效文件夹。" });
+  assert.deepEqual(await picker.pick(), { status: "unavailable", message: "无法在本机打开文件夹选择窗口。" });
 
   let started = false;
   let release: (result: DirectoryPickerCommandResult) => void = () => undefined;

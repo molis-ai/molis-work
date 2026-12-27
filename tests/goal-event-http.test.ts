@@ -645,7 +645,7 @@ test("HTTP Goal page keeps accepted legacy constraints, inputs and outputs reada
     }
     assert.doesNotMatch(page, /data-draft-form|data-open-goal-edit|data-event-form-open="note"|data-event-form="note"|data-event-form="type"|data-event-form="agreement"|data-event-form="closure"|data-event-form="continue"/);
     assert.match(page, /data-event-work="false"/);
-    assert.match(page, /阅读原来的说明、要求和历史/);
+    assert.match(page, /查看原来的说明、要求和历史记录/);
     const requirements = page.slice(end);
     const detailsStart = requirements.indexOf("<details");
     const detailsEnd = requirements.indexOf("</details>");
@@ -1163,8 +1163,8 @@ test("HTTP goal-tree reject prefills displayed relation conflict and keeps the s
   const headers = { "content-type": "application/json", origin, "x-molis-work-control-token": TOKEN };
   try {
     const page = await readGoalPage(projectOrigin, BOARD, child.goal.goal_id);
-    assert.match(page, /已帮你填好退回原因，可直接发送或补充修改意见/);
-    assert.match(page, /已按下方问题预填，可以直接采用，也可以改写/);
+    assert.match(page, /下方已预填退回原因，可直接提交或补充修改意见/);
+    assert.match(page, /已根据下方问题预填退回理由，可直接提交或修改后提交/);
     assert.doesNotMatch(page, /Molis Work 会自动附上上方问题/);
     const decisionForm = page.match(/<form\b[^>]*data-goal-tree-decision-form[^>]*>[\s\S]*?<\/form>/)?.[0];
     assert.ok(decisionForm, "必须实际渲染方案决定表单");

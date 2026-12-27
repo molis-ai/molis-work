@@ -105,10 +105,10 @@ test("Coding A1 A2 B35-R7 the / menu sends the exact prompt and /init writes onl
   assert.deepEqual(shown.groups, ["内置", "这个项目的 · .molis/commands", "我的 · 所有项目"]);
   const row = (name: string) => shown.rows.find(one => one.name === name);
   assert.ok(row("/new"), `the built-in commands are listed first: ${JSON.stringify(shown.rows)}`);
-  assert.deepEqual(row("/补测试"), { name: "/补测试", hint: "要一个参数：文件", badge: "" }, JSON.stringify(shown));
-  assert.deepEqual(row("/发版检查"), { name: "/发版检查", hint: "读不了：开头的设置写错了（缺结尾的 ---）", badge: "读不了" });
+  assert.deepEqual(row("/补测试"), { name: "/补测试", hint: "参数提示：文件", badge: "" }, JSON.stringify(shown));
+  assert.deepEqual(row("/发版检查"), { name: "/发版检查", hint: "无法读取：头部配置格式错误（缺少结尾的 ---）", badge: "不可用" });
   assert.deepEqual(row("/review-ui"), { name: "/review-ui", hint: "也读 .claude/commands", badge: "" });
-  assert.equal(shown.note, "命令只是一段提示文字，不带任何权限。同名时项目的优先。");
+  assert.equal(shown.note, "命令只含提示文字，不授予权限。同名时内置命令优先，其次是项目命令，最后是个人命令。");
   for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     await command("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 }, sessionId);
     await new Promise(resolve => setTimeout(resolve, 300));
@@ -124,7 +124,7 @@ test("Coding A1 A2 B35-R7 the / menu sends the exact prompt and /init writes onl
   await owner.waitFor(`document.querySelector(${JSON.stringify(`${CODING_COMPOSER} [data-composer-chip]`)})?.textContent.includes('/补测试')`, 10_000);
   assert.equal(await owner.evaluate<string>(`document.querySelector(${JSON.stringify(CODING_BOX)}).value`), "", "the /words are taken out of the box");
   assert.equal(await owner.evaluate<string>(`(()=>{const chip=document.querySelector(${JSON.stringify(`${CODING_COMPOSER} [data-composer-chip]`)});return chip.className+'|'+chip.nextElementSibling?.className+'|'+chip.querySelector('[data-command-remove]').getAttribute('aria-label');})()`),
-    "mw-cmdchip|mw-composer__text|去掉 /补测试", "the board's chip, above the words, its × naming the command");
+    "mw-cmdchip|mw-composer__text|移除 /补测试", "the board's chip, above the words, its × naming the command");
   assert.equal(await owner.evaluate<boolean>(`!document.querySelector(${JSON.stringify(CODING_SEND)}).disabled`), true, "a command alone can be sent");
   const argument = "  src/components/Hero.tsx\n  $&  ";
   await type(argument);
@@ -174,18 +174,18 @@ test("Coding A1 A2 B35-R7 the / menu sends the exact prompt and /init writes onl
   await owner.waitFor(`[...document.querySelectorAll(${JSON.stringify(`${MENU} [data-composer-command] .mw-menu__shortcut`)})].some(n=>n.textContent==='/init')`, 10_000);
   const init = await owner.evaluate<{ hint: string; group: string; disabled: boolean }>(`(()=>{const r=[...document.querySelectorAll(${JSON.stringify(`${MENU} [data-composer-command]`)})].find(r=>r.querySelector('.mw-menu__shortcut')?.textContent==='/init');
     return {hint:r.querySelector('.mw-menu__desc')?.textContent.trim()??'',group:r.closest('.mw-menu__group')?.querySelector('.mw-menu__label')?.textContent.trim()??'',disabled:r.matches(':disabled,[aria-disabled=true]')};})()`);
-  assert.deepEqual(init, { hint: "读仓库后起草；写进仓库前先给你审", group: "内置", disabled: false });
+  assert.deepEqual(init, { hint: "分析仓库后起草；写入仓库前会先交给你审查", group: "内置", disabled: false });
   const before = await evaluate<number>(`posts.filter(one=>/\\/runs$/.test(one.path)).length`);
   await owner.evaluate(`[...document.querySelectorAll(${JSON.stringify(`${MENU} [data-composer-command]`)})].find(r=>r.querySelector('.mw-menu__shortcut')?.textContent==='/init').click()`);
   await owner.waitFor(`document.querySelector(${JSON.stringify(`${CODING_COMPOSER} [data-composer-chip]`)})?.textContent.includes('/init')`, 10_000);
   assert.match(await owner.evaluate<string>(`document.querySelector(${JSON.stringify(`${CODING_COMPOSER} [data-composer-chip] .mw-cmdchip__source`)}).textContent`), /^内置$/);
   assert.equal(await owner.evaluate(CODING_ONLY_LOOKS), false, "/init takes a way of working that writes");
-  assert.match(await owner.evaluate<string>(`document.querySelector(${JSON.stringify(`${CODING_COMPOSER} [data-composer-prompt] > pre`)}).textContent`), /^读这个仓库，在工作区根目录起草一份 AGENTS\.md/);
+  assert.match(await owner.evaluate<string>(`document.querySelector(${JSON.stringify(`${CODING_COMPOSER} [data-composer-prompt] > pre`)}).textContent`), /^阅读当前仓库，在工作区根目录起草一份 AGENTS\.md/);
   await owner.evaluate(`document.querySelector(${JSON.stringify(CODING_SEND)}).click()`);
   await waitFor(`posts.filter(one=>/\\/runs$/.test(one.path)).length>${before}`, 30_000);
   const drafted = await evaluate<Record<string, unknown>>(`JSON.parse(posts.filter(one=>/\\/runs$/.test(one.path)).at(-1).body)`);
   assert.equal(drafted.intent, "execute");
-  assert.match(String(drafted.task), /^读这个仓库，在工作区根目录起草一份 AGENTS\.md[\s\S]*写进仓库之前会先给人审。$/);
+  assert.match(String(drafted.task), /^阅读当前仓库，在工作区根目录起草一份 AGENTS\.md[\s\S]*改动将在审查并经你批准后生效。$/);
 
   const reviewPath = `/projects/${opened.projectId}/api/agent/reviews`;
   type FileReview = { review_id: string; reference: { version: string }; document: { target_path?: string; after_text?: string } };

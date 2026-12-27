@@ -15,7 +15,7 @@ type Fact = readonly [label: string, value: string, path?: boolean];
 function factsOf(page: Page, run: RunView): { values: Fact[]; unused: string[] } {
   const { readText } = page, f: FrozenSetup = run.frozen, values: Fact[] = [[readText("coding.facts.model"), f.model_id], [readText("coding.facts.usage"), codingUsageSummary(run.usage, readText)], [readText("coding.facts.scope"), f.directory?.canonical_path || readText("coding.facts.no-directory"), true]], unused: string[] = [];
   if (run.code_revision) values.push([uiText.text("coding.facts.revision"), run.code_revision, true]);
-  values.push([readText("coding.facts.role"), f.role_id]);
+  values.push([readText("coding.facts.role"), page.s.ROLE_NAMES[f.role_id] ?? f.role_id]);
   if (f.skills.length) {
     const label = catalogLabels(page.s.state.skills ?? []);
     values.push([readText("coding.facts.methods"), format.list.text(f.skills.map(label))]);

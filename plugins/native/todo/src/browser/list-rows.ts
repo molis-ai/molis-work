@@ -1,5 +1,5 @@
 import { dateArg, recurrenceText, renderAvatar } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { TodoWaitingPerson } from "../contract.js";
+import { REMINDER_LATE_MINUTES, type TodoWaitingPerson } from "../contract.js";
 import { STATUS_RINGS, sourceTitleOf } from "./detail-panels.js";
 import { iconSvg, make, readTodoPages, type ListPayload, type ReminderEntry, type TodoFlag, type TodoPage, type TodoRow } from "./page.js";
 
@@ -16,7 +16,7 @@ export interface Group {
 
 export const VIEW_KEYS: Record<string, string> = {
   today: "todo.date.today", waiting: "todo.view.waiting", unscheduled: "todo.view.unscheduled",
-  upcoming: "todo.view.upcoming", all: "todo.view.all", closed: "todo.status.done", review: "todo.view.review",
+  upcoming: "todo.view.upcoming", all: "todo.view.all", closed: "todo.view.closed", review: "todo.view.review",
 };
 const EMPTY_TITLE: Record<string, string> = {
   today: "todo.empty.today-title", waiting: "todo.empty.waiting-title", unscheduled: "todo.empty.unscheduled-title",
@@ -226,12 +226,12 @@ export function installList(page: TodoPage): void {
     const box = make("div", "todo-group"), fold = make("button", "todo-section-head todo-closed-fold");
     box.dataset.todoClosed = "";
     box.setAttribute("role", "group");
-    box.setAttribute("aria-label", uiText.text("todo.status.done"));
+    box.setAttribute("aria-label", uiText.text("todo.view.closed"));
     fold.type = "button";
     fold.dataset.todoClosedFold = "";
     fold.setAttribute("aria-expanded", String(state.closed !== null));
     fold.insertAdjacentHTML("afterbegin", iconSvg("chevron-right"));
-    fold.append(make("strong", "", uiText.text("todo.status.done")), make("span", "mw-num", String(count)));
+    fold.append(make("strong", "", uiText.text("todo.view.closed")), make("span", "mw-num", String(count)));
     box.append(fold);
     for (const item of state.closed?.items ?? []) box.append(renderRow(page, item));
     if (state.closed?.more) {
@@ -368,7 +368,7 @@ export function installReminders(page: TodoPage): void {
   const drawReminders = () => {
     el.remindersBox.hidden = state.reminders.length === 0;
     const late = state.reminders.filter(entry => entry.late).length;
-    page.$("[data-todo-reminders-title]").textContent = late === state.reminders.length && late > 1 ? uiText.text("todo.reminder.missed-title", { count: late }) : uiText.text("todo.reminder.due-title");
+    page.$("[data-todo-reminders-title]").textContent = late === state.reminders.length && late > 1 ? uiText.text("todo.reminder.missed-title", { count: late, minutes: REMINDER_LATE_MINUTES }) : uiText.text("todo.reminder.due-title");
     const rows = document.createDocumentFragment();
     for (const { item, late: missed } of state.reminders) {
       const row = make("div", "todo-reminder"), text = make("div", "todo-reminder-text"), actions = make("div", "todo-reminder-actions");

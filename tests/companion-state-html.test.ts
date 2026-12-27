@@ -107,11 +107,11 @@ test("PG062-01, PG062-02: Diff sends data and its browser shows the comparison i
       const diff = await project.invoke<{ view: DiffView }>(diffState, { locale });
       assert.deepEqual(Object.keys(diff), ["view", "sources"]);
       const html = await shownDiff(locale, diff.view);
-      assert.equal(diff.view.message, "先在侧栏「资料」阅读器里分别固定「对比前」和「对比后」，这里就会显示两者的差异");
+      assert.equal(diff.view.message, "在侧栏「项目资料」中分别指定「对比前」和「对比后」的文件版本，即可在此查看差异。");
       // The page says it as a heading and the next step, in its own language.
       const [message, recovery] = locale === "en"
-        ? ["Nothing to compare yet", "In Materials, pin a file as “Before” and then as “After”. A Coding round, or a change you pick in Git, also shows up here."]
-        : ["还没有可以对比的内容", "在「资料」里把一个文件分别固定为「对比前」和「对比后」。Coding 的一轮改动、Git 里选中的改动，也会出现在这里。"];
+        ? ["Nothing to compare yet", "In Project materials, set one file version as “Before” and another as “After”. Changes from a Coding turn or selected in Git also appear here."]
+        : ["还没有可对比的内容", "在「项目资料」中分别指定「对比前」和「对比后」的文件版本。Coding 的本轮改动和 Git 中选中的改动也会显示在这里。"];
       assert.equal(html, renderDiff({ labels: DIFF_LABELS, view: { ...diff.view, message, recovery }, primitives: diffPrimitives(locale) }));
       assert.match(html, /#icon-git-compare/);
     }
@@ -136,9 +136,9 @@ test("PG062-01, PG062-02: Diff sends data and its browser shows the comparison i
     const english = await project.invoke<{ view: DiffView }>(diffState, { locale: "en" });
     assert.deepEqual(english.view, chinese.view, "the language of the requesting page does not change the comparison result");
     assert.deepEqual([english.view.mismatch, english.view.rows, english.view.before?.workspace_id, english.view.after?.workspace_id,
-      english.view.message, english.view.recovery], [true, [], "ws", "another-workspace", "这两个文件版本来自不同的项目文件夹，无法直接对比", "回到文件阅读区，重新固定对比前和对比后"]);
-    assert.match(await shownDiff("zh", chinese.view), /这两个文件版本来自不同的项目文件夹，不能直接对比<\/strong><p>回到文件阅读区，重新固定对比前和对比后/);
-    assert.match(await shownDiff("en", english.view), /These two file versions come from different project folders and can’t be compared<\/strong><p>Go back to the file reader and pin a before and an after again/);
+      english.view.message, english.view.recovery], [true, [], "ws", "another-workspace", "这两个文件版本来自不同的项目文件夹，无法直接对比。", "返回「项目资料」重新指定对比前后的两个文件版本。"]);
+    assert.match(await shownDiff("zh", chinese.view), /这两个文件版本来自不同的项目文件夹，无法直接对比。<\/strong><p>返回「项目资料」重新指定对比前后的两个文件版本。/);
+    assert.match(await shownDiff("en", english.view), /These two file versions are from different project folders and can’t be compared\.<\/strong><p>Return to Project materials and choose both versions to compare again\./);
   });
 });
 
@@ -174,7 +174,7 @@ test("91B-3 Diff: every kind of input with content can be read by name, whicheve
     assert.deepEqual(told(half), [["snapshots", false, ["after"]], ["change-set", false, []], ["git-change-set", true, ["git-changeset"]]]);
     assert.deepEqual([half.view.group, half.view.phase], ["snapshots", "waiting"], "the selected group stays the default");
     // With only one of the two versions pinned, the page asks for the other and nothing else.
-    assert.match(await shownDiff("en", half.view, half.sources), /“After” is pinned\. Pin “Before” in Materials/);
+    assert.match(await shownDiff("en", half.view, half.sources), /“After” is set\. Choose “Before” in Project materials/);
 
     const git = await read({ group: "git-change-set" });
     assert.deepEqual([git.view.group, git.view.phase, git.view.after?.path], ["git-change-set", "ready", "b.ts"]);

@@ -271,7 +271,7 @@ export const enable = async (panel: HTMLElement, project: string, pluginId: stri
     panel.append(row);
   }
   const footer = el("div", "skill-toolbar");
-  footer.append(button("workbench.settings-skills.later", done, "ghost"), button("workbench.computer-record.completed", done, "primary"));
+  footer.append(button("workbench.settings-skills.later", done, "ghost"), button("common.control.done", done, "primary"));
   panel.append(footer);
 };
 

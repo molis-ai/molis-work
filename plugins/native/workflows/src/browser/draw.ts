@@ -112,10 +112,17 @@ function doneResult(page: WorkflowsPage, run: WorkflowRun, index: number): strin
   const step = run.steps[index]!, definition = definitionAt(run, index), { ui } = page;
   if (definition.type === "ai") return textResult(page, run, index);
   if (definition.type === "review") return note(t("workflows.result.read"));
-  if (definition.type === "judge" && definition.paths && step.verdict?.choice && !step.verdict.needs_review) return note(step.verdict.path ? t("workflows.result.path", { choice: answerWords(definition, step.verdict.choice) })
-    : t("workflows.result.path-ended", { choice: answerWords(definition, step.verdict.choice) }));
-  if (definition.type === "judge") return note(step.verdict?.passed ? (step.verdict.choice ? t("workflows.result.passed-with", { choice: step.verdict.choice }) : t("workflows.result.passed"))
-    : step.verdict?.needs_review ? t("workflows.result.unsure") : t("workflows.result.ended"));
+  if (definition.type === "judge") {
+    const verdict = step.verdict;
+    if (definition.paths && verdict?.choice && !verdict.needs_review) {
+      const choice = answerWords(definition, verdict.choice);
+      if (verdict.path) return note(t("workflows.result.path", { choice }));
+      return note(t(run.outer ? "workflows.result.item-path-ended" : "workflows.result.path-ended", { choice }));
+    }
+    if (verdict?.passed) return note(verdict.choice ? t("workflows.result.passed-with", { choice: verdict.choice }) : t("workflows.result.passed"));
+    if (verdict?.needs_review) return note(t(run.outer ? "workflows.result.item-unsure" : "workflows.result.unsure"));
+    return note(t(run.outer ? "workflows.result.item-ended" : "workflows.result.ended"));
+  }
   const ability = abilityFor(ui, definition), sends = ability?.effect === "external_send", rows = rowsOf(step.output), { presentation } = step;
   const link = presentation?.link
     ? isInternalHref(presentation.link.href)

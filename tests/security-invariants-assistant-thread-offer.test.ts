@@ -140,7 +140,7 @@ class CommentNode {
   fire(name: string): void { this.handlers.get(name)?.({ preventDefault() {} }); }
 }
 
-const HANDED = "已交给助理：在助理面板里点「让助理回复」";
+const HANDED = "已交给助理。请在助理面板确认是否回复这条评论。";
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
 type SavedComment = { message_id: string; request_id: string; body: string; author: string; created_at: string };
 /** Run the production Pages controller with its existing DOM, storage and HTTP ports; hand offers to the actual shell bridge. */

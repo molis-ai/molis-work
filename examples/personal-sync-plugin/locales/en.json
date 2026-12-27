@@ -4,10 +4,10 @@
   "locale": "en",
   "messages": {
     "syncnotes.name": "Personal sync notes sample",
-    "syncnotes.permission.storage-private": "Save notes and atomic sync logs",
+    "syncnotes.permission.storage-private": "Save notes and sync logs",
     "syncnotes.action.read.title": "Read personal note",
-    "syncnotes.action.read.description": "Read a complete note and attachment from your personal space.",
+    "syncnotes.action.read.description": "Read a complete note and attachment from your Personal Space.",
     "syncnotes.action.change.title": "Save personal note",
-    "syncnotes.action.change.description": "Save or delete a personal note and commit the change to the sync log."
+    "syncnotes.action.change.description": "Save or delete a personal note and record the change in the sync log."
   }
 }

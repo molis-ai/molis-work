@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { pageText } from "./fixtures/page-text.js";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -136,7 +137,7 @@ test("a push that landed as the connection was lost: the card says where the rem
   for (const end = Date.now() + 30_000; await s.told() !== 1;) { assert.ok(Date.now() < end, "told once"); await new Promise(resolve => setTimeout(resolve, 100)); }
   const { view, text } = await s.goOn(push);
   assert.deepEqual([view.observation!.matches_before, view.observation!.matches_after, view.can_confirm_not_happened], [false, true, false]);
-  assert.match(text, new RegExp(`origin 上的「main」 在 ${s.git("rev-parse", "HEAD").slice(0, 8)}，就是这次要推的提交`, "u"));
+  assert.match(text, new RegExp(`origin 上的「main」 位于 ${s.git("rev-parse", "HEAD").slice(0, 8)}（即本次要推送的提交）`, "u"));
   for (const end = Date.now() + 30_000; await s.told() !== 0;) { assert.ok(Date.now() < end, "taken down"); await new Promise(resolve => setTimeout(resolve, 100)); }
 });
 
@@ -148,7 +149,7 @@ test("a push that never left: the remote is where it was, so it can be settled a
   await s.restart();
   const { view, text } = await s.look(push.review_id);
   assert.deepEqual([view.observation!.matches_before, view.can_confirm_not_happened, view.can_acknowledge], [true, true, true]);
-  assert.match(text, /和推送前本机记下的一样/u);
+  assert.match(text, /与推送前本机记录一致/u);
   assert.match(await s.askDirectly(push.review_id), /git\.standing\.remote\.unread/u, "a remote is asked only by the platform's own check");
   await s.settle(push.review_id, "not-happened", view);
   assert.equal((await push.now()).outcome, "failed");
@@ -163,14 +164,15 @@ test("several addresses, or a remote that does not answer: the card says what wa
   s.commit("mine");
   const several = await s.goOn(await s.run({ action: "push", remote: "origin", set_upstream: false }));
   assert.deepEqual([several.view.observation!.matches_before, several.view.observation!.matches_after], [false, false]);
-  assert.match(several.text, /origin 有 2 个推送地址，这里只问了第一个/u);
+  assert.ok(several.text.includes(pageText("zh", "git")("git.standing.remote.several", { name: "origin", count: 2 })));
 
   s.git("config", "--unset-all", "remote.origin.pushurl"); s.commit("more"); await s.hook("pre-push", DIES);
   const lost = await s.run({ action: "push", remote: "origin", set_upstream: false });
   await s.hook("pre-push", "exit 0"); s.git("remote", "set-url", "origin", join(s.home, "nowhere.git"));
   const unread = await s.goOn(lost);
   assert.equal(unread.view.can_confirm_not_happened, false, "a remote that was not asked proves nothing");
-  assert.match(unread.text, /没能问到。请自己到 origin 上看「main」在哪/u);
+  const remote = pageText("zh", "git")("git.standing.remote.unread", { name: "origin", branch: "main" });
+  assert.ok(unread.text.includes(remote), "show which remote and branch still need verification");
 });
 
 test("a commit and a new branch cut off on the way are each shown as they stand and let go of the folder", { timeout: 300_000 }, async t => {
@@ -193,7 +195,7 @@ test("a merge cut off before its commit, and a pull cut off after it, are shown 
 
   await s.hook("commit-msg", DIES);
   const merge = await s.goOn(await s.run({ action: "merge", branch: "side" }), { action: "merge-abort" });
-  assert.equal(merge.view.observation!.matches_after, false); assert.match(merge.text, /合并还没完成，剩 0 个冲突文件/u);
+  assert.equal(merge.view.observation!.matches_after, false); assert.match(merge.text, /合并进行中，剩余 0 个冲突文件/u);
   await rm(join(s.root, ".git", "hooks", "commit-msg"));
 
   s.git("push", "-q", "origin", "main"); await s.elsewhere("theirs.txt"); await s.hook("post-merge", DIES);
@@ -206,7 +208,9 @@ test("only what the person saw is settled: a folder that moved since is looked a
   s.commit("mine"); await s.hook("pre-push", DIES);
   const push = await s.run({ action: "push", remote: "origin", set_upstream: false }), { view } = await s.look(push.review_id);
   await s.write("note.txt", "moved\n");
-  await assert.rejects(s.settle(push.review_id, "acknowledge", view), /情况又变了|409/u);
+  await assert.rejects(s.settle(push.review_id, "acknowledge", view), {
+    status: 409, message: pageText("zh")("workbench.agent-review.acknowledge-changed"),
+  });
   assert.equal((await push.now()).outcome, "unknown");
   await s.settle(push.review_id, "acknowledge", (await s.look(push.review_id)).view);
   await s.restart();
@@ -226,7 +230,7 @@ test("a large resolution stopped between the staging area and the file still has
   const resolve = await s.run({ action: "resolve", path: "docs/long.txt", content: long("both") });
   assert.equal(resolve.outcome, "unknown");
   const { view, text } = await s.look(resolve.review_id);
-  assert.equal(view.can_acknowledge, true, JSON.stringify(view)); assert.match(text, /合并还没完成/u);
+  assert.equal(view.can_acknowledge, true, JSON.stringify(view)); assert.match(text, /合并进行中/u);
   await s.settle(resolve.review_id, "acknowledge", view);
   assert.equal((await resolve.now()).outcome, "unconfirmed");
 
@@ -235,6 +239,6 @@ test("a large resolution stopped between the staging area and the file still has
   const staging = await s.stage();
   await writeFile(join(s.root, ".git", "index.lock"), "");
   const locked = await s.look(staging);
-  assert.ok(locked.view.observation, "how the folder stands is said although nothing can be compared"); assert.match(locked.text, /暂存区正被锁着/u);
+  assert.ok(locked.view.observation, "how the folder stands is said although nothing can be compared"); assert.match(locked.text, /暂存区处于锁定状态/u);
   await rm(join(s.root, ".git", "index.lock"));
 });

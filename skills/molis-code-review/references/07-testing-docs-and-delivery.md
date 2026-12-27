@@ -93,7 +93,7 @@
 - **T0（定向快验，2-10s，免抢全局槽）**：`pnpm --filter <pkg> run build` + `node --test <test-file>`。
 - **按需专项核验工具（不挡日常 CI，审查对口模块时按需取证）**：
   - 健康、类型与静态门禁：`pnpm health:check`、`pnpm boundary:check`、`pnpm lint:ci`（绝对阻断的 Grit 规则，清单见 `tooling/gates/README.md`）、`pnpm typecheck:tests`（零报错，已并入 `pnpm t1` 与 CI `checks`）、`pnpm lint`（含 `no-empty-catch`/`no-double-cast`/`noFloatingPromises` 提醒）、`pnpm secrets:check`、`node scripts/gates/native-checks.mjs rust|swift|shell|python`；
-  - 界面文案与词包：`node scripts/gates/translations.mjs --missing`（缺译、参数不一致、拼出来的编号、没人读的词条都会列出并阻断）、`node scripts/audit-ui-copy.mjs --strict`；
+  - 界面文案与词包：`node scripts/gates/translations.mjs --missing`（缺译、参数不一致、拼出来的编号、没人读的词条都会列出并阻断）、`node scripts/audit-ui-copy.mjs --strict`（上述工具仅核结构与已知术语漂移，**不可替代**[第六分册 §2.1](06-ui-craft-and-gui-operations.md#21-国际消费级产品文案与三语本地化审查)的真实路径与三语母语通读）；
   - 包清单、测试分裂与验收映射：`node scripts/gates/package-inventory.mjs --check`、`node scripts/test-imports.mjs --check --chains`、`node scripts/check-spec-coverage.mjs --strict-refs`（`stale-reference`/`duplicate-id` 分级阻断，完整报告模式不加参数）；
   - 首屏与资源体积：`pnpm page-assets:check`、`node scripts/gates/first-screen.mjs`、`pnpm visual:compare`。
 - **T1（整链门禁）**：`pnpm t1`（按 `AGENTS.md`、`PARALLEL-DEVELOPMENT.md` 与决定 85 取本机执行槽）。
@@ -113,8 +113,8 @@
 3. **审查发现（严格按严厉度四分法单列，绝不把建议和演进混充现行 Bug）**
    - **(A) 已确认的现行缺陷（P0 - P2，必须有源码/文档实锤或复现证据）**：
      - P0（死卡阻断）：`C-01..C-12` 安全漏洞、生产路径绕过 UPS / `permissions?: undefined` 静默裸奔 / 私建平行权限账本、`C-09` 取消或撤权后写盘、丢数据或篡改用户原文（决定 91）。
-     - P1（高优修复）：五大主链破窗、内置特权后门、未过「三问准入」的越权拦截/单人 409 CAS/死墙钟强杀、自家文字正则读回或业务词表猜意图（决定 90）、模型纯文本硬解析（`R3`）、吞草稿/吞焦点/报错装空态、多轮迭代引入的已交付功能隐性退化/跨层接缝破坏或未经批准的回归测试断言侵蚀、子 spec 私改模块所有权或手册/开发 Skill 严重失真误导实现。
-     - P2（中优收敛）：无依据硬编码与漏标 `R8`、跨插件私造本该平台化的孤岛机制、多余操作弹窗摩擦、白盒脆测、**跨活文档事实/状态冲突、同一规则/清单多处复制扩散、散落野文档与未归档已完成 spec、包 `README.md` 流水账化、悬空断链与僵尸 `BL-*` 引用**。
+     - P1（高优修复）：五大主链破窗、内置特权后门、未过「三问准入」的越权拦截/单人 409 CAS/死墙钟强杀、自家文字正则读回或业务词表猜意图（决定 90）、模型纯文本硬解析（`R3`）、吞草稿/吞焦点/报错装空态、核心路径产品文案误导操作预期或三语语义分叉/硬编码绕过词典（决定 97 与[第六分册 §2.1](06-ui-craft-and-gui-operations.md#21-国际消费级产品文案与三语本地化审查)）、多轮迭代引入的已交付功能隐性退化/跨层接缝破坏或未经批准的回归测试断言侵蚀、子 spec 私改模块所有权或手册/开发 Skill 严重失真误导实现。
+     - P2（中优收敛）：无依据硬编码与漏标 `R8`、跨插件私造本该平台化的孤岛机制、多余操作弹窗摩擦、产品文案刻意口语化/内部概念外露/表意不明/信息不足或冗余/缺乏场景意识/翻译腔或术语漂移、白盒脆测、**跨活文档事实/状态冲突、同一规则/清单多处复制扩散、散落野文档与未归档已完成 spec、包 `README.md` 流水账化、悬空断链与僵尸 `BL-*` 引用**。
      - 每项完整给出：**归属门禁规则标签**（对九大一等门禁、`C-01..C-12`/`C-09` 及文档冲突/收口项单独标明）、**优先级**、**触发条件与用户/开发者后果**、**应有行为（或唯一权威口径）vs 实际结果**、**带受检版本的 `文件:行号` 与符号（跨文件重复、分叉或文档冲突必须列出所有已确认位置）**、**根因推导**、**最小修复/收口位置**与**能抓住它的行为测试或核验命令**。同一根因合并叙述。
    - **(B) 路线图待开工批次承接核对与三方需求对账（不计入现行 Bug）**：对照 `pnpm roadmap:status`（基线表 `delivery-status.json` + 已合 PR `<!-- delivery -->` 回执）并链接已有批次、待办或盘点表（如 `specs/BACKLOG.md`、`specs/archive/hardcoding-remediation/inventory.md`、`tooling/gates/platform-plugin-names.json`），核对当前代码是否守住前置契约、还缺什么未覆盖或有无新挖阻碍。阶段总审或多批次叠加复盘时，须做**「代码 ↔ 原始需求书 ↔ 新架构演进」三方互审**，清晰分列「实现遗漏/后续回归（归入 A 类）」「需求书自身盲区导致功能不全」「旧需求书在新架构下可顺势合并/简化/松绑的优化项」与「路线图未开工规划项」，并附[第一分册 §4](01-inventory-and-anticorruption.md#4-横向方案对比逻辑分叉矩阵与冗余套壳收敛抓真分叉忌过度抽象)横向能力分叉矩阵、参数/概念收敛清单与过度防御松绑清单。
    - **(C) 待用户本人裁定的产品/文档口径取舍 & 仍缺证据的疑点**：取舍项给 2-3 个清晰选项与后果；疑点项写明如何通过最小实验证实或排除。

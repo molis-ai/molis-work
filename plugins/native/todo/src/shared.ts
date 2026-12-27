@@ -55,10 +55,10 @@ export function batchNoteRef(entry: TodoBatchNoteEntry, untitledMaterial?: strin
 }
 
 /** The label over a reply Todo kept as written. A cut reply gets the platform's notice separately, even if the unfinished text also failed validation. */
-export function todoReplyLabel(batch: TodoBatch, reply: TodoRawReply) {
+export function todoReplyLabel(batch: TodoBatch, reply: TodoRawReply, untitledMaterial?: (index: number) => string) {
   const key = reply.truncated ? "todo.review.reply-for" : reply.json_invalid ? "todo.review.invalid-reply" : "todo.review.raw-reply";
   return { key, titles: reply.materials.map(index => {
     const material = batch.materials[index - 1]!;
-    return material.title || `Material ${material.index}`;
+    return material.title || untitledMaterial?.(material.index) || `Material ${material.index}`;
   }) };
 }

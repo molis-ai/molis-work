@@ -1,4 +1,4 @@
-import { type FailureFacts, codingComposerLabels, codingText as text } from "../words.js";
+import { type FailureFacts, codingComposerLabels, codingText as text, roleNames } from "../words.js";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { listArg, format, renderTaskAttemptBudget, t, renderInteractionQuestion, type MwSubtaskConversationLabels, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readStoredText, setContentHtml, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -328,14 +328,6 @@ export function subagentGroups(ports: SubagentPorts): SubagentGroups {
 }
 
 // Merged from browser/subtask-words.ts
-/** What each role is called where the page names a round's or a subtask's role. */
-export function roleNames(): Record<string, string> {
-  return {
-    planner: text("coding.role.planner"), reader: text("coding.role.reader"), reviewer: text("coding.role.reviewer"),
-    builder: text("coding.role.builder"),
-  };
-}
-
 /** Owner-localized names used by the common child conversation; every word has a literal catalog key. */
 const words: Readonly<Record<string, (values?: Parameters<typeof text>[1]) => string>> = {
   "action-failed": () => text("coding.subtask.action-failed"),

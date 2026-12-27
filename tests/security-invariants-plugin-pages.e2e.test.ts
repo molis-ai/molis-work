@@ -252,7 +252,7 @@ test("SYS-15-F1 SYS-15-F2 BLIND-07 desktop search releases only the file selecte
     await browser.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...name, button: "left", clickCount: 1 }, browser.sessionId);
   }
   assert.equal(await browser.evaluate("landed"), 1, "one press reached the name in the list");
-  await browser.waitFor("document.querySelector('[data-native-file-picker] [role=status]').textContent === '刚移动过，请再点一次'");
+  await browser.waitFor("document.querySelector('[data-native-file-picker] [role=status]').textContent === '位置刚发生变化，请重新点击。'");
   assert.equal(await browser.evaluate("nativeCalls.filter(call=>call.name==='platform_read_selected_file').length"), 0, "a press just as the list comes up does not read bytes");
   const refusedAt = await browser.evaluate<number>("performance.now()");
   await browser.waitFor(`performance.now() > ${refusedAt} + ${STEADY_MS + 100}`);

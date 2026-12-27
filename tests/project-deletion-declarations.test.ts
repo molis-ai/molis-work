@@ -80,11 +80,11 @@ test("RAC-563 a plugin's project data is what it declares, and the confirmation 
       "functions", "notifications", "characters", "blueprints", "external-sessions", "discussion", "plugin-connections", "automation-recommendations", "partition-platform", "memory", "agent-sessions", "search", "observation-holds", "observation", "evaluation",
     ]);
     assert.deepEqual(runWithLocale("zh", () => owners.flatMap(owner => owner.label ? [ownerLabel(owner)] : [])), [
-      "项目里的目标、关系、进展与治理记录", "文档与文件夹", "问卷及收到的全部回答", "数据表", "演示稿", "简报、它的版本与修改", "订阅来源、消息与捕捉规则", "工作流和跑过的记录", "收件箱的下一步规则配置与处理记录", "这里的待办与修改记录", "定时和每次的结果", "还没发完的 PR 内容、修复记录和处理过的留话", "这里的风险、关联与变更记录",
-      "Coding 对话、计划草稿与保存的历史", "灵光里的想法与对话", "图片生成记录和已生成的图片",
+      "项目中的目标、关系、进展及提案、审批等记录", "文档与文件夹", "问卷及收到的全部回答", "数据表及历史版本", "演示稿", "简报、历史版本与编辑记录", "订阅来源、消息与捕捉规则", "工作流与运行记录", "收件箱的下一步规则设置与处理记录", "本空间的待办事项与修改记录", "定时任务及执行记录", "本地 PR 发送记录、待发送内容、修复记录和 PR 评论处理记录", "当前空间的风险、关联内容与变更记录",
+      "Coding 对话、计划草稿与已保存历史", "灵光中的想法与对话", "图片生成记录与已生成的图片",
       "Cognia 在这个项目里的数据", "问题记录 在这个项目里的数据", "Jelly 在这个项目里的数据", "助理在这个项目里的工作", "这个项目主线上的事项与排列", "项目资料的卡片与整理记录",
-      "这个项目用哪些判断规则，以及判断记录", "这个项目的角色、默认角色与角色的执行记录", "这个项目的外部会话 AI 读取许可与归属建议", "这个项目讨论里的消息、话题和结论",
-      "这个项目及其角色的记忆", "这个项目里和 AI 的对话、它们的子任务与存下的输出", "这个项目的工作记录与核验备份",
+      "这个项目用哪些判断规则，以及判断记录", "此项目的角色、默认角色与角色执行记录", "本项目允许 AI 读取外部会话的授权和会话归属建议", "这个项目讨论里的消息、话题和结论",
+      "此项目及其角色的记忆", "这个项目里和 AI 的对话、它们的子任务与存下的输出", "这个项目的工作记录与核验备份",
     ]);
     // No catalog entry carries code that clears a project's data.
     // A library in each partition says what goes with it (`deletion`); the platform removes its whole file.

@@ -1139,7 +1139,7 @@ test("S-agent-works S-memory-spaces what a conversation in 无痕 has a plugin's
     await during?.();
     hold.release();
     await until("it to be done", () => w.seen.own.length > had + 1);
-    return { opening: given([w.seen.own[had]!]), told: /made this conversation incognito/u.test(w.seen.own.at(-1)!), waiting: await waiting() };
+    return { opening: given([w.seen.own[had]!]), told: /Incognito mode preserves the conversation/u.test(w.seen.own.at(-1)!), waiting: await waiting() };
   };
   assert.deepEqual(await runs("quiet", { incognito: true, no_earlier: true }), { opening: [], told: true, waiting: 0 });
   await choose(false);

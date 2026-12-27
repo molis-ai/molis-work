@@ -49,7 +49,7 @@ test("POLISH-27 结果与审查：先是改了什么，再是命令、成果、�
   const order = ["data-coding-changed ", "data-coding-commands", "data-coding-outcomes", "data-coding-checkpoints ", "data-coding-result "].map(mark => aside.indexOf(mark));
   assert.ok(order.every(at => at > 0), "五个分区都在");
   assert.deepEqual(order, [...order].sort((a, b) => a - b), "顺序：改了什么 → 检查 → 成果 → 检查点 → 运行详情");
-  assert.match(aside, /<h3 id="coding-changed-title">改了什么<\/h3>/);
+  assert.match(aside, /<h3 id="coding-changed-title">文件变更<\/h3>/);
   assert.match(aside, /data-coding-result aria-label="运行详情"/);
   assert.match(aside, /class="coding-results-index mw-toggle-group"/, "分区页签是设计系统的分段控件");
 });

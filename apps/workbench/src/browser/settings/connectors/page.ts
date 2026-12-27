@@ -281,7 +281,20 @@ export function createConnectionPage(
     const mark = template("reach-" + kind);
     if (!node || !mark) return;
     const label = mark.lastElementChild!;
-    label.textContent = label.textContent!.replace("{time}", at ? globalThis.format.date(at, "datetime") : "");
+    const time = at ? globalThis.format.date(at, "datetime") : "";
+    if (kind === "connected") {
+      label.textContent = time
+        ? globalThis.t.text("workbench.settings-connectors.reachable-checked-time", { time })
+        : globalThis.t.text("workbench.settings-connector-account.reachable");
+    } else if (kind === "limited") {
+      label.textContent = time
+        ? globalThis.t.text("workbench.settings-connectors.rate-limited-service-checks-again-time", { time })
+        : globalThis.t.text("workbench.settings-connector-account.check-failed");
+    } else {
+      label.textContent = time
+        ? globalThis.t.text("workbench.settings-connectors.check-failed-time", { time })
+        : globalThis.t.text("workbench.settings-connector-account.check-failed");
+    }
     node.replaceChildren(mark);
     if (kind === "limited") { node.dataset.connectionRetryAt = at; recheck(node); }
     else delete node.dataset.connectionRetryAt;

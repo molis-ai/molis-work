@@ -12,7 +12,7 @@ import { until } from "./fixtures/workbench-audit-browser.js";
 // under it; so a card that anything of the platform lies over takes no press, says so, and takes the first one again once it has stood uncovered for the
 // steady time. The Host's answers are the test's: what the Host refuses is in each card's own tests.
 const chrome = sharedGoalChrome(), RISK = builtinPluginUuid("risk");
-const SHOW_WHOLE = "请先让这一块完整显示", JUST_MOVED = "刚移动过，请再点一次";
+const SHOW_WHOLE = "请先完整显示此区域。", JUST_MOVED = "位置刚发生变化，请重新点击。";
 const LONG = "接着往下读，请点这里。不会改动任何内容。 ".repeat(160);
 
 const CARDS = {

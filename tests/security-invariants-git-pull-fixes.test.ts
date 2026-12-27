@@ -27,7 +27,7 @@ test("a failed check and a thread are handed over with what they say, cleaned, a
   assert.deepEqual([check.state, check.executor, check.files, check.open?.surface], ["running", "Coder", [], CODER]);
   const { task, materials: [material], caller_tells } = s.coding.given[0]!;
   assert.deepEqual(caller_tells, [], "Git tells nothing of what the person had done here: whoever does it tells all of it");
-  assert.match(task, /^修好 PR #18 里没过的一项检查。.*不要提交，也不要推送。$/u, "what is asked holds no word of anybody else's");
+  assert.match(task, /^请修复 PR #18 中失败的一项检查。.*不要提交，也不要推送。$/u, "what is asked holds no word of anybody else's");
   assert.match(material!.text, /Check: 手机宽度截图[\s\S]*tests\/visual\/order\.spec\.ts:31/u);
   assert.equal((await s.fix("check", "手机宽度截图")).id, check.id, "pressed again while it runs, it is the same one");
   assert.equal(s.coding.given.length, 1);
@@ -181,7 +181,7 @@ test("S-agent-handover C-08 the first time, the person is asked on the platform'
   const pressed = s.fix("check", name, CODER), { reviews } = s.coding.agentHost, waits = () => reviews.list(s.project.project_id, "pending");
   for (const last = Date.now() + 20_000; !waits().length; await new Promise(resolve => setTimeout(resolve, 25))) assert.ok(Date.now() < last, "the card");
   const [card] = waits(), shown = JSON.stringify(card!.document);
-  assert.match(shown, /Coder/u); assert.match(shown, /修好 PR #18 里没过的一项检查/u);
+  assert.match(shown, /Coder/u); assert.match(shown, /请修复 PR #18 中失败的一项检查/u);
   assert.deepEqual([(await s.coding.rounds()).length, card!.plugin_id], [0, builtinPluginUuid("git")]);
   // The person worked on while they were asked: what is theirs is told apart by how the folder is as the fix begins.
   await writeFile(join(s.root, "order.ts"), "one\nmine\n");

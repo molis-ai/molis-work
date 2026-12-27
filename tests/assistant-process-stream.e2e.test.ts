@@ -40,8 +40,8 @@ test("CUI-04/10/16: 15 sources, three Skills, 28 calls and two explanations stay
     Array.from(document.querySelectorAll('${replies}'),node=>node.textContent)]`), [1, true, false, "live", ["本周只统计了新用户。","两周的口径不同，不能计算整体增长。"]]);
   const text = () => evaluate<string>(`document.querySelector('${header}').innerText`);
   assert.match(await text(), /本周小结/, "the line says what is being done now");
-  assert.match(await text(), /2 项没读到$/, "and, before the line is opened, that two reads came to nothing (CUI-10)");
-  assert.doesNotMatch((await text()).replace(/2 项没读到$/, ""), /\d|失败|未/, "it neither counts calls nor calls a read that missed a failure");
+  assert.match(await text(), /2 项未能读取$/, "and, before the line is opened, that two reads came to nothing (CUI-10)");
+  assert.doesNotMatch((await text()).replace(/2 项未能读取$/, ""), /\d|失败|未/, "it neither counts calls nor calls a read that missed a failure");
   await browser.setViewport(320, 850, true);
   await browser.command("Emulation.setTouchEmulationEnabled", { enabled: true }, browser.sessionId);
   await waitFor("innerWidth === 320 && matchMedia('(hover:none)').matches && !fold.open");
@@ -81,7 +81,7 @@ test("CUI-04/10/16: 15 sources, three Skills, 28 calls and two explanations stay
   assert.deepEqual(await evaluate(`["40:c3","300:c3"].map(key => steps().find(row => row.dataset.readingKey === key).dataset.state ?? "done")`), ["failed", "done"], "a call id used twice is two steps");
   await evaluate("roundFrame([{ type:'phase',phase:'completed' }])");
   await waitFor(`document.querySelector('${line}').dataset.state === 'ended'`);
-  assert.match(await text(), /看了 14 份资料.*2 项没/u, "what was read, and what could not be");
+  assert.match(await text(), /读取了 14 份资料.*2 项未能读取/u, "what was read, and what could not be");
   assert.equal(await evaluate("document.querySelector('[data-assistant-thread] :is(.mw-made,.mw-unsettled)')"), null, "a read that missed is the answer's to explain, not a task for the person");
   assert.equal(await evaluate("fold.isConnected && fold.open"), true, "what the person opened stays open");
   assert.equal(await evaluate("window.connections"),1);
@@ -259,7 +259,7 @@ test("CUI-26: a change nobody saw end is said outside the folded line with its o
   })()`), [true, true, true, true, true], "the whole name and the button are read at 320 px, and the doubt is said once");
   await evaluate(`document.querySelector('${open} [data-check-step]').focus()`);
   await click(open + " [data-check-step]");
-  await waitFor(`document.querySelector('${open}').innerText.includes('还查不到结果') && document.querySelector('${open} [data-check-step]')`);
+  await waitFor(`document.querySelector('${open}').innerText.includes('还未核实') && document.querySelector('${open} [data-check-step]')`);
   assert.equal(await evaluate(`document.querySelector('${open}').contains(document.activeElement)`), true, "asking again is one press away");
   await evaluate(`roundFrame([{type: "activity-upsert", tail: {from: 0, entries: [{...operation, settled: "not-run"}]}}])`);
   await waitFor(`document.querySelector('${open}') && !document.querySelector('${open} [data-check-step]')`);

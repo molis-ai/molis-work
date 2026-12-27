@@ -27,7 +27,7 @@ test("canvas renders provider-to-consumer edges, keeps parent membership separat
   assert.doesNotMatch(html, /data-edge-from="ROOT"|data-edge-to="ROOT"/);
   assert.match(html, /属于：Parent/);
   assert.match(html, /API → User &quot;&lt;title&gt; · Provider &quot;result&quot; &lt;safe&gt;/);
-  assert.match(html, /展开目标：User &quot;&lt;title&gt;/);
+  assert.match(html, /打开目标：User &quot;&lt;title&gt;/);
   assert.match(html, /打开工作框：User &quot;&lt;title&gt;/);
   assert.match(html, /class="goal-canvas-frame"/);
   assert.match(html, /class="goal-canvas-open"/);
@@ -57,19 +57,19 @@ test("canvas has an honest empty state and localizes controls without translatin
   const emptyHtml = renderer.renderGoalMomentum(empty, "", []);
   const emptyBlock = emptyHtml.match(/<div class="goal-canvas-empty mw-empty"[^>]*>[\s\S]*?<\/div>/)?.[0] ?? "";
   assert.match(emptyBlock, /还没有目标/);
-  assert.match(emptyBlock, /目标和依赖会作为节点出现在这里/);
+  assert.ok(emptyBlock.includes(t.text("goals.momentum-ui.goals-dependencies-will-appear-here-nodes")));
   assert.doesNotMatch(emptyBlock, /data-open-create|mw-btn|<h2>|<button/);
   assert.doesNotMatch(emptyHtml, /从想要的结果开始|创建第一条 Goal/);
   const emptyEnglish = withGoalLocale("en", () => renderer.renderGoalMomentum(empty, "", []));
-  assert.match(emptyEnglish, /No Goals yet/);
-  assert.match(emptyEnglish, /Goals and dependencies will appear here as nodes\./);
+  assert.match(emptyEnglish, /No goals yet/);
+  assert.ok(emptyEnglish.includes(withGoalLocale("en", () => t.text("goals.momentum-ui.goals-dependencies-will-appear-here-nodes"))));
   const user = item("USER", "目标关系");
   const model = view([user]);
   const html = withGoalLocale("en", () => renderer.renderGoalMomentum(model, "USER", model.goals));
   assert.match(html, /<strong>目标关系<\/strong>/);
   assert.doesNotMatch(html, /<h1>|Goal relationships|Arrows lead from prerequisites|Click to trace relations/);
   assert.match(html, /Open Frame/);
-  assert.match(html, /Open Goal/);
+  assert.match(html, /Open goal/);
   assert.doesNotMatch(renderer.renderGoalMomentum(model, "USER", model.goals), /<h1>|目标关系<\/h1>|箭头从前置成果指向后续工作|单击看血缘/);
 });
 

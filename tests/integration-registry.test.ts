@@ -122,7 +122,7 @@ test("RAC-2507 pure presentations use the actual declaring integration, without 
   }
   const scopes = await builtin.presentSource("gmail-scope", {});
   assert.deepEqual(scopes, gmailSourcePresentation()); assert.deepEqual(scopes.scope_options, [
-    { value: "in:inbox is:unread", label: "未读收件箱" }, { value: "in:inbox", label: "全部收件箱" },
+    { value: "in:inbox is:unread", label: "收件箱中的未读邮件" }, { value: "in:inbox", label: "收件箱中的所有邮件" },
     { value: "is:starred", label: "星标邮件" }, { value: "is:important", label: "重要邮件" }]);
 });
 

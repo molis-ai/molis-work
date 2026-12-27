@@ -63,7 +63,7 @@ test("a letter nobody knows was sent is asked about at the end of the conversati
     if (await page.evaluate<boolean>(`document.querySelector(${JSON.stringify(confirmBtn)}) !== null`)) await page.click(confirmBtn);
     await page.wait(`!${answer}`, { timeoutMs: 30_000 });
     await frame.waitFor(`!document.querySelector("[data-coding-inline-review]")`, 30_000);
-    await frame.waitFor(`/没做成/.test(document.querySelector('.mw-unsettled[data-state=settled]')?.innerText ?? "")`, 30_000);
+    await frame.waitFor(`/执行失败/.test(document.querySelector('.mw-unsettled[data-state=settled]')?.innerText ?? "")`, 30_000);
     assert.equal(await frame.evaluate("document.querySelectorAll('.mw-unsettled[data-state=open]').length"), 0, "its round does not send them to check it again");
     await shot("said");
     // The AI goes on only by their press, which stands at the end of the conversation.
@@ -71,7 +71,7 @@ test("a letter nobody knows was sent is asked about at the end of the conversati
     await frame.click("[data-coding-answered-go-on]");
     await frame.waitFor("document.querySelectorAll('[data-run]').length === 3 && !document.querySelector('[data-coding-answered-go-on]')", 30_000);
     await frame.waitFor("[...document.querySelectorAll('[data-run]')].at(-1).innerText.includes('Going on.')", 30_000);
-    assert.match(await frame.evaluate<string>("[...document.querySelectorAll('[data-run]')].at(-1).innerText"), /结果已经核对过了，接着做吧。/);
+    assert.match(await frame.evaluate<string>("[...document.querySelectorAll('[data-run]')].at(-1).innerText"), /已反馈执行结果，请继续。/);
     await shot("went-on");
     assert.deepEqual(mail.sent, ["The hall opens at nine."]);
   } finally { await browser.close(); }
@@ -120,12 +120,12 @@ for (const said of ["happened", "not-happened"] as const) test(`the Assistant as
     await shot("asked");
     await page.click(`[data-unsettled] [data-write-said="${said}"]`);
     await page.wait("!document.querySelector('[data-unsettled]')", { timeoutMs: 30_000 });
-    await page.wait(`/${said === "happened" ? "已经做成" : "没有做成"}/.test(document.querySelector('.mw-unsettled[data-state=settled]')?.innerText ?? "")`, { timeoutMs: 30_000 });
+    await page.wait(`/${said === "happened" ? "已完成" : "未完成"}/.test(document.querySelector('.mw-unsettled[data-state=settled]')?.innerText ?? "")`, { timeoutMs: 30_000 });
     await shot("said");
     // The AI goes on only by their press, which stands where the card stood, under the later round.
     await page.click("[data-word-said] [data-word-go-on]");
     const went = await until("the round that goes on", async () => { const { rounds } = await read(id); return rounds.length === 3 && rounds[2]!.ended_at ? rounds[2] : undefined; });
-    assert.equal(went!.text, "结果已经核对过了，接着做吧。");
+    assert.equal(went!.text, "已反馈执行结果，请继续。");
     await page.wait("!document.querySelector('[data-word-go-on]')", { timeoutMs: 30_000 });
     await shot("went-on");
     assert.deepEqual(mail.sent, ["The hall opens at nine."], "nothing is sent by either answer");

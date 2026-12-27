@@ -55,7 +55,7 @@ export const shelfUiContribution: UiContribution<ShelfUiModel> = {
 
 export function renderShelfWorkbench(model: ShelfListModel): string {
   const { primitives: p } = model;
-  return `<section data-work-surface="${SHELF_PLUGIN_ID}" data-work-surface-label="Shelf" hidden data-shelf="workbench" data-shelf-stage-shell data-expanded="false">
+  return `<section data-work-surface="${SHELF_PLUGIN_ID}" data-work-surface-label="${uiText("shelf.directory.name")}" hidden data-shelf="workbench" data-shelf-stage-shell data-expanded="false">
     <div class="shelf-admissions" data-shelf-admissions aria-live="polite"></div>
     <div class="plugin-stage-list" data-shelf="directory">
       <header class="shelf-side-head shelf-stage-chrome">
@@ -123,7 +123,7 @@ export function renderShelfWorkbench(model: ShelfListModel): string {
           <span class="shelf-choice-label" data-shelf-choice-label></span>
           <select class="mw-select" data-shelf-ocr-language aria-label="${uiText("shelf.recipe.extract-text.choice-label")}" hidden></select>
           <span class="shelf-seg" role="radiogroup" data-shelf-seg><span class="shelf-seg-plate" data-shelf-seg-plate aria-hidden="true"></span></span>
-          <span class="shelf-choice-hint" data-shelf-choice-hint></span>
+          <span class="shelf-choice-hint" data-shelf-choice-hint aria-live="polite"></span>
         </div>
         <dl class="shelf-facts">
           <div class="shelf-fact"><dt>${uiText("shelf.ui.read")}</dt><dd data-shelf-fact="read">${uiText("shelf.ui.copies-of-1-material")}</dd></div>

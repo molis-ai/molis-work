@@ -77,8 +77,8 @@ test("diagnostics loads on expansion and shows the selected skill and role IDs a
   await settle();
   assert.deepEqual(requests, ["/api/assistant/diagnostics"]);
   const report = JSON.stringify(body);
-  assert.ok(report.includes("归纳（技能，你加的，summarize）"));
-  assert.ok(report.includes("校对（角色，你加的，proofreader）"));
+  assert.ok(report.includes("归纳（技能，手动添加，summarize）"));
+  assert.ok(report.includes("校对（角色，手动添加，proofreader）"));
   // A generic summary must still be followed by the runtime's own words (BL-090).
   assert.match(report, /read failed · missing notebook/);
 });

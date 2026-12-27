@@ -291,7 +291,7 @@ test("the bundled catalog reproduces the shell's navigation exactly", async () =
       [builtinPluginUuid("dataset"), "数据表", "database"],
       [builtinPluginUuid("ppt"), "演示稿", "presentation"], // its own glyph; "image" belongs to 图片 (spec → 第三轮 · 图标)
       ["artifacts", "成果", "package"],
-      ["sessions", "外部会话", "history"],
+      ["sessions", "外部 AI 会话", "history"],
       ["memory", "记忆", "note"],
     ],
     "侧栏轨只挂 Manifest 声明了 navigator 的插件；灵光在岛上，Shelf 是侧栏的格",
@@ -323,7 +323,7 @@ test("the bundled catalog reproduces the shell's navigation exactly", async () =
   assert.deepEqual(settingsEntries(BUILTIN_PLUGIN_IDS, pagePluginDirectory()), settingsEntries(pages, pagePluginDirectory()));
   assert.deepEqual(
     railEntries([builtinPluginUuid("coding")], pagePluginDirectory()).map((entry) => [entry.surface, entry.label, entry.glyph]),
-    [[builtinPluginUuid("coding"), "Coding", "code"], ["artifacts", "成果", "package"], ["sessions", "外部会话", "history"], ["memory", "记忆", "note"]],
+    [[builtinPluginUuid("coding"), "Coding", "code"], ["artifacts", "成果", "package"], ["sessions", "外部 AI 会话", "history"], ["memory", "记忆", "note"]],
     "新插件的导航同样只由它自己的 Manifest 推导",
   );
   assert.equal(BUILTIN_PLUGIN_REGISTRY.has(SHELF_PLUGIN_ID), false, "平台部件不是项目可启用项");

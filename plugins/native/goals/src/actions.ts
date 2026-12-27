@@ -471,11 +471,11 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
       return { ...page, entries: page.entries.map(entry => {
         const row = summaries?.get(entry.subject.id);
         if (row) {
-          const hint = row.work_status === "completed" ? (tryUiText("goals.hint.completed-reopen") ?? "Completed; explicitly continue to start a new round")
-            : row.work_status === "cancelled" ? (tryUiText("goals.hint.cancelled-no-reopen") ?? "Cancelled; ordinary records do not reopen it")
-            : row.has_pending_decision ? (tryUiText("goals.hint.pending-decision") ?? "Can record; awaiting user decision")
-            : row.has_blocking_concern ? (tryUiText("goals.hint.blocked-closure") ?? "Can record; cannot be completed yet")
-            : (tryUiText("goals.hint.recordable") ?? "Can record");
+          const hint = row.work_status === "completed" ? (tryUiText("goals.hint.completed-reopen") ?? "Completed. Choose “Continue this goal” to resume.")
+            : row.work_status === "cancelled" ? (tryUiText("goals.hint.cancelled-no-reopen") ?? "Canceled. Regular records won’t reopen it.")
+            : row.has_pending_decision ? (tryUiText("goals.hint.pending-decision") ?? "Ready to record; awaiting your decision")
+            : row.has_blocking_concern ? (tryUiText("goals.hint.blocked-closure") ?? "Ready to record; open issues remain")
+            : (tryUiText("goals.hint.recordable") ?? "Ready to record");
           return { ...entry, summary: searchText(row.progress_summary ?? hint, 400) };
         }
         const state = events.readState(projectId, entry.subject.id);

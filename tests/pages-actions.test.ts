@@ -6,6 +6,7 @@ import { pagesActions as actions, pagesContentActions as content, PAGES_ACTION_P
 import { pagesBodyContent } from "@molis-ai/molis-work-plugin-pages/contract";
 import { body, fixture, selection } from "./fixtures/pages-action-host.js";
 import { ActionError, bindActionClient, type ActionCallContext, type PersonIntake } from "@molis-ai/molis-work-contracts/platform/actions";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import type { HostCompleteText } from "@molis-ai/molis-work-service-models";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { openPagesStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
@@ -411,13 +412,13 @@ test("W4-2-06 W4-2-12: 存为文档 is declared on pages.create@1 with its own d
 });
 
 test("W4-2-06: the offer is the whole input of pages.create from the selection: title from the heading above or its first line, the source on the last line", async () => {
-  await fixture(async ({ bound }) => {
+  await runWithLocale("zh", () => fixture(async ({ bound }) => {
     const offerOf = async (over: Record<string, unknown>, request = "req-1") => (await bound.invoke(actions.intakeOffers, selection(over, request))).offers;
     // Under a heading: the nearest heading names it; the text is the selection, then where it came from.
     const [under] = await offerOf({ heading_path: ["方案", "兼容性"] });
     assert.deepEqual([under!.offer_id, under!.title, under!.action], ["document", "存为文档", { capability_id: "pages.create" }]);
     const paragraph = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });
-    const asDocument = (...blocks: unknown[]) => ({ type: "doc", content: [...blocks, paragraph("摘自『留存计划』")] });
+    const asDocument = (...blocks: unknown[]) => ({ type: "doc", content: [...blocks, paragraph("摘自「留存计划」")] });
     assert.deepEqual(under!.input, { title: "兼容性", body: asDocument(paragraph("接口先不改，只加一层适配。")), request_id: "req-1" });
     assert.deepEqual(under!.editable, ["title"]);
     const literal = "  # heading\n\n**/*.md  ";
@@ -439,7 +440,7 @@ test("W4-2-06: the offer is the whole input of pages.create from the selection: 
     assert.deepEqual(await offerOf({ targets: [{ kind: "text_range", role: "paragraph", text: "   " }] }), []);
     assert.deepEqual(await offerOf({ granularity: "word" }), []);
     assert.deepEqual(await offerOf({ granularity: "objects" }), []);
-  });
+  }));
 });
 
 test("W4-2-06: pages.create with a request id makes the document once; other content under the same request is refused; preparing needs the read permission", async () => {

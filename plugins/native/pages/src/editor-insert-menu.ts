@@ -64,7 +64,7 @@ function slashItems(translate: Translate | undefined) {
     { id: "heading3", icon: "hash", group: "basic", label: t(translate, "pages.editor.heading-3"), hint: "H3" },
     { id: "bullet_list", icon: "rows", group: "basic", label: t(translate, "pages.editor.bulleted-list"), hint: t(translate, "pages.editor.bullets") },
     { id: "ordered_list", icon: "list-ordered", group: "basic", label: t(translate, "pages.editor.numbered-list"), hint: "1." },
-    { id: "task_list", icon: "check", group: "basic", label: t(translate, "pages.editor.checklist"), hint: t(translate, "pages.editor.todo") },
+    { id: "task_list", icon: "check", group: "basic", label: t(translate, "pages.editor.checklist"), hint: t(translate, "pages.editor.to-do") },
     { id: "callout", icon: "info", group: "basic", label: t(translate, "pages.editor.callout"), hint: t(translate, "pages.editor.callout-2") },
     { id: "blockquote", icon: "message", group: "basic", label: t(translate, "pages.editor.quote"), hint: t(translate, "pages.editor.a-line-worth-keeping") },
     { id: "code_block", icon: "code", group: "basic", label: t(translate, "pages.editor.code-2"), hint: t(translate, "pages.editor.monospace") },
@@ -75,7 +75,7 @@ function slashItems(translate: Translate | undefined) {
     { id: "horizontal_rule", icon: "minus", group: "basic", label: t(translate, "pages.editor.divider"), hint: t(translate, "pages.editor.line") },
     { id: "toc", icon: "library", group: "basic", label: t(translate, "pages.editor.table-of-contents"), hint: t(translate, "pages.editor.from-headings") },
     { id: "page_ref", icon: "link", group: "card", label: t(translate, "pages.editor.linked-page"), hint: "@" },
-    { id: "task_card", icon: "clipboard", group: "card", label: t(translate, "pages.editor.task-card"), hint: t(translate, "pages.editor.todo") },
+    { id: "task_card", icon: "clipboard", group: "card", label: t(translate, "pages.editor.task-card"), hint: t(translate, "pages.editor.to-do") },
     { id: "event_card", icon: "clock", group: "card", label: t(translate, "pages.editor.event-card"), hint: t(translate, "pages.editor.date") },
     { id: "calendar", icon: "calendar", group: "card", label: t(translate, "pages.editor.calendar"), hint: t(translate, "pages.editor.events-in-this-page") },
   ];

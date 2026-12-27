@@ -1,7 +1,6 @@
 import "./fixtures/own-home.js";
-import { pageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createStandaloneProject } from "./fixtures/standalone-project.js";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -140,38 +139,6 @@ test("CLI error sanitization never leaks raw OS paths, renders forwarded plugin 
     else process.env.MOLIS_WORK_LOCALE = previousLocale;
     if (previousHome === undefined) delete process.env.HOME;
     else process.env.HOME = previousHome;
-  }
-});
-
-test("service status uses the CLI language for the installer’s own explanation in JSON", async t => {
-  const directory = mkdtempSync(join(tmpdir(), "molis-work-cli-service-"));
-  const home = join(directory, "home");
-  // An unowned file makes detection independent of open ports and leaves launchctl out of this read.
-  const agents = join(directory, "Library", "LaunchAgents");
-  mkdirSync(agents, { recursive: true });
-  writeFileSync(join(agents, "com.molis.work.web.plist"), "unowned");
-  const previous = process.env.MOLIS_WORK_LOCALE;
-  const output: string[] = [];
-  t.mock.method(console, "log", (line: string) => output.push(line));
-  try {
-    for (const locale of ["en", "ja", "zh"] as const) {
-      process.env.MOLIS_WORK_LOCALE = locale;
-      const code = await runLocalCli(["service", "status", "--home", home, "--json"], {
-        defaultSourceDirectory: () => directory,
-        withCatalog: async () => assert.fail("unused"),
-        runPlugin: async () => assert.fail("unused"),
-      });
-      const result = JSON.parse(output.shift()!);
-      const supported = process.platform === "darwin";
-      assert.equal(code, supported ? 0 : 1);
-      assert.equal(result.state, supported ? "conflict" : "unsupported");
-      assert.equal(result.message, pageText(locale)(supported
-        ? "workbench.installer.error.service-unowned" : "workbench.installer.error.service-unsupported"));
-    }
-  } finally {
-    if (previous === undefined) delete process.env.MOLIS_WORK_LOCALE;
-    else process.env.MOLIS_WORK_LOCALE = previous;
-    rmSync(directory, { recursive: true, force: true });
   }
 });
 

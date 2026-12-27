@@ -14,8 +14,15 @@ const itemsOf = async (caller: ActionCallContext, client: Pick<ActionClient, "in
  * (`DueRegistry.hold`). It is worked out here once, so that no owner has to know of the hold.
  */
 function afterHold(item: SelfRunning, heldUntil: string | null): SelfRunning {
-  if (heldUntil === null || item.next_at === null || item.next_at >= heldUntil) return item;
-  return { ...item, next_at: "rule" in item.when ? nextRecurrenceTimes(item.when.rule, Date.parse(heldUntil) - 1)[0]?.at ?? null : heldUntil };
+  if (heldUntil === null || item.next_at === null) return item;
+  const next = Date.parse(item.next_at), release = Date.parse(heldUntil);
+  if (next >= release) return item;
+  if ("every_minutes" in item.when) {
+    const step = item.when.every_minutes * 60_000;
+    const resumed = new Date(next + Math.ceil((release - next) / step) * step);
+    return { ...item, next_at: resumed.getUTCFullYear() <= 9999 ? resumed.toISOString() : null };
+  }
+  return { ...item, next_at: "rule" in item.when ? nextRecurrenceTimes(item.when.rule, release - 1)[0]?.at ?? null : heldUntil };
 }
 
 /** `names` gives each source the name the person knows it by; without it, the one it registered under. */
@@ -34,7 +41,8 @@ export async function readAutomatic(caller: ActionCallContext, client: ActionCli
   }));
   // What waits for the person first, then the soonest, then what waits for a change, then what is off.
   const rank = (row: AutomaticRow) => row.state === "waiting" ? 0 : row.state === "off" ? 3 : row.next_at ? 1 : 2;
-  const items = answers.flatMap(answer => answer.items).sort((a, b) => rank(a) - rank(b) || compareCodeUnits(a.next_at ?? "", b.next_at ?? "") || compareCodeUnits(a.title, b.title) || compareCodeUnits(a.id, b.id));
+  const at = (row: AutomaticRow) => row.next_at ? Date.parse(row.next_at) : -Infinity;
+  const items = answers.flatMap(answer => answer.items).sort((a, b) => rank(a) - rank(b) || at(a) - at(b) || compareCodeUnits(a.title, b.title) || compareCodeUnits(a.id, b.id));
   return { items, issues: answers.flatMap(answer => answer.issues), held_until: heldUntil };
 }
 

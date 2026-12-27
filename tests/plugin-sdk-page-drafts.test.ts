@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
-import { DraftStore, formDraft, saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
+import { DraftChanged, DraftStore, formDraft, saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { installTextForTest, t as sdkText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedPack } from "./fixtures/shipped-language-file.js";
 
@@ -691,7 +691,7 @@ test("retry resolves only the draft conflict that the person was shown", async t
   const store = new DraftStore(storage, { changed: (_state, reason) => { shown = reason; } });
   for (const key of ["first", "second"]) {
     storage.saved.set(key, JSON.stringify("another window"));
-    await assert.rejects(store.write(key, "my change"));
+    await assert.rejects(store.write(key, "my change"), DraftChanged);
   }
   const first = shown;
   await assert.rejects(store.retry(), error => error === shown && shown !== first);

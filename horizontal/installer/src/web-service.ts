@@ -49,6 +49,11 @@ function planStatus(
   return detection.state === "absent" ? "no_change" : detection.owned ? "ready" : "conflict";
 }
 
+/** A process that is already up but cannot serve the page has to be restarted. */
+function serviceOperation(action: MolisWorkWebServiceAction, detection: MolisWorkWebServiceDetection): MolisWorkWebServiceAction {
+  return action === "start" && detection.state === "unhealthy" ? "restart" : action;
+}
+
 function serviceChanges(
   action: MolisWorkWebServiceAction,
   detection: MolisWorkWebServiceDetection,
@@ -115,11 +120,17 @@ export class MolisWorkWebServiceManager {
 
   async detect(): Promise<MolisWorkWebServiceDetection> { return (await detectWebService(this.environment)).detection; }
 
+  private async statusFor(action: MolisWorkWebServiceAction, detection: MolisWorkWebServiceDetection) {
+    const managedArtifactsAbsent = action === "remove" && detection.state === "conflict" && !detection.owned
+      && await readTextOrNull(this.plistPath) == null && await readTextOrNull(this.receiptPath) == null;
+    return planStatus(action, detection, managedArtifactsAbsent);
+  }
+
   async prepare(action: MolisWorkWebServiceAction): Promise<MolisWorkWebServicePlan> {
     const { detection, words } = await detectWebService(this.environment);
     const expectedPlist = this.environment.plistSource();
-    const managedArtifactsAbsent = await readTextOrNull(this.plistPath) == null && await readTextOrNull(this.receiptPath) == null;
-    const status = planStatus(action, detection, managedArtifactsAbsent);
+    const status = await this.statusFor(action, detection);
+    const operation = serviceOperation(action, detection);
     const repairFirst = status === "conflict" && detection.state === "needs_repair" && (action === "start" || action === "restart");
     const planWords = repairFirst
       ? { key: "workbench.installer.error.repair-first", args: { action, command: "molis-work service install --confirm" } }
@@ -127,18 +138,19 @@ export class MolisWorkWebServiceManager {
     const plan: MolisWorkWebServicePlan = {
       plan_id: `web-service-plan-${randomUUID()}`,
       action, status, next_action: repairFirst ? "service_install" : null, detection,
-      changes: serviceChanges(action, detection, status, this.plistPath),
-      confirmation: confirmationFor(action, detection),
-      message: planMessage(action, status, detection, planWords),
+      changes: serviceChanges(operation, detection, status, this.plistPath),
+      confirmation: confirmationFor(operation, detection),
+      message: planMessage(operation, status, detection, planWords),
     };
     this.plans.set(plan.plan_id, { publicPlan: plan, words: planWords, snapshotHash: await this.snapshotHash(), expectedPlist });
-    return plan;
+    return structuredClone(plan);
   }
 
   async confirm(input: { plan_id: string; decision: "confirmed" | "declined" }, assertCurrent: () => void = () => {}): Promise<MolisWorkWebServiceResult> {
+    const request = structuredClone(input);
     return serializeRuntimeConfirmation([this.plistPath], async () => {
-      const { prepared, authority } = await this.confirmation(input, assertCurrent);
-      const result = await this.applyPlan(prepared, input.decision, authority);
+      const { prepared, authority } = await this.confirmation(request, assertCurrent);
+      const result = await this.applyPlan(prepared, request.decision, authority);
       authority.current(); authority.effect();
       return result;
     });
@@ -147,9 +159,11 @@ export class MolisWorkWebServiceManager {
   /** A Web server cannot bootout itself and then run the following start command. */
   async confirmFromWeb(input: { plan_id: string; decision: "confirmed" | "declined" }, servingProcessId: number,
     assertCurrent: () => void = () => {}): Promise<{ result: MolisWorkWebServiceResult | MolisWorkWebServiceRestartPending; afterResponse?: () => Promise<void> }> {
+    const request = structuredClone(input);
     return serializeRuntimeConfirmation([this.plistPath], async () => {
-      const { prepared, authority } = await this.confirmation(input, assertCurrent);
-      if (input.decision === "confirmed" && prepared.publicPlan.action === "restart" && prepared.publicPlan.status === "ready") {
+      const { prepared, authority } = await this.confirmation(request, assertCurrent);
+      const plan = prepared.publicPlan;
+      if (request.decision === "confirmed" && plan.status === "ready" && serviceOperation(plan.action, plan.detection) === "restart") {
         const detection = await this.detect(); authority.current();
         const running = detection.owned && detection.running && await this.process.isRunningProcess(servingProcessId);
         authority.current();
@@ -167,7 +181,7 @@ export class MolisWorkWebServiceManager {
           };
         }
       }
-      const result = await this.applyPlan(prepared, input.decision, authority);
+      const result = await this.applyPlan(prepared, request.decision, authority);
       authority.current(); authority.effect();
       return { result };
     });
@@ -203,26 +217,29 @@ export class MolisWorkWebServiceManager {
       return { status: "declined", action: prepared.publicPlan.action, detection: await this.detect(), message: readWorkbenchText("workbench.installer.service.declined") };
     }
     if (prepared.publicPlan.status === "no_change") {
-      return { status: "unchanged", action: prepared.publicPlan.action, detection: await this.detect(), message: prepared.publicPlan.message };
+      const detection = await this.detect();
+      const { action, status } = prepared.publicPlan;
+      authority.current();
+      const current = await this.statusFor(action, detection);
+      authority.current();
+      if (current !== status) throw installerErrors["installer.service.plan_stale"]("Service state changed after preview", { key: "workbench.installer.error.service-plan-stale" });
+      return { status: "unchanged", action, detection, message: planMessage(action, status, detection, prepared.words) };
     }
-    const action = prepared.publicPlan.action;
+    const { action, detection } = prepared.publicPlan;
+    const operation = serviceOperation(action, detection);
     let finalDetection: MolisWorkWebServiceDetection | null = null;
-    if (action === "install") finalDetection = await this.operations.install(prepared.expectedPlist, authority);
-    if (action === "start") {
-      finalDetection = prepared.publicPlan.detection.state === "unhealthy"
-        ? await this.operations.restart(authority)
-        : await this.operations.startPreservingState(prepared.publicPlan.detection.running, authority);
-    }
-    if (action === "stop") await this.process.stop(authority);
-    if (action === "restart") finalDetection = await this.operations.restart(authority);
-    if (action === "remove") await this.operations.remove(authority);
+    if (operation === "install") finalDetection = await this.operations.install(prepared.expectedPlist, authority);
+    if (operation === "start") finalDetection = await this.operations.startPreservingState(detection.running, authority);
+    if (operation === "stop") await this.process.stop(authority);
+    if (operation === "restart") finalDetection = await this.operations.restart(authority);
+    if (operation === "remove") await this.operations.remove(authority);
     finalDetection ??= await this.detect();
     if (["install", "start", "restart"].includes(action) && finalDetection.state !== "running") {
       throw installerErrors["installer.service.command_failed"](`Managed service state after ${action}: ${finalDetection.state}`, { key: "workbench.installer.error.service-not-ready" });
     }
     authority.current();
     const status = ({ install: "installed", start: "started", stop: "stopped", restart: "restarted", remove: "removed" } as const)[action];
-    return { status, action, detection: finalDetection, message: resultMessage(action) };
+    return { status, action, detection: finalDetection, message: resultMessage(operation) };
   }
 
   private async snapshotHash(): Promise<string> {

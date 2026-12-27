@@ -13,6 +13,7 @@ import { askUnpressed, gitEditor } from "./fixtures/git-edit-drafts.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { cardBroke, cardStands } from "./fixtures/review-card.js";
+import { pressWhileSettling } from "./fixtures/steady-press.js";
 
 installHostUiText();
 const chrome = sharedGoalChrome();
@@ -44,6 +45,26 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
   const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms)), page = (name: string, value: string) => frame.evaluate(`void document.querySelector('[data-git-reviews]').style.setProperty('${name}', '${value}')`);
   /** Long enough for the card to be read, as it stands now. */
   const still = () => cardStands(browser, APPROVE);
+  const button = `document.querySelector('${APPROVE}')`;
+  const shown = `${button}?.checkVisibility({ visibilityProperty: true })`;
+  // Observe the interruption on the Host's card. The child can finish changing its style
+  // before the new layout has reached the parent.
+  const interrupt = async (name: "visibility" | "max-height", value: string) => {
+    await page(name, value);
+    const clipped = `((control) => control.closest('[data-host-review-slot]').getBoundingClientRect().bottom
+      < control.closest('[data-agent-review-item]').getBoundingClientRect().bottom)(${button})`;
+    await browser.waitFor(`${button} && (${name === "visibility" ? "!" + shown : clipped})`);
+    await still();
+  };
+  // The guard times pointerdown, not delivery. The real button must receive that early press,
+  // including when the runner only delivers it after the card has had time to settle.
+  const early = (name: string, value = "", delayed = false) => pressWhileSettling(browser, {
+    surface: "[data-host-review-slot]", locate: `${shown} && ${button}`, attempts: 1,
+    scene: async () => {
+      await page(name, value);
+      if (delayed) { await browser.waitFor(shown); await still(); }
+    },
+  });
   const place = () => browser.evaluate<{ x: number; y: number }>(`(() => { const box = document.querySelector('${APPROVE}').getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
   const mouse = async () => { const at = await place(); for (const type of ["mousePressed", "mouseReleased"]) await command("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 }, sessionId); };
   const enter = async () => { for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }, sessionId); };
@@ -68,13 +89,14 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
   await still();
   assert.equal(await pressed(), "decided", "a card that stands there whole");
   for (const [name, away, how] of [["visibility", "hidden", "hidden"], ["max-height", "1px", "cut off"]] as const) {
-    await page(name, away); await wait(700); await page(name, ""); await wait(150);
-    assert.equal(await pressed(), "asked", `${how} until just before`);
-    await page(name, away); await wait(700); await page(name, ""); await still();
+    await interrupt(name, away);
+    assert.equal(await pressed(() => early(name)), "asked", `${how} until just before`);
+    await interrupt(name, away); await page(name, ""); await browser.waitFor(shown); await still();
     assert.equal(await pressed(), "decided", `${how}, and back long enough to be read`);
   }
-  await page("margin-top", "60px"); await wait(150);
-  assert.equal(await pressed(), "asked", "moved just before");
+  await interrupt("visibility", "hidden");
+  assert.equal(await pressed(() => early("visibility", "", true)), "asked", "pressed on return but delivered late");
+  assert.equal(await pressed(() => early("margin-top", "60px")), "asked", "moved just before");
   assert.equal(await pressed(), "decided");
   await page("width", "240px"); await still();
   assert.equal(await pressed(), "asked", "too narrow to show its words");
@@ -143,7 +165,7 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
   assert.equal(await pressed(async () => { await browser.evaluate("document.activeElement.blur()"); await focus(); await enter(); }), "asked", "the focus came just before the key");
   await focus(); await still();
   assert.equal(await pressed(enter), "decided", "the button had the focus to be seen with");
-  await focus(); await page("visibility", "hidden"); await wait(700); await page("visibility", ""); await wait(100); await focus();
+  await focus(); await interrupt("visibility", "hidden"); await page("visibility", ""); await browser.waitFor(shown); await focus();
   assert.equal(await pressed(enter), "asked", "the focus stayed on a card nobody could see");
 
   // Two pages side by side: the divider between them stands in a layer over both, which covers neither.

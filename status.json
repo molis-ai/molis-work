@@ -1,6 +1,6 @@
 {
   "revision": "59dc91def94af46637f484e7b6393953d0757033",
-  "generatedAt": "2026-12-27T05:11:56Z",
+  "generatedAt": "2026-12-27T05:13:43Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10146,6 +10146,14 @@
     {
       "number": 4184,
       "title": "结构化清理（Wave 3 Lane 2）：本地 Web 单动作快路径、Connector MCP 强制权限守卫、薄类与 Git Schema 收敛及 README 瘦身"
+    },
+    {
+      "number": 4185,
+      "title": "refactor(projects): fold modules/private-work-context into modules/projects (B-4)"
+    },
+    {
+      "number": 4186,
+      "title": "修复内置插件资源超限与首次设置重启恢复，附 58 项复验记录"
     }
   ]
 }

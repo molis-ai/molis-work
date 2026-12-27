@@ -107,13 +107,25 @@ test("the code of a package does not say where it was packed", { timeout: 90_000
 
 test("the SDK's rich text and visible text load nothing an author has not installed", async () => {
   const dist = fileURLToPath(new URL("../packages/plugin-sdk/dist/", import.meta.url));
+  const { imports } = JSON.parse(await readFile(join(dist, "../package.json"), "utf8")) as {
+    imports: Record<string, Record<string, string>>;
+  };
   const seen = new Set<string>(), outside = new Set<string>();
   const follow = async (file: string): Promise<void> => {
     if (seen.has(file)) return;
     seen.add(file);
     for (const name of loaded(await readFile(file, "utf8"))) {
       if (name!.startsWith(".")) await follow(join(file, "..", name!));
-      else if (!name!.startsWith("@molis-ai/molis-work-contracts")) outside.add(name!);
+      else if (name!.startsWith("#")) {
+        // Both a standalone plugin and a Workbench frame must load only shipped files.
+        const targets = imports[name!];
+        assert.ok(targets?.default, `missing default import for ${name}`);
+        for (const target of Object.values(targets)) {
+          const path = join(dist, "..", target);
+          assert.ok(path.startsWith(dist), `${target} is outside the installed SDK`);
+          await follow(path);
+        }
+      } else if (name !== "@molis-ai/molis-work-contracts" && !name!.startsWith("@molis-ai/molis-work-contracts/")) outside.add(name!);
     }
   };
   for (const entry of ["rich-text.js", "visible-text.js", "browser/rich-text.js"]) await follow(join(dist, entry));

@@ -100,7 +100,7 @@ test("WLN-37 WLN-39: the Assistant's events and task rows are worded in the read
   assert.equal(zh.events.source.title, "助理"); assert.equal(en.events.source.title, "Assistant");
   const step = (answer: typeof en, id: string) => answer.tasks.tasks.find(task => task.subject.id === id)!;
   assert.equal(step(zh, "errand").step?.text, "进行中"); assert.equal(step(en, "errand").step?.text, "In progress");
-  assert.equal(step(en, "tracked").decisions[0]!.why, "This step changes content, so it asks you first, as you set it");
+  assert.equal(step(en, "tracked").decisions[0]!.why, "Your settings require confirmation before this step.");
   assert.equal(step(en, "errand").commands[0]!.summary, "Stop “查一下汇率”", "the person's own words stay as written");
   const text = JSON.stringify(en);
   for (const own of ["查一下汇率", "整理访谈", "发布计划", "补发布说明", "先问预算", "把访谈整理成三段", "访谈纪要", "三段", "改 notes.md", "标题", "正文", "严格的编辑", "起草通知", "核对名单"]) assert.ok(text.includes(own) || !own, own);
@@ -138,7 +138,7 @@ test("a conversation whose round ended with steps left on its board stays on the
   Object.assign(works.find(one => one.work.work_id === "report")!, { in_hand: true });
   const { events } = await runWithLocale("zh", () => invoke<WorkEventCollection>("assistant.events", { from: "2026-11-15T00:00:00.000Z", to: "2026-11-16T00:00:00.000Z", now: "2026-11-15T09:00:00.000Z" }));
   const report = events.find(event => event.subject.id === "report")!;
-  assert.deepEqual([report.placement, report.state, report.event_kind, report.needs_attention, report.summary], ["active", "paused", undefined, false, "还有步骤没做完"]);
+  assert.deepEqual([report.placement, report.state, report.event_kind, report.needs_attention, report.summary], ["active", "paused", undefined, false, "仍有步骤未完成"]);
   assert.equal(events.some(event => event.subject.id === "chat"), false);
 });
 
@@ -147,7 +147,7 @@ test("S-49 what the person answered and decided is told to the person alone, abo
   const passed = async (caller?: Partial<ActionCallContext>) => (await runWithLocale("zh", () => invoke<WorkEventCollection>("assistant.events", WINDOW, { actor_id: "local-person", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], ...caller })))
     .events.filter(event => event.along_the_way);
   assert.deepEqual((await passed()).map(event => [event.event_id, event.subject.id, event.placement, event.title, event.summary]), [
-    ["plan:n1", "plan", "occurred", "几点开放？ 你定：18:30", ""], ["plan:n2", "plan", "occurred", "你同意了：给场地方发信", ""], ["plan:n3", "plan", "occurred", "场地方周五回信", "助理记的"]]);
+    ["plan:n1", "plan", "occurred", "几点开放？ 已选择：18:30", ""], ["plan:n2", "plan", "occurred", "已批准：给场地方发信", ""], ["plan:n3", "plan", "occurred", "场地方周五回信", "助理记录"]]);
   for (const [audience, principal] of [["agent", { kind: "assistant" }], ["mcp", { kind: "mcp_client", client_id: "test-client" }], ["workflow", { kind: "workflow", workflow_id: "test-workflow" }]] as const)
     assert.deepEqual(await passed({ audience, principal }), [], audience);
 });

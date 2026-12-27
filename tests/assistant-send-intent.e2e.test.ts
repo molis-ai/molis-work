@@ -330,8 +330,8 @@ test("B10-R3: after reload a new work changed to personal cannot replay the proj
     await browser.waitFor("document.querySelector('[data-assistant-composer] textarea').value === '相同的字，不同的范围'");
     await browser.evaluate("document.querySelector('[data-assistant-composer] textarea').focus()");
     await browser.evaluate("document.querySelector('[data-assistant-side-toggle]')?.click()");
-    await browser.waitFor("document.querySelector('[aria-label=新工作放在] button:last-child')");
-    await browser.evaluate("document.querySelector('[aria-label=新工作放在] button:last-child').click()");
+    await browser.waitFor("document.querySelector('[aria-label=新工作保存位置] button:last-child')");
+    await browser.evaluate("document.querySelector('[aria-label=新工作保存位置] button:last-child').click()");
     await browser.click("[data-assistant-composer] [data-composer-send]");
     const next = await barrier.next(), body = JSON.parse(next.request.postData!);
     assert.equal(next.request.url, first.request.url, "this regression changes scope on the same project page and route");
@@ -920,12 +920,12 @@ test("91-3: answering a parked question on a streamed work surfaces transient af
   await page.click(`${card} [type=submit]`);
   await page.waitFor(`!document.querySelector('${card}') && Boolean(document.querySelector('[data-assistant-thread] .mw-tray'))`, 15_000);
   const refusal = "document.querySelector('[data-assistant-thread] .assistant-problem')";
-  await page.waitFor(`${refusal}?.textContent.includes('下一轮还没开始')`, 15_000);
+  await page.waitFor(`${refusal}?.textContent.includes('下一轮未开始')`, 15_000);
   await page.command("Fetch.continueRequest", { requestId: await answered.promise }, page.sessionId);
   await page.command("Fetch.disable", {}, page.sessionId);
-  await page.waitFor(`${refusal}?.textContent.includes('下一轮没能开始：')`, 15_000).catch(() => {});
+  await page.waitFor(`${refusal}?.textContent.includes('下一轮未能启动：')`, 15_000).catch(() => {});
   const problemText = await page.evaluate<string>("document.querySelector('[data-assistant-thread] .assistant-problem').textContent");
-  assert.match(problemText, /下一轮没能开始：/u, `expected transient afterParkedAnswer refusal banner (not generic sessionProblem), got: ${problemText}`);
+  assert.match(problemText, /下一轮未能启动：/u, `expected transient afterParkedAnswer refusal banner (not generic sessionProblem), got: ${problemText}`);
   assert.match(problemText, /模型|model/u, `expected specific model-missing refusal reason to survive SSE streaming, got: ${problemText}`);
   // Withdrawing the queued answer via the tray clears the transient refusal banner on the next SSE snapshot.
   await page.click("[data-assistant-thread] .mw-tray button");

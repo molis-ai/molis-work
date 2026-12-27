@@ -327,6 +327,13 @@ export class AssistantOffers {
     return cardView(this.ports.store.card(this.ports.store.get(this.ports.actorId, workId).work_id, cardId));
   }
 
+  /** A second window can still show "prepare again" after the original card has changed. */
+  cardToRefresh(workId: string, cardId: string): AssistantCard {
+    const card = this.card(workId, cardId);
+    if (card.status !== "stale") throw REFUSALS.conflict();
+    return card;
+  }
+
   /** The card drawn for the page, its moments in the zone the card's dates are checked in. */
   html(card: AssistantCard, say: (text: string, values?: Record<string, string | number>) => string): string {
     return assistantCardHtml(card, say, this.ports.timeZone);

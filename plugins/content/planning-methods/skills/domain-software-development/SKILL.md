@@ -18,7 +18,7 @@ For: Application development, Service development, Engineering changes.
 2. Verify the project source of truth for invariants, authoritative state and decisions, module index and cross-module contracts
 3. Divide by end-to-end outcomes and shared capabilities, resolving overlaps in state, contracts, decisions and writes
 4. After the map is stable, write module sources in parallel for ownership, inputs, outputs, consumers, recovery and Impact surfaces
-5. Derive implementation Goals from module sources; wait only for consumed contracts, and keep provider and consumer parallel when doubles, fixtures or an agreed compatibility layer allow independent verification
+5. Derive implementation Goals from module sources and identify the contracts each consumes
 6. Integration, end-to-end acceptance, migration, release and recovery consume runnable outputs from all involved modules
 
 ## Required coverage
@@ -41,7 +41,7 @@ For: Application development, Service development, Engineering changes.
 | project-ssot-after-product-plan | Project source of truth uses confirmed goals, behavior, acceptance and non-goals; product planning does not depend on implementation. | project SSOT depends_on confirmed product plan |
 | module-ssot-after-project-ssot | Module sources use project invariants, map and cross-module contracts; parallelize writing once the map settles. | module SSOT depends_on project SSOT and module map |
 | implementation-after-module-ssot | Implementation needs its stable, testable module specification and public contracts it actually consumes. | module implementation depends_on its module SSOT and consumed provider contract |
-| provider-consumer-implementations-parallel | Keep provider and consumer parallel where a stable contract plus double, fixture or agreed layer lets the consumer verify independently. | keep provider and consumer implementations parallel after contract |
+| provider-consumer-implementations-parallel | Provider and consumer can work in parallel when their writes do not conflict and a stable contract plus a double, fixture or agreed layer enables independent verification. | provider and consumer share the contract prerequisite |
 | integration-after-module-implementations | Integration, end-to-end acceptance, release and recovery consume both parties' runnable outputs. | integration and release depend_on provider and consumer implementations |
 | contract-before-consumer | Consumer implementation requires a stable, testable provider contract. | consumer depends_on provider contract |
 
@@ -66,7 +66,6 @@ For: Application development, Service development, Engineering changes.
 - Duplicating all module detail in the root spec
 - Shared ownership of one state or contract
 - A horizontal module with no clear consumers
-- Waiting for provider implementation even when a stable contract enables independent work
 - Claiming usability from unit tests
 - Missing failure and migration paths
 

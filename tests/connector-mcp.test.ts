@@ -2164,7 +2164,7 @@ test("RAC2878 remote configurations and complete MCP method options preserve the
       assert.deepEqual(actual, { kind: "mcp", links, support: "in_app",
         login_ready: !original.stdio && original.auth !== "none" && !original.endpoint.includes("{") && original.registration !== "manual",
         mcp: { endpoint: original.endpoint, client_registration: original.registration ?? "dynamic",
-          note: "默认地址的认证方式：" + authentication + "。client_registration 仅描述 OAuth 客户端注册要求；Bearer 令牌在受保护表单填写。" },
+          note: "默认地址的认证方式：" + authentication + "。OAuth 客户端注册要求仅供参考；Bearer 令牌请在受保护表单中填写。" },
         note: [connectedNote, "在这里授权、发现工具并显式调用；服务商资格和许可仍需满足。"].filter(Boolean).join(" ") }, id);
       const method = registry.mcpOwner(id)!.method;
       if (original.stdio) {

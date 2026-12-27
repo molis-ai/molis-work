@@ -68,6 +68,8 @@ export const codingPrompts: readonly PromptDeclaration[] = [
     title: { key: "coding.agent-prompt.coding-builder.title" } },
   { prompt_id: "coding-compaction", kind: "agent", class: "editable", reply_language: "none",
     title: { key: "coding.agent-prompt.coding-compaction.title" }, purpose: { key: "coding.agent-prompt.coding-compaction.purpose" } },
+  { prompt_id: "coding.rerun-check", kind: "instruction", class: "internal", reply_language: "none",
+    title: { key: "coding.agent-prompt.rerun-check.title" }, purpose: { key: "coding.agent-prompt.rerun-check.purpose" } },
   { prompt_id: "coding.commit-draft", kind: "instruction", class: "editable", reply_language: "follow",
     title: { key: "coding.agent-prompt.coding-commit-draft.title" }, purpose: { key: "coding.agent-prompt.coding-commit-draft.purpose" },
     used_by: [{ key: "coding.agent-prompt.coding-commit-draft.used-by-1" }],

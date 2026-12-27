@@ -388,7 +388,7 @@ test("Goal context embeds explicit exact Artifact relations and refreshes owner 
   assert.match(page, /第 2 版 · 交付物</);
   assert.doesNotMatch(page, /第 1 版 · 输入</);
   assert.ok(page.includes(`data-placement-input-fixed><div><a href="#" data-workbench-item-plugin="artifacts" data-workbench-item-id="${exactPath(first.version_uuid)}"`), "the fixed input opens its version");
-  assert.match(page, /<strong>Original report<\/strong><\/a><span class="goal-input-mode" data-placement-input-mode="fixed">固定的第 1 版<\/span>/);
+  assert.match(page, /<strong>Original report<\/strong><\/a><span class="goal-input-mode" data-placement-input-mode="fixed">固定版本 v1<\/span>/);
   const outputLink = (uuid: string) => `<a href="#" data-workbench-item-plugin="artifacts" data-workbench-item-id="${exactPath(uuid)}"`;
   assert.ok(page.includes(outputLink(second.version_uuid) + ' data-workbench-item-title="Later report">Later report</a>'));
   assert.ok(page.includes(outputLink(missing) + ">找不到这个成果版本</a>"));
@@ -399,7 +399,7 @@ test("Goal context embeds explicit exact Artifact relations and refreshes owner 
   assert.doesNotMatch(page, /<script>attack\(\)<\/script>|foreign-project/);
   const english = await readGoalDocument(origin, "", "V1", "en");
   assert.match(english, /<h3>Deliverable<\/h3>/);
-  assert.match(english, /Fixed version 1/);
+  assert.match(english, /Fixed version v1/);
   const opened = await surface(exactPath(first.version_uuid));
   assert.match(await opened.text(), /Original report/);
   assert.deepEqual(library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { version_uuid: first.version_uuid }), first);
@@ -412,8 +412,8 @@ test("Goal context embeds explicit exact Artifact relations and refreshes owner 
     actor_id: "report-owner", reason: "Source disconnected" });
   library.artifacts.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, version_uuid: second.version_uuid, actor_id: "report-owner" });
   const changed = await readGoalDocument(origin, "", "V1");
-  assert.match(changed, /固定的第 1 版<\/span><small>这一版现在不可用 · Source disconnected<\/small>/);
-  assert.match(changed, /这个版本已归档/);
+  assert.match(changed, /固定版本 v1<\/span><small>这个版本暂不可用 · Source disconnected<\/small>/);
+  assert.match(changed, /此版本已归档/);
   ledger.commands.remove(access, "input", "Owner removed the input association");
   const removed = await readGoalDocument(origin, "", "V1");
   assert.doesNotMatch(removed, /data-placement-input-fixed|Source disconnected/);
@@ -424,9 +424,9 @@ test("Goal context embeds explicit exact Artifact relations and refreshes owner 
       source: { module: "plugins", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", object_type: "goal", id: "V1", version: null, scope },
       target: { module: "artifacts", id, version: null, scope } });
   }
-  for (const [locale, version, waits, accept, acceptOutput, outputs] of [["zh", "固定的第 1 版", "待确认", "认可这条输入", "认可这份交付物", "已交付 2 份，1 份待确认"],
-    ["en", "Fixed version 1", "Pending confirmation", "Accept this input", "Accept this deliverable", "2 delivered, 1 pending confirmation"],
-    ["ja", "固定版 v1", "確認待ち", "この入力を承認", "この成果物を承認", "提出済み 2 件、1 件は確認待ち"]] as const) {
+  for (const [locale, version, waits, accept, acceptOutput, outputs] of [["zh", "固定版本 v1", "待确认", "认可这条输入", "认可这份交付物", "已交付 2 份，1 份待确认"],
+    ["en", "Fixed version v1", "Pending confirmation", "Accept this input", "Accept this deliverable", "2 delivered, 1 pending confirmation"],
+    ["ja", "固定版 v1", "確認待ち", "この入力を受け入れる", "この成果物を受け入れる", "提出済み 2 件、1 件は確認待ち"]] as const) {
     const waiting = await readGoalDocument(origin, "", "V1", locale);
     assert.match(waiting, new RegExp(`data-placement-input-mode="fixed">${version}</span><span class="goal-input-mode" data-placement-input-state="proposed">${waits}</span>`), locale);
     assert.match(waiting, new RegExp(`data-placement-input-accept[^>]*>${accept}</button>`), locale);
@@ -462,11 +462,11 @@ test("Artifact type folds use declared names and keep undeclared type IDs out of
   } finally { releaseFeed(); }
   const html = await (await surface("/artifacts")).text();
   assert.match(html, /<strong>其他成果<\/strong>/);
-  assert.match(html, /<strong>捕获的消息<\/strong>/);
+  assert.match(html, /<strong>捕捉到的消息<\/strong>/);
   assert.doesNotMatch(html, /<strong>io\.molis\.work\.goal\.delivery<\/strong>/);
   assert.doesNotMatch(html, /<strong>io\.molis\.work\.feed\.capture<\/strong>/);
   const original = await (await surface(exactPath(capture.version_uuid))).text();
-  assert.match(original, /<dd>捕获的消息<\/dd>/u);
+  assert.match(original, /<dd>捕捉到的消息<\/dd>/u);
 });
 
 test("FSS-35 FSS-38 the Artifact version list uses the active producer release of this project", async t => {
@@ -512,13 +512,13 @@ test("Artifact browser distinguishes no results, unselected versions and missing
   const {keep,surface}=await fixture(t,"board");
   const empty=await (await surface("/artifacts")).text();
   assert.match(empty,/还没有项目成果/);
-  assert.doesNotMatch(empty,/<h1>选择一个结果版本<\/h1>/);
+  assert.doesNotMatch(empty,/<h1>选择成果版本<\/h1>/);
   // The way to get a first result is told where the empty list is, in the shared empty block, and only there (E-5).
-  assert.match(empty,/<div class="mw-empty" data-artifact-list-empty><span class="mw-empty__mark">[\s\S]*?<\/span><strong>还没有成果<\/strong><p>在插件里「存为固定版本」/);
-  assert.equal(empty.split("固定下来的版本都在这里").length - 1, 1, "the explanation is written once");
+  assert.match(empty,/<div class="mw-empty" data-artifact-list-empty><span class="mw-empty__mark">[\s\S]*?<\/span><strong>还没有成果<\/strong><p>在插件中保存固定版本/);
+  assert.equal(empty.split("保存的成果会显示在这里").length - 1, 1, "the explanation is written once");
   await keep(registration());
   const unselected=await (await surface("/artifacts")).text();
-  assert.match(unselected,/<h1>选择一个结果版本<\/h1>/);
+  assert.match(unselected,/<h1>选择成果版本<\/h1>/);
   const missing=await (await surface(exactPath(crypto.randomUUID()))).text();
   assert.match(missing,/找不到这个成果版本/);
   assert.match(missing,/系统不会自动替换为最新版/);
@@ -561,7 +561,7 @@ test("Coding report Artifact reads its fixed body and source, rejects forged own
   assert.doesNotMatch(forged, /data-artifact-business-preview|在「Coding」打开原对象/);
   library.artifacts.commands.archiveVersion({project_id:DEMO_PROJECT_ID,version_uuid:original.version_uuid,actor_id:"report-owner"});
   const archived = await (await surface(path)).text();
-  assert.match(archived, /这个版本已归档/);
+  assert.match(archived, /此版本已归档/);
   assert.match(archived, /data-artifact-business-preview/, "archiving preserves historical reading");
   library.artifacts.commands.markUnavailable({project_id:DEMO_PROJECT_ID,version_uuid:original.version_uuid,actor_id:"report-owner",reason:"正文来源失效"});
   const unavailable = await (await surface(path)).text();

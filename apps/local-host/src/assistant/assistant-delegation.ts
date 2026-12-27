@@ -1,5 +1,5 @@
-import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { repeatingFailure } from "@molis-ai/molis-work-host-base";
+import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readWorkbenchText, repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { Dispatches, eachRound, openPart, replyIn, stopThere, theirOwn, worksFor, type AgentHost, type DispatchConversation, type DispatchPlace, type DispatchRole, type DispatchScene, type DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentCollaborationWait, AgentConversationBoardPort, AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentRoundOver, isTerminalAgentPhase, stoppedByPerson, type AgentActionReviewControl, type AgentDelivery, type AgentDelegatedAcceptance, type AgentDelegation, type AgentHandoutInput, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -469,7 +469,8 @@ export function deliveryOf(ports: DeliveryPorts, work: StoredWork): AgentDeliver
     if (!checks.length) throw delegationError("invalid", "deliveryChecks", "Delivery checks do not cover changed requirements", { key: "workbench.assistant.error.delivery-checks" });
     const latest = await ports.latestRun(await ports.host(), now), version = `v${before.round + 1}`;
     const made = ports.store.relations.forWork(identity(now)).filter(row => row.relation === "result").map(row => `${row.object.kind} ${row.object.id}${row.object.revision ? `@${row.object.revision}` : ""}`);
-    await port.invoke(acceptanceActions.deliver, { subject, version, summary: [input.summary, made.length ? `产出的对象：${made.join(", ")}` : ""].filter(Boolean).join("\n"),
+    await port.invoke(acceptanceActions.deliver, { subject, version,
+      summary: [input.summary, made.length ? readWorkbenchText("workbench.assistant.delivery-produced", undefined, textArgs({ items: listArg(made) })) : ""].filter(Boolean).join("\n"),
       ...(before.round ? { touches: [...touched] } : {}), ...(latest ? { made_in: { run_id: latest.ref.run_id } } : {}) });
     const view = await port.invoke(acceptanceActions.report, { subject, reports: checks.map(check => {
       const evidence = [...(check.artifacts ?? []).map(one => ({ kind: "artifact_version" as const, version_uuid: one.version_uuid })),

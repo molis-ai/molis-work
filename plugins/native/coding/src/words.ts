@@ -11,6 +11,14 @@ export const codingErrors = defineErrorCodes("coding", { invalid: "invalid" });
 // A factory can be inspected outside a page. Rendering always requires the frame's text tools.
 export const codingText = t?.text;
 
+/** What each role is called where the page names a round's or a subtask's role. */
+export function roleNames(): Record<string, string> {
+  return {
+    planner: t.text("coding.role.planner"), reader: t.text("coding.role.reader"), reviewer: t.text("coding.role.reviewer"),
+    builder: t.text("coding.role.builder"),
+  };
+}
+
 /** A finished round can lack a child receipt. Only the live timeline knows when to show work in progress. */
 export function childStepLabel(step: { state: string; error_code?: string }): string {
   return t.text(step.state === "completed" ? "coding.timeline.completed"
@@ -138,6 +146,7 @@ export function materialLabel(item: { material_id: string; title?: string }): st
   if (item.material_id.startsWith("coding-earlier-words-")) return t.text("coding.material.earlier-words");
   if (item.material_id.startsWith("reask-")) return t.text("common.question.reask-draft");
   if (item.material_id.startsWith(STOPPED_ROUND_MATERIAL_PREFIX)) return t.text("common.material.stopped-round");
+  if (item.material_id === "rerun-check") return t.text("coding.agent-prompt.rerun-check.title");
   if (item.material_id === knowledgeCatalogId) return t.text("coding.material.knowledge-catalog");
   return item.title;
 }
@@ -193,8 +202,8 @@ export function codingUsageSummary(usage: AgentRunUsage, readText: (text: string
       estimated: "common.agent.usage.estimated", interrupted: "common.agent.usage.interrupted" };
     rows.unshift(readText("coding.usage-line.incomplete", { reason: readText(reasons[usage.unavailable_reason]) }));
   }
-  if (usage.compaction) rows.push(readText("coding.usage-line.compaction", { count: usage.compaction.recorded_calls })
-    + (usage.compaction.incomplete ? readText("coding.usage-line.compaction-incomplete") : ""));
+  if (usage.compaction) rows.push(readText(usage.compaction.incomplete
+    ? "coding.usage-line.compaction-incomplete" : "coding.usage-line.compaction", { count: usage.compaction.recorded_calls }));
   return rows.join("\n");
 }
 

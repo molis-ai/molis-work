@@ -80,11 +80,11 @@ test("a question is told as an interruption and taken down once answered; how th
   const asked = await toldAs(f, "confirm");
   assert.deepEqual([asked.level, asked.state, asked.open, asked.detail], ["strong", "new", open, { literal: "用密码还是验证码？" }]);
   const page = await f.call<{ notifications: PersonNotifications }>(f.project.project_id, "/api/attention");
-  const shown = page.body.notifications.items.find(item => item.kind === "待确认的事")!;
+  const shown = page.body.notifications.items.find(item => item.kind === "待确认事项")!;
   assert.deepEqual([shown.text, shown.detail], [{ owner: "workbench", key: "workbench.assistant-notice.waiting-input", args: textArgs({ title: "改登录" }) }, { literal: "用密码还是验证码？" }]);
   // Looked at and not answered: it still waits for the person and counts, as the session is still marked.
   withPersonNotices(f.home, false, notices => notices.settle({ notice_id: shown.notification_id }, "seen"));
-  const looked = (await f.call<{ notifications: PersonNotifications }>(f.project.project_id, "/api/attention")).body.notifications.items.find(item => item.kind === "待确认的事");
+  const looked = (await f.call<{ notifications: PersonNotifications }>(f.project.project_id, "/api/attention")).body.notifications.items.find(item => item.kind === "待确认事项");
   assert.deepEqual([said(f)[0]!.state, looked?.unseen, looked && countsOnBadge(looked)], ["seen", false, true]);
   assert.equal(await listed(f, id), "waiting-answer");
 

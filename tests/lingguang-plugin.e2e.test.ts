@@ -16,7 +16,7 @@ test("PRR-12 RAC-135 Lingguang captures a spark in the stage and opens the saved
   const open = (locale: string) => navigate(() => command("Page.navigate", { url: origin + "/locale?lang=" + locale + "&next=" + encodeURIComponent(url) }, sessionId));
   await open("zh");
   await stage.waitFor("document.querySelector('[data-lingguang-empty] strong')?.checkVisibility()");
-  assert.equal(await stage.evaluate("document.querySelector('[data-lingguang-empty] strong').textContent"), "还没有灵光");
+  assert.equal(await stage.evaluate("document.querySelector('[data-lingguang-empty] strong').textContent"), "还没有想法记录");
   assert.ok(await stage.evaluate("!!document.querySelector('.mw-empty__mark use[href*=idea]')"));
   assert.equal(await stage.evaluate("document.querySelector('[data-lingguang-dispatch]').textContent"), "复制内容");
   assert.ok(await stage.evaluate("!!document.querySelector('dialog[data-lingguang-confirm]') && !!document.querySelector('[data-lingguang-brainstorm]')"));

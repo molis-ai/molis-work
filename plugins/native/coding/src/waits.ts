@@ -8,7 +8,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginContinuation, PluginJobControl, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_ROUNDS_ALONE, agentCollaborationActions as collaboration, openWait, openWaits, queuedByPerson, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentContinuationStartAnswer } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentHostCapabilities as agent, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, listArg, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { characterNow, type CodingRoleRef, roleAsKept } from "./characters.js";
 import { codingActions, codingActionControl, codingJobWrite, type CodingBeforeWrite } from "./route-entry.js";
 import type { CodingSessionRecord } from "./store.js";
@@ -17,11 +17,13 @@ import { codingErrors } from "./words.js";
 /** A session view with its wait. */
 export type CodingWaitView = AgentCollaborationSessionView & { wait: AgentCollaborationWait };
 
-const waitWord = (key: string, fallback: string, values?: Record<string, string | number>) => tryUiText(key, values) ?? fallback;
-
 /** What it waits on, for a person, in the active UI language. */
-const waitingOnUi = (wait: AgentCollaborationWait) => wait.conditions.map(one => one.label)
-  .join(wait.mode === "any" ? waitWord("coding.wait.join-any", "，或") : waitWord("coding.wait.join-all", "，以及"));
+const waitingOnUi = (wait: AgentCollaborationWait) => {
+  const labels = wait.conditions.map(one => one.label);
+  if (labels.length <= 1) return labels[0] ?? "";
+  if (wait.mode === "any") return tryUiText("coding.wait.any-of", { items: listArg(labels) }) ?? format.list.text(labels);
+  return format.list.text(labels);
+};
 export const waitingFor = (wait: AgentCollaborationWait) => queuedByPerson(wait) ? "work" : wait.background_subtasks ? "subtasks" : wait.conditions.some(one => one.kind === "envelope") ? "reply" : "command";
 /** What the page shows about a waiting session, with why it waits for the person where it does. */
 export const waitViewOf = (view: CodingWaitView, note = holdReason(view)) => ({ wait_id: view.wait.wait_id, after_title: waitingOnUi(view.wait), waiting_for: waitingFor(view.wait),
@@ -29,30 +31,27 @@ export const waitViewOf = (view: CodingWaitView, note = holdReason(view)) => ({ 
 const HOLD_WORDS = { expired: "coding.wait.hold-expired", failed: "coding.wait.hold-failed", reconcile: "coding.wait.hold-reconcile", stopped: "coding.wait.hold-stopped",
   rounds: "coding.wait.hold-rounds", start: "coding.wait.hold-start", why: "coding.wait.auto-start-failed", manual: "coding.wait.hold-manual" } as const;
 /** Whether a wait that is over starts the next round on its own, or waits for the person: which sentence says why, and what stands in it. */
-const holdOf = (view: CodingWaitView): [why: keyof typeof HOLD_WORDS, fallback: string, values?: Record<string, string | number>] | undefined => {
+const holdOf = (view: CodingWaitView): [why: keyof typeof HOLD_WORDS, values?: Record<string, string | number>] | undefined => {
   const continuation = view.continuation, on = waitingOnUi(view.wait);
   if (continuation?.state === "blocked") {
-    return view.wait.state === "expired"
-      ? ["expired", `${on}等到期限也没有结果，这一轮还在等你决定：现在开始，或取消等待。`, { on }]
-      : ["failed", `${on}没有完成，这一轮还在等你决定：现在开始，或取消等待。`, { on }];
+    return view.wait.state === "expired" ? ["expired", { on }] : ["failed", { on }];
   }
   if (continuation?.state === "needs-reconciliation") {
-    return ["reconcile", `${on}：服务重启后结果需要核对，这一轮还在等你决定：现在开始，或取消等待。`, { on }];
+    return ["reconcile", { on }];
   }
   if (continuation?.state === "eligible" && continuation.reason) {
-    if (continuation.reason.code === "agent.stopped_by_person")
-      return ["stopped", `${on}已经有结果。你停下过这个对话，所以没有自动接着做：现在开始，或取消等待。`, { on }];
+    if (continuation.reason.code === "agent.stopped_by_person") return ["stopped", { on }];
     return continuation.reason.code === "agent.auto_round_cap"
-      ? ["rounds", `已经连着自动做了 ${AGENT_ROUNDS_ALONE} 轮，先停下等你：现在开始，或取消等待。`, { count: AGENT_ROUNDS_ALONE }]
-      : continuation.reason.note ? ["why", `自动开始没有成功：${continuation.reason.note}`, { reason: continuation.reason.note }]
-      : ["start", "自动开始没有成功，这一轮等你决定：现在开始，或取消等待。"];
+      ? ["rounds", { count: AGENT_ROUNDS_ALONE }]
+      : continuation.reason.note ? ["why", { reason: continuation.reason.note }]
+      : ["start"];
   }
   if (continuation?.state === "eligible" && !continuation.auto) {
-    return ["manual", `${on}已经有结果，这一轮等你决定：现在开始，或取消等待。`, { on }];
+    return ["manual", { on }];
   }
   return undefined;
 };
-export const holdReason = (view: CodingWaitView): string | undefined => { const hold = holdOf(view); return hold && waitWord(HOLD_WORDS[hold[0]], hold[1], hold[2]); };
+export const holdReason = (view: CodingWaitView): string | undefined => { const hold = holdOf(view); return hold && (tryUiText(HOLD_WORDS[hold[0]], hold[1]) ?? HOLD_WORDS[hold[0]]); };
 type Capabilities = NonNullable<NonNullable<PluginStartContext["services"]>["actions"]>;
 
 interface CodingWaitDeps<Execution> {

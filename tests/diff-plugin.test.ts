@@ -163,7 +163,7 @@ test("读不了的快照报 unavailable，并给出下一步", () => {
     snapshotInput("a\n"),
   ]);
   assert.equal(view.phase, "unavailable");
-  assert.match(view.recovery ?? "", /重新固定对比前和对比后/);
+  assert.match(view.recovery ?? "", /重新指定对比前后的两个文件版本/);
 });
 
 test("新建与删除各自标出来，缺的一侧文本被当成空", () => {
@@ -239,7 +239,7 @@ test("SCC-04: 多文件固定变更保留每次写入，按索引或路径读取
 
   const empty = compareRunChangeSet({ ...input, content: { ...change, files: [] } }, "c.ts");
   assert.equal(empty.phase, "ready");
-  assert.equal(empty.message, "这一轮没有可读取的文本改动审查；命令及外部操作请查看执行记录");
+  assert.equal(empty.message, "本轮没有可查看的文本差异；命令及外部操作请查看执行记录。");
   assert.deepEqual(empty.files, []);
   assert.deepEqual(empty.rows, []);
 });
@@ -300,8 +300,8 @@ test("折叠只收起远离改动的未改变行，行号按钮仍在原处可�
   const primitives = { escape: (value: unknown) => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"), text: diffPageText("zh"), icon: (name: string) => `<svg data-icon="${name}"></svg>` };
   const html = renderDiff({ labels: DIFF_LABELS, view, primitives, line_feedback: true, fold_context: 3, sides: false });
   assert.doesNotMatch(html, /mw-diff-sides/, "宿主已写明文件时不重复对比两侧");
-  assert.match(html, /data-diff-unfold="0"[^>]*>.*展开 6 行未改变/, "改动上方离得远的 6 行收起");
-  assert.match(html, /data-diff-unfold="1"[^>]*>.*展开 7 行未改变/, "改动下方离得远的 7 行收起");
+  assert.match(html, /data-diff-unfold="0"[^>]*>.*展开 6 行未改动的内容/, "改动上方离得远的 6 行收起");
+  assert.match(html, /data-diff-unfold="1"[^>]*>.*展开 7 行未改动的内容/, "改动下方离得远的 7 行收起");
   assert.equal(html.match(/data-diff-folded=/g)?.length, 13);
   assert.match(html, /data-diff-folded="0" hidden><span class="mw-diff-before"><button[^>]*data-line="1"/, "收起的行仍能按原行号评论");
   assert.doesNotMatch(html, /data-diff-folded="\d+" hidden><span class="mw-diff-before"><button[^>]*data-line="7"/, "改动前后 3 行保持可见");
@@ -338,8 +338,8 @@ test("VUX-33 行的几何共用一份：行号列按最长的行号定宽；并�
   const added = rows.find(([, , cells]) => cells!.includes(">added</code>"))![2]!;
   assert.match(added, /^<span class="mw-diff-before" data-kind="blank"><\/span><code class="mw-diff-left" data-kind="blank"><\/code>/, "只有一侧的行，另一侧留同高的空位");
   for (const html of [unified, split]) {
-    assert.match(html, /展开 6 行未改变/);
-    assert.match(html, /展开 7 行未改变/);
+    assert.match(html, /展开 6 行未改动的内容/);
+    assert.match(html, /展开 7 行未改动的内容/);
     assert.equal(html.match(/<li data-kind="[^"]+" data-diff-folded=/g)?.length, 13, "两种视图收起同样的行");
   }
   assert.equal(split.match(/data-line-side="before"/g)?.length, unified.match(/data-line-side="before"/g)?.length, "并排里修改前的每个行号仍可评论");
@@ -349,13 +349,13 @@ test("VUX-33 行的几何共用一份：行号列按最长的行号定宽；并�
 test("没有可比的内容时是共用的空态块：标记、说了什么、下一步，而不是一行小字", () => {
   const primitives = { escape: (value: unknown) => String(value), text: diffPageText("zh"), icon: (name: string) => `<svg data-icon="${name}"></svg>` };
   const waiting = renderDiff({ labels: DIFF_LABELS, view: emptyDiff("snapshots"), primitives });
-  assert.match(waiting, /^<div class="mw-empty" data-phase="waiting" data-group="snapshots"><span class="mw-empty__mark"><svg data-icon="git-compare"><\/svg><\/span><strong>先在侧栏「资料」阅读器里分别固定「对比前」和「对比后」，这里就会显示两者的差异<\/strong><\/div>/);
+  assert.match(waiting, /^<div class="mw-empty" data-phase="waiting" data-group="snapshots"><span class="mw-empty__mark"><svg data-icon="git-compare"><\/svg><\/span><strong>在侧栏「项目资料」中分别指定「对比前」和「对比后」的文件版本，即可在此查看差异。<\/strong><\/div>/);
   const gone = renderDiff({ labels: DIFF_LABELS, view: emptyDiff("snapshots", "读不了这两份快照", "unavailable", recoveryMessage("snapshots")), primitives });
-  assert.match(gone, /<strong>读不了这两份快照<\/strong><p>回到文件阅读区，重新固定对比前和对比后<\/p>/);
+  assert.match(gone, /<strong>读不了这两份快照<\/strong><p>返回「项目资料」重新指定对比前后的两个文件版本。<\/p>/);
   assert.match(gone, /data-phase="unavailable"/);
   // With context before it (here, two sides from different workspaces) the block stays under that context.
   const mismatch = renderDiff({ labels: DIFF_LABELS, view: { ...emptyDiff("snapshots", "这两份快照来自不同的工作目录，没法比", "unavailable"), mismatch: true }, primitives });
-  assert.match(mismatch, /^<section class="mw-diff" data-phase="unavailable" data-group="snapshots"><ul class="mw-diff-notices"><li>两侧来自不同的工作目录<\/li><\/ul><div class="mw-empty">/);
+  assert.match(mismatch, /^<section class="mw-diff" data-phase="unavailable" data-group="snapshots"><ul class="mw-diff-notices"><li>两侧来自不同的项目文件夹<\/li><\/ul><div class="mw-empty">/);
   assert.doesNotMatch(waiting + gone + mismatch, /diff-empty|diff-recovery/);
 });
 

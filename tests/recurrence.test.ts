@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { RECURRENCE_MAX_COUNT, recurrenceRuleSchema, addLocalDays, clockInstant, nextRecurrenceDates, nextRecurrenceTimes, recurrenceDates, recurrenceIncludes, recurrenceProblem, type RecurrenceRule } from "@molis-ai/molis-work-plugin-sdk";
+import { recurrenceTimingText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { mountRecurrenceEditor, type RecurrenceDraft } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
 import { shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
@@ -126,6 +127,16 @@ test("count is bounded in schema and recurrenceProblem, and counted day/week rul
     ["2027-05-15", "2027-05-16", "2027-05-17", "2027-05-18"]);
   assert.deepEqual(nextRecurrenceDates({ unit: "day", every: 1, count: RECURRENCE_MAX_COUNT }, "1970-01-01", "9000-01-01", 3), []);
   assert.deepEqual(nextRecurrenceDates({ unit: "week", every: 1, weekdays: [1, 3, 5], count: RECURRENCE_MAX_COUNT }, "1970-01-01", "9000-01-01", 3), []);
+});
+
+test("quarter month and both end limits describe the dates the scheduler actually uses", () => {
+  const rule = { unit: "quarter", every: 1, month: 2, day: { on: "date", date: 12 }, count: 2, until: "2028-12-30" } as const;
+  assert.deepEqual(next(rule, "2027-01-01"), ["2027-02-12", "2027-05-12"]);
+  assert.deepEqual(next({ ...rule, until: "2027-02-12" }, "2027-01-01"), ["2027-02-12"]);
+  for (const [language, locale, month, limit] of [["zh", "zh-CN", "第 2 个月", "2 次"], ["ja", "ja-JP", "2か月目", "2 回"], ["en", "en-US", "2nd month", "2 occurrences"]] as const) {
+    const text = withPagePacks(locale, [shippedPagePack("workbench", language)], () => recurrenceTimingText({ rule }));
+    assert.ok(text.includes(month) && text.includes(limit) && text.includes("2028"), text);
+  }
 });
 
 function mountEditorMarkup(draft: RecurrenceDraft): { rows: string; next: string } {

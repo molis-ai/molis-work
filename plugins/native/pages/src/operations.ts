@@ -239,11 +239,19 @@ export async function runPagesAi(
 ): Promise<PagesAiResult> {
   const text = request.text.trim();
   if (!completeText) throw new ActionError("actions.model_required", "Writing assistant has no text model", { text_key: "common.error.model-required" });
-  const actions = request.command === "actions";
+  const { command, style, target_language } = request;
+  const actions = command === "actions";
+  const translating = command === "translate" || command === "translate_new";
+  if (target_language !== undefined) {
+    if (!translating) throw pagesErrors.invalid("Only translation accepts a target language", { key: "pages.error.translation-only" });
+    try { Intl.getCanonicalLocales(target_language); }
+    catch { throw pagesErrors.invalid("Invalid translation target language tag", { key: "pages.error.translation-language" }); }
+  }
+  // Only an implicit translation target needs the Host's reply-language clause.
+  const prompt_id = translating && target_language === undefined ? "pages.translate" : "pages.writing-assistant";
   const reply = await completeText({
-    prompt_id: "pages.writing-assistant",
-    data: JSON.stringify({ command: request.command, style: request.style }),
-    materials: { source: "pages.writing-assistant", text },
+    prompt_id, data: JSON.stringify({ command, style, target_language }),
+    materials: { source: prompt_id, text },
   }, actions ? PAGES_ACTION_ITEMS_OUTPUT : undefined);
   const flags = { ...(reply.json_invalid ? { json_invalid: true as const } : {}), ...(reply.truncated ? { truncated: true as const } : {}) };
   if (actions && !reply.json_invalid) {
@@ -442,7 +450,7 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Ge
  * itself) with the hash as given, so a retry finds the same documents and a document imported before this move is found again.
  */
 export const pagesOnboardingDocuments = createActionDefinition<InferActionInput<typeof ONBOARDING_DOCUMENTS_INPUT_SCHEMA>, OnboardingDocumentsResult>("pages.onboarding.documents", "local_write", {
-  title: "保存文档", description: "把平台交来的一份文字（上手时的材料与工作摘要、项目自动化建议的报告）存成文档；太长时分成几篇，重试返回同样的文档",
+  title: "保存文档", description: "Save platform-supplied text (onboarding materials, summaries, or project suggestion reports) as documents. Splits long content into multiple documents; retrying returns the original documents.",
   audiences: ["user"], permissions: ["pages:write"], subject_kinds: [PAGES_SUBJECT_KIND], invalidates: [],
   input_schema: ONBOARDING_DOCUMENTS_INPUT_SCHEMA, output_schema: ONBOARDING_DOCUMENTS_RESULT_SCHEMA,
   intake: { intake_id: "onboarding.documents", item_kind: PAGES_SUBJECT_KIND, accepts: [{ kind: "documents" }] },

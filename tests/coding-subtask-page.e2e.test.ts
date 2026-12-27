@@ -4,7 +4,7 @@ import type { AgentRunRef, AgentSubagentConversation } from "@molis-ai/molis-wor
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
-import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { observePluginFrames, pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { CODING_BOX, CODING_ON_SHOW, CODING_OPEN } from "./fixtures/coding-composer.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -52,13 +52,35 @@ test("129-2 Coding reopens a saved session and returns from its child conversati
       evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
     const frame = await pluginFrameBrowser(t, host, CODING_PLUGIN_ID);
     const next = "/projects/" + project + "/?openPlugin=" + CODING_PLUGIN_ID;
-    await page.command("Page.navigate", { url: home.origin + "/locale?lang=en&next=" + encodeURIComponent(next) });
     const link = '[data-coding-session="' + session.session_id + '"]';
+    // Deliver the real list read while the person is pressing a button drawn from the directory.
+    observePluginFrames(home.server).observePageClient(CODING_PLUGIN_ID, `
+      const request = window.molisWorkRequest;
+      const held = new Promise(resolve => { window.releaseList = resolve; });
+      window.molisWorkRequest = Object.assign(async (url, options) => {
+        const result = await request(url, options);
+        if (new URL(url, "http://plugin.invalid").pathname.endsWith("/state")) {
+          window.stateHeld = true;
+          await held;
+          requestAnimationFrame(() => { window.listDelivered = true; });
+        }
+        return result;
+      }, request);
+    `);
+    await page.command("Page.navigate", { url: home.origin + "/locale?lang=en&next=" + encodeURIComponent(next) });
     await frame.waitFor(`(window.firstSession = document.querySelector(${JSON.stringify(link)}))?.checkVisibility()`, 30_000);
     assert.equal(await frame.evaluate("window.firstSession.textContent"), title);
     assert.equal(await frame.evaluate("!!document.querySelector('[data-coding-session] review')"), false);
     assert.equal(await page.evaluate("!!document.querySelector('[data-coding-workbench]')"), false);
-    await frame.click(link);
+    await frame.waitFor("window.stateHeld", 30_000);
+    const press = { ...await frame.point(link), button: "left", clickCount: 1 };
+    try {
+      await page.command("Input.dispatchMouseEvent", { type: "mousePressed", ...press });
+      assert.equal(await frame.evaluate("window.firstSession.matches(':active')"), true);
+      await frame.evaluate("window.releaseList()");
+      await frame.waitFor("window.listDelivered");
+      assert.equal(await frame.evaluate("window.firstSession.matches(':active')"), true, "the read must not interrupt the press");
+    } finally { await page.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...press }); }
     await page.wait(CODING_OPEN, { timeoutMs: 30_000 });
     await frame.waitFor(`${CODING_ON_SHOW} === ${JSON.stringify(session.session_id)}`, 30_000);
     assert.equal(await frame.evaluate(`window.firstSession === document.querySelector(${JSON.stringify(link)})`), true,

@@ -73,7 +73,7 @@ test("SKL-41-2-AU-20: the text count and the leave bar (batch 41) are board part
   // The count is a way of showing (展示逻辑) and the bar a kind of feedback (反馈与浮层): each has its section in its own chapter.
   for (const id of ["sticky-detail", "text-count", "leave-bar"]) assert.ok(board.includes(`<section class="mw-catalog__section" id="${id}"`), id);
   assert.match(sectionOf(board, "text-count"), /data-over/);
-  assert.match(sectionOf(english, "leave-bar"), /Keep writing/);
+  assert.match(sectionOf(english, "leave-bar"), /Keep editing/);
   for (const id of ["text-count", "leave-bar"]) assert.deepEqual(sectionOf(english, id).replace(/<style>[\s\S]*?<\/style>/g, "").match(/[㐀-鿿]+/gu) ?? [], [], `no Chinese is left in ${id}`);
 });
 

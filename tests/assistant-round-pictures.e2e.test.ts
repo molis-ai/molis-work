@@ -43,11 +43,11 @@ test("the screenshots an Assistant's round took stand under its reply as in Codi
     await page.wait(`${row} && ${thumbs}.length === 3 && ${thumbs}.every(img => img.naturalWidth > 0)`, { timeoutMs: 30_000 });
     assert.deepEqual(asked.toSorted(), ["p1", "p2", "p3"], "what is folded away is not read");
     assert.equal(await page.evaluate(`(() => { const all = [...${row}.parentElement.children]; return all.indexOf(${row}) > all.findLastIndex(one => one.classList.contains('assistant-msg--assistant')); })()`), true, "under the reply");
-    assert.deepEqual(await page.evaluate(`${buttons}.map(button => button.title || button.textContent)`), ["第 1 张截图 · shop.example", "第 2 张截图", "第 3 张截图 · shop.example", "再看 2 张"]);
+    assert.deepEqual(await page.evaluate(`${buttons}.map(button => button.title || button.textContent)`), ["第 1 张截图 · shop.example", "第 2 张截图", "第 3 张截图 · shop.example", "再查看 2 张"]);
     assert.equal(await page.evaluate(`(() => { const box = ${row}.getBoundingClientRect(); return ${buttons}.every(button => { const at = button.getBoundingClientRect(); return at.left >= box.left - 1 && at.right <= box.right + 1; }); })()`), true, "inside the conversation at 360 px");
     await shot("360");
     await page.evaluate(`${buttons}.at(-1).click()`);
-    await page.wait(`${thumbs}.length === 4 && ${row}.textContent.includes('第 5 张截图 · shop.example 读不出来了')`, { timeoutMs: 15_000 });
+    await page.wait(`${thumbs}.length === 4 && ${row}.textContent.includes('无法读取 第 5 张截图 · shop.example')`, { timeoutMs: 15_000 });
     assert.deepEqual([await page.evaluate(`${buttons}.length`), await page.evaluate(`document.activeElement === ${buttons}[3]`)], [5, true], "nothing is left to unfold, and the keyboard goes on at the first one that came");
     await page.evaluate(`${buttons}[0].click()`);
     await page.wait(`document.querySelector('dialog.mw-picture[open] img')?.src === ${thumbs}[0].src`, { timeoutMs: 15_000 });

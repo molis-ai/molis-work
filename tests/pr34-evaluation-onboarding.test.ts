@@ -484,8 +484,8 @@ test("evaluation cold start disables empty model/against tokens, gates ?draft on
   await flush(12);
   const html = usageBody.innerHTML;
   assert.ok(html.includes(translate("workbench.settings-evaluation.cost-last-no-usage", { minutes: { kind: "number", number: 2, style: "decimal" } })));
-  assert.match(html, /Tokens per question<\/td><td class="ev-num">–<\/td>/);
-  assert.match(html, /Read from cache<\/td><td class="ev-num">–<\/td>/);
+  assert.match(html, /Average tokens per question<\/td><td class="ev-num">–<\/td>/);
+  assert.match(html, /Share of input read from cache<\/td><td class="ev-num">–<\/td>/);
 
   // 4) Partial usage marks the reported subtotal as partial.
   rounds = [sampleRound({

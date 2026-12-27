@@ -136,7 +136,7 @@ test("a platform code answers the status of its table row at the Functions edge,
     assert.deepEqual([answer.status, answer.body.code], [status, code], code);
   }
   const uncoded = await edge.fail(new Error("磁盘写满了"));
-  assert.deepEqual([uncoded.status, uncoded.body], [500, { error: "这次没能完成，请稍后再试。", code: "actions.execution_failed", text_key: "common.error.internal" }], "Ruling A6 / C-02: uncoded internal error hides raw message");
+  assert.deepEqual([uncoded.status, uncoded.body], [500, { error: "操作未能完成，请稍后重试。", code: "actions.execution_failed", text_key: "common.error.internal" }], "Ruling A6 / C-02: uncoded internal error hides raw message");
   const driver = await edge.fail(Object.assign(new Error("no such file"), { code: "ENOENT" }));
   assert.deepEqual([driver.status, driver.body.code], [500, "actions.execution_failed"], "a system code is not ours");
 });
@@ -279,7 +279,7 @@ test("the plugin routes of the settings tell a missing project from every other 
   const removed = await call("DELETE", "/api/settings/projects/no-such-project/plugins", { plugin_id: builtinPluginUuid("goals"), expected_revision: await projectPluginRevisionAt(origin, project.project_id) });
   assert.deepEqual([removed.status, removed.body.code], [404, "catalog.project_not_found"]);
   // IUI-02: pre-runWithLocale 404 (inner platform-part route) responds in the request's resolved locale (en/ja), never leaking Chinese.
-  for (const [acceptLanguage, match] of [["en-US", /not found|endpoint|doesn.?t exist/iu], ["ja-JP", /[\p{Script=Hiragana}\p{Script=Katakana}]/u]] as const) {
+  for (const [acceptLanguage, match] of [["en-US", /couldn.?t find|not found|endpoint|doesn.?t exist/iu], ["ja-JP", /[\p{Script=Hiragana}\p{Script=Katakana}]/u]] as const) {
     const res = await fetch(`${origin}/api/plugins/system.shelf/ping`, { headers: { "accept-language": acceptLanguage } });
     assert.equal(res.status, 404);
     const body = await res.json() as { error?: string };

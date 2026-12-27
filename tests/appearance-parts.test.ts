@@ -68,15 +68,15 @@ test("FSS-66: a look card is one button that says whether it is pressed; its mor
 
 test("FSS-66: the state of a card is a word as well as a colour, and a look in use says why it cannot be removed", () => {
   const section = sectionOf(board, "look-card");
-  assert.match(section, /mw-badge--success[^>]*>在用</u, "in use");
+  assert.match(section, /mw-badge--success[^>]*>使用中</u, "in use");
   assert.match(section, /<span class="mw-look-card__current" hidden>/u, "and hidden on the ones not in use");
-  assert.match(section, /mw-badge--warning[^>]*>没通过检查</u, "fails its checks");
+  assert.match(section, /mw-badge--warning[^>]*>检查未通过</u, "fails its checks");
   const [base, teal, warm, , open] = cardsOf(section);
   assert.deepEqual([base!.id, teal!.id, warm!.id, open!.id], ["base", "teal", "warm", "teal"]);
   assert.doesNotMatch(base!.html, /导出…|移除/u, "a built-in look can be copied and nothing else");
   assert.match(teal!.html, /导出….*移除/su, "one of mine can be exported and removed");
   assert.doesNotMatch(teal!.html, /<button[^>]*menuitem[^>]*disabled/u, "when it is not in use");
-  assert.match(open!.html, /<button[^>]*menuitem[^>]*disabled[^>]*>.*?移除.*?<small[^>]*>在用的外观不能移除</su, "Remove is unavailable on the look in use, with its reason beside it");
+  assert.match(open!.html, /<button[^>]*menuitem[^>]*disabled[^>]*>.*?移除.*?<small[^>]*>正在使用的外观无法移除</su, "Remove is unavailable on the look in use, with its reason beside it");
   assert.match(open!.html, /aria-expanded="true"[^>]*data-compose-menu-toggle=""><svg[^]*?<div class="mw-compose__menu" data-compose-menu data-menu-held>/u, "the specimen shows the menu open, and holds it open");
   assert.match(section, /mw-look-grid--narrow mw-look-grid--room/u, "with room under the card for it");
 });
@@ -139,9 +139,9 @@ test("FSS-66, FSS-67, FSS-68: every word of the three sections has an English, a
     const text = sectionOf(english, id).replace(/<style[\s\S]*?<\/style>/gu, "").replaceAll("Aa 你好 12", "Aa").replace(/中\u2060?文 mixed/gu, "mixed");
     assert.deepEqual(text.match(/[㐀-鿿]+/gu) ?? [], [], `${id}: no Chinese is left in English`);
   }
-  assert.match(sectionOf(english, "look-card"), /<h2>Look Card<\/h2>/u);
-  assert.match(sectionOf(english, "look-proof"), /<h2>Look Specimen<\/h2>/u);
-  assert.match(sectionOf(english, "look-fade"), /<h2>Look Fade<\/h2>/u);
+  assert.match(sectionOf(english, "look-card"), /<h2>Look card<\/h2>/u);
+  assert.match(sectionOf(english, "look-proof"), /<h2>Look specimen<\/h2>/u);
+  assert.match(sectionOf(english, "look-fade"), /<h2>Look fade<\/h2>/u);
 });
 
 test("FSS-66, FSS-67, FSS-68: the parts sit on the board only: the SDK's published API and the page sheets do not change", () => {

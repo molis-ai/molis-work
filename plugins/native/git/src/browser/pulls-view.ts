@@ -127,7 +127,9 @@ function body(state: PullsState): string {
   const settled = pull.check_rows.filter(check => check.state === "passed" || check.state === "skipped"), passed = settled.filter(check => check.state === "passed").length, discussion = state.talk ? state.talk.threads.length + state.talk.comments.length + state.talk.reviews.length : 0;
   const files = () => fileList(state, pull), filesSay = `${uiText("git.pulls.files", { count: pull.files_total })} · +${pull.additions} −${pull.deletions}`;
   const unsigned = pull.commits.filter(commit => commit.signature !== "verified").length;
-  const about = (words: boolean) => item(state, "about", icon("text"), uiText(words ? "git.pulls.about" : "git.pulls.commits"), unsigned ? uiText("git.pulls.unsigned", { count: unsigned }) : uiText("git.pulls.signed", { count: pull.commits_total }), () => (words ? description(state, pull) : "") + commits(pull), true);
+  const signatures = !pull.commits.length ? "" : unsigned ? uiText("git.pulls.unsigned", { count: unsigned })
+    : uiText("git.pulls.signed", { count: pull.commits.length });
+  const about = (words: boolean) => item(state, "about", icon("text"), uiText(words ? "git.pulls.about" : "git.pulls.commits"), signatures, () => (words ? description(state, pull) : "") + commits(pull), true);
   const rules = pull.rules.length ? note(uiText("git.pulls.rules", { files: format.list.text(pull.rules), base: pull.base })) : "";
   const quiet = [
     pull.checks_unreadable ? fact(ring("waiting"), uiText("git.pulls.checks-unreadable"), uiText("git.pulls.checks-unreadable-help")) : "",

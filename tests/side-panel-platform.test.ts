@@ -1025,7 +1025,7 @@ test("M10: side browser problems store structured code/details without hardcoded
     dialog: null, file_chooser: null, downloads: [], control: { mode: "person", work_id: null, activity: null }, engine: "Chrome",
   };
   const enLoad = await renderProblemInLocale("en", { ...baseState, status: "ready", problem: { code: "browser.load_failed", detail: "name_not_resolved" } });
-  assert.match(enLoad.stripHtml, /This site could not be found/u);
+  assert.match(enLoad.stripHtml, /Couldn’t find this site/u);
   assert.doesNotMatch(enLoad.stripHtml, /[\u4e00-\u9fff]/u);
 
   const jaBlocked = await renderProblemInLocale("ja", { ...baseState, status: "ready", problem: { code: "browser.blocked_scheme", scheme: "file" } });

@@ -570,7 +570,7 @@ test("Connector service persists cursor only after success and safely replays or
     assert.equal(first.created, 2);
     assert.deepEqual(first.source.cursor, cursor1);
     assert.equal(first.source.account_label, "@molis-work-user");
-    assert.equal(first.source.config.scope, "GitHub 通知 · 来源同步只调用 GET · notifications scope");
+    assert.equal(first.source.config.scope, "GitHub 通知 · 同步仅用 GET · notifications 权限");
     const firstItems = service.feed.snapshot(DEMO_PROJECT_ID).feed_items.filter((item) => item.source_id === source.source_id);
     const issue = firstItems.find((item) => item.external_id?.endsWith(":issue-1"));
     assert.equal(issue?.item_type, "feed");

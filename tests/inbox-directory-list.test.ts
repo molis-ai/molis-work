@@ -16,14 +16,23 @@ test("Inbox names open and in-progress entries across pages in time order, witho
     owner_plugin_uuid: FEED_PLUGIN_ID, entry_id, subject_type, subject_id: "object-" + entry_id, status,
     updated_at: "2026-12-0" + day + "T10:00:00Z",
   });
-  const attention = { listWaiting: ({ cursor }: { cursor: string | null }) => cursor
-    ? { items: [entry("new", "open", 3), entry("missing", "open", 2), entry("hidden", "dismissed", 4)], next_cursor: null }
-    : { items: [entry("fault", "in_progress", 1, "source_fault"), entry("closed", "done", 5)], next_cursor: "next" } };
+  let unavailableOn: "first" | "last" | undefined;
+  const attention = { listWaiting: ({ cursor }: { cursor: string | null }) => {
+    if (unavailableOn === (cursor ? "last" : "first")) {
+      return { items: [], unavailable: [FEED_PLUGIN_ID], next_cursor: cursor ? null : "next" };
+    }
+    return cursor
+      ? { items: [entry("new", "open", 3), entry("missing", "open", 2), entry("hidden", "dismissed", 4)], next_cursor: null }
+      : { items: [entry("fault", "in_progress", 1, "source_fault"), entry("closed", "done", 5)], next_cursor: "next" };
+  } };
+  const requested: string[][] = [];
   const directory = { async invoke({ capability_id }: { capability_id: string }, input: { item_ids?: string[]; source_ids?: string[] }) {
     assert.equal(capability_id, "feed.briefs.read");
     if (input.item_ids) {
-      assert.deepEqual(input.item_ids, ["object-new", "object-missing"]);
-      return { items: [{ item_id: "object-new", title: "Morning mail" }], sources: [] };
+      requested.push(input.item_ids);
+      const names = [{ item_id: "object-new", title: "Morning mail" }, { item_id: "object-closed", title: "Afternoon mail" },
+        { item_id: "object-hidden", title: "Ignored news" }];
+      return { items: names.filter(item => input.item_ids!.includes(item.item_id)), sources: [] };
     }
     assert.deepEqual(input.source_ids, ["object-fault"]);
     return { items: [], sources: [{ source_id: "object-fault", name: "Team news" }] };
@@ -40,9 +49,35 @@ test("Inbox names open and in-progress entries across pages in time order, witho
     invoke: (_reference, input, caller) => handler.handle({ ...caller, beforeEffect: async () => {} }, input) }],
   });
   const list = (limit: number) => boundActions.invoke(inboxDirectoryListAction, { limit });
-  assert.deepEqual(await list(10), { sections: [{ rows: [
+  const { tools, ...result } = await list(10);
+  assert.deepEqual(requested, [["object-new", "object-missing"]]);
+  assert.equal(tools?.add?.target, "intake");
+  assert.equal(tools?.add?.id, "inbox");
+  assert.deepEqual(tools?.filters?.[0]?.choices.map(choice => choice.value), ["open", "done", "dismissed", "all"]);
+  assert.deepEqual(result, { sections: [{ rows: [
     { id: FEED_PLUGIN_ID + ":new", title: "Morning mail" },
     { id: FEED_PLUGIN_ID + ":missing", title: "Original Feed item unavailable" },
     { id: FEED_PLUGIN_ID + ":fault", title: "Source “Team news” needs attention" },
   ] }], more: 0 });
+  const filter = (value: string, search = "") =>
+    boundActions.invoke(inboxDirectoryListAction, { limit: 10, search, filters: [{ id: "status", value }] });
+  const done = { id: FEED_PLUGIN_ID + ":closed", title: "Afternoon mail" };
+  assert.deepEqual((await filter("done")).sections, [{ rows: [done] }]);
+  assert.deepEqual((await filter("dismissed")).sections, [{ rows: [{ id: FEED_PLUGIN_ID + ":hidden", title: "Ignored news" }] }]);
+  assert.deepEqual((await filter("all", "MAIL")).sections, [{ rows: [done, { id: FEED_PLUGIN_ID + ":new", title: "Morning mail" }] }]);
+  assert.deepEqual((await filter("open", "Afternoon")).sections, []);
+
+  await t.test("a missing first page cannot prove a search empty, and a retry recovers the match", async () => {
+    unavailableOn = "first";
+    await assert.rejects(filter("done", "Afternoon"), { code: "actions.service_unavailable" });
+    assert.deepEqual((await filter("open", "Morning")).sections, [{ rows: [{ id: FEED_PLUGIN_ID + ":new", title: "Morning mail" }] }]);
+    unavailableOn = undefined;
+    assert.deepEqual((await filter("done", "Afternoon")).sections, [{ rows: [done] }]);
+  });
+  await t.test("a missing last page also differs from a complete search with no matches", async () => {
+    unavailableOn = "last";
+    await assert.rejects(filter("dismissed", "news"), { code: "actions.service_unavailable" });
+    unavailableOn = undefined;
+    assert.deepEqual((await filter("dismissed", "Morning")).sections, []);
+  });
 });

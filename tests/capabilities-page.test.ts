@@ -74,7 +74,7 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
     const global = await read(selected);
     assert.match(global, /自定义判断 &lt;script&gt;untrusted\(\)&lt;\/script&gt;/);
     assert.doesNotMatch(global, /<script>untrusted\(\)<\/script>/);
-    assert.match(global, /当前范围还没有保存的使用位置/);
+    assert.match(global, /当前范围暂未使用此能力/);
     assert.doesNotMatch(global, /交互预览/);
     const scoped = await read(`${selected}&project=${project.project_id}`);
     assert.match(scoped, /inbox\.list/);
@@ -100,7 +100,7 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
     assert.ok(!reconnected.includes(unavailableWords));
     assert.doesNotMatch(reconnected, /capability-unavailable/);
     stop();
-    assert.match(await read(selected), /能力已不可访问/);
+    assert.match(await read(selected), /能力不可用/);
     // The same judgment back with subject kinds the use does not cover: the saved place says why in the shared words, never the internal code.
     const narrowed: ActionDefinition = { ...definition, action: { ...definition.action, subject_kinds: ["feed_item"] } };
     const stopNarrowed = host.actionRegistry().registerProvider({ provider: { provider_id: "24f0bbe3-43dd-4308-9a25-cd1040e01b82", title: "测试服务", kind: "plugin" },
@@ -109,7 +109,7 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
       const words = (JSON.parse(await readFile(new URL("../apps/workbench/resources/locales/zh.json", import.meta.url), "utf8")) as { messages: Record<string, string> }).messages["common.judgment-mismatch.subject_kinds"]!;
       const mismatched = await read(`${selected}&project=${project.project_id}`);
       assert.doesNotMatch(mismatched, /judgment mismatch/);
-      assert.match(mismatched, new RegExp(`收件箱下一步判断(</a>)?</strong><span>[^<]*(<[^>]*>[^<]*)*? · ${words}</span>`), "the saved use reads the shared words");
+      assert.match(mismatched, new RegExp(`收件箱下一步建议(</a>)?</strong><span>[^<]*(<[^>]*>[^<]*)*? · ${words}</span>`), "the saved use reads the shared words");
     } finally { stopNarrowed(); }
     const globalHistory = await read("/settings/history");
     assert.match(globalHistory, /global-record/);

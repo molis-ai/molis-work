@@ -270,7 +270,7 @@ const judgmentSchema = { type: "object", properties: { ...judgmentProperties, ba
 
 /** An entry as Inbox gives it: the owner's record, the project, and Inbox's key for it (`attentionEntryKey`), which its actions take. */
 export type InboxActionEntry = AttentionEntryRecord & { project_id: string; entry_key: string; object_kind?: string };
-export interface InboxStageSubject { readonly entry_key: string; readonly title: string | null; readonly source_label: string | null; readonly open?: { surface: string; id: string } }
+export interface InboxStageSubject { readonly entry_key: string; readonly title: string | null; readonly source_label: string | null; readonly summary?: string; readonly open?: { surface: string; id: string } }
 export interface InboxStageData extends Pick<UiStageProjection, "frame_assets"> {
   readonly entries: readonly InboxActionEntry[];
   readonly partial?: boolean;
@@ -279,7 +279,7 @@ export interface InboxStageData extends Pick<UiStageProjection, "frame_assets"> 
   readonly judgments: readonly InboxJudgment[];
 }
 
-/** Resolve only the names this stage needs; a missing subject never replaces the Inbox's original attention entry. */
+/** Use the owner's existing brief for the reading page. A missing subject never replaces the attention entry. */
 export async function readInboxStageSubjects(entries: readonly InboxActionEntry[], ports: {
   briefs(ids: { item_ids: readonly string[]; source_ids: readonly string[] }): Promise<InboxBriefs>;
   feedAvailability(): ActionAvailability;
@@ -312,7 +312,9 @@ export async function readInboxStageSubjects(entries: readonly InboxActionEntry[
   return entries.map(entry => {
     if (isInboxFeedItem(entry)) {
       const item = items.get(entry.subject_id);
-      return { entry_key: entry.entry_key, title: item?.title ?? null, source_label: item?.source_label || item?.source_kind || (tryUiText("inbox.ui.other-source") ?? "Other source") };
+      const summary = item?.summary?.trim();
+      return { entry_key: entry.entry_key, title: item?.title ?? null, source_label: item?.source_label || item?.source_kind || (tryUiText("inbox.ui.other-source") ?? "Other source"),
+        ...(summary && summary !== item?.title.trim() ? { summary } : {}) };
     }
     if (isInboxSourceFault(entry)) {
       const source = sources.get(entry.subject_id);
@@ -359,7 +361,7 @@ const stage = define<InboxStageData>()("inbox.stage.read", "读取 Inbox 舞台"
   { type: "object", properties: { entries: { type: "array", items: entrySchema },
     partial: { type: "boolean" },
     frame_assets: { type: "object", required: ["items"] },
-    subjects: { type: "array", items: { type: "object", properties: { entry_key: text, title: nullableText, source_label: nullableText,
+    subjects: { type: "array", items: { type: "object", properties: { entry_key: text, title: nullableText, source_label: nullableText, summary: text,
       open: { type: "object", properties: { surface: text, id: text }, required: ["surface", "id"] } }, required: ["entry_key", "title", "source_label"] } },
     judgment: { type: "object", required: ["name", "enabled", "available", "reason"] }, judgments: { type: "array", items: judgmentSchema } },
     required: ["entries", "subjects", "judgments"] }, ["inbox:read", "feed:read", "evidence:read"]);
@@ -424,6 +426,17 @@ export interface InboxActionPorts {
   evaluateJudgment?(entryKeys: readonly string[], caller: ActionExecutionContext): Promise<{ judgments: readonly JudgmentRecord[] }>;
 }
 
+/** A later page that succeeds does not make an earlier unavailable source readable. */
+export function readInboxEntries(read: InboxActionPorts["listEntries"], size?: number) {
+  let partial = false;
+  const entries = allInboxPages(request => {
+    const page = read(request);
+    partial ||= page.partial === true;
+    return page;
+  }, undefined, size);
+  return { entries, partial };
+}
+
 /** Business ports are supplied once at activation; every consumer calls these registered handlers. */
 export function createInboxActionHandlers(ports: InboxActionPorts): ActionHandlerBinding[] {
   const unavailable = { available: false as const, code: "actions.connection_required", reason: "This Inbox action needs a connected personal service", text_key: "inbox.error.service-required" };
@@ -434,12 +447,9 @@ export function createInboxActionHandlers(ports: InboxActionPorts): ActionHandle
     }, enabled ? availability && { availability } : { availability: () => unavailable });
   return [
     whenEnabled(inboxActions.stage, async ({ entry_keys }, caller) => {
-      let partial = false;
-      const entries = entry_keys ? [...new Set(entry_keys)].flatMap(key => ports.entry(key) ?? []) : allInboxPages(request => {
-        const page = ports.listEntries(request);
-        partial ||= page.partial === true;
-        return page;
-      });
+      const { entries, partial } = entry_keys
+        ? { entries: [...new Set(entry_keys)].flatMap(key => ports.entry(key) ?? []), partial: false }
+        : readInboxEntries(request => ports.listEntries(request));
       const subjects = await ports.stageSubjects!(entries, caller);
       const available = new Set(subjects.filter(subject => subject.title !== null).map(subject => subject.entry_key));
       const entriesByKey = new Map(entries.map(entry => [entry.entry_key, entry]));

@@ -6,7 +6,7 @@
     "dropbox.file.rename": "Rename a Dropbox file",
     "dropbox.file.rename.description": "Rename an item in the same Dropbox folder using its full old and new paths.",
     "dropbox.connection.auth-help": "Paste a Dropbox app access token. Uploading and renaming require file write access.",
-    "dropbox.connection.inbound": "Project sources can read Dropbox files",
+    "dropbox.connection.inbound": "Save Dropbox files as materials",
     "dropbox.connection.summary": "Cloud files.",
     "dropbox.connection.token-label": "Dropbox access token",
     "dropbox.guide.mcp-connected-note": "The official remote Dropbox MCP service is in beta.",
@@ -18,13 +18,13 @@
     "dropbox.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "dropbox.permission.secret.reason": "Use your securely stored Dropbox connection credentials",
     "dropbox.file.search": "Search Dropbox files",
-    "dropbox.file.search.description": "Find files by name or content. Dropbox returns up to 10,000 matches including folders.",
+    "dropbox.file.search.description": "Search by name or content. Folders count toward Dropbox’s 10,000-match limit. Only files are shown.",
     "dropbox.file.read": "Read a Dropbox file",
     "dropbox.file.read.description": "Get a Dropbox file as a material by path or file ID.",
     "dropbox.file.upload": "Upload to Dropbox",
     "dropbox.file.upload.description": "Upload the selected file to a new Dropbox path including its file name.",
     "dropbox.does.things": "files",
     "dropbox.does.writes": "uploading or renaming",
-    "dropbox.does.watches": "changed files"
+    "dropbox.does.watches": "new or modified files"
   }
 }

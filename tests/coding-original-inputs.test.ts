@@ -95,6 +95,8 @@ test("Skill redo replays the requested check after restarting, never the origina
   const receipt = await host.readCommandOutput({ runtime_id: "prologue", session_id: initial.ref.session_id },
     { run_id: initial.ref.run_id, call_id: activity.call_id });
   assert.equal(receipt.exit_code, 0);
+  const checkInstruction = homeAgentDefinitions(f.home).prompts.inForce(codingManifest.plugin_uuid, "coding.rerun-check").body;
+  assert.ok(!f.requests.some(request => JSON.stringify(request).includes(checkInstruction.trim())), "ordinary edits do not carry a rerun request");
   const previousCheck = { operation: "rerun_checks", run: initial.ref, call_id: receipt.ref.call_id, tool: "run-command", target_summary: activity.target };
   assert.ok(activity.target.includes("node") && activity.target.includes("parser.ts"), activity.target);
   await writeFile(source, "edited-after-check");
@@ -108,6 +110,8 @@ test("Skill redo replays the requested check after restarting, never the origina
   assert.notEqual((await start(f, id, fake.text, { ...rerun, material_notice_offsets: fake.material_notice_offsets })).status, 200);
   assert.equal(f.requests.length, count, "the page cannot substitute a different command");
   const checked = await completed(f, await start(f, id, undefined, rerun));
+  assert.ok(checked.frozen.text_materials.some(item => item.material_id === "rerun-check"));
+  assert.ok(f.requests.slice(count).some(request => JSON.stringify(request.messages).includes(checkInstruction.trim())));
   const check = checked.turns.find(turn => turn.kind === "user" && !turn.steer)!.text;
   assert.ok(check.startsWith(MATERIALS_NOTICE.body + "\n"));
   assert.deepEqual(requestData(check, "previous_check"), previousCheck);
@@ -140,6 +144,8 @@ test("Skill redo replays the requested check after restarting, never the origina
     const messages = request.messages.flatMap(({ content }) => typeof content === "string" ? [content] : content.map(block => block.text ?? ""));
     const system = typeof request.system === "string" ? request.system : request.system!.map(block => block.text).join("\n");
     assert.ok(system.includes(register.inForce(owner, "coding-base").body));
+    assert.ok(messages.some(message => message.includes(checkInstruction)), "redo receives the same check instruction outside the role prompt");
+    assert.deepEqual(calls(owner + "/coding.rerun-check").filter(id => current.includes(id)), current);
     const last = messages.lastIndexOf(check);
     assert.ok(last >= 0);
     const latest = messages.slice(last).join("\n");
@@ -533,12 +539,12 @@ test("「接着做」 on the task board starts a round that is the page's reques
   assert.equal(view.original_input, undefined);
   assert.match(view.turns.find(turn => turn.kind === "user")!.text, /"written_by":"page","request":"Go on with this conversation's task board/);
   const read = await f.call<{ runs: { round?: { request: string } }[] }>(f.project.project_id, `${coding}/sessions/${id}`);
-  assert.equal(read.body.runs[0]!.round?.request, "按任务板接着做剩下的步骤。");
+  assert.equal(read.body.runs[0]!.round?.request, "按任务看板继续执行剩余步骤。");
   // Pressed after an unknown write was answered, with nothing on the board: the same press, asked for as what it is.
   const answered = await completed(f, await start(f, id, undefined, { board_go_on: "answered" }));
   assert.equal(answered.original_input, undefined);
   assert.match(answered.turns.find(turn => turn.kind === "user")!.text, /"written_by":"page","request":"The person has said what became of the change/);
-  assert.equal((await f.call<typeof read.body>(f.project.project_id, `${coding}/sessions/${id}`)).body.runs.at(-1)!.round?.request, "结果已经核对过了，接着做吧。");
+  assert.equal((await f.call<typeof read.body>(f.project.project_id, `${coding}/sessions/${id}`)).body.runs.at(-1)!.round?.request, "已反馈执行结果，请继续。");
 });
 
 test("a second start in one Session is refused while the original is in flight, then reuses its first canonical time", { timeout: 60_000 }, async t => {

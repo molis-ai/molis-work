@@ -114,7 +114,7 @@ test("PA-43 the page's markup holds every sentence; its program holds none, asks
     assert.match(section, /<template data-wc="remove"><dialog class="mw-dialog mw-dialog--alert" data-slot="alert-dialog"[\s\S]*<h2 id="write-checkers-remove-title">删除检查器「\{name\}」？<\/h2>[\s\S]*value="remove"/, "deleting asks in the catalog's alert dialog");
     for (const named of ["添加检查器（{folder}）", "修改 {name}", "上移 {name}", "删除 {name}"]) assert.ok(section.includes(`aria-label="${named}"`), `a button is read out with the name of what it changes: ${named}`);
     assert.match(section, /<dialog class="mw-dialog mw-dialog--form"[^>]*data-wc="dialog"/, "adding and changing use the catalog's form dialog");
-    assert.ok(section.includes("&quot;stale&quot;:&quot;这组检查器已在别处改过，已重新读取，请再改一次。&quot;"), "the page's short sentences are carried as data");
+    assert.ok(section.includes("&quot;stale&quot;:&quot;此组检查器已在别处修改并已重新读取，请重新编辑。&quot;"), "the page's short sentences are carried as data");
 
     const english = await f.request(f.project, "/settings/workspaces", undefined, TOKEN, { cookie: "molis_work_locale=en" });
     assert.ok(english.text.includes('aria-label="Add checker ({folder})"') && english.text.includes('aria-label="Edit {name}"'), "the same markup in English");
@@ -159,7 +159,7 @@ test("PA-41 the page saves through the route; stale or omitted expected_version 
     const invalid = await f.save({ workspace_id: app, expected_version: 2, checkers: [{ ...NODE, args: ["--check"] }] });
     assert.equal(invalid.status, 400, invalid.text);
     assert.equal(invalid.body?.code, "agent.write_checker_invalid");
-    assert.match(JSON.stringify(invalid.body), /检查器「Node 语法」的参数里要有一个、也只能有一个 \{file\}/, "the action's own words reach the page");
+    assert.match(JSON.stringify(invalid.body), /检查器「Node 语法」的参数中必须包含且仅包含一个 \{file\}/, "the action's own words reach the page");
 
     // Every language names the rule, not the generic "check your input".
     for (const [locale, says] of [["en", /enter the program as a name found on PATH/], ["ja", /プログラム名（PATH 上で検索）/]] as const) {

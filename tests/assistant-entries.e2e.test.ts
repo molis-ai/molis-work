@@ -12,8 +12,8 @@ test("workbench, chooser and component board open one Assistant with the page's 
   const { navigate, command, sessionId, origin, projectId, waitFor, evaluate } = browser;
   await browser.setViewport(1280, 840);
   const boards = [
-    { lang: "zh", label: "正在看：需求说明", group: "等你" },
-    { lang: "en", label: "Viewing: 需求说明", group: "Waiting on you" },
+    { lang: "zh", label: "当前查看：需求说明", group: "待处理" },
+    { lang: "en", label: "Viewing: 需求说明", group: "Needs attention" },
     { lang: "ja", label: "閲覧中：需求说明", group: "対応待ち" },
   ];
   const entries = [

@@ -78,7 +78,7 @@ test("08-10 SKP-01 S-bundled-packages a bundled pack is listed with its display 
     installHostUiText();
     const english = await runWithLocale("en", () => s.install.bundled());
     assert.equal(english.plugins[0]?.name, "Design and accessibility");
-    assert.match(english.plugins[0]?.summary ?? "", /^Five Skills for design critique/);
+    assert.match(english.plugins[0]?.summary ?? "", /^Five Skills for Assistant, Coding, and Pages covering design critique/);
     s.nothingWritten();
 
     const preview = await s.install.preview({ bundled: { plugin_id: PLUGIN_ID, package_digest: list.plugins.find(row => row.plugin_id === PLUGIN_ID)!.package_digest } }, who);
@@ -87,7 +87,7 @@ test("08-10 SKP-01 S-bundled-packages a bundled pack is listed with its display 
     const englishPreview = await runWithLocale("en", () => s.install.preview({ bundled: { plugin_id: PLUGIN_ID, package_digest: list.plugins.find(row => row.plugin_id === PLUGIN_ID)!.package_digest } }, who));
     assert.equal(englishPreview.name, "Design and accessibility");
     const review = englishPreview.skills?.find(skill => skill.skill_id === "accessibility-review");
-    assert.match(review?.description ?? "", /^Review a page, component, design or piece of interface code/);
+    assert.match(review?.description ?? "", /^Review a page, component, design or UI code/);
     assert.equal(review?.argument_hint, "Page, component, screenshot or code to review");
     const chinese = preview.skills?.find(skill => skill.skill_id === "accessibility-review");
     assert.equal(chinese?.argument_hint, "要审查的页面、组件、截图或代码");
@@ -212,7 +212,7 @@ test("08-10 SKP-01 SKC-02 S-bundled-packages in a real Host the bundled design a
     const catalog = await client.invoke({ ...person, locale: "en", permissions: SKILLS_PERMISSIONS }, ref(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] };
     const installedReview = catalog.skills.find(skill => skill.pack.plugin_id === PLUGIN_ID && skill.ref.skill_id === "accessibility-review");
     assert.equal(installedReview?.pack.title, "Design and accessibility");
-    assert.match(installedReview?.description ?? "", /^Review a page, component, design or piece of interface code/);
+    assert.match(installedReview?.description ?? "", /^Review a page, component, design or UI code/);
     assert.equal(installedReview?.argument_hint, "Page, component, screenshot or code to review");
     assert.match(installedReview?.excerpt ?? "", /Accessibility review/);
     const reader = { ...person, permissions: SKILLS_PERMISSIONS };

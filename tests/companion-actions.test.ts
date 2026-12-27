@@ -190,7 +190,7 @@ test("T405-GIT-01: a late index decision cannot consume a preparing or pending c
   assert.equal(f.count("GET /git/state"), reads, "a late decision's notice preserves an operation being prepared");
 
   f.pending.get(post)![0]!.resolve({ review_id: "commit-current" });
-  await waitUntil(() => f.shows > showsBefore && f.q("[data-git-heard]").textContent.includes("等你批准"), "commit review shown");
+  await waitUntil(() => f.shows > showsBefore && f.q("[data-git-heard]").textContent.includes("待审批"), "commit review shown");
 
   await f.decide("settled");
   await flushMicrotasks();
@@ -234,7 +234,7 @@ test("T405-GIT-02: a failed or hidden commit-result read preserves its identity 
   editor.value = "retained draft";
   editor.dispatchEvent({ type: "input" });
   f.q("[data-git-commit]").click();
-  await waitUntil(() => f.q("[data-git-heard]").textContent.includes("等你批准") && f.count(read) >= 2, "commit prepared");
+  await waitUntil(() => f.q("[data-git-heard]").textContent.includes("待审批") && f.count(read) >= 2, "commit prepared");
   operationId = String(f.bodies.get("POST /git/operations")![0]!.operation_id);
 
   fail = true;

@@ -90,7 +90,7 @@ test("an unreadable Assistant store answers the common internal failure without 
   await writeFile(path, badDatabase);
   try {
     const result = await answer(home, "/api/assistant/works");
-    assert.deepEqual([result.status, result.body.code, result.body.error], [500, "actions.execution_failed", "这次没能完成，请稍后再试。"]);
+    assert.deepEqual([result.status, result.body.code, result.body.error], [500, "actions.execution_failed", "操作未能完成，请稍后重试。"]);
     assert.doesNotMatch(JSON.stringify(result.body), /file is not a database|database disk image is malformed/u, "Ruling A6 / C-02: raw SQLite error is not exposed");
     assert.deepEqual(await readFile(path), badDatabase, "a read failure does not replace the person's facts");
   } finally {

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { pageText } from "./fixtures/page-text.js";
 import test, { type TestContext } from "node:test";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
+import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { gitEditor } from "./fixtures/git-edit-drafts.js";
 import { fakeGithub, NEXT } from "./fixtures/github-pulls.js";
@@ -234,8 +234,9 @@ test("115-9 what the person writes outlasts the page reading again, a push, a re
   await frame.waitFor("document.querySelector('[data-pull-do=check-send]')?.checkVisibility()", 30_000);
   await command("Network.setBlockedURLs", { urls: [] }, sessionId);
   await frame.click("[data-pull-do=check-send]");
-  await frame.waitFor("document.querySelector('[data-git-pulls]').innerText.includes('GitHub 没有接受')");
-  assert.match(await value("[data-pull-summary]"), /No height here$/u);
+  const words = pageText("zh", "git");
+  await frame.waitFor(`document.querySelector('[data-git-pulls]').innerText.includes(${JSON.stringify(words("git.sends.refused"))})`);
+  assert.equal(await value("[data-pull-summary]"), "First half, second half\n\n`src/pages/MenuList.tsx:4` No height here");
 
   // On its way, the person goes to another pull request and comes back: it went out once, and there is no draft left to send again.
   let release = () => {}; hold = new Promise<void>(resolve => { release = resolve; });
@@ -248,7 +249,7 @@ test("115-9 what the person writes outlasts the page reading again, a push, a re
   await frame.click(row(18));
   await frame.waitFor("document.querySelector('[data-pull-anchor=\"item:files\"]')");
   await frame.click(row(21));
-  await frame.waitFor("document.querySelector('[data-git-pulls]').innerText.includes('还在发')");
+  await frame.waitFor(`document.querySelector('[data-git-pulls]').innerText.includes(${JSON.stringify(words("git.sends.sending"))})`);
   assert.equal(await frame.evaluate("document.querySelector('[data-pull-do=review]')"), null, "nothing to press while it is on its way");
   release();
   const until = Date.now() + 20_000;

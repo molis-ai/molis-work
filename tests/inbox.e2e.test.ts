@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { AttentionDispositions } from "@molis-ai/molis-work-service-attention";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { seedBoard } from "./fixtures/goal-application.js";
@@ -116,8 +117,9 @@ test("91B-2 Inbox: views and search share their counts, the list picks by keyboa
   await waitFor("!document.querySelector('[data-inbox-empty]').hidden");
   assert.equal(await counts(), "待处理0 已处理1 已忽略0 全部1");
   assert.deepEqual(await evaluate("['[data-inbox-empty-title]', '[data-inbox-empty-text]', '[data-inbox-empty-go]'].map(selector => document.querySelector(selector).textContent)"),
-    ["「待处理」里没有「发票」", "「已处理」里有 1 条。", "去「已处理」看 1 条"]);
+    ["「待处理」里没有「发票」", "「已处理」里有 1 条。", pageText("zh", "inbox")("inbox.empty.go-view", { view: "已处理", count: 1 })]);
   assert.equal(await evaluate("document.querySelector('[data-inbox-search-clear]').hidden"), false);
+  assert.ok(await evaluate("document.querySelector('[data-inbox-empty-go]')?.checkVisibility()"));
   await click("[data-inbox-empty-go]");
   await waitFor("document.querySelector('[data-inbox-view=done]').getAttribute('aria-pressed') === 'true' && document.querySelector('[data-inbox-empty]').hidden");
   assert.deepEqual(await shownTitles(), ["发票抬头变更通知"]);
@@ -171,18 +173,20 @@ test("91B-2 Inbox: views and search share their counts, the list picks by keyboa
   const detail = `[data-inbox-detail="${keys.get(first)!.key}"]`;
   assert.deepEqual(await evaluate(`(() => {
     const detail = document.querySelector('${detail}');
-    const heading = detail.querySelector('h1').getBoundingClientRect();
+    const title = detail.querySelector('h1');
+    const heading = title.getBoundingClientRect(), column = title.closest('.inbox-col').getBoundingClientRect();
     const message = detail.querySelector('.inbox-scroll').getBoundingClientRect();
     const buttons = [...detail.querySelectorAll('.inbox-actions > button')].filter(button => button.checkVisibility());
     const boxes = buttons.map(button => button.getBoundingClientRect());
     return {
       primary: [...document.querySelectorAll('.mw-btn--primary')].filter(button => button.checkVisibility()).map(button => button.dataset.inboxAction),
       order: buttons.map(button => button.dataset.inboxAction || button.dataset.contextIntake || button.getAttribute('aria-haspopup')),
+      fullTitle: heading.width > 0 && ['left', 'right', 'width'].every(edge => Math.abs(heading[edge] - column[edge]) < 1),
       aligned: Math.abs(boxes[0].left - heading.left) < 1 && boxes.every((box, i) => box.top === boxes[0].top && (!i || box.left >= boxes[i - 1].right)),
       aboveMessage: boxes.every(box => box.top >= heading.bottom && box.bottom <= message.top),
       noFooter: !detail.querySelector('footer') && Math.abs(message.bottom - detail.getBoundingClientRect().bottom) < 1,
     };
-  })()`), { primary: ["done"], order: ["done", "todo", "menu", "dismissed"], aligned: true, aboveMessage: true, noFooter: true });
+  })()`), { primary: ["done"], order: ["done", "todo", "menu", "dismissed"], fullTitle: true, aligned: true, aboveMessage: true, noFooter: true });
   assert.equal(await evaluate("document.activeElement?.tagName"), "H1");
   // Escape closes just the AI menu and leaves focus on its trigger. The next press can still return to the list.
   await click(`${detail} [aria-haspopup=menu]`);

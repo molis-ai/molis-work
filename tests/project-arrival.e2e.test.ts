@@ -28,9 +28,14 @@ import { openCogniaStore } from "./fixtures/plugin-home-stores.js";
 
 const LONG_NAME = "一个名字特别特别长的项目——用来确认目录里的名字不会顶到右边的计数和状态，也不会把整行撑破";
 /** Words the page itself says, in Chinese: none of them may show in English. */
-const CHINESE_CHROME = ["新建项目", "还未打开过", "仅自己可见", "后台任务", "个人空间", "在做", "接下来", "最近", "重试"];
+const CHINESE_CHROME = ["新建项目", "还未打开过", "仅自己可见", "后台任务", "个人空间", "在做", "正在进行", "接下来", "最近", "重试"];
 /** What someone might look for and not find: long enough to test how the dialog wraps it. */
 const LONG_QUERY = "没有这个项目的名字，也没有任何和它沿着相近的叫法".repeat(2);
+const zh = pageText("zh");
+const briefFailure = zh("workbench.project-arrival-http.can-t-read-project-summary-right-now");
+const currentBrief = zh("workbench.project-brief.on-title-detail", {
+  title: "决定首页先展示目标还是先展示 Runtime", detail: "两个入口同时强调时，新用户会停在选择上",
+});
 const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
 
 /** The seeded project (with goals), three empty ones, and the chooser's own memory of when each was opened. */
@@ -72,7 +77,7 @@ async function openChooser(t: TestContext) {
       window.fetch = (input, init) => {
         const url = String(input?.url ?? input);
         if (!/\\/api\\/projects\\/[^/]+\\/brief/.test(url) || window.__briefMode === 'pass') return real(input, init);
-        if (window.__briefMode === 'fail') return Promise.resolve(Response.json({ error: '近况没读到，照样能打开。', code: 'actions.service_unavailable', text_key: 'workbench.project-arrival-http.can-t-read-project-summary-right-now', call_id: '00000000-0000-4000-8000-0000000000ff' }, { status: 503 }));
+        if (window.__briefMode === 'fail') return Promise.resolve(Response.json({ error: ${JSON.stringify(briefFailure)}, code: 'actions.service_unavailable', text_key: 'workbench.project-arrival-http.can-t-read-project-summary-right-now', call_id: '00000000-0000-4000-8000-0000000000ff' }, { status: 503 }));
         if (window.__briefMode === 'partial') return real(input, init).then(async answer => { const brief = await answer.json(); return Response.json({ html: '<p class="credits-say"><span>只读到一部分</span></p>', summary: { ...brief.summary, partial: true, waiting: 0 } }); });
         return new Promise(() => {});
       };
@@ -116,7 +121,7 @@ test("the list opens on the project last opened, says where it stands, and Enter
   assert.deepEqual(await evaluate<string[]>(rowIds), [projectId, "personal", others[0], others[1], others[2]]);
   assert.deepEqual([await evaluate(selected), await evaluate(shown)], [projectId, projectId]);
   await settled();
-  assert.match(await evaluate<string>(lineText), /^在做「/, "the line says what the project is on");
+  assert.equal(await evaluate("document.querySelector('#chooser-line .credits-say > span').textContent"), currentBrief, "the current goal and why it matters");
   assert.equal(await evaluate("document.querySelector('.credit[aria-current] .credit-words').textContent"), "目录交互验证", "set letter by letter, it is the same name");
   assert.match(await evaluate<string>("document.querySelector('.credit[aria-current]').getAttribute('aria-label')"), /^目录交互验证，2\d 分钟前/);
   await navigate(() => press("Enter"));
@@ -495,12 +500,12 @@ test("a line that cannot be read says so where it would be, the project still op
   const { evaluate, waitFor, navigate, press, view, open, briefs, command, sessionId, projectId } = chooser;
   await view(1440);
   await open("/", "fail");
-  await waitFor(`${lineText}.includes('未能读取项目近况，仍可直接打开项目。')`);
+  await waitFor(`${lineText}.includes(${JSON.stringify(briefFailure)}) && document.querySelector('#chooser-line [data-act=retry-brief]')?.checkVisibility()`);
   await briefs("pass");
   // A typed Enter (a key with its character), which presses a button as a person's would.
   await evaluate("document.querySelector('#chooser-line [data-act=retry-brief]').focus()");
   await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" }, sessionId);
-  await waitFor(`${lineText}.startsWith('在做「')`);
+  await waitFor(`${lineText}.startsWith(${JSON.stringify(currentBrief)}) && !document.querySelector('#chooser-line [data-act=retry-brief]')`);
   assert.equal(await evaluate("document.activeElement.dataset.id"), projectId, "the button that was pressed is gone, and the keyboard is on the name it was about");
   // Read once, what it said stays when the next read fails, with how old it is and the way to report the failure.
   const said = await evaluate<string>("document.querySelector('#chooser-line .credits-say > span').textContent");
@@ -538,7 +543,7 @@ test("in English the list lays out cleanly too: longer words, the same room", { 
     assert.deepEqual(CHINESE_CHROME.filter(word => bodyText.includes(word)), [], "no word of the page is left in Chinese");
     await assertLayoutClean(evaluate, where("project in focus"));
     await press("ArrowDown");
-    await waitFor(`${lineText}.includes('doesn’t belong to any project')`);
+    await waitFor(`${shown} === "personal" && ${lineText}.includes(${JSON.stringify(pageText("en")("workbench.project-brief.material-work-that-doesn-t-belong-any-project"))})`);
     await assertLayoutClean(evaluate, where("personal space in focus"));
     await press("ArrowDown"); await press("ArrowDown");
     assert.equal(await evaluate(shown), others[1]);
@@ -677,7 +682,7 @@ test("a Home with no project has making the first one as its first name", { time
   await waitFor(`document.querySelector('.credit-letter') && ${shown} === 'new'`);
   assert.deepEqual(await evaluate<string[]>(rowIds), ["new", "personal"]);
   assert.equal(await evaluate(selected), "personal", "what is written here goes to the personal space");
-  assert.match(await evaluate<string>(lineText), /一件事建一个项目/);
+  assert.equal(await evaluate(lineText), zh("workbench.chooser.one-project-one-piece-of-work"));
   assert.equal(await evaluate("document.querySelectorAll('[data-act=new]').length"), 0, "it is not offered twice");
   await assertLayoutClean(evaluate, "an empty Home at 1440");
   await navigate(() => click("#row-new"));

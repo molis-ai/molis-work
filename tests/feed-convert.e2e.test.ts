@@ -6,6 +6,7 @@ import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-ho
 import { feedContentActions } from "@molis-ai/molis-work-plugin-feed";
 import { jellyContentActions } from "@molis-ai/molis-work-plugin-jelly";
 import { pagesContentActions } from "@molis-ai/molis-work-plugin-pages";
+import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { seedBoard } from "./fixtures/goal-application.js";
@@ -68,7 +69,7 @@ test("124-6 a message turned into a goal, or into something of a plugin Feed doe
   assert.equal((await line("receive", { title, text: "你好，\n有折叠椅，还有幕布，还有音响", place: "station:dataset", source: { kind: "feed_item", id: message!.item_id } })).code, "placement.target_unavailable");
 
   // The choices read in the person's language.
-  for (const [lang, names] of [["en", ["Form", "Jelly Notes", "Pages", "Presentation", "Work item"]], ["ja", ["フォーム", "Jelly メモ", "Pages", "プレゼンテーション", "事項"]]] as const) {
+  for (const [lang, names] of [["en", ["Form", "Jelly Notes", "Pages", "Presentation"]], ["ja", ["フォーム", "Jelly メモ", "Pages", "プレゼンテーション"]]] as const) {
     await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/locale?lang=${lang}&next=${encodeURIComponent(`/projects/${projectId}/?openPlugin=${FEED}`)}` }, browser.sessionId));
     await browser.surfaceReady(FEED);
     await waitFor("document.querySelector('[data-feed-entry-id]')?.checkVisibility()");
@@ -76,7 +77,10 @@ test("124-6 a message turned into a goal, or into something of a plugin Feed doe
     await waitFor("document.querySelector('[data-feed-detail-read=read] [data-feed-convert]')?.checkVisibility()");
     await click("[data-feed-convert]");
     await browser.waitFor(`document.querySelector('${dialog} .placement-choice')`, 10_000);
-    assert.deepEqual((await browser.evaluate<string[]>(`[...document.querySelectorAll('${dialog} .placement-choice')].map(choice => choice.innerText.trim())`)).sort(), [...names].sort());
+    const workItem = pageText(lang)("workbench.placement.noun.work-item");
+    const choices = await browser.evaluate<{ value: string; title: string }[]>(`[...document.querySelectorAll('${dialog} .placement-choice')].map(choice => ({ value: choice.querySelector('input').value, title: choice.innerText.trim() }))`);
+    assert.equal(choices.find(choice => choice.value === "attach:work_item")?.title, workItem, lang);
+    assert.deepEqual(choices.map(choice => choice.title).sort(), [...names, workItem].sort());
   }
 });
 

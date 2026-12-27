@@ -28,7 +28,8 @@ export {
 } from "./model-setting-actions.js";
 export {
   bindManagedAccount, isManagedModelId, MANAGED_CREDENTIAL_REF, MANAGED_PROVIDER_ID, managedAccountLease, managedSpaceOf, managedModelRetryControl,
-  managedPreferences, managedSettingsView, markManagedRetryClient, readManagedPreferences,
+  localManagedSettingsView, managedPreferences, managedSettingsView, markManagedRetryClient, readManagedPreferences,
+  type ManagedSettingsOptions, type ManagedSettingsView,
   runManagedWithRetry, saveManagedPreferences, type ManagedModelId, type ManagedTrack,
 } from "./managed-models.js";
 export {

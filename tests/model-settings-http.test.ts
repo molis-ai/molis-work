@@ -6,6 +6,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Server } from "node:http";
+import { bindManagedAccount, managedSettingsView, type ModelProviderStore } from "@molis-ai/molis-work-service-models";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 // Exercise the production route, catalog lifetime and encrypted secret store.
@@ -136,6 +137,193 @@ test("模型设置经正式 HTTP 保存、验证、重开与隔离，凭据不�
   }
 });
 
+test("managed GET shares preheat, forces a private refresh and preserves list and selection contracts", async t => {
+  const home = await mkdtemp(path.join(tmpdir(), "molis-managed-http-"));
+  const controlToken = randomUUID();
+  const server = createMolisWorkWebServer({ homeDirectory: home, controlToken });
+  const native = globalThis.fetch;
+  const keys = ["MOLIS_WORK_SYNC_ORIGIN", "MOLIS_WORK_SYNC_LOCAL", "MOLIS_WORK_ACCOUNT_CONFIG"];
+  const saved = keys.map(key => process.env[key]);
+  t.after(async () => {
+    globalThis.fetch = native;
+    keys.forEach((key, i) => { if (saved[i] === undefined) delete process.env[key]; else process.env[key] = saved[i]; });
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    await rm(home, { recursive: true, force: true });
+  });
+  process.env.MOLIS_WORK_SYNC_ORIGIN = "https://sync.example.test";
+  delete process.env.MOLIS_WORK_SYNC_LOCAL;
+  delete process.env.MOLIS_WORK_ACCOUNT_CONFIG;
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const origin = `http://127.0.0.1:${address.port}`;
+  const list = origin + "/api/settings/models", endpoint = list + "/managed";
+  const get = async (query = "") => {
+    const response = await native(endpoint + query);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+    const result = await response.json();
+    assert.deepEqual(Object.keys(result).sort(), ["default_ready", "managed"]);
+    return result;
+  };
+  const signedOut = await get();
+  assert.equal(signedOut.managed.unavailable_reason, "not_signed_in");
+  assert.equal(signedOut.default_ready, false);
+  let entered: (() => void) | undefined;
+  const observeRead = async <T>(begin: () => Promise<T>) => {
+    const checked = Promise.withResolvers<void>();
+    entered = () => checked.resolve();
+    const result = begin();
+    await checked.promise;
+    entered = undefined;
+    return { result };
+  };
+  const lease = { userId: "alice", applicationId: "app", authOrigin: "https://auth.test", signal: new AbortController().signal,
+    assertCurrent() { entered?.(); }, async accessToken() { return "managed-test-token"; } };
+  t.after(bindManagedAccount(home, { lease, assertCurrent: lease.assertCurrent }));
+  const paths: string[] = [];
+  const preheat = Promise.withResolvers<Response>(), heating = Promise.withResolvers<void>();
+  globalThis.fetch = async input => {
+    paths.push(String(input));
+    heating.resolve();
+    return paths.length === 1 ? preheat.promise : Response.json({ available_credits: "0" });
+  };
+  assert.equal((await managedSettingsView(home, { mode: "nonblocking" })).status_pending, true);
+  await heating.promise;
+  const { result: reading } = await observeRead(() => get());
+  preheat.resolve(Response.json({ available_credits: "9007199254740993" }));
+  const first = await reading;
+  assert.equal(first.managed.available_credits, "9007199254740993");
+  assert.equal(first.default_ready, false);
+  const selected = await native(endpoint, {
+    method: "POST", headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(),
+      "x-molis-work-control-token": controlToken }, body: JSON.stringify({ active_track: "managed", model_id: "molis/deepseek-v4-pro" }),
+  });
+  assert.equal(selected.status, 200);
+  const result = await selected.json();
+  assert.equal(result.managed.active_track, "managed");
+  assert.equal(result.managed.selected_model_id, "molis/deepseek-v4-pro");
+  assert.equal(result.default_ready, true);
+  assert.deepEqual(await get("?fresh=0"), result);
+  assert.equal(paths.length, 1);
+  const refreshed = await get("?fresh=1&teamId=attacker");
+  assert.equal(refreshed.managed.balance_insufficient, true);
+  assert.equal(refreshed.default_ready, false);
+  assert.deepEqual(await get(), refreshed);
+  const full = await (await native(list)).json();
+  assert.deepEqual(full.managed, refreshed.managed);
+  assert.equal(full.default_ready, false);
+  assert.deepEqual(full.providers, []);
+  assert.ok(Array.isArray(full.health));
+  for (const suffix of ["/price", "/test", "/models"]) assert.equal((await native(endpoint + suffix)).status, 405);
+  assert.deepEqual(paths, Array(2).fill("https://sync.example.test/v1/ai/status?spaceKind=local"));
+  for (const oldFirst of [true, false]) {
+    t.after(bindManagedAccount(home, { lease, assertCurrent: lease.assertCurrent }));
+    const started = Promise.withResolvers<void>(), old = Promise.withResolvers<Response>();
+    const refreshing = Promise.withResolvers<void>(), next = Promise.withResolvers<Response>();
+    let calls = 0;
+    globalThis.fetch = async () => {
+      if (++calls === 1) { started.resolve(); return old.promise; }
+      refreshing.resolve();
+      return next.promise;
+    };
+    const saving = native(endpoint, {
+      method: "POST", headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(),
+        "x-molis-work-control-token": controlToken }, body: JSON.stringify({ active_track: "managed" }),
+    });
+    await started.promise;
+    const normal = await observeRead(() => get());
+    const listing = await observeRead(() => native(list).then(response => response.json()));
+    const force = get("?fresh=1");
+    await refreshing.promise;
+    if (oldFirst) old.resolve(Response.json({ available_credits: "0" }));
+    next.resolve(Response.json({ available_credits: "0" }));
+    const fresh = await force;
+    if (!oldFirst) old.resolve(Response.json({ available_credits: "0" }));
+    for (const view of [await (await saving).json(), await normal.result, await listing.result, fresh]) {
+      assert.equal(view.default_ready, false);
+      assert.equal(view.managed.available_credits, "0");
+      assert.equal(view.managed.balance_insufficient, true);
+      assert.equal(view.managed.unavailable_reason, null);
+    }
+    assert.deepEqual(await get(), fresh);
+    assert.equal(calls, 2);
+  }
+  t.after(bindManagedAccount(home, { lease, assertCurrent: lease.assertCurrent }));
+  const liveStarted = Promise.withResolvers<void>(), liveReply = Promise.withResolvers<Response>();
+  globalThis.fetch = async () => { liveStarted.resolve(); return liveReply.promise; };
+  const normal = get();
+  await liveStarted.promise;
+  const refreshStarted = Promise.withResolvers<AbortSignal>(), refreshReply = Promise.withResolvers<Response>();
+  const caller = new AbortController();
+  const cancelled = managedSettingsView(home, { signal: caller.signal, bypassCache: true, fetchImpl: async (_, init) => {
+    refreshStarted.resolve(init!.signal!);
+    return refreshReply.promise;
+  } });
+  const transport = await refreshStarted.promise;
+  caller.abort();
+  await cancelled;
+  assert.equal(transport.aborted, false);
+  liveReply.resolve(Response.json({ available_credits: "0" }));
+  refreshReply.resolve(Response.json({ available_credits: "0" }));
+  const view = await normal;
+  assert.equal(view.default_ready, false);
+  assert.equal(view.managed.available_credits, "0");
+  assert.equal(view.managed.unavailable_reason, null);
+});
+
+test("managed GET checks workbench authority before reading and again after sharing an in-flight result", async t => {
+  const { handleModelSettingsHttp } = await import("../apps/local-host/dist/web-model-settings.js");
+  const { ActionError } = await import("@molis-ai/molis-work-contracts/platform/actions");
+  const { Readable } = await import("node:stream");
+  const { ServerResponse } = await import("node:http");
+  const home = await mkdtemp(path.join(tmpdir(), "molis-managed-control-"));
+  const origin = process.env.MOLIS_WORK_SYNC_ORIGIN;
+  process.env.MOLIS_WORK_SYNC_ORIGIN = "https://sync.example.test";
+  t.after(async () => {
+    if (origin === undefined) delete process.env.MOLIS_WORK_SYNC_ORIGIN;
+    else process.env.MOLIS_WORK_SYNC_ORIGIN = origin;
+    await rm(home, { recursive: true, force: true });
+  });
+  const lease = { userId: "alice", applicationId: "app", authOrigin: "https://auth.test", signal: new AbortController().signal,
+    assertCurrent() {}, async accessToken() { return "token"; } };
+  t.after(bindManagedAccount(home, { lease, assertCurrent: lease.assertCurrent }));
+  let reads = 0, revoked = false;
+  const models = {
+    getPreference: (key: string) => key === "model.active_track" ? "managed" : null,
+    list: () => assert.fail("managed selection must not load providers"),
+    health: () => assert.fail("managed GET must not load health"),
+  } as unknown as ModelProviderStore;
+  const withCatalog = async <T>(_opts: unknown, fn: (catalog: never) => T | Promise<T>) => {
+    reads++;
+    return fn({ models } as never);
+  };
+  const call = async (headers: Record<string, string>) => {
+    const url = new URL("http://127.0.0.1/api/settings/models/managed");
+    const request = Object.assign(Readable.from([]), { method: "GET", url: url.pathname, headers }) as unknown as import("node:http").IncomingMessage;
+    const response = new ServerResponse(request);
+    const handled = await handleModelSettingsHttp(request, response, url, withCatalog, home, { assertAccountCurrent() {
+      if (revoked) throw new ActionError("space.changed", "Account changed", { kind: "forbidden", text_key: "common.error.forbidden" });
+    } });
+    assert.equal(handled, true);
+    return response.statusCode;
+  };
+  for (const header of ["x-molis-plugin-page", "x-molis-context-page"]) assert.equal(await call({ [header]: "1" }), 403);
+  assert.equal(reads, 0);
+  const reply = Promise.withResolvers<Response>();
+  const started = Promise.withResolvers<void>();
+  const warm = managedSettingsView(home, { mode: "nonblocking", fetchImpl: async () => { started.resolve(); return reply.promise; } });
+  await started.promise;
+  assert.equal((await warm).status_pending, true);
+  const pending = call({});
+  await new Promise<void>(resolve => setImmediate(resolve));
+  revoked = true;
+  reply.resolve(Response.json({ available_credits: "9000" }));
+  assert.equal(await pending, 403);
+  assert.equal(reads, 1);
+});
+
 test("PR-08 / P0-14: model settings write routes refuse revoked account authority via webEffectControl", async () => {
   const { handleModelSettingsHttp } = await import("../apps/local-host/dist/web-model-settings.js");
   const { ActionError } = await import("@molis-ai/molis-work-contracts/platform/actions");
@@ -171,6 +359,7 @@ test("PR-08 / P0-14: model settings write routes refuse revoked account authorit
   };
   revoked = true;
   for (const [method, urlPath, body] of [
+    ["GET", "/api/settings/models/managed?fresh=1", null],
     ["DELETE", "/api/settings/models/minimax", { expected_updated_at: "x" }],
     ["POST", "/api/settings/models/minimax", { display_name: "x", base_url: "https://example.com", api_format: "openai-chat", enabled: true, models: [] }],
     ["POST", "/api/settings/models/minimax/test", { model_id: "m" }],

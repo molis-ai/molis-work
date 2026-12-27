@@ -437,7 +437,12 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     if (!hydrated && itemId !== null) await refresh(false);
     if (switchToken !== switchGeneration) return;
     const prev = view.mainline.current;
-    if (prev === itemId) { close(); if (itemId === null) host.openHome(); return; }
+    if (prev === itemId) {
+      close();
+      if (itemId === null) host.openHome();
+      else if (originEl && view.resolved[itemId]?.light) globalThis.molisWorkMatters?.open(itemId, "line");
+      return;
+    }
     try {
       const firstEntry = Boolean(itemId && !visited.has(itemId));
       await api("/api/mainline/switch", { item_id: itemId });

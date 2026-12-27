@@ -183,7 +183,8 @@ test("a removed slide, a removed question, a removed column or row, a merged Cog
     await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=en&next=${encodeURIComponent(`/projects/${projectId}/`)}` }, sessionId));
     await browser.waitFor("!!document.querySelector('[data-tab-panes]') && !!globalThis.molisWorkMainline");
     await selectMatter(browser, item.item_id, "Autumn fair");
-    await browser.click(`[data-item-page-remove="${item.item_id}"]`);
+    await browser.click(`[data-stop=now] [data-mt-menu="${item.item_id}"]`);
+    await browser.evaluate("[...document.querySelectorAll('[data-choice]')].find(one => one.textContent.startsWith('Remove from mainline')).click()");
     await eventually(items, [], "the item is off the mainline at once, without a question");
     await browser.waitFor("document.querySelector('.placement-toast')?.textContent.includes('Removed from mainline')");
     await browser.click(".placement-toast .mw-toast__action");

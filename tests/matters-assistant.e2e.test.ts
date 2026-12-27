@@ -32,7 +32,8 @@ test("a matter handed to the Assistant: what it asks stands on the line and open
   const { item } = await mainline<{ item: { item_id: string } }>("items/create", { name: "预订庆功宴场地" });
   await waitFor(`!!document.querySelector('.mt-face [data-mt-start="${item.item_id}"]')`);
   await click(`.mt-face [data-mt-start="${item.item_id}"]`);
-  await click(`.mt-face [data-mt-way=assistant]`);
+  await waitFor(`!!document.querySelector('.mt-face [data-mt-ask="${item.item_id}"]')`);
+  await click(`.mt-face [data-mt-ask="${item.item_id}"]`);
   await waitFor(`!!${CURRENT_WORK}`);
   const work_id = await evaluate<string>(CURRENT_WORK);
   assert.equal((await readWork(page, work_id)).work.work_item_id, item.item_id, "a new conversation that belongs to the matter");

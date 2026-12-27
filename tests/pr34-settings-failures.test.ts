@@ -623,7 +623,7 @@ const { bindPreferences, readMemorySummary } = await import("../apps/workbench/s
 const { mount: mountCrossSpace } = await import("../apps/workbench/src/browser/settings/cross-space.js");
 const { bindKnowledgePicker } = await import("../apps/workbench/src/browser/knowledge/picker.js");
 const { mountMainlineSwitcher } = await import("../apps/workbench/src/browser/mainline-switcher.js");
-const { mountWorkItemContents } = await import("../apps/workbench/src/browser/work-item-page.js");
+const { mountWorkItemContents } = await import("../apps/workbench/src/browser/work-item-contents.js");
 const { createPositionViews } = await import("../apps/workbench/src/browser/project-position.js");
 const { mountDiscussionObjects } = await import("../apps/workbench/src/browser/project-position.js");
 
@@ -1071,6 +1071,34 @@ test("mainline switcher surfaces refresh error without wiping hydrated items", a
   assert.equal(second, null);
   assert.equal(loadEl.hidden, false);
   assert.ok(slot.textContent.includes("Launch"), "hydrated items remain visible when refresh fails");
+});
+
+test("inline matter materials ignore stale replies, distinguish errors from empty, and retry the same matter", async () => {
+  const { createDetailReader } = await import("../apps/workbench/src/browser/matters/details.js");
+  const state = { things: new Map(), failed: new Set<string>() };
+  const calls: string[] = [], warnings: unknown[] = [];
+  let reply!: (value: unknown) => void;
+  const delayed = new Promise<unknown>(resolve => { reply = resolve; });
+  const reader = createDetailReader({
+    async call<T>(_path: string, body: Record<string, unknown>): Promise<T> {
+      calls.push(String(body.item_id));
+      if (calls.length === 1) return await delayed as T;
+      if (calls.length === 2) throw makeError("temporarily unavailable");
+      return { entries: [] } as T;
+    },
+    toast: error => warnings.push(error),
+  }, state, () => {});
+  const older = reader.load("guide");
+  await reader.load("guide");
+  reply({ entries: [{ title: "No longer shared" }] });
+  await older;
+  assert.equal(state.things.has("guide"), false, "the older list must not reappear after the newer read failed");
+  assert.equal(state.failed.has("guide"), true);
+  assert.equal(warnings.length, 1);
+  await reader.load("guide");
+  assert.deepEqual(calls, ["guide", "guide", "guide"]);
+  assert.deepEqual(state.things.get("guide"), []);
+  assert.equal(state.failed.has("guide"), false);
 });
 
 test("work-item contents keeps last good list on refresh failure and never fakes empty on initial failure", async () => {

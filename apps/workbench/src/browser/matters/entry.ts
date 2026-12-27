@@ -1,9 +1,10 @@
+import { createDetailReader, readPosition, keepPosition } from "./details.js";
 import { keepNote } from "../decision-note.js";
 import { format, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { WorkPath, WorkPathNow } from "@molis-ai/molis-work-contracts/services/mainline";
 import {
-  renderMatterJot, renderMatterList, renderMatterRename, renderMattersEmpty, renderMattersFailed, renderMattersHead, renderMattersLoading,
+  renderMatterList, renderMatterRename, renderMattersEmpty, renderMattersFailed, renderMattersHead, renderMattersLoading,
   renderPath, renderPathRail, renderPathStrip,
 } from "../../matters-parts.js";
 import { MATTERS_STYLES } from "../../styles/matters.js";
@@ -12,9 +13,9 @@ import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/acti
 import { addNotificationStyles } from "../notifications/entry.js";
 import { openChoices } from "../notifications/later.js";
 import { fly, type Marks, marksOf, still } from "./fly.js";
-import { arrangedWords, bindDragging, finishMatter, type ListPorts, type ListState, moveByKey, openArrange, openGroupMenu, openMatterMenu, tail } from "./list.js";
+import { arrangedWords, bindDragging, finishMatter, type ListPorts, type ListState, moveByKey, nameMatterForObject, openArrange, openGroupMenu, openMatterMenu, tail } from "./list.js";
 import {
-  asksDay, buildPathView, itemName, listGroups, matterInside, matterThings, placeOf, readPath, renderDayAsk, subjectId, titleOf,
+  buildPathView, itemName, listGroups, matterInside, matterProgress, matterThings, placeOf, readPath, renderDayAsk, subjectId, titleOf,
   type Just, type SettledStep,
 } from "./model.js";
 import type { MattersHost } from "./ports.js";
@@ -40,32 +41,6 @@ const focusKey = (node: HTMLElement) => {
   return key ? `[${key.name}="${CSS.escape(key.value)}"]` : "";
 };
 
-/** A name is all it takes. `named`: what the name is for, a new matter by itself unless said; `written`: what could not be saved a moment ago. */
-function openMatterJot(
-  from: HTMLElement,
-  note: (name: string, again: () => void) => Promise<void>,
-  page: () => HTMLElement | null,
-  named?: (name: string) => void,
-  written = "",
-): void {
-  const holder = document.createElement("div"), { signal, abort } = (() => { const ended = new AbortController(); return { signal: ended.signal, abort: () => ended.abort() }; })();
-  holder.className = "mw-menu"; holder.setAttribute("popover", "manual"); holder.setAttribute("role", "dialog"); holder.setAttribute("aria-label", t.text("workbench.matters.add")); holder.innerHTML = renderMatterJot();
-  const close = (back = false) => { if (signal.aborted) return; abort(); holder.remove(); from.setAttribute("aria-expanded", "false"); if (back && from.isConnected) from.focus({ preventScroll: true }); };
-  holder.addEventListener("submit", event => {
-    event.preventDefault();
-    const name = holder.querySelector("input")!.value.trim();
-    if (!name) return;
-    close();
-    if (named) named(name);
-    else void note(name, () => { const button = page()?.querySelector<HTMLElement>("[data-mt-jot]"); if (button) openMatterJot(button, note, page, undefined, name); });
-  });
-  holder.addEventListener("keydown", event => { event.stopPropagation(); if (event.key === "Escape" && !event.isComposing) { event.preventDefault(); close(true); } });
-  document.addEventListener("pointerdown", event => { const trail = event.composedPath(); if (!trail.includes(holder) && !trail.includes(from)) close(); }, { capture: true, signal });
-  document.body.append(holder); holder.showPopover();
-  const at = from.getBoundingClientRect(); holder.style.position = "fixed"; holder.style.inset = "auto"; holder.style.margin = "0"; holder.style.left = `${Math.max(10, Math.min(at.left, innerWidth - holder.offsetWidth - 10))}px`; holder.style.top = `${at.bottom + 4}px`;
-  from.setAttribute("aria-expanded", "true"); const input = holder.querySelector("input")!; input.value = written; input.focus();
-}
-
 interface MattersState {
   readonly list: ListState;
   readonly things: Map<string, readonly MainlineContentEntryView[]>;
@@ -74,7 +49,9 @@ interface MattersState {
   face: "line" | "all";
   open: string;
   starting: string;
-  askingDay: { id: string; kind: string } | undefined;
+  expanded: string;
+  readonly failed: Set<string>;
+  listTop: number;
   earlierOpen: boolean;
   page: HTMLElement | null;
   just: Just | undefined;
@@ -99,16 +76,16 @@ interface MattersControls {
   park(): void;
   holdCalm(ms: number): void;
   ports(): ListPorts;
-  openJot(from: HTMLElement, named?: (name: string) => void, written?: string): void;
   goTo(step: WorkPathNow, move?: boolean): void;
   leave(): void;
   wide(): void;
   keep(): void;
   drawBeside(): void;
   load(id: string): Promise<void>;
+  reloadDetails(): void;
   openThing(id: string, entry: MainlineContentEntryView): void;
   unfold(key: string, id: string, choose?: boolean): Promise<void>;
-  begin(id: string, way: string): Promise<void>;
+  showItem(id: string, face: "all" | "line"): void;
   chooseDay(node: HTMLElement, date: string): Promise<void>;
   finish(step: WorkPathNow, completed?: boolean): Promise<void>;
   note(name: string, again: () => void): Promise<void>;
@@ -118,13 +95,25 @@ interface MattersControls {
 function handleMatterPress(ctrl: MattersControls, event: MouseEvent): void {
   const target = event.target instanceof Element ? event.target.closest<HTMLElement>("button,a,input") : null;
   if (!target) return;
-  const { host, state, path, draw, park, holdCalm, ports, openJot, goTo, leave, wide, keep, drawBeside, load, openThing, unfold, begin, chooseDay, finish, change } = ctrl;
+  const { host, state, path, draw, park, holdCalm, ports, goTo, leave, wide, keep, drawBeside, load, openThing, unfold, showItem, chooseDay, finish, change } = ctrl;
   const { list, things, settled } = state;
   if (Date.now() < state.calm && target.closest('[data-stop="now"]')) { event.preventDefault(); event.stopImmediatePropagation(); return; }
   const read = path(), at = (key: string | undefined) => read.now.find(step => step.key === key), data = target.dataset;
-  if (target.closest("[data-task-decision]")) { state.stood = read.now[0]; state.answered = state.stood?.key ?? ""; return; }
-  if (data.mtFace) { state.face = data.mtFace as typeof state.face; state.open = ""; state.starting = ""; draw(`[data-mt-face="${state.face}"]`); if (state.face === "line") park(); }
-  else if ("mtJot" in data) openJot(target);
+  if (target.closest("[data-task-decision]")) { if (state.face === "all") return; state.stood = read.now[0]; state.answered = state.stood?.key ?? ""; return; }
+  if (data.mtFace) {
+    if (state.face === "all") state.listTop = state.page?.querySelector(".mt-scroll")?.scrollTop ?? 0;
+    state.face = data.mtFace as typeof state.face;
+    draw(`[data-mt-face="${state.face}"]`);
+    if (state.face === "line") park();
+    else state.page?.querySelector(".mt-scroll")?.scrollTo(0, state.listTop);
+    ctrl.reloadDetails();
+  }
+  else if ("mtJot" in data) {
+    const empty = state.page?.querySelector<HTMLInputElement>('[data-mt-name="item"] input');
+    if (empty) empty.focus();
+    else { list.jotting = !list.jotting; draw(list.jotting ? '[data-mt-name="jot"] input' : "[data-mt-jot]"); }
+  }
+  else if ("mtCancelJot" in data) { list.jotting = false; draw("[data-mt-jot]"); }
   else if ("mtArrange" in data) openArrange(ports(), target);
   else if (data.mtOff) { const step = at(data.mtOff); if (step) host.line.putOff(step, target, document.body); }
   else if (data.mtGo || data.mtBack) { const step = at(data.mtGo || data.mtBack); if (step) goTo(step); }
@@ -133,18 +122,32 @@ function handleMatterPress(ctrl: MattersControls, event: MouseEvent): void {
   else if (data.mtUndo) { const one = state.just?.step.key === data.mtUndo ? state.just : settled.find(row => row.key === data.mtUndo); one?.undo?.(); }
   else if (data.mtFirst) { const step = at(data.mtFirst); state.starting = ""; if (step) void change("/api/mainline/first", { subject: step.subject }).then(done => { if (done) { state.stood = step; draw(); holdCalm(250); state.page?.querySelector<HTMLElement>(".mt-title")?.focus({ preventScroll: true }); if (state.beside && state.stood) goTo(state.stood); } }); }
   else if (data.mtAhead) { const step = read.ahead.find(one => one.key === data.mtAhead); if (step?.way.code === "put_off") { state.stood = { ...step, reason: { code: "chosen" } }; host.line.takeBack(step.subject.id); } else if (step?.item_id) void unfold("ahead:" + step.key, step.item_id, true); else if (step) { const place = placeOf(step); if (place) host.openPlace(place); } }
-  else if (data.mtStart) { state.starting = data.mtStart; draw(); void load(state.starting); park(); state.page?.querySelector<HTMLElement>('[data-stop="now"] .mw-btn--primary')?.focus({ preventScroll: true }); }
-  else if (data.mtWay) void begin(data.mtOf!, data.mtWay);
+  else if (data.mtStart) showItem(data.mtStart, "line");
+  else if (data.mtDetails) {
+    state.expanded = state.expanded === data.mtDetails ? "" : data.mtDetails;
+    if (state.expanded) void load(state.expanded);
+    draw();
+  }
+  else if (data.mtReload) void load(data.mtReload);
+  else if (data.mtProgress && data.mtOf) {
+    const row = matterProgress(host.view.read(), host.line.read().events, data.mtOf).find(one => one.id === data.mtProgress);
+    if (row?.open) host.openPlace(row.open);
+  }
   else if ("mtDay" in data) void chooseDay(target, data.mtDay!);
   else if ("mtEarlier" in data) { state.earlierOpen = true; draw(); }
   else if (data.mtThing) { const entry = matterThings(host.view.read(), things, data.mtOf!)?.find(one => subjectId(one.subject) === data.mtThing); if (entry) openThing(data.mtOf!, entry); }
   else if (data.mtOut) {
     const id = data.mtOf!, entry = things.get(id)?.find(one => subjectId(one.subject) === data.mtOut), to = { subject: entry?.subject, target: { kind: "work_item", id } };
-    if (entry) void change("/api/mainline/holds/release", to).then(done => { if (done) { void load(id); host.undoable(t.text("workbench.mainline.taken-out-toast"), () => void change("/api/mainline/holds/bind", to).then(() => load(id))); } });
+    if (entry) void change("/api/mainline/holds/release", to).then(done => {
+      if (done) host.undoable(t.text("workbench.mainline.taken-out-toast"), () => void change("/api/mainline/holds/bind", to));
+    });
   }
   else if (data.mtPut) host.putIn(data.mtPut);
-  else if (data.mtAsk) host.ask(itemName(host.view.read(), data.mtAsk), data.mtAsk);
-  else if (data.mtOpen) void unfold(data.mtOpen, data.mtOpen, true);
+  else if (data.mtAsk) {
+    if (data.mtAsk === state.starting) state.starting = "";
+    host.ask(itemName(host.view.read(), data.mtAsk), data.mtAsk); draw();
+  }
+  else if (data.mtOpen) void unfold(data.mtOpen, data.mtOpen);
   else if (data.mtDone) finishMatter(ports(), data.mtDone);
   else if (data.mtMenu) openMatterMenu(ports(), target, data.mtMenu);
   else if (data.mtGroupMenu) openGroupMenu(ports(), target, data.mtGroupMenu);
@@ -161,7 +164,7 @@ function handleMatterPress(ctrl: MattersControls, event: MouseEvent): void {
 
 function handleMatterSubmit(ctrl: MattersControls, event: SubmitEvent): void {
   const form = (event.target as Element).closest<HTMLFormElement>("[data-mt-name]"), name = form?.querySelector("input")?.value.trim();
-  if (!form || form.dataset.mtName === "jot") return;
+  if (!form) return;
   event.preventDefault();
   if (!name) return;
   const { list } = ctrl.state;
@@ -170,7 +173,11 @@ function handleMatterSubmit(ctrl: MattersControls, event: SubmitEvent): void {
   // What could not be saved stands in its field again, as it was written.
   const field = `[data-mt-name="${CSS.escape(form.dataset.mtName!)}"] input`;
   const again = (reopen: () => void) => { reopen(); ctrl.draw(field); const input = ctrl.state.page?.querySelector<HTMLInputElement>(field); if (input) input.value = name; };
-  if (what === "item") void ctrl.note(name, () => again(() => { /* the empty page has it already */ }));
+  if (what === "item" || what === "jot") {
+    if (form.ariaBusy === "true") return;
+    form.ariaBusy = "true";
+    void ctrl.note(name, () => again(() => { list.jotting = what === "jot"; }));
+  }
   else if (what === "group" && !id) void ctrl.change("/api/mainline/groups/edit", { op: "add", name }).then(done => { if (!done) again(() => { list.adding = true; }); });
   else if (what === "group") void ctrl.change("/api/mainline/groups/edit", { op: "rename", group_id: id, name }).then(done => { if (!done) again(() => { list.editing = id!; }); });
   else void ctrl.change("/api/mainline/items/rename", { item_id: id, name }, tail(id!)).then(done => { if (!done) again(() => { list.renaming = id!; }); });
@@ -180,11 +187,19 @@ function handleMatterKeys(ctrl: MattersControls, event: KeyboardEvent): void {
   const { list } = ctrl.state, row = (event.target as Element).closest<HTMLElement>("[data-mt-item]");
   if (event.altKey && row && list.by === "group" && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
     event.preventDefault(); moveByKey(ctrl.ports(), row.dataset.mtItem!, event.key === "ArrowDown");
-  } else if (event.key === "Escape" && !event.isComposing && (list.adding || list.editing || list.renaming || list.asking || list.selected || ctrl.state.askingDay)) {
+  } else if (event.key === "Escape" && !event.isComposing && (list.jotting || list.adding || list.editing || list.renaming || list.asking || list.selected)) {
     event.preventDefault(); event.stopPropagation();
-    list.adding = false; list.editing = list.renaming = ""; list.asking = ctrl.state.askingDay = undefined; delete list.selected;
+    list.jotting = list.adding = false; list.editing = list.renaming = ""; list.asking = undefined; delete list.selected;
     (document.activeElement as HTMLElement | null)?.blur(); ctrl.draw();
   }
+}
+
+function detailFor(host: MattersHost, state: MattersState, id: string, hasStep: boolean, foldable: boolean): string {
+  const view = host.view.read();
+  if (state.list.renaming === id) return renderMatterRename(id, itemName(view, id));
+  return renderDayAsk(view, state.list.asking, id) || matterInside(view, state.things, host.pluginTitle, id, host.line.read().events, {
+    ...(foldable ? { expanded: state.expanded === id } : {}), failed: state.failed.has(id), hasStep,
+  });
 }
 
 function paintMattersPage(
@@ -205,43 +220,36 @@ function paintMattersPage(
     if (!all.mainline.revision || !host.line.read().ready) return renderMattersLoading();
     if (!all.mainline.items.length && !read.now.length && !read.ahead.length) return renderMattersEmpty();
     if (state.face === "line") return `<div class="mt-face">${renderPath(pathView(read))}</div>`;
-    const under = (id: string) => (list.renaming === id ? renderMatterRename(id, itemName(all, id)) : renderDayAsk(all, list.asking, id)) || (state.open === id ? matterInside(all, state.things, host.pluginTitle, id) : undefined);
+    const under = (id: string) => {
+      if (state.open !== id && list.renaming !== id && list.asking?.id !== id) return undefined;
+      const step = read.now.find(one => one.item_id === id);
+      const asks = step?.asks.some(task => task.decisions.length) && list.renaming !== id && list.asking?.id !== id ? host.line.questions(step.asks) : "";
+      return (asks ? `<div class="mt-questions">${asks}</div>` : "") + detailFor(host, state, id, Boolean(step), false);
+    };
     return `<div class="mt-face">${renderMatterList(listGroups(all, read, list.by, { open: state.open, plugin: host.pluginTitle, editing: list.editing, ...(list.selected ? { selected: list.selected } : {}), under }),
       { count: all.mainline.completed_total, open: list.doneOpen, rows: all.mainline.completed.map(id => ({ id, title: itemName(all, id) })) }, { movable: list.by === "group" && !list.selected, adding: list.adding, ...(list.selected ? { selected: list.selected.size } : {}) })}</div>`;
   };
   const loaded = Boolean(all.mainline.revision), empty = !all.mainline.items.length && !read.now.length;
-  const html = renderMattersHead(state.face, format.date(new Date().toISOString(), "date"), state.face === "all" && loaded && !empty ? arrangedWords(list.by) : null) + `<div class="mt-scroll">${faceHtml()}</div>`;
+  const html = renderMattersHead(state.face, format.date(new Date().toISOString(), "date"), state.face === "all" && loaded && !empty ? arrangedWords(list.by) : null, list.jotting) + `<div class="mt-scroll">${faceHtml()}</div>`;
   if (html === state.drawn && !focus) return;
   // What is being typed is the person's: a read that lands meanwhile waits for them.
   if (!focus && holds()) return;
   const box = scroller(), top = box?.scrollTop ?? 0, at = document.activeElement instanceof HTMLElement && page.contains(document.activeElement) ? focusKey(document.activeElement) : "", from = marksOf(page), first = !state.drawn;
   state.drawn = html; keepNote(page, () => { page.innerHTML = html; });
   window.molisEnhanceDateInputs?.(page);
-  const now = scroller(); if (now) now.scrollTop = top;
+  const now = scroller(); if (now) now.scrollTop = first && state.face === "all" ? state.listTop : top;
   if (state.face === "line" && !first) { park(); fly(from, page, 380); }
   const wanted = focus ?? at; if (wanted) page.querySelector<HTMLElement>(wanted)?.focus({ preventScroll: true });
 }
 
-async function beginMatterWay(
-  host: MattersHost,
-  state: MattersState,
-  change: MattersControls["change"],
-  draw: MattersControls["draw"],
-  id: string,
-  way: string,
-): Promise<void> {
-  const [how, what = ""] = [way.slice(0, way.indexOf(":") < 0 ? undefined : way.indexOf(":")), way.slice(way.indexOf(":") + 1)], all = host.view.read(), name = itemName(all, id);
+async function makeInMatter(host: MattersHost, state: MattersState, id: string, station: string): Promise<void> {
   if (state.begun.has(id)) return;
-  if (how === "assistant") { state.starting = ""; host.ask(name, id); draw(); return; }
-  if (how === "convert") {
-    if (asksDay(all, id, what)) { state.askingDay = { id, kind: what }; draw(".mt-day button"); return; }
-    if (await change("/api/mainline/items/convert", { item_id: id, kind: what, request_id: crypto.randomUUID() })) { state.starting = ""; draw(); }
-    return;
-  }
   state.begun.add(id);
   try {
-    const made = await host.call<{ open: { surface: string; id: string; title: string } | null; title: string }>("/api/placement/create", { station: what, project_id: host.projectId, title: name, attach_to: { kind: "work_item", id }, request_id: crypto.randomUUID() });
-    state.starting = ""; await host.view.refresh(); draw();
+    const made = await host.call<{ open: { surface: string; id: string; title: string } | null }>("/api/placement/create", {
+      station, project_id: host.projectId, title: itemName(host.view.read(), id), attach_to: { kind: "work_item", id }, request_id: crypto.randomUUID(),
+    });
+    await host.view.refresh();
     if (made.open) host.openPlace({ kind: "item", ...made.open });
   } catch (error) { host.toast(error, true); } finally { state.begun.delete(id); }
 }
@@ -295,7 +303,7 @@ export function createMatters(host: MattersHost) {
   const state: MattersState = {
     list: { by: "group", editing: "", adding: false, renaming: "", doneOpen: false },
     things: new Map(), begun: new Set(), settled: [],
-    face: "line", open: "", starting: "", askingDay: undefined, earlierOpen: false,
+    face: "line", open: "", starting: "", expanded: "", failed: new Set(), listTop: 0, earlierOpen: false,
     page: null, just: undefined, calm: 0, calmTimer: 0, beat: 0, stood: undefined, answered: "", drawn: "",
     shown: false, beside: null, rail: null, strip: null, forgetting: "",
   };
@@ -313,7 +321,7 @@ export function createMatters(host: MattersHost) {
     return at > 0 ? { ...read, now: [read.now[at]!, ...read.now.filter((_, other) => other !== at)] } : read;
   };
   const isHere = (step: WorkPathNow | undefined) => { const at = step && placeOf(step), front = host.front(); return Boolean(at && front && at.surface === front.surface && (!at.id || at.id === front.id)); };
-  const pathView = (read: WorkPath) => buildPathView({ view: view(), path: read, just: state.just, starting: state.starting, askingDay: state.askingDay, earlierOpen: state.earlierOpen, open: state.open, settled: state.settled, things: state.things, pluginTitle: host.pluginTitle, questions: asks => host.line.questions(asks) });
+  const pathView = (read: WorkPath) => buildPathView({ view: view(), path: read, just: state.just, starting: state.starting, detail: (id, step, foldable) => detailFor(host, state, id, step, foldable), earlierOpen: state.earlierOpen, open: state.open, settled: state.settled, pluginTitle: host.pluginTitle, questions: asks => host.line.questions(asks) });
 
   const holds = () => { const at = document.activeElement; return at instanceof HTMLElement && Boolean(state.page?.contains(at)) && at.matches("input:not([type=checkbox]),textarea"); };
   const scroller = () => state.page?.querySelector<HTMLElement>(".mt-scroll") ?? null;
@@ -355,14 +363,22 @@ export function createMatters(host: MattersHost) {
       if (was && now[0] && (now[0].key !== was.key || asksOf(now[0]) !== asksOf(was))) holdCalm(CALM_MS);
       state.stood = now[0]; forgetFirst(now);
     }
-    if (state.starting && !view().mainline.items.some(item => item.item_id === state.starting)) state.starting = "";
+    if (state.starting && view().mainline.revision) {
+      const first = now.find(step => step.item_id === state.starting);
+      if (first) state.stood = first;
+      if (first || !view().mainline.groups.some(group => group.items.some(entry => entry.item_id === state.starting))) state.starting = "";
+    }
     draw();
   };
   const change = async (to: string, body: Record<string, unknown>, focus?: string): Promise<boolean> => {
     try { await host.call(to, body); await host.view.refresh(); unpressed(() => draw(focus)); return true; }
     catch (error) { host.toast(error, true); unpressed(() => draw(focus)); return false; }
   };
-  const ports = (): ListPorts => ({ host, state: state.list, draw, change, inside: id => { state.open = ""; void unfold(id, id); } });
+  const ports = (): ListPorts => ({
+    host, state: state.list, line: state.face === "line", draw, change,
+    inside(id) { showItem(id, "all"); },
+    make: (id, station) => void makeInMatter(host, state, id, station),
+  });
   const keep = () => { try { if (state.beside) sessionStorage.setItem(RIDE, JSON.stringify(state.beside)); else sessionStorage.removeItem(RIDE); } catch { /* this window only */ } };
   const goTo = (step: WorkPathNow, move = true) => {
     const place = placeOf(step), from: Marks = marksOf(state.rail ?? state.page);
@@ -375,12 +391,35 @@ export function createMatters(host: MattersHost) {
   };
   const leave = () => { if (!state.beside) return; state.beside = null; keep(); drawBeside(); host.column.lend(false); host.line.whole(state.shown); };
   const wide = () => { const from = marksOf(state.rail); leave(); state.face = "line"; host.openPage(); requestAnimationFrame(() => { draw(); park(); if (state.page) fly(from, state.page, 720); }); };
-  const load = async (id: string) => { try { const read = await host.call<{ entries: MainlineContentEntryView[] }>("/api/mainline/items/contents/view", { item_id: id }); state.things.set(id, read.entries); } catch (error) { host.toast(error, true); state.things.set(id, state.things.get(id) ?? []); } unpressed(draw); };
+  const { load, clear } = createDetailReader(host, state, () => unpressed(draw));
+  const reloadDetails = () => {
+    if (!state.shown) return;
+    const read = path(), current = state.starting || read.now[0]?.item_id;
+    const visible = state.face === "all" ? [state.open] : [
+      current === state.expanded || state.starting ? current : undefined,
+      read.ahead.find(step => "ahead:" + step.key === state.open)?.item_id,
+    ];
+    for (const id of new Set(visible)) if (id && view().resolved[id]) void load(id);
+  };
   const openThing = (id: string, entry: MainlineContentEntryView) => { const step = path().now.find(one => one.item_id === id && placeOf(one)?.id === entry.open?.id); if (step) goTo(step); else if (entry.open) host.openPlace({ kind: "item", ...entry.open }); else void host.openObject(entry.subject); };
-  const unfold = async (key: string, id: string, choose = false) => { state.open = state.open === key ? "" : key; draw(); if (!state.open) return; await load(id); const only = choose && state.open === key ? matterThings(view(), state.things, id) : undefined; if (only?.length === 1 && only[0]!.state === "ok") { state.open = ""; draw(); openThing(id, only[0]!); } };
-  const begin = (id: string, way: string) => beginMatterWay(host, state, change, draw, id, way);
+  const unfold = async (key: string, id: string, choose = false) => { state.open = state.open === key ? "" : key; draw(); if (!state.open) return; await load(id); const only = choose && state.shown && state.face === "line" && state.open === key ? matterThings(view(), state.things, id) : undefined; if (only?.length === 1 && only[0]!.state === "ok") { state.open = ""; draw(); openThing(id, only[0]!); } };
+  const showItem = (id: string, face: "all" | "line") => {
+    if (!state.page) return;
+    state.face = face;
+    if (face === "line") {
+      const step = path().now.find(one => one.item_id === id);
+      state.starting = step ? "" : id;
+      if (step) state.stood = step;
+      state.expanded = id;
+      draw('[data-stop="now"] .mt-title'); park();
+    } else {
+      state.open = id; draw(tail(id));
+      state.page?.querySelector(tail(id))?.scrollIntoView({ block: "nearest" });
+    }
+    void load(id);
+  };
   const chooseDay = async (node: HTMLElement, date: string) => {
-    const id = node.dataset.mtOf!, kind = node.dataset.mtKind!; state.askingDay = state.list.asking = undefined;
+    const id = node.dataset.mtOf!, kind = node.dataset.mtKind!; state.list.asking = undefined;
     if (await change("/api/mainline/items/convert", { item_id: id, kind, request_id: crypto.randomUUID(), ...(date ? { date } : {}) }, state.face === "all" ? tail(id) : '[data-stop="now"] .mt-title') && state.starting === id) { state.starting = ""; draw(); }
   };
   const finish = async (step: WorkPathNow, completed = true) => {
@@ -389,19 +428,28 @@ export function createMatters(host: MattersHost) {
     if (completed) { state.stood = undefined; showJust(step, titleOf(step), () => { void finish(step, false); }); document.dispatchEvent(new CustomEvent("molis-work:attention-refresh")); }
     else { state.just = undefined; clearTimeout(state.beat); const at = state.settled.findIndex(one => one.key === step.key); if (at >= 0) state.settled.splice(at, 1); state.stood = step; document.dispatchEvent(new CustomEvent("molis-work:attention-refresh")); }
   };
-  const note = async (name: string, again: () => void) => { if (await change("/api/mainline/items/create", { name }, "[data-mt-jot]")) host.toast(t.text("workbench.matters.noted", { name })); else again(); };
-  const openJot = (from: HTMLElement, named?: (name: string) => void, written = "") => openMatterJot(from, note, () => state.page, named, written);
+  const note = async (name: string, again: () => void) => {
+    const page = state.page;
+    try {
+      const { item } = await host.call<{ item: { item_id: string } }>("/api/mainline/items/create", { name });
+      await host.view.refresh();
+      if (page === state.page) { state.list.jotting = false; showItem(item.item_id, state.face); }
+      host.toast(t.text("workbench.matters.noted", { name }));
+    } catch (error) { host.toast(error, true); if (page === state.page) again(); }
+  };
   const putInto = (subject: ActionSubject, to: { readonly item_id: string } | { readonly name: string }) => putSubjectIntoMatter(host, change, draw, subject, to);
   const choose = async (subject: ActionSubject, from: HTMLElement) => {
     if (host.view.state() !== "ready") await host.view.refresh();
     if (!from.isConnected) return;
     openChoices({ from, within: document.body, title: t.text("workbench.discussion.which-matter"), groups: [
       view().mainline.groups.flatMap(group => group.items).map(({ item_id }) => ({ label: itemName(view(), item_id), note: "", pick: () => void putInto(subject, { item_id }) })),
-      [{ label: t.text("workbench.discussion.new-matter"), note: "", pick: () => openJot(from, name => void putInto(subject, { name })) }]].filter(group => group.length) });
+      [{ label: t.text("workbench.discussion.new-matter"), note: "", pick: () => nameMatterForObject(from, name => void putInto(subject, { name })) }]].filter(group => group.length) });
   };
-  const ctrl: MattersControls = { host, state, path, draw, park, holdCalm, ports, openJot, goTo, leave, wide, keep, drawBeside, load, openThing, unfold, begin, chooseDay, finish, note, change };
+  const ctrl: MattersControls = { host, state, path, draw, park, holdCalm, ports, goTo, leave, wide, keep, drawBeside, load, reloadDetails, openThing, unfold, showItem, chooseDay, finish, note, change };
 
-  host.line.changed(() => unpressed(changed)); host.view.changed(() => unpressed(changed));
+  host.line.changed(() => unpressed(changed));
+  host.view.changed(() => unpressed(() => { changed(); reloadDetails(); }));
+  addEventListener("pagehide", () => keepPosition(state));
   document.addEventListener("molis-work:place-changed", () => { if (state.beside) requestAnimationFrame(drawBeside); });
   addEventListener("resize", () => { if (state.beside) drawBeside(); });
   host.column.changed(() => { if (state.beside) drawBeside(); });
@@ -414,8 +462,12 @@ export function createMatters(host: MattersHost) {
       state.shown = inView; host.line.whole(state.shown || Boolean(state.beside));
       // Coming back to it is a new look: what stands first now stands before the person.
       if (came && !state.beside) state.stood = undefined;
-      if (root === state.page) { if (came) state.stood = path().now[0]; draw(); return; }
+      if (root === state.page) { if (came) { state.stood = path().now[0]; reloadDetails(); } draw(); return; }
+      keepPosition(state); clear();
+      clearTimeout(state.beat); state.just = state.stood = undefined; state.settled.length = 0; state.answered = "";
+      state.list.renaming = state.list.editing = ""; state.list.asking = undefined; state.list.adding = state.list.jotting = false; delete state.list.selected;
       state.page = root; state.drawn = "";
+      Object.assign(state, readPosition(root));
       if (!root) return;
       if (!root.dataset.mattersBound) {
         root.dataset.mattersBound = "";
@@ -431,8 +483,7 @@ export function createMatters(host: MattersHost) {
     front(): void { if (state.beside) leave(); },
     beside: () => { if (state.beside) drawBeside(); },
     choose,
-    /** The matter open on the face that lists them all. */
-    openItem(id: string): void { state.face = "all"; state.starting = ""; state.open = id; void load(id); draw(`[data-mt-open="${CSS.escape(id)}"]`); },
+    openItem: showItem,
   };
 }
 export type Matters = ReturnType<typeof createMatters>;

@@ -8,7 +8,7 @@ import { BACKGROUND_PLUGIN_ID, backgroundPlugin } from "./fixtures/home-backgrou
 import { seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
-import { foldConversation, openSideTool } from "./fixtures/workbench-bar.js";
+import { foldConversation, openSideTool, selectMatter } from "./fixtures/workbench-bar.js";
 
 // The page of matters (specs/work-mainline §4.1, batch 122): one thing at a time from the top of the line to its flag, the same line beside
 // the page a step leads to, and everything arranged on the other face. What it says is done is what the thing's own plugin says.
@@ -43,6 +43,8 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
   const title = (stop: string) => `document.querySelector('.mt-face [data-stop="${stop}"] .mt-title')?.textContent`, rail = (stop: string) => `document.querySelector('[data-matters-rail] [data-stop="${stop}"] .mt-title')?.textContent`;
   const said = (selector: string) => evaluate<string[]>(`[...document.querySelectorAll(${JSON.stringify(selector)})].map(one => one.textContent)`);
   const type = (selector: string, words: string) => evaluate(`{ const input = document.querySelector(${JSON.stringify(selector)}); input.value = ${JSON.stringify(words)}; input.dispatchEvent(new Event('input', { bubbles: true })); input.form.requestSubmit(); }`);
+  const choose = async (from: string, words: string) => { await click(from); await waitFor("!!document.querySelector('[data-choice]')");
+    await evaluate(`[...document.querySelectorAll('[data-choice]')].find(one => one.textContent.startsWith(${JSON.stringify(words)})).click()`); };
   const key = async (name: string) => { for (const step of ["rawKeyDown", "char", "keyUp"]) await command("Input.dispatchKeyEvent", { type: step, key: name, code: name, windowsVirtualKeyCode: 13, ...(step === "char" ? { text: "\r" } : {}) }, sessionId); };
   /** What has just come up takes no press for a moment, so a second Return never answers it; and nothing is still on its way. */
   const atRest = () => waitFor("!document.querySelector('[data-calm]') && !document.getAnimations().some(one => one.effect?.target?.closest?.('.mt-line'))");
@@ -58,6 +60,13 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     assert.deepEqual(await said('.mt-face [data-stop="ahead"] [data-mt-text]'), ["Follow up with the venue"]);
     assert.deepEqual(await said('.mt-face [data-stop="idle"] [data-mt-text]'), ["Book the celebration dinner venue"]);
     await shot("1-line");
+    const details = `[data-mt-details="${guide.item_id}"]`;
+    await click(details);
+    await waitFor(`!!document.querySelector('.mt-face [data-stop=now] [data-mt-thing][data-mt-of="${guide.item_id}"]')`);
+    await shot("1-expanded");
+    await click(details);
+    assert.equal(await evaluate("!!document.querySelector('.mt-face [data-stop=now] .mt-inside')"), false);
+    assert.equal(await evaluate(title("now")), "Open at the east gate?", "looking at materials does not answer the decision");
   });
 
   await t.test("what was put off waits nowhere until its day: not first on the line, not in the numbers of the menu; taken back, it is there again", async () => {
@@ -88,6 +97,14 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
 
   await t.test("going to the to-do takes the line along to the directory's place; it is marked done from there, by the to-do itself, and taken back", async () => {
     await atRest();
+    const details = `[data-mt-details="${reminder.item_id}"]`;
+    await click(details);
+    await waitFor(`document.querySelector('.mt-face [data-stop=now] .mt-thing')?.textContent.includes('Finish the reminder')`);
+    const updates = await said(".mt-face [data-stop=now] .mt-progress span");
+    assert.ok(updates.includes("Finish the reminder"), "the owner's update is visible");
+    assert.ok(!updates.includes("Follow up with the venue"), "unrelated work in the same plugin is kept out");
+    await shot("1-progress");
+    await click(details);
     await click(".mt-face [data-stop=now] .mt-acts [data-mt-go]");
     await browser.surfaceReady(builtinPluginUuid("todo"));
     await waitFor(`${rail("now")} === 'Finish the reminder' && !document.querySelector('[data-directory-list]').checkVisibility()`);
@@ -172,16 +189,21 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await waitFor(`${title("now")} === 'Finish the reminder'`);
   });
 
-  await t.test("a matter is noted with a name alone, begun later, and becomes a calendar entry only once a day is given", async () => {
+  await t.test("noting a matter shows it in place, keeps the queue and asks for a day before turning it into a calendar entry", async () => {
     await click("[data-mt-jot]");
     await waitFor("!!document.querySelector('[data-mt-name=jot] input')");
+    await click("[data-mt-cancel-jot]");
+    assert.equal(await evaluate(title("now")), "Finish the reminder");
+    assert.equal(await evaluate("!!document.querySelector('[data-mt-name=jot]')"), false);
+    await click("[data-mt-jot]");
     await type("[data-mt-name=jot] input", "Open day");
-    await waitFor(`[...document.querySelectorAll('.mt-face [data-stop="idle"] [data-mt-text]')].some(one => one.textContent === 'Open day')`);
-    const id = (await web.post<{ mainline: { items: { item_id: string; name?: string }[] } }>(api("items/view"), {})).mainline.items.find(one => one.name === "Open day")!.item_id;
-    await click(`[data-mt-start="${id}"]`);
     await waitFor(`${title("now")} === 'Open day'`);
+    assert.ok((await said('.mt-face [data-mt-first] [data-mt-text]')).includes("Finish the reminder"), "the former step is still available");
+    const id = (await web.post<{ mainline: { items: { item_id: string; name?: string }[] } }>(api("items/view"), {})).mainline.items.find(one => one.name === "Open day")!.item_id;
+    await waitFor(`!!document.querySelector('[data-mt-ask="${id}"]')`);
+    assert.equal(await evaluate("document.querySelectorAll('.mt-face [data-stop=now] [data-mt-put]').length"), 1);
     await shot("5-start");
-    await click('[data-mt-way="convert:jelly_item"]');
+    await choose(`[data-mt-menu="${id}"]`, "Add to calendar");
     await waitFor("!!document.querySelector('.mt-face [data-mt-day]')");
     const kind = async () => (await web.post<{ mainline: { items: { item_id: string; source?: { kind: string } }[] } }>(api("items/view"), {})).mainline.items.find(one => one.item_id === id)?.source?.kind;
     assert.equal(await kind(), undefined, "asked for the day first; none is made up");
@@ -195,8 +217,6 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await waitFor("document.querySelectorAll('.mt-group').length >= 3");
     await shot("6-all");
     const groups = () => said(".mt-group > h2 > span"), rows = (group: string) => evaluate<string[]>(`[...[...document.querySelectorAll('.mt-group')].find(one => one.querySelector('h2 > span')?.textContent === ${JSON.stringify(group)}).querySelectorAll('.mt-item-name > span:first-child')].map(one => one.textContent)`);
-    const choose = async (from: string, words: string) => { await click(from); await waitFor("!!document.querySelector('[data-choice]')");
-      await evaluate(`[...document.querySelectorAll('[data-choice]')].find(one => one.textContent.startsWith(${JSON.stringify(words)})).click()`); };
     const has = (group: string, names: string[]) => waitFor(`JSON.stringify([...[...document.querySelectorAll('.mt-group')].find(one => one.querySelector('h2 > span')?.textContent === ${JSON.stringify(group)})?.querySelectorAll('.mt-item-name > span:first-child') ?? []].map(one => one.textContent)) === ${JSON.stringify(JSON.stringify(names))}`);
     assert.deepEqual(await groups(), ["Now", "Next", "Waiting"]);
     await choose("[data-mt-arrange]", "Add group");
@@ -282,4 +302,43 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await evaluate(`${thing}.querySelector('[data-mt-out]').click()`);
     await waitFor(`!${thing} && !!${message} && !${message}.querySelector('[data-discussion-matter]')`);
   });
+  await t.test("a lightweight matter shares one tab with the list across renaming, browsing, reopening and reload", async () => {
+    const focus = await item({ name: "A quieter first screen" });
+    await evaluate("document.dispatchEvent(new Event('molis-work:plugins-changed'))");
+    await waitFor(`!!document.querySelector('[data-mt-item="${focus.item_id}"]')`);
+    await selectMatter(browser, focus.item_id, "A quieter first screen");
+    const shell = '[data-system-tab][data-system-owner="matters"]';
+    const current = async () => (await web.post<{ mainline: { current: string | null } }>(api("items/view"), {})).mainline.current;
+    await waitFor(`${title("now")} === 'A quieter first screen' && !!document.querySelector('[data-mt-ask="${focus.item_id}"]')`);
+    const tab = await evaluate<string>(`document.querySelector('${shell}').dataset.systemTab`);
+    const oneTab = async () => {
+      assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('${shell}'), el => el.dataset.systemTab)`), [tab]);
+      assert.equal(await evaluate("document.querySelectorAll('[data-system-owner=work-item]').length"), 0);
+    };
+    await oneTab();
+    await choose(`[data-mt-menu="${focus.item_id}"]`, "Rename");
+    await type(`[data-mt-name="rename:${focus.item_id}"] input`, "A clearer first screen");
+    await waitFor(`${title("now")} === 'A clearer first screen'`);
+    await oneTab();
+    await click("[data-bar-menu=projects]"); await click("[data-mainline-all]");
+    await click("[data-mt-face=all]");
+    await click(`[data-mt-open="${reminder.item_id}"]`);
+    const material = `[data-mt-item="${reminder.item_id}"] [data-mt-thing]`;
+    await waitFor(`document.querySelector('${material}')?.checkVisibility()`);
+    assert.equal(await evaluate(`document.querySelectorAll('${material}').length`), 1, "a single material stays here until it is opened explicitly");
+    assert.equal(await current(), focus.item_id, "browsing a different matter leaves the Assistant in the current one");
+    await click("[data-mt-face=line]");
+    await waitFor(`${title("now")} === 'A clearer first screen'`);
+    await oneTab();
+    await browser.reloadPage();
+    await waitFor(`${title("now")} === 'A clearer first screen' && !!document.querySelector('[data-mt-put="${focus.item_id}"]')`);
+    await oneTab();
+    for (const width of [600, 390]) {
+      await browser.setViewport(width, 830);
+      await waitFor(`document.querySelector('[data-mt-menu="${focus.item_id}"]')?.checkVisibility()`);
+      assert.ok(await evaluate("Array.from(document.querySelectorAll('.mt-face [data-stop=now] button')).every(el => el.getBoundingClientRect().right <= innerWidth + 1)"));
+      await shot("10-inline-" + width);
+    }
+  });
+
 });

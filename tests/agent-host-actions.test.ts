@@ -491,15 +491,19 @@ async function roundsSetup(t: TestContext, home = false, optionalPermissions: re
   const composition = home ? localHost.ensureAgentService(directory, () => composeAgentHost({ prompts: declaredPrompts, localHost, homeDirectory: directory, workspaceFor: () => null }))
     : composeAgentHost({ prompts: declaredPrompts, localHost, workspaceFor: () => null });
   const seen: Array<[string, unknown[]]> = [], owner: { current?: Record<string, string> } = {}, stands: { current?: Partial<AgentSessionView> } = {}, observers = new Set<(view: never) => void>();
+  const questions: { published?: AgentRunView["awaiting_input"]; read?: AgentRunView["awaiting_input"] } = {};
+  const snapshot = (ref: unknown, pending = questions.published) => ({
+    ...ROUND_VIEW, ref, ...(pending ? { phase: "awaiting-input", awaiting_input: pending } : {}),
+  });
   const unused = async (): Promise<never> => { throw new Error("Not used by this fixture"); };
   const answer = <T>(name: string, value: (args: unknown[]) => T) => async (...args: unknown[]) => { seen.push([name, args]); return value(args); };
   composition.agentHost.register({
     descriptor: { runtime_id: RUNTIME, display_name: "Rounds fixture", provider_version: "1", capabilities: emptyCapabilityMatrix() },
     async health() { return { ok: true, status: "ready", message: "ready" }; },
     createSession: unused, start: unused,
-    read: answer("read", args => ({ ...ROUND_VIEW, ref: args[0] })),
+    read: answer("read", args => snapshot(args[0], questions.read)),
     // A round that keeps running: the view is published once, as the Runtime does to a new observer, and never changes.
-    observe(run: unknown, listener: (view: never) => void) { seen.push(["observe", [run]]); observers.add(listener); listener({ ...ROUND_VIEW, ref: run } as never); return () => { observers.delete(listener); }; },
+    observe(run: unknown, listener: (view: never) => void) { seen.push(["observe", [run]]); observers.add(listener); listener(snapshot(run) as never); return () => { observers.delete(listener); }; },
     readSession: async (session: { runtime_id: string; session_id: string }) => ({ session, owner: owner.current, title: "Rounds", runs: [{ session_id: "s1", run_id: "r1" }], latest_run: { ...ROUND_VIEW }, ...stands.current }) as never,
     control: answer("control", () => undefined),
     readWriteChecks: answer("checks", () => []),
@@ -514,7 +518,7 @@ async function roundsSetup(t: TestContext, home = false, optionalPermissions: re
   const consumerRuntime = await startPlugin(localHost, reference, store, consumer, { actorId: "web-user", grants: optionalPermissions, ...(home ? { permissionService: true as const } : {}) });
   await startPlugin(localHost, reference, store, bystander, { actorId: "web-user" });
   t.after(async () => { if (!home) composition.dispose(); store.close(); await localHost.closeProject(reference); await localHost.close(); await rm(directory, { recursive: true, force: true }); });
-  return { localHost, reference, seen, owner, stands, consumer, bystander, observers, consumerRuntime };
+  return { localHost, reference, seen, owner, stands, consumer, bystander, observers, consumerRuntime, questions };
 }
 const ROUND_VIEW = { ref: { session_id: "s1", run_id: "r1" }, phase: "running", turns: [],
   frozen: { role_id: "reader", execution: "read-only", model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null }, activity: [], usage: { tokens: { input: 0, output: 0 } }, awaiting_input: [],
@@ -687,6 +691,31 @@ test("a session's own permissions are not ended while a round runs, or while nob
   await assert.rejects(actions.invoke(agent.endSessionWork, [session]), held);
   stands.current = { latest_run: over };
   await actions.invoke(agent.endSessionWork, [session]);
+});
+
+test("waitRun follows published question identities and revisions even when a detailed read gets ahead", async t => {
+  const { owner, consumer, questions, observers } = await roundsSetup(t, true), actions = consumer.actions(PROJECT);
+  owner.current = { project_id: PROJECT, plugin_id: consumer.id, install_id: consumer.context(PROJECT).install_id, actor_id: "web-user" };
+  const session = { runtime_id: RUNTIME, session_id: "s1" }, run = { session_id: "s1", run_id: "r1" };
+  const wait = (since: string | null, changed = false) => actions.invoke(agent.waitRun, [session, run, since, changed ? 25_000 : 0],
+    { signal: AbortSignal.timeout(5_000), beforeEffect: async () => {} });
+  const question = (pending_id: string, pending_revision: number) => ({
+    pending_id, pending_revision, kind: "questionnaire", prompt: "Which file?", options: [], allows_free_text: true,
+  });
+  questions.published = [question("a", 1)];
+  const first = await wait(null);
+  questions.published = [question("b", 1)];
+  const second = await wait(first.version, true);
+  assert.notEqual(first.version, second.version);
+  questions.read = [question("b", 2)];
+  const revised = await wait(second.version);
+  assert.equal(revised.view.awaiting_input[0]?.pending_revision, 2);
+  assert.equal(revised.version, second.version, "details cannot consume an unpublished change");
+  questions.published = questions.read;
+  const published = await wait(revised.version, true);
+  assert.notEqual(published.version, revised.version);
+  assert.equal((await wait(published.version)).version, published.version);
+  assert.equal(observers.size, 0);
 });
 
 test("RAC-181 113 P 0b PW-6 following a round is a concurrent plugin-only query on the caller's own session, with no count on waits per installation", async t => {

@@ -45,7 +45,12 @@ test("91B-0b a delayed record stays with the chosen copy, even if focus changes 
   await browser.navigate(() => browser.command("Page.navigate", {
     url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${plugin}&openItem=CORE`,
   }, browser.sessionId));
-  await left.waitFor("window.records");
+  // Give the copy an out-of-date tab name. Goals will publish the real one as it opens CORE in the new frame.
+  await left.waitFor("window.records && selections.includes('CORE') && document.getElementById('goal-title-CORE')?.textContent");
+  const savedTitle = await left.evaluate<string>("document.getElementById('goal-title-CORE').textContent");
+  await left.evaluate("pageHost.recordSelected('CORE', 'Earlier core')");
+  await browser.waitFor(`document.querySelector('[data-titlebar-tabs] [data-item-id=CORE] .tab-item-name')?.textContent === 'Earlier core'
+    && document.title.startsWith('Earlier core')`);
   // Hold only the second mount, before the frame asks for its own grant. Both panes still use the real bridge.
   await browser.evaluate(`(() => {
     const mount = molisPluginFrames.mount;
@@ -76,12 +81,27 @@ test("91B-0b a delayed record stays with the chosen copy, even if focus changes 
   assert.equal(await browser.evaluate("ask('V1') && ask('CORE')"), true);
   await browser.evaluate(`document.querySelector('[data-tab-pane] [data-tab-pane-body]').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))`);
   await browser.waitFor("document.querySelector('[data-tab-pane]').classList.contains('is-focused')");
+  assert.deepEqual(await browser.evaluate("replies"), [["V1", false]], "only the superseded request has settled");
+  await browser.evaluate(`(() => {
+    window.originalTab = document.querySelector('[data-tab-id="${first}"] .tab-item-trigger');
+    window.copyTab = document.querySelector('[data-tab-id="${copy}"]');
+    originalTab.focus();
+  })()`);
+  assert.equal(await browser.evaluate("copyTab.querySelector('.tab-item-name').textContent"), "Earlier core");
   await browser.evaluate("releaseCopy()");
   await browser.waitFor("replies.length === 2");
   assert.deepEqual(await browser.evaluate("replies"), [["V1", false], ["CORE", true]]);
   assert.deepEqual(await right.evaluate("selections"), ["CORE"], "the startup restore cannot clear the later explicit selection");
   assert.deepEqual(await right.evaluate("records"), [[copy, "CORE"]]);
   assert.deepEqual(await left.evaluate("records"), []);
+  assert.equal(await browser.evaluate("document.activeElement === originalTab && document.title.startsWith('Earlier core')"), true,
+    "renaming the copy preserves the original tab's keyboard focus and window title");
+  assert.deepEqual(await browser.evaluate(`[
+    copyTab.isConnected, copyTab.querySelector(".tab-item-name").textContent,
+    copyTab.querySelector(".tab-item-trigger").ariaLabel, copyTab.title,
+    copyTab.querySelector("[data-tab-close]").title.endsWith(${JSON.stringify(savedTitle)})
+  ]`), [true, savedTitle, savedTitle, savedTitle, true]);
+  assert.equal(await right.evaluate("document.getElementById('goal-title-CORE')?.textContent"), savedTitle);
   assert.equal(await browser.evaluate("ask('CORE')"), true);
   await browser.waitFor("replies.length === 3");
   assert.deepEqual(await left.evaluate("records"), [[first, "CORE"]]);

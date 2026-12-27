@@ -144,7 +144,7 @@ export function assertReadStatement(sql: string): void {
   readSqlStatementShape(sql);
 }
 export function assertWriteStatement(sql: string): void {
-  if (!/^\s*(INSERT|UPDATE|DELETE)\b/iu.test(sql)) throw new ActionError("actions.forbidden", "Plugin writes require INSERT, UPDATE or DELETE", {
+  if (!/^\s*(INSERT|UPDATE|DELETE)\b/iu.test(sql)) throw new ActionError("actions.forbidden", "Plugin writes require an INSERT, a DELETE or an UPDATE", {
     text_key: "common.error.forbidden", details: { reason: "write_statement_required" },
   });
   readSqlStatementShape(sql);

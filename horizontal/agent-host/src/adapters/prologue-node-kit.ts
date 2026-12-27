@@ -7,7 +7,7 @@ import type { AgentStartExecution, AgentWriteChecks, AgentImageMaterial, AgentRo
 import type { ActionView, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentErrors } from "../errors.js";
 import type { HostMcpConnection, SaveMcpConnection } from "./prologue-mcp-dispatch.js";
-import type { PrologueSurfacePorts } from "./prologue-surfaces.js";
+import type { PrologueSurfacePorts, RoundSight } from "./prologue-surfaces.js";
 import type { AgentReviewQueue } from "../reviews.js";
 import type { ReplyScope } from "./prologue-reply-ids.js";
 import { agentTool } from "../tool-catalog.js";
@@ -52,8 +52,7 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
   /** Reads the personal model-stream idle setting when a round starts. */
   modelIdleMinutes?(): number | undefined;
   /**
-   * Reads the person's execution reminder switches (`agent.execution_reminders`, 62-4B-1f): once when the runtime is created, for the
-   * runtime's own repeat notices, and once when each round starts, for the platform's reminders. Absent: every switch at its default.
+   * Which execution reminders rounds are given and from what size on (62-4B-1f), read when each round starts. Absent: all, at the platform's own measure.
    */
   executionReminders?(): import("@molis-ai/molis-work-contracts/services/agent-execution-reminders").AgentExecutionReminders | undefined;
   /** App taxonomy and live memory authority; absent means memory is unavailable. */
@@ -91,6 +90,8 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
     /** The optional configuration file could not be read/validated; the symbol tool reports it instead of starting. */
     readonly problem?: string;
   };
+  /** Told when a write that lets another conversation or step go on did not go through: without it a wait that never ends has no trace. */
+  unwoken?: import("./prologue-wakes.js").UnwokenReport;
   /** App identity Prologue records against this Runtime's work. */
   app: { readonly appId: string; readonly appVersion: string };
   /** Where the Node host keeps its own storage. A Host fact, never surfaced to Plugins. */
@@ -115,8 +116,6 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
   subscribeMcpConnections?: (listener: (connectionId: string) => void) => () => void;
   /** Managed platform gateway only: retry decision/backoff owned by managed-models.ts for agent runtime model calls. */
   managedModelRetry?: import("./prologue-managed-metadata.js").ManagedModelRetryControl;
-  /** Managed platform gateway only: bounded response metadata observer (never body or credentials). */
-  observeManagedModelResponse?: import("./prologue-managed-metadata.js").ManagedResponseObserver;
 }
 
 export type NodeHost = ReturnType<typeof createNodeHost>;
@@ -409,6 +408,8 @@ export interface PrologueControlPort extends RoundInputs {
   pause(): void;
   resume(): void;
   /** Revalidate the original invocation after model-selection waits. */ beforeModelSwitch?(): Promise<void>;
+  /** What this round's model may look at in the side panel (`RoundSight`): another model takes over what it was given. */
+  readonly sight?: RoundSight;
   /** Later model calls of this Run go to this target, from its next model boundary. Absent where the runtime cannot. */
   switchModel?(target: Pick<PrologueModelConfiguration, "protocol" | "endpoint" | "model" | "credential_ref" | "managed_response_metadata"> & { provider_id: string }, beforeAccept: () => void): Promise<void>;
   subscribe(listener: () => void): () => void;
@@ -434,7 +435,6 @@ export interface PrologueStartInput {
   subagentGateway?: AgentStartExecution["subagentGateway"];
   actions?: NonNullable<AgentStartRequest["role"]>["actions"];
   action_gateway?: NonNullable<AgentStartRequest["role"]>["action_gateway"];
-  subagent_workspaces?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSubagentWorkspace[];
   subagents?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentFrozenSubagentRole[];
   /** Host provenance, persisted before execution; never credentials or event history. */
   original_input?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput;
@@ -483,8 +483,6 @@ export interface PrologueStartInput {
   mode: "plan" | "build";
   /** The wait this round was queued behind; it takes that wait's cell over. */
   queued_wait_id?: string;
-  /** The round takes up what an earlier one waited for (`AgentStartInput.takes_up_wait`), also where the person goes on before that is over. */
-  takes_up_wait?: true;
   /** The round whose question it brings the kept answer to. */
   answers?: string;
   background_wait_id?: string;
@@ -496,7 +494,9 @@ export interface PrologueStartInput {
   /** The Host gave the round the side panel's browser and the computer, for as long as this says so (`AgentFrozenRole.side_panel`). */
   side_panel?: () => boolean;
   /** Who starts the round (`AgentFrozenRole.started_by`). */
-  started_by?: "person" | "job";
+  started_by?: "person" | "job" | "telling";
+  /** The pick of a role it was started with at hand (`AgentStartExecution.saw_pick`). */
+  saw_pick?: string;
 }
 
 /** Host observation times only; the SDK ledger owns content and execution state. */
@@ -587,6 +587,7 @@ export interface PrologueRuntimePort {
       recovery?: AgentSessionView["recovery"];
       latest?: PrologueRestoredSession["runs"][number];
       planned?: AgentRunRef;
+      /** `AgentSessionStatus.goes_on_runs`. */ goes_on_runs: string[];
     } | undefined>;
     /** `AgentSessionView.unsettled_write`; answered at once while no write is unknown. */ unsettledWrite?(sessionId: string): false | Promise<boolean>;
     /** `AgentRuntimeAdapter.unsettledBelow`. */ unsettledBelow?(sessionId: string): Promise<readonly string[]>;

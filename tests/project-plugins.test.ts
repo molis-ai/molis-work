@@ -96,7 +96,7 @@ test("Adding Feed also enables Inbox, Inbox can be added alone, and repeats stay
   assert.match(feedPage, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("inbox")}"`));
   assert.doesNotMatch(feedPage, new RegExp(`data-directory-open="${builtinPluginUuid("inbox")}"`));
   assert.doesNotMatch(feedPage, new RegExp(String.raw`data-directory-panel="${builtinPluginUuid("inbox")}"`));
-  assert.match(feedPage, new RegExp(String.raw`data-work-surface="${builtinPluginUuid("inbox")}" data-work-surface-label="Inbox"`));
+  assert.match(feedPage, new RegExp(String.raw`data-work-surface="${builtinPluginUuid("inbox")}" data-work-surface-label="收件箱"`));
   assert.doesNotMatch(feedPage, /data-feed-views|data-directory-open="sources"/);
   const inboxOnlyPage = await (await fetch(`${origin}/projects/${inboxOnly.project_id}/`)).text();
   assert.match(inboxOnlyPage, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("inbox")}"`));

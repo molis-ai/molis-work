@@ -16,6 +16,7 @@ import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { operationStep, saveOperationStep } from "./fixtures/memory-operation-steps.js";
 import { noteUse } from "./fixtures/memory-uses.js";
+import { savePrefs } from "./fixtures/memory-prefs.js";
 
 const caller = (operation_id: string): MemoryCaller => ({ actor_id: "memory-owner", project_id: "project-a", consumer: "ui",
   current_scene: "coding", purpose: "management", person: true, operation_id });
@@ -122,7 +123,7 @@ async function fixture(t: TestContext, plugin?: string, formedKinds = false) {
       if (!authorized) { appDenials++; throw new Error("fixture App ledger authority revoked"); }
     } });
     // What a formed kind is offered as waits for the person: nothing here comes from a conversation.
-    if (formedKinds) service.savePrefs(caller("asked-about-each"), "project", { auto: false });
+    if (formedKinds) savePrefs(service, caller("asked-about-each"), "project", { auto: false });
     return { service, ledger, backend, raw: backend.withCaller(caller("raw-read")), close };
   };
   return { open, beforeUpdate: (hook?: () => Promise<void>) => { beforeUpdate = hook; }, beforeEffect: (hook?: () => Promise<void>) => { beforeEffect = hook; }, afterUpdate: (hook?: () => Promise<void>) => { afterUpdate = hook; }, denyDelete: (id?: string) => { denied = id; }, afterWrite: (hook?: () => Promise<void>) => { afterWrite = hook; },
@@ -834,7 +835,7 @@ test("ordinary saving without a durable branch stays unknown after restart", asy
 for (const kind of ["fact", "preference"] as const) test(`formed repeated ${kind} keeps its original waiting decision after restart`, async t => {
   const setup = await fixture(t, undefined, true); let env = await setup.open();
   try {
-    env.service.savePrefs(caller("wait-for-person"), "project", { auto: false });
+    savePrefs(env.service, caller("wait-for-person"), "project", { auto: false });
     const who = caller("repeat-offer"), draft = { text: "Release review needs a named owner", kind, basis: "repeated" as const,
       why: "Two original observations", from: "extraction" as const };
     const candidate = await env.service.propose(caller("formed-candidate"), draft);
@@ -844,7 +845,7 @@ for (const kind of ["fact", "preference"] as const) test(`formed repeated ${kind
     const key = "repeat-offer:candidate-hold", mark = operationStep(env.ledger, who.actor_id, key)!;
     assert.deepEqual((mark.body as { result: unknown }).result, { outcome: "candidate", candidate_id: candidate.candidate_id, version: candidate.version });
     assert.equal(JSON.stringify(mark).includes(draft.text), false);
-    env.service.savePrefs(caller("enable-auto-after-hold"), "project", { auto: true });
+    savePrefs(env.service, caller("enable-auto-after-hold"), "project", { auto: true });
     await env.close(); env = await setup.open();
     const retry = await env.service.offer(who, input);
     assert.equal(retry.outcome, "candidate"); assert.equal(retry.reason, first.reason);

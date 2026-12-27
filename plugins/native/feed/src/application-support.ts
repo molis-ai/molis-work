@@ -5,12 +5,13 @@ import type { IntegrationProviderFailure, PluginInvalidateTarget } from "@molis-
 import { attentionErrors, type AttentionApi } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDeepStrictEqual } from "node:util";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { FEED_PLUGIN_ID, isHandInSource } from "./constants.js";
+import { FEED_PLUGIN_ID, HAND_IN_SOURCES, isHandInSource } from "./constants.js";
 import { feedErrors, type FeedItemRecord as ModuleFeedItemRecord } from "./contract/feed.js";
 import type { ListenerCheckpoint, ListenerRunRecord } from "./contract/signals.js";
 import { pullSchedule } from "./source-plan.js";
-import { sourceDeletedAt, type SourceRecord, type SourcesApi } from "./contract/sources.js";
+import { sourceDeletedAt, sourceStuck, type SourceRecord, type SourcesApi } from "./contract/sources.js";
 import type { SignalCommands } from "./contract/signals.js";
 import type { FeedApi } from "./contract/feed.js";
 import type { FeedOutRuleStore } from "./out-rules.js";
@@ -71,10 +72,9 @@ export function sourceTopics(previous: SourceRecord | undefined, source: SourceR
     previous?.updated_at !== source.updated_at || previous?.description !== source.description))) topics.push("search");
   const due = scheduledNextPull(source), wasDue = scheduledNextPull(previous);
   if (due !== wasDue || (due && changedLabel)) topics.push("overview");
-  const fault = (row?: SourceRecord) => row && !sourceDeletedAt(row) && (row.status === "disconnected" || row.status === "error"
-    || row.last_error_code === "feed.auth_required" || (row.last_outcome === "failed" && !!row.last_error_code));
-  if (fault(previous) || fault(source)) topics.push("mainline");
-  if (wasVisible !== visible || changedLabel || changedStatus || fault(previous) || fault(source)) topics.push("home");
+  const wasStuck = !!previous && !sourceDeletedAt(previous) && sourceStuck(previous), stuck = visible && sourceStuck(source);
+  if (wasStuck || stuck) topics.push("mainline");
+  if (wasVisible !== visible || changedLabel || changedStatus || wasStuck || stuck) topics.push("home");
   return topics;
 }
 
@@ -113,6 +113,12 @@ export interface FeedApplicationPorts extends FeedJudgmentPorts {
     reason: string, payload: Record<string, unknown>, at: string): void;
 }
 
+/** What a place for things handed in is called, in the reader's language; undefined for a source someone follows. */
+export function handInName(sourceId: string | null | undefined): string | undefined {
+  const { workflow, other } = HAND_IN_SOURCES;
+  return sourceId === workflow.id ? tryUiText(workflow.nameKey) ?? workflow.name : sourceId === other.id ? tryUiText(other.nameKey) ?? other.name : undefined;
+}
+
 /** A Feed item as the plugin shows it: the module record without its signal fields, typed as a Feed item. */
 export function feedItemRecord(item: ModuleFeedItemRecord): FeedItemRecord {
   return {
@@ -125,7 +131,7 @@ export function feedItemRecord(item: ModuleFeedItemRecord): FeedItemRecord {
     summary: item.summary,
     body: item.body,
     source_kind: item.source_kind,
-    source_label: item.source_label,
+    source_label: handInName(item.source_id) ?? item.source_label,
     provider: item.provider,
     external_id: item.external_id,
     url: item.url,

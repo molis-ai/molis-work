@@ -29,6 +29,7 @@ import {
   resolveNvmBinDirectory,
 } from "@molis-ai/molis-work-service-runtime-host";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
+import { workbenchClientSource } from "@molis-ai/molis-work-app-workbench";
 import {
   renderMolisWorkWeb,
   renderMolisWorkWorkbenchClientScript,
@@ -579,8 +580,8 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.match(desktop, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("feed")}"`));
     assert.doesNotMatch(desktop, new RegExp(`data-directory-open="${GOALS_PLUGIN_ID}"|data-directory-open="${builtinPluginUuid("feed")}"|data-directory-open="sources"|data-directory-open="sessions"|data-directory-open="${builtinPluginUuid("inbox")}"|data-directory-open="artifacts"|data-directory-open="${SHELF_PLUGIN_ID.replace(".", "\\.")}"|data-feed-views`));
     assert.doesNotMatch(desktop, /data-work-surface-open="promotion"|data-work-surface-open="visual"/);
-    assert.match(desktop, new RegExp(String.raw`data-work-surface="${GOALS_PLUGIN_ID}" data-work-surface-label="Goals"`));
-    assert.match(desktop, new RegExp(String.raw`data-work-surface="${builtinPluginUuid("inbox")}" data-work-surface-label="Inbox"[^>]*hidden`));
+    assert.match(desktop, new RegExp(String.raw`data-work-surface="${GOALS_PLUGIN_ID}" data-work-surface-label="目标"`));
+    assert.match(desktop, new RegExp(String.raw`data-work-surface="${builtinPluginUuid("inbox")}" data-work-surface-label="收件箱"[^>]*hidden`));
     assert.ok(desktop.includes('data-plugin-surface="source-workbench"'));
     assert.doesNotMatch(desktop, /data-directory-panel="promotion"|data-directory-panel="visual"/);
     assert.ok(desktop.includes("data-bar-you"));
@@ -1276,16 +1277,18 @@ test("RAC-1930 each plugin button opens its own surface and Goals displays its n
   const buttons = [...desktop.matchAll(/<button[^>]*\bdata-plugin-id="([^"]+)"[^>]*\bdata-work-surface-open="([^"]+)"/g)];
   assert.ok(buttons.some(([, id, surface]) => id === builtinPluginUuid("goals") && surface === GOALS_PLUGIN_ID), "Goals owns its link");
   for (const [, id, surface] of buttons) assert.equal(surface, id, `the button opens ${id}`);
-  assert.match(desktop, new RegExp(String.raw`data-work-surface="${GOALS_PLUGIN_ID}" data-work-surface-label="Goals"`));
+  assert.match(desktop, new RegExp(String.raw`data-work-surface="${GOALS_PLUGIN_ID}" data-work-surface-label="目标"`));
   assert.doesNotMatch(desktop, /data-work-surface(?:-open)?="goal"/);
 });
 
 test("RAC-1931 the workbench's scripts and styles, Goals' own client parts included, say `goal` only as an object kind, never as a surface", () => {
-  const scripts = [renderMolisWorkWorkbenchClientScript(), renderMolisWorkWorkbenchStylesheet()].join("\n");
+  // Check both sides of compaction. It can turn a property access into a computed key.
+  const source = workbenchClientSource();
+  const scripts = [source, renderMolisWorkWorkbenchClientScript(), renderMolisWorkWorkbenchStylesheet()].join("\n");
   const surfaceGoal = /(?:Surface|surface|SURFACE)\b[^;\n]{0,40}"goal"(?!s)|"goal"(?!s)[^;\n]{0,25}(?:Surface|surface)|surface(?:-open)?=\\?"goal\\?"/g;
   assert.deepEqual([...scripts.matchAll(surfaceGoal)].map(([hit]) => hit), []);
   assert.doesNotMatch(scripts, /SURFACE_OVERRIDES|pluginForSurface|(?<!\.)\bpluginSurface\s*(?:\(|=)/);
-  assert.match(scripts, /dataset\.pluginSurface/, "registered surface metadata is distinct from a surface-name mapper");
+  assert.match(source, /dataset\.pluginSurface/, "registered surface metadata is distinct from a surface-name mapper");
 });
 
 test("RAC-1933 a page opened on a Goal starts on the Goals surface", async () => {

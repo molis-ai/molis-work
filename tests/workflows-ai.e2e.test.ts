@@ -257,7 +257,7 @@ test("a run of before that still waits for a send shows what would go out as soo
   const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["workflows", "pages"] });
   if (!browser) return;
   const { origin, projectId, web, navigate, command, sessionId } = browser, path = `/projects/${projectId}/api/plugins/${WORKFLOWS_PLUGIN_ID}/workflows`;
-  const letter = deskAction("letter", [], { effect: "external_send" }), host = (browser as unknown as { localHost: MolisWorkLocalHost }).localHost;
+  const letter = deskAction("letter", [], { effect: "external_send", title: "把本周的会议时间和地点发给所有参会同事" }), host = (browser as unknown as { localHost: MolisWorkLocalHost }).localHost;
   t.after(host.actionRegistry(molisWorkHostProjectReference({ projectId: projectId!, databasePath: browser.databasePath })).registerProvider({ provider: { provider_id: DESK_PROVIDER, title: "台面", kind: "system" }, definitions: [letter],
     handlers: [bindActionHandler(letter as never, async () => ({ note: "发了" }) as never)] }));
   const { workflow } = await web.post<{ workflow: Workflow }>(path, { title: "发一封", steps: [deskStep(letter, "周六见")] });
@@ -270,11 +270,31 @@ test("a run of before that still waits for a send shows what would go out as soo
   await web.post(`${path}/${workflow.workflow_id}`, { steps: [{ step_id: "step-make1", type: "ability", title: "新建", group: "Pages", action: { capability_id: "pages.create", provider_id: PAGES_PLUGIN_ID }, input: { title: { value: "记下来" } } }] });
   await run("done");
   const { click, waitFor } = await pluginFrameBrowser(t, browser, WORKFLOWS_PLUGIN_ID);
+  await browser.setViewport(1440, 900);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${WORKFLOWS_PLUGIN_ID}&openItem=${workflow.workflow_id}` }, sessionId));
   await browser.surfaceReady(WORKFLOWS_PLUGIN_ID);
   await waitFor(`document.querySelector('[data-wf=run][data-run="${waits}"]')`);
   await click(`[data-wf=run][data-run="${waits}"]`);
   await browser.waitFor("document.querySelector('[data-send-area] [data-send-field=\"0\"]')?.value === '周六见'", 15_000);
+  // The same open card has room for the short field and both buttons, even when its heading wraps.
+  const field = '[data-send-area] [data-send-field="0"]';
+  const readable = (wide: boolean) => browser.waitFor(`(() => {
+    const area = document.querySelector('[data-send-area]'), body = area?.querySelector('[data-framed-scroll]');
+    const send = area?.querySelector('[data-framed-control="send"]');
+    if (!body || !send || area.hasAttribute('data-unready') || (area.clientWidth > 520) !== ${wide}) return false;
+    const box = send.getBoundingClientRect();
+    return body.scrollHeight <= body.clientHeight && send.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+  })()`, 15_000);
+  await readable(true);
+  await browser.click(field);
+  await browser.evaluate(`document.querySelector('${field}').select()`);
+  await command("Input.insertText", { text: "周日见" }, sessionId);
+  for (const width of [390, 1440]) {
+    await browser.setViewport(width, 900);
+    await readable(width === 1440);
+    assert.equal(await browser.evaluate(`document.querySelector('${field}').value`), "周日见");
+  }
+  assert.equal((await web.get<RunView>(`${path}/runs/${waits}`)).run.state, "waiting");
 });
 
 test("the first time a step goes to another plugin the run asks on this page, over the list or an open workflow, on the platform's own card, and goes on once the person lets it", { timeout: 180_000 }, async t => {

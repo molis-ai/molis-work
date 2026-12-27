@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, piecesOnce, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentBoardCell, AgentConversationBoardPort, AgentHandout, AgentHandoutSession, AgentUnstartedReason } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentActionReviewControl, AgentOriginalInputDraft, AgentRunRef, AgentRuntimeAdapter, AgentSessionNext } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
@@ -102,10 +102,8 @@ export const calledBy = ({ called_by, instruction_run, instruction_session }: Ag
 export const workOfRound = (handouts: Pick<AgentConversationBoardPort["handouts"], "session">, { session_id, run_id }: { readonly session_id: string; readonly run_id?: string }) =>
   run_id === undefined ? undefined : handouts.session(session_id)?.rounds.find(round => round.run_id === run_id)?.pieces_of_work;
 /** Whose work a round is that goes on from all of these, each piece once: the person's own may be among them. */
-export const workOfRounds = (handouts: Pick<AgentConversationBoardPort["handouts"], "session">, session_id: string, runs: readonly (string | undefined)[]) => {
-  const pieces = runs.flatMap(run_id => workOfRound(handouts, { session_id, run_id }) ?? []);
-  return pieces.filter((piece, at) => pieces.findIndex(one => one.plugin_uuid === piece.plugin_uuid && one.work === piece.work && one.led === piece.led) === at);
-};
+export const workOfRounds = (handouts: Pick<AgentConversationBoardPort["handouts"], "session">, session_id: string, runs: readonly (string | undefined)[]) =>
+  piecesOnce(runs.flatMap(run_id => workOfRound(handouts, { session_id, run_id }) ?? []));
 
 type Said = readonly Pick<AgentHandoutSession["rounds"][number], "run_id" | "given" | "goes_on_from">[];
 /**

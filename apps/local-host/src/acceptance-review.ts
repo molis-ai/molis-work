@@ -58,6 +58,8 @@ export function withProjectAcceptance<T>(host: HostProjects, project: LocalHostP
 /** The three callers that speak for the object itself (`S-acceptance-subject-owner`): its provider, the Host acting for it, the person. */
 export function speaksForSubject(caller: ActionCallContext, subject: AcceptanceSubject, person: boolean): boolean {
   if (person) return true;
+  // External MCP clients never speak for an object via `acting_for` and always pass the `or_readers` gate (`S-acceptance-subject-owner`).
+  if (caller.audience === "mcp") return false;
   // The provider itself: the plugin the Host issued this call to (`host_plugin`, S-15). A Host action never sees `calling_plugin_uuid`, which
   // the Plugin Runtime sets only for a plugin's own handlers; `host_plugin` is the same issued fact and no caller can carry one in.
   if (caller.host_plugin !== undefined && caller.host_plugin.plugin_id === subject.provider_id) return true;
@@ -72,7 +74,8 @@ export function speaksForSubject(caller: ActionCallContext, subject: AcceptanceS
  */
 export async function assertReadsSubject(caller: ActionCallContext, client: ActionClient, subject: AcceptanceSubject): Promise<void> {
   const refused = () => acceptanceErrors.subject_unknown("No readable or writable requirements for this subject", { key: "workbench.acceptance.error.subject-unavailable" });
-  const asked = { ...caller, query_only: true as const };
+  const { acting_for: _acting, ...clean } = caller;
+  const asked: ActionCallContext = { ...clean, query_only: true as const };
   const views = await client.discover(asked);
   const reader = findSubjectReader(views, subject.subject.kind, { provider_id: subject.provider_id });
   if (reader.found !== "one") throw refused();

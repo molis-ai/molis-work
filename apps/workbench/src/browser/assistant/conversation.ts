@@ -1,7 +1,7 @@
 import { assistantChildActivity, folderQuestion, type AssistantActivity, type AssistantMaterial, type AssistantSendResult, type AssistantWork, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_REPLY_KIND } from "@molis-ai/molis-work-contracts/services/contextual";
-import { paintReading, takenPictures, type PictureData } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
+import { paintReading, setOriginalReply, takenPictures, type PictureData } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { renderUnsettled } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { createAssistantCodeGrow } from "../../scripts/client/assistant-code-grow.js";
@@ -373,13 +373,13 @@ function createAttachmentChips(
   sources: ReturnType<typeof answerSources>, openGiven: (material: AssistantMaterial, trigger: HTMLElement) => void,
   readAgain: (material: AssistantMaterial, title: string) => void, canAsk: () => boolean,
 ) {
-  const materialGlyph = (material: Pick<AssistantMaterial, "kind" | "title" | "object">) => material.kind === "image" ? "image" : material.kind === "method" || material.kind === "capability" ? "zap" : material.kind === "selection" || material.kind === "text" ? "text"
+  const materialGlyph = (material: Pick<AssistantMaterial, "kind" | "title" | "object">) => material.kind === "image" ? "image" : material.kind === "method" ? "zap" : material.kind === "selection" || material.kind === "text" ? "text"
     : material.object ? kit.objectGlyph({ subject: { kind: material.object.kind } }) : FILE_GLYPH.find(([pattern]) => pattern.test(material.title))?.[1] ?? "file";
   const materialTitle = createMaterialTitle(readText);
   const attachmentChip = (material: AssistantMaterial, round: Round) => {
     const title = materialTitle(material);
     const icon = materialGlyph(material), named = material.object;
-    const readable = !material.expired && material.kind !== "method" && material.kind !== "capability" && (!named || !!material.citation);
+    const readable = !material.expired && material.kind !== "method" && (!named || !!material.citation);
     const chip = el(readable || named ? "button" : "span", "assistant-attachment" + (material.draft ? " is-draft" : ""));
     if (readable || named) (chip as HTMLButtonElement).type = "button";
     if (readable) sources.bind(chip, round, round.materials.indexOf(material));
@@ -602,7 +602,11 @@ export function createConversation(options: Options) {
         if (bubble.getAttribute("data-assistant-context") !== reply) bubble.setAttribute("data-assistant-context", reply);
       }
       let changed = false;
-      if (kind === "assistant") { changed = drawReply(bubble, round, turn, live && work.state === "running"); if (sourcesChanged) sources.markers(bubble, round, true); }
+      if (kind === "assistant") {
+        changed = drawReply(bubble, round, turn, live && work.state === "running");
+        if (sourcesChanged) sources.markers(bubble, round, true);
+        setOriginalReply(bubble, parts.originalReply);
+      }
       else if (bubble.dataset.text !== turn.text) { bubble.dataset.text = turn.text; bubble.textContent = turn.text; }
       put(bubble);
       if (kind === "user") {

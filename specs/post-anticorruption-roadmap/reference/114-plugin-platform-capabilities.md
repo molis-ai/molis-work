@@ -27,7 +27,7 @@
 
 | 场景 | 何时需要 | 插件给出什么，谁来用 |
 | --- | --- | --- |
-| S01 首页、卡片和刷新 | 有值得汇总的项目近况，或有适合放首页的内容 | 提供概况及相关对象，变化时让对应位置刷新。Work Brief 能从概况发现来源；展示首页卡片另看该表面需求。 |
+| S01 首页、卡片和刷新 | 有值得汇总的项目近况，或有适合放首页的内容 | 提供概况及相关对象，变化时让对应位置刷新。Work Brief 能从概况发现来源。需要跨入口使用的卡片、图表和操作见[统一智能 UI](#shared-intelligent-ui-capability)。 |
 | S02 全局搜索 | 用户之后会按名字或正文找回记录 | 提供可搜索对象、可见内容、按标识回读和打开位置。搜索、助理等按各自权限取用。 |
 | S03 跨项目总览 | 某个状态需要跨项目查看 | 提供这个分区的汇总行及来源。跨项目总览与 Work Brief 所读的首页概况各有合同。 |
 | S04 主线与后台运行 | 有交办、事项进展或持续执行的任务 | 提供事项、任务状态、进展事件和适用的操作，供主线和[「在办」圆钮](#status-circle-capability)读取。执行与记录仍归插件。 |
@@ -37,7 +37,7 @@
 | S08 定时、到期与重试 | 用户要求在未来或定期执行 | 提供唤醒条件、到期处理和适用的重试行为，由平台调度。 |
 | S09 通知、待处理与徽标 | 用户需要被提醒或有事项等待处理 | 提供有对象和去向的提醒、待处理状态或计数。可按需声明接入[「在办」圆钮及第一层智能 UI](#status-circle-capability)。 |
 | S10 设置与偏好 | 用户确有可调整的选项 | 提供设置项及其个人、设备或项目范围；需要时提供自己的设置视图。 |
-| S11 工作台界面与导航 | 插件有面向人的页面、对象或可嵌入表面 | 声明视图、入口、对象打开方式及可供挂载的表面。左侧[目录贡献](#generated-navigation)按需选用。右侧栏挂载统一走插件的 `ui.views[slot="side"]` 声明，与平台页签共用工作台的同一份描述（[`91B-0`](batches/91b.md#batch-91b-item-0)）；对话交互卡与审批卡统一走声明式 `ActionCardDeclaration`（[`121-2`](batches/121.md#batch-121-item-2)，取代裸 HTML `services.interaction`）；采用工作台公开界面接口。 |
+| S11 工作台界面与导航 | 插件有面向人的页面、对象或可嵌入表面 | 声明视图、入口、对象打开方式及可供挂载的表面。左侧[目录贡献](#generated-navigation)按需选用。右侧栏挂载统一走插件的 `ui.views[slot="side"]` 声明，与平台页签共用工作台的同一份描述（[`91B-0`](batches/91b.md#batch-91b-item-0)）；对话交互卡用 `services.interaction` 备好的数据画，审批走 `reviews.kinds`，对象上的按钮写在 `presentation`（[决定 125](decisions.md#decision-125)）；采用工作台公开界面接口。 |
 | S12 动作、助理、角色和技能 | 有可被其他入口复用的业务操作、领域方法或独立对话工作流 | 以插件自己为提供方登记真实动作，注明适合哪些调用方；需要时提供角色、技能、记忆场景，或按需 Opt-In 声明 `conversation_board`（含可选 Goal `goal_verifier_action`、`/plan→cells`、`step_pause_mode` 与 `agent.conversation.end` 对话结束清理动作，归 [`62-4A`](batches/62.md#batch-62-item-4a)，总规范 §5.9 第 32 条、[决定 78](decisions.md#decision-78)）。界面、助理和其他插件复用同一业务实现。 |
 | S13 发布业务对象、跨分区引用、同步 | 用户要分享记录、引用固定成果或跨设备继续 | 声明可发布的对象、引用读取或同步集合。业务对象发布遵循 111 的「发布＋引用」；插件本身从个人发布到项目遵循 114 的归属规则。[111 发布规则](batches/111.md#batch-111-item-1) |
 | S14 旧数据迁移 | 新制作的插件要承接指定旧插件的数据 | 声明前代身份与迁移动作，用各项目自己的旧数据验证；普通新插件可省略。 |
@@ -49,6 +49,14 @@
 | S20 判断规则与逐项验收 | 有业务规则、需要人逐项审阅或有证据交付 | 声明触发判断的场景或可验收对象；人的决定走平台本人决定入口。 |
 | S21 对外连接、集成驱动和本机工具 | 功能确实依赖账号、服务、外部来源或本机工具 | 声明连接用途、必需条件、公开驱动或工具；依用户已有授权使用。 |
 | S22 帮助、状态机与工作记录 | 有需要解释的操作、显式业务状态或需观察的动作和任务 | 按实际行为提供帮助、状态转换和观测。平台已覆盖的动作出口复用；新增覆盖按平台规则登记。[工作记录覆盖](../../../docs/horizontal/observation.md) |
+
+<a id="shared-intelligent-ui-capability"></a>
+### 如何提供和使用跨入口的智能 UI
+
+S01、S11 和 S12 的[扩展需求](../../intelligent-surfaces/spec.md#shared-intelligent-ui)由 [121-4A](batches/121.md#batch-121-item-4a) 交付。创作台按实际可用能力生成声明。现有 SDK 图表可用于插件自己的页面，跨入口注册和智能排版在交付前标为规划中。
+
+- 提供方声明组件、可绑定的字段和来源、适用位置、展示方式与注册动作。接收方声明可挂载的位置和形态。两者可以分别接入。生成的插件和手写插件共用校验与最小样例。
+- 作者能在组件板试数据、看不同宽度下的展示、核对点击后的回执。用一份声明在项目首页、Work Brief、助理对话和另一插件实走，不能要求作者给四处各写一张卡。
 
 <a id="status-circle-capability"></a>
 ### 怎样让插件的进度、待处理和提醒出现在「在办」
@@ -79,7 +87,6 @@ S11 目录只做导航。只产生成果时可省略发布。S13 发布原件需
 | --- | --- | --- | --- |
 | `conversation_board` / Goal / `/plan→cells` / `agent.conversation.end` | S12 | [`62-4A`](batches/62.md#batch-62-item-4a) | Manifest `agent.conversation_board: { goal_verifier_action }` + SDK `agentConversationActions`、`defineGoalCheckAction` 与 `services.agents.run({ goal })`（[实际做法](batches/62.md#conversation-goal)）；普通工具插件可不声明、零开销 |
 | 统一侧栏挂载位 `ui.views[slot="side"]` | S11 | [`91B-0`](batches/91b.md#batch-91b-item-0) | 平台侧栏页签与全部插件共享同一套声明式侧栏槽合同，废止平台私有侧栏硬编码分支 |
-| 声明式交互与审批卡 `ActionCardDeclaration`（退役裸 HTML `services.interaction`） | S11 / S20 | [`121-2`](batches/121.md#batch-121-item-2)（消费 [`62-4B`](batches/62.md#batch-62-item-4b) `AgentReviewRow`） | 取代返回裸 HTML 字符串的旧 `services.interaction`，由宿主 `packages/ui-host` 统一渲染（守 `C-02`/`C-08` 宿主决定隔离） |
 | 「东西变了就叫醒我」登记，和「列表里每一条靠什么认」声明 | S08 / S06 | [`124-8`](batches/124.md#batch-124-8-scope) | `services.due` 加一种登记，盯一件东西，变了就叫醒；动作输出写明哪一格是编号，供逐条处理时认出做过的（[决定 119](decisions.md#decision-119)） |
 | 本机材料提取原语 `services.materials.extract(blobHandle)` | S06 | [`119-5`](batches/119.md#batch-119-item-5) | 从纯平台 `modules/shelf` 抽成通用平台能力并补入 `PluginMaterialsClient`，供任意插件平等调用 |
 

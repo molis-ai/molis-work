@@ -158,7 +158,7 @@ export function assistantRoundActions(
   const supplemented = new Set<string>();
   let context_reader = turn;
   const base = (sessionId = work.session_id ?? undefined, signal?: AbortSignal): ActionCallContext => ({ ...assistantActionContext(work, { call_id: callId, locale, signal }), selected_files, runtime_session_id: sessionId, context_reader,
-    // This round's Skill reads are the Assistant's (`skill_round`, specs/capability-pack/contract-design.md §2.3): the catalog
+    // This round's Skill reads are the Assistant's (`skill_round`, specs/archive/capability-pack/contract-design.md §2.3): the catalog
     // lists the ones written for it first and lets it read a `manual` one only when the person named it. Host-written, never from input.
     // The round's number lets the catalog add up the Skills the round reads of its own choice against their budget (SKL-02).
     skill_round: { consumer: "assistant", named: roundSkills, round: callId, ...(autoSkills ? {} : { auto: false as const }),

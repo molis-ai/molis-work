@@ -11,7 +11,7 @@ import { ActionError, WORK_EXECUTOR_ROLES, workExecutorRoleOf, type ActionCallCo
 import { projectDirectoryActions, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { inspectActionCrossReferences, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
-import { codingManifest, codingRouteActions, codingRetryRequest } from "@molis-ai/molis-work-plugin-coding";
+import { codingManifest, codingRouteActions } from "@molis-ai/molis-work-plugin-coding";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, homeAgentDefinitions, molisWorkHostProjectReference, ensureSystemAgentService, workspaceRefFor, recordProjectEnabledConsentAtHome, runningProjectPluginState } from "@molis-ai/molis-work-app-local-host";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
@@ -98,7 +98,7 @@ test("W5-01-CODING-71..76 the roles open, read and set a Coding session the page
 
     // W5-01-CODING-73: the state names Coding's ways, the directory new rounds run in, and the project's directories.
     const state = await invoke<{ modes: { id: string; role_id: string }[]; default_mode: string; workspace_id: string | null; workspaces: unknown[]; mcp: unknown[] }>("state", {});
-    assert.deepEqual(state.modes.map(mode => [mode.id, mode.role_id]), [["discuss", "reader"], ["plan", "planner"], ["edit", "writer"], ["execute", "builder"], ["review", "reviewer"]], "each way is one of Coding's roles");
+    assert.deepEqual(state.modes.map(mode => [mode.id, mode.role_id]), [["execute", "builder"], ["discuss", "reader"], ["plan", "planner"], ["review", "reviewer"]], "each way is one of Coding's roles");
     assert.equal(state.default_mode, "execute");
     assert.equal(state.workspace_id, workspace.workspace_id);
     assert.deepEqual(state.workspaces, [{ workspace_id: workspace.workspace_id, name: "fixture", path: workspace.canonical_path }]);
@@ -117,7 +117,7 @@ test("W5-01-CODING-71..76 the roles open, read and set a Coding session the page
     const built = await invoke<{ session_id: string }>("session.open", { title: "改按钮", role_id: "builder", workspace_id: workspace.workspace_id, done_when: "按钮是蓝色的" });
     assert.deepEqual((await own(built.session_id)).configuration, { intent: "execute", provider_id: "", model_id: "", workspace_id: workspace.workspace_id });
     const opened = await sessions();
-    for (const [input, code] of [[{ mode: "plan", role_id: "planner" }, "actions.input_invalid"], [{ role_id: "writers" }, "coding.executor_mode_unknown"], [{ role_id: "builder", workspace_id: "elsewhere" }, "coding.executor_unprepared"]] as const)
+    for (const [input, code] of [[{ mode: "plan", role_id: "planner" }, "actions.input_invalid"], [{ role_id: "helper" }, "coding.executor_mode_unknown"], [{ role_id: "builder", workspace_id: "elsewhere" }, "coding.executor_unprepared"]] as const)
       await assert.rejects(invoke("session.open", { title: "开不了", ...input }), { code });
     assert.equal(await sessions(), opened, "a place or role it has not is refused before anything exists, never replaced");
     const plain = await invoke<{ session_id: string }>("session.open", { title: "修复登录" });
@@ -126,15 +126,15 @@ test("W5-01-CODING-71..76 the roles open, read and set a Coding session the page
     assert.equal((await invoke<Session>("session.read", { session_id: plain.session_id })).mode, null);
 
     // W5-01-CODING-75: changing the mode keeps the rest of the session's settings, or starts from Coding's defaults.
-    assert.deepEqual(await invoke("session.update", { session_id: planned.session_id, mode: "edit" }), { session_id: planned.session_id, mode: "edit" });
-    assert.deepEqual((await own(planned.session_id)).configuration, { intent: "edit", provider_id: "", model_id: "", workspace_id: workspace.workspace_id });
+    assert.deepEqual(await invoke("session.update", { session_id: planned.session_id, mode: "discuss" }), { session_id: planned.session_id, mode: "discuss" });
+    assert.deepEqual((await own(planned.session_id)).configuration, { intent: "discuss", provider_id: "", model_id: "", workspace_id: workspace.workspace_id });
     await invoke("session.update", { session_id: plain.session_id, mode: "review" });
     assert.deepEqual((await own(plain.session_id)).configuration, { intent: "review", provider_id: "", model_id: "", workspace_id: workspace.workspace_id });
     assert.equal((await invoke<Session>("session.read", { session_id: plain.session_id })).mode, "review");
 
-    // W5-01-CODING-76: ways that need the page first, unknown sessions, and control before any round are refused.
+    // W5-01-CODING-76: ways it does not have, unknown sessions, and control before any round are refused.
     const count = await sessions();
-    await assert.rejects(invoke("session.open", { title: "并行", mode: "parallel" }), (error: { code?: string }) => error.code === "coding.executor_mode_unknown");
+    await assert.rejects(invoke("session.open", { title: "没有的方式", mode: "together" }), (error: { code?: string }) => error.code === "coding.executor_mode_unknown");
     assert.equal(await sessions(), count);
     await assert.rejects(invoke("session.update", { session_id: plain.session_id, mode: "together" }), (error: { code?: string }) => error.code === "coding.executor_mode_unknown");
     assert.equal((await invoke<Session>("session.read", { session_id: plain.session_id })).mode, "review");
@@ -284,13 +284,12 @@ test("W5-01-CODING-77..81 a round the Assistant starts is the page's round: same
   assert.deepEqual(read.runs.map(run => run.ref.run_id), [run_id]);
   assert.equal(read.recovery, null);
 
-  // W5-01-CODING-80 CHO-03: the round carries the session's own choices as the page's start sends them: its Skills (MCP tools and sources ride the same saved choices), and writer assignments
-  // only for parallel writers, so a session set up for them on the page and switched to another way still starts.
+  // W5-01-CODING-80 CHO-03: the round carries the session's own choices as the page's start sends them: its Skills (MCP tools and sources ride the same saved choices), and one switched to another way still starts.
   const chose = await invoke<{ session_id: string }>("session.open", { title: "按技能修改" });
   const { skills } = await client.invoke(owner, find("coding.state"), {}) as { skills: Array<{ ref: { skill_id: string } }> };
   await client.invoke(owner, find("coding.update-session"), { session_id: chose.session_id, skills: [skills.find(skill => skill.ref.skill_id === "coding-review-change")!.ref],
-    configuration: { intent: "parallel", provider_id: "fixture", model_id: "fixture-model", workspace_id: f.workspaceId, writer_assignments: [{ worktree_id: "writer-1", task: "改登录" }] } });
-  await invoke("session.update", { session_id: chose.session_id, mode: "edit" });
+    configuration: { intent: "execute", provider_id: "fixture", model_id: "fixture-model", workspace_id: f.workspaceId } });
+  await invoke("session.update", { session_id: chose.session_id, mode: "discuss" });
   const second = await invoke<{ run_id: string }>("run.start", { session_id: chose.session_id, task: "按技能修改登录" });
   let edited = await invoke<Session>("session.read", { session_id: chose.session_id });
   for (const end = Date.now() + 15_000; !["completed", "failed", "cancelled", "stopped"].includes(edited.runs[0]?.phase ?? ""); edited = await invoke<Session>("session.read", { session_id: chose.session_id })) {
@@ -402,8 +401,7 @@ test("Coding receipts follow the delivered task, handover and queued supplement 
   const session_id = await open();
   const typed = await start(session_id, { task: "Quote this literally:\n" + material.text }, false);
   assert.ok(typed.messages[0]!.includes(MATERIALS_NOTICE.body), "a quoted fence is present but has no registered source");
-  const retry = codingRetryRequest({ subagent_id: "s1", role_id: "coding-builder", state: "failed",
-    continuation_task: { status: "available", text: "retry-only-this-step" } });
+  const retry = fencedMaterialText({ handed: "retry-only-this-step" });
   const queued = await invoke<{ receipt: { delivered: string } }>("run.control", { kind: "steer", source: "host", session_id,
     run_id: typed.run_id, ...retry, mode: "after-run" });
   assert.equal(queued.receipt.delivered, "queued");

@@ -1,12 +1,12 @@
 # 安装与维护（Molis Work）
 
-> 详细安装、更新、启动、卸载与演示数据说明。快速上手见 [README](../README.zh.md) 的「3 分钟体验」。
+> 详细安装、更新、启动与卸载说明。快速上手见 [README](../README.zh.md) 的「3 分钟体验」。
 
 ## macOS Desktop 安装包
 
 安装实现已迁至 Local Host；从源码安装前需运行整体 `pnpm build`：workspace 包按构建记录增量重建，根入口与安装指纹重新生成；需要强制整体重建时用 `pnpm build:clean`。旧构建会被拒绝，已有安装不受这次拒绝影响。当前分发验收、实际 App 升级/恢复和独立 npm 消费证据集中在 [DV4 验收报告](../specs/archive/molis-work-architecture-reorganization/dv4-validation.md)。本机内部包验证不代表 Apple 公证、Intel 实机或公开发布资格。
 
-产品目前处于**开发前阶段（2026-11-26 定）**：产品与内置插件版本为 0.1.0，所有持久化库与带版本文件固定为干净 v1 基线，无旧 Home 迁移或历史兼容；本机旧开发 Home 可随时删除并干净重建。原 v0.3.0 候选只作历史记录，已发布的 GoalBoard v0.2.0 只有源码。当前试用走下面的仓库构建路径；发布范围与缺口见 [0.1.0 候选记录](releases/v0.1.0.md)。公开安装包发布后，再从 [GitHub Releases](https://github.com/molis-ai/molis-work/releases) 按实际附件下载 `macos-arm64`（Apple Silicon）或 `macos-x64`（Intel）DMG，把 Molis Work 拖入 Applications 后启动。App 内含匹配架构的 Node、Molis Work Core 和生产依赖；首次打开才调用同一套 `molis-work install` 服务写入 `~/.molis-work`，随后启动本地 Web。它不会在首次启动时创建项目、接入 Runtime、创建 demo 或修改用户项目。
+产品目前处于**开发前阶段（2026-11-26 定）**：产品与内置插件版本为 0.1.0，所有持久化库与带版本文件固定为干净 v1 基线，无旧 Home 迁移或历史兼容；本机旧开发 Home 可随时删除并干净重建。原 v0.3.0 候选只作历史记录，已发布的 GoalBoard v0.2.0 只有源码。当前试用走下面的仓库构建路径；发布范围与缺口见 [0.1.0 候选记录](releases/v0.1.0.md)。公开安装包发布后，再从 [GitHub Releases](https://github.com/molis-ai/molis-work/releases) 按实际附件下载 `macos-arm64`（Apple Silicon）或 `macos-x64`（Intel）DMG，把 Molis Work 拖入 Applications 后启动。App 内含匹配架构的 Node、Molis Work Core 和生产依赖；首次打开才调用同一套 `molis-work install` 服务写入 `~/.molis-work`，随后启动本地 Web，并要你先登录：没有账号打不开工作台，这一次需要联网。它不会在首次启动时创建项目、接入 Runtime、创建 demo 或修改用户项目。
 
 开发者可以从仓库运行：
 
@@ -17,6 +17,8 @@ pnpm desktop:start:macos    # 启动已安装 App
 ```
 
 自动化或验收时可设置 `MOLIS_WORK_SKIP_OPEN=1`，只安装、不立即打开窗口；也可以用 `MOLIS_WORK_APP_DIR` 指定其他用户级安装目录。
+
+第一次打开停在登录页：登录或注册一个账号才能用，这一次要联网。之后没网也能打开。
 
 打开 App 时，App 自带的程序比 Home 里装的新才装进 Home：版本更高，或版本相同但构建更晚（比两边 `dist/.molis-work-build.json` 的 `created_at`）。所以开发期重装同版本的新构建，打开后就换上新程序，只换一次；构建更早的 App 不会盖掉之后 `pnpm install:local` 装进来的新构建。
 
@@ -72,7 +74,7 @@ pnpm install:local
 
 `status=needs_repair` 时直接执行 `service install`，不要先尝试 `restart`。`install` 会重写 Molis Work 自己拥有的 plist 和 receipt、受控重启并在失败时回滚；未知 LaunchAgent 或外部端口监听者仍不会被接管。
 
-本体升级不会静默改写 Runtime 配置。只要这次 Release 改过 MCP，还必须打开 Molis Work 的“设置 → AI 与执行工具”：已由 Molis Work 管理但仍指向旧 Release 的 Runtime 会显示“需要修复”，先预览，再由用户确认修复。只有该页回到“已接入”，才可以对依赖 Runtime 协议的修复报告“已安装”。Core、App 和 Web service 版本一致不能代替这一步；未知同名配置仍保持冲突，不得覆盖。第 44 批删除了原 `goal-advance` Skill 分发，Runtime 接入现在只管理 MCP 配置条目（接入收据固定干净 v1）。
+本体升级不会静默改写 Runtime 配置。只要这次 Release 改过 MCP，还必须打开 Molis Work 的“设置 → 外部 AI 工具”：已由 Molis Work 管理但仍指向旧 Release 的 Runtime 会显示“需要修复”，先预览，再由用户确认修复。只有该页回到“已接入”，才可以对依赖 Runtime 协议的修复报告“已安装”。Core、App 和 Web service 版本一致不能代替这一步；未知同名配置仍保持冲突，不得覆盖。第 44 批删除了原 `goal-advance` Skill 分发，Runtime 接入现在只管理 MCP 配置条目（接入收据固定干净 v1）。
 
 更新 MCP 后还要新开 Runtime Session，因为已经运行的 Session 不会重新加载工具。
 
@@ -82,7 +84,7 @@ pnpm install:local
 
 1. Git tag、Release 资产和校验和来自同一提交；App 内嵌 Runtime 与 `~/.molis-work` 安装清单版本一致。
 2. 常驻服务按 `status` 返回的动作恢复为 `running`，并确认 LaunchAgent、监听端口和 `/health` 属于同一实例。
-3. 对每个已经接入且由 Molis Work 管理的 Runtime 检查“设置 → AI 与执行工具”；`needs_repair` 必须经当前用户预览并确认后收敛为 `connected`。这一步更新 MCP 配置，失败会回滚。
+3. 对每个已经接入且由 Molis Work 管理的 Runtime 检查“设置 → 外部 AI 工具”；`needs_repair` 必须经当前用户预览并确认后收敛为 `connected`。这一步更新 MCP 配置，失败会回滚。
 4. 关闭并新建一个 Runtime Session，确认它加载了当前 Release 的工具声明；旧 Session 不能作为新版本验收证据。
 5. 最后使用真实项目和代表性数据检查用户可见结果。源码、自动化测试、包内字符串、版本号和页面 HTML 只能分别证明对应层，不能代替最终 App 的计算后样式与完整旅程。
 
@@ -144,7 +146,7 @@ Molis Work 不往 Runtime 里装推进 Goal 的 Skill（第 44 批删除了 `goa
 
 安装后的 Runtime 接入由同一领域服务完成。当前 adapter 会只读探测 Codex、Claude Code、OpenCode、Pi Agent 和 Grok Build，并先生成包含配置路径、Molis Work MCP entry、备份位置和重启说明的预览；只有用户对当前 Runtime 和当前 plan 明确确认后才会写入。写入作为一个事务验证，失败会恢复原配置字节。移除时只撤销 Molis Work ownership receipt 记录且仍未被用户改写的内容。未知同名配置会显示冲突，不会被覆盖。
 
-确认接入后，**新开 Codex 或 Claude Code 会话**以读取更新后的 MCP 清单。可在新会话发送「继续用 Molis Work」。首次解析优先使用已有会话绑定或有效的目录默认项目。没有这两项且未主动解绑时，当前目录及其祖先目录只关联一个项目会自动接续，关联多个则请你选择。若没有关联，可能只给历史建议或项目列表。要让它读取和操作内容，还要在「能力 › 对外接入」打开允许它使用的空间。详见 [MCP 工作入口绑定](mcp.md#runtime-工作入口绑定推荐)。
+确认接入后，**新开 Codex 或 Claude Code 会话**以读取更新后的 MCP 清单。可在新会话发送「继续用 Molis Work」。首次解析优先使用已有会话绑定或有效的目录默认项目。没有这两项且未主动解绑时，当前目录及其祖先目录只关联一个项目会自动接续，关联多个则请你选择。若没有关联，可能只给历史建议或项目列表。要让它读取和操作内容，还要在「设置 › 外部 AI 工具」打开允许它使用的空间。详见 [MCP 工作入口绑定](mcp.md#runtime-工作入口绑定推荐)。
 
 项目创建和当前 Session 关联是独立操作：Runtime 经 MCP 的 `molis_work_v1_context_list_projects`、`molis_work_v1_context_bind` 或 `molis_work_v1_context_create_and_bind` 操作，并且只在用户明确选择后写入 Molis Work 自己的数据目录。Web 可创建、改名和打开项目，也可管理已经确认过的 Session 与 workspace 关联；网页中的项目选择本身不会改变 Runtime 连接。
 

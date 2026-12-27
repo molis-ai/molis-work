@@ -55,7 +55,7 @@ const FEED: OwnerCodes = { prefix: "feed", status: {
   attachment_not_here: 409, attachment_not_shown: 400, attachment_no_text: 400,
 } };
 const INBOX: OwnerCodes = { prefix: "inbox", status: { entry_not_found: 404, invalid: 400 } };
-const SCHEDULE: OwnerCodes = { prefix: "schedule", status: { invalid: 400, not_found: 404, plugin_unavailable: 503 } };
+const SCHEDULE: OwnerCodes = { prefix: "schedule", status: { invalid: 400, not_found: 404 } };
 
 /** Where each owner's declaration lives: Feed's in its own public contract (PG-111), Inbox's and Schedule's in their own plugin packages (PEQ-03/04). */
 function declarationsOf(owner: "feed" | "inbox" | "schedule"): Declarations | undefined {

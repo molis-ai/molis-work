@@ -230,7 +230,6 @@ export class MolisWorkProjectCatalog {
   private readonly projectFiles: ManagedProjectFiles;
   readonly projectDeletion: ManagedProjectDeletion;
   readonly recycle: ProjectsModule["recycle"];
-  readonly setProjectPlugin: ProjectsModule["commands"]["setProjectPlugin"];
   readonly setPartitionPlugins: ProjectsModule["commands"]["setPartitionPlugins"];
   private readonly projects: ProjectsModule;
   private readonly runtimeContexts: ReturnType<typeof createRuntimeContextModule>;
@@ -250,6 +249,7 @@ export class MolisWorkProjectCatalog {
   readonly projectPluginMembershipWithRevision: (projectId: string) => VersionedProjectPluginMembership;
   readonly partitionPluginMembership: (partitionId: string) => VersionedPartitionPluginMembership;
   readonly disabledPartitionPlugins: (partitionId: string) => ProjectPluginId[];
+  readonly enabledPartitionPlugins: (partitionId: string) => ProjectPluginId[];
   readonly noteSyncedPluginMembership: () => void;
   readonly resolveRuntimeContext: (context: RuntimeWorkContext) => MolisWorkRuntimeContextResolution;
   readonly rejectRuntimeContextSuggestion: (input: RejectRuntimeContextSuggestionInput) => MolisWorkRuntimeContextSuggestionRejectionResult;
@@ -307,7 +307,6 @@ export class MolisWorkProjectCatalog {
     this.personalProjects = new PersonalProjectProvisioner(homeDirectory, this.projectFiles, this.projects);
     this.recycle = this.projects.recycle;
     this.projectPluginRemovals = this.projects.query.projectPluginRemovals;
-    this.setProjectPlugin = (projectId, actorId, input) => bumpAnd(this, () => this.projects.commands.setProjectPlugin(projectId, actorId, input));
     this.setPartitionPlugins = (partitionId, actorId, input) => bumpAnd(this, () => this.projects.commands.setPartitionPlugins(partitionId, actorId, input));
     this.ensureSyncedProject = this.personalProjects.ensureSyncedProject.bind(this.personalProjects);
     this.stageHiddenProject = this.personalProjects.stageHiddenProject.bind(this.personalProjects);
@@ -323,6 +322,7 @@ export class MolisWorkProjectCatalog {
     this.projectPluginMembershipWithRevision = projectId => this.projects.query.projectPluginMembershipWithRevision(projectId);
     this.partitionPluginMembership = partitionId => this.projects.query.partitionPluginMembership(partitionId);
     this.disabledPartitionPlugins = partitionId => this.projects.query.disabledPartitionPlugins(partitionId);
+    this.enabledPartitionPlugins = partitionId => this.projects.query.enabledPartitionPlugins(partitionId);
     this.noteSyncedPluginMembership = () => { bumpAnd(this, () => undefined); };
     this.resolveRuntimeContext = context => this.runtimeContexts.commands.resolveRuntimeContext(context);
     this.rejectRuntimeContextSuggestion = input => this.runtimeContexts.commands.rejectRuntimeContextSuggestion(input);
@@ -414,10 +414,10 @@ export class MolisWorkProjectCatalog {
   /** The project's folders and their access, a folder's state looked at now (`projects.directories.get@1`). */
   projectDirectories(projectId: string): ProjectDirectories { return this.projects.query.projectDirectories(projectId); }
 
-  /** Records or clears the person's 「停用」 of one member here; what the partition runs is unchanged, so its reach is not re-read. */
+  /** Records or clears the person's 「停用」 of one member here. */
   setPartitionPluginDisabled(partitionId: string, pluginId: ProjectPluginId, actorId: string, disabled: boolean): boolean {
     const changed = this.projects.commands.setPartitionPluginDisabled(partitionId, pluginId, actorId, disabled);
-    if (changed) pluginChanged(this.homeDirectory);
+    if (changed) { bumpProjectPluginEpoch(this); pluginChanged(this.homeDirectory); }
     return changed;
   }
 

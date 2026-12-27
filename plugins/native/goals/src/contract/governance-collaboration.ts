@@ -61,26 +61,8 @@ export interface DependencyProposal {
   direction_reason: string;
 }
 
-export type ContractFieldName =
-  | "title" | "outcome" | "why" | "business_logic" | "in_scope" | "out_of_scope"
-  | "constraints" | "required_inputs" | "promised_outputs" | "priority"
-  | "acceptance_criteria" | "review_policy";
-
-export interface ContractFieldSource {
-  field: ContractFieldName;
-  source_kind: "user_answer" | "repository_fact" | "document_fact" | "runtime_inference";
-  source_refs: string[];
-  confidence: number;
-  rationale: string;
-  status: "proposed";
-  requires_user_confirmation: true;
-}
-
-export type ContractFieldSourceInput = Omit<ContractFieldSource, "status" | "requires_user_confirmation"> &
-  Partial<Pick<ContractFieldSource, "status" | "requires_user_confirmation">>;
-
 export interface GovernanceProvenanceApi {
-  normalizeProposalSource(input: Pick<GoalTreeProposalItemProvenanceInput, "source_refs" | "reason" | "confidence" | "requires_user_confirmation">, index: number): Pick<GoalTreeProposalItemRecord, "source_refs" | "reason" | "confidence"> & { requires_user_confirmation: true };
+  normalizeProposalSource(input: Pick<GoalTreeProposalItemProvenanceInput, "source_refs" | "reason" | "confidence">, index: number): Pick<GoalTreeProposalItemRecord, "source_refs" | "reason" | "confidence">;
   validateEventDecisionAuthority(authority: GoalEventTrustedAuthority): GoalEventTrustedAuthority;
 }
 
@@ -109,7 +91,7 @@ export interface ProposalObjectVersion extends ProposalAffectedObject {
 export interface GoalTreeProposalDecisionAuthority {
   actor_id: string;
   actor_kind: "user";
-  authority_source: "runtime_dialogue" | "web" | "management";
+  authority_source: "runtime_dialogue" | "web";
   conversation_ref: string;
   message_ref: string;
   whole_confirmation_prompted?: boolean;
@@ -164,7 +146,6 @@ export interface GoalTreeProposalItemRecord {
   confidence: number;
   affected_objects: ProposalAffectedObject[];
   baseline_versions: ProposalObjectVersion[];
-  requires_user_confirmation: boolean;
   state: GoalTreeProposalItemState;
   conflict: Record<string, unknown> | null;
   decision: GoalTreeProposalDecisionRecord | null;

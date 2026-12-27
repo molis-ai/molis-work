@@ -94,7 +94,9 @@ export function syncItemFailures(home: string, authorize: () => void, protection
     }),
     deferred: (namespace: string, dependencyChanged = false): SyncEvent[] => {
       pin(namespace);
-      return db(c => c.prepare("SELECT key,event FROM sync_failures WHERE namespace=? AND direction='download' AND automatic=1 AND (? OR next_retry_at<=?) ORDER BY revision LIMIT 20").all(namespace, dependencyChanged ? 1 : 0, Date.now()).map(row => serialization.read(row.event, binding(namespace, String(row.key)), 'deferred_event') as SyncEvent));
+      // Bound the work per collection and round. Read in queue order, not revision order: a parked item
+      // that still needs its dependency goes to the back, even when the next round is after a restart.
+      return db(c => c.prepare("SELECT key,event FROM sync_failures WHERE namespace=? AND direction='download' AND automatic=1 AND (? OR next_retry_at<=?) ORDER BY rowid LIMIT 20").all(namespace, dependencyChanged ? 1 : 0, Date.now()).map(row => serialization.read(row.event, binding(namespace, String(row.key)), 'deferred_event') as SyncEvent));
     },
     /** Uploads the service or their owner refused, with the change each one covered (`revision` of an upload row). */
     refused: (namespace: string) => db(c => c.prepare("SELECT key,revision FROM sync_failures WHERE namespace=? AND direction='upload'").all(namespace)
@@ -110,7 +112,13 @@ export function syncItemFailures(home: string, authorize: () => void, protection
           const previous = delaysRetry ? c.prepare('SELECT attempts FROM sync_failures WHERE namespace=? AND key=? AND direction=? AND revision=? AND automatic=1').get(namespace, key, direction, revision) : undefined;
           const attempts = delaysRetry ? Math.min(Number(previous?.attempts ?? 0) + 1, RETRY_DELAYS.length) : 0;
           const next = attempts ? Date.now() + RETRY_DELAYS[attempts - 1]! : 0;
-          c.prepare('INSERT INTO sync_failures(namespace,key,direction,event,reason,revision,automatic,attempts,next_retry_at) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(namespace,key,direction) DO UPDATE SET event=excluded.event,reason=excluded.reason,revision=excluded.revision,automatic=excluded.automatic,attempts=excluded.attempts,next_retry_at=excluded.next_retry_at WHERE excluded.revision>=sync_failures.revision').run(namespace, key, direction, event ? serialization.write(event, binding(namespace, key), 'deferred_event') : null, reason, revision, automatic ? 1 : 0, attempts, next);
+          // Use the new insertion position on requeue. The key and revision, never rowid, identify the copy.
+          c.prepare(`INSERT INTO sync_failures(namespace,key,direction,event,reason,revision,automatic,attempts,next_retry_at)
+            VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(namespace,key,direction) DO UPDATE SET
+            rowid=excluded.rowid,event=excluded.event,reason=excluded.reason,revision=excluded.revision,
+            automatic=excluded.automatic,attempts=excluded.attempts,next_retry_at=excluded.next_retry_at
+            WHERE excluded.revision>=sync_failures.revision`).run(namespace, key, direction,
+            event ? serialization.write(event, binding(namespace, key), 'deferred_event') : null, reason, revision, automatic ? 1 : 0, attempts, next);
           if (event) advance(c, namespace, event.revision);
           authorize();
         }, 'Sync');

@@ -10,7 +10,7 @@
     "asana.task.create": "Asana · 新建任务",
     "asana.task.create.help": "在指定的 Asana 工作区新建任务，可添加说明。",
     "asana.connection.auth-help": "Asana PAT。拉指派给当前用户且未完成的任务。",
-    "asana.connection.inbound": "Feed 拉任务与项目",
+    "asana.connection.inbound": "订阅拉任务与项目",
     "asana.connection.summary": "任务与项目。",
     "asana.connection.token-label": "Asana Personal Access Token",
     "asana.guide.mcp-connected-note": "Asana MCP 的授权与普通 REST API 授权分开。",

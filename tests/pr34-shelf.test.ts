@@ -938,7 +938,7 @@ test("P1-40 S-34 renderHomePluginPage omits lifecycle buttons and formats unavai
     accountRegistration: false,
   }, true));
   assert.equal(zhHtml.includes("data-home-lifecycle"), false);
-  assert.match(zhHtml, /<h1 data-mw-state="unavailable">示例工具 暂不可用<\/h1>/u);
+  assert.match(zhHtml, /<h1 data-mw-state="unavailable">「示例工具」暂不可用<\/h1>/u);
 
   const enHtml = runWithLocale("en", () => renderHomePluginPage(entry, null, null, randomUUID(), { readText, htmlLang, accountRegistration: false }, true));
   assert.equal(enHtml.includes("data-home-lifecycle"), false);

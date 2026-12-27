@@ -81,7 +81,6 @@ export const GOALS_TABLES_SQL = `
   CREATE TABLE goal_trash_relation_records (
     trash_record_id TEXT NOT NULL REFERENCES goal_trash_records(trash_record_id) ON DELETE CASCADE,
     relation_id TEXT NOT NULL REFERENCES goal_relations(relation_id) ON DELETE CASCADE,
-    prior_state TEXT NOT NULL CHECK (prior_state = 'active'),
     deactivated_at TEXT NOT NULL,
     restored_at TEXT,
     PRIMARY KEY (trash_record_id, relation_id)
@@ -161,7 +160,6 @@ export const GOALS_GOVERNANCE_SQL = `
     confidence REAL NOT NULL,
     affected_objects_json TEXT NOT NULL,
     baseline_versions_json TEXT NOT NULL,
-    requires_user_confirmation INTEGER NOT NULL DEFAULT 1,
     state TEXT NOT NULL CHECK (state IN ('pending', 'conflict', 'superseded', 'approved', 'applied', 'rejected', 'dismissed')),
     conflict_json TEXT,
     materialized_objects_json TEXT NOT NULL DEFAULT '[]',

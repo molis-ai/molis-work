@@ -7,6 +7,7 @@ import { openAccess, memoryServiceHome, observeMemoryBackend, scriptedMemoryExtr
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { NOT_THEIRS, THEIRS } from "./fixtures/memory-said-cases.js";
 import { memoryUses, noteUse } from "./fixtures/memory-uses.js";
+import { savePrefs } from "./fixtures/memory-prefs.js";
 
 async function memoryHome(t: Parameters<typeof memoryServiceHome>[0], clock?: () => Date) {
   const extraction = scriptedMemoryExtraction();
@@ -379,7 +380,7 @@ test("automatic writes follow the gate table, show in recent changes with their 
   // Offered with nothing the runtime formed from the person's own words, or with automatic writing switched off: candidates, never written.
   assert.equal((await memory.offer(assistant(null), { text: "喜欢深色", kind: "preference", basis: "inferred", why: "看起来", from: "extraction" })).outcome, "candidate");
   assert.equal((await memory.offer(assistant(), { text: "项目甲预算 50 万", kind: "fact", basis: "repeated", why: "说过两次", from: "extraction" })).outcome, "candidate");
-  memory.savePrefs(person(), "personal", { auto: false });
+  savePrefs(memory, person(), "personal", { auto: false });
   const held = await memory.offer(assistant(null), { text: "邮件用正式语气", kind: "preference", basis: "repeated", why: "两次", from: "extraction" });
   assert.equal(held.outcome, "candidate");
   assert.match(held.reason, /Auto-remember is turned off/);
@@ -427,7 +428,7 @@ test("what an AI would change without the person's words behind it waits across 
   const final = await env.open();
   assert.equal((await final.list(person(), { spaces: ["project-a"] })).items[0]!.source, "accepted");
   assert.equal((await final.history(person(), accepted.memory!.memory_id)).revisions.length, 2);
-  final.savePrefs(person(), "project", { form: false });
+  savePrefs(final, person(), "project", { form: false });
   const manual = await final.write(person(), { text: "重启后先确认服务的缓存状态", kind: "experience" });
   assert.equal(manual.outcome, "written", "turning off formation still permits the person's explicit save");
   assert.equal(manual.memory!.source, "manual");
@@ -616,7 +617,7 @@ test("using a project's memory everywhere keeps the text and drops project prove
   now.value = new Date("2026-10-20T08:00:00.000Z");
   assert.equal((await memory.candidates(person(), { spaces: ["project-a"] })).length, 0, "expired after 14 days");
   // Learning from work switched off: no suggestions from work.
-  memory.savePrefs(person(), "project", { learn_from_work: false });
+  savePrefs(memory, person(), "project", { learn_from_work: false });
   await assert.rejects(memory.propose(assistant(), { text: "约定五", kind: "convention", basis: "inferred", why: "两次", from: "work" }), { code: "memory.forbidden", text_key: "workbench.memory.error.project-learning-off" });
 });
 
@@ -639,7 +640,7 @@ test("interface signals are counted once per event; single events never form a m
   assert.equal(candidate!.from, "signal");
   assert.equal((await memory.list(person())).items.length, 0, "nothing is written from signals");
   // Learning from the interface off: nothing counted.
-  memory.savePrefs(person(), "personal", { learn_from_ui: false });
+  savePrefs(memory, person(), "personal", { learn_from_ui: false });
   assert.equal((await report("event-0005", "ctx-3")).state, "off");
 });
 
@@ -1073,7 +1074,7 @@ test("what the person just asked to remember can be taken back from its receipt:
 test("允许记住 off on the personal page stops forming everywhere: no keep, offer or suggestion in a project whose own switch is still on", { timeout: 60_000 }, async t => {
   const env = await memoryHome(t);
   const memory = await env.open();
-  memory.savePrefs(person(), "personal", { form: false });
+  savePrefs(memory, person(), "personal", { form: false });
   assert.equal(memory.prefsFor(LOCAL_PERSON_ACTOR_ID, "project", "project-a").form, true, "the project's own switch is untouched");
   const said = await keep(memory, assistant(), { text: "发布前先跑全量回归", said: "发布前先跑全量回归" });
   assert.deepEqual([said.outcome, said.memory, said.candidate], ["refused", null, null]);

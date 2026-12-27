@@ -52,7 +52,7 @@ import { nodeSubagentsPort } from "./prologue-subagent-continuation.js";
 import { withoutQueuedReminders } from "./prologue-execution-reminders.js";
 import { askHandout } from "./prologue-person-asks.js";
 import { heldByWrite, unsettledBelow } from "./prologue-unknown-writes.js";
-import { forgetPictures, readPicture } from "./prologue-pictures.js";
+import { forgetKept, readPicture } from "./prologue-pictures.js";
 
 /** What every stage of a round is given: the runtime, the Host's ports and the live state, and the shapes the stages hand each other. */
 
@@ -127,11 +127,6 @@ async function openSessionOf(deps: PortDeps, sessionId: string) {
  */
 
 /** The Prologue runtime on the Node host, with the Host's limits, posture and the rules every round runs under. */
-
-/**
- * The person switched the runtime's repeat notices off (`agent.execution_reminders`, 62-4B-1f): the SDK's way to say "never" for each
- * kind. Its own note is the only one the model gets; the platform adds no second.
- */
 
 // Decision 88: retain the envelope TTL and the upper bound for explicitly timed waits.
 const UNBOUNDED_WAIT_HORIZON_MS = 100 * 365 * 24 * 60 * 60 * 1000;
@@ -536,9 +531,9 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
       async remove(ref) {
         const { index } = await open(ref), ended = await end(ref);
         // Those of the sessions it went on from are this conversation's as well.
-        for (let at: typeof index | undefined = index; at; at = at.continues && !index.continued_by ? await deps.index.read(at.continues) : undefined) await forgetPictures(deps.runtime, at);
+        for (let at: typeof index | undefined = index; at; at = at.continues && !index.continued_by ? await deps.index.read(at.continues) : undefined) await forgetKept(deps.runtime, at);
         if (index.continued_by) return ended;
-        await deps.network.handDown(ref.session_id, await deps.conversationBoards.read(ref.session_id));
+        await deps.network.handDown(ref.session_id, (await deps.conversationBoards.open(ref.session_id)).id);
         await deps.conversationBoards.remove(ref.session_id);
         return ended;
       },
@@ -614,7 +609,7 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
     },
     async readStatus(id) {
       const saved = await deps.recovery.restore(id, true);
-      return saved ? { owner: saved.owner, recovery: saved.recovery, latest: saved.runs.at(-1), planned: saved.planned } : undefined;
+      return saved ? { owner: saved.owner, recovery: saved.recovery, latest: saved.runs.at(-1), planned: saved.planned, goes_on_runs: saved.goes_on_runs } : undefined;
     },
   };
 }
@@ -691,26 +686,6 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
       cancel: async (project, id) => {
         await assertEnvelopeSameOwner(project, id);
         return messages.cancel(project, id);
-      },
-      sendForPeople: async (project, input, actorId) => {
-        const from = await deps.index.read(input.from_session).catch(() => undefined);
-        const to = await deps.index.read(input.to_session).catch(() => undefined);
-        if (!from || !to || from.owner.project_id !== project || from.parent_run || to.parent_run || !sameSessionOwner(from.owner, to.owner)) {
-          throw agentErrors.message_refused("Session messages require two sessions in the same project", { key: "workbench.prologue.error.message-project" });
-        }
-        if (input.in_reply_to) {
-          const parent = readEnvelope(input.in_reply_to);
-          const parentFrom = parent && await ownerOfSession(parent.from.id);
-          const parentTo = parent && await ownerOfSession(parent.to.id);
-          if (!parent || !parentFrom || !parentTo || !sameSessionOwner(from.owner, parentFrom) || !sameSessionOwner(from.owner, parentTo)) {
-            throw agentErrors.session_unknown("Message owner does not match the session", { key: "common.error.invalid" });
-          }
-        }
-        return messages.sendForPeople(project, input, actorId);
-      },
-      act: async (project, id, action, detail, actorId) => {
-        await assertEnvelopeSameOwner(project, id);
-        return messages.act(project, id, action, detail, actorId);
       },
       prioritize: prioritize(deps),
     },
@@ -819,8 +794,7 @@ export function directoriesIdle(runtime: Runtime, index: SessionIndexStore) {
       const run = item.kind === "run" ? item.id : item.kind === "pending" ? item.origin.run : undefined;
       if (run && session === saved.ref.id && attempts.find(attempt => attempt.run_id === run)?.frozen.directories?.review_each_change
         && await onlyAsksThePerson(runtime, session, run)) continue;
-      if (!attempts.length || attempts.some(attempt => attempt.frozen.execution !== "read-only" && attempt.frozen.directory && paths.includes(attempt.frozen.directory.canonical_path)
-        || attempt.subagent_roots?.some(root => paths.includes(root.path)))) throw agentErrors.directory_busy("Directory still has pending writes or unverified effects", { key: "workbench.prologue.error.folder-busy", args: { title: saved.title } });
+      if (!attempts.length || attempts.some(attempt => attempt.frozen.execution !== "read-only" && attempt.frozen.directory && paths.includes(attempt.frozen.directory.canonical_path))) throw agentErrors.directory_busy("Directory still has pending writes or unverified effects", { key: "workbench.prologue.error.folder-busy", args: { title: saved.title } });
     }
   };
   return { assertDirectoriesIdle, trackTextRun };

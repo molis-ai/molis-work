@@ -12,10 +12,13 @@ import { readSnapshotFile } from "@molis-ai/molis-work-storage";
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import { describePluginTablesRefusal } from "./home-stores.js";
 import { installedPageSelection, pluginPageRequest, pluginPagesFor } from "./plugin-page-authority.js";
-import { projectRouteControl } from "./plugin-actions-client.js";
 import { webEntryMessage } from "./entry-user-action.js";
+import { tellPluginEvents } from "./notifications/platform-notices.js";
 import { handlePluginEventHttp, isPluginEventManagementPath } from "./plugin-stage-data-http.js";
-import { pageContextReader, pluginRouteControl } from "./plugin-actions-client.js";
+import { isPluginPageUrl, pageContextReader, pluginRouteControl, projectRouteControl } from "./plugin-actions-client.js";
+import { pluginCatalogFor } from "./home-side.js";
+import { projectWorkspaceContext } from "./mcp-authority.js";
+import type { PluginContextValue } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import { dispatchRuntimePluginRoute, PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-operations.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { ensureProjectPlugins, type ProjectPluginPorts } from "./project-plugins.js";
@@ -27,7 +30,6 @@ import { htmlLang } from "./web-locale.js";
 import { captureWebSessionAuthority, shellPageRead } from "@molis-ai/molis-work-host-base";
 import { directoryWordResolver } from "./ui-text-provider.js";
 import type { InstalledPluginHostOptions } from "./installed-plugin-host.js";
-import type { PluginEventRecoveryView } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import { ensureProjectInstalledPlugins } from "./project-plugin-ports.js";
 import { hasPackage, type InstalledRelease } from "./installed-release.js";
 import { installedRepairStage, installedWithdrawnStage } from "./installed-release.js";
@@ -47,14 +49,10 @@ import { INSTALLED_PLUGIN_PAGE_CLASS, renderPluginDocumentShell,
 export interface ProjectPluginHttpPorts extends ProjectPluginPorts {
   /** Who is calling through the page, for routes that forward to actions; without it a route runs under its plain controls. */
   routeCaller?(): Promise<ActionCallContext>;
-}
-
-/** The plugin deliveries that wait for the person's review in this project; the market resolves them. */
-export async function waitingPluginEvents(ports: ProjectPluginHttpPorts): Promise<PluginEventRecoveryView[]> {
-  const record = await ensureProjectPlugins(ports);
-  if (record.failure) throw new ActionError(record.failure.code, "Project plugin startup failed", record.failure);
-  // Every per-partition instance reads the one event table of this partition's database, so one of them has each delivery once.
-  return projectPluginPlatforms(record)[0]?.events.recoveries(ports.projectId) ?? [];
+  /** Optional title resolver for same-origin Referer URLs (`system.context` `page.title`). */
+  titleOf?(page: URL): string | null;
+  /** Optional lazy project working-folder reader (`system.context` `workspace`). */
+  workspace?(): PluginContextValue<"workspace"> | null | Promise<PluginContextValue<"workspace"> | null>;
 }
 
 export async function handleProjectPluginHttp(request: IncomingMessage, response: ServerResponse, url: URL, ports: ProjectPluginHttpPorts): Promise<boolean> {
@@ -76,6 +74,7 @@ export async function handleProjectPluginHttp(request: IncomingMessage, response
       eventsFor: pluginId => projectPluginPlatform(record, pluginId)?.events,
       projectId: ports.projectId,
       actorId: ports.actorId,
+      decided: () => { if (ports.homeDirectory) tellPluginEvents(ports.homeDirectory, ports.projectId, first.events); },
     });
     return true;
   }
@@ -113,7 +112,12 @@ export async function handleProjectPluginHttp(request: IncomingMessage, response
     abort.signal.throwIfAborted();
     const caller = await ports.routeCaller?.();
     abort.signal.throwIfAborted();
-    if (caller) routed = projectRouteControl(plain, ports.projectId, ports.actions.client, async () => { current(); }, { ...caller, context_reader: pageContextReader(request, url) }, webEntryMessage(request),
+    const manifest = platform.supervisor.manifest(pluginId);
+    const titleOf = (page: URL) => (manifest && isPluginPageUrl(page, pluginId) ? manifest.name : null) ?? ports.titleOf?.(page) ?? null;
+    const workspace = ports.workspace
+      ?? (ports.homeDirectory ? () => projectWorkspaceContext(pluginCatalogFor(ports.homeDirectory!), ports.homeDirectory!, ports.projectId) : undefined);
+    const context_reader = pageContextReader(request, url, { titleOf, ...(workspace ? { workspace } : {}) });
+    if (caller) routed = projectRouteControl(plain, ports.projectId, ports.actions.client, async () => { current(); }, { ...caller, ...(context_reader ? { context_reader } : {}) }, webEntryMessage(request),
       pageAuthority);
     return await dispatchRuntimePluginRoute(platform, pluginId, pluginRoute![2]!, request, response, url, ports.actorId, {
       async afterDispatch() { await platform.wiring.drain(); },

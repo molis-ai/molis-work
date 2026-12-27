@@ -60,8 +60,6 @@ export interface ProjectRecord {
   project_id: string;
   display_name: string;
   database_path: string;
-  source: "created";
-  data_class: "user";
   created_at: string;
   updated_at: string;
 }
@@ -109,26 +107,22 @@ export interface ProjectPluginMembership {
 }
 
 export interface VersionedProjectPluginMembership extends ProjectPluginMembership {
+  /** Members the person switched off here (「停用」): still among `plugins`, and not on. Absent when there are none. */
+  switched_off?: ProjectPluginId[];
   /** The caller keeps this opaque observation and sends it back as `expected_revision`. */
   revision: string;
 }
 
-export interface SetProjectPluginInput {
-  plugin_id: ProjectPluginId;
-  enabled: boolean;
-  expected_revision?: string;
-}
-
-/** One plugin to turn on or off in the call's partition (`partitions.plugins.set@1`); its companions follow it as with one change. */
+/** One plugin to turn on or off in the call's partition (`partitions.plugins.set@1`); its companions follow it. */
 export interface PartitionPluginChange {
   plugin_id: ProjectPluginId;
   enabled: boolean;
 }
 
 /**
- * Several plugins turned on or off in the call's partition at once, the personal space as well as a project
- * (specs/unified-partition-plugins §4.1, V6): what a scene adoption and the assistant's configuration preview send after the person confirms.
- * All of them land, or none does.
+ * One or several plugins turned on or off in the call's partition at once, the personal space as well as a project
+ * (specs/unified-partition-plugins §4.1, V6): what the settings pages, a home card, a scene adoption and the assistant's configuration
+ * preview send. All of them land, or none does.
  */
 export interface SetPartitionPluginsInput {
   changes: PartitionPluginChange[];
@@ -356,7 +350,7 @@ export interface ProjectsQueryApi {
   storedProjectPluginMembership(projectId: string): ProjectPluginMembership;
   /** Current membership, from one synchronous read. Later execution must read current state again. */
   projectPluginMembership(projectId: string): ProjectPluginMembership;
-  /** The membership observation used to prepare a `projects.plugins.set@1` write. */
+  /** The members of one partition and the revision a later write names. */
   projectPluginMembershipWithRevision(projectId: string): VersionedProjectPluginMembership;
   /** The membership observation `partitions.plugins.set@1` writes from; the partition may be the personal space. */
   partitionPluginMembership(partitionId: string): VersionedPartitionPluginMembership;
@@ -366,6 +360,8 @@ export interface ProjectsQueryApi {
    * restarts until the person enables them again, in this partition only. A stop the system made (an error, idle) is not among them.
    */
   disabledPartitionPlugins(partitionId: string): ProjectPluginId[];
+  /** The members of this partition that are on: all but the ones the person switched off here. What a page, a list or a caller is shown. */
+  enabledPartitionPlugins(partitionId: string): ProjectPluginId[];
   /** The person's projects, without the personal space (C2): what a project list, a count or a project picker shows. */
   listProjects(): ProjectRecord[];
   /** Every live partition, the personal space first: what a platform loop walks. A loop over partitions never uses `listProjects()` (G3). */
@@ -397,9 +393,10 @@ export interface ProjectsQueryApi {
 export interface ProjectsCommandApi {
   addProjectPlugin(input: AddProjectPluginInput): ProjectPluginId[];
   removeProjectPlugin(input: RemoveProjectPluginInput): ProjectPluginMembership;
-  /** Project and actor are supplied by the trusted entry. Single-user local writes do not block on stale `expected_revision`. */
-  setProjectPlugin(projectId: string, actorId: string, input: SetProjectPluginInput): VersionedProjectPluginMembership;
-  /** Every change in one transaction; the personal space is a partition like any project here. */
+  /**
+   * Every change in one transaction; the personal space is a partition like any project here. Partition and actor are supplied by the
+   * trusted entry. Single-user local writes do not block on stale `expected_revision`.
+   */
   setPartitionPlugins(partitionId: string, actorId: string, input: SetPartitionPluginsInput): VersionedPartitionPluginMembership;
   /**
    * Records (`disabled: true`) or clears the person's 「停用」 of one member of this partition; the actor is supplied by the trusted entry.
@@ -521,52 +518,16 @@ export const projectDirectoryActions = {
 
 const pluginUuid = { type: "string", pattern: UUID_PATTERN } as const;
 const membershipPluginIds = { type: "array", items: pluginUuid, uniqueItems: true };
-const projectPluginMembershipSchema: ActionSchema = {
-  type: "object",
-  properties: { plugins: membershipPluginIds, revision: expectedRevision },
-  required: ["plugins", "revision"],
-};
-
-/** The call context supplies the project and actor. */
-export const projectPluginActions = {
-  get: {
-    capability_id: "projects.plugins.get",
-    operation: "query",
-    action: {
-      title: "View project plugins",
-      description: "Read the current project's plugin membership and visibility settings with a version to check when saving.",
-      kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin", "agent"], permissions: [], subject_kinds: ["project"],
-      input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
-      output_schema: projectPluginMembershipSchema, output_type: "project.plugin_membership",
-    },
-  } as ActionDefinition<Record<string, never>, VersionedProjectPluginMembership>,
-  set: {
-    capability_id: "projects.plugins.set",
-    operation: "command",
-    action: {
-      title: "Change project plugins",
-      description: "Use the version read earlier to enable or remove a project plugin and adjust its companion plugins.",
-      kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: ["projects:settings"], subject_kinds: ["project"],
-      input_schema: inputSchemaFor<SetProjectPluginInput>()({
-        type: "object",
-        properties: { plugin_id: pluginUuid, enabled: { type: "boolean" }, expected_revision: expectedRevision },
-        required: ["plugin_id", "enabled"],
-      }),
-      output_schema: projectPluginMembershipSchema, output_type: "project.plugin_membership",
-    },
-  } as ActionDefinition<SetProjectPluginInput, VersionedProjectPluginMembership>,
-} as const;
-
 const partitionPluginMembershipSchema: ActionSchema = {
   type: "object",
-  properties: { partition_id: { type: "string", minLength: 1 }, plugins: membershipPluginIds, revision: expectedRevision },
+  properties: { partition_id: { type: "string", minLength: 1 }, plugins: membershipPluginIds, switched_off: membershipPluginIds, revision: expectedRevision },
   required: ["partition_id", "plugins", "revision"],
 };
 
 /**
  * The partition's plugin members (specs/unified-partition-plugins §4.1, V6; scene-and-page-contract P-3a widened to every partition). The call
- * context gives the partition, `personal` included, and the actor; scene adoption and the assistant's configuration both write through `set`,
- * the assistant only after the person confirms its preview (audience `user`).
+ * context gives the partition, `personal` included, and the actor; every membership write goes through `set`, the assistant's configuration
+ * only after the person confirms its preview (audience `user`).
  */
 export const partitionPluginActions = {
   get: {
@@ -574,8 +535,8 @@ export const partitionPluginActions = {
     operation: "query",
     action: {
       title: "View enabled plugins",
-      description: "List enabled plugins in this personal or project partition and return the version to check when saving.",
-      kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin", "agent"], permissions: [], subject_kinds: ["project"],
+      description: "List the plugins of this personal space or project and return the version to check when saving. Those also under switched_off are not running: the person turned them off here.",
+      kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin", "agent", "workflow", "mcp"], permissions: [], subject_kinds: ["project"],
       input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
       output_schema: partitionPluginMembershipSchema, output_type: "partition.plugin_membership",
     },

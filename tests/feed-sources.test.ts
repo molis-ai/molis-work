@@ -26,7 +26,7 @@ import { createLocalFeedSourceService, createLocalFeedApplication, pullLocalDueS
 import { readFeedFrame } from "./workbench-renderer-fixture.js";
 import { renderSourceWorkbench } from "../plugins/native/feed/dist/browser/workbench.js";
 import { buildFeedStageUiModel } from "../plugins/native/feed/dist/browser/stage-ui.js";
-import { createFeedInboxHandlers, feedInboxActions, feedManifest, feedRunsOverview, type FeedMaterial } from "@molis-ai/molis-work-plugin-feed";
+import { createFeedInboxHandlers, feedInboxActions, feedManifest, type FeedMaterial } from "@molis-ai/molis-work-plugin-feed";
 import { WEB_SEARCH_QUOTA_EXHAUSTED } from "@molis-ai/molis-work-contracts/services/web-search";
 import type { SourcePullResult } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
@@ -159,12 +159,12 @@ test("public Feed interruption preserves current owner failures and an uncoded r
     const web = (await service.register({ kind: "web_query", query: " 水 " })).source;
     // Decision 91: only the leading/trailing whitespace of what the person typed is trimmed.
     assert.equal(service.feed.sources.get(DEMO_PROJECT_ID, web.source_id).config.query, "水");
-    failure = new ActionError("material.source.unavailable", "Only a SOCKS proxy is configured", {
+    failure = new ActionError("network.proxy.unavailable", "Only a SOCKS proxy is configured", {
       kind: "unavailable", details: { reason: "proxy_configuration" }, text_key: "common.error.socks-proxy",
     });
     const syncWeb = () => service.sync(web.source_id, { idempotencyKey: "same-web-pull" });
-    await assert.rejects(syncWeb(), { code: "material.source.unavailable", text_key: "common.error.socks-proxy" });
-    assert.equal(service.feed.sources.get(DEMO_PROJECT_ID, web.source_id).last_error_code, "material.source.unavailable");
+    await assert.rejects(syncWeb(), { code: "network.proxy.unavailable", text_key: "common.error.socks-proxy" });
+    assert.equal(service.feed.sources.get(DEMO_PROJECT_ID, web.source_id).last_error_code, "network.proxy.unavailable");
     failure = undefined;
     assert.equal((await syncWeb()).run.recovery_count, 1);
     assert.deepEqual(queries, ["水", "水"]);
@@ -390,14 +390,15 @@ test("RSS sync persists feed identity and validators, then treats 304 as a succe
       assert.equal(readRssHttpState(second.source.cursor).feed_title, "Product Signals");
 
       // Delete → add again → sync: deleting with the local history and adding the source again pulls from the beginning, so the deleted
-      // messages come back instead of being skipped by the old validators. What deleting turned off stays off: the schedule is manual.
+      // messages come back instead of being skipped by the old validators. It is a new source: every synced device refuses the deleted ids.
+      // What deleting turned off stays off: the schedule is manual.
       service.delete(source.source_id, "delete_local_history");
       assert.equal(service.feed.snapshot(DEMO_PROJECT_ID).feed_items.length, 0);
       const revived = await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} });
-      assert.equal(revived.source.source_id, source.source_id);
+      assert.notEqual(revived.source.source_id, source.source_id);
       assert.deepEqual(revived.source.cursor, {}); assert.equal(revived.source.last_sync_at, null);
       assert.deepEqual(revived.source.schedule, { mode: "manual" });
-      const third = await service.sync(source.source_id, { idempotencyKey: "rss-http-sync-0003" });
+      const third = await service.sync(revived.source.source_id, { idempotencyKey: "rss-http-sync-0003" });
       assert.equal(seenHeaders[2]!.get("if-none-match"), null, "no validator of the deleted history is sent");
       assert.equal(third.created, 2);
       assert.equal(service.feed.snapshot(DEMO_PROJECT_ID).feed_items.length, 2);
@@ -519,9 +520,6 @@ test("a timed pull spends its slot, goes on from the next interval however late 
         interval_minutes: 15,
         next_pull_at: "2026-08-30T09:15:00.000Z",
       });
-      const overview = feedRunsOverview(service.feed, DEMO_PROJECT_ID, { now: now.toISOString(), upcoming_until: "2026-08-30T10:00:00.000Z", expired_after: null });
-      assert.deepEqual(overview.upcoming.map(run => [run.open?.id, run.due_at, run.needs]), [[source.source_id, "2026-08-30T09:15:00.000Z", ["network"]]], "RES-03 the next pull, needing the network");
-
       const keys: string[] = [];
       now = new Date("2026-08-30T09:15:00.000Z");
       assert.equal(await pullLocalDueSource(store.db, DEMO_PROJECT_ID, source.source_id, async (_candidate, key) => { keys.push(key); }, () => now), "completed");
@@ -788,7 +786,7 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
     assert.match(feedPage, new RegExp(`data-source-runtime-action="resume" data-source-id="${registeredBody.source.source_id}"`));
     const realPage = await readFeedFrame(await stage(), prefix, renderSourceWorkbench);
     assert.match(realPage, new RegExp(`data-real-source-id="${registeredBody.source.source_id}"`));
-    assert.match(realPage, /首次拉取后验证 Feed 并记录条件请求/);
+    assert.match(realPage, /首次拉取后验证订阅源并记录条件请求/);
     assert.match(realPage, /data-source-runtime-action="pause"/);
     // 91B-2: the details and the schedule save with one 「保存来源设置」, and the schedule is a frequency said in words.
     assert.match(realPage, new RegExp(`data-source-config-save data-source-id="${registeredBody.source.source_id}"`));

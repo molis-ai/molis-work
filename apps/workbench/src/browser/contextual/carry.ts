@@ -43,7 +43,7 @@ function style() {
 .mw-carry-row [data-carry-more] span{display:none}
 .mw-carry-row [data-refused]{background:none;box-shadow:none;outline:1.5px dashed var(--line-strong,var(--line));outline-offset:-1.5px}
 .mw-carry-row [data-dropping]:not([data-refused]){background:var(--accent-soft,var(--surface));box-shadow:inset 0 0 0 1.5px var(--accent);color:var(--ink);font-weight:500}
-:is([data-carry-own],.is-carrying :is(.mw-disc-dock-input,.tab-item,[data-side-plugin],[data-side-block]))[data-dropping]{outline:1.5px solid var(--accent);outline-offset:-1.5px}
+:is([data-carry-own],.is-carrying :is(.mw-disc-input,.tab-item,[data-side-plugin],[data-side-block]))[data-dropping]{outline:1.5px solid var(--accent);outline-offset:-1.5px}
 .mw-carry-ways{position:fixed;inset:auto;margin:0;max-height:calc(100dvh - 16px);overflow-y:auto}
 .mw-carry-ways [aria-disabled]{color:var(--muted)}`);
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, css];

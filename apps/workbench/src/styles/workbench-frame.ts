@@ -242,22 +242,26 @@ ${BAR} .work-keys{position:absolute;z-index:2;left:calc(var(--capsule-pad) + var
   ${BAR} [data-assistant-island]{--capsule-state:var(--capsule-h);--capsule-before-add:calc(var(--capsule-key) + 2 * var(--capsule-gap))}
   ${BAR} .work-keys{position-anchor:--composer-add;left:auto;right:calc(anchor(left) + var(--capsule-gap))}
   ${BAR} [data-assistant-island]:has([data-composer-tools-in-add]){--capsule-before-add:calc(var(--capsule-key) + 1px)}
-  ${BAR} [data-thread-scope] [data-assistant-island]:has([data-composer-tools-in-add]):not(:has([data-board-open]:not([hidden]))){--capsule-state:0px}
   ${BAR} .work-line-slot:has([data-composer-tools-in-add]) .work-keys{right:calc(anchor(left) + 1px)}
 }
 ${BAR} .work-expand>svg{transition:rotate var(--dur-move) var(--ease-quint)}
 ${BAR} .work-expand[aria-expanded="true"]>svg{rotate:180deg}
 /* While the line is read again the circle's mark is faint; its name and the list it opens say since when. */
 ${BAR} [data-checking] .mw-capsule__state>svg{opacity:.45}
-/* What the circle is about: the card that waits, and the list. */
-${BAR} .work-pop{position:absolute;z-index:45;left:0;bottom:calc(100% + 10px);display:flex;flex-direction:column;gap:2px;box-sizing:border-box;width:min(420px,100%);max-height:min(560px,calc(100dvh - var(--bar-h) - 72px));padding:8px;overflow:auto;border-radius:18px;background:var(--popover);box-shadow:var(--lift-3);pointer-events:auto;animation:craft-rise-from-bar var(--dur-move) var(--ease-quint)}
+/* What the circle is about: one flat list, with one thing in it open (docs/design/whole-product, 121-2). */
+/* Over the open conversation too: the circle is in reach there as well. */
+${BAR} .work-pop{position:absolute;z-index:55;left:0;bottom:calc(100% + 10px);display:flex;flex-direction:column;gap:2px;box-sizing:border-box;width:min(480px,100%);max-height:min(560px,calc(100dvh - var(--bar-h) - 72px));padding:8px;overscroll-behavior:contain;overflow:auto;border-radius:18px;background:var(--popover);box-shadow:var(--lift-3);pointer-events:auto;animation:craft-rise-from-bar var(--dur-move) var(--ease-quint)}
 ${BAR} .work-pop[hidden]{display:none}
 ${BAR} .work-pop .work-stack[hidden]{display:none}
-.work-pop-all{display:flex;align-items:center;gap:4px;align-self:flex-start;min-height:30px;padding:0 10px;border:0;border-radius:8px;background:none;color:var(--muted);font:inherit;font-size:12px;cursor:pointer}
+.work-pop-all{display:flex;align-items:center;gap:6px;min-height:30px;margin-top:6px;padding:0 10px;border:0;border-radius:8px;background:none;color:var(--muted);font:inherit;font-size:12px;cursor:pointer}
+.work-pop-all[aria-expanded=true]>svg{rotate:90deg}
 .work-pop-all:hover{background:var(--nav-hover);color:var(--ink)}
 .work-pop-all>svg{width:12px;height:12px}
-.work-pop-group>h3{display:flex;align-items:baseline;gap:6px;margin:8px 10px 2px;color:var(--muted);font-size:12px;font-weight:500}
-.work-pop-group>h3>small{font-size:11px;font-variant-numeric:tabular-nums}
+.work-pop :is(.work-own,.work-stack,.work-pop-group)>h3{display:flex;align-items:baseline;gap:6px;margin:10px 10px 2px;color:var(--muted);font-size:12px;font-weight:500}
+.work-pop h3>small,.work-pop-all>small{font-size:11px;font-variant-numeric:tabular-nums}
+/* In a conversation its own line comes first, and what is elsewhere stands under one heading. */
+.work-pop .work-own[hidden],.work-pop .work-own-rest,[data-thread-scope] .work-pop :is(.work-stack,.work-pop-group)>h3{display:none}
+.work-own:has(~ .work-stack:not([hidden]))>.work-own-rest,.work-own:has(~ .work-pop-lists .work-pop-group)>.work-own-rest{display:flex}
 /* While the conversation is open it is the input's: the circles and the tools step back. */
 ${BAR} :is(.mw-bar-circles,.mw-bar-tools){transition:opacity ${HOVER},visibility ${HOVER}}
 /* Writing in a page, the frame recedes: the top strip, the directory, the blocks on the right, the circles and the tools, until
@@ -374,6 +378,33 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   ${PAGE}{--strip-keys:144px}
 }
 @media ${PHONE} and (pointer:coarse){${PAGE} .tab-workspace[data-split]{--strip-keys:44px}}
+/* The open page keeps its own editors, popovers and scroll position. Only the space it gets changes. */
+html body.immersive-workbench[data-assistant-paired] {
+  --pair-span:min(round(51vw,1px),764px);
+  --pair-space:clamp(18px,2.3vw,38px);
+  & .immersive-workspace[data-workspace] > .immersive-plugin-stage {
+    --foot:12px; --out:12px; margin:6px 18px 20px var(--pair-span); border-radius:16px;
+    box-shadow:0 0 0 1px var(--line),var(--lift-1);
+  }
+  & .immersive-plugin-stage .tab-pane-body { border-radius:16px; overflow:clip }
+  & .workbench-bar[data-work-bar] .work-line-row { grid-template-columns:var(--pair-space) calc(var(--pair-span) - 2 * var(--pair-space)) minmax(0,1fr) }
+  & .workbench-bar[data-work-bar] .work-line-row .mw-bar-circles { min-width:0 }
+  & .workbench-bar [data-assistant-island] { --capsule-corner:20px }
+  & [data-assistant-island] .assistant-panel[data-paired] {
+    height:var(--assistant-room-y); max-height:var(--assistant-room-y); min-height:0; width:100%;
+    & .assistant-main { border-radius:0; background:none; box-shadow:none; overflow:visible }
+    & .assistant-head { height:48px; padding:0 }
+    & .assistant-head-title { font-size:17px }
+    & .assistant-head button[data-assistant-expand]:not([hidden]) { display:inline-grid }
+    & .assistant-thread { font-size:15px; line-height:1.75; gap:16px; margin-inline:-6px; padding:10px 6px 16px }
+    & .mw-turn-index { --index-left:calc(-1 * var(--pair-space) + 2px); --index-width:min(28px, var(--pair-space) - 4px) }
+    & .assistant-thread::before { margin:0 0 -16px }
+    & .assistant-round { gap:8px }
+    & .assistant-round-time { margin-block:0 2px }
+    & .assistant-msg--assistant { max-width:100% }
+    & .assistant-main > :is(.assistant-strip,.assistant-board,.assistant-placed) { margin-inline:0 }
+  }
+}
 @media (prefers-reduced-motion:reduce){
   :is(.bar-panel,.work-pop),${PAGE} .workbench-directory *{animation:none!important}
   :is(${TOP},${PAGE} .workbench-directory,${PAGE} .mw-side-column .mw-side-block){transition:none}

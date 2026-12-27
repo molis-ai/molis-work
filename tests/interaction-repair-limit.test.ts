@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { QUESTION_CARD_TYPES, hostReferenceKinds } from "@molis-ai/molis-work-app-local-host";
 import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { withInteractionRepairLimit } from "../horizontal/agent-host/dist/adapters/prologue-questions.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -93,6 +94,17 @@ test("ISSUE-34 a question refused once is told why, its original shape kept, and
   const second = await waitForQuestion(pending.pending_id);
   assert.deepEqual(second.pending.questions?.[0]?.options?.map(option => option.label), ["yaml", "js-yaml"]);
   assert.equal(bodies.length, 4, "after a successful answer, a new question has its own correction");
+});
+
+test("a card written wrong once in a while does not end work that goes on well: only two wrong in a row do", () => {
+  const stops: string[] = [], heard: string[] = [];
+  const listen = withInteractionRepairLimit(category => stops.push(category), event => heard.push(event.type));
+  const result = (name: string, callId: string, wrong = false) => listen({ type: "tool-result", name, callId, outcome: "returned", ...(wrong ? { errorCode: "TOOL_ARGUMENTS_INVALID" } : {}) } as never);
+  result("suggest-action", "1", true); result("write-file", "2"); result("suggest-action", "3", true); result("ask-user", "4", true);
+  result("read-file", "5", true);
+  assert.deepEqual(stops, []);
+  result("suggest-action", "6", true);
+  assert.deepEqual([stops, heard.length], [["suggestion-unreadable"], 6]);
 });
 
 test("101-2: round terminal cleanup runs exactly once whether zero or multiple observers subscribe", { timeout: 60_000 }, async t => {

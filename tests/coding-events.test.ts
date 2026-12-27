@@ -1,102 +1,30 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {
-  CODING_FILE_CHANGED_EVENT,
-  CODING_WORKSPACE_INVALIDATED_EVENT,
-  codingManifest,
-  parseCodingFileChanged,
-  parseCodingWorkspaceInvalidated,
-} from "@molis-ai/molis-work-plugin-coding";
+import { CODING_ROLE_IDS, CODING_RUN_UPDATED_EVENT, codingAgentManifest, codingEventTypes, codingManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 
-/** Coding 发出的事件：路径会被别的插件拿去用，所以逐段校验而不是信任。 */
+/** Coding 发出的事件：工作区和轮次会被别的插件拿去用，所以逐项校验而不是信任。 */
 
-test("正常的工作区相对路径通过", () => {
-  const parsed = parseCodingFileChanged({
-    project_id: "p1", path: ["apps", "local-host", "src", "connect.ts"],
-  });
-  assert.deepEqual(parsed.path, ["apps", "local-host", "src", "connect.ts"]);
-  assert.equal(parsed.project_id, "p1");
+test("轮次结束的事件带上工作区、会话和轮次，还没结束或缺字段的都被拒", () => {
+  const updated = codingEventTypes.find(type => type.event_type_id === CODING_RUN_UPDATED_EVENT)!;
+  const payload = { workspace_id: "w1", session_id: "s1", run_id: "r1", phase: "completed" };
+  assert.deepEqual(updated.validate(payload), payload);
+  assert.throws(() => updated.validate(null), /run-updated object/);
+  assert.throws(() => updated.validate({ ...payload, phase: "running" }), /terminal or reconciling/);
+  for (const field of ["workspace_id", "session_id", "run_id"]) assert.throws(() => updated.validate({ ...payload, [field]: " " }), new RegExp(`${field}.*nonempty`));
 });
 
-test("想爬出工作区的路径被拒，而不是被悄悄normalize掉", () => {
-  for (const bad of [[".."], ["apps", ".."], ["."], ["a/b"], ["a\\b"], [""]]) {
-    assert.throws(() => parseCodingFileChanged({ project_id: "p1", path: bad }),
-      /Invalid path segment at index \d+/, `${JSON.stringify(bad)} 应当被拒`);
-  }
-});
-
-test("控制字符一概拒绝，不只是空字节", () => {
-  for (const code of [0, 9, 10, 13, 27, 31]) {
-    assert.throws(
-      () => parseCodingFileChanged({ project_id: "p1", path: [`a${String.fromCharCode(code)}b`] }),
-      /Invalid path segment at index \d+/,
-      `charCode ${code} 应当被拒`,
-    );
-  }
-});
-
-test("超长与超深的路径被拒", () => {
-  assert.throws(() => parseCodingFileChanged({
-    project_id: "p1", path: Array.from({ length: 65 }, () => "a"),
-  }), /path depth limit/);
-  assert.throws(() => parseCodingFileChanged({
-    project_id: "p1", path: ["a".repeat(256)],
-  }), /Invalid path segment at index \d+/);
-});
-
-test("缺字段、空 project_id、空路径都被拒", () => {
-  assert.throws(() => parseCodingFileChanged(null), /file-changed object/);
-  assert.throws(() => parseCodingFileChanged({ path: ["a"] }), /project_id.*nonempty/);
-  assert.throws(() => parseCodingFileChanged({ project_id: "  ", path: ["a"] }), /project_id.*nonempty/);
-  assert.throws(() => parseCodingFileChanged({ project_id: "p1", path: [] }), /nonempty path array/);
-  assert.throws(() => parseCodingFileChanged({ project_id: "p1", path: [1] }), /string at path\[0\]/);
-});
-
-test("工作区失效事件带上评审与它对应的内容版本", () => {
-  const parsed = parseCodingWorkspaceInvalidated({
-    project_id: "p1", run_id: "r1", review: { review_id: "rev1", content_version: 3 },
-  });
-  assert.equal(parsed.review.content_version, 3,
-    "消费方靠它判断评审是不是还对得上，不能靠假设");
-});
-
-test("内容版本不是整数就拒——它是用来比对的，不能是浮点或缺失", () => {
-  for (const [review, expected] of [[{ review_id: "r" }, /integer review\.content_version/], [{ review_id: "r", content_version: 1.5 }, /integer review\.content_version/], [{ review_id: "", content_version: 1 }, /review\.review_id.*nonempty/]] as const) {
-    assert.throws(() => parseCodingWorkspaceInvalidated({ project_id: "p", run_id: "r", review }), expected);
-  }
-  assert.throws(() => parseCodingWorkspaceInvalidated({ project_id: "p", run_id: "r" }), /review object/);
-});
-
-test("声明的事件与带校验器的实现一一对应，不多不少", async () => {
-  const { codingEventTypes } = await import("@molis-ai/molis-work-plugin-coding");
-  const published = (codingManifest.events?.publishes ?? []).map((entry) => entry.event_type_id).sort();
-  const implemented = codingEventTypes.map((type) => type.event_type_id).sort();
-  assert.deepEqual(published, implemented,
+test("声明的事件与带校验器的实现一一对应，不多不少", () => {
+  assert.deepEqual((codingManifest.events?.publishes ?? []).map(entry => entry.event_type_id), [CODING_RUN_UPDATED_EVENT]);
+  assert.deepEqual(codingEventTypes.map(type => type.event_type_id), [CODING_RUN_UPDATED_EVENT],
     "声明了却没有校验器，或有校验器却没声明，都是对不上");
-  assert.equal(published.includes(CODING_FILE_CHANGED_EVENT), true);
-  assert.equal(published.includes(CODING_WORKSPACE_INVALIDATED_EVENT), true);
-  // 每个事件 id 都必须在本插件命名空间下——平台会拒，这里先断住
-  for (const id of published) {
-    assert.match(id, /^4195638c-0ef3-4d89-9f95-e97baad5e8c8\./, `${id} 不在插件命名空间下`);
-  }
+  // 事件 id 必须在本插件命名空间下——平台会拒，这里先断住
+  assert.match(CODING_RUN_UPDATED_EVENT, /^4195638c-0ef3-4d89-9f95-e97baad5e8c8\./);
   // 会话等的事有了结果，由平台把它作为 continue 作业交给 Coding（S-continuation-start）；Coding 不订阅任何事件
   assert.deepEqual(codingManifest.events?.subscribes, [], "Coding 不订阅任何事件");
 });
 
-test("偏好事件只接受本插件声明过的角色", async () => {
-  const { CODING_ROLE_IDS, parseCodingPreference } = await import("@molis-ai/molis-work-plugin-coding");
-  for (const role_id of CODING_ROLE_IDS) {
-    assert.equal(parseCodingPreference({ role_id, project_trusted: false }).role_id, role_id);
-  }
-  assert.throws(() => parseCodingPreference({ role_id: "hacker", project_trusted: true }),
-    /Undeclared .*role_id/);
-  assert.throws(() => parseCodingPreference({ role_id: "reader" }), /boolean project_trusted/);
-});
-
-test("六个角色都在 Manifest 里，并且各自的 Prompt 都声明过", async () => {
-  const { CODING_ROLE_IDS, codingAgentManifest, codingPrompts } =
-    await import("@molis-ai/molis-work-plugin-coding");
+test("每个角色都在 Manifest 里，并且各自的 Prompt 都声明过", () => {
   const declared = codingAgentManifest.roles.map((role) => role.role_id).sort();
   assert.deepEqual(declared, [...CODING_ROLE_IDS].sort());
 
@@ -108,22 +36,16 @@ test("六个角色都在 Manifest 里，并且各自的 Prompt 都声明过", as
   }
 });
 
-test("执行分出去的活共用目录，并行写入仍要求子代理各自独立目录", async () => {
-  const { codingAgentManifest } = await import("@molis-ai/molis-work-plugin-coding");
-  for (const roleId of ["builder", "writers"]) {
-    const role = codingAgentManifest.roles.find((entry) => entry.role_id === roleId);
-    // The writers parent holds the writing tools only to hand them to its children (a child never holds a tool its parent
-    // lacks); its own run is read-only, where the runtime refuses them (tests/prologue-writer-authority.test.ts asserts the refusal itself).
-    assert.equal(role?.execution, roleId === "writers" ? "read-only" : "operate");
-    assert.ok(["dispatch-subagent", "await-subagents", "steer-subagent"].every((tool) => role?.host_tools?.includes(tool)), `${roleId} 能把活分出去`);
-    assert.equal(role?.subagent_workspaces, roleId === "writers" ? "required" : undefined,
-      `${roleId} 的目录要求必须与子代理的写入权限一致`);
-  }
+test("只有构建者能把活分出去；评审者能跑命令，不拿写文件的工具", () => {
+  const handsOut = codingAgentManifest.roles.filter(role => role.host_tools?.includes("dispatch-subagent")).map(role => role.role_id);
+  assert.deepEqual(handsOut, ["builder"]);
+  assert.equal(codingAgentManifest.subagents, undefined, "the helpers are the platform's, and a review is handed to the reviewer");
+  const reviewer = codingAgentManifest.roles.find(role => role.role_id === "reviewer")!;
+  assert.deepEqual(["run-command", "write", "edit-file", "dispatch-subagent"].filter(tool => (reviewer.host_tools as readonly string[]).includes(tool)), ["run-command"]);
 });
 
-test("只读角色拿不到会写的 Prompt", async () => {
-  const { codingAgentManifest } = await import("@molis-ai/molis-work-plugin-coding");
-  const writingPrompts = new Set(["coding-writer", "coding-builder"]);
+test("只读角色拿不到会写的 Prompt", () => {
+  const writingPrompts = new Set(["coding-builder"]);
   for (const role of codingAgentManifest.roles) {
     if (role.execution !== "read-only") continue;
     for (const promptId of role.prompts ?? []) {

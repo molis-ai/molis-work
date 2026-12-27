@@ -1,24 +1,20 @@
-import type { ActionAvailability, ActionCallContext, ActionHandlerBinding, ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LOCAL_PERSON_ACTOR_ID, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  DEFAULT_MODEL_IDLE_MINUTES, JUDGMENT_MODEL_SCHEMA, JUDGMENT_MODEL_SETTING, MODEL_FALLBACK_SCHEMA, MODEL_FALLBACK_SETTING, MODEL_IDLE_MINUTES_SCHEMA,
-  MODEL_IDLE_SETTING, isJudgmentModelSetting, isModelFallbackSetting, isModelIdleMinutes,
-  type JudgmentModelSelection, type ModelFallbackSelection,
+  DEFAULT_MODEL_IDLE_MINUTES, DEFAULT_MODEL_SETTING, IMAGE_MODEL_SETTING, JUDGMENT_MODEL_SETTING, MODEL_FALLBACK_SETTING, MODEL_IDLE_SETTING, isModelChoice, isModelFallbackSetting, isModelIdleMinutes,
+  type ModelChoice, type ModelFallbackSelection,
 } from "@molis-ai/molis-work-contracts/services/models";
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
-import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { SettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/settings";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import {
-  bindSettingsHandlers, defineSettingsActions, resolveEffectiveSetting,
+  resolveEffectiveSetting,
   type SettingSnapshot, type SettingsOwnerScope, type SettingsRequestIdentity, type SettingsTransaction, type SettingsWriteReceipt,
 } from "@molis-ai/molis-work-plugin-sdk";
 import { homeSqlitePath, homeTransaction, withHomeDatabase, type HomeDatabaseResult, type HomeTables, type PartitionLibrary } from "@molis-ai/molis-work-storage";
 import { existsSync } from "node:fs";
 
 /**
- * What the person chose about models themselves, whoever asks one: the backup for their default text model (104-1), the model that judges
- * (124-3a) and how long a silent model stream is waited for. The Assistant is one of the callers, so none of this is kept with its preferences.
+ * What the person chose about models themselves, whoever asks one: their default text model, its backup (104-1), the model that judges
+ * (124-3a), the one that makes pictures and how long a silent model stream is waited for. The Assistant is one of the callers, so none of this is kept with its preferences.
  */
 export const MODEL_SETTINGS_HOME_TABLES: HomeTables = {
   block: "home",
@@ -33,7 +29,7 @@ CREATE TABLE IF NOT EXISTS model_setting_receipts (
 );`,
 };
 
-const modelSettingErrors = defineErrorCodes("model_settings", {
+export const modelSettingErrors = defineErrorCodes("model_settings", {
   setting_conflict: "conflict", setting_invalid: "invalid", unavailable: "unavailable", forbidden: "forbidden",
 });
 
@@ -49,7 +45,9 @@ function checked(valid: (value: unknown) => boolean, message: string, key: strin
 const settings: Readonly<Record<string, ModelSetting>> = {
   [MODEL_IDLE_SETTING]: { fallback: DEFAULT_MODEL_IDLE_MINUTES, check: checked(isModelIdleMinutes, "Invalid model idle timeout", "workbench.settings-assistant.model-idle-invalid") },
   [MODEL_FALLBACK_SETTING]: { fallback: {}, check: checked(isModelFallbackSetting, "Invalid fallback model setting", "workbench.settings-models.fallback-invalid") },
-  [JUDGMENT_MODEL_SETTING]: { fallback: {}, check: checked(isJudgmentModelSetting, "Invalid judgment model setting", "workbench.connection-lines.judgment-invalid") },
+  [DEFAULT_MODEL_SETTING]: { fallback: {}, check: checked(isModelChoice, "Invalid default model setting", "workbench.settings-models.default-invalid") },
+  [JUDGMENT_MODEL_SETTING]: { fallback: {}, check: checked(isModelChoice, "Invalid judgment model setting", "workbench.connection-lines.judgment-invalid") },
+  [IMAGE_MODEL_SETTING]: { fallback: {}, check: checked(isModelChoice, "Invalid image model setting", "workbench.settings-models.default-invalid") },
 };
 
 function settingOf(key: string): ModelSetting {
@@ -68,7 +66,7 @@ function snapshot(db: Reader, actor: string, key: string): SettingSnapshot {
   catch { return { key, revision, state: "unavailable", reason: readWorkbenchText("common.error.conflict") }; }
 }
 
-function transaction<R>(home: string, scope: SettingsOwnerScope, run: (tx: SettingsTransaction) => R): R {
+export function transaction<R>(home: string, scope: SettingsOwnerScope, run: (tx: SettingsTransaction) => R): R {
   const actor = scope.actor_id, identityOf = ({ key, layer, request_id }: SettingsRequestIdentity) => JSON.stringify([key, layer, request_id]);
   return withHomeDatabase<R>(home, MODEL_SETTINGS_HOME_TABLES, ({ writer: db }) => homeTransaction<R>(db, () => run({
     readCurrent: key => {
@@ -92,7 +90,7 @@ function transaction<R>(home: string, scope: SettingsOwnerScope, run: (tx: Setti
   }) as HomeDatabaseResult<R>, MODEL_SETTINGS_HOME_TABLES.owner) as HomeDatabaseResult<R>);
 }
 
-const readSettings = (home: string, actor: string, keys: readonly string[]): SettingSnapshot[] =>
+export const readSettings = (home: string, actor: string, keys: readonly string[]): SettingSnapshot[] =>
   withHomeDatabase<SettingSnapshot[]>(home, MODEL_SETTINGS_HOME_TABLES, ({ reader }) => keys.map(key => snapshot(reader, actor, key)));
 
 /** One setting as it holds now; its default before the Home has a database. */
@@ -109,53 +107,23 @@ export function savedModelFallback(home: string): ModelFallbackSelection | null 
   return value.provider_id === undefined ? null : value;
 }
 
+/** The model the person picked for everything that names none, or null while their services are taken in order. */
+export function savedDefaultModel(home: string): ModelChoice | null {
+  const value = effective(home, DEFAULT_MODEL_SETTING, isModelChoice);
+  return value.provider_id === undefined ? null : value;
+}
+
 /** The model the person picked for judgments, or null while judgments follow their default model. */
-export function savedJudgmentModel(home: string): JudgmentModelSelection | null {
-  const value = effective(home, JUDGMENT_MODEL_SETTING, isJudgmentModelSetting);
+export function savedJudgmentModel(home: string): ModelChoice | null {
+  const value = effective(home, JUDGMENT_MODEL_SETTING, isModelChoice);
+  return value.provider_id === undefined ? null : value;
+}
+
+/** The model the person picked to make pictures, or null while the first usable one makes them. */
+export function savedImageModel(home: string): ModelChoice | null {
+  const value = effective(home, IMAGE_MODEL_SETTING, isModelChoice);
   return value.provider_id === undefined ? null : value;
 }
 
 /** How long a model stream may say nothing, for every Agent round and single call of the Home. */
 export const savedModelIdleMinutes = (home: string): number => effective(home, MODEL_IDLE_SETTING, isModelIdleMinutes);
-
-// ---- The person's actions ----
-
-export const modelSettingActions = defineSettingsActions({
-  scope: "home",
-  read: { capability_id: "models.preferences.read",
-    title: "Read model preferences", description: "Let the person inspect their backup model, judgment model and model wait, their effective source and current revision.", permissions: [] },
-  write: { capability_id: "models.preferences.write", effect: "local_write",
-    title: "Update model preferences", description: "Set or reset a model preference using the revision viewed by the person.", permissions: [] },
-});
-
-const declaration: SettingsDeclaration = {
-  entries: [
-    { key: MODEL_IDLE_SETTING, title: { key: "workbench.settings-assistant.model-idle-minutes" }, layers: ["personal"], schema: MODEL_IDLE_MINUTES_SCHEMA },
-    { key: MODEL_FALLBACK_SETTING, title: { key: "workbench.settings-models.fallback" }, summary: { key: "workbench.settings-models.fallback-effect" },
-      layers: ["personal"], consequence: ["external", "cost"], schema: MODEL_FALLBACK_SCHEMA },
-    { key: JUDGMENT_MODEL_SETTING, title: { key: "workbench.connection-lines.judgment-model" }, summary: { key: "workbench.connection-lines.judgment-model-effect" },
-      layers: ["personal"], consequence: ["external", "cost"], schema: JUDGMENT_MODEL_SCHEMA },
-  ],
-  read: { capability_id: modelSettingActions.read.capability_id },
-  write: { capability_id: modelSettingActions.write.capability_id },
-};
-
-export const modelSettingOwner = { provider_id: "system.models", settings_entries: declaration };
-
-const refusal = modelSettingErrors.forbidden("Only the person may manage model preferences", { key: "workbench.settings-models.preferences-owner" });
-
-const availability = (caller: ActionCallContext): ActionAvailability => isDirectLocalPerson(caller) ? { available: true }
-  : { available: false, code: refusal.code, kind: refusal.kind, reason: refusal.message, text_key: refusal.text_key! };
-
-export function modelSettingsProvider(home: string): ActionProviderRegistration {
-  const bound = bindSettingsHandlers(modelSettingActions, declaration, {
-    owner_id: modelSettingOwner.provider_id, errors: modelSettingErrors,
-    read: (scope, keys) => readSettings(home, scope.actor_id, keys),
-    transaction: (scope, run) => transaction(home, scope, run),
-  });
-  const handlers: ActionHandlerBinding[] = Object.values(bound).map(binding => ({
-    ...binding, availability, handle(caller, input) { if (!availability(caller).available) throw refusal; return binding.handle(caller, input); },
-  }));
-  return { provider: { provider_id: modelSettingOwner.provider_id, kind: "system", title: "Models", title_text: { owner: "workbench", key: "workbench.provider.models" } },
-    definitions: Object.values(modelSettingActions), handlers };
-}

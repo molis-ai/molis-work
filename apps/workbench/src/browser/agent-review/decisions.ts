@@ -1,0 +1,35 @@
+import type { AgentReviewDecisionInput } from "@molis-ai/molis-work-contracts/services/agent-host";
+
+/** One card's answer as the page sends it; the person comes from the protected entry. */
+export type ReviewDecision = Omit<AgentReviewDecisionInput, "actor_id">;
+export type DeckChoice = "approve" | "always" | "files" | "skip" | "note" | "fix" | "later";
+
+/** One card's answer in a round's deck (105-1b scheme D), as the page holds it; `null` is not chosen. */
+export interface AgentReviewDeckPick {
+  readonly review_id: string;
+  readonly version: string;
+  readonly choice: DeckChoice | null;
+  /** The person's words for `note`, or the check's errors for `fix`; sent whole, only trimmed at the ends (decision 91). */
+  readonly note?: string;
+  /** The folder picked on a card that asks for one; sent with a yes. */
+  readonly folder?: string;
+}
+
+/**
+ * What one submission of a round's deck sends to `agent.reviews.decide`. Only the cards the person answered: an unchosen card and one
+ * set to 「稍后处理」 stay pending and are never sent. `batch`: the deck's answers go together as one `items` submission, which the Host saves
+ * in one transaction and delivers one by one; a lasting allow rides in its item as `remember: "permanent"`. Without `batch` (one card,
+ * or a Host route with no batch door) every answer is its own decision.
+ */
+export function agentReviewDeckDecisions(picks: readonly AgentReviewDeckPick[], batch: boolean): { items: ReviewDecision[]; singles: ReviewDecision[] } {
+  const answered = picks.flatMap((pick): ReviewDecision[] => {
+    if (!pick.choice || pick.choice === "later") return [];
+    const note = pick.choice === "note" || pick.choice === "fix" ? (pick.note ?? "").trim() : "";
+    const decision = pick.choice === "approve" || pick.choice === "always" || pick.choice === "files" ? "approve" : "reject";
+    const remember = pick.choice === "always" ? "permanent" : pick.choice === "files" ? "files" : null;
+    return [{ review_id: pick.review_id, version: pick.version, decision, ...(note ? { note } : {}), ...(remember ? { remember } : {}),
+      ...(decision === "approve" && pick.folder ? { folder: pick.folder } : {}) }];
+  });
+  // A round's choices, lasting allows included, go in one submission and are saved together; a lone card goes by itself.
+  return { items: batch ? answered : [], singles: batch ? [] : answered };
+}

@@ -416,6 +416,11 @@ export function fixedVersionOf(row: Record<string, unknown>): PluginFixedVersion
   };
 }
 
+/** Whether `molis_fixed_versions` exists in this library. */
+export function hasFixedVersionsTable(db: { prepare(sql: string): { get(...parameters: string[]): unknown } }): boolean {
+  return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(FIXED_VERSIONS_TABLE));
+}
+
 export function fixedVersionRows(db: FixedVersionsDatabase) {
   return {
     get(versionUuid: string): PluginFixedVersion | null {
@@ -440,6 +445,21 @@ export function fixedVersionRows(db: FixedVersionsDatabase) {
       db.prepare(`INSERT INTO ${FIXED_VERSIONS_TABLE} (${FIXED_VERSION_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         version.version_uuid, version.object_kind, version.object_id, version.ordinal, version.source_revision, version.artifact_type_id,
         version.schema_version, version.title, version.media_type, version.sha256, version.size, version.fixed_at, version.fixed_by, version.withdrawn_at, version.local_refs_json);
+    },
+    /** Remove one or more fixed versions (when an object and its kept versions move to another partition). */
+    remove(versionUuids: string | readonly string[]): void {
+      const list = typeof versionUuids === "string" ? [versionUuids] : versionUuids;
+      if (list.length === 0) return;
+      const statement = db.prepare(`DELETE FROM ${FIXED_VERSIONS_TABLE} WHERE version_uuid = ?`);
+      for (const versionUuid of list) statement.run(versionUuid);
+    },
+    /** Record the first local withdrawal timestamp; subsequent calls leave the initial withdrawal timestamp intact. */
+    withdrawFirst(versionUuid: string, withdrawnAt: string): void {
+      db.prepare(`UPDATE ${FIXED_VERSIONS_TABLE} SET withdrawn_at = ? WHERE version_uuid = ? AND withdrawn_at IS NULL`).run(withdrawnAt, versionUuid);
+    },
+    /** Monotonically advance `withdrawn_at` during replica convergence without ever reopening or backdating a withdrawal. */
+    mergeWithdrawnAt(versionUuid: string, withdrawnAt: string): void {
+      db.prepare(`UPDATE ${FIXED_VERSIONS_TABLE} SET withdrawn_at = ? WHERE version_uuid = ? AND (withdrawn_at IS NULL OR withdrawn_at < ?)`).run(withdrawnAt, versionUuid, withdrawnAt);
     },
     /**
      * Numbers an object's versions by when they were fixed, then by UUID, after versions fixed apart came together (another device's, or ones

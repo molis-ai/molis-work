@@ -256,6 +256,9 @@ test("a session's rounds in a row are counted from the person's last one", () =>
   assert.equal(roundsAlone([ran(), ran(true), {}, ran(true)]), 2, "one that never got a run is none");
   assert.equal(roundsAlone([ran(true), ran()]), 0);
   assert.equal(roundsAlone([]), 0);
+  const told = { run_id: "r", telling: true as const };
+  assert.deepEqual([roundsAlone([ran(), ran(true), told, ran(true), told]), roundsAlone([ran(true), ran(), told])], [2, 0], "RRC-01 RRC-02 one that only told the person something neither counts nor begins the count again");
+  assert.equal(stoppedByPerson([{ run_id: "r", stop_intent: "stopped" }, told]), true, "nor does it take back their stop");
 });
 
 /** An Agent Host as the hub sees it: which runtimes are registered, and the one starter each serves. */
@@ -308,7 +311,7 @@ test("S-continuation-start an owner's own start hears only its own sessions, any
   const withdraw = hub.serve(assistant, () => own_start());
   for (const owner of [assistant, studio]) for (const [start, comes, tells] of [
     [async () => ({ refused: { code: "agent.auto_round_cap" } }), { refused: { code: "agent.auto_round_cap" } }, true],
-    [async () => { throw new ActionError("actions.model_required", "No model", { text_key: "common.error.model-required" }); }, { refused: { code: "actions.model_required" } }, true],
+    [async () => { throw new ActionError("actions.model_required", "No model", { text_key: "common.error.model-required" }); }, { refused: { code: "actions.model_required", text_key: "common.error.model-required" } }, true],
     [async () => { throw new ActionError("actions.host_closed", "Closed", { text_key: "common.error.unavailable" }); }, { later: { code: "actions.host_closed" } }, false],
   ] as Array<[typeof own_start, AgentContinuationStartAnswer, boolean]>) {
     own_start = start; held.length = 0;

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import type { TestContext } from "node:test";
-import { LocalMcpServer } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential, LocalMcpServer } from "@molis-ai/molis-work-app-local-host";
 import { deferred } from "./fixtures/home-runtime.js";
 import { homeContextHost, homeContextStdio } from "./fixtures/home-context-host.js";
 import { homeStorageTree } from "./fixtures/home-storage-files.js";
@@ -48,6 +48,7 @@ test("RAC-105-A-09: the shipped stdio without an explicit Home refuses writes in
 test("S-07 RAC-105-A-10: unknown context delivery is sent once and a redirect never receives the Home credential", { timeout: 30_000 }, async t => {
   const home = mkdtempSync(join(tmpdir(), "home-context-uncertain-")), tokenPath = join(home, "config/web-control-token");
   mkdirSync(dirname(tokenPath)); writeFileSync(tokenPath, randomUUID(), { mode: 0o600 });
+  changeMcpClientCredential(home, "runtime:codex", "connect");
   let tools = 0, redirects = 0, redirect = false;
   const target = http.createServer((_request, response) => { redirects++; response.end("unexpected credential destination"); });
   await new Promise<void>(resolve => target.listen(0, "127.0.0.1", resolve));

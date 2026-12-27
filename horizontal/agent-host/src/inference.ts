@@ -142,6 +142,8 @@ interface PrologueTranscriptionInput extends PrologueCredentialInput {
   /** ISO 639-1, when known. */
   language?: string;
   signal?: AbortSignal;
+  /** What this one request used, once it was sent, whatever became of it. */
+  onUsage?(usage: PrologueUsageReceipt): void;
 }
 
 interface PrologueImageOutputLimits { max_images: number; max_image_bytes: number; max_total_bytes: number }

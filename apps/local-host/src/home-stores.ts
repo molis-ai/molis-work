@@ -3,7 +3,7 @@ import { realpathSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-ledger";
+import { CONTEXT_LEDGER_HOME_TABLES, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import { FUNCTIONS_HOME_TABLES } from "@molis-ai/molis-work-module-judgment-rules";
 import { matchesPartitionPattern, PARTITION_PATTERN, partitionOfRelativePath } from "@molis-ai/molis-work-module-projects";
 import { SHELF_PLUGIN_ID } from "@molis-ai/molis-work-module-shelf/surface";
@@ -18,14 +18,16 @@ import { MAINLINE_HOME_TABLES } from "@molis-ai/molis-work-service-mainline";
 import { MEMORY_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-service-memory";
 import { OBSERVATION_HOLDS_HOME_TABLES, OBSERVATION_HOME_TABLES } from "@molis-ai/molis-work-service-observation";
 import { PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
+import { PLACEMENT_HOME_TABLES } from "@molis-ai/molis-work-service-placement";
 import { PROMPT_HOME_TABLES } from "@molis-ai/molis-work-service-prompts";
 import { DUE_REGISTRY_HOME_TABLES } from "@molis-ai/molis-work-service-scheduler";
 import { NOTIFICATION_HOME_TABLES } from "@molis-ai/molis-work-service-notifications";
 import { EXTERNAL_SESSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-sessions";
 import {
   ASSET_BLOBS_DIRECTORY, ASSET_BLOBS_HOME_TABLES, EVIDENCE_HOME_TABLES, HOME_BLOCKS, HOME_SECURITY_DIRNAME,
-  OWNER_FILES_DIRECTORY, homeStoreRegistry, registerHomeTables,
-  type HomeStore, type HomeStoreDeclaration, type HomeStoreRegistry, type HomeTables,
+  OWNER_FILES_DIRECTORY, homeStoreRegistry, homeTransaction, registerHomeTables,
+  type HomeDatabaseResult, type HomeStore, type HomeStoreDeclaration, type HomeStoreRegistry, type HomeTables,
+  type openHomeSqliteDatabase,
 } from "@molis-ai/molis-work-storage";
 import { AGENT_DECLARATIONS_HOME_TABLES } from "./agent-definitions/skill-settings.js";
 import { AGENT_WORKS_HOME_TABLES } from "./agent-works-store.js";
@@ -35,7 +37,7 @@ import { charactersOwner } from "./character-runs.js";
 import { CLOUD_IM_TABLES } from "./cloud-im-client.js";
 import { CONTEXT_ONBOARDING_HOME_STORE, CONTEXT_ONBOARDING_HOME_TABLES } from "./context-onboarding-store.js";
 import {
-  AGENT_DEFINITIONS_HOME_TABLES, ASSISTANT_HOME_TABLES, DISCUSSION_HOME_STORE, HOME_PLUGIN_RUNTIME_HOME_TABLES, homeRestoreLeftovers, PLACEMENT_HOME_TABLES,
+  AGENT_DEFINITIONS_HOME_TABLES, ASSISTANT_HOME_TABLES, DISCUSSION_HOME_STORE, HOME_PLUGIN_RUNTIME_HOME_TABLES, homeRestoreLeftovers,
 } from "./home-plugin-store.js";
 import { CONNECTORS_HOME_TABLES, OUTBOUND_MCP_HOME_TABLES, WEB_SEARCH_HOME_TABLES } from "@molis-ai/molis-work-service-connectors";
 import { RUN_HOME_STORE } from "./host-endpoint.js";
@@ -254,4 +256,22 @@ export function describePluginTablesRefusal(home: string, pluginId: string, libr
   try { if (library) path = `${relative(realpathSync(home), realpathSync(library))}#${pluginId}`; }
   catch { /* A library whose path cannot be resolved is named by what was given; the refusal itself still says what is wrong. */ }
   return { block: { kind: "plugin", plugin_id: pluginId }, project_id: library ? partitionOfRelativePath(path) : null, reason, diagnostic_id: diagnosticId(path) };
+}
+
+/** Adapt the Home SQLite handle to the Context Ledger, joining an existing transaction when already inside one. */
+export function ledgerDatabase(db: ReturnType<typeof openHomeSqliteDatabase>): ContextLedgerDatabase {
+  const run = <T>(operation: () => T): T =>
+    db.isTransaction ? operation() : homeTransaction(db, operation as () => HomeDatabaseResult<T>, "Context ledger");
+  return {
+    exec: sql => db.exec(sql),
+    prepare: sql => {
+      const statement = db.prepare(sql);
+      return {
+        run: (...values) => statement.run(...values as Parameters<typeof statement.run>),
+        get: (...values) => statement.get(...values as Parameters<typeof statement.get>),
+        all: (...values) => statement.all(...values as Parameters<typeof statement.all>),
+      };
+    },
+    transaction: <T>(operation: () => T) => Object.assign(() => run(operation), { immediate: () => run(operation) }),
+  };
 }

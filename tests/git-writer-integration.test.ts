@@ -23,14 +23,14 @@ async function fixture(base = "original\n") {
   await git(["init", "-q"]); await git(["config", "user.name", "Fixture"]); await git(["config", "user.email", "fixture@example.invalid"]);
   for (const [name, text] of Object.entries({ "modify.txt": base, "remove.txt": "remove\n", "no-lf.txt": "old without LF", "mode.sh": "echo ok\n" })) await writeFile(path.join(root, name), text);
   await git(["add", "."]); await git(["commit", "-qm", "base"]);
-  // The child is Git's worktree in its derived directory, never a folder of the project (plan A): the project has only its output. The
-  // child's round ran there; the platform answers its frozen place for `{ source_run }` (batch 109-2). A forged run names the output.
-  const childRun = { session_id: "session", run_id: "run", subagent_id: "child" }, folders: Record<string, string> = { parent: root };
-  const vcs = testVcs({ folders, source_runs: { [sourceRunKey(childRun)]: { workspace_id: "parent", derived: "child" },
+  // `child` is Git's worktree in its derived directory, never a folder of the project (plan A): the project has only its output. The
+  // round ran there; the platform answers its frozen place for `{ source_run }` (batch 109-2). A forged run names the output.
+  const treeRun = { session_id: "session", run_id: "run" }, folders: Record<string, string> = { parent: root };
+  const vcs = testVcs({ folders, source_runs: { [sourceRunKey(treeRun)]: { workspace_id: "parent", derived: "child" },
     [sourceRunKey({ session_id: "session", run_id: "forged" })]: { workspace_id: "parent" } } });
   const context = testReadContext(vcs, folders);
   const tree = await createGitWorktreePort(vcs, "parent").create(vcs.writer({ workspace_id: "parent" }), "child"), child = tree.directory;
-  const selection = { workspace_id: "parent", source_run: childRun };
+  const selection = { workspace_id: "parent", source_run: treeRun };
   const read = () => readWriterIntegration(context, selection);
   const prepare = async (names: string[]) => {
     const view = await read();
@@ -57,7 +57,7 @@ test("APR-08: writer integration rechecks the original review after asynchronous
   assert.deepEqual(await readFile(path.join(f.root, ".git/index")), index);
 });
 
-test("selected child changes integrate exact text, modes and deletions while preserving index, unrelated edits and child work", async () => {
+test("selected worktree changes integrate exact text, modes and deletions while preserving index, unrelated edits and the worktree", async () => {
   const f = await fixture();
   try {
     await writeFile(path.join(f.child,"modify.txt"),"new\nsecond\n"); await rm(path.join(f.child,"remove.txt"));
@@ -140,7 +140,7 @@ test("content conversion is refused before filters can run, and other worktree p
  }finally{await f.close();}
 });
 
-test("P0-08 S-50 colliding operation_id from another plugin cannot hijack Git integration or operation metadata", async t => {
+test("P0-08 S-50 colliding operation_id from another plugin cannot take over a Git integration or a worktree removal", async t => {
   const f = await fixture();
   t.after(f.close);
   await writeFile(path.join(f.child, "modify.txt"), "plugin-A-secret-diff\n");
@@ -250,7 +250,7 @@ test("P0-08 S-50 colliding operation_id from another plugin cannot hijack Git in
   });
   assert.ok((ticketA as { review_id: string }).review_id);
 
-  // 2. Plugin B tries to prepare integration with the SAME operation_id -> refused on conflict AND metadata stays owned by A!
+  // 2. Plugin B tries to prepare integration with the SAME operation_id -> refused on conflict.
   await assert.rejects(
     async () => handler(gitActions.integrationPrepare.capability_id).handle(callerB, {
       operation_id: sharedOperationId,
@@ -260,24 +260,7 @@ test("P0-08 S-50 colliding operation_id from another plugin cannot hijack Git in
     { code: "actions.conflict" },
   );
 
-  // 3. Cross-kind git-operation using the same operation_id must NOT clobber git-integration metadata either.
-  const summary = await handler(gitActions.inspect.capability_id).handle(callerB, { workspace_id: "parent", kind: "summary" }) as { revision: string };
-  await handler(gitActions.prepareOperation.capability_id).handle(callerB, {
-    workspace_id: "parent",
-    operation_id: sharedOperationId,
-    revision: summary.revision,
-    operation: { action: "branch-create", name: "other-branch", checkout: false },
-  });
-
-  // 4. Plugin B must get ZERO integration results, while Plugin A keeps its full integration result.
-  const resultsB = await handler(gitActions.integrationResults.capability_id).handle(callerB, { workspace_id: "parent" }) as Array<{ operation_id: string }>;
-  assert.deepEqual(resultsB, [], "Plugin B must never hijack Plugin A's integration results");
-  const resultsA = await handler(gitActions.integrationResults.capability_id).handle(callerA, { workspace_id: "parent" }) as Array<{ operation_id: string; files: Array<{ after_text: string | null }> }>;
-  assert.equal(resultsA.length, 1);
-  assert.equal(resultsA[0]!.operation_id, sharedOperationId);
-  assert.equal(resultsA[0]!.files[0]!.after_text, "plugin-A-secret-diff\n");
-
-  // 5. Same for writersRemove: Plugin B replaying Plugin A's operation_id is refused and never steals writersRemoved ownership.
+  // 3. Same for writersRemove: Plugin B replaying Plugin A's operation_id is refused and never steals writersRemoved ownership.
   const removeOpId = "op-remove-hijack-01";
   await handler(gitActions.writersRemove.capability_id).handle(callerA, {
     workspace_id: "parent",

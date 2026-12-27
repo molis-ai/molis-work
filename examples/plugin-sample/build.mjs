@@ -154,6 +154,16 @@ const actions = localizeManifestActions([
     input_schema: objectSchema({ file_name: nonEmptyText, data_base64: { ...nonEmptyText, contentEncoding: "base64" } }),
     output_schema: objectSchema({ note: noteRowSchema, partial: { type: "boolean" } }),
   }),
+  // The assistant can set it too: a person asks "remind me about this note at five" in their own words.
+  createActionDefinition(id("notes.remind"), "local_write", {
+    title: "Remind me about a note",
+    description: "Set the time at which the person is told about one sample note. Setting it again moves the time.",
+    audiences: ["user", "agent"],
+    permissions: ["storage:private"],
+    subject_kinds: [NOTE_KIND],
+    input_schema: objectSchema({ subject_id: nonEmptyText, at: { type: "string", format: "date-time", description: "When, as an ISO 8601 time with its offset." } }),
+    output_schema: objectSchema({ due_at: text }),
+  }),
   definePlacementRelationAction("note", "bind", id("attach.bind"), {
     kinds: [],
     audiences: ["user"],
@@ -289,6 +299,7 @@ const actions = localizeManifestActions([
   [id("notes.read")]: ["notes.action.read-note.title", "notes.action.read-note.description"],
   [id("notes.create")]: ["notes.start.title", "notes.start.hint"],
   [id("notes.from-file")]: ["notes.action.notes-from-file.title", "notes.action.notes-from-file.description"],
+  [id("notes.remind")]: ["notes.action.notes-remind.title", "notes.action.notes-remind.description"],
   [id("attach.bind")]: ["notes.action.attach-bind.title", "notes.action.attach-bind.description"],
   [id("attach.list")]: ["notes.action.attach-list.title", "notes.action.attach-list.description"],
   [id("attach.release")]: ["notes.action.attach-release.title", "notes.action.attach-release.description"],

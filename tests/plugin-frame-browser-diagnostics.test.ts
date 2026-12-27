@@ -2492,7 +2492,7 @@ test("plugin-frame child marks failure toasts with data-mw-state=failed and pres
     pluginId: "probe", bundle: "probe-bundle", assets: [], origin: "http://127.0.0.1:4173",
     projectId: "proj-1", projectTitle: "Proj", routePrefix: "/projects/proj-1", side: false,
     placeKey: "tab-1", itemTab: null, mount: null, subjectSurfaces: {}, pluginTitles: {},
-    bar: false, nativeFiles: false, shortcuts: [], stage: { title: "''", description: "''" },
+    bar: false, nativeFiles: false, shortcuts: [],
     storage: { localStorage: {}, sessionStorage: {} },
     text: { language: { tag: "zh", html_lang: "zh-CN", direction: "ltr", intl: "zh-CN" }, owner: "probe", packs: [localePack] },
   });

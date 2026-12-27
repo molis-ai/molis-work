@@ -3,7 +3,7 @@ import { el, searchFailure, smallButton, type DiscussionState, type Room } from 
 import { askName, focusBox } from "./steps.js";
 import type { DiscussionView } from "./view.js";
 
-/** The one place to look for something of the project to send along, opened from the right and from the bottom's box. */
+/** The one place to look for something of the project to send along. */
 export function createObjectPicker(
   state: DiscussionState,
   saveAttached: () => void,
@@ -15,7 +15,6 @@ export function createObjectPicker(
       query = document.querySelector<HTMLInputElement>("[data-discussion-object-query]");
     if (!dialog || !query) return;
     if (!(await ensureReady()) || !state.room) return void (await askName(state, view.setError));
-    // It is drawn in the right side, which can be folded away while the bottom is in use.
     if (dialog.parentElement !== document.body) document.body.append(dialog);
     query.value = "";
     if (!dialog.open) dialog.showModal();
@@ -47,7 +46,7 @@ function bindPicker(state: DiscussionState, saveAttached: () => void, view: Disc
     const q = objectQuery.value.trim();
     searchAbort?.abort();
     if (!q || !state.room) return show();
-    const bridge = view.anyBridge();
+    const bridge = view.bridge();
     if (!bridge) return show();
     const controller = (searchAbort = new AbortController());
     try {
@@ -72,7 +71,7 @@ function bindPicker(state: DiscussionState, saveAttached: () => void, view: Disc
                 if (objectDialog.open) objectDialog.close();
                 view.paintAll();
                 // The box is drawn again for what it now carries, and the dialog's opener with it.
-                focusBox(state);
+                focusBox();
               });
               return btn;
             })

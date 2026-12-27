@@ -6,7 +6,7 @@ import type { Blueprint } from "@molis-ai/molis-work-contracts/platform/blueprin
 import { blueprintActions } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { carriedOf, type WorkflowStep } from "@molis-ai/molis-work-plugin-workflows";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { adopt, hostWithProject, plugin, scene } from "./fixtures/scene-adoption.js";
+import { adopt, hostWithProject, plugin, scene, states } from "./fixtures/scene-adoption.js";
 
 test("S-blueprint-consent-context: a scene never installs a missing plugin, never turns on one the person switched off here, and never connects an account", async t => {
   const { user, open, home, withCatalog, project } = await hostWithProject(t);
@@ -22,6 +22,21 @@ test("S-blueprint-consent-context: a scene never installs a missing plugin, neve
     { part_id: "calendar", state: "needs_connection", category: "calendar" },
   ]);
   assert.deepEqual([await open(), await disabled()], [before, [pages]], "nothing in the space changed");
+});
+
+test("S-blueprint-consent-context: undoing a scene that put a plugin away leaves off what the person brought back and switched off since", async t => {
+  const { user, home, withCatalog, project } = await hostWithProject(t), pages = builtinPluginUuid("pages");
+  const add = () => user.invoke(partitionPluginActions.set, { changes: [{ plugin_id: pages, enabled: true }] });
+  await add();
+  const { applied } = await adopt(user, scene({ away: { ...plugin(pages), put_away: true } as never }), "put-away");
+  await add();
+  await withCatalog({ homeDirectory: home }, catalog => catalog.setPartitionPluginDisabled(project.project_id, pages, LOCAL_PERSON_ACTOR_ID, true));
+  const { undo } = await user.invoke(blueprintActions.revert, { adoption_id: applied.adoption_id, request_id: "undo" });
+  assert.deepEqual(states(undo.steps), { away: "revision_changed" });
+  assert.deepEqual(await withCatalog({ homeDirectory: home }, catalog => catalog.disabledPartitionPlugins(project.project_id)), [pages]);
+  // The person adding it again is what switches it on.
+  await add();
+  assert.deepEqual(await withCatalog({ homeDirectory: home }, catalog => catalog.disabledPartitionPlugins(project.project_id)), []);
 });
 
 test("S-blueprint-consent-context: a saved setup is read, kept and deleted only by its person and carries no account, and a workflow in it leaves behind what was picked and starting by itself", async t => {

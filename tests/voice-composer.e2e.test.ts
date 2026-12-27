@@ -183,11 +183,20 @@ test("VOICE-07: when the chosen service cannot be used, this Mac is one press aw
   assert.deepEqual(await c.page.evaluate("voice.chosen"), [null]);
 });
 
-test("VOICE-08: the input taken for the project's discussion while recording lets the recording go and has room to type in", { timeout: 120_000 }, async t => {
+test("VOICE-08: a page that takes the input while recording lets the recording go and has room to type in", { timeout: 120_000 }, async t => {
   const c = await open(t); if (!c) return;
   await c.record();
-  await c.page.evaluate("document.dispatchEvent(new CustomEvent('molis:discussion-return-bottom', { detail: {} }))");
-  await c.page.wait("document.querySelector('[data-assistant-island]').dataset.receiver === 'discussion' && voice.open === 0 && !document.querySelector('.mw-voice')");
+  // The registry comes with whichever page takes words first.
+  await c.page.evaluate("globalThis.molisBarReceivers || new Promise((done, failed) => { const script = document.createElement('script'); script.src = '/assets/molis-work-plugin-frame.js'; script.onload = () => done(); script.onerror = failed; document.head.append(script); }).then(() => undefined)");
+  await c.page.evaluate(`(() => {
+    const pane = document.querySelector(".tab-workspace-panes > [data-tab-pane].is-focused:not([hidden])"), root = (pane ?? document.body).appendChild(document.createElement("div"));
+    let words = "";
+    globalThis.molisBarReceivers.offer({ key: "probe:1", placeholder: "写给这一页", root, itemTabId: () => null, visible: () => true, bind: () => {}, options: {
+      kind: "ai", entry: "probe", labels: { input: "写给这一页" }, receiver: () => ({ label: "这一页" }), submit: async () => ({ state: "sent" }),
+      draft: { adapter: { read: async () => words, write: async next => { words = next; } } },
+    } });
+  })()`);
+  await c.page.wait("document.querySelector('[data-assistant-island]').dataset.receiver === 'page' && voice.open === 0 && !document.querySelector('.mw-voice')");
   assert.equal(await c.page.evaluate(`document.querySelector(${JSON.stringify(c.field)}).checkVisibility()`), true);
   await c.type("新的一句");
   assert.equal(await c.text(), "新的一句");

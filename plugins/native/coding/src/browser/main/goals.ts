@@ -1,11 +1,11 @@
 import { CODING_PLUGIN_ID } from "../../contract.js";
-import { listArg, t as uiText, format, dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, renderButton, renderOutcomes, t as uiText, format, dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readFileAsDataUrl, readStoredJson, svgIcon, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { sessionTitle, el, showFailure } from "../dom.js";
 import { codingGoalVersionLabel } from "../../words.js";
 import type { Page } from "./page.js";
-import { api, sessionPath, status, onShow, draftKey, controls } from "./helpers.js";
-import type { GoalChoice, GoalSummary, ArtifactRow, ProgressPreview, Checkpoint, RecoveryReport, RecoveryRun } from "./shapes.js";
+import { api, sessionPath, status, draftKey, controls } from "./helpers.js";
+import type { GoalChoice, GoalSummary, ProgressPreview, Checkpoint, RecoveryReport, RecoveryRun } from "./shapes.js";
 import { CONVERSATION_ATTACHMENT_IMAGE_TYPES, CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/conversation-attachments";
 import type { ComposerMaterial } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { ComposerAttachmentState, ComposerHandle, ComposerNotice } from "@molis-ai/molis-work-plugin-sdk/page-globals";
@@ -129,99 +129,17 @@ export function returnFromChange(page: Page) {
   const { host } = page, { s } = page;
   const fromArtifact = s.changeItem;
   s.changeItem = "";
-  renderArtifacts(page);
   if (fromArtifact) host.openItem(CODING_PLUGIN_ID, s.current, sessionTitle(s.state.sessions.find(item => item.session_id === s.current)));
 }
 
-/** The Goal face: the open session's Goal for the next round, with the way to change it and the way to it. */
-export function renderGoalFace(page: Page) {
-  const { directory } = page, { s } = page;
-  const box = directory.querySelector<HTMLElement>("[data-coding-goal-face-current]"), open = directory.querySelector<HTMLButtonElement>("[data-coding-goal-face-open]");
-  const visit = directory.querySelector<HTMLElement>("[data-coding-goal-face-visit]");
-  if (!box || !open || !visit) return;
-  // The session list may still be on its way when the open session has already been read; the read's own record serves.
-  const session = s.current && onShow(page) ? s.state.sessions.find(item => item.session_id === s.current) || (s.lastData?.session?.session_id === s.current ? s.lastData.session : null) : null;
-  box.replaceChildren();
-  const line = (tag: "strong" | "span", text: string) => box.append(el(tag, text));
-  const label = open.querySelector("[data-slot=button-label]");
-  if (!session) {
-    line("span", uiText.text("coding.goal-face.open-session-first"));
-    open.disabled = true;
-    visit.hidden = true;
-    return;
-  }
-  open.disabled = false;
-  if (session.goal_id) {
-    line("strong", session.goal_title || uiText.text("coding.goal-face.unavailable"));
-    line("span", uiText.text("coding.goal-face.next", { session: sessionTitle(session) }));
-    if (label) label.textContent = uiText.text("coding.goal-face.change");
-    visit.hidden = false;
-    visit.dataset.goalId = session.goal_id;
-    visit.dataset.goalTitle = session.goal_title || "";
-  } else {
-    line("strong", uiText.text("coding.goal-face.none"));
-    line("span", uiText.text("coding.goal-face.session", { session: sessionTitle(session) }));
-    if (label) label.textContent = uiText.text("coding.goal.link");
-    visit.hidden = true;
-  }
-}
-
-// Merged from browser/main/artifacts.ts
-const stamp = (value: string) => {
-  const at = new Date(value), now = new Date();
-  if (Number.isNaN(at.getTime())) return "";
-  return format.date(value, at.toDateString() === now.toDateString() ? "time" : "month-day");
-};
-
-/** One saved result: what it is by its icon, the title, when it was saved, and its version. */
-function artifactRow(page: Page, item: ArtifactRow): HTMLElement {
-  const { s } = page;
-  const row = el("button", "", "mw-dir-row mw-dir-row--meta coding-artifact-row");
-  row.type = "button";
-  row.title = item.title;
-  row.dataset.codingArtifact = item.reference.version_uuid;
-  const open = (s.reportItem || s.changeItem) === item.reference.version_uuid;
-  row.setAttribute("aria-current", String(open));
-  row.classList.toggle("is-selected", open);
-  const icon = el("span", "", "mw-dir-row__icon");
-  icon.innerHTML = svgIcon(item.kind === "changeset" ? "git-compare" : "file");
-  const copy = el("span", "", "mw-dir-row__copy"), headline = el("span", "", "mw-dir-row__headline"), when = el("span", stamp(item.saved_at), "mw-dir-row__count");
-  when.title = format.date(item.saved_at, "datetime-with-seconds");
-  const kind = item.kind === "changeset" ? uiText.text("coding.artifacts.changeset", { count: item.file_count ?? 0 }) : uiText.text("coding.report.label");
-  headline.append(el("strong", item.title), when);
-  copy.append(headline, el("small", kind + " · v" + item.version + (item.archived ? " · " + uiText.text("coding.artifacts.archived") : "")));
-  row.append(icon, copy);
-  return row;
-}
-
-/** Saved results read like the session rows. */
-export function renderArtifacts(page: Page) {
-  const { directory } = page, { s } = page;
-  const list = directory.querySelector("[data-coding-artifact-list]"), search = directory.querySelector<HTMLInputElement>("[data-coding-artifact-search]");
-  if (!list || !search) return;
-  const needle = search.value.trim().toLocaleLowerCase();
-  list.replaceChildren(...s.artifactRows.filter(item => item.title.toLocaleLowerCase().includes(needle)).map(item => artifactRow(page, item)));
-  if (!list.children.length) {
-    const empty = el("div", "", "mw-empty");
-    empty.append(el("p", s.artifactRows.length ? uiText.text("coding.artifacts.no-match") : uiText.text("coding.artifacts.none-yet")));
-    list.append(empty);
-  }
-}
-
-export async function loadArtifacts(page: Page) {
-  const { directory, lifetime } = page, { s } = page;
-  const ticket = ++s.artifactTicket, notice = directory.querySelector("[data-coding-artifact-status]");
-  if (notice) notice.textContent = uiText.text("coding.artifacts.loading");
-  try {
-    const value = await api<{ artifacts: ArtifactRow[] }>(page, "/artifacts");
-    if (ticket !== s.artifactTicket) return;
-    s.artifactRows = value.artifacts;
-    renderArtifacts(page);
-    if (notice) notice.textContent = uiText.text("coding.artifacts.note");
-  } catch (error) {
-    if (!lifetime.alive) return;
-    if (ticket === s.artifactTicket && notice) showFailure(notice, error, uiText.text("coding.artifacts.failed"));
-  }
+/** The goal the next round is for, in the header; pressed, it opens where goals live. */
+export function drawGoal(page: Page, goal_id: string | null | undefined, title: string | undefined): void {
+  const line = page.q("[data-coding-goal-visit]");
+  line.hidden = !goal_id;
+  if (!goal_id) return;
+  line.textContent = uiText.text("coding.goal.next", { title: title || uiText.text("coding.directory.goal-unavailable") });
+  line.dataset.goalId = goal_id;
+  line.dataset.goalTitle = title ?? "";
 }
 
 // Merged from browser/main/images.ts
@@ -453,59 +371,21 @@ export function closeProgress(page: Page) {
 }
 
 // Merged from browser/main/recovery.ts
-/** One interrupted round: what it did, what is still open, and the button that ends it. */
+/** One interrupted round: what became of it, what is still open, and the button that ends it. */
 function recoverySection(page: Page, run: RecoveryRun, index: number): HTMLElement {
-  const { s } = page, section = el("section");
-  const labels = { completed: uiText.text("coding.recovery.done"), failed: uiText.text("coding.recovery.failed"), "not-dispatched": uiText.text("coding.recovery.not-dispatched"), unknown: uiText.text("coding.recovery.unknown") };
+  const { s } = page;
   // A subtask's interrupted round is named after the subtask, so the person knows what closing it settles.
   const child = run.subagent ? s.subagentGroups.flatMap(group => group.children || []).find(entry => entry.subagent_id === run.subagent?.subagent_id) : null;
   // Subtasks of one role read alike; the directory each one worked in tells them apart.
   const where = child?.workspace_path ? child.workspace_path.split("/").at(-1) || "" : "", role = child?.role_name || uiText.text("coding.results.subagents");
-  const title = !run.subagent ? uiText.text("coding.recovery.turn", { number: index + 1 }) : where ? uiText.text("coding.recovery.subtask-where", { role, where }) : uiText.text("coding.recovery.subtask", { role, where });
-  section.append(el("h4", title));
-
-  // 1. 停在哪
-  const stoppedBox = el("div");
-  stoppedBox.dataset.codingRecoveryGroup = "where";
-  stoppedBox.append(el("strong", uiText.text("coding.recovery.where-stopped")), el("p", run.subagent ? uiText.text("coding.recovery.subtask-note") : uiText.text("coding.recovery.stopped-turn")));
-  if (run.waiting) stoppedBox.append(el("p", uiText.text("coding.recovery.waiting", { count: run.waiting })));
-  section.append(stoppedBox);
-
-  // 2. 哪些已保留
-  const knownOps = run.operations.filter(op => op.outcome !== "unknown");
-  const unknownOps = run.operations.filter(op => op.outcome === "unknown");
-  const keptBox = el("div");
-  keptBox.dataset.codingRecoveryGroup = "kept";
-  keptBox.append(el("strong", uiText.text("coding.recovery.kept-label")));
-  if (knownOps.length) {
-    for (const operation of knownOps) keptBox.append(el("p", uiText.text("coding.goal.field", { label: labels[operation.outcome], value: operation.summary })));
-  } else if (!unknownOps.length) {
-    keptBox.append(el("p", uiText.text("coding.recovery.no-operations")));
-  } else {
-    keptBox.append(el("p", uiText.text("coding.recovery.none-confirmed")));
-  }
-  section.append(keptBox);
-
-  // 3. 不确定的是什么
-  const uncertainBox = el("div");
-  uncertainBox.dataset.codingRecoveryGroup = "uncertain";
-  uncertainBox.append(el("strong", uiText.text("coding.recovery.uncertain-label")));
-  if (unknownOps.length || run.blockers.length || !run.can_close) {
-    uncertainBox.append(el("p", uiText.text("coding.recovery.check-first")));
-    for (const operation of unknownOps) uncertainBox.append(el("p", uiText.text("coding.goal.field", { label: labels.unknown, value: operation.summary })));
-    for (const message of run.blockers) uncertainBox.append(el("p", message));
-  } else {
-    uncertainBox.append(el("p", uiText.text("coding.recovery.none-uncertain")));
-  }
-  section.append(uncertainBox);
-
-  const button = el("button", uiText.text("coding.recovery.end"), "mw-btn");
-  button.type = "button";
-  button.dataset.codingRecover = run.run_id;
-  button.dataset.version = String(run.version);
-  button.disabled = !run.can_close;
-  section.append(button);
-  return section;
+  const holder = el("div");
+  holder.innerHTML = renderOutcomes({
+    title: !run.subagent ? uiText.text("coding.recovery.turn", { number: index + 1 }) : where ? uiText.text("coding.recovery.subtask-where", { role, where }) : uiText.text("coding.recovery.subtask", { role, where }),
+    notes: [uiText.text(run.subagent ? "coding.recovery.subtask-note" : "coding.recovery.stopped-turn"), ...(run.waiting ? [uiText.text("coding.recovery.waiting", { count: run.waiting })] : [])],
+    items: run.operations.map(({ outcome, summary }) => ({ outcome, text: summary, verbatim: true })), blockers: run.blockers,
+    actions: renderButton({ variant: "secondary", size: "sm", label: uiText.text("coding.recovery.end"), disabled: !run.can_close, attrs: { "data-coding-recover": run.run_id, "data-version": String(run.version) } }),
+  });
+  return holder.firstElementChild as HTMLElement;
 }
 
 /** Reads what closing the session's interrupted rounds would settle, and lists it. */
@@ -584,7 +464,7 @@ export async function readCheckpoints(page: Page) {
     const data = await api<{ checkpoints: readonly Checkpoint[] }>(page, sessionPath(id) + "/checkpoints");
     if (s.current !== id || s.generation !== ticket) return;
     q("[data-coding-checkpoints-list]").replaceChildren(...data.checkpoints.map(item => checkpointRow(page, item)));
-    q("[data-coding-checkpoints-status]").textContent = s.checkpointBusy ? uiText.text("coding.checkpoints.busy-below") : data.checkpoints.length ? uiText.text("coding.checkpoints.preview-first") : uiText.text("coding.checkpoints.none");
+    q("[data-coding-checkpoints-status]").textContent = s.checkpointBusy ? uiText.text("coding.checkpoints.busy") : data.checkpoints.length ? uiText.text("coding.checkpoints.preview-first") : uiText.text("coding.checkpoints.none");
   } catch (error) {
     if (!lifetime.alive) return;
     if (s.current === id && s.generation === ticket) {

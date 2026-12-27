@@ -10,7 +10,7 @@ In a new directory on macOS or Linux, set `archive` to the trusted full product 
 
 ```bash
 archive="/absolute/path/to/molis-work.tgz"
-molis-work plugin create notes --name "Notes" --source local-results
+molis-work plugin create notes --name "Notes"
 tar -xzf "$archive" -C notes --strip-components=1 \
   package/node_modules/@molis-ai/molis-work-contracts \
   package/node_modules/@molis-ai/molis-work-plugin-sdk
@@ -18,10 +18,11 @@ molis-work plugin dev notes
 molis-work plugin pack notes notes.json
 ```
 
-- `--source local-results` adds a local service and polling source. `dev` tries the first source without an account. Without a source it reports startup and an empty poll. `pages` lists each registered `{ contribution_id, surface }`. The command does not execute the browser module.
+- `create` writes a page with a list of notes, one action that reads them and one that adds a note, one permission and three language files. Change it into your plugin. For anything else (times and notifications, an Agent, saved versions, a source, a database, settings) copy from [the full sample](examples.md) only what you need.
+- `dev` tries the first declared source without an account. Without a source it reports startup and an empty poll. `pages` lists each registered `{ contribution_id, surface }`. The command does not execute the browser module.
 - For a [service action and a page](integrations.md#service-actions), start with an empty directory. If a script generates `manifest.json` or language files, run it before `dev` or `pack`. Neither command runs it for you.
 - `dev` imports the Manifest's local entry directly. `pack` bundles `index.mjs` and optional `client.mjs` separately for the worker and browser, including the public code they import. If an entry is missing, `pack` looks for `src/index.ts` or `src/client.ts` respectively. The page's own stylesheet is `client.css` beside the Manifest; it is packed as written and is not imported. The package excludes `node_modules`. Choose a new output path for each run.
-- To try the sample, point `MOLIS_WORK_HOME` at an isolated Home with its resident Host running. Review the permissions before running `molis-work plugin install notes.json personal`. The command confirms installation of this sample. Open the workbench to [exercise the view](ui.md#exercise-the-result). Omitting the target also selects `personal`. A Manifest with `runtime: { scope: "home" }` activates the plugin across projects by default and requires the extension process. Use `pack` and install for that scope.
+- To try the sample, start an isolated Home with `./Start.sh --env dev` or `--env test`, sign in once in the browser and point `MOLIS_WORK_HOME` at it. Installing is refused while nobody is signed in. Review the permissions before running `molis-work plugin install notes.json personal`. The command confirms installation of this plugin. Open the workbench to [exercise the view](ui.md#exercise-the-result). Omitting the target also selects `personal`. A Manifest with `runtime: { scope: "home" }` activates the plugin across projects by default and requires the extension process. Use `pack` and install for that scope.
 - Packages with `entrypoints: []` declare methods with shipped bodies or a blueprint and run no code. Only these may declare a blueprint.
 - **No versions, no schema lock on replacement**: Packages have no `version` and no cryptographic signature. Keep the same `plugin_uuid` when updating in place: identical bytes reuse the install; changed bytes ask the person to confirm replacement once. Same-UUID replacement does **not** lock the `databases.partition` schema: plugins add incremental columns and tables on open, while breaking upgrades may still ship as a new plugin with a new UUID (`supersedes`).
 - **Three-state install source**: Install cards display strictly **Created by you**, **Built into Molis Work**, or **Installed from package** (package publisher labels stay secondary text, never a trust badge).
@@ -251,7 +252,7 @@ The list below is guidance, except where it says what the platform checks.
 
 ## In this repository
 
-- **Isolated unit testing (preferred)**: Use `createIsolatedPluginHarness` from `@molis-ai/molis-work-test-kit` (`<5 ms` startup, zero unrelated built-in plugins, stub sibling actions explicitly) instead of booting a full `MolisWorkLocalHost`, unless you are testing full-host HTTP or sync wiring.
+- **Isolated unit testing (preferred)**: Use `createIsolatedPluginHarness` from `@molis-ai/molis-work-test-kit` (in memory, on the Host's own action service, zero unrelated built-in plugins, stub sibling actions explicitly) instead of booting a full `MolisWorkLocalHost`, unless you are testing full-host HTTP or sync wiring.
 - Built-in services script the network response in `tests/builtin-integration-providers.test.ts`.
 - Built-in plugins put every action's title and description key pair in `manifest-action-text.ts` and wrap `actions: localizeManifestActions(ACTIONS, ACTION_TEXT)` in `manifest.ts`. Official plugins keep `locales/{zh,en,ja}.json` in lockstep. Verify CSS tokens with `tests/plugin-css-tokens.test.mjs` (`pnpm boundary:test:built`) and copy with `scripts/audit-ui-copy.mjs`.
 - `plugins/native/risk/src/actions.ts` is an example of a shared-parts helper.

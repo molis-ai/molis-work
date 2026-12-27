@@ -29,14 +29,14 @@ export * from "./actions.js";
 export * from "./plugin-sync.js";
 export { PLUGIN_DATA_EXPORT_FORMAT, PLUGIN_DATA_EXPORT_PERMISSION, PLUGIN_DATA_EXPORT_VERSION, PLUGIN_DATA_PROVIDER_ID, pluginDataActions, type PluginDataExportResult, type PluginDataFileSnapshot, type PluginDataSectionDeclaration, pluginDataSectionsFromManifest, type PluginDataSectionSnapshot } from "./plugin-data-specs.js";
 export { type HomeStoreBaseline, type HomeStoreDeclaration, type PartitionPluginDatabaseDeclaration, type PluginDatabase, type PluginDatabaseDeclaration, type PluginDatabaseReader, type PluginDatabaseTransaction, type PluginIdempotencyPut, type PluginIdempotencyRecord, type PluginJournalAppend, type PluginJournalEvent, type PluginJournalReader, type PluginJournalWriter, type PluginManifestDatabases, type PluginPartitionDeletionDeclaration, type PluginSqlRow, type PluginSqlValue, type PluginWriteOptions, PROJECT_JOURNAL_PERMISSION } from "./plugin-data-specs.js";
-export { OVERVIEW_KINDS, OVERVIEW_NOTIFICATION_LEVELS, OVERVIEW_PROVIDER_ID, OVERVIEW_RUN_NEEDS, OVERVIEW_SUMMARY_FIELDS, OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, OVERVIEW_TASK_STATUSES, type OverviewBackgroundTaskRow, type OverviewBriefRow, type OverviewEventRow, type OverviewIndexRow, type OverviewKind, type OverviewNotificationLevel, type OverviewNotificationRow, type OverviewOpen, overviewReadAction, type OverviewReadRequest, type OverviewReadResult, type OverviewRowByKind, type OverviewRunNeed, type OverviewScheduledRunRow, type OverviewSummaryField, type OverviewTaskRow, type OverviewTaskStatus, type PluginOverviewProjectionDeclaration, type PluginOverviewRows } from "./plugin-data-specs.js";
+export { OVERVIEW_KINDS, OVERVIEW_NOTIFICATION_LEVELS, OVERVIEW_PROVIDER_ID, OVERVIEW_SUMMARY_FIELDS, OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, OVERVIEW_TASK_STATUSES, type OverviewBackgroundTaskRow, type OverviewBriefRow, type OverviewEventRow, type OverviewIndexRow, type OverviewKind, type OverviewNotificationLevel, type OverviewNotificationRow, type OverviewOpen, overviewReadAction, type OverviewReadRequest, type OverviewReadResult, type OverviewRowByKind, type OverviewSummaryField, type OverviewTaskRow, type OverviewTaskStatus, type PluginOverviewProjectionDeclaration, type PluginOverviewRows } from "./plugin-data-specs.js";
 export { PERSON_SETTING_KEY_PATTERN, PERSON_SETTING_KINDS, type PersonSettingDeclaration, type PersonSettingKind, PLUGIN_MARKET_CATEGORIES, type PluginDependencyDeclaration, type PluginMarketCategory, type PluginMarketDeclaration, type PluginPersonSettingsDeclaration, type PluginPushDeclaration, type PluginPushKindDeclaration, PUSH_POINTER_PATTERN } from "./plugin-core-specs.js";
 export { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDueChange, type PluginDueClient, type PluginDueContext, type PluginDueDelivery, type PluginDueEntry, type PluginDueWatch, type PluginDueOutcome, type PluginDueReminder, type PluginPersonSettingsClient } from "./plugin-capability-specs.js";
 export * from "./plugin-attention.js";
 export * from "./plugin-judgments.js";
 export type { PluginOwnerFileInfo, PluginOwnerFileEntry, PluginOwnerFilesReader, PluginOwnerFilesWriter, PluginOwnerFilesClient, PluginOwnerFilesDeclaration } from "./plugin-capability-specs.js";
 export type { PluginModelAvailability, PluginModelChoice, PluginModelClient, PluginModelFailure, PluginModelFailureReason, PluginModelImage, PluginModelRequest, PluginModelResult, PluginModelRetry, PluginModelSchemaOutput, PluginModelSelection } from "./plugin-host-specs.js";
-export type { PluginImageTarget, PluginImageConnectionState, PluginImageGenerationRequest, PluginImageGenerationClient, PluginImageGenerationDeclaration } from "./plugin-host-specs.js";
+export type { PluginImageModelSelection, PluginImageModel, PluginImageModelState, PluginImageGenerationRequest, PluginImageGenerationClient, PluginImageGenerationDeclaration } from "./plugin-host-specs.js";
 export { PLUGIN_LOCAL_TOOLS_PERMISSION } from "./plugin-capability-specs.js";
 export type { PluginLocalToolsClient, PluginLocalToolsDeclaration } from "./plugin-capability-specs.js";
 export { PLUGIN_PROJECTS_EXIST_PERMISSION, PLUGIN_PROJECTS_EXIST_LIMITS } from "./plugin-core-specs.js";
@@ -158,10 +158,10 @@ export interface PluginContribution {
   onDue?(entry: import("./plugin-capability-specs.js").PluginDueDelivery, context: import("./plugin-capability-specs.js").PluginDueContext):
     void | import("./plugin-capability-specs.js").PluginDueOutcome | Promise<void | import("./plugin-capability-specs.js").PluginDueOutcome>;
   /**
-   * A wait one of this installation's Agent sessions was waiting on is over and the session may go on by itself: start its next round and
-   * answer with it, or say why not (`AgentContinuationStartAnswer`). The platform decides when to ask, wakes the plugin for it, asks one
-   * session once at a time, stops after so many rounds in a row without a person, and asks again (S-continuation-start). It runs as the
-   * declared job `continue`, with that job's permissions, so it may keep the round's follower. An error is a refusal the person sees.
+   * A round the person queued behind another conversation (`agent.project-board.queue`) may begin: only this plugin knows what it is, so it starts it and
+   * says what came of that (`AgentContinuationStartAnswer`). Every other round a session goes on in the platform starts itself. The platform decides
+   * when to ask, wakes the plugin for it, asks one session once at a time, and asks again (S-continuation-start). It runs as the declared job
+   * `continue`, with that job's permissions, so it may keep the round's follower. An error is a refusal the person sees.
    */
   onContinue?(session: PluginContinuation, control: import("./plugin-capability-specs.js").PluginJobControl): Promise<import("../services/agent-collaboration.js").AgentContinuationStartAnswer>;
 }

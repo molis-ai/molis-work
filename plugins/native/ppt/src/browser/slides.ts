@@ -251,7 +251,7 @@ export function installPresent(page: PptPage): void {
   };
 
   /** Every slide on its own landscape page, for the browser's print dialog (“存储为 PDF”). */
-  page.printDeck = (record) => {
+  page.printDeck = async (record) => {
     const doc = document.implementation.createHTMLDocument();
     doc.open();
     doc.write(PRINT_PAGE);
@@ -260,7 +260,7 @@ export function installPresent(page: PptPage): void {
     if (document.documentElement.dir) doc.documentElement.dir = document.documentElement.dir;
     doc.title = deckTitle(record.title);
     (record.slides || []).forEach((slide, index) => doc.body.append(doc.importNode(slideNode(page, record, slide, index), true)));
-    page.host.printDocument(doc.documentElement.outerHTML);
+    if (!await page.host.printDocument(doc.documentElement.outerHTML)) return;
     page.placed({ verb: "printed", title: deckTitle(record.title) });
   };
 }

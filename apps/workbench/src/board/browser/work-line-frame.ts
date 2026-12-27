@@ -12,15 +12,13 @@ function mountPageInput(board: HTMLElement, open: () => void) {
     kind: "ai", entry: "work-line-sample", labels: sample.labels, sources: false,
     receiver: () => ({ label: sample.destination, icon: "code", open }),
     get controls() {
-      return [{ ...sample.mode, value: looking ? "look" : "change", icon: looking ? "message" : "edit",
-        change(value: string) {
-          looking = value === "look";
+      return [{ ...sample.mode, on: looking,
+        change(on: boolean) {
+          looking = on;
           field.placeholder = looking ? sample.placeholder : "";
           handle.refresh();
-          handle.focus();
         } }] as const;
     },
-    notice: () => looking ? { tone: "readonly", text: sample.notice } : null,
     required: () => needsModel ? { ...sample.requirement, run() {
       needsModel = false;
       handle.refresh("lines");
@@ -181,7 +179,6 @@ function installWorkLineGallery(board: HTMLElement): void {
     if (button.hasAttribute("data-task-panel-close")) reveal("wl-lists", 1, '[data-task-open="t-fix"]');
     if (data.waitingGo || data.workStackOpen === "quote" || data.taskOpen === "t-quote") reveal("wl-event-card", 1, "[data-decision-answer=approve]");
     if (data.workStackOpen === "talk") reveal("wl-reply", 0, "[data-task-control=retry]");
-    if (button.hasAttribute("data-work-stack-next")) reveal("wl-stack", 2, "[data-work-stack-look]");
     if (button.hasAttribute("data-work-stack-look")) reveal("wl-event-card", 2, ".work-card-actions button");
     if (section.dataset.wlSpecimen === "wl-hand") {
       const restore = section.querySelector<HTMLButtonElement>("[data-wl-restore]")!;

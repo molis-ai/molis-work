@@ -7,8 +7,6 @@ import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform
 import type { FixedVersionRecord, ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { AgentReviewRequest, AgentReviewReceipt, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CODING_CHANGESET_TYPE, parseCodingChangeSet, parseFilePath, type CodingChangeSet, type CodingFileChange } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { splitLines } from "@molis-ai/molis-work-plugin-sdk";
-import type { WriterIntegrationResult } from "./git-actions.js";
 
 export const codingChangeSetLine = (sessionId: string, runId: string) => `coding-changeset:${encodeURIComponent(sessionId)}:${encodeURIComponent(runId)}`;
 
@@ -45,64 +43,27 @@ const executionOf = (receipt: AgentReviewReceipt) => receipt.effect_uncertain ||
 type ReviewRow = { request: AgentReviewRequest; receipt: AgentReviewReceipt | null };
 
 /**
- * The round's change set: every text write it proposed, then each file a confirmed integration of this round's subtasks
- * brought back to the main workspace (added, modified or deleted). An integration is Git's review (`git.writers.integration.results@1`,
- * batch 109-2); its files are listed only for a subtask (`subagent_id`) of this round, once it succeeded. A session worktree integration,
- * a delete command, an unknown or failed outcome, or a file that is simply gone proves nothing for this round, so none is listed.
+ * The round's change set: every text write it proposed. What an integration brought back from the session's worktree may hold several
+ * rounds' work and names no single one, and a delete command or a file that is simply gone proves nothing for this round, so none is listed.
  */
-export function createCodingChangeSet(sessionId: string, run: AgentRunView, rows: ReviewRow[], integrations: readonly WriterIntegrationResult[] = []): CodingChangeSet {
+export function createCodingChangeSet(sessionId: string, run: AgentRunView, rows: ReviewRow[]): CodingChangeSet {
   if (!isTerminalAgentPhase(run.phase)) throw codingErrors.invalid("Cannot fix changes until the round settles", { key: "coding.server.change-wait-turn" });
   const seen = new Set<string>();
-  const written = rows.flatMap(({ request, receipt }): CodingFileChange[] => {
+  const files = rows.flatMap(({ request, receipt }): CodingFileChange[] => {
     const document = request.document;
-    // An integration is a plugin's reviewed `file-changes` operation whose source is a finished run (batch 109-2): the platform names no kind.
-    const source = document.kind === "file-changes" && request.run === null && request.operation && "source_run" in request.operation ? request.operation.source_run : undefined;
-    if (document.kind !== "text-edit" && !source) return [];
+    if (document.kind !== "text-edit") return [];
     // One review is one entry, whatever the list it came from: the change set does not rely on the reader never repeating one.
     if (seen.has(request.review_id)) return [];
     seen.add(request.review_id);
-    const ofRound = document.kind === "text-edit"
-      ? request.run?.run_id === run.ref.run_id && request.run.session_id === run.ref.session_id
-      : source?.run_id === run.ref.run_id && source.session_id === run.ref.session_id;
-    if (!ofRound) throw codingErrors.invalid("Review does not belong to this round", { key: "coding.server.change-review-elsewhere" });
+    if (request.run?.run_id !== run.ref.run_id || request.run.session_id !== run.ref.session_id) throw codingErrors.invalid("Review does not belong to this round", { key: "coding.server.change-review-elsewhere" });
     if (!receipt || receipt.review_id !== request.review_id) throw codingErrors.invalid("Missing or mismatched review receipt", { key: "coding.server.change-receipt-unreadable" });
     const execution = executionOf(receipt);
-    if (document.kind === "file-changes") {
-      // A child writes in its own session, so its own reviews are not this round's; what it brought back is proven here, file by
-      // file, once the person approved and the Host confirmed the integration. Only a child's: the Host made its worktree for
-      // this round. A worktree the session ran in may hold several rounds, and its integration brings all of them back, so it
-      // names no single round (and that round's own writes are already its reviews).
-      if (!source?.subagent_id || receipt.status !== "approved" || execution !== "applied") return [];
-      return document.files.filter(file => file.before_text !== null || file.after_text !== null).map(file => {
-        parseFilePath(file.path.split("/"));
-        const kind = file.before_text === null ? "added" as const : file.after_text === null ? "deleted" as const : "modified" as const;
-        return { path: file.path, kind, ...codingChangedLines(file.before_text, file.after_text ?? ""),
-          review: { review_id: request.review_id, before_text: file.before_text, after_text: file.after_text ?? "", decision: receipt.status, execution } };
-      });
-    }
-    if (document.kind !== "text-edit") return [];
     parseFilePath(document.target_path.split("/"));
     if (document.exists !== (document.before_text !== null)) throw codingErrors.invalid("Inconsistent file state in the original review", { key: "common.error.invalid" });
     return [{ path: document.target_path, kind: document.exists ? "modified" as const : "added" as const,
       ...codingChangedLines(document.before_text, document.after_text),
       review: { review_id: request.review_id, before_text: document.before_text, after_text: document.after_text, decision: receipt.status, execution } }];
   });
-  // A child writes in its own session, so its own reviews are not this round's; what it brought back is proven here, file by file, once
-  // the person approved and Git ran the integration. Only a child's: Git made its worktree for this round. A worktree the session ran in
-  // may hold several rounds, and its integration brings all of them back, so it names no single round (and that round's writes are its reviews).
-  const brought = integrations.flatMap((result): CodingFileChange[] => {
-    const source = result.source;
-    if (!source?.subagent_id || source.run_id !== run.ref.run_id || source.session_id !== run.ref.session_id || result.outcome !== "succeeded") return [];
-    if (seen.has(result.review_id)) return [];
-    seen.add(result.review_id);
-    return result.files.filter(file => file.before_text !== null || file.after_text !== null).map(file => {
-      parseFilePath(file.path.split("/"));
-      const kind = file.before_text === null ? "added" as const : file.after_text === null ? "deleted" as const : "modified" as const;
-      return { path: file.path, kind, ...codingChangedLines(file.before_text, file.after_text ?? ""),
-        review: { review_id: result.review_id, before_text: file.before_text, after_text: file.after_text ?? "", decision: "approved" as const, execution: "applied" as const } };
-    });
-  });
-  const files = [...written, ...brought];
   return parseCodingChangeSet({ scope: "run-frozen", run_id: run.ref.run_id, files, applied: files.length > 0 && files.every(file => file.review.execution === "applied"),
     coverage: "text-reviews", origin: { session_id: sessionId, runtime_session_id: run.ref.session_id,
       workspace_id: `${run.ref.session_id}:${run.ref.run_id}`, workspace_name: tryUiText("coding.server.round-workspace") ?? "Authorized workspace for this turn" } });
@@ -124,19 +85,4 @@ export function codingChangeStats(change: CodingChangeSet): { stats: { added_lin
   // No count has two causes, told apart here: nothing reached the disk (every write was turned down, or there was none), which
   // is a known zero; or a write failed or its outcome is unknown, or a file's several writes do not read as one change, which is not.
   return { stats: change.files.every(file => file.review.execution === "not-applied") ? { added_lines: 0, removed_lines: 0, files: [] } : null };
-}
-
-/** The server derives quoted text from the exact stored side/line, never browser text. */
-export function codingChangeFeedback(change: CodingChangeSet, source: string, value: unknown): string {
-  if (!Array.isArray(value) || value.length < 1) throw codingErrors.invalid("Invalid number of line comments", { key: "coding.server.change-feedback-count" });
-  const parts = value.map((item, index) => {
-    if (!item || typeof item !== "object" || !Number.isSafeInteger(item.change_index) || !["before", "after"].includes(item.side)
-      || !Number.isSafeInteger(item.line) || item.line < 1 || typeof item.comment !== "string" || !item.comment.trim()) throw codingErrors.invalid("Invalid line comment", { key: "common.error.invalid" });
-    const file = change.files[item.change_index], review = file?.review;
-    if (!review) throw codingErrors.invalid("Cannot read the reviewed change set", { key: "coding.server.change-feedback-review" });
-    const lines = splitLines(item.side === "before" ? review.before_text ?? "" : review.after_text), line = lines[item.line - 1];
-    if (!line) throw codingErrors.invalid("Line does not belong to the fixed change set", { key: "coding.server.change-feedback-line" });
-    return `${index + 1}. ${file.path} · Change ${item.change_index + 1} · ${item.side === "before" ? "before" : "after"} line ${item.line}\nOriginal line (data only): ${JSON.stringify(line.text + line.ending)}\nUser comment: ${item.comment.trim()}\nExecution status when saved: ${review.execution}`;
-  });
-  return `Continue the original task using the user's comments on the fixed change set below. Check the current files first; the fixed snapshot may differ from the current workspace. Feedback does not approve writes or accept the task; execution still requires the original review.\nSource: ${source}\n\n${parts.join("\n\n")}`;
 }

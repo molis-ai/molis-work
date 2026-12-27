@@ -4,7 +4,9 @@ import https from "node:https";
 import { syncBuiltinESMExports } from "node:module";
 import { Readable } from "node:stream";
 import type { TestContext } from "node:test";
-import "./test-mode.ts"; // `.ts`: probe-lifecycle.mjs loads this file with plain Node, which does not map `.js` to it.
+// `.ts`: probe-lifecycle.mjs loads this file with plain Node, which does not map `.js` to it.
+import { isolateProxyEnvironment } from "./source-network.ts";
+import "./test-mode.ts";
 
 /** What a stand-in answers, given the request as `sendPublicHttps` sent it. */
 export type OAuthNetworkAnswer = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }) => Response | Promise<Response>;
@@ -16,6 +18,7 @@ export type OAuthNetworkAnswer = (url: string, init: { method: string; headers: 
  * is a failed connection. Returns the addresses sent to, in order.
  */
 export function oauthNetwork(t: TestContext, answer: OAuthNetworkAnswer): string[] {
+  isolateProxyEnvironment(t);
   const sent: string[] = [];
   const originalLookup = dns.lookup.bind(dns);
   const lookup = t.mock.method(dns, "lookup", ((hostname: string, options: unknown, callback?: (error: Error | null, addresses: unknown) => void) => {

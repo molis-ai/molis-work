@@ -1,5 +1,4 @@
-import type { UiPageReviewOutcome, UiPageReviewQuery, UiPageReviews, UiPageView } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { AgentReviewDecisionInput, AgentReviewReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { UiPageReviewOutcome, UiPageReviews, UiPageView } from "@molis-ai/molis-work-contracts/platform/ui";
 import { childPlaces } from "./over-frame.js";
 import type { FrameDown, FrameScope, FrameUp, SurfaceSlotDown, SurfaceSlotUp } from "./types.js";
 
@@ -107,13 +106,4 @@ export function childSurfaceSlots(port: MessagePort, scope: FrameScope): UiPageV
     });
     return { ready, dispose: () => close(id) };
   };
-}
-
-export interface HostReviewFactory {
-  (host: { mountPluginClient(root: HTMLElement): FrameScope | null; route(path: string): string; headers(): Record<string, string>;
-    decide?(input: Omit<AgentReviewDecisionInput, "actor_id">, signal: AbortSignal): Promise<{ receipt: AgentReviewReceipt }>;
-    permission?(trigger: HTMLElement, id: string, version: string): Promise<boolean>;
-    confirm(message: string): Promise<boolean>; onDecision(result: { error?: string | null; receipt?: { status?: string; effect_uncertain?: unknown; effect_error?: unknown; reconciliation?: unknown; effect_settled?: boolean } | null }): void }):
-    (container: HTMLElement, refs: { run_id: string }[], session: string | null, workspace: string | null,
-      query: Pick<UiPageReviewQuery, "runSession" | "handing" | "limit">, control: { lifetime: FrameScope; signal: AbortSignal }) => Promise<void>;
 }

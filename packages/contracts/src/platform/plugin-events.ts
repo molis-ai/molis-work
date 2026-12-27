@@ -199,6 +199,7 @@ export type PluginEventDeliveryFailureCode =
   | "plugin.subscriber_start_failed"
   | "plugin.subscriber_handler_failed"
   | "plugin.subscriber_revoked"
+  | "plugin.subscriber_outcome_unknown"
   | "plugin.payload_invalid";
 
 export interface PluginEventDeliveryFailure {

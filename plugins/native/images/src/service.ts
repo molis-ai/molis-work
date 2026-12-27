@@ -6,8 +6,9 @@ import type {
   PluginDueClient,
   PluginDueOutcome,
   PluginExecutionControl,
-  PluginImageConnectionState,
   PluginImageGenerationClient,
+  PluginImageModelSelection,
+  PluginImageModelState,
   PluginOwnerFilesClient,
   PluginSyncClient,
   PluginSyncContext,
@@ -15,15 +16,13 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { createExecutionLifetime, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { ImageConnectionInput, ImageGenerateInput } from "./actions.js";
-import type { ImagesConnectionChanges, ImagesConnections, StoredConnection } from "./connections.js";
-import { IMAGES_PAGE_SIZE, IMAGE_JOB_TOPICS } from "./constants.js";
-import { IMAGES_PLUGIN_ID, imageJobFailure, type GeneratedImage, type ImageConnection, type ImageJob, type ImageJobFailure } from "./contract.js";
+import type { ImageGenerateInput } from "./actions.js";
+import { IMAGE_JOB_TOPICS } from "./constants.js";
+import { IMAGES_PLUGIN_ID, imageJobFailure, type GeneratedImage, type ImageJob, type ImageJobFailure, type ImageModel } from "./contract.js";
 import { IMAGES_ASSETS } from "./declarations.js";
-import { checkedImage, generateProviderImages, imagesErrors, isImagesFailure, normalizeImageBaseUrl } from "./providers.js";
+import { checkedImage, generateProviderImages, imagesErrors, isImagesFailure } from "./providers.js";
 import { imageExtensions, pictureId, readPortableImage } from "./replication.js";
-import { INTERRUPTED, ImagesStore, pageCursor, pagePosition } from "./store.js";
+import { INTERRUPTED, ImagesStore } from "./store.js";
 
 export type ImagesControl = Omit<PluginExecutionControl, "project_id">;
 
@@ -34,20 +33,15 @@ export type ImagesControl = Omit<PluginExecutionControl, "project_id">;
 export const IMAGES_JOB_DEADLINE_MS = 30 * 60_000;
 const dueKey = (id: string) => `job:${id}`;
 
-// A service and its account slot belong to one Home installation. Only simultaneous edits share this guard.
-const changingConnections = new Set<string>();
 // A replacement activation can reclaim this directory while a prior job is committing its file references.
 const staging = new Set<string>();
 
 export interface ImagesServiceOptions {
-  installationGeneration: string;
   /** The partition this instance serves: its library holds only that partition's jobs. */
   projectId: string;
   sync?: PluginSyncContext;
   syncClient?: PluginSyncClient;
   database: PluginDatabase;
-  /** The person's image services (`person_settings`), shared by every partition. */
-  connections: ImagesConnections;
   /** This partition's due entries: one per generation under way. */
   due?: PluginDueClient;
   files: PluginOwnerFilesClient;
@@ -59,11 +53,11 @@ export interface ImagesServiceOptions {
 interface JobRun extends Pick<ImagesServiceOptions, "files" | "imageGeneration"> {
   job: ImageJob;
   staging: Set<string>;
-  connection: StoredConnection;
-  binding: PluginImageConnectionState;
+  model: PluginImageModelSelection;
+  /** Where that model stood when the job started. */
+  started: PluginImageModelState;
   control: ImagesControl;
   current(): void;
-  unchanged(): void;
   read(): ImageJob;
   write<T>(control: ImagesControl, apply: (store: ImagesStore) => T): Promise<T>;
 }
@@ -94,30 +88,10 @@ function requirePartition(expected: string, value: unknown): string {
   return projectId;
 }
 
-async function withConnectionLock<T>(installationGeneration: string, id: string, change: () => Promise<T>): Promise<T> {
-  const key = JSON.stringify([installationGeneration, id]);
-  if (changingConnections.has(key)) throw imagesErrors.connection_changed("Another image service change is in progress", { key: "images.error.service-changing" });
-  changingConnections.add(key);
-  try { return await change(); } finally { changingConnections.delete(key); }
-}
-
 function readAssetFile(files: PluginOwnerFilesClient, image: GeneratedImage) {
   const bytes = files.read(`${IMAGES_ASSETS}/${image.filename}`);
   if (!bytes) throw imagesErrors.not_found("Image file not found", { key: "images.error.file-missing" });
   return { bytes: Buffer.from(bytes), mime: image.mime_type, filename: image.filename };
-}
-
-function toPublicConnection(imageGeneration: PluginImageGenerationClient, connection: StoredConnection): ImageConnection {
-  const { deleting, ...settings } = connection;
-  if (deleting) return { ...settings, has_key: false, available: false, unavailable_reason: uiText.text("images.service.delete-pending") };
-  const state = imageGeneration.inspect({ slot_id: connection.id, base_url: connection.base_url });
-  return {
-    ...settings,
-    has_key: state.has_key,
-    available: state.available,
-    ...(!state.available ? { unavailable_reason: state.reason || uiText.text("images.error.connection-unavailable") } : {}),
-    ...(state.connection_id ? { auth_connection_id: state.connection_id } : {}),
-  };
 }
 
 function withInterruption(interruptions: Map<string, { projectId: string; at: string }>, job: ImageJob): ImageJob {
@@ -130,27 +104,27 @@ function failureReason(error: unknown): ImageJobFailure {
   if (error && typeof error === "object" && "kind" in error && error.kind === "timeout") return "timeout";
   if (code === "host.image_provider_failed") return "provider_failed";
   if (code === "host.image_runtime_unavailable") return "runtime_unavailable";
+  if (code === "host.image_model_changed") return "connection_changed";
   if (isImagesFailure(error)) return imageJobFailure(code.slice("images.".length)) || "failed";
   return "failed";
 }
 
 async function runImageJob(run: JobRun): Promise<"recorded" | "interrupted"> {
-  const { job, connection, control } = run;
+  const { job, model, started, control } = run;
   const staged: string[] = [];
-  const target = { slot_id: connection.id, base_url: connection.base_url };
   let sent = false;
   const check = () => {
     control.signal?.throwIfAborted();
     requireSynchronous(control.assert_authority_current?.());
     run.current();
-    if (!sent) run.unchanged();
     if (run.read().status !== "running") throw imagesErrors.cancelled("Image job is no longer running", { key: "images.status.cancelled" });
-    const state = run.imageGeneration.inspect(target);
-    if (!state.available || !run.binding.authorization_id || state.authorization_id !== run.binding.authorization_id) {
+    const state = run.imageGeneration.inspect(model);
+    if (!started.authorization_id || state.authorization_id !== started.authorization_id) {
       throw imagesErrors.connection_changed("Image job authorization is no longer active", { key: "images.error.account-disconnected" });
     }
-    if (!sent && state.revision !== run.binding.revision) {
-      throw imagesErrors.connection_changed("Image connection changed before dispatch", { key: "images.failure.connection_changed" });
+    // Before the vendor is asked, a changed service stops the job: nothing is paid yet and nothing is lost.
+    if (!sent && state.revision !== started.revision) {
+      throw imagesErrors.connection_changed("Image model changed before dispatch", { key: "images.failure.connection_changed" });
     }
   };
   const lifetime = createExecutionLifetime({ signal: control.signal, monitor: { intervalMs: 200, check } });
@@ -164,8 +138,7 @@ async function runImageJob(run: JobRun): Promise<"recorded" | "interrupted"> {
     check();
     const images = await generateProviderImages(
       {
-        ...target, expected_revision: run.binding.revision, protocol: connection.api_format,
-        model: connection.model, prompt: job.prompt,
+        model, expected_revision: started.revision, prompt: job.prompt,
         ...(job.size ? { size: job.size } : {}), ...(job.aspect_ratio ? { aspect_ratio: job.aspect_ratio } : {}),
       },
       lifetime.signal,
@@ -205,20 +178,6 @@ function invalidateJobs(ui: Pick<PluginUiClient, "invalidate"> | undefined, clos
     try { ui?.invalidate({ topics: IMAGE_JOB_TOPICS, subjects: ids.map(id => ({ kind: "image_job", id })) }); }
     catch { /* The view's authority may end after commit. The committed job still belongs to the caller. */ }
   }
-}
-
-async function settleConnections<T>(
-  connections: ImagesConnections,
-  isClosed: () => boolean,
-  control: ImagesControl,
-  apply: (changes: ImagesConnectionChanges) => T,
-): Promise<T> {
-  assertOpen(isClosed());
-  await control.beforeEffect();
-  assertOpen(isClosed());
-  control.signal?.throwIfAborted();
-  requireSynchronous(control.assert_authority_current?.());
-  return connections.batch(apply);
 }
 
 async function writeJobs<T>(
@@ -288,79 +247,13 @@ export class ImagesService {
     }
   }
 
-  listConnections(): ImageConnection[] {
+  listModels(): readonly ImageModel[] {
     assertOpen(this.closed);
-    return this.options.connections.list().map(connection => toPublicConnection(this.options.imageGeneration, connection));
-  }
-
-  connectionPage({ cursor, page_size = IMAGES_PAGE_SIZE }: PageRequest): Page<ImageConnection> {
-    assertOpen(this.closed);
-    const compare = (left: Pick<StoredConnection, "created_at" | "id">, right: typeof left) => {
-      if (left.created_at !== right.created_at) return left.created_at < right.created_at ? -1 : 1;
-      return left.id === right.id ? 0 : left.id < right.id ? -1 : 1;
-    };
-    let remaining = this.options.connections.list();
-    if (cursor != null) {
-      const [created_at, id] = pagePosition(cursor);
-      remaining = remaining.filter(row => compare(row, { created_at, id }) > 0);
-    }
-    remaining.sort(compare);
-    const items = remaining.slice(0, page_size).map(row => toPublicConnection(this.options.imageGeneration, row));
-    const last = items.at(-1);
-    return { items, next_cursor: last && remaining.length > items.length ? pageCursor(last) : null };
+    return this.options.imageGeneration.models();
   }
 
   canStartOrReplay(projectId: string | null | undefined): boolean {
-    assertOpen(this.closed);
-    return this.options.connections.tryList().some(connection => !connection.deleting && toPublicConnection(this.options.imageGeneration, connection).available)
-      || (projectId === this.options.projectId && this.store.hasJobs());
-  }
-
-  async saveConnection(input: ImageConnectionInput, control: ImagesControl, may: { readonly changesAddress: boolean } = { changesAddress: false }): Promise<ImageConnection> {
-    assertOpen(this.closed);
-    if (input.id !== undefined && input.create_id !== undefined) {
-      throw imagesErrors.invalid("Image service update cannot include create_id", { key: "common.error.invalid" });
-    }
-    const id = input.id ?? input.create_id ?? randomUUID();
-    return withConnectionLock(this.options.installationGeneration, id, async () => {
-      const previous = this.options.connections.get(id, true);
-      if (input.id !== undefined && !previous) throw imagesErrors.not_found("Image service to update not found", { key: "images.error.service-not-found" });
-      if (previous?.deleting) throw imagesErrors.connection_pending("Cannot update an image service pending deletion", { key: "images.service.delete-pending" });
-      const now = new Date().toISOString();
-      const connection: StoredConnection = {
-        id, name: input.name.trim(), api_format: input.api_format,
-        base_url: normalizeImageBaseUrl(input.base_url), model: input.model.trim(),
-        created_at: previous?.created_at ?? now, updated_at: now,
-      };
-      if (input.id === undefined && previous) {
-        if (previous.name !== connection.name || previous.model !== connection.model || previous.base_url !== connection.base_url
-          || previous.api_format !== connection.api_format) throw imagesErrors.request_conflict("Image service creation ID reused with different settings", { key: "images.error.service-conflict" });
-        return toPublicConnection(this.options.imageGeneration, previous);
-      }
-      if (!may.changesAddress && (!previous || previous.base_url !== connection.base_url)) {
-        throw imagesErrors.address_person_only(previous ? "Only a person can change an image service URL" : "Only a person can create an image service",
-          { key: previous ? "images.error.service-address-person-only" : "images.error.service-create-person-only" });
-      }
-      await settleConnections(this.options.connections, () => this.closed, control, connections => connections.save(connection));
-      return toPublicConnection(this.options.imageGeneration, connection);
-    });
-  }
-
-  async deleteConnection(key: string, control: ImagesControl): Promise<void> {
-    return withConnectionLock(this.options.installationGeneration, key, async () => {
-      const existing = this.options.connections.get(key, true);
-      if (!existing) throw imagesErrors.not_found("Image service to delete not found", { key: "images.error.service-not-found" });
-      await settleConnections(this.options.connections, () => this.closed, control, connections => connections.planDelete(key));
-      try {
-        const bound = this.options.imageGeneration.inspect({ slot_id: key, base_url: existing.base_url });
-        if (bound.connection_id) await this.options.imageGeneration.unbind(key);
-        await settleConnections(this.options.connections, () => this.closed, control, connections => connections.delete(key));
-      } catch {
-        control.signal?.throwIfAborted();
-        requireSynchronous(control.assert_authority_current?.());
-        throw imagesErrors.connection_pending("Image service deletion did not finish", { key: "images.service.delete-pending" }, { service_id: key });
-      }
-    });
+    return this.listModels().some(model => model.available) || (projectId === this.options.projectId && this.store.hasJobs());
   }
 
   listJobs(projectId: string): ImageJob[] {
@@ -417,24 +310,24 @@ export class ImagesService {
     assertOpen(this.closed);
     const projectIdValue = requirePartition(this.options.projectId, projectId), requestId = input.request_id.trim();
     const normalized = {
-      connection_id: input.connection_id, prompt: input.prompt.trim(),
+      model: input.model ?? null, prompt: input.prompt.trim(),
       size: optionalText(input.size, "size"), aspect_ratio: optionalText(input.aspect_ratio, "aspect_ratio"),
     };
     const inputHash = sha256Json(normalized);
     const existing = this.store.findRequest(requestId, inputHash);
     if (existing) return withInterruption(this.interruptions, existing);
-    // An Agent or a workflow may not read the person's services: it starts with the one this instance last read for the person (connections.ts).
-    const connection = this.options.connections.tryList().find(item => item.id === normalized.connection_id);
-    if (!connection) throw imagesErrors.not_found("Selected image service not found", { key: "images.service.unavailable" });
-    if (connection.deleting) throw imagesErrors.connection_pending("Cannot generate with an image service pending deletion", { key: "images.service.delete-pending" });
-    if (connection.api_format === "gemini-images" && normalized.size || connection.api_format === "openai-images" && normalized.aspect_ratio) {
-      throw imagesErrors.invalid("Image dimensions do not match the service protocol", { key: "images.error.dimensions" });
+    const { model: named } = input, models = this.listModels();
+    const model = models.find(item => named ? item.provider_id === named.provider_id && item.model_id === named.model_id : item.is_default);
+    if (!model) throw named ? imagesErrors.not_found("Selected image model not found", { key: "images.service.unavailable" })
+      : imagesErrors.model_unavailable("No image model can be used", { key: "images.error.service-required" });
+    const selection = { provider_id: model.provider_id, model_id: model.model_id }, started = this.options.imageGeneration.inspect(selection);
+    if (!started.available) throw imagesErrors.model_unavailable("Selected image model is unavailable", { key: "images.error.connection-unavailable" });
+    if (model.api_format === "gemini-images" ? normalized.size : normalized.aspect_ratio) {
+      throw imagesErrors.invalid("Image dimensions do not match the model's protocol", { key: "images.error.dimensions" });
     }
-    const state = this.options.imageGeneration.inspect({ slot_id: connection.id, base_url: connection.base_url });
-    if (!state.available) throw imagesErrors.key_required("Selected image service connection is unavailable", { key: "images.error.connection-unavailable" });
     const job: ImageJob = {
-      id: randomUUID(), project_id: projectIdValue, request_id: requestId, connection_id: connection.id,
-      connection_name: connection.name, api_format: connection.api_format, model: connection.model, prompt: normalized.prompt,
+      id: randomUUID(), project_id: projectIdValue, request_id: requestId, connection_id: model.provider_id,
+      connection_name: model.provider_name, api_format: model.api_format, model: model.model_id, prompt: normalized.prompt,
       size: normalized.size, aspect_ratio: normalized.aspect_ratio, status: "running", images: [], error: "",
       created_at: new Date().toISOString(), finished_at: null,
     };
@@ -444,21 +337,13 @@ export class ImagesService {
     let admit!: (accepted: boolean) => void;
     const admitted = new Promise<boolean>(resolve => { admit = resolve; });
     const open = () => { controller.signal.throwIfAborted(); assertOpen(this.closed); };
-    // Before the vendor is asked, a changed connection stops the job: nothing is paid yet and nothing is lost.
-    const current = () => {
-      open();
-      const latest = this.options.connections.tryList().find(item => item.id === connection.id);
-      if (!latest || latest.deleting || latest.base_url !== connection.base_url || latest.api_format !== connection.api_format || latest.model !== connection.model) {
-        throw imagesErrors.connection_changed("Image service changed before dispatch", { key: "images.failure.connection_changed" });
-      }
-    };
     let recorded = false;
     try {
       const execution = await this.options.background.start(async background => {
         if (!await admitted) return;
         const outcome = await runImageJob({
-          staging, files: this.options.files, imageGeneration: this.options.imageGeneration, job, connection, binding: state,
-          control: background, current: open, unchanged: current,
+          staging, files: this.options.files, imageGeneration: this.options.imageGeneration, job, model: selection, started,
+          control: background, current: open,
           read: () => this.store.getJob(job.id), write: (check, apply) => writeJobs(this.options, () => this.closed, check, apply),
         });
         recorded = outcome === "recorded";
@@ -468,9 +353,8 @@ export class ImagesService {
         this.active.delete(job.id);
       });
       const duplicate = await writeJobsWithRecovery(this.options, () => this.closed, this.interruptions, projectIdValue, control, store => {
-        current();
-        const latest = this.options.imageGeneration.inspect({ slot_id: connection.id, base_url: connection.base_url });
-        if (!latest.available || latest.revision !== state.revision) throw imagesErrors.connection_changed("Image connection changed before admission", { key: "images.failure.connection_changed" });
+        open();
+        if (this.options.imageGeneration.inspect(selection).revision !== started.revision) throw imagesErrors.connection_changed("Image model changed before admission", { key: "images.failure.connection_changed" });
         return store.insertJob(job, inputHash, [...this.active.keys()]);
       });
       admit(!duplicate);

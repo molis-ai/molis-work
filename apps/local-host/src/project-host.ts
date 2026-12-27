@@ -242,7 +242,7 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
         const { pages, release } = retainHostPluginPages(home);
         const unbind = pages.events.bindSubjectReader(shellSubjectReader(this, home));
         const attention = onAttentionChangeOf(project => pages.events.attention(project));
-        const platformChanges = onPlatformChange(home, topic => pages.events.platform(topic));
+        const platformChanges = onPlatformChange(home, (topic, project) => pages.events.platform(topic, project));
         this.stopShellEvents = () => { attention(); platformChanges(); unbind(); release(); };
         this.assistantStore = assistantStoreFor(home);
         this.shelf = new ShelfPart({
@@ -375,7 +375,7 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
   }
 
   activeWorkCount(): number {
-    let count = 0;
+    let count = this.sessions?.service.control.running ?? 0;
     for (const runtime of this.host.openRuntimes()) count += projectPluginsActiveWorkCount(runtime.store, runtime.project_id);
     return count;
   }

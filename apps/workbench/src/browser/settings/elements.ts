@@ -1,3 +1,4 @@
+import { pluginsOn } from "../browser-utils.js";
 import { settingsPath, type SettingsEntry } from "./assets.js";
 
 export type SettingsContainer = HTMLElement | Document;
@@ -69,6 +70,7 @@ interface Clients {
   sync: typeof import("./sync/entry.js");
   storage: typeof import("./storage/entry.js");
   usage: typeof import("./usage/entry.js");
+  subscription: typeof import("./subscription/entry.js");
   notifications: typeof import("./notifications/entry.js");
   notices: typeof import("../notifications/entry.js");
   matters: typeof import("../matters/entry.js");
@@ -141,11 +143,11 @@ export function bindPluginEnableSettings(scope: SettingsContainer) {
         }
         try {
           const { projects } = await molisWorkRequest<{
-            projects: { project_id: string; revision: string; plugins: string[] }[];
+            projects: { project_id: string; revision: string; plugins: string[]; switched_off?: string[] }[];
           }>("/api/settings/project-plugins", { fallback });
           if (!card.isConnected) return;
           const observed = (projects || []).find((row) => row.project_id === projectId);
-          if (observed?.plugins?.includes(pluginId)) {
+          if (observed && pluginsOn(observed).plugins.includes(pluginId)) {
             await globalThis.molisWorkRereadSettings?.(card);
             return;
           }

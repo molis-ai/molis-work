@@ -16,7 +16,6 @@ export const DATASET_STYLES = `
   }
   [data-dataset-rows]:not([data-has-fixed]) .mw-entry-status[aria-hidden] { display: none; }
   [data-dataset-rows] .mw-stage-entry .mw-entry-status { justify-self: start; }
-  .dataset-stage-chrome { pointer-events: auto; }
   .dataset-placement-line { margin: 2px 0 10px; }
   [data-dataset-empty]:not([hidden]) ~ .dataset-placement-line { display: none; }
   .plugin-stage-list .mw-empty { max-width: min(100%, 30em); padding: 8px 8px 16px; }

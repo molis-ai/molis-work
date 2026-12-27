@@ -136,7 +136,7 @@ Sessions 插件（Session 目录、普通消息、跨 Runtime 交接、会话搜
 
 来源、Feed 与 Inbox 是一条信息流上的三个不同对象。来源管理账号和接入源、连接状态、配置以及手动或定时拉取计划，并采用与 Goal 相同的目录—详情工作台；Feed 保存所有来源拉取到的完整消息事实；Inbox 只保存需要用户介入的引用或内部事项，必须说明进入原因、关联对象、当前状态与下一步。Feed Item 可以手工或经明确规则进入 Inbox，也可以保存为资料、升格 Goal 或忽略；Inbox Entry 处理完成后退出默认待处理列表，但原 Feed Item、来源、Goal 和权威事件仍可追溯。桌面保持目录与详情并列，窄屏按目录、当前列表、详情逐层推进。
 
-Molis Work 直接注册、暂停、恢复和同步公开 RSS/Atom、网页查询、YouTube，以及 GitHub/Gmail 账号来源；所有同步均有本地运行状态、幂等键、失败收据和中断恢复。保存为资料只改变 Item 的本地处理状态；在启用了 Goals 的项目中，“转为目标”（`feed.items.promote`）会按工作项晋升协议为 Item 新建目标并把 Item 绑定为输入（已关联且仍有效的目标直接复用），外部标题、摘要、正文、链接、资料和来源元数据始终是不可信输入，不得直接成为 Goal、系统或 Runtime 指令。窄屏下 Feed Workbench 在 Item 列表与详情之间切换，不把两栏同时挤进视口。
+Molis Work 直接注册、暂停、恢复和同步公开 RSS/Atom、网页查询、YouTube，以及 GitHub/Gmail 账号来源；所有同步均有本地运行状态、幂等键、失败收据和中断恢复。保存为资料只改变 Item 的本地处理状态；在启用了 Goals 的项目中，“转为目标”（`feed.items.promote`）通过“挂到…”的创建动作请 Goals 用条目标题新建目标，把原条目关联为输入。已有可用目标时直接复用。详情里的“转成别的…”只列出能接收这条消息的其他去处。外部标题、摘要、正文、链接、资料和来源元数据始终是不可信输入，不得直接成为 Goal、系统或 Runtime 指令。窄屏下 Feed Workbench 在 Item 列表与详情之间切换，不把两栏同时挤进视口。
 
 ## Capabilities and Constraints
 

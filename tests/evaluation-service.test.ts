@@ -674,7 +674,7 @@ test("EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unhe
   });
   assert.equal(comparison.comparable, true);
   assert.deepEqual(comparison.verdict_change, { from: "failed", to: "passed" });
-  assert.equal(comparison.incomparable_differences.some((d) => d.includes("Skill 变化")), true);
+  assert.equal(comparison.incomparable_differences.some((d) => d.includes("Skills changed")), true);
   const skillStageDiff = comparison.stage_diffs.find((s) => s.stage === "skill");
   assert.equal(skillStageDiff?.baseline_verdict, "failed");
   assert.equal(skillStageDiff?.candidate_verdict, "passed");
@@ -1068,7 +1068,13 @@ test("OCL-08 PWA-55: a coverage gap in scope makes the run unknown even when eve
   assert.equal(run.expectation_results[0]?.automated_verdict, "passed");
   assert.equal(run.effective_verdict, "unknown");
   assert.equal(run.unknown_reasons.includes("coverage_gap_expired"), true);
-  assert.equal(run.coverage_limitations.length > 0, true);
+  // Stored as a key and its facts (decision 97), never as a sentence.
+  assert.deepEqual(run.coverage_limitations, [
+    { owner: "workbench", key: "workbench.evaluation.limit.gap-expired", args: [{ name: "owner", kind: "text", text: "observation" }, { name: "fact", kind: "text", text: "*" }, { name: "count", kind: "number", number: 1 }] },
+    { owner: "workbench", key: "workbench.evaluation.limit.no-confirmed-work" },
+  ]);
+  assert.deepEqual(run.expectation_results[0]!.rationale, { owner: "workbench", key: "workbench.evaluation.reason.sources-isolated",
+    args: [{ name: "count", kind: "number", number: run.observed_conditions.record_count }, { name: "sources", kind: "list", items: ["real"] }] });
 });
 
 test("OCL-08 PWA-55: empty matches do not pass absence or self-certifying checks", async (t) => {
@@ -1103,6 +1109,7 @@ test("OCL-08 PWA-55: empty matches do not pass absence or self-certifying checks
   const run = await fx.service.invoke(person(), evaluationActions.runsExecute, { sample_id: "empty-match-not-success" });
   assert.equal(run.observed_conditions.record_count, 0);
   assert.equal(run.effective_verdict, "unknown");
+  assert.deepEqual(run.expectation_results.map(item => item.rationale), Array(2).fill({ owner: "workbench", key: "workbench.evaluation.reason.no-records" }));
   assert.equal(run.unknown_reasons.includes("no_matching_records"), true);
   assert.equal(run.expectation_results.every((item) => item.automated_verdict === "unknown"), true);
   assert.equal(run.expectation_results.every((item) => item.unknown_reasons.includes("no_matching_records")), true);
@@ -2737,4 +2744,47 @@ test("an experiment compares costs for matching trials and counts each run only 
   const keep = { experiment_id: fewer.experiment_id, decision: "kept" } as const;
   await assert.rejects(fx.user.invoke(evaluationActions.experimentsDecide, keep), { code: "evaluation.experiment_note_required" });
   assert.equal((await fx.user.invoke(evaluationActions.experimentsDecide, { ...keep, note: "另有实测依据" })).decision, "kept");
+});
+
+test("a shorter series can change the displayed score but cannot earn admission by dropping a failure", async t => {
+  const fx = createEvaluationFixture(t);
+  const agent = fx.layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: "assistant", project_id: "p1" });
+  const log = (run_id: string, model_call_id: string) => agent.record({
+    fact: "agent.model_request", outcome: "succeeded", stage: "response-observed", work: { run_id },
+    detail: { model_call_id }, occurred_at: "2026-11-15T09:00:00.000Z",
+  });
+  for (const purpose of ["validation", "holdout_ood"] as const) {
+    await fx.user.invoke(evaluationActions.samplesPut, workEvaluationSample(purpose, { run_id: purpose }, {
+      purpose, expectations: [{ expectation_id: "lookup", stage: "execution", source: "deterministic", description: "Only one request",
+        rule: { check: "record_count", fact: "agent.model_request", min_count: 1, max_count: 1 } }],
+    }));
+    log(purpose, purpose);
+  }
+  const trial = async (sample_id: string, verdict: "passed" | "failed") => {
+    fx.layer.flush();
+    const run = await fx.user.invoke(evaluationActions.runsExecute, { sample_id });
+    assert.equal(run.effective_verdict, verdict);
+    return run.run_id;
+  };
+  const first = await trial("validation", "passed"), held = await trial("holdout_ood", "passed");
+  const fresh = [await trial("validation", "passed"), await trial("validation", "passed"), await trial("validation", "passed")];
+  const other = await trial("holdout_ood", "passed");
+  log("validation", "second-request");
+  const baseline = [first, await trial("validation", "failed"), await trial("validation", "failed"), held];
+  const compare = (baseline_run_ids: string[], candidate_run_ids: string[]) => fx.user.invoke(evaluationActions.experimentsRecord, {
+    title: "同一道题", hypothesis: "减少重复请求", changes: [{ kind: "model", id: "check" }], baseline_run_ids, candidate_run_ids,
+  });
+  for (const candidate of [[first, held], [fresh[0]!, other], [first, first, first, held]]) {
+    const result = await compare(baseline, candidate);
+    const layer = result.layers.find(row => row.purpose === "validation")!;
+    assert.deepEqual([layer.baseline.failed, layer.candidate.passed], [1, 1]);
+    assert.deepEqual(result.gate, { admitted: false, reasons: ["nothing_better"] });
+    const keep = { experiment_id: result.experiment_id, decision: "kept" } as const;
+    await assert.rejects(fx.user.invoke(evaluationActions.experimentsDecide, keep), { code: "evaluation.experiment_note_required" });
+    assert.equal((await fx.user.invoke(evaluationActions.experimentsDecide, { ...keep, note: "另有独立证据" })).decision, "kept");
+  }
+  assert.equal((await compare(baseline, [...fresh, other])).gate.admitted, true);
+  const worse = await compare([fresh[0]!, other], baseline);
+  assert.equal(worse.gate.admitted, false);
+  assert.ok(worse.gate.reasons.includes("validation_worse"));
 });

@@ -187,33 +187,16 @@ test("S-ui-text-page FSS-37 C-10 Coding receives only its own text pack and neve
   // The frame gets its words before it loads Coding. Keep checking for foreign content at both stages.
   assert.equal(await child.evaluate("document.querySelector('[data-git-browser], [data-files-browser]') === null"), true);
   await child.clientReady(25000);
-  assert.deepEqual(await child.evaluate("[!!document.querySelector('[data-coding-workbench]'), !document.querySelector('[data-git-browser]'), !!document.querySelector('[data-coding-files-face]'), !document.querySelector('[data-files-browser]')]"), [true, true, true, true]);
-  const words = "[t.text('git.commit.label'),t.text('coding.files.reading'),t.text('files.reader.copy'),t.text('issues.when.minutes-ago',{count:1})]";
-  assert.deepEqual(await child.evaluate(words), ["这句话暂时显示不了", "正在读取…", "这句话暂时显示不了", "这句话暂时显示不了"]);
+  assert.deepEqual(await child.evaluate("[!!document.querySelector('[data-coding-workbench]'), !document.querySelector('[data-git-browser]'), !!document.querySelector('[data-coding-home]'), !document.querySelector('[data-files-browser]')]"), [true, true, true, true]);
+  const words = "[t.text('git.commit.label'),t.text('coding.home.search'),t.text('files.reader.copy'),t.text('issues.when.minutes-ago',{count:1})]";
+  assert.deepEqual(await child.evaluate(words), ["这句话暂时显示不了", "找一条对话", "这句话暂时显示不了", "这句话暂时显示不了"]);
   await chooseEnglishInSettings(t, b);
   // Rule 93: the frame loads again. Its new document is English as served, before its client has put the words (`t`) in place
   // and connected; on a slow machine that is a while, so the words are read once the client is there, as they were at first.
   await child.waitFor("document.documentElement.lang === 'en' && typeof t === 'function'", 25000);
   await child.clientReady(25000);
-  assert.deepEqual(await child.evaluate(words), ["This text cannot be shown right now", "Reading…", "This text cannot be shown right now", "This text cannot be shown right now"]);
-  await child.evaluate("document.querySelector('[data-coding-face=files]').click()");
-  await child.waitFor("!document.querySelector('[data-coding-files-face]').hidden");
-  await b.evaluate(`(() => {
-    const transport = window.molisWorkUiTransport;
-    window.finishCompanionReads = [];
-    window.molisWorkUiTransport = (url, init) => {
-      if (new URL(url).pathname.endsWith("/api/host/plugin-page-actions") && JSON.parse(init.body).reference?.capability_id === "projects.workspace.files.read") {
-        return new Promise(resolve => window.finishCompanionReads.push(() => resolve(transport(url, init))));
-      }
-      return transport(url, init);
-    };
-  })()`);
-  try {
-    await child.evaluate("document.querySelector('[data-coding-files-refresh]').click()");
-    await b.waitFor("finishCompanionReads.length >= 1");
-    assert.equal(await child.evaluate("document.querySelector('[data-coding-files-status]').textContent"),
-      "Reading…", "Coding's own files face consumes Coding's own words");
-  } finally { await b.evaluate("finishCompanionReads.splice(0).forEach(finish => finish())"); }
+  assert.deepEqual(await child.evaluate(words), ["This text cannot be shown right now", "Find a conversation", "This text cannot be shown right now", "This text cannot be shown right now"]);
+  assert.equal(await child.evaluate("document.querySelector('[data-coding-search]').placeholder"), "Find a conversation", "Coding's own page consumes Coding's own words");
 });
 
 test("language save holds editors until reload, recovers on failure and stays blocked during account changes", { timeout: 90_000 }, async t => {
@@ -499,9 +482,9 @@ test("FSS-07 the first visible discussion uses the already selected appearance",
   await b.navigate(() => b.evaluate("[...document.querySelectorAll('a[data-ui-language=en]')].find(link => link.checkVisibility()).click()"));
   await b.waitFor("document.documentElement.dataset.uiLanguageTag === 'en'");
   await pressSideTool(b, "discussion");
-  await b.waitFor("document.querySelector('[data-discussion-dock]')?.checkVisibility()");
+  await b.waitFor("document.querySelector('[data-discussion-pane]')?.checkVisibility()");
   assert.deepEqual(await b.evaluate("[document.documentElement.lang, document.documentElement.dataset.uiSkin, document.documentElement.dataset.uiFont]"), ["en", "folio@1", "folio-rounded@1"]);
-  assert.match(await b.evaluate<string>("getComputedStyle(document.querySelector('[data-discussion-dock]')).fontFamily"), /Nunito Variable/u);
+  assert.match(await b.evaluate<string>("getComputedStyle(document.querySelector('[data-discussion-pane]')).fontFamily"), /Nunito Variable/u);
 });
 
 test("FSS-35 approved library titles and Assistant settings words preserve exact actions across languages", { timeout: 120_000 }, async t => {

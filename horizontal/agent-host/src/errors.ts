@@ -1,4 +1,4 @@
-import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 
 // Current Host and review refusals kept their caller-error status at the shared exit.
 export const agentErrors = defineErrorCodes("agent", {
@@ -49,7 +49,6 @@ export const agentErrors = defineErrorCodes("agent", {
   memory_missing: "not_found",
   memory_read_changed: "conflict",
   message_closed: "conflict",
-  message_refused: "invalid",
   message_unknown: "not_found",
   offer_mismatch: "forbidden",
   offer_unknown: "not_found",
@@ -91,3 +90,6 @@ export const agentErrors = defineErrorCodes("agent", {
   /** A stored write-checker record has another shape than this build reads: a Host-side record, not the caller's input. */
   write_checker_unreadable: "internal",
 }, { command_receipt_unknown: "check_result" });
+
+/** Refused as nobody but the person may do it: neither their own act nor the plugin's open page asks. */
+export const notThePerson = (message: string): ActionError => new ActionError("actions.forbidden", message, { kind: "forbidden", text_key: "common.error.forbidden" });

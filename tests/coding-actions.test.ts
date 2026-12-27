@@ -31,14 +31,15 @@ test("Coding's business surface is redeemed by the project Runtime, owner-bound,
     // Its route actions plus the preview of its run reports (artifact-positioning A4): exactly what the Manifest declares for a person.
     // The text of a fixed result (`coding.results.document`) is declared too, but only a plugin can ask for it (W5-01-CODING-01), so a person's directory does not list it.
     // So is `memory.learning.run` (MEM-FORM): Coding's own durable learning task re-enters it, and its audience is plugins only.
-    const nonPerson = new Set(["coding.results.document", "memory.learning.run"]);
+    // And `coding.round.materials`: the platform asks it as a round starts, under that round's own grant.
+    const nonPerson = new Set(["coding.results.document", "coding.round.materials", "memory.learning.run"]);
     const forPerson = codingManifest.actions!.filter(row => row.action.audiences.includes("user"));
     assert.deepEqual(forPerson.map(row => row.capability_id).sort(), codingManifest.actions!.map(row => row.capability_id).filter(id => !nonPerson.has(id)).sort());
     assert.deepEqual(directory.map(row => row.capability_id).sort(), forPerson.map(row => row.capability_id).sort());
 
     const noKnowledge = await client.discover({ ...owner, permissions: owner.permissions.filter(id => id !== KNOWLEDGE_READ_PERMISSION) });
     assert.ok(!noKnowledge.some(row => row.capability_id === "coding.sources.read"), "no cited original without knowledge access");
-    const remove = find("coding.remove-writer-directory");
+    const remove = find("coding.remove-worktree");
     assert.deepEqual(remove.action.audiences, ["user"]);
     for (const missing of ["workspace:read", "vcs:run"]) {
       const limited = { ...owner, permissions: owner.permissions.filter(permission => permission !== missing) };

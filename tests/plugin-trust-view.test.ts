@@ -6,7 +6,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@mol
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_RETAINED_KINDS } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { PERMISSION_WORDS, permissionTarget, permissionWords, settingsClientAsset } from "@molis-ai/molis-work-app-workbench";
-import { packageInstallHtml, type PackageInstallSheet } from "../apps/workbench/dist/package-install-card.js";
+import { packageInstallHeight, packageInstallHtml, type PackageInstallSheet } from "../apps/workbench/dist/package-install-card.js";
 import { PLUGIN_RETAINED_ICONS, PLUGIN_RETAINED_WORDS } from "../apps/workbench/dist/settings-plugins.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
@@ -91,7 +91,7 @@ test("RAC-405 the platform names a platform permission and what it lets a plugin
     assert.deepEqual(say(zh, platform), { name: "用平台的一项能力", meaning: `平台权限：${platform}`, own: false }, platform);
   }
   // Any package may use Git (user decision 130): it is its own line on the install sheet, in plain words.
-  assert.deepEqual(say(zh, "vcs:run"), { name: "会在项目文件夹里使用 Git", meaning: "在项目文件夹里运行 git，用来查看、保存和提交改动", own: false });
+  assert.deepEqual(say(zh, "vcs:run"), { name: "会在项目文件夹里使用 Git", meaning: "在项目文件夹里运行 git。你在它页面上点的暂存和提交到本机，点了就做；推送、合并和 AI 要做的，都先问你", own: false });
   for (const permission of ["schedule:read", "schedule:write"]) {
     assert.deepEqual(say(zh, permission), { name: "插件自己的权限", meaning: null, own: true }, permission);
   }
@@ -356,5 +356,25 @@ test("BL-566 installation explanation comes from consumed artifact/process types
     const types = runWithLocale(lang, () => format.list.text(["example.report<img> @2", "example.step @1"]));
     assert.ok(html.includes(escapeHtml(types)));
     assert.ok(!html.includes("example.report<img>"));
+  }
+});
+
+test("the sheet gives each Skill, each missing capability and the plugins turned on with it a line, and grows by exactly those", () => {
+  const plain: PackageInstallSheet = { preview_id: "preview", plugin_id: PACKAGE_PLUGIN_ID, name: "Reader", replacing: false,
+    runtime_scope: "project", publisher: { label: "Studio" }, already_installed: false, permissions: [], jobs: [] };
+  const sheet: PackageInstallSheet = { ...plain, skills: [{ skill_id: "tidy", name: "Tidy<b>", description: "Sort files", runs_scripts: true }, { skill_id: "notes", name: "Notes", description: "Write minutes", runs_scripts: false }],
+    requires: [{ capability_id: "a.read", reason: "Read the board", provider: "Board" }, { capability_id: "b.read", reason: "Read mail" }], turns_on: ["Git", "Pages"] };
+  const view = (of: PackageInstallSheet) => ({ stage: "review" as const, sheet: of, step: 0, note: "", busy: false, answered: false });
+  installHostUiText();
+  for (const lang of ["zh", "en", "ja"] as const) runWithLocale(lang, () => {
+    const html = packageInstallHtml(uiText.text, "Studio", view(sheet));
+    for (const words of [uiText.text("workbench.package-install-card.skill-runs-code", { name: "Tidy<b>", description: "Sort files" }), uiText.text("workbench.package-install-card.skill", { name: "Notes", description: "Write minutes" }),
+      uiText.text("workbench.package-install-card.needs-plugin", { plugin: "Board", reason: "Read the board" }), uiText.text("workbench.package-install-card.needs-missing", { reason: "Read mail" }),
+      uiText.text("workbench.package-install-card.turns-on", { list: format.list.text(["Git", "Pages"]) })]) assert.ok(html.includes(`<span title="${escapeHtml(words)}">`), words);
+  });
+  for (const width of [420, 720]) {
+    const lines = (of: PackageInstallSheet) => packageInstallHtml(uiText.text, "Studio", view(of)).split("install-sheet__strip").length;
+    const strip = packageInstallHeight(view({ ...plain, jobs: [{ reason: "Sync" }] }), width) - packageInstallHeight(view(plain), width);
+    assert.equal(packageInstallHeight(view(sheet), width) - packageInstallHeight(view(plain), width), (lines(sheet) - lines(plain)) * strip);
   }
 });

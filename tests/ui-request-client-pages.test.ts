@@ -72,7 +72,7 @@ test("the update page and the first-run and new-project journey carry the reques
 });
 
 test("the project chooser carries the request helper, and its assistant bar reaches the headers through it", () => {
-  const html = renderer.renderMolisWorkProjectIndex([{ project_id: "local-1", display_name: "工作台", data_class: "user" as const }], TOKEN, { now: "2026-10-01T10:00:00", last_project_id: null, opened: {} });
+  const html = renderer.renderMolisWorkProjectIndex([{ project_id: "local-1", display_name: "工作台" }], TOKEN, { now: "2026-10-01T10:00:00", last_project_id: null, opened: {} });
   assertCarriesHelper("chooser", html);
   const headers = { marker: "from the request helper" };
   const { chooserAssistantHost } = browserModule("arrival/chooser", {
@@ -125,7 +125,7 @@ test("R14 batch 108 a chord-summoned plugin the personal space has not enabled o
     async molisWorkRequest(path: string, options?: { method: string; body: unknown }) {
       assert.equal(running, true, "the action stays busy through both calls");
       calls.push([path, options?.method, options?.body]);
-      return { projects: [{ project_id: "personal", revision: "r1" }] };
+      return { projects: [{ project_id: "personal", revision: "r1", plugins: [builtinPluginUuid("schedule")] }] };
     },
   });
   assert.deepEqual(calls, [], "no write before confirmation");

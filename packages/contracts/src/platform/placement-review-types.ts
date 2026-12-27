@@ -468,10 +468,10 @@ export interface ReviewDecisionReference {
   readonly decision_id: string;
 }
 
-/** The platform requires the original protected entry on every new trusted decision. */
+/** A person decides in the workbench alone, so every trusted decision carries the page entry it was made through. */
 export interface TrustedReviewDecisionRecord extends ReviewDecisionRecord<string,
   Extract<ReviewDecisionSource, { kind: "person" }> & {
-    readonly entry: ActionUserAction & { readonly source: "web" | "management" };
+    readonly entry: ActionUserAction & { readonly source: "web" };
   },
   ReviewReference<Extract<ReviewOwner, { kind: "trusted-decision" }> & { readonly scope: "project" }>> {
   readonly decision_id: string;

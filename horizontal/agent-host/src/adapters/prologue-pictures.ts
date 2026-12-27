@@ -24,8 +24,9 @@ export function registerLooks(runtime: Pick<Runtime, "hooks">, surfaces: () => P
 
 /**
  * A screenshot of a page belongs to the person: it is kept with the conversation, encrypted like the rest of what it stored, for as long as
- * the conversation is, and only they read it. The model never gets it, so one that could not be kept is a look that failed: what the model
- * is told of it (`SURFACE_GUIDANCE`) holds only while they can see it.
+ * the conversation is, and only they read it back. The model that looked gets it with that step only when its settings say that it reads
+ * pictures (`showsModel`). One that could not be kept is a look that failed: what the model is told of it (`SURFACE_GUIDANCE`) holds only
+ * while they can see it.
  */
 export async function keepPicture({ runtime, state, index }: Deps, session: string, { bytes, look, site }: { readonly bytes: Uint8Array; readonly look: SurfaceLook | undefined; readonly site?: string }, assertCurrent: () => void): Promise<void> {
   const refused = () => createPrologueError("UI_OBSERVATION_DENIED", "The screenshot could not be kept for the person, so nothing was captured.");
@@ -59,7 +60,7 @@ export async function readPicture({ runtime, index }: Pick<Deps, "runtime" | "in
   return { media_type: kept.media_type, bytes: await readResourceBytes(runtime, held) };
 }
 
-/** A conversation is deleted, and what its rounds took of the person's pages with it. Safe to run again. */
-export async function forgetPictures(runtime: Pick<Runtime, "resources">, conversation: Pick<SessionIndex, "attempts">): Promise<void> {
-  for (const { ref } of conversation.attempts.flatMap(attempt => attempt.pictures ?? [])) if (runtime.resources.inspect(ref)) await runtime.resources.revoke(ref);
+/** A conversation is deleted, and with it what is kept of its rounds that no round of it mounts: the pages they took for the person, and the whole texts they were only pointed to. Safe to run again. */
+export async function forgetKept(runtime: Pick<Runtime, "resources">, conversation: Pick<SessionIndex, "attempts">): Promise<void> {
+  for (const { ref } of conversation.attempts.flatMap(({ pictures = [], told = [] }) => [...pictures, ...told.flatMap(({ whole }) => whole ?? [])])) if (runtime.resources.inspect(ref)) await runtime.resources.revoke(ref);
 }

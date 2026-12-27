@@ -1,13 +1,12 @@
 import type { CapabilityStepReader } from "../action-words.js";
 import { recurrenceRuleSchema } from "@molis-ai/molis-work-contracts/platform/recurrence";
-import { catalogueRoles, type AgentSubjectReader, type AgentHost, type AgentStartAuthority, type DispatchConversation } from "@molis-ai/molis-work-service-agent-host";
-import { actionErrorKind, OFFSET_TIMESTAMP_FORMAT, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, findSubjectReaders, type SubjectReaderOwnerFilter, type HostOfferedOriginalInput, type ActionCallContext, type ActionSubjectContext, type ActionView, type BoundActionClient, ACTION_FIELD_CHOICE_KEYS, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { catalogueRoles, type AgentSubjectReader, type AgentHost, type AgentStartAuthority, type DispatchConversation, type PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
+import { ActionError, actionErrorKind, OFFSET_TIMESTAMP_FORMAT, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
+import { findSubjectReaders, type SubjectReaderOwnerFilter, type HostOfferedOriginalInput, type ActionCallContext, type ActionSubjectContext, type ActionView, type BoundActionClient, ACTION_FIELD_CHOICE_KEYS, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRefKey, parseCharacterChoiceRef, type CharacterRoleCatalog, type CharacterRoleResolution, CHARACTER_PLUGIN_ID, characterRoleActions, type CharacterRoleAvailability, type CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
 import { type AgentMemoryExecutionControl, type AgentSessionRef, type AgentTextMaterial, type AgentStartRequest, type AgentRunRef, agentRoundOver, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { MemoryServicePorts, MemoryService } from "@molis-ai/molis-work-service-memory";
-import type { memorySources } from "../memory/memory-runtime-policy.js";
 import type { ExecutorHanded } from "./assistant-action-policy.js";
 import type { AssistantAttachmentPort } from "./assistant-attachments.js";
 import type { AssistantFollowUpPorts } from "./assistant-followups.js";
@@ -99,7 +98,7 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   /** The role a new work gets there now, as a stable choice and its title (`characters.roles.resolve`). */
   resolveRole?(project: LocalHostProjectReference): Promise<CharacterRoleResolution | null>;
   /**
-   * What a work may follow (specs/capability-pack/contract-design.md §2.2): the role material Plugins running in the work's scope offer,
+   * What a work may follow (specs/archive/capability-pack/contract-design.md §2.2): the role material Plugins running in the work's scope offer,
    * found by Plugin id and role id, and the shared Skill catalog read as the person for the Assistant.
    */
   methods?: {
@@ -118,7 +117,7 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   memory?(...execution: [] | [control: AgentMemoryExecutionControl, bindChangeTarget: NonNullable<MemoryServicePorts["bindChangeTarget"]>, editor?: ActionCallContext]): MemoryService | undefined;
   /** Reads which projects there are, before a work in the personal space is given memories used in them. */
   memoryProjects?(): Promise<void>;
-  memorySources?: Pick<ReturnType<typeof memorySources>, "check">;
+  memorySources?: Pick<NonNullable<NonNullable<PrologueNodeAdapterOptions["memory"]>["sources"]>, "check">;
   /** A round of a work finished: the platform memory may draw out what is worth keeping from the person's own words. */
   learnFromRound?(input: { work: StoredWork; said: string[]; run_id: string; sources: AssistantMemorySourceRef[] }): void;
   /** A live run, subagent, or work board changed: signal the Home's `/api/events` SSE stream so pages reread without polling. */
@@ -208,8 +207,7 @@ export async function readWorkSubject(projectId: string, actions: PersonActions,
       found.push({ context, reader: { capability_id, provider_id, kind: providerKind, plugin_id, plugin_install_id } });
     } catch (error) {
       if (exact || keptFromAi(error)) throw error;
-      // Only a structured not_found kind or an owner's exact <owner>.not_found reason proves absence.
-      if (actionErrorKind(error) !== "not_found" && !(error instanceof ActionError && !error.kind && error.code.endsWith(".not_found"))) allMissing = false;
+      if (actionErrorKind(error) !== "not_found") allMissing = false;
     }
   }
   if (found.length === 1) return belongsElsewhere(projectId, found[0]!.context) ? "moved" as const : found[0]!;
@@ -224,6 +222,9 @@ export function belongsElsewhere(projectId: string, context: ActionSubjectContex
   if (typeof context.project_id !== "string") return false;
   return context.project_id !== projectId;
 }
+
+/** What a conversation is called as an object of the platform. */
+export const ASSISTANT_WORK_KIND = "assistant_work";
 
 /** The partition chosen at work creation (spec R15). */
 export function workPartition(work: Pick<StoredWork, "scope">): PartitionId {

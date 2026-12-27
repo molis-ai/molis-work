@@ -35,9 +35,11 @@ import {
   type AgentStartAuthority,
   type PluginDispatches,
   type SuppliedWords,
+  type TurnContextStarter,
   type PrologueNodeAdapterOptions,
   type AgentPromptResolver, mcpProgramFolders,
 } from "@molis-ai/molis-work-service-agent-host";
+import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import { shippedOwnerManifest } from "./host-surfaces.js";
 import { CHARACTER_PLUGIN_ID } from "@molis-ai/molis-work-contracts/modules/characters";
 import { readCurrentRole, resolveRoleCharacter, spaceRoles } from "./characters-host.js";
@@ -146,8 +148,7 @@ export interface AgentHostComposition {
   /** A plugin runs: the children its rounds queued and the sessions of its that may go on are taken up, once the runtime has started. */
   resumeAgents(caller: HostPluginCaller): void;
   /**
-   * Starts the next round of one of the plugin's own conversations, the way its last one was started, for a plugin that brings no `onContinue`
-   * (S-continuation-start). Called in the job the platform runs for it, whose checks hold until the round is accepted.
+   * Starts the next round of one of the plugin's own conversations, the way the one that waited was started (S-continuation-start). Called in the job the platform runs for it, whose checks hold until the round is accepted.
    */
   goOn(caller: HostPluginCaller, session: PluginContinuation, control: PluginJobControl): Promise<AgentContinuationStartAnswer>;
   /**
@@ -213,8 +214,8 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     // Every round's project layer, read for the round's own project whoever starts it.
     projectGuidance: async projectId => {
       let reference: LocalHostProjectReference | undefined;
-      // A project the Host cannot place now starts its round without the layer, as a refused read does (`projectGuidanceEntries`).
-      try { reference = await roundProject(projectId); } catch { return []; }
+      try { reference = await roundProject(projectId); }
+      catch (error) { hostLog.warn("projects", "guidance_unread", error, { project_id: projectId }); return null; }
       return reference ? projectGuidanceEntries(options.localHost, reference) : [];
     },
     parts: {
@@ -283,6 +284,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
         // the Host's search path the way every local program is (C-06).
         ...(codeServers === undefined ? {} : { codeIntelligence: { ...codeServers, findProgram: (name: string) => resolveLocalExecutable(name, hostSearchPathNow()) } }),
         reviewQueue: agentHost.reviews,
+        unwoken: (what, id, error) => hostLog.warn("agent-host", "waiting_not_woken", error, { what, id }),
         // 75-A: a request whose provider sent no cost is estimated at the person's own price for that model, and only then.
         modelPrice: options.prologue.modelPrice ?? modelPriceEstimator(options.homeDirectory ?? resolveConfiguredHome()),
         app: { appId: PROLOGUE_APP_ID, appVersion: PRODUCT_VERSION },
@@ -655,16 +657,38 @@ export function startedBy(invocation: { readonly job: string } | { readonly defi
  * What sort of round is prepared. `conversation`: one of the plugin's own conversations (`agent.run.start`, `goOn`), the only sort that may be given the
  * side panel. The rest is of a piece of the plugin's work (`services.agents`): `reads` for a role that only reads, whose gateway then gives it what the
  * project's enabled parts offer to read, or nothing (`false`); `report`, bound apart from that to a single command of the installation for that round (2026-12-10);
- * and whose piece of work it is.
+ * `turn_context`, optional page/selection/object/work-subject context for non-Assistant rounds; and whose piece of work it is.
  */
-export interface PluginRoundKind { conversation?: true; reads?: boolean; report?: PluginRoundReport; pieces_of_work?: ActionCallContext["pieces_of_work"] }
+export interface PluginRoundKind { conversation?: true; reads?: boolean; report?: PluginRoundReport; pieces_of_work?: ActionCallContext["pieces_of_work"]; turn_context?: TurnContextStarter }
+
+/** Inherits page, selection, open object and work subject from the starting action call (never a background job) merged with explicit round context. */
+export function resolveTurnContextStarter(
+  outer: PluginContextReader | undefined,
+  explicit: TurnContextStarter | undefined,
+): TurnContextStarter | undefined {
+  const page = explicit?.page ?? outer?.page;
+  const selection = explicit?.selection ?? outer?.selection;
+  const object = explicit?.object ?? outer?.object;
+  const work_subject = explicit?.work_subject !== undefined
+    ? explicit.work_subject
+    : outer?.work
+      ? async (reader: string) => (await outer.work!({}, reader))?.subject ?? null
+      : undefined;
+  if (!page && !selection && !object && work_subject === undefined) return undefined;
+  return {
+    ...(page ? { page } : {}),
+    ...(selection ? { selection } : {}),
+    ...(object ? { object } : {}),
+    ...(work_subject !== undefined ? { work_subject } : {}),
+  };
+}
 
 async function startAuthority(
   runtime: MolisWorkProjectRuntime,
   pluginId: string,
   options: AgentHostCompositionOptions,
   caller?: HostPluginCaller,
-  { conversation, reads, report, pieces_of_work }: PluginRoundKind = {},
+  { conversation, reads, report, pieces_of_work, turn_context }: PluginRoundKind = {},
 ): Promise<AgentStartAuthority> {
   const { localHost, homeDirectory } = options;
   const locale = currentCallLocale(caller) ?? modelRoundLocale(homeDirectory);
@@ -696,6 +720,7 @@ async function startAuthority(
   // as they were, so what the Host reads for it is never wider than the plugin's own call.
   const invocation = currentPluginInvocation(), outer = invocation && invocation.install_id === caller?.install_id ? invocation : undefined;
   const behind = workBehind(pieces_of_work ? { pieces_of_work } : outer?.caller), narrowed = reads !== undefined || report !== undefined;
+  const starterContext = resolveTurnContextStarter(outer && "definition" in outer ? outer.caller.context_reader : undefined, turn_context);
   const starter = startedBy(invocation, !!(handed?.scheduled || handed?.alone));
   const holds = servicePermission(() => localHost.permissions?.service, projectRecord ? runtime.project_id : null);
   // The installation's own call with its own grants: how a round reads as the plugin that starts it, never as the round or the person.
@@ -719,6 +744,7 @@ async function startAuthority(
     },
     ...(caller?.signal ? { revocationSignal: revokedUnlessHostClosing(caller.signal, localHost) } : {}),
     ...(original ? { original_input: original } : {}),
+    ...(starterContext ? { turn_context: starterContext } : {}),
     // Read again before each look and act, so the person taking it back holds for a round under way.
     ...(conversation && record && starter && holds(record, AGENT_SIDE_PANEL_PERMISSION)
       ? { sidePanel: () => holds(record, AGENT_SIDE_PANEL_PERMISSION) } : {}),
@@ -903,14 +929,14 @@ function hostConditionChecks(options: AgentHostCompositionOptions): NonNullable<
   return { directoryAuthorized: async (project, directory) => draft(project, directory) !== undefined || await runsIn(project, directory) !== undefined,
     workspaceAt: runsIn,
     holdCommandWorkspace: (project, id, directory, tree) => holdCommandWorkspace(options.localHost, project, id, directory, tree),
-    holdWorkspaceDirectory: async (project, directory, worktreeId) => {
-      const held = worktreeId ? undefined : draft(project, directory);
+    holdWorkspaceDirectory: async (project, directory) => {
+      const held = draft(project, directory);
       if (held) return held;
       const places = await runPlaces(options, project);
-      const folder = worktreeId ? undefined : places.writable.find(item => item.canonical_path === directory);
+      const folder = places.writable.find(item => item.canonical_path === directory);
       if (folder) return holdCommandWorkspace(options.localHost, project, folder.workspace_id, directory);
       if (!places.default) return undefined;
-      const tree = (await places.worktrees()).find(row => row.canonical_path === directory && (!worktreeId || row.worktree_id === worktreeId));
+      const tree = (await places.worktrees()).find(row => row.canonical_path === directory);
       if (!tree) return undefined;
       return holdCommandWorkspace(options.localHost, project, places.default.workspace_id, directory, tree.worktree_id);
     },

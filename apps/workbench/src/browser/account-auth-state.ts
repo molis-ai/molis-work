@@ -99,7 +99,7 @@ export function accountRequests() {
   };
 }
 export function loginError(error: unknown) {
-  const failure = error as { code?: string; body?: { details?: { authCode?: string; retryAfterSeconds?: number } } };
+  const failure = error as { code?: string; body?: { details?: { authCode?: string; reason?: string; retryAfterSeconds?: number } } };
   const code = failure.body?.details?.authCode || failure.code;
   const wait = failure.body?.details?.retryAfterSeconds;
   const texts: Record<string, string> = {
@@ -117,6 +117,10 @@ export function loginError(error: unknown) {
     OWNER_TRANSFER_REQUIRED: readText("workbench.account.complete-ownership-transfer-before-leaving"),
     NOT_FOUND: readText("workbench.account.record-unavailable-refresh-try-again"),
     "account.invalid_configuration": readText("workbench.account.account-service-not-configured"),
+    // Nothing opens here without a sign-in, so the page says what to do, not that local work goes on. A key store that cannot be read says so itself.
+    ...(failure.body?.details?.reason === "credential_store" ? {} : { "account.unavailable": readText("workbench.account.service-out-of-reach") }),
+    "account.timeout": readText("workbench.account.service-out-of-reach"),
+    "actions.service_unavailable": readText("workbench.account.service-out-of-reach"),
   };
   return {
     code,
@@ -124,7 +128,7 @@ export function loginError(error: unknown) {
     text:
       texts[code || ""] ||
       // What only the Host can say: which part of the setup is missing, the port a sign-in needs, an operation still going on.
-      ((code === "account.forbidden" || code?.startsWith("actions.")) && failure instanceof Error && failure.message) ||
+      ((code === "account.forbidden" || code === "account.unavailable" || code?.startsWith("actions.")) && failure instanceof Error && failure.message) ||
       readText("workbench.account.unable-complete-step-try-again-start-over"),
   };
 }

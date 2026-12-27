@@ -1,6 +1,6 @@
 import fs, { lstatSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync } from "node:fs";
 import path, { basename, dirname, join, resolve } from "node:path";
-import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TEAM_ID_HEADER, TEAM_POLICY_DENIED, type StorageSpace, type TeamCatalogAbilities, type TeamRevocationCode, type TeamSpaceStatus } from "@molis-ai/molis-work-contracts/platform/storage";
 import type { TenantView } from "@molis-ai/molis-work-contracts/services/account";
 import { partitionRootsOnDisk, pendingTeamGuidanceRevisions, pendingTeamProjectTitleRevisions, PERSONAL_SPACE_DIRECTORY, PROJECTS_DIRECTORY } from "@molis-ai/molis-work-module-projects";
@@ -13,7 +13,7 @@ import {
   type PartitionLibrary, type StorageOwner,
 } from "@molis-ai/molis-work-storage";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
-import { ASSISTANT_STORE_NAME } from "./assistant/assistant-store.js";
+import { ASSISTANT_STORE_NAME, recoverAssistantDrafts } from "./assistant/assistant-store.js";
 import { cloudServiceEndpoint, revokeCachedTeamIm, withExistingImCache } from "./cloud-im-client.js";
 import { homeBinding } from "@molis-ai/molis-work-host-base";
 import type { PersonalAccountLease, WebAccountSession } from "./personal-auth.js";
@@ -308,25 +308,6 @@ function guidanceDrafts(db: Reader): TeamDraft[] {
   return result;
 }
 
-/** The device's composer starts empty. Sending clears its matching draft; questions retain the unanswered fields. */
-function assistantDrafts(db: Reader): TeamDraft[] {
-  if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='assistant_works'").get()) return [];
-  const rows = db.prepare(`SELECT work_id, json_extract(body,'$.project_ref.project_id') AS project_id,
-    json_extract(body,'$.draft') AS draft, json_extract(body,'$.draft_revision') AS revision,
-    json_extract(body,'$.held_drafts') AS held, json_extract(body,'$.question_drafts') AS questions FROM assistant_works WHERE actor_id=?`).all(LOCAL_PERSON_ACTOR_ID);
-  return rows.flatMap(row => {
-    if (typeof row.draft !== "string" || typeof row.revision !== "number") throw new Error("TEAM_DRAFT_UNREADABLE");
-    const source = { owner: "assistant", projectId: row.project_id === null ? null : String(row.project_id), key: String(row.work_id), revision: row.revision };
-    const drafts = row.draft ? [{ ...source, text: row.draft }] : [];
-    if (row.held !== null) drafts.push(...heldDraftTexts(row.held).map((text, index) => ({ ...source, key: source.key + ":held:" + index, text })));
-    const questions = row.questions === null ? {} : JSON.parse(String(row.questions));
-    for (const [id, values] of Object.entries(questions)) {
-      drafts.push({ ...source, key: source.key + ":question:" + id, text: JSON.stringify(values, null, 2) });
-    }
-    return drafts;
-  });
-}
-
 export function* pendingTeamDrafts(teamHome: string, spaceId: string): Generator<TeamDraft> {
   if (realpathSync(teamHome) !== teamHome) throw new Error("SPACE_DIRECTORY_UNSAFE");
   const team = readStorageSpace(teamHome);
@@ -346,7 +327,7 @@ export function* pendingTeamDrafts(teamHome: string, spaceId: string): Generator
       return extract(db);
     });
   }
-  yield* read(homeSqlitePath(teamHome, ASSISTANT_STORE_NAME), db => [...recoverPageDrafts(db), ...assistantDrafts(db)]);
+  yield* read(homeSqlitePath(teamHome, ASSISTANT_STORE_NAME), db => [...recoverPageDrafts(db), ...recoverAssistantDrafts(db, heldDraftTexts)]);
   const projects = join(teamHome, PROJECTS_DIRECTORY);
   const projectDirectory = lstatSync(projects, { throwIfNoEntry: false });
   if (projectDirectory && !projectDirectory.isDirectory()) throw new Error("SPACE_DIRECTORY_UNSAFE");

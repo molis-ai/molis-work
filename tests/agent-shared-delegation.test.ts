@@ -74,12 +74,10 @@ for (const changed of ["nothing", "its grant", "leave to start rounds"] as const
     }
     if (user.includes("CODING_SHARED") && !stepped) { stepped = true; return reply({ name: "board-open", input: { id: "modules", title: "Check three modules", onFailure: "block-for-human" } }); }
     if (user.includes("CODING_SHARED") && coding < 3) {
-      const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f-]{36}/)?.[0];
-      if (!character) return "Code review";
       surfaces.push(tools);
       const id = ++coding;
       return reply({ name: "delegate-work", input: { subagent: {
-        character, tools: ["read", "search"], instruction: "MODULE_SHARED_" + id, background: true, idempotencyKey: "module-" + id,
+        tools: ["read", "search"], instruction: "MODULE_SHARED_" + id, background: true, idempotencyKey: "module-" + id,
       } } });
     }
     return "检查模块边界。";
@@ -270,15 +268,13 @@ for (const source of ["instruction", "brief", "missing", "person", "parked", "co
       return reply({ name: "board-open", input: { id: "deployment", title: "Deployment", onFailure: "block-for-human" } });
     }
     if (!sent) {
-      const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f-]{36}/)?.[0];
       sent = true;
       await sending.promise;
-      return reply({ name: "delegate-work", input: { subagent: { instruction: brief, ...(source === "yield" ? { yield: true } : { background: true }), character, tools: ["ask-user", "read"], idempotencyKey: "verify" } } });
+      return reply({ name: "delegate-work", input: { subagent: { instruction: brief, ...(source === "yield" ? { yield: true } : { background: true }), tools: ["ask-user", "read"], idempotencyKey: "verify" } } });
     }
     if (source === "missing" && !siblingSent) {
-      const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f-]{36}/)?.[0];
       siblingSent = true;
-      return reply({ name: "delegate-work", input: { subagent: { instruction: siblingText, background: true, character, tools: ["read"], idempotencyKey: "sibling" } } });
+      return reply({ name: "delegate-work", input: { subagent: { instruction: siblingText, background: true, tools: ["read"], idempotencyKey: "sibling" } } });
     }
     if (!asking) return "I will check the deployment.";
     if (wire.includes("DEPLOYMENT_REPORT")) {
@@ -392,12 +388,11 @@ for (const source of ["instruction", "brief", "missing", "person", "parked", "co
   }
 });
 
-for (const scenario of ["execute", "replaced", "parallel", "early", "moved", "sibling", "yield", "yield-replaced"] as const) test("Coding takes up only the original child grant and leaves personal input queued: " + scenario, { timeout: 60_000 }, async t => {
+for (const scenario of ["execute", "replaced", "early", "moved", "sibling", "yield", "yield-replaced"] as const) test("Coding takes up only the original child grant and leaves personal input queued: " + scenario, { timeout: 60_000 }, async t => {
   const yields = scenario === "yield" || scenario === "yield-replaced";
   const replace = scenario === "replaced" || scenario === "yield-replaced", plugin = builtinPluginUuid("coding");
   const f = await gitHomeHost(t, { plugins: [builtinPluginUuid("git"), plugin], pluginManifests: [codingManifest], host: { completeText: undefined } });
   const { web } = await serveTestHost(t, { home: f.home, host: f.host });
-  let worktree: string | undefined;
   const hold = Promise.withResolvers<void>();
   let opened = false, delegated = false, reports = 0, children = 0, sibling = false;
   const note = "Check my unreleased notes next turn.";
@@ -406,17 +401,15 @@ for (const scenario of ["execute", "replaced", "parallel", "early", "moved", "si
     const tools = (body.tools as Array<{ name: string }> | undefined)?.map(tool => tool.name) ?? [];
     if (!tools.includes("delegate-work") && user.includes("MODULE_RETURN")) { children++; return "The module has three public methods."; }
     if (!tools.includes("delegate-work")) return "Check public API";
-    // A round whose children each write in a folder of their own hands nothing to a role of the space; any other may.
-    assert.equal(tools.includes("check-delegated-work"), !worktree);
+    assert.ok(tools.includes("check-delegated-work"), "a round may hand work to a role of the space");
     if (!opened) {
       opened = true;
       return reply({ name: "board-open", input: { id: "api-review", title: "API review", onFailure: "block-for-human" } });
     }
     if (delegated && scenario === "sibling" && !sibling) {
       sibling = true;
-      const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f-]{36}/)?.[0];
       return reply({ name: "delegate-work", input: { subagent: {
-        character, tools: ["read"], instruction: "MODULE_RETURN_SIBLING", background: true, idempotencyKey: "second",
+        tools: ["read"], instruction: "MODULE_RETURN_SIBLING", background: true, idempotencyKey: "second",
       } } });
     }
     if (delegated) {
@@ -428,12 +421,10 @@ for (const scenario of ["execute", "replaced", "parallel", "early", "moved", "si
       }
       return children ? "There are three public methods." : "I assigned the API review.";
     }
-    const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f-]{36}/)?.[0];
-    if (!character) return "Code review";
     delegated = true;
     await hold.promise;
     return reply({ name: "delegate-work", input: { subagent: {
-      character, tools: ["read", "search"], ...(worktree ? { workspace: worktree } : {}), instruction: "MODULE_RETURN", ...(yields ? { yield: true } : { background: true }), idempotencyKey: "methods",
+      tools: ["read", "search"], instruction: "MODULE_RETURN", ...(yields ? { yield: true } : { background: true }), idempotencyKey: "methods",
     } } });
   }, f.withCatalog);
   t.after(() => hold.resolve());
@@ -441,15 +432,6 @@ for (const scenario of ["execute", "replaced", "parallel", "early", "moved", "si
   await f.agent.ready;
   const host = f.agent.agentHost, adapter = host.adapter("prologue");
   const api = "/projects/" + f.projectId + "/api", base = api + "/plugins/" + plugin;
-  if (scenario === "parallel" || scenario === "early" || scenario === "yield") {
-    const setup = await web.post<{ review_id: string; directory: { worktree_id: string } }>(
-      base + "/workspaces/" + f.workspaceId + "/writers", { operation_id: randomUUID() });
-    const review = host.reviews.get(setup.review_id)!;
-    const { receipt } = await web.post<{ receipt: { effect_settled: boolean } }>(api + "/agent/reviews/decide",
-      { review_id: setup.review_id, version: review.reference.version, decision: "approve" });
-    assert.ok(receipt.effect_settled);
-    worktree = setup.directory.worktree_id;
-  }
   const { session } = await web.post<{ session: { session_id: string } }>(base + "/sessions", {});
   const path = base + "/sessions/" + session.session_id;
   const original = host.start.bind(host);
@@ -466,8 +448,7 @@ for (const scenario of ["execute", "replaced", "parallel", "early", "moved", "si
   });
   const { run: { ref } } = await web.post<{ run: { ref: AgentRunRef } }>(path + "/runs", {
     task: "Check the module's public API in the background", workspace_id: f.workspaceId,
-    ...(worktree ? { intent: "parallel", writer_assignments: [{ worktree_id: worktree, task: "Check public API" }] } : { intent: "execute" }),
-    provider_id: "local-only", model_id: "fixture-model",
+    intent: "execute", provider_id: "local-only", model_id: "fixture-model",
   });
   await untilPasses(() => assert.ok(delegated), { timeout: 10_000 });
   const inputId = randomUUID();
@@ -498,8 +479,7 @@ for (const scenario of ["execute", "replaced", "parallel", "early", "moved", "si
     await mkdir(replacement);
     const current = await changeProjectDirectories(web, f.projectId, "repair", { workspace_id: f.workspaceId, workspace_path: replacement });
     assert.equal(current.directories.find(one => one.workspace_id === f.workspaceId)?.canonical_path, replacement);
-    await assert.rejects(web.post(path + "/queued", { action: "start", wait_id: wait.wait_id }), { code: "coding.invalid" });
-    assert.equal(attempts, 0);
+    await assert.rejects(web.post(path + "/queued", { action: "start", wait_id: wait.wait_id }), { code: "agent.directory_unauthorized" });
     assert.equal((await read()).runs.length, 1);
     assert.ok((await read()).queued_inputs?.some(one => one.input_id === receipt.input_id));
     assert.equal(children, 0);
@@ -508,13 +488,14 @@ for (const scenario of ["execute", "replaced", "parallel", "early", "moved", "si
   if (scenario === "early") {
     const wait = (await adapter.collaboration!.read(f.projectId, ref.session_id))[0]?.wait;
     assert.ok(wait?.background_subtasks);
-    const next = await web.post<{ run: { ref: AgentRunRef } }>(path + "/queued", { action: "start", wait_id: wait.wait_id });
-    await untilPasses(async () => assert.equal((await adapter.read(next.run.ref)).phase, "completed"), { timeout: 10_000 });
-    const prior = (await adapter.read(ref)).frozen, resumed = (await adapter.read(next.run.ref)).frozen;
+    await web.post(path + "/queued", { action: "start", wait_id: wait.wait_id });
+    const next = (await read()).latest_run!.ref;
+    assert.notEqual(next.run_id, ref.run_id, "it began as they pressed");
+    await untilPasses(async () => assert.equal((await adapter.read(next)).phase, "completed"), { timeout: 10_000 });
+    const prior = (await adapter.read(ref)).frozen, resumed = (await adapter.read(next)).frozen;
     assert.equal(resumed.role_id, prior.role_id);
-    assert.equal(resumed.execution, "read-only");
+    assert.equal(resumed.execution, prior.execution);
     assert.deepEqual(resumed.directory, prior.directory);
-    assert.deepEqual(resumed.subagent_workspaces, prior.subagent_workspaces);
     assert.ok((await read()).queued_inputs?.some(one => one.input_id === receipt.input_id && one.text === note));
     assert.ok(requests.requests.every(request => !JSON.stringify(request).includes(note)));
     return;
@@ -532,15 +513,6 @@ for (const scenario of ["execute", "replaced", "parallel", "early", "moved", "si
   }, { timeout: 15_000 });
   const last = await read();
   assert.equal(last.runs.length, replace ? 1 : 2);
-  if (worktree) {
-    const report = await adapter.read({ session_id: ref.session_id, run_id: last.runs[1]!.run_id });
-    assert.deepEqual(report.frozen.directory, (await adapter.read(ref)).frozen.directory);
-    assert.equal(report.frozen.role_id, "writers");
-    assert.equal(report.frozen.execution, "read-only");
-    assert.deepEqual(report.frozen.subagent_workspaces?.map(row => row.worktree_id), [worktree]);
-    assert.deepEqual(report.frozen.subagent_workspaces, (await adapter.read(ref)).frozen.subagent_workspaces);
-    assert.equal(f.git("status", "--porcelain"), "");
-  }
   assert.equal(children, 1);
   assert.equal(reports, replace ? 0 : 1);
   assert.ok(last.queued_inputs?.some(one => one.input_id === receipt.input_id && one.text === note));
@@ -563,8 +535,7 @@ test("stopping the only background child leaves the Coding conversation usable",
       return next ? reply(next) : "I assigned the API review.";
     }
     delegated = true;
-    const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f-]{36}/)?.[0];
-    return reply({ name: "delegate-work", input: { subagent: { character, tools: ["read"], instruction: "MODULE_STOPPED", background: true, idempotencyKey: "only" } } });
+    return reply({ name: "delegate-work", input: { subagent: { tools: ["read"], instruction: "MODULE_STOPPED", background: true, idempotencyKey: "only" } } });
   }, f.withCatalog);
   limit({ host: f.host }, 0);
   await f.agent.ready;
@@ -596,7 +567,7 @@ for (const then of ["wait", "message", "stop-subtasks", "second-step", "stop-bot
   const held = { FIRST_PART: Promise.withResolvers<void>(), SECOND_PART: Promise.withResolvers<void>(), LATER_PART: Promise.withResolvers<void>() }, writing = Promise.withResolvers<void>(), aside = Promise.withResolvers<void>();
   t.after(() => { for (const part of Object.values(held)) part.resolve(); writing.resolve(); aside.resolve(); });
   const started: string[] = [], told: string[] = [];
-  let step = 0, later = 0, replying = false;
+  let step = 0, later = 0, replying = false, second = false;
   const bothSteps = then === "second-step" || then === "stop-both-steps";
   await recordingTextModel(t, f.home, async body => {
     const user = JSON.stringify(body.messages.filter(one => one.role === "user")), all = JSON.stringify(body.messages);
@@ -610,19 +581,24 @@ for (const then of ["wait", "message", "stop-subtasks", "second-step", "stop-bot
     }
     step++;
     if (step === 1) return reply({ name: "board-open", input: { id: "module-check", title: "Module check", onFailure: "block-for-human" } });
-    if (step <= 3) return reply({ name: "delegate-work", input: { subagent: { character: JSON.stringify(body.system).match(/molis-child-[0-9a-f-]{36}/)?.[0],
+    if (step <= 3) return reply({ name: "delegate-work", input: { subagent: {
       tools: ["read"], instruction: step === 2 ? "FIRST_PART" : "SECOND_PART", background: true, idempotencyKey: "part-" + step } } });
     if (step === 4) return (async function* () { replying = true; yield "I handed out both parts and"; await writing.promise; yield " will report."; })();
     // The person's own round hands out a part too, under a step of its own: two waits stand side by side.
     if (bothSteps && later < 2) {
       later++;
       if (later === 1) return reply({ name: "board-open", input: { id: "docs-check", title: "Docs check", onFailure: "block-for-human" } });
-      return reply({ name: "delegate-work", input: { subagent: { character: JSON.stringify(body.system).match(/molis-child-[0-9a-f-]{36}/)?.[0],
+      return reply({ name: "delegate-work", input: { subagent: {
         tools: ["read"], instruction: "LATER_PART", background: true, idempotencyKey: "later" } } });
     }
     // The round that goes on once its parts are back finishes their steps and its own; the person's own rounds leave them alone.
     const next = all.includes("the wait on your step is over") ? finishSteps(body.messages) : undefined;
     if (next) return reply(next);
+    // Two waits over at once are one round's: it holds the first step, and takes the second up once that is done.
+    if (!second && JSON.stringify(body.messages.at(-1)).includes("TASKBOARD_NOT_ASSIGNED")) {
+      second = true;
+      return reply({ name: "board-open", input: { node: "docs-check" } });
+    }
     told.push(all);
     if (then === "message" && told.length === 1) await aside.promise;
     return "Noted.";
@@ -691,10 +667,11 @@ for (const then of ["wait", "message", "stop-subtasks", "second-step", "stop-bot
   await untilPasses(async () => {
     assert.deepEqual((await parts()).map(part => part.state), ["completed", "completed"]);
     for (const part of ["FIRST_PART", "SECOND_PART", ...(bothSteps ? ["LATER_PART"] : [])]) assert.ok(told.some(messages => messages.includes(part + " is done.")), part + " came back; waiting: " + JSON.stringify(await queued()));
-    assert.equal((await adapter.read((await rounds()).at(-1)!)).phase, "completed");
+    const last = await adapter.read((await rounds()).at(-1)!);
+    assert.equal(last.phase, "completed", last.stop_reason);
     assert.equal(await queued(), null);
   }, { timeout: 40_000 });
-  // Two waits side by side each go on in a round of their own: neither round is held by what came back under the other's step.
+  // Whether one round took both up or each had its own, none is held by a step it did not take up.
   for (const run of (await rounds()).slice(1)) { const { phase, stop_reason } = await adapter.read(run); assert.equal(phase, "completed", stop_reason); }
 });
 

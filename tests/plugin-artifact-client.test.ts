@@ -53,7 +53,7 @@ function keptContentReader(home: string) {
  * under the producer's identity. A plugin no longer writes 成果 through this client; it fixes them with `services.fixedVersions`.
  */
 function producedBy(pluginId: string, input: Omit<LibraryVersionInput, "project_id" | "actor_id" | "producer">): LibraryVersionInput {
-  return { ...input, project_id: DEMO_PROJECT_ID, actor_id: "author", producer: { plugin_id: pluginId, binding_signature: pluginId } };
+  return { ...input, project_id: DEMO_PROJECT_ID, actor_id: "author", producer: { plugin_id: pluginId } };
 }
 
 function artifactAuthor(name: string, schemaVersion = 1) {
@@ -244,7 +244,7 @@ test("SCC-02 W5-01-D1-01 W5-01-D1-04 W5-01-D1-05: SDK actions expose fixed contr
     const item = { artifact_id: "item-1", version: 1, artifact_type_id: "example.item", schema_version: 1,
       content: { kind: "inline" as const, payload: { step: "draft" } } };
     const forgedItem = { ...item, project_id: "forged-project", actor_id: "forged-actor", owner_actor_id: "forged-owner",
-      producer: { plugin_id: "forged", binding_signature: "forged" }, scope: "team_project" };
+      producer: { plugin_id: "forged" }, scope: "team_project" };
     const recorded = producer.process.record(forgedItem);
     assert.equal(recorded.artifact.owner_actor_id, "author");
     assert.deepEqual(sameActor.client.read({ version_uuid: recorded.artifact.version_uuid }), recorded.artifact);
@@ -378,7 +378,7 @@ test("a plugin reads the content of a version it produced, restored into the 成
   const kept = libraryBytesBodyOf({ project_id: DEMO_PROJECT_ID, version_uuid, artifact_id: "picture-1", media_type: "image/png" }, picture);
   await openAssetBlobStore(directory).put(kept.asset);
   api.commands.registerVersion({ project_id: DEMO_PROJECT_ID, actor_id: "continuity:local-restore", artifact_id: "picture-1", version: 1, version_uuid,
-    artifact_type_id: "example.picture", schema_version: 1, producer: { plugin_id: producer.pluginId, binding_signature: producer.pluginId }, content: kept.content,
+    artifact_type_id: "example.picture", schema_version: 1, producer: { plugin_id: producer.pluginId }, content: kept.content,
     origin: { kind: "pinned", subject: { kind: "picture", id: "p-1" }, revision: "1" }, title: "封面", media_type: "image/png" });
   const reference = { version_uuid };
   assert.deepEqual(new Uint8Array(await producer.client().content(reference) as Uint8Array), picture, "its producer reads its own restored picture");
@@ -409,7 +409,7 @@ test("PR-27 / P0-27: produced/content check artifact:read before peeking, never 
       missedCalls += 1;
       if (!reconcileOnMiss) return false;
       reconcileOnMiss = false;
-      api.commands.reconcileOwnerVersions(DEMO_PROJECT_ID, { plugin_id: pluginId, binding_signature: pluginId }, {
+      api.commands.reconcileOwnerVersions(DEMO_PROJECT_ID, pluginId, {
         versions: [{
           version_uuid: versionUuid, object_kind: "note", object_id: "n-1", ordinal: 1, source_revision: "1",
           artifact_type_id: "example.owned-only", schema_version: 1, title: "Owned", media_type: "application/json",
@@ -482,9 +482,9 @@ function sdkContracts() {
   const reference = object({ version_uuid });
   const processOwn = { anyOf: [reference, object({ artifact_id: id, version })] };
   const fields = { version_uuid, artifact_id: id, version, project_id: id, artifact_type_id: id, schema_version: version,
-    producer_plugin_id: id, producer_binding_signature: id, owner_actor_id: id,
+    producer_plugin_id: id, owner_actor_id: id,
     content_kind: { enum: ["inline", "reference"] }, payload: {}, content_ref: nullable(text), content_digest: text,
-    size_bytes: { type: "integer", minimum: 0 }, metadata: { type: "object" }, scope: { enum: ["personal", "team_project"] },
+    size_bytes: { type: "integer", minimum: 0 }, metadata: { type: "object" }, scope: { const: "personal" },
     availability: { enum: ["available", "unavailable"] }, unavailable_reason: nullable(text), lifecycle_state: { enum: ["active", "archived"] },
     supersedes_version: nullable(version), created_by: id, created_at: text, archived_at: nullable(text), archived_by: nullable(text) };
   const origin = { oneOf: [object({ kind: { const: "pinned" }, subject: object({ kind: id, id }), revision: id }), object({ kind: { const: "imported" }, file_name: id })] };

@@ -1,7 +1,7 @@
 import { toldSince } from "../../page/round-reading.js";
 import { catalogLabels, isRoundDirectory, materialLabels, methodLabel } from "../../words.js";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { format, listArg, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, listArg, icon, t as uiText, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingUsageSummary } from "../../words.js";
 import { el } from "../dom.js";
 import { phaseRing } from "./helpers.js";
@@ -15,7 +15,6 @@ type Fact = readonly [label: string, value: string, path?: boolean];
 function factsOf(page: Page, run: RunView): { values: Fact[]; unused: string[] } {
   const { readText } = page, f: FrozenSetup = run.frozen, values: Fact[] = [[readText("coding.facts.model"), f.model_id], [readText("coding.facts.usage"), codingUsageSummary(run.usage, readText)], [readText("coding.facts.scope"), f.directory?.canonical_path || readText("coding.facts.no-directory"), true]], unused: string[] = [];
   if (run.code_revision) values.push([uiText.text("coding.facts.revision"), run.code_revision, true]);
-  if (f.subagent_workspaces?.length) values.push([readText("coding.facts.subagent-dirs"), format.list.text(f.subagent_workspaces.map(item => item.directory.canonical_path)), true]);
   values.push([readText("coding.facts.role"), f.role_id]);
   if (f.skills.length) {
     const label = catalogLabels(page.s.state.skills ?? []);
@@ -46,8 +45,8 @@ function factsOf(page: Page, run: RunView): { values: Fact[]; unused: string[] }
  * token counts are for the person who goes looking, so they stay closed at the bottom of the panel (screen-polish §6.5,
  * POLISH-27); a fold the person opened stays open across redraws.
  */
-function drawFacts(page: Page, result: HTMLElement, run: RunView, count: number, facts: { values: Fact[]; unused: string[] }) {
-  const { s } = page, phaseLabel = s.phases[run.phase] || run.phase;
+function drawFacts(result: HTMLElement, run: RunView, count: number, facts: { values: Fact[]; unused: string[] }) {
+  const phaseLabel = runStateText(run.phase);
   const tone = run.phase === "completed" ? "done" : run.phase === "failed" ? "failed" : isTerminalOrReconcilingAgentPhase(run.phase) ? "idle" : "live";
   const fold = el("details", "", "coding-run-details mw-disclosure"), head = el("summary", "", "coding-facts-head"), phase = el("span", phaseLabel, "coding-facts-phase"), list = el("dl");
   fold.dataset.codingRunDetails = "";
@@ -76,9 +75,9 @@ export function renderFacts(page: Page, all: readonly RunView[]) {
     }
     return;
   }
-  const facts = factsOf(page, run), key = JSON.stringify([all.length, s.phases[run.phase] || run.phase, facts.values, facts.unused]);
+  const facts = factsOf(page, run), key = JSON.stringify([all.length, runStateText(run.phase), facts.values, facts.unused]);
   if (result.dataset.content !== key) {
-    drawFacts(page, result, run, all.length, facts);
+    drawFacts(result, run, all.length, facts);
     result.dataset.content = key;
   }
   const next = run.ref.run_id + ":" + run.phase + ":" + run.stop_reason;
@@ -88,6 +87,6 @@ export function renderFacts(page: Page, all: readonly RunView[]) {
     s.statusKey = next;
     // Stopped for no progress, or at a write that has been told of since, nothing broke: the round says it under its answer, with the way on, once.
     const failed = run.phase === "failed" && run.stop_category !== "no-progress" && !toldSince(run), explained = failed ? page.refs.roundView.explainFailure(run) : null;
-    status(page, failed ? explained?.title || s.phases.failed || "" : "", failed);
+    status(page, failed ? explained?.title || runStateText("failed") : "", failed);
   }
 }

@@ -1,10 +1,10 @@
 import { sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 import { actionDigest } from "./review-decisions.js";
-import { agentErrors } from "./errors.js";
+import { agentErrors, notThePerson } from "./errors.js";
 import { type RelayedWords, type SupplementAuthority, trustedSupplementInput } from "./material-instructions.js";
 import { ActionError, actionErrorFromAvailability, exactBoundActionView, requireSynchronous, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityInvocation, HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { agentCollaborationActions, type AgentCollaborationSessionView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { agentCollaborationActions, type AgentCollaborationOpenWait, type AgentCollaborationSessionView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { AGENT_TEXT_MATERIAL_CHARS, agentOfferActions, type AgentActionClient, type AgentActionReviewControl, type AgentRunRef, type AgentRuntimeAdapter, type AgentSessionRef, agentHostCapabilities, type AgentSessionView, type AgentReviewRequest, agentWriteCheckerActions, type AgentWriteChecker, type SavedAgentWriteChecker, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentInputActions, type AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { PROLOGUE_RUNTIME_ID } from "./adapters/prologue-adapter-capabilities.js";
@@ -31,6 +31,8 @@ interface SessionActionPorts<C extends Call> {
   seen(call: C, view: AgentCollaborationSessionView): Promise<AgentCollaborationSessionView>;
   /** The session is in the caller's project and is the caller's own (its plugin, installation and person). */
   ownsSession(call: C, session: AgentSessionRef): Promise<boolean>;
+  /** How the person's own press has the session go on from that wait; undefined for anybody else's call, and where only the plugin or whoever handed the work out can. */
+  goOnNow(call: C, session: AgentSessionRef, from: AgentCollaborationOpenWait): Promise<(() => Promise<unknown>) | undefined>;
   /** The round belongs to this session, and the session to the caller's project and plugin; gives the session's owner. */
   requireRun(call: C, session: AgentSessionRef, run: AgentRunRef): Promise<{ owner: { actor_id: string; install_id: string } }>;
   originalInput(call: C): SupplementAuthority | undefined;
@@ -96,9 +98,12 @@ export function registerSessionActions<C extends Call>(register: Register<C>, po
       const waiting = (await adapter.collaboration.read(ports.projectId(call), undefined, input.wait_id))
         .find(view => view.wait?.wait_id === input.wait_id || view.waits?.some(one => one.wait.wait_id === input.wait_id));
       if (!waiting || !await ports.ownsSession(call, { runtime_id: input.runtime_id, session_id: waiting.session_id })) throw agentErrors.collaboration_unknown("Wait not found in this project", { key: "workbench.agent-host.error.wait-missing" });
+      // It is the person's to say: ended by the plugin's code alone, the wait would be over with nothing begun.
+      if (input.kind === "continue-now" && !await ports.byPerson(call)) throw notThePerson("Only the person has a session go on before what it waits for is over");
+      const { runtime_id, ...control } = input, from = [waiting, ...waiting.waits ?? []].find(one => one.wait?.wait_id === input.wait_id) as AgentCollaborationOpenWait;
+      const start = control.kind === "continue-now" ? await ports.goOnNow(call, { runtime_id, session_id: waiting.session_id }, from) : undefined;
       await fresh(call);
-      const { runtime_id: _runtime, ...control } = input;
-      return { session: await adapter.collaboration.control(ports.projectId(call), control, caller?.actor_id ?? "user") };
+      return { session: await adapter.collaboration.control(ports.projectId(call), control, caller?.actor_id ?? "user", start) };
     }),
     register(agentCollaborationActions.step, async (call, { runtime_id, session_id, node }) => {
       const session = { runtime_id, session_id };
@@ -237,30 +242,6 @@ export function registerMessageActions<C extends Call>(register: Register<C>, po
       if (!adapter.messages?.prioritize) throw agentErrors.capability_unavailable("Runtime does not support session priority", { key: "common.error.invalid" });
       await fresh(context);
       return adapter.messages.prioritize(caller.project_id, sessionId, caller.actor_id);
-    }),
-    register(agentHostCapabilities.sendPeopleMessage, async (context, [runtimeId, input]) => {
-      const caller = callerOf(context);
-      const adapter = ports.agentHost(context).adapter(runtimeId);
-      const scope = messageScope(adapter, runtimeId, caller);
-      await scope.require(input.from_session);
-      await scope.require(input.to_session);
-      if (!adapter.messages?.sendForPeople) throw agentErrors.capability_unavailable("Runtime cannot send session messages", { key: "common.error.invalid" });
-      if (input.in_reply_to !== undefined) {
-        const parent = (await adapter.messages.read(caller.project_id)).find(letter => letter.message_id === input.in_reply_to);
-        if (!parent || !(await scope.ownsLetter(parent))) throw agentErrors.session_unknown("Session message not found in this project", { key: "workbench.agent-host.error.message-missing" });
-      }
-      await fresh(context);
-      return adapter.messages.sendForPeople(caller.project_id, input, caller.actor_id);
-    }),
-    register(agentHostCapabilities.actOnPeopleMessage, async (context, [runtimeId, messageId, action, detail]) => {
-      const caller = callerOf(context);
-      const adapter = ports.agentHost(context).adapter(runtimeId);
-      if (!adapter.messages?.act) throw agentErrors.capability_unavailable("Runtime cannot act on session messages", { key: "common.error.invalid" });
-      const scope = messageScope(adapter, runtimeId, caller);
-      const letter = (await adapter.messages.read(caller.project_id)).find(entry => entry.message_id === messageId);
-      if (!letter || !(await scope.ownsLetter(letter))) throw agentErrors.session_unknown("Session message not found in this project", { key: "workbench.agent-host.error.message-missing" });
-      await fresh(context);
-      return adapter.messages.act(caller.project_id, messageId, action, detail ?? {}, caller.actor_id);
     }),
     register(agentHostCapabilities.cancelMessage, async (context, [runtimeId, messageId]) => {
       const caller = callerOf(context);

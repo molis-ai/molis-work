@@ -16,7 +16,7 @@ import { homeSqlitePath, openAssetBlobStore } from "@molis-ai/molis-work-storage
 import { libraryBodyOf, ownerLineId } from "@molis-ai/molis-work-module-artifacts";
 import { MEMORY_LEDGER_STORE } from "@molis-ai/molis-work-service-memory";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import { createPluginProject } from "@molis-ai/molis-work-plugin-cli";
+import { writeSavedResultsPlugin } from "./fixtures/saved-results.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { withBody } from "./fixtures/artifacts.js";
 
@@ -24,19 +24,20 @@ import { withBody } from "./fixtures/artifacts.js";
 // produced it (specs/artifact-positioning, 2026-10-07), so the run is told apart by the producing actor in `created_by`, not by owner.
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 
-async function scaffoldSample(sample: string): Promise<string> {
-  const created = await createPluginProject({ directory: sample, source: "local-results" });
+/** A plugin whose one poll publishes a 成果, as its author has it on disk. */
+function writeSample(sample: string): string {
+  const pluginId = writeSavedResultsPlugin(sample, randomUUID());
   mkdirSync(join(sample, "node_modules/@molis-ai"), { recursive: true });
   symlinkSync(join(root, "packages/plugin-sdk"), join(sample, "node_modules/@molis-ai/molis-work-plugin-sdk"), "dir");
   symlinkSync(join(root, "packages/contracts"), join(sample, "node_modules/@molis-ai/molis-work-contracts"), "dir");
-  return created.plugin_id;
+  return pluginId;
 }
 
 test("W3-07-6-01: plugin dev lists the 成果 versions the plugin published although the person owns them", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-plugin-dev-artifacts-"));
   try {
     const sample = join(directory, "sample");
-    await scaffoldSample(sample);
+    writeSample(sample);
     const manifest = JSON.parse(readFileSync(join(sample, "manifest.json"), "utf8")) as { permissions: Array<{ permission: string }> };
     const run = () => runLocalPluginDevelopment({ directory: sample, state_directory: join(directory, "state"),
       grants: manifest.permissions.map(value => value.permission) });
@@ -61,7 +62,7 @@ test("W3-07-6-01 A3-DEV-01: Runtime refuses an undeclared development publicatio
   const directory = mkdtempSync(join(tmpdir(), "molis-work-plugin-dev-undeclared-"));
   try {
     const sample = join(directory, "sample");
-    const pluginId = await scaffoldSample(sample);
+    const pluginId = writeSample(sample);
     const manifest = JSON.parse(readFileSync(join(sample, "manifest.json"), "utf8")) as { permissions: Array<{ permission: string }>; artifacts: { produces: Array<{ artifact_type_id: string; schema_version: number }> } };
     const produced = manifest.artifacts.produces[0]!;
     const source = readFileSync(join(sample, "index.mjs"), "utf8");
@@ -96,7 +97,7 @@ async function developmentRig(directory: string, failure?: "start" | "stop") {
   let store: LocalProjectDatabase | undefined;
   try {
     const sample = join(directory, "sample");
-    await scaffoldSample(sample);
+    writeSample(sample);
     if (failure) {
       const file = join(sample, "index.mjs"), source = readFileSync(file, "utf8");
       const needle = failure === "start" ? "async start(context) {" : "definePlugin({";
@@ -136,7 +137,7 @@ test("W3-07-6-01 A3-DEV-02: the real development installation view makes the ver
   await openAssetBlobStore(directory).put(body("owner-declared", declared).asset);
   const write = (type: string, id: string, version_uuid: string = randomUUID()) => rig.versions.artifacts.commands.registerVersion({ project_id: DEMO_PROJECT_ID,
     actor_id: rig.options.actor_id, artifact_id: id, version: 1, version_uuid, artifact_type_id: type, schema_version: 1,
-    producer: { plugin_id: rig.manifest.plugin_uuid, binding_signature: rig.manifest.plugin_uuid },
+    producer: { plugin_id: rig.manifest.plugin_uuid },
     content: body(id, version_uuid).content, title: "Owner boundary", media_type: "application/json",
     origin: { kind: "pinned", subject: { kind: "item", id }, revision: "1" } });
   try {

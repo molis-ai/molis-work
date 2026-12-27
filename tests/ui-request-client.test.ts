@@ -576,6 +576,28 @@ test("104-2 toast(): a toast with a step and an ID is held like one with an ID, 
   assert.equal(toast.children.length, 0);
 });
 
+test("toast(): pressing a step the page carries out takes the toast away first, also while pointed at; the next one is timed anew", () => {
+  const { ports, clock } = viewPorts();
+  const view = createUiFailureView(ports);
+  const clicks: Array<(event: { target: unknown }) => void> = [];
+  view.install({ documentElement: { dataset: {} }, addEventListener: (_type, listener) => { clicks.push(listener); } });
+  const toast = new FakeNode(), failure = () => Object.assign(new Error("没有保存"), { code: "x.y", status: 503, callId: null, body: null, recovery: "retry_save" });
+  let tries = 0;
+  const retry_save = () => { tries += 1; if (tries === 1) view.toast(toast, failure(), "兜底", { steps: { retry_save } }); };
+  view.toast(toast, failure(), "兜底", { steps: { retry_save } });
+  toast.fire("mouseenter"); toast.fire("focusin");
+  clicks[0]!({ target: toast.button });
+  assert.equal(tries, 1);
+  assert.ok(toast.classes.has("is-visible"), "a retry that fails at once shows its own failure");
+  clock.tick(8100);
+  assert.ok(!toast.classes.has("is-visible"), "and is not held by the press on the one before");
+  view.toast(toast, failure(), "兜底", { steps: { retry_save } });
+  toast.fire("mouseenter");
+  clicks[0]!({ target: toast.button });
+  assert.equal(tries, 2);
+  assert.ok(!toast.classes.has("is-visible") && toast.children.length === 0 && clock.pending === 0);
+});
+
 test("toast(): an error without an ID keeps the page's own time and is never held", () => {
   const { ports, clock } = viewPorts();
   const view = createUiFailureView(ports);

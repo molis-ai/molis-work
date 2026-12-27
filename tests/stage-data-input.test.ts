@@ -27,25 +27,25 @@ const stageManifest = (input: unknown, page_routes: unknown = [{ route_id: "note
 const DECLARATION_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unknown>; expected: string }> = [
   { rule: "routes of literals and parameters, with the query they read", manifest: routesOf([{ route_id: "home", path: "/" },
     { route_id: "item", path: "/items/:item_id", query: ["tab"] }, { route_id: "new-item", path: "/items/new/draft" }]), expected: "" },
-  { rule: "a path that does not start with a slash", manifest: routesOf([{ route_id: "a", path: "items" }]), expected: "页面路由 a 的 路径必须以 / 开头" },
-  { rule: "a literal in capitals", manifest: routesOf([{ route_id: "a", path: "/Items" }]), expected: "路径段 “Items” 只能是小写字母、数字、下划线和连字符，不能为空" },
-  { rule: "an empty segment", manifest: routesOf([{ route_id: "a", path: "/items/" }]), expected: "路径段 “” 只能是小写字母" },
-  { rule: "a parameter name in capitals", manifest: routesOf([{ route_id: "a", path: "/items/:Item" }]), expected: "参数名 :Item 只能用小写字母" },
-  { rule: "a route without a valid id", manifest: routesOf([{ route_id: "A b", path: "/" }]), expected: "页面路由缺少合法的 route_id" },
-  { rule: "a repeated route id", manifest: routesOf([{ route_id: "a", path: "/a" }, { route_id: "a", path: "/b" }]), expected: "页面路由重复：a" },
+  { rule: "a path that does not start with a slash", manifest: routesOf([{ route_id: "a", path: "items" }]), expected: "Page route a: The path must start with /" },
+  { rule: "a literal in capitals", manifest: routesOf([{ route_id: "a", path: "/Items" }]), expected: "Path segment “Items” can only use lowercase letters, digits, underscores and hyphens, and cannot be empty" },
+  { rule: "an empty segment", manifest: routesOf([{ route_id: "a", path: "/items/" }]), expected: "Path segment “” can only use lowercase letters" },
+  { rule: "a parameter name in capitals", manifest: routesOf([{ route_id: "a", path: "/items/:Item" }]), expected: "Parameter name :Item can only use lowercase letters" },
+  { rule: "a route without a valid id", manifest: routesOf([{ route_id: "A b", path: "/" }]), expected: "A page route is missing a valid route_id" },
+  { rule: "a repeated route id", manifest: routesOf([{ route_id: "a", path: "/a" }, { route_id: "a", path: "/b" }]), expected: "Page route is repeated: a" },
   { rule: "two routes that answer the same path", manifest: routesOf([{ route_id: "one", path: "/items/:item_id" }, { route_id: "two", path: "/items/new" }]),
-    expected: "页面路由 two 与 one 能匹配同一个路径" },
+    expected: "Page routes two and one can match the same path" },
   { rule: "more query parameters than the limit", manifest: routesOf([{ route_id: "a", path: "/", query: ["a", "b", "c", "d", "e"] }]),
-    expected: `页面路由 a 的 query 必须是最多 ${PAGE_ROUTE_LIMITS.query} 个参数名` },
-  { rule: "a query parameter name in capitals", manifest: routesOf([{ route_id: "a", path: "/", query: ["Tab"] }]), expected: "页面路由 a 的 query 必须是最多" },
-  { rule: "one name used by the path and the query", manifest: routesOf([{ route_id: "a", path: "/items/:item_id", query: ["item_id"] }]), expected: "页面路由 a 的参数名重复" },
+    expected: `Page route a: query must be at most ${PAGE_ROUTE_LIMITS.query} parameter names` },
+  { rule: "a query parameter name in capitals", manifest: routesOf([{ route_id: "a", path: "/", query: ["Tab"] }]), expected: "Page route a: query must be at most" },
+  { rule: "one name used by the path and the query", manifest: routesOf([{ route_id: "a", path: "/items/:item_id", query: ["item_id"] }]), expected: "Page route a has a repeated parameter name" },
   { rule: "more segments than the limit", manifest: routesOf([{ route_id: "a", path: "/" + Array.from({ length: PAGE_ROUTE_LIMITS.segments + 1 }, (_, i) => `s${i}`).join("/") }]),
-    expected: `路径最多 ${PAGE_ROUTE_LIMITS.segments} 段` },
+    expected: `The path can have at most ${PAGE_ROUTE_LIMITS.segments} segments` },
   { rule: "more routes than the limit", manifest: routesOf(Array.from({ length: PAGE_ROUTE_LIMITS.routes + 1 }, (_, i) => ({ route_id: `r${i}`, path: `/r${i}` }))),
-    expected: `ui.page_routes 最多 ${PAGE_ROUTE_LIMITS.routes} 条` },
-  { rule: "page_routes that is not an array", manifest: routesOf("/items"), expected: "ui.page_routes 必须为数组" },
+    expected: `ui.page_routes can have at most ${PAGE_ROUTE_LIMITS.routes} entries` },
+  { rule: "page_routes that is not an array", manifest: routesOf("/items"), expected: "ui.page_routes must be an array" },
   { rule: "a deep link cannot register a separate document", manifest: routesOf([{ route_id: "item", path: "/item", kind: "fragment" }]),
-    expected: "页面路由 item 含有不支持的字段" },
+    expected: "Page route item has unsupported fields" },
   { rule: "a cold picker may start with an explicit filter", manifest: stageManifest(undefined, [], { read_input: ["view"], frame_assets: { view: "current" } }), expected: "" },
   { rule: "a picker cannot forward undeclared fields", manifest: stageManifest(undefined, [], { read_input: ["view"], frame_assets: { account: "A" } }), expected: "stage_data.frame_assets" },
   { rule: "a picker uses string values", manifest: stageManifest(undefined, [], { read_input: ["view"], frame_assets: { view: 2 } }), expected: "stage_data.frame_assets" },
@@ -54,17 +54,17 @@ const DECLARATION_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, 
   { rule: "asking twice for the same project facts", manifest: stageManifest(undefined, [], { context: ["artifacts", "artifacts"] }), expected: "stage_data.context" },
   { rule: "a frame read can declare pagination without exposing a URL route", manifest: stageManifest(undefined, [], { read_input: ["cursor"] }), expected: "" },
   { rule: "a frame read cannot claim project identity", manifest: stageManifest(undefined, [], { read_input: ["project_id"] }),
-    expected: "视图 main 的 stage_data.read_input 不能声明可信字段 project_id" },
+    expected: "View main stage_data.read_input cannot declare trusted field project_id" },
   { rule: "a frame read cannot declare the same key twice", manifest: stageManifest(undefined, [], { read_input: ["cursor", "cursor"] }),
-    expected: "视图 main 的 stage_data.read_input 有重复的参数名" },
+    expected: "View main stage_data.read_input has repeated parameter names" },
   { rule: "a stage that names a parameter its Manifest's routes declare", manifest: stageManifest(["note_id", "tab"]), expected: "" },
   { rule: "a stage that names a parameter no route declares", manifest: stageManifest(["note_id", "secret"]),
-    expected: "视图 main 的 stage_data.input 指向 secret，本 Manifest 的 page_routes 没有这个参数" },
+    expected: "View main stage_data.input points to secret, but this Manifest's page_routes has no such parameter" },
   { rule: "a stage that names input and a Manifest with no routes", manifest: stageManifest(["note_id"], []),
-    expected: "视图 main 的 stage_data.input 指向 note_id，本 Manifest 的 page_routes 没有这个参数" },
-  { rule: "a stage whose input is empty", manifest: stageManifest([]), expected: `视图 main 的 stage_data.input 必须是 1 到 ${PAGE_ROUTE_LIMITS.input} 个参数名` },
-  { rule: "a stage whose input is not a list of names", manifest: stageManifest("note_id"), expected: "视图 main 的 stage_data.input 必须是 1 到" },
-  { rule: "a stage that names a parameter twice", manifest: stageManifest(["note_id", "note_id"]), expected: "视图 main 的 stage_data.input 有重复的参数名" },
+    expected: "View main stage_data.input points to note_id, but this Manifest's page_routes has no such parameter" },
+  { rule: "a stage whose input is empty", manifest: stageManifest([]), expected: `View main stage_data.input must be 1 to ${PAGE_ROUTE_LIMITS.input} parameter names` },
+  { rule: "a stage whose input is not a list of names", manifest: stageManifest("note_id"), expected: "View main stage_data.input must be 1 to" },
+  { rule: "a stage that names a parameter twice", manifest: stageManifest(["note_id", "note_id"]), expected: "View main stage_data.input has repeated parameter names" },
 ];
 
 for (const { rule, manifest, expected } of DECLARATION_RULES) {
@@ -164,7 +164,7 @@ test("RAC-2681 the Host gives a stage only the request parameters it names, from
 
 test("RAC-2681 the Manifest refuses a stage input that names a parameter no route declares", () => {
   const { manifest } = registrationNaming(["task_id", "secret"]);
-  assert.deepEqual(pageRouteProblems(manifest), ["视图 " + manifest.ui.views.find(view => view.stage_data)!.view_id + " 的 stage_data.input 指向 secret，本 Manifest 的 page_routes 没有这个参数"]);
+  assert.deepEqual(pageRouteProblems(manifest), ["View " + manifest.ui.views.find(view => view.stage_data)!.view_id + " stage_data.input points to secret, but this Manifest's page_routes has no such parameter"]);
 });
 
 function openingData({ registration, manifest }: ReturnType<typeof registrationNaming>, stage_request?: MolisWorkWebView["stage_request"]) {
@@ -197,7 +197,7 @@ for (const name of ["actor_id", "project_id", "install_id", "idempotency_key", "
         assert.ok(error instanceof ActionError);
         assert.equal(error.code, "plugin.declaration_invalid");
         assert.equal(error.kind, "invalid");
-        assert.ok(declarationIssues(error).includes(`${location === "stage_data.input" ? "stage_data.input " : ""}不能声明可信字段 ${name}`));
+        assert.ok(declarationIssues(error).includes(`${location === "stage_data.input" ? "stage_data.input " : ""}cannot declare trusted field ${name}`));
         return true;
       });
     });
@@ -240,9 +240,9 @@ test("RAC-2681 declaration constants are bounded, disjoint and projected without
     { [manifest.plugin_uuid]: { note_id: "n1", collection: "archive" } }, "read_input only applies to explicit frame reads");
   assert.deepEqual(stageRequestParams(["note_id", "collection"], match.params), { note_id: "n1", collection: "archive" });
   for (const overlap of [{ note_id: "constant" }, { tab: "constant" }]) {
-    assert.throws(() => parsePluginManifest(stageManifest(["note_id"], [{ ...routes[0], params: overlap }])), declarationRefusal(/参数名重复/));
+    assert.throws(() => parsePluginManifest(stageManifest(["note_id"], [{ ...routes[0], params: overlap }])), declarationRefusal(/repeated parameter name/));
   }
   for (const params of [[], { collection: 1 }, { Collection: "archive" }, { collection: "x".repeat(UI_PAGE_ROUTE_PARAM_LIMIT + 1) }]) {
-    assert.throws(() => parsePluginManifest(stageManifest(["note_id"], [{ ...routes[0], params }])), declarationRefusal(/params 必须/));
+    assert.throws(() => parsePluginManifest(stageManifest(["note_id"], [{ ...routes[0], params }])), declarationRefusal(/params must/));
   }
 });

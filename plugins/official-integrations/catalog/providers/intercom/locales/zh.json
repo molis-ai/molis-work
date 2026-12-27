@@ -14,7 +14,7 @@
     "intercom.contact.list": "查看联系人",
     "intercom.contact.list.description": "查看 Intercom 联系人的姓名和邮箱。",
     "intercom.connection.auth-help": "使用 Intercom 访问令牌。在开发者中心为应用启用会话或联系人的读取权限。回复、关闭或重开会话还需启用 Write conversations。",
-    "intercom.connection.inbound": "Feed 拉客户对话",
+    "intercom.connection.inbound": "订阅拉客户对话",
     "intercom.connection.summary": "客户对话。",
     "intercom.connection.token-label": "Intercom Access Token",
     "intercom.guide.mcp-connected-note": "官方 MCP 当前仅支持美国托管的工作区。",

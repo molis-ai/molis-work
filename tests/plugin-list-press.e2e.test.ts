@@ -11,8 +11,9 @@ import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 import { gitEditor } from "./fixtures/git-edit-drafts.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { notifyPluginPage, pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { openDatasetStore, openLingguangStore, openPagesStore, openPptStore, openRiskDatabase, openTodoStore } from "./fixtures/plugin-home-stores.js";
+import { hold, pageRead } from "./fixtures/plugin-press.js";
 import { selectMatter } from "./fixtures/workbench-bar.js";
-import { openDatasetStore, openLingguangStore, openPagesStore, openPptStore, openTodoStore } from "./fixtures/plugin-home-stores.js";
 
 // The browser sends a click only when a press and its release reach the same element. Each case holds the mouse down on a row while
 // the list is read again: nothing is drawn under the press, the release opens that row, and what is new is listed after it.
@@ -21,34 +22,6 @@ const chrome = sharedGoalChrome();
 type Browser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
 type Frame = Awaited<ReturnType<typeof pluginFrameBrowser>>;
 
-/**
- * Resolves once the plugin's page has read something and then asked for nothing for a while: what it read is drawn by then, or waits.
- * `some` false: it may also have read nothing, as when an earlier read already waits for the release and the next one for that.
- */
-function pageRead(t: TestContext, browser: Browser, plugin: string, some = true): () => Promise<void> {
-  let reads = 0, open = 0, last = Date.now();
-  const watch: Parameters<typeof browser.server.on>[1] = (request: { method?: string; url?: string }, response: { on(event: "close", listener: () => void): void }) => {
-    if (request.method !== "GET" || !["plugins", "stage"].some(kind => request.url?.includes(`/api/${kind}/${plugin}`))) return;
-    reads++; open++;
-    response.on("close", () => { open--; last = Date.now(); });
-  };
-  browser.server.on("request", watch);
-  t.after(() => { browser.server.off("request", watch); });
-  return async () => {
-    const end = Date.now() + 20_000;
-    while (some && !reads || open || Date.now() - last < 500) {
-      assert.ok(Date.now() < end, `the page reads its list again: ${reads} read, ${open} open`);
-      await new Promise(resolve => setTimeout(resolve, 40));
-    }
-  };
-}
-
-async function hold(browser: Browser, frame: Frame, row: string): Promise<() => Promise<unknown>> {
-  const at = { ...await frame.point(row), button: "left", clickCount: 1 };
-  await browser.command("Input.dispatchMouseEvent", { type: "mousePressed", ...at }, browser.sessionId);
-  return () => browser.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...at }, browser.sessionId);
-}
-
 interface Pressed {
   readonly plugin: string;
   readonly row: string;
@@ -56,17 +29,22 @@ interface Pressed {
   readonly opened: string;
   /** True in the page once what was added is listed. */
   readonly listed: string;
+  /** Where the page shows the list or the open item, never both: what leads back to the list. */
+  readonly back?: string;
+  /** The page reads through its plugin's actions, not its routes. */
+  readonly actions?: true;
   add(): unknown;
 }
-async function pressWhileRead(t: TestContext, browser: Browser, frame: Frame, { plugin, row, opened, listed, add }: Pressed): Promise<void> {
+async function pressWhileRead(t: TestContext, browser: Browser, frame: Frame, { plugin, row, opened, listed, back, actions, add }: Pressed): Promise<void> {
   await frame.waitFor(`document.querySelector(${JSON.stringify(row)})?.checkVisibility()`);
-  const release = await hold(browser, frame, row), read = pageRead(t, browser, plugin);
+  const release = await hold(browser, frame, row), read = pageRead(t, browser, plugin, { actions });
   await add();
   notifyPluginPage(browser, plugin);
   await read();
   assert.equal(await frame.evaluate(listed), false, "nothing is drawn again under the press");
   await release();
   await frame.waitFor(opened);
+  if (back) await frame.click(back);
   await frame.waitFor(listed);
 }
 
@@ -116,6 +94,41 @@ test("a material pressed in the Cognia library while it is read again opens, and
   const first = await create(FIRST);
   await pressWhileRead(t, browser, await page.enter(), {
     plugin, row: `[data-cognia-id="${first.id}"]`, opened: reads("[data-cognia-heading]"), listed: has("[data-cognia-rows]"), add: () => create(SECOND),
+  });
+});
+
+test("an issue pressed in the list while the list is read again opens, and what is new is listed after it", { timeout: 90_000 }, async t => {
+  const page = await openPlugin(t, "issues"); if (!page) return;
+  const { browser, plugin, project } = page;
+  const create = (title: string) => browser.web.post<{ id: string }>(`/projects/${project}/api/plugins/${plugin}/create`, { type: "bug", title, description: "一段经过" });
+  const first = await create(FIRST);
+  await pressWhileRead(t, browser, await page.enter(), {
+    plugin, row: `button[data-issue-id="${first.id}"]`, opened: reads("[data-issue-title]"), listed: has("[data-issue-list]"), add: () => create(SECOND),
+  });
+});
+
+test("a workflow pressed in the list while the list is read again opens, and what is new is listed after it", { timeout: 90_000 }, async t => {
+  const page = await openPlugin(t, "workflows"); if (!page) return;
+  const { browser, plugin, project } = page;
+  const create = async (title: string) => (await browser.web.post<{ workflow: { workflow_id: string } }>(`/projects/${project}/api/plugins/${plugin}/workflows`, { title, steps: [] })).workflow;
+  const first = await create(FIRST);
+  await pressWhileRead(t, browser, await page.enter(), {
+    plugin, row: `[data-wf-open="${first.workflow_id}"]`, opened: reads("[data-wf-title]"), listed: has("[data-wf-list]"), add: () => create(SECOND),
+  });
+});
+
+test("a risk pressed in the overview while the overview is read again opens, and what is new is listed after it", { timeout: 90_000 }, async t => {
+  const page = await openPlugin(t, "risk"); if (!page) return;
+  const { browser, plugin, project, home } = page;
+  const create = (id: string, title: string) => written(openRiskDatabase(home, project), db => {
+    const at = new Date().toISOString();
+    db.prepare(`INSERT INTO risk_items (risk_id,title,statement,impact,likelihood,treatment,owner_name,status,revision,created_by,created_at,updated_at,closed_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, title, "可能发生的事", "high", "medium", "", null, "open", 1, "local-person", at, at, null);
+  });
+  create("r-first", FIRST);
+  await pressWhileRead(t, browser, await page.enter(), {
+    plugin, actions: true, row: '[data-risk-id="r-first"]', opened: `!!document.querySelector('.rk-two') && ${has("[data-risk-body]", FIRST)}`, back: "[data-rk-act=back]",
+    listed: has("[data-risk-body]"), add: () => create("r-second", SECOND),
   });
 });
 
@@ -188,7 +201,7 @@ test("a button of the open mail pressed while the mail is read again does what i
   await frame.waitFor(`document.querySelector('${ask}')?.checkVisibility()`);
   const listed = `[...document.querySelectorAll('[data-feed-entry-id]')].some(row => row.textContent.includes(${JSON.stringify(SECOND)}))`;
   // Opening a mail marks it read, and the page is read again for that: this one may still be waiting for the release.
-  const release = await hold(browser, frame, ask), read = pageRead(t, browser, plugin, false);
+  const release = await hold(browser, frame, ask), read = pageRead(t, browser, plugin, { some: false });
   arrive("two", SECOND);
   notifyPluginPage(browser, plugin);
   await read();

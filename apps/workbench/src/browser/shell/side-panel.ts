@@ -110,8 +110,13 @@ function giveWay(stage: HTMLElement, from: string) {
 }
 
 function whenLoaded(frame: HTMLIFrameElement, run: () => void) {
-  if ("loaded" in frame.dataset) run();
-  else frame.addEventListener("load", run, { once: true });
+  if ("loaded" in frame.dataset) return run();
+  const ready = () => {
+    if (!("loaded" in frame.dataset)) return;
+    frame.removeEventListener("load", ready);
+    run();
+  };
+  frame.addEventListener("load", ready);
 }
 
 function createSideDivider(panel: HTMLElement) {
@@ -188,6 +193,9 @@ function loadSideFrame(c: SideCtx, key: string) {
   const frame = sideFrameOf(c, key);
   if (!frame || frame.getAttribute("src")) return;
   frame.onload = () => {
+    // Moving a fresh side block into place can also load its initial blank document.
+    // Keep the first requested item for the page that can actually receive it.
+    if (frame.contentDocument?.URL === "about:blank") return;
     frame.dataset.loaded = "";
   };
   frame.onerror = () => {
@@ -280,7 +288,7 @@ function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; rest
   }
   for (const key of before) if (!c.seen.has(key)) saySideShown(key, false);
   for (const key of c.seen) {
-    if (key === "discussion" && !before.has(key)) void globalThis.molisWorkDiscussion?.openInSide?.(asked?.key === key && asked.pressed);
+    if (key === "discussion" && !before.has(key)) void globalThis.molisWorkDiscussion?.open(asked?.key === key && asked.pressed);
     loadSideFrame(c, key);
     if (key === asked?.key) {
       const frame = asked.target ? sideFrameOf(c, key) : null;

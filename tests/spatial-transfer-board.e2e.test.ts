@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { openBoardBrowser } from "./fixtures/board-browser.js";
 
-// 128-1 · spatial transfer (specs/spatial-transfer §4.1, STF-02/03/11/12) on the board's specimen, where the kernel runs as it
+// 128-1 · spatial transfer (specs/archive/spatial-transfer §4.1, STF-02/03/11/12) on the board's specimen, where the kernel runs as it
 // will in the shell: the place is found, the picture flies on the compositor and goes, and the place catches it.
 test("a transfer lifts the thing, gathers it into a token on the compositor and the place catches it", { timeout: 120_000 }, async t => {
   const b = await openBoardBrowser(t, "empty", undefined, null);

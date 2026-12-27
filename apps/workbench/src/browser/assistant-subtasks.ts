@@ -9,16 +9,17 @@ import {
   createAgentSubtaskSource, createSubtaskConversation, createSubtaskQuestions, subtaskDraft,
   type SubtaskActionOutcome, type SubtaskConversationOptions, type SubtaskConversationSource,
 } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
-import { t, type MwSubtaskConversationView, type MwSubtaskDetail, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t, type MwSubtaskConversationView, type MwSubtaskDetail, type StateRingState, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantComposerLabels, subtaskConversationLabels } from "../assistant-composer-labels.js";
 import { accountTransition } from "./account-transition.js";
+import { agentReviews } from "./agent-review/entry.js";
 import { beforeSendFailure, questionDraft, savedDraft } from "./assistant/drafts.js";
 import { needsReceiptCheck, requireSendReceipt } from "./assistant/receipts.js";
 import type { AssistantTaskPage } from "./assistant/subtask-entry.js";
 import { pageDraftStore } from "./browser-utils.js";
 import { pageDialogs } from "./plugin-frame/dialogs.js";
 import { openReviewPermission } from "./plugin-frame/review-permission.js";
-import { type HostReviewFactory, keepLatest } from "./plugin-frame/review-slots.js";
+import { keepLatest } from "./plugin-frame/review-slots.js";
 import type { FrameScope } from "./plugin-frame/types.js";
 import { subscribeShellEvents } from "./shell-event-stream.js";
 
@@ -31,7 +32,7 @@ export interface AssistantWorkReviewMount {
 }
 export interface AssistantSubtaskReviewFactories {
   mountPluginClient(root: HTMLElement): FrameScope | null;
-  reviews: HostReviewFactory;
+  reviews: typeof agentReviews;
 }
 
 interface AssistantTaskOpen {
@@ -69,19 +70,6 @@ const SUBTASK_WORD: Record<string, string> = {
   reconcile: "common.conversation.reconcile",
   stop: "common.conversation.stop",
   unknown: "common.conversation.unknown",
-  "phase.awaiting-input": "common.conversation.phase.awaiting-input",
-  "phase.awaiting-review": "common.conversation.phase.awaiting-review",
-  "phase.cancelled": "common.conversation.phase.cancelled",
-  "phase.compacting": "common.conversation.phase.compacting",
-  "phase.completed": "common.conversation.phase.completed",
-  "phase.failed": "common.conversation.phase.failed",
-  "phase.paused": "common.conversation.phase.paused",
-  "phase.pausing": "common.conversation.phase.pausing",
-  "phase.reconcile-required": "common.conversation.phase.reconcile-required",
-  "phase.queued": "workbench.assistant-line.state-queued",
-  "phase.running": "common.conversation.phase.running",
-  "phase.starting": "common.conversation.phase.starting",
-  "phase.stopped": "common.conversation.phase.stopped",
   "receipt.applied": "common.conversation.receipt.applied",
   "receipt.read": "common.conversation.receipt.read",
   "receipt.received": "common.conversation.receipt.received",
@@ -230,7 +218,7 @@ function buildWorkSubtaskView(
     // Why it failed is on record with the round: the word alone would leave the person to look for it elsewhere.
     status: { state, label: phase === "unknown" ? t.text("common.conversation.reconcile")
       : phase === "failed" && last?.stop_reason ? t.text("workbench.assistant-conversation.did-not-finish-reason", { reason: last.stop_reason })
-      : subtaskText("phase." + (parked ? "awaiting-input" : phase)) },
+      : runStateText(parked ? "awaiting-input" : phase) },
     running, ...(unavailable ? { inputUnavailable: unavailable } : {}),
     messages: rounds.flatMap(round => [
       ...round.trigger === "subtask-update" ? [] : [
@@ -378,7 +366,7 @@ async function subscribeAssistantEvents(_target: string, invalidate: () => void,
 
 /** One SDK surface per live conversation. Switching a local tab suspends the
  * previous reader and composer, retaining their original draft and reading place. */
-export function installAssistantSubtasks(factories: AssistantSubtaskReviewFactories): void {
+export function installAssistantSubtasks(factories: Pick<AssistantSubtaskReviewFactories, "mountPluginClient">): void {
   const account = accountTransition();
   const open = (event: Event) => {
     const input = (event as CustomEvent<AssistantTaskOpen>).detail;
@@ -392,7 +380,7 @@ export function installAssistantSubtasks(factories: AssistantSubtaskReviewFactor
     const api: AssistantSubtaskRequest = (path, body, signal) => molisWorkRequest(base + path, { method: body === undefined ? "GET" : "POST", body, signal });
     const assert = () => { if (input.signal.aborted || !root.isConnected) throw new DOMException("View closed", "AbortError"); };
     const drafts = pageDraftStore("molis-plugin-page:native-assistant:" + base + ":drafts", assert);
-    const reviews = assistantSubtaskReviews({ ...factories, api, sdkPath, work: input.reviews, refresh: () => { void handle.refresh(); } });
+    const reviews = assistantSubtaskReviews({ ...factories, reviews: agentReviews, api, sdkPath, work: input.reviews, refresh: () => { void handle.refresh(); } });
     const questions = createSubtaskQuestions({ drafts, text: subtaskText,
       render: (question: AgentPendingQuestion & { html?: string }) => question.html,
       refresh: target => { if (current === target) page.handle?.refresh(); },
@@ -452,6 +440,10 @@ export function installAssistantSubtasks(factories: AssistantSubtaskReviewFactor
     });
     // This is the same composer's root, with the same draft owner. Place it in the input slot so switching tasks cannot leave two active recipients.
     page.input.replaceChildren(root.querySelector<HTMLElement>("[data-subtask-composer]")!);
+    // What is read fades out under the bar above it, by the one shared fade and only while something is there.
+    const read = root.querySelector<HTMLElement>("[data-subtask-thread]")!;
+    read.dataset.overflowFade = "block";
+    read.addEventListener("scroll", () => { if (read.scrollTop > 1) read.dataset.more = "start"; else delete read.dataset.more; }, { passive: true, signal });
     let current: string | undefined;
     const release = () => {
       if (!page.handle) return;

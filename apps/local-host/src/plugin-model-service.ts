@@ -129,8 +129,7 @@ function completePluginModelCall(
     // the wait) and a reply sized from the selected model's window (D-30).
     const signal = team ? AbortSignal.any([dispatch.signal, team.authority.lease.signal]) : dispatch.signal;
     const beforeDispatch = team ? async () => { await dispatch.beforeDispatch(); await readTeamAiAccess(team.authority, signal); } : dispatch.beforeDispatch;
-    const origin = team ? { ...dispatch.origin, actor_id: team.authority.lease.userId } : dispatch.origin;
-    const observe = observeHostTextUsage(home.directory, origin, prompt.prompt_id);
+    const observe = team && observeHostTextUsage(home.directory, { ...dispatch.origin, actor_id: team.authority.lease.userId }, prompt.prompt_id);
     // A local lease alone cannot prove the member still has a cloud seat. Hold the provider's sequence
     // until the existing final access check succeeds, without making a network check for every token.
     const teamDeltas: string[] | undefined = team && dispatch.onText ? [] : undefined;
@@ -144,7 +143,7 @@ function completePluginModelCall(
     const request: HostTextRequestOptions = { ...(images ? { images } : {}), signal, beforeDispatch,
       ...(dispatch.text_materials ? { text_materials: dispatch.text_materials } : {}),
       ...(structured ? { structured } : {}), timeoutMs: dispatch.timeout_ms ?? "until-cancelled", maxOutputTokens: dispatch.max_output_tokens ?? "model-window",
-      onReceipt: receipt => { receipts.push(receipt); if (!team) observe?.(receipt); },
+      onReceipt: receipt => { receipts.push(receipt); }, origin: team ? "caller" : dispatch.origin,
       ...(dispatch.onText ? { onProgress: event => {
         if (event.type !== "text-delta") return;
         if (teamDeltas) teamDeltas.push(event.text);

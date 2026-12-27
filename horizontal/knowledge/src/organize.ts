@@ -137,8 +137,8 @@ export interface KnowledgeOrganizerOptions {
   catalog(projectId: string): Promise<KnowledgeCatalogSnapshot | null>;
   /** Undefined only for a current, available provider that does not adopt owner state. Failures are unknown. */
   sourceState?(projectId: string, source: KnowledgeSource, subject: ActionSubject): Promise<KnowledgeSourceState>;
-  /** The project's text model now; null when there is none, and pending cards wait for one. */
-  writer(): KnowledgeWriter | null;
+  /** The model that writes a project's cards now; null when there is none, and pending cards wait for one. Which project it writes for goes on the usage record. */
+  writer(projectId: string | null): KnowledgeWriter | null;
   /** An explicitly configured daily allowance. Without one, usage is recorded and organizing continues. */
   quota?: { pieces: number; chars: number };
   /** Which pieces of a project are the same content as another (a message, and the matters it stands as): the person keeps them from AI together. Nothing while the project is closed. */
@@ -214,9 +214,9 @@ export function draftInput(piece: KnowledgePiece): KnowledgeDraftInput {
 
 /**
  * The card after organizing one revision. Fields the person edited keep their words; what organizing would write for them,
- * when it differs, waits in `suggestion` for the person to adopt.
+ * when it differs, waits in `suggestion` for the person to adopt. `content` is the piece's text at that revision.
  */
-export function cardOrganized(card: KnowledgeCardRecord, input: KnowledgeDraftInput, draft: KnowledgeDraft, at: string): KnowledgeCardRecord {
+export function cardOrganized(card: KnowledgeCardRecord, input: KnowledgeDraftInput, draft: KnowledgeDraft, at: string, content = ""): KnowledgeCardRecord {
   const proposed: KnowledgeCardFields = { title: cardText(draft.title) || card.title, brief: cardText(draft.brief),
     keywords: [...new Set((Array.isArray(draft.keywords) ? draft.keywords : []).map(word => cardText(word)).filter(Boolean))] };
   const heads = new Map(input.sections.map(section => [section.anchor, section.title]));
@@ -226,6 +226,8 @@ export function cardOrganized(card: KnowledgeCardRecord, input: KnowledgeDraftIn
     if (anchor === undefined || title === undefined || !summary || outline.some(item => item.anchor === anchor)) continue;
     outline.push({ anchor, title, summary });
   }
+  // A long piece's later sections were not put to the model: they are listed by their titles, so the card's contents run to the end.
+  if (input.section_count) outline.push(...outlineOf(content).slice(input.sections.length).map(({ anchor, title }) => ({ anchor, title, summary: "" })));
   const kept = (field: KnowledgeEditableField) => card.edited.includes(field);
   const next: KnowledgeCardRecord = { ...card, outline, unstructured_reply: draft.unstructured_reply === true, organized_revision: card.revision, state: "ready", error: null, organized_at: at,
     title: kept("title") ? card.title : proposed.title, brief: kept("brief") ? card.brief : proposed.brief, keywords: kept("keywords") ? card.keywords : proposed.keywords };
@@ -364,7 +366,7 @@ export class KnowledgeOrganizer {
   }
 
   /** Whether there is a text model to organize with now. */
-  modelReady(): boolean { return this.options.writer() !== null; }
+  modelReady(): boolean { return this.options.writer(null) !== null; }
 
   /** Stop this deleted project's queued and running work before its owner clears the records. */
   removeProject(projectId: string): void {
@@ -380,7 +382,7 @@ export class KnowledgeOrganizer {
   }
 
   private async organizePending(projectId: string, signal: AbortSignal, initialCatalog?: KnowledgeCatalogSnapshot): Promise<void> {
-    const writer = this.options.writer();
+    const writer = this.options.writer(projectId);
     if (!writer) return;
     // Reuse the immediately preceding catalog snapshot only across zero-yield transitions (reconcile -> card 0, skipped cards,
     // or a post-writer fresh catalog when no external state query yielded after it); always refresh after every `writer()` call (C-09).
@@ -435,7 +437,7 @@ export class KnowledgeOrganizer {
       const now = this.options.store.get(projectId, waiting.subject);
       if (!now || now.revision !== waiting.revision || now.state !== "pending" || now.excluded) continue;
       if ("error" in outcome && outcome.error instanceof MaterialQuotaReached) { this.waitForQuota(projectId); return; }
-      this.options.store.put("draft" in outcome ? cardOrganized(now, input, outcome.draft, this.clock().toISOString())
+      this.options.store.put("draft" in outcome ? cardOrganized(now, input, outcome.draft, this.clock().toISOString(), piece.content)
         : { ...now, state: "failed", error: JSON.stringify(knowledgeFailure(outcome.error)) });
       // Carry `freshCatalog` into the next card only when `finalState` returned `undefined` without awaiting an external owner query.
       if (finalState === undefined && (!this.options.sourceState || Boolean(freshCatalog?.sourceState))) currentCatalog = freshCatalog;

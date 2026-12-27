@@ -40,7 +40,7 @@ test("a pinned document shows when the original changed or was deleted, and whic
   const pinned = (await post("/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/" + created.id + "/pin", {})).artifact as { version_uuid: string };
   const fresh = await detail(pinned.version_uuid);
   assert.doesNotMatch(fresh, /原文已改|原对象已经删除/);
-  assert.match(fresh, /在 Pages 打开原对象/);
+  assert.match(fresh, /在「文档」打开原对象/);
   assert.ok(fresh.includes(`openPlugin=${builtinPluginUuid("pages")}`) && fresh.includes(`openItem=${created.id}`), "the way back opens the pinned document in Pages");
   // No Goal uses it yet.
   assert.match(fresh, /被谁引用[\s\S]*还没有引用这一版的对象/);
@@ -70,7 +70,7 @@ test("a pinned document shows when the original changed or was deleted, and whic
   const v1 = coordinator.goalQueries.getGoal(DEMO_PROJECT_ID, "V1")!.title, platform = coordinator.goalQueries.getGoal(DEMO_PROJECT_ID, "PLATFORM")!.title;
   const html = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
   const goalLink = (id: string, title: string) => `<a href="#" data-workbench-item-plugin="${builtinPluginUuid("goals")}" data-workbench-item-id="${id}" data-workbench-item-title="${html(title)}" translate="no">${html(title)}</a>`;
-  assert.ok(linked.includes(`<h3 class="artifact-links-heading">Goals</h3><ul data-artifact-linked-plugin="${builtinPluginUuid("goals")}">`), "listed under Goals");
+  assert.ok(linked.includes(`<h3 class="artifact-links-heading">目标</h3><ul data-artifact-linked-plugin="${builtinPluginUuid("goals")}">`), "listed under the plugin that has them");
   assert.ok(linked.includes(`${goalLink("V1", v1)}<span>交付物</span>`), "the Goal that hands it in");
   assert.ok(linked.includes(`${goalLink("PLATFORM", platform)}<span>输入</span>`), "the Goal that takes it as input");
   assert.ok(!linked.includes(`/projects/${DEMO_PROJECT_ID}/goals/`), "no row is a Goals address");
@@ -122,7 +122,7 @@ test("a pinned document shows when the original changed or was deleted, and whic
   await post("/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/" + created.id + "/delete", {});
   const missing = await detail(pinned.version_uuid);
   assert.match(missing, /原对象已经删除，这里仍保留第 1 版/);
-  assert.doesNotMatch(missing, /在 Pages 打开原对象/);
+  assert.doesNotMatch(missing, /在「文档」打开原对象/);
   assert.match(missing, /第一稿/);
 });
 
@@ -161,12 +161,12 @@ test("a pinned document that moves takes its exact version and content to the de
   await mover.invoke(placementActions.move, { object: { kind: PAGES_SUBJECT_KIND, id: created.id, project_id: DEMO_PROJECT_ID }, to_project_id: personal.project_id });
   const old = await detail(DEMO_PROJECT_ID, pinned.version_uuid);
   assert.equal(old.status, 404);
-  assert.doesNotMatch(await old.text(), /在 Pages 打开原对象|第一稿/);
+  assert.doesNotMatch(await old.text(), /在「文档」打开原对象|第一稿/);
   const destination = await detail(personal.project_id, pinned.version_uuid);
   assert.equal(destination.status, 200);
   const moved = await destination.text();
   assert.doesNotMatch(moved, /原对象已经删除/, "a move is not a deletion");
-  assert.match(moved, /在 Pages 打开原对象/);
+  assert.match(moved, /在「文档」打开原对象/);
   assert.match(moved, /第一稿/);
 });
 

@@ -1,4 +1,4 @@
-import { ActionError, RUN_MISSED_GRACE_MS, type ActionExecutionContext, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, RUN_MISSED_GRACE_MS, type ActionExecutionContext, type InferActionInput, type SelfRunning } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDueChange, type PluginDueClient, type PluginDueDelivery, type PluginExecutionControl, type PluginNotificationClient, type PluginUnattendedClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, type TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { nextRecurrenceTimes, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
@@ -43,7 +43,7 @@ export interface AutoView {
 /** What there is to say before it is turned on: things an earlier run left, and things that are there already and were never gone through. */
 export interface AutoLook { readonly left: number; readonly old: number; /** A list that can only be read once an earlier step has run: its first run asks. */ readonly later: boolean; /** What the card is asked for, before `:<old>:<left>`, each `skip` or `do`. */ readonly request: string }
 
-const KEY = "start:", WATCH = "watch:";
+const KEY = "start:", WATCH = "watch:", OWED = "owed:";
 const sameThing = (left: WorkflowStart["watch"], right: WorkflowStart["watch"]): boolean => !!left && !!right && left.owner === right.owner && left.kind === right.kind && left.id === right.id;
 const RECHECK_MS = 2 * 60_000;
 const id = { type: "string", minLength: 1, maxLength: 200 } as const, choice = { enum: ["skip", "do"] } as const;
@@ -58,7 +58,7 @@ export const autoSchemas = {
 } as const;
 
 /** The two commands only a workflow itself runs, as the actions declare them. */
-export interface OwnCommands { readonly begin: Parameters<PluginUnattendedClient["run"]>[2]; readonly carryOn: Parameters<PluginUnattendedClient["run"]>[2] }
+export interface OwnCommands { /** Turns it off, by the action's name. */ readonly close: string; readonly begin: Parameters<PluginUnattendedClient["run"]>[2]; readonly carryOn: Parameters<PluginUnattendedClient["run"]>[2] }
 
 export interface AutoParts {
   readonly ports: AutoPorts;
@@ -87,10 +87,6 @@ export function createAuto({ ports, commands, executor, standing, isActive, move
   const nextOf = (workflow: Workflow): string | null => workflow.start?.time ? nextRecurrenceTimes(workflow.start.time, Date.now())[0]?.at ?? null : null;
   const found = (store: WorkflowsStore, workflowId: string): Workflow | undefined => { try { return store.get(workflowId); } catch { return undefined; } };
 
-  /** When it starts next, beside everything else that is to come in this project; null takes it away. */
-  const showIn = (store: WorkflowsStore, { workflow_id, title }: Pick<Workflow, "workflow_id" | "title">, next: string | null) => store.setUpcoming(workflow_id, title || uiText.text("workflows.flow.untitled"), next);
-  const shows = (workflow: Pick<Workflow, "workflow_id" | "title">, next: string | null) => ports.write(store => showIn(store, workflow, next));
-
   /** What wakes it, in the platform's registry: the same once more changes nothing, and what it does not start for is taken out. */
   const registers = (workflowId: string, { time, watch }: WorkflowStart = {}): void => {
     if (time) ports.due?.repeat(KEY + workflowId, time); else ports.due?.cancel(KEY + workflowId);
@@ -102,7 +98,6 @@ export function createAuto({ ports, commands, executor, standing, isActive, move
     const { workflow, record } = ports.read(store => ({ workflow: found(store, workflowId), record: store.auto(workflowId) }));
     const on = !!workflow && isOn(workflow, record);
     registers(workflowId, on ? workflow.start : undefined);
-    await shows(workflow ?? { workflow_id: workflowId, title: "" }, on ? nextOf(workflow) : null);
     if (!record?.on || !workflow) await ports.unattended?.withdraw(workflowId);
   };
   const note = (workflowId: string, said: AutoNote | undefined) => ports.write(store => {
@@ -205,7 +200,6 @@ export function createAuto({ ports, commands, executor, standing, isActive, move
         store.setRange(input.id, list.known_as, list.range);
       }
       store.setAuto(input.id, { on: true, round: (store.auto(input.id)?.round ?? 0) + 1, version, agreed: keys, now: keys, was: { steps: workflow.steps, ...(workflow.start ? { start: workflow.start } : {}) } });
-      showIn(store, workflow, nextOf(workflow));
       // What an earlier turn left open is over: it does not come back to life with this one (C-09).
       return store.openRuns(input.id).filter(goesByItself).map(run => ({ run_id: run.run_id, ...stopIn(store, run.run_id) }));
     });
@@ -229,13 +223,13 @@ export function createAuto({ ports, commands, executor, standing, isActive, move
   const due = async ({ entry_key, due_at, change }: Pick<PluginDueDelivery, "entry_key" | "due_at" | "change">): Promise<void> => {
     if (entry_key === OVERVIEW_REFRESH_ENTRY_KEY) { await recheck(); return; }
     if (entry_key.startsWith(WATCH)) { await changed(entry_key.slice(WATCH.length), due_at, change ?? { works: [], led: [], others: true }); return; }
+    if (entry_key.startsWith(OWED)) { await over(entry_key.slice(OWED.length)); return; }
     if (!entry_key.startsWith(KEY)) return;
     const workflowId = entry_key.slice(KEY.length), { workflow, record, busy } = ports.read(store => ({ workflow: found(store, workflowId), record: store.auto(workflowId), busy: store.openRuns(workflowId).length > 0 }));
     // Turned off, taken back or changed since: the time is let go, and so is the entry.
     if (!workflow || !isOn(workflow, record)) { await keep(workflowId); await stopOwn(workflowId); return; }
     if (busy) await note(workflowId, { kind: "busy", at: due_at });
     else await ports.unattended!.run(workflowId, record!.version, commands.begin, { id: workflowId, by: { kind: "time", at: due_at } });
-    await shows(workflow, nextOf(workflow));
   };
 
   /** The workflows whose runs led to this one, itself included. */
@@ -292,6 +286,10 @@ export function createAuto({ ports, commands, executor, standing, isActive, move
   const over = async (workflowId: string): Promise<void> => {
     const { workflow, record, busy } = ports.read(store => ({ workflow: found(store, workflowId), record: store.auto(workflowId), busy: store.openRuns(workflowId).length > 0 }));
     if (!record?.owes || busy || !workflow?.start?.watch || !isOn(workflow, record)) return;
+    // While the person holds everything back it waits as anything else that starts by itself does, and is asked for again when that is over.
+    const entry = ports.due?.register({ entry_key: OWED + workflowId, due_at: now(), work: true });
+    if (entry?.held_until) return;
+    ports.due?.cancel(OWED + workflowId);
     await ports.unattended!.run(workflowId, record.version, commands.begin, { id: workflowId, by: { kind: "owed" } });
   };
 
@@ -400,9 +398,22 @@ export function createAuto({ ports, commands, executor, standing, isActive, move
     return { left: counts.reduce((sum, one) => sum + one.left, 0), old: counts.reduce((sum, one) => sum + one.old, 0), later: read.includes(null), request: ["open", workflowId, workflow.revision].join(":") };
   };
 
+  /** What starts by itself here, or no longer does for a reason the person has not dealt with, for the one table of the project (`automatic.read`). */
+  const running = (): SelfRunning[] => ports.read(store => store.autos()).flatMap(workflowId => {
+    const { workflow, last, open } = ports.read(store => ({ workflow: found(store, workflowId), last: store.runsPage(workflowId, { page_size: 20 }).items.find(goesByItself), open: store.openRuns(workflowId).filter(goesByItself) }));
+    if (!workflow?.start) return [];
+    const { time, watch } = workflow.start, on = starts(workflowId), waits = open.some(run => waitsIn(run).size > 0) || turnedOff(workflowId);
+    if (!time && !watch || !on && !waits) return [];
+    const title = workflow.title || uiText.text("workflows.flow.untitled");
+    return [{ id: workflowId, title, when: time ? { rule: time } : { watches: watch!.title || uiText.text("workflows.page.untitled") }, next_at: on ? nextOf(workflow) : null, state: waits ? "waiting" as const : "on" as const,
+      ...(last && last.state !== "stopped" ? { last: { at: last.created_at, state: !OPEN_RUN_STATES.includes(last.state) ? "done" as const : waits ? "waiting" as const : "running" as const } } : {}),
+      open: { kind: "item" as const, surface: WORKFLOWS_PLUGIN_ID, id: workflowId, title, label: uiText.text("workflows.directory.name") },
+      ...(on ? { stop: { action: { capability_id: commands.close }, input: { id: workflowId } } } : {}) }];
+  });
+
   /** Whether it starts by itself as it stands: what it began by itself may go on. */
   const starts = (workflowId: string): boolean => ports.read(store => startsIn(store, workflowId));
 
-  return { dealt, view, starts, startsIn, turnedOff, edited, keep, look, review, open, close, stopOwn, due, recheck, over, begin, carriesOn, resume, agreedNow };
+  return { dealt, view, running, starts, startsIn, turnedOff, edited, keep, look, review, open, close, stopOwn, due, recheck, over, begin, carriesOn, resume, agreedNow };
 }
 export type Auto = ReturnType<typeof createAuto>;

@@ -60,7 +60,7 @@ function fixture(t: TestContext) {
   });
   const publish = async (artifactId: string, title: string, artifactTypeId: string, payload: unknown) => (await keepLibraryVersion(home, artifacts, {
     project_id: projectId, actor_id: person.actor_id, artifact_id: artifactId, version: 1, artifact_type_id: artifactTypeId, schema_version: 1,
-    producer: { plugin_id: "6585578e-2fe1-4d62-923e-0d5a179a6f5a", binding_signature: "binding" },
+    producer: { plugin_id: "6585578e-2fe1-4d62-923e-0d5a179a6f5a" },
     payload: JSON.parse(JSON.stringify(payload)), ...pinnedArtifact(title),
   })).artifact;
   const summaries = async () => (await actions.invoke(person, artifactsActions.searchEntries, { cursor: null, limit: 50 })).entries

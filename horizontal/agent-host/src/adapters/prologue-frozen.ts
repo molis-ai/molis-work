@@ -93,7 +93,6 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
     ? effectiveCompactionAboveTokens(role.compaction, modelContext, { protocol: model.protocol, thinking: model.thinking, max_output_tokens: model.max_output_tokens, budget: request.budget })
     : undefined;
   return {
-    ...(role.subagent_workspaces ? { subagent_workspaces: structuredClone(role.subagent_workspaces) } : {}),
     ...(role.directories ? { directories: structuredClone(role.directories) } : {}),
     ...(role.character ? { character: structuredClone(role.character) } : {}),
     ...(role.character_skill_ids === undefined ? {} : { character_skill_ids: [...role.character_skill_ids] }),
@@ -125,6 +124,7 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
       const item = {
         material_id: material.material_id,
         title: material.title,
+        ...(material.must_hold ? { must_hold: true as const } : {}),
         ...(material.cite ? { cite: { anchor: material.cite.anchor, lines: material.cite.lines } } : {}),
         ...(material.subject ? { subject: structuredClone(material.subject) } : {}),
         ...(material.material_ref ? { material_ref: structuredClone(material.material_ref) } : {}),

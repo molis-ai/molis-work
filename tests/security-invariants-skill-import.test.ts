@@ -113,7 +113,7 @@ async function harness(hooks: { installed?(): Promise<void>; committing?(): Prom
 test("08-8 S-skill-import a frontmatter key this reading takes is read only as the declaration spells it: argument-hint is refused with argument_hint, a key it does not take is left alone", () => {
   for (const [key, spelled] of [["argument-hint", "argument_hint"], ["user-invocable", "user_invocable"], ["when-to-use", "when_to_use"], ["when-not-to-use", "when_not_to_use"], ["applies-to", "applies_to"], ["connector-categories", "connector_categories"]]) {
     assert.throws(() => skillDeclarationFromFrontmatter(skillMd(["name: notes", "description: 整理时用。", "applies_to: both", `${key}: x`])),
-      (error: unknown) => refused("plugin.declaration_invalid")(error) && reasons(error).some(reason => reason.includes(`${key} 要写成 ${spelled}`)), key);
+      (error: unknown) => refused("plugin.declaration_invalid")(error) && reasons(error).some(reason => reason.includes(`${key} must be written as ${spelled}`)), key);
   }
   // Another tool's key (Claude Code's `allowed-tools`) is that tool's: not read, not refused.
   assert.equal(skillDeclarationFromFrontmatter(skillMd(["name: notes", "description: 整理时用。", "applies_to: both", "allowed-tools: Read"])).skill_id, "notes");
@@ -141,9 +141,9 @@ test("SKC-10 S-skill-import the preview lists every Skill found, each that canno
     assert.deepEqual([...by.keys()].sort(), ["hinted", "leaky", "linked", "loose", "multi", "notes", "undescribed", "unscoped"]);
     assert.deepEqual(preview.candidates.filter(item => item.importable).map(item => item.skill_id).sort(), ["leaky", "notes", "unscoped"]);
     assert.deepEqual([by.get("notes")!.file_count, by.get("notes")!.runs_scripts, by.get("notes")!.change], [3, true, "new"]);
-    assert.match(by.get("multi")!.reason!, /多行/u);
-    assert.match(by.get("hinted")!.reason!, /argument-hint 要写成 argument_hint/u);
-    assert.match(by.get("loose")!.reason!, /reference\.md：不在 references\/、scripts\/、assets\/ 下/u);
+    assert.match(by.get("multi")!.reason!, /multi-line/u);
+    assert.match(by.get("hinted")!.reason!, /argument-hint must be written as argument_hint/u);
+    assert.match(by.get("loose")!.reason!, /reference\.md：Not under references\/, scripts\/, assets\/:/u);
     // A SKILL.md without `applies_to` is importable, for whom the person chooses; one without `description` still is not.
     assert.deepEqual([by.get("unscoped")!.applies_to, by.get("unscoped")!.applies_to_from, by.get("unscoped")!.reason], ["both", "suggested", undefined]);
     assert.deepEqual([by.get("notes")!.applies_to, by.get("notes")!.applies_to_from], ["both", "file"]);
@@ -401,7 +401,7 @@ test("SPC-15 S-skill-import a retained 9.0.0 makes the final import exceed the b
   assert.equal(next.package.installed, false);
   assert.equal(next.candidates.find(skill => skill.skill_id === "notes")?.importable, true);
   await assert.rejects(h.client.invoke(person, confirming, { preview_id: next.preview_id, skill_ids: ["notes"], scope: "project" }),
-    error => refused("plugin.declaration_invalid")(error) && reasons(error).some(reason => reason.includes("内容包合计超过")));
+    error => refused("plugin.declaration_invalid")(error) && reasons(error).some(reason => reason.includes("The content package exceeds")));
   assert.deepEqual(new PluginPackageStore(h.home).releasesOf(pluginId).map(pkg => pkg.manifest.methods!.map(method => method.skill_id)), [["notes"]]);
 });
 

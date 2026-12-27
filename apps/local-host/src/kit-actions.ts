@@ -8,7 +8,7 @@ import {
   KIT_PROVIDER_ID, KIT_READ_PERMISSION, kitCatalogActions,
 } from "@molis-ai/molis-work-contracts/services/kit";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { AGENT_RUNTIME, AGENT_TOOLS } from "@molis-ai/molis-work-service-agent-host";
+import { AGENT_RUNTIME, AGENT_TOOLS, SURFACE_TOOLS } from "@molis-ai/molis-work-service-agent-host";
 import { gatherKit, type KitClient } from "./kit-catalog.js";
 import { systemPackInstallId, systemSkillPacks } from "./agent-definitions/host-methods.js";
 import { agentDefinitionsActionProvider } from "./agent-definitions/kit-report.js";
@@ -100,12 +100,22 @@ const TOOL_WORDS: Readonly<Record<string, { title: string; description: string }
   "submit-result": { title: "workbench.kit.tool-title.submit-result", description: "workbench.kit.tool-description.submit-result" },
   "suggest-action": { title: "workbench.kit.tool-title.suggest-action", description: "workbench.kit.tool-description.suggest-action" },
   "suggest-memory": { title: "workbench.kit.tool-title.suggest-memory", description: "workbench.kit.tool-description.suggest-memory" },
+  "surface-act": { title: "workbench.kit.tool-title.surface-act", description: "workbench.kit.tool-description.surface-act" },
+  "surface-list": { title: "workbench.kit.tool-title.surface-list", description: "workbench.kit.tool-description.surface-list" },
+  "surface-observe": { title: "workbench.kit.tool-title.surface-observe", description: "workbench.kit.tool-description.surface-observe" },
   "write": { title: "workbench.kit.tool-title.write", description: "workbench.kit.tool-description.write" },
 };
 
+const KIT_SURFACE_TOOLS = SURFACE_TOOLS.map(name => ({
+  name,
+  origin: "runtime" as const,
+  runtime_name: name,
+  writes: name === "surface-act",
+}));
+
 export function agentToolsKitEntries(caller: ActionCallContext): KitReport {
   const { owner } = workbenchPlatformText, { text } = workbenchDisplayReader(caller.locale);
-  return { entries: AGENT_TOOLS.map((tool): KitReportedEntry => {
+  return { entries: [...AGENT_TOOLS, ...KIT_SURFACE_TOOLS].map((tool): KitReportedEntry => {
     const words = TOOL_WORDS[tool.name]!;
     return { kind: "tool", entry_id: tool.name, name: text({ owner, key: words.title }), description: text({ owner, key: words.description }),
       version: { label: tool.runtime_name ? `${AGENT_RUNTIME.package} ${AGENT_RUNTIME.version}` : PRODUCT_VERSION },

@@ -21,7 +21,7 @@ export const DATASET_STYLES = `
   .plugin-stage-list .mw-empty { max-width: min(100%, 30em); padding: 8px 8px 16px; }
 
   [data-dataset-stage-workspace] > .plugin-stage-detail-bar { position: relative; min-width: 0; max-width: 100%; flex-wrap: wrap; }
-  .plugin-stage-detail-bar [data-dataset-editor-status] { max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere; .mw-btn--link { min-height: 0; margin-inline-start: 6px; padding: 0; white-space: normal; } }
+  .plugin-stage-detail-bar [data-dataset-editor-status] { flex: none; white-space: nowrap; .mw-btn--link { min-height: 0; margin-inline-start: 6px; padding: 0; } }
   .dataset-note { margin: 0; font-size: 12px; line-height: 1.6; color: var(--muted); &.is-error { color: var(--red); } }
   .dataset-status-note { flex: none; inline-size: min(100% - 48px, var(--measure-wide)); max-block-size: 40vh; margin: 4px auto 8px; overflow: auto; }
   .dataset-ai-reply { display: block; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }

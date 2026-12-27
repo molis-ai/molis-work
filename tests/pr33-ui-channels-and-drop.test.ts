@@ -6,7 +6,7 @@ import vm from "node:vm";
 import { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { renderCharacters } from "@molis-ai/molis-work-app-workbench";
+import { renderCharacters } from "@molis-ai/molis-work-app-workbench/testing";
 import { pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { browserExport, browserModule } from "./fixtures/workbench-browser-module.js";
 
@@ -280,6 +280,7 @@ test("P1-37 characters drawer embeds [data-character-drawer-notice] and routes o
   };
   const drawerNotice = part("drawer-notice");
   const dialog = Object.assign(new EventTarget(), {
+    dataset: {} as Record<string, string>,
     open: false,
     showModal() { this.open = true; },
     close() { this.open = false; },

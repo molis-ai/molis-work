@@ -2,7 +2,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
-import { replaceHomeSlice } from "@molis-ai/molis-work-app-workbench";
+import { replaceHomeSlice } from "@molis-ai/molis-work-app-workbench/testing";
 import { pluginPagesFor } from "../apps/local-host/dist/plugin-page-authority.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { bindActionHandler, defineWorkEventsAction, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";

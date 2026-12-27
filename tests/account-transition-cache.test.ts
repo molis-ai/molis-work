@@ -6,7 +6,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import { buildSync } from "esbuild";
-import { ACCOUNT_CACHE_SCOPE_MISSING, accountCacheOwner, pageDraftScope, pageSessionScope } from "@molis-ai/molis-work-app-workbench";
+import { ACCOUNT_CACHE_SCOPE_MISSING, accountCacheOwner, pageDraftScope, pageSessionScope } from "@molis-ai/molis-work-app-workbench/testing";
 
 function loadUnsavedLeaveModule() {
   const entry = fileURLToPath(new URL("../apps/workbench/src/browser/page-dialog.ts", import.meta.url));

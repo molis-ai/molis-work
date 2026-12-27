@@ -33,17 +33,8 @@ import {
 import { projectDirectoryWords, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 import { readCodePackage, runningPluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { libraryBodyUuid } from "@molis-ai/molis-work-module-artifacts";
-import {
-  artifactBrowserUiContribution,
-  clientPluginDirectory,
-  dispatchFileHandler,
-  manifestSettingsViews,
-  matchFileHandlers,
-  renderHomePluginPage,
-  renderPluginRail,
-  renderSideFiles,
-  sanitizePluginDirectory,
-} from "@molis-ai/molis-work-app-workbench";
+import { manifestSettingsViews, renderHomePluginPage, renderPluginRail, sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
+import { artifactBrowserUiContribution, clientPluginDirectory, dispatchFileHandler, matchFileHandlers, renderSideFiles } from "@molis-ai/molis-work-app-workbench/testing";
 import { codeBundle, NOTES_CLIENT, packageAuthor, withActionNamespace } from "./fixtures/code-package.js";
 
 const PLUGIN_WORKBENCH_FACTORY_SCRIPT = browserExport("shell/plugin-workbench", "createPluginWorkbench");

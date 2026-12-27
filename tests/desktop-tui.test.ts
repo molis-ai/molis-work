@@ -30,7 +30,7 @@ import {
   resolveNvmBinDirectory,
 } from "@molis-ai/molis-work-service-runtime-host";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
-import { workbenchClientSource } from "@molis-ai/molis-work-app-workbench";
+import { workbenchClientSource } from "@molis-ai/molis-work-app-workbench/testing";
 import {
   renderMolisWorkWeb,
   renderMolisWorkWorkbenchClientScript,

@@ -2,7 +2,8 @@ import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ImConclusionHead, ImMessage } from "@molis-ai/molis-work-contracts/services/im";
 import type { Drafts, NoteSource } from "./drafts.js";
 import type { Sender } from "./outgoing.js";
-import { el, formatTime, wordsOf, type DiscussionState, type Room } from "./room.js";
+import type { Room } from "./room.js";
+import { el, formatTime, wordsOf, type DiscussionState } from "./room-state.js";
 
 /** What writing a conclusion needs from the discussion around it. */
 export interface NoteActions {

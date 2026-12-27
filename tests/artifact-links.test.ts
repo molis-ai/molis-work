@@ -10,7 +10,7 @@ import { artifactLinkKinds, artifactLinkSubjectActions, artifactLinkSubjectsPort
 import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { ActionError, bindActionClient, defineArtifactLinkSubjectsAction, isArtifactLinkSubjectsAction, isArtifactReferrersAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
-import { artifactBrowserUiContribution } from "@molis-ai/molis-work-app-workbench";
+import { artifactBrowserUiContribution } from "@molis-ai/molis-work-app-workbench/testing";
 import { eventCursorOf, pinnedArtifact } from "./fixtures/artifacts.js";
 import { keepLibraryVersion, libraryHome } from "./fixtures/library-versions.js";
 import { chinesePagePacks, pageTextForPacks, withPagePacks } from "./fixtures/page-text-packs.js";

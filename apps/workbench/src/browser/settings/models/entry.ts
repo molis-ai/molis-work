@@ -158,43 +158,64 @@ function modelFields(root: HTMLElement) {
  */
 function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof DEFAULT_MODEL_SETTING | typeof IMAGE_MODEL_SETTING, said: (model: string) => string) {
   const { root } = view;
+  let version = 0;
+  const field = () => root.querySelector<HTMLSelectElement>(`[data-model-${use}-choice]`);
+  const unlock = (control: HTMLSelectElement) => {
+    if (!view.busy) control.disabled = false;
+    else if (!view.locked.includes(control)) view.locked.push(control);
+  };
   root.addEventListener("change", (event) => {
     const pick = (event.target as Element).closest<HTMLSelectElement>(`[data-model-${use}-choice]`);
-    if (!pick) return;
+    if (!pick || pick.disabled || !current(view)) return;
     const [provider_id, model_id] = JSON.parse(pick.value) as [string, string], model = pick.selectedOptions[0]!.text;
-    const error = root.querySelector<HTMLElement>(`[data-model-${use}-error]`)!;
-    const put = async (value: ModelChoiceSetting) => {
-      const before = await chooseModel(setting, value);
-      if (view.session === null) return before;
-      // Manual refresh may have replaced the control while the mutation was in flight.
-      const field = root.querySelector<HTMLSelectElement>(`[data-model-${use}-choice]`);
-      if (field) {
-        const id = value.provider_id ? JSON.stringify([value.provider_id, value.model_id]) : field.options[0]?.value;
-        for (const option of field.options) option.defaultSelected = option.value === id;
-        field.value = id ?? "";
-        field.dispatchEvent(new Event("input", { bubbles: true }));
+    // An implicit preference ({}) has an effective value, even after the next page sorts the new choice first.
+    const previous = [...pick.options].find(option => option.defaultSelected)?.value ?? pick.options[0]?.value;
+    const put = async (value: ModelChoiceSetting, undo = false) => {
+      const serial = ++version;
+      const live = () => view.session !== null && view.session === molisWorkRequest.token();
+      const control = field();
+      const error = root.querySelector<HTMLElement>(`[data-model-${use}-error]`);
+      if (control) control.disabled = true;
+      if (error) error.hidden = true;
+      let before: ModelChoiceSetting;
+      try {
+        before = await chooseModel(setting, value);
+      } catch (failure) {
+        if (serial !== version || !live()) return;
+        const target = field();
+        if (target) {
+          target.value = [...target.options].find(option => option.defaultSelected)?.value ?? "";
+          target.dispatchEvent(new Event("input", { bubbles: true }));
+          unlock(target);
+        }
+        const line = root.querySelector<HTMLElement>(`[data-model-${use}-error]`);
+        if (line) {
+          line.hidden = false;
+          molisWorkRequest.show(line, failure);
+        }
+        return;
+      }
+      if (!live()) return;
+      // A refresh can replace the disabled select. Older receipts can invalidate a snapshot,
+      // but must never replace a later rollback target, take focus or publish a stale undo.
+      if (serial !== version) return reconcileList(view, true);
+      const target = field();
+      if (target) {
+        const id = value.provider_id ? JSON.stringify([value.provider_id, value.model_id]) : previous;
+        for (const option of target.options) option.defaultSelected = option.value === id;
+        target.value = id ?? "";
+        target.dispatchEvent(new Event("input", { bubbles: true }));
       }
       await reconcileList(view, true);
-      if (root.contains(pick)) pick.disabled = false;
-      if (!judgmentKey(root) && document.activeElement === document.body && current(view))
-        root.querySelector<HTMLElement>(`[data-model-${use}-choice]`)?.focus({ preventScroll: true });
-      return before;
+      if (serial !== version || !live()) return;
+      if (control && root.contains(control)) unlock(control);
+      if (!current(view)) return;
+      if (!judgmentKey(root) && document.activeElement === document.body) field()?.focus({ preventScroll: true });
+      if (!undo) window.molisToast?.(said(model), { undo: () => {
+        if (serial === version && live()) void put(before, true);
+      } });
     };
-    error.hidden = pick.disabled = true;
-    put({ provider_id, model_id }).then(
-      (before) => window.molisToast?.(said(model), { undo: () => void put(before).catch(failed) }),
-      failed,
-    );
-    function failed(failure: unknown) {
-      const field = root.querySelector<HTMLSelectElement>(`[data-model-${use}-choice]`);
-      if (!field || view.session === null) return;
-      field.disabled = false;
-      field.value = [...field.options].find((option) => option.defaultSelected)?.value ?? "";
-      field.dispatchEvent(new Event("input", { bubbles: true }));
-      const line = root.querySelector<HTMLElement>(`[data-model-${use}-error]`) ?? error;
-      line.hidden = false;
-      molisWorkRequest.show(line, failure);
-    }
+    void put({ provider_id, model_id });
   });
 }
 

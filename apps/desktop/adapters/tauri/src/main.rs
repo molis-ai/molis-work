@@ -16,6 +16,7 @@ mod external_links;
 mod hand_over;
 mod host_log;
 mod host_port;
+mod link_window;
 mod loopback_http;
 #[cfg(target_os = "macos")]
 mod native_card_macos;
@@ -1536,10 +1537,13 @@ fn build_main_window(app: &tauri::App) -> tauri::Result<()> {
     // header measurement. Only the initial layout uses that inset.
     let mut runtime_config = config.clone();
     runtime_config.traffic_light_position = None;
+    let tools = app.handle().clone();
     let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &runtime_config)?
         .initialization_script(NATIVE_WINDOW_MARK)
-        .on_new_window(|url, _features| {
-            external_links::handle_new_window_request(&url);
+        .on_new_window(move |url, _features| {
+            if !link_window::open(&tools, &url) {
+                external_links::handle_new_window_request(&url);
+            }
             tauri::webview::NewWindowResponse::Deny
         });
     let home = web_service::molis_work_home();

@@ -228,13 +228,18 @@ test("FSS-34 the same Workbench build discovers and serves a language added only
         href, served: workbenchLanguageResource(href)?.href === href, word: workbenchPlatformText.pack("en-GB")?.messages[word], html: web.htmlLang(),
         intl: web.dateTimeLocale() }));
     `, escapedWord], { cwd: scratch, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
+    // Check only startup. A later fixture read can also fail, and execFileSync echoes its entire script in a thrown error.
+    const startupFailure = () => execFileSync(process.execPath, ["--input-type=module", "-e", `
+      try { await import("@molis-ai/molis-work-app-workbench"); }
+      catch (error) { process.stdout.write(error.message); }
+    `], { cwd: scratch, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
     const text = "Try that again";
     writeFileSync(catalogPath, JSON.stringify({ ...catalog, languages: [...catalog.languages, descriptor] }));
-    assert.throws(probe, /en-GB\.json/, "a declared platform language with no pack stops startup");
+    assert.match(startupFailure(), /en-GB\.json/, "a declared platform language with no pack stops startup");
     const registeredPack = { ...pack, locale: descriptor.tag, direction: descriptor.direction, messages: { ...pack.messages, "workbench.language.retry": text } };
     const escaped = "Try <again>";
     writeFileSync(packPath, JSON.stringify({ ...registeredPack, messages: { ...registeredPack.messages, "workbench.language.retry": escaped } }));
-    assert.throws(probe, /workbench\.language\.retry/, "markup is still refused in a registered Workbench pack");
+    assert.match(startupFailure(), /en-GB\.json.*workbench\.language\.retry/, "markup is still refused in a registered Workbench pack");
     writeFileSync(packPath, JSON.stringify(registeredPack));
     // Normal SSR and all three startup assets work before the component board is ever opened.
     const boardDirectory = path.join(scratch, "resources/locales/catalog");
@@ -263,7 +268,7 @@ test("FSS-34 the same Workbench build discovers and serves a language added only
     assert.deepEqual(authority(), { locale: "en-GB", name: "British English" }, "a registered language is one to reply in, by its own name, with no text of its own to write");
     const messages = { ...registeredPack.messages }; delete messages["workbench.language.retry"];
     writeFileSync(packPath, JSON.stringify({ ...registeredPack, messages }));
-    assert.throws(probe, /workbench\.language\.retry/, "an incomplete selected platform pack is refused");
+    assert.match(startupFailure(), /en-GB\.json.*workbench\.language\.retry/, "an incomplete selected platform pack is refused");
   } finally { rmSync(scratch, { recursive: true, force: true }); }
 });
 

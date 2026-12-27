@@ -1,4 +1,4 @@
-import { isIsoTimestamp, mergeOwnFields, mergeRowExtras, readFields, setOwnProperty, splitFields, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
+import { isIsoTimestamp, mergeOwnFields, mergeRowExtras, readFields, setOwnProperty, splitFields, splitRequiredFields, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSyncCollectionDefinition, SyncPortableRow } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { RISK_EDIT_FIELDS, RISK_EVENT_KINDS, RISK_LEVELS, RISK_PLUGIN_ID, RISK_STATUSES } from "./model.js";
@@ -27,9 +27,7 @@ function requireValue(value: unknown): asserts value {
   if (!value) refuse();
 }
 function requiredSplit<F extends string>(value: unknown, keys: readonly F[]): { fields: Record<F, unknown>; rest: Record<string, unknown> } {
-  const split = splitFields(value, keys, refuse);
-  for (const key of keys) requireValue(Object.hasOwn(split.fields, key));
-  return split as { fields: Record<F, unknown>; rest: Record<string, unknown> };
+  return splitRequiredFields(value, keys, refuse);
 }
 const nonEmpty = (value: Record<string, unknown>): Record<string, unknown> | undefined => Object.keys(value).length ? value : undefined;
 const linkIdentity = (row: Record<string, unknown>): string => JSON.stringify([row.subject_kind, row.subject_id]);

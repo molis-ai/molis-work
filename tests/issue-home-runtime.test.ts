@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import { crc32 } from "node:zlib";
 import { MolisWorkLocalHost, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
 import { molisWorkHostProjectReference, openHomePluginStore, PREINSTALLED_PACKAGES, readHomePluginInstallations } from "@molis-ai/molis-work-app-local-host/testing";
-import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
 import { issuesActions, ISSUES_PLUGIN_ID, type CreatedIssue, type Issue } from "@molis-ai/molis-work-plugin-issues";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";

@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { transformSync } from 'esbuild';
 import { MolisWorkLocalHost } from '@molis-ai/molis-work-app-local-host';
 import { existingPartitionPluginHost, HOST_SURFACE_REGISTRATIONS, personalRuntimeSyncAuthority, personalDocumentRegistrations, discoverRuntimeSyncCollections, molisWorkHostProjectReference, PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions } from '@molis-ai/molis-work-app-local-host/testing';
-import { captureHostLog, type HostLogEntry } from '@molis-ai/molis-work-host-base';
+import { captureHostLog, type HostLogEntry } from '@molis-ai/molis-work-host-base/testing';
 import {HOST_FRAMED_SURFACES} from '@molis-ai/molis-work-app-workbench';
 import {ActionError, LOCAL_PERSON_ACTOR_ID} from '@molis-ai/molis-work-contracts/platform/actions';
 import {type PluginDefinition, PLUGIN_PACKAGE_FILES} from '@molis-ai/molis-work-contracts/platform/plugin';

@@ -1,5 +1,17 @@
 # Work 统一账号接入
 
+## 2026-12-26 正式安装包读取登录方式
+
+独立登录页恢复原有的单行圆形按钮。密码登录时，按服务端实际开放的方式依次显示邮箱验证码、短信验证码、Google 和 GitHub。切换后原方式可选，正在使用的方式不重复显示。保留按钮可读名称、悬停提示与键盘焦点。只开放密码时不显示分隔线和其他方式。账号弹窗仍使用文字切换。用 `tests/account-entry.e2e.test.ts` 在 320、390 和桌面宽度核对可见按钮、位置、图标和切换结果。
+
+登录页只提供当前客户端获准使用的方式。本地个人试用服务只提供密码。测试安装包另有邮箱、短信、Google 和 GitHub。切换页面或语言不应擅自补出服务端未启用的入口。
+
+账号登录和添加第三方服务使用不同的服务。连接器中转的本地部署模板仍声明了账号服务使用的域名。移除这处过期的来源和路由，保留默认关闭的公开访问设置。新域名、部署和授权仍按 [BL-b124-2-signin-broker](../backlog/BL-b124-2-signin-broker.md) 单独决定。本轮不部署中转，不改第三方应用回调。
+
+按 [Auth 部署记录](https://github.com/molis-ai/auth/blob/main/docs/cloudflare-deployment.md#auth-与-club-正式切换)将正式账号来源固定为 `https://auth.molis.ai`。旧 Worker 地址已关闭。保留 Work 自己的正式客户端和 4173 回调，禁止把测试配置或模拟入口带入正式包。只改 Work 的公开环境配置及其对应的地址约束，不写入服务端、不发布。
+
+用 `node --test tests/release-profile.test.mjs` 核对三套环境，用 `node scripts/run-tests.mjs tests/account-entry.e2e.test.ts` 核对入口。按启动脚本以安装包配置只读查询登录方式。2026-12-26 旧地址返回 404，正式域名返回 `403 POLICY_MISMATCH`，测试安装客户端返回 200 和五种方式。上线前仍须由平台核对[正式客户端登记](https://github.com/molis-ai/auth/blob/main/docs/environment-unification.md)并在正式安装包完成登录。仅凭地址变更不能认定正式登录已经恢复。
+
 状态：2026-12-05 对齐 Auth 统一后的 v1，冻结合同版本 2.0.0。下文按日期保留此前的交付记录，旧登录、订阅和席位操作已退役。
 
 - **WUA-25 / WUA-26** Work 只登记现行租户和审计操作。旧订阅、席位与权益路由不向 Auth 发送请求。两组断言现合在 `tests/security-invariants-account-host.test.ts`。

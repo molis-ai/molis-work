@@ -398,7 +398,7 @@ test("decision 91 a landing keeps the selection, headings and object name whole 
     landing: { plugin_id: NOTES_PLUGIN_ID, object, position: "selection" as const, heading_path: headings, selected } };
   const landing = checkLanding(context).landing!;
   assert.deepEqual([landing.selected, landing.heading_path, landing.object.title], [selected, headings, title]);
-  const parts = await landingMaterials({ readReferences: async () => [{ label: title }] }, "project", { ...context, landing });
+  const parts = await landingMaterials({ readReferences: async () => [{ label: title }] }, "project", { ...context, landing }, () => ({}));
   assert.ok(parts.length > 1, "longer than one material: split");
   assert.ok(parts.every(part => part.text.length <= MATERIAL_PART_UNITS));
   const all = parts.map(part => part.text).join("");
@@ -406,12 +406,12 @@ test("decision 91 a landing keeps the selection, headings and object name whole 
   assert.deepEqual(JSON.parse(all.slice(0, split)), { source: "page", object: { label: title, kind: "note", id: "n1" },
     position: "selection", heading_path: headings });
   assert.equal(all.slice(split + 2), selected, "the parts joined hold the selection whole");
-  assert.deepEqual(await landingMaterials({ readReferences: async () => [null] }, "project", { ...context, landing }), []);
+  assert.deepEqual(await landingMaterials({ readReferences: async () => [null] }, "project", { ...context, landing }, () => ({})), []);
   // The saved object's words stay while it can be read; edits nobody saved, and a selection of no object, are lent to the round alone.
   assert.deepEqual([parts[0]!.quotes?.map(one => one.subject), parts[0]!.this_round_only], [[{ kind: "note", id: "n1" }], undefined]);
-  const [unsaved] = await landingMaterials({ readReferences: async () => [{ label: title }] }, "project", { ...context, landing, unsaved: true });
+  const [unsaved] = await landingMaterials({ readReferences: async () => [{ label: title }] }, "project", { ...context, landing, unsaved: true }, () => ({}));
   assert.deepEqual([unsaved!.this_round_only, unsaved!.quotes], [true, undefined]);
-  assert.deepEqual(afterItsPage({ source: context.source, selection: { text: "x" }, captured_at: context.captured_at }), { this_round_only: true });
+  assert.deepEqual(afterItsPage({ source: context.source, selection: { text: "x" }, captured_at: context.captured_at }, () => ({})), { this_round_only: true });
 });
 
 // 120-3: under each attachment the page says what the round's own record proves, and only once the round is over.

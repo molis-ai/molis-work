@@ -70,7 +70,6 @@ export function createHostSessions(
     sessionsActions.controlOpen as ActionDefinition<unknown, unknown>,
     sessionsActions.controlSend as ActionDefinition<unknown, unknown>,
     sessionsActions.controlCheck as ActionDefinition<unknown, unknown>,
-    sessionsActions.controlAnswer as ActionDefinition<unknown, unknown>,
     sessionsActions.controlStop as ActionDefinition<unknown, unknown>,
     sessionsActions.handoffRead as ActionDefinition<unknown, unknown>,
     sessionsActions.handoffPrepare as ActionDefinition<unknown, unknown>,
@@ -102,7 +101,6 @@ export function createHostSessions(
     bindActionHandler(sessionsActions.controlOpen, (input, caller) => service.control.open(input, caller)),
     bindActionHandler(sessionsActions.controlSend, (input, caller) => service.control.send(input, caller)),
     bindActionHandler(sessionsActions.controlCheck, (input, caller) => service.control.checkMessage(input, caller)),
-    bindActionHandler(sessionsActions.controlAnswer, (input, caller) => service.control.answer(input, caller)),
     bindActionHandler(sessionsActions.controlStop, (input, caller) => service.control.stop(input, caller)),
     bindActionHandler(sessionsActions.handoffRead, (input, caller) => service.handoffs.read(input, caller)),
     bindActionHandler(sessionsActions.handoffPrepare, (input, caller) => service.handoffs.prepare(input, caller)),
@@ -273,7 +271,6 @@ const CONTROL_ROUTES = {
   "/api/sessions/control/open": sessionsActions.controlOpen,
   "/api/sessions/control/send": sessionsActions.controlSend,
   "/api/sessions/control/check": sessionsActions.controlCheck,
-  "/api/sessions/control/answer": sessionsActions.controlAnswer,
   "/api/sessions/control/stop": sessionsActions.controlStop,
   "/api/sessions/handoff/prepare": sessionsActions.handoffPrepare,
   "/api/sessions/handoff/begin": sessionsActions.handoffBegin,
@@ -372,7 +369,6 @@ export async function handleSessionsHttp(
       case "/api/sessions/control/open":
       case "/api/sessions/control/send":
       case "/api/sessions/control/check":
-      case "/api/sessions/control/answer":
       case "/api/sessions/control/stop":
       case "/api/sessions/handoff/prepare":
       case "/api/sessions/handoff/begin":

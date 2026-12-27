@@ -17,7 +17,6 @@ import { isWorkPart } from "./prologue-work-graphs.js";
 import { composePrompt, fillPrompt, instructionBudgetText, type InstructionPart } from "@molis-ai/molis-work-service-prompts";
 import { OPENING, materialOpening, recordOpening } from "../rounds/openings.js";
 import { wholeOf, type OpeningText, type RoundOpenings } from "./prologue-openings.js";
-import { isSkillSource } from "../start-materials.js";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentTextMaterialContent } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -183,7 +182,7 @@ export async function roundMaterials(deps: RunDeps, input: PrologueStartInput, i
   const given: OpeningText[] = (input.text_materials ?? []).map(item => {
     const text = agentTextMaterialContent(item, deps.options.budgets?.untrustedChars);
     return { text, label: "agent-material", ...(item.this_round_only ? {} : item.told_once ? { name: recordOpening(text), once: true as const } : { name: materialOpening(item.material_id) }), ...(item.stands ? { stands: true as const } : {}),
-      ...(item.read_by_range && (item.stands || item.told_once || item.quotes?.some(isSkillSource)) && item.material_id !== input.provenance.paged_task?.id ? { whole: wholeOf(item) } : {}), ...(item.quotes ? { quotes: item.quotes } : {}), ...(item.unread === undefined ? {} : { unread: item.unread }) };
+      ...(item.read_by_range && item.material_id !== input.provenance.paged_task?.id ? { whole: wholeOf(item) } : {}), ...(item.quotes ? { quotes: item.quotes } : {}), ...(item.during_round ? { during_round: item.during_round } : {}), ...(item.unread === undefined ? {} : { unread: item.unread }) };
   });
   const before = goes_on && continued_from ? index.attempts.find(({ run_id }) => run_id === continued_from.run_id) : undefined;
   const titles = new Map(before?.frozen.text_materials.flatMap(item => item.must_hold ? [[materialOpening(item.material_id), item.title ?? ""] as const] : []));
@@ -522,11 +521,11 @@ export function createRoundResourceExpiry(runtime: Pick<Runtime, "resources" | "
  * When a child shares the parent's authority only the exact run may release its pending pages.
  */
 export function modelReceipts(state: Pick<RoundState, "modelRequests">, session: string, parent?: Sent,
-  children?: ReadonlyMap<string, Sent>, labels?: ReadonlyMap<string, ActionLabels>, onIdle?: (runId: string) => void, cleanupSignal?: AbortSignal) {
+  children?: ReadonlyMap<string, Sent>, labels?: ReadonlyMap<string, ActionLabels>, cleanupSignal?: AbortSignal) {
   const lastTools = new WeakMap<Sent, string>();
-  return (callId: string, idle: () => boolean) => {
+  return (callId: string) => {
     const branched = Boolean(children?.size);
-    if (!parent && !branched && !onIdle) return;
+    if (!parent && !branched) return;
     if (cleanupSignal?.aborted) return;
     let written = false, deliver: (() => void) | undefined;
     const drop = () => {
@@ -536,8 +535,6 @@ export function modelReceipts(state: Pick<RoundState, "modelRequests">, session:
     const match = (request: ModelRequestObserved) => {
       if (request.callId !== callId) return;
       drop();
-      // Host 5 serializes only SDK error fields. Attribute a watchdog cancellation by the exact settled call.
-      if (request.sessionId === session && idle()) onIdle?.(request.runId);
       if (request.status === "not-dispatched") return;
       const sent = request.sessionId === session ? parent : children?.get(request.runId);
       if (!sent) return;

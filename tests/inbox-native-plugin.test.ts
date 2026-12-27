@@ -29,6 +29,18 @@ const owner = pluginPackageText(inboxManifest);
 assert.ok(owner);
 const test = (name: string, run: (context: TestContext) => void | Promise<void>) => nodeTest(name, context => runWithLocale("zh", () => runWithRegisteredText(owner, () => run(context))));
 
+test("Inbox history keeps a denied or failed read distinct from no provider", async () => {
+  for (const code of ["actions.forbidden", "actions.execution_failed", "actions.dependency_unknown"] as const) {
+    const failure = new ActionError(code, "Document history unavailable", { text_key: "common.error.unavailable" });
+    const routes = createInboxRouteHandlers({ actions: {
+      discoverOne: async () => undefined, discover: async () => [], invoke: async () => { throw failure; },
+    } });
+    await assert.rejects(async () => routes["inbox.pages.results"]!({
+      params: {}, request: { method: "GET", pathname: "/pages", query: new URLSearchParams("entry_key=one"), body: {} },
+    }), error => error === failure);
+  }
+});
+
 const primitives: InboxUiModel["primitives"] = {
   escape: (value) => String(value ?? "")
     .replaceAll("&", "&amp;")

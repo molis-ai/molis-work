@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { requireSynchronous, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { AGENT_REVIEW_REMEMBER } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type {
   AgentParentAnswer,
   AgentReviewRequest,
@@ -394,7 +395,7 @@ export class AssistantSdkSubtasks {
       if (!review || review.project_id !== ownerOf(work) || review.run?.run_id !== child.child_run.run_id || review.run.session_id !== child.child_run.session_id)
         throw assistantErrors.scope("Review belongs to another subtask", { key: "common.error.forbidden" });
       if (!["approve", "reject"].includes(input.decision)) throw assistantErrors.invalid("Approval decision required", { key: "workbench.assistant.error.decision-required" });
-      if (input.remember !== undefined && input.remember !== "permanent") throw assistantErrors.invalid("Approval scope not supported by original review", { key: "workbench.assistant.error.approval-scope" });
+      if (input.remember !== undefined && !AGENT_REVIEW_REMEMBER.includes(input.remember)) throw assistantErrors.invalid("Approval scope not supported by original review", { key: "workbench.assistant.error.approval-scope" });
       if (input.lifespan !== undefined && input.lifespan !== "permanent" && input.lifespan !== "once") throw assistantErrors.invalid("Approval scope not supported by original review", { key: "workbench.assistant.error.approval-scope" });
       const authority = await this.env.ports.authority(work), parent = await adapter.read(run!);
       if (!child.host_tools) throw assistantErrors.stale("Cannot verify original subtask role", { key: "common.error.conflict" });

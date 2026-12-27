@@ -175,7 +175,7 @@ test("S-agent-handout a cut-off call that nothing tells from another one, or fro
   const said = async (name: string, input: object, there: { same?: object[]; helpers?: object[]; answeredBy?: object } = {}) => {
     const call = (toolCall: string, given: object) => ({ ref: { id: toolCall }, state: "reconcile-required", preparedAtMs: 1, proposal: { origin: { ...mine, toolCall }, subject: { what: "tool", name, input: JSON.stringify(given) } } });
     const proofs: string[] = [], cut = call("c-1", input), effects = [cut, ...(there.same ?? []).map(given => ({ ...call("c-1", given), state: "completed" }))];
-    await settleOnBoard({ state: { settledRuns: { add() {} } }, runtime: { subagents: { list: () => there.helpers ?? [] }, effects: { openEffects: () => [cut], readRecovery: async () => ({ effects }), reconcile: async (_ref: object, { kind }: { kind: string }) => { proofs.push(kind); },
+    await settleOnBoard({ state: { settledRuns: { add() {}, answered: (_id: string, settle: () => Promise<unknown>) => settle() } }, runtime: { subagents: { list: () => there.helpers ?? [] }, effects: { openEffects: () => [cut], readRecovery: async () => ({ effects }), reconcile: async (_ref: object, { kind }: { kind: string }) => { proofs.push(kind); },
       pendings: { get: () => ({ state: "settled", ...(there.answeredBy ? { answeredBy: there.answeredBy } : {}) }) } } } } as never, { handouts: { load: async () => {}, session: () => undefined, of: () => [] }, read: async () => [] } as never);
     return proofs[0];
   };

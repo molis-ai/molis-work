@@ -10,7 +10,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 import { reportSqliteVersion } from "@molis-ai/molis-work-app-local-host";
 import { sqliteVersionNotice } from "@molis-ai/molis-work-app-local-host/testing";
-import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { PLUGIN_STATEMENT_SQLITE_VERSION } from "@molis-ai/molis-work-plugin-runtime";
 
 const read = (path: string): string => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");

@@ -2,6 +2,7 @@ import { savedRefusal, type ExactPermission } from "./prologue-refusals.js";
 import { agentErrors } from "../errors.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentReviewDocument, AgentDelegationActionChoice, AgentReviewKind, AgentReviewReceipt, AgentReviewRequest, AgentRunRef, AgentReviewDecisionInput, ReviewReference, AgentActionReviewControl, ReviewDecisionSource, AgentMcpOperationControl } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { MANAGED_CREDENTIAL_REF } from "@molis-ai/molis-work-contracts/services/models";
 import { AgentReviewQueue } from "../reviews.js";
 import type { ReviewDecisionCommit } from "../review-helpers.js";
 import type { ReviewPermission } from "../review-decisions.js";
@@ -62,7 +63,7 @@ type PrologueApprovalControl = AgentActionReviewControl & {
   /** What a decision here allows, from the original proposal (105-1a). */
   readonly permission?: ReviewPermission;
   readonly workSelection?: boolean;
-  readonly automatic?: { source: Extract<ReviewDecisionSource, { kind: "delegation" | "policy" }>; beforeEffect?(): void | Promise<void>; assertCurrent(): void; activate(): void };
+  readonly automatic?: { source: Extract<ReviewDecisionSource, { kind: "delegation" | "policy" }>; beforeEffect?(): void | Promise<void>; assertCurrent(): void; activate(): void; /** It did not answer: what is left is the person's to answer. */ toPerson?(): void };
 };
 
 interface PrologueApprovalBridgeOptions {
@@ -150,7 +151,6 @@ export class PrologueApprovalBridge {
       plugin_id: input.owner.plugin_id,
       kind: input.kind,
       document: input.document,
-      ...(input.approval.permission?.mcp && input.approval.permission.lasting ? { remember_tool: true as const } : {}),
       requested_at: new Date(input.pending.preparedAtMs).toISOString(),
     }, undefined, undefined, input.approval.automatic !== undefined);
     if (!this.#pendingByReview.has(request.review_id)) {
@@ -216,7 +216,7 @@ export class PrologueApprovalBridge {
     });
     if (approval.automatic) {
       try { await this.#queue.respondAutomatically(request, approval.automatic.source, approval.automatic.assertCurrent, approval.automatic.beforeEffect); }
-      catch { /* An uncommitted automatic decision leaves the original wait for the person. */ }
+      catch { approval.automatic.toPerson?.(); /* An uncommitted automatic decision leaves the original wait for the person. */ }
       this.#queue.awaitPerson(request.review_id);
     }
     return request;
@@ -264,7 +264,7 @@ export class PrologueApprovalBridge {
     }
     // Whether a lasting allow may be kept was the queue's to refuse, from the same original permission target, before this handler ran.
     const source = commit.source;
-    const standing = source?.kind === "policy" && ["agent.command-rule", "agent.mcp-tool", "agent.mcp-trust", "agent.workspace-tier", "agent.folder-write", "agent.desktop-app"].includes(source.owner);
+    const standing = source?.kind === "policy" && ["agent.command-rule", "agent.mcp-tool", "agent.mcp-trust", "agent.workspace-tier", "agent.folder-write", "agent.desktop-app", "agent.browser-site"].includes(source.owner);
     const hold = standing ? this.#useRule?.(request, source, approval?.permission) : undefined;
     if (standing && !hold) throw agentErrors.review_not_permitted("The round can no longer use the standing permission", { key: "workbench.agent-review.authority-ended" });
     let receipt: AgentReviewReceipt;
@@ -430,6 +430,8 @@ export class PrologueCredentialBridge {
   readonly #host: PrologueCredentialHost;
   readonly #resolve: PrologueNodeAdapterOptions["resolveCredential"];
   readonly #exchanged = new Map<string, { digest: string; result: Promise<ExactRef<"credential">> }>();
+  /** The handles of the signed-in account's own session: only the Molis gateway is reached with it. */
+  readonly #gateway = new Set<string>();
 
   constructor(input: {
     host: PrologueCredentialHost;
@@ -448,9 +450,12 @@ export class PrologueCredentialBridge {
   }
 
   /** Exchange a model credential when the caller requires a key. */
-  prologueRefFor(credentialRef: string, resolve = this.#resolve, signal?: AbortSignal): Promise<ExactRef<"credential">> {
-    return this.#exchange("model", credentialRef, resolve, signal);
+  async prologueRefFor(credentialRef: string, resolve = this.#resolve, signal?: AbortSignal): Promise<ExactRef<"credential">> {
+    const ref = await this.#exchange("model", credentialRef, resolve, signal);
+    if (credentialRef === MANAGED_CREDENTIAL_REF) this.#gateway.add(ref.id);
+    return ref;
   }
+  isGateway(ref: { readonly id: string }): boolean { return this.#gateway.has(ref.id); }
 
   mcpRefFor(credentialRef: string, control?: AgentMcpOperationControl): Promise<ExactRef<"credential">> {
     return this.#exchange("mcp", credentialRef, this.#resolve, control?.signal, control);

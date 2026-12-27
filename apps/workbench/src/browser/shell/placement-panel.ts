@@ -278,7 +278,7 @@ function buildPanelActions(view: PlacementDescription, env: PlacementCtx, closeP
     button.type = "button";
     button.dataset.placementAction = name;
     button.disabled = !enabled;
-    if (why) button.title = why;
+    if (!enabled && why) button.title = why;
     button.onclick = () => {
       closePanel();
       run();

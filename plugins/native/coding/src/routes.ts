@@ -256,35 +256,49 @@ const AT_REST: ReadonlySet<CodingSessionState> = new Set(["idle", "done", "faile
 export function startCodingObservation(a: CodingActivation): void {
   const { context, execution, projectId } = a, api = context.services?.actions;
   if (!api || !context.services?.background) return;
-  const watch = (job: string, unseen: () => string | null, look: (beforeWrite: CodingBeforeWrite, unread: () => void) => Promise<unknown>) => context.services!.background!.keep(job, async control => {
+  const watch = (job: string, inspect: () => { snapshot: string | null; commands?: boolean },
+    look: (beforeWrite: CodingBeforeWrite, unread: () => void) => Promise<unknown>) => context.services!.background!.keep(job, async control => {
     const beforeWrite = Object.assign(control.beforeEffect, { assert_current: control.assert_authority_current, signal: control.signal });
     let seen: string | null = null;
+    let retry: { snapshot: string; interval: number; remaining: number } | undefined;
     while (!control.signal.aborted) {
       await setTimeout(5_000, undefined, { signal: control.signal, ref: false });
+      let now: string | null = null, whole = true;
       try {
-        const now = unseen();
-        if (now !== null && now === seen) continue;
-        let whole = true;
+        const { snapshot, commands } = inspect();
+        now = snapshot;
+        if (now !== null && now === seen && !commands) continue;
+        if (commands || retry?.snapshot !== now) retry = undefined;
+        if (retry && retry.remaining > 0) { retry.remaining--; continue; }
         await look(beforeWrite, () => { whole = false; });
-        // What could not be read is looked at again, though nothing of Coding's own changes meanwhile.
-        seen = whole ? unseen() : null;
       } catch {
         // Leave the last recorded facts intact; a later observation can recover without a page reopening.
         if (control.signal.aborted) return;
+        whole = false;
+      }
+      // Only the starting snapshot was read. A wait can end after its status was read and before the open waits are read.
+      seen = whole ? now : null;
+      if (whole || now === null) retry = undefined;
+      else {
+        // Retry once on the next tick. A persistently unreadable idle project backs off to once a minute (12 ticks).
+        const interval: number = retry ? Math.min(12, retry.interval * 2) : 1;
+        retry = { snapshot: now, interval, remaining: interval - 1 };
       }
     }
   });
-  const onItsWay = (record: CodingSessionRecord) => !AT_REST.has(record.state) || a.following.has(record.session_id) || a.busy.has(record.session_id)
-    || execution.sessions.backgroundOf(record.session_id) !== null;
+  const onItsWay = (record: CodingSessionRecord) => !AT_REST.has(record.state) || a.following.has(record.session_id) || a.busy.has(record.session_id);
   const job = watch("observe", () => {
     const started = execution.sessions.list(projectId).filter(record => record.runtime_session_id);
-    return started.some(onItsWay) ? null : JSON.stringify(started.map(record => [record.session_id, record.updated_at]));
+    if (started.some(onItsWay)) return { snapshot: null };
+    // A background command needs a check while present, but its last read already tells us when it has ended.
+    return { snapshot: JSON.stringify(started.map(record => [record.session_id, record.updated_at])),
+      commands: started.some(record => execution.sessions.backgroundOf(record.session_id) !== null) };
   }, (beforeWrite, unread) => readCodingSessions(a, execution, beforeWrite, true, unread));
   void job.done.catch(() => {}); // The platform ends it on stop or withdrawal; there is no business failure record.
   const goals = () => [...new Set(execution.sessions.list(projectId).flatMap(record => record.goal_id ? [record.goal_id] : []))].sort();
   try {
     // A page reads the titles as they are now; what is kept for the next start is read when a session is attached to another Goal.
-    const goalJob = watch("observe-goals", () => JSON.stringify(goals()), beforeWrite => execution.goalTitles.read(goals(), beforeWrite, true));
+    const goalJob = watch("observe-goals", () => ({ snapshot: JSON.stringify(goals()) }), beforeWrite => execution.goalTitles.read(goals(), beforeWrite, true));
     void goalJob.done.catch(() => {});
   } catch {
     // goals:read is optional: Coding keeps observing sessions even when Goals is absent or ungranted.

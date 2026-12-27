@@ -6,12 +6,10 @@ import { ActionError, defineErrorCodes } from "./action-errors-and-client.js";
  * the Manifest does not declare, a binding or version that does not fit the port, or an execution identity that is no longer current.
  */
 export const pluginWiringErrors = /* @__PURE__ */ defineErrorCodes("plugin", {
-  port_declaration_invalid: "invalid",
   port_type_mismatch: "invalid",
   port_unknown: "invalid",
   port_binding_invalid: "invalid",
   port_artifact_invalid: "invalid",
-  input_group_invalid: "invalid",
   input_group_unknown: "invalid",
 });
 

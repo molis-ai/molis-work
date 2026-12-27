@@ -12,6 +12,7 @@ import { addedByPerson, boardOrder, followedJobOf, handedOver, hasPartOut, isWor
 import { stepWorkReader } from "./prologue-step-work.js";
 import { isPartStep } from "../dispatch/parts.js";
 import { planOfCell, type SessionIndexStore } from "./prologue-session-index.js";
+import { isUnknownWrite, saidOfRuns } from "./prologue-unknown-writes.js";
 import type { AgentDoneCheck } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { AgentConversationState, AgentGoalCheckInput, AgentGoalCheckResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 
@@ -26,7 +27,8 @@ type Node = Board["nodes"][number];
  * adapter adds from the round's own record.
  */
 function stateOf(node: Node): AgentBoardTaskState {
-  if (node.assignee?.kind === "human" && !ENDED_CELL.includes(node.state)) return "waiting";
+  // It is their turn once what comes first is done, not before.
+  if (node.assignee?.kind === "human" && !ENDED_CELL.includes(node.state)) return node.state === "not-started" ? "queued" : "waiting";
   if (node.continuation?.state === "blocked") return "held";
   switch (node.state) {
     case "not-started": case "ready": return "queued";
@@ -59,7 +61,7 @@ export const subtaskTitle = (child: { readonly key: string }) => child.key.slice
 
 /** The board as a person reads it: only what the board says, with each holder placed relative to this conversation. */
 export function conversationBoardView(runtime: Runtime, board: Board, session: string, others: ReadonlyMap<string, { readonly plugin?: string; readonly own: boolean; readonly part?: boolean }>,
-  sessionOf: (board: string) => string | undefined, unconfirmed?: WeakSet<import("@prologue/sdk").SubagentHandle>): AgentConversationBoardView {
+  sessionOf: (board: string) => string | undefined, unconfirmed?: WeakSet<import("@prologue/sdk").SubagentHandle>, writes: ReadonlyMap<string, "unknown" | "said"> = new Map()): AgentConversationBoardView {
   const subtasks = runtime.subagents.list();
   const holderOf = (node: Node): AgentBoardHolder | undefined => {
     const who = node.assignee;
@@ -77,12 +79,29 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
     return { kind: "session", relation: "conversation", session_id: who.id, ...(other?.plugin ? { plugin_id: other.plugin } : {}) };
   };
   const root = board.nodes.find(node => isWorkRoot(node, session));
-  const idle = root !== undefined && root.state !== "waiting" && !root.attempts.some(attempt => attempt.state === "running" || attempt.state === "dispatching");
+  const cells = new Map(board.nodes.map(node => [node.id, node])), latestOf = (node: Node) => node.attempts.filter(attempt => attempt.generation === node.generation).at(-1);
+  const mine = (id: string) => id === session || others.get(id)?.own === true;
+  /**
+   * A step still open that nobody is doing, because the round on it is over. A round leaves an attempt on the step it takes up, settled when
+   * it ends; one that goes on with the step leaves its own. A work's rounds, and a part's, stand on the root or the part instead and leave
+   * none on what they planned under it, so what a step is under counts too. While anything there waits, the round goes on by itself.
+   */
+  const left = (node: Node): boolean => {
+    const who = node.assignee;
+    if (node.state !== "running" || who?.kind !== "session" || subtasks.some(child => child.session.id === who.id)) return false;
+    const over: Node[] = [];
+    for (let at: Node | undefined = node; at; at = at.parent ? cells.get(at.parent) : undefined) over.push(at);
+    const on = over.filter(at => at.assignee?.kind === "session" && (at.assignee.id === who.id || mine(at.assignee.id) && mine(who.id)));
+    if (on.some(at => at.state === "waiting" || at.attempts.some(attempt => attempt.state === "running" || attempt.state === "dispatching"))) return false;
+    const last = on.map(latestOf).find(Boolean);
+    // A part is open between its rounds: only one whose round was stopped or cut off is left until the person goes on with it.
+    return on.some(at => isPartStep(at.id)) ? last?.state === "settled" && last.reason?.code === "RUN_CANCELLED" : last?.state === "settled" || root !== undefined && on.includes(root);
+  };
   // A step the person reworded is shown as the one that stands in its place, never beside it, unless it was taken up again.
   const replaced = new Set(board.nodes.flatMap(node => node.from?.board === board.ref.id ? [node.from.node] : []));
   const shown = boardOrder(board).filter(node => node !== root && !(node.state === "cancelled" && replaced.has(node.id)) && !neverStood(board, node) && (!followedOf(node) || followedState(node)));
   const tasks = shown.map((node): AgentBoardTask => {
-    const tries = node.attempts.filter(attempt => attempt.generation === node.generation), latest = tries.at(-1), holder = holderOf(node);
+    const tries = node.attempts.filter(attempt => attempt.generation === node.generation), latest = latestOf(node), holder = holderOf(node);
     const from = handedOver(node, board.ref.id) && sessionOf(node.from!.board);
     // The SDK increments generation on handback. A child that finished its
     // run without reporting the step no longer owns it. Only its exact retained
@@ -94,16 +113,14 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
     const returned = bound && holder?.kind === "session" && holder.relation === "self" && bound;
     const queued = bound && bound.queued && bound;
     const job = followedJobOf(runtime, board.ref.id, node);
-    // A stopped sub-task gives its step back as "running" to the conversation; until that takes it up, nobody is doing it. Neither is
-    // anybody doing a step of the work's own, planned or given back, that is still running once the work's round is over.
-    // A part whose round was cut off (the Host closed) is still open, and nobody is doing it until the person goes on with it.
-    const stopped = node.state === "running" && (!latest ? returned && returned.state === "cancelled"
-      || idle && node.parent === root!.id && holder?.kind === "session" && holder.relation === "self"
-      : isPartStep(node.id) && latest.state === "settled" && latest.reason?.code === "RUN_CANCELLED");
+    // A stopped sub-task gives its step back as "running" to the conversation; until that takes it up, nobody is doing it either.
+    const over = left(node), stopped = over || node.state === "running" && !latest && returned && returned.state === "cancelled";
+    // Its round ended at a write nobody knew the outcome of. The runtime calls that failed; it is not known until the person says, and then it can go on.
+    const write = (node.state === "failed" || over) && latest?.run && writes.get(latest.run.id);
     const added = addedIn(board, node);
     return {
       id: node.id, generation: node.generation, title: node.title, title_from: node.addedIn?.modelCall ? "ai" : addedByPerson(node) ? "person" : "host",
-      state: followedOf(node) ? followedState(node)! : queued ? (unconfirmed?.has(queued) ? "checking" : "queued") : stopped ? "held" : stateOf(node),
+      state: followedOf(node) ? followedState(node)! : queued ? (unconfirmed?.has(queued) ? "checking" : "queued") : write === "unknown" ? "checking" : stopped || write ? "held" : stateOf(node),
       ...(node.parent && node.parent !== root?.id ? { parent: node.parent } : {}),
       ...(node.dependsOn.length ? { after: [...node.dependsOn] } : {}),
       ...(job ? { job, holder: { kind: "job" as const, plugin_id: job.action.provider_id } } : holder ? { holder } : {}),
@@ -124,7 +141,7 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
  * with the board as it is now and then on every change to it; a board that cannot be read is reported to `failed`, not shown empty.
  */
 export function conversationBoardPort(runtime: Runtime, boards: ConversationBoards, index: SessionIndexStore,
-  state?: Pick<import("./prologue-node-kit.js").RoundState, "unconfirmedQueues" | "queueChanges">) {
+  state?: Pick<import("./prologue-node-kit.js").RoundState, "unconfirmedQueues" | "queueChanges" | "settledRuns">) {
   // Whose another session holding a task is: kept once read from the index, it never changes. A failed read is tried again.
   const known = new Map<string, { plugin?: string; conversation: string; handed_on?: string }>();
   const read = async (session: string): Promise<AgentConversationBoardView> => {
@@ -141,7 +158,15 @@ export function conversationBoardPort(runtime: Runtime, boards: ConversationBoar
       const { plugin, conversation: theirs, handed_on } = known.get(who.id)!;
       others.set(who.id, { ...(plugin ? { plugin } : {}), own: theirs === conversation, part: handed_on === board.ref.id });
     }
-    return conversationBoardView(runtime, board, session, others, id => { const owner = boards.owner(id); return owner?.kind === "conversation" ? owner.session : undefined; }, state?.unconfirmedQueues);
+    return conversationBoardView(runtime, board, session, others, id => { const owner = boards.owner(id); return owner?.kind === "conversation" ? owner.session : undefined; }, state?.unconfirmedQueues, await writesOf(board));
+  };
+  /** Of the runs that left a step open or failed, those that ended at a write nobody knew the outcome of, and whether the person has said since. */
+  const writesOf = async (board: Board) => {
+    const held = new Map(board.nodes.flatMap(node => { const run = node.state === "failed" || node.state === "running" ? node.attempts.at(-1) : undefined; return run?.run && run.state === "settled" ? [[run.run.id, run.session.id]] : []; }));
+    const writes = new Map<string, "unknown" | "said">();
+    for (const session of new Set(held.values())) for (const run of (await saidOfRuns(runtime, index, session).catch(() => new Map<string, unknown>())).keys()) writes.set(run, "said");
+    if (held.size) for (const effect of runtime.effects.openEffects()) if (isUnknownWrite(effect) && effect.proposal.origin?.run) writes.set(effect.proposal.origin.run, "unknown");
+    return writes;
   };
   return {
     read,
@@ -175,8 +200,10 @@ export function conversationBoardPort(runtime: Runtime, boards: ConversationBoar
         if (owner?.kind === "conversation" && owner.session === session) next();
       });
       state?.queueChanges.add(changed);
+      // What the person says of a write changes nothing on the board.
+      state?.settledRuns.any.add(next);
       next();
-      return () => { stopped = true; state?.queueChanges.delete(changed); offWaits(); off(); stop(); };
+      return () => { stopped = true; state?.queueChanges.delete(changed); state?.settledRuns.any.delete(next); offWaits(); off(); stop(); };
     },
   };
 }
@@ -252,7 +279,7 @@ type Subject = NonNullable<ReturnType<Runtime["effects"]["get"]>>["proposal"]["s
 
 /** What a plugin may hold its goals to besides their tasks: files written, commands passed. */
 export type GoalAsk = "files" | "commands";
-const WRITING = new Set(AGENT_TOOLS.filter(tool => tool.needs === "text-edit").map(tool => tool.name));
+const WRITING: ReadonlySet<string> = new Set(AGENT_TOOLS.filter(tool => tool.needs === "text-edit").map(tool => tool.name));
 /** Which of the two a round can do itself, by how far its role may act and the tools it holds. One that only hands them out does neither: what a sub-task does is not its own receipt. */
 export const goalAbles = (execution: AgentRoleExecution, tools: readonly string[]): GoalAsk[] => [
   ...(execution !== "read-only" && tools.some(tool => WRITING.has(tool)) ? ["files" as const] : []),

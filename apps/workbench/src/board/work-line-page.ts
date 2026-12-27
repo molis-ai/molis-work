@@ -5,7 +5,7 @@ import {
   appearanceHead, assistantComposerLabels, renderCardOwn, renderEventCard, renderEventPage, renderInfoLists, renderInfoTabs, renderLaterGroup,
   renderInlinePageText, renderLanguageHead, renderLineEvent, renderLineUnreadable, renderListEarlier, renderListGroup,
   renderOwnerMark, renderPlaceCard, renderReplyCarried, renderReplyPlaced, renderReplyReturned, renderReplyWaiting,
-  renderStackCard, renderStackLook, renderTaskCard, renderTaskDecision, renderTaskRow, renderTaskSteps, renderWorkLine,
+  renderStackAnswered, renderStackHeading, renderStackItem, renderStackLook, renderTaskCard, renderTaskDecision, renderTaskRow, renderTaskSteps, renderWorkLine,
   workState, type LineEventState, type LineEventView, type LineOwnerView, type TaskRowView, type WebLocale, type WorkbenchAppearance,
 } from "@molis-ai/molis-work-app-workbench/board-parts";
 import { CATALOG_FRAME_SCROLL, catalogBoardSay, catalogInlinePageText, studio } from "./board-text.js";
@@ -437,12 +437,10 @@ function input(options: { readonly over?: string; readonly to?: string } = {}): 
 
 /** Use the same first screen and mounted page composer as the workbench. Only the facts belong to the board. */
 function pageSample(way: ReturnType<typeof catalogBoardSay>) {
-  const mode = { kind: "select", id: "way", label: way("workbench.catalog-board.line.page-way"), value: "look", icon: "message", options: [
-    { value: "look", label: way("workbench.catalog-board.line.page-look") }, { value: "change", label: way("workbench.catalog-board.line.page-change") },
-  ] } as const;
+  const mode = { kind: "toggle", id: "look", label: way("workbench.catalog-board.line.page-look"), icon: "eye", on: true } as const;
   return {
     labels: assistantComposerLabels(uiText.text, true), mode, destination: OWNER.workshop.name,
-    placeholder: way("workbench.catalog-board.line.page-asks"), notice: way("workbench.catalog-board.line.page-holds"),
+    placeholder: way("workbench.catalog-board.line.page-asks"),
     requirement: { text: way("workbench.catalog-board.line.page-model"), label: uiText.text("common.recovery.open-model-settings") },
   };
 }
@@ -467,7 +465,8 @@ function line(kind: "ok" | "wait" | "empty", page?: string): string {
     .replaceAll(`"${escapeHtml(workState(0, 0).label)}"`, `"${escapeHtml(now.label)}"`);
   if (kind !== "wait") return foot;
   return foot.replace(/(data-work-pop[^>]*) hidden>/, "$1>").replace('aria-live="polite"></div>',
-    `aria-live="polite">${renderStackCard({ id: e.talk.id, title: e.talk.title, owner: e.talk.owner, more: 2, ask: e.talk.note || e.talk.stateLabel })}</div>`);
+    `aria-live="polite">${renderStackHeading()}${renderStackItem({ id: e.talk.id, title: e.talk.title, owner: e.talk.owner, from: e.talk.owner.name, open: true, said: e.talk.note || e.talk.stateLabel, later: true })}${
+      renderStackItem({ id: e.quote.id, title: e.quote.title, owner: e.quote.owner, from: e.quote.owner.name, open: false, later: true })}</div>`);
 }
 const WORK_LIST_IDS = ["done", "now", "next"] as const;
 const LIST_COUNTS = { done: 3, now: 2, next: 4 } as const;
@@ -635,8 +634,9 @@ export function renderWorkLineSpecimens(htmlLang: string): string {
     [text("workbench.catalog-board.line.other"), group(e.plan, e.weekly, e.hidden) + renderLineUnreadable("Feed")],
   ]);
   const pile = (card: string) => `<div class="work-stack">${card}</div>`;
-  const decisionCard = renderStackCard({ id: e.quote.id, title: e.quote.title, owner: e.quote.owner, more: 0,
-    ask: text("workbench.catalog-board.line.question"), decision: { id: "d-quote", task: "t-quote", answers: ["approve", "reject"], busy: false } });
+  const decisionCard = renderStackItem({ id: e.quote.id, title: e.quote.title, owner: e.quote.owner, from: e.quote.owner.name, open: true, later: true,
+    decisions: renderTaskDecision({ id: "d-quote", task: "t-quote", ask: text("workbench.catalog-board.line.question"), changes: [], answers: ["approve", "reject"], lead: true, revising: false, busy: false, keysFrom: 1 }) });
+  const closed = (event: LineEventView) => renderStackItem({ id: event.id, title: event.title, owner: event.owner, from: event.owner.name, open: false, later: true });
   // Put one copy of the temporary editor and receipt outside the examples.
   const revision = renderTaskDecision({ id: "preview", task: "preview", ask: proposal, changes: [], answers: [], lead: true, revising: true, busy: false });
   const controls = `<template data-wl-editor>${revision}</template>`
@@ -645,9 +645,10 @@ export function renderWorkLineSpecimens(htmlLang: string): string {
     + `<button type="button" data-wl-undo>${escapeHtml(text("workbench.catalog-board.line.undo"))}</button></div></template>`;
   const stack = specimen("wl-stack", text("workbench.catalog-board.line.stack"), uiText.text("workbench.work-line-specimens.stack-note"), [
     [text("workbench.catalog-board.line.single"), pile(decisionCard)],
-    [text("workbench.catalog-board.line.multiple"), pile(renderStackCard({ id: e.talk.id, title: e.talk.title, owner: e.talk.owner, more: 2, ask: e.talk.note || e.talk.stateLabel, later: true }))],
+    [text("workbench.catalog-board.line.multiple"), pile(renderStackAnswered({ title: e.quote.title, role: "approve" })
+      + renderStackItem({ id: e.talk.id, title: e.talk.title, owner: e.talk.owner, from: e.talk.owner.name, open: true, said: e.talk.note || e.talk.stateLabel, later: true }) + closed(e.exported) + closed(e.merge))],
     [text("workbench.catalog.notifications.later"), pile(renderLaterGroup([{ id: "put-off-quote", title: e.quote.title, when: "18:00" }, { id: "put-off-talk", title: e.talk.title, when: uiText.text("workbench.notification.later-changed") }]))],
-    [text("workbench.catalog-board.line.review"), pile(renderStackLook({ n: 3, more: 0 }))],
+    [text("workbench.catalog-board.line.review"), pile(renderStackLook({ n: 3 }))],
   ]);
   const lists = specimen("wl-lists", text("workbench.catalog-board.line.lists"), text("workbench.catalog-board.line.list-note"), WORK_LIST_IDS.map(id => [
     listName(id), `<section class="work-lists"><div class="work-lists-body"><div class="work-list" data-wl-list="${id}">${listRows(id)}</div></div></section>`,

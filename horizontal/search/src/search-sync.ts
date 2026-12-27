@@ -2,7 +2,7 @@ import { PERSONAL_SPACE_PROJECT_ID, type PartitionLabel } from "@molis-ai/molis-
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { actionErrorKind, actionReferenceOf, pageCaller, readSubjectContext, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 import {
-  ACTION_ERROR_TEXT_KEYS, ActionError, actionErrorFromAvailability, isSharedRefusalTextKey, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE,
+  ACTION_ERROR_TEXT_KEYS, ActionError, actionErrorFromAvailability, answersModel, isSharedRefusalTextKey, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE,
   isSearchEntriesSource, platformErrorKind, retainActionAuthority, requireSynchronous,
   type ActionCallContext, type ActionClient, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView,
   type SearchEntriesPage, type SearchEntry,
@@ -237,6 +237,8 @@ export async function openSearchHit(options: Pick<SearchServiceOptions, "index">
     return { state: "unavailable", hit_id, reason: refusal };
   }
   access.caller.signal?.throwIfAborted();
+  // What is not there for a model may only be kept from it. The index is the person's: it lets go of a piece when their own reading finds it gone.
+  if (!entry && answersModel(access.caller)) return { state: "missing", hit_id, reason: tryUiText("workbench.search.error.deleted-or-archived") ?? "actions.subject_unavailable" };
   if (!entry) {
     options.index.remove(source.key, [{ kind: hit.kind, object_id: hit.id }]);
     onRemove?.(source.key);

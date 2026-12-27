@@ -14,7 +14,7 @@ import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { declaredMethods } from "./agent-definitions/agent-definitions.js";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import {
-  configuredModelChoices, defaultTextModel, openConfiguredModels, selectConfiguredTextModel, hostTextGeneration, type HostTextGenerationFailure, type HostTextReceipt,
+  configuredModelChoices, openConfiguredModels, selectConfiguredTextModel, hostTextGeneration, type HostTextGenerationFailure, type HostTextReceipt,
   type HostTextRequestOptions, isModelCallFailureCode, textModelAvailability, textModelRequired, textModelUnavailable, observeHostTextUsage,
   resolvePrologueInference, readManagedPreferences, MANAGED_PROVIDER_ID,
 } from "@molis-ai/molis-work-service-models";
@@ -78,9 +78,7 @@ function modelHome(home: PluginPlatformHome, selection: PluginModelSelection | u
 
 function configuredTextModel(home: PluginPlatformHome, selection: PluginModelSelection | undefined, team: ReturnType<typeof teamPluginModelHome>) {
   if (!team || modelHome(home, selection, team) === home.directory) return hostTextGeneration({ homeDirectory: home.directory, selection });
-  const selected = selection ?? defaultTextModel(team.directory);
-  if (!selected) return undefined;
-  return hostTextGeneration({ homeDirectory: team.directory, selection: selected, resolveInference: () => resolvePrologueInference(home.directory) });
+  return hostTextGeneration({ homeDirectory: team.directory, savedOnly: true, ...(selection ? { selection } : {}), resolveInference: () => resolvePrologueInference(home.directory) });
 }
 
 function classifyPluginModelFailure(error: unknown, receipts: readonly HostTextReceipt[]): unknown {
@@ -131,8 +129,7 @@ function completePluginModelCall(
     // the wait) and a reply sized from the selected model's window (D-30).
     const signal = team ? AbortSignal.any([dispatch.signal, team.authority.lease.signal]) : dispatch.signal;
     const beforeDispatch = team ? async () => { await dispatch.beforeDispatch(); await readTeamAiAccess(team.authority, signal); } : dispatch.beforeDispatch;
-    const origin = team ? { ...dispatch.origin, actor_id: team.authority.lease.userId } : dispatch.origin;
-    const observe = observeHostTextUsage(home.directory, origin, prompt.prompt_id);
+    const observe = team && observeHostTextUsage(home.directory, { ...dispatch.origin, actor_id: team.authority.lease.userId }, prompt.prompt_id);
     // A local lease alone cannot prove the member still has a cloud seat. Hold the provider's sequence
     // until the existing final access check succeeds, without making a network check for every token.
     const teamDeltas: string[] | undefined = team && dispatch.onText ? [] : undefined;
@@ -146,7 +143,7 @@ function completePluginModelCall(
     const request: HostTextRequestOptions = { ...(images ? { images } : {}), signal, beforeDispatch,
       ...(dispatch.text_materials ? { text_materials: dispatch.text_materials } : {}),
       ...(structured ? { structured } : {}), timeoutMs: dispatch.timeout_ms ?? "until-cancelled", maxOutputTokens: dispatch.max_output_tokens ?? "model-window",
-      onReceipt: receipt => { receipts.push(receipt); if (!team) observe?.(receipt); },
+      onReceipt: receipt => { receipts.push(receipt); }, origin: team ? "caller" : dispatch.origin,
       ...(dispatch.onText ? { onProgress: event => {
         if (event.type !== "text-delta") return;
         if (teamDeltas) teamDeltas.push(event.text);

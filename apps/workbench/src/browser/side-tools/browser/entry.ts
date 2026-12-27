@@ -794,7 +794,6 @@ function mountBrowser() {
   const { follow, watchReview, decide } = bindBrowserReviews({
     routePrefix,
     approval,
-    tool: chrome.tool,
     visible,
     current,
     say: chrome.say,

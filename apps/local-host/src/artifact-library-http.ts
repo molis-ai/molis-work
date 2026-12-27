@@ -9,7 +9,7 @@ import { ActionError, pinProvider, isArtifactReferrersAction, platformErrorKind,
 import type { BlobHandle } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import {
   ARTIFACTS_PLUGIN_ID, ARTIFACTS_PROVIDER_ID, artifactsErrors, documentErrors, matchArtifactBrowserRoute, artifactsActions as artifactsContract, artifactVersionPath, importedFileOf,
-  type ArtifactFileImport, type ArtifactImportResult, type KeptOriginal, type SubjectArtifactEmbed,
+  type ArtifactFileImport, type ArtifactImportResult, type KeptOriginal,
 } from "@molis-ai/molis-work-module-artifacts";
 import { artifactWorkbench } from "@molis-ai/molis-work-app-workbench";
 import { artifactProducerSources, artifactContinuers, continuerReadsFile, importedDocumentWarnings, type ArtifactTypeDeclaration, type ReadArtifactDisplay } from "./artifact-type-registry.js";
@@ -169,12 +169,6 @@ async function readReferenceSources(actions: LocalWebActionClient, reference: Ar
   if (only) return owners();
   const [linked, objects] = await Promise.all([ledger(), owners()]);
   return [...linked, ...objects];
-}
-
-export async function renderProjectArtifactContext(embeds: SubjectArtifactEmbed[], readArtifactDisplay: ReadArtifactDisplay): Promise<string> {
-  // The containing Goal fragment applies its Project prefix once to every local link; types are named as their owners declare.
-  const words = await readArtifactDisplay(embeds.flatMap(({ view }) => view.selected ? [view.selected] : []));
-  return artifactWorkbench.subjectContext(embeds, { routePrefix: "", primitives, importedDocumentWarnings, typeTitle: version => words(version)?.title });
 }
 
 /** The name the page sends with a raw original (percent-encoded UTF-8): one file name, no path. */

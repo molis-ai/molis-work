@@ -12,7 +12,6 @@ import {
   renderAvatar,
   renderBadge,
   renderButton,
-  renderEmpty,
   renderSettingRow,
   renderSettingsSection,
   renderSourceLadder,
@@ -39,6 +38,7 @@ import {
   type Original,
   type Part,
 } from "./common.js";
+import { firstLines, portrait, RoleRoster } from "./portrait.js";
 import { RoleDrawer } from "./drawer.js";
 import { characterImportClient, startCharacterTerminal, type ImportClient } from "./import-client.js";
 
@@ -117,6 +117,7 @@ export async function renderBuiltinRoles(q: Part): Promise<void> {
 export interface PageUi {
   add: boolean;
   menu: string | null;
+  stopping?: string;
   diff: string | null;
   flash: string | null;
   diffText?: { ours: CharacterRoleContent; theirs: CharacterRoleContent };
@@ -230,6 +231,26 @@ function moreMenu(ui: PageUi, id: string, title: string, items: readonly [string
   return `<div class="roles-more">${button}${menu}</div>`;
 }
 
+function stopPrompt(ui: PageUi, scope: "member" | "original", id: string, name: string): string {
+  const key = scope + ":" + id;
+  if (ui.stopping !== key) return "";
+  return renderAlert({
+    tone: "warning", role: "alert",
+    title: say("workbench.roles.stop-title", { name }),
+    body: say(scope === "member" ? "workbench.roles.stop-member" : "workbench.roles.stop-original"),
+    actions: [
+      { size: "sm", label: say("common.control.cancel"), attrs: { "data-roles-act": "stop-cancel", "data-roles-arg": key } },
+      { size: "sm", variant: "primary", label: say("workbench.roles.turn-off"), attrs: { "data-roles-act": "stop-do", "data-roles-arg": key } },
+    ],
+  });
+}
+
+/** One focus target for the name, its portrait and the edit glyph. The menu is a separate control. */
+function roleName(key: string, name: string): string {
+  return `<button class="roles-name" type="button" data-roles-act="open" data-roles-arg="${esc(key)}"
+    aria-label="${esc(say("workbench.roles.adjust-named", { name }))}"><span translate="no">${esc(name)}</span>${icon("edit")}</button>`;
+}
+
 function memberRow(catalog: CharacterRoleCatalog, ui: PageUi, member: Member): string {
   const id = memberKey(member), title = member.title, changed = overridden(member);
   const off = member.role.state === "disabled", originalOff = !member.availability.available && member.availability.reason === "original_disabled";
@@ -238,12 +259,11 @@ function memberRow(catalog: CharacterRoleCatalog, ui: PageUi, member: Member): s
     : changed.length ? statePill("warning", say(changed.length === 2 ? "workbench.roles.two-changed" : "workbench.roles.one-changed")) + act("refollow", id, { variant: "ghost", label: say("workbench.roles.follow-again"), attrs: { "aria-label": say("workbench.roles.follow-again-named", { name: title }) } })
     : statePill("neutral", say("workbench.roles.following"));
   const caption = !changed.length ? say("workbench.roles.follows-all") : changed.length === 2 ? say("workbench.roles.changed-both") : say(changed[0] === "work_style" ? "workbench.roles.changed-way" : "workbench.roles.changed-tools");
-  const adjust = act("open", "member:" + id, { label: say("workbench.roles.adjust"), attrs: { "aria-label": say("workbench.roles.adjust-named", { name: title }) } });
-  const more = moreMenu(ui, "member:" + id, title, off ? [["member-remove", "x", say("workbench.roles.remove")]] : [["stop-do", "pause", say("workbench.roles.turn-off")], ["member-remove", "x", say("workbench.roles.remove")]]);
+  const more = moreMenu(ui, "member:" + id, title, off ? [["member-remove", "x", say("workbench.roles.remove")]] : [["stop", "pause", say("workbench.roles.turn-off")], ["member-remove", "x", say("workbench.roles.remove")]]);
   const isDefault = catalog.defaults.project?.kind === "project" && catalog.defaults.project.member_id === id;
-  return `<div class="roles-row${ui.flash === "member:" + id ? " is-flash" : ""}" id="roles-row-member-${esc(id)}" tabindex="-1" aria-labelledby="roles-name-member-${esc(id)}">
-    <div class="settings-record-title">${renderAvatar({ label: title })}<div><h3 id="roles-name-member-${esc(id)}"><span translate="no">${esc(title)}</span>${isDefault ? renderBadge({ label: say("workbench.roles.project-default") }) : ""}</h3><p>${esc(caption)}</p></div></div>
-    <div class="roles-row__acts">${status}${adjust}${more}</div></div>`;
+  return `<div class="roles-row${ui.flash === "member:" + id ? " is-flash" : ""}"${isDefault ? " data-role-default" : ""} id="roles-row-member-${esc(id)}" tabindex="-1" aria-labelledby="roles-name-member-${esc(id)}">
+    <div class="settings-record-title">${portrait(title)}<div><h3 id="roles-name-member-${esc(id)}">${roleName("member:" + id, title)}${isDefault ? renderBadge({ label: say("workbench.roles.project-default") }) : ""}</h3><p>${esc(caption)}</p></div></div>
+    <div class="roles-row__acts">${status}${more}</div></div>${off ? "" : stopPrompt(ui, "member", id, title)}`;
 }
 
 function upstream(ui: PageUi, member: Member): string {
@@ -279,20 +299,31 @@ function pluginRow(catalog: CharacterRoleCatalog, ui: PageUi, entry: PluginRole)
 const pluginSection = (catalog: CharacterRoleCatalog, ui: PageUi, hint: string): string => catalog.plugin_roles.length
   ? sectionCard("roles-plugins-title", say("workbench.roles.plugins-title"), `<p class="roles-hint">${esc(hint)}</p>${catalog.plugin_roles.map(entry => pluginRow(catalog, ui, entry)).join("")}`) : "";
 
+function roster(rows: string): string {
+  return `<div class="roles-roster">
+    <div class="roles-study" aria-hidden="true"></div>
+    <div class="roles-index">${rows}</div>
+  </div>`;
+}
+
+function projectsCaption(original: Original): string {
+  return original.use.projects ? say("workbench.roles.original-caption", { count: original.use.projects }) : say("workbench.roles.no-projects");
+}
+
 function addPanel(catalog: CharacterRoleCatalog): string {
   const here = new Set(catalog.members.map(member => member.role.current.original.character_id));
   const candidates = catalog.originals.filter(original => !here.has(original.ref.character_id) && original.state === "active");
-  const rows = candidates.map(original => `<div class="roles-row"><div class="settings-record-title">${renderAvatar({ label: original.title })}<div><h3><span translate="no">${esc(original.title)}</span></h3><p>${esc(say("workbench.roles.original-caption", { count: original.use.projects }))}</p></div></div>
-    <div class="roles-row__acts">${act("member-add", original.ref.character_id, { variant: "primary", label: say("workbench.roles.add"), attrs: { "aria-label": say("workbench.roles.add-named", { name: original.title }) } })}</div></div>`).join("");
+  const rows = candidates.map(original => `<div class="roles-row"><div class="settings-record-title">${portrait(original.title)}<div><h3><span translate="no">${esc(original.title)}</span></h3><p>${esc(projectsCaption(original))}</p></div></div>
+    <div class="roles-row__acts">${act("member-add", original.ref.character_id, { variant: "secondary", label: say("workbench.roles.add"), attrs: { "aria-label": say("workbench.roles.add-named", { name: original.title }) } })}</div></div>`).join("");
   return inset(`<p class="roles-inset__title" id="roles-add-title">${esc(say("workbench.roles.add-about"))}</p>${rows || `<p class="roles-hint">${esc(say("workbench.roles.all-here"))}</p>`}
-    <div class="roles-inline">${act("open", "new", { variant: "ghost", icon: "plus", label: say("workbench.roles.write-new") })}</div>`, { labelledBy: "roles-add-title" }, " roles-inset--add");
+    <div class="roles-inline">${act("open", "new", { variant: "primary", icon: "plus", label: say("workbench.roles.write-new") })}</div>`, { labelledBy: "roles-add-title" }, " roles-inset--add");
 }
 
 export function projectBody(catalog: CharacterRoleCatalog, ui: PageUi): string {
   const add = act("add", "", { icon: ui.add ? "x" : "plus", label: say(ui.add ? "workbench.roles.close" : "workbench.roles.add-role"), attrs: { "aria-expanded": String(ui.add) } });
   const rows = catalog.members.map(member => upstream(ui, member) + memberRow(catalog, ui, member)).join("");
   return projectDefault(catalog) + sectionCard("roles-members-title", say("workbench.roles.members-title"),
-    `<p class="roles-hint">${esc(say("workbench.roles.members-hint"))}</p>${ui.add ? addPanel(catalog) : ""}${rows || `<p class="roles-hint">${esc(say("workbench.roles.no-members"))}</p>`}`, add)
+    `<p class="roles-hint">${esc(say("workbench.roles.members-hint"))}</p>${ui.add ? addPanel(catalog) : ""}${rows ? roster(rows) : `<p class="roles-hint">${esc(say("workbench.roles.no-members"))}</p>`}`, add)
     + pluginSection(catalog, ui, say("workbench.roles.plugins-hint"));
 }
 
@@ -300,11 +331,10 @@ function originalRow(catalog: CharacterRoleCatalog, ui: PageUi, original: Origin
   const id = original.ref.character_id, title = original.title, off = original.state === "disabled";
   const isDefault = catalog.defaults.personal?.character_id === id;
   const status = off ? statePill("warning", say("workbench.roles.turned-off")) + act("original-on", id, { variant: "ghost", label: say("workbench.roles.turn-back-on"), attrs: { "aria-label": say("workbench.roles.turn-back-on-named", { name: title }) } }) : "";
-  const adjust = act("open", "original:" + id, { label: say("workbench.roles.adjust"), attrs: { "aria-label": say("workbench.roles.adjust-named", { name: title }) } });
-  const more = moreMenu(ui, "original:" + id, title, off ? [["copy", "copy", say("workbench.roles.duplicate")]] : [["copy", "copy", say("workbench.roles.duplicate")], ["stop-do", "pause", say("workbench.roles.turn-off")]]);
-  return `<div class="roles-row${ui.flash === "original:" + id ? " is-flash" : ""}" id="roles-row-original-${esc(id)}" data-character-id="${esc(id)}" tabindex="-1" aria-labelledby="roles-name-original-${esc(id)}">
-    <div class="settings-record-title">${renderAvatar({ label: title })}<div><h3 id="roles-name-original-${esc(id)}"><span translate="no">${esc(title)}</span>${isDefault ? renderBadge({ label: say("workbench.roles.my-default") }) : ""}${original.origin ? renderBadge({ label: say("workbench.roles.from-template") }) : ""}</h3><p>${esc(say("workbench.roles.original-caption", { count: original.use.projects }))}</p></div></div>
-    <div class="roles-row__acts">${status}${adjust}${more}</div></div>`;
+  const more = moreMenu(ui, "original:" + id, title, off ? [["copy", "copy", say("workbench.roles.duplicate")]] : [["copy", "copy", say("workbench.roles.duplicate")], ["stop", "pause", say("workbench.roles.turn-off")]]);
+  return `<div class="roles-row${ui.flash === "original:" + id ? " is-flash" : ""}"${isDefault ? " data-role-default" : ""} id="roles-row-original-${esc(id)}" data-character-id="${esc(id)}" tabindex="-1" aria-labelledby="roles-name-original-${esc(id)}">
+    <div class="settings-record-title">${portrait(title)}<div><h3 id="roles-name-original-${esc(id)}">${roleName("original:" + id, title)}${isDefault ? renderBadge({ label: say("workbench.roles.my-default") }) : ""}${original.origin ? renderBadge({ label: say("workbench.roles.from-template") }) : ""}</h3><p>${esc(projectsCaption(original))}</p></div></div>
+    <div class="roles-row__acts">${status}${more}</div></div>${off ? "" : stopPrompt(ui, "original", id, title)}`;
 }
 
 export function personalBody(catalog: CharacterRoleCatalog, ui: PageUi): string {
@@ -312,12 +342,14 @@ export function personalBody(catalog: CharacterRoleCatalog, ui: PageUi): string 
   const choosable = catalog.originals.filter(original => original.availability.available || original.ref.character_id === mine);
   const select = `<select class="mw-select" data-slot="select" data-roles-default="personal" aria-label="${esc(say("workbench.roles.my-default"))}">${[option("", say("workbench.roles.assistant"), !mine),
     ...choosable.map(original => option(original.ref.character_id, original.availability.available ? original.title : say("workbench.roles.off-named", { name: original.title }), original.ref.character_id === mine))].join("")}</select>`;
-  const head = `<span>${act("import", "", { icon: "upload", label: say("workbench.characters.import-local") })}${act("open", "new", { variant: "primary", icon: "plus", label: say("workbench.characters.new") })}</span>`;
   const rows = catalog.originals.map(original => originalRow(catalog, ui, original)).join("");
-  const empty = renderEmpty({ icon: "user", title: say("workbench.roles.empty-title"), body: say("workbench.roles.empty-body"),
-    action: `<div class="mw-empty__actions">${act("open", "new", { variant: "primary", icon: "plus", label: say("workbench.roles.new-role") })}${act("import", "", { icon: "upload", label: say("workbench.characters.import-local") })}</div>` });
-  return sectionCard("roles-mydef-title", say("workbench.roles.default-title"), setRow(say("workbench.roles.my-default"), say("workbench.roles.my-default-hint"), select))
-    + sectionCard("roles-mine-title", say("workbench.roles.mine-title"), rows || empty, rows ? head : "")
+  const create = act("open", "new", { variant: "primary", icon: "plus", label: say("workbench.characters.new") });
+  const bring = act("import", "", { variant: "ghost", icon: "upload", label: say("workbench.characters.import-local") });
+  const mineView = rows ? sectionCard("roles-mine-title", say("workbench.roles.mine-title"), roster(rows), `<span>${bring}${create}</span>`)
+    : `<section class="roles-first" aria-labelledby="roles-mine-title">${firstLines()}<h2 id="roles-mine-title">${esc(say("workbench.roles.empty-title"))}</h2>
+        <p>${esc(say("workbench.roles.empty-body"))}</p><div class="roles-inline">${create}${bring}</div></section>`;
+  return mineView
+    + `<div class="roles-preference">${setRow(say("workbench.roles.my-default"), say("workbench.roles.my-default-hint"), select)}</div>`
     + pluginSection(catalog, ui, say("workbench.roles.plugins-hint-personal"));
 }
 
@@ -369,6 +401,7 @@ class RolesPage {
   private readonly api: string;
   private readonly scope: "project" | "personal";
   private readonly body: HTMLElement;
+  private readonly roster: RoleRoster;
   private readonly actions: ActionClient;
   private readonly skills: SkillClient;
   private readonly drawer: RoleDrawer;
@@ -387,10 +420,11 @@ class RolesPage {
     this.api = root.dataset.characterApi ?? "";
     this.scope = root.dataset.characterScope === "personal" ? "personal" : "project";
     this.body = q("body");
+    this.roster = new RoleRoster(this.body);
     this.actions = characterActionClient({ q: find, request: this.request, changed: () => this.drawer.changed() });
     this.skills = characterSkillClient({ q: find, changed: () => this.drawer.changed() });
     this.drawer = new RoleDrawer({ q, scope: this.scope, storage: "molis.characters.drafts:" + this.api, request: this.request, actions: this.actions, skills: this.skills, catalog: () => this.catalog,
-      reload: () => this.load(), note: text => this.note(text), failure: error => this.failure(error), landed: key => this.flash(key),
+      reload: () => this.load(), note: text => this.note(text), failure: error => this.failure(error), landed: key => { this.ui.add = false; this.flash(key); },
       imported: (record, runnable) => { this.importing = record; this.imports.render(record); q("use-section").hidden = !runnable; } });
     this.imports = characterImportClient({ q, runtimeNames: JSON.parse(root.dataset.characterRuntimeNames ?? "{}") as Record<string, string>, request: this.request,
       current: () => this.importing ?? undefined, load: () => this.load(),
@@ -405,7 +439,8 @@ class RolesPage {
   }
 
   private request = <T>(method: Method, path: string, body?: unknown): Promise<T> =>
-    pageRequest()<T>(this.api + path, { method, body, fallback: say("workbench.characters.request-failed") });
+    pageRequest()<T>(this.api + path, { method, body, readOnly: method === "POST" && path === "/roles/content",
+      fallback: say("workbench.characters.request-failed") });
 
   private noticeTarget(): { box: HTMLElement; inDrawer: boolean } {
     const drawer = this.root.querySelector<HTMLDialogElement>("[data-character-drawer]");
@@ -426,7 +461,11 @@ class RolesPage {
     renderNoticeBox(box, inDrawer, text, undo ? () => { void this.act(undo); } : undefined);
   }
 
-  private async load(): Promise<void> { this.catalog = await this.request<CharacterRoleCatalog>("GET", "/roles"); this.render(); }
+  private async load(): Promise<void> {
+    this.catalog = await this.request<CharacterRoleCatalog>("GET", "/roles");
+    delete this.ui.stopping;
+    this.render();
+  }
 
   private render(focus?: string): void {
     if (!this.catalog) return;
@@ -434,6 +473,7 @@ class RolesPage {
     const key = active?.dataset.rolesAct ? `[data-roles-act="${active.dataset.rolesAct}"][data-roles-arg="${CSS.escape(active.dataset.rolesArg ?? "")}"]`
       : active?.dataset.rolesDefault ? `[data-roles-default="${active.dataset.rolesDefault}"]` : null;
     this.body.innerHTML = this.scope === "project" ? projectBody(this.catalog, this.ui) : personalBody(this.catalog, this.ui);
+    this.roster.refresh();
     this.body.removeAttribute("aria-busy");
     const target = focus ?? key;
     if (target) this.body.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
@@ -474,6 +514,11 @@ class RolesPage {
     });
     this.body.addEventListener("keydown", event => {
       if (event.defaultPrevented || event.isComposing || this.busy) return;
+      if (event.key === "Escape" && this.ui.stopping) {
+        event.preventDefault();
+        this.cancelStop(this.ui.stopping);
+        return;
+      }
       if (event.key === "Escape" && !this.ui.menu && this.ui.add && event.target instanceof Element
         && event.target.closest('[aria-labelledby="roles-add-title"], [data-roles-act="add"]')) {
         event.preventDefault(); this.ui.add = false; this.render('[data-roles-act="add"]'); return;
@@ -492,6 +537,11 @@ class RolesPage {
     watchOutsideMenuClick();
   }
 
+  private cancelStop(key: string): void {
+    delete this.ui.stopping;
+    this.render(`[data-roles-act="more"][data-roles-arg="${CSS.escape(key)}"]`);
+  }
+
   private click(name: string, arg: string, control: HTMLElement): void {
     const ui = this.ui, kind = arg.split(":")[0], id = arg.slice(kind.length + 1);
     switch (name) {
@@ -500,8 +550,18 @@ class RolesPage {
       case "add": void this.act(async () => { ui.add = !ui.add; }, '[data-roles-act="add"]'); return;
       case "copy-plugin": void this.act(() => this.copyPluginRole(arg)); return;
       case "plugin-on": void this.act(() => this.pluginState(arg, "active"), '[data-roles-default="project"]'); return;
-      case "more": ui.menu = ui.menu === arg ? null : arg; this.render(ui.menu ? `#roles-menu-${CSS.escape(arg)} [role=menuitem]` : undefined); return;
-      case "stop-do": ui.menu = null; void this.act(() => kind === "member" ? this.memberState(id, "disabled") : this.originalState(id, "disabled"), `#roles-row-${kind}-${CSS.escape(id)}`); return;
+      case "more": delete ui.stopping; ui.menu = ui.menu === arg ? null : arg; this.render(ui.menu ? `#roles-menu-${CSS.escape(arg)} [role=menuitem]` : undefined); return;
+      case "stop":
+        ui.menu = null; ui.stopping = arg;
+        this.render();
+        this.body.querySelector<HTMLElement>('[data-roles-act="stop-cancel"]')?.focus();
+        return;
+      case "stop-cancel": this.cancelStop(arg); return;
+      case "stop-do":
+        if (ui.stopping !== arg) return;
+        delete ui.stopping;
+        void this.act(() => kind === "member" ? this.memberState(id, "disabled") : this.originalState(id, "disabled"), `#roles-row-${kind}-${CSS.escape(id)}`);
+        return;
       case "member-on": void this.act(() => this.memberState(arg, "active"), `[data-roles-act="more"][data-roles-arg="member:${CSS.escape(arg)}"]`); return;
       case "original-on": void this.act(() => this.originalState(arg, "active"), `[data-roles-act="more"][data-roles-arg="original:${CSS.escape(arg)}"]`); return;
       case "member-remove": ui.menu = null; void this.act(() => this.memberState(id, "removed")); return;

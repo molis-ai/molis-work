@@ -11,9 +11,14 @@ import { type MolisWorkWebView, ACCOUNT_REGISTRATION_BODY, NO_FAVICON_LINK, rend
 import type { createWorkbenchSettingsNavigation } from "./settings-navigation.js";
 import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT } from "./browser-assets.js";
-import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./scripts/control.js";
-import { PROJECT_SETTINGS_CLIENT_SCRIPT, SETTINGS_REREAD_CLIENT_SCRIPT, WRITE_CHECKERS_CLIENT_SCRIPT, PROJECT_DIRECTORIES_CLIENT_SCRIPT } from "./scripts/settings-bundles.js";
+import {
+  CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT,
+  PROJECT_DIRECTORIES_CLIENT_SCRIPT,
+  PROJECT_SETTINGS_CLIENT_SCRIPT,
+  SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT,
+  SETTINGS_REREAD_CLIENT_SCRIPT,
+  WRITE_CHECKERS_CLIENT_SCRIPT,
+} from "./browser-assets.js";
 import { PLUGIN_RETAINED_ICONS, renderPluginTrustSettings } from "./settings-plugins.js";
 import { appearanceClientTag, appearanceHead, type WorkbenchAppearancePorts, renderAppearanceNotice } from "./settings-appearance.js";
 import { withSettingsHelp } from "./settings-help-topics.js";
@@ -197,14 +202,6 @@ export function createWorkbenchProjectSettingsPages(ports: ProjectSettingsPagePo
   const folds = createProjectSettingsFolds({ readText, escapeHtml, icon, projectDeletionLabels: ports.projectDeletionLabels });
   const renderGuidance = createProjectGuidanceDocumentRenderer({ escapeHtml, icon, formatDate: ports.formatDate });
 
-  function hubProject(view: MolisWorkWebView) {
-    const project = view.project!;
-    return {
-      ...project,
-      data_class: "user" as const,
-    };
-  }
-
   function renderHubSection(view: MolisWorkWebView, guidance: ProjectGuidanceView | undefined, section: ProjectSettingsFoldId): string {
     const raw = renderHubSectionBody(view, guidance, section);
     return withSettingsHelp(section, raw);
@@ -212,7 +209,7 @@ export function createWorkbenchProjectSettingsPages(ports: ProjectSettingsPagePo
 
   function renderHubSectionBody(view: MolisWorkWebView, guidance: ProjectGuidanceView | undefined, section: ProjectSettingsFoldId): string {
     if (section === "workspaces") return renderProjectDirectoriesSection(readText, view.route_prefix || `/projects/${encodeURIComponent(view.project!.project_id)}`);
-    if (section === "general") return renderProjectGeneralSection(folds, hubProject(view));
+    if (section === "general") return renderProjectGeneralSection(folds, view.project!);
     if (section === "guidance") return renderGuidance(guidance ?? { entries: [], inactive_entries: [], proposals: [], revisions: [] });
     if (section === "memory") return renderMemorySettings({ scope: "project", projectId: view.project!.project_id, projects: view.projects });
     if (section === "knowledge") return renderKnowledgeSettings({ readText, projectId: escapeHtml(view.project!.project_id) });

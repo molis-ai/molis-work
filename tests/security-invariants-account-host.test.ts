@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
-import { hostInstaller, accountSessionForHost, createMolisWorkLocalHost, type WebServerOptions } from "@molis-ai/molis-work-app-local-host";
+import { hostInstaller, type WebServerOptions } from "@molis-ai/molis-work-app-local-host";
+import { accountSessionForHost, createMolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host/testing";
 import type { AccountView, SessionView, UserView } from "@molis-ai/molis-work-contracts/services/account";
 import { createLazyFileSecretStore } from "@molis-ai/molis-work-storage";
 import m_account_billing_assert from 'node:assert/strict';
@@ -20,7 +21,7 @@ import { mkdtemp as m_installation_confirmation_mkdtemp, rm as m_installation_co
 import { tmpdir as m_installation_confirmation_tmpdir } from "node:os";
 import { join as m_installation_confirmation_join } from "node:path";
 import m_installation_confirmation_test from "node:test";
-import { handleLocalRuntimeSettingsHttp } from "@molis-ai/molis-work-app-local-host";
+import { handleLocalRuntimeSettingsHttp } from "@molis-ai/molis-work-app-local-host/testing";
 import { accountRefreshFixture, fakeCore } from "./fixtures/account-refresh.js";
 import { reserveLoopbackPort } from "../scripts/account-test-port.mjs";
 

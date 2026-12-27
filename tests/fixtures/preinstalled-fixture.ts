@@ -1,7 +1,7 @@
 import { afterEach, beforeEach } from "node:test";
 import type { PluginDefinition, PluginLifecycleReceipt, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginManifestDigest, PluginRuntime, preinstallConsents, type PluginConsentLedger, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
-import { HOST_CODE_OWNERS, PREINSTALLED_LIST, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
+import { HOST_CODE_OWNERS, PREINSTALLED_LIST, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host/testing";
 
 type ListEntry = { manifest: PluginManifest; manifest_digest: string; readonly package_digest: string };
 /**

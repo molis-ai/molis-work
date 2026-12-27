@@ -1,3 +1,4 @@
+import { carriesPicture } from "./picture-refs.js";
 import { imageAlt, readPagesText as localized, safePagesHref, safePagesImageSrc, safePagesLanguage } from "./schema-attrs.js";
 
 export const MAX_TABLE_CELLS = 10_000;
@@ -18,7 +19,11 @@ export type PagesImportMode = "import" | "document" | "written";
 export class HtmlConverter {
   constructor(private readonly warnings: Set<string>, private readonly mode: PagesImportMode, private readonly refuse?: Refuse) {}
 
-  blocks(nodes: HtmlNode[], marks: ImportMark[] = [], allowImageBlocks = this.mode !== "import"): ImportNode[] {
+  /**
+   * `pictures`: every picture a document can hold; in a file being imported, only one that came along whole, since importing fetches
+   * nothing; none inside a table cell.
+   */
+  blocks(nodes: HtmlNode[], marks: ImportMark[] = [], pictures: "any" | "whole" | "none" = this.mode === "import" ? "whole" : "any"): ImportNode[] {
     const result: ImportNode[] = [];
     let pending: ImportNode[] = [];
     const flush = () => {
@@ -31,8 +36,8 @@ export class HtmlConverter {
         if (node.tag === "script") this.warnings.add(localized("pages.import.warning.script-ignored", "Scripts were ignored; importing never runs scripts or fetches external resources."));
         continue;
       }
-      if (allowImageBlocks && node.tag === "img") {
-        const src = safePagesImageSrc(node.attrs.src || "");
+      if (node.tag === "img" && pictures !== "none") {
+        const src = pictures === "any" || carriesPicture(node.attrs.src) ? safePagesImageSrc(node.attrs.src || "") : "";
         if (src) {
           flush();
           result.push({ type: "image", attrs: { src, alt: node.attrs.alt || node.attrs.title || imageAlt(src) } });
@@ -62,7 +67,7 @@ export class HtmlConverter {
         if (level > 3) this.warnings.add(localized("pages.import.warning.heading-downgraded", "Headings levels 4–6 were converted to level 3 headings."));
         result.push({ type: "heading", attrs: { level: Math.min(level, 3) }, content: trimInline(this.inlines(node.children, inherited)) });
       } else if (node.tag === "ul" || node.tag === "ol") {
-        result.push(...this.list(node, allowImageBlocks));
+        result.push(...this.list(node, pictures));
       } else if (node.tag === "pre") {
         const code = node.children.find((child) => child.tag === "code");
         const classLanguage = (code?.attrs.class || node.attrs.class || "").match(/(?:^|\s)(?:language|lang)-([^\s]+)/u)?.[1];
@@ -72,18 +77,18 @@ export class HtmlConverter {
         const text = htmlText(node).replace(/\n$/u, "");
         result.push({ type: "code_block", attrs: { language }, ...(text ? { content: [{ type: "text", text }] } : {}) });
       } else if (node.tag === "blockquote") {
-        const content = this.blocks(node.children, inherited, allowImageBlocks);
+        const content = this.blocks(node.children, inherited, pictures);
         if (content.length) result.push({ type: "blockquote", content });
       } else if (node.tag === "hr") {
         result.push({ type: "horizontal_rule" });
       } else if (node.tag === "table") {
         result.push(...this.table(node));
       } else if (node.tag === "p" || node.tag === "summary" || node.tag === "dt" || node.tag === "dd") {
-        const content = this.blocks(node.children, inherited, allowImageBlocks);
+        const content = this.blocks(node.children, inherited, pictures);
         result.push(...(content.length ? content : [paragraph([])]));
       } else {
         if (node.tag === "details") this.warnings.add(localized("pages.import.warning.details-expanded", "Collapsed sections were expanded on import."));
-        const content = this.blocks(node.children, inherited, allowImageBlocks);
+        const content = this.blocks(node.children, inherited, pictures);
         if (node.tag === "a") {
           const note = this.unresolvedLink(node.attrs.href?.trim() || "");
           if (note.length) {
@@ -175,7 +180,7 @@ export class HtmlConverter {
     return [{ type: "text", text: localized("pages.import.media-unimported", "[{label}, not imported]", { label }) }];
   }
 
-  private list(node: HtmlNode, allowImageBlocks: boolean): ImportNode[] {
+  private list(node: HtmlNode, pictures: "any" | "whole" | "none"): ImportNode[] {
     const results: ImportNode[] = [];
     const items = node.children.filter((child) => child.tag === "li");
     let position = Math.max(1, Number.parseInt(node.attrs.start || "1", 10) || 1);
@@ -183,7 +188,7 @@ export class HtmlConverter {
       const checkbox = find(item, isCheckbox, new Set(["ul", "ol"]));
       const isTask = !!checkbox || item.attrs["data-pages-task"] !== undefined;
       const type = isTask ? "task_list" : node.tag === "ol" ? "ordered_list" : "bullet_list";
-      const content = this.blocks(item.children, [], allowImageBlocks);
+      const content = this.blocks(item.children, [], pictures);
       if (content[0]?.type !== "paragraph") content.unshift(paragraph([]));
       const checked = checkbox
         ? checkbox.attrs.checked !== undefined || /(?:^|\s)checkbox-on(?:\s|$)/u.test(checkbox.attrs.class || "")
@@ -215,7 +220,7 @@ export class HtmlConverter {
         if (Number(cell.attrs.colspan || "1") > 1 || Number(cell.attrs.rowspan || "1") > 1) {
           this.warnings.add(localized("pages.import.warning.merged-cells", "Merged table cells were split into regular cells. Content was kept; adjust the layout manually."));
         }
-        const blocks = this.blocks(cell.children, [], false);
+        const blocks = this.blocks(cell.children, [], "none");
         if (blocks.some((block) => block.type !== "paragraph")) this.warnings.add(localized("pages.import.warning.cell-blocks-flattened", "Lists, headings, or nested tables inside table cells were converted to paragraphs. Text and links were kept."));
         return { type: cell.tag === "th" ? "table_header" : "table_cell", content: blocks.length ? blocks.flatMap(flattenParagraphs) : [paragraph([])] };
       }) };

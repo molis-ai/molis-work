@@ -245,6 +245,9 @@ test("PMAT-38 locate shows the model section trees without text and returns only
   const revoked = async () => { throw new ActionError("actions.authority_revoked", "已撤销", { text_key: "" }); };
   await assert.rejects(() => locateSections({ question: "q", subjects }, outline, locator, revoked), (error: unknown) => error instanceof ActionError && error.code === "actions.authority_revoked",
     "a call no longer current when the model answers returns nothing");
+  let sent = 0;
+  await assert.rejects(() => locateSections({ question: "q", subjects }, outline, async (_input, _signal, beforeDispatch) => { await beforeDispatch?.(); sent += 1; return { sections: [] }; }, revoked), { code: "actions.authority_revoked" });
+  assert.equal(sent, 0, "nor is anything sent for a call taken back while its trees were read");
   const noPages = await locateSections({ question: "q", subjects: [{ kind: "page", id: "p1" }] }, subject => f.knowledge.outline(f.access(agent(undefined, ["goals:read", "search:read"])), { subject }), locator);
   assert.deepEqual([noPages.sections, noPages.unread.length], [[], 1], "a tree the caller cannot read is not shown to the model");
 });

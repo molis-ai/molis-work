@@ -59,6 +59,7 @@ export function bindPluginRecovery({ runtime, queue, saveReconciliation, undoRec
     return { review_id: request.review_id, receipt, observation,
       can_confirm_not_happened: receipt.status === "approved" && !receipt.decision_save_error
         && idle && uncertain && observation?.matches_before === true && observation.matches_after === false,
+      can_confirm_happened: false,
       can_acknowledge: receipt.status === "approved" && !receipt.decision_save_error && idle && uncertain && observation !== null && !receipt.acknowledged, message };
   };
   const resolve: Parameters<AgentReviewQueue["registerRecoveryHandler"]>[1]["resolve"] = async (input, observe, control) => {

@@ -16,7 +16,7 @@ import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/projec
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { localizeActionErrorResponse, releaseHomeTables } from "@molis-ai/molis-work-host-base";
 import { attachConversationFile, conversationAttachmentFile, forgetInstallationAttachments, keepReceivedFile, receivingAttachment, holdsConversationAttachment, readConversationAttachment, runMaterialWorker } from "@molis-ai/molis-work-service-materials";
-import { homeProjectOwners } from "@molis-ai/molis-work-app-local-host";
+import { homeProjectOwners } from "@molis-ai/molis-work-app-local-host/testing";
 import { attachedImages } from "@molis-ai/molis-work-service-agent-host/testing";
 import { writeNativePluginJsonResponse } from "../apps/local-host/dist/native-plugin-http.js";
 import { receiveFile } from "../apps/local-host/dist/received-file.js";

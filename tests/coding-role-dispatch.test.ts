@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunRef, AgentRunView, AgentSubagentConversation, AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
+import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { finishSteps } from "./fixtures/board-report.js";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -70,7 +73,7 @@ test("a role Coding's AI chose works in a conversation of its own, asks the pers
   assert.deepEqual(await waiting(), [], "answered, it waits no more");
 });
 
-test("a Coding conversation is not put away while a role still works for it; the part stopped, it is, and no round of it starts", { timeout: 180_000 }, async t => {
+test("a role's part is stopped and started again on Coding's page, as the person's own doing; its conversation is not put away while it works, and once it is stopped it is, and no round of it starts", { timeout: 180_000 }, async t => {
   const held = Promise.withResolvers<void>();
   t.after(() => held.resolve());
   let member = "", turn = 0, working = false;
@@ -92,12 +95,72 @@ test("a Coding conversation is not put away while a role still works for it; the
   assert.equal((await f.ended(body.run.ref)).phase, "completed");
   // The page shows it waiting for the part by now.
   await until(async () => working && (await f.call<{ items: Array<{ state: string }> }>(projectId, sessions + "?archived=false")).body.items[0]!.state === "queued");
+  type View = { runs: AgentRunView[]; subagents: Array<{ children: Array<{ subagent_id: string; state: string; child_run?: AgentRunRef }> }> };
+  const read = async () => (await f.call<View>(projectId, `${at}/runs`)).body, part = async () => (await read()).subagents.flatMap(group => group.children)[0]!;
+  const { boards } = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue").collaboration!, { session_id } = body.run.ref;
+  await boards!.handouts.load(session_id);
+  const steps = async () => (await boards!.read(boards!.handouts.session(session_id)!.board!)).filter(({ node_id }) => node_id.startsWith(boards!.handouts.of(session_id)[0]!.node_id)).map(({ state, ended_by_person }) => [state, ended_by_person !== undefined]);
+  // The panel of what it handed out, and the part's own conversation there: each press is the person's.
+  const row = await part(), page = `${at}/runs/${body.run.ref.run_id}/subagents/${row.subagent_id}`, command = async () => ({ request_id: randomUUID(), child_run: (await part()).child_run });
+  const stopped = await f.call(projectId, page, { action: "stop", ...await command() });
+  assert.equal(stopped.status, 200, JSON.stringify(stopped.body));
+  await until(async () => (await part()).state === "cancelled");
+  assert.deepEqual(await steps(), [["cancelled", true]]);
+  working = false;
+  const again = await f.call<AgentSubagentRequestResult>(projectId, `${page}/conversation`, { kind: "retry", ...await command() });
+  assert.deepEqual([again.status, again.body.state], [200, "applied"], JSON.stringify(again.body));
+  await until(() => working);
+  assert.equal((await part()).state, "running");
   const put = () => f.call<{ text_key?: string }>(projectId, at, { archive: true }, undefined, "PATCH");
   const refused = await put();
   assert.deepEqual([refused.status, refused.body.text_key], [409, "coding.server.stop-before-archive"], "it says so rather than ending what they may still want");
   assert.equal((await f.call(projectId, `${at}/queued`, { action: "stop-subtasks" })).status, 200);
   await until(async () => (await put()).status === 200);
-  type View = { runs: AgentRunView[]; subagents: Array<{ children: Array<{ state: string }> }> };
-  const { runs, subagents } = (await f.call<View>(projectId, `${at}/runs`)).body;
+  assert.deepEqual(await steps(), [["cancelled", true], ["cancelled", true]]);
+  const { runs, subagents } = await read();
   assert.deepEqual([runs.length, subagents.flatMap(group => group.children.map(child => child.state))], [1, ["cancelled"]], "nothing goes on");
+});
+
+test("the reviewer Coding's AI hands the check to runs it itself: the command waits for the person as theirs do, and no tool of the round's that writes a file comes with it", { timeout: 180_000 }, async t => {
+  const reviewer: CodingProviderRequest[] = [];
+  let turn = 0;
+  const f = await codingProductHost(t, request => {
+    if (!request.tools?.length) return cogniaScriptedResponse(undefined, "{}");
+    const said = JSON.stringify(request.messages);
+    if (said.includes("CHECK_THE_EXPORT") && !said.includes("FIX_THE_EXPORT")) {
+      reviewer.push(request);
+      return reviewer.length === 1 ? cogniaScriptedResponse({ name: "run-command", input: { executable: "node", argv: ["-e", "console.log('passed: ' + 6 * 7); process.exitCode = 3"] } })
+        : cogniaScriptedResponse(undefined, "One check fails.");
+    }
+    if (said.includes("One check fails.")) { const next = finishSteps(request.messages); return next ? cogniaScriptedResponse(next) : cogniaScriptedResponse(undefined, "The reviewer found one failing check."); }
+    turn++;
+    if (turn === 1) return cogniaScriptedResponse({ name: "board-open", input: { id: "check", title: "Check the export", onFailure: "block-for-human" } });
+    if (turn === 2) return cogniaScriptedResponse({ name: "delegate-work", input: { title: "Export", brief: "CHECK_THE_EXPORT and say what fails.", acceptance: "The checks were run.", role: `plugin:${builtinPluginUuid("coding")}/reviewer` } });
+    return cogniaScriptedResponse(undefined, "The reviewer is checking.");
+  }, { memoryExtractAside: true });
+  const projectId = f.project.project_id, sessions = `/api/plugins/${builtinPluginUuid("coding")}/sessions`;
+  const { session } = (await f.call<{ session: { session_id: string } }>(projectId, sessions, {})).body, at = `${sessions}/${session.session_id}`;
+  const started = await f.call<{ run: { ref: AgentRunRef } }>(projectId, `${at}/runs`, { task: "FIX_THE_EXPORT", intent: "execute", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  const asked = await until(async () => (await f.call<{ reviews: Array<{ request: AgentReviewRequest }> }>(projectId, "/api/agent/reviews?status=pending")).body.reviews.find(row => row.request.kind === "command")?.request);
+  const names = reviewer[0]!.tools!.map(tool => tool.name);
+  assert.deepEqual(["read", "search", "run-command", "write", "edit", "start-command", "delegate-work"].filter(name => names.includes(name)), ["read", "search", "run-command"]);
+  assert.equal(reviewer.length, 1, "it waits for the person's yes");
+  assert.equal((await f.call(projectId, "/api/agent/reviews/decide", { review_id: asked.review_id, version: asked.reference.version, decision: "approve" })).status, 200);
+  await until(() => reviewer.length === 2);
+  const output = JSON.stringify(reviewer[1]!.messages.at(-1));
+  assert.ok(output.includes("passed: 42") && /exit(?:ed with)?(?: code)?:? 3\b/iu.test(output), `it reads what its own command said, and how it ended: ${output}`);
+  const runs = async () => (await f.call<{ runs: AgentRunView[] }>(projectId, `${at}/runs`)).body.runs;
+  const next = await until(async () => { const all = await runs(); return all.length === 2 && all[1]!.ended_at ? all[1] : undefined; });
+  assert.equal(next.phase, "completed", next.stop_reason);
+});
+
+test("a review the person starts has the command tool and none that writes a file", { timeout: 120_000 }, async t => {
+  const f = await codingProductHost(t, () => cogniaScriptedResponse(undefined, "Looks right."), { memoryExtractAside: true }), projectId = f.project.project_id, sessions = `/api/plugins/${builtinPluginUuid("coding")}/sessions`;
+  const { session } = (await f.call<{ session: { session_id: string } }>(projectId, sessions, {})).body;
+  const started = await f.call<{ run: { ref: AgentRunRef } }>(projectId, `${sessions}/${session.session_id}/runs`, { task: "LOOK_AT_THE_EXPORT", intent: "review", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  assert.equal((await f.ended(started.body.run.ref)).phase, "completed");
+  const names = (f.requests.find(request => JSON.stringify(request.messages).includes("LOOK_AT_THE_EXPORT") && request.tools?.length)?.tools ?? []).map(tool => tool.name);
+  assert.deepEqual(["read", "run-command", "write", "edit", "start-command"].filter(name => names.includes(name)), ["read", "run-command"]);
 });

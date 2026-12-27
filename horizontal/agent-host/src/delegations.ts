@@ -104,7 +104,15 @@ export function actionDelegationMatches(scope: AgentActionDelegationScope, call:
 
 const WORK_DELEGATION_SCHEMA_VERSION = 1;
 
-export interface StoredDelegationState extends AgentDelegationState { readonly schema: typeof WORK_DELEGATION_SCHEMA_VERSION; readonly submission_id: string }
+export interface StoredDelegationState extends AgentDelegationState {
+  readonly schema: typeof WORK_DELEGATION_SCHEMA_VERSION;
+  readonly submission_id: string;
+  /**
+   * The person stopped the work and may go on with it (`resumeStopped`), as `mode` says its chosen selection stood right before: null when there was
+   * none, or they had taken it back. Absent: nothing to go on with; whatever ends the work after the stop takes this away.
+   */
+  readonly resumable?: { readonly mode: AgentDelegationMode | null };
+}
 
 const integer = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 
@@ -144,8 +152,10 @@ function sameDelegationSubject(left: AgentDelegationSubject, right: AgentDelegat
   return true;
 }
 
-function validState(value: unknown, subject?: AgentDelegationSubject): value is StoredDelegationState {
-  if (!isRecord(value) || !keys(value, ["schema", "submission_id", "subject", "storage_version", "epoch", "lifecycle", "ended_at", "ended_reason", "selection_id", "selections"])
+function validState(stored: unknown, subject?: AgentDelegationSubject): stored is StoredDelegationState {
+  if (!isRecord(stored)) return false;
+  const { resumable, ...value } = stored;
+  if (!keys(value, ["schema", "submission_id", "subject", "storage_version", "epoch", "lifecycle", "ended_at", "ended_reason", "selection_id", "selections"])
     || value.schema !== WORK_DELEGATION_SCHEMA_VERSION || !text(value.submission_id) || !validDelegationSubject(value.subject)
     || subject && !sameDelegationSubject(subject, value.subject) || !integer(value.storage_version) || !text(value.epoch)
     || value.lifecycle !== "open" && value.lifecycle !== "ending" && value.lifecycle !== "ended"
@@ -159,7 +169,10 @@ function validState(value: unknown, subject?: AgentDelegationSubject): value is 
     || (value.lifecycle === "open" ? value.ended_at !== null || value.ended_reason !== null : !delegationDate(value.ended_at) || !text(value.ended_reason))
     || value.lifecycle !== "open" && value.selections.some(row => row.revoked_at === null)
     || value.subject.kind === "ongoing" && value.lifecycle !== "open") return false;
-  return true;
+  if (!Object.hasOwn(stored, "resumable")) return true;
+  if (!isRecord(resumable) || !keys(resumable, ["mode"]) || value.lifecycle === "open" || value.ended_reason !== "stopped") return false;
+  const held = value.selections.find(row => row.id === value.selection_id), { mode } = resumable;
+  return mode === null || validDelegationMode(mode) && held !== undefined && (mode !== "automatic" || held.scopes.length > 0);
 }
 
 /** Missing is different from corrupt: never turn a damaged permission record into an unset work. */
@@ -173,7 +186,7 @@ export function currentDelegation(state: AgentDelegationState | undefined): Agen
 }
 
 function delegationSnapshot(state: StoredDelegationState): AgentDelegationState {
-  const { schema: _schema, submission_id: _submission, ...snapshot } = state;
+  const { schema: _schema, submission_id: _submission, resumable: _resumable, ...snapshot } = state;
   return structuredClone(snapshot);
 }
 
@@ -632,6 +645,35 @@ export class WorkDelegationStore {
   reopen(subject: AgentDelegationSubject, input: WorkDelegationGrant, control: ReviewDecisionControl): Promise<AgentDelegationState> {
     return this.#grant(subject, input, control, true);
   }
+  /** Whether the person stopped this work and nothing has ended it since: they may go on with it. */
+  async mayResume(subject: AgentDelegationSubject): Promise<boolean> {
+    const state = await this.read(subject);
+    return state?.lifecycle === "ended" && this.#states.get(workDelegationKey(subject))?.resumable !== undefined;
+  }
+  /**
+   * The person goes on with a work they stopped, by their own act in it (S-stopped-work-reopen): open again as it stood right before that stop, nothing added,
+   * for rounds that start from here. The caller has proof of the act. One that ended any other way, or whose stop is not settled, stays closed:
+   * only permissions the person chooses anew open it (`reopen`).
+   */
+  resumeStopped(subject: AgentDelegationSubject, control: ReviewDecisionControl): Promise<AgentDelegationState | undefined> {
+    const fixed = structuredClone(subject), key = workDelegationKey(fixed), endAttempt = this.#endAttempts.get(key) ?? 0;
+    return this.#mutating(key, async receipts => {
+      const current = await this.#load(key, fixed, true);
+      if (!current || current.lifecycle === "open") return current && delegationSnapshot(current);
+      const settled = () => {
+        if (fixed.kind !== "work" || current.lifecycle !== "ended" || !current.resumable || this.#cancellations.pending(key) || (this.#endAttempts.get(key) ?? 0) !== endAttempt)
+          throw agentErrors.delegation_ended("Work did not end by a settled stop", { key: "workbench.agent-host.error.grant-inactive" });
+      };
+      settled();
+      await control.beforeEffect(); assertControl(control);
+      receipts.push(...this.#invalidate(key, fixed, current, "selection"));
+      const { resumable, ...kept } = current, stood = resumable?.mode ?? null;
+      const saved = await this.#save(key, { ...kept, epoch: randomUUID(), lifecycle: "open", ended_at: null, ended_reason: null, selections: stood === null ? kept.selections
+        : kept.selections.map(row => row.id === kept.selection_id ? { ...row, mode: stood, revision: row.revision + 1, revoked_at: null } : row) }, control, settled, receipts);
+      this.#blocked.delete(key);
+      return saved;
+    });
+  }
   #grant(subject: AgentDelegationSubject, input: WorkDelegationGrant, control: ReviewDecisionControl, reopen: boolean): Promise<AgentDelegationState> {
     const fixed = structuredClone(subject), grant = structuredClone(input), key = workDelegationKey(fixed);
     const endAttempt = this.#endAttempts.get(key) ?? 0;
@@ -651,7 +693,8 @@ export class WorkDelegationStore {
       const row: AgentDelegationSelection = { id: randomUUID(), revision: 1, mode: grant.mode === "automatic" && !grant.scopes.length ? "confirm" : grant.mode,
         scopes: grant.scopes, expires_at: null, granted_by: fixed.actor_id, granted_at: at, revoked_at: null, supersedes: previous?.id ?? null };
       receipts.push(...this.#invalidate(key, fixed, current, "selection"));
-      const next: StoredDelegationState = { ...(current ?? newDelegationState(fixed)), ...(reopen ? { epoch: randomUUID() } : {}), lifecycle: "open", ended_at: null, ended_reason: null,
+      const { resumable: _resumable, ...before }: StoredDelegationState = current ?? newDelegationState(fixed);
+      const next: StoredDelegationState = { ...before, ...(reopen ? { epoch: randomUUID() } : {}), lifecycle: "open", ended_at: null, ended_reason: null,
         selection_id: row.id, selections: [...(current?.selections ?? []).map(old => old.revoked_at ? old : { ...old, revoked_at: at }), row] };
       const saved = await this.#save(key, next, control, () => {
         if ((this.#endAttempts.get(key) ?? 0) !== endAttempt) throw agentErrors.delegation_ended("Cannot save a grant while work is ending", { key: "workbench.agent-host.error.work-ending" });
@@ -693,8 +736,9 @@ export class WorkDelegationStore {
     const endedReason = reason.trim();
     if (fixed.kind !== "work" || !endedReason || !this.#states.has(key) || (known?.epoch ?? null) !== epoch) return Promise.reject(agentErrors.delegation_changed("Ending work requires its original authorization epoch", { key: "workbench.agent-host.error.work-changed" }));
     assertControl(control);
-    const deletion = endedReason === "deleted";
-    if (known?.lifecycle === "ended" && (!deletion || known.ended_reason === "deleted")) return Promise.resolve(delegationSnapshot(known));
+    // A stop leaves the person a way to go on. Whatever ends the work after it takes that way; the record still says that they stopped it.
+    const deletion = endedReason === "deleted", closes = (state: StoredDelegationState) => endedReason !== "stopped" && state.resumable !== undefined;
+    if (known?.lifecycle === "ended" && !closes(known) && (!deletion || known.ended_reason === "deleted")) return Promise.resolve(delegationSnapshot(known));
     this.#endAttempts.set(key, (this.#endAttempts.get(key) ?? 0) + 1);
     this.#blocked.add(key);
     const receipts = !known || known.lifecycle === "open" ? this.#invalidate(key, fixed, known, "ending") : [];
@@ -704,9 +748,13 @@ export class WorkDelegationStore {
       if ((current?.epoch ?? null) !== epoch && !(epoch === null && !known)) throw agentErrors.delegation_changed("Work authorization epoch changed", { key: "workbench.agent-host.error.work-changed" });
       if (current && current.lifecycle !== "open") {
         // A deletion receipt can arrive after Stop, but the removed work can never get another lifetime.
-        return deletion && current.ended_reason !== "deleted" ? this.#save(key, { ...current, lifecycle: "ending", ended_reason: endedReason }, control) : delegationSnapshot(current);
+        const { resumable: _resumable, ...tombstone } = current;
+        if (deletion && current.ended_reason !== "deleted") return this.#save(key, { ...tombstone, lifecycle: "ending", ended_reason: endedReason }, control);
+        return closes(current) ? this.#save(key, tombstone, control) : delegationSnapshot(current);
       }
+      const held = endedReason === "stopped" ? currentDelegation(current) : undefined;
       const at = new Date(this.now()).toISOString(), next = { ...(current ?? newDelegationState(fixed)), lifecycle: "ending" as const, ended_at: at, ended_reason: endedReason,
+        ...(endedReason === "stopped" ? { resumable: { mode: held && held.revoked_at === null ? held.mode : null } } : {}),
         selections: (current?.selections ?? []).map(row => ({ ...row, mode: row.mode === "read-only" ? "read-only" as const : "confirm" as const, revoked_at: row.revoked_at ?? at })) };
       return this.#save(key, next, control, () => {}, receipts);
     }, receipts);

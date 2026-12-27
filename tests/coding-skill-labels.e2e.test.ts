@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { build } from "esbuild";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
-import { installHostUiText, pluginInteraction, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { pluginInteraction, pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { codingInteractionData, codingManifest, CODING_STYLES } from "@molis-ai/molis-work-plugin-coding";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
@@ -83,7 +84,7 @@ test("A Coding pick and the run details follow the exact installation's current 
           details.querySelector("details").open = true;
           const fold = resumes => {
             const original = "📖  Review @mine.ts";
-            const view = visibleRun({ turns: [{ kind: "user", text: "dispatch with @other.ts" }],
+            const view = visibleRun({ frozen: {}, turns: [{ kind: "user", text: "dispatch with @other.ts" }],
               ...(resumes ? { round: { request: original, origin_task: original, resumes } } : {}) });
             const node = document.createElement("article");
             node.textContent = view.turns[0].text;

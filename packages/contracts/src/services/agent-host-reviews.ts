@@ -118,6 +118,8 @@ export interface AgentToolOperationReviewDocument {
   plugin_review?: { kind: string; title: string; fields: { label: string; value: string }[] };
   tool: string;
   summary_text: AgentReviewWords;
+  /** The action and whose it is, as people know them, with nothing of this one call: all that whoever is not asked is told of it. */
+  action_text?: AgentReviewWords;
   fields: AgentToolReviewField[];
   /** Reversible desktop action not yet permanently allowed; the card offers allowing that ordinary app permanently in UPS (Decision 70). */
   round_allow?: { app: string; label: string };
@@ -198,6 +200,8 @@ export type AgentReviewDecisionAvailability = ReviewDecisionAvailability;
 export interface AgentReviewDecisions {
   readonly approve: AgentReviewDecisionAvailability;
   readonly reject: AgentReviewDecisionAvailability;
+  /** How a yes to this card may be kept for good (`AgentReviewDecisionInput.remember`), while it can be approved: every card offers these and no others. */
+  readonly keep?: readonly AgentReviewRemember[];
 }
 
 export interface AgentReviewRequest {
@@ -208,13 +212,13 @@ export interface AgentReviewRequest {
   operation?: { operation_id: string; session_id: string; kind: "checkpoint-rewind"; workspace_id?: never }
     /** A plugin hands a piece of its work to another one, outside any round: `operation_id` is what it knows that work by (S-agent-works). */
     | { operation_id: string; kind: "hand-work"; session_id?: never; workspace_id?: never }
+    /** Another tool, run from here on a session of the person's (`session_id`, its key), stands still for their word on one thing (S-sessions-control-person). */
+    | { operation_id: string; kind: "external-session"; session_id: string; workspace_id?: never }
     | AgentPluginOperation;
   project_id: string;
   plugin_id: string;
   kind: AgentReviewKind;
   document: AgentReviewDocument;
-  /** Only the Host can offer lasting tool permission. Respond with remember: permanent on the original card. */
-  remember_tool?: true;
   requested_at: string;
 }
 
@@ -272,7 +276,12 @@ export interface AgentReviewReceipt {
   remember_error?: ReviewNotice;
   /** Present only when decision and source were saved together; absent historical provenance stays unrecorded. */
   source?: ReviewDecisionSource;
-  /** Human evidence, projected only after the execution owner has settled the original effect. */
+  /**
+   * Beside `effect_uncertain`, for an agent's own write: the conversation in which nothing more is written or handed out, in its whole tree,
+   * until the person says whether this one happened (`AgentReviewRecoveryInput.action`).
+   */
+  holds_session?: string;
+  /** Human evidence, projected only after the execution owner has settled the original effect; which way it went is `effect_settled`. */
   reconciliation?: { actor_id: string; at: string; reason: string };
   /**
    * Beside `effect_uncertain` only: a person looked at how the place stands and goes on with it. It claims neither that the operation happened
@@ -309,6 +318,8 @@ export interface AgentReviewRecoveryView {
   receipt: AgentReviewReceipt;
   observation: AgentReviewObservation | null;
   can_confirm_not_happened: boolean;
+  /** Whether the person can say that it happened: an agent's own write, which nobody else can speak for. */
+  can_confirm_happened: boolean;
   /** Whether the person can go on with the folder, the outcome left unknown (`AgentReviewReceipt.acknowledged`). */
   can_acknowledge: boolean;
   /** A platform state message, or the complete original error from the kind's reconcile action. */
@@ -317,7 +328,7 @@ export interface AgentReviewRecoveryView {
 
 export interface AgentReviewRecoveryInput {
   review_id: string;
-  action: "refresh" | "not-happened" | "acknowledge" | "undo";
+  action: "refresh" | "happened" | "not-happened" | "acknowledge" | "undo";
   actor_id: string;
   revision?: string;
   reason?: string;

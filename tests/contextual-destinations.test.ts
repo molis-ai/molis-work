@@ -7,7 +7,7 @@ import type { ContextualCandidate, SurfaceFocus, SurfaceLanding } from "@molis-a
 import {
   contextualCandidates, judgedCandidates, judgmentQuestions, judgmentState, planContextualLayout, privateObjectKinds, readContextualJudgment,
 } from "../apps/local-host/dist/contextual/ranking.js";
-import { createContextualJudgmentService, readJudgeRequest } from "@molis-ai/molis-work-app-local-host";
+import { createContextualJudgmentService, readJudgeRequest } from "@molis-ai/molis-work-app-local-host/testing";
 
 /** W1-5 (context-program §18): destinations are candidates derived from declarations, and only ever take a recommended slot. */
 const provider = (id: string, title: string, plugin_id = id) => ({ provider_id: id, title, plugin_id }) as ActionView["provider"];
@@ -485,6 +485,23 @@ test("AC-P05: private parents and destinations keep their own words out of reque
   await judge(focus, at);
   assert.equal(states.length, 3);
   assert.ok(states[2]!.includes("SECRET TARGET"), "after the scope changes, the public pair gets a fresh judgment");
+});
+
+test("a document the person keeps from AI gives no word of itself to the judgment, open or as the place something goes", async () => {
+  const basic = directory(), key = contextualCandidates(basic, hand())[0]!.key, states: string[] = [];
+  let kept = true;
+  const service = createContextualJudgmentService<string>({ wording: questionPort, directory: async () => basic, keptFromAi: (_caller, subject) => kept && subject.id === "kept",
+    evaluate: async ({ state }) => { states.push(state); return { body: { answers: { next: { choice: key, probabilities: { [key]: 1 }, confidence: 1 } } } }; } });
+  const mine = { kind: "pages_document", id: "kept", title: "SECRET TITLE" };
+  const judge = (focus: SurfaceFocus, at?: SurfaceLanding) => service.judge({ pane_id: "p", ...readJudgeRequest({ focus, ...(at ? { landing: at } : {}) }) }, "me");
+  const open = hand({ object: mine, selection_text: "SECRET BODY", surroundings: { heading_path: ["SECRET HEADING"] } });
+  assert.ok((await judge(open)).receipt.screened.length);
+  await judge(hand({ selection_text: "public passage" }), landing({ object: mine, surroundings: { heading_path: [], before: "SECRET BEFORE" } }));
+  assert.equal(states.length, 2);
+  assert.ok(states.every(state => !state.includes("SECRET")), states.join("\n"));
+  kept = false;
+  await judge(open);
+  assert.ok(states[2]!.includes("SECRET BODY"), "given back, it is judged by its words again");
 });
 
 test("W1-05: the service derives destinations for the landing it is given and counts everything it derived", async () => {

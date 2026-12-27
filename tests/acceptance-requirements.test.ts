@@ -7,7 +7,8 @@ import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { acceptanceActions, type AcceptanceReportInput, type AcceptanceRequirementState, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
-import { installHostUiText, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { renderRequirementColumn } from "../apps/workbench/dist/work-acceptance-parts.js";
 import { openAcceptance, type AcceptanceCaller, type AcceptanceEvidencePorts, type AcceptanceService } from "@molis-ai/molis-work-module-acceptance";
@@ -411,6 +412,7 @@ test("D-35 work-acceptance-parts renders reporter, method, and observed outcome 
     subject: { provider_id: "system.assistant", subject: { kind: "assistant.work", id: "w-1" } },
     version: "v2",
     round: 2,
+    asked: null,
     changes: null,
     counts: { total: 1, verified: 1, needs_person: 1, accepted: 0, satisfied: 0 },
     complete: false,

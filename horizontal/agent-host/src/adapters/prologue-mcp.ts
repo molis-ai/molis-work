@@ -17,7 +17,7 @@ import type { ReviewDecisionControl } from "../review-decisions.js";
 import type { DispatchControl } from "./prologue-node-kit.js";
 import { type HeldMcpTool, type McpTransport, cancelledFromSignal, canonicalEndpoint, configurations, type HostMcpConnection, type McpControl, type McpFailure, mcpConnectionId, mcpFailure, mcpText, mcpToolVersion, operationControl, sameOwner, saveConfiguration, type SaveMcpConnection, type Saved, sdkDispatchControl } from "./prologue-mcp-dispatch.js";
 import { agentErrors } from "../errors.js";
-import { type McpProgramFolders, runnerCaches } from "./mcp-client.js";
+import { inheritedByPrograms, type McpProgramFolders, runnerCaches } from "./mcp-client.js";
 
 
 async function prepareMcpAuthentication(input: AgentMcpServerInput, previous: Saved | undefined, address: string,
@@ -219,7 +219,7 @@ async function connectConfiguration(state: McpState, { saved }: Held, connection
     const transport: Extract<McpTransport, { kind: "stdio" }> = { source: id, connection: connectionId, kind: "stdio", control, identity };
     await connectTransport(state, saved, transport, abort.signal, dispatch,
       ({ signal, guard }) => runtime.connectMcp({ ref: conn.ref, signal, transport: { kind: "stdio", rootRef: root.ref,
-        executable: saved.executable!, argv: saved.argv!, cwd: ".", requestTimeoutMs: saved.idle_timeout_ms, guard,
+        executable: saved.executable!, argv: saved.argv!, cwd: ".", envAllowlist: inheritedByPrograms(), requestTimeoutMs: saved.idle_timeout_ms, guard,
         // Isolated to its project like a command, with the network a server needs. Its tools still follow the conversation's own network switch.
         program: { network: "open", ...(folder ? { directory: folder, env: runnerCaches(folder) } : {}) },
       } }));

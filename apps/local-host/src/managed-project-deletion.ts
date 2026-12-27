@@ -5,10 +5,9 @@ import type { DeleteProjectInput as DeleteMolisWorkProjectInput, ProjectDeletion
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isPrefixedUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import type { RuntimeProjectBindingValidation } from "@molis-ai/molis-work-module-private-work-context";
 import {
   listProjectRoots, projectOutputContents, projectOutputDirectoryPath, recordedStagedProjectDirectoryPath,
-  removeProjectOutputDirectory, writeProjectRoot, type ProjectsModule, type StoredProjectDeletion,
+  removeProjectOutputDirectory, writeProjectRoot, type ProjectsModule, type RuntimeProjectBindingValidation, type StoredProjectDeletion,
 } from "@molis-ai/molis-work-module-projects";
 import type { CatalogCommit } from "./catalog-lookup.js";
 import { hostErrors } from "@molis-ai/molis-work-host-base";
@@ -98,7 +97,6 @@ export class ManagedProjectFiles {
     const record = this.projects.lifecycle.prepareRecord({
       project_id: input.projectId,
       display_name: input.displayName,
-      data_class: "user",
       ...(input.reserved ? { reserved_partition: true as const } : {}),
     });
     const stagingDirectory = join(this.projectsDirectory, `.staging-${record.project_id}-${randomUUID()}`);

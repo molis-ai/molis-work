@@ -91,27 +91,45 @@ function createSourceObservations(observe: NonNullable<PrologueMemoryOptions["so
   };
 }
 
-/** A started SDK Run outlives its start promise; its published terminal event releases this frame. */
+/** A started SDK Run outlives its start promise; its published terminal event (and optional `done` signal for outliving helpers) releases this frame. */
 async function retainRunSources<T extends { run: Pick<Run, "subscribe"> }>(sources: SourceObservations,
-  active: Set<() => void>, work: () => Promise<T>, disposeDispatch?: () => void): Promise<T> {
-  let released = false, unsubscribe: (() => void) | undefined;
-  const release = () => {
-    if (released) return;
-    released = true; sources.close(); active.delete(release); unsubscribe?.(); disposeDispatch?.();
+  active: Set<() => void>, work: () => Promise<T>, disposeDispatch?: () => void, done?: AbortSignal): Promise<T> {
+  let closedSources = false, runEnded = false, unsubscribe: (() => void) | undefined;
+  const closeSources = () => {
+    if (closedSources) return;
+    closedSources = true;
+    done?.removeEventListener("abort", closeSources);
+    sources.close();
+    active.delete(closeSources);
   };
-  active.add(release);
+  const endRun = () => {
+    if (runEnded) return;
+    runEnded = true;
+    unsubscribe?.();
+    disposeDispatch?.();
+    if (!done || done.aborted) closeSources();
+  };
+  active.add(closeSources);
+  if (done) {
+    if (done.aborted) closeSources();
+    else done.addEventListener("abort", closeSources, { once: true });
+  }
   try {
     const started = await work();
-    unsubscribe = started.run.subscribe(event => { if (isTerminalEventType(event.type)) release(); });
+    unsubscribe = started.run.subscribe(event => { if (isTerminalEventType(event.type)) endRun(); });
     // subscribe replays synchronously, including an already published terminal event.
-    if (released) unsubscribe();
+    if (runEnded) unsubscribe();
     return started;
-  } catch (error) { release(); throw error; }
+  } catch (error) {
+    closeSources();
+    endRun();
+    throw error;
+  }
 }
 
 export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | undefined, index: SessionIndexStore, effects: Pick<PrologueEffects, "beforeEffect" | "assertCurrent" | "observeMemoryWrites">): {
   admitClone(parent: string, child: string): void;
-  forAttempt<T extends { run: Pick<Run, "subscribe"> }>(sessionId: string, attemptIndex: number, work: () => Promise<T>, prepareDispatch: () => Promise<() => void>, disposeDispatch?: () => void, clone?: SessionIndex["ref"]): Promise<T>;
+  forAttempt<T extends { run: Pick<Run, "subscribe"> }>(sessionId: string, attemptIndex: number, work: () => Promise<T>, prepareDispatch: () => Promise<() => void>, disposeDispatch?: () => void, clone?: SessionIndex["ref"], done?: AbortSignal): Promise<T>;
   close(): void;
   authority: MemoryAuthority; binding: PrologueMemoryBinding; sources?: MemorySourcePort; promotion?: MemoryPromotionPolicy; extractor?: MemoryExtractor; recaller?: ReturnType<typeof prologueMemoryRecaller>;
 } {
@@ -138,7 +156,7 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
   const runCaller = (current: AgentMemoryCaller | undefined, frame: RunFrame): AgentMemoryCaller | undefined => {
     const memory = frame.attempt.memory_context;
     if (!current || !memory || memory.consumer !== current.consumer || memory.current_scene !== current.current_scene) return undefined;
-    return { ...current, run_explicit: true, spaces: [...memory.spaces],
+    return { ...current, run_explicit: true, spaces: [...memory.spaces], ...(memory.for_plugin ? { for_plugin: memory.for_plugin } : {}),
       ...(memory.facts ? { facts: structuredClone(memory.facts) } : {}), ...(memory.character_id ? { character_id: memory.character_id } : {}) };
   };
   /** The SDK hands the context back frozen, its nested parts on its own prototypes: what matters is the same data. */
@@ -175,7 +193,7 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
       (frame.clones ??= new Map()).set(child, { ...frame, clones: undefined, ref: { ...frame.ref, id: child },
         caller: { ...frame.caller, session_id: child } });
     },
-    async forAttempt(sessionId, attemptIndex, work, prepareDispatch, disposeDispatch, clone) {
+    async forAttempt(sessionId, attemptIndex, work, prepareDispatch, disposeDispatch, clone, done) {
       assertOpen();
       const sources = createSourceObservations(sourcePort?.capture);
       return retainRunSources(sources, activeRuns, async () => {
@@ -187,7 +205,7 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
         if (caller) frame.caller = Object.freeze(structuredClone(caller));
         assertOpen();
         return runs.run(frame, work);
-      }, disposeDispatch);
+      }, disposeDispatch, done);
     },
     ...(options?.selection ? { recaller: prologueMemoryRecaller(options.selection, () => {
       const frame = runs.getStore(), grant = frame?.taskRead;

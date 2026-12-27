@@ -3,6 +3,7 @@ import { promises as fs, type Stats } from "node:fs";
 import path from "node:path";
 import type { ProjectRecord } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { parseJson } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { acquireStorageOwner, assertStorageOwner, hasOnlyStorageOwnerFiles, type HomeStoreRegistry, type StorageOwner } from "@molis-ai/molis-work-storage";
 import { hostErrors, readWorkbenchText, exists, lstatOrNull, readTextOrNull } from "@molis-ai/molis-work-host-base";
@@ -78,7 +79,7 @@ export interface UninstallReceipt {
   plan_id: string;
   home_directory: string;
   purge_user_data: boolean;
-  preserved_projects: Array<{ project_id: string; display_name: string; data_class: string }>;
+  preserved_projects: Array<{ project_id: string; display_name: string }>;
   completed_steps: string[];
   removed_paths: string[];
   state: "in_progress" | "complete" | "failed";
@@ -206,7 +207,7 @@ export async function removeEmptyDirectory(target: string): Promise<boolean> {
 }
 
 function parseOwnedJson(text: string): unknown {
-  try { return JSON.parse(text); } catch { return null; }
+  return parseJson(text, null);
 }
 
 // ── Storage ownership & purge safety guards (S-07, S-12) ─────────────────────

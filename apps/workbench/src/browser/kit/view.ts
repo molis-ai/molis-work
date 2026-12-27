@@ -1,4 +1,5 @@
 import type { KitEntry, KitKind, KitToolOrigin } from "@molis-ai/molis-work-contracts/platform/kit-report";
+import { offerPackage } from "../install-target.js";
 import type { KitPack, KitPackFile, PluginPackageExport } from "@molis-ai/molis-work-contracts/services/kit";
 import type { PromptOverridesFile } from "@molis-ai/molis-work-contracts/services/prompts";
 import {
@@ -54,8 +55,6 @@ import type { Asking, Workshop } from "./editor.js";
 
 type Of<K extends KitEntry["kind"]> = Extract<KitEntry, { kind: K }>;
 
-/** The hand-over to the plugin settings page's install review (settings-plugins.ts reads it once when it opens). */
-export const HANDED_PACKAGE_KEY = "molis-work:kit-package";
 export type ExportPart = "whole" | "prompts" | "references";
 
 const editedPrompts = (kit: Kit, pack: KitPack) => itemsOf(kit, pack).filter((entry): entry is Of<"prompt"> => entry.kind === "prompt" && entry.prompt.edited);
@@ -138,7 +137,7 @@ export async function applyPicked(project: string, importing: Importing): Promis
 
 /** Hands the carried package to the install review of the plugin settings page; false when this window cannot keep it. */
 export function handPackage(importing: Importing): boolean {
-  try { sessionStorage.setItem(HANDED_PACKAGE_KEY, importing.file.package!.content); return true; } catch { return false; }
+  return offerPackage(importing.file.package!.content);
 }
 
 const renderPromptDiff = (view: DiffView) => renderDiff({ view, sides: false, fold_context: 3, labels: DIFF_WORDS,

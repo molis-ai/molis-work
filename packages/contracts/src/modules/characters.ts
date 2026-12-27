@@ -5,6 +5,7 @@ import { inputSchemaFor, ACTION_REFERENCE_SCHEMA, type InferActionInput } from "
 import { type ActionSchema, type ExactActionReference, parseExactActionReferences, type ActionDefinition } from "../platform/actions.js";
 import { BLUEPRINT_PART_ORIGIN_SCHEMA, type BlueprintPartOrigin } from "../platform/blueprints.js";
 import type { SkillRef } from "../services/agent-definitions.js";
+import type { AgentRoleExecution } from "../platform/plugin-agent.js";
 import { TEXT_REF_SCHEMA, type TextRef } from "../platform/ui-surface-types.js";
 import { characterRefKey, type CharacterChoiceRef, type CharacterRoleRef, type PersonalCharacterRef, type PluginCharacterRef,
   type ProjectCharacterMemberRef, type ProjectCharacterRef } from "./character-refs.js";
@@ -223,6 +224,8 @@ const projectRoleRef = objectSchema({ ...projectRef.properties, original: person
 export const CHARACTER_ROLE_REF_SCHEMA: ActionSchema = { oneOf: [personalRef, projectRoleRef, pluginRef] };
 /** A task's stable choice as a caller names it (never a version: the Host pins that): an original, a member, a Plugin's role, or the Assistant itself. */
 export const CHARACTER_TASK_SELECTION_SCHEMA = { oneOf: [personalRef, projectRef, pluginRef, assistant] } as const;
+/** The role a round is asked to work as, and which of its Skills (`AgentChosenNow`), in an action's input. */
+export const CHOSEN_CHARACTER_PROPERTIES = { character: { anyOf: [CHARACTER_TASK_SELECTION_SCHEMA, { type: "null" }] }, character_skill_ids: { type: "array", items: { type: "string", minLength: 1 } } } as const;
 
 const sectionStatus = { oneOf: [
   objectSchema({ mode: { const: "follow" } }),
@@ -316,6 +319,8 @@ export type CharacterRoleSnapshot = CharacterRoleContent & {
   project_id: string | null;
   owner_actor_id: string;
   saved_at: string;
+  /** How far a Plugin's role acts, where it says so: the round it is chosen for acts no further. */
+  execution?: AgentRoleExecution;
 };
 
 /** Why a role cannot be chosen now. The page words it; nothing stores the words. */
@@ -426,7 +431,7 @@ export const CHARACTER_ROLE_CATALOG_SCHEMA: ActionSchema = objectSchema({
 
 export const CHARACTER_ROLE_SNAPSHOT_SCHEMA: ActionSchema = objectSchema({
   ...CHARACTER_ROLE_CONTENT_SCHEMA.properties, ref: CHARACTER_ROLE_REF_SCHEMA, character_id: nonEmptyString,
-  project_id: { anyOf: [nonEmptyString, nullValue] }, owner_actor_id: nonEmptyString, saved_at: nonEmptyString,
+  project_id: { anyOf: [nonEmptyString, nullValue] }, owner_actor_id: nonEmptyString, saved_at: nonEmptyString, execution: { enum: ["read-only", "text-edit", "operate"] },
 }, ["title", "instructions", "host_tools", "ref", "character_id", "project_id", "owner_actor_id", "saved_at"]);
 
 const roleRef = { oneOf: [personalRef, projectRef, pluginRef] } as const;

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
 import test from "node:test";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
+import { untilAborted } from "@molis-ai/molis-work-plugin-sdk/execution";
 
 test("execution lifetime fences late work after local cancellation and stops lease renewal", t => {
   t.mock.timers.enable({ apis: ["setInterval"] });
@@ -104,4 +105,45 @@ test("a time limit past the longest a timer keeps waits that long instead of fir
   const plain = createExecutionLifetime({ timeout: { milliseconds: 1_000, reason: new Error("deadline") }, monitor: { intervalMs: 1_000, check: () => undefined } });
   plain.assertActive();
   plain.dispose();
+});
+
+test("untilAborted resolves cleanly, rejects on abort without unhandled rejections, and removes its listener", async () => {
+  const ok = new AbortController();
+  assert.equal(await untilAborted(Promise.resolve("done"), ok.signal), "done");
+  assert.equal(getEventListeners(ok.signal, "abort").length, 0);
+
+  const pre = new AbortController();
+  const preReason = new Error("already-aborted");
+  pre.abort(preReason);
+  let rejectLate!: (error: Error) => void;
+  const late = new Promise<string>((_resolve, reject) => { rejectLate = reject; });
+  await assert.rejects(untilAborted(late, pre.signal), error => error === preReason);
+  rejectLate(new Error("late-rejection-must-not-escape"));
+
+  const mid = new AbortController();
+  const midReason = new Error("mid-flight");
+  let rejectMid!: (error: Error) => void;
+  const pending = new Promise<string>((_resolve, reject) => { rejectMid = reject; });
+  const racing = assert.rejects(untilAborted(pending, mid.signal), error => error === midReason);
+  mid.abort(midReason);
+  await racing;
+  rejectMid(new Error("late-mid-rejection"));
+  assert.equal(getEventListeners(mid.signal, "abort").length, 0);
+
+  const mapped = new AbortController();
+  const mappedError = new Error("mapped-domain-error");
+  mapped.abort();
+  await assert.rejects(
+    untilAborted(new Promise<void>(() => {}), mapped.signal, { mapReason: () => mappedError }),
+    error => error === mappedError,
+  );
+
+  const fallback = new AbortController();
+  const fallbackError = new Error("fallback-reason");
+  fallback.abort(undefined);
+  // Node's AbortController.abort(undefined) fills DOMException; mapReason overrides it, while a function fallback is only used when signal.reason is nullish.
+  await assert.rejects(
+    untilAborted(new Promise<void>(() => {}), { aborted: true, reason: undefined } as unknown as AbortSignal, () => fallbackError),
+    error => error === fallbackError,
+  );
 });

@@ -11,13 +11,13 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
 
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import {
   LocalProjectDatabase,
-  MolisWorkLocalHost,
   assistantRoundActions,
   composeAgentHost,
   molisWorkHostProjectReference,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { agentHostCapabilities, agentWriteCheckerActions, type AgentActionClient, type AgentRunView, type AgentSessionView, type AgentSessionOwner, type AgentStartExecution, type AgentStartInput, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { PERSONAL_SPACE_PROJECT_ID, ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -68,7 +68,7 @@ function readOnlyRuntime(runtimeId: string): AgentRuntimeAdapter {
     },
     async readSession(session) { assert.deepEqual(session, created.session); return created; },
     start: unused, read: unused, control: unused, readCommandOutput: unused,
-    observe() { throw new Error("Not used by this fixture"); },
+    observe() { return () => {}; },
   };
 }
 
@@ -147,7 +147,7 @@ test("Agent Host loads current guidance through actions and freezes each real re
     async health() { return { ok: true, status: "ready", message: "ready" }; },
     async createSession() { throw new Error("Not used by this read fixture"); },
     async read() { throw new Error("Not used by this read fixture"); },
-    observe() { throw new Error("Not used by this read fixture"); },
+    observe() { return () => {}; },
     async control() { throw new Error("Not used by this read fixture"); },
     async readCommandOutput() { throw new Error("Not used by this read fixture"); },
     async readSession(session) { return { session, owner: owner!, title: "Read", runs: [], latest_run: null }; },
@@ -219,7 +219,7 @@ test("an Agent round carries the number of the call that started it: its tool ca
     async health() { return { ok: true, status: "ready", message: "ready" }; },
     async createSession() { throw new Error("Not used by this fixture"); },
     async read() { throw new Error("Not used by this fixture"); },
-    observe() { throw new Error("Not used by this fixture"); },
+    observe() { return () => {}; },
     async control() { throw new Error("Not used by this fixture"); },
     async readCommandOutput() { throw new Error("Not used by this fixture"); },
     async readSession(session) { return { session, owner: owner!, title: "Read", runs: [], latest_run: null }; },

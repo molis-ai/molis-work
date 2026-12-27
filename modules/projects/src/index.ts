@@ -120,6 +120,7 @@ export class ProjectsModule implements ProjectsApplicationApi {
       partitionPluginMembership: (partitionId) => membership.getPartition(partitionId),
       listProjectPlugins: (projectId) => this.records.listPlugins(projectId),
       disabledPartitionPlugins: (partitionId) => this.records.disabledPlugins(partitionId),
+      enabledPartitionPlugins: (partitionId) => this.records.enabledPlugins(partitionId),
       listProjects: () => this.records.list(),
       listPartitions: () => this.records.partitions(),
       existingPartitionIds: (ids) => this.records.existingPartitionIds(ids),
@@ -140,7 +141,6 @@ export class ProjectsModule implements ProjectsApplicationApi {
     this.commands = {
       addProjectPlugin: (input) => this.records.addPlugin(input),
       removeProjectPlugin: (input) => this.records.removePlugin(input),
-      setProjectPlugin: (projectId, actorId, input) => membership.set(projectId, actorId, input),
       setPartitionPlugins: (partitionId, actorId, input) => membership.setMany(partitionId, actorId, input),
       setPartitionPluginDisabled: (partitionId, pluginId, actorId, disabled) => this.records.setPluginDisabled(partitionId, pluginId, actorId, disabled),
       renameProject: (projectId, displayName, actorId, expectedDisplayName, author) => this.records.rename(projectId, displayName, actorId, expectedDisplayName, author),
@@ -209,4 +209,13 @@ export {
   projectGuidanceContentHash, projectGuidanceReplica,
   type ProjectGuidance, type ProjectGuidanceJournal, type ProjectGuidancePorts,
 } from "./project-guidance.js";
+export { PROJECT_RUNTIME_SETTINGS_SCHEMA_SQL, ProjectRuntimeSettings } from "./runtime-settings.js";
 export { defaultInitialProjectPluginIds, type DefaultProjectPluginCatalogEntry } from "./project-service.js";
+export {
+  createRuntimeContextBindingTables, createRuntimeContextSetupRequestTable, createRuntimeContextSuggestionRejectionTable,
+} from "./runtime-bindings/context-bindings.js";
+export { createRuntimeProjectBindingValidation, type RuntimeProjectBindingValidation } from "./runtime-bindings/project-binding-validation.js";
+export {
+  createRuntimeContextModule, type RuntimeContextModuleOptions, type RuntimeProjectSetupPorts,
+} from "./runtime-bindings/runtime-context-module.js";
+export type { RuntimeProjectBindingPorts } from "./runtime-bindings/project-binding-commands.js";

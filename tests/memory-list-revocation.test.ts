@@ -2,7 +2,7 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
-import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_PERMISSIONS, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
@@ -11,6 +11,7 @@ import type { AgentMemoryCapability } from "@molis-ai/molis-work-contracts/servi
 import { openTestHome } from "./fixtures/test-home.js";
 import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { STORE } from "./fixtures/memory-service-home.js";
+import { changeMemoryPrefsByPage } from "./fixtures/memory-prefs.js";
 
 // MEM-20/31: Hold the real store read after the memory's body has been read, before the list is answered.
 // The model reply, public permission and preference changes, SDK storage and Service result remain real.
@@ -59,7 +60,7 @@ for (const change of ["none", "revoke", "form-off"] as const) {
     await untilSetup(async () => held ? true : undefined, "the list has read the stored memory");
     await reached.promise;
     if (change === "revoke") await home.web.post("/api/memory/readers", { scope: "personal", reader: "assistant", allowed: false });
-    if (change === "form-off") await home.web.post("/api/memory/prefs", { scope: "personal", prefs: { form: false } });
+    if (change === "form-off") await changeMemoryPrefsByPage((path, body) => body ? home.web.post(path, body) : home.web.get(path), "personal", { form: false });
     gate.resolve();
     const result = await completed.promise;
     await untilSetup(async () => {

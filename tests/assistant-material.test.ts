@@ -6,9 +6,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { PERSONAL_SPACE_PROJECT_ID, defineWorkEventsAction, defineSubjectContextAction, subjectContext, type ActionCallContext, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
-import { LocalHost } from "@molis-ai/molis-work-app-local-host";
-import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
-import { AssistantService } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
+import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
+import { AssistantService } from "@molis-ai/molis-work-app-local-host/testing";
 
 /**
  * A project with Goals and a Feed: items the Feed shows carry the Goals they belong to, as owners report them. The

@@ -3,7 +3,7 @@ import { toastFailure } from "../browser-utils.js";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import { createContextApi, visible, type ContextApi, type ContextHost, type InHand, type KnownSurface, type KnownSurfaces, type SelectionOnly, type ShowError, type SideFrame } from "./api.js";
 import { createBar, createBus, createLanding, tell, type Bar, type Bus, type Landing } from "./bus.js";
-import { atEdge, barAsking, CARRY_EDGE_EVENT, fileField, filesFromOutside, isCarriedItem, isCarryStep, isDroppedFiles, MOST_ROWS, putIn, reportCarry, rowOf, stepIn, type CarriedItem, type CarriedRow, type CarryDetail, type CarryStep, type DroppedFiles } from "./carry-source.js";
+import { atEdge, barAsking, carriesWords, CARRY_EDGE_EVENT, fileField, filesFromOutside, isCarriedItem, isCarryStep, isDroppedFiles, MOST_ROWS, putIn, reportCarry, rowOf, stepIn, type CarriedItem, type CarriedRow, type CarryDetail, type CarryStep, type DroppedFiles } from "./carry-source.js";
 import { createCarrying, loadCarry, type CarryClient, type CarryPorts, type Carrying } from "./carry-loader.js";
 import { createCards, createChoices, focusFor, listenToIntake, listenToNew, listenToStarters, type Cards, type Choices } from "./choices.js";
 import { listenToSelection, observeObjects, type MakeToolbar } from "./view.js";
@@ -58,7 +58,7 @@ const objectOf = (route: ContextHost["route"], known: KnownSurfaces, { plugin, m
 });
 
 /** What is dragged is what its own document last said is in hand; a step from anywhere else is not this drag. */
-function listenToCarry(route: ContextHost["route"], bus: Bus, bar: Bar, landing: Landing, carrying: Carrying, known: KnownSurfaces, ports: CarryPorts) {
+function listenToCarry(route: ContextHost["route"], bus: Bus, bar: Bar, landing: Landing, carrying: Carrying, known: KnownSurfaces, ports: CarryPorts, sayWords: () => void) {
   let aside = false, watch = 0, origin: Element | null = null, edged = false;
   const go = (step: CarryStep) => {
     if (step.phase === "drop" || step.phase === "cancel") { clearInterval(watch); origin = null; }
@@ -68,8 +68,8 @@ function listenToCarry(route: ContextHost["route"], bus: Bus, bar: Bar, landing:
       else origin.dispatchEvent(new CustomEvent(CARRY_EDGE_EVENT));
     }
     carrying.step(step);
-    // Put back, it is in hand as before, and so is the bar beside it.
-    if (aside && step.phase !== "move") { aside = false; bar.stepBack(step.phase === "cancel"); }
+    // Put back, it is in hand as before, and so is the bar beside it. Let go somewhere, the bar is done with it.
+    if (aside && step.phase !== "move") { aside = false; if (step.phase === "cancel") bar.stepBack(true); else bus.rest(); }
   };
   /** A page that is put away, or taken down, while something is dragged from it says no more: the drag ends with it. */
   const from = (source: EventTarget | null) => {
@@ -101,7 +101,10 @@ function listenToCarry(route: ContextHost["route"], bus: Bus, bar: Bar, landing:
     carrying.start(focus, current.source.element, step);
   });
   // A link goes on in the hand when what it stands in is drawn again, as a reply still being written is: only a frame can fall silent.
-  reportCarry((step, from) => ("link" in step && step.link ? document : from ?? document).dispatchEvent(new CustomEvent<CarryDetail>("molis:context-carry", { bubbles: true, detail: step })));
+  reportCarry((step, from) => {
+    if (carriesWords(step)) sayWords();
+    ("link" in step && step.link ? document : from ?? document).dispatchEvent(new CustomEvent<CarryDetail>("molis:context-carry", { bubbles: true, detail: step }));
+  });
 }
 
 /** Files from another app: over this page, or over a plugin's, which says so and hands on what its own page has no use for. */
@@ -175,7 +178,7 @@ function listenToSideViews(sideFrame: SideFrame, bus: Bus, bar: Bar, choices: Ch
 
 /** The main workbench owns one bus. Its toolbar and side documents only report gestures. */
 export function mount(host: ContextHost | SelectionOnly, makeToolbar: MakeToolbar, sideFrame: SideFrame) {
-  listenToSelection();
+  const sayWords = listenToSelection();
   if ("surfaceOnly" in host) return;
   const api = createContextApi(host.route);
   const known = observeObjects(host.route);
@@ -192,7 +195,7 @@ export function mount(host: ContextHost | SelectionOnly, makeToolbar: MakeToolba
   listenToNew(api, cards, error);
   listenToStarters(host.records, api, bus, bar, choices, error);
   const ports = carryPorts(host, api, landing, cards, error);
-  listenToCarry(host.route, bus, bar, landing, createCarrying(ports), known, ports);
+  listenToCarry(host.route, bus, bar, landing, createCarrying(ports), known, ports, sayWords);
   const askWhere = listenToCarryKey(bus, bar, landing, ports);
   listenToFiles(ports);
   listenToSideViews(sideFrame, bus, bar, choices, askWhere);

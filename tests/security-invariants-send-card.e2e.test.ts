@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { bindActionHandler } from "@molis-ai/molis-work-contracts/platform/actions";
-import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { WORKFLOWS_PLUGIN_ID, type RunView, type Workflow } from "@molis-ai/molis-work-plugin-workflows";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
@@ -26,11 +27,20 @@ test("S-plugin-send-card the person reads and changes the send on the platform's
   await page.waitFor("document.querySelector('[data-wf=start]')");
   const note = () => browser.evaluate<string>(`document.querySelector('${CARD} [data-send-note]').textContent`);
   // The words come long after the card, which then does not move: a press the moment Send can be pressed is not one of somebody who has read them.
-  await browser.evaluate(`(() => { const ask = window.fetch; window.fetch = async (...given) => { if (String(given[0]?.url ?? given[0]).includes("plugin-page-send")) await new Promise(resolve => setTimeout(resolve, 900)); return ask(...given); }; })()`);
-  const [early] = await Promise.all([browser.evaluate<{ x: number; y: number; at: number; waits: boolean }>(`new Promise(resolve => { const look = () => { const send = document.querySelector('${SEND}:not([disabled])'); if (!send) return requestAnimationFrame(look);
+  await browser.evaluate(`(() => { const ask = window.fetch; window.fetch = async (...given) => {
+    if (!String(given[0]?.url ?? given[0]).includes("plugin-page-send")) return ask(...given);
+    window.fetch = ask;
+    await new Promise(resolve => { window.__releaseRead = resolve; });
+    delete window.__releaseRead;
+    return ask(...given);
+  }; })()`);
+  await page.click("[data-wf=start]");
+  await browser.waitFor(`document.querySelector('${CARD}') && !document.querySelector('${CARD}').hasAttribute("data-unready") && typeof window.__releaseRead === "function"`, 30_000);
+  const early = await browser.evaluate<{ x: number; y: number; at: number; waits: boolean }>(`new Promise(resolve => { const look = () => { const send = document.querySelector('${SEND}:not([disabled])'); if (!send) return requestAnimationFrame(look);
     const waits = document.querySelector('${CARD}').hasAttribute("data-unready");
     // Two frames on the card has drawn its last, and the press reaches the button that stays.
-    requestAnimationFrame(() => requestAnimationFrame(() => { const box = document.querySelector('${SEND}').getBoundingClientRect(); resolve({ x: box.x + box.width / 2, y: box.y + box.height / 2, at: performance.timeOrigin + performance.now(), waits }); })); }; look(); })`), page.click("[data-wf=start]")]);
+    requestAnimationFrame(() => requestAnimationFrame(() => { const box = document.querySelector('${SEND}').getBoundingClientRect(); resolve({ x: box.x + box.width / 2, y: box.y + box.height / 2, at: performance.timeOrigin + performance.now(), waits }); })); };
+    look(); window.__releaseRead(); })`);
   await command("Input.dispatchMouseEvent", { type: "mousePressed", x: early.x, y: early.y, button: "left", clickCount: 1, timestamp: early.at / 1000 }, sessionId);
   await command("Input.dispatchMouseEvent", { type: "mouseReleased", x: early.x, y: early.y, button: "left", clickCount: 1 }, sessionId);
   await until(note, text => text === "刚移动过，请再点一次", "the early press is refused");

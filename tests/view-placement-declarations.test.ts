@@ -1,4 +1,5 @@
-import { BUILTIN_PLUGIN_IDS, installedPluginDeclarations, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
+import { installedPluginDeclarations, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // Where a plugin is listed, made new and started from is its Manifest's (W5-06 2b): a view names its rail `group` and a settings
@@ -8,9 +9,8 @@ import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uu
 import assert from "node:assert/strict";
 import test from "node:test";
 import { UI_VIEW_GROUPS, type UiContributionDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
-import {
-  pluginDirectoryFor, findPluginSettingsNavItem, manifestSettingsViews, pluginSettingsNavItemsFrom,
-} from "@molis-ai/molis-work-app-workbench";
+import { manifestSettingsViews } from "@molis-ai/molis-work-app-workbench";
+import { pluginDirectoryFor, findPluginSettingsNavItem, pluginSettingsNavItemsFrom } from "@molis-ai/molis-work-app-workbench/testing";
 import { creatableKinds } from "@molis-ai/molis-work-ui-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineWorkflowContentActions, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";

@@ -7,7 +7,7 @@ import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import type { ActionDefinition, ActionView, BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMcpServerView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { AssistantStore, assistantSurroundings } from "@molis-ai/molis-work-app-local-host";
+import { AssistantStore, assistantSurroundings } from "@molis-ai/molis-work-app-local-host/testing";
 import { EXECUTOR_MODES, roleViews } from "./fixtures/work-executor-fake.js";
 
 // specs/visual-ui-experience VUX-08/09, the user's 2026-10-20 decision ②: the Assistant's 工作环境 and 连接与工具 are read
@@ -34,7 +34,7 @@ function owners() {
       calls.push(reference.capability_id);
       if (reference.capability_id === `${EXECUTOR}.session.read`) return { session_id: (input as { session_id: string }).session_id, title: "会话", state: "idle", mode: null, runs: [], runtime_session_id: null, recovery: null, for_caller: null, workspace_id: "w-1",
         mcp_tools: [{ server: "gh", tool: "list_issues", version: "1", configuration_version: 1 }, { server: "gh", tool: "close_issue", version: "1", configuration_version: 1 }, { server: "lin", tool: "create_issue", version: "1", configuration_version: 1, server_label: "Linear" }] };
-      if (reference.capability_id === `${EXECUTOR}.state`) return { modes: EXECUTOR_MODES, default_mode: "execute", images: false, workspace_id: "w-0",
+      if (reference.capability_id === `${EXECUTOR}.state`) return { modes: EXECUTOR_MODES, default_mode: "execute", workspace_id: "w-0",
         workspaces: [{ workspace_id: "w-0", name: "other", path: "/work/other" }, { workspace_id: "w-1", name: "molis", path: "/work/molis" }],
         mcp: [mcp("gh", "GitHub MCP", "connected", ["list_issues"]), mcp("lin", "Linear MCP", "disconnected", ["create_issue"])] };
       throw new Error(`unexpected read ${reference.capability_id}`);

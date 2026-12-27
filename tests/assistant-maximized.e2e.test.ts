@@ -516,6 +516,29 @@ async function maximize(page: SendBrowser) {
   await page.click("[data-assistant-expand]");
 }
 
+test("WLN-41: the app mark stays centered above the greeting, leaving the input and narrow windows clear", { timeout: 90_000 }, async t => {
+  const page = await sendBrowser(t, true);
+  if (!page) return;
+  await project(page);
+  await page.waitFor("one('[data-work-line]')");
+  await maximize(page);
+  for (const [width, height, theme] of [[1440, 900, "light"], [390, 844, "dark"], [320, 540, "light"]] as const) {
+    await page.setViewport(width, height, width < 700);
+    await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, page.sessionId);
+    await page.waitFor(`${started} && document.documentElement.dataset.resolvedTheme === "${theme}" && shown('.talk-greeting') && shown('.talk-hello svg')`);
+    assert.equal(await page.evaluate(`(() => {
+      const mark = bounds('.talk-hello svg'), greeting = bounds('.talk-greeting');
+      return mark.width > 0 && Math.abs(mark.width - mark.height) < 1
+        && Math.abs(mark.left + mark.right - greeting.left - greeting.right) < 2
+        && mark.top >= bounds('.immersive-titlebar').bottom && mark.bottom <= greeting.top
+        && greeting.bottom <= bounds(capsule).top && document.documentElement.scrollWidth <= innerWidth;
+    })()`), true, `the Molis Work mark and greeting fit at ${width}px`);
+    await shot(page, "greeting-" + width + "-" + theme);
+  }
+  await page.setViewport(680, 420);
+  await page.waitFor("!shown('.talk-hello svg') && shown(capsule)");
+});
+
 test("WLN-41/42: one input greets in the middle, keeps its place until the first message is accepted, then reads along the words", { timeout: 90_000 }, async t => {
   const page = await sendBrowser(t, true, [], { replyText: "小时候，我总爱盯着家里的落地扇。\n\n那个时候，一个下午好像怎么也过不完。" });
   if (!page) return;
@@ -579,12 +602,9 @@ test("WLN-41/42: one input greets in the middle, keeps its place until the first
   await waitFor(`one('[data-assistant-head]').dataset.about === '${old}' && !${started} && shown('[data-round]') && ${atFoot}`);
   await click(".conversation-tools button:first-child");
   await waitFor(`${started} && shown('.talk-greeting')`);
-  // What waits elsewhere keeps its circle, and is the only thing that brings it here.
-  assert.equal(await evaluate("shown('[data-work-state]')"), false);
-  await evaluate("one('[data-work-state]').dataset.state = 'wait'");
+  // The circle is here as everywhere: what waits elsewhere is found from the largest conversation too (decision 125).
   assert.ok(await evaluate("shown('[data-work-state]') && bounds('[data-work-state]').right <= bounds('[data-composer-add]').left + 1"));
   assert.ok(await evaluate("parseFloat(getComputedStyle(one('[data-work-pop]')).maxHeight) <= bounds(capsule).top - bounds('.immersive-titlebar').bottom"), "its list has only the room above the input");
-  await evaluate("one('[data-work-state]').dataset.state = 'idle'");
   // A tall draft with files in a small window keeps Send in reach, and the greeting gives way.
   await page.setViewport(320, 400, true);
   await putInput(page, Array.from({ length: 12 }, (_, at) => "第 " + (at + 1) + " 行").join("\n"), "首轮访谈纪要");

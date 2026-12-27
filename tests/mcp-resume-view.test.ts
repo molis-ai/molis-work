@@ -9,7 +9,7 @@ import {
   createMolisWorkLocalHost,
   LocalProjectDatabase,
   molisWorkHostProjectReference,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { objectLink } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
 import { goalsActions, goalsResumeSummary } from "@molis-ai/molis-work-plugin-goals";

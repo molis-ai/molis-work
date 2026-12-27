@@ -10,7 +10,7 @@
     "vercel.deployment.redeploy": "Vercel · 重新部署",
     "vercel.deployment.redeploy.help": "使用现有设置重新部署指定的 Vercel 版本。",
     "vercel.connection.auth-help": "使用 Vercel 账户令牌连接账号。",
-    "vercel.connection.inbound": "Feed 拉部署与预览",
+    "vercel.connection.inbound": "订阅拉部署与预览",
     "vercel.connection.summary": "部署与预览。",
     "vercel.connection.token-label": "Vercel Token",
     "vercel.guide.cli-link": "查看 Vercel CLI",

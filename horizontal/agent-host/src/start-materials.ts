@@ -6,15 +6,18 @@ import { platformErrorKind, type ActionProvider, type ActionSubject, type Action
 import { materialsActions, type MaterialRef, type MaterialsReadInput, type MaterialsReadResult, type MaterialsReadWindow } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND, type WorkspaceSymbols } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { knowledgeActions, type KnowledgePieceName, type KnowledgeReadRequest, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { AGENT_INLINE_PICKS_MAX, AGENT_PICK_HEAD_CHARS, AGENT_PICK_TEXT_CHARS, AGENT_READ_REVISION_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, agentPickedMaterialKey, agentPickReadsMaterials, planTextMaterial, type AgentMaterialChecklistItem, type AgentMaterialsCheckRequest, type AgentMaterialsCheckResult, type AgentPickChangedPolicy, type AgentPickedMaterial, type AgentMaterialCite, type AgentStartRequest, type AgentTextMaterial, type AgentUnreadableMaterial, type AgentRoundSkill, type AgentRunSkillRead, isTerminalAgentPhase, STOPPED_ROUND_MATERIAL_PREFIX, type AgentCommandOutput, type AgentReviewReceipt, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionView, type AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { actionOfSource, AGENT_INLINE_PICKS_MAX, AGENT_PICK_HEAD_CHARS, AGENT_PICK_TEXT_CHARS, AGENT_READ_REVISION_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, agentPickedMaterialKey, agentPickReadsMaterials, planTextMaterial, type AgentMaterialChecklistItem, type AgentMaterialsCheckRequest, type AgentMaterialsCheckResult, type AgentPickChangedPolicy, type AgentPickedMaterial, type AgentMaterialCite, type AgentStartRequest, type AgentTextMaterial, type AgentUnreadableMaterial, type AgentRoundSkill, type AgentRunSkillRead, agentRoundOver, STOPPED_ROUND_MATERIAL_PREFIX, type AgentCommandOutput, type AgentReviewReceipt, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionView, type AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "./errors.js";
 import { type AgentManifest, type AgentSkillDefinition, SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { skillCatalogActions, type SkillBodyReadAnswer, type SkillBodyReadResult, type SkillCatalogEntry, type SkillConnectionBinding, type SkillResourceContent, type SkillReadRefusal } from "@molis-ai/molis-work-contracts/services/skills";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import type { AgentReviewQueue } from "./reviews.js";
-import { agentTool } from "./tool-catalog.js";
+import { agentTool, handsOut } from "./tool-catalog.js";
 import { fencedByDigest } from "./rounds/openings.js";
+import { CHOSEN_SKILL } from "./run-prompts.js";
+import { within } from "./within.js";
+import { composePrompt } from "@molis-ai/molis-work-service-prompts";
 import type { AgentStartAuthority } from "./index.js";
 
 /** One owner's exact reader of a kind (`isSubjectReader`): the action and the installation it belongs to. */
@@ -264,11 +267,45 @@ export function pickedTextMaterials(reads: readonly AgentPickText[], limits: Age
   })];
 }
 
-/** The sources a caller can no longer read (`AgentStartAuthority.sourceStands`). A stopped start answers nothing for them. */
-export async function goneSources(stands: AgentStartAuthority["sourceStands"], quotes: readonly MaterialRef[], signal?: AbortSignal): Promise<MaterialRef[]> {
+/** A conversation that goes on is written to several times as its last round is put away, and on a slow computer one read can meet more than one of those. */
+const LOOKS = 5;
+
+/** An owner that is slow, busy or restarting says nothing of the source: it is asked again. */
+const SAYS_NOTHING: ReadonlySet<unknown> = new Set(["timeout", "conflict", "rate_limited", "upstream", "internal", "cancelled", "actions.service_unavailable", "actions.provider_stopped"]);
+export const saysNothing = (error: unknown) => !(error instanceof ActionError) || SAYS_NOTHING.has(error.kind ?? platformErrorKind(error.code)) || SAYS_NOTHING.has(error.code) || error.code === "knowledge.unreadable" && error.details?.state === "unknown";
+/** The platform is closing: nobody answers for the source, and what was told of it is there when the person comes back. */
+const closing = (error: unknown) => error instanceof ActionError && error.code === "actions.host_closed";
+/** Its owner says it is archived, which the person can have done long before they opened it. */
+export const saysArchived = (error: unknown) => error instanceof ActionError && error.code === "knowledge.unreadable" && error.details?.state === "archived";
+
+/**
+ * The sources a caller can no longer read (`AgentStartAuthority.sourceStands`). A stopped start answers nothing for them. An owner that does not
+ * answer in time cannot vouch for its own: what repeats it goes, and the round starts. One whose source changed while it was read is asked again, `LOOKS` times in all.
+ * A Skill is asked for as a round's own are (`freezeRoundSkills`): the plugin's go with the plugin, any other by the catalog the round chooses from.
+ * An action by what an Agent of `runtimeId` may call for the caller now.
+ * `during` a round (`AgentStartExecution.goneSources`): nothing is sent while an owner has not said, `ms` at most.
+ */
+export async function goneSources({ sourceStands, skillCatalog, skill_source, manifest, revocationSignal, actions }: Pick<AgentStartAuthority, "sourceStands" | "skillCatalog" | "skill_source" | "manifest" | "revocationSignal" | "actions">,
+  quotes: readonly MaterialRef[], ms: number, runtimeId: string, during?: "any" | "archived"): Promise<MaterialRef[]> {
+  const stands = async (quote: MaterialRef): Promise<unknown> => {
+    const action = actionOfSource(quote);
+    if (action) return (await (await actions?.(runtimeId))?.discover())?.some(({ capability_id, provider, availability }) => capability_id === action.capability_id && provider.provider_id === action.provider_id && availability.available);
+    if (!skillCatalog || !isSkillSource(quote)) return sourceStands ? (await sourceStands(quote), true) : false;
+    const [plugin_id, skill_id, install_id] = JSON.parse(quote.subject.id) as [string, string, string], ref: SkillSelection = { source: { kind: "plugin", plugin_id }, skill_id, install_id };
+    return isOwnSkill(ref, skill_source, manifest) || skillStands(quote, await skillCatalog.list(skillCatalog.consumer, [ref]));
+  };
   const asked = await Promise.all(quotes.map(async quote => {
-    try { if (!stands) return quote; await stands(quote); return undefined; }
-    catch { signal?.throwIfAborted(); return quote; }
+    const say = async (late: AbortSignal): Promise<unknown> => {
+      for (;;) {
+        try { return await stands(quote); }
+        catch (error) { if (closing(error) || !saysNothing(error)) throw error; }
+        await new Promise(again => setTimeout(again, 200));
+        late.throwIfAborted(); revocationSignal?.throwIfAborted();
+      }
+    };
+    const look = (left = LOOKS): Promise<unknown> => within(ms, () => stands(quote)).catch(error => { if ((error as { kind?: unknown } | undefined)?.kind !== "conflict" || left === 1) throw error; return look(left - 1); });
+    try { return await (during ? within(ms, say) : look()) ? undefined : quote; }
+    catch (error) { revocationSignal?.throwIfAborted(); if (closing(error)) throw error; return during === "archived" && saysArchived(error) ? undefined : quote; }
   }));
   return asked.filter(quote => quote !== undefined);
 }
@@ -371,7 +408,7 @@ function envelope(read: AgentPickRead, body: MaterialText, meta: { delivery: "fu
 }
 
 /**
- * The shared Skill catalog for one round, bound by the Host (`system.skills`, specs/capability-pack/contract-design.md §3.1). The Host
+ * The shared Skill catalog for one round, bound by the Host (`system.skills`, specs/archive/capability-pack/contract-design.md §3.1). The Host
  * reads it as the plugin starting the round, except the references its own delegation named, which it reads as the delegating person;
  * each reader is asked at most once per call, and the round calls `list` and `readBodies` once each, never per reference (§3.4).
  */
@@ -398,6 +435,9 @@ export type AgentSkillSource = Pick<SkillSelection, "source" | "install_id">;
 
 const sameSource = (ref: SkillSelection, own: AgentSkillSource | undefined) => own !== undefined && ref.install_id === own.install_id
   && ref.source.kind === own.source.kind && ref.source.plugin_id === own.source.plugin_id;
+
+const isOwnSkill = (ref: SkillSelection, source: AgentSkillSource | undefined, manifest: AgentManifest) =>
+  sameSource(ref, source) && manifest.skills?.some(skill => skill.skill_id === ref.skill_id) === true;
 
 /** Only the body is a method. Account labels and reference paths travel as separate data for this start. */
 type ResolvedSkill = AgentRoundSkill & {
@@ -431,7 +471,7 @@ export async function freezeRoundSkills(input: RoundSkillsInput): Promise<Resolv
   if (!selected.length) return [];
   if (input.unsupported) throw agentErrors.capability_unavailable("Runtime does not support skills", { key: "workbench.agent-host.error.skills-unsupported" });
   const named = new Set((input.catalog?.named ?? []).map(skillSelectionKey));
-  const own = selected.filter(ref => sameSource(ref, input.source) && input.manifest.skills?.some(skill => skill.skill_id === ref.skill_id));
+  const own = selected.filter(ref => isOwnSkill(ref, input.source, input.manifest));
   const shared = selected.filter(ref => !own.includes(ref));
   const frozenOwn = own.map(ref => ownSkill(ref, input, named.has(skillSelectionKey(ref))));
   const frozenShared = shared.length ? await catalogSkills(shared, input, named) : [];
@@ -452,6 +492,27 @@ function ownSkill(ref: SkillSelection, input: RoundSkillsInput, named: boolean):
     throw agentErrors.role_execution_exceeded("Selected skill requires tools outside this execution mode", { key: "workbench.agent-host.error.skill-tools", args: { name: declared.name } });
   }
   return { ref: structuredClone(ref), origin: "own", name: declared.name, tools: [...declared.tools], named, body };
+}
+
+/** A Skill among the sources a text of the conversation repeats (`AgentTextMaterial.quotes`): its id there is its exact reference. */
+export const skillSource = (ref: SkillSelection): MaterialRef => ({ subject: { kind: "skill", id: skillSelectionKey(ref) }, pin: { mode: "current", read_revision: "" } });
+export const isSkillSource = ({ subject }: MaterialRef): boolean => subject.kind === "skill";
+/** Whether that Skill can still be used, by the catalog as it is listed now. */
+export const skillStands = ({ subject }: MaterialRef, listed: readonly SkillCatalogEntry[] = []): boolean =>
+  listed.some(entry => skillSelectionKey(entry.ref) === subject.id && entry.state !== "off" && entry.availability.available);
+
+/**
+ * The Skills chosen for a round, as opening materials: said where the message is, so neither this round nor the next one changes what stands before
+ * it, and each gone with its Skill once that is turned off or uninstalled. In full while there is `room` for them, and else read by range. The
+ * runtime is told of none: it would announce each beside a tool's result, and no later round says that again.
+ */
+export function skillMaterials(skills: readonly AgentRoundSkill[], room: number, each?: number): AgentTextMaterial[] {
+  return skills.map(({ ref, name, body }) => {
+    const material = planTextMaterial({ material_id: `method-${sha256Json(skillSelectionKey(ref)).slice(0, 16)}`, title: name,
+      text: composePrompt(CHOSEN_SKILL.body, `${JSON.stringify({ method: ref, name })}\n${body}`), quotes: [skillSource(ref)] }, Math.min(room, each ?? room));
+    if (!material.read_by_range) room -= material.text.length;
+    return material;
+  });
 }
 
 const skillRefusals = {
@@ -545,8 +606,6 @@ const readsFile = (name: string) => name === READ_FILE?.name || name === READ_FI
 interface StoppedRoundSource {
   adapter: AgentRuntimeAdapter;
   reviews: Pick<AgentReviewQueue, "refresh" | "list" | "receipt">;
-  /** The caller's own Agent block: which of its roles hand work to subtasks. */
-  manifest: AgentManifest;
 }
 
 /** How a reviewed write or command ended, as its receipt says; a receipt that never said is `not_run`. */
@@ -561,13 +620,12 @@ function reviewed(receipt: AgentReviewReceipt | null): string {
  * first: one finished two rounds ago must not be sent again. Unreadable is null, never "none".
  */
 async function subtasksOf(source: StoppedRoundSource, session: AgentSessionView, run: AgentRunView, planOpen: boolean): Promise<AgentSubagentView[] | null> {
-  const { adapter, manifest } = source, board = run.step_board;
-  const parents = new Set(manifest.subagents?.parent_role_ids ?? []);
+  const { adapter } = source, board = run.step_board;
   const rounds = planOpen && board
     ? (await Promise.all(session.runs.map(each => each.run_id === run.ref.run_id ? run : adapter.read(each))))
       .filter(each => each.step_board?.taskboard_id === board.taskboard_id && each.step_board.plan === board.plan).reverse()
     : [run];
-  const parentsOf = rounds.filter(each => parents.has(each.frozen.role_id));
+  const parentsOf = rounds.filter(each => each.frozen.host_tools.some(handsOut));
   if (!parentsOf.length) return [];
   const port = adapter.subagents;
   if (!port) return null;
@@ -586,7 +644,7 @@ export async function stoppedRoundMaterial(source: StoppedRoundSource, request: 
   const index = session.runs.findIndex(each => each.run_id === ref.run_id);
   if (index < 0) throw agentErrors.run_unknown("Continued round does not belong to this session", { key: "common.error.invalid" });
   const run = await adapter.read(ref);
-  if (!isTerminalAgentPhase(run.phase)) throw agentErrors.session_busy("Continued round has not ended", { key: "workbench.prologue.error.session-busy" });
+  if (!agentRoundOver(run)) throw agentErrors.session_busy("Continued round has not ended", { key: "workbench.prologue.error.session-busy" });
 
   // The round's own reviews, as readRunReviews lists them: this session's owner, this round.
   await reviews.refresh(request.project_id);

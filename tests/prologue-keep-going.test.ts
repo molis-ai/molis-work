@@ -51,7 +51,7 @@ async function lab(t: TestContext, { asks = false }: { /** The person is asked a
   const queue = new AgentReviewQueue({ permissions: testPermissionService(asks ? { cautious: ["test"] } : {}) });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, reviewQueue: queue, boardPermission: sameProjectBoards,
     app: { appId: "io.molis.keep-going-test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"),
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "first", credential_ref: "first", context_tokens: WINDOW, max_output_tokens: 2_000 }),
+    modelConfiguration: async chosen => ({ protocol: "anthropic-compatible", endpoint, model: chosen?.model_id ?? "first", credential_ref: "first", context_tokens: WINDOW, max_output_tokens: 2_000 }),
     resolveCredential: () => "test", observeRun: () => ({ record: fact => { facts.push(fact); } }) });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const session = await adapter.createSession({ ...owner, title: "Long work" });
@@ -115,6 +115,16 @@ test("compacting now: an idle conversation at once and without a round, a runnin
   assert.deepEqual(await Promise.all(asked), [{ status: "requested" }]);
   assert.equal(sides.length, 2, "it happened in the running round");
   assert.ok(main.at(-1)!.length < main.at(-2)!.length);
+});
+
+test("an idle conversation is compacted by the model the person left it on, which the next round goes on with", { timeout: 60_000 }, async t => {
+  const { adapter, main, sides, begin, compact } = await lab(t);
+  let switched: Promise<unknown> | undefined;
+  const { ref } = await begin("Read every part.", reads(4), 50_000, n => { if (n === 2) switched = adapter.control(ref, { kind: "switch-model", provider_id: "p", model_id: "second" }); });
+  await until(async () => (await adapter.read(ref)).phase === "completed"); await switched;
+  assert.equal(JSON.parse(main.at(-1)!).model, "second");
+  assert.deepEqual(await compact(), { status: "compacted" });
+  assert.deepEqual(sides.map(body => JSON.parse(body).model), ["second"]);
 });
 
 test("an idle compaction that cannot be written leaves the conversation as it was", { timeout: 60_000 }, async t => {

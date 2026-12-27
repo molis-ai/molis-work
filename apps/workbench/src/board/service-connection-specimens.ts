@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { UiConnectionNeedTarget } from "@molis-ai/molis-work-contracts/platform/ui";
-import { t as uiText, escapeHtml, renderButton, renderCheckbox, renderChoice, renderField, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, escapeHtml, format, renderButton, renderCheckbox, renderChoice, renderField, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   CONNECTION_NEED_AREA_STYLES, CONNECTION_NEED_HEIGHTS, LETTER_AREA_STYLES, LETTER_CARD_HEIGHTS, PACKAGE_INSTALL_AREA_STYLES, SERVICE_CONNECTION_PART_STYLES,
   CONNECTION_PAGE_STYLES, connectionNeedHtml, letterCardHtml, packageInstallHeight, packageInstallHtml, renderConnectionCard, renderConnectionLine,
@@ -132,7 +132,6 @@ export const SERVICE_CONNECTION_SECTION_SCRIPT = readFileSync(new URL("./board-s
 type View = Omit<ConnectionNeedView, "read"> & { read: NonNullable<ConnectionNeedView["read"]> };
 
 const SLOT = { kind: "slot", slot_id: "github", record_key: "specimen-source-1" } as const;
-const IMAGE = { kind: "image", slot_id: "openai", base_url: "https://api.openai.com/v1" } as const;
 const ACCOUNTS = [
   { connection_id: "specimen-a", account_label: "yijunw0212", display_name: "GitHub" },
   { connection_id: "specimen-b", account_label: "molis-bot", display_name: "GitHub" },
@@ -155,17 +154,13 @@ function connectionNeedFigure(_L: Say, caption: string, body: string): string {
 /** The section the board places after 平台区域. */
 export function renderConnectionNeedSection(readText: Say): string {
   const samplePlugin = uiText.text("workbench.connection-need-specimens.sample-plugin");
-  const images = uiText.text("workbench.connection-need-specimens.images");
   const github = { service_title: "GitHub", reason: readText("workbench.catalog-board.wb.cn-source-reason"), connection: null };
   const signedIn = { ...github, connection: { label: "yijunw0212" } };
-  const imageModel = { service_title: readText("workbench.catalog-board.wb.cn-image-model"), origin: "https://api.openai.com", connection: null };
   const stages: Array<[string, string, View]> = [
     [uiText.text("workbench.connection-need-specimens.no-account-yet-sign-browser"), samplePlugin, connectionNeedView("ask", github)],
     [uiText.text("workbench.connection-need-specimens.accounts-exist-which-one-uses"), samplePlugin, connectionNeedView("choose", github, { accounts: ACCOUNTS })],
     [uiText.text("workbench.connection-need-specimens.waiting-browser-sign"), samplePlugin, connectionNeedView("running", github, { auth: { url: "https://github.com/login/oauth/authorize" } })],
     [uiText.text("workbench.connection-need-specimens.service-key-saved-only-after-check"), "Linear", connectionNeedView("key", { service_title: "Linear", connection: null })],
-    [uiText.text("workbench.connection-need-specimens.image-service-key-sent-one-address-only"), images, connectionNeedView("paste", imageModel, { target: IMAGE })],
-    [uiText.text("workbench.connection-need-specimens.key-refused-another-can-be-used"), images, connectionNeedView("refused", { ...imageModel, connection: { label: "OpenAI" } }, { target: IMAGE, accounts: ACCOUNTS.slice(0, 1), danger: true, note: uiText.text("workbench.connection-need-specimens.not-connected-nothing-changed-here-can-try-again") })],
     [uiText.text("workbench.connection-need-specimens.sign-expired"), samplePlugin, connectionNeedView("expired", signedIn, { accounts: ACCOUNTS.slice(1) })],
     [uiText.text("workbench.connection-need-specimens.account-turned-off"), samplePlugin, connectionNeedView("disabled", signedIn, { accounts: ACCOUNTS.slice(1) })],
     [uiText.text("workbench.connection-need-specimens.signed-another-account"), samplePlugin, connectionNeedView("other", signedIn, { other: { label: "molis-bot" } })],
@@ -192,7 +187,7 @@ export function renderLetterCardSection(readText: Say): string {
   const card = (entry: LetterCardView) => `<div class="mw-platform-area letter-area" data-letter-specimen="${entry.stage}" style="width:360px;height:${LETTER_CARD_HEIGHTS.narrow}px">${letterCardHtml(readText, entry)
     .replaceAll('id="letter-to"', "").replaceAll('for="letter-to"', "").replace(/(data-letter="to"[^>]*>)/u, "$1terrace@venue.example")}</div>`;
   return `<section class="mw-catalog__section" id="letter-card" data-primitive="letter-card"><h2>${escapeHtml(uiText.text("workbench.letter-card.board-title"))}</h2>
-    <div class="mw-cn-board__stage">${card(view("ready"))}${card(view("none", { accounts: [] }))}${card(view("unsure", { note: uiText.text("workbench.letter-card.outcome-unknown") }))}</div></section>`;
+    <div class="mw-cn-board__stage">${card(view("ready"))}${card(view("ready", { note: uiText.text("workbench.letter-card.already-sent", { to: "terrace@venue.example", subject: "Terrace", at: format.date("2026-11-07T09:30:00.000Z", "datetime") }) }))}${card(view("none", { accounts: [] }))}${card(view("unsure", { note: uiText.text("workbench.letter-card.outcome-unknown") }))}</div></section>`;
 }
 
 /** The board's layout for the section; the card's own styles are the shell's. */
@@ -231,7 +226,13 @@ const packageInstallFigure = (caption: string, body: string) => `<figure class="
 
 /** The section the board places after 原处的连接卡. */
 export function renderPackageInstallSection(readText: Say): string {
-  const s = uiText.text, first = sample();
+  const s = uiText.text, first = sample({
+    dependencies: [
+      { name: "Calendar Studio", reason: s("workbench.package-install-specimens.read-meetings-in-your-calendar"), optional: false, status: "ready" },
+      { reason: s("workbench.package-install-specimens.group-absence-reasons"), optional: true, status: "missing" },
+    ],
+    state_machines: [{ machine_id: "check_in", version: 1, states: { pending: "waiting", checked_in: "done" }, initial: "pending", terminal: ["checked_in"] }],
+  });
   const upgrade = sample({ replacing: true, replacing_author: "Calendar Studio", jobs: [], permissions: [row("storage:private", ""), row("secret:calendar-token", ""),
     row("model:invoke", s("workbench.package-install-specimens.group-absence-reasons"), { fresh: true })] });
   // The most a package asks for that a sheet shows today: its own data, a site with its reason, any public page, a saved key, the model.

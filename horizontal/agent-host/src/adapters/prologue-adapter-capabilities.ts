@@ -1,4 +1,4 @@
-import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundOver, isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import type {
   AgentCheckpointsCapability,
@@ -44,7 +44,6 @@ export function prologueDescriptor(options: PrologueAdapterOptions): AgentRuntim
   if (options.runtime.inlineMethods) capabilities.skills = "partial";
   if (options.runtime.subagents) capabilities.subagents = "partial";
   if (options.runtime.sessions.restore) capabilities["session.resume"] = "partial";
-  if (options.runtime.messages?.sendForPeople && options.runtime.messages.act) capabilities["session.message"] = "supported";
   const rank = { unsupported: 0, partial: 1, supported: 2 };
   for (const key of Object.keys(options.capabilities ?? {}) as Array<keyof AgentRuntimeCapabilityMatrix>) {
     const requested = options.capabilities![key];
@@ -66,7 +65,6 @@ export function guardedSubagents(subagents: NonNullable<PrologueRuntimePort["sub
     return store.withSessionHeld(sessionId, work);
   };
   return {
-    ...(subagents.workspaces ? { workspaces: true as const } : {}),
     list: async run => { await read(run); return subagents.list(run); },
     ...(subagents.listForRuns ? { listForRuns: parents => subagents.listForRuns!(parents, read) } : {}),
     ...(subagents.admission ? { admission: async (parent, child) => { await read(parent); return subagents.admission!(parent, child); } } : {}),
@@ -117,14 +115,14 @@ export function guardedRecovery(store: PrologueRunStore, runtime: PrologueRuntim
         || phase && !isTerminalOrReconcilingAgentPhase(phase) && !parked) throw agentErrors.session_busy("Cannot close an interrupted run while the session is busy", { key: "workbench.agent-host.error.round-still-busy" });
       return store.withSessionHeld(session.session_id, async () => {
         const report = await recovery.close(session, runId, expectedVersion);
-        await store.reloadSession(session.session_id);
+        await store.reloadSession(session.session_id, true);
         return report;
       });
     },
   };
 }
 
-/** Rewinding files: only while the session has no round running, no rewind under way and nothing left to check. */
+/** Rewinding files: only while the session has no round running, no rewind under way and nothing left to check in any of its rounds. */
 export function guardedCheckpoints(store: PrologueRunStore, checkpoints: AgentCheckpointsCapability): AgentCheckpointsCapability {
   return {
     busy: session => checkpoints.busy?.(session) ?? false,
@@ -132,7 +130,7 @@ export function guardedCheckpoints(store: PrologueRunStore, checkpoints: AgentCh
     prepareRewind: async (session, checkpointId) => {
       const held = await store.loadSession(session.session_id);
       if (held.recovery || store.startingSessions.has(session.session_id) || checkpoints.busy?.(session)
-        || !store.latestEnded(held)) throw agentErrors.session_busy("Rewind blocked by an active or unreconciled operation", { key: "workbench.agent-host.error.rewind-busy" });
+        || held.runs.some(run => !isTerminalAgentPhase(store.requireRun(run.run_id).view.phase))) throw agentErrors.session_busy("Rewind blocked by an active or unreconciled operation", { key: "workbench.agent-host.error.rewind-busy" });
       return store.withSessionHeld(session.session_id, () => checkpoints.prepareRewind(session, checkpointId));
     },
   };
@@ -173,7 +171,7 @@ export function guardedCompaction(store: PrologueRunStore, port: Pick<NonNullabl
     stop = observe(run, view => {
       if (settled) return;
       if (taken(view) > before) { settle(); return; }
-      if (!isTerminalAgentPhase(view.phase)) return;
+      if (!agentRoundOver(view)) return;
       settle();
       // Nobody waits for this one: the conversation itself says it is under way, and what came of it.
       following.add(run.session_id);

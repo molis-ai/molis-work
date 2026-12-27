@@ -1,34 +1,36 @@
-import type { UiPageActions, UiRunFollower } from "@molis-ai/molis-work-contracts/platform/ui";
-import { agentRoundMessages, isTerminalAgentPhase, type AgentRunRef, type AgentRunView, type AgentSessionView, type AgentSubagentCommand, type AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { heldForPerson, openWaits, queuedByPerson, type AgentCollaborationSessionView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { UiPluginClientHost, UiRunFollower } from "@molis-ai/molis-work-contracts/platform/ui";
+import { agentRoundMessages, agentRoundOver, isTerminalAgentPhase, type AgentRunRef, type AgentRunView, type AgentSessionView, type AgentSubagentCommand, type AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { heldForPerson, openWaits, queuedByPerson, type AgentCollaborationSessionView, type AgentPartQuestion } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { MwSubtaskDetail } from "../ui/boards.js";
 import { type AgentSubtaskRead, type AgentSubtaskSourcePorts, createAgentSubtaskSource } from "./subtask-state.js";
 
 /** The platform's actions a page calls for it, as the plugin. Their contracts with every schema stay out of a page's own code. */
-export const CONVERSATION_CALLS = { session: "agent.session.read", round: "agent.run.read", control: "agent.run.control", send: "agent.inputs.send", waits: "agent.collaboration.read", wait: "agent.collaboration.control" } as const;
+export const CONVERSATION_CALLS = { session: "agent.session.read", round: "agent.run.read", control: "agent.run.control", send: "agent.inputs.send", waits: "agent.collaboration.read", wait: "agent.collaboration.control", part: "agent.subagents.command", sent: "agent.subagents.request" } as const;
 
 export interface AgentConversationSourcePorts extends Pick<AgentSubtaskSourcePorts, "drafts" | "labels" | "text" | "action"> {
   /** The page's own client and followers, as its host gives them. */
-  readonly host: Pick<UiPageActions, "invokeAction"> & { readonly runs: UiRunFollower };
+  readonly host: Pick<UiPluginClientHost, "invokeAction" | "onRefresh"> & { readonly runs: UiRunFollower };
   /**
    * Starts a round in the person's own words, through a route of the plugin's that carries them as `original_input`, so the platform knows them
    * for the person's; answers once it is accepted. `latest`: null for the first round of a conversation. A page that leaves this out shows its
    * conversations, answers and stops them, and adds to a round that is on.
    */
   start?(session_id: string, input: { readonly request_id: string; readonly text: string }, latest: AgentRunView | null, signal: AbortSignal): Promise<void>;
-  /** What the page shows of a round beside its words: its questions, its approvals. */
-  details?(session_id: string, round: AgentRunView): MwSubtaskDetail[] | Promise<MwSubtaskDetail[]>;
+  /** What the page shows of a round beside its words: its questions (`awaiting_input`), those of a part it handed out that are the person's among them, and a place for the platform's card while something waits for the person's approval (`approval`), in the round or in what it handed out. */
+  details?(session_id: string, round: AgentRunView, asks: { readonly approval: boolean }): MwSubtaskDetail[] | Promise<MwSubtaskDetail[]>;
 }
 
 /** What is known of a conversation on show: its rounds that ended never change, and the one that is on is followed. */
-interface Shown { readonly invalidate: () => void; readonly ended: Map<string, AgentRunView>; session?: AgentSessionView; live?: AgentRunView; /** What the round that is on asks, read whole. */ asked?: { readonly key: string; readonly questions: Promise<AgentRunView["awaiting_input"]> }; following?: { readonly run_id: string; stop(): void } }
+interface Shown { readonly invalidate: () => void; readonly ended: Map<string, AgentRunView>; /** What it waits for, and whether something below it asks, as of the platform's last word. */ standing?: Promise<AgentCollaborationSessionView | undefined>; session?: AgentSessionView; live?: AgentRunView; /** What the round that is on asks, read whole. */ asked?: { readonly key: string; readonly questions: Promise<AgentRunView["awaiting_input"]> }; following?: { readonly run_id: string; stop(): void } }
 
 /**
  * One of a plugin's own conversations, for `createSubtaskConversation`: read, followed and controlled through the page's own client, with nothing
  * written by the plugin. A target is the conversation's session id, as `agent.sessions.list` names it.
  */
 export function createAgentConversationSource({ host, start, details, ...ports }: AgentConversationSourcePorts) {
+  /** What parts ask, by the name it has here: two of them may call theirs the same. And what was answered of it, by the request. */
+  const ofParts = new Map<string, AgentPartQuestion>(), sentTo = new Map<string, AgentPartQuestion>();
   const shown = new Map<string, Shown>(), session = (session_id: string) => ({ runtime_id: "prologue", session_id });
   const invoke = <Output>(call: keyof typeof CONVERSATION_CALLS, input: unknown) => host.invokeAction<Output>({ capability_id: CONVERSATION_CALLS[call] }, input);
   /** What the platform refused did not happen, and why is said; an answer that was lost says neither. */
@@ -78,23 +80,31 @@ export function createAgentConversationSource({ host, start, details, ...ports }
     at.following = { run_id: run.run_id, stop };
   }
   const applied = (run: AgentRunRef): AgentSubagentRequestResult => ({ state: "applied", run });
+  const standing = async (id: string) => (await invoke<{ sessions: AgentCollaborationSessionView[] }>("waits", session(id))).sessions[0];
   /** What it waits for after its last round, or is held at. A round the person queued there is theirs. */
-  const waits = async (id: string) => openWaits((await invoke<{ sessions: AgentCollaborationSessionView[] }>("waits", session(id))).sessions[0]).filter(({ wait }) => !queuedByPerson(wait));
+  const waitsOf = (view: AgentCollaborationSessionView | undefined) => openWaits(view).filter(({ wait }) => !queuedByPerson(wait));
   return createAgentSubtaskSource({ ...ports,
     async subscribe(id, invalidate, signal) {
-      const at: Shown = { invalidate, ended: shown.get(id)?.ended ?? new Map() }, close = () => { at.following?.stop(); if (shown.get(id) === at) shown.delete(id); };
+      const at: Shown = { invalidate, ended: shown.get(id)?.ended ?? new Map() };
+      // What it goes on with by itself between its rounds, and what waits below it, the platform tells the page.
+      const off = host.onRefresh(() => { delete at.standing; invalidate(); }), close = () => { off(); at.following?.stop(); if (shown.get(id) === at) shown.delete(id); };
       shown.get(id)?.following?.stop();
       shown.set(id, at);
       signal.addEventListener("abort", close, { once: true });
       return close;
     },
     async read(id): Promise<AgentSubtaskRead> {
-      const { session: view, rounds: all } = await rounds(id), latest = all.at(-1), on = latest !== undefined && !isTerminalAgentPhase(latest.phase), more = latest && await details?.(id, latest);
-      const open = latest && !on ? await waits(id) : [];
+      const { session: view, rounds: all } = await rounds(id), latest = all.at(-1), on = latest !== undefined && !agentRoundOver(latest), at = shown.get(id);
+      // While a round is on that is asked once, and again when the platform says that something changed: not for each word.
+      if (at && !on) delete at.standing;
+      const stands = latest && await (at ? at.standing ??= standing(id) : standing(id)).catch(error => { delete at?.standing; throw error; }), open = on ? [] : waitsOf(stands), asks_approval = stands?.asks_approval;
+      // A part's question is asked, and answered, here like one of the round's own.
+      const asks = (stands?.asks ?? []).map(one => { const pending_id = `${one.subagent_id}/${one.question.pending_id}`; ofParts.set(pending_id, one); return { ...one.question, pending_id }; });
+      const more = latest && await details?.(id, asks.length ? { ...latest, awaiting_input: [...latest.awaiting_input, ...asks] } : latest, { approval: latest.phase === "awaiting-review" || asks_approval === true });
       // An answer that was kept and that nobody had taken up: the page closed in between, or the platform refused it then.
       const kept = view.queued_inputs?.find(({ key, left_by }) => latest && left_by?.run_id === latest.ref.run_id && !left_by.applied && key?.startsWith("answer."));
       return { conversation: { child: { role_id: latest?.frozen.role_id ?? "", role_name: view.title, ...(latest ? { child_run: latest.ref, activity: latest.activity } : {}) }, messages: agentRoundMessages(all),
-        phase: latest?.phase ?? "starting", ...(latest ? {} : { fresh: true as const }), ...(open.length ? { wait: { held: open.some(heldForPerson) } } : {}), ...(kept ? { queued_answer: { pending_id: kept.key!.slice("answer.".length), pending_revision: 1 } } : {}), ...(on || start && !view.recovery ? {} : { input_unavailable: view.recovery?.reason ?? ports.text("unavailable") }) }, ...(more?.length ? { details: more } : {}) };
+        phase: latest?.phase ?? "starting", ...(latest ? {} : { fresh: true as const }), ...(open.length ? { wait: { held: open.some(heldForPerson) } } : {}), ...(asks.length || asks_approval ? { below: asks.length ? "answer" as const : "approval" as const } : {}), ...(kept ? { queued_answer: { pending_id: kept.key!.slice("answer.".length), pending_revision: 1 } } : {}), ...(on || start && !view.recovery ? {} : { input_unavailable: view.recovery?.reason ?? ports.text("unavailable") }) }, ...(more?.length ? { details: more } : {}) };
     },
     command: (id, command: AgentSubagentCommand, signal) => refusable(async () => {
       const at = session(id);
@@ -111,11 +121,16 @@ export function createAgentConversationSource({ host, start, details, ...ports }
       if (command.kind === "stop") {
         const latest = (await rounds(id)).rounds.at(-1);
         // The round that is on; between rounds, all it waits for, so it goes on by itself no more.
-        if (latest && !isTerminalAgentPhase(latest.phase)) await invoke("control", [at, command.child_run, { kind: "stop" }]);
-        else for (const { wait: { wait_id } } of await waits(id)) await invoke("wait", { runtime_id: at.runtime_id, kind: "cancel-wait", wait_id });
+        if (latest && !agentRoundOver(latest)) await invoke("control", [at, command.child_run, { kind: "stop" }]);
+        else for (const { wait: { wait_id } } of waitsOf(await standing(id))) await invoke("wait", { runtime_id: at.runtime_id, kind: "cancel-wait", wait_id });
         return applied(command.child_run);
       }
       if (command.kind === "answer") {
+        const part = ofParts.get(command.pending_id);
+        if (part) {
+          sentTo.set(command.request_id, part);
+          return invoke<AgentSubagentRequestResult>("part", [at, part.parent_run, part.subagent_id, { ...command, child_run: part.child_run, pending_id: part.question.pending_id }]);
+        }
         const { request_id: _request, child_run, ...answer } = command;
         await invoke("control", [at, child_run, answer]);
         // A question kept over a restart has no round left to take the answer: the next one does.
@@ -129,6 +144,8 @@ export function createAgentConversationSource({ host, start, details, ...ports }
     }),
     /** A request whose answer was lost: what it was to bring is in the conversation, or it did not arrive. */
     async check(id, request) {
+      const part = sentTo.get(request);
+      if (part) return invoke<AgentSubagentRequestResult>("sent", [session(id), part.parent_run, part.subagent_id, request]);
       const all = (await rounds(id)).rounds, found = all.find(round => round.original_input?.ref.input_id === request || round.turns.some(turn => turn.steer?.key === request));
       return found ? applied(found.ref) : { state: "unknown" };
     },

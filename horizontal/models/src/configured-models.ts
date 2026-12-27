@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { TEXT_MODEL_API_FORMATS, isTranscriptionModelApiFormat, inspectPromptCacheChoice, type ModelProviderRecord, type ModelRecord } from "@molis-ai/molis-work-contracts/services/models";
+import { MANAGED_CREDENTIAL_REF, TEXT_MODEL_API_FORMATS, isTranscriptionModelApiFormat, inspectPromptCacheChoice, type ModelProviderRecord, type ModelRecord } from "@molis-ai/molis-work-contracts/services/models";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { ConnectorConnectionRecord } from "@molis-ai/molis-work-contracts/services/connector-host";
@@ -8,6 +8,7 @@ import { LocalSqliteStorage, createLazyFileSecretStore, peekSealedEntry, runWith
 import type { ResolvedModelSelection } from "@molis-ai/molis-work-service-agent-host";
 import { type ConnectorConnectionStore, connectorChangeMark, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { modelHost } from "./model-host.js";
+import { savedDefaultModel } from "./model-settings.js";
 import { ModelProviderStore, modelProvidersChanged, type ModelSecretPort } from "./model-provider-store.js";
 
 import { MANAGED_PROVIDER_ID, isManagedModelId, isTrustedManagedProvider, managedChoiceList, managedModelRecord, managedPreferences } from "./managed-models.js";
@@ -46,7 +47,7 @@ interface ModelChoice { provider_id: string; model_id: string; label: string; vi
 
 /**
  * What a call may name. While the platform's models are in use they come first and the person's own services follow, also when the platform's
- * cannot be used now: so the first one is not what a call that names none uses (`defaultTextModel`).
+ * cannot be used now: so the first one is not what a call that names none uses (`selectConfiguredTextModel`).
  */
 export function configuredModelChoices(home: string): ModelChoice[] {
   const opened = openConfiguredModels(home);
@@ -54,16 +55,6 @@ export function configuredModelChoices(home: string): ModelChoice[] {
   try {
     const preferences = managedPreferences(opened.store), own = ownModelChoices(home, opened.store);
     return preferences.active_track === "managed" ? [...managedChoiceList(home, preferences.model_id), ...own] : own;
-  } finally { opened.storage.close(); }
-}
-
-/** The model a call that names none uses now. */
-export function defaultTextModel(home: string): TextModelSelection | undefined {
-  const opened = openConfiguredModels(home);
-  if (!opened) return undefined;
-  try {
-    const selected = selectConfiguredTextModel(home, opened.store);
-    return selected && { provider_id: selected.provider.provider_id, model_id: selected.model.model_id };
   } finally { opened.storage.close(); }
 }
 
@@ -159,7 +150,7 @@ function ownTextProviders(home: string, store: ModelProviderStore): readonly Mod
 /**
  * The models a call may use, in the one order every call follows. A named one is alone, whichever is in use: turning the platform's models
  * on replaces no choice the person made (user decision 2026-12-23). When none is named: the platform's while they are in use, else the
- * person's own services in turn. No key is looked at yet.
+ * one the person picked for this, then their own services in turn. No key is looked at yet.
  */
 function textModelCandidates(home: string, store: ModelProviderStore, selection?: TextModelSelection): readonly { provider: ModelProviderRecord; model: ModelRecord }[] {
   const preferences = managedPreferences(store);
@@ -169,12 +160,17 @@ function textModelCandidates(home: string, store: ModelProviderStore, selection?
     // Never silently fall back to a saved BYOK provider when the managed track cannot run.
     return managed ? [managed] : [];
   }
-  return ownTextProviders(home, store).flatMap(provider => {
-    if (selection && provider.provider_id !== selection.provider_id) return [];
-    const model = provider.models.find(row => row.enabled && (!selection || row.model_id === selection.model_id));
-    return model ? [{ provider, model }] : [];
-  });
+  const own = ownTextProviders(home, store);
+  const named = (choice: TextModelSelection) => own.flatMap(provider => provider.provider_id === choice.provider_id ? provider.models.filter(row => row.enabled && row.model_id === choice.model_id).map(model => ({ provider, model })) : []);
+  if (selection) return named(selection);
+  const picked = defaultChoice(home), first = picked ? named(picked) : [];
+  return [...first, ...own.flatMap(provider => {
+    const model = provider.models.find(row => row.enabled);
+    return model && !first.some(one => one.provider === provider && one.model === model) ? [{ provider, model }] : [];
+  })];
 }
+/** A pick that cannot be read stops nobody: the services are taken in order, as they are without one. */
+const defaultChoice = (home: string) => { try { return savedDefaultModel(home); } catch { return null; } };
 
 /** The first of them whose connection can be used now. It unlocks no key. */
 export function selectConfiguredTextModel(home: string, store: ModelProviderStore, selection?: TextModelSelection): ConfiguredTextModel | undefined {
@@ -189,7 +185,7 @@ export function selectConfiguredTextModel(home: string, store: ModelProviderStor
 export function configuredTextModelSnapshot(home: string, store: ModelProviderStore | undefined, selection: TextModelSelection) {
   const selected = store && selectConfiguredTextModel(home, store, selection);
   return selected && { ...selected, credential_snapshot: selected.provider.auth_mode === "none" ? null
-    : selected.provider.auth_mode === "molis_account" ? "molis-account-session"
+    : selected.provider.auth_mode === "molis_account" ? MANAGED_CREDENTIAL_REF
     : runWithMolisWorkHome(home, () => peekSealedEntry(selected.provider.credential_ref)) };
 }
 

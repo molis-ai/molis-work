@@ -89,9 +89,9 @@ test("the More menu has a heading in every UI language for all ordered intents a
 test("fragment offers: declarations are checked at registration; the real Pages declaration passes", () => {
   assert.deepEqual(inspectActionDeclarations([pagesActions.fragmentOffers], undefined), []);
   const bad = defineFragmentOffersAction("x.fragment.offers", ["doc"], "x", [], [choice("a", "understand", "x.run"), choice("a", "question", "x.run")]);
-  assert.match(inspectActionDeclarations([bad], undefined).join("\n"), /片段动作选项/);
+  assert.match(inspectActionDeclarations([bad], undefined).join("\n"), /fragment offer choices/);
   const unknownIntent = defineFragmentOffersAction("y.fragment.offers", ["doc"], "y", [], [{ ...choice("b", "understand", "y.run"), intent: "invent" as never }]);
-  assert.match(inspectActionDeclarations([unknownIntent], undefined).join("\n"), /片段动作选项/);
+  assert.match(inspectActionDeclarations([unknownIntent], undefined).join("\n"), /fragment offer choices/);
   assert.equal(new Set(PAGES_FRAGMENT_CHOICES.map(item => item.offer_id)).size, PAGES_FRAGMENT_CHOICES.length);
 });
 
@@ -111,7 +111,8 @@ function selectionPage(t: TestContext) {
     closest(selector: string) { return selector === "[data-assistant-context]" ? this : null; }
     querySelectorAll() { return []; }
   }
-  const document = new Surface();
+  const document = Object.assign(new Surface(), { createElement: () => ({}), head: { append() {} } });
+  Object.assign(window, { setInterval });
   const dragged: unknown[] = [];
   const sides = ["notes", "related"].map(sideBody => ({
     isConnected: true, getClientRects: () => [{}], getBoundingClientRect: () => ({ left: 900, top: 100 }),
@@ -129,11 +130,12 @@ function selectionPage(t: TestContext) {
     };
   };
   const context = {
-    window, document, location: { origin: "https://workbench.test" }, CustomEvent, Element: Surface, MutationObserver: class { observe() {} },
+    window, document, location: { origin: "https://workbench.test" }, CustomEvent, Event, Element: Surface, MutationObserver: class { observe() {} },
     setTimeout, clearTimeout, setInterval, clearInterval, Date, AbortController, crypto: globalThis.crypto,
     matchMedia: () => ({ matches: false }), innerWidth: 1280, t: { text: pageText("zh") }, listArg,
     File, getSelection: () => passage ? { anchorNode: document, focusNode: document, rangeCount: 1, toString: () => passage,
       getRangeAt: () => ({ startContainer: document, getBoundingClientRect: () => null }) } : null,
+    Node: Surface,
     molisWorkRequest(path: string, { body, signal }: { body: typeof requests[number]["body"]; signal?: AbortSignal }) {
       const pending = Promise.withResolvers<unknown>();
       requests.push({ path, body, signal, fail: () => pending.reject(new Error("offline")), reply(title, origin, also = []) {
@@ -151,6 +153,8 @@ function selectionPage(t: TestContext) {
     get shown() { return view; },
     fromSide(data: object, index = 0) { window.dispatchEvent(Object.assign(new Event("message"), { source: sides[index].contentWindow, data })); },
     select(text: string) { passage = text; document.dispatchEvent(new Event("selectionchange")); },
+    /** As in a busy page, where the browser has not told of it yet. */
+    selectUntold(text: string) { passage = text; },
     report(context_id: string, activity: SurfaceFocus["activity"] = "selecting") {
       document.dispatchEvent(new CustomEvent("molis:surface-focus", { detail: focus({ context_id, activity }) }));
     },
@@ -196,6 +200,54 @@ test("119-4: a press on words just selected says them first, so a drag begun at 
   assert.equal(page.requests.length, 2, "and they are not read again while the drag goes on");
 });
 
+test("the same words selected again bring the bar back after it was put away, however quickly they were let go of and selected", async t => {
+  const page = selectionPage(t);
+  const ranked = async (since: number) => {
+    await page.tick(120);
+    await page.tick(350);
+    for (const request of page.requests.slice(since)) if (/candidates|judge/.test(request.path)) request.reply("make");
+    await page.tick(0);
+  };
+  page.select("words");
+  await ranked(0);
+  page.controls.dismiss();
+  assert.ok(!page.shown);
+  // A drag that begins beside the words and ends on the same ones: it never rests for the 120 ms the reader waits.
+  let since = page.requests.length;
+  page.select("");
+  await page.tick(60);
+  page.select("wo");
+  await page.tick(60);
+  page.select("words");
+  await ranked(since);
+  assert.equal((page.shown as ToolbarView | undefined)?.actions[0].label, "make");
+  // Told of again without having been let go of, they are the same ones in hand: a bar put away stays away.
+  page.controls.dismiss();
+  since = page.requests.length;
+  page.select("words");
+  await ranked(since);
+  assert.ok(!page.shown);
+  assert.equal(page.requests.length, since);
+});
+
+test("in a busy page the next press or key tells that the words were let go of, once, before an editor hears of the ones selected after them", t => {
+  const page = selectionPage(t);
+  let told = 0;
+  page.select("words");
+  page.document.addEventListener("selectionchange", () => { told++; });
+  const steps = ["pointerdown", "keydown"], next = (step: string) => page.document.dispatchEvent(Object.assign(new Event(step), { key: "Shift" }));
+  steps.forEach(next);
+  assert.equal(told, 0, "still selected: nothing to tell");
+  for (const step of steps) {
+    told = 0;
+    page.selectUntold("");
+    next(step);
+    next(step);
+    assert.equal(told, 1, step);
+    page.select("words");
+  }
+});
+
 test("119-2: a creation entry only the row before held is not listed under 全部操作; a proposal waiting for its card is", async t => {
   const page = selectionPage(t);
   page.report("a");
@@ -203,6 +255,23 @@ test("119-2: a creation entry only the row before held is not listed under 全�
   page.requests[1]!.reply("Jev", undefined, [{ key: "held", title: "记成待办", origin: "intake" }, { key: "asks", title: "拆成步骤", origin: "intake", always_card: true }, { key: "act", title: "解释" }]);
   await page.tick(0);
   assert.deepEqual(page.shown!.more.at(-1)!.items.map(item => item.label), ["Jev", "拆成步骤", "解释"]);
+});
+
+test("119-4: an answer that comes after the words were let go somewhere does not bring their bar back; put back, it does", async t => {
+  const page = selectionPage(t);
+  const step = (detail: object) => page.document.dispatchEvent(new CustomEvent("molis:context-carry", { detail }));
+  for (const [words, phase, stands] of [["first", "drop", false], ["second", "cancel", true]] as const) {
+    page.select(words);
+    await page.tick(120);
+    step({ phase: "start", x: 0, y: 0 });
+    await page.tick(350);
+    step({ phase, x: 9, y: 9 });
+    const judge = page.requests.at(-1)!;
+    assert.ok(judge.path.endsWith("/judge") && judge.body.focus.selection_text === words);
+    judge.reply("make");
+    await page.tick(0);
+    assert.equal(Boolean(page.shown), stands, phase);
+  }
 });
 
 test("119-4: a drag out of a side tool's page reaches the workbench from the tool that began it, to its end, whatever is in hand by then", async t => {
@@ -909,6 +978,15 @@ for (const locale of ["zh", "en", "ja"] as const) test("Lingguang and Todo fragm
   }
   assert.ok(spark.summary!.includes("Follow up"));
   assert.ok(todo.summary!.includes("Spec"));
+  const title = "Confirm Friday's quote";
+  const object = { kind: "inbox_entry", id: "inbox-quote", title };
+  const whole = await todoOfferHandler.handle({ actor_id: "user", project_id: "p1", audience: "user", permissions: [] } as never, {
+    ...fragment, fragment: { ...fragment.fragment, object, targets: [{ kind: "text_range", text: title }] },
+  }) as { offers: Array<{ summary?: string; input: { sources: Array<{ title: string; subject: { id: string } }> } }> };
+  const [offer] = whole.offers;
+  assert.equal(offer!.summary, title, "the same title is shown just once");
+  assert.equal(offer!.input.sources[0]!.title, title);
+  assert.equal(offer!.input.sources[0]!.subject.id, object.id);
 }));
 
 test("a surface that opens one kind is named from the plugins' search sources; an ambiguous surface is not, and its items are named by whose owner reads them", async () => {

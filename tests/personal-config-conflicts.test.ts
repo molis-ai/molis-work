@@ -9,7 +9,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import type { PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginPersonSettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SyncReplicaAdapter, SyncEvent, SyncMutation } from "@molis-ai/molis-work-contracts/platform/sync-transport";
-import { PERSON_SETTINGS_BASELINE, personSettingsConfigReplica } from "@molis-ai/molis-work-app-local-host";
+import { PERSON_SETTINGS_BASELINE, personSettingsConfigReplica } from "@molis-ai/molis-work-app-local-host/testing";
 import { createFunctionsService, FUNCTIONS_HOME_TABLES, judgmentConfigReplica } from "@molis-ai/molis-work-module-judgment-rules";
 import { PersonalSync, syncNamespace, type SyncRegistration } from "@molis-ai/molis-work-module-sync-replication";
 import { createSyncJsonContent } from "@molis-ai/molis-work-plugin-sdk";

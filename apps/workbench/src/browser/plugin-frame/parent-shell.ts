@@ -386,7 +386,6 @@ export function frameUi(host: FrameHost, pack: FramePack, message: Extract<Frame
   if (slot && !["openItem", "recordGone", "showToast", "status"].includes(message.name)) return;
   const text = (value: unknown, limit = 1000): value is string => typeof value === "string" && value.length <= limit;
   const paneId = root.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane;
-  const sideTab = root.closest<HTMLElement>("[data-side-pane-tab]")?.dataset.sidePaneTab;
   if (message.name === "showToast") {
     if (!text(args[0], 4000)) return;
     const normalized = sanitizeFrameToastOptions(args[1]);
@@ -416,8 +415,6 @@ export function frameUi(host: FrameHost, pack: FramePack, message: Extract<Frame
       host.openItem?.(pack.id, args[1], args[2], view, { from: pack.id });
     } else if (message.name === "openItem") host.openItem?.(args[0], args[1], args[2], view, { from: pack.id });
     else host.openBeside?.(args[0], args[1], args[2]);
-  } else if (message.name === "setItemView") {
-    if (args.length <= 1 && (args[0] === undefined || args[0] === null || text(args[0], 100))) host.setItemView?.(pack.id, typeof args[0] === "string" ? args[0] : undefined, sideTab ?? paneId);
   } else if (message.name === "recordGone") {
     if (args.length === 1 && text(args[0], 1000) && args[0]) {
       if (slot) { slot.unavailable(args[0]); return; }
@@ -507,8 +504,8 @@ export function createPluginFrame(root: HTMLElement, pack: FramePack, settingsSl
   frame.setAttribute("sandbox", "allow-scripts allow-forms"); frame.setAttribute("referrerpolicy", "no-referrer");
   frame.title = root.dataset.workSurfaceLabel || uiText.text("workbench.immersive-shell.plugin");
   frame.dataset.pluginFrame = settingsSlot ? pack.id + ":settings" : root.dataset.workSurface || pack.id;
-  frame.style.cssText = pack.toolbarActions?.length
-    ? "position:absolute;top:var(--mw-plugin-toolbar-h,40px);right:0;bottom:0;left:0;width:100%;height:calc(100% - var(--mw-plugin-toolbar-h,40px));border:0;padding:0;background:transparent"
-    : "position:absolute;inset:0;width:100%;height:100%;border:0;padding:0;background:transparent";
+  // Under the platform's own row of actions and what of the plugin's waits for the person (`pageReviews`): the page gives way to both.
+  const top = `calc(${pack.toolbarActions?.length ? "var(--mw-plugin-toolbar-h,40px)" : "0px"} + var(--mw-review-head,0px))`;
+  frame.style.cssText = `position:absolute;top:${top};right:0;bottom:0;left:0;width:100%;height:calc(100% - ${top});border:0;padding:0;background:transparent`;
   return frame;
 }

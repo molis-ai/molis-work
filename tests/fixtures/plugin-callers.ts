@@ -5,7 +5,7 @@ import { holdServicesAsGranted } from "./home-runtime.js";
 import { ISOLATED_OWNERS } from "./isolated-host.js";
 import { declaredReviews } from "./review-plugins.js";
 import assert from "node:assert/strict";
-import { PluginHostExecutor, homeAgentDefinitions, homelessInstallDatabase, pluginAgentRegistration, servicePermission, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { PluginHostExecutor, homeAgentDefinitions, homelessInstallDatabase, pluginAgentRegistration, servicePermission, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionReference, type ActionRegistryPort, type SyncActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller, LocalHostProjectClient, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -118,7 +118,7 @@ export async function startPlugin(host: { actionRegistry(reference: LocalHostPro
   // A project library keeps no install table since batch 109-3; a platform without a Home keeps one beside its own library, as the product's
   // standalone platform does (`homelessInstallDatabase`).
   const installs = homelessInstallDatabase(store.db);
-  const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(installs), executor, { owners: ISOLATED_OWNERS,
+  const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(installs), executor, { owners: ISOLATED_OWNERS, actions: { registry: host.actionRegistry(reference), project_id: reference.project_id },
     ...(options.permissionService ? { servicePermits: servicePermission(() => (host as Partial<MolisWorkLocalHost>).permissions?.service, reference.project_id) } : {}) });
   runsOutsideSupervisors(host, reference.project_id, runtime);
   const { install } = runtime.install({ definition: plugin.definition, deployment: "local", grants: [...plugin.held, ...(options.grants ?? [])] });

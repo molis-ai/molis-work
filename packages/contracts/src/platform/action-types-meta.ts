@@ -136,10 +136,10 @@ type ElementExcess<I extends readonly unknown[], T extends readonly unknown[]> =
 type InputMatches<I, S> = [InferActionInput<S>] extends [I]
   ? [I] extends [StrictTarget<InferActionInput<S>>]
     ? [DeepExcess<I, InferActionInput<S>>] extends [never]
-      ? [DeepExcess<InferActionInput<S>, I>] extends [never] ? unknown : "schema 有接口没写的键"
-      : "接口有 schema 不认识的键"
-    : "接口比 schema 宽"
-  : "schema 比接口松";
+      ? [DeepExcess<InferActionInput<S>, I>] extends [never] ? unknown : "the schema has keys the interface does not"
+      : "the interface has keys the schema does not know"
+    : "the interface is wider than the schema"
+  : "the schema is looser than the interface";
 /** A public interface and its schema are two facts, so the compiler holds them together. Returns `ActionSchema`: the literal stays out of `.d.ts`. */
 export const inputSchemaFor = <I>() => <const S extends ActionSchema>(schema: S & InputMatches<I, S>): ActionSchema => schema;
 
@@ -160,7 +160,7 @@ export type DeepReadonly<T> = { readonly [K in keyof T]: DeepReadonly<T[K]> };
 
 // ── action-named-skills.ts ──
 
-// The two Host-written call context fields that carry Skills the person named (specs/capability-pack/contract-design.md §2.3); the
+// The two Host-written call context fields that carry Skills the person named (specs/archive/capability-pack/contract-design.md §2.3); the
 // fields themselves, and who writes them, are on `ActionCallContext.named_skills` and `skill_round`. Re-exported by `platform/actions`.
 
 /** Skills the person named, bound to the one action call the Host delivered them to. */

@@ -1,7 +1,7 @@
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { agentErrors } from "./errors.js";
 import { isValidStoryPoints, type AgentExecutionPlan, type AgentStartRequest, type AgentActivityKind, type AgentRuntimeCapability, type AgentRuntimeCapabilityMatrix, AGENT_RUNTIME_CAPABILITIES } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { CONVERSATION_HOST_TOOLS, SUBMIT_RESULT_TOOL, type AgentRoleExecution, CONVERSATION_CHILD_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { AGENT_HOST_TOOLS, CONVERSATION_HOST_TOOLS, executionWithin, SUBMIT_RESULT_TOOL, type AgentHostTool, type AgentRoleExecution, CONVERSATION_CHILD_HOST_TOOLS, SUBAGENT_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { KitToolOrigin } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { DELEGATION_TOOLS, DELIVERY_TOOLS, GATEWAY_TOOLS, MEMORY_TOOLS } from "./gateway-prompts.js";
 import { FIND_SYMBOL_TOOL, SYMBOL_TOOL_PREFIX } from "./adapters/prologue-symbol-tools.js";
@@ -37,7 +37,7 @@ export function freezeExecutionPlan(request: AgentStartRequest): AgentExecutionP
   return structuredClone(plan);
 }
 
-// Every tool an Agent round can be given, in one place (specs/capability-pack/contract-design.md §5): the names roles' `host_tools`
+// Every tool an Agent round can be given, in one place (specs/archive/capability-pack/contract-design.md §5): the names roles' `host_tools`
 // use, where each comes from, and the runtime's own name for it. Groups already named elsewhere (the capability gateway, the step
 // tools, the conversation tools) are read from there, not written again; a role naming anything else is refused (`agent.role_tool_unknown`).
 
@@ -66,13 +66,15 @@ interface AgentToolEntry {
 /** The Agent runtime the runtime tools come from: the vendored SDK (vendor/prologue-sdk), as the AI kit names their source. */
 export const AGENT_RUNTIME = { package: "@prologue/sdk", version: "0.1.0-rc.4" } as const;
 
-type Marks = { unasked?: true; board?: true; folder?: true; needs?: "text-edit" | "command" };
+type Marks = { unasked?: true; board?: true; folder?: true };
 
 const marks = (more: Marks): Marks => ({ ...(more.unasked ? { unasked: true } : {}), ...(more.board ? { board: true } : {}),
-  ...(more.folder ? { folder: true } : {}), ...(more.needs ? { needs: more.needs } : {}) });
+  ...(more.folder ? { folder: true } : {}) });
+/** What the runtime must be able to do for a tool of its own, by how far the role that holds it acts (`AGENT_HOST_TOOLS`). */
+const NEEDS = { "read-only": {}, "text-edit": { needs: "text-edit" }, operate: { needs: "command" } } as const satisfies Record<AgentRoleExecution, Pick<AgentToolEntry, "needs">>;
 
-const runtime = (name: string, activity: AgentActivityKind, writes: boolean, description: string, more: { runtime_name?: string; origin?: KitToolOrigin } & Marks = {}): AgentToolEntry =>
-  ({ name, origin: more.origin ?? "runtime", runtime_name: more.runtime_name ?? name, activity, writes, description, ...marks(more) });
+const runtime = (name: AgentHostTool, activity: AgentActivityKind, writes: boolean, description: string, more: { runtime_name?: string; origin?: KitToolOrigin } & Marks = {}): AgentToolEntry =>
+  ({ name, origin: more.origin ?? "runtime", runtime_name: more.runtime_name ?? name, activity, writes, description, ...marks(more), ...NEEDS[AGENT_HOST_TOOLS[name]] });
 
 const host = (name: string, origin: KitToolOrigin, activity: AgentActivityKind, writes: boolean, description: string, more: Marks = {}): AgentToolEntry =>
   ({ name, origin, activity, writes, description, ...marks(more) });
@@ -92,30 +94,32 @@ const CONVERSATION: Record<(typeof CONVERSATION_HOST_TOOLS)[number], Listed> = {
   "board-wait": { activity: "board", writes: false, description: "Say what this round's step waits for, and end the run.", unasked: true, board: true },
 };
 
-const SUBAGENT: Record<string, Listed> = {
+const SUBAGENT: Record<(typeof SUBAGENT_HOST_TOOLS)[number] | "session-send", Listed> = {
   "dispatch-subagent": { activity: "subagent", writes: true, description: "Hand a sub-task to a child role of this round.", board: true },
   "await-subagents": { activity: "subagent", writes: false, description: "Wait for this round's sub-tasks to finish.", board: true },
   "steer-subagent": { activity: "subagent", writes: false, description: "Tell a running sub-task something more.", board: true },
   "session-send": { activity: "message", writes: true, description: "Send a message to another session of this project.", unasked: true },
 };
 
+const entriesOf = <Name extends AgentHostTool>(listed: Record<Name, Listed>) => Object.entries(listed) as Array<[Name, Listed]>;
+
 export const AGENT_TOOLS: readonly AgentToolEntry[] = [
   runtime("read-file", "file-read", false, "Read a file in the round's directory.", { runtime_name: "read", folder: true }),
   runtime("list", "file-read", false, "List a directory in the round's directory.", { folder: true }),
   runtime("search", "file-read", false, "Search the files of the round's directory.", { folder: true }),
-  runtime("write", "file-change", true, "Write a file in the round's directory.", { folder: true, needs: "text-edit" }),
-  runtime("edit-file", "file-change", true, "Edit part of a file in the round's directory.", { runtime_name: "edit", folder: true, needs: "text-edit" }),
-  runtime("run-command", "command", true, "Run a command in the round's directory and wait for it.", { folder: true, needs: "command" }),
-  runtime("start-command", "command", true, "Start a command in the background.", { folder: true, needs: "command" }),
+  runtime("write", "file-change", true, "Write a file in the round's directory.", { folder: true }),
+  runtime("edit-file", "file-change", true, "Edit part of a file in the round's directory.", { runtime_name: "edit", folder: true }),
+  runtime("run-command", "command", true, "Run a command in the round's directory and wait for it.", { folder: true }),
+  runtime("start-command", "command", true, "Start a command in the background.", { folder: true }),
   runtime("command-output", "command-output", false, "Read a background command's output.", { unasked: true, folder: true }),
-  runtime("command-stop", "command-stop", true, "Stop a background command.", { folder: true, needs: "command" }),
+  runtime("command-stop", "command-stop", true, "Stop a background command.", { folder: true }),
   runtime("await-commands", "command-output", false, "Wait for background commands to finish.", { unasked: true, folder: true }),
   runtime("list-mcp-resources", "mcp-resource", false, "List the resources the round's MCP servers offer."),
   runtime("read-mcp-resource", "mcp-resource", false, "Read one resource of the round's MCP servers."),
   // 代码理解：官方编码包声明的工具，执行器由宿主按人配置的语言服务器提供（code-intelligence）。
   runtime("find-symbol", "file-read", false, "Find a symbol's definition and references, or list a file's top-level definitions.", { runtime_name: FIND_SYMBOL_TOOL, folder: true }),
-  ...Object.entries(CONVERSATION).map(([name, { activity, writes, description, ...more }]) => runtime(name, activity, writes, description, { origin: "conversation", ...more })),
-  ...Object.entries(SUBAGENT).map(([name, { activity, writes, description, ...more }]) => runtime(name, activity, writes, description, { origin: "subagent", ...more })),
+  ...entriesOf(CONVERSATION).map(([name, { activity, writes, description, ...more }]) => runtime(name, activity, writes, description, { origin: "conversation", ...more })),
+  ...entriesOf(SUBAGENT).map(([name, { activity, writes, description, ...more }]) => runtime(name, activity, writes, description, { origin: "subagent", ...more })),
   host(STEP_PROGRESS_TOOL, "plan-step", "plan-step", true, "Record intermediate progress on the confirmed plan step this round holds.", { board: true }),
   host(SUBMIT_RESULT_TOOL, "role-result", "result", false, "Submit this round's result using its role's schema."),
   host(GATEWAY_TOOLS.find, "gateway", "capability-lookup", false, "Search the business capabilities in this work's scope."),
@@ -159,10 +163,10 @@ export const RUNTIME_TOOLS_NOT_OFFERED: ReadonlyArray<{ runtime_name: string; wh
   { runtime_name: "sleep", why: "A round waits on something (board-wait, await-commands), never on time alone." },
   { runtime_name: "apply_patch", why: "Not offered yet: whether a round edits by patch or by write/edit is settled by the Coding comparison (115-14, decision 98)." },
   ...["read-resource", "grep-resource"].map(runtime_name => ({ runtime_name,
-    why: "Not offered yet: reading offloaded results by reference is wired with the tool surface in 62-1A (decision 98)." })),
+    why: "Not offered yet: once a round has them, the runtime names a long result to its summary instead of showing it, so what was read is lost when the conversation is compacted." })),
 ];
 
-const BY_NAME = new Map(AGENT_TOOLS.map(entry => [entry.name, entry]));
+const BY_NAME: ReadonlyMap<string, AgentToolEntry> = new Map(AGENT_TOOLS.map(entry => [entry.name, entry]));
 
 /** Each catalog tool's kind under the name roles use and the runtime's own name for it, and the interface tools'. */
 const KIND_BY_NAME: ReadonlyMap<string, AgentActivityKind> = new Map([
@@ -196,6 +200,13 @@ export function mayWriteFiles(name: string): boolean {
   return FILE_WRITING_TOOLS.has(name);
 }
 
+const READING_TOOLS: ReadonlySet<string> = new Set(AGENT_TOOLS.filter(entry => !entry.writes).flatMap(entry => [entry.name, entry.runtime_name ?? entry.name]));
+
+/** Whether a call of this tool, by the name its step carries, changes nothing. False for one the catalog does not know. */
+export function onlyReads(name: string): boolean {
+  return READING_TOOLS.has(name);
+}
+
 /** The tools whose work goes on after the call returns: a background command, and a child handed a sub-task. */
 const OUTLASTING_TOOLS: ReadonlySet<string> = new Set(["start-command", "dispatch-subagent"]);
 
@@ -227,12 +238,11 @@ export function agentTool(name: string): AgentToolEntry | undefined {
   return BY_NAME.get(name);
 }
 
-const REACH: Readonly<Record<AgentRoleExecution, number>> = { "read-only": 0, "text-edit": 1, operate: 2 };
+/** Whether the tool is one of those that hand work out. */
+export const handsOut = (tool: string): boolean => (SUBAGENT_HOST_TOOLS as readonly string[]).includes(tool);
 
-/** Whether `execution` acts no further than `ceiling` (read-only < text-edit < operate). */
-function executionWithin(execution: AgentRoleExecution, ceiling: AgentRoleExecution): boolean {
-  return REACH[execution] <= REACH[ceiling];
-}
+/** The narrower of the two. */
+export const narrower = (one: AgentRoleExecution, other: AgentRoleExecution): AgentRoleExecution => executionWithin(one, other) ? one : other;
 
 /** The parent round a child is handed out from: the tools it holds, how far it may act, and whether it works in a folder. */
 export interface ChildParent {
@@ -245,34 +255,33 @@ export interface ChildParent {
  * What a child role may hold, written once because both places that freeze one need it: the Host checks the declaration before
  * the runtime is asked (`run-start.ts`), and the Prologue adapter makes the character from the frozen input later
  * (`adapters/prologue-child-setup.ts`). A child shares what its parent was given: the conversation tools its parent holds, and the
- * folder tools when there is a folder to work in. A child in its own folder (one of the Host's worktrees) may write there within its
- * declared execution; any other child stays within its parent's tools and execution (`C-11`, narrowing only).
+ * folder tools when there is a folder to work in. It stays within its parent's tools and execution
+ * (`C-11`, narrowing only).
  */
-function childRoleTools(execution: AgentRoleExecution, ownFolder: boolean, parent: ChildParent): readonly string[] {
+function childRoleTools(execution: AgentRoleExecution, parent: ChildParent): readonly string[] {
   const held = (tool: string) => parent.tools.includes(tool);
-  const folder = ownFolder || parent.folder;
+  const { folder } = parent;
   return [
     ...CONVERSATION_CHILD_HOST_TOOLS.filter(tool => tool === "context-remaining" || held(tool)),
     ...(folder ? ["read-file", "list", "search"] : []),
-    ...(folder && execution !== "read-only" && (ownFolder || held("write") || held("edit-file")) ? ["write", "edit-file"] : []),
+    ...(folder && execution !== "read-only" && (held("write") || held("edit-file")) ? ["write", "edit-file"] : []),
     ...(folder && execution === "operate" ? ["run-command"] : []),
     ...(held("await-commands") ? ["command-output", "await-commands"] : []),
   ];
 }
 
-/** The platform's helper: everything a child in its parent's folder may hold of what the parent has. */
-export const helperTools = (parent: ChildParent): string[] => [...childRoleTools(parent.execution, false, parent)].filter(tool => parent.tools.includes(tool));
+/** The platform's helper: everything a child may hold of what its parent has. */
+export const helperTools = (parent: ChildParent): string[] => [...childRoleTools(parent.execution, parent)].filter(tool => parent.tools.includes(tool));
 
-/** Whether a child role stays within what its own folder and its parent allow. */
-export function childRoleToolsFit(execution: AgentRoleExecution, tools: readonly string[], ownFolder: boolean, parent: ChildParent): boolean {
-  const allowed = childRoleTools(execution, ownFolder, parent);
-  return (ownFolder || executionWithin(execution, parent.execution))
-    && tools.every(tool => allowed.includes(tool) && (ownFolder || parent.tools.includes(tool)));
+/** Whether a child role stays within what its parent allows. */
+export function childRoleToolsFit(execution: AgentRoleExecution, tools: readonly string[], parent: ChildParent): boolean {
+  const allowed = childRoleTools(execution, parent);
+  return executionWithin(execution, parent.execution) && tools.every(tool => allowed.includes(tool) && parent.tools.includes(tool));
 }
 
-/** Refuse a child role that reaches past what its own folder and its parent allow (BL-305: one cap, one message). */
-export function assertChildRoleTools(execution: AgentRoleExecution, tools: readonly string[], ownFolder: boolean, parent: ChildParent): void {
-  if (!childRoleToolsFit(execution, tools, ownFolder, parent)) throw agentErrors.role_execution_exceeded("Child role exceeds the parent tool or directory scope", { key: "workbench.agent-host.error.child-tools" });
+/** Refuse a child role that reaches past what its parent allows (BL-305: one cap, one message). */
+export function assertChildRoleTools(execution: AgentRoleExecution, tools: readonly string[], parent: ChildParent): void {
+  if (!childRoleToolsFit(execution, tools, parent)) throw agentErrors.role_execution_exceeded("Child role exceeds the parent tool or directory scope", { key: "workbench.agent-host.error.child-tools" });
 }
 
 /** A matrix with everything unsupported, for an adapter to narrow honestly. */

@@ -150,6 +150,7 @@ function mountWorkLineAndSearch(
         : { surface: pane.viewPlugin || "", id: "" };
     },
     positions: () => refs.projectPositions,
+    records: () => refs.workRecords ?? undefined,
     positionRead: (path, body, signal) => molisWorkRequest(route(path), { body, signal }),
     openItem: (plugin, id, title) => tw?.openItem(plugin, id, title),
     openSurface: (plugin) => navigation.openSurfaceEntry(plugin),
@@ -295,7 +296,6 @@ function mountHomeAndDeferred(
       openItem: (...args) => tw?.openItem(...args),
       openBeside: (...args) => tw?.openBeside(...args),
       openPlugin: (...args) => tw?.openPlugin(...args),
-      setItemView: (plugin, view, paneId) => tw?.setItemView!(plugin, view!, paneId),
       focusPane: (paneId) => tw?.focusPane?.(paneId),
       hideDirectory: () => refs.immersiveNavigation?.hideDirectory(),
       showToast,

@@ -12,7 +12,7 @@ import { createUiFailureView } from "@molis-ai/molis-work-ui-host";
 
 import {
   islandEntries, pluginMarketCards, railEntries,
-} from "@molis-ai/molis-work-app-workbench";
+} from "@molis-ai/molis-work-app-workbench/testing";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { LINGGUANG_UI_CONTRIBUTION_ID, LINGGUANG_PLUGIN_ID, lingguangActions, lingguangManifest } from "@molis-ai/molis-work-plugin-lingguang";
 import { openLingguangStore } from "./fixtures/plugin-home-stores.js";
@@ -26,7 +26,8 @@ import {
 import { serveLingguang } from "./fixtures/lingguang-runtime.js";
 import type { LingguangSpark, LingguangSparkSummary } from "@molis-ai/molis-work-plugin-lingguang/contract";
 import type { LingguangConversationState } from "@molis-ai/molis-work-plugin-lingguang";
-import { BUILTIN_PLUGIN_IDS, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { withHostPluginFacts } from "./fixtures/host-plugin-facts.js";
 const hostFacts = (view: MolisWorkWebView): MolisWorkWebView => withHostPluginFacts(view as never) as unknown as MolisWorkWebView;
 const PROJECT = "project-lingguang";

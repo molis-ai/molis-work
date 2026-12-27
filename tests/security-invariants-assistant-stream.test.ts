@@ -7,7 +7,8 @@ import { createInterface } from "node:readline";
 import { PassThrough, Readable } from "node:stream";
 import test, { type TestContext } from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { AssistantService, ensureSystemAgentService, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { streamChanges } from "../apps/local-host/dist/assistant/assistant-stream.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -536,6 +537,8 @@ test("S-assistant-stream: deciding one of two pending reviews immediately update
     }),
   }, []);
   assert.deepEqual(diff(nextRun), { snapshot: true, refreshObjects: false });
+  // So does a picture the round took for the person, while it goes on.
+  assert.deepEqual(diff({ ...nextRun, pictures: [{ picture_id: "p1", call_id: "c1", media_type: "image/png", at: baseRun.started_at }] }), { snapshot: true, refreshObjects: false });
 
   // Cleanly finish the Prologue review so host shutdown has no lingering turn.
   const finish = await fetch(server.origin + prefix + "/api/assistant/works/" + started.work.work_id + "/reviews/" + encodeURIComponent(firstReview.review_id), {

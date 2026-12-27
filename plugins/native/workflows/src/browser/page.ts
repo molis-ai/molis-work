@@ -1,6 +1,6 @@
-import { createFailureToast, pluginRequest, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, createFailureToast, pluginRequest, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { RecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
-import { icon, mountPluginStage, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { mountPluginStage, renderButton, renderPageHead, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Page as Paged } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -84,6 +84,10 @@ export interface WorkflowsPage {
   readonly api: <T>(path: string, body?: Record<string, unknown>) => Promise<T>;
   readonly failure: (error: unknown) => void;
   readonly ui: Ui;
+  /** Runs what draws the list or the open workflow, or needs what was just drawn there, once no press is on them: what is drawn again or moves under a press takes the click with it. */
+  readonly settled: (draw: () => void) => void;
+  drawRows?: () => void;
+  drawOpen?: () => void;
   /** Raised with every place the person goes to: an answer for an earlier one is dropped. */
   nav: number;
   /** The step last seen to need the person, so that it is brought into view once. */
@@ -105,7 +109,9 @@ export const required = requiredQuery(selector => `Workflows page: ${selector} i
 
 export function createPage(host: WorkflowsHost, root: HTMLElement): WorkflowsPage {
   const request = pluginRequest(host, { readRefusal: true, fallback: () => t.text("workflows.error.request") });
-  return { host, root, listEl: required(root, "[data-wf-list]"), yes: required(root, "[data-wf-yes]"), space: required(root, "[data-wf-workspace]"), view: required(root, "[data-wf-view]"), pop: required(root, "[data-wf-pop]"),
+  const listEl = required(root, "[data-wf-list]"), view = required(root, "[data-wf-view]");
+  return { host, root, listEl, yes: required(root, "[data-wf-yes]"), space: required(root, "[data-wf-workspace]"), view, pop: required(root, "[data-wf-pop]"),
+    settled: afterPress(target => listEl.contains(target) || view.contains(target), host.scope.signal),
     api: (path, body) => request(body === undefined ? "GET" : "POST", "/workflows" + path, body), failure: createFailureToast(root, host.scope),
     ui: { list: [], listCursor: null, loaded: false, flow: null, gaps: {}, auto: null, asking: null, timing: false, ai: false, run: null, past: false, runs: [], runsCursor: null, abilities: null, sources: [], objects: null, rest: [], seeking: false, rules: null, roles: null,
       menu: null, query: "", within: null, undo: null, asked: false, folds: {}, opened: null, busy: false },
@@ -115,7 +121,7 @@ export function createPage(host: WorkflowsHost, root: HTMLElement): WorkflowsPag
 export function mountWorkflows(root: HTMLElement): void {
   mountPluginStage(root, { label: t.text("workflows.directory.name"), dataset: "workflows", body: `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree wf-list" data-wf-list-pane>
-      <header class="plugin-stage-chrome"><button class="mw-btn mw-btn--ghost tree-create" type="button" data-wf="new">${icon("plus")}<span>${t("workflows.page.new")}</span></button></header>
+      ${renderPageHead({ title: t.text("workflows.directory.name"), actions: renderButton({ label: t.text("workflows.page.new"), icon: "plus", variant: "primary", attrs: { "data-wf": "new" } }), more: { id: "wf-page-more", help: true } })}
       <div class="wf-yes" data-wf-yes hidden></div>
       <div data-wf-list aria-live="polite"><p class="wf-low mw-loading">${t("workflows.page.loading")}</p></div>
     </div>

@@ -11,7 +11,7 @@ import { escapeHtml as esc, listArg, renderAlert, renderButton } from "@molis-ai
 import { requestTransfer } from "../shell/spatial-transfer.js";
 import { characterActionClient, characterSkillClient } from "./action-client.js";
 import { mountCharacters } from "./client.js";
-import { pageRequest, partsOf, roleRows, taskRoles, type CharacterRequest } from "./common.js";
+import { missingTools, pageRequest, partsOf, roleRows, taskRoles, type CharacterRequest } from "./common.js";
 import { RoleDrawer, type DrawerTarget } from "./drawer.js";
 
 const ROLE_REASON = {
@@ -31,8 +31,8 @@ const keyOf: (ref: Ref) => string = characterRefKey;
 
 function reason(row: Row, roleTools: readonly string[]): string {
   if (!row.availability.available) return say(ROLE_REASON[row.availability.reason]);
-  const missing = row.host_tools?.filter(tool => !roleTools.includes(tool));
-  return missing?.length ? globalThis.t.text("workbench.characters.unsupported-tools", { tools: listArg(missing) }) : "";
+  const missing = missingTools(row, roleTools);
+  return missing.length ? globalThis.t.text("workbench.characters.unsupported-tools", { tools: listArg(missing) }) : "";
 }
 
 function rowsOf(catalog: CharacterRoleCatalog, layer: "project" | "personal"): Row[] {

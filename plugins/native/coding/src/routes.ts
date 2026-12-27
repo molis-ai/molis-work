@@ -6,12 +6,12 @@ import { codingCharacters, type CodingCharacters } from "./characters.js";
 import { codingGoalTitles, type CodingGoalTitles } from "./goal-titles.js";
 import { startCodingActivation, type CodingActivation, selected } from "./route-activation.js";
 import { changesetsRoutes } from "./routes-changesets.js";
-import { delegationsRoutes } from "./routes-delegations.js";
 import { codingExecutor } from "./executor.js";
 import { codingDrafts } from "./drafts.js";
 import { excerptRoutes } from "./excerpts.js";
+import { codingRoundGoal } from "./goal-context.js";
 import { codingOnboarding } from "./onboarding-take.js";
-import { goalsRoutes, setupRoutes, writersRoutes } from "./routes-setup.js";
+import { goalsRoutes, setupRoutes, worktreesRoutes } from "./routes-setup.js";
 import { sessionsRoutes } from "./routes-sessions.js";
 import { timelineRoutes, codingCardErrors, codingCardPorts, landRoundOffers, sessionCards } from "./routes-timeline.js";
 import type { CodingSessionStore, CodingSessionRecord } from "./store.js";
@@ -25,6 +25,7 @@ import { codingErrors } from "./words.js";
 import { readCitedSource } from "./materials.js";
 import { setTimeout } from "node:timers/promises";
 import { readCodingSessions } from "./session-observation.js";
+import type { CodingSessionState } from "./projection.js";
 
 export { planContinuesAfterTalk } from "./routes-timeline.js";
 
@@ -72,20 +73,21 @@ const failure = (error: unknown) => {
  */
 export function codingSurface(context: PluginStartContext, sessions: CodingSessionStore, goalTitles: CodingGoalTitles = codingGoalTitles(context)): {
   routes: PluginRouteBinding[]; actions: ActionHandlerBinding[];
-  /** `onContinue`: one of this installation's sessions may go on, and its next round starts here. */
-  goOnByItself: CodingActivation["waits"]["goOnByItself"];
+  /** `onContinue`: a round the person queued may begin. */
+  startQueued: CodingActivation["waits"]["startByItself"];
 } {
   const actions: ActionHandlerBinding[] = [];
   const execution: CodingExecution = { sessions, models: codingModels(context), goalTitles, characters: codingCharacters(context), savedHistoryView: context.services?.savedHistory?.view };
   const activation = startCodingActivation(context, execution, actions, failure);
-  const routes = [subtaskConversationRoutes, writersRoutes, changesetsRoutes, goalsRoutes, setupRoutes, sessionsRoutes, timelineRoutes, delegationsRoutes, cardsRoutes, imageRoutes, excerptRoutes, sourceRoutes, commandRoutes].flatMap(group => group(activation));
+  const routes = [subtaskConversationRoutes, worktreesRoutes, changesetsRoutes, goalsRoutes, setupRoutes, sessionsRoutes, timelineRoutes, cardsRoutes, imageRoutes, excerptRoutes, sourceRoutes, commandRoutes].flatMap(group => group(activation));
   // The work-executor roles have no route: they answer through the handlers just made.
   codingExecutor(activation);
   codingDrafts(activation);
   codingOnboarding(activation);
+  actions.push(codingRoundGoal(activation));
   codingMemoryLearning(activation);
   startCodingObservation(activation);
-  return { routes, actions, goOnByItself: activation.waits.goOnByItself };
+  return { routes, actions, startQueued: activation.waits.startByItself };
 }
 
 // Merged from routes-cards.ts
@@ -212,7 +214,7 @@ export const sourceRoutes = (a: CodingActivation): PluginRouteBinding[] => [
 export function subtaskConversationRoutes(a: CodingActivation): PluginRouteBinding[] {
   const target = (request: PluginRouteRequest, execution: CodingExecution) => {
     const record = selected(a, request, execution);
-    if (!record.runtime_session_id) throw codingErrors.invalid("Session has no subtasks to merge", { key: "coding.server.no-subtasks" });
+    if (!record.runtime_session_id) throw codingErrors.invalid("Session has no subtasks", { key: "coding.server.no-subtasks" });
     return { sessionId: record.session_id, session: { runtime_id: record.runtime_id, session_id: record.runtime_session_id },
       run: { session_id: record.runtime_session_id, run_id: text(request.params.runId, "coding.field.original-run") },
       child: text(request.params.childId, "coding.field.subtask") };
@@ -243,36 +245,60 @@ export function subtaskConversationRoutes(a: CodingActivation): PluginRouteBindi
 }
 
 // Merged from observation-job.ts
-/** Independently refresh derived directory facts, even when no page polls Coding. Queries never keep this job. */
+/** The states a round leaves behind: what becomes of the session next begins with a write of Coding's own. */
+const AT_REST: ReadonlySet<CodingSessionState> = new Set(["idle", "done", "failed", "stopped", "cancelled"]);
+
+/**
+ * Independently refresh derived directory facts, even when no page polls Coding. Queries never keep this job. It looks for as long as
+ * something is on its way (a round, a wait, a command left running) and once after Coding itself wrote a session; with everything at rest
+ * it only reads Coding's own rows, so a project left alone can go to sleep.
+ */
 export function startCodingObservation(a: CodingActivation): void {
   const { context, execution, projectId } = a, api = context.services?.actions;
   if (!api || !context.services?.background) return;
-  const job = context.services.background.keep("observe", async control => {
+  const watch = (job: string, inspect: () => { snapshot: string | null; commands?: boolean },
+    look: (beforeWrite: CodingBeforeWrite, unread: () => void) => Promise<unknown>) => context.services!.background!.keep(job, async control => {
     const beforeWrite = Object.assign(control.beforeEffect, { assert_current: control.assert_authority_current, signal: control.signal });
+    let seen: string | null = null;
+    let retry: { snapshot: string; interval: number; remaining: number } | undefined;
     while (!control.signal.aborted) {
       await setTimeout(5_000, undefined, { signal: control.signal, ref: false });
+      let now: string | null = null, whole = true;
       try {
-        await readCodingSessions(a, execution, beforeWrite, true);
+        const { snapshot, commands } = inspect();
+        now = snapshot;
+        if (now !== null && now === seen && !commands) continue;
+        if (commands || retry?.snapshot !== now) retry = undefined;
+        if (retry && retry.remaining > 0) { retry.remaining--; continue; }
+        await look(beforeWrite, () => { whole = false; });
       } catch {
         // Leave the last recorded facts intact; a later observation can recover without a page reopening.
         if (control.signal.aborted) return;
+        whole = false;
+      }
+      // Only the starting snapshot was read. A wait can end after its status was read and before the open waits are read.
+      seen = whole ? now : null;
+      if (whole || now === null) retry = undefined;
+      else {
+        // Retry once on the next tick. A persistently unreadable idle project backs off to once a minute (12 ticks).
+        const interval: number = retry ? Math.min(12, retry.interval * 2) : 1;
+        retry = { snapshot: now, interval, remaining: interval - 1 };
       }
     }
   });
+  const onItsWay = (record: CodingSessionRecord) => !AT_REST.has(record.state) || a.following.has(record.session_id) || a.busy.has(record.session_id);
+  const job = watch("observe", () => {
+    const started = execution.sessions.list(projectId).filter(record => record.runtime_session_id);
+    if (started.some(onItsWay)) return { snapshot: null };
+    // A background command needs a check while present, but its last read already tells us when it has ended.
+    return { snapshot: JSON.stringify(started.map(record => [record.session_id, record.updated_at])),
+      commands: started.some(record => execution.sessions.backgroundOf(record.session_id) !== null) };
+  }, (beforeWrite, unread) => readCodingSessions(a, execution, beforeWrite, true, unread));
   void job.done.catch(() => {}); // The platform ends it on stop or withdrawal; there is no business failure record.
+  const goals = () => [...new Set(execution.sessions.list(projectId).flatMap(record => record.goal_id ? [record.goal_id] : []))].sort();
   try {
-    const goalJob = context.services.background.keep("observe-goals", async control => {
-      const beforeWrite = Object.assign(control.beforeEffect, { assert_current: control.assert_authority_current, signal: control.signal });
-      while (!control.signal.aborted) {
-        await setTimeout(5_000, undefined, { signal: control.signal, ref: false });
-        try {
-          const ids = execution.sessions.list(projectId).flatMap(record => record.goal_id ? [record.goal_id] : []);
-          await execution.goalTitles.read(ids, beforeWrite, true);
-        } catch {
-          if (control.signal.aborted) return;
-        }
-      }
-    });
+    // A page reads the titles as they are now; what is kept for the next start is read when a session is attached to another Goal.
+    const goalJob = watch("observe-goals", () => ({ snapshot: JSON.stringify(goals()) }), beforeWrite => execution.goalTitles.read(goals(), beforeWrite, true));
     void goalJob.done.catch(() => {});
   } catch {
     // goals:read is optional: Coding keeps observing sessions even when Goals is absent or ungranted.

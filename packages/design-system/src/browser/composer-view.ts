@@ -515,6 +515,7 @@ function draw(c: Composer, controls: boolean, rest: boolean) {
     if (!current) context.prepend(to);
     else if (current.textContent !== to.textContent || current.querySelector("use")?.getAttribute("href") !== to.querySelector("use")?.getAttribute("href")) current.replaceWith(to);
     if (c.box.querySelector(".mw-composer__to")) controls = true;
+    standing(context, next);
   } else {
     if (context?.querySelector(":scope > [data-composer-context]")) context.querySelector(":scope > .mw-composer__to")?.remove(); else context?.remove();
     if (to?.outerHTML !== c.box.querySelector(".mw-composer__to")?.outerHTML) controls = true;
@@ -543,11 +544,23 @@ function draw(c: Composer, controls: boolean, rest: boolean) {
   if (c.restored) (c.box.querySelector(".mw-composer__files") ?? c.box).insertAdjacentHTML(c.box.querySelector(".mw-composer__files") ? "afterend" : "afterbegin", renderComposerRestore(c.labels, c.restored, c.fill));
 }
 
+/** What a page lets the person set for the next words stands beside who they go to, in sight, instead of behind 更多. The focus stays on the one just pressed. */
+function standing(context: HTMLElement, next: HTMLElement) {
+  const fresh = next.querySelector<HTMLElement>(".mw-composer__controls"), was = context.querySelector<HTMLElement>(":scope > .mw-composer__controls");
+  next.querySelector(".mw-composer__more")?.remove();
+  if (!fresh) { was?.remove(); return; }
+  fresh.remove();
+  if (was?.outerHTML === fresh.outerHTML) return;
+  const held = was?.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.composerControl : undefined;
+  if (was) was.replaceWith(fresh); else context.querySelector(":scope > .mw-composer__to")!.after(fresh);
+  if (held) fresh.querySelector<HTMLElement>(`[data-composer-control="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
+}
+
 /** The bar's start drawn again. What the page learns meanwhile does not close a menu the person has open there: ＋ and its menu stay, and what stands beside them is replaced. */
-function startAgain(c: Composer, next: HTMLElement) {
+export function startAgain(c: Composer, next: HTMLElement) {
   const start = c.shell.querySelector<HTMLElement>(".mw-composer__start")!, open = c.open;
   const kept = [...start.children].find((part) => open && part.contains(open)), place = [...next.children].find((part) => part.querySelector("[data-compose-menu]"));
-  if (!kept || !place || place.querySelector("[data-composer-add]:disabled")) { c.close(); start.replaceWith(next); return; }
+  if (!kept || !place || c.field.disabled || busy(c) || Boolean(c.held) || place.querySelector("[data-composer-add]:disabled")) { c.close(); start.replaceWith(next); return; }
   for (const part of [...start.children]) if (part !== kept) part.remove();
   const parts = [...next.children], at = parts.indexOf(place);
   kept.before(...parts.slice(0, at));

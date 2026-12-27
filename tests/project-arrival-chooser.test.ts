@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { renderMolisWorkProjectIndex, renderMolisWorkArrivalStylesheet } from "./workbench-renderer-fixture.js";
+import { pageText } from "./fixtures/page-text.js";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 
 // The project list (docs/design/whole-product, 项目入口): names set like a film's credits, one line under them, the workbench's bar.
 // Server-rendered, so everything the first paint shows is here; what the line reads arrives from the Host afterwards.
@@ -10,9 +12,9 @@ import { renderMolisWorkProjectIndex, renderMolisWorkArrivalStylesheet } from ".
 const NOW = "2026-10-01T10:00:00";
 const hoursAgo = (n: number) => new Date(Date.parse(NOW) - n * 3_600_000).toISOString();
 const projects = [
-  { project_id: "local-1", display_name: "工作台", data_class: "user" as const },
-  { project_id: "demo-1", display_name: "Molis Work 示例项目", data_class: "user" as const },
-  { project_id: "local-2", display_name: "另一份项目", data_class: "user" as const },
+  { project_id: "local-1", display_name: "工作台" },
+  { project_id: "demo-1", display_name: "Molis Work 示例项目" },
+  { project_id: "local-2", display_name: "另一份项目" },
 ];
 const arrival = (extra: Partial<Parameters<typeof renderMolisWorkProjectIndex>[2] & object> = {}) =>
   ({ now: NOW, last_project_id: null, opened: {}, ...extra });
@@ -95,7 +97,7 @@ test("a project list that could not be read says so in the line, with the way to
 });
 
 test("what a person named a project is text, never markup", () => {
-  const hostile = [{ project_id: "x1", display_name: `<img src=x onerror="alert(1)"> & "引号"`, data_class: "user" as const }];
+  const hostile = [{ project_id: "x1", display_name: `<img src=x onerror="alert(1)"> & "引号"` }];
   const html = renderMolisWorkProjectIndex(hostile, "", arrival());
   assert.doesNotMatch(html, /<img src=x/);
   assert.match(html, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt; &amp; &quot;引号&quot;/);
@@ -133,4 +135,34 @@ test("the page never scrolls: the names scroll in their own place, under a line 
   assert.match(css, /\.credits \{ flex: 1 1 auto; min-height: 0; overflow: auto;/);
   assert.match(css, /\.credits-line \{ flex: none;/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
+});
+
+// P2-14: chooserAssistantHost wires showToast so Assistant notices on the chooser page never silently drop.
+test("P2-14: chooserAssistantHost wires showToast for default, error, and failure-object notices", () => {
+  const toasts: Array<{ text: string; options?: Record<string, unknown> }> = [];
+  const { chooserAssistantHost } = browserModule("arrival/chooser", {
+    t: { text: pageText("en") },
+    window: { molisToast: (text: string, options?: Record<string, unknown>) => toasts.push({ text, options }) },
+    molisWorkControlHeaders: () => ({}),
+    molisWorkRequest: Object.assign(async () => ({}), {
+      text: (error: unknown) => error instanceof Error ? `formatted:${error.message}` : "fallback",
+    }),
+  }) as {
+    chooserAssistantHost(
+      ui: { interaction(): unknown; receipts(): unknown },
+      route: (path: string) => string,
+    ): { showToast?: (message: unknown, failed?: boolean) => void };
+  };
+
+  const host = chooserAssistantHost({ interaction: () => ({}), receipts: () => ({}) }, path => path);
+  assert.equal(typeof host.showToast, "function", "chooserAssistantHost must define showToast");
+
+  host.showToast!("Draft kept");
+  host.showToast!("Could not read draft", true);
+  host.showToast!(new Error("offline"));
+  assert.deepEqual(structuredClone(toasts), [
+    { text: "Draft kept", options: { tone: "default" } },
+    { text: "Could not read draft", options: { tone: "error" } },
+    { text: "formatted:offline", options: { tone: "error" } },
+  ]);
 });

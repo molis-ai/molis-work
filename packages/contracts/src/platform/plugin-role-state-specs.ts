@@ -93,17 +93,17 @@ export const WORK_PROGRESS_CONTINUITY_PROTOCOL: Record<WorkProgressContinuityRol
 };
 
 /**
- * Role 6: Image generation (4 roles discovered together on one provider): the image services the person set up, starting one
+ * Role 6: Image generation (4 roles discovered together on one provider): the image models the person set up, starting one
  * picture, reading that job's state (never asking the service again), and reading a finished picture's bytes. The plugin studio
  * draws its proposals through whichever plugin declares all four, so the platform names no image plugin.
  */
-export const IMAGE_GENERATION_ROLES = ["services.list", "generate", "generations.get", "image.read"] as const;
+export const IMAGE_GENERATION_ROLES = ["models.list", "generate", "generations.get", "image.read"] as const;
 export type ImageGenerationRole = (typeof IMAGE_GENERATION_ROLES)[number];
 
 export const IMAGE_GENERATION_PROTOCOL: Record<ImageGenerationRole, { readonly input_type: string; readonly output_type: string }> = {
-  "services.list": {
-    input_type: "molis.imagegen.services.input.v1",
-    output_type: "molis.imagegen.services.output.v1",
+  "models.list": {
+    input_type: "molis.imagegen.models.input.v1",
+    output_type: "molis.imagegen.models.output.v1",
   },
   "generate": {
     input_type: "molis.imagegen.generate.input.v1",
@@ -245,7 +245,7 @@ export type FormKind = (typeof PRESENTATION_FORM_KINDS)[number];
 
 /**
  * What the mark beside a state asks of the person. Display only: it colours the dot and the status tag and never makes an entry in 「等你」,
- * whose one owner is each plugin's `molis_attention_entries` plus `apps/local-host/src/attention-dispositions.ts` (its `reason` says why something came in; this says what you are asked to do).
+ * whose one owner is each plugin's `molis_attention_entries` plus `horizontal/attention` (its `reason` says why something came in; this says what you are asked to do).
  */
 export const PRESENTATION_ATTENTION_STATES = ["needs_decision", "needs_acceptance", "failed", "partial", "stale"] as const;
 export type AttentionState = (typeof PRESENTATION_ATTENTION_STATES)[number];

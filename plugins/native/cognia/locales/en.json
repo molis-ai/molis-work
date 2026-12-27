@@ -3,6 +3,7 @@
   "owner": "1057ecf4-58a6-4c70-9d49-8f55c16483f6",
   "locale": "en",
   "messages": {
+    "cognia.reading.outline": "Document outline",
     "cognia.source.artifact": "Source",
     "cognia.source.artifact.pin.title": "Pin current source",
     "cognia.source.artifact.pin.description": "Keep this version while the original stays editable.",
@@ -89,6 +90,7 @@
     "cognia.error.source-folder-mismatch": "This folder doesn’t match the selected source. Choose the original folder or create a new source.",
     "cognia.error.source-name-required": "Enter a source name.",
     "cognia.error.source-unavailable": "This source is missing or built in. Choose another import source.",
+    "cognia.error.source-kept-from-ai": "One of the cited materials is kept from AI. Let AI read it, then write this conclusion again.",
     "cognia.error.text-materials-required": "Text can’t be extracted from attachments. Choose Markdown or plain text files.",
     "cognia.error.title-required": "Give the material a title.",
     "cognia.field.body": "Text",

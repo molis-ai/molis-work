@@ -4,7 +4,7 @@ import { assistantWords, savedFailure, assistantErrors } from "./assistant-error
 import { isDeepStrictEqual } from "node:util";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { AGENT_QUESTION_UNAVAILABLE_KEYS, answerablePhase } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { isTerminalOrReconcilingAgentPhase, type AgentActionStep, type AgentRunRef, type AgentRuntimeAdapter, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalOrReconcilingAgentPhase, type AgentActionStep, type AgentReviewRemember, type AgentRunRef, type AgentRuntimeAdapter, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { actionInputSubject, actionResultSubject, declaredChangeView, type ActionSubject, declaredUndo, requireSynchronous, type ActionView, presentActionResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import { folderQuestion, type AssistantUndoable, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { identity, revisionOf } from "./assistant-relations.js";
@@ -203,7 +203,7 @@ export class AssistantOutcomes {
     return afterParkedAnswer(queuedAnswerFor(view.queued_inputs, runId, pendingId) ? refused : undefined, view);
   }
 
-  async decide(workId: string, input: ReviewDecision & { remember?: "permanent"; folder?: string }, boundary?: Parameters<AgentHost["reviews"]["respond"]>[1], subtaskRun?: AgentRunRef): Promise<AssistantWorkView> {
+  async decide(workId: string, input: ReviewDecision & { remember?: AgentReviewRemember; folder?: string }, boundary?: Parameters<AgentHost["reviews"]["respond"]>[1], subtaskRun?: AgentRunRef): Promise<AssistantWorkView> {
     const work = this.store.get(this.actorId, workId);
     await boundary?.beforeEffect?.();
     const host = await this.ports.host();
@@ -214,7 +214,7 @@ export class AssistantOutcomes {
     if (!review || review.run?.session_id !== session || review.project_id !== ownerOf(work)
       || subtaskRun && (review.run.run_id !== subtaskRun.run_id || review.run.session_id !== subtaskRun.session_id)) throw assistantErrors.scope("Approval belongs to another work", { key: "common.error.forbidden" });
     if (!["approve", "reject"].includes(input.decision)) throw assistantErrors.invalid("Approval decision required", { key: "workbench.assistant.error.decision-required" });
-    if (input.remember && (!review.remember_tool || work.reply_target || work.archived)) throw assistantErrors.invalid("Requested standing approval is outside the original review scope", { key: "workbench.agent-review.error.remember-unsupported" });
+    if (input.remember && (work.reply_target || work.archived)) throw assistantErrors.invalid("Requested standing approval is outside the original review scope", { key: "workbench.agent-review.error.remember-unsupported" });
     const receipt = await host.reviews.respond({ review_id: review.review_id, version: input.version, decision: input.decision, actor_id: this.actorId,
       ...(input.note ? { note: String(input.note) } : {}), ...(input.remember ? { remember: input.remember } : {}), ...(input.folder ? { folder: input.folder } : {}) }, {
       beforeEffect: boundary?.beforeEffect,

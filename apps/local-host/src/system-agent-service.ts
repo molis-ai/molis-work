@@ -1,9 +1,10 @@
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { MANAGED_CREDENTIAL_REF } from "@molis-ai/molis-work-contracts/services/models";
 import { hasStorageBusinessFiles } from "@molis-ai/molis-work-storage";
 import { prologueModelConfiguration, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { createAgentConnectorPorts } from "@molis-ai/molis-work-service-connectors";
 import {
-  MANAGED_CREDENTIAL_REF, managedAccountLease, managedModelRetryControl, recordManagedRuntimeResponse, savedModelIdleMinutes, configuredRunModel,
+  managedAccountLease, savedModelIdleMinutes, configuredRunModel,
   openConfiguredModels, type ModelProviderStore, bindPrologueInference,
 } from "@molis-ai/molis-work-service-models";
 import { homePrompts } from "./agent-definitions/instructions.js";
@@ -17,6 +18,7 @@ import { computerSurfacesFor } from "./computer/computer-http.js";
 import { hostErrors } from "@molis-ai/molis-work-host-base";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
+import { assistantMemorySourcePort } from "./assistant/assistant-memory-bridge.js";
 import { memoryRuntime, recordMemoryUsage, registerMemoryHost } from "./memory/memory-host.js";
 import { preflightMemoryHome, prepareMemoryHome } from "./memory/memory-plugin-scene.js";
 import { agentContinuationStarts } from "./agent-continuation-starts.js";
@@ -151,21 +153,14 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
         // (specs/archive/side-panel P5, specs/computer-use).
         surfaces: {
           driverFor: owner => browserSurfacesFor(localHost)?.driverFor(owner) ?? null,
-          siteDecisions: () => browserSurfacesFor(localHost)?.siteDecisions() ?? [],
           desktop: () => computerSurfacesFor(localHost)?.desktop() ?? null,
         },
         resolveMcpConnection: connectors.resolveMcpConnection, saveMcpConnection: connectors.saveMcpConnection,
         subscribeMcpConnections: connectors.subscribeMcpConnections,
         modelIdleMinutes: () => savedModelIdleMinutes(storageHome),
-        // The person's execution reminder switches, for every Agent's rounds (62-4B-1f).
-        executionReminders: () => localHost.assistantStore?.().preferences.executionReminders(LOCAL_PERSON_ACTOR_ID),
-        // Managed agent-runtime model calls share managed-models.ts retry control and bounded response metadata capture
-        // (the agent runtime does not call service.inference/completeTextResult).
-        managedModelRetry: managedModelRetryControl(),
-        observeManagedModelResponse: snapshot => recordManagedRuntimeResponse(storageHome, snapshot),
         modelConfiguration: selection => models(store => {
           const chosen = store ? configuredRunModel(storageHome, store, selection) : null;
-          return prologueModelConfiguration(chosen, chosen?.managed ? { managedResponseMetadata: true } : {});
+          return prologueModelConfiguration(chosen);
         }),
         // Work delegations and board access both ask the Host's one unified permission service (batch 113 P3b / P1-05).
         permissions: (() => {
@@ -197,7 +192,7 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
     // The Web server and the embedded MCP pass the catalog owner: they have taken this service as their own and run the Home's
     // runtime. The lazy binding every Host with a Home gets in its constructor, all a forwarding stdio MCP has, does not.
     const memory = registerMemoryHost({ localHost, homeDirectory: storageHome, storageOwner, agentHost: service.agentHost, ready: () => service.ready, started: () => service.started,
-      executes: () => owner.withCatalog !== undefined, projectReference,
+      executes: () => owner.withCatalog !== undefined, projectReference, assistantSources: assistantMemorySourcePort(storageHome),
       projects: async () => owner.withCatalog ? owner.withCatalog({ homeDirectory: storageHome }, catalog => catalog.listPartitions().map(project => project.project_id)) : [],
       projectExists: async projectId => owner.withCatalog ? owner.withCatalog({ homeDirectory: storageHome }, catalog => catalog.listPartitions().some(project => project.project_id === projectId)) : null,
       projectTitle: async projectId => owner.withCatalog ? owner.withCatalog({ homeDirectory: storageHome }, catalog => projectOrNull(catalog, projectId)?.display_name ?? null) : null });

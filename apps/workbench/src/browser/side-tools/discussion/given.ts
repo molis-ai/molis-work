@@ -2,7 +2,8 @@ import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/acti
 import { IM_REQUEST_MAX_BYTES, type ImExcerptInput } from "@molis-ai/molis-work-contracts/services/im";
 import { subjectKey, type Draft, type DraftExcerpt, type Drafts } from "./drafts.js";
 import { requestOf } from "./outgoing.js";
-import { errorText, projectId, type DiscussionState, type Room } from "./room.js";
+import type { Room } from "./room.js";
+import { errorText, projectId, type DiscussionState } from "./room-state.js";
 import type { DiscussionView } from "./view.js";
 
 /** What is brought into a draft from outside the discussion: words as a quote, or things of the project as themselves. */
@@ -41,7 +42,7 @@ export function givenTo({ state, drafts, view, ensureReady }: DiscussionIntake) 
     const project = projectId(),
       ready = await ensureReady(),
       { room } = state,
-      bridge = view.anyBridge();
+      bridge = view.bridge();
     // Turned to another project meanwhile: nothing of this one is asked about there.
     if (project !== projectId()) return { refused: text("workbench.discussion.request-failed") };
     if (!ready || !room || !bridge)

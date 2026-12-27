@@ -57,12 +57,12 @@ When changing execution or feedback, [reuse platform work records](../../docs/ho
 - **Hard secret floor only (`C-02`)**: Memory and output checks enforce only `HARD_SECRET_PATTERNS` (concrete vendor key prefixes); the retained safety guard lists (`C-05`/`C-07`) cover the supported UI languages; offer `memory.erase` for redaction the person asks for instead of brittle keyword blocking.
 - **Billing & privacy boundaries**: Non-human plugins cannot create new paid image-generation endpoints; external private-account Feed items require an explicit Feed read permission declaration (never `scope_default`).
 - **MCP annotations**: Honor server-declared `readOnlyHint` and `destructiveHint`; check `assertCurrent` before committing effects.
-- **Subagent `reconcile-required` tree pause (`C-08`)**: When any subagent enters `reconcile-required`, immediately pause all non-read-only writes and new dispatches across the session tree until the person resolves the reconciliation card. A subagent dispatched without a Character is the platform's helper: the turn's memory and tools, never more, and nothing handed on.
+- **Unknown-write group write pause (`C-08`)**: When any Agent turn or subagent enters `reconcile-required` (unknown write outcome), immediately pause all non-read-only writes and new dispatches across the whole work group (`heldByGroup`) until the person resolves the reconciliation card; the conversation is not locked and the person can still talk and run read-only turns. A subagent dispatched without a Character is the platform's helper: the turn's memory and tools, never more, and nothing handed on.
 - **Read-only web/search/transcribe**: Web search (`connectors.web_search.query`) is a `read` effect: no approval popup, still enforcing `C-04` SSRF checks. Public web fetch and speech transcription follow the same rule once they are offered to Agents (the platform's Agent tool catalog does not offer them).
 
 ### Guidance
 
-- **Never mechanically kill healthy runs**: Do not impose business wall-clock kills or auto-abort runs on repeated tool calls or failures. Surface objective repeat counts in context and provide one-click Stop. Mid-stream disconnect retries default to `<= 2`; persisted artifacts stay outside the 512 MiB memory pool.
+- **Never mechanically kill healthy runs**: Do not impose business wall-clock kills or ad-hoc auto-aborts on repeated tool calls or failures (explicitly declared `done.stuck_after` no-progress stopping per decision 118 ⑨ is the sole structured stall stop). Surface objective repeat counts in context and provide one-click Stop. Mid-stream disconnect retries default to `<= 2`; persisted artifacts stay outside the 512 MiB memory pool.
 
 ## In this repository
 

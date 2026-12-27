@@ -151,8 +151,8 @@ export interface DispatchScene {
 
   // Where one stands. `inspect`: as it really is, not as a message of the person's on its way holds it.
   state(part: DispatchConversation, inspect?: boolean): Promise<string>;
-  /** How one round of it ended or stands, and what it said last in its own words; none when it had no such round, or it cannot be read. */
-  reply(part: DispatchConversation, attempt: string): Promise<{ readonly run_id: string; readonly phase: string; readonly text?: string } | undefined>;
+  /** Whether one round of it is over, and what it said last in its own words; none when it had no such round, or it cannot be read. */
+  reply(part: DispatchConversation, attempt: string): Promise<{ readonly run_id: string; readonly over: boolean; readonly text?: string } | undefined>;
   facts?(part: DispatchConversation): Promise<DispatchFacts>;
   /** Hear that one of these changed; `undefined` when it is gone. */
   watch(parts: readonly string[], changed: (id: string) => void): () => void;

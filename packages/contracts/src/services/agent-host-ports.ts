@@ -224,14 +224,14 @@ export interface AgentSubagentControl {
   /** Verified live origin for a factual answer. Never taken from a command body. */
   fromParent?: import("./agent-host-runtime.js").AgentParentAnswer;
   actor_id: string;
+  /** The person made the call: a stop is theirs. Without it, it is that of the plugin's own code. Set by the Host, never read from the command. */
+  by_person?: boolean;
   /** Verified by the protected user entry, never inferred from a model-supplied DTO. */
   original_text?: string;
   execution: AgentStartExecution;
 }
 
 export interface AgentSubagentsCapability {
-  /** Distinct child roots and their review/recovery bridge are actually wired. */
-  workspaces?: true;
   list(run: AgentRunRef): Promise<AgentSubagentView[]>;
   /** Children in the supplied parent order. Only parents with children need a full Run read. */
   listForRuns?(parents: readonly AgentRunRef[]): Promise<AgentSubagentView[]>;
@@ -279,8 +279,8 @@ export interface AgentRecoveryReport {
     questions?: Array<{ pending_id: string; pending_revision: number; kind: string; prompt: string; answered?: true }>;
     blockers: string[];
     operations: Array<{ effect_id: string; kind: string; summary: string; outcome: "completed" | "failed" | "not-dispatched" | "unknown" }>;
-    /** The interrupted round belongs to this subtask of the session; closing it settles the subtask. */
-    subagent?: { subagent_id: string };
+    /** The interrupted round belongs to this subtask of the session; closing it settles the subtask. `asks_parent`: it only waits for this session's answer, which holds nothing back. */
+    subagent?: { subagent_id: string; asks_parent?: true };
   }>;
 }
 

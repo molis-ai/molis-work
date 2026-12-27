@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
-import { LocalHost, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "./fixtures/plugin-callers.js";
 import { hostPluginPermits } from "./fixtures/plugin-permits.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";

@@ -31,12 +31,12 @@ const ACTION_CALL_FIELDS = {
   validate_authority: CALL, assert_authority_current: CALL, validate_permissions: CALL, signal: CALL,
 
   delegated_from_person: HOST, host_plugin: HOST, artifact_read_callers: HOST, selected_files: HOST, context_reader: HOST,
-  reviewed_account: HOST, account_visible: HOST, role_visible: HOST, kept_to_grant: HOST, reads_through: HOST, plugin_round_report: HOST, pieces_of_work: HOST,
+  reviewed_account: HOST, account_visible: HOST, role_visible: HOST, kept_to_grant: HOST, reads_through: HOST, plugin_round_report: HOST, pieces_of_work: HOST, for_model: HOST,
 
   assistant_reply: HANDLER, original_file: HANDLER, original_input: HANDLER, delegated_action: HANDLER,
 
   judgment_use: RUNNING, on_progress: RUNNING, retain_background_authority: RUNNING, execution_signal: RUNNING, provideSubjectState: RUNNING,
-  beforeEffect: RUNNING, current_action: RUNNING, parent_action: RUNNING, retainAuthority: RUNNING, retainBackgroundAuthority: RUNNING,
+  beforeEffect: RUNNING, current_action: RUNNING, parent_action: RUNNING, kept_from_ai: RUNNING, retainAuthority: RUNNING, retainBackgroundAuthority: RUNNING,
 
   runtime_memory: NARROWING, memory_context_selection: NARROWING, assert_memory_sources_current: NARROWING,
 

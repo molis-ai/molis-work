@@ -8,7 +8,7 @@ import test from "node:test";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ConnectorDirectoryEntry } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { renderConnectorMark } from "../apps/workbench/dist/settings-connectors.js";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";

@@ -49,7 +49,7 @@ import { renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture
 import type { PluginOwnerFilesClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openTestShelfFiles, openTestShelfStore } from "./shelf-direct-actions.js";
 import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
-import { pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import { releaseHomeTables, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { pagePack, pageText } from "./fixtures/page-text.js";
 
@@ -206,7 +206,7 @@ test("F-modules-server-16/17 artifact_source dedupes across empty project_path w
       deleteCopy: id => store.deleteCopy(id), runJob: i => store.runJob(i), tryRecipe: i => store.tryRecipe(i), cancelJob: id => store.cancelJob(id),
       useAsMaterial: id => store.useAsMaterial(id), addClipboard: (b, e) => store.addClipboard(b, e),
       clipboardToMaterial: id => store.clipboardToMaterial(id), deleteClipboard: id => store.deleteClipboard(id),
-      writeCopy: (id, t, h) => store.writeCopy(id, t, h), readFile: id => store.readFile(id),
+      writeCopy: (id, t, h) => store.writeCopy(id, t, h), readFile: id => store.readFile(id), openFile: id => store.openFile(id),
     });
     const admitFolderHandler = handlers.find(h => h.capability_id === shelfActions.admitFolder.capability_id)!;
     const caller = { actor_id: "user", project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [], beforeEffect: async () => {} };
@@ -424,7 +424,7 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
       selected_id: "item_pdf",
   }));
   assert.doesNotMatch(workbench, new RegExp(String.raw`data-directory-panel="${SHELF_PLUGIN_ID.replace(".", "\\.")}"`));
-  assert.match(workbench, /data-shelf-stage-shell/);
+  assert.match(workbench, /data-shelf-stage-shell[^>]*data-expanded="false"/);
   assert.match(workbench, /data-shelf="directory"/);
   assert.match(workbench, /data-shelf-stage-group="materials"/);
   assert.match(workbench, /data-shelf-stage-group="results"/);
@@ -496,6 +496,12 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
         body: "https://cdn.example.com/file.pdf",
         created_at: "2026-09-17T00:00:00.000Z",
         fingerprint: "u:demo",
+      }, {
+        clip_id: "clip_reference",
+        kind: "text",
+        body: "原文 https://cdn.example.com/file.pdf",
+        created_at: "2026-09-17T00:00:00.000Z",
+        fingerprint: "t:reference",
       }],
       current_clip_id: "clip_now",
       selected_id: "clip_now",
@@ -506,7 +512,9 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(withClip, /class="shelf-name">本周待办：完善文件预览与结果对照。<\/span>/, "a short text is listed as it is");
   assert.match(withClip, /data-shelf-clip="clip_url"[^>]*data-shelf-name="cdn\.example\.com"/, "a link is listed by its site");
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /href="#icon-/);
-  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-expanded|dataset\.expanded/);
+  assert.ok(withClip.includes('<span class="shelf-name">原文 https://cdn.example.com/file.pdf</span>'), "a URL in text stays whole even when it ends in a file extension");
+  // The build may keep a name it uses often once, as a word of its own.
+  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-expanded|dataset\.expanded|"expanded"/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-collapse/);
   // Soft Workbench (DESIGN.md → Typography): the confirm heading takes the 600 title role.
   assert.match(SHELF_STYLES, /shelf-confirm-title \{[^}]*font-weight: var\(--weight-title, 600\)/);
@@ -535,7 +543,7 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.equal(english("将生成 pdf.md。原文件保持不变。"), "Creates pdf.md. Your original file stays unchanged.");
   assert.equal(english("整理做法"), "Arrange recipes");
   assert.equal(english("快捷键"), "Shortcuts");
-  assert.equal(english("打开 / 关闭 Shelf"), "Open / close Shelf");
+  assert.equal(english("打开 / 关闭置物架"), "Open / close Shelf");
   assert.equal(english("按下…"), "Press…");
   assert.equal(english("默认"), "Default");
   assert.equal(english("这个组合被占用。"), "This shortcut is already in use.");
@@ -555,7 +563,7 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(SHELF_STYLES, /\.shelf-row:is\(:hover, :focus-within, \.is-on\):not\(\.is-child\) \.shelf-ops \{ opacity: 1/);
   assert.doesNotMatch(SHELF_STYLES, /\.shelf-ops \{[^}]*display: none/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /shelf-name__stem/);
-  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /includes\(":\/\/"\)/);
+  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /\(":\/\/"\)/);
   assert.doesNotMatch(SHELF_STYLES, /shelf-cap/);
   assert.doesNotMatch(SHELF_CLIENT_FACTORY_SCRIPT, /shelf-cap/);
   assert.match(SHELF_STYLES, /\.shelf-row \.shelf-when \{[\s\S]*color: var\(--da-faint\)/);
@@ -592,7 +600,7 @@ test("C-04 D-19 Shelf requests only the material capabilities it uses and surfac
     assert.deepEqual(materialGrants(action.action.permissions), expected);
   }
   await withHome(async home => {
-    const refused = new ActionError("material.source.unavailable", "SOCKS", {
+    const refused = new ActionError("network.proxy.unavailable", "SOCKS", {
       kind: "unavailable", details: { reason: "proxy_configuration" }, text_key: "common.error.socks-proxy",
     });
     const store = openTestShelfStore(home, { readWebsite: async () => { throw refused; } });

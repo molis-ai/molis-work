@@ -46,6 +46,11 @@ export const isUnreadableRow = (error: unknown): boolean =>
 export const vendorKeyRefused = (message: string): ActionError =>
   new ActionError("MEMORY_NOT_ACCEPTED", message, { kind: "invalid", text_key: "workbench.memory.refused.vendor-key", details: { outcome: "refused" } });
 
+export async function carriesVendorKey(backend: Pick<MemoryBackendPort, "withCaller">, caller: MemoryCaller, texts: readonly unknown[]): Promise<boolean> {
+  const screened = await Promise.all(texts.map(one => typeof one === "string" && one !== "" ? backend.withCaller(caller).screen?.(one) : undefined));
+  return screened.some(one => one?.vendor_key);
+}
+
 export const optSignal = (signal?: AbortSignal): { signal?: AbortSignal } =>
   signal ? { signal } : {};
 
@@ -100,6 +105,8 @@ export interface MemoryCaller {
   project_id: string | null;
   consumer: MemoryConsumer;
   plugin_id?: string | null;
+  /** The Assistant doing a piece of this plugin's work (`AgentRecalledMemory.for_plugin`). */
+  for_plugin?: string;
   /** The work on whose behalf it asks (the Assistant's work, an Agent run), for provenance and 最近用于. */
   work?: { work_id: string; title: string } | null;
   /** The person acting directly (settings, the panel's buttons) rather than a model on their behalf. */

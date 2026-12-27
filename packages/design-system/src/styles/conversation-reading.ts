@@ -1,3 +1,5 @@
+import { READING_INDEX_STYLES } from "@molis-ai/molis-work-plugin-sdk/ui";
+
 /** A made row without room for one line: the name and its menu keep the first line at any width, what it came to and the buttons take the next. */
 const STACKED = (row: string): string => `
     .mw-made__row${row} { flex-wrap: wrap; padding-block: 4px; reading-flow: flex-visual; }
@@ -17,7 +19,7 @@ const STACKED = (row: string): string => `
  * plugin SDK. The Assistant, Coding and the component board share both. Each part answers to its own width, not the window's: the same
  * turn is read in a floating panel, a whole page and a split pane.
  */
-export const CONVERSATION_READING_STYLES = `
+export const CONVERSATION_READING_STYLES = READING_INDEX_STYLES.base + READING_INDEX_STYLES.turns + `
   /* How it went: one line that keeps its place from the first step to the end. */
   .mw-process { container-type: inline-size; min-width: 0; }
   .mw-process__line { display: flex; align-items: flex-start; gap: 0 6px; box-sizing: border-box; width: fit-content; max-width: calc(100% + 6px); min-height: 28px; margin-left: -6px; padding: 4px 8px 4px 6px; border-radius: 8px; color: var(--muted); font-size: 13px; line-height: 20px; list-style: none; }
@@ -33,7 +35,7 @@ export const CONVERSATION_READING_STYLES = `
   .mw-process__words:has(> .mw-process__declined) { column-gap: 11px; }
   /* The words change from step to step and may be long: they give way, and what already did not come out is never cut with them. */
   .mw-process[data-state="live"] .mw-process__words { flex-wrap: nowrap; }
-  .mw-process__amiss { flex: none; color: var(--ink); }
+  .mw-process__amiss { flex: none; color: var(--red); }
   .mw-process__amiss::before { content: "· "; color: var(--faint); }
   .mw-process__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* Words that change in place keep to one line; what a turn came to is read whole. */
@@ -62,19 +64,23 @@ export const CONVERSATION_READING_STYLES = `
   }
 
   /* What it made or checked: one thing a row, under the answer. */
-  .mw-made { display: grid; gap: 1px; margin: 2px 0 0; padding: 4px; border-radius: 12px; background: var(--control-fill); list-style: none; font-size: 13px; line-height: 20px; }
+  .mw-made { display: grid; gap: 3px; margin: 2px 0 0; padding: 0; list-style: none; font-size: 13px; line-height: 20px; }
   .mw-made__item { container-type: inline-size; min-width: 0; }
-  .mw-made__row { display: flex; align-items: center; gap: 4px 10px; min-width: 0; min-height: 36px; padding: 2px 4px 2px 10px; }
+  .mw-made__row { display: flex; align-items: center; gap: 4px 10px; min-width: 0; min-height: 40px; padding: 3px 4px; border-radius: 10px; }
+  .mw-made__row:has(> .mw-state-ring) { padding-inline-start: 10px; background: color-mix(in srgb, var(--ink) 3%, transparent); }
+  .mw-made__row:has(> [data-mw-state="failed"]) { background: color-mix(in srgb, var(--red) 9%, transparent); }
   .mw-made__row > .mw-state-ring { flex: none; }
   .mw-made__verb { flex: none; color: var(--muted); font-size: 12px; }
   .mw-made__name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--ink); font: inherit; font-weight: var(--weight-control, 500); text-align: left; }
   .mw-made__name > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .mw-made__name > svg { flex: none; color: var(--muted); }
+  .mw-made__name > svg { flex: none; box-sizing: border-box; width: 29px; height: 34px; padding: 7px 6px; border-radius: 5px; background: var(--control-fill); color: var(--muted); }
+  .mw-made__name:has(svg) { gap: 9px; font-size: 15px; font-weight: 600; }
   button.mw-made__name { cursor: pointer; }
   button.mw-made__name:hover > span { text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
   button.mw-made__name:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
   .mw-made__row > small { flex: 1 1 0; min-width: 4em; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
   .mw-made__item[data-attention] .mw-made__row > small { flex-basis: 40%; color: var(--ink); white-space: normal; overflow-wrap: anywhere; }
+  .mw-made__item .mw-made__row > [data-mw-state="failed"] ~ small { color: var(--red); font-weight: 550; }
   .mw-made__count { display: inline-flex; flex: none; gap: 6px; white-space: nowrap; font: 12px/18px var(--font-mono, ui-monospace, monospace); }
   .mw-made__count b { font-weight: 400; }
   .mw-made__count [data-added] { color: var(--green); }
@@ -119,7 +125,7 @@ export const CONVERSATION_READING_STYLES = `
 
   @media (pointer: coarse) {
     summary.mw-process__line { padding-block: 12px; }
-    summary.mw-process__line, .mw-made__acts > .mw-btn, .mw-unsettled > .mw-btn, .mw-materials__main, .mw-materials__turn { min-height: 44px; }
+    summary.mw-process__line, [data-reading-original] > summary, .mw-made__acts > .mw-btn, .mw-unsettled > .mw-btn, .mw-materials__main, .mw-materials__turn { min-height: 44px; }
     button.mw-made__name { min-height: 44px; }
     .mw-made__acts > .mw-btn--icon-only { min-width: 44px; }
   }

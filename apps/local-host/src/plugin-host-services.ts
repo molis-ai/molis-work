@@ -27,6 +27,7 @@ import {
   createPluginInputsClient,
   createPluginOutputsClient,
   currentPluginInvocation,
+  forModelOf,
   workBehind,
   inPluginInstance,
   isFrozenRegisteredManifest,
@@ -38,7 +39,8 @@ import { heldPermissions, issuePluginCaller } from "./plugin-callers.js";
 import { isPluginRaised, outsidePluginAction, platformClient, platformRefusal, type PluginHostAnswers, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { openPartitionPluginDatabase, type OpenedPluginDatabase } from "./plugin-home-database-client.js";
 import { pluginAttentionFor, pluginContextLedgerFor } from "./plugin-attention-service.js";
-import { homePermissionServiceNow, pluginAgentRuntime } from "./home-side.js";
+import { homePermissionServiceNow, pluginAgentRuntime, pluginCatalogFor } from "./home-side.js";
+import { projectWorkspaceContext } from "./mcp-authority.js";
 import { pluginPredecessorFor } from "./plugin-predecessor.js";
 import { pluginReviewsFor, pluginSourceRunResolver } from "./plugin-reviews-service.js";
 import { pluginJudgmentsFor } from "./plugin-attention-service.js";
@@ -76,7 +78,7 @@ export interface HostSession {
   starting<T>(run: () => T): T;
   /** Runs what the platform gives the running plugin as a job of its activation. */
   runJob<T>(job: string, work: (control: PluginJobControl) => Promise<T>): Promise<T>;
-  /** The platform's own start of a session's next round, for a plugin that brings no `onContinue`; called in the job `runJob` runs. */
+  /** The platform's start of a session's next round; called in the job `runJob` runs. */
   goOn(session: PluginContinuation, control: PluginJobControl): Promise<AgentContinuationStartAnswer>;
   /** What the platform answers in this plugin's name (`plugin-work-answers.ts`); none for one that declares nothing of the kind. */
   answers(): PluginHostAnswers | undefined;
@@ -158,7 +160,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     });
     const providerId = context.provider_id;
     const artifactService = createPluginArtifactClient({ assertInput: assertActionInput, api: options.artifacts, process: options.processItems, manifest, context, actions: options.actions, plugin_caller: pluginCaller,
-      project_id: options.project_id, actor_id: options.actor_id, assertCallerCurrent: () => assertPluginActionCurrent(context),
+      project_id: options.project_id, actor_id: options.actor_id, assertCallerCurrent: () => assertPluginActionCurrent(context), forModel: () => forModelOf(currentPluginInvocation()?.caller),
       // A version pinned inside one of this installation's actions is the caller's (an Agent, a workflow, an MCP client, the person).
       author: () => fixedVersionAuthor(context),
       personActs: () => { const scope = currentPluginInvocation(); return inPluginInstance(scope, context) && isDirectHuman(scope!.caller); },
@@ -199,13 +201,11 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       agents, background, directory, terminal, vcs, reviewPorts,
     }));
     const record = readRecord();
-    // The page's connection card keys this instance's image connections (ASC-70, §13.5): the namespace its own image service binds under.
     const authorizePage = (permission?: string) => { assertActive(); if (permission) pageGrant(context, permission); };
-    const images = projectImageGenerationFor(options, definition, context, assertActive);
     withdrawPages = options.home ? pluginPagesFor(options.home.directory).connect({ manifest, provider_id: providerId, install_id: context.install_id, instance: context, project_id: options.project_id, actor_id: options.actor_id,
-      ...(images ? { image_generation: images.declaration } : {}),
       release: record && definition.package_digest !== undefined ? installedPageRelease(record) : undefined,
-      invoke: pluginPageActions(manifest, context, { client: options.actions.client, actions: hosted.services?.actions, caller: pluginCaller, provider: providerId }),
+      invoke: pluginPageActions(manifest, context, { client: options.actions.client, actions: hosted.services?.actions, caller: pluginCaller, provider: providerId,
+        ...(options.home ? { workspace: projectId => projectWorkspaceContext(pluginCatalogFor(options.home!.directory), options.home!.directory, projectId) } : {}) }),
       // A page whose installation does not hold the permission it uses has lost its authority: the same 403 a Home instance's page answers.
       resolveFiles: ownerFiles && manifest.owner_files ? pluginPageFiles(ownerFiles.base, manifest.owner_files, authorizePage) : undefined,
       assertCurrent: authorizePage }) : undefined;
@@ -268,7 +268,6 @@ function buildSessionParts(input: {
   reviewPorts: NonNullable<PluginHostExecutorOptions["reviewPorts"]>;
 }): SessionParts {
   const { options, definition, manifest, context, pluginCaller, artifactService, ui, assertActive, settingsLifetime, isActive, library, ownerFiles, predecessor, agents, background, directory, terminal, vcs, reviewPorts } = input;
-  const images = projectImageGenerationFor(options, definition, context, assertActive);
   const syncLibrary = library?.sync;
   return {
     pluginCaller, artifactService, ui, assertActive, settingsLifetime, isActive,
@@ -279,9 +278,9 @@ function buildSessionParts(input: {
       permissions: () => homePermissionServiceNow(options.home!.directory), assertActive, record: () => options.record?.(context.install_id) ?? null,
       // The 成果库 indexes the version right away; one it misses it picks up from this library when it next rebuilds.
       registered: (partitionId, _ref, version) => { if (partitionId === options.project_id) options.artifacts.commands.registerVersion(ownerVersionRegistration({ project_id: partitionId,
-        owner_plugin_id: manifest.plugin_uuid, owner_binding_signature: manifest.plugin_uuid, version })); } }) : undefined,
+        owner_plugin_id: manifest.plugin_uuid, version })); } }) : undefined,
     ownerFiles: ownerFiles?.client, predecessor: predecessor?.client, model: pluginModelFor(options.home, definition, context, assertActive),
-    imageGeneration: images?.client,
+    imageGeneration: pluginImageGenerationFor(options.home, definition, context, manifest.image_generation, assertActive),
     // This machine's tools, by declaration and grant, in whatever partition the instance runs (spec §4.2③).
     localTools: pluginLocalToolsFor(definition, context, assertActive),
     materials: pluginMaterialsFor(options.home, definition, context, assertActive, options.project_id), connections: pluginConnectionsFor(options.home, definition, context, assertActive),
@@ -296,7 +295,7 @@ function buildSessionParts(input: {
       vcsWriteClientFor: execution => {
         const install = vcs ? pluginVcsInstall(context) : undefined;
         return install ? platformClient(createVcsWriteClient({ install, signal: execution.signal, beforeEffect: () => execution.beforeEffect(), check: () => execution.check(), calling: execution.calling,
-          review: { workspace_id: execution.review.workspace_id, paths: execution.review.paths, document: execution.review.document, remove_derived: execution.review.remove_derived, commit_as: execution.review.commit_as } })) : undefined;
+          review: { workspace_id: execution.review.workspace_id, paths: execution.review.paths, document: execution.review.document, remove_derived: execution.review.remove_derived, commit_as: execution.review.commit_as, local_press: execution.review.local_press } })) : undefined;
       } })?.client,
     projects: pluginProjectsFor(context, options.home?.directory, assertActive, options.projects),
   };
@@ -306,6 +305,10 @@ function buildSessionParts(input: {
  * The definition's words for the text tools while the session is open (specs/font-and-skin-system/a-section-contract.md §8.3): answers how to take them back.
  * A plugin without a code entrypoint does not enter `t`'s index; `say` still finds its words.
  */
+/** Ranking texts the plugin holds itself: it reads nothing and sends nothing. */
+export const pluginRetrieval = (assertActive: () => void) =>
+  platformClient({ rank(query: string, candidates: readonly string[]) { assertActive(); return rankTextCandidates(query, candidates); } });
+
 export function pluginTextFor(options: Pick<PluginHostExecutorOptions, "localePacks">, definition: PluginDefinition, activation: PluginInstance): (() => void) | undefined {
   const reader = options.localePacks?.(definition) ?? installedLocalePacks(definition);
   if (reader === null) return undefined;
@@ -390,7 +393,7 @@ interface SessionParts {
   readonly agents: PluginAgentClient | undefined;
   /** The Host's text model (`pluginModelFor`); every call asks the permission service, and only `model:invoke` sends requests. */
   readonly model: PluginModelClient | undefined;
-  /** The instance's image connections, from its Manifest's `image_generation` (`projectImageGenerationFor`). */
+  /** Pictures made with the person's image models, only when the Manifest declares `image_generation` (`pluginImageGenerationFor`). */
   readonly imageGeneration: import("@molis-ai/molis-work-contracts/platform/plugin").PluginImageGenerationClient | undefined;
   /** Looking for command-line tools on this machine, only when the Manifest declares `local_tools` (`pluginLocalToolsFor`, PG-112, S-79). */
   readonly localTools: ReturnType<typeof pluginLocalToolsFor>;
@@ -676,6 +679,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
     ...(options.dependencyCheck ? { dependencyCheck: options.dependencyCheck } : {}) }));
   const home = options.home?.directory, projectId = options.project_id;
   const unattended = home && projectId ? pluginUnattendedFor(manifest, context, { home, client: options.actions.client, project_id: projectId, permissions: () => activePermissionService(home), assertActive,
+    workspace: () => projectWorkspaceContext(pluginCatalogFor(home), home, projectId),
     ...(options.partitionScope ? { declared: reference => declaredHere(home, options.partitionScope!.partition_id, reference), openForReading: (granted: Parameters<typeof openForReading>[2], offered: Parameters<typeof openForReading>[3]) => openForReading(home, options.partitionScope!.partition_id, granted, offered) } : {}),
     ...(options.partitionScope ? { startPeer: (pluginId: string) => outsidePluginAction(() => startPartitionPeer(home, options.partitionScope!.partition_id, pluginId)) } : {}) }) : undefined;
   const wiring = options.wiring;
@@ -713,7 +717,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
       ...(parts.fixedVersions === undefined ? {} : { fixedVersions: platformClient(parts.fixedVersions) }),
       ui: platformClient(ui.client),
       interaction: pluginInteraction,
-      retrieval: platformClient({ rank(query: string, candidates: readonly string[]) { assertActive(); return rankTextCandidates(query, candidates); } }),
+      retrieval: pluginRetrieval(assertActive),
       ...(parts.sync === undefined ? {} : { sync: platformClient(parts.sync) }),
       // `database` keeps object identity for `databaseWrites`/`joinPluginTransaction` WeakMaps and executes plugin `transaction` callbacks.
       ...(database === undefined ? {} : { database }),
@@ -739,19 +743,6 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
       ...partitionServices(options, manifest, context, parts.assertActive, parts.settingsLifetime),
       ...coordinationServices(options, manifest, context, parts),
     }) });
-}
-
-/**
- * Image generation for a plugin in a project (user decision 2026-11-28, batch 109): any plugin there may use the person's image connections,
- * which live in the Home and follow the person (§5.1). Every plugin alike binds under the namespace the Host derives from its UUID
- * (`pluginImageNamespace`, RAC-2631), and its code reaches only connections the person already pinned to the address it names (RAC-2632).
- * The grants are the installation's (install means grant), the identity and project the activation's; every model call still goes through agent-host.
- */
-function projectImageGenerationFor(options: PluginHostExecutorOptions, definition: PluginDefinition, context: PluginStartContext, assertActive: () => void) {
-  if (!options.home) return undefined;
-  const declaration = definition.manifest.image_generation;
-  const client = pluginImageGenerationFor(options.home, definition, context, declaration, assertActive);
-  return client && declaration ? { client, declaration } : undefined;
 }
 
 /** The page's check of a permission, the Host's permission service's (batch 113 P3): a refusal is the page's authority gone (`actions.forbidden`), not a bad request. */

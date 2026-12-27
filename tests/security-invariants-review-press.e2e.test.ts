@@ -6,10 +6,10 @@ import test from "node:test";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { renderAgentReviewSurface, type AgentReviewRow } from "@molis-ai/molis-work-app-workbench";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
-import { AGENT_REVIEW_CLIENT_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/agent-review.js";
+import { browserExport } from "./fixtures/workbench-browser-module.js";
 import { reviewPrimitives, row } from "./fixtures/agent-review-row.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { gitEditor } from "./fixtures/git-edit-drafts.js";
+import { askUnpressed, gitEditor } from "./fixtures/git-edit-drafts.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { cardBroke, cardStands } from "./fixtures/review-card.js";
@@ -34,7 +34,8 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
   await frame.waitFor("document.querySelector('[data-git-path]') && !document.querySelector('[data-git-refresh]').disabled", 30_000);
   await frame.click("[data-git-path]");
   await frame.waitFor("!document.querySelector('[data-git-index-action]').hidden && !document.querySelector('[data-git-index-action]').disabled", 30_000);
-  await frame.click("[data-git-index-action]");
+  // The person's own press there is done at once: what brings the card is a change the page asks for by itself.
+  await askUnpressed(ctx, "[data-git-index-action]");
   await browser.waitFor(`document.querySelector('${APPROVE}')?.checkVisibility({ visibilityProperty: true })`, 30_000);
   // Decisions are counted and answered here, so the same card is pressed again and again.
   await browser.evaluate(`(() => { const send = window.fetch; window.decided = 0; window.fetch = (...given) => String(given[0]?.url ?? given[0]).includes("/api/agent/reviews/decide")
@@ -225,7 +226,7 @@ test("S-47 a round's cards read again with nothing new in them are left as they 
     globalThis.molisWorkRequest = async (path, options) => { if (options.body) throw Object.assign(new Error("Not now"), { code: "stub" }); return { html: ${JSON.stringify(html)}, reviews: [1, 2, 3, 4] }; };
     molisWorkRequest.show = (node, error) => { node.textContent = error.message; };
     const lifetime = { alive: true, visible: true, listen: (node, name, fn) => node.addEventListener(name, fn), own() {}, assertCurrent() {}, signal: new AbortController().signal };
-    const show = (${AGENT_REVIEW_CLIENT_FACTORY_SCRIPT})({ mountPluginClient: () => lifetime, route: path => path }), root = document.body.appendChild(document.createElement("div")), read = () => show(root, [], "s-1", undefined, undefined, { lifetime });
+    const show = ${browserExport("agent-review/entry", "agentReviews")}({ mountPluginClient: () => lifetime, route: path => path, headers: () => ({}), confirm: async () => true, onDecision() {} }), root = document.body.appendChild(document.createElement("div")), read = () => show(root, [], "s-1", null, {}, { lifetime, signal: lifetime.signal });
     /** What is written into the cards as the list is read once more, with the words of the round of three. */
     window.again = async () => {
       const written = [], hear = records => written.push(...records.map(({ target }) => (target.closest ? target : target.parentElement).outerHTML.slice(0, 120))), watch = new MutationObserver(hear);

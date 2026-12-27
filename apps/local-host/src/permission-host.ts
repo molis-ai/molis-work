@@ -22,7 +22,8 @@ import { currentProjectPluginPlatforms } from "./project-plugin-state.js";
 import { installedPluginDeclarations, type PluginDeclaration } from "./effective-plugin-manifests.js";
 import { setOffByPluginPage } from "./plugin-callers.js";
 import { createStoredServiceAllows, type StoredServiceAllows } from "./plugin-callers.js";
-import { registerActivePermissionServiceReader } from "./home-plugin-store.js";
+import { registerHomePermissionServiceReader } from "./home-plugin-store.js";
+import { recordGrantChanges } from "./observation-grants.js";
 import { invalidateExecutorOffers } from "./work-executor.js";
 import { dropHomeTable, existingHomeTable, homeBinding, homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
 import type { LocalProjectDatabase } from "./project-database-schema.js";
@@ -263,7 +264,7 @@ export function onPluginAuthorityChanged(home: string, activation: PluginInstanc
 export function activePermissionService(home: string): LocalPermissionService | undefined {
   return activeHomePermissions.get(home);
 }
-registerActivePermissionServiceReader(activePermissionService);
+registerHomePermissionServiceReader(homePermissionServiceFor);
 
 /** Whether `home` either has an active Host permission service or an existing `home.db` file on disk. */
 export function hasHomePermissionStore(home: string): boolean {
@@ -298,6 +299,7 @@ export function homePermissionServiceFor(home: string): LocalPermissionService {
   service.onRevoked((event, waitUntil) => {
     if (!event.capability.startsWith("delegation:")) dispatchHomePermissionRevoked(key, event, waitUntil);
   });
+  service.onChanged(changes => recordGrantChanges(directory, changes));
   standaloneHomePermissions.bind(home, { service, invalidate: () => markStale?.() });
   return service;
 }
@@ -329,6 +331,7 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
     } } : {},
   });
   const key = home ? homeKey(home) : undefined;
+  if (home) service.onChanged(changes => recordGrantChanges(home, changes));
   // The platform services a plugin uses only on a stored allow ask this one service at every call (`StoredServiceAllows`).
   const storedAllows = createStoredServiceAllows(service);
   const stopAborts = service.onRevoked((event, waitUntil) => {
@@ -445,19 +448,17 @@ const ASSET_MANAGE_PERMISSION_SET = new Set<string>(Object.values(ASSET_MANAGE_P
  * Checks only explicit denies (never `C-09` enablement or held-service allow rows), so non-table asset-management permissions
  * such as `functions:manage` are refused when explicitly denied without blocking unrelated plugin-owned permissions.
  */
-function explicitlyDeniedService(
-  permissions: ActionPermissionService,
-  pluginUuid: string,
-  space: string | null,
-  permission: string,
-  effect: EffectClass = "read",
-): boolean {
+function explicitlyDeniedService(permissions: ActionPermissionService, pluginUuid: string, space: string | null, permission: string, effect: EffectClass = "read"): boolean {
+  return explicitlyDenied(permissions, pluginUuid, space, capability.service(permission), effect);
+}
+
+function explicitlyDenied(permissions: ActionPermissionService, pluginUuid: string, space: string | null, denied: string, effect: EffectClass): boolean {
   const principal = { kind: "plugin", plugin_uuid: pluginUuid } as const;
   const ask = (scope: PermissionScope) => permissions.check({
     scope,
     subject: permissionSubjectOf(principal),
     caller: { principal, project_id: space },
-    capability: capability.service(permission),
+    capability: denied,
     effect,
   });
   return isExplicitDeny(ask(space ? { kind: "partition", partitionId: space } : { kind: "home" }))
@@ -475,6 +476,12 @@ export function serviceSwitchedOff(service: () => UnifiedPermissionService | und
   if (!permissions) return true;
   const effect = hostServiceEffect(permission);
   return explicitlyDeniedService(permissions, pluginUuid, projectId || null, permission, effect === undefined ? "read" : serviceEffectClass(effect));
+}
+
+/** The same for one action of the platform's (`action:<capability_id>`), of a plugin that may be asleep. */
+export function actionSwitchedOff(service: () => UnifiedPermissionService | undefined, pluginUuid: string, projectId: string | null, action: string): boolean {
+  const permissions = service();
+  return !permissions || explicitlyDenied(permissions, pluginUuid, projectId || null, capability.action(action), "local_write");
 }
 
 /** Whether a call can take "ask the person" for an answer (`ActionCallContext.asks_person`): a round of the Host's own Agent, no other. */
@@ -649,10 +656,10 @@ export function openPluginPermissions(service: LocalPermissionService, manifest:
 }
 
 /** The person turns these off again, where they were off before: what a press on 「撤销」 puts back. */
-export function closePluginPermissions(service: LocalPermissionService, manifest: ConsentManifest, projectId: string | null, caller: PermissionCaller,
-  rows: readonly Pick<ClosedPluginPermission, "permission" | "scopes">[]): void {
+export async function closePluginPermissions(service: LocalPermissionService, manifest: ConsentManifest, projectId: string | null, caller: PermissionCaller,
+  rows: readonly Pick<ClosedPluginPermission, "permission" | "scopes">[]): Promise<void> {
   const declared = new Set([...declaredPluginCapabilities(manifest)]);
-  service.applySync(caller, rows.flatMap(({ permission, scopes }) => {
+  await service.apply(caller, rows.flatMap(({ permission, scopes }) => {
     const name = permission === capability.localFiles || permission === capability.localNetwork ? permission : capability.service(permission);
     if (!declared.has(name)) throw new ActionError("actions.input_invalid", `Plugin does not declare ${permission}`, { text_key: "common.error.invalid" });
     return scopes.map((scope): PermissionSyncOp => ({ kind: "store", effect: "deny", input: { scope: scope === "home" ? { kind: "home" } : consentScope(projectId),

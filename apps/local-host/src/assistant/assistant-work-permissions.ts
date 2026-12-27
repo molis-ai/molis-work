@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundOver, type AgentActionReviewControl, type AgentRunRef, type AgentRuntimeAdapter, type AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { requireSynchronous, type ActionExecutionContext, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, assistantStateUnknown, assistantUnderWay } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -28,6 +28,10 @@ export function assistantWorkEnding(host: AgentHost, work: StoredWork) {
   return {
     read: () => store.read(subject),
     blocked: () => store.blockedEnd(subject),
+    /** Whether the person stopped it and nothing has ended it since. */
+    mayResume: () => store.mayResume(subject),
+    /** The person goes on with what they stopped, by an act of their own that the workbench's door proved (`AssistantSendCaller.own_act`). */
+    resumeStopped: (control: AgentActionReviewControl) => store.resumeStopped(subject, control),
     resumeStop: (epoch: string, control: AgentActionReviewControl) => store.beginEnd(subject, epoch, "stopped", control),
     finish: (epoch: string, control: AgentActionReviewControl) => store.finishEnd(subject, epoch, control),
     async begin(reason: string, control: AgentActionReviewControl) {
@@ -94,9 +98,6 @@ export function assistantPermissionCaller(caller: ActionExecutionContext, page?:
     assertCurrent: () => { caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.(), "Final authority check must be synchronous"); page?.assertCurrent(); } };
 }
 
-export const originalRunEnded = (view: AgentRunView): boolean =>
-  isTerminalAgentPhase(view.phase) || (view.phase === "reconcile-required" && view.ended_at !== null);
-
 /**
  * Stops an original Run and waits for its terminal receipt.
  * When `deferRunningSettlement` is true and the Run was actively executing (`phase === "running"`, e.g. unwinding an
@@ -123,7 +124,7 @@ export async function stopOriginalRunWithSettlement(
   const deferRunning = options.deferRunningSettlement === true;
   const runningWaitMs = options.runningWaitMs ?? 50;
   const before = await adapter.read(run);
-  if (originalRunEnded(before)) return true;
+  if (agentRoundOver(before)) return true;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let unsubscribe: (() => void) | undefined;
   let handedOff = false;
@@ -151,14 +152,14 @@ export async function stopOriginalRunWithSettlement(
         done = true;
         reject(error);
       };
-      unsubscribe = adapter.observe(run, view => { if (originalRunEnded(view)) notifySettled(); });
+      unsubscribe = adapter.observe(run, view => { if (agentRoundOver(view)) notifySettled(); });
     });
     await inAssistantWorkEffect(adapter, control, () => {
       options.onSending?.();
       return adapter.control(run, { kind: "stop", ...(options.replyOnly && { reply_only: true }) });
     });
     options.onAccepted?.();
-    if (originalRunEnded(await adapter.read(run))) {
+    if (agentRoundOver(await adapter.read(run))) {
       notifySettled();
     } else if (!done) {
       if (deferRunning && before.phase === "running") {
@@ -173,7 +174,7 @@ export async function stopOriginalRunWithSettlement(
     const settled = await waiting;
     if (settled || settledByEvent) return true;
     const after = await adapter.read(run);
-    if (settledByEvent || originalRunEnded(after)) {
+    if (settledByEvent || agentRoundOver(after)) {
       settledByEvent = true;
       return true;
     }
@@ -237,8 +238,8 @@ export async function changeAssistantSessionLifecycle(store: AssistantStore, por
   if (!archived && store.successor(actorId, workId)) throw assistantErrors.state("This session has a successor", { key: "workbench.handoff.closed" });
   if (adapter) {
     const view = await adapter.readSession(sessionRef(expected));
-    const ended = carrying && view.latest_run?.phase === "reconcile-required" && view.latest_run.ended_at !== null;
-    if (view.checkpoint_busy || view.recovery && !carrying || view.latest_run && !isTerminalAgentPhase(view.latest_run.phase) && !ended) throw assistantErrors.state("Session still active or awaiting reconciliation", { key: "workbench.assistant.error.finish-round" });
+    const latest = view.latest_run;
+    if (view.checkpoint_busy || view.recovery && !carrying || latest && !agentRoundOver(latest) || (view.unsettled_write || latest?.phase === "reconcile-required") && !carrying) throw assistantErrors.state("Session still active or awaiting reconciliation", { key: "workbench.assistant.error.finish-round" });
   }
   current();
   if (!archived && store.permissionTransitions.isArchiving(workId) && !sessionArchived) throw assistantErrors.state("Archive still in progress", { key: "workbench.assistant.error.archiving" });

@@ -8,7 +8,9 @@ import { PERSONAL_CLIENT_PROMPT_KEY, capability, type PermissionGrantRecord } fr
 import type { AuthorizationEntry, AuthorizationList } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isRuntimeContextMcpTool, RUNTIME_MCP_TOOLS, type McpToolCallContext } from "@molis-ai/molis-work-app-mcp";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { createHostPermissions, hostEnabledPlugins, LocalMcpServer, MolisWorkLocalHost, onAttentionChange, type RuntimeWorkContext } from "@molis-ai/molis-work-app-local-host";
+import { LocalMcpServer, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential, createHostPermissions, hostEnabledPlugins, type RuntimeWorkContext } from "@molis-ai/molis-work-app-local-host/testing";
+import { onAttentionChange } from "@molis-ai/molis-work-service-attention";
 import { PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
 import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { assertMcpActionAuthority, clientSubjectKey, personalConfirmationNeeded, resolveMcpActionContext, settingsPerson } from "../apps/local-host/dist/mcp-action-client.js";
@@ -83,15 +85,15 @@ test("S-mcp-personal-binding a client the person has not answered is refused in 
 });
 
 test("S-mcp-personal-binding this conversation only lets the one Runtime session in, and allow is lasting until the person takes it back", async t => {
-  const { held, home } = await withPermissions(t);
+  const { held } = await withPermissions(t);
   held.personalRequests.ask(CLIENT, "conv-1");
-  await answerPersonalAccess(home, { permissions: held } as never, CLIENT, "conversation", "conv-1", noControl);
+  await answerPersonalAccess({ permissions: held } as never, CLIENT, "conversation", "conv-1", noControl);
   assert.deepEqual(held.personalRequests.pending(), [], "the answered card goes away");
   assert.deepEqual(allowed(held, callerIn("conv-1")), ["fixture.read"]);
   assert.deepEqual(allowed(held, callerIn("conv-2")), [], "another conversation asks again");
   assert.equal(personalConfirmationNeeded(held.service, callerIn("conv-2")), true);
   held.personalRequests.ask(CLIENT, "conv-2");
-  await answerPersonalAccess(home, { permissions: held } as never, CLIENT, "allow", null, noControl);
+  await answerPersonalAccess({ permissions: held } as never, CLIENT, "allow", null, noControl);
   assert.deepEqual(allowed(held, callerIn("conv-2")), ["fixture.read"]);
   assert.deepEqual(allowed(held, callerIn(null)), ["fixture.read"]);
   await held.service.patchToggle(settingsPerson(PERSONAL_SPACE_PROJECT_ID), { scope: PERSONAL, subjectKey: clientSubjectKey(CLIENT), capability: capability.clientUse, enabled: false });
@@ -100,11 +102,11 @@ test("S-mcp-personal-binding this conversation only lets the one Runtime session
 });
 
 test("S-mcp-personal-binding don't allow is remembered: the client is refused with no card until the person turns its switch on", async t => {
-  const { held, home } = await withPermissions(t);
+  const { held } = await withPermissions(t);
   held.personalRequests.ask(CLIENT, "conv-1");
-  await answerPersonalAccess(home, { permissions: held } as never, CLIENT, "conversation", "conv-1", noControl);
+  await answerPersonalAccess({ permissions: held } as never, CLIENT, "conversation", "conv-1", noControl);
   held.personalRequests.ask(CLIENT, "conv-2");
-  await answerPersonalAccess(home, { permissions: held } as never, CLIENT, "deny", null, noControl);
+  await answerPersonalAccess({ permissions: held } as never, CLIENT, "deny", null, noControl);
   assert.throws(() => personalConfirmationNeeded(held.service, callerIn("conv-1")), refused("mcp.action_revoked"));
   assert.deepEqual(allowed(held, callerIn("conv-1")), [], "the conversation's allow ends with the deny");
   assert.throws(() => assertMcpActionAuthority(callerIn("conv-2"), [read], held.service, ref), refused("mcp.action_revoked"));
@@ -132,9 +134,9 @@ test("S-mcp-personal-binding only the person records a conversation's allow, onl
 });
 
 test("S-mcp-personal-binding an answer is taken once, for the card's own conversation: a replay, a second press or another session changes nothing", async t => {
-  const { held, home, host } = await withPermissions(t);
+  const { held, host } = await withPermissions(t);
   const answer = (choice: "allow" | "conversation" | "deny", conversation: string | null) =>
-    answerPersonalAccess(home, { permissions: held } as never, CLIENT, choice, conversation, noControl);
+    answerPersonalAccess({ permissions: held } as never, CLIENT, choice, conversation, noControl);
   await assert.rejects(authorizeMcpAction(host, callerIn("conv-1"), ref), refused("mcp.personal_confirmation_pending"));
   await assert.rejects(answer("conversation", "conv-2"), refused("mcp.grant_invalid"), "the answer cannot name another conversation than the card's");
   assert.deepEqual(held.personalRequests.pending().map(request => request.conversation_id), ["conv-1"], "the card still waits");
@@ -236,6 +238,7 @@ test("S-mcp-personal-binding resident and embedded binding validate the session 
     const runtime = { homeDirectory: h.home, webBaseUrl: h.origin, runtimeContext: { runtime_id: mode, stable_work_context_id: null,
       host_declares_stable: false, workspace: { canonical_path: h.home, realpath_verified: false } } };
     const client = "runtime:" + mode;
+    changeMcpClientCredential(h.home, client, "connect");
     const embedded = mode === "embedded" ? new LocalMcpServer(h.withCatalog, "runtime", null, runtime, h.host) : undefined;
     const bind = (projectId: string, scope: string, context: McpToolCallContext) => {
       const args = { project_id: projectId, binding_scope: scope };
@@ -273,6 +276,7 @@ test("S-mcp-personal-binding resident and embedded binding validate the session 
 test("S-mcp-personal-binding a missing permission service refuses an external binding before the catalog writes", async t => {
   const h = await openTestHome(t);
   const runtime = { homeDirectory: h.home, runtimeContext: { runtime_id: "codex", host_declares_stable: true, stable_work_context_id: "unavailable" } };
+  changeMcpClientCredential(h.home, "runtime:codex", "connect");
   const permissions = h.host.permissions!;
   const absent = t.mock.getter(h.host, "permissions", () => undefined);
   try {
@@ -304,7 +308,7 @@ test("S-mcp-personal-binding tools/list keeps connection tools and a waiting hin
     assert.ok(pending._meta["molis-work/personal-access"].message);
     const projects = JSON.parse(await server.callTool("molis_work_v1_context_list_projects", {}));
     assert.equal(projects.personal_space.project_id, "personal");
-    await answerPersonalAccess(h.home, h.host, CLIENT, "conversation", "first", noControl);
+    await answerPersonalAccess(h.host, CLIENT, "conversation", "first", noControl);
     const granted = await list("first");
     assert.equal(granted._meta, undefined);
     assert.ok(granted.tools.some(tool => !isRuntimeContextMcpTool(tool.name)));
@@ -351,7 +355,7 @@ test("S-mcp-personal-binding the twenty-first waiting client displaces the oldes
 
 test("S-mcp-personal-binding a failed stored answer restores the original card and preserves earlier consent until retry", async t => {
   const h = await embeddedHost(t), held = h.host.permissions!;
-  const answer = (choice: "conversation" | "deny", conversation: string) => answerPersonalAccess(h.home, h.host, CLIENT, choice, conversation, noControl);
+  const answer = (choice: "conversation" | "deny", conversation: string) => answerPersonalAccess(h.host, CLIENT, choice, conversation, noControl);
   held.personalRequests.ask(CLIENT, "already-allowed");
   await answer("conversation", "already-allowed");
   held.personalRequests.ask(CLIENT, "waiting");

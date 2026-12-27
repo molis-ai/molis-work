@@ -925,7 +925,7 @@ apps/workbench/
 
 **语言包谁灌、谁删。** 第 14 批将读取器放在 `apps/workbench/src/plugin-text.ts`，存各主人的语言读取器，`local-host` 从 `@molis-ai/molis-work-app-workbench` 引用（`home-plugin-executor.ts:43` 已这样引 `withPluginWords`）：
 
-第 16 批接入后，现行词源登记及释放由 [UI Host](../../packages/ui-host/src/text-sources.ts) 负责，键与主人检查见 [SDK](../../packages/plugin-sdk/src/ui/text-keys.ts)。工作台保留静态组件板的词源绑定。
+第 16 批接入后，现行词源登记及释放由 [UI Host](../../packages/ui-host/src/text-sources.ts) 负责，键与主人检查见 [SDK](../../packages/plugin-sdk/src/ui/text.ts)。工作台保留静态组件板的词源绑定。
 
 | 时机 | 谁 | 做什么 |
 | --- | --- | --- |

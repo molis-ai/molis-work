@@ -15,8 +15,8 @@ interface CommandRecord { readonly kind?: unknown; readonly executable?: unknown
 
 /**
  * What was done at one step of a conversation's board, from the runtime's own receipts on it, never from what a model reported (115-2A).
- * Every try at the step counts. A try another owner's conversation made keeps its receipts to that owner; a receipt that can no longer be
- * read is counted, so the page does not show the rest as all of it.
+ * Every try at the step counts. A try another owner's conversation made keeps its receipts to that owner, and only that there was one is said;
+ * a receipt that can no longer be read is counted. So the page never shows the rest as all of it.
  */
 export function stepWorkReader({ runtime, index, boards }: { readonly runtime: Runtime; readonly index: Pick<SessionIndexStore, "read">; readonly boards: ConversationBoards }) {
   const read = async <T>(ref: ExactRef<"resource"> | undefined) => ref && await readResource(runtime, ref).catch(() => undefined) as T | undefined;
@@ -24,12 +24,12 @@ export function stepWorkReader({ runtime, index, boards }: { readonly runtime: R
     const owner = (await index.read(session))?.owner, node = (await boards.read(session)).nodes.find(one => one.id === id);
     if (!owner || !node) throw agentErrors.plan_step_unknown("Step not found", { key: "workbench.agent-host.error.step-missing" });
     const files = new Map<string, { before: string; after: string }>(), commands: Array<AgentBoardStepWork["commands"][number]> = [];
-    let unreadable = 0;
+    let unreadable = 0, elsewhere = false;
     for (const attempt of node.attempts) {
       // A sub-task without anything to review keeps no index of its own: it is this conversation's.
       const theirs = attempt.session.id === session ? owner : (await index.read(attempt.session.id))?.owner
         ?? (runtime.subagents.list().some(child => child.session.id === attempt.session.id && child.parentSession.id === session) ? owner : undefined);
-      if (!theirs || !sameSessionOwner(theirs, owner)) continue;
+      if (!theirs || !sameSessionOwner(theirs, owner)) { elsewhere = true; continue; }
       for (const receipt of attempt.receipts ?? []) {
         if (receipt.kind === "file") {
           const patch = await read<Patch>(runtime.effects.get(receipt.effectRef)?.proposal.reviewRef);
@@ -46,7 +46,7 @@ export function stepWorkReader({ runtime, index, boards }: { readonly runtime: R
         else unreadable++;
       }
     }
-    return { commands, ...(unreadable ? { unreadable } : {}), files: [...files].map(([path, { before, after }]) => {
+    return { commands, ...(unreadable ? { unreadable } : {}), ...(elsewhere ? { elsewhere: true as const } : {}), files: [...files].map(([path, { before, after }]) => {
       const { ops } = compareTexts(before, after), count = (kind: "insert" | "delete") => ops.filter(op => op.kind === kind).length;
       return { path, added_lines: count("insert"), removed_lines: count("delete") };
     }) };

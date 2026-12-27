@@ -33,6 +33,7 @@ const HOST_WAIT: Duration = Duration::from_secs(25);
 /// What stops being news only by its age is noticed this late.
 const LOOK_AGAIN: Duration = Duration::from_secs(600);
 const RECONNECT: Duration = Duration::from_secs(3);
+const SIGNED_OUT_RECONNECT_MAX: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Default, Deserialize)]
 struct Shown {
@@ -75,7 +76,9 @@ pub(crate) fn install(app: &AppHandle) {
 
 /// Hears from the Host when something changed, over the pages' own event stream; a stream starts by saying so.
 fn listen(app: &AppHandle, heard: &Sender<Heard>) {
+    let mut signed_out_streak: u32 = 0;
     loop {
+        let mut active = false;
         let call = ShellCall {
             method: "GET",
             target: EVENTS,
@@ -85,20 +88,46 @@ fn listen(app: &AppHandle, heard: &Sender<Heard>) {
         };
         let answered = loopback_http::shell_call(&call, |control, head| {
             loopback_http::follow(host_port::address(), control, head, |line| {
+                active = true;
                 if tells_of_a_change(line) {
                     let _ = heard.send(Heard::Changed);
                 }
             })
             .map_err(|failure| format!("{failure:?}"))
         });
-        // A Host that has just started refuses too: what it showed before stands until it says that there is nobody.
-        if matches!(answered, Ok(401 | 403)) && signed_in() == Ok(false) {
-            let _ = heard.send(Heard::SignedOut);
+        if active {
+            signed_out_streak = 0;
         }
-        if crate::sleep_unless_shutting_down(app.state::<WebServiceState>().inner(), RECONNECT) {
+        // A Host that has just started refuses too: what it showed before stands until it says that there is nobody.
+        // When the person signs out mid-stream, the Host closes the 200 stream cleanly before refusing later calls.
+        if should_check_signed_out(&answered) && signed_in() == Ok(false) {
+            if signed_out_streak == 0 {
+                let _ = heard.send(Heard::SignedOut);
+            }
+            signed_out_streak = signed_out_streak.saturating_add(1);
+        } else {
+            signed_out_streak = 0;
+        }
+        if crate::sleep_unless_shutting_down(
+            app.state::<WebServiceState>().inner(),
+            reconnect_wait(signed_out_streak),
+        ) {
             return;
         }
     }
+}
+
+fn should_check_signed_out(answered: &Result<u16, String>) -> bool {
+    matches!(answered, Ok(200 | 401 | 403))
+}
+
+fn reconnect_wait(signed_out_streak: u32) -> Duration {
+    if signed_out_streak == 0 {
+        return RECONNECT;
+    }
+    RECONNECT
+        .saturating_mul(1u32 << signed_out_streak.min(4))
+        .min(SIGNED_OUT_RECONNECT_MAX)
 }
 
 fn tells_of_a_change(line: &str) -> bool {
@@ -110,16 +139,19 @@ fn watch(app: &AppHandle, heard: &Receiver<Heard>) {
     let mut wait = LOOK_AGAIN;
     let mut failed = 0;
     let mut looked: Option<Instant> = None;
+    let mut signed_out = false;
     loop {
-        let last = match heard.recv_timeout(wait) {
-            Ok(first) => {
-                failed = 0;
-                thread::sleep(settle(looked.map(|at| at.elapsed())));
-                heard.try_iter().last().unwrap_or(first)
-            }
-            Err(RecvTimeoutError::Timeout) => Heard::Changed,
-            Err(RecvTimeoutError::Disconnected) => return,
+        let Some((last, from_event)) = next_heard(
+            heard,
+            (!signed_out).then_some(wait),
+            settle(looked.map(|at| at.elapsed())),
+        ) else {
+            return;
         };
+        if from_event {
+            failed = 0;
+        }
+        signed_out = last == Heard::SignedOut;
         let answer = match last {
             Heard::SignedOut => Ok(Shown::default()),
             Heard::Changed => read(),
@@ -130,6 +162,40 @@ fn watch(app: &AppHandle, heard: &Receiver<Heard>) {
             eprintln!("system notices not shown: {error}");
         }
         wait = next_look(answer.map_err(|_| ()), &mut failed);
+    }
+}
+
+fn next_heard(
+    heard: &Receiver<Heard>,
+    wait: Option<Duration>,
+    settle_for: Duration,
+) -> Option<(Heard, bool)> {
+    let first = match wait {
+        Some(limit) => match heard.recv_timeout(limit) {
+            Ok(first) => first,
+            Err(RecvTimeoutError::Timeout) => return Some((Heard::Changed, false)),
+            Err(RecvTimeoutError::Disconnected) => return None,
+        },
+        None => heard.recv().ok()?,
+    };
+    if first == Heard::SignedOut {
+        return Some((heard.try_iter().last().unwrap_or(first), true));
+    }
+    let deadline = Instant::now() + settle_for;
+    let mut last = first;
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Some((last, true));
+        }
+        match heard.recv_timeout(remaining) {
+            Ok(Heard::SignedOut) => {
+                return Some((heard.try_iter().last().unwrap_or(Heard::SignedOut), true));
+            }
+            Ok(next) => last = next,
+            Err(RecvTimeoutError::Timeout) => return Some((last, true)),
+            Err(RecvTimeoutError::Disconnected) => return None,
+        }
     }
 }
 
@@ -334,5 +400,47 @@ mod tests {
         let quiet: Shown =
             serde_json::from_str(r#"{"badge":0,"standing":[],"banners":[]}"#).unwrap();
         assert_eq!(quiet.again_ms, None);
+    }
+
+    #[test]
+    fn sign_out_is_checked_on_closed_streams_and_backs_off_while_signed_out() {
+        for status in [200, 401, 403] {
+            assert!(should_check_signed_out(&Ok(status)), "{status}");
+        }
+        assert!(!should_check_signed_out(&Ok(503)));
+        assert!(!should_check_signed_out(&Err("Unreachable".into())));
+
+        assert_eq!(reconnect_wait(0), RECONNECT);
+        assert_eq!(reconnect_wait(1), Duration::from_secs(6));
+        assert_eq!(reconnect_wait(2), Duration::from_secs(12));
+        assert_eq!(reconnect_wait(3), Duration::from_secs(24));
+        assert_eq!(reconnect_wait(4), SIGNED_OUT_RECONNECT_MAX);
+        assert_eq!(reconnect_wait(10), SIGNED_OUT_RECONNECT_MAX);
+    }
+
+    #[test]
+    fn sign_out_bypasses_settle_both_immediately_and_mid_settle() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(Heard::SignedOut).unwrap();
+        let started = Instant::now();
+        assert_eq!(
+            next_heard(&rx, Some(Duration::from_secs(5)), Duration::from_secs(5)),
+            Some((Heard::SignedOut, true))
+        );
+        assert!(started.elapsed() < Duration::from_millis(200));
+
+        tx.send(Heard::Changed).unwrap();
+        let sender = tx.clone();
+        let trigger = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(20));
+            sender.send(Heard::SignedOut).unwrap();
+        });
+        let started = Instant::now();
+        assert_eq!(
+            next_heard(&rx, Some(Duration::from_secs(5)), Duration::from_secs(5)),
+            Some((Heard::SignedOut, true))
+        );
+        assert!(started.elapsed() < Duration::from_millis(300));
+        trigger.join().unwrap();
     }
 }

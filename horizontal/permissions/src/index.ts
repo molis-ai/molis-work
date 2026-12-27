@@ -1,8 +1,8 @@
 export { approvalRequiresPerson, PROJECT_APPROVALS_JOURNAL, PROJECT_APPROVALS_SCHEMA_SQL, projectApprovalReplica, projectApprovalRules } from "./project-approvals.js";
 export {
-  approvalOutcomeCollection, approvalOutcomesFromFacts, assertApprovalOutcomeHistory, decisionOwnerMatches,
+  approvalOutcomeCollection, approvalOutcomesFromFacts, assertApprovalOutcomeHistory, decisionOwnerMatches, PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL,
   projectReviewDecisions, projectReviewPresentation, readApprovalOutcome, readProjectReviewDecision,
-  reviewRequirementCoverage, type ApprovalOutcome,
+  recordConsumedDecision, reviewRequirementCoverage, type ApprovalOutcome,
 } from "./project-decisions.js";
 export {
   canReachPersonalSpaceAsset, isPersonalSpaceAssetExempt, personalSpacePluginAllowed, spaceSubjectKey,
@@ -10,5 +10,5 @@ export {
 } from "./permission-evaluate.js";
 export {
   createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES,
-  type CopyGrantsOptions, type LocalPermissionService, type PermissionDatabase, type PermissionServiceOptions, type PermissionSyncOp,
+  type CopyGrantsOptions, type LocalPermissionService, type PermissionChange, type PermissionDatabase, type PermissionServiceOptions, type PermissionSyncOp,
 } from "./permission-service.js";

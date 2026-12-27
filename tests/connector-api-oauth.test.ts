@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createServer } from "node:http";
-import { handleConnectorApiMethodsHttp, onPlatformChange } from "@molis-ai/molis-work-app-local-host";
+import { handleConnectorApiMethodsHttp, onPlatformChange } from "@molis-ai/molis-work-app-local-host/testing";
 import { catalogWorker } from "./fixtures/catalog-source.js";
 import { handleConnectorConnectionsHttp } from "../apps/local-host/dist/web-connector-connections.js";
 

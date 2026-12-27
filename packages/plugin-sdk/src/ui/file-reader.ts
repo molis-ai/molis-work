@@ -47,7 +47,7 @@ function boundedProblems(problems: readonly UiEnvironmentProblem[]): readonly Ui
   const { count, field } = UI_ENVIRONMENT_PROBLEM_LIMITS;
   const short = ({ code, subject, detail }: UiEnvironmentProblem): UiEnvironmentProblem => ({ code: code.slice(0, field), subject: subject.slice(0, field), ...(detail === undefined ? {} : { detail: detail.slice(0, field) }) });
   if (problems.length <= count) return problems.map(short);
-  return [...problems.slice(0, count - 1).map(short), { code: "ui.environment_problems_more", subject: "problems", detail: `还有 ${problems.length - count + 1} 条没有列出` }];
+  return [...problems.slice(0, count - 1).map(short), { code: "ui.environment_problems_more", subject: "problems", detail: `${problems.length - count + 1} more not listed` }];
 }
 
 /** Which skin, font and language are in force. Language changes neither skin nor font, and a skin does not change the language or a chosen font. */
@@ -83,7 +83,7 @@ const DANGEROUS_NAMES = new Set(["__proto__", "constructor", "prototype"]);
 
 const PLAIN_NAME = /^[A-Za-z_][\w-]*$/u;
 
-const FIX_SYNTAX = "按 JSON 语法改：属性名和字符串用双引号，结尾不留逗号，不写注释";
+const FIX_SYNTAX = "Fix the JSON syntax: property names and strings use double quotes, with no trailing commas or comments";
 
 export const childPath = (path: string, name: string): string => (PLAIN_NAME.test(name) ? `${path}.${name}` : `${path}[${JSON.stringify(name)}]`);
 
@@ -99,7 +99,7 @@ function scanJson(source: string, maxDepth: number): JsonScan {
     while (source[at] === " " || source[at] === "\n" || source[at] === "\r" || source[at] === "\t") at += 1;
   };
   const syntax = (path: string): false => {
-    problems.push({ path, code: "ui.json_syntax", reason: at >= source.length ? "文件在这里提前结束了" : `这里不该出现 ${JSON.stringify(source.slice(at, at + 8))}`, fix: FIX_SYNTAX, offset: at });
+    problems.push({ path, code: "ui.json_syntax", reason: at >= source.length ? "The file ends too early here" : `Unexpected ${JSON.stringify(source.slice(at, at + 8))}`, fix: FIX_SYNTAX, offset: at });
     return false;
   };
   /** Moves past one string and gives its token, or null when it is malformed. */
@@ -139,8 +139,8 @@ function scanJson(source: string, maxDepth: number): JsonScan {
       // Decoded, so `"__proto__"` is the name it means.
       const name = JSON.parse(token) as string;
       const child = childPath(path, name);
-      if (DANGEROUS_NAMES.has(name)) problems.push({ path: child, code: "ui.json_dangerous_name", reason: `属性名 ${name} 不允许出现`, fix: "删掉这个属性", offset: start });
-      else if (seen.has(name)) problems.push({ path: child, code: "ui.json_repeated_name", reason: `属性名 ${name} 重复：普通解析器会让后一个悄悄盖掉前一个`, fix: "只留一个，删掉其余的", offset: start });
+      if (DANGEROUS_NAMES.has(name)) problems.push({ path: child, code: "ui.json_dangerous_name", reason: `Property name ${name} is not allowed`, fix: "Delete this property", offset: start });
+      else if (seen.has(name)) problems.push({ path: child, code: "ui.json_repeated_name", reason: `Property name ${name} is repeated: an ordinary parser would let the later one silently overwrite the earlier one`, fix: "Keep one and delete the others", offset: start });
       seen.add(name);
       positions.set(child, start);
       skipSpace();
@@ -182,7 +182,7 @@ function scanJson(source: string, maxDepth: number): JsonScan {
     const first = source[at];
     if (first === "{" || first === "[") {
       if (depth >= maxDepth) {
-        problems.push({ path, code: "ui.json_too_deep", reason: `嵌套超过 ${maxDepth} 层`, fix: "减少嵌套，这些文件用不到这么深", offset: at });
+        problems.push({ path, code: "ui.json_too_deep", reason: `Nesting is deeper than ${maxDepth} levels`, fix: "Reduce the nesting; these files do not need to be this deep", offset: at });
         return false;
       }
       return first === "{" ? objectBody(path, depth + 1) : arrayBody(path, depth + 1);
@@ -234,7 +234,7 @@ export type StrictRead = { readonly ok: false; readonly problems: readonly UiFil
 export function readStrictJson(source: string, file: string, maxBytes: number | undefined, maxDepth: number = UI_FILE_LIMITS.depth): StrictRead {
   const bytes = maxBytes === undefined ? 0 : new TextEncoder().encode(source).length;
   if (maxBytes !== undefined && bytes > maxBytes) {
-    return { ok: false, problems: [{ file, path: "$", code: "ui.file_too_large", reason: `文件有 ${bytes} 字节，上限是 ${maxBytes}`, fix: "减少内容后再试" }] };
+    return { ok: false, problems: [{ file, path: "$", code: "ui.file_too_large", reason: `The file is ${bytes} bytes; the limit is ${maxBytes}`, fix: "Reduce the content and try again" }] };
   }
   const scan = scanJson(source, maxDepth);
   const sink = createSink(file, source, scan.positions);
@@ -245,11 +245,11 @@ export function readStrictJson(source: string, file: string, maxBytes: number | 
 /** Checks that `value` is an object holding every required field; unknown extension fields are ignored (decision 70). */
 export function readObject(sink: ProblemSink, value: unknown, path: string, required: readonly string[], _optional: readonly string[] = []): Record<string, unknown> | null {
   if (!isRecord(value)) {
-    sink.add(path, "ui.file_wrong_type", "这里必须是对象", `写成 { ${required.join(", ")} }`);
+    sink.add(path, "ui.file_wrong_type", "This must be an object", `Write it as { ${required.join(", ")} }`);
     return null;
   }
   for (const name of required) {
-    if (value[name] === undefined) sink.add(path, "ui.file_missing_field", `缺少 ${name}`, `加上 ${name}`);
+    if (value[name] === undefined) sink.add(path, "ui.file_missing_field", `${name} is missing`, `Add ${name}`);
   }
   return value;
 }

@@ -17,14 +17,15 @@ export function mountConversations(host, root) {
   const { scope } = host;
   root.innerHTML = `<h2>${t("notes.helper.conversations")}</h2>
     <form data-ask><label class="mw-field">${t("notes.helper.request")} <input class="mw-input" name="request" required></label>
-      <button class="mw-btn mw-btn--primary">${t("notes.helper.ask")}</button></form>
+      <button class="mw-btn mw-btn--primary">${t("notes.helper.ask")}</button>
+      <button type="button" class="mw-btn mw-btn--secondary" data-talk>${t("notes.helper.talk")}</button></form>
     <p role="status" data-said></p><ul data-conversations></ul><section data-conversation hidden></section>`;
   const form = root.querySelector("form"), said = root.querySelector("[data-said]"), list = root.querySelector("[data-conversations]"), place = root.querySelector("[data-conversation]");
 
   // The platform's words, its question card and its reading of a conversation: only the ports are the page's.
   const words = agentConversationWords();
   const questions = createSubtaskQuestions({ drafts: host.drafts, text: words.text, interaction: (card, options) => host.interaction(card, options), render: question => renderInteractionQuestion(question.view) });
-  // What a round wants to change waits for the person's yes. The platform draws that card over the place kept here; the page never sees the answer.
+  // What a round, or a part it handed out, wants to change waits for the person's yes. The platform draws that card over the place kept here; the page never sees the answer.
   const approvals = root => {
     const gone = new AbortController(), show = () => { void host.reviews.show(root, { runIds: [], runSession: shown, limit: 0 }, { signal: gone.signal })
       .catch(error => { if (!gone.signal.aborted) molisWorkRequest.show(said, error); }); };
@@ -35,9 +36,11 @@ export function mountConversations(host, root) {
     labels: words.frame, onBack() {}, onClose: () => open(null),
     mountDetail: (root, view, detail, submit) => detail.id === APPROVALS ? approvals(root) : questions.mount(root, view, detail, submit),
     source: createAgentConversationSource({ host, drafts: host.drafts, labels: words.labels, text: words.text,
-      async details(session_id, round) {
+      // The person goes on in their own words, or begins: the platform takes them out of `original_input` and knows them for theirs.
+      start: (session_id, { request_id, text }, _latest, signal) => molisWorkRequest(host.pluginRoute("/helper/say"), { body: { session_id, original_input: { input_id: request_id, text } }, signal }),
+      async details(session_id, round, asks) {
         const asked = round.awaiting_input.length ? (await host.invokeAction(action("helper.questions"), { questions: round.awaiting_input })).questions : [];
-        return [...questions.remember(session_id, JSON.stringify(round.ref), asked), ...(round.phase === "awaiting-review" ? [{ id: APPROVALS, content: { text: "" } }] : [])];
+        return [...questions.remember(session_id, JSON.stringify(round.ref), asked), ...(asks.approval ? [{ id: APPROVALS, content: { text: "" } }] : [])];
       } }),
   });
   scope.own(() => conversation.destroy());
@@ -87,6 +90,21 @@ export function mountConversations(host, root) {
       scope.assertCurrent();
       form.reset();
       if (work.open) open(work.open.id);
+      await load(scope.signal);
+    } catch (error) {
+      if (scope.alive) molisWorkRequest.show(said, error);
+    } finally {
+      if (scope.alive) button.disabled = false;
+    }
+  };
+
+  root.querySelector("[data-talk]").onclick = async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      const { session_id } = await host.invokeAction({ capability_id: "agent.session.create" }, ["prologue", { title: t.text("notes.helper.talk-title"), role_id: "helper" }]);
+      scope.assertCurrent();
+      open(session_id);
       await load(scope.signal);
     } catch (error) {
       if (scope.alive) molisWorkRequest.show(said, error);

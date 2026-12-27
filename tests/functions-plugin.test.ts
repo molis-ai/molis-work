@@ -30,8 +30,7 @@ import {
   readAnswer,
   type JudgmentProvider,
 } from "@molis-ai/molis-work-module-judgment-rules";
-import { FunctionsHttpRouteTable } from "../apps/local-host/dist/judgment-rules-http/routes.js";
-import { createFunctionsRouteHandlers } from "../apps/local-host/dist/judgment-rules-http/routes.js";
+import { dispatchFunctionsHttpRoute } from "../apps/local-host/dist/judgment-rules-http.js";
 import { browserBundle, browserModule } from "./fixtures/workbench-browser-module.js";
 import { renderFunctionsWorkbench } from "../apps/workbench/dist/judgment-rules/ui.js";
 
@@ -212,11 +211,12 @@ test("changing instructions invalidates the previous preview", async () => {
 test("route table lists, saves, previews, and maps missing functions to 404", async () => {
   await withHome(async (home) => {
     const service = createFunctionsService({ home, provider: fixtureProvider({ choice: null }) });
-    const routes = new FunctionsHttpRouteTable(createFunctionsRouteHandlers({ actions: registeredFunctionActions(service) }));
-    const created = await routes.handle({ method: "POST", pathname: "/api/functions", query: new URLSearchParams(), body: { name: "复核" } });
+    const actions = registeredFunctionActions(service);
+    const dispatch = (request: Parameters<typeof dispatchFunctionsHttpRoute>[1]) => dispatchFunctionsHttpRoute(actions, request);
+    const created = await dispatch({ method: "POST", pathname: "/api/functions", query: new URLSearchParams(), body: { name: "复核" } });
     assert.equal(created?.status, 200);
     const { id } = (created?.body as { function: { id: string } }).function;
-    const saved = await routes.handle({
+    const saved = await dispatch({
       method: "POST",
       pathname: `/api/functions/${id}`,
       query: new URLSearchParams(),
@@ -225,7 +225,7 @@ test("route table lists, saves, previews, and maps missing functions to 404", as
         criteria: [{ key: "yes", description: "要" }, { key: "no", description: "不要" }],
       },
     });
-    const preview = await routes.handle({
+    const preview = await dispatch({
       method: "POST",
       pathname: `/api/functions/${id}/preview`,
       query: new URLSearchParams(),
@@ -233,7 +233,7 @@ test("route table lists, saves, previews, and maps missing functions to 404", as
     });
     assert.equal(saved?.status, 200);
     assert.equal((preview?.body as { function: { last_preview: { outcome: string } } }).function.last_preview.outcome, "needs_review");
-    assert.equal(await routes.handle({ method: "POST", pathname: `/api/functions/${id}/publish`, query: new URLSearchParams(), body: {} }), null, "there is no publish step");
+    assert.equal(await dispatch({ method: "POST", pathname: `/api/functions/${id}/publish`, query: new URLSearchParams(), body: {} }), null, "there is no publish step");
     const missing = actionErrorResponse(functionsErrors.not_found("函数不存在", { key: "" }));
     assert.equal(missing.status, 404);
 
@@ -326,7 +326,7 @@ test("the system judgment editor renders without plugin contributions", () => {
   assert.match(stage, /data-functions="workbench"/);
   assert.match(stage, /data-functions-new/);
   assert.match(stage, /plugin-stage-list mw-stage-list mw-stage-tree" data-functions="directory"/);
-  assert.match(stage, /class="mw-btn mw-btn--ghost tree-create"[^>]*data-functions-new/);
+  assert.match(stage, /class="mw-page-head"[\s\S]*mw-btn--primary[^>]*data-functions-new/);
   assert.doesNotMatch(stage, /mw-btn--secondary"[^>]*data-functions-new/);
   assert.match(rulesClient, /mw-stage-entry directory-list-row/);
   assert.match(rulesClient, /plugin-stage-kind/);
@@ -336,7 +336,7 @@ test("the system judgment editor renders without plugin contributions", () => {
   assert.doesNotMatch(rulesClient, /className = "capabilities-row/);
   assert.match(stage, /data-functions-destinations/);
   assert.match(stage, /data-functions-subject-list/);
-  assert.doesNotMatch(stage, /要不要出现「加入 Inbox」/);
+  assert.doesNotMatch(stage, /要不要出现「加入收件箱」/);
   assert.match(stage, /data-functions-sources/);
   assert.match(stage, /data-functions-columns/);
   assert.match(stage, /data-functions-col="look"/);
@@ -350,9 +350,9 @@ test("the system judgment editor renders without plugin contributions", () => {
   assert.match(stage, /data-functions-save-status/);
   assert.match(stage, /data-functions-palette-search/);
   assert.match(stage, /data-functions-create-dialog/);
-  assert.match(renderFunctionsWorkbench({ functions: [], primitives }), /还没有判断/);
+  assert.match(renderFunctionsWorkbench({ functions: [], primitives }), /还没有判断规则/);
   assert.match(renderFunctionsWorkbench({ functions: [], primitives }), /mw-empty__mark[\s\S]*#icon-zap/);
-  assert.match(renderFunctionsWorkbench({ functions: [], primitives }), /点「新建判断」/);
+  assert.match(renderFunctionsWorkbench({ functions: [], primitives }), /点击「新建判断规则」/);
   assert.doesNotMatch(renderFunctionsWorkbench({ functions: [], primitives }), /这道题/);
   assert.doesNotMatch(renderFunctionsWorkbench({ functions: [], primitives }), /何时 ·/);
   assert.doesNotMatch(renderFunctionsWorkbench({ functions: [], primitives }), /哪里配/);
@@ -400,8 +400,8 @@ test("a TypeSafe key saved from the judgment sentence is never echoed, makes it 
   });
   const listRules = async () => (await (await fetch(`${origin}/api/functions`)).json() as { functions: Array<{ function_key: string; use_id: string | null }> }).functions;
   assert.deepEqual(await listRules(), []);
-  const connections = async () => await (await fetch(`${origin}/settings/connections`)).text();
-  assert.match(await connections(), /data-judgment-settings[\s\S]*href="\/settings\/models"/, "with no model at all the sentence asks for one");
+  const models = async () => await (await fetch(`${origin}/settings/models`)).text();
+  assert.doesNotMatch(await models(), /data-judgment-pick/, "with no model at all there is nothing to pick from: the page asks for one");
   const headers = () => ({
     origin,
     "content-type": "application/json",
@@ -413,10 +413,11 @@ test("a TypeSafe key saved from the judgment sentence is never echoed, makes it 
   const reply = await saved.text();
   assert.equal(saved.status, 200, reply);
   assert.doesNotMatch(reply, /sk-live-secret/);
-  const page = await connections();
+  const page = await models();
   assert.doesNotMatch(page, /sk-live-secret/);
   assert.match(page, /data-judgment-pick[\s\S]*TypeSafe/, "it judges while it is the only model there is");
-  // Connecting an account opens the personal space and registers the uses the Home judges in, without opening a project.
+  // The page of the person's connections opens the personal space, which registers the uses the Home judges in; no project is opened for it.
+  await (await fetch(`${origin}/settings/connections`)).text();
   assert.deepEqual((await listRules()).map(rule => [rule.function_key, rule.use_id]), [[SYSTEM_HOME_DOCK_FUNCTION_KEY, HOME_DOCK_USE_ID]]);
   const catalog = await (await fetch(`${origin}/api/functions/catalog`)).json() as {
     catalog: {
@@ -526,8 +527,8 @@ test("invoke by key goes through the Functions actions, unfinished rules stay hi
       instructions: "要不要？",
       criteria: [{ key: "yes", description: "要" }, { key: "no", description: "不要" }],
     });
-    const routes = new FunctionsHttpRouteTable(createFunctionsRouteHandlers({ actions: registeredFunctionActions(service) }));
-    const listed = await routes.handle({
+    const routeActions = registeredFunctionActions(service);
+    const listed = await dispatchFunctionsHttpRoute(routeActions, {
       method: "GET",
       pathname: "/api/functions/published",
       query: new URLSearchParams(),
@@ -539,7 +540,7 @@ test("invoke by key goes through the Functions actions, unfinished rules stay hi
     assert.equal(publishedKeys.includes(draft.function_key), false);
     // BL-081 ②: the HTTP spelling of describe and invoke by key was deleted; the route table answers neither (the request falls through to the Host's generic refusal).
     for (const [method, pathname] of [["GET", `/api/functions/by-key/${live.function_key}`], ["POST", `/api/functions/by-key/${live.function_key}/invoke`]] as const) {
-      assert.equal(await routes.handle({ method, pathname, query: new URLSearchParams(), body: { input: "调用" } }), null, `${method} ${pathname}`);
+      assert.equal(await dispatchFunctionsHttpRoute(routeActions, { method, pathname, query: new URLSearchParams(), body: { input: "调用" } }), null, `${method} ${pathname}`);
     }
     const invoked = await registeredFunctionActions(service).invoke(functionsActions.invoke, { function_key: live.function_key, input: "调用" }) as { status: string; data: { choice: string } };
     assert.equal(invoked.status, "ok");

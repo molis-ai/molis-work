@@ -369,7 +369,7 @@ type CharacterTemplateAdoptionInput = { origin: BlueprintPartOrigin; request_id:
 | 本人批准的动作及决定 | `home_page_approvals`、`home_page_receipts` | 批准与页面版本关联，重试按原请求回读本人决定。 |
 | 已裁剪版本 | `home_page_pruned` | 保留版本引用及裁剪时间，供历史与恢复流程区分。 |
 
-库版本 v1 由 首页主人（已移除路径 `horizontal/home/src/store.ts`） 定义，接入 [Home 快照与升级登记](../../apps/local-host/src/home-stores.ts)。[项目删除服务](../../apps/local-host/src/project-deleted-owners.ts)按项目清理首页记录。A4 选用独立库以保持在途项目库金样和版本稳定。当天确认的工作台挂载位置、Work Brief 导语、方案 B 与五项设计要求见[第 37 批定样](../post-anticorruption-roadmap/reference/batches/37.md)。
+库版本 v1 由 首页主人（已移除路径 `horizontal/home/src/store.ts`） 定义，接入 [Home 快照与升级登记](../../apps/local-host/src/home-stores.ts)。[项目删除服务](../../apps/local-host/src/project-deleted-hooks.ts)按项目清理首页记录。A4 选用独立库以保持在途项目库金样和版本稳定。当天确认的工作台挂载位置、Work Brief 导语、方案 B 与五项设计要求见[第 37 批定样](../post-anticorruption-roadmap/reference/batches/37.md)。
 
 不拥有：卡片的内容与值（归各插件，经 05② 的 `PresentationValues` 现读）、基础首页的组合规则（归第 15 批的组合服务）、页面里显示和写入的业务事实（归原插件）。
 

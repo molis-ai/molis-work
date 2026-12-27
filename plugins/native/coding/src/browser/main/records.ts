@@ -4,7 +4,7 @@ import { renderRecordPath, renderRecordTabs, renderStepWork, t as uiText } from 
 import { composing, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { sessionTitle } from "../dom.js";
 import { childIdOf } from "../task-lines.js";
-import { subtaskRecord } from "../subagents.js";
+import { subtaskRecord, type Child } from "../subagents.js";
 import { boardVerified, drawBoardTab, tasksOf, tellColumn } from "./board.js";
 import { api, controls, focusWhenHere, following, sessionPath, status } from "./helpers.js";
 import type { Page } from "./page.js";
@@ -74,11 +74,20 @@ function drawPath(page: Page, tab: RecordTab | undefined) {
   place.hidden = !html;
 }
 
-/** Who does a task, or did it: the person, a subtask, another conversation, or this one's AI by the name its round had. */
+const childOf = ({ s }: Page, { holder }: AgentBoardTask) => holder?.kind === "session" && holder.relation === "subtask"
+  ? s.subagentGroups.flatMap(group => group.children).find(child => child.subagent_id === holder.subagent_id) : undefined;
+
+/** Opens the conversation of a part another plugin does, on that plugin's own page. */
+export function openThere({ host }: Page, { session: { kind, id } }: NonNullable<Child["works_in"]>, title: string) {
+  const surface = host.surfaceFor?.(kind);
+  if (surface) host.openItem(surface, id, title);
+}
+
+/** Who does a task, or did it: the person, a subtask by its role or the plugin it is done in, another conversation, or this one's AI by the name its round had. */
 function whoOf(page: Page, task: AgentBoardTask): string {
-  const { s } = page, { holder } = task, run = s.allRuns.find(item => item.ref.run_id === task.attempt?.run_id);
+  const { s } = page, { holder } = task, child = childOf(page, task), run = s.allRuns.find(item => item.ref.run_id === task.attempt?.run_id);
   if (holder?.kind === "person") return uiText.text("coding.board.you");
-  if (holder?.kind === "session" && holder.relation === "subtask") return holder.title;
+  if (holder?.kind === "session" && holder.relation === "subtask") return child ? child.works_in?.title ?? (s.ROLE_NAMES[child.role_id] || child.role_name) : uiText.text("coding.board.subtask");
   if (holder?.kind === "session" && holder.relation === "conversation") return sessionTitle(s.state.sessions.find(item => item.runtime_session_id === holder.session_id)) || uiText.text("coding.session.untitled");
   return run?.frozen.character?.title || run && s.ROLE_NAMES[run.frozen.role_id] || "AI";
 }
@@ -96,12 +105,15 @@ function drawWork(page: Page, task: AgentBoardTask | undefined) {
       error => { if (!isAbort(error)) next.failure = uiText.text("common.board.work.failed"); }).finally(() => { if (s.stepWork === next && page.lifetime.alive) drawRecords(page); });
   }
   const run = s.allRuns.find(item => item.ref.run_id === task.attempt?.run_id), settled = run && isTerminalOrReconcilingAgentPhase(run.phase);
-  const { work, failure } = s.stepWork!, html = work || failure ? renderStepWork({ who: whoOf(page, task), ...(work ? { work } : {}), ...(failure ? { failure } : {}),
+  const there = childOf(page, task)?.works_in;
+  const { work, failure } = s.stepWork!, html = work || failure ? renderStepWork({ who: whoOf(page, task), ...(there ? { there: { plugin: there.title,
+    open: { label: uiText.text("coding.sub.open-there", { plugin: there.title }), attrs: { "data-step-work-there": "" } } } } : {}), ...(work ? { work } : {}), ...(failure ? { failure } : {}),
     // The comparison of a round's changes can be read once the round is over.
     ...(settled ? { file: (path: string) => ({ "data-coding-change-open": run.ref.run_id, "data-coding-change-path": path }) } : {}) }) : "";
   if (place.dataset.drawn !== html) {
     place.dataset.drawn = html; place.innerHTML = html;
     place.querySelector("[data-step-work-again]")?.addEventListener("click", () => { s.stepWork = null; drawRecords(page); });
+    place.querySelector("[data-step-work-there]")?.addEventListener("click", () => { if (there) openThere(page, there, task.title); });
   }
   place.hidden = !html;
 }

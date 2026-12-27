@@ -9,7 +9,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey, type PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { finishCursorPage, pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { compareCodeUnits, pageCaller, pageCursor } from "@molis-ai/molis-work-plugin-sdk";
+import { compareCodeUnits, isRecord, pageCaller, pageCursor, parseJson } from "@molis-ai/molis-work-plugin-sdk";
 import { homeTransaction, type HomeDatabaseResult, type HomeTables } from "@molis-ai/molis-work-storage";
 import { evaluatePermission, spaceSubjectKey, THIS_COMPUTER_SERVICES, type GrantLookup, type GrantView, type PermissionHost } from "./permission-evaluate.js";
 
@@ -91,6 +91,8 @@ export type LocalPermissionService = UnifiedPermissionService & {
   revokeSync(caller: PermissionCaller, grantId: string): void;
   /** Atomic synchronous batch of toggle/revoke operations in one transaction (rolls back on any error; `onRevoked` fires only after commit). */
   applySync(caller: PermissionCaller, ops: readonly PermissionSyncOp[]): void;
+  /** Atomic batch of toggle/revoke/store operations in one transaction; awaits any shutdowns registered via `onRevoked` (`confirmWithdrawal`). */
+  apply(caller: PermissionCaller, ops: readonly PermissionSyncOp[]): Promise<void>;
   /** Updates non-authorizing audit metadata (`coverage_json`) on an existing stored allow row; returns false if the grant no longer exists. */
   updateGrantCoverageSync(grantId: string, update: (current: Readonly<Record<string, unknown>> | undefined) => Readonly<Record<string, unknown>>): boolean;
   /**
@@ -98,13 +100,21 @@ export type LocalPermissionService = UnifiedPermissionService & {
    * longer what they agreed to, or is gone. It only takes away (C-05 is about who may give); `onRevoked` hears it like any other (C-09).
    */
   endUnattended(grantId: string): Promise<void>;
+  /** Hears of lasting grants given and of those that stand no more, once each write is committed; there may be nothing left of one to read back. */
+  onChanged(listener: (changes: readonly PermissionChange[]) => void): () => void;
   /** Monotonic revocation counter bumped on every committed revocation (`C-09`), so in-flight calls reject same-value regrants without leaking listeners. */
   revocationEpoch(): number;
   /** Whether `(scopeKey, subjectKey, capability)` saw any committed revocation strictly after `epoch`. */
   revokedSince(epoch: number, scopeKey: PermissionScopeKey, subjectKey: string, capability: string): boolean;
 };
 
-/** The process warning code a failing `onRevoked` listener is reported with; the revocation itself stands. */
+/**
+ * One lasting grant given or taken back (`onChanged`): by the person, or by the Host for work that ended by itself. The grant of a consent or of a work
+ * delegation keeps when it was given and taken back itself, and what an install's consent opened is the install's: neither is told here.
+ */
+export interface PermissionChange { readonly change: "granted" | "revoked"; readonly by: "person" | "host"; readonly record: PermissionGrantRecord }
+
+/** The process warning code a failing `onRevoked` or `onChanged` listener is reported with; what was written stands. */
 const REVOKE_LISTENER_FAILED = "MOLIS_PERMISSION_REVOKE_LISTENER_FAILED";
 /** Only the person's own act on this very item lifts an explicit deny; an install's consent, a new task or a copied grant never does. */
 const PERSON_SOURCES: ReadonlySet<string> = new Set(["ui_toggle", "approval_card", "os_picker"]);
@@ -125,6 +135,7 @@ interface GrantState {
   readonly now: () => Date;
   readonly database: PermissionDatabase;
   readonly listeners: Set<RevokeListener>;
+  readonly changeListeners: Set<(changes: readonly PermissionChange[]) => void>;
   readonly onceGrants: Map<string, OnceGrant>;
   /** "This conversation" answers on the personal-space card (S-mcp-personal-binding), by grant id; memory only, gone on restart. */
   readonly conversationGrants: Map<string, ConversationGrant>;
@@ -136,6 +147,8 @@ interface GrantState {
   revocationSeq: number;
   /** The allows the open write takes away; they are told once it commits, never before (a rolled-back revocation revoked nothing). */
   revoking: RevokedGrant[] | undefined;
+  /** The allows the open write gives, told the same way. */
+  granting: Row[] | undefined;
 }
 
 const keyOf = (scopeKey: string, subjectKey: string, capability: string) => `${scopeKey}\u0000${subjectKey}\u0000${capability}`;
@@ -168,10 +181,8 @@ const recordOf = (row: Row): PermissionGrantRecord => ({
 });
 
 function parseRecordJson(raw: string | null): Record<string, unknown> | undefined {
-  if (!raw) return undefined;
-  let parsed: unknown;
-  try { parsed = JSON.parse(raw); } catch { return undefined; }
-  return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : undefined;
+  const parsed = parseJson<unknown>(raw, undefined);
+  return isRecord(parsed) ? parsed : undefined;
 }
 
 function revokedDelegationCoverage(raw: string | null, at: string): Record<string, unknown> | undefined {
@@ -250,11 +261,23 @@ function emitRevocations(state: GrantState, rows: readonly RevokedGrant[], pendi
       catch (error) { listenerFailures.push(error); }
     }
   }
-  for (const error of listenerFailures) {
-    process.emitWarning(`a listener of onRevoked failed: ${error instanceof Error ? error.message : String(error)}`,
-      { code: REVOKE_LISTENER_FAILED, detail: error instanceof Error ? error.stack : undefined });
+  for (const error of listenerFailures) listenerFailed("onRevoked", error);
+}
+
+const listenerFailed = (which: string, error: unknown) => process.emitWarning(`a listener of ${which} failed: ${error instanceof Error ? error.message : String(error)}`,
+  { code: REVOKE_LISTENER_FAILED, detail: error instanceof Error ? error.stack : undefined });
+
+function emitChanges(state: GrantState, by: PermissionChange["by"], granted: readonly PermissionGrantRecord[], revoked: readonly PermissionGrantRecord[]): void {
+  const told = (change: PermissionChange["change"], records: readonly PermissionGrantRecord[]): PermissionChange[] => records
+    .filter(record => !preserveDeny(record.capability) && record.source !== "install_consent").map(record => ({ change, by, record }));
+  const changes = [...told("revoked", revoked), ...told("granted", granted)];
+  if (changes.length) for (const listener of [...state.changeListeners]) {
+    try { listener(changes); } catch (error) { listenerFailed("onChanged", error); }
   }
 }
+
+const conversationRecord = (grant: ConversationGrant): PermissionGrantRecord => ({ lifespan: "conversation", conversationId: grant.conversationId, grantId: grant.grantId,
+  scope: scopeOf(grant.scopeKey), subjectKey: grant.subjectKey, capability: grant.capability, effect: "allow", origin: "explicit_grant", createdAt: grant.createdAt, source: "approval_card" });
 
 function removeRow(state: GrantState, db: DatabaseSync, row: Row): void {
   if (!state.revoking) throw new Error("permission_grants is changed only inside a write");
@@ -306,6 +329,7 @@ function storeRow(state: GrantState, db: DatabaseSync, input: PermissionGrantInp
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(row.grant_id, row.scope_key, row.subject_key, row.capability, row.effect, row.origin, row.source,
       row.subject_label_json, row.coverage_json, row.created_at);
     rememberRow(state, row);
+    if (effect === "allow") state.granting!.push(row);
     // A newly recorded explicit deny revokes whatever relied on default, inherited, once, or conversation access (C-09).
     if (effect === "deny" && !opposite) state.revoking!.push(row);
   } else if (input.coverage !== undefined) {
@@ -314,15 +338,17 @@ function storeRow(state: GrantState, db: DatabaseSync, input: PermissionGrantInp
       db.prepare("UPDATE permission_grants SET coverage_json = ? WHERE grant_id = ?").run(nextCoverage, row.grant_id);
       row = { ...row, coverage_json: nextCoverage };
       rememberRow(state, row);
+      // What it covers now was agreed to now.
+      if (effect === "allow") state.granting!.push(row);
     }
   }
   return row;
 }
 
 /** One transaction on the library. Failed writes leave the index invalidated; revocations emit only after commit. */
-function writeGrants<T>(state: GrantState, work: (db: DatabaseSync) => HomeDatabaseResult<T>, pending?: Promise<void>[]): T {
-  const revoked: RevokedGrant[] = [];
-  state.revoking = revoked;
+function writeGrants<T>(state: GrantState, work: (db: DatabaseSync) => HomeDatabaseResult<T>, pending?: Promise<void>[], by: PermissionChange["by"] = "person"): T {
+  const revoked: RevokedGrant[] = [], granted: Row[] = [];
+  state.revoking = revoked; state.granting = granted;
   let result: T;
   try {
     result = withGrantDb<T>(state, db => homeTransaction<T>(db, () => work(db), PERMISSIONS_HOME_TABLES.owner) as HomeDatabaseResult<T>);
@@ -330,13 +356,15 @@ function writeGrants<T>(state: GrantState, work: (db: DatabaseSync) => HomeDatab
     state.loaded = false;
     throw error;
   } finally {
-    state.revoking = undefined;
+    state.revoking = state.granting = undefined;
   }
-  for (const row of revoked) {
+  const over = revoked.flatMap(row => {
     state.onceGrants.delete(row.grant_id);
-    forgetConversation(state, row.grant_id);
-  }
+    const conversation = forgetConversation(state, row.grant_id);
+    return conversation ? [conversationRecord(conversation)] : "effect" in row ? [recordOf(row as Row)] : [];
+  });
   emitRevocations(state, revoked, pending);
+  emitChanges(state, by, granted.map(recordOf), over);
   return result;
 }
 
@@ -370,23 +398,27 @@ function applyRevokeInTx(state: GrantState, db: DatabaseSync, grantId: string): 
   } else removeRow(state, db, row);
 }
 
+function checkBeforeStore(state: GrantState, db: DatabaseSync,
+  input: Pick<PermissionGrantInput, "scope" | "subjectKey" | "capability">,
+  assertBeforeStore?: (current: PermissionGrantRecord | undefined) => void): void {
+  if (!assertBeforeStore) return;
+  const scopeKey = permissionScopeKey(input.scope);
+  const rows = db.prepare("SELECT * FROM permission_grants WHERE scope_key = ? AND subject_key = ? AND capability = ?")
+    .all(scopeKey, input.subjectKey, input.capability).map(rowOf);
+  // A conditional store must compare and replace the rows in this transaction, including a denial written by another owner.
+  const cached = state.index.get(keyOf(scopeKey, input.subjectKey, input.capability));
+  if (cached?.allow) forgetRow(state, cached.allow);
+  if (cached?.deny) forgetRow(state, cached.deny);
+  for (const row of rows) rememberRow(state, row);
+  const current = rows.find(row => row.effect === "deny") ?? rows[0];
+  requireSynchronous(assertBeforeStore(current && recordOf(current)));
+}
+
 async function recordGrantImpl(state: GrantState, caller: PermissionCaller, input: PermissionGrantInput,
   assertBeforeStore?: (current: PermissionGrantRecord | undefined) => void): Promise<{ readonly grantId: string; readonly lifespan: GrantLifespan }> {
   requirePerson(caller);
   const lifespan: GrantLifespan = input.lifespan ?? "permanent", effect = input.effect ?? "allow";
-  const check = (db: DatabaseSync) => {
-    if (!assertBeforeStore) return;
-    const scopeKey = permissionScopeKey(input.scope);
-    const rows = db.prepare("SELECT * FROM permission_grants WHERE scope_key = ? AND subject_key = ? AND capability = ?")
-      .all(scopeKey, input.subjectKey, input.capability).map(rowOf);
-    // A conditional store must compare and replace the rows in this transaction, including a denial written by another owner.
-    const cached = state.index.get(keyOf(scopeKey, input.subjectKey, input.capability));
-    if (cached?.allow) forgetRow(state, cached.allow);
-    if (cached?.deny) forgetRow(state, cached.deny);
-    for (const row of rows) rememberRow(state, row);
-    const current = rows.find(row => row.effect === "deny") ?? rows[0];
-    requireSynchronous(assertBeforeStore(current && recordOf(current)));
-  };
+  const check = (db: DatabaseSync) => checkBeforeStore(state, db, input, assertBeforeStore);
   if (input.lifespan === "once") {
     if (effect === "deny") throw new ActionError("actions.input_invalid", "One-time grants cannot deny access", { text_key: "workbench.permissions.error.persistent-denial" });
     if (typeof input.call_id !== "string" || input.call_id === "") throw new ActionError("actions.input_invalid", "One-time grant requires a call ID", { text_key: "common.error.invalid" });
@@ -408,13 +440,14 @@ async function recordGrantImpl(state: GrantState, caller: PermissionCaller, inpu
     const grantId = randomUUID();
     state.conversationGrants.set(grantId, { grantId, scopeKey, subjectKey: input.subjectKey, capability: input.capability, conversationId: input.conversation_id, createdAt: state.now().toISOString() });
     state.conversationIndex.set(key, grantId);
+    emitChanges(state, "person", [conversationRecord(state.conversationGrants.get(grantId)!)], []);
     return { grantId, lifespan };
   }
   const row = await confirmWithdrawal(pending => writeGrants(state, db => { check(db); return storeRow(state, db, input, effect); }, pending));
   return { grantId: row.grant_id, lifespan };
 }
 
-function applySyncImpl(state: GrantState, caller: PermissionCaller, ops: readonly PermissionSyncOp[]): void {
+function applySyncImpl(state: GrantState, caller: PermissionCaller, ops: readonly PermissionSyncOp[], pending?: Promise<void>[]): void {
   requirePerson(caller);
   if (ops.length === 0) return;
   const decided = (db: DatabaseSync, { scope, subjectKey, capability }: PermissionGrantInput) =>
@@ -444,10 +477,11 @@ function applySyncImpl(state: GrantState, caller: PermissionCaller, ops: readonl
           storeRow(state, db, op.input, op.effect ?? op.input.effect ?? "allow", op.liftsDeny, op.grantId);
         } else applyRevokeInTx(state, db, op.grantId);
       }
-    });
+    }, pending);
   } else if (transient.size) {
-    for (const id of transient.keys()) { state.onceGrants.delete(id); forgetConversation(state, id); }
-    emitRevocations(state, [...transient.values()]);
+    const over = [...transient.keys()].flatMap(id => { state.onceGrants.delete(id); return forgetConversation(state, id) ?? []; });
+    emitRevocations(state, [...transient.values()], pending);
+    emitChanges(state, "person", [], over.map(conversationRecord));
   }
 }
 
@@ -540,9 +574,9 @@ function createAssetPublishing(state: GrantState, host: PermissionHost, lookup: 
 
 export function createPermissionService(options: PermissionServiceOptions): LocalPermissionService {
   const state: GrantState = {
-    now: options.now ?? (() => new Date()), database: options.database, listeners: new Set(),
+    now: options.now ?? (() => new Date()), database: options.database, listeners: new Set(), changeListeners: new Set(),
     onceGrants: new Map(), conversationGrants: new Map(), conversationIndex: new Map(), lastRevokedAt: new Map(),
-    index: new Map(), byId: new Map(), loaded: false, revocationSeq: 0, revoking: undefined,
+    index: new Map(), byId: new Map(), loaded: false, revocationSeq: 0, revoking: undefined, granting: undefined,
   };
   options.invalidations?.(() => { state.loaded = false; state.onceGrants.clear(); state.conversationGrants.clear(); state.conversationIndex.clear(); });
   options.callEnded?.(callId => { for (const [grantId, once] of state.onceGrants) if (once.callId === callId) state.onceGrants.delete(grantId); });
@@ -576,10 +610,11 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
   };
   const revokeSync = (caller: PermissionCaller, grantId: string, pending?: Promise<void>[]) => {
     requirePerson(caller);
-    const once = state.onceGrants.get(grantId) ?? forgetConversation(state, grantId);
+    const conversation = forgetConversation(state, grantId), once = state.onceGrants.get(grantId) ?? conversation;
     if (once) {
       state.onceGrants.delete(grantId);
       emitRevocations(state, [{ scope_key: once.scopeKey, subject_key: once.subjectKey, capability: once.capability, grant_id: grantId }], pending);
+      if (conversation) emitChanges(state, "person", [], [conversationRecord(conversation)]);
       return;
     }
     writeGrants(state, db => { applyRevokeInTx(state, db, grantId); }, pending);
@@ -597,9 +632,13 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
       return ask({ kind: "home" }).verdict === "allow";
     },
     recordGrant: (caller, input, assertBeforeStore) => recordGrantImpl(state, caller, input, assertBeforeStore),
-    recordActionGrant: async (caller, input) => {
+    recordActionGrant: async (caller, input, assertBeforeStore) => {
       requirePerson(caller);
-      return { grantId: writeGrants(state, db => storeRow(state, db, { ...input, origin: "action_as_grant" }, "allow")).grant_id };
+      const row = await confirmWithdrawal(pending => writeGrants(state, db => {
+        checkBeforeStore(state, db, input, assertBeforeStore);
+        return storeRow(state, db, { ...input, origin: "action_as_grant" }, "allow");
+      }, pending));
+      return { grantId: row.grant_id };
     },
     copyGrantsFrom: (caller, from, to, copyOptions) => copyGrantsImpl(state, caller, from, to, copyOptions),
     setDirectoryAccess: async (caller, partitionId, dirId, mode) => {
@@ -639,6 +678,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     patchToggleSync,
     revokeSync,
     applySync: (caller, ops) => applySyncImpl(state, caller, ops),
+    apply: (caller, ops) => confirmWithdrawal(pending => applySyncImpl(state, caller, ops, pending)),
     updateGrantCoverageSync: (grantId, update) => writeGrants(state, db => {
       const row = state.byId.get(grantId);
       // D-22. Server identity is authorizing data, never editable by the audit-metadata path.
@@ -654,8 +694,9 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     endUnattended: grantId => confirmWithdrawal(pending => {
       ensureLoaded(state);
       if (state.byId.get(grantId)?.capability !== capabilities.runsByItself) return;
-      writeGrants(state, db => { applyRevokeInTx(state, db, grantId); }, pending);
+      writeGrants(state, db => { applyRevokeInTx(state, db, grantId); }, pending, "host");
     }),
+    onChanged: listener => { state.changeListeners.add(listener); return () => { state.changeListeners.delete(listener); }; },
     revocationEpoch: () => state.revocationSeq,
     revokedSince: (epoch, scopeKey, subjectKey, capability) => (state.lastRevokedAt.get(keyOf(scopeKey, subjectKey, capability)) ?? 0) > epoch,
     patchToggle: (caller, input) => confirmWithdrawal(pending => patchToggleSync(caller, input, pending)),

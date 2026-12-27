@@ -6,7 +6,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionCardView, type ActionCard } from "@molis-ai/molis-work-plugin-sdk";
 import { recurrenceTimingSchema } from "@molis-ai/molis-work-plugin-sdk";
-import { formatMessage, installTextForTest, listArg, pluginTextOwner, recurrenceValueText, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { formatMessage, installTextForTest, listArg, pluginTextOwner, recurrenceValueText, textArgs, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 test("a field's declared choices read by their labels: oneOf titles keep punctuation, descriptions never define labels", () => {
   const titled = { oneOf: [{ const: "personal", title: "个人空间" }, { const: "project", title: "当前项目" }] };
@@ -145,6 +145,13 @@ test("Quiet time and repeat choices compile under strict validation and show loc
   assert.ok(checkRule(quiet));
   assert.equal(checkRule({ ...quiet, except: ["unknown"] }), false);
   assert.ok(checkFollow(reminder));
+  const delay = { text: "review", label: "later", after_seconds: 120 };
+  assert.ok(checkFollow(delay));
+  assert.equal(checkFollow({ text: delay.text, label: delay.label }), false);
+  assert.equal(checkFollow({ ...delay, after_seconds: 0 }), false);
+  assert.equal(checkFollow({ ...delay, after_seconds: 1.5 }), false);
+  assert.equal(checkFollow({ ...delay, at: reminder.at }), false);
+  assert.equal(checkFollow({ ...delay, repeat: reminder.repeat }), false);
   assert.equal(checkFollow({ ...reminder, repeat: { unit: "sometimes", every: 1 } }), false);
   const { kind, except } = rule.properties as Record<string, unknown>;
   const { repeat } = follow.properties as Record<string, unknown>;
@@ -161,9 +168,13 @@ test("Quiet time and repeat choices compile under strict validation and show loc
       const elsewhere = recurrenceValueText(recurrenceTimingSchema, { ...timing, time_zone: "America/Los_Angeles" })!, later = recurrenceValueText(recurrenceTimingSchema, { ...timing, start: "2999-06-01" })!;
       assert.ok(elsewhere.startsWith(plain) && elsewhere.length > plain.length, `a fixed zone is confirmed as one: ${elsewhere}`);
       assert.ok(later.startsWith(plain) && later.includes("2999") && !plain.includes("2026"), `a start still ahead is confirmed: ${later}`);
-      const shown = actionCardView({ card_id: "c", revision: 1, title: "t", summary: "s", provider: "Assistant", capability_title: "Schedule", effect: "local_write", reference: { capability_id: "assistant.followups.add", provider_id: "system.assistant" },
-        input: reminder, input_schema: follow, editable: ["repeat"], missing: [], status: "ready", created_at: "", updated_at: "" } as never).fields.filter(field => field.key.startsWith("repeat"));
+      const card: ActionCard = { card_id: "c", revision: 1, title: "t", summary: "s", provider: "Assistant", capability_title: "Schedule", effect: "local_write", reference: { capability_id: "assistant.followups.add", provider_id: ASSISTANT_FOLLOW_UP_ACTIONS.add.provider_id },
+        input: reminder, input_schema: follow, text_owner: WORKBENCH_TEXT_OWNER, editable: ["repeat"], missing: [], status: "ready", created_at: "", updated_at: "" };
+      const shown = actionCardView(card).fields.filter(field => field.key.startsWith("repeat"));
       assert.deepEqual(shown.map(field => [field.key, field.value, field.editable]), [["repeat", weekly, false]]);
+      const duration = actionCardView({ ...card, input: delay, editable: [] }).fields.find(field => field.key === "after_seconds");
+      assert.equal(duration?.label, read("workbench.assistant-followup.field-delay"));
+      assert.equal(duration?.value, "120");
     } finally { restore(); }
     assert.equal(recurrenceValueText(repeat, { unit: "week", every: 1, weekdays: [9] }), null, "one that cannot be used is shown as it came");
     assert.equal(actionFieldValue("kind", "pause", kind, read), pause);

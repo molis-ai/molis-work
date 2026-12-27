@@ -398,6 +398,14 @@ test("a backup is sent this same request only when its model settings take it: t
   }
 });
 
+test("a call for the models kept in a Home never takes a development key from the environment instead", async t => {
+  const home = await mkdtemp(join(tmpdir(), "host-model-saved-only-")), before = process.env.MINIMAX_API_KEY;
+  process.env.MINIMAX_API_KEY = "development-key";
+  t.after(async () => { if (before === undefined) delete process.env.MINIMAX_API_KEY; else process.env.MINIMAX_API_KEY = before; await rm(home, { recursive: true, force: true }); });
+  assert.ok(hostTextGeneration({ homeDirectory: home }), "where nothing is kept, the key stands in");
+  assert.equal(hostTextGeneration({ homeDirectory: home, savedOnly: true }), undefined);
+});
+
 test("no backup for a call that names its model, for a refused key, or for a backup moved from the address the person confirmed", { timeout: 30_000 }, async t => {
   await t.test("a named model is kept", async t => {
     const models = await twoModels(t, () => status(429));

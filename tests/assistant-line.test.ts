@@ -1,7 +1,8 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ASSISTANT_LINE_ACTIONS, ASSISTANT_TASK_TABLE_ACTION, ASSISTANT_WORK_KIND, assistantLineRegistration, installHostUiText, type AssistantLineSource } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_LINE_ACTIONS, ASSISTANT_TASK_TABLE_ACTION, ASSISTANT_WORK_KIND, assistantLineRegistration, type AssistantLineSource } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { BACKGROUND_TASKS_OUTPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, TASK_SERVES_RELATION, type ActionCallContext, type BackgroundTaskCollection, type TaskServesResult, type WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -98,7 +99,7 @@ test("WLN-37 WLN-39: the Assistant's events and task rows are worded in the read
   const zh = await read("zh"), en = await read("en");
   assert.equal(zh.events.source.title, "助理"); assert.equal(en.events.source.title, "Assistant");
   const step = (answer: typeof en, id: string) => answer.tasks.tasks.find(task => task.subject.id === id)!;
-  assert.equal(step(zh, "errand").step?.text, "正在办"); assert.equal(step(en, "errand").step?.text, "Working on it");
+  assert.equal(step(zh, "errand").step?.text, "进行中"); assert.equal(step(en, "errand").step?.text, "In progress");
   assert.equal(step(en, "tracked").decisions[0]!.why, "This step changes content, so it asks you first, as you set it");
   assert.equal(step(en, "errand").commands[0]!.summary, "Stop “查一下汇率”", "the person's own words stay as written");
   const text = JSON.stringify(en);

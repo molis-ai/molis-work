@@ -4,15 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import {
-  pagePluginDirectory, defaultNavigationPinSeed, installHostUiText,
-  pinNavigationPlugin, readNavigationPins, readStoredNavigationPins,
-  reorderNavigationPins, seedNavigationPinsIfAbsent, unpinNavigationPlugin, writeNavigationPins,
-} from "@molis-ai/molis-work-app-local-host";
-import {
-  extendPluginIds, hostSurfaceDirectory, islandEntries, pluginMarketCards,
-  railEntries, renderPickerExtend, renderPluginRail, sanitizePluginDirectory,
-} from "@molis-ai/molis-work-app-workbench";
+  pagePluginDirectory, defaultNavigationPinSeed, pinNavigationPlugin, readNavigationPins, readStoredNavigationPins, reorderNavigationPins,
+  seedNavigationPinsIfAbsent, unpinNavigationPlugin, writeNavigationPins,
+} from "@molis-ai/molis-work-app-local-host/testing";
+import { renderPluginRail, sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
+import { extendPluginIds, hostSurfaceDirectory, islandEntries, pluginMarketCards, railEntries, renderPickerExtend } from "@molis-ai/molis-work-app-workbench/testing";
 import {
   directoryRegistry, placedDirectoryViews, stageOnlyDirectoryViews, type PluginDirectory, type PluginDirectoryEntry,
 } from "@molis-ai/molis-work-ui-host";

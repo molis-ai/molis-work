@@ -1,4 +1,4 @@
-import { markManagedCredentialRef } from "./prologue-managed-metadata.js";
+import { settleOnBoard } from "./prologue-unknown-writes.js";
 import { roundOver } from "./prologue-round-over.js";
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
@@ -26,6 +26,7 @@ import type { PrologueWorkDelegation } from "./prologue-delegations.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import type { RunDeps, Started, Session } from "./prologue-node-port.js";
 import { roundMaterials } from "./prologue-round-setup.js";
+import { writeForWaiting } from "./prologue-wakes.js";
 import type { SelectPrompt } from "../model-dispatch.js";
 import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import { goalAbles } from "./prologue-board-view.js";
@@ -144,18 +145,19 @@ export async function attachStartedRound(deps: RunDeps, input: PrologueStartInpu
     ables: goalAbles(input.provenance.frozen.execution, input.character.tools),
     assertAuthority, steer: steerNotice(deps.index, input.session_id, started.control, assertAuthority) });
   if (at.stepBoard) deps.stepBoards.follow(at.stepBoard, { session_id: session.ref.id, run_id: started.run.ref.id });
-  // A main round is live in its conversation until it ends, and what it covers is its conversation's scope; a subtask's is its parent's.
+  // A round is live in its conversation until it ends, wherever it works. What a main round covers in a folder is its conversation's scope; a subtask's is its parent's.
+  state.liveSessions.set(session.ref.id, started.run.ref.id);
   if (at.projectDirectory) {
-    state.liveSessions.set(session.ref.id, started.run.ref.id);
     const named = `${input.task}\n${(at.plan?.steps ?? []).map(step => `${step.title}\n${step.acceptance}`).join("\n")}`;
     // The scope carries the task's text: it is written only while the round's caller is still current (C-09).
     const registered = state.activeRuns.get(started.run.ref.id);
-    const current = registered !== undefined && (() => { try { registered.assertAuthority(); return true; } catch { return false; } })();
-    if (current) await deps.conversationBoards.project.begin(session.ref.id, { run_id: started.run.ref.id, ...(input.session_title ? { title: input.session_title } : {}), task: input.task, directory: at.projectDirectory, paths: workPaths(named) },
+    if (registered !== undefined && passes(registered.assertAuthority)) await deps.conversationBoards.project.begin(session.ref.id, { run_id: started.run.ref.id, ...(input.session_title ? { title: input.session_title } : {}), task: input.task, directory: at.projectDirectory, paths: workPaths(named) },
       () => registered.assertAuthority())
       .catch(() => { /* the scope is a courtesy to the other conversations; a failed save leaves the round running */ });
   }
 }
+
+const passes = (check: (() => void) | undefined): boolean => { try { check?.(); return true; } catch { return false; } };
 
 /** When the round ends: its actions and plan let go, the page released, and its messages settled. */
 function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): void {
@@ -166,37 +168,43 @@ function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): 
   // round whose caller is no longer current writes no more (C-09); one no longer registered has no caller to ask, and
   // counts as withdrawn. A stopped round also leaves its conversation's cell as it was.
   const registered = state.activeRuns.get(started.run.ref.id);
-  const authorized = registered !== undefined && (() => { try { registered.assertAuthority(); return true; } catch { return false; } })();
+  const authorized = registered !== undefined && passes(registered.assertAuthority);
   if (type === "cancelled" || type === "tripped") onAborted();
   const current = end !== "stopped" && authorized;
+  // Tried again only as this round's own act: not once its caller is withdrawn (C-09), nor when a newer round of the session has the word.
+  // Asked of the caller alone: a round a guardrail stopped counts as stopping, and those who wait on it are told all the same.
+  const forWaiting = (what: Parameters<typeof writeForWaiting>[1], write: () => Promise<unknown>) => void writeForWaiting(deps.options.unwoken, what, session.ref.id, write,
+    () => { try { at.assertCallerCurrent(); return !state.liveSessions.has(session.ref.id); } catch { return false; } });
   actionController.abort(roundOver(current)); state.actionControllers.delete(started.run.ref.id); state.dispatchChecks.delete(started.run.ref.id); state.activeRuns.delete(started.run.ref.id);
   deps.options.reviewQueue?.releaseRun(started.run.ref.id);
   state.childAdmissions.delete(started.run.ref.id); state.heldSteps.delete(started.run.ref.id);
   if (stepBoard) deps.stepBoards.unfollow(started.run.ref.id);
+  // While the Host closes nothing more is settled: it is as it starts again.
+  if (type === "failed") void settleOnBoard(deps, deps.workGraphs.port, started.run.ref.id).catch(() => undefined);
   // A step's end is reported, and the work that delegated it woken, only while the caller is still authorized (`C-09`, `ai-05`).
   // The one exception (S-subtask-stop-record, user 2026-12-09): a round that ended stopped because the person ended its work
   // still records that its step stopped, with no work content, so the work that delegated it is told next round instead of
   // waiting on it. A revoked round, a withdrawn caller or a changed work permission records nothing, stopped or not.
-  const stoppedByPerson = registered !== undefined && end === "stopped" && at.stoppedByPerson !== undefined
-    && (() => { try { at.stoppedByPerson!(); return true; } catch { return false; } })();
+  const stoppedByPerson = registered !== undefined && end === "stopped" && at.stoppedByPerson !== undefined && passes(at.stoppedByPerson);
+  // What a round that was cut off (the Host's own stop, its grant gone) was given ends where whoever handed it out looks again (`catchUp`).
   if (authorized) deps.workGraphs.ended(started.run.ref, type, at.assertCallerCurrent);
   else if (stoppedByPerson) deps.workGraphs.ended(started.run.ref, type, at.stoppedByPerson);
   if (state.liveSessions.get(session.ref.id) === started.run.ref.id) {
     state.liveSessions.delete(session.ref.id);
     // Whoever queued behind this conversation waits on its project cell, which goes once nothing else is in hand. A round
     // stopped or withdrawn leaves that cell as it was: what it had in hand waits for the person's next step (S-18, C-09).
-    if (at.projectDirectory && current) void deps.conversationBoards.project.ended(session.ref.id).catch(() => undefined);
+    if (current) forWaiting("project-cell", () => deps.conversationBoards.project.ended(session.ref.id));
   }
   // The side panel stops saying the Assistant is using the page the moment its round is over. The SDK drops this run's
   // run-bound approvals itself when the run ends.
   void surface.release(end).catch(() => undefined);
   state.runRefs.delete(started.run.ref.id); state.runRoots.delete(started.run.ref.id);
   // A round that finished normally saw every message given to it; unanswered requests are settled.
-  if (at.projectDirectory && type === "completed" && current) void deps.messages.settle(session.ref.id).catch(() => undefined);
+  if (at.projectDirectory && type === "completed" && current) forWaiting("letters-settled", () => deps.messages.settle(session.ref.id));
   // A failure or a guardrail stop will not answer the requests someone waits on; they are ended so the waiting session wakes.
   // A person's cancellation stays on its existing wait-cancellation path. A caller withdrawn by now writes neither (C-09):
   // its requests stay open, as a cancelled round's do, and its next round is reminded of them.
-  if (at.projectDirectory && type !== "completed" && type !== "cancelled" && authorized) void deps.messages.endUnanswered(session.ref.id, type).catch(() => undefined);
+  if (at.projectDirectory && type !== "completed" && type !== "cancelled" && authorized) forWaiting("letters-ended", () => deps.messages.endUnanswered(session.ref.id, type));
 }
 
 interface RoundLifecycle {
@@ -208,7 +216,7 @@ interface RoundLifecycle {
   readonly extensions?: { close(): Promise<void> };
   readonly codeIntelligence?: { close(): Promise<void> };
   readonly work?: PrologueWorkDelegation;
-  readonly assertCallerCurrent?: () => void;
+  readonly assertCallerCurrent: () => void;
   /**
    * Passes only for a round whose work the person ended while its caller stayed current: not revoked (its revocation signal or
    * the plugin's own), its work's permission not withdrawn or changed, and the original caller's own check still passing.
@@ -252,7 +260,6 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
     void at.codeIntelligence?.close().catch(() => undefined);
     // Nothing more is computed for the round, and its reminders it never read are taken back (62-4B-1f).
     void at.reminders?.dispose().catch(() => undefined);
-    at.work?.release();
     at.onSettled?.();
     void deps.roundResources.expire(outputs).catch(() => undefined);
     roundEnded(deps, at, type);
@@ -342,7 +349,6 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
   readonly started: Started; readonly session: Session; readonly attemptIndex: number; readonly actionController: AbortController; readonly surface: SurfaceAttachment;
   readonly stopping: { current: Promise<void> | undefined; replyOnly?: true }; readonly onAborted: () => void;
   readonly actionReviews: ReturnType<typeof roundGateway>["reviews"];
-  readonly idleRun: () => string | undefined;
   readonly hostStop: () => PrologueHostStop | undefined;
 }): Awaited<ReturnType<PrologueRuntimePort["startAgentRun"]>> {
   const { started, actionController } = at;
@@ -359,7 +365,7 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
           if (event.type === "usage" || event.type === "usage-recorded") {
             const receipt: PrologueUsageReceipt = event.receipt;
             listener({ ...event, receipt });
-          } else if (event.type === "failed" && (event.error.reason === "idle-timeout" || (event.error.code === "MODEL_NETWORK_FAILED" && at.idleRun() === started.run.ref.id))) {
+          } else if (event.type === "failed" && event.error.reason === "idle-timeout") {
             listener({ ...event, error: { ...event.error, stop_category: "model-idle" } });
           } else {
             listener(projectHostInput(deps.index, input.session_id, projectPeerNotice(deps.runtime, at.session.ref, event)));
@@ -376,7 +382,7 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
       get state() {
         const state = control.state;
         if (state === "running" || state === "pausing" || state === "paused" || state === "sleeping") return publishedControl;
-        if (state === "reconcile-required" && at.actionReviews.hasReconciledResult
+        if (state === "reconcile-required" && deps.state.settledRuns.has(started.run.ref.id)
           && !deps.runtime.effects.openEffects().some(effect => effect.proposal.origin?.run === started.run.ref.id)) return "failed";
         return state;
       },
@@ -397,9 +403,9 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
       pause: () => control.pause(), resume: () => control.resume(),
       // The new model's key is exchanged first; the runtime refuses a target or frozen settings it cannot carry.
       beforeModelSwitch: deps.effects.beforeEffect,
+      get sight() { return at.surface.sight; },
       switchModel: async (target, beforeAccept) => {
         const credentialRef = await deps.credentials.modelRefFor(target.credential_ref);
-        if (target.managed_response_metadata === true) markManagedCredentialRef(credentialRef);
         await deps.effects.beforeEffect();
         const connection = { protocol: target.protocol, endpoint: target.endpoint, model: target.model, credentialRef };
         await control.switchModel(connection, { beforeAccept: () => {
@@ -413,8 +419,8 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
       steer: input => deps.effects.untilInputReceipt(() => control.steer(input)),
       withdrawSteer: steerId => deps.effects.untilInputReceipt(() => control.withdrawSteer(steerId)),
       subscribe(listener) {
-        const controlSubscription = control.subscribe(listener), receiptSubscription = at.actionReviews.observeReconciliation(listener);
-        return () => { controlSubscription(); receiptSubscription(); };
+        const controlSubscription = control.subscribe(listener), settledSubscription = deps.state.settledRuns.observe(started.run.ref.id, listener);
+        return () => { controlSubscription(); settledSubscription(); };
       },
     },
   };

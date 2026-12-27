@@ -6,7 +6,7 @@
     "feishu.message.send.help": "向飞书群聊发送文字。content 填写包含 text 字段的 JSON 字符串。",
     "feishu.message.send": "发送飞书消息",
     "feishu.cli.note": "请先用 lark-cli config init 配置飞书应用；应用所属地区必须匹配。 应用内可唤起官方 CLI 登录，并使用已批准的用户只读权限。",
-    "feishu.connection.auth-help": "企业自建应用，格式 app_id:app_secret。导入正文需文档只读权限，并将文档共享给应用；知识库链接还需知识库读取权限。Feed 拉会话另需 im 权限。",
+    "feishu.connection.auth-help": "企业自建应用，格式 app_id:app_secret。导入正文需文档只读权限，并将文档共享给应用；知识库链接还需知识库读取权限。订阅拉会话另需 im 权限。",
     "feishu.connection.inbound": "成果导入文档",
     "feishu.connection.summary": "消息、文档与日历。",
     "feishu.connection.title": "飞书",

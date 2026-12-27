@@ -10,6 +10,7 @@ import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/creden
 import { EXTERNAL_TOOLS, externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { SKILL_RESOURCE_FOLDERS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { hostSearchPathNow } from "@molis-ai/molis-work-service-runtime-host";
 import { readWorkbenchText, resolveActionErrorText, externalToolPath } from "@molis-ai/molis-work-host-base";
 
 // ---- Skill portability check ----
@@ -459,7 +460,7 @@ export function createCharacterDiscovery(options: CharacterDiscoveryOptions) {
   const executable = (runtime: CharacterImportRuntimeId): string | null => {
     const detect: { commands: readonly string[]; real_path_pattern?: string } = externalTool(runtime).detect;
     const realPath = detect.real_path_pattern === undefined ? undefined : new RegExp(detect.real_path_pattern, "i");
-    const dirs = [...(env.PATH ?? "").split(delimiter).filter(path => path && isAbsolute(path)), join(home, ".local/bin"), join(home, ".codex/bin"), join(home, ".grok/bin"), join(home, ".cursor/bin")];
+    const dirs = (options.env ? options.env.PATH ?? "" : hostSearchPathNow()).split(delimiter).filter(path => path && isAbsolute(path));
     for (const name of detect.commands) for (const dir of dirs) {
       try {
         const path = realpathSync(join(dir, name));

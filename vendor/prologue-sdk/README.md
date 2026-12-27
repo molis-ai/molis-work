@@ -1,6 +1,34 @@
 # Prologue SDK 构建来源
 
-## 当前包 · 官方 main `b727b752fa`（2026-12-24，长活接着做、每轮第一次请求接得上缓存）
+## 当前包 · 官方 main `a89454233c`（2026-12-26，长任务里说过的话下一轮还在原处）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,100,908 字节**，SHA-256 为 `07787d0230716933149b73ffadc8a59266735acb98ea86530296dfe7dbc47b7a`。官方提交为 `a89454233c371a1b5cb8aa7a1e83cabc883c6cdc`，树为 `aed9f693eeb3965c6c376618cb45ceb036516cf2`。用户于 2026-12-26 同意 115-2A 查出的十处都修，同日定下截图可以给看得懂图的模型，中途收回资料时那一轮接着做、读过的一起拿掉，「平台查明」的新说法和没人用的读取口不改。相对 `654115d828` 多 7 个首父提交：
+
+- [#288](https://github.com/molis-ai/molis-prologue/pull/288)：App 可以点名只读的路径；一次回复做完的几处改动一起检查。
+- [#289](https://github.com/molis-ai/molis-prologue/pull/289)：整理上下文时，模型交回来的工具调用不再存成摘要；补话碰巧落在收补话的那一小段里，不再断掉那一轮；说不清做没做的写，不再挡着那一轮结束，写照样停着等人说。
+- [#290](https://github.com/molis-ai/molis-prologue/pull/290)：命令失败、后台命令结束、从界面上读到的字、过了保存期或重启过的长结果，下一轮都还在原处、同样的字；等着的帮手只报一遍。长结果连同谁能看一起存，收回要存下来才算。
+- [#291](https://github.com/molis-ai/molis-prologue/pull/291)：原生应用可以只拿模型用的宿主，图片用一次性的引用交。
+- [#292](https://github.com/molis-ai/molis-prologue/pull/292)：派给不存在的角色时，App 的说明先出；驱动说来看的模型看得懂图，`surface-observe` 的截图就给它看。
+- [#293](https://github.com/molis-ai/molis-prologue/pull/293)：起了名字挂给一轮的资料中途收回，那一轮接着做，从下一次请求起没有它；没起名字的照旧停下。
+- [#294](https://github.com/molis-ai/molis-prologue/pull/294)：App 的工具可以说清读自哪份资料（`readFrom`），那份收回以后，读过的几段一起拿掉。整份过了保存期或重启后没了的长结果，也还记得来自哪份资料。
+
+两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 226 个 Prologue 提交。上一份 `654115d828` 包（2,082,228 字节）可按 Git blob `14e6f3f9151a30cead5245caa0038cd827f2e4d6` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份 · 官方 main `654115d828`（2026-12-25，子任务、等待、晚到的结果和用量各收成一条）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,082,228 字节**，SHA-256 为 `da607ce5770d6b2d1ac3f19af9ba3d1a26dbb9b91302f7d7281ea43e6dbe30ef`。官方提交为 `654115d8280d1aefe64ec27f1a79730feb25c058`，树为 `2e0d3acefa0d9f61e3282798f0c1292571ef31b6`。用户于 2026-12-24 批准平台能力收敛的这一次换包，2026-12-25 同意给转写加「这一次用了多少」。相对 `b727b752fa` 多七个首父提交：
+
+- [#281](https://github.com/molis-ai/molis-prologue/pull/281)：继续一个子任务，沿用派出时的窗口设置和收工检查，摘要器可以再给一次。
+- [#282](https://github.com/molis-ai/molis-prologue/pull/282)：派出去的几份活可以等齐再接着做；App 说忙时由 Runtime 再问。
+- [#283](https://github.com/molis-ai/molis-prologue/pull/283)：App 能问网关答了什么、这一次能不能重发；一直不回第一个字也按静默时限停。
+- [#284](https://github.com/molis-ai/molis-prologue/pull/284)：晚到的结果由 Runtime 自己记账；App 起的本机程序随宿主一起结束。
+- [#285](https://github.com/molis-ai/molis-prologue/pull/285)：密钥长什么样只留一张表，并导出给 App 引用。
+- [#286](https://github.com/molis-ai/molis-prologue/pull/286)：删掉只有测试在用的重复入口和第二套任务调度。
+- [#287](https://github.com/molis-ai/molis-prologue/pull/287)：说话和听写把这一次的用量交给叫它的人。
+
+两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 219 个 Prologue 提交。上一份 `b727b752fa` 包（2,076,889 字节）可按 Git blob `0046e69106a59fde5d17c2ceb811fd7f0a53bdaf` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份 · 官方 main `b727b752fa`（2026-12-24，长活接着做、每轮第一次请求接得上缓存）
 
 `prologue-sdk-0.1.0-rc.4.tgz` 共 **2,076,889 字节**，SHA-256 为 `2446a8d55a08ffd67cf1fcfe863e24ba27ae0c4416aee16bc9145d3583e7994e`。官方提交为 `b727b752fa628d3eee1298ac755526014ddd6883`，树为 `5513f4550ebda33049ab4ceebbac0cddd5569f95`。用户于 2026-12-23 同意「Prologue 那四处都改」，同日定下思考带进下一轮、只放内存。相对 `e104d7c2e6` 多两个首父提交。
 

@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { spaceName } from "../personal-space.js";
 import { randomUUID } from "node:crypto";
 import { createReadStream, fstatSync, openSync } from "node:fs";
 import { rm } from "node:fs/promises";
@@ -157,7 +158,7 @@ async function handleTopLevelRoute(ctx: RouteContext): Promise<NativePluginJsonR
   }
   if (method === "GET" && parts.length === 1 && parts[0] === "overview-places") {
     policyControl.assertCurrent();
-    return { status: 200, body: { places: (await ports.localHost.partitions()).map(place => ({ project_id: place.project_id, display_name: place.display_name })) } };
+    return { status: 200, body: { places: (await ports.localHost.partitions()).map(place => ({ project_id: place.project_id, display_name: spaceName(place) })) } };
   }
   const sessionCurrent = captureWebSessionAuthority();
   const retainedAssertCurrent = () => {
@@ -327,6 +328,12 @@ async function handleWorkReadRoute(ctx: RouteContext, workId: string, partition:
     const work = store.get(WEB_ACTOR, workId);
     drawAssistantRounds(page.rounds, [], readText, questionDrafts(store).read(workId), work.executor.kind === "assistant");
     return { status: 200, body: page };
+  }
+  if (parts.length === 6 && parts[2] === "rounds" && parts[4] === "pictures") {
+    if (pluginPageRequest(request)) throw assistantErrors.scope("Only the workbench shows a round's pictures", { key: "common.error.forbidden" });
+    const image = await service.roundPicture(workId, parts[3]!, parts[5]!);
+    signal?.throwIfAborted(); control.assertCurrent();
+    return { status: 200, body: { image } };
   }
   if (parts.length === 4 && parts[2] === "steps") return { status: 200, body: await service.stepWork(workId, parts[3]!) };
   if (parts.length === 3 && parts[2] === "sdk-subtasks") return { status: 200, body: { children: await service.sdkSubtasks.list(workId) } };

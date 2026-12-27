@@ -124,11 +124,9 @@ export class WebServiceEnvironment {
 
   plistSource(): string {
     const args = this.command().map((value) => `      <string>${escapeHtml(value)}</string>`).join("\n");
-    const servicePath = [
-      path.dirname(this.nodeExecutablePath),
-      path.join(this.userHomeDirectory, ".local", "bin"),
-      "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin",
-    ].filter((value, index, all) => all.indexOf(value) === index).join(":");
+    // Only what its start script needs to find Node. The service takes the person's own search path, proxy and certificates itself, as
+    // whoever else starts it does (`completeServiceEnvironment`).
+    const servicePath = [...new Set([path.dirname(this.nodeExecutablePath), "/usr/bin", "/bin", "/usr/sbin", "/sbin"])].join(":");
     return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">

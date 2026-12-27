@@ -1,9 +1,10 @@
+import { codingWithChild } from "./fixtures/coding-child.js";
 import assert from "node:assert/strict";
 import { channel } from "node:diagnostics_channel";
 import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, type ClientRequest, type IncomingMessage, type ServerResponse } from "node:http";
-import type { AddressInfo, Socket } from "node:net";
+import { createServer as createSocketServer, type AddressInfo, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -11,7 +12,6 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/services/models";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -118,6 +118,31 @@ test("a slow first token and a heartbeat-only stream can outlive both the old de
   const failure = await disconnected.ended;
   assert.equal(failure.phase, "failed");
   assert.deepEqual([failure.stop_category, failure.model_failure], ["model-failed", "unreachable"]);
+});
+
+test("a connection that is never made is as silent as an answer that never comes: the round stops once it has had that time twice, for the way there and for the answer, and nothing is sent again", { timeout: 60_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "model-connect-")), sockets: Socket[] = [], arrived = Promise.withResolvers<void>();
+  // It takes the connection and never says a word, so the handshake hangs and the request never goes out.
+  const server = createSocketServer(socket => { sockets.push(socket); socket.on("error", () => {}); arrived.resolve(); });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    app: { appId: "185e0e91-4a73-48ba-8cff-af333d4446fe", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `https://127.0.0.1:${(server.address() as AddressInfo).port}/v1/messages`, model: "fixture", credential_ref: "fixture" }),
+    resolveCredential: () => "fixture-only", modelIdleMinutes: () => 2 });
+  t.after(async () => { for (const socket of sockets) socket.destroy(); await new Promise<void>(resolve => server.close(() => resolve())); await adapter.close(); await rm(home, { recursive: true, force: true }); });
+  const owner = { project_id: "board", plugin_id: "fixture", install_id: "install", actor_id: "owner", directory: { canonical_path: home, realpath_verified: true } };
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  const handle = await adapter.start({ ...owner, session: await adapter.createSession({ ...owner, title: "Never connected" }), role_id: "reader", task: "Read the note",
+    role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: [] } });
+  const ended = Promise.withResolvers<AgentRunView>(), off = adapter.observe(handle.ref, view => { if (["completed", "failed", "stopped", "cancelled"].includes(view.phase) && view.ended_at) ended.resolve(view); });
+  await arrived.promise;
+  t.mock.timers.tick(4 * minute - 1_000);
+  await nextTurn();
+  assert.equal((await adapter.read(handle.ref)).phase, "running");
+  t.mock.timers.tick(1_001);
+  const end = await ended.promise;
+  off();
+  assert.deepEqual([end.phase, end.stop_category, end.stop_reason_code, sockets.length], ["stopped", "model-idle", "host", 1]);
 });
 
 test("the next round takes the changed idle interval, and a person's stop cancels immediately", { timeout: 60_000 }, async t => {
@@ -279,8 +304,7 @@ test("P1-19: subagent initial run, subagent continuation, and on-demand material
   const agentHost = new AgentHost({ prompts: declaredPrompts, reviews: queue }); agentHost.register(adapter);
   const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install", actor_id: "owner" };
   const directory = { canonical_path: home, realpath_verified: true };
-  const manifest = structuredClone(codingAgentManifest);
-  manifest.subagents!.roles = manifest.subagents!.roles.filter(role => role.role_id === "coding-reviewer");
+  const manifest = codingWithChild();
   const session = await adapter.createSession({ ...owner, title: "Subagent longevity" });
   const parent = await agentHost.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Dispatch long child" },
     { manifest, prompts: codingPrompts, authorizedDirectories: [home] });

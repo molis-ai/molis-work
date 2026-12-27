@@ -7,7 +7,6 @@ import test, { type TestContext } from "node:test";
 import { ActionError, bindActionHandler, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineSearchEntriesAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withTrustedDecision } from "@molis-ai/molis-work-kernel";
-import { OVERVIEW_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { createActionDefinition, objectSchema as object, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
@@ -28,6 +27,10 @@ const plugin = { ...base, actor_id: "plugin", principal: { kind: "plugin", plugi
 const text = { type: "string" } as const;
 const define = <I, O>(id: string, effect: "query" | "local_write" | "external_send", input: object, output: object) => createActionDefinition<I, O>(id, effect,
   { title: id, description: id, scope: "project", audiences: ["user", "agent", "workflow"], permissions: [], subject_kinds: ["row"], scheduling: "concurrent", input_schema: input as never, output_schema: output as never });
+
+/** What the platform hands over again carries the time it had, and starts nothing twice: another one here has a time of its own, as the platform's have. */
+let latest = 0;
+const nextTime = () => new Date(latest = Math.max(Date.now(), latest + 1)).toISOString();
 
 /** A form whose answers are read, a list that rows are added to and a letter box, for a workflow that is to start at nine every day. */
 function world(options: { add?: (name: string) => void | Promise<void>; send?: () => void | Promise<void>; store?: ReturnType<typeof memoryWorkflowsStore>; platform?: ReturnType<typeof autoPlatform> } = {}) {
@@ -58,10 +61,10 @@ function world(options: { add?: (name: string) => void | Promise<void>; send?: (
     platform.grants.set(id, { version: input.version, since: new Date().toISOString() });
     return input as { version: string; uses: { action?: { capability_id: string }; kind?: string; about?: string }[] };
   };
-  const due = async (id: string, at = new Date().toISOString()) => { await call(w.autoWake, { entry_key: `start:${id}`, due_at: at }, plugin); await settled(); };
+  const due = async (id: string, at = nextTime()) => { await call(w.autoWake, { entry_key: `start:${id}`, due_at: at }, plugin); await settled(); };
   const last = async (id: string): Promise<RunView> => call(w.run, { id: (await runs(id))[0]!.run_id });
   return { store, platform, service, settled, call, /** The plugin with the answers and the list leaves, or comes back. */ away: (left = true) => { if (left) leave(); else come(); },
-    /** When it starts next, as the project's overview lists it. */ upcoming: () => db.prepare(`SELECT due_at FROM ${OVERVIEW_TABLE} WHERE kind = 'scheduled_run'`).all().map(row => row.due_at),
+    /** When it starts next, as the one table of the project lists it. */ upcoming: async () => (await call(w.autoRunning, {})).items.flatMap(row => row.next_at ?? []),
     /** What another computer of the person's sends, over what is kept here. */
     sync: (kind: "workflow" | "run", record: Record<string, string | number | null>) => workflowsCollection(PROJECT, { register: entry => { platform.times.set(entry.entry_key, entry.due_at); return entry; } })
       .create(db as never, { spaceId: "space", project: () => ({ title: "项目" }), canUploadProject: () => true, authorize() {}, hasArtifact: () => true } as never)
@@ -92,7 +95,7 @@ test("a start written down turns nothing on; only the person does, on what the p
   await assert.rejects(s.decide(w.autoOpen as never, { ...input, version: "other" }), { code: "workflows.conflict" });
   await s.open(id);
   const on = await s.get(id);
-  assert.deepEqual([on.auto?.on, typeof on.auto?.next, s.platform.times.has(`start:${id}`), s.upcoming()], [true, "string", true, [on.auto?.next]]);
+  assert.deepEqual([on.auto?.on, typeof on.auto?.next, s.platform.times.has(`start:${id}`), await s.upcoming()], [true, "string", true, [on.auto?.next]]);
 });
 
 test("at its time it does what is new as the workflow itself, not as the person; what was there when it was turned on is left alone, and the same time never starts it twice", async () => {
@@ -173,16 +176,16 @@ test("what comes to wait after they dealt with something is told again", async (
   assert.deepEqual([s.sent, (await s.last(id)).items[EACH]!.map(one => one.state), s.platform.notices.length], [["人1"], ["waiting"], 2]);
 });
 
-/** The Host's own notifications of a Home. Each call waits for its caller's check, which `holds` makes last: `asked` says it has come to it. */
+/** The Host's own notifications of a Home. Each call waits for its caller's check, which `holds` makes last for the next one: `asked` says it has come to it. */
 function noticesOf(t: TestContext) {
   const home = mkdtempSync(join(tmpdir(), "workflows-notices-")), at = { install_id: "workflows-install", installation_generation: "1" };
   ensureStorageSpace(home); t.after(() => rmSync(home, { recursive: true, force: true }));
   const context = { ...at, plugin_id: WORKFLOWS_PLUGIN_ID, requireGrant() {} }, record = { ...at, plugin_id: WORKFLOWS_PLUGIN_ID, state: "running" };
   const client = pluginNotificationsFor(workflowsManifest, context as never, home, PROJECT, () => undefined, () => record as never)!, holds: { [call in "send" | "settle"]?: { asked: () => void; until: Promise<void> } } = {};
-  const as = <T>(call: "send" | "settle", run: () => Promise<T>) => runInPluginAction({ ...at, definition: w.begin as never, caller: { ...person, beforeEffect: async () => { holds[call]?.asked(); await holds[call]?.until; } } as never }, run);
+  const as = <T>(call: "send" | "settle", run: () => Promise<T>) => runInPluginAction({ ...at, definition: w.begin as never, caller: { ...person, beforeEffect: async () => { const held = holds[call]; delete holds[call]; held?.asked(); await held?.until; } } as never }, run);
   const hold = (call: "send" | "settle") => { const asked = Promise.withResolvers<void>(), go = Promise.withResolvers<void>(); holds[call] = { asked: asked.resolve, until: go.promise }; return { asked: asked.promise, go: go.resolve }; };
   const platform = { ...autoPlatform(), notifications: { send: input => as("send", () => client.send(input)), settle: target => as("settle", () => client.settle(target)) } } satisfies ReturnType<typeof autoPlatform>;
-  return { platform, hold, told: () => (withPersonNotices(home, false, ({ all }) => all.current()) ?? []).map(({ notification_id, channel_id, object_id }) => ({ notification_id, channel_id, object_id })) };
+  return { platform, hold, told: () => (withPersonNotices(home, false, ({ all }) => all.current()) ?? []).map(({ notification_id, channel_id, object_id, waits }) => ({ notification_id, channel_id, object_id, waits })) };
 }
 
 test("a run the person stops while it is being told that it waits leaves no notice", { timeout: 20_000 }, async t => {
@@ -200,13 +203,14 @@ test("what a run comes to wait for while the last notice is being taken down is 
   const { workflow_id: id } = await made(s, flow(letter, add(), { step_id: "step-look1", type: "review", uses: [{ step: EACH, path: "item.name" }] }));
   await s.open(id); s.people("1"); await s.due(id);
   const [first] = notices.told(), stands = await s.last(id), sends = stands.items[EACH]![0]!.steps[0]!.send!, settle = notices.hold("settle");
-  assert.deepEqual([first?.channel_id, first?.object_id], ["waits", id]);
+  assert.deepEqual([first?.channel_id, first?.object_id, first?.waits], ["waits", id, true]);
   const press = s.decide(w.send as never, { id: stands.run.run_id, step: LETTER, item: "1", version: sends.version, action: sends.action, input: sends.input });
   await settle.asked;
   adding.resolve(); await s.settled();
-  assert.deepEqual([(await s.last(id)).run.state, notices.told().length], ["waiting", 2]);
+  const now = () => notices.told().map(one => [one.channel_id, one.waits, one.notification_id === first!.notification_id]);
+  assert.deepEqual([(await s.last(id)).run.state, now()], ["waiting", [["waits", true, false]]], "one run counts once, however often it came to stand still");
   settle.go(); await press;
-  assert.deepEqual(notices.told().map(one => [one.channel_id, one.notification_id === first!.notification_id]), [["waits", false]], "only the one it had dealt with is gone");
+  assert.deepEqual(now(), [["waits", true, false]], "only the one it had dealt with is gone");
 });
 
 test("C-11 work with tools in a run that began by itself is done for the person who presses, and that step alone; what comes after goes on as the workflow", async () => {
@@ -475,7 +479,7 @@ test("a run that began by itself stops with another computer's change, and with 
     assert.deepEqual([on, note && "by" in note ? note.by : undefined, taken, run.state, items[EACH]!.map(one => one.state)], [false, how === "synced" ? "computer" : undefined, how === "taken" || undefined, "stopped", ["stopped"]], how);
     // The plugin is woken, or starts again: nothing stays registered or granted.
     await s.call(w.autoWake, { entry_key: "overview:refresh", due_at: new Date().toISOString() }, plugin); await s.settled();
-    assert.deepEqual([s.platform.times.has(`start:${id}`), s.upcoming(), s.platform.grants.has(id), s.store.openRuns(id)], [false, [], false, []], how);
+    assert.deepEqual([s.platform.times.has(`start:${id}`), await s.upcoming(), s.platform.grants.has(id), s.store.openRuns(id)], [false, [], false, []], how);
     assert.ok(s.platform.settled.includes(id), `${how}: nothing waits any more, and nothing says that it does`);
     await s.open(id); s.people("1", "2"); await s.due(id);
     assert.deepEqual([(await s.runs(id)).length, (await s.last(id)).items[EACH]!.map(one => one.id)], [2, ["1", "2"]], `${how}: turned on again it begins anew`);
@@ -486,7 +490,7 @@ test("a run that began by itself stops with another computer's change, and with 
 const waits = (s: ReturnType<typeof world>) => [...s.platform.times.keys()].filter(key => key.startsWith("start:") || key.startsWith("watch:")).length;
 const SIGNUPS = { owner: FORM, kind: "form", id: "signups", title: "报名表" };
 /** The platform says that what a workflow watches changed: by which runs of this plugin, by whom those set off, and whether by anyone else. */
-const changed = async (s: ReturnType<typeof world>, id: string, change: { works?: string[]; led?: string[]; others?: boolean; gone?: true }, at = new Date().toISOString()) => {
+const changed = async (s: ReturnType<typeof world>, id: string, change: { works?: string[]; led?: string[]; others?: boolean; gone?: true }, at = nextTime()) => {
   await s.call(w.autoWake, { entry_key: `watch:${id}`, due_at: at, change: { works: change.works ?? [], led: change.led ?? [], others: change.others ?? false, ...(change.gone ? { gone: true } : {}) } } as never, plugin); await s.settled();
 };
 
@@ -537,6 +541,20 @@ test("two workflows that set each other off stop at the second turn and say so; 
   await own.call(w.answer, { id: stands.run.run_id, step: LETTER, item: "1", answer: "skip" }); await own.settled();
   const next = await own.last(id);
   assert.deepEqual([(await own.runs(id)).length, next.items[EACH]?.map(one => one.id), (await own.get(id)).auto?.owes], [2, ["2"], undefined], "one more run, for all that changed");
+});
+
+test("R-46 a change owed to a workflow waits as well while the person holds everything back, and is taken up once that is over", async () => {
+  const s = world(), { workflow_id: id } = await made(s, flow(letter), { watch: SIGNUPS });
+  await s.open(id); s.people("1");
+  await changed(s, id, { others: true }); const stands = await s.last(id);
+  s.people("1", "2");
+  await changed(s, id, { others: true });
+  s.platform.held = new Date(Date.now() + 3_600_000).toISOString();
+  await s.call(w.answer, { id: stands.run.run_id, step: LETTER, item: "1", answer: "skip" }); await s.settled();
+  assert.deepEqual([(await s.runs(id)).length, (await s.get(id)).auto?.owes, s.platform.times.has(`owed:${id}`)], [1, true, true]);
+  delete s.platform.held;
+  await s.call(w.autoWake, { entry_key: `owed:${id}`, due_at: new Date().toISOString() }, plugin); await s.settled();
+  assert.deepEqual([(await s.runs(id)).length, (await s.get(id)).auto?.owes, s.platform.times.has(`owed:${id}`)], [2, undefined, false]);
 });
 
 test("another plugin that changes what it watches because of what it did is a round without end: it stops at once and says so; set off by another workflow, or changed by the person as well, it starts", async () => {
@@ -596,6 +614,23 @@ test("a change that came while the last step waited for the person is taken up o
     await s.settled();
     assert.deepEqual([(await s.call(w.run, { id: run.run_id })).run.state, (await s.runs(id)).length, (await s.last(id)).run.steps[1]!.state, (await s.get(id)).auto?.owes], ["done", 2, last === works ? "failed" : "waiting", undefined], last.step_id);
   }
+});
+
+test("what is owed is taken up also where it came at the very time of what started the last run, and a change is not taken for the time that came with it", async () => {
+  const at = "2026-12-24T01:00:00.000Z", s = world(), { workflow_id: id } = await made(s, flow(letter), { watch: SIGNUPS, ...time }), owes = async () => (await s.get(id)).auto?.owes, count = async () => (await s.runs(id)).length;
+  const skip = async (item: string) => { await s.call(w.answer, { id: (await s.last(id)).run.run_id, step: LETTER, item, answer: "skip" }); await s.settled(); };
+  await s.open(id); s.people("1");
+  await changed(s, id, { others: true }, at); s.people("2");
+  await changed(s, id, { others: true }, at);
+  assert.deepEqual([await count(), await owes()], [1, true]);
+  await skip("1");
+  assert.deepEqual([await count(), await owes()], [2, undefined], "the one that was owed");
+  await skip("2");
+  assert.equal(await count(), 2, "taken up once");
+  await s.due(id, at);
+  assert.equal(await count(), 3, "a time that came with a change is not that change");
+  await s.due(id, at); await changed(s, id, { others: true }, at);
+  assert.equal(await count(), 3, "handed over again, each starts nothing");
 });
 
 test("choosing another object, or none, ends what was said of the first and what was owed for it", async () => {

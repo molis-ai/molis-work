@@ -95,7 +95,7 @@ function renderDetailFooter(box: HTMLElement, card: KnowledgeCardRecord, host: K
     const list = el("ol");
     for (const note of card.outline) {
       const item = el("li");
-      item.append(el("strong", "", note.title), el("span", "", note.summary));
+      item.append(el("strong", "", note.title), ...(note.summary ? [el("span", "", note.summary)] : []));
       list.append(item);
     }
     outline.append(list);
@@ -106,7 +106,7 @@ function renderDetailFooter(box: HTMLElement, card: KnowledgeCardRecord, host: K
   void host.api<KnowledgeReceiptsResponse>("/receipts?kind=" + encodeURIComponent(card.subject.kind) + "&id=" + encodeURIComponent(card.subject.id)).then(result => {
     used.textContent = result.total ? uiText.text("workbench.knowledge-detail.read-count-count-lately", { count: result.total }) : uiText.text("workbench.knowledge-detail.no-agent-has-read-its-original-yet");
     for (const receipt of result.receipts.slice(0, 5)) {
-      used.append(el("span", "knowledge-receipt-inline", readerOf(receipt) + " · " + when(receipt.at) + " · " + uiText.text("workbench.knowledge-detail.chars-chars", { chars: count(receipt.chars) })));
+      used.append(el("span", "knowledge-receipt-inline", [readerOf(receipt), when(receipt.at), ...receipt.chars ? [uiText.text("workbench.knowledge-detail.chars-chars", { chars: count(receipt.chars) })] : []].join(" · ")));
     }
   }, () => { used.textContent = uiText.text("workbench.knowledge-detail.reads-cannot-be-loaded-right-now"); });
 }
@@ -269,7 +269,7 @@ function drawReceipts(root: HTMLElement, recent: readonly KnowledgeReadReceipt[]
     const what = titles.get(subjectKey(receipt.subject)) ?? uiText.text("workbench.settings-parts.untitled-item");
     item.append(
       el("strong", "", readerOf(receipt)),
-      el("span", "", (receipt.via === "grep" ? uiText.text("workbench.settings-parts.found-lines-title", { title: what }) : uiText.text("workbench.settings-parts.read-title", { title: what })) + " · " + uiText.text("workbench.settings-parts.chars-chars", { chars: count(receipt.chars) })),
+      el("span", "", (receipt.via === "grep" ? uiText.text("workbench.settings-parts.found-lines-title", { title: what }) : uiText.text("workbench.settings-parts.read-title", { title: what })) + (receipt.chars ? " · " + uiText.text("workbench.settings-parts.chars-chars", { chars: count(receipt.chars) }) : "")),
       el("span", "settings-muted", when(receipt.at)),
     );
     return item;
@@ -380,7 +380,7 @@ export function bindKnowledgeSettings(root: HTMLElement): void {
     void reload().catch(fail);
   };
   const stream = subscribeShellEvents({
-    frame(frame) { if (frame.kind === "reset" || frame.kind === "platform" || (frame.kind === "invalidate" && (frame.partition_id === project || frame.partition_id === null))) refreshIfIdle(); },
+    frame(frame) { if (frame.kind === "reset" || (frame.kind === "platform" && (frame.topic === "sync" || frame.topic === "connections")) || (frame.kind === "invalidate" && (frame.partition_id === project || frame.partition_id === null))) refreshIfIdle(); },
     status(state) { if (state === "lost") lost = true; else if (state === "open" && lost) { lost = false; refreshIfIdle(); } },
   });
   const onVisible = () => { if (!root.isConnected) { stopEvents(); return; } if (!document.hidden && (stale || listing || (modelReady && cards.some(waiting)))) refreshIfIdle(); };

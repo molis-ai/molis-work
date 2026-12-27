@@ -138,6 +138,7 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
     ...(extra.result ? { result_subject: extra.result === "brief_id" ? { id: "brief_id" }
       : { id: "brief.brief_id", ...(extra.result === "brief" ? { revision: "brief.revision" } : extra.result === "refreshed" ? { revision: "revision" } : {}) } } : {}),
     ...(extra.invalidates ? { invalidates: extra.invalidates } : {}),
+    ...(operation === "query" && (input.properties as Readonly<Record<string, unknown>> | undefined)?.brief_id ? { input_subject: { id: "brief_id" } } : {}),
   });
 
 export interface BriefView {

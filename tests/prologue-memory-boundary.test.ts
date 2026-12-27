@@ -10,7 +10,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import { isCompleteMemoryPrefs } from "@molis-ai/molis-work-contracts/services/memory";
 import { bindableSpaces, MemoryService, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, defaultPrefs, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
-import { memoryRuntimePolicy, prologueMemoryBackend, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
+import { memoryRuntimePolicy, prologueMemoryBackend, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host/testing";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
@@ -28,7 +28,7 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
   const bodies: string[] = [];
   const storageOwner = acquireStorageOwner(join(root, "agent-runtime"));
   const ledger = openMemoryLedger({ homeDirectory: root, storageOwner });
-  ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", defaultPrefs("reviewed"));
+  ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", { ...defaultPrefs(), auto: false });
   let alive = true;
   let service!: MemoryService;
   let adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined;

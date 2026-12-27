@@ -241,7 +241,7 @@ export function streamChanges(source: AssistantRunSource, objects: AssistantWork
     const phase = changed("phase");
     const ended = phase && isTerminalOrReconcilingAgentPhase(current.phase);
     const detail = phase && stateOf(before.phase, false) !== stateOf(current.phase, false)
-      || changed("awaiting_input") || changed("skill_reads") || changed("model_switch") || changed("stop_reason");
+      || changed("awaiting_input") || changed("skill_reads") || changed("model_switch") || changed("stop_reason") || changed("pictures");
     if (ended) return { snapshot: true, refreshObjects: true };
     if (patch.activity) {
       const old = source.project(before).activity, next = source.project(current).activity;
@@ -254,11 +254,6 @@ export function streamChanges(source: AssistantRunSource, objects: AssistantWork
         });
         if (wrote) {
           return { snapshot: true, refreshObjects: true };
-        }
-        // Rebuild the verified Skill links when a method first returns. No
-        // related object changed and no plugin surface needs to be read.
-        if (tail.entries.some((item, i) => item.skill?.status === "succeeded" && !old[tail.from + i]?.skill)) {
-          return { snapshot: true, refreshObjects: false };
         }
         // While multiple approvals wait in the same phase, settling or adding one
         // changes tool activity without leaving `awaiting-review`; refresh the reviews list.

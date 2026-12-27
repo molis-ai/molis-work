@@ -3,7 +3,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { accountTransition } from "../account-transition.js";
 import { toastFailure } from "../browser-utils.js";
 import { clearReload, offerReload, setSurfaceState, slowSurface } from "../shell/pane-messages.js";
-import { displayedLanguage, frameEnvironment, frameStageWords, openingFrameLanguage } from "./appearance.js";
+import { displayedLanguage, frameEnvironment, openingFrameLanguage } from "./appearance.js";
 import { pageNetwork } from "./agent-network.js";
 import { barTakes, pageComposer } from "./composer-parent.js";
 import { pageConnectionNeed, pageConnectionSlot } from "./connection-need.js";
@@ -15,13 +15,13 @@ import { pageFrameAssets, pageFrameAssetsConsumer } from "./frame-assets.js";
 import { frameDocument, framePage, frameRequests, pageDrafts } from "./frame-io.js";
 import { pageFramedAreas } from "./framed-area.js";
 import { createFrameInteractionGate } from "./interaction-credential.js";
-import { downloadFrameFile, downloadPageBlob, printPageDocument } from "./links.js";
+import { downloadFrameFile } from "./links.js";
 import { pageMessages, pagePresentation, pageReturns } from "./messaging.js";
 import { copyFromPage, dragOutLeave, handoffPageFiles, nativeFileInvoke, pageFilePicker } from "./native-files.js";
 import { pageVoice } from "./voice.js";
 import { frameContext, pageCharacterRun, pageNavigation } from "./navigation.js";
 import { embeddedView, pageEmbeds, pageModal } from "./over-frame.js";
-import { pagePackageInstall } from "./package-install.js";
+import { pagePackageInstall } from "./install-loader.js";
 import {
   bindFrameDocument, claimShellRefresh, codePageFiles, createPluginFrame, frameAssistantContext,
   frameUi, handleSurfaceBridgeMessage, matchesDeclaredRoute, navigate, openFrameGrant, ownItemTab, ownProjectRouteUrl,
@@ -29,6 +29,7 @@ import {
   sanitizeFrameToastOptions, saveSetting, subjectSurfaces, surfaceBridgeConfig, trustedMount, writeFrameStorage,
 } from "./parent-shell.js";
 import { pageComposerSourcePicker, pageIntake, pageNew, pageMaterialsPicker, pageSkillPicks, pageWorkspaces } from "./pickers.js";
+import { pageOutput } from "./page-output.js";
 import { focusPaneOf } from "./port-rpc.js";
 import { pageProjectReview, pageReviews } from "./review-permission.js";
 import { pagePlacement, pageSurfaceSlots } from "./surface-slot-parent.js";
@@ -76,12 +77,15 @@ function setupFrameFocusAndSelection(
   visible: () => boolean, state: () => void, takeStateRecords: () => MutationRecord[], placeKey: () => string,
   childExpanded: () => string | null,
 ): void {
+  let handing = false;
   scope.listen(root, "molis-work:focus-object", () => {
     if (!visible() || frame.hidden) return;
+    // A tab click can reveal the frame and request focus before its visibility observer runs.
+    if (takeStateRecords().length) state();
     frame.focus({ preventScroll: true }); frame.contentWindow?.focus();
+    handing = document.hasFocus() && document.activeElement === frame;
     port.postMessage({ type: "focus" } satisfies FrameDown);
   });
-  let handing = false;
   const handoffEnded = () => {
     if (!handing || document.activeElement === frame) return;
     handing = false; port.postMessage({ type: "focus-left" } satisfies FrameDown);
@@ -146,7 +150,7 @@ interface MessageRouterDeps {
     frameAssetsConsumer: ReturnType<typeof pageFrameAssetsConsumer>; projectReview: ReturnType<typeof pageProjectReview>;
     tasks: ReturnType<typeof taskMessages>; transfer: ReturnType<typeof pageTransfer>;
     terminal: ReturnType<typeof frameTerminal>; requests: ReturnType<typeof frameRequests>;
-    pasteDialog: ReturnType<typeof pageDialogs>;
+    pasteDialog: ReturnType<typeof pageDialogs>; output: ReturnType<typeof pageOutput>;
   };
 }
 
@@ -272,7 +276,8 @@ function createFrameMessageRouter(d: MessageRouterDeps, slot: ReturnType<typeof 
     if (message.type.startsWith("composer-")) { h.composer(message as Extract<FrameUp, { type: `composer-${string}` }>); return; }
     if (message.type === "knowledge-pick") { h.pickMaterials(message); return; }
     if (message.type === "skill-pick") { h.pickSkill(message); return; }
-    if (["ui", "link", "navigate-own", "replace-own-url", "print", "download"].includes(message.type) && (!root.isConnected || !visible())) return;
+    if (message.type === "download" || message.type === "print") { h.output(message); return; }
+    if (["ui", "link", "navigate-own", "replace-own-url"].includes(message.type) && (!root.isConnected || !visible())) return;
     if (message.type === "navigate-own") {
       if (navigatedOwn || host.side || root.closest("[data-surface-host]")) return;
       const target = typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), d.pageRoutes) : null;
@@ -303,18 +308,12 @@ function dispatchFrameUiEffect(message: FrameUp, d: MessageRouterDeps): void {
   try {
     if (message.type === "page-message") h.pageMessage(message.message);
     else if (message.type === "side-reading-end") h.pageMessage.endReading(message.reading);
-    else if (message.type === "download" && message.bytes instanceof ArrayBuffer && typeof message.filename === "string" && typeof message.mime === "string") {
-      if (!scope.visible || frame.hidden || !h.interactionGate.consume(message.credential)) return;
-      downloadPageBlob(new Blob([message.bytes], { type: message.mime }), message.filename, scope);
-    } else if (message.type === "print" && typeof message.html === "string") {
-      if (!scope.visible || frame.hidden || !h.interactionGate.consume(message.credential)) return;
-      printPageDocument(message.html, scope);
-    } else if (message.type === "ready") {
+    else if (message.type === "ready") {
       d.settleSlow(); d.setChildReady(); frame.style.removeProperty("opacity");
       if (own) setSurfaceState(root, "ready");
       const sideRoot = root.closest<HTMLElement>("[data-side-view-root]");
       if (sideRoot) { sideRoot.inert = false; sideRoot.removeAttribute("aria-busy"); }
-      root.removeAttribute("data-deferred-surface"); h.toolbar.enable(); d.state(); h.navigation.focus(); d.flushBridge(); d.readyResolve();
+      root.removeAttribute("data-deferred-surface"); h.toolbar.enable(); d.state(); h.reviews.ready(); h.navigation.focus(); d.flushBridge(); d.readyResolve();
     } else if (message.type === "failed") d.fail(new Error(message.message));
     else if (message.type === "ui") frameUi(host, pack, message, route(""), ownItemTab(root, pack)?.tabId, root, d.claimReload, port, scope, h.interactionGate.consume);
     else if (message.type === "link") {
@@ -352,10 +351,12 @@ function createFrameHandlers(ctx: {
   const { root, frame, host, pack, effectivePack, scope, businessScope, port, route, grant, storagePrefix, staticFrame, settingsSlot, mount, slot, task, environment } = ctx;
   const { visible } = environment;
   const pasteDialog = pageDialogs(businessScope, uiText.text, true);
-  const requests = frameRequests(port, grant.page_id, businessScope, { root, pluginId: pack.plugin_id, actionPath: new URL(route("/api/host/plugin-page-actions"), location.origin).pathname },
-    value => { if (!businessScope.visible || !value || value !== ctx.getPasted()) return false; ctx.setPasted(null); return true; }, ctx.refused);
-  const terminal = frameTerminal(port, scope, grant.page_id);
   const interactionGate = createFrameInteractionGate({ frame, port, scope }), dragOut = dragOutLeave();
+  const requests = frameRequests(port, grant.page_id, businessScope, { root, pluginId: pack.plugin_id, actionPath: new URL(route("/api/host/plugin-page-actions"), location.origin).pathname },
+    value => { if (!businessScope.visible || !value || value !== ctx.getPasted()) return false; ctx.setPasted(null); return true; }, ctx.refused,
+    credential => interactionGate.consume(credential, { requirePress: true }));
+  const terminal = frameTerminal(port, scope, grant.page_id);
+  const output = pageOutput(port, scope, interactionGate, () => frame.title);
   const contextMessage = frameContext(port, scope, root, frame, pack.plugin_id, grant.page_id, { canFlushPlacement: () => !staticFrame && ctx.childReady(), consumeGesture: interactionGate.consume,
     mayLeave: dragOut.give });
   const characterRun = pageCharacterRun(port, scope, root, !staticFrame && !slot && !host.side && !settingsSlot);
@@ -375,7 +376,7 @@ function createFrameHandlers(ctx: {
       () => { port.postMessage({ type: "refresh-revoke" } satisfies FrameDown); embed.revoke(); },
       error => { if (scope.alive) toastFailure(error); });
   const modal = pageModal(scope, frame, visible);
-  const reviews = pageReviews(port, scope, root, frame, grant.page_id, route, host, visible);
+  const reviews = pageReviews(port, scope, root, frame, grant.page_id, route, host, visible, !staticFrame && !slot && !task && !host.side && (!mount || mount.target_slot_id === "workbench.main"));
   const network = pageNetwork(port, scope, root, frame, grant.page_id, route, host, visible);
   const areas = pageFramedAreas(scope, root, frame, visible, uiText.text), owner = frame.title;
   let childSubscribed = false, slotsSubscribed = false;
@@ -403,7 +404,7 @@ function createFrameHandlers(ctx: {
   return {
     setChildSubscribed(active: boolean) { childSubscribed = active; updateSubscription(); },
     handlers: {
-      contextMessage, characterRun, toolbar, drafts, navigation, pageMessage, interactionGate, dragOut, makeIntake, makeNew, placement,
+      contextMessage, characterRun, toolbar, drafts, navigation, pageMessage, interactionGate, output, dragOut, makeIntake, makeNew, placement,
       presentation, embed, workspaces, modal, reviews, network, surfaceSlot, returns, connectionNeed, letter, sendCard, packageInstall, refresh,
       connectionSlot, pickFile, voice, pickMaterials, pickSkill, composerSourcePicker, composer, openRecord, assets,
       frameAssetsConsumer, projectReview, tasks, transfer, terminal, requests, pasteDialog,
@@ -528,7 +529,7 @@ export async function mountFrame(
       nativeFiles: Boolean(nativeFileInvoke()), shortcuts: handlers.navigation.shortcuts, bar: task || settingsSlot || slot ? false : barTakes(Boolean(host.side)),
       ...(task ? { task: task.input() } : {}), appearance: environment.initial,
       text: staticFrame ? { language: displayedLanguage(), owner: pack.plugin_id, packs: editor?.words ?? [] } : await openingFrameLanguage(route(""), grant, pack.plugin_id, businessScope),
-      itemTab: ownItemTab(root, pack), placeKey: placeKey(), stage: frameStageWords(root, pack.id),
+      itemTab: ownItemTab(root, pack), placeKey: placeKey(),
       projectId: host.projectId?.() ?? "", projectTitle: host.projectTitle?.() ?? "", routePrefix: route(""), side: Boolean(host.side),
       ownPathname: ownLocalPath(), ownHash: ownLocalPath() ? location.hash : "",
       sideHelp: !host.side && !settingsSlot && Boolean(document.querySelector('[data-side-tool="help"]')),

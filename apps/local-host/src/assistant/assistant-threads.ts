@@ -7,7 +7,7 @@ import { ActionError, requireSynchronous, type RetainedActionAuthority, type Act
 import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AssistantThreadContext } from "@molis-ai/molis-work-contracts/services/assistant";
-import { isTerminalAgentPhase, type AgentRunView, planTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundOver, isTerminalAgentPhase, type AgentRunView, planTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { AssistantService } from "./assistant-service.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
@@ -47,7 +47,7 @@ export class AssistantThreads {
     const readers = find("context"), writers = find("reply");
     if (readers.length !== 1 || writers.length !== 1) throw assistantErrors.scope("Comment context or reply action unavailable", { key: "workbench.assistant.error.reply-unavailable" });
     const reader = reference(readers[0]!), writer = reference(writers[0]!);
-    const context = this.context(await client.invoke(caller, reader, { subject_id: input.target.subject_id, thread_id: input.target.thread_id, message_id: input.message_id,
+    const context = this.context(await client.invoke({ ...caller, for_model: true }, reader, { subject_id: input.target.subject_id, thread_id: input.target.thread_id, message_id: input.message_id,
       ...(input.draft ? { draft: input.draft } : {}) }));
     await caller.beforeEffect();
     let work = this.store.list(this.ports.actorId, { archived: "any", limit: -1 }).find(work => workPartition(work) === project.project_id
@@ -56,7 +56,7 @@ export class AssistantThreads {
       ? this.retry(work.work_id, work.revision, caller) : this.status(work.work_id, caller.project_id!);
     if (work?.thread_round && !["delivered", "stopped"].includes(work.thread_round.state)) {
       const run = await this.run(work);
-      if (!run || !isTerminalAgentPhase(run.phase) || run.phase === "completed") throw assistantErrors.state("Previous comment turn still active", { key: "workbench.assistant.error.reply-busy" });
+      if (!run || !agentRoundOver(run) || run.phase === "completed") throw assistantErrors.state("Previous comment turn still active", { key: "workbench.assistant.error.reply-busy" });
       await caller.beforeEffect();
     }
     if (!work) work = this.store.create({ actor_id: this.ports.actorId, title: readWorkbenchText("workbench.assistant.thread-reply-title", undefined, textArgs({ title: context.title })),
@@ -102,7 +102,7 @@ export class AssistantThreads {
       await this.deliver(work, run);
       return this.status(workId, caller.project_id!);
     }
-    if ((!run && work.thread_round!.state !== "failed") || (run && !isTerminalAgentPhase(run.phase))) {
+    if ((!run && work.thread_round!.state !== "failed") || (run && !agentRoundOver(run))) {
       if (run) { this.retainAuthority(work, caller); this.watch(workId); return this.status(workId, caller.project_id!); }
       throw assistantErrors.needs_check("Previous start unconfirmed, no second model call", { key: "workbench.assistant.error.reply-check" });
     }
@@ -138,7 +138,7 @@ export class AssistantThreads {
     const guard = this.guards.get(work.work_id);
     await guard?.();
     const caller = await this.ports.caller(work.project_ref);
-    const value = await this.ports.client(work.project_ref).invoke(caller, work.thread_round!.reader,
+    const value = await this.ports.client(work.project_ref).invoke({ ...caller, for_model: true }, work.thread_round!.reader,
       { subject_id: work.reply_target!.subject_id, thread_id: work.reply_target!.thread_id, message_id: work.thread_round!.message_id });
     this.context(value);
     // If an explicit stop landed while the context read was in flight, let its runtime cancel request register before
@@ -208,7 +208,7 @@ export class AssistantThreads {
       const adapter = (await this.ports.host()).adapter("prologue");
       if (ended) return;
       const off = adapter.observe({ session_id: work.session_id, run_id: work.thread_round.run_id }, view => {
-        if (ended || !isTerminalAgentPhase(view.phase)) return;
+        if (ended || !agentRoundOver(view)) return;
         end();
         if (!this.ports.alive()) return;
         const check = this.tick(workId).catch(failed).finally(() => { if (this.ticking.get(workId) === check) this.ticking.delete(workId); });
@@ -224,7 +224,7 @@ export class AssistantThreads {
     const run = await this.run(work);
     if (!run) return;
     if (run.phase === "completed") await this.deliver(work, run);
-    else if (!isTerminalAgentPhase(run.phase)) this.watch(workId);
+    else if (!agentRoundOver(run)) this.watch(workId);
   }
   private async deliver(work: StoredWork, run: AgentRunView): Promise<void> {
     if (this.delivering.has(work.work_id)) return;
@@ -274,6 +274,7 @@ export class AssistantThreads {
   }
   private async stopActiveRun(work: StoredWork): Promise<void> {
     const active = await this.activeRun(work);
+    // One that ended on a write nobody knows the outcome of is over, and the person still ends what it was allowed.
     if (!active || isTerminalAgentPhase(active.phase)) return;
     try {
       await this.service.control(work.work_id, { kind: "stop" });

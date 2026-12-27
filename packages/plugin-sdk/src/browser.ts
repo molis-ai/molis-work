@@ -2,7 +2,7 @@
 
 import type { ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginAgentWork } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { UiFailureSteps, UiPluginClientHost, UiRequestScope } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { PAGE_PRESS_HEADER, UiFailureSteps, UiPluginClientHost, UiRequestScope } from "@molis-ai/molis-work-contracts/platform/ui";
 
 /**
  * Where a floating layer goes: beside, above or below what it belongs to, kept inside the screen or the stage the person is
@@ -218,16 +218,21 @@ export function afterPress(inside: (target: Node) => boolean, signal?: AbortSign
   // and then; what waited is drawn after it.
   const over = (event?: Event) => {
     clearTimeout(timer);
+    if (!held && !waiting.size) return;
     timer = window.setTimeout(flush, event?.type === "pointerup" && (event as PointerEvent).pointerType !== "mouse" ? tapMs : 0);
   };
   window.addEventListener("pointerdown", event => {
+    if (typeof event.button === "number" && event.button !== 0) return;
     clearTimeout(timer);
-    if (event.target instanceof Node && inside(event.target)) held = true;
+    const target = event.target;
+    const select = (target instanceof Element ? target : target instanceof Node ? target.parentElement : null)?.closest("select");
+    if (!select && target instanceof Node && inside(target)) held = true;
     else flush();
   }, { capture: true, signal });
   window.addEventListener("click", () => { held = false; over(); }, { capture: true, signal });
-  for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, over, { capture: true, signal });
+  for (const type of ["pointerup", "pointercancel", "contextmenu", "dragstart"]) window.addEventListener(type, over, { capture: true, signal });
   window.addEventListener("blur", event => { if (event.target === window) over(); }, { signal });
+  if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("visibilitychange", () => over(), { signal });
   return draw => {
     if (held) waiting.add(draw);
     else {
@@ -253,7 +258,7 @@ export function pressOver(inside: (target: Node) => boolean, signal?: AbortSigna
 /** Self-contained CJK IME guard factory (zero outer references, safe to serialize via `.toString()`). */
 export function createImeGuard(tailMs = 500): ImeGuard {
   let active = false, endedAt = -1;
-  const stamp = (at?: number) => Number.isFinite(at) ? (at as number) : Date.now();
+  const stamp = (at?: number) => Number.isFinite(at) ? (at as number) : performance.now();
   const recent = (at?: number) => endedAt >= 0 && (at = stamp(at)) >= endedAt && at - endedAt < tailMs;
   const plain = (e: ImeGuardKeyEvent) => !e.metaKey && !e.ctrlKey && !e.altKey;
   const start = () => { active = true; endedAt = -1; };
@@ -265,7 +270,7 @@ export function createImeGuard(tailMs = 500): ImeGuard {
       const e = event || {}, k = e.key;
       if (active || e.isComposing || e.keyCode === 229 || k === "Process") return true;
       if (plain(e) && (k == null || ["Enter", "Escape", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"].includes(k)) && recent(e.timeStamp)) return true;
-      if (k == null || !["Shift", "Control", "Meta", "Alt", "CapsLock"].includes(k)) endedAt = -1;
+      if (k != null && !["Shift", "Control", "Meta", "Alt", "CapsLock"].includes(k)) endedAt = -1;
       return false;
     },
     enter(event): boolean {
@@ -377,12 +382,17 @@ export interface PluginRequestOptions {
   };
 }
 
+/** The contract's header, spelled here because this entry imports nothing at run time. */
+const PRESSED: typeof PAGE_PRESS_HEADER = "x-molis-work-press";
+
 /**
  * Adapt a page's JSON request (`GET`/`POST`/`PUT`/`PATCH`/`DELETE`) to the Host request, preserving its failure object and cancellation.
  * `key` is the write's one-time key: give the same key when the same intent is sent again so a write whose reply was lost is refused as done.
+ * `pressed`: this write is what the person has just pressed for. The workbench checks that they did, so that what a press may approve by itself
+ * (`local_press` of `services.reviews`) runs at once; said without a press, it changes nothing.
  */
 export function pluginRequest(host: PluginRequestHost, { fallback, codes: wordsByCode, readRefusal, scope, project }: PluginRequestOptions) {
-  return async <T>(method: PluginRequestMethod, path: string, body?: Record<string, unknown>, signal?: AbortSignal, key?: string): Promise<T> => {
+  return async <T>(method: PluginRequestMethod, path: string, body?: Record<string, unknown>, signal?: AbortSignal, key?: string, pressed?: boolean): Promise<T> => {
     const projectId = project?.id();
     if (project && !projectId) throw new Error(project.missing());
     let url = host.route && path.startsWith("/api/") ? host.route(path) : host.pluginRoute(path);
@@ -391,7 +401,7 @@ export function pluginRequest(host: PluginRequestHost, { fallback, codes: wordsB
     const fields = method !== "GET" && body !== undefined ? (wireProject ? { ...body, project_id: wireProject } : body) : undefined;
     const fallbackText = typeof fallback === "function" ? fallback(method, path) : fallback;
     try {
-      return await molisWorkRequest<T>(url, { method, body: fields, scope, signal, fallback: fallbackText, ...(key ? { key } : {}) });
+      return await molisWorkRequest<T>(url, { method, body: fields, scope, signal, fallback: fallbackText, ...(key ? { key } : {}), ...(pressed ? { headers: { [PRESSED]: "1" } } : {}) });
     } catch (error) {
       if (error && typeof error === "object" && typeof (error as { message?: unknown }).message === "string" && !isAbort(error)) {
         const code = codeOf(error), status = statusOf(error);

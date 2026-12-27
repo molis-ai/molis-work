@@ -6,7 +6,7 @@ import { promptCommands } from "../plugins/native/coding/src/browser/main/prompt
 import { inputReceipts } from "../plugins/native/coding/src/browser/input-receipts.js";
 import { shippedPack } from "./fixtures/shipped-language-file.js";
 
-const lostAnswer = () => { throw Object.assign(new Error("lost"), { code: "ui_host.outcome_unknown" }); };
+const lostAnswer = () => { throw Object.assign(new Error("lost"), { code: "ui_host.outcome_unknown", recovery: "check_result" }); };
 
 function receiptsWith(answer: { next: () => unknown }) {
   const sent: { session: string; key: string }[] = [], landed: { readonly id: string; readonly text: string }[] = [];
@@ -60,7 +60,7 @@ test("104-2 words lost in one session stay lost there while another session send
 
 // CUI-18: what is prepared for the next message is not taken away by the answer to the one before, the command chosen for it included.
 test("a command goes with the message it was sent with: one chosen meanwhile, or in another conversation, stays", () => {
-  const s = { current: "a", intents: [{ value: "edit", label: "修改" }], intent: "edit", workspaceId: "" };
+  const s = { current: "a", writes: true, intent: "execute", workspaceId: "" };
   const page = { readText: (key: string) => key, refs: { draft: { owns: () => true } }, s, input: { value: "" }, lifetime: { visible: false, whenVisible: () => {}, listen: () => {} } };
   const prompts = promptCommands(page as never), choose = () => void prompts.init().run(), chosen = () => prompts.chip() !== null;
   choose(); const first = prompts.take("")!;

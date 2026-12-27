@@ -5,7 +5,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { promisify } from "node:util";
-import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { openConversation } from "./fixtures/coding-conversation.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 
@@ -46,7 +46,7 @@ test("one round: what it did in a line, then its answer, its files, the commit, 
     cogniaScriptedResponse(node("console.log('E2 one failing');process.exit(2)")),
     cogniaScriptedResponse(node("console.log('all green')")),
     cogniaScriptedResponse(run("git", "push", "origin", "main")),
-    cogniaModelResponse("草稿丢失修好了：切换会话前先存下没发出的字。推送没有执行。"),
+    cogniaModelResponse("草稿丢失修好了：切换会话前先存下没发出的字。全部检查都通过了。推送没有执行。"),
   ];
   let where = "", committed = false;
   const git = (...args: string[]) => exec("git", args, { cwd: where });
@@ -93,6 +93,14 @@ test("one round: what it did in a line, then its answer, its files, the commit, 
   assert.deepEqual(await frame.evaluate(`[...document.querySelector('${at}').children].filter(node=>node.checkVisibility()).map(node=>node.dataset.kind??Object.keys(node.dataset)[0])`), ["user", "codingGiven", "codingProcess", "assistant", "codingAfter"], "top to bottom");
   await shot(conversation, "round-1440");
 
+  assert.match(said, /没通过 · 退出 2/);
+  assert.doesNotMatch(said, /全部检查都通过了/);
+  const original = within("[data-kind=assistant] [data-reading-original] > summary");
+  await frame.click(original, 1, "center", 30_000);
+  assert.match(await frame.evaluate<string>(words(at)), /全部检查都通过了。/);
+  await frame.click(original, 1, "center", 30_000);
+  assert.doesNotMatch(await frame.evaluate<string>(words(at)), /全部检查都通过了/);
+
   // The changes open under their own row, the focus stays on the button, and pressed again they close.
   const see = within("[data-made-changes^='changes:']");
   await frame.click(see, 1, "center", 30_000);
@@ -112,7 +120,7 @@ test("one round: what it did in a line, then its answer, its files, the commit, 
   const more = within("[data-coding-round-more]");
   await frame.click(more, 1, "center", 30_000);
   await frame.waitFor("document.querySelector('#coding-round-menu').matches(':popover-open')", 30_000);
-  assert.match(await frame.evaluate<string>(words("#coding-round-menu")), /并排查看全部改动.*提交这些改动.*执行报告.*回到改动之前/);
+  assert.match(await frame.evaluate<string>(words("#coding-round-menu")), /并排查看全部改动.*去提交.*执行报告.*回到改动之前/);
   const top = await frame.evaluate<number>(`Math.round(document.querySelector('${more}').getBoundingClientRect().top)`);
   await frame.click("#coding-round-menu [data-coding-change-open]", 1, "center", 30_000);
   await frame.waitFor("document.querySelector('[data-coding-change-reader]')?.checkVisibility() && document.querySelector('[data-coding-change-reader]').innerText.includes('draft-store.ts')", 30_000);
@@ -120,16 +128,30 @@ test("one round: what it did in a line, then its answer, its files, the commit, 
   await frame.waitFor(`document.querySelector('${more}').checkVisibility()`, 30_000);
   assert.ok(Math.abs(await frame.evaluate<number>(`Math.round(document.querySelector('${more}').getBoundingClientRect().top)`) - top) <= 2, "the round is where the person left it");
 
-  // The report judges the round as the page does.
+  // The report judges the round as the page does, and closing it returns keyboard focus to the round menu button that opened it.
   await frame.evaluate(`document.querySelector('${more}').click()`);
   await frame.click("#coding-round-menu [data-coding-report-open]", 1, "center", 30_000);
   await frame.waitFor("document.querySelector('[data-coding-report-body]')?.innerText.includes('没通过 · 退出 2')", 30_000);
   await frame.click("[data-coding-report-close]", 1, "center", 30_000);
+  await frame.waitFor(`document.activeElement===document.querySelector('${more}')`, 30_000);
 
   // 「每轮成果」 names what the round was given, and leads back to it.
+  steps[0] = cogniaModelResponse("不客气。");
   const later = await start("谢谢", "discuss"); await home.ended(later); await back(conversation);
   await frame.waitFor(`document.querySelector('[data-run="${later.run_id}"]:not([data-live])')`, 60_000);
+  assert.match(await frame.evaluate<string>(words(`[data-run="${later.run_id}"]`)), /不客气。/, "a previous failure never hides a later answer");
   assert.equal(await frame.evaluate(`document.querySelector('[data-run="${later.run_id}"] > [data-coding-after]').hidden`), true, "a round that made nothing says nothing of what an earlier one made (CUI-27)");
+  const outline = 'nav[aria-label="对话目录"]';
+  await frame.waitFor(`document.querySelector('${outline} button')?.checkVisibility()`, 30_000);
+  assert.equal(await frame.evaluate("getComputedStyle(document.querySelector('[data-coding-turns]')).scrollbarWidth"), "none");
+  await frame.evaluate(`document.querySelector('${outline} button:last-child').focus()`);
+  assert.match(await frame.evaluate<string>(words(outline)), /谢谢.*不客气。/);
+  await frame.evaluate(`document.querySelector('${outline} button:first-child').focus()`);
+  const first = await frame.evaluate<string>(words(outline));
+  assert.match(first, /修一下切换会话丢草稿的问题/);
+  assert.doesNotMatch(first, /全部检查都通过了/);
+  await frame.click(outline + " button:first-child", 1, "center", 30_000);
+  await frame.waitFor(`document.activeElement===document.querySelector('${at}')`, 30_000);
   await frame.click("[data-coding-results-open]", 1, "center", 30_000);
   const outcome = `[data-coding-outcome="${ref.run_id}"]`;
   await frame.waitFor(`document.querySelector('${outcome}')?.checkVisibility()`, 30_000);
@@ -159,7 +181,7 @@ test("one round: what it did in a line, then its answer, its files, the commit, 
     await frame.evaluate(`document.querySelector('${at}').scrollIntoView({block:'start'}); new Promise(resolve => setTimeout(() => resolve(true), 300))`);
     const wide = await frame.evaluate<string[]>(`[...document.querySelectorAll('${at} *')].filter(node=>node.checkVisibility()&&!node.closest('pre,.mw-diff-rows,[class*=diff]')&&node.getBoundingClientRect().right>document.querySelector('[data-coding-turns]').getBoundingClientRect().right+1).map(node=>node.className||node.localName).slice(0,5)`);
     assert.deepEqual(wide, [], `${width}: nothing past the edge`);
-    if (width < 1024) assert.deepEqual(await frame.evaluate(`matchMedia('(pointer: coarse)').matches ? [...document.querySelectorAll('${within(".coding-reading :is(button,summary)")}')].filter(node=>node.checkVisibility()&&node.getBoundingClientRect().height<43.5).map(node=>node.innerText||node.ariaLabel) : []`), [], `${width}: 44px by touch`);
+    if (width < 1024) assert.deepEqual(await frame.evaluate(`matchMedia('(pointer: coarse)').matches ? [...document.querySelectorAll('${within(".coding-reading :is(button,summary)")},${original}')].filter(node=>node.checkVisibility()&&node.getBoundingClientRect().height<43.5).map(node=>node.innerText||node.ariaLabel) : []`), [], `${width}: 44px by touch`);
     await shot(conversation, `round-${width}-${scheme}`);
   }
 });

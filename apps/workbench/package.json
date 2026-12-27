@@ -8,11 +8,18 @@
   "engines": {
     "node": ">=24"
   },
-  "sideEffects": false,
+  "sideEffects": [
+    "./dist/board/board-text.js",
+    "./dist-board/board-text.js"
+  ],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js"
     },
     "./terminal": {
       "types": "./dist/terminal/index.d.ts",

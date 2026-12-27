@@ -11,7 +11,7 @@ import {tmpdir} from 'node:os';
 import {join,resolve,isAbsolute} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {createDesktopWebHost} from '@molis-ai/molis-work-app-desktop';
-import {NATIVE_SESSION_FILE,NATIVE_SESSION_HEADER} from '@molis-ai/molis-work-app-local-host';
+import {NATIVE_SESSION_FILE,NATIVE_SESSION_HEADER} from '@molis-ai/molis-work-app-local-host/testing';
 import {ChromeHarness} from '@molis-ai/molis-work-test-kit/browser';
 const source=process.env.MOLIS_AUTH_SOURCE;assert.ok(source&&isAbsolute(source));
 const {getRustProxy,initializeLocalRuntime}=await import(pathToFileURL(resolve(source,'worker/scripts/local-runtime.mjs')).href);

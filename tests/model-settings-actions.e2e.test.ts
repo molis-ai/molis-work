@@ -5,7 +5,7 @@ import test from "node:test";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
@@ -101,7 +101,7 @@ test("125-4b schedule goes to the model settings from its one line and returns t
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${id}` }, b.sessionId));
   await b.surfaceReady(id);
   await click(page, '[data-schedule-act="new"]');
-  await settingsAndBack(b, page, '.sch-nomodel [data-schedule-act="model"]', "[data-schedule-form] input[name=title]");
+  await settingsAndBack(b, page, '.sch-notice [data-schedule-act="model"]', "[data-schedule-form] input[name=title]");
 });
 
 test("project knowledge keeps the setting action clear of the pending import notice", async t => {

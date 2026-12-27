@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { openHomePluginStore, pluginInstallRecords, PluginPackageStore, readHomePluginInstallations, readKeptPackage } from "@molis-ai/molis-work-app-local-host";
+import { openHomePluginStore, pluginInstallRecords, PluginPackageStore, readHomePluginInstallations, readKeptPackage } from "@molis-ai/molis-work-app-local-host/testing";
 import { inDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { pluginManifestDigest, PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { homeSqlitePath, personalStorageSpace, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";

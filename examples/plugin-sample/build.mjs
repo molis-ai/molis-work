@@ -154,6 +154,16 @@ const actions = localizeManifestActions([
     input_schema: objectSchema({ file_name: nonEmptyText, data_base64: { ...nonEmptyText, contentEncoding: "base64" } }),
     output_schema: objectSchema({ note: noteRowSchema, partial: { type: "boolean" } }),
   }),
+  // The assistant can set it too: a person asks "remind me about this note at five" in their own words.
+  createActionDefinition(id("notes.remind"), "local_write", {
+    title: "Remind me about a note",
+    description: "Set the time at which the person is told about one sample note. Setting it again moves the time.",
+    audiences: ["user", "agent"],
+    permissions: ["storage:private"],
+    subject_kinds: [NOTE_KIND],
+    input_schema: objectSchema({ subject_id: nonEmptyText, at: { type: "string", format: "date-time", description: "When, as an ISO 8601 time with its offset." } }),
+    output_schema: objectSchema({ due_at: text }),
+  }),
   definePlacementRelationAction("note", "bind", id("attach.bind"), {
     kinds: [],
     audiences: ["user"],
@@ -244,6 +254,18 @@ const actions = localizeManifestActions([
     input_schema: objectSchema({ id: nonEmptyText }),
     output_schema: emptyInput,
   }),
+  // The person says something in one of the helper's conversations, the first words of a new one too. Their words are not in the input: the page sends them
+  // as `original_input`, and the platform hands them to the action, so they stay theirs. Hence it is called through a route (`routes`).
+  createActionDefinition(id("helper.say"), "local_write", {
+    title: "Say something to the note helper",
+    description: "Start the next turn of one of the helper's conversations in the person's own words.",
+    scheduling: "concurrent",
+    audiences: ["user"],
+    permissions: ["agent:run"],
+    subject_kinds: [],
+    input_schema: objectSchema({ session_id: nonEmptyText }),
+    output_schema: emptyInput,
+  }),
   // The platform's words and controls for what a conversation asks the person, so the page draws the same card as everywhere else.
   createActionDefinition(id("helper.questions"), "query", {
     title: "Show the note helper's questions",
@@ -277,6 +299,7 @@ const actions = localizeManifestActions([
   [id("notes.read")]: ["notes.action.read-note.title", "notes.action.read-note.description"],
   [id("notes.create")]: ["notes.start.title", "notes.start.hint"],
   [id("notes.from-file")]: ["notes.action.notes-from-file.title", "notes.action.notes-from-file.description"],
+  [id("notes.remind")]: ["notes.action.notes-remind.title", "notes.action.notes-remind.description"],
   [id("attach.bind")]: ["notes.action.attach-bind.title", "notes.action.attach-bind.description"],
   [id("attach.list")]: ["notes.action.attach-list.title", "notes.action.attach-list.description"],
   [id("attach.release")]: ["notes.action.attach-release.title", "notes.action.attach-release.description"],
@@ -288,6 +311,7 @@ const actions = localizeManifestActions([
   [id("helper.run")]: ["notes.action.helper-run.title", "notes.action.helper-run.description"],
   [id("helper.read")]: ["notes.action.helper-read.title", "notes.action.helper-read.description"],
   [id("helper.stop")]: ["notes.action.helper-stop.title", "notes.action.helper-stop.description"],
+  [id("helper.say")]: ["notes.action.helper-say.title", "notes.action.helper-say.description"],
   [id("helper.questions")]: ["notes.action.helper-questions.title", "notes.action.helper-questions.description"],
   [id("notes.write")]: ["notes.action.notes-write.title", "notes.action.notes-write.description"],
   [id("settings.read")]: ["notes.action.settings-read.title", "notes.action.settings-read.description"],
@@ -415,6 +439,7 @@ const manifest = parsePluginManifest({
     locales: { default: "en", text_prefix: "notes", available: ["en", "zh", "ja"] },
   },
   actions,
+  routes: [{ route_id: id("helper.say"), method: "POST", path: "/helper/say" }],
   databases: {
     partition: {
       version: 1,

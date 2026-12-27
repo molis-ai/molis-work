@@ -85,8 +85,6 @@ export interface PrologueTextInput extends PrologueCredentialInput {
   thinking_off?: true;
   /** When true, cancelling mid-stream after text has arrived returns the paid partial text with `kept: "cancelled"` (unless authority/credential was revoked). */
   keep_partial_on_cancel?: boolean;
-  /** Gateway metadata is captured only for managed model calls. */
-  managed_response_metadata?: boolean;
 }
 
 export interface PrologueInputImage {
@@ -142,6 +140,8 @@ interface PrologueTranscriptionInput extends PrologueCredentialInput {
   /** ISO 639-1, when known. */
   language?: string;
   signal?: AbortSignal;
+  /** What this one request used, once it was sent, whatever became of it. */
+  onUsage?(usage: PrologueUsageReceipt): void;
 }
 
 interface PrologueImageOutputLimits { max_images: number; max_image_bytes: number; max_total_bytes: number }

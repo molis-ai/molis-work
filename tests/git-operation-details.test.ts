@@ -3,7 +3,7 @@ import test from "node:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { callerPlugin, startPlugin } from "./fixtures/plugin-callers.js";
 import { gitHomeHost } from "./fixtures/git-home-host.js";
 import { holdServicesAsGranted } from "./fixtures/home-runtime.js";

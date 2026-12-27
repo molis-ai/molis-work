@@ -40,7 +40,7 @@ test("child setup publishes each role once and restores its instructions after t
   t.after(async () => { await runtime.shutdown(); await rm(storageRoot, { recursive: true, force: true }); });
   const role = { role_id: "reader", name: "Reader", execution: "read-only" as const, host_tools: ["read-file"], prompts: [] };
   const resolve = t.mock.fn(runtime.characters.resolve);
-  const deps = { runtime: { characters: { ...runtime.characters, resolve }, resources: runtime.resources }, options: {} };
+  const deps = { runtime: { characters: { ...runtime.characters, resolve }, resources: runtime.resources }, options: {}, state: { childRoles: new Map() } };
   const setup = () => childSetup(deps as never, { root_path: storageRoot, character: { tools: ["read-file"] }, provenance: { frozen: { execution: "read-only" } }, subagents: [role, role] } as never, []);
   const { childRoles } = await setup();
   assert.equal(childRoles.size, 1);
@@ -61,7 +61,7 @@ test("child setup publishes each role once and restores its instructions after t
   assert.ok(runtime.resources.inspect(runtime.characters.resolve(original.ref).input.instructionsRef));
 });
 
-test("W4-06-01: refusing overlapping child directories leaves no durable plan or credential exchange", { timeout: 15_000 }, async () => {
+test("W4-06-01: refusing a child that exceeds its parent leaves no durable plan or credential exchange", { timeout: 15_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "molis-child-plan-refusal-")), parent = join(root, "parent"), storageRoot = join(root, "runtime");
   await mkdir(parent);
   const app = { appId: "c4f281cc-b800-4cd1-a0c1-49f31f035569", appVersion: "1.0.0" };
@@ -71,18 +71,17 @@ test("W4-06-01: refusing overlapping child directories leaves no durable plan or
   try {
     const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
     const manifest = structuredClone(codingAgentManifest), role = manifest.roles.find(role => role.role_id === "builder")!;
-    role.subagent_workspaces = "required"; role.execution = "read-only";
+    role.execution = "read-only";
     role.host_tools = ["read-file", "dispatch-subagent", "await-subagents", "board-read", "board-open", "board-report"];
-    const writer = codingPrompts.find(prompt => prompt.prompt_id === "coding-writer");
-    assert.ok(writer);
-    manifest.subagents!.roles = [{ role_id: writer.prompt_id, name: "独立写入", execution: "text-edit", host_tools: ["read-file", "write"] }];
+    const checker = codingPrompts.find(prompt => prompt.prompt_id === "coding-builder");
+    assert.ok(checker);
+    manifest.subagents = { parent_role_ids: ["builder"], roles: [{ role_id: checker.prompt_id, name: "检查", execution: "operate", host_tools: ["read-file", "run-command"] }] };
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: parent, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, title: "Refused plan" });
     const plan = { source: { version_uuid: randomUUID() }, title: "Confirmed plan", steps: [{ id: "step-1", title: "Inspect", acceptance: "Report the evidence" }] };
     await assert.rejects(host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Follow the confirmed plan.",
-      execution_plan: plan, text_materials: [{ material_id: "plan", title: plan.title, source_version_uuid: plan.source.version_uuid, text: JSON.stringify(plan) }],
-      subagent_workspaces: [{ worktree_id: "outer", directory: { canonical_path: root, realpath_verified: true } }] },
-    { manifest, prompts: codingPrompts, authorizedDirectories: [parent], worktrees: async () => [{ worktree_id: "outer", canonical_path: root }] }), { code: "agent.directory_unauthorized", text_key: "workbench.agent-host.error.folders-overlap" });
+      execution_plan: plan, text_materials: [{ material_id: "plan", title: plan.title, source_version_uuid: plan.source.version_uuid, text: JSON.stringify(plan) }] },
+    { manifest, prompts: codingPrompts, authorizedDirectories: [parent] }), { code: "agent.role_execution_exceeded", text_key: "workbench.agent-host.error.child-tools" });
     assert.equal(credentialExchanges, 0, "the refused launch never reaches model credential exchange");
     assert.deepEqual((await adapter.readSession(session)).runs, [], "no run is recorded for the refused launch");
     await adapter.close();
@@ -97,8 +96,8 @@ test("RT-1/2 C-09 the Node adapter releases each round once, including a termina
   for (const [type, end, letterEnd] of [
     ["completed", "completed", "completed"], ["failed", "failed", "failed"], ["cancelled", "stopped", "delivered"],
     ["tripped", "stopped", "stopped"],
-  ] as const) for (const registration of ["registered", "begin-fails", "no-inbox", "withdrawn"]) {
-    const projectDirectory = registration === "no-inbox" ? undefined : "/tmp/fixture";
+  ] as const) for (const registration of ["registered", "begin-fails", "no-folder", "withdrawn"]) {
+    const projectDirectory = registration === "no-folder" ? undefined : "/tmp/fixture";
     const state = createRoundState(), actionController = new AbortController();
     const runRef = { kind: "run", id: "round", revision: 1 } as const, session = { ref: { kind: "session", id: "holder", revision: 1 } as const };
     const listeners = new Set<(event: { type: string }) => void>();
@@ -142,7 +141,7 @@ test("RT-1/2 C-09 the Node adapter releases each round once, including a termina
     }
     emit();
     await attachStartedRound(deps as never, input as never, at as never);
-    assert.equal(state.liveSessions.get("holder"), projectDirectory ? "round" : undefined);
+    assert.equal(state.liveSessions.get("holder"), "round", "whether or not it works in a folder");
     // What the round covers goes on its conversation's scope; a failed save leaves the round running (a courtesy to the other
     // conversations). The scope carries the task's text, so a caller withdrawn by then writes none (C-09).
     assert.equal(begun, registration === "registered", registration);
@@ -160,7 +159,7 @@ test("RT-1/2 C-09 the Node adapter releases each round once, including a termina
     assert.equal(letterEvent, projectDirectory && registration !== "withdrawn" ? letterEnd : "delivered", `${type} ${registration}`);
     // The round held its conversation's project cell. One that finished lets go of it once, so whoever queued behind can start;
     // one that was stopped leaves the cell as it was, so what it had in hand waits for the person's next step (S-18, C-09).
-    assert.equal(cellReleases, projectDirectory && registration !== "withdrawn" && (type === "completed" || type === "failed") ? 1 : 0, `${type} ${registration}`);
+    assert.equal(cellReleases, registration !== "withdrawn" && (type === "completed" || type === "failed") ? 1 : 0, `${type} ${registration}`);
     // A tripped round is aborted as it ends; its caller, asked first, is still current, so its waiting requests are ended.
     assert.equal(note, !projectDirectory || registration === "withdrawn" ? "" : type === "failed" ? "mail.recipient_failed" : type === "tripped" ? "mail.recipient_tripped" : "", `${type} ${registration}`);
   }

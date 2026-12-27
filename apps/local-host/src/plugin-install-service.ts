@@ -7,7 +7,7 @@ import type { ClosedPluginPermission, PluginInstalledView, PluginInstallPreview,
 import type { SkillInstallPreview, SkillSceneChoice } from "@molis-ai/molis-work-contracts/services/skills";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { activeLocale, hostLog, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
-import { assertIdUnowned, assertOwnedNames, declarationsNeedingConsent, inspectPluginHomeSchema, parsePluginPackage, type PluginConsentLedger, pluginPackageDigest, requiredCapabilities } from "@molis-ai/molis-work-plugin-runtime";
+import { assertIdUnowned, assertOwnedNames, declarationsNeedingConsent, inspectPluginHomeSchema, parsePluginPackage, type PluginConsentLedger, pluginPackageDigest, projectStateMachines, requiredCapabilities } from "@molis-ai/molis-work-plugin-runtime";
 import { codePackageFiles } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { describeSqliteSchema, listSqliteObjects, openHomeSqliteFile } from "@molis-ai/molis-work-storage";
@@ -78,6 +78,7 @@ export type ProjectPackageControl = { plugin_id: string } & (
 );
 
 export interface PluginInstallPorts {
+  dependencies?(manifest: PluginManifest, projectId: string, requires: readonly PluginRequirementPreview[], resolve: ReturnType<typeof manifestWordResolver>, locale?: string): Promise<PluginInstallPreview["dependencies"]>;
   skillStates?(scopeRef: string, installId: string): ReadonlyMap<string, import("@molis-ai/molis-work-contracts/services/skills").SkillState>;
   activeSkillScenes?(projectId: string | null, locale?: string): Promise<ReadonlyMap<string, ActiveSkillScene>>;
   ledger: PluginConsentLedger;
@@ -86,7 +87,7 @@ export interface PluginInstallPorts {
   /** What the person turned off among what this Manifest declares, in this project (`closedPluginPermissions`). */
   closedPermissions?(manifest: PluginManifest, projectId: string | null): readonly ClosedPluginPermission[];
   openPermissions?(manifest: PluginManifest, projectId: string | null, caller: ActionExecutionContext, shown: readonly Pick<ClosedPluginPermission, "permission" | "expected">[]): readonly ClosedPluginPermission[];
-  closePermissions?(manifest: PluginManifest, projectId: string | null, caller: ActionExecutionContext, rows: readonly Pick<ClosedPluginPermission, "permission" | "scopes">[]): void;
+  closePermissions?(manifest: PluginManifest, projectId: string | null, caller: ActionExecutionContext, rows: readonly Pick<ClosedPluginPermission, "permission" | "scopes">[]): Promise<void>;
   predecessorInfo?(manifest: PluginManifest, projectId: string): Promise<{ name: string | null; can_inherit_grants: boolean }>;
   inheritPredecessorGrants?(manifest: PluginManifest, projectId: string, caller: ActionExecutionContext): Promise<number>;
   installInProject(projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void, beforeInstall?: () => void): Promise<void>;
@@ -99,8 +100,10 @@ export interface PluginInstallPorts {
   integrationHolder?(manifest: PluginManifest): string | undefined;
   installed(projectId: string, keptFor?: string): Promise<InstalledPluginEntry[]>;
   offers?(projectId: string, reference: { capability_id: string }, pluginId: string): boolean;
-  /** The name of an installed plugin that offers the capability wherever it is on, so the person is told which one to switch on. */
-  offeredWhenOn?(capabilityId: string, pluginId: string): string | undefined;
+  /** The plugin that offers the capability wherever it is on, so the person is told which one to switch on. */
+  offeredWhenOn?(capabilityId: string, pluginId: string, locale?: string): PluginInstallCompanion | undefined;
+  /** The other plugins installing this one turns on in the project with it (`dependencies[].enable_with`, required ports), which are not on it yet. */
+  turnsOn?(manifest: PluginManifest, projectId: string, locale?: string): Promise<readonly PluginInstallCompanion[]>;
   control(projectId: string, input: ProjectPackageControl): Promise<PackageControlOutcome>;
   repair?(input: InstalledPackageRepair, caller: ActionExecutionContext): Promise<{ plugin_id: string }>;
   homeInstalled?(keptFor?: string): Promise<InstalledPluginEntry[]>;
@@ -138,6 +141,10 @@ export interface PluginInstallPreviewResult {
   agent_prompts?: AgentPromptInstallPreview[];
   skill_scenes?: SkillSceneChoice[];
   requires?: PluginRequirementPreview[];
+  /** The names of the other plugins that agreeing turns on in this project with it. */
+  turns_on?: readonly string[];
+  /** Parallel plugin UUIDs for `turns_on`, so UI surfaces deduplicate companions by UUID rather than display name. */
+  turns_on_ids?: readonly string[];
   origins?: Array<{ service_id: string; title: string; origins: string[]; added?: string[] }>;
   auth_pins?: Array<{ title: string; method: string; addresses: string[]; added?: string[] }>;
   local_access?: { files: boolean; network: boolean; reason: string };
@@ -147,6 +154,8 @@ export interface PluginInstallPreviewResult {
   /** Among what the package asks for, what the person had turned off for this plugin: the sheet marks each, and only then may agreeing turn it on again. */
   closed_permissions?: readonly ClosedPluginPermission[];
 }
+
+export interface PluginInstallCompanion { plugin_id: string; name: string }
 
 export interface PluginRequirementPreview { capability_id: string; optional: boolean; reason: string; satisfied: boolean; provider?: string }
 
@@ -202,10 +211,10 @@ function requirementOffered(ports: PluginInstallPorts, projectId: string, capabi
 }
 
 /** A plugin that cannot start without a capability this project does not have is refused before anything is written. */
-function assertRequirementsOffered(ports: PluginInstallPorts, projectId: string, manifest: PluginManifest, plugin: string): void {
+function assertRequirementsOffered(ports: PluginInstallPorts, projectId: string, manifest: PluginManifest, plugin: string, locale?: string): void {
   const missing = requiredCapabilities(manifest).find(({ capability_id }) => !requirementOffered(ports, projectId, capability_id, manifest.plugin_uuid));
   if (!missing) return;
-  const provider = ports.offeredWhenOn?.(missing.capability_id, manifest.plugin_uuid);
+  const provider = ports.offeredWhenOn?.(missing.capability_id, manifest.plugin_uuid, locale)?.name;
   throw pluginErrors.capability_missing(`Required capability ${missing.capability_id} is not offered here`, provider
     ? { key: "workbench.plugin-install.error.requirement-off", args: { plugin, provider } }
     : { key: "workbench.plugin-install.error.requirement-missing", args: { plugin, reason: missing.reason } });
@@ -241,7 +250,20 @@ async function requirePresentationCatalog(ports: PluginInstallPorts, projectId: 
 
 function previewConnectorDetails(manifest: PluginManifest, installedManifest: PluginManifest | undefined, localePacks: KeptPackage["localePacks"]) {
   const word = connectorWords(pluginTextOwner(manifest), localePacks);
-  const serviceDestinations = (service: NonNullable<PluginManifest["connection_services"]>[number]): readonly string[] => {
+  const readPostsByService = (source: PluginManifest | undefined): Map<string, readonly string[]> => {
+    const byService = new Map<string, Set<string>>();
+    for (const integration of source?.integrations ?? []) {
+      if (integration.kind === "site_reader" || !integration.read_posts?.length) continue;
+      let urls = byService.get(integration.service_id);
+      if (!urls) byService.set(integration.service_id, urls = new Set());
+      for (const post of integration.read_posts) urls.add(`POST ${post.url}`);
+    }
+    return new Map([...byService].map(([serviceId, urls]) => [serviceId, [...urls]]));
+  };
+  const serviceDestinations = (
+    service: NonNullable<PluginManifest["connection_services"]>[number],
+    readPosts: ReadonlyMap<string, readonly string[]>,
+  ): readonly string[] => {
     const destinations = new Set([...service.origins ?? [], ...service.account_origins ?? []]);
     if (service.tenant) {
       destinations.add(`https://*.${service.tenant.domain}`);
@@ -250,12 +272,15 @@ function previewConnectorDetails(manifest: PluginManifest, installedManifest: Pl
     const reader = service.account_reader;
     if (reader?.origin) destinations.add(reader.origin);
     if (reader?.read_methods) destinations.add(`account_reader.read_methods = ${reader.read_methods.join(", ")}`);
+    for (const post of readPosts.get(service.service_id) ?? []) destinations.add(post);
     return [...destinations];
   };
-  const declaredOrigins = (services: PluginManifest["connection_services"]) =>
-    (services ?? []).map(service => ({ service, destinations: serviceDestinations(service) })).filter(entry => entry.destinations.length > 0);
-  const before = installedManifest && new Map(declaredOrigins(installedManifest.connection_services).map(entry => [entry.service.service_id, new Set(entry.destinations)]));
-  const origins = declaredOrigins(manifest.connection_services).map(({ service, destinations }) => {
+  const declaredOrigins = (source: PluginManifest | undefined) => {
+    const readPosts = readPostsByService(source);
+    return (source?.connection_services ?? []).map(service => ({ service, destinations: serviceDestinations(service, readPosts) })).filter(entry => entry.destinations.length > 0);
+  };
+  const before = installedManifest && new Map(declaredOrigins(installedManifest).map(entry => [entry.service.service_id, new Set(entry.destinations)]));
+  const origins = declaredOrigins(manifest).map(({ service, destinations }) => {
     const added = before && destinations.filter(origin => !before.get(service.service_id)?.has(origin));
     return { service_id: service.service_id, title: word(service.title), origins: [...destinations], ...(added?.length ? { added } : {}) };
   });
@@ -321,18 +346,25 @@ async function buildInstallPreview(ports: PluginInstallPorts, input: PluginInsta
     const states = ports.skillStates?.(who.project_id, here.record.install_id);
     for (const skill of skills) skill.state = states?.get(skill.skill_id) ?? "auto";
   }
-  const requires = (manifest.requires ?? []).map(({ capability_id, optional, reason }) => {
+  const companions = await ports.turnsOn?.(manifest, who.project_id, locale ?? undefined) ?? [];
+  const turnsOnIds = new Set(companions.map(item => item.plugin_id));
+  const turns_on = companions.map(item => item.name);
+  const turns_on_ids = companions.map(item => item.plugin_id);
+  const requires = (manifest.requires ?? []).flatMap(({ capability_id, optional, reason }) => {
     const satisfied = requirementOffered(ports, who.project_id, capability_id, manifest.plugin_uuid);
-    const provider = satisfied ? undefined : ports.offeredWhenOn?.(capability_id, manifest.plugin_uuid);
-    return { capability_id, optional: optional === true, reason, satisfied, ...(provider ? { provider } : {}) };
+    const provider = satisfied ? undefined : ports.offeredWhenOn?.(capability_id, manifest.plugin_uuid, locale ?? undefined);
+    // What a plugin turned on with it offers is there once it is installed; one the package cannot start without stops the installation first.
+    if (optional && provider && turnsOnIds.has(provider.plugin_id)) return [];
+    return [{ capability_id, optional: optional === true, reason, satisfied, ...(provider ? { provider: provider.name } : {}) }];
   });
-  if (caller) await caller.beforeEffect();
-  assertInstallAuthority(caller);
-  const preview_id = randomUUID();
   const { origins, auth_pins } = previewConnectorDetails(manifest, installed?.manifest ?? here?.manifest, pkg.localePacks);
   const local = manifest.local_access, local_access = local && (local.files || local.network)
     ? { files: local.files === true, network: local.network === true, reason: resolveManifestText(pluginTextOwner(manifest), "", local.reason_text, resolve) } : undefined;
   const memory = pluginMemoryPreview(manifest, resolve);
+  const dependencies = await ports.dependencies?.(manifest, who.project_id, requires, resolve, locale ?? undefined);
+  const machines = manifest.state_machines?.length
+    ? projectStateMachines([{ plugin_id: manifest.plugin_uuid, source: "installed", manifest }]).find(entry => entry.owner === "plugin")?.machines
+    : undefined;
   let predecessor: PluginInstallPreviewResult["predecessor"];
   if (manifest.supersedes) {
     const info = await ports.predecessorInfo?.(manifest, who.project_id);
@@ -343,6 +375,9 @@ async function buildInstallPreview(ports: PluginInstallPorts, input: PluginInsta
       can_inherit_grants: info?.can_inherit_grants === true,
     };
   }
+  if (caller) await caller.beforeEffect();
+  assertInstallAuthority(caller);
+  const preview_id = randomUUID();
   const closed_permissions = ports.closedPermissions?.(manifest, who.project_id) ?? [];
   const replacing = prior && prior.package_digest !== digest ? prior : null;
   const left = !prior && stored?.state === "uninstalled" && stored.package_digest !== digest ? stored : null;
@@ -355,10 +390,11 @@ async function buildInstallPreview(ports: PluginInstallPorts, input: PluginInsta
     ...(!replacing && previous ? { takes_over_uninstalled: { data_kept: leftData, agreements_kept: leftAgreements } } : {}),
     already_installed: prior?.package_digest === digest, already_installed_here: here?.record.package_digest === digest,
     ...(skills.length ? { skills } : {}), ...(agent_prompts.length ? { agent_prompts } : {}), ...(skill_scenes ? { skill_scenes } : {}),
-    ...(requires.length ? { requires } : {}), ...(origins.length ? { origins } : {}), ...(auth_pins.length ? { auth_pins } : {}),
+    ...(requires.length ? { requires } : {}), ...(turns_on.length ? { turns_on, turns_on_ids } : {}), ...(origins.length ? { origins } : {}), ...(auth_pins.length ? { auth_pins } : {}),
     ...(local_access ? { local_access } : {}), ...(memory ? { memory } : {}), ...(predecessor ? { predecessor } : {}), ...(closed_permissions.length ? { closed_permissions } : {}),
     publisher: { publisher_id: manifest.publisher?.publisher_id ?? "" },
-    preview: { plugin_id: manifest.plugin_uuid, permissions: permissionViews(manifest, resolve), artifact_reads: artifactReadViews(manifest), declarations: declarationsNeedingConsent(manifest), jobs: jobViews(manifest) },
+    preview: { plugin_id: manifest.plugin_uuid, permissions: permissionViews(manifest, resolve), artifact_reads: artifactReadViews(manifest), declarations: declarationsNeedingConsent(manifest), jobs: jobViews(manifest),
+      ...(dependencies?.length ? { dependencies } : {}), ...(machines?.length ? { state_machines: machines } : {}) },
   };
   return { bundle, pkg, view, digest, priorDigest: prior?.package_digest, project_id: who.project_id, actor_id: who.actor_id };
 }
@@ -458,7 +494,7 @@ async function confirmHeld(
     const activeScenes = await activeSkillScenesFor(ports, runtime_scope, held.project_id, caller?.locale ?? activeLocale() ?? undefined);
     assertMethodsAudienceActive(held.pkg.manifest, currentInstalled, activeScenes);
   }
-  assertRequirementsOffered(ports, held.project_id, held.pkg.manifest, held.view.name);
+  assertRequirementsOffered(ports, held.project_id, held.pkg.manifest, held.view.name, caller?.locale ?? activeLocale() ?? undefined);
   const catalog = held.pkg.manifest.presentation === undefined ? undefined : await requirePresentationCatalog(ports, held.project_id);
   await caller?.beforeEffect();
   const assertCurrent = () => { assertOpen?.(); assertInstallAuthority(caller); };
@@ -585,7 +621,7 @@ export class PluginInstallService {
       pluginPermissionSettingsDoor.entryOf(caller);
       assertInstallAuthority(caller);
       if ("close" in input && input.close) {
-        this.ports.closePermissions?.(manifest, projectId, caller, input.close);
+        await this.ports.closePermissions?.(manifest, projectId, caller, input.close);
         return { permissions: [] };
       }
       const permissions = this.ports.openPermissions?.(manifest, projectId, caller, input.open ?? []) ?? [];

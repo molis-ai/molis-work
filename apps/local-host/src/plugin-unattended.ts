@@ -1,4 +1,6 @@
+import { CHARACTER_PLUGIN_ID, characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { ActionError, requireSynchronous, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionReference, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginContextReader, PluginContextValue } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import { capability, permissionScopeKey, subjectKeyOf, unattendedWorkId, type PermissionGrantRecord, type PermissionScope, type PermissionSubject } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginManifest, PluginStartContext, PluginUnattendedClient, UnattendedCoverage } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { currentPluginInvocation, outsidePluginAction, workBehind } from "@molis-ai/molis-work-plugin-runtime";
@@ -44,6 +46,8 @@ export interface UnattendedOptions {
   declared?(reference: ActionReference): Promise<boolean>;
   /** Keeps up what there is to read in this partition (`openForReading`); none where nothing runs per partition. */
   openForReading?(granted: ProjectReading, offered: Parameters<typeof openForReading>[3]): ReturnType<typeof openForReading>;
+  /** Current project's working folder, resolved lazily when a plugin inside this workflow run reads `context.workspace.read`. */
+  workspace?(): PluginContextValue<"workspace"> | null | Promise<PluginContextValue<"workspace"> | null>;
 }
 
 /** `services.unattended`; none for a plugin that declares nothing a person could let run by itself. */
@@ -129,11 +133,13 @@ function unattendedCaller(call: UnattendedCall) {
       forTargets: (targets: readonly ActionReference[], options?: { readonly permissions?: readonly string[] }) => { check(); return retain(targets, options?.permissions); },
     });
   };
+  const context_reader: PluginContextReader | undefined = call.workspace ? { workspace: () => call.workspace!() } : undefined;
   const context: ActionCallContext = {
     actor_id: subjectKeyOf(unattendedSubject(call.id)), project_id: call.project_id, audience: "workflow", principal: { kind: "workflow", workflow_id: call.id },
     permissions, allowed_actions,
-    // The accounts the card named, and no other the person has connected since.
-    account_visible: account => uses.some(use => use.account === account),
+    ...(context_reader ? { context_reader } : {}),
+    // The accounts the card named for that exact action, and no other the person has connected since.
+    account_visible: (account, action) => !!action && uses.some(use => use.account === account && readKey(use.action) === readKey(action)),
     kept_to_grant: { own: own.reference.provider_id, ...(call.declared ? { declared: call.declared } : {}), refusal: narrow },
     reads_through: async (caller, target, offered) => {
       const use = uses.find(({ action, reads_project }) => reads_project && readKey(action) === readKey(target)), { reads: granted, apart } = grant.coverage;
@@ -141,8 +147,8 @@ function unattendedCaller(call: UnattendedCall) {
       const { reads, release } = await call.openForReading({ reads: granted, ...(apart ? { apart } : {}) }, offered);
       return { release, caller: readingCaller({ caller, target: use.action, permissions: use.permissions, reads }, beyond) };
     },
-    // Nor another role than the ones its steps work as.
-    role_visible: role => uses.some(use => use.role === role),
+    // Nor another role than the ones its steps read through `characters.content.read`.
+    role_visible: role => uses.some(use => use.action.capability_id === characterRoleActions.content.capability_id && use.action.provider_id === CHARACTER_PLUGIN_ID && use.role === role),
     validate_authority: async reference => { standing(); await asAgreed(reference); standing(); },
     validate_permissions: async required => { standing(); if (!required.every(permission => permissions.includes(permission))) throw beyond(); },
     assert_authority_current: (reference, required = []) => {

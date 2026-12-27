@@ -30,8 +30,7 @@ html body.immersive-workbench[data-assistant-max] {
   /* The input has left its row; the row keeps its height, so the directory and the toasts keep their foot. */
   & .workbench-bar .work-line-row { box-sizing:border-box; min-height:calc(var(--capsule-h) + 2 * var(--capsule-pad) + 32px) }
   & .workbench-bar .mw-bar-circles { justify-self:start; margin-left:14px }
-  /* The circle stays only while something waits for the person. */
-  & .workbench-bar :is(.work-keys,[data-work-state]:not([data-state=wait])) { display:none }
+  & .workbench-bar .work-keys { display:none }
   &[data-assistant-start] .workbench-bar .work-line-input { --capsule-pad:11px }
   &[data-assistant-start] .workbench-bar .work-pop { max-height:min(560px,var(--talk-top) - var(--conversation-top) - 20px) }
   &[data-assistant-attention] [data-assistant-info-toggle][aria-expanded=false] { position:relative }
@@ -64,7 +63,7 @@ html body.immersive-workbench[data-assistant-max] {
   & .conversation-tools>:first-child { flex:1 }
   & .conversation-tools>button:last-child { margin-left:auto; color:var(--muted) }
   & .conversation-tools input { flex:1; min-width:0; height:32px; font:inherit; font-weight:400 }
-  & .conversation-list { overflow:auto; overscroll-behavior:contain; flex:1; padding-inline:2px; scrollbar-width:thin }
+  & .conversation-list { overflow:auto; overscroll-behavior:contain; flex:1; padding-inline:2px }
   & .conversation-list h3 { font-size:12px; color:var(--ink); margin:20px 10px 5px; line-height:22px; font-weight:600 }
   & .conversation-list h3:first-child { margin-top:10px }
   & .conversation-row { position:relative; display:flex; align-items:center; border-radius:8px; color:var(--muted) }
@@ -96,12 +95,12 @@ html body.immersive-workbench[data-assistant-max] {
     & .assistant-head-title { font-size:17px; line-height:24px }
     & .assistant-head-actions { margin-right:-7px }
     & .assistant-thread {
-      margin-inline:calc(-1 * var(--talk-l)) calc(-1 * var(--talk-r)); padding:22px var(--talk-r) 26px var(--talk-l); gap:27px; font-size:15px; line-height:1.82;
+      margin-inline:calc(-1 * var(--talk-l)) calc(-1 * var(--talk-r)); padding:22px var(--talk-r) 26px max(var(--talk-l),var(--index-inset,0px)); gap:27px; font-size:15px; line-height:1.82;
       &[data-overflow-fade][data-more] { --mw-fd:to bottom }
     }
     & .assistant-thread::before { margin:0 0 -27px }
     & .assistant-round { gap:10px 8px }
-    & .assistant-msg--user { max-width:86%; margin-bottom:12px; padding:10px 17px; border-radius:19px; line-height:1.68 }
+    & .assistant-msg--user { max-width:86%; margin-bottom:4px; padding:11px 16px; line-height:1.68 }
     & .assistant-msg--assistant { position:relative; max-width:100% }
     & .assistant-rich p { margin-bottom:12px }
     & .assistant-main > :is(.assistant-strip,.assistant-placed,.assistant-board) { margin-inline:0; border-radius:10px }
@@ -111,14 +110,14 @@ html body.immersive-workbench[data-assistant-max] {
     & .assistant-side [data-assistant-block=attention] .assistant-block-head { min-height:38px; padding:0 }
     & .assistant-side [data-assistant-block=attention] .assistant-block-title { font-size:13px }
     & .assistant-side { gap:22px; margin-bottom:calc(var(--dock-h) - var(--talk-foot)); padding:4px 24px 20px 18px; background:none; box-shadow:none; border-radius:0; animation:talk-side var(--dur-move) var(--ease-quint) }
-    & .assistant-side[data-info=info]:not([data-details]) { overflow:auto; scrollbar-width:thin; overscroll-behavior:contain }
+    & .assistant-side[data-info=info]:not([data-details]) { overflow:auto; overscroll-behavior:contain }
     & .assistant-side[data-info=info]:not([data-details]) .info-pane { flex:none; padding:0; margin:0; gap:22px; overflow:visible }
     /* Keep decisions first. Completed work and place summaries follow the conversation's sources and context. */
     & .info-pane > :is(.work-place-card,.assistant-event-card:has([data-card-ask][data-tone=done])) { order:1 }
     & .assistant-side:is([data-details],:not([data-info=info])) { overflow:hidden }
     & .info-tabs:not(:has([data-info-tab]:not([data-info-tab=info]):not([hidden]))), &[data-personal-thread] .info-tabs { display:none }
     & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) { flex:none; padding:0; background:none; box-shadow:none; border-radius:0 }
-    & .assistant-side .assistant-board { max-height:min(52dvh,520px); margin-inline:-8px; padding-inline:8px; overflow:hidden auto; scrollbar-width:thin }
+    & .assistant-side .assistant-board { max-height:min(52dvh,520px); margin-inline:-8px; padding-inline:8px; overflow:hidden auto }
     & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) .assistant-block-head { box-shadow:none; padding:0; min-height:38px; gap:8px; align-items:center; cursor:pointer }
     & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) .assistant-block-title { font-size:13px; font-weight:600 }
     & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) .assistant-block-chevron { margin-left:auto; order:1 }
@@ -158,11 +157,7 @@ html body.immersive-workbench[data-assistant-max] {
   &[data-assistant-start] [data-assistant-island] .assistant-panel[data-max]:not([data-posting]) .assistant-main > * { visibility:hidden }
   & .talk-hello { position:absolute; inset:auto 0 calc(100% + var(--talk-rise,0px) + 32px); display:grid; justify-items:center; gap:11px; text-align:center; pointer-events:none }
   & .talk-hello[data-tight] { visibility:hidden }
-  & .talk-hello > svg { width:190px; height:auto; overflow:visible; fill:var(--accent) }
-  & .talk-hello path { stroke:none }
-  & .talk-hello [data-fold=light] { fill:color-mix(in oklab,var(--accent) 46%,#fff) }
-  & .talk-hello [data-fold=deep] { fill:color-mix(in oklab,var(--accent) 76%,#000) }
-  & .talk-hello path.talk-trail { fill:none; stroke:color-mix(in srgb,var(--accent) 55%,transparent); stroke-width:1.6; stroke-linecap:round; stroke-dasharray:3.4 5.3 }
+  & .talk-hello > svg { width:72px; height:auto }
   & .talk-greeting { margin:0; color:var(--ink); font-size:30px; font-weight:570; line-height:1.35; overflow-wrap:anywhere }
   & .talk-offers { position:absolute; inset:calc(100% + 18px) 0 auto; display:flex; justify-content:center; gap:clamp(4px,1.3vw,20px) }
   & .talk-offers > .mw-btn { flex:0 1 auto; min-width:0; min-height:34px; gap:7px; border:0; background:none; box-shadow:none; color:var(--muted); font-size:13px; font-weight:400 }
@@ -174,7 +169,7 @@ html body.immersive-workbench[data-assistant-max] {
   & .talk-unsent { position:absolute; inset:calc(100% + 8px) 0 auto; display:flex; justify-content:center; gap:0 4px; color:var(--ink-soft); font-size:13px; line-height:1.55 }
   &[data-assistant-start] .talk-unsent { top:calc(100% + 14px) }
   /* Sent again: the old reason goes with the words. */
-  & .assistant-panel[data-posting] ~ .talk-unsent, & [data-assistant-island]:is([data-receiver=page],[data-receiver=discussion]) > .talk-unsent { display:none }
+  & .assistant-panel[data-posting] ~ .talk-unsent, & [data-assistant-island][data-receiver=page] > .talk-unsent { display:none }
   & .talk-unsent p { flex:0 1 auto; min-width:0; margin:0; padding-top:4px; text-align:center; overflow-wrap:anywhere }
   & .talk-unsent .mw-failure-actions { display:contents }
   & .talk-unsent .mw-btn { display:inline-flex; min-height:20px; padding:0 5px; border:0; color:var(--accent); background:none; box-shadow:none; font-size:13px; font-weight:500 }
@@ -189,10 +184,10 @@ html body.immersive-workbench[data-assistant-max] {
 
   /* The same editor with ＋ at its start. The new conversation gives the words a line of their own. */
   & [data-assistant-island]:not([data-receiver=page]) {
-    --capsule-key:0px; --capsule-before-add:0px;
-    /* With the column open its board says how the tasks stand. */
+    --capsule-key:0px; --capsule-before-add:0px; --capsule-state:var(--capsule-h);
+    /* Outside a project the conversation's own mark stands there instead, unless the column beside it already says how the tasks stand. */
     &[data-side-shown] > .assistant-board-ring { display:none }
-    &:is([data-side-shown],:not(:has(> .assistant-board-ring:not([hidden])))) { --capsule-state:0px }
+    &:not([data-work-line] *):is([data-side-shown],:not(:has(> .assistant-board-ring:not([hidden])))) { --capsule-state:0px }
     & .assistant-composer > .mw-composer > .mw-composer__box {
       grid-template-columns:var(--capsule-state) auto auto auto minmax(0,1fr) auto auto; column-gap:0;
       & .mw-composer__start > .mw-compose__anchor { grid-area:7/2; margin:0 }
@@ -203,7 +198,6 @@ html body.immersive-workbench[data-assistant-max] {
     }
     & .assistant-composer > .mw-composer[data-rest] > .mw-composer__box > .mw-composer__text { grid-area:7/5/8/6 }
   }
-  & .work-line:not([data-thread-scope]) .work-line-input:has(> [data-work-state][data-state=wait]) > .bar-center:not([data-receiver=page]) { --capsule-state:var(--capsule-h) }
   &[data-assistant-start] [data-assistant-island]:not([data-receiver=page]) {
     --capsule-pad:11px; --capsule-corner:24px;
     & .assistant-composer > .mw-composer > .mw-composer__box > .mw-composer__text { grid-area:5/1/6/-1; padding:7px 8px 11px }
@@ -230,7 +224,7 @@ html body.immersive-workbench[data-assistant-max] {
     & [data-assistant-island] .assistant-panel[data-max] .assistant-msg--user { max-width:92% }
     & [data-assistant-island] .assistant-panel[data-max] .assistant-head-title { font-size:15px }
     & .talk-hello { bottom:calc(100% + var(--talk-rise,0px) + 26px); gap:8px }
-    & .talk-hello > svg { width:168px }
+    & .talk-hello > svg { width:60px }
     & .talk-greeting { font-size:24px }
     & .talk-offers { flex-wrap:wrap; gap:0 6px; top:calc(100% + 10px) }
     & .talk-offers > .mw-btn { max-width:100%; padding-inline:7px; gap:5px; font-size:12px }
@@ -242,7 +236,7 @@ html body.immersive-workbench[data-assistant-max] {
   }
   @media (max-height:565px) {
     & .talk-hello { bottom:calc(100% + var(--talk-rise,0px) + 16px); gap:6px }
-    & .talk-hello > svg { width:115px }
+    & .talk-hello > svg { width:44px }
     & .talk-greeting { font-size:20px }
     & .talk-offers { top:calc(100% + 7px) }
   }
@@ -272,7 +266,6 @@ export const ASSISTANT_BOARD_STYLES = /* @__PURE__ */ (() => {
   ${PANEL}:is([data-with-board],[data-with-terminal]):not([data-max]) {
     top:auto; min-height:min(var(--assistant-card-room,0px),var(--assistant-room-y)); height:var(--reading-height,min(62dvh,400px,var(--assistant-room-y))); max-height:var(--assistant-room-y);
   }
-  [data-thread-scope] [data-work-state], [data-thread-scope] [data-work-pop] { display:none }
   ${PANEL}[data-with-board] :is(.info-tabs, .assistant-strip-state, .assistant-strip-now), ${PANEL}[data-with-terminal] .info-tabs,
   ${PANEL}[data-with-board] .assistant-strip:not(:has(.assistant-strip-actions button:not([hidden]))),
   ${PANEL} .assistant-side[data-details] :is(.assistant-board-tabs,.assistant-board,.assistant-terminal),
@@ -316,8 +309,8 @@ export const ASSISTANT_BOARD_STYLES = /* @__PURE__ */ (() => {
   .assistant-board-glance .mw-task-glance > small { margin-inline-start:auto; flex-shrink:1; min-width:0; overflow-wrap:anywhere; text-align:end }
   .assistant-board .mw-task-line[data-alert=waiting] .mw-task-line__note { color:var(--amber) }
   .assistant-board .mw-task-line[data-alert=failed] .mw-task-line__note { color:var(--red) }
-  .mw-capsule .assistant-board-ring[hidden] { display:none }
-  .assistant-board-ring:hover { background:var(--nav-hover) }
+  .assistant-board-ring[hidden] { display:none }
+  .mw-capsule__state.assistant-board-ring:hover { background:var(--nav-hover) }
   .assistant-board-ring .mw-task-mark[data-state=queued] { border:1px solid var(--line); border-radius:50% }
   /* The title gives its place to the local tabs. Keep the window controls in reach even at 320px. */
   ${PANEL} [data-record-tabs] :is(.assistant-head-title,.assistant-head-note,.assistant-head-mark),
@@ -336,6 +329,13 @@ export const ASSISTANT_BOARD_STYLES = /* @__PURE__ */ (() => {
   ${PANEL}:is([data-record=board],[data-record=child],[data-record=missing]) .assistant-thread,
   ${PANEL}[data-record]:not([data-record=""]) :is(.assistant-strip,.assistant-jump),
   ${PANEL} .assistant-thread[data-record-filter] > :not([data-record-item],.assistant-problem) { display:none }
+  ${PANEL} .assistant-thread[data-record-filter] ~ .mw-turn-index { display:none }
+  ${PANEL}:not([data-max],[data-paired]) .mw-turn-index { --index-width:18px }
+  ${PANEL}[data-max] .mw-turn-index { --index-left:clamp(0px, var(--talk-l) - 48px, 18px); --index-width:min(30px, var(--talk-l) - 4px) }
+  @media (max-width:760px),(pointer:coarse) {
+    ${PANEL} .assistant-thread:has(~ .mw-turn-index:not([hidden])) { --index-inset:48px; padding-left:max(var(--index-inset),var(--talk-l,0px)) }
+    ${PANEL}[data-max] .mw-turn-index { --index-left:0px }
+  }
   ${PANEL}[data-with-board] .assistant-strip .assistant-state,
   ${PANEL} .assistant-placed[hidden] { display:none }
   ${PANEL}[data-with-board] .assistant-strip { justify-content:flex-end }
@@ -348,9 +348,17 @@ export const ASSISTANT_BOARD_STYLES = /* @__PURE__ */ (() => {
   .assistant-task-record { flex:1; min-height:0 }
   .assistant-task-record .mw-subtask { box-shadow:none; border:0; border-radius:0; background:none }
   .assistant-task-record :is(.mw-subtask__head,.mw-subtask__parent,.mw-subtask__intro > h3) { display:none }
-  .assistant-task-record .mw-subtask__context { padding:0 18px; border:0; background:none; justify-content:flex-end }
+  /* A bar of its own: what is read fades out before its line, never half cut right below a button. */
+  .assistant-task-record .mw-subtask__context { margin-inline:20px; padding:6px 0; background:none }
+  /* Where someone reads in the conversation holds the panel's upper edge, and a taller input takes from its height. A record is no place in it:
+     it has the whole of the one height there is beside tasks, and what a waiting card is lent (assistant/card-room.ts). */
+  ${PANEL}[data-record=child] { --reading-height:initial }
   .assistant-task-record .mw-subtask__context:not(:has(button[data-subtask-action])) { display:none }
-  .assistant-task-record .mw-subtask__thread { padding:8px 20px 16px }
+  .assistant-task-record .mw-subtask__thread { gap:12px; padding:14px 20px 12px }
+  .assistant-task-record .mw-subtask__detail:last-child { margin-bottom:0 }
+  /* The one shared fade, only while something is above. With the keyboard on it the ring lies on the edge of the text, whole. */
+  .assistant-task-record .mw-subtask__thread[data-more] { --mw-fd:to bottom }
+  .assistant-task-record .mw-subtask__thread:focus-visible { outline-offset:-2px; mask-image:none }
   /* The list comes newest first; a conversation ends with the newest. The card that waits stands last, in view, and what was decided before is above it. */
   .assistant-task-record [data-subtask-detail=sdk-reviews] :is(.mw-subtask__detail-body > div:not([hidden]),.agent-review) { display:flex; flex-direction:column-reverse; reading-flow:flex-visual }
   .assistant-task-record [data-subtask-detail=sdk-reviews] [data-review-more] { align-self:flex-start }
@@ -360,6 +368,16 @@ export const ASSISTANT_BOARD_STYLES = /* @__PURE__ */ (() => {
     .assistant-records .mw-record-tab > button[role=tab] { min-height:44px; padding-inline:8px }
     .assistant-records .mw-record-tab > .mw-record-tab__close { width:44px; height:44px }
     :is(.assistant-record-path,.assistant-record-message,.assistant-step-work) { margin-inline:12px }
+  }
+  /* A narrow record is mostly its text. What stands over it is said once: the path where it leads further than the tab right above it does,
+     and where the work was done by the press that opens it. */
+  @media(max-width:760px) {
+    .assistant-record-path:not(:has(li:nth-child(3))) { display:none }
+    .assistant-main:has(.assistant-task-record [data-subtask-action=open-session]) .mw-step-work__there { display:none }
+    .assistant-step-work { margin-top:4px }
+    ${PANEL} .assistant-main > .assistant-placed { margin-top:4px; padding-inline:12px }
+    .assistant-task-record .mw-subtask__context { margin-inline:12px; padding:2px 0 4px }
+    .assistant-task-record .mw-subtask__thread { padding-inline:12px }
   }
 `;
 })();

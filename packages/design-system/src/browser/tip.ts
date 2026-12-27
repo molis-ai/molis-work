@@ -50,7 +50,9 @@ function textFor(node: HTMLElement, at?: Element | null): [string, boolean] {
 }
 function place(node: HTMLElement) {
   const box = node.getBoundingClientRect();
-  const above = node.closest(".workbench-bar") !== null || box.bottom + tip.offsetHeight + 14 > innerHeight;
+  // What was just said right under it stays in sight.
+  const told = node.nextElementSibling?.matches("[role=status]") === true && box.top > tip.offsetHeight + 14;
+  const above = told || node.closest(".workbench-bar") !== null || box.bottom + tip.offsetHeight + 14 > innerHeight;
   const x = box.left + box.width / 2 - tip.offsetWidth / 2;
   const y = above ? box.top - tip.offsetHeight - 8 : box.bottom + 8;
   tip.style.setProperty("--tip-x", `${Math.round(Math.max(6, Math.min(innerWidth - tip.offsetWidth - 6, x)))}px`);

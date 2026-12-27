@@ -2,6 +2,7 @@ import type { PluginConnectionMethod } from "@molis-ai/molis-work-contracts/plat
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { isRecord } from "./json-value.js";
 import { ACTION_ERROR_CODE, PLATFORM_REFUSAL_REF, ACTION_ERROR_KIND_NAMES, ACTION_ERROR_TEXT_KEYS, ActionError, isActionErrorKind, isActionRecovery, platformErrorKind, type ActionErrorKind, type ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
+export { errorCode, hasErrorCodePrefix } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { trySharedUiText } from "./ui/text.js";
 import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
 import { readTextArgs, type TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -171,7 +172,8 @@ export function actionErrorKind(error: unknown): ActionErrorKind {
   if (!failure) return "internal";
   if (isActionErrorKind(failure.kind)) return failure.kind;
   if (failure.code === TEAM_POLICY_DENIED) return "forbidden";
-  return platformErrorKind(failure.code) ?? "invalid";
+  // An owner's own `<owner>.not_found` says the same without its kind, as a code that crossed a boundary may come.
+  return platformErrorKind(failure.code) ?? (failure.code.endsWith(".not_found") ? "not_found" : "invalid");
 }
 
 export function actionHttpStatus(error: unknown): number {

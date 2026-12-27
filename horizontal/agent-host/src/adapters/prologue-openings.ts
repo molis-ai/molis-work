@@ -1,51 +1,88 @@
 import { createHash } from "node:crypto";
 import type { ExactRef, Runtime } from "@prologue/sdk";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import type { AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentStartExecution, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { markDispatchRefusal } from "../inference.js";
 import { goesUnder, type ToldOpening } from "../rounds/openings.js";
 import { addMaterialBytes } from "./prologue-frozen.js";
-import { stageTextResource } from "./prologue-node-kit.js";
+import { readResourceBytes, readResourceText, stageTextResource } from "./prologue-node-kit.js";
 import type { SessionIndex } from "./prologue-session-index.js";
 
 /**
  * A text the round opens with: its name in the conversation (`rounds/openings.ts`), none for one lent to this round alone, and what the
- * runtime's own records call it. `unread`: `AgentTextMaterial.unread`.
+ * runtime's own records call it. `unread`, `stands`, `during_round`: as `AgentTextMaterial` has them. `whole`: the text it only points to.
  */
-export interface OpeningText { readonly text: string; readonly name?: string; readonly once?: true; readonly label: string; readonly quotes?: readonly MaterialRef[]; readonly unread?: string }
+export interface OpeningText { readonly text: string; readonly name?: string; readonly once?: true; readonly stands?: true; readonly during_round?: "archived" | "never"; readonly whole?: WholeText; readonly label: string; readonly quotes?: readonly MaterialRef[]; readonly unread?: string }
+
+/** A text read by range: the id it is read by, its title before it, and how long that is. */
+export interface WholeText { readonly id: string; readonly text: string; readonly header: number }
+export const wholeOf = ({ material_id, title, text }: Pick<AgentTextMaterial, "material_id" | "title" | "text">): WholeText => ({ id: material_id, text: title + "\n\n" + text, header: title.length + 2 });
 
 export interface MountedOpening { ref: ExactRef<"resource">; as: "original"; stays?: string }
 
+/** The told texts an answer's words were read from, as the runtime takes them: once one is taken back, the answer is no longer sent. */
+export type ReadFrom = readonly Omit<MountedOpening, "stays">[];
+
 type Rounds = Pick<SessionIndex, "attempts" | "forked_from">;
+
+/** How old an answer that a source stands may be, once all have answered, before it is asked again. */
+const FRESH_MS = 1_000;
 
 /** What the conversation was told as its rounds opened, those of the rounds a branch took over included. A start that was refused, or came to no run, said nothing. */
 export const toldBefore = ({ attempts, forked_from }: Rounds, runs?: readonly string[]): ToldOpening[] => [...forked_from?.told ?? [],
   ...attempts.flatMap(({ run_id, refused, told = [] }) => run_id && !refused && (!runs || runs.includes(run_id)) ? told : [])];
+
+/** Where the runtime keeps what a round was told: the text, and the whole it points to. */
+const keptIn = ({ ref, whole }: ToldOpening): ExactRef<"resource">[] => whole ? [ref, whole.ref] : [ref];
 
 const digestOf = (text: string) => createHash("sha256").update(text).digest("hex");
 
 /** A source whichever revision of it was read; a fixed version or a snapshot is its own. */
 const sourceKey = ({ subject, pin }: MaterialRef) => JSON.stringify([subject.kind, subject.id, pin.mode === "current" ? null : pin]);
 
+/** Takes a told text out of the conversation, with the whole it points to; the runtime takes what was made of either. */
+async function takeOut(runtime: Runtime, told: ToldOpening): Promise<void> {
+  for (const ref of keptIn(told)) if (runtime.resources.inspect(ref)) await runtime.resources.revoke(ref);
+}
+
+/** Of these texts, each with the sources it is asked about, those with one that can no longer be read. */
+async function goneOf(texts: readonly { one: ToldOpening; old: readonly MaterialRef[] }[], goneSources: AgentStartExecution["goneSources"]): Promise<ToldOpening[]> {
+  const asked = [...new Map(texts.flatMap(({ old }) => old).map(quote => [sourceKey(quote), quote])).values()];
+  const gone = new Set((asked.length && goneSources ? await goneSources(asked) : asked).map(sourceKey));
+  return texts.flatMap(({ one, old }) => old.some(quote => gone.has(sourceKey(quote))) ? [one] : []);
+}
+
+/**
+ * Which of these sources no longer stand. Once all have answered, those that did so longer ago than `FRESH_MS` are asked once more together: they
+ * can have been taken back while another was waited for.
+ */
+async function noLonger(asked: ReadonlyMap<string, () => Promise<readonly MaterialRef[]>>, stopped: () => boolean): Promise<Set<string>> {
+  const gone = new Set<string>(), said = new Map<string, number>();
+  const ask = (keys: readonly string[]) => Promise.all(keys.map(async key => { if ((await asked.get(key)!()).length) gone.add(key); said.set(key, Date.now()); }));
+  await ask([...asked.keys()]);
+  const all = Date.now();
+  if (!stopped()) await ask([...said].flatMap(([key, at]) => !gone.has(key) && all - at > FRESH_MS ? [key] : []));
+  return gone;
+}
+
 /**
  * Before anything of the conversation is sent again, by a round that starts or a compaction between two (`texts`: what the round gives). What
  * was lent to an earlier round alone is taken back, and so is what a refused start had brought. A source an earlier text repeats is read again,
  * and one that was deleted, archived or is kept from this conversation now takes that text with it; the summaries made from either and what the
  * model thought with it in sight go too (the runtime's part). A source that a text of the same name quotes this round was read for it just now.
+ * `before`: hears first what goes, and may refuse the round: then all of it stands.
  */
-export async function withdrawTold(runtime: Runtime, index: Rounds, goneSources: AgentStartExecution["goneSources"], texts: readonly OpeningText[] = []): Promise<void> {
-  const revoke = async ({ ref }: ToldOpening) => { if (runtime.resources.inspect(ref)) await runtime.resources.revoke(ref); };
-  for (const { refused, told = [] } of [...index.attempts, { refused: undefined, told: index.forked_from?.told }]) for (const one of told) if (refused || one.name === undefined) await revoke(one);
+export async function withdrawTold(runtime: Runtime, index: Rounds, goneSources: AgentStartExecution["goneSources"], texts: readonly OpeningText[] = [], before?: (going: readonly ToldOpening[]) => void): Promise<void> {
+  for (const { refused, told = [] } of [...index.attempts, { refused: undefined, told: index.forked_from?.told }]) for (const one of told) if (refused || one.name === undefined) await takeOut(runtime, one);
   const fresh = new Map(texts.flatMap(one => one.name === undefined ? [] : [[one.name, new Set(one.quotes?.map(sourceKey))] as const]));
-  const held = toldBefore(index).flatMap(one => {
+  const quoted = toldBefore(index).flatMap(one => {
     const old = (one.quotes ?? []).filter(quote => !fresh.get(one.name!)?.has(sourceKey(quote)));
     return old.length && runtime.resources.inspect(one.ref) ? [{ one, old }] : [];
   });
-  const asked = [...new Map(held.flatMap(({ old }) => old).map(quote => [sourceKey(quote), quote])).values()];
-  if (!asked.length) return;
-  const gone = new Set((goneSources ? await goneSources(asked) : asked).map(sourceKey));
-  for (const { one, old } of held) if (old.some(quote => gone.has(sourceKey(quote)))) await revoke(one);
+  const going = await goneOf(quoted, goneSources);
+  before?.(going);
+  for (const one of going) await takeOut(runtime, one);
 }
 
 /**
@@ -54,20 +91,34 @@ export async function withdrawTold(runtime: Runtime, index: Rounds, goneSources:
  * place that decides what a round tells (`stage`), what it takes back (`withdraw`), what stands (`needed`) and what holds no more (`end`).
  */
 export function roundOpenings(runtime: Runtime, index: Rounds) {
+  const held = (one: ToldOpening | undefined) => one !== undefined && keptIn(one).every(ref => runtime.resources.inspect(ref) !== undefined);
+  const byName = (told: readonly ToldOpening[]) => new Map(told.flatMap(one => one.name === undefined ? [] : [[one.name, one] as const]));
   /** The newest text of each name that still stands. */
-  const newest = () => new Map(toldBefore(index).flatMap(one => one.name !== undefined && runtime.resources.inspect(one.ref) ? [[one.name, one] as const] : []));
+  const newest = () => byName(toldBefore(index).filter(held));
+  /** What that round went by, whether it still stands or not: what it was not given had ended by then. */
+  const wentBy = (run: string) => byName(toldBefore({ ...index, attempts: index.attempts.slice(0, index.attempts.findIndex(one => one.run_id === run) + 1) }));
+  /** All that is in sight of this round's requests: what the conversation was told, and this round. */
+  const inSight = () => [...new Map([...toldBefore(index), ...given].map(one => [one.ref.id, one])).values()].filter(held);
+  /** How this round gave a text (`during_round`); one only an earlier round gave stood as this one began. */
+  const now = new Map<string, ToldOpening["during_round"]>(), during = (one: ToldOpening) => now.has(one.ref.id) ? now.get(one.ref.id) : one.during_round === "never" ? one.during_round : undefined;
+  /** The texts in sight that hold a source's words, with those sources. */
+  const holding = () => inSight().flatMap(one => one.quotes?.length && during(one) !== "never" ? [{ one, old: one.quotes }] : []);
   const given: ToldOpening[] = [], endings: ToldOpening[] = [], mounted = new Set<string>(), unread: string[] = [];
   let last = newest(), bytes = 0;
-  const takeBack = (texts: ToldOpening[]) => Promise.allSettled(texts.splice(0).map(one => runtime.resources.revoke(one.ref)));
+  const takeBack = (texts: ToldOpening[]) => Promise.allSettled(texts.splice(0).flatMap(keptIn).map(ref => runtime.resources.revoke(ref)));
   const put = async (texts: readonly OpeningText[], into: ToldOpening[]): Promise<MountedOpening[]> => {
     const mounts: MountedOpening[] = [];
     try {
       for (const { text } of texts) bytes = addMaterialBytes(bytes, text);
-      for (const { text, name, once, label, quotes } of texts) {
-        const digest = digestOf(text), same = name === undefined ? undefined : last.get(name);
-        const ref = same?.digest === digest ? same.ref : await stageTextResource(runtime, text, label);
-        if (ref !== same?.ref) into.push({ ...(name === undefined ? {} : { name }), ...(once ? { once } : {}), digest, ref, ...(quotes?.length ? { quotes: structuredClone(quotes) } : {}) });
-        mounts.push({ ref, as: "original", ...(name === undefined ? {} : { stays: name }) });
+      for (const { text, name, once, stands, during_round, whole, label, quotes } of texts) {
+        const digest = digestOf(whole ? text + "\n" + whole.text : text), before = name === undefined ? undefined : last.get(name);
+        let told = before?.digest === digest && (!whole || before.whole) ? before : undefined;
+        if (!told) {
+          into.push(told = { ...(name === undefined ? {} : { name }), ...(once ? { once } : {}), ...(stands ? { stands } : {}), ...(during_round ? { during_round } : {}), digest, ref: await stageTextResource(runtime, text, label), ...(quotes?.length ? { quotes: structuredClone(quotes) } : {}) });
+          if (whole) told.whole = { id: whole.id, header: whole.header, ref: await stageTextResource(runtime, whole.text, label) };
+        }
+        now.set(told.ref.id, during_round);
+        mounts.push({ ref: told.ref, as: "original", ...(name === undefined ? {} : { stays: name }) });
       }
     } catch (error) {
       const code = (error as { code?: string })?.code;
@@ -77,17 +128,56 @@ export function roundOpenings(runtime: Runtime, index: Rounds) {
     }
     return mounts;
   };
+  /** Texts over the byte limits, or a runtime with no room left, refuse the round before it starts. */
+  const stage = async (texts: readonly OpeningText[]): Promise<MountedOpening[]> => {
+    for (const { name, unread: id } of texts) { if (name !== undefined) mounted.add(name); if (id !== undefined) unread.push(id); }
+    return put(texts, given);
+  };
   return {
+    stage,
     /** The ones stored for this round: recorded with it, and taken back when it does not start. */
     get told(): readonly ToldOpening[] { return [...given, ...endings]; },
-    async withdraw(texts: readonly OpeningText[], goneSources: AgentStartExecution["goneSources"]): Promise<void> {
-      await withdrawTold(runtime, index, goneSources, texts);
+    /** `must`: what that round was given and this one cannot go on without, by name; `lost` is what one that is gone refuses it with. */
+    async withdraw(texts: readonly OpeningText[], goneSources: AgentStartExecution["goneSources"], must?: { readonly run: string; readonly names: readonly string[]; lost(name: string): Error }): Promise<void> {
+      const by = must && wentBy(must.run);
+      await withdrawTold(runtime, index, goneSources, texts, going => {
+        for (const name of must?.names ?? []) { const one = by!.get(name); if (!held(one) || going.includes(one!)) throw must!.lost(name); }
+      });
       last = newest();
     },
-    /** Texts over the byte limits, or a runtime with no room left, refuse the round before it starts. */
-    async stage(texts: readonly OpeningText[]): Promise<MountedOpening[]> {
-      for (const { name, unread: id } of texts) { if (name !== undefined) mounted.add(name); if (id !== undefined) unread.push(id); }
-      return put(texts, given);
+    /**
+     * Before each request of the round under way: a source that was deleted, archived or is kept from AI meanwhile takes what was told of it out,
+     * and the round goes on without. Answers the texts taken out. An owner that takes long is waited for, and what the person keeps from AI is
+     * looked up once more at the very end. `assertCurrent`: a request that may not go any more takes nothing out.
+     */
+    async recheck({ goneSources, keptFromAi, stopped, assertCurrent }: Required<Pick<AgentStartExecution, "goneSources" | "keptFromAi">> & { stopped(): boolean; assertCurrent(): void }): Promise<ToldOpening[]> {
+      const out: ToldOpening[] = [];
+      const take = async (going: readonly ToldOpening[]) => { for (const one of going) { await takeOut(runtime, one); out.push(one); } };
+      const kept = () => take(inSight().filter(({ quotes }) => quotes?.some(({ subject }) => keptFromAi(subject))));
+      await kept();
+      const texts = holding().map(({ one, old }) => { const as = during(one) ?? "any"; return { one, asked: new Map(old.map(quote => [as + sourceKey(quote), () => goneSources([quote], as === "archived" ? as : "any")])) }; });
+      const gone = await noLonger(new Map(texts.flatMap(({ asked }) => [...asked])), stopped);
+      if (stopped()) return out;
+      assertCurrent();
+      await take(texts.flatMap(({ one, asked }) => [...asked.keys()].some(key => gone.has(key)) ? [one] : []));
+      await kept();
+      return out;
+    },
+    /** Where the pages of a text read by range come from. */
+    whole: (id: string): ReadFrom => inSight().flatMap(({ whole }) => whole?.id === id ? [{ ref: whole.ref, as: "original" as const }] : []).slice(-1),
+    /** What was told of a source an answer repeats: the text itself, its beginning, or the list it was picked in. */
+    of: (repeats: (subject: MaterialRef["subject"]) => boolean): ReadFrom => holding().flatMap(({ one: { ref }, old }) => old.some(({ subject }) => repeats(subject)) ? [{ ref, as: "original" as const }] : []),
+    /** Whether all of these are still told. */
+    stand: (from: ReadFrom): boolean => from.every(({ ref }) => runtime.resources.inspect(ref) !== undefined),
+    /**
+     * Such texts that those rounds went by, given as they were given them: a round that goes on with their work goes by them still, whatever
+     * the conversation was told in between. One taken back since is gone here too. `wholes`: those a round reads by range.
+     */
+    async again(rounds: readonly string[], of: (told: ToldOpening) => boolean | undefined): Promise<{ mounts: MountedOpening[]; wholes: WholeText[] }> {
+      const then = new Map(rounds.flatMap(run => [...wentBy(run)].filter(([name, told]) => !mounted.has(name) && held(told) && of(told))));
+      const texts = await Promise.all([...then].map(async ([name, told]): Promise<OpeningText> => { const { ref, quotes, stands, whole } = told; return { name, text: await readResourceText(runtime, ref), quotes, stands, during_round: during(told), label: "agent-material",
+        ...(whole ? { whole: { id: whole.id, header: whole.header, text: new TextDecoder().decode(await readResourceBytes(runtime, runtime.resources.inspect(whole.ref)!)) } } : {}) }; }));
+      return { mounts: await stage(texts), wholes: texts.flatMap(({ whole }) => whole ? [whole] : []) };
     },
     /**
      * What was how things are and is not given this round, once everything else is staged: each name is told `none`, unless that is its last
@@ -100,9 +190,10 @@ export function roundOpenings(runtime: Runtime, index: Rounds) {
     },
     /**
      * Whether an earlier round's record of a text is still asked for. How things were is, by a branch from that round: it was told no later
-     * word. So is what goes with its source, after a compaction too: the summary was made from it. What was told once and has none is not.
+     * word. So is what goes with its source, after a compaction too: the summary was made from it, and so is a whole text. What was told once and has neither is not. That a round
+     * was given one of how things are is, though that is gone: no older one is taken for it.
      */
-    needed: (one: ToldOpening): boolean => runtime.resources.inspect(one.ref) !== undefined && (!one.once || Boolean(one.quotes?.length)),
+    needed: (one: ToldOpening): boolean => (Boolean(one.stands) || runtime.resources.inspect(one.ref) !== undefined) && (!one.once || Boolean(one.quotes?.length || one.whole)),
     /** The round did not start: nothing of it was said. */
     async discard(): Promise<void> { await takeBack(given); await takeBack(endings); },
   };

@@ -7,6 +7,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pullShop } from "./fixtures/git-pull-shop.js";
 import { sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { cardStands } from "./fixtures/review-card.js";
 
 const chrome = sharedGoalChrome();
 const GIT = builtinPluginUuid("git"), APPROVE = "[data-host-review-slot] [data-agent-review-approve]";
@@ -25,7 +26,7 @@ test("115-9 a thread is fixed, committed and pushed under it, with the person's 
   const press = async (selector: string) => {
     await wait(`(() => { const at = document.querySelector(${JSON.stringify(selector)}); if (!at?.checkVisibility() || at.disabled) return false; at.scrollIntoView({ block: "nearest", behavior: "instant" }); return true; })()`);
     // A card counts a press once it has stood still for a moment (S-47).
-    await new Promise(resolve => setTimeout(resolve, 900));
+    await cardStands(page, selector);
     const { x, y } = await page.evaluate<{ x: number; y: number }>(`(() => { const at = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: at.x + at.width / 2, y: at.y + at.height / 2 }; })()`);
     for (const type of ["mousePressed", "mouseReleased"]) await page.command("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
   };

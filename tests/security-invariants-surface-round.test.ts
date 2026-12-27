@@ -92,9 +92,8 @@ function assembly(t: TestContext, browser: HostSurfaceDriver | null, desktop?: H
         closing.set(ref.id, work); return work;
       },
     },
-    effects: { remember() {}, forget: () => 0 },
   };
-  const host = createPrologueSurfaces(() => runtime, { driverFor: owner => findDriver(owner), siteDecisions: () => [], ...(desktop ? { desktop: () => desktop } : {}) }, ref => readText(ref), () => online);
+  const host = createPrologueSurfaces(() => runtime, { driverFor: owner => findDriver(owner), ...(desktop ? { desktop: () => desktop } : {}) }, ref => readText(ref), () => online);
   t.after(() => host.close());
   const attach = (id: string, control: ReviewDecisionControl = authority().control) => host.attach(session(id), "project", id, { readOnly: false, allowed: () => allowed, control });
   return { host, attached, targets, attach,
@@ -295,7 +294,7 @@ test("APR-11: actual Adapter credential failure after attach releases that Surfa
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "d2beca80-79bd-47a8-b416-6fa24cf32cbe", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential() { if (fail) throw new Error("credential temporarily unreadable"); return "test-only"; },
-    surfaces: { driverFor: () => page.surface, siteDecisions: () => [] },
+    surfaces: { driverFor: () => page.surface },
   });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "project", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
@@ -340,7 +339,7 @@ async function sdkFixture(t: TestContext, surface: HostSurfaceDriver, script: (b
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "d6abc687-0054-4e64-bfc7-f2a49e4659b7", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only", surfaces: { driverFor: () => surface.kind === "browser" ? surface : null,
-      ...(surface.kind === "desktop" ? { desktop: () => surface } : {}), siteDecisions: () => [] },
+      ...(surface.kind === "desktop" ? { desktop: () => surface } : {}) },
   });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "project", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
@@ -531,6 +530,26 @@ test("APR-11 / BL-360: a failed stop save keeps the original Surface and waiter;
   assert.deepEqual(page.inputs, [context]); assert.equal(page.releases.length, 1);
 });
 
+for (const partial of [true, false]) test(`ASC-51/52 C-08: a step on the panel the person cut into ${partial ? "half-way is unknown, and holds the conversation until they say what became of it" : "before it began was not done, and holds nothing"}`, { timeout: 30_000 }, async t => {
+  const page = driver();
+  page.surface.perform = async (_action, context) => { page.inputs.push(context); throw Object.assign(new Error("the person took over"), { refusal: "person-present", partial }); };
+  let turn = 0;
+  const f = await sdkFixture(t, page.surface, body => ++turn === 1 ? cogniaScriptedResponse({ name: "surface-list", input: {} })
+    : turn === 2 ? cogniaScriptedResponse({ name: "surface-observe", input: { target: targetId(body, "browser"), kind: "dom" } })
+      : turn === 3 ? cogniaScriptedResponse({ name: "surface-act", input: { observation: observationId(body), do: "key", keys: ["Enter"] } }) : cogniaScriptedResponse());
+  const over = (ref: Parameters<typeof f.adapter.read>[0]) => until(async () => { const view = await f.adapter.read(ref); return view.ended_at && !f.adapter.sessionTransitionPending(f.request.session) ? view : undefined; }, "the round did not end");
+  const asked = (run_id: string) => f.queue.list(f.owner.project_id, "pending").find(({ run }) => run?.run_id === run_id);
+  const first = (await f.adapter.start(f.request)).ref, review = await until(async () => asked(first.run_id), "original review did not appear");
+  await f.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "person" });
+  await over(first);
+  await f.queue.refresh(f.owner.project_id);
+  assert.deepEqual([f.queue.receipt(review.review_id)!.effect_uncertain !== undefined, (await f.adapter.readSession(f.request.session)).unsettled_write === true], [partial, partial]);
+  if (!partial) return;
+  turn = 0;
+  const next = (await f.adapter.start(f.request)).ref, { activity } = await over(next);
+  assert.deepEqual([activity.find(({ name }) => name === "surface-act")!.error_code, asked(next.run_id), page.inputs.length], ["EFFECT_PAUSED_FOR_RECONCILE", undefined, 1]);
+});
+
 test("APR-13: an otherwise approvable browser card refuses a forged permanent remember option before saving any decision", { timeout: 30_000 }, async t => {
   const page = driver();
   const f = await sdkFixture(t, page.surface, (body, turn) => turn === 0 ? cogniaScriptedResponse({ name: "surface-list", input: {} })
@@ -591,7 +610,7 @@ test("APR-13 + Decision 70: an accepted permanent desktop-app choice persists in
   assert.equal(rows.length, 2, "the second original effect keeps its own approval receipt");
   assert.equal(rows.filter(row => row.source?.kind === "person").length, 1);
   assert.equal(rows.filter(row => row.source?.kind === "policy" && row.source.owner === "agent.desktop-app").length, 1);
-  const persisted = await f.queue.matchDesktopApp(f.owner.project_id, f.owner.plugin_id, review.document.round_allow.app);
+  const persisted = await f.queue.matchSurface(f.owner.project_id, f.owner.plugin_id, { kind: "desktop_app", bundleId: review.document.round_allow.app });
   assert.ok(persisted, "Decision 70: permanent desktop-app allow persists after the run ends");
 });
 

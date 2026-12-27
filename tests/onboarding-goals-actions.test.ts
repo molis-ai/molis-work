@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { createMolisWorkLocalHost, ensureSystemAgentService, LocalProjectDatabase, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { createMolisWorkLocalHost, ensureSystemAgentService, LocalProjectDatabase, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { goalsActions, GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -67,7 +67,8 @@ test("PEQ-01: a Run reads the project guidance through the platform's action, on
     async health() { return { ok: true, status: "ready", message: "ready" }; },
     async createSession() { throw new Error("Not used by this read fixture"); },
     async read() { throw new Error("Not used by this read fixture"); },
-    observe() { throw new Error("Not used by this read fixture"); },
+    // The Host follows each round it starts, to give back what the round is held by; this one never says it is over.
+    observe() { return () => {}; },
     async control() { throw new Error("Not used by this read fixture"); },
     async readCommandOutput() { throw new Error("Not used by this read fixture"); },
     async readSession(session) { return { session, owner: owner!, title: "Read", runs: [], latest_run: null }; },

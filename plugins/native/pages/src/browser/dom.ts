@@ -24,22 +24,7 @@ export function firstCharacters(value: string, limit: number): string {
 
 export const required = requiredQuery(selector => `Pages page is missing ${selector}`);
 
-/**
- * The workbench acts for a press (a download, a move) within five seconds of it and drops what comes later without an answer. A page whose
- * own work took longer than this asks for another press, so it never says something was done that was not.
- */
-export const PRESS_HOLDS_MS = 3_500;
-
 export const stop = (event: Event) => { event.preventDefault(); event.stopPropagation(); };
-
-/** The failure's HTTP status, when it has one. */
-
-/** The text of a document node, paragraphs apart; a body that is not a document gives nothing. */
-export function docText(node: unknown): string {
-  if (!node || typeof node !== "object") return "";
-  const { type, text, content } = node as { type?: string; text?: unknown; content?: unknown };
-  return typeof text === "string" ? text : Array.isArray(content) ? content.map(docText).join(type === "doc" ? "\n" : "") : "";
-}
 
 export function withCursor(path: string, cursor: string | null, size?: number): string {
   const query = new URLSearchParams();

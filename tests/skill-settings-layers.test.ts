@@ -8,7 +8,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SkillCatalogEntry, SkillScope, SkillSettingsSetRequest } from "@molis-ai/molis-work-contracts/services/skills";
-import { SkillCatalog, homeAgentDefinitions, type CatalogSkill } from "@molis-ai/molis-work-app-local-host";
+import { SkillCatalog, homeAgentDefinitions, type CatalogSkill } from "@molis-ai/molis-work-app-local-host/testing";
 import { packageAuthor } from "./fixtures/code-package.js";
 import { CONTENT_PLUGIN_ID, MEETING_NOTES, contentBundle } from "./fixtures/content-package.js";
 import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";

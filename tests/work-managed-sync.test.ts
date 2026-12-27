@@ -6,7 +6,8 @@ import { pathToFileURL } from "node:url";
 import test from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
-import { configureLocalAccount, createLocalHostWorkbenchRenderer, createPersonalSync } from "@molis-ai/molis-work-app-local-host";
+import { createLocalHostWorkbenchRenderer } from "@molis-ai/molis-work-app-local-host";
+import { configureLocalAccount, createPersonalSync } from "@molis-ai/molis-work-app-local-host/testing";
 import { workSettings } from "../scripts/account-environments.mjs";
 import { syncRoundResponse } from "./fixtures/sync-round.js";
 

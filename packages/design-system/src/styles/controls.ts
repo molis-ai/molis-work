@@ -1,4 +1,6 @@
 /** Shared button presentation, used by the workbench and embedded conversations. */
+/** The field being written in: one thin grey line on its own edge (DESIGN.md → Focus and accessibility). */
+export const FIELD_FOCUS = "outline: none; border-color: var(--control-ring); box-shadow: none";
 export const CONTAINED_FOCUS = "outline: var(--focus-stroke, 2px solid var(--accent)); outline-offset: var(--focus-stroke-inset, 1px); box-shadow: none";
 export const BUTTON_STYLES = /* @__PURE__ */ (() => `
   .mw-failure-actions {
@@ -155,12 +157,6 @@ export const PLUGIN_COSS_CONTROL_STYLES = `
   :where(input, select, textarea) { accent-color: var(--action); }
   :where(button:disabled, [aria-disabled="true"]) { cursor: not-allowed; }
 
-  .tree-create {
-    height: var(--control-h);
-    border: 1px solid transparent; border-radius: var(--radius-control);
-    background: var(--control-fill); color: var(--ink); box-shadow: none; font-weight: var(--weight-control);
-    &:hover { background: var(--nav-hover); color: var(--ink); }
-  }
   :where(button:not(:disabled), summary):active { filter: brightness(.94); }
   :where(input, textarea, select) { transition: border-color 130ms var(--ease-quint), box-shadow 130ms var(--ease-quint); }
   :where(dialog) {
@@ -197,8 +193,7 @@ export const COSS_CONTROL_STYLES = `
   :where(input, select, textarea) { accent-color: var(--action); }
   :where(button:disabled, [aria-disabled="true"]) { cursor: not-allowed; }
 
-  /* Create and filter in a plugin toolbar are soft buttons: a wash, no outline, the control height. */
-  body.immersive-workbench .tree-create,
+  /* The filter in a plugin's head is a soft button: a wash, no outline, the control height. */
   body.immersive-workbench [data-tree-filter-trigger] {
     height: var(--control-h);
     min-height: var(--control-h);
@@ -209,7 +204,6 @@ export const COSS_CONTROL_STYLES = `
     box-shadow: none;
     font-weight: var(--weight-control, 500);
   }
-  body.immersive-workbench .tree-create:hover,
   body.immersive-workbench [data-tree-filter-trigger]:is(:hover, .is-active, [aria-expanded="true"]) {
     background: var(--nav-hover);
     color: var(--ink);
@@ -425,6 +419,19 @@ export const COMPOSER_PICTURES_STYLES = `
   @media (pointer: coarse) { .mw-composer__files.is-pictures .mw-mark { width: 44px; height: 44px; } }
 `;
 
+// Pictures in a conversation (plugin SDK, browser/round-pictures.ts): those a round was sent with and those it took. Each opens larger.
+const PICTURE_ROW_STYLES = `
+  .mw-pictures { display: flex; gap: 8px; min-height: 82px; margin: 8px 0 0; padding: 0; list-style: none; overflow-x: auto; overscroll-behavior-x: contain; }
+  .mw-pictures[data-wrap] { flex-wrap: wrap; overflow: visible; }
+  .mw-pictures__one { display: grid; place-items: center; width: 120px; height: 82px; padding: 0; overflow: hidden; border: 0; border-radius: var(--r-row); background: var(--wash); box-shadow: 0 0 0 1px var(--line); color: var(--muted); font: inherit; font-size: 12px; cursor: zoom-in; }
+  .mw-pictures__one img { width: 100%; height: 100%; object-fit: cover; }
+  .mw-pictures__one:hover { box-shadow: 0 0 0 1px var(--line-strong); }
+  .mw-pictures__one:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
+  .mw-pictures > li > .mw-pictures__one:disabled { opacity: 1; cursor: default; padding: 6px; text-align: center; overflow-wrap: anywhere; }
+  .mw-pictures__more { cursor: pointer; }
+  .mw-pictures__more:hover { color: var(--ink); }
+`;
+
 /**
  * The composer at rest where height is scarce (user 2026-11-08): no more than a line written, nothing attached or said
  * (`data-rest`, kept by the client) and it is one row inside the box (`--composer-row` says the sheet lays it so): ＋, who it goes to, the input, the scene controls (or 更多), then the end of the bar
@@ -518,7 +525,7 @@ const VOICE_STYLES = `
  *
  * At rest on a phone or in a short window (≤ 600px wide, ≤ 560px tall; user 2026-11-08) it is one row, `composerRestRules()`.
  */
-export const COMPOSER_STYLES = /* @__PURE__ */ (() => `${COMPOSER_PATTERN_STYLES}${COMPOSER_PICTURES_STYLES}${COMPOSER_CHIP_STYLES}${VOICE_STYLES}
+export const COMPOSER_STYLES = /* @__PURE__ */ (() => `${COMPOSER_PATTERN_STYLES}${COMPOSER_PICTURES_STYLES}${PICTURE_ROW_STYLES}${COMPOSER_CHIP_STYLES}${VOICE_STYLES}
   .mw-source-preview {
     position: fixed; z-index: 60; overflow: auto; overflow-wrap: anywhere; color: var(--ink);
     &:not([data-positioned]) { visibility: hidden; }
@@ -598,8 +605,6 @@ export const COMPOSER_STYLES = /* @__PURE__ */ (() => `${COMPOSER_PATTERN_STYLES
   .mw-composer__foot { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 44px; padding: 6px 8px 8px; }
   .mw-composer__start, .mw-composer__end, .mw-composer__controls { display: flex; align-items: center; gap: 4px; min-width: 0; }
   .mw-composer__start { flex: 1; }
-  .mw-composer__choice { display: contents; }
-  .mw-composer__choice > svg { display: none; }
   /* A scene control is as wide as its choice and gives way when the bar is crowded, the longest first; a short one stays whole. */
   .mw-composer__controls .mw-select-picker { flex: 0 1 auto; width: auto; min-width: 4.5rem; max-width: 15rem; }
   .mw-composer__controls .mw-select-picker__trigger { width: 100%; min-width: 0; }

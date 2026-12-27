@@ -6,12 +6,15 @@ export const settingsEntries = {
   prompts: "prompts",
   diagnostics: "diagnostics",
   plugins: "plugins/entry",
+  // The trusted sheet over a plugin page is loaded only when a package is offered.
+  packageInstall: "../plugin-frame/install-entry",
   guidance: "project/guidance",
   project: "project/entry",
   crossSpace: "cross-space",
   sync: "sync/entry",
   storage: "storage/entry",
   usage: "usage/entry",
+  subscription: "subscription/entry",
   notifications: "notifications/entry",
   // The list, the banner and 以后再说 of a workbench page (browser/notifications/loader.ts), served the same way.
   notices: "../notifications/entry",

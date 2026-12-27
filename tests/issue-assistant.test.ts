@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { createDesktopWebCore, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { ASSISTANT_AGENT, MolisWorkLocalHost, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_AGENT } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -97,7 +98,7 @@ test("ISSUE-07 assistant discovers Issue in the personal space and confirms exac
   const input = { title: "按确认标题记录", type: "experience", description: "  我的原话\n第二行。\n" };
   const decide = (id: string, view: AssistantWorkView, decision: "approve" | "reject") => request(`${space}/api/assistant/works/${id}/reviews/${view.reviews[0]!.review_id}`, { decision, version: view.reviews[0]!.version });
   {
-    replies.push(reply({ name: "find-capabilities", input: { query: "Issue" } }), change("issues.create", input), reply());
+    replies.push(reply({ name: "find-capabilities", input: { provider_id: ISSUES_PLUGIN_ID } }), change("issues.create", input), reply());
     const sent = await send("录入体验问题，标题是按确认标题记录，原文保持不变。");
     assert.equal(sent.outcome, "started"); assert.equal(sent.work.scope.kind, "project", "the work runs in the personal space it was opened in");
     const review = await state(sent.work.work_id, view => view.reviews.length > 0);

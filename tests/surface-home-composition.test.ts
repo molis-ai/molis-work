@@ -4,7 +4,7 @@ import type { AttentionSurfaceEntry } from "@molis-ai/molis-work-contracts/modul
 import { CONTEXT_RELATION_TYPES } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { ActionError, defineSubjectContextAction, type ActionAvailability, type ActionDefinition, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { definePresentationOverviewAction, definePresentationValuesAction, type PresentationObject, type PresentationOverview, type PresentationOverviewDeclaration, type PresentationValueItem, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { type SurfaceDescription, type SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { type HomeLayout, type SurfaceDescription, type SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { readSurfaceValues, startSurfaceRead, SurfaceCompositionService, type SurfaceComposePorts, type SurfaceHomePlugin, type SurfaceHomePorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
@@ -149,6 +149,20 @@ test("SCS-08: a dual owner's identical provider and action refs cannot mix Home 
   } finally { budget.dispose(); }
 });
 
+test("the home reads of a plugin what the person has a place for: the rows they set and one more for each they took off, and says how many it left", async () => {
+  const notes = installation("notes", 0), asks: number[] = [];
+  const layouts: Array<[HomeLayout | null, number]> = [[null, 20], [{ blocks: [{ kind: "plugin", plugin_id: notes.plugin_id, count: 3 }] }, 20],
+    [{ blocks: [{ kind: "plugin", plugin_id: notes.plugin_id, count: 40 }], row_overrides: [{ subject: subject("note", "a"), hidden: true }, { subject: subject("note", "b"), form: "card" }] }, 41]];
+  for (const [layout, wanted] of layouts) {
+    const h = harness([notes], [overview("notes", notes, [object("note")]), ...readers(notes, "note")], { homeLayout: () => layout }, { overview: async (_view, _signal, _current, many) => {
+      asks.push(many);
+      return { summary: { key: "notes.home.summary" }, subjects: Array.from({ length: many }, (_, at) => subject("note", "n" + at)), total: 100, revision: "r1", start: [] };
+    } });
+    const group = card(await h.compose(), notes);
+    assert.deepEqual([asks.at(-1), group.items.length, group.plugin_card?.rest, group.plugin_card?.revision], [wanted, wanted, 100 - wanted, "r1"]);
+  }
+});
+
 test("SCS-08 SCS-11 SCS-12 SSC-18 cards preserve exact starts and restore routes, distinguish failed and disabled, and read a dual owner only if unique", async () => {
   const ready = installation("notes", 0), plain = installation("plain", 1), failed = installation("failed", 2, { state: "crashed" });
   const nativeOff = installation("native-off", 3, { state: "disabled" });
@@ -158,7 +172,7 @@ test("SCS-08 SCS-11 SCS-12 SSC-18 cards preserve exact starts and restore routes
   const bothProject = installation("both", 7), bothHome = installation("both", 7, { scope: "home" });
   duoProject.home = { ...duoProject.home, stage_view_id: undefined };
   bothProject.home = { ...bothProject.home, stage_view_id: undefined };
-  const membership = systemView("projects.plugins.set", "system.projects");
+  const membership = systemView("partitions.plugins.set", "system.projects");
   const installed = systemView("plugins.installed.enable", "system.plugins.installed");
   nativeOff.home = { ...nativeOff.home, enable: { kind: "project_membership", action: exact(membership), expected_revision: "members-r7" } };
   signedOff.home = { ...signedOff.home, enable: { kind: "project_installation", action: exact(installed) } };
@@ -202,7 +216,7 @@ test("SCS-08 SCS-11 SCS-12 SSC-18 cards preserve exact starts and restore routes
   assert.deepEqual([card(result, failed).state, card(result, failed).plugin_card], ["unreadable", {}]);
   assert.equal(card(result, nativeOff).state, "disabled");
   assert.deepEqual(card(result, nativeOff).plugin_card?.enable, {
-    kind: "project_membership", expected_revision: "members-r7", action: { ref: "projects.plugins.set", provider_id: "system.projects", primary: true },
+    kind: "project_membership", expected_revision: "members-r7", action: { ref: "partitions.plugins.set", provider_id: "system.projects", primary: true },
     installation: { ...readyRelease, install_id: "native-off-project", manifest_digest: "digest-native-off" },
   });
   assert.equal(card(result, signedOff).plugin_card?.enable?.kind, "project_installation");
@@ -506,7 +520,7 @@ test("SCS-09 a page's first home outlives a slow plugin and action discovery, th
   pass(1);
   const result = await home.composing;
   assert.equal(card(result, notes).state, "ok");
-  assert.equal(card(result, slow).state, "unreadable");
+  assert.equal(card(result, slow).state, "reading", "it has not answered yet, which is no failure");
   assert.ok(home.signals.every(signal => !signal.aborted), "a slow owner continues under the page's session");
 
   const broken = open("home"), failure = new Error("Directory failed");

@@ -81,7 +81,6 @@ interface ModelSelectionPort {
  */
 export function prologueModelConfiguration(
   selection: ResolvedModelSelection | null,
-  options: { readonly managedResponseMetadata?: boolean } = {},
 ): PrologueModelConfiguration | null {
   if (selection === null) return null;
   return {
@@ -100,7 +99,6 @@ export function prologueModelConfiguration(
       : selection.model.thinking_off === true ? { thinking_off: true as const } : {}),
     ...(selection.model.vision === undefined ? {} : { vision: selection.model.vision }),
     ...(selection.model.reasoning_effort === true ? { reasoning_effort: true as const } : {}),
-    ...(options.managedResponseMetadata === true ? { managed_response_metadata: true as const } : {}),
     ...(selection.wire ? { wire: selection.wire } : {}),
   };
 }
@@ -113,7 +111,10 @@ export function createModelConfigurationPort(
 }
 
 /** Each handout or continuation owns one send, even when several runs share the same frozen role. */
-export type ChildPromptDispatch = (pluginId: string, role: AgentFrozenSubagentRole) => ReturnType<typeof promptDispatch>;
+export type ChildPromptDispatch = (pluginId: string, role: AgentFrozenSubagentRole) => ReturnType<typeof promptDispatch> & {
+  /** What the plugin adds now to the platform's words on what a summary keeps; its use goes out with each summary, under the prompt's id. */
+  summary(promptId: string): string;
+};
 
 /** Offsets address the frozen text itself (not its display title or the reader's header). */
 type SelectMaterial = (id: string | null, start?: number, end?: number) => void;

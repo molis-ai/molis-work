@@ -99,6 +99,8 @@ test("RCPT-311, RC-12: the Host's note gets the Host's mark, never a receipt; tu
   const note = ui.line(here, { turn_id: "n", kind: "notice", text: "宿主说明", steer: { id: "s", state: "read" } })!;
   assert.equal(note.text, "Molis 的说明，不是你发的话");
   assert.equal(note.all("mw-receipt__fact").length, 0);
+  assert.equal(ui.line(here, { turn_id: "n", kind: "notice", text: "宿主说明", steer: { id: "s", state: "read" } }), note, "drawn again it is the same mark, not one more under the note");
+  assert.notEqual(ui.line(beside, { turn_id: "n", kind: "notice", text: "宿主说明", steer: { id: "s", state: "read" } }), note, "another page's copy has its own");
   assert.equal(ui.line(here, { turn_id: "u", kind: "user", text: "任务" }), null);
   assert.equal(ui.line(here, { turn_id: "h", kind: "notice", text: "其他宿主说明" }), null, "other Host notices stay as they are");
   assert.equal(ui.line(here, { turn_id: "a", kind: "assistant", text: "好的", steer: { id: "s", state: "read" } }), null);

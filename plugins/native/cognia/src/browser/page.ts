@@ -4,7 +4,7 @@ import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { afterPress, isAbort, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { DraftStore, type FormDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { createPageWork, type PageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
-import { dateArg, escapeHtml as esc, renderButton, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg, escapeHtml as esc, mountReadingIndex, renderButton, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AnswerFlags, Domain, Draft, DraftSummary, ImportEntry, Link, Material, Preview, Receipt, Recheck, Reference, Source } from "../types.js";
 
 const uiText = globalThis.t;
@@ -66,6 +66,7 @@ export interface CogniaPage {
   readonly work: PageWork;
   readonly drafts: DraftStore;
   readonly dialog: HTMLDialogElement;
+  readonly outline: ReturnType<typeof mountReadingIndex>;
   state: Workspace;
   picks: Set<string>;
   /** The person asked for every conclusion to look at again, not only the first few. */
@@ -175,7 +176,10 @@ export function grantDirectory(host: CogniaClientHost, fallback: string, signal:
 
 export function cogniaPage(host: CogniaClientHost, root: HTMLElement): CogniaPage {
   const parts = ["ask-slot", "rechecks", "drafts", "rows"].map(name => part(root, `[data-cognia-${name}]`));
+  const outline = mountReadingIndex(part(root, "[data-cognia-reading]"), { mode: "headings", label: uiText.text("cognia.reading.outline") });
+  host.scope.own(outline.destroy);
   const page: CogniaPage = {
+    outline,
     host, root, listSettled: afterPress(target => parts.some(one => one.contains(target)), host.scope.signal), api: cogniaApi(host), work: createPageWork(root), drafts: new DraftStore(host.drafts, { changed: () => page.editing?.follow() }), dialog: part<HTMLDialogElement>(root, "[data-cognia-dialog]"),
     state: { materials: [], domains: [], sources: [], drafts: [], rechecks: [], ai_available: false, ai_unavailable_reason: null },
     picks: new Set(), allRechecks: false, rechecksDue: true, paintPicks: () => {}, cur: null, drawn: "", draft: null, editing: null, trail: [], asks: [], modelReady: false, loaded: false, listFailed: false, seq: 0, nextCursor: null, filterKey: "",

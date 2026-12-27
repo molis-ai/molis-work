@@ -55,19 +55,21 @@ test("WLN-17: an event's accessible name says who registered it, what kind it is
   assert.doesNotMatch(html, /data-state="running" data-attn/u);
 });
 
-test("POLISH-43 (the parts): the card stack's card answers one question in place, says how many are behind it, and has a card for what wants a look", () => {
+test("121-2 (the parts): what the circle opens is one flat list, a row each with one open, answered in place, and one row for what wants a look", () => {
   for (const locale of ["zh", "en"] as const) {
     const stack = part(main(frame(locale)), "wl-stack");
-    assert.deepEqual([...stack.matchAll(/data-work-stack-card="([a-z]+)"/gu)].map(match => match[1]), ["quote", "talk", "look"], locale);
-    const [direct, behind, look] = stack.split('<article class="work-stack-card"').slice(1) as [string, string, string];
-    // One question with at most two answers is answered on the card: the same decision as on the event's card (the page's one handler for [data-task-decision]).
-    assert.match(direct, /data-task-decision="d-quote" data-task="t-quote"[\s\S]*data-decision-answer="approve"[\s\S]*data-decision-answer="reject"[\s\S]*data-work-stack-open="quote"/u);
-    assert.doesNotMatch(direct, /data-work-stack-next/u, "with nothing behind it the corner only says it is your turn");
-    assert.match(behind, /data-behind="2"[\s\S]*<button type="button" class="work-stack-more" data-work-stack-next>/u, "with more behind it the corner turns to the next");
-    assert.match(bare(behind), locale === "zh" ? /该你 · 还有 2 件/u : /2 more/u);
-    // …and the objects that want a look (the bell's objects, user 2026-11-17 第 19 条) are one card whose 打开 lists them.
-    assert.match(look, /^[^>]* data-look [^>]*>[\s\S]*data-work-stack-look aria-haspopup="true"/u);
-    assert.match(bare(look), locale === "zh" ? /有 3 样东西要你看/u : /3 things for you to look at/u);
+    assert.deepEqual([...stack.matchAll(/data-work-stack-card="([a-z]+)"/gu)].map(match => match[1]), ["quote", "talk", "export", "merge", "look"], locale);
+    assert.deepEqual([...stack.matchAll(/data-work-stack-see aria-expanded="(true|false)"/gu)].map(match => match[1]), ["true", "true", "false", "false"]);
+    const [direct, asked, row] = stack.split('<article class="work-stack-card"').slice(1) as [string, string, string];
+    // The question is answered in the list: the same decision as on the event's card (the page's one handler for [data-task-decision]), each answer with its digit.
+    assert.match(direct, /data-task-decision="d-quote" data-task="t-quote"[\s\S]*data-decision-answer="approve"[\s\S]*>1<\/kbd>[\s\S]*data-decision-answer="reject"[\s\S]*>2<\/kbd>[\s\S]*data-work-stack-open="quote"/u);
+    // The owner's own card has its place in an open one, and only there.
+    assert.match(asked, /data-open[\s\S]*class="work-stack-ask"[\s\S]*data-work-stack-object/u);
+    assert.doesNotMatch(row, /data-open|data-work-stack-(object|open|later)/u, "one that is closed is its row and nothing else");
+    assert.match(bare(stack), locale === "zh" ? /已同意/u : /Agreed/u);
+    // …and the objects that want a look (the bell's objects, user 2026-11-17 第 19 条) are one row that lists them.
+    assert.match(stack, /data-work-stack-look aria-haspopup="true"/u);
+    assert.match(bare(stack), locale === "zh" ? /有 3 样东西要你看/u : /3 things for you to look at/u);
   }
 });
 
@@ -76,7 +78,7 @@ test("WLN-37 (as specs/work-line §16 rewrote it), POLISH-16: the work state ope
   const lines = part(html, "wl-line").split('<div class="work-line" data-work-line').slice(1);
   assert.equal(lines.length, 4);
   // The page specimen gets the same history/expand keys. Its mounted state is exercised in the gallery browser test.
-  assert.match(lines[3]!, /data-receiver="page"[^]*data-composer-control="way"/u);
+  assert.match(lines[3]!, /data-receiver="page"[^]*data-composer-control="look"/u);
   const popovers = new Set<string>();
   for (const line of lines) {
     assert.match(line, /^ role="region" aria-label="底栏"/u);
@@ -164,7 +166,7 @@ test("WLN-08, WLN-09, WLN-11: what is known about an event is said in a fixed or
   assert.match(live, /class="work-card-quote">把首屏错位修了[\s\S]*data-level="1"[^>]*><button[^>]*data-task-open="t-fix"[\s\S]*class="work-task-row-step">跑测试 · 第 3\/4 步 · Workshop<[\s\S]*data-level="2"[^>]*><button[^>]*data-subtask-open="s-shots"/u, "the words asked, the task behind it with its step and who does it, and the step it gave a sub-agent under it");
   assert.equal(live.split(">停止<").length - 1, 1, "one way to stop the work: on its task's row");
   assert.match(decision, /data-card-ask>[\s\S]*data-task-decision="d-quote"[\s\S]*data-task-open="t-quote"/u, "the question heads the card, the task that asks stands below");
-  assert.match(acceptance, /class="work-card-source"[\s\S]*已核对 v3[\s\S]*等你看[\s\S]*>认可<[\s\S]*>再改改<[\s\S]*>逐项审阅<[\s\S]*aria-label="打开成标签"[\s\S]*aria-label="放到 Shelf"/u);
+  assert.match(acceptance, /class="work-card-source"[\s\S]*已核对 v3[\s\S]*等你看[\s\S]*>认可<[\s\S]*>再改改<[\s\S]*>逐项审阅<[\s\S]*aria-label="打开成标签"[\s\S]*aria-label="放到置物架"/u);
 });
 
 test("WLN-07, POLISH-22 (the parts): the page the platform draws for an event that has none of its own says what is asked first, then what its owner registered — its words and its facts — beside who registered it, how it stands and the tasks done for it", () => {

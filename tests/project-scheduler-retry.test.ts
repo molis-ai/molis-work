@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { startWebProjectSchedulers } from "@molis-ai/molis-work-app-local-host";
+import { startWebProjectSchedulers } from "@molis-ai/molis-work-app-local-host/testing";
 
 // B103-01 (113-4): timed wakeups belong to the Home's DueTimer in PartitionPlatformServices;
 // startWebProjectSchedulers runs the periodic idle-sleep pass over open projects.

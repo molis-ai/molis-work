@@ -5,7 +5,7 @@ import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/
 import { type ActionCallContext, ActionError, type ActionReference, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
-import { type AgentConversationBoardFrame, type AgentConversationBoardView, agentRunPatch, type AgentRunRef, type AgentRunStreamFrame, type AgentRuntimeAdapter, type AgentRunView, type AgentSessionRef, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentConversationBoardFrame, type AgentConversationBoardView, agentRunPatch, type AgentRunRef, type AgentRunStreamFrame, type AgentRuntimeAdapter, type AgentRunView, type AgentSessionRef, isTerminalAgentPhase, PLUGIN_RUN_PICTURE_PATH } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { WEB_PAGE_SESSION_HEADER } from "@molis-ai/molis-work-host-base";
 import type { PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { BUILDER_PLUGIN_ID, builderManifest, PLUGIN_STUDIO_INSTALL_ID, PLUGIN_STUDIO_PROVIDER_ID } from "@molis-ai/molis-work-plugin-studio";
@@ -13,7 +13,8 @@ import { registerPluginText } from "@molis-ai/molis-work-ui-host";
 import { hostSurfaceByManifestId } from "./host-surfaces.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import { bindLocalWebActions, localWebActionContext } from "./local-web-actions.js";
-import type { PageActionRequest } from "./plugin-actions-client.js";
+import { isPluginPageUrl, pageContextReader, type PageActionRequest } from "./plugin-actions-client.js";
+import { projectWorkspaceContext } from "./mcp-authority.js";
 import { pageConnectionNeed, pageConnectionSlot } from "./plugin-connection-slots-http.js";
 import { pageLetter } from "./plugin-letter-http.js";
 import { pageGrantCard } from "./plugin-grant-card-http.js";
@@ -156,6 +157,14 @@ export async function changePageWorkspace(context: WebRequestContext, project: L
   return { workspace: { workspace_id: added?.workspace_id ?? null } };
 }
 
+/** A round belongs to a page when the session it ran in is the page's own: project, plugin, installation and person alike. */
+async function requireOwnRun(page: StreamPage, adapter: AgentRuntimeAdapter, session: AgentSessionRef, run: AgentRunRef): Promise<void> {
+  const held = await adapter.readSession(session);
+  if (!samePageOwner(page, held.owner) || run.session_id !== session.session_id || !held.runs.some(entry => entry.run_id === run.run_id)) {
+    throw new ActionError("actions.forbidden", "Run does not belong to the current plugin page", { text_key: "common.error.forbidden" });
+  }
+}
+
 /**
  * A plugin page follows one round of its own plugin's session (91-2): the whole view first, then only what changed, no faster than the
  * page reads. The session must be this page's: same project, plugin, installation and person. The page's grant is checked again before
@@ -165,10 +174,7 @@ export async function changePageWorkspace(context: WebRequestContext, project: L
  */
 export async function followPluginRun(page: StreamPage, adapter: AgentRuntimeAdapter, session: AgentSessionRef, run: AgentRunRef, response: ServerResponse,
   readable: (view: AgentRunView) => AgentRunView = view => view): Promise<void> {
-  const held = await adapter.readSession(session);
-  if (!samePageOwner(page, held.owner) || run.session_id !== session.session_id || !held.runs.some(entry => entry.run_id === run.run_id)) {
-    throw new ActionError("actions.forbidden", "Run does not belong to the current plugin page", { text_key: "common.error.forbidden" });
-  }
+  await requireOwnRun(page, adapter, session, run);
   let latest: AgentRunView | undefined, sent: AgentRunView | undefined, shown: AgentRunView | undefined;
   await pumpPluginPageSse(
     page,
@@ -190,6 +196,20 @@ export async function followPluginRun(page: StreamPage, adapter: AgentRuntimeAda
       return false;
     },
   );
+}
+
+/**
+ * One picture a round of the page's own plugin took (`AgentRunView.pictures`), for the person at that page. It may show what they are signed in
+ * to, so no action answers with it: only this read of an open page, held to the round's owner like `followPluginRun` and checked again once
+ * the picture is read.
+ */
+export async function readPluginRunPicture(page: StreamPage, adapter: AgentRuntimeAdapter, session: AgentSessionRef, run: AgentRunRef, picture_id: string): Promise<{ media_type: string; data: string }> {
+  await requireOwnRun(page, adapter, session, run);
+  const picture = await adapter.readPicture?.(run, picture_id);
+  if (!picture) throw new ActionError("actions.unavailable", "This runtime keeps no pictures", { text_key: "common.error.unavailable" });
+  await page.beforeEffect();
+  page.signal.throwIfAborted();
+  return { media_type: picture.media_type, data: Buffer.from(picture.bytes).toString("base64") };
 }
 
 /**
@@ -335,7 +355,7 @@ async function handlePluginPageStreamOrDirect(
   homeDirectory: string,
   pages: ReturnType<typeof pluginPagesFor>,
   project: LocalHostProjectReference | undefined,
-  routes: { realtime: boolean; runStream: boolean; boardStream: boolean; drafts: boolean; invalidate: RegExpExecArray | null },
+  routes: { realtime: boolean; runStream: boolean; runPicture: boolean; boardStream: boolean; drafts: boolean; invalidate: RegExpExecArray | null },
 ): Promise<boolean> {
   const { request, response, url, localHost, serverOptions } = context;
   if (routes.realtime) {
@@ -360,6 +380,16 @@ async function handlePluginPageStreamOrDirect(
     markSyncUnchanged(response);
     await context.agentReady();
     await followPluginRun(page, context.agentHost.adapter(runtime), { runtime_id: runtime, session_id: session }, { session_id: session, run_id: run }, response, await runReader(localHost, project));
+    return true;
+  }
+  if (routes.runPicture) {
+    const page = pluginPageRequest(request);
+    const [runtime, session, run, picture] = ["runtime", "session", "run", "picture"].map(name => url.searchParams.get(name));
+    if (!page || (project?.project_id ?? null) !== page.project_id || !runtime || !session || !run || !picture)
+      throw new ActionError("actions.forbidden", "A round's picture requires the current plugin page", { text_key: "common.error.forbidden" });
+    markSyncUnchanged(response);
+    await context.agentReady();
+    sendLocalWebJson(response, 200, await readPluginRunPicture(page, context.agentHost.adapter(runtime), { runtime_id: runtime, session_id: session }, { session_id: session, run_id: run }, picture));
     return true;
   }
   if (routes.boardStream) {
@@ -439,6 +469,7 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
   const close = /^\/api\/host\/plugin-pages\/([^/]+)$/u.exec(url.pathname);
   const realtime = url.pathname === "/api/host/plugin-realtime" && (request.method === "GET" || request.method === "POST");
   const runStream = url.pathname === "/api/host/plugin-run-stream" && request.method === "GET";
+  const runPicture = url.pathname === PLUGIN_RUN_PICTURE_PATH && request.method === "GET";
   const boardStream = url.pathname === "/api/host/plugin-board-stream" && request.method === "GET";
   const action = url.pathname === "/api/host/plugin-page-actions" && request.method === "POST";
   const drafts = url.pathname === "/api/host/plugin-page-drafts" && request.method === "POST";
@@ -451,11 +482,11 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
   const install = url.pathname === "/api/host/plugin-page-install" && request.method === "POST";
   const sending = url.pathname === "/api/host/plugin-page-send" && request.method === "POST";
   const granting = url.pathname === "/api/host/plugin-page-grant" && request.method === "POST";
-  if (!realtime && !runStream && !boardStream && !drafts && !invalidate && !install && !slot && !need && !letter && !sending && !granting && !workspace && !files && !action && !check && !(url.pathname === "/api/host/plugin-pages" && request.method === "POST") && !(close && request.method === "DELETE")) return false;
+  if (!realtime && !runStream && !runPicture && !boardStream && !drafts && !invalidate && !install && !slot && !need && !letter && !sending && !granting && !workspace && !files && !action && !check && !(url.pathname === "/api/host/plugin-pages" && request.method === "POST") && !(close && request.method === "DELETE")) return false;
   try {
     if (!serverOptions.homeDirectory) throw new ActionError("actions.unavailable", "Plugin pages require a Home", { text_key: "common.error.unavailable" });
     const pages = pluginPagesFor(serverOptions.homeDirectory);
-    if (await handlePluginPageStreamOrDirect(context, serverOptions.homeDirectory, pages, project, { realtime, runStream, boardStream, drafts, invalidate })) return true;
+    if (await handlePluginPageStreamOrDirect(context, serverOptions.homeDirectory, pages, project, { realtime, runStream, runPicture, boardStream, drafts, invalidate })) return true;
     // A package rides in the install sheet's preview (as large as the settings door takes one); every other body is small.
     const body = await readLocalWebBody(request, ...(install ? [PAGE_INSTALL_MAX_BYTES] : []));
     if (install) {
@@ -533,7 +564,20 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
       // The person is the one this authenticated request belongs to, in the project the page was opened in and no other.
       const person = (project?.project_id ?? null) === page.project_id
         ? () => pagePerson(context, project, page.signal) : undefined;
-      const control = { project_id: page.project_id, signal: page.signal, assertCurrent: page.assertCurrent, beforeEffect, beforeBackgroundEffect, ...(person ? { person } : {}) };
+      const context_reader = pageContextReader(request, url, {
+        titleOf: target => isPluginPageUrl(target, page.plugin_id) ? page.plugin_name : null,
+        fallbackPage: () => ({
+          url: page.project_id
+            ? `/projects/${encodeURIComponent(page.project_id)}/plugins/${encodeURIComponent(page.plugin_id)}`
+            : `/plugins/${encodeURIComponent(page.plugin_id)}`,
+          title: page.plugin_name,
+          provenance: "host_snapshot",
+        }),
+        ...(page.project_id ? {
+          workspace: () => projectWorkspaceContext(context.composition.withCatalog, serverOptions.homeDirectory, page.project_id),
+        } : {}),
+      });
+      const control = { project_id: page.project_id, signal: page.signal, assertCurrent: page.assertCurrent, beforeEffect, beforeBackgroundEffect, ...(person ? { person } : {}), ...(context_reader ? { context_reader } : {}) };
       const result = await page.invoke({ ...control, reference: body.reference as ActionReference, input: body.input, changedNothing: () => markSyncUnchanged(response), ...(availability ? { mode: "availability" } : {}) });
       if (availability) markSyncUnchanged(response);
       sendLocalWebJson(response, 200, result); return true;

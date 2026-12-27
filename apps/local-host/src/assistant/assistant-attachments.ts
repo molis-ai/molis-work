@@ -129,7 +129,7 @@ export class AssistantMaterialAccess {
       if (code === "material.locked_office") throw assistantErrors.invalid("Office document is locked", { key: "workbench.material.error.office-locked" });
       if (code === "material.office_too_old") throw assistantErrors.invalid("Office document predates Office 97", { key: "workbench.material.error.office-too-old" });
       if (code === "material.attachment.unsupported") throw assistantErrors.unsupported("Unsupported attachment format", { key: "workbench.assistant.error.file-unsupported" });
-      if (code === "material.attachment.too_large") throw assistantErrors.invalid("Attachment exceeds size limits", { key: "workbench.assistant.error.file-large", args: { title: name } });
+      if (code === "material.attachment.too_large" || code === "material.too_large") throw assistantErrors.invalid("Attachment exceeds size limits", { key: "workbench.assistant.error.file-large", args: { title: name } });
       throw assistantErrors.invalid("Attachment upload failed", { key: "workbench.assistant.error.file-unreadable", args: { title: name } });
     }
     try { return await this.useAttachment(name, kept, control.signal); }
@@ -350,22 +350,15 @@ export function checkMaterials(value: unknown, maxMaterials: number): AssistantM
   return value.map((raw, index) => {
     const item = raw as AssistantMaterial;
     const invalidMaterial = () => assistantErrors.invalid("Invalid material payload", { key: "workbench.assistant.error.material-invalid", args: { index: index + 1 } });
-    if (!item || typeof item !== "object" || !["selection", "object", "text", "file", "image", "capability", "method"].includes(item.kind)
+    if (!item || typeof item !== "object" || !["selection", "object", "text", "file", "image", "method"].includes(item.kind)
       || typeof item.title !== "string" || typeof item.explicit !== "boolean" || item.text !== undefined && typeof item.text !== "string"
       || item.url !== undefined && !isWebAddress(item.url)) {
       throw invalidMaterial();
     }
     const material_id = String(item.material_id || `m${index + 1}`);
-    // A capability picked with “/”: only its exact identity travels to the model.
     // A method chosen with “/”: only its identity; the Host adds the registered body before the round.
     if (item.kind === "method") {
       return { material_id, kind: "method" as const, title: item.title, explicit: true, method: checkedMethodSelection(item.method) };
-    }
-    if (item.kind === "capability") {
-      const cap = item.capability;
-      if (!cap || !text(cap.capability_id) || !text(cap.provider_id) || typeof cap.title !== "string") throw invalidMaterial();
-      const capability = { capability_id: cap.capability_id, provider_id: cap.provider_id, title: cap.title };
-      return { material_id, kind: "capability" as const, title: capability.title, explicit: true, capability };
     }
     // An image the person added: only the reference the platform gave when it kept the picture as a conversation attachment.
     if (item.kind === "image") {
@@ -409,6 +402,15 @@ export function checkHeldImages(materials: readonly AssistantMaterial[], holds: 
   for (const image of images) if (!holds(image.image!)) throw assistantErrors.invalid("Image is no longer available", { key: "workbench.assistant.error.image-gone", args: { title: image.title } });
 }
 
+const unreadWords = (title: string) => ({ key: "workbench.assistant.error.project-material", args: { title } } as const);
+
+/** Which pick could not be read, and why: its owner's own sentence says what to do about it (a file not downloaded yet, one kept from AI). */
+export function unreadPick(title: string, error: unknown): ActionError {
+  const why = resolveActionErrorText(error);
+  return assistantErrors.invalid("The selected source could not be read", why ? { key: "workbench.assistant.error.material-unread", args: { title, why } } : unreadWords(title),
+    { source_code: error instanceof ActionError ? error.code : undefined });
+}
+
 /**
  * A piece the person picked from project knowledge, read as them through `knowledge.read` (the knowledge service asks its owner
  * again, refuses one kept from agents, and leaves a receipt). Refused or gone: the send stops and says which piece.
@@ -416,16 +418,10 @@ export function checkHeldImages(materials: readonly AssistantMaterial[], holds: 
 export async function readPickedPiece(actions: { invoke(definition: { capability_id: string; provider_id: string }, input: unknown): Promise<unknown> },
   views: readonly ActionView[], material: AssistantMaterial & { reference: { subject: ActionSubject } }): Promise<ReadMaterial> {
   const reader = views.find(view => view.capability_id === knowledgeActions.read.capability_id && view.provider.provider_id === KNOWLEDGE_PROVIDER_ID && view.availability.available);
-  const words = { key: "workbench.assistant.error.project-material", args: { title: material.title } };
-  if (!reader) throw assistantErrors.unsupported("Project knowledge is unavailable", words);
+  if (!reader) throw assistantErrors.unsupported("Project knowledge is unavailable", unreadWords(material.title));
   // The knowledge service owns the page size. PMAT-42 supplies its ref and offset for the remaining text.
   const read = await actions.invoke({ capability_id: reader.capability_id, provider_id: KNOWLEDGE_PROVIDER_ID },
-    { subject: material.reference.subject }).catch((error: unknown) => {
-    // Its owner's own sentence says what to do about it (a file not downloaded yet, one with a password).
-    const why = resolveActionErrorText(error);
-    throw assistantErrors.invalid("The selected knowledge source could not be read", why ? { key: "workbench.assistant.error.material-unread", args: { title: material.title, why } } : words,
-      { source_code: error instanceof ActionError ? error.code : undefined });
-  }) as KnowledgeReadResponse;
+    { subject: material.reference.subject }).catch((error: unknown) => { throw unreadPick(material.title, error); }) as KnowledgeReadResponse;
   return { ...material, title: read.title || material.title, object: { kind: read.subject.kind, id: read.subject.id, version: read.revision, title: read.title || material.title },
     reading: { source: "project-knowledge", subject: read.ref ?? read.subject, remaining: read.remaining, excerpt: read.owner_truncated || read.remaining > 0,
       ...(read.remaining ? { offset: read.end, provider_id: KNOWLEDGE_PROVIDER_ID, capability_id: reader.capability_id } : {}) },
@@ -534,7 +530,7 @@ function personReaders(picked: readonly AssistantMaterial[], scope: Required<Pic
     async owner({ ref }, index) {
       if (ref.pin.mode !== "current" || ref.range) throw assistantErrors.unsupported("Only current full text is supported", { key: "workbench.assistant.error.current-text-only" });
       const material = picked[index]!, directory = await (readers ??= discover());
-      const found = directory && await readWorkSubject(scope.project_ref.project_id, directory.actions, directory.views, ref.subject.kind, ref.subject.id, material.source);
+      const found = directory && await readWorkSubject(scope.project_ref.project_id, directory.actions, directory.views, ref.subject.kind, ref.subject.id, {}, material.source);
       if (found === "missing") throw assistantErrors.not_found("Selected source is missing", { key: "workbench.assistant-reference.missing", args: { title: material.title } });
       if (!found || found === "moved") throw assistantErrors.scope("Selected source cannot be resolved in this project", { key: "workbench.assistant-source.unavailable" });
       return found;
@@ -615,7 +611,7 @@ export async function checkMaterialEdition(work: StoredWork, material: ReadMater
     ? await actions.discoverOne({ capability_id, provider_id }).then(view => view ? [view] : [])
     : await actions.discover();
   signal?.throwIfAborted();
-  const current = await readWorkSubject(workPartition(work), actions, views, object.kind, object.id, reader);
+  const current = await readWorkSubject(workPartition(work), actions, views, object.kind, object.id, "person", reader);
   if (!current || current === "moved" || current === "missing") throw denied();
   if (current.context.revision !== object.version || current.context.content !== material.text) throw changed();
 }

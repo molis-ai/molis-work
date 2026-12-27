@@ -17,9 +17,6 @@ const BASE_SHELL_STYLES = `
 export const TREE_DOCUMENT_STYLES = `
   .tree-chrome { position: relative; z-index: 4; padding: 12px 12px 8px; background: var(--nav-bg); display: grid; gap: 8px; }
   .tree-tools { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; min-width: 0; width: 100%; }
-  .tree-create { flex: 1; min-width: 0; height: 28px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-control, 8px); background: var(--paper); color: var(--ink); display: inline-flex; align-items: center; justify-content: center; gap: 8px; font: inherit; font-size: 12px; font-weight: 400; cursor: pointer; }
-  .tree-create svg { width: 14px; height: 14px; flex: none; color: inherit; }
-  .tree-create:hover { background: var(--nav-hover); }
   [data-tree-filter-trigger] { width: 28px; min-width: 28px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-control, 8px); background: var(--paper); color: var(--ink); display: inline-grid; place-items: center; flex: none; cursor: pointer; }
   [data-tree-filter-trigger] > span { display: none; }
   [data-tree-filter-trigger] svg { width: 14px; height: 14px; color: inherit; }
@@ -137,6 +134,15 @@ export const MORE_STYLES = `
 /* The notice stands where 「重新加载」 would lie over it, and draws the page again itself. */
 :has(> [data-closed-permission-notice]) > div:has(> [data-ui-client-retry]){display:none}
 [data-closed-permission-notice]{position:absolute;z-index:30;top:12px;inset-inline:12px;max-width:480px;max-height:calc(100% - 24px);margin-inline:auto;overflow:auto;border-radius:var(--r-card,12px);background:var(--paper);box-shadow:var(--lift-2)}
+/* What of the plugin's waits for the person, at the head of a page that keeps no place for it (plugin-frame/review-permission.ts). It has the height it needs, and the page gives way;
+   where next to nothing would be left of that (data-whole), it has the whole place, and what is longer scrolls there, once. */
+[data-host-review-head]{position:absolute;z-index:1;top:0;inset-inline:0;box-sizing:border-box;padding:12px max(12px,50% - 340px)}
+[data-host-review-head]:has(> [hidden]){display:none}
+:has(> [data-plugin-view-toolbar]) > [data-host-review-head]{top:var(--mw-plugin-toolbar-h,40px)}
+[data-host-review-head][data-whole]{bottom:0;overflow:auto;overscroll-behavior:contain;background:var(--surface)}
+[data-host-review-head] .agent-review{padding:0;border-top:0}
+[data-host-review-head] .agent-review-deck{margin-bottom:0}
+@media (max-width:720px){[data-host-review-head] :is(.agent-review-fields dd,.agent-review-text__body){max-height:none}}
 
   .inline-ref { width: fit-content; max-width: 100%; padding: 0; border: 0; background: transparent; color: var(--blue-dark); display: inline-flex; align-items: center; gap: 4px; cursor: pointer; text-decoration: none; }
   .inline-ref:hover span { text-decoration: underline; }

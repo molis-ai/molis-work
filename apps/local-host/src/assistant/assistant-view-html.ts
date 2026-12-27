@@ -4,8 +4,8 @@ import type { InteractionNextStep } from "@molis-ai/molis-work-contracts/platfor
 import type { InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { renderInteractionNextSteps, renderInteractionOperation, type InteractionOperationView, type InteractionField } from "@molis-ai/molis-work-design-system";
 import type { AssistantCard, AssistantWorkView, AssistantActivity, AssistantWorkObject, AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
-import { assistantTextHtml, assistantReviewHtml } from "@molis-ai/molis-work-app-workbench";
-import { escapeHtml, renderSkillLine, say as uiSay, say as stored } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { assistantTextHtml, assistantReviewHtml, assistantUnsettledHtml } from "@molis-ai/molis-work-app-workbench";
+import { escapeHtml, renderSkillLine, say as uiSay, say as stored, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { factualQuestion } from "@molis-ai/molis-work-service-agent-host";
 import { agentQuestionHtml, thisTimeOnly } from "../agent-question-card.js";
 import { interactionNextSteps, type NextStep, type NextStepSay, NEXT_STEP, cardOutcomeSteps, CARD_RESULT_OPEN } from "../agent-question-card.js";
@@ -134,11 +134,13 @@ export function drawAssistantReply(body: unknown, ports: { say: (text: string, v
         if (draft) drafts[question.pending_id] = draft;
       }
       drawAssistantRounds(candidate.rounds, candidate.objects, ports.say, drafts, candidate.work.executor.kind !== "plugin");
-      for (const review of candidate.reviews) {
-        const display = assistantReviewDisplay(review);
+      const drawAsked = <T extends Parameters<typeof assistantReviewDisplay>[0]>(asked: T, draw: (asked: T, say: typeof ports.say, display: ReturnType<typeof assistantReviewDisplay>) => string) => {
+        const display = assistantReviewDisplay(asked);
         const words = display ? [display.summary, ...display.fields.flatMap(field => typeof field.value === "string" ? [field.label] : [field.label, field.value])] : [];
-        Object.assign(review, { html: drawReviewWords(words, () => assistantReviewHtml(review, ports.say, display)) });
-      }
+        Object.assign(asked, { html: drawReviewWords(words, () => draw(asked, ports.say, display)) });
+      };
+      for (const review of candidate.reviews) drawAsked(review, assistantReviewHtml);
+      for (const write of candidate.unsettled_writes ?? []) drawAsked(write, assistantUnsettledHtml);
       candidate.cards.forEach(drawCard);
       // The work's delivery note (receipts 3e-2a), worked out once for the row's outcome step and for the note itself: drawn here, placed after the rounds by the page; empty when there is none.
       const note = deliveryNote(candidate);
@@ -280,13 +282,6 @@ const esc = escapeHtml;
 /** A bit of the person's words, for a button or a line: enough to know which one. */
 const clip = (text: string, max = 24) => { const chars = Array.from(text.replace(/\s+/g, " ").trim()); return chars.length > max ? chars.slice(0, max).join("") + "…" : chars.join(""); };
 
-/** The words for a work's state, short and unlike 「已完成」: a part that ended is only said to have ended. */
-function workWords(say: (text: string, values?: Record<string, string | number>) => string): Record<AssistantWorkState, string> {
-  return { queued: say("workbench.assistant-line.state-queued"), idle: say("workbench.assistant-delivery.not-started"), running: say("workbench.assistant-delivery.progress"), "waiting-input": say("workbench.assistant-delivery.needs-answer"), "waiting-review": say("workbench.assistant-delivery.needs-approval"), paused: say("workbench.assistant-delivery.paused"),
-    completed: say("workbench.assistant-delivery.ended"), failed: say("workbench.assistant-delivery.failed"), stopped: say("workbench.assistant-delivery.stopped"), "needs-check": say("workbench.assistant-delivery.needs-checking"),
-    unreadable: say("workbench.assistant-delivery.unreadable") };
-}
-
 /** How a result stands now, in the words the card in the conversation uses; empty when it is as recorded. */
 function resultState(result: DeliveryResult, say: (text: string, values?: Record<string, string | number>) => string): string {
   if (result.state === "changed") return say("workbench.assistant-delivery.changed-since");
@@ -302,7 +297,6 @@ function resultState(result: DeliveryResult, say: (text: string, values?: Record
  * supplement was followed or a thing completed.
  */
 export function deliveryNoteHtml(note: DeliveryNote, say: (text: string, values?: Record<string, string | number>) => string): string {
-  const states = workWords(say);
   const quoted = (text: string) => say("workbench.assistant-delivery.quoted-supplement", { text: clip(text) });
   // The page binds a supplement's button to its receipt (`shared.link`) by the input id.
   const supplement = (one: DeliverySupplement) => `<button class="mw-btn mw-btn--sm mw-btn--link" type="button" data-input="${esc(one.id)}">${esc(quoted(one.text))}</button>`;
@@ -310,7 +304,7 @@ export function deliveryNoteHtml(note: DeliveryNote, say: (text: string, values?
   const group = (title: string, items: string[], attrs = "") => items.length
     ? `<div${attrs}><p class="mw-receipt__who">${esc(title)}</p><ul class="mw-tray__list">${items.map(item => `<li>${item}</li>`).join("")}</ul></div>` : "";
   const change = (item: DeliveryNote["changes"][number]) => esc(say("workbench.assistant-delivery.change", { target: item.target, state: item.state === "completed" ? say("workbench.assistant-delivery.edited") : item.state === "failed" ? say("workbench.assistant-delivery.not-finished") : say("workbench.assistant-delivery.result-unconfirmed") }));
-  const part = (item: DeliveryNote["subtasks"][number]) => esc(say("workbench.assistant-delivery.sub-task", { title: item.title, state: states[item.state] }));
+  const part = (item: DeliveryNote["subtasks"][number]) => esc(say("workbench.assistant-delivery.sub-task", { title: item.title, state: runStateText(item.state) }));
   const ended = (item: DeliveryNote["subtasks"][number]) => item.state === "completed" || item.state === "failed" || item.state === "stopped";
   const unsure = (item: DeliveryNote["changes"][number]) => item.state !== "completed" && item.state !== "failed";
   const result = (item: DeliveryResult) => {
@@ -387,7 +381,8 @@ function cardOutcome<Word>(view: AssistantWorkView, say: NextStepSay<Word>): Nex
 /** What the latest round made, by its own record: what an earlier one made stays under that one (decision 120). A failed round offers a retry instead. */
 function roundOutcome<Word>(view: AssistantWorkView, say: NextStepSay<Word>): NextStep<Word>[] {
   const last = view.rounds.at(-1);
-  if (last?.phase === "failed") return [{ id: "retry", label: say("workbench.assistant-outcome.try-the-same-words-again"), source: last.text }];
+  // Stuck, it has just been told to say more or try another way: not the same words again. Nor where something of it turned out to be done: they would do that twice.
+  if (last?.phase === "failed") return last.stuck || last.activity.some(item => item.settled === "completed") ? [] : [{ id: "retry", label: say("workbench.assistant-outcome.try-the-same-words-again"), source: last.text }];
   if (last?.phase !== "completed") return [];
   const made = new Set(last.made?.map(item => JSON.stringify([item.subject.kind, item.subject.id])));
   return view.objects.filter(object => object.relation === "result" && isOpenable(object) && made.has(JSON.stringify([object.subject.kind, object.subject.id]))).slice(0, OUTCOME_STEPS)

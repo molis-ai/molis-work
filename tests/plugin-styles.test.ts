@@ -8,17 +8,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import nodeTest from "node:test";
-import { createLocalWebAssets, htmlLang, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { createLocalWebAssets, htmlLang, pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import { readText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
-import {
-  pluginFrameServedStylesheet,
-  pluginOnDemandStylesheet,
-  pluginSurfaceClients,
-  renderCharacters,
-  pluginWorkbenchPacks,
-  renderPlatformFrameSurface, renderPluginFrameSurface,
-  type PlatformFramePack,
-} from "@molis-ai/molis-work-app-workbench";
+import { pluginFrameServedStylesheet, pluginWorkbenchPacks, renderPluginFrameSurface } from "@molis-ai/molis-work-app-workbench";
+import { pluginOnDemandStylesheet, pluginSurfaceClients, renderCharacters, renderPlatformFrameSurface, type PlatformFramePack } from "@molis-ai/molis-work-app-workbench/testing";
 import { parseConditionFrame, renderMolisWorkConditionsSpecimen } from "@molis-ai/molis-work-app-workbench/board";
 import { renderMolisWorkPluginBaseStylesheet, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture.js";
 import { sanitizePluginFrameStyleFeatures } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -346,7 +339,7 @@ test("102-1 PEQ plugin-base stylesheet ships all core SDK primitives and plugin-
   for (const sheet of [base, renderMolisWorkWorkbenchStylesheet()]) {
     assert.match(sheet, /html\[data-resolved-theme="dark"\] \.mw-select \{\s*background-repeat: no-repeat;\s*background-position: right 8px center;\s*background-size: 14px 14px;/, "102-1: dark .mw-select must explicitly restore chevron repeat/position/size");
   }
-  assert.match(base, /body\.immersive-workbench \.mw-select-picker__trigger:focus-visible \{[^}]*border-color: var\(--accent\)/, "102-1: select-picker focus ring must keep (0,3,1) specificity over plugin field borders");
+  assert.match(base, /body\.immersive-workbench \.mw-select-picker__trigger:focus-visible \{[^}]*border-color: var\(--control-ring\)/, "102-1: select-picker focus ring must keep (0,3,1) specificity over plugin field borders");
   assert.match(base, /\.plugin-stage-detail-bar \{[\s\S]*?> span \{ flex: none;/, "102-1: detail-bar > span must stay (0,1,1) so span[data-placement-slot] (0,2,1) can shrink at 390px");
 });
 
@@ -449,11 +442,14 @@ test("Ruling A4 P1-12 opt-in notices, charts, composition, and resting-state sty
       assert.ok(servedSheets.get("charts")!.includes(`.${cls}`), `feature-charts.css styles .${cls}`);
     }
 
-    const compositionMarkup = renderPageHead({ title: "Work", count: "3", actions: "<button>New</button>" })
-      + renderAgentDot({ working: true })
+    // A front page's head is every plugin's, so it is in the sheet each frame gets.
+    const headMarkup = renderPageHead({ title: "Work", count: "3", search: { label: "Find", attrs: {} }, actions: "<button>New</button>", more: { id: "more", help: true }, views: "<nav></nav>" });
+    for (const cls of new Set([...headMarkup.matchAll(/class="([^"]+)"/gu)].flatMap(m => m[1]!.split(/\s+/u)).filter(c => c.startsWith("mw-page-head")))) assert.ok(baseRaw.includes(`.${cls}`), `plugin-base.css styles .${cls}`);
+
+    const compositionMarkup = renderAgentDot({ working: true })
       + renderRails({ label: "Items", groups: [{ label: "Waiting", tone: "waiting", count: 1, rows: [{ state: "running", name: "Task", fact: "step 1", agent: "working", progress: 0.5, end: "10:00", soon: true }, { state: "answer", name: "Review", lead: { note: "Approve", action: "<button>OK</button>" } }] }] })
       + renderWell({ label: "Prefs", rows: [{ name: "Theme", value: "Auto" }] });
-    for (const cls of new Set([...compositionMarkup.matchAll(/class="([^"]+)"/gu)].flatMap(m => m[1]!.split(/\s+/u)).filter(c => /^mw-(?:page-head|agent-dot|rails|lead-row|well)/u.test(c)))) {
+    for (const cls of new Set([...compositionMarkup.matchAll(/class="([^"]+)"/gu)].flatMap(m => m[1]!.split(/\s+/u)).filter(c => /^mw-(?:agent-dot|rails|lead-row|well)/u.test(c)))) {
       assert.ok(servedSheets.get("composition")!.includes(`.${cls}`), `feature-composition.css styles .${cls}`);
     }
 

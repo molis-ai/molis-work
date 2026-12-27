@@ -1,4 +1,5 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { INSTALL_REVIEW_STYLES } from "../../../styles/install-details.js";
 import type {
   PluginPendingDefaultSource,
   PluginUninstallResult,
@@ -418,6 +419,12 @@ function syncPersonalCopies(ctx: PluginTrustCtx) {
 
 export function mount(root: HTMLElement) {
   if (!root || root.dataset.pluginTrustBound === "1") return;
+  if (!document.querySelector("style[data-install-review]")) {
+    const style = document.createElement("style");
+    style.dataset.installReview = "";
+    style.textContent = INSTALL_REVIEW_STYLES;
+    document.head.append(style);
+  }
   root.dataset.pluginTrustBound = "1";
   const readText = globalThis.t.text;
   const page = pluginPage(root);

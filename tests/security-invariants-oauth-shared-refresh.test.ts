@@ -14,7 +14,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { homeIntegrationRegistry, pluginPageRequest, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry, pluginPageRequest, pluginPagesFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { createPluginConnectionsClient, createSourceAccountClient, type PluginConnectionDispatch, type PluginConnectionsPort } from "@molis-ai/molis-work-plugin-runtime";
 import { connectionsProbe, grantConnections } from "./fixtures/connections-runtime.js";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -600,6 +600,49 @@ test("RAC-2483 a refresh whose answer is dropped takes no new caller, and one wh
     await refresh.done;
     assert.equal(refresh.open, state !== lost, `${name}: ${state === lost ? "closed once the answer is to be dropped" : "still open"}`);
   }
+});
+
+test("S-95 whoever joins a refresh while its only caller stops at the last check before it is sent goes on with it", async () => {
+  const stopped = new AbortController(), asked = Promise.withResolvers<void>(), checked = Promise.withResolvers<void>();
+  const refresh = startSharedRefresh({ signal: stopped.signal, current() {}, beforeEffect: async () => { asked.resolve(); await checked.promise; } },
+    async run => { await run.control.beforeEffect(); return "sent"; });
+  const first = assert.rejects(refresh.first, { name: "AbortError" });
+  await asked.promise;
+  const other = refresh.join({ signal: new AbortController().signal, current() {}, beforeEffect: async () => {} });
+  stopped.abort(); checked.resolve();
+  assert.equal(await other, "sent");
+  await first;
+});
+
+test("P2-8 S-95 startSharedRefresh closes open synchronously on pre-send cancellation and immediately on rejection", async () => {
+  // 1. Pre-send cancellation in beforeEffect closes `open` synchronously before `done` settles.
+  const cancelled = new AbortController();
+  const checked = Promise.withResolvers<void>();
+  let openRightAfterThrow: boolean | undefined;
+  const refresh = startSharedRefresh(
+    { signal: cancelled.signal, current() {}, beforeEffect: async () => { await checked.promise; } },
+    async run => {
+      try { await run.control.beforeEffect(); }
+      catch (error) { openRightAfterThrow = refresh.open; throw error; }
+      return "never";
+    },
+  );
+  assert.equal(refresh.open, true);
+  cancelled.abort();
+  checked.resolve();
+  await assert.rejects(refresh.first, { name: "AbortError" });
+  assert.equal(openRightAfterThrow, false, "open closes synchronously when pre-send beforeEffect rejects");
+  assert.equal(refresh.open, false);
+  await refresh.done;
+  assert.equal(refresh.open, false);
+
+  // 2. Any other rejection from `run` also closes `open` immediately when `result` rejects.
+  const boom = new Error("provider 500");
+  const failing = startSharedRefresh(connectorControl(), async () => { throw boom; });
+  await assert.rejects(failing.first, error => error === boom);
+  assert.equal(failing.open, false, "open closes when shared refresh rejects so late arrivals never join a failed refresh");
+  await failing.done;
+  assert.equal(failing.open, false);
 });
 
 test("F-hc-06 RAC-1085 two concurrent 401 forced refreshes arriving during beforeEffect still share a single token request", { timeout: 30_000 }, async t => {

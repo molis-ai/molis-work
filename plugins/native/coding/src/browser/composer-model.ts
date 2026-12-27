@@ -334,8 +334,8 @@ export function characterChoice(ports: CharacterPorts) {
           say(item.reason || uiText.text('coding.character.unavailable'));
         if (!item.ref && item.note)
           say(item.note);
-        // A plugin's role always takes the round's own tools, so only the person's roles say which they use.
-        if (item.ref && item.ref.kind !== 'plugin') {
+        // Of a plugin's role these are what it declares: the round gives it the ones it has itself.
+        if (item.ref) {
           const hostTools = item.host_tools ?? null;
           say(uiText.text('coding.character.tools', { tools: hostTools === null ? uiText.text('coding.character.tools-inherit') : hostTools.length ? listArg(hostTools) : uiText.text('coding.character.tools-none') }));
         }

@@ -16,14 +16,15 @@ import type { AssistantFollowUp } from "@molis-ai/molis-work-contracts/services/
 // Host's text context installed, as a running Host has it.
 installHostUiText();
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
-import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
+import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
 import { AssistantService } from "../apps/local-host/dist/assistant/assistant-service.js";
-import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
+import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { ASSISTANT_FOLLOW_UP_ACTIONS, registerAssistantRuleActions } from "../apps/local-host/dist/assistant/assistant-line-actions.js";
 import { answeringTitles } from "./fixtures/background-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
-import { dueClock } from "./fixtures/due-clock.js";
+import { dueClock, minuteClock } from "./fixtures/due-clock.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
@@ -54,9 +55,7 @@ test("a standing request waits in the platform's registry: it runs once per due 
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-followups-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
-  // A rule keeps time by the minute: this clock stands two seconds before one, so that the first time comes while the test waits.
-  const ahead = 58_000 - Date.now() % 60_000;
-  const store = new AssistantStore(new DatabaseSync(":memory:")), now = () => new Date(Date.now() + ahead), clock = dueClock({ live: true, now });
+  const store = new AssistantStore(new DatabaseSync(":memory:")), time = minuteClock(), now = time.now, clock = dueClock({ live: true, now });
   const service = new AssistantService(store, { personalSpace, host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目", timeZone: "Asia/Shanghai", due: clock.port }, "web-user", now);
   try {
     assert.equal(await service.notices.attachSchedule(), true);
@@ -65,8 +64,16 @@ test("a standing request waits in the platform's registry: it runs once per due 
     // Added the way the Assistant adds it: through its own action, attached to the work its round acts for.
     const actions = new ActionService();
     registerAssistantRuleActions(actions, () => service, home);
-    const due = new Date(Math.ceil(now().getTime() / 60_000) * 60_000);
-    await actions.invoke({ actor_id: "web-user", project_id: null, audience: "agent", principal: { kind: "assistant" }, permissions: [], audit_actor_id: `assistant:${sent.work.work_id}` },
+    const caller = { actor_id: "web-user", project_id: null, audience: "agent", principal: { kind: "assistant" }, permissions: [], audit_actor_id: `assistant:${sent.work.work_id}` } as const;
+    // A millisecond timestamp mistaken for a delay can be a valid JS Date outside the registry's format.
+    await assert.rejects(actions.invoke(caller, ASSISTANT_FOLLOW_UP_ACTIONS.add, { text: "核对场地费", label: "稍后", after_seconds: 1_800_000_000_000 }),
+      { code: "assistant.invalid", text_key: "workbench.assistant.error.schedule-time" });
+    assert.deepEqual(service.followUps.list(sent.work.work_id), []);
+    assert.deepEqual(clock.entries(), []);
+    assert.equal(await service.notices.attachSchedule(), true);
+    // Set up the next whole minute after the initial turn, however long that turn took.
+    const due = time.toMinute(2_000);
+    await actions.invoke(caller,
       ASSISTANT_FOLLOW_UP_ACTIONS.add, { text: "汇总今天的进展", at: due.toISOString(), repeat: { unit: "day", every: 1 }, label: "每天六点汇总" });
     const [followUp] = service.followUps.list(sent.work.work_id);
     const waiting = () => clock.entries().map(entry => [entry.entry_key, entry.due_at]);
@@ -99,7 +106,16 @@ test("a standing request waits in the platform's registry: it runs once per due 
     assert.deepEqual([kept.text, kept.label], [long, longLabel]);
     await service.followUps.remove(kept.followup_id);
 
-    // The person is still in a round of this work when a time comes: this time is skipped, not queued behind it.
+    const delay = { text: "核对场地费", label: "两分钟后", after_seconds: 120 };
+    const previous = waiting();
+    await assert.rejects(actions.invoke(caller, ASSISTANT_FOLLOW_UP_ACTIONS.add, { ...delay, at: due.toISOString() }), { code: "actions.input_invalid" });
+    assert.deepEqual(waiting(), previous);
+    await actions.invoke(caller, ASSISTANT_FOLLOW_UP_ACTIONS.add, delay);
+    const added = service.followUps.list(sent.work.work_id).find(item => item.text === delay.text)!;
+    assert.equal(Date.parse(added.next_at!) - Date.parse(added.created_at), 120_000);
+    await service.followUps.remove(added.followup_id);
+
+    // The person is still in a round of this work when a time comes: nothing starts over it, and the registry keeps the time to try again.
     t.signal.throwIfAborted();
     let release!: () => void;
     hold = new Promise(resolve => { release = resolve; });
@@ -118,16 +134,17 @@ test("a standing request waits in the platform's registry: it runs once per due 
       await service.send({ work_id: sent.work.work_id, text: "再补一句", request_id: "req-followups-2" }, {});
       await until(async () => (await service.read(sent.work.work_id)).work.state === "running", "the person's round");
       next.resolve();
-      const late = await until(() => service.followUps.list(sent.work.work_id).find(item => item.followup_id === racing.followup_id && item.last), "skipped after the work became busy");
-      assert.deepEqual([late.last!.outcome, late.last!.detail], ["skipped", { owner: "workbench", key: "workbench.assistant-followup.busy" }]);
+      const heldUp = () => clock.failures.filter(error => (error as ActionError).text_key === "workbench.assistant-followup.busy").length;
+      const kept = (id: string) => { const item = service.followUps.list(sent.work.work_id).find(one => one.followup_id === id)!; return [item.enabled, item.last, waiting().some(([key]) => key === id)]; };
+      await until(() => heldUp() === 1, "held up after the work became busy");
+      assert.deepEqual(kept(racing.followup_id), [true, undefined, true]);
+      await service.followUps.remove(racing.followup_id);
       const active = await service.read(sent.work.work_id);
       assert.ok(!active.rounds.at(-1)!.turns.some(turn => turn.kind === "user" && turn.text.includes("SCHEDULED_ONLY_17")));
       const soon = await service.followUps.save({ work_id: sent.work.work_id, text: "看一眼", at: new Date(now().getTime() + 400).toISOString(), label: "一会儿看一眼" });
-      const skipped = await until(() => service.followUps.list(sent.work.work_id).find(item => item.followup_id === soon.followup_id && item.last), "skipped");
-      const last = skipped.last!;
-      assert.deepEqual([last.outcome, last.detail, skipped.enabled], ["skipped", { owner: "workbench", key: "workbench.assistant-followup.busy" }, false]);
-      assert.equal(savedText(last.detail, "zh"), "上一轮还没结束，这一轮未启动");
-      assert.equal(savedText(last.detail, "en"), "The previous turn was still running, so this turn did not start.");
+      await until(() => heldUp() === 2, "held up by a round under way");
+      assert.deepEqual(kept(soon.followup_id), [true, undefined, true]);
+      await service.followUps.remove(soon.followup_id);
     } finally {
       next.resolve(); pause.mock.restore();
       t.signal.removeEventListener("abort", releaseRound);

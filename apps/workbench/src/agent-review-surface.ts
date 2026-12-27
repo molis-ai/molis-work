@@ -166,7 +166,7 @@ export const AGENT_REVIEW_STYLES = `
 .agent-review-card__tools [data-deck-more] svg { transition:transform var(--dur-move) var(--ease-quint); }
 .agent-review-card__tools [data-deck-more][aria-expanded=true] svg { transform:rotate(180deg); }
 .agent-review-card__more { min-width:0; padding:12px 16px; border-radius:13px; background:var(--control-fill); font-size:13px; }
-.agent-review-card__more > .agent-review-doc { margin:0; }
+.agent-review-card > .agent-review-doc,.agent-review-card__more > .agent-review-doc { margin:0; }
 .agent-review-card__more .agent-review-diff-wrap { border:0; background:var(--paper); }
 .agent-review-card__current { display:flex; align-items:center; gap:6px; margin:-4px 0 0; color:var(--muted); font-size:13px; }
 .agent-review-card__returned { display:grid; gap:4px; padding:12px 16px; border-radius:13px; background:var(--control-fill); font-size:13px; animation:agent-review-rise var(--dur-arrive) var(--ease-quint) both; }
@@ -195,7 +195,7 @@ export const AGENT_REVIEW_STYLES = `
 .agent-review-op[aria-pressed=true] .agent-review-op__key { display:none; }
 .agent-review-op[aria-pressed=true] .agent-review-op__on { display:grid; }
 .agent-review-other { display:grid; min-height:46px; padding:4px 4px 8px 14px; border-radius:11px; box-shadow:inset 0 0 0 1px var(--control-border); color:var(--muted); transition:box-shadow var(--dur-hover) var(--ease-quint); }
-.agent-review-other:focus-within { box-shadow:inset 0 0 0 1.5px var(--accent); }
+.agent-review-other:focus-within { box-shadow:inset 0 0 0 1px var(--control-ring); }
 .agent-review-other.is-on { box-shadow:inset 0 0 0 1.5px var(--ink); }
 .agent-review-other__line { display:flex; align-items:flex-start; gap:10px; min-width:0; }
 .agent-review-other__line > svg { flex:none; width:15px; height:15px; margin-top:10px; }
@@ -321,12 +321,12 @@ export function renderAgentReviewSurface(model: AgentReviewSurfaceModel): string
 
 /**
  * The deck a proposal the person can still decide is in: its round's. Work a plugin hands to another one outside a round has one of its own, with the
- * same answers as when a round hands it over. Any other Host operation with no round keeps its own card: there is no round to answer.
+ * same answers as when a round hands it over, and so has what another tool asks in a session of the person's. Any other Host operation with no round keeps its own card: there is no round to answer.
  */
 function deckOf(row: AgentReviewRow): string | undefined {
   if (reviewPhase(row) !== "pending" || !isDecidable(row)) return undefined;
   const { run, operation, review_id } = row.request;
-  return run?.run_id ?? (operation?.kind === "hand-work" ? review_id : undefined);
+  return run?.run_id ?? (operation?.kind === "hand-work" || operation?.kind === "external-session" ? review_id : undefined);
 }
 
 /** One choice a round's card offers (105-1b scheme D). Nothing is chosen in advance; `later` and the note line are the client's. */
@@ -335,12 +335,6 @@ interface DeckOption { readonly value: DeckChoice; readonly title: string; reado
 
 /** A round's comment goes back to the round: the kinds that already took a refusal's reason (W5-01-CODING-48). */
 const takesNote = (row: AgentReviewRow) => Boolean(row.request.run) && ["text-edit", "command", "tool-operation", "mcp"].includes(row.request.document.kind);
-/**
- * What the card may keep for good: the same in-boundary command (`remember: "permanent"`), that command with another file of the folder
- * the Host names (`remember: "files"`), or an MCP tool its owner offers to remember (`remember_tool`, D-22). The Host decides what it covers.
- */
-const rememberable = (row: AgentReviewRow) => row.request.remember_tool === true || row.request.document.kind === "command" && row.request.document.escalate === false
-  && row.request.document.grants === undefined && !row.request.document.session_rule_blocked && Boolean(row.request.run);
 /** Whether a part of a round's work may go to another plugin (S-agent-handover): the answers are worded for that. */
 const handsOver = (document: AgentReviewDocument): document is AgentToolOperationReviewDocument => document.kind === "tool-operation" && document.tool === "delegate-work";
 /** Files the approved operation removes, from the document's own structure (a deleted file has no text after), never from its words. */
@@ -354,7 +348,7 @@ const DECK_RINGS: readonly StateRingState[] = ["idle", "done", "cancelled", "pau
 /**
  * A round's pending proposals as one deck: the round's line (「这一轮等你处理 N 项」, how many are chosen, fold), then one card at a time.
  * Every card is drawn here and the client shows the one being decided: the person's choices, the page, the fold and the note line live
- * in the page, so a refresh redraws the same deck and the client lays them back on (scripts/client/agent-review.ts). With more than one
+ * in the page, so a refresh redraws the same deck and the client lays them back on (browser/agent-review/). With more than one
  * card there is a pager with one mark per card and a summary that submits the chosen cards together; with one, a choice submits it.
  */
 function renderDeck(deck: string, rows: readonly AgentReviewRow[], p: AgentReviewPrimitives): string {
@@ -381,7 +375,7 @@ function renderDeck(deck: string, rows: readonly AgentReviewRow[], p: AgentRevie
   return `<section class="agent-review-deck" data-agent-review-deck="${p.escape(deck)}" aria-labelledby="${id("deck")}">
     <header class="agent-review-deck__head">
       <span class="agent-review-deck__mark">${renderStateRing({ state: "approval" })}</span>
-      <h3 class="agent-review-deck__title" id="${id("deck")}">${rows[0]!.request.run ? word("workbench.agent-review.deck-title", { n: items.length }) : word("workbench.assistant-review.hand-over-kind")}</h3>
+      <h3 class="agent-review-deck__title" id="${id("deck")}">${rows[0]!.request.run ? word("workbench.agent-review.deck-title", { n: items.length }) : word(rows[0]!.request.operation?.kind === "external-session" ? "workbench.sessions.control.asking" : "workbench.assistant-review.hand-over-kind")}</h3>
       <span class="agent-review-deck__chosen" data-deck-chosen hidden></span>
       <span class="agent-review-deck__gap"></span>
       ${renderButton({ variant: "ghost", iconOnly: true, icon: "chevron-up", label: uiText.text("workbench.agent-review.deck-collapse"), attrs: { "data-deck-fold": "", "data-deck-key": "fold", "aria-expanded": "true", "aria-controls": id("body"), "aria-keyshortcuts": "Escape" } })}
@@ -435,14 +429,16 @@ function deckScope(row: AgentReviewRow, p: AgentReviewPrimitives): string {
     case "mcp": if (isReviewDocumentReadable(document)) return line("network", [`MCP · ${document.server}`]); break;
     default: break;
   }
-  return line(document.kind === "file-changes" || document.kind === "operation" ? "package" : "workflow", [document.kind === "tool-operation" && document.tool !== "dispatch-subagent" && document.tool !== "steer-subagent" ? word("workbench.agent-review.tool") : reviewLabel(row)]);
+  // The question above is their title; whose it is stands here instead.
+  if ((document.kind === "file-changes" || document.kind === "operation") && isReviewDocumentReadable(document)) return line("workflow", [say.text(document.action_text)]);
+  return line("workflow", [document.kind === "tool-operation" && document.tool !== "dispatch-subagent" && document.tool !== "steer-subagent" ? word("workbench.agent-review.tool") : reviewLabel(row)]);
 }
 
 /** The answers a card offers, in the order the number keys follow. Which one ↵ picks is the default: none for a deletion. */
 function deckOptions(row: AgentReviewRow, readable: boolean, p: AgentReviewPrimitives): { options: DeckOption[]; fallback: DeckChoice | null } {
   const document = row.request.document, word = (key: string, values?: Record<string, string | number>) => uiText.text(key, values);
   const id = p.escape(row.request.review_id), deletes = deletedFiles(document);
-  const canApprove = readable && row.decisions.approve.available, handing = handsOver(document), of_plugin = !row.request.run;
+  const canApprove = readable && row.decisions.approve.available, { keep = [] } = row.decisions, handing = handsOver(document), of_plugin = !row.request.run;
   const fix = readable && document.kind === "text-edit" && row.request.run ? reviewChecks(document).note : undefined;
   const change = document.kind === "text-edit" ? reviewTextChange(document) : null;
   const approved = document.kind === "text-edit" && change
@@ -459,10 +455,10 @@ function deckOptions(row: AgentReviewRow, readable: boolean, p: AgentReviewPrimi
       recommended: true, attrs: `data-agent-review-reject="${id}" data-agent-review-fix data-agent-review-note="${p.escape(fix)}"` }] : [],
     ...canApprove ? [{ value: "approve" as const, title: word(handing ? "workbench.agent-review.hand-once" : deletes ? "workbench.agent-review.deck-approve-delete" : "workbench.agent-review.deck-approve"), description: approved,
       recommended: !fix && !deletes, danger: deletes > 0, attrs: `data-agent-review-approve="${id}"` }] : [],
-    ...canApprove && rememberable(row) ? [{ value: "always" as const, title: word(handing ? "workbench.agent-review.hand-always" : row.request.remember_tool ? "workbench.agent-review.deck-always-tool" : "workbench.agent-review.deck-always"),
-      description: word(handing ? of_plugin ? "workbench.agent-review.hand-always-work-desc" : "workbench.agent-review.hand-always-desc" : row.request.remember_tool ? "workbench.agent-review.deck-always-tool-desc" : "workbench.agent-review.deck-always-desc"),
+    ...canApprove && keep.includes("permanent") ? [{ value: "always" as const, title: word(handing ? "workbench.agent-review.hand-always" : document.kind === "command" ? "workbench.agent-review.deck-always" : "workbench.agent-review.deck-always-tool"),
+      description: word(handing ? of_plugin ? "workbench.agent-review.hand-always-work-desc" : "workbench.agent-review.hand-always-desc" : document.kind === "command" ? "workbench.agent-review.deck-always-desc" : "workbench.agent-review.deck-always-tool-desc"),
       attrs: `data-agent-review-approve="${id}" data-agent-review-remember` }] : [],
-    ...canApprove && rememberable(row) && document.kind === "command" && document.same_files ? [{ value: "files" as const, title: word("workbench.agent-review.deck-always-files"),
+    ...canApprove && keep.includes("files") && document.kind === "command" && document.same_files ? [{ value: "files" as const, title: word("workbench.agent-review.deck-always-files"),
       description: word("workbench.agent-review.deck-always-files-desc", { directory: document.same_files.directory, suffix: document.same_files.suffix }),
       attrs: `data-agent-review-approve="${id}" data-agent-review-remember="files"` }] : [],
     ...row.decisions.reject.available ? [{ value: "skip" as const, title: word(handing ? "workbench.agent-review.hand-no" : "workbench.agent-review.deck-skip"),
@@ -487,8 +483,8 @@ function renderDeckCard(row: AgentReviewRow, question: string, hidden: boolean, 
   ].join("");
   // What the round asked in full, folded away; a card that cannot be read already says so above and has nothing to open.
   const details = readable || document.kind === "text-edit" ? renderAgentReviewDocument(document, p, change, { checks: Boolean(checks), headed: true }) : "";
-  // What goes to another plugin, as whom and into which folder is what the yes is about: it stands on the card, not behind it.
-  const open = readable && handsOver(document), folders = open ? document.folders : undefined;
+  // What goes to another plugin, as whom and into which folder is what the yes is about, and so is all that another tool asks: it stands on the card, not behind it.
+  const open = readable && (handsOver(document) || row.request.operation?.kind === "external-session"), folders = open && handsOver(document) ? document.folders : undefined;
   const more = open ? "" : details ? renderButton({ variant: "ghost", icon: "chevron-down", label: uiText.text(document.kind === "text-edit" ? "workbench.agent-review.deck-more-diff" : "workbench.agent-review.deck-more-detail"),
     attrs: { "data-deck-more": "", "data-deck-key": key("more"), "aria-expanded": "false", "aria-controls": `agent-review-more-${reviewId}` } }) : "";
   const permission = readable && row.decisions.approve.available && row.work_permission_available
@@ -504,7 +500,7 @@ function renderDeckCard(row: AgentReviewRow, question: string, hidden: boolean, 
     ${deckScope(row, p)}
     <h4 class="agent-review-card__q" id="agent-review-q-${reviewId}">${question}</h4>
     ${checks}${blocked}${notes}
-    <div class="agent-review-card__tools">${more}${permission}</div>
+    ${more || permission ? `<div class="agent-review-card__tools">${more}${permission}</div>` : ""}
     ${open ? `${details}${folders ? `<label class="mw-field"><span class="mw-field__label">${word("workbench.assistant-review.field.hand-folder")}</span><select class="mw-select" data-deck-folder data-deck-key="${key("folder")}" translate="no">${folders.items.map(({ workspace_id, name }) => `<option value="${p.escape(workspace_id)}"${workspace_id === folders.chosen ? " selected" : ""}>${p.escape(name)}</option>`).join("")}</select></label>` : ""}`
       : `<div class="agent-review-card__more" id="agent-review-more-${reviewId}" data-deck-more-body hidden>${details}</div>`}
     <p class="agent-review-card__current" data-deck-current hidden></p>
@@ -615,7 +611,7 @@ function renderFooter(row: AgentReviewRow, decidable: boolean, readable: boolean
     // A round's own proposals (edits, commands, dispatches, MCP calls) of any plugin can be refused with a reason the round receives.
     return `${blocked}${row.request.run && ["text-edit", "command", "tool-operation", "mcp"].includes(row.request.document.kind) ? `<label class="mw-field agent-review-feedback"><span class="mw-field__label">${uiText("workbench.agent-review.feedback")}</span><textarea class="mw-textarea" data-slot="textarea" data-agent-review-feedback aria-label="${uiText("workbench.agent-review.feedback")}" rows="1" placeholder="${uiText("workbench.agent-review.feedback-placeholder")}"></textarea><span class="mw-field__hint">${uiText("workbench.agent-review.feedback-hint")}</span></label>` : ""}<footer class="agent-review-actions">
       ${canApprove && row.work_permission_available ? `<button class="mw-btn mw-btn--ghost" type="button" data-agent-review-permission>${p.escape(uiText.text("workbench.authorization.choose"))}</button>` : ""}
-      ${canApprove && row.request.document.kind === "command" && row.request.document.escalate === false && row.request.document.grants === undefined && !row.request.document.session_rule_blocked && row.request.run ? `<label class="agent-review-remember"><input type="checkbox" data-agent-review-remember>${p.escape(uiText.text("workbench.agent-review.remember-session"))}</label>` : ""}
+      ${canApprove && row.request.document.kind === "command" && row.decisions.keep?.includes("permanent") ? `<label class="agent-review-remember"><input type="checkbox" data-agent-review-remember>${p.escape(uiText.text("workbench.agent-review.remember-session"))}</label>` : ""}
       ${row.decisions.reject.available ? `<button class="mw-btn${fix ? " mw-btn--primary" : ""}" type="button" data-agent-review-reject="${reviewId}"${fix ? ` data-agent-review-note="${p.escape(fix)}" data-agent-review-fix` : ""}>${p.escape(uiText.text(fix ? "workbench.agent-review.checks-fix-first" : "workbench.agent-review.reject"))}</button>` : ""}
       ${canApprove ? `<button class="mw-btn${fix ? "" : " mw-btn--primary"}" type="button" data-agent-review-approve="${reviewId}">${p.escape(uiText.text("workbench.agent-review.approve-once"))}</button>` : ""}
     </footer>`;
@@ -639,6 +635,8 @@ function renderFooter(row: AgentReviewRow, decidable: boolean, readable: boolean
     ${error === null || error === undefined ? "" : `<p class="agent-review-error">${p.escape(noticeText(error))}</p>`}
     ${row.receipt?.effect_uncertain ? `<p class="agent-review-error">${p.escape(noticeText(row.receipt.effect_uncertain))}</p>` : ""}
     ${row.receipt?.acknowledged ? `<p>${p.escape(uiText.text("workbench.agent-review.acknowledged", { actor: row.receipt.acknowledged.actor_id, time: dateArg(row.receipt.acknowledged.at, "datetime") }))}</p>` : ""}
+    ${row.receipt?.effect_uncertain && row.receipt.holds_session ? `<div class="agent-review-actions"><button class="mw-btn mw-btn--secondary" type="button" data-review-said="happened">${uiText("workbench.agent-review.happened")}</button><button class="mw-btn mw-btn--secondary" type="button" data-review-said="not-happened">${uiText("workbench.agent-review.did-not-happen")}</button></div><div data-review-recovery></div>` : ""}
+    ${row.receipt?.effect_settled && row.receipt.reconciliation ? `<p>${uiText("workbench.agent-review.said-happened")}</p>` : ""}
     ${row.receipt?.effect_uncertain && pluginOperation(row)?.reconcile_action ? `<button class="mw-btn" type="button" data-agent-review-inspect="${p.escape(row.request.review_id)}">${uiText("workbench.agent-review.reconcile")}</button><div data-review-recovery></div>` : ""}
     ${row.receipt?.reconciliation && !row.receipt.effect_uncertain ? `<p>${p.escape(row.receipt.reconciliation.actor_id)} · ${p.escape(p.formatDate(row.receipt.reconciliation.at))}</p>${row.receipt.reconciliation.reason ? `<p>${p.escape(uiText.text("workbench.agent-review.evidence") + row.receipt.reconciliation.reason)}</p>` : ""}${pluginOperation(row)?.reconcile_action ? `<button class="mw-btn mw-btn--ghost" type="button" data-review-undo-not="${p.escape(row.request.review_id)}">${uiText("workbench.agent-review.undo-not-happened")}</button><div data-review-recovery></div>` : ""}` : ""}
     ${row.receipt?.delivery_error ? `<p class="agent-review-error">${p.escape(uiText.text("workbench.agent-review.not-delivered") + noticeText(row.receipt.delivery_error))}</p>` : ""}
@@ -671,7 +669,7 @@ function renderFileChange(document: FileChangesDocument, file: FileChangesDocume
 }
 
 export function renderAgentReviewDocument(document: AgentReviewDocument, p: Pick<AgentReviewPrimitives, "escape" | "icon">, prepared?: ReviewTextChange | null,
-  /** `checks`: they stand apart. `headed`: what it is stands above already, as the card's question. */
+  /** `checks`: they stand apart. `headed`: what it is, and whose, stand above already, as the card's question. */
   shown: { readonly checks?: boolean; readonly headed?: boolean } = {}): string {
   if (document.kind !== "text-edit" && !isReviewDocumentReadable(document)) {
     return `<div class="agent-review-doc" data-agent-review-kind="${p.escape(document.kind)}"><p>${p.escape(uiText.text("workbench.agent-review.unreadable"))}</p></div>`;
@@ -679,9 +677,9 @@ export function renderAgentReviewDocument(document: AgentReviewDocument, p: Pick
   switch (document.kind) {
     // A plugin's cards (batch 109-2): drawn by shape, every sentence and label in the plugin's own words, file names and contents as data.
     case "file-changes": return `<div class="agent-review-doc" data-agent-review-kind="file-changes">
-      <p>${say(document.action_text)}</p>${renderFields(document.fields ?? [], p)}${document.boundary_text ? `<p>${say(document.boundary_text)}</p>` : ""}
+      ${shown.headed ? "" : `<p>${say(document.action_text)}</p>`}${renderFields(document.fields ?? [], p)}${document.boundary_text ? `<p>${say(document.boundary_text)}</p>` : ""}
       ${document.files.map((file, index) => renderFileChange(document, file, index, p)).join("")}</div>`;
-    case "operation": return `<div class="agent-review-doc" data-agent-review-kind="operation"><p>${say(document.action_text)}</p>${renderFields(document.fields, p)}${document.boundary_text ? `<p>${say(document.boundary_text)}</p>` : ""}</div>`;
+    case "operation": return `<div class="agent-review-doc" data-agent-review-kind="operation">${shown.headed ? "" : `<p>${say(document.action_text)}</p>`}${renderFields(document.fields, p)}${document.boundary_text ? `<p>${say(document.boundary_text)}</p>` : ""}</div>`;
     case "text-edit": {
       const change = prepared === undefined ? reviewTextChange(document) : prepared;
       if (!change || !isReviewDocumentReadable(document, change)) return `<p class="agent-review-error" role="alert">${uiText("workbench.agent-review.change-unavailable")}</p>`;

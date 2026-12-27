@@ -11,7 +11,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
-import { pluginInstallActions, pluginSyncDatabaseDeclaration, MolisWorkLocalHost, discoverRuntimeSyncCollections, molisWorkHostProjectReference } from '@molis-ai/molis-work-app-local-host';
+import { MolisWorkLocalHost } from '@molis-ai/molis-work-app-local-host';
+import { pluginInstallActions, pluginSyncDatabaseDeclaration, discoverRuntimeSyncCollections, molisWorkHostProjectReference } from '@molis-ai/molis-work-app-local-host/testing';
 import { runWithLocale } from '@molis-ai/molis-work-host-base';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from '@molis-ai/molis-work-contracts/platform/actions';
@@ -313,7 +314,7 @@ test('S-136 A6 a declaration cannot claim the platform journal as a business col
 
 test('PR-42 / P0-32: bindRuntimeSyncCollection forwards binding.locate and scopeRuntimeReplica prefixes project links', async t => {
   const { bindRuntimeSyncCollection } = await import('@molis-ai/molis-work-module-sync-replication');
-  const { runtimeSyncRegistration } = await import('@molis-ai/molis-work-app-local-host');
+  const { runtimeSyncRegistration } = await import('@molis-ai/molis-work-app-local-host/testing');
   const { pluginManifestDigest } = await import('@molis-ai/molis-work-plugin-runtime');
   const root = mkdtempSync(join(tmpdir(), 'sync-locate-pr42-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

@@ -30,6 +30,10 @@ export function roleRows(catalog: CharacterRoleCatalog, layer: "project" | "pers
     plugin_title: "plugin_title" in entry ? entry.plugin_title : "", availability: entry.availability, host_tools: entry.host_tools }));
 }
 
+/** The tools a role asks for that this work has not, which it is refused for. A plugin's role is not: it holds here what of its tools this work has too. */
+export const missingTools = ({ ref, host_tools }: Pick<ReturnType<typeof roleRows>[number], "ref" | "host_tools">, roleTools: readonly string[]): string[] =>
+  ref.kind === "plugin" ? [] : host_tools?.filter(tool => !roleTools.includes(tool)) ?? [];
+
 export type Method = "GET" | "POST" | "PUT";
 /** One Characters request: the page's API prefix is already applied; a failure says `角色请求失败` unless the answer explains itself. */
 export type CharacterRequest = <T>(method: Method, path: string, body?: unknown) => Promise<T>;

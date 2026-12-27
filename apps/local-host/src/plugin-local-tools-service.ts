@@ -12,7 +12,7 @@ import { materialExtractors } from "@molis-ai/molis-work-contracts/services/mate
 import type { PluginRoleSource } from "@molis-ai/molis-work-module-characters";
 import { createPluginConnectionsClient, createPluginLocalToolsClient, createPluginMaterialsClient, createPluginProjectsClient, type PluginLocalToolsPort, type PluginProjectsPort } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { HOST_SEARCH_PATH_ENV } from "@molis-ai/molis-work-service-runtime-host";
+import { HOST_SEARCH_PATH_ENV, hostSearchPathNow } from "@molis-ai/molis-work-service-runtime-host";
 import type { OfferedRoleView } from "./agent-definitions/agent-definitions.js";
 import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
 import { createPluginConnectionsPort } from "@molis-ai/molis-work-service-connectors";
@@ -109,7 +109,7 @@ export function createPluginLocalToolsPort(now: () => number = Date.now): Plugin
     async find(declaration, options) {
       const switched = process.env[LOCAL_TOOLS_SWITCH_ENV] === "off";
       const pinned = process.env[HOST_SEARCH_PATH_ENV];
-      const key = JSON.stringify([switched, pinned ?? null, process.env.PATH ?? "", declaration]);
+      const key = JSON.stringify([switched, hostSearchPathNow(), declaration]);
       if (!answer || answer.key !== key || now() - answer.at > ANSWER_MS) {
         const found = switched ? Promise.resolve(declaration.tools.map(tool => ({ tool_id: tool.tool_id, executable: null })))
           : search(declaration, searchDirectories(declaration, pinned));
@@ -137,11 +137,11 @@ export function createPluginLocalToolsPort(now: () => number = Date.now): Plugin
   };
 }
 
-/** The Host's pin ({@link HOST_SEARCH_PATH_ENV}) replaces everything; otherwise `PATH`, then the declared directories (`~/` is the person's home). Only absolute directories count. */
+/** Where the Host finds every program (`hostSearchPathNow`), then, unless that is pinned, the declared directories (`~/` is the person's home). Only absolute directories count. */
 function searchDirectories(declaration: PluginLocalToolsDeclaration, pinned: string | undefined): string[] {
-  const home = homedir();
-  const listed = pinned !== undefined ? pinned.split(path.delimiter)
-    : [...(process.env.PATH ?? "").split(path.delimiter), ...(declaration.directories ?? []).map(directory => directory.startsWith("~/") ? path.join(home, directory.slice(2)) : directory)];
+  const home = homedir(), found = hostSearchPathNow().split(path.delimiter);
+  const listed = pinned !== undefined ? found
+    : [...found, ...(declaration.directories ?? []).map(directory => directory.startsWith("~/") ? path.join(home, directory.slice(2)) : directory)];
   return [...new Set(listed.filter(directory => path.isAbsolute(directory)))];
 }
 
@@ -309,7 +309,7 @@ export function projectPluginRoles(home: string, project: string, rows: PluginRu
       const names = new Map(installedPluginDeclarations(home).flatMap(({ manifest }) => manifest ? [[manifest.plugin_uuid, manifest] as const] : []));
       return [...found.values()].map(({ role, standing, twice }) => {
         const manifest = names.get(role.owner_id);
-        return { ref: refOf(role), title: role.name, purpose: role.purpose, plugin_title: manifest ? pluginDisplayName(manifest, null) : pluginTitleOf(role),
+        return { ref: refOf(role), title: role.name, purpose: role.purpose, ...(role.host_tools ? { host_tools: role.host_tools } : {}), plugin_title: manifest ? pluginDisplayName(manifest, null) : pluginTitleOf(role),
           ...(standing !== "running" ? { unavailable: "plugin_stopped" as const } : twice ? { unavailable: "plugin_duplicate" as const } : {}) };
       });
     },
@@ -317,8 +317,8 @@ export function projectPluginRoles(home: string, project: string, rows: PluginRu
       const key = characterRefKey(ref), { definitions, found } = find(key), held = found.get(key);
       if (!held || held.standing === "stopped") return null;
       if (held.twice) throw characterErrors.conflict("Multiple installations offer the same role", { key: "workbench.plugin-role-offers.error.duplicate" });
-      const { body, prompt_id } = definitions.roleMaterial(held.role.install_id, ref.plugin_id, ref.role_id, "effective", held.standing === "asleep");
-      return { title: held.role.name, instructions: body, internal: definitions.prompts.isInternal(`${ref.plugin_id}/${prompt_id}`) };
+      const { body, prompt_id, brings } = definitions.roleMaterial(held.role.install_id, ref.plugin_id, ref.role_id, "effective", held.standing === "asleep");
+      return { title: held.role.name, instructions: body, ...brings, internal: definitions.prompts.isInternal(`${ref.plugin_id}/${prompt_id}`) };
     },
   };
 }

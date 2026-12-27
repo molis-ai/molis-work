@@ -259,8 +259,10 @@ function prepareTodoFragmentOffers(input: FragmentOffersInput): FragmentActionOf
   const { object: target } = input.fragment, written = target.kind === "project";
   const chars = [...title];
   const snippet = chars.length <= 80 ? title : readText("todo.preview.truncated-chars", { text: chars.slice(0, 80).join(""), count: chars.length - 80 }, `${chars.slice(0, 80).join("")}…（还有 ${chars.length - 80} 字）`);
-  const summary = target.title ? readText("todo.offer.summary-from-object", { title: snippet, source: target.title }, `记一条待办：「${snippet}」（记下它出自「${target.title}」）`)
-    : readText("todo.offer.summary-from-selection", { title: snippet }, `记一条待办：「${snippet}」（记下它出自选中的内容）`);
+  // A whole Inbox item already supplies its title. Keep the full source on the to-do.
+  const summary = target.title === title ? snippet
+    : target.title ? readText("todo.offer.summary-from-object", { title: snippet, source: target.title }, `${snippet} · ${target.title}`)
+    : readText("todo.offer.summary-from-selection", { title: snippet }, snippet);
   return [{ offer_id: "todo", title: readText("todo.intake.todo.verb", {}, "记成待办"), action: { capability_id: "todo.items.create" }, input: {
     title, ...(value !== title ? { notes: value } : {}), request_id: input.request_id,
     ...(written ? {} : { sources: [{ ...todoSourceRef("todo.source.material"), title: target.title || readText("todo.offer.selected-content", {}, "选中的内容"), excerpt: value,
@@ -321,7 +323,7 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
     bindActionHandler(todoActions.archive, (input, caller) => write(store => store.setArchived(input.id, input.archived, todoAccess(caller)))),
     bindActionHandler(todoActions.remove, (input, caller) => deleteItem(store => { store.delete(input.id, todoAccess(caller)); return { deleted: true as const, id: input.id }; })),
     bindActionHandler(todoActions.batch, (input, caller) => write(store => store.batch(input.ids, input.change, todoAccess(caller)))),
-    bindActionHandler(todoActions.revert, (input, caller) => write(store => store.revert(input, todoAccess(caller)))),
+    bindActionHandler(todoActions.revert, (input, caller) => write(store => new TodoOrganizer(store).revert(input, todoAccess(caller)))),
     bindActionHandler(todoActions.link, (input, caller) => write(store => store.link(input.id, { add: input.add, remove_link_id: input.remove_link_id }, todoAccess(caller)))),
     bindActionHandler(todoActions.dueReminders, (input, caller) => read(store => store.dueReminders(todoAccess(caller), ports.now?.(), input))),
     bindActionHandler(todoActions.acknowledgeReminder, (input, caller) => write(store => ({ item: store.acknowledgeReminder(input.id, input.remind_at, todoAccess(caller)) }))),

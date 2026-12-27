@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import dns from "node:dns";
+import net from "node:net";
 import tls from "node:tls";
 import { getEventListeners } from "node:events";
 import { syncBuiltinESMExports } from "node:module";
@@ -26,19 +27,17 @@ tls.connect = function(options, ...args) {
   assert.equal(options.host ?? options.hostname, hostname);
   assert.equal(Number(options.port), 443);
   observed.connections++; observed.rejectUnauthorized.push(options.rejectUnauthorized); observed.servernames.push(options.servername);
-  let pinned;
-  if (options.lookup) options.lookup(hostname, {}, (failure, address, family) => {
-    assert.equal(failure, null); pinned = { address, family };
-  });
-  observed.pinned.push(pinned ?? null);
-  const approved = pinned?.family === 4 && ["8.8.8.8", "198.18.0.1"].includes(pinned.address);
-  // Wire mapping only: the production lookup still chooses the destination and is called again by the connector.
+  // Wire mapping only: the production lookup chooses the destination. One it did not check is contacted at the private trap.
   const lookup = options.lookup ? (host, opts, done) => options.lookup(host, opts, (failure, address, family) => {
     assert.equal(failure, null);
-    if (Array.isArray(address)) { assert.deepEqual(address, [pinned]); done(null, [{ address: "127.0.0.1", family: 4 }]); }
-    else { assert.equal(address, pinned.address); assert.equal(family, pinned.family); done(null, "127.0.0.1", 4); }
+    const pinned = Array.isArray(address) ? address[0] : { address, family };
+    observed.pinned.push(pinned);
+    if (pinned.family !== 4 || !["8.8.8.8", "198.18.0.1"].includes(pinned.address)) { net.connect(config.privatePort, "127.0.0.1").on("error", () => {}); done(new Error("private address")); }
+    else if (Array.isArray(address)) { assert.equal(address.length, 1); done(null, [{ address: "127.0.0.1", family: 4 }]); }
+    else done(null, "127.0.0.1", 4);
   }) : undefined;
-  const socket = originalConnect.call(this, { ...options, port: approved ? config.publicPort : config.privatePort, ...(lookup ? { lookup } : {}) }, ...args);
+  if (!lookup) observed.pinned.push(null);
+  const socket = originalConnect.call(this, { ...options, port: lookup ? config.publicPort : config.privatePort, ...(lookup ? { lookup } : {}) }, ...args);
   socket.on("data", bytes => {
     if (config.mode === "response-cancel" && !observed.responseBodyObserved && bytes.includes(Buffer.from("<rss>"))) {
       observed.responseBodyObserved = true;

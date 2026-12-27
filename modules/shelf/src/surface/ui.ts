@@ -98,8 +98,8 @@ export function renderShelfWorkbench(model: ShelfListModel): string {
         <button class="plugin-stage-back" type="button" data-shelf-collapse aria-label="${uiText("shelf.ui.back-to-material-list")}" title="${uiText("shelf.ui.back-to-material-list")}">${icon("chevron-right")}</button>
         <span class="shelf-chrome-title" data-shelf-chrome-title></span>
         <span class="shelf-chrome-tag" data-shelf-chrome-tag></span>
-        ${renderButton({ label: uiText.text("shelf.put.where"), variant: "ghost", attrs: { "data-shelf-put": "", hidden: true } })}
-        ${renderButton({ label: uiText.text("shelf.ui.save-to-project-knowledge"), variant: "ghost", attrs: { "data-shelf-project-material": "", hidden: true, title: uiText.text("shelf.ui.save-an-unchanging-copy-to") } })}
+        ${renderButton({ label: uiText.text("shelf.put.where"), variant: "ghost", size: "sm", attrs: { "data-shelf-put": "", hidden: true } })}
+        ${renderButton({ label: uiText.text("shelf.ui.save-to-project-knowledge"), variant: "ghost", size: "sm", attrs: { "data-shelf-project-material": "", hidden: true, title: uiText.text("shelf.ui.save-an-unchanging-copy-to") } })}
         <a class="mw-btn mw-btn--ghost" data-shelf-original-artifact hidden>${uiText("shelf.ui.view-original-saved-result")}</a>
         <span class="shelf-chrome-tag" data-shelf-origin-gone hidden>${uiText("shelf.preview.origin-project-deleted")}</span>
         <button type="button" class="shelf-paper" data-shelf-edit hidden>${uiText("shelf.preview.edit-copy")}</button>
@@ -108,6 +108,7 @@ export function renderShelfWorkbench(model: ShelfListModel): string {
       <div class="shelf-tools">
         <button type="button" class="shelf-paper" data-shelf-compare aria-pressed="false">${SHELF_GLYPH.compare}${uiText("shelf.ui.compare-original")}</button>
         <span style="flex:1"></span>
+        <button type="button" class="shelf-paper" data-shelf-open-file hidden>${uiText("shelf.preview.open-copy")}</button>
         <button type="button" class="shelf-paper" data-shelf-copy-file>${SHELF_GLYPH.copy}${uiText("shelf.preview.copy-file")}</button>
         <button type="button" class="shelf-paper" data-shelf-use-material>${SHELF_GLYPH.download}${uiText("shelf.bar.use-as-material")}</button>
       </div>

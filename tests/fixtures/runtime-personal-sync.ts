@@ -2,14 +2,15 @@ import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import { defaultPrefs, openMemoryLedger } from '@molis-ai/molis-work-service-memory';
 import { LOCAL_PERSON_ACTOR_ID } from '@molis-ai/molis-work-contracts/platform/actions';
-import { MolisWorkLocalHost, discoverRuntimeSyncCollections, molisWorkHostProjectReference, createPersonalSync, bindPersonalSpaceAuthority, personalRuntimeSyncAuthority, recordProjectEnabledConsentAtHome } from '@molis-ai/molis-work-app-local-host';
+import { MolisWorkLocalHost } from '@molis-ai/molis-work-app-local-host';
+import { discoverRuntimeSyncCollections, molisWorkHostProjectReference, createPersonalSync, bindPersonalSpaceAuthority, personalRuntimeSyncAuthority, recordProjectEnabledConsentAtHome } from '@molis-ai/molis-work-app-local-host/testing';
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import type { StorageSpace } from '@molis-ai/molis-work-contracts/platform/storage';
 import { personalSyncFixture } from './personal-sync-coordinator.js';
 /** Explicit setup of a fresh synthetic Home, before any Runtime or business owner opens it. */
 export function prepareSyncTestHome(home:string){
  const memory=openMemoryLedger({homeDirectory:home});
- try{memory.transaction(()=>{if(!memory.prefs(LOCAL_PERSON_ACTOR_ID,'personal'))memory.savePrefs(LOCAL_PERSON_ACTOR_ID,'personal',defaultPrefs('reviewed'));if(!memory.prefs(LOCAL_PERSON_ACTOR_ID,'project-default'))memory.savePrefs(LOCAL_PERSON_ACTOR_ID,'project-default',defaultPrefs('reviewed'));});}finally{memory.close();}
+ try{memory.transaction(()=>{if(!memory.prefs(LOCAL_PERSON_ACTOR_ID,'personal'))memory.savePrefs(LOCAL_PERSON_ACTOR_ID,'personal',{ ...defaultPrefs(), auto: false });if(!memory.prefs(LOCAL_PERSON_ACTOR_ID,'project-default'))memory.savePrefs(LOCAL_PERSON_ACTOR_ID,'project-default',{ ...defaultPrefs(), auto: false });});}finally{memory.close();}
 }
 
 /** Actual built-in activations and authority, with two synthetic personal Homes. */

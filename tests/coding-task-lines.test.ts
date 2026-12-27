@@ -44,6 +44,11 @@ test("the one line at the conversation's end names what needs the person before 
   const waiting = line(task("write", "running"), task("ask", "waiting"), task("send", "queued"));
   assert.match(waiting, /ask/); assert.match(waiting, /等你/);
   assert.match(line(task("write", "done"), task("send", "done")), /2/, "nothing under way: how many are done");
+  const coming = line(task("plan", "queued"), task("write", "queued", { parent: "plan" }), task("send", "queued"));
+  assert.match(coming, /write/, "nothing taken up yet: the step that comes next"); assert.doesNotMatch(coming, /办完|data-state="done"/, "that none is done says nothing");
+  assert.match(line(task("write", "done"), task("send", "queued")), /send/);
+  const stood = line(task("doing", "held"), task("part", "done", { parent: "doing" }));
+  assert.match(stood, /doing[^]*停着/, "the AI was at it itself, though all that it holds is done"); assert.doesNotMatch(stood, /办完/);
   assert.equal(line(), "", "no tasks, no line");
   assert.notEqual(glanceHtml({ kind: "unreadable" }), "", "a board that cannot be read is not one without tasks");
 });
@@ -170,7 +175,7 @@ test("drawRecords marks task record tabs inert when board is offline, unreadable
     document: { documentElement: { lang: "zh" }, activeElement: null, createElement: () => ({}) },
     window: {},
     HTMLElement: class {},
-    molisWorkRequest: async (path: string) => { reads.push(path); return { files: [{ path: "src/a.ts", added_lines: 4, removed_lines: 1 }], commands: [{ command: "npm test", end: 0 }] }; },
+    molisWorkRequest: async (path: string) => { reads.push(path); return { files: [{ path: "src/a.ts", added_lines: 4, removed_lines: 1 }], commands: [{ command: "npm test", end: 0 }], ...(path.endsWith("t-who") ? { elsewhere: true } : {}) }; },
   });
   runInContext(pageTextScript("zh", "coding"), recPage);
   const { drawRecords } = runInContext(codingModule("main/records"), recPage) as {
@@ -194,7 +199,8 @@ test("drawRecords marks task record tabs inert when board is offline, unreadable
       hasAttribute: (name: string) => attrs.has(name),
     };
   };
-  const root = makeBox(), turns = makeBox(), recordsEl = makeBox(), pathEl = makeBox(), childEl = makeBox(), recordEl = makeBox(), workEl = makeBox();
+  let goThere: (() => void) | undefined;
+  const root = makeBox(), turns = makeBox(), recordsEl = makeBox(), pathEl = makeBox(), childEl = makeBox(), recordEl = makeBox(), workEl = Object.assign(makeBox(), { querySelector: (selector: string): any => selector === "[data-step-work-there]" ? { addEventListener: (_type: string, run: () => void) => { goThere = run; } } : null });
   const shownChildren: unknown[] = [];
   const baseTask = task("t-child", "running", {
     generation: 2,
@@ -216,6 +222,7 @@ test("drawRecords marks task record tabs inert when board is offline, unreadable
       state: { sessions: [{ session_id: "sess-1", title: "Main" }] },
       allRuns: [],
       planEntries: [],
+      ROLE_NAMES: { reader: "查资料" }, subagentGroups: [] as unknown[],
       board: { session: { runtime_id: "rt", session_id: "s-main" }, state: { kind: "board", view: view(baseTask), at: 1 } as ConversationBoardState, opened: {}, quiet: false, readAgain: () => {}, stop: () => {} },
     },
   };
@@ -292,4 +299,20 @@ test("drawRecords marks task record tabs inert when board is offline, unreadable
   fakePage.s.board.state = { kind: "board", view: { ...view({ ...roundTask, state: "done" }), version: 9 }, at: 7 };
   drawRecords(fakePage);
   assert.equal(reads.length, before + 1);
+
+  // Who did it is a name, never the step's own words again: the role of a sub-task here, or the plugin it was handed to, with the way there.
+  const opened: unknown[] = [];
+  Object.assign(fakePage.host, { surfaceFor: (kind: string) => `surface:${kind}`, openItem: (...at: unknown[]) => { opened.push(at); } });
+  const headed = async (id: string, child?: object) => {
+    fakePage.s.subagentGroups = child ? [{ children: [child] }] : [];
+    fakePage.s.records = [{ key: "tab-1", title: "画按钮", target: { kind: "child", run: "run-1", child: id }, task: "t-who", binding: "" }]; fakePage.s.record = "tab-1";
+    fakePage.s.board.state = { kind: "board", view: view(task("t-who", "running", { title: "画按钮", holder: { kind: "session", relation: "subtask", session_id: `s-${id}`, subagent_id: id, title: "画按钮" } })), at: 8 };
+    drawRecords(fakePage); await setImmediate();
+    return workEl.innerHTML;
+  };
+  assert.match(await headed("sub-r", { subagent_id: "sub-r", role_id: "reader", role_name: "Reader" }), /谁做的：查资料/);
+  const there = await headed("sub-t", { subagent_id: "sub-t", role_id: "maker", role_name: "Maker", works_in: { title: "画图", session: { kind: "drawing", id: "d-1" } } });
+  assert.match(there, /谁做的：画图[^]*data-step-work-there[^>]*>[^]*在画图里打开/);
+  goThere!(); assert.deepEqual(opened, [["surface:drawing", "d-1", "画按钮"]]);
+  assert.match(await headed("sub-gone"), /谁做的：子任务/, "one that cannot be found any more is called a sub-task");
 });

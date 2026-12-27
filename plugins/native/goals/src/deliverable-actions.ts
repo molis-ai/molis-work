@@ -1,10 +1,12 @@
-import { pageCaller, pageByKey as sdkPageByKey, nullableSchema as nullable, sha256Json, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, pageCaller, pageByKey as sdkPageByKey, nullableSchema as nullable, sha256Json, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import type { Page, InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { affectsGoalSlices, goalEntryActions, text, identifier, boolean, object , goalAction } from "./contract/goal-actions.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { parseArtifactSubjectId, ARTIFACT_REFERENCE_SCHEMA as reference, artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError, bindActionHandler, definePlacementRelationAction, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSubject, type PlacementRelationResult, type ActionCallContext, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ARTIFACTS_READ_PERMISSION, CONTEXT_LEDGER_WRITE_PERMISSION, usingServices, goalActor, isDirectGoalHuman, personAsked } from "./action-schema.js";
+import { ARTIFACTS_READ_PERMISSION, CONTEXT_LEDGER_WRITE_PERMISSION, usingServices, goalActor, isDirectGoalHuman, isSourcePromotion, personAsked } from "./action-schema.js";
+import { OBJECT_INTENT, type GoalObjectIntent } from "./goal-event-application.js";
+import type { CreateGoalIntentResult } from "./contract/goals.js";
 import { goalsInputActions, type GoalBoundObject } from "./input-actions.js";
 import { goalPage, type GoalPageRequest } from "./action-schema.js";
 import { pageByKey, pageSchema } from "./pagination.js";
@@ -116,18 +118,25 @@ export function createGoalsAttachActionHandlers(windowed: readonly ActionHandler
         target => (target.current ? "0" : "1") + target.subject.id, pageCaller(caller), ["placement.candidates", input.subject.kind, input.subject.id]);
     }),
     bindActionHandler(goalsAttachActions.create, async (input, caller) => {
-      // The start of the content becomes the Goal's outcome; where it came from is its why.
-      const source = input.read?.title.trim(), request = input.request_id === undefined ? [input.subject.kind, input.subject.id, input.name] : [input.request_id];
-      const goal = { title: input.name, outcome: input.read?.excerpt?.trim() || input.name, ...(source ? { why: uiText.text("goals.attach.source", { source }) } : {}),
-        ...(personAsked(caller, input.subject.kind) ? { source_kind: "web" as const } : {}) };
+      // A promotion supplies a localized name for an untitled item. Every other name is the caller's, even with an empty source title.
+      const { kind, id } = input.subject;
+      const untitled = input.read?.title === "" && isSourcePromotion(caller, kind);
+      const title = input.read?.title.trim() ?? "", excerpt = input.read?.excerpt?.trim() ?? "";
+      const source = untitled ? input.name : title;
+      // Compare the source and the requested words on retry, independent of translated labels and the reading revision.
+      const intent: GoalObjectIntent = { subject: { kind, id }, name: untitled ? null : input.name, title, excerpt };
+      const request = input.request_id === undefined ? [kind, id, intent.name] : [input.request_id];
+      const goal = { [OBJECT_INTENT]: intent, title: input.name, outcome: excerpt || input.name, ...(source ? { why: uiText.text("goals.attach.source", { source }) } : {}),
+        ...(personAsked(caller, kind) ? { source_kind: "web" as const } : {}) };
       // The same request makes the same Goal, unless the person has put that one away since: each key that answers with such a Goal is one earlier attempt.
-      let goalId: string;
+      let made: CreateGoalIntentResult;
       for (let attempt = 1; ; attempt++) {
-        const made = await create(caller, { ...goal, idempotency_key: sha256Json(attempt > 1 ? [...request, attempt] : request) }) as { goal: { goal_id: string }; replayed: boolean };
-        goalId = made.goal.goal_id;
-        if (!made.replayed || await directoryItem(caller, { goal_id: goalId })) break;
+        made = await create(caller, { ...goal, idempotency_key: sha256Json(attempt > 1 ? [...request, attempt] : request) }) as CreateGoalIntentResult;
+        if (!made.replayed || await directoryItem(caller, { goal_id: made.goal.goal_id })) break;
       }
-      await bind(caller, { goal_id: goalId, subject: input.subject, title: source || input.subject.id,
+      // The first call may have stopped before binding its input. Keep the label that named the original Goal.
+      const goalId = made.goal.goal_id;
+      await bind(caller, { goal_id: goalId, subject: input.subject, title: untitled ? made.goal.title : source || input.subject.id,
         ...(input.read?.revision ? { read_revision: input.read.revision } : {}) });
       return targets(caller, input.subject, goalId);
     }),
@@ -239,8 +248,13 @@ export function createGoalsDeliverableActionHandlers(ports: GoalDeliverablePorts
   const active = (at: ContextAccess, key: string) => { const edge = ports.ledger.query.get(at, key); return edge?.state === "active" ? edge : null; };
   const requireGoal = (goalId: string) => { if (!ports.goalExists(goalId)) throw new ActionError("goals.not_found", "Goal not found", { text_key: "goals.error.not-found" }); };
   type Headers = ReadonlyMap<string, GoalArtifactHeader | null>;
-  const headersOf = async (caller: ActionExecutionContext, references: readonly ArtifactReference[]): Promise<Headers> => new Map(await Promise.all(
-    [...new Map(references.map(reference => [artifactSubjectId(reference), reference])).values()].map(async reference => [artifactSubjectId(reference), await ports.readArtifact(caller, reference)] as const)));
+  /** The titles of a list. One the caller may not read stands in it without its title, and the rest is as it is. */
+  const listed = async (caller: ActionExecutionContext, references: readonly ArtifactReference[]): Promise<Headers> => headersOf(caller, references, error => {
+    if (actionErrorKind(error) !== "forbidden") throw error;
+    return null;
+  });
+  const headersOf = async (caller: ActionExecutionContext, references: readonly ArtifactReference[], refused: (error: unknown) => null = error => { throw error; }): Promise<Headers> => new Map(await Promise.all(
+    [...new Map(references.map(reference => [artifactSubjectId(reference), reference])).values()].map(async reference => [artifactSubjectId(reference), await ports.readArtifact(caller, reference).catch(refused)] as const)));
   const changed = (caller: ActionExecutionContext, goalId: string) => {
     caller.signal?.throwIfAborted();
     caller.assert_authority_current?.();
@@ -288,7 +302,7 @@ export function createGoalsDeliverableActionHandlers(ports: GoalDeliverablePorts
         const edges = [role.type, role.proposal].flatMap(type => ports.ledger.query.list(at, { type, source: goalRef(request.goal_id, at.scope) }));
         return pageByKey(edges.filter(edge => edge.state === "active" && shown(edge)), request, edge => JSON.stringify([edge.type === role.type ? 0 : 1, edge.key]));
       });
-      const headers = await headersOf(caller, page.items.map(refOf));
+      const headers = await listed(caller, page.items.map(refOf));
       return { items: page.items.map(edge => view(edge, headers)!), next_cursor: page.next_cursor };
     };
     return { record, remove, list };

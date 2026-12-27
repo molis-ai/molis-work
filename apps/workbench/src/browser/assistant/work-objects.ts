@@ -1,12 +1,12 @@
 import type { AgentBoardChangeResult, AgentBoardStepWork, AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantWorkObject, AssistantRelatedWork } from "@molis-ai/molis-work-contracts/services/assistant";
-import { boardHand, carryFit, keepHand, renderButton, renderRecordPath, renderRecordTabs, renderStepWork, type BoardHand, type RecordTab } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { boardGoesOn, boardHand, carryFit, escapeHtml, keepHand, renderButton, renderRecordPath, renderRecordTabs, renderStepWork, type BoardHand, type RecordTab } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { el, moveFocusByArrow, placer, subjectKey } from "./stage.js";
 import type { createLayout } from "./strip.js";
 import type { createSubtaskEntry } from "./subtask-entry.js";
 import type { TerminalPane } from "./terminal.js";
 import type { Api, Host, ReadText, Session, Subject, View } from "./types.js";
-import { boardOf, boardWords, childOf, childTitle, presentBoard, verified, type Child } from "./work-stream.js";
+import { boardOf, boardWords, childOf, childTitle, childWho, presentBoard, verified, type Child } from "./work-stream.js";
 
 export const createWorkObjects = ({
   api, joined, open, current, repaint, signal,
@@ -224,6 +224,8 @@ export function taskRecords(options: TaskRecordOptions) {
     const link = links.get(state.selected), task = find(link?.id);
     const missing = Boolean(link?.id && !task);
     const owner = task && session.view && childOf(task, session.view);
+    // Opened before this page had heard who does it: once it has, the record is that one's.
+    if (link && owner && !link.child) link.child = owner;
     const same = link?.child && owner && JSON.stringify(owner) === JSON.stringify(link.child);
     const stale = Boolean(task && (link?.child ? !same : link?.binding !== taskBinding(task)));
     const blocked = !!link?.id && !verified(session.board);
@@ -292,9 +294,13 @@ export function taskRecords(options: TaskRecordOptions) {
         .finally(() => { if (work === next && !signal.aborted) render(); });
     }
     const child = session.view && childOf(task, session.view), who = task.holder;
-    const name = who?.kind === "person" ? say("workbench.assistant-board.you") : child && childTitle(child, session.view) || (who?.kind === "session" && who.relation === "subtask" ? who.title
-      : who?.kind === "session" && who.relation === "conversation" && who.plugin_id && host.pluginTitle?.(who.plugin_id) || session.view?.work.character?.title || say("workbench.common.assistant"));
-    const html = work!.read || work!.failed ? renderStepWork({ who: name, ...(work!.read ? { work: work!.read } : {}), ...(work!.failed ? { failure: globalThis.t.text("common.board.work.failed") } : {}) }) : "";
+    // A sub-task that cannot be found any more is called one: its own words are the step's, not a name.
+    const name = who?.kind === "person" ? say("workbench.assistant-board.you") : child ? childWho(child, session.view) ?? say("workbench.common.assistant")
+      : who?.kind === "session" && who.relation === "subtask" ? say("workbench.assistant-island.sub-task")
+      : who?.kind === "session" && who.relation === "conversation" && who.plugin_id && host.pluginTitle?.(who.plugin_id) || session.view?.work.character?.title || say("workbench.common.assistant");
+    // The way to that plugin's page stands right under this, with the part itself. One taken back has none.
+    const part = child && !child[2] ? session.view?.delegated?.find(one => one.work_id === child[0] && !one.taken_back) : undefined;
+    const html = work!.read || work!.failed ? renderStepWork({ who: name, ...(part?.by?.plugin ? { there: { plugin: part.by.title } } : {}), ...(work!.read ? { work: work!.read } : {}), ...(work!.failed ? { failure: globalThis.t.text("common.board.work.failed") } : {}) }) : "";
     if (done.dataset.drawn !== html) {
       done.dataset.drawn = html; done.innerHTML = html;
       done.querySelector("[data-step-work-again]")?.addEventListener("click", () => { work = undefined; render(); });
@@ -418,12 +424,38 @@ export function hasTasks({ board, view, curId, curEvent }: Session): boolean | u
   return board?.kind === "unreadable" || Boolean(board && boardOf(board)?.tasks.length);
 }
 
+/** What 「接着做」 sends: it goes on with the round before it, in the same project folder and with the same file tools. */
+export function goOnRequest({ curId, view }: Pick<Session, "curId" | "view">, text = globalThis.t.text("common.board.go-on-words")) {
+  const run = view?.rounds.at(-1)?.run_id;
+  return { work_id: curId, request_id: crypto.randomUUID(), written_by: "page", board_go_on: true, ...(run ? { goes_on_run: run } : {}), text };
+}
+
+/** Its last round is over, however it ended, and nothing of it waits for the person or goes on by itself. */
+export const atRest = (view: View): boolean => !view.work.archived && view.work.executor.kind === "assistant" && ["failed", "completed", "stopped"].includes(view.work.state) && !view.unsettled_writes?.length && !view.reviews.length
+  && !view.unsettled?.some(one => one.state === "pending") && !view.rounds.some(round => round.awaiting_input.some(question => question.answerable !== false)) && !view.delegated?.some(part => !part.taken_back && OPEN.has(part.state));
+
+const OPEN = new Set<string>(["queued", "running", "waiting-input", "waiting-review", "needs-check", "paused"]);
+/**
+ * The step the person has said the outcome of since the last round began, while nothing runs and nothing else waits: then 「接着做」 is offered
+ * with it, for the AI does not go on by itself. One the person stopped has its own way on.
+ */
+export function answeredSince({ view }: Pick<Session, "view">) {
+  const last = view?.rounds.at(-1);
+  if (!view || !last || view.work.state === "stopped" || !atRest(view)) return undefined;
+  return view.rounds.flatMap(({ run_id, activity }) => activity.flatMap(step => step.said_at && step.said_at > last.started_at ? [{ run_id, step }] : [])).sort((a, b) => a.step.said_at! < b.step.said_at! ? -1 : 1).at(-1);
+}
+/** The press there: the board's own words while it has steps for the AI, else that the result is known. */
+export const goOnAfterAnswer = (session: Pick<Session, "curId" | "view" | "board">) =>
+  goOnRequest(session, boardGoesOn(boardOf(session.board)?.tasks ?? []) ? undefined : globalThis.t.text("common.board.go-on-checked"));
+
 export function taskBoard({ island, panel, thread, side, host, session, layout, records, api, say, retry, signal, terminal, source }: TaskBoardOptions) {
   const column = el("div", "assistant-board-tabs"), pane = el("section", "assistant-board"), rows = el("div");
   const retryBox = el("div", "assistant-board-retry"), glance = el("div", "assistant-board-glance");
-  const ring = el("button", "mw-capsule__state assistant-board-ring");
-  const line = island.closest<HTMLElement>("[data-work-line]");
-  island.append(ring);
+  const line = island.closest<HTMLElement>("[data-work-line]"), own = line?.querySelector<HTMLElement>("[data-work-own]");
+  const ring = el("button", own ? "work-stack-head assistant-board-ring" : "mw-capsule__state assistant-board-ring");
+  // How this conversation stands is the first line of what the circle opens; what is under way elsewhere comes under it (decision 125 ④).
+  // Outside a project there is no line and no circle: there the input's own place for it says how the conversation stands, and leads to its board.
+  if (own) own.replaceChildren(ring, el("h3", "work-own-rest", say("workbench.work-line.elsewhere"))); else island.append(ring);
   ring.type = "button"; ring.dataset.boardOpen = ""; ring.hidden = true;
   pane.setAttribute("role", "tabpanel"); pane.id = "assistant-board"; pane.hidden = column.hidden = true;
   pane.append(rows, retryBox); side.prepend(column, pane, terminal.pane);
@@ -453,7 +485,7 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
       if (!layout.sideOpen()) layout.setSide(true);
       pane.querySelector<HTMLElement>(".assistant-block-head[aria-expanded=false]")?.click();
       draw();
-    } else if (!layout.spacious()) records.openBoard(glance.querySelector("button") ?? ring);
+    } else if (!layout.spacious()) records.openBoard(glance.querySelector("button") ?? line?.querySelector<HTMLElement>("[data-work-state]") ?? ring);
     else draw();
     focusTop();
   };
@@ -473,7 +505,7 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
   const works = (path: string) => "/works/" + encodeURIComponent(session.curId ?? "") + path;
   const changes = () => boardHand(rows, hand, { redraw: draw, explain: error => globalThis.molisWorkRequest.text(error),
     change: change => api<AgentBoardChangeResult>(works("/steps"), "POST", { change }),
-    goOn: () => api("/send", "POST", { work_id: session.curId, request_id: crypto.randomUUID(), written_by: "page", text: globalThis.t.text("common.board.go-on-words") }) });
+    goOn: () => api("/send", "POST", goOnRequest(session)) });
   rows.addEventListener("click", event => { if (changes().click(event)) event.stopPropagation(); }, { signal });
   rows.addEventListener("change", event => changes().choose(event), { signal });
   rows.addEventListener("submit", event => changes().submit(event), { signal });
@@ -521,15 +553,21 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
   }
   function drawBoard(shell: boolean, front: boolean) {
     const projectList = side.dataset.info && side.dataset.info !== "info";
-    const { board, view } = session, own = Boolean(board && !projectList && !panel.hidden && island.dataset.receiver !== "page");
-    const active = own && board?.kind !== "loading" && (board?.kind === "unreadable" || !!boardOf(board)?.tasks.length);
+    const { board, view } = session, personal = Boolean(board && !projectList && !panel.hidden && island.dataset.receiver !== "page");
+    const active = personal && board?.kind !== "loading" && (board?.kind === "unreadable" || !!boardOf(board)?.tasks.length);
     const before = panel.hasAttribute("data-with-board");
     if (handOn !== session.curId) { hand = {}; handOn = session.curId ?? ""; }
-    keepHand(rows, hand, board && verified(board) ? boardOf(board)?.tasks : undefined, view?.work.state === "running" || view?.work.state === "queued");
-    panel.toggleAttribute("data-personal-thread", own || shell);
+    const maximized = panel.hasAttribute("data-max"), inline = !maximized && !layout.spacious();
+    // One way on in one view: where the conversation, or a round of it as a record, stands beside the list and its own line has the press, the list has none.
+    const said = !inline && answeredSince(session) !== undefined && (!records.current() || [...thread.querySelectorAll("[data-word-go-on]")].some(key => key.checkVisibility()));
+    // A round that is still to begin is another than the last one.
+    const state = view?.work.state, round = state === "running" ? view!.rounds.at(-1)?.run_id ?? state : state === "queued" ? state : undefined;
+    keepHand(rows, hand, board && verified(board) ? boardOf(board)?.tasks : undefined, round !== undefined ? { round } : said ? { goesOn: "there" } : view && atRest(view) ? { goesOn: "here" } : {});
+    panel.toggleAttribute("data-personal-thread", personal || shell);
     panel.toggleAttribute("data-with-board", active);
-    line?.toggleAttribute("data-thread-scope", own);
-    if (!own || !active || !view || !board) {
+    line?.toggleAttribute("data-thread-scope", active);
+    if (own) own.hidden = !active;
+    if (!personal || !active || !view || !board) {
       ring.hidden = pane.hidden = true; glance.remove(); side.removeAttribute("data-task-list");
       column.hidden = !shell || !layout.spacious(); if (!column.hidden) drawColumn(false, front);
       if (before) { records.closeBoard(); information = false; land = true; }
@@ -540,7 +578,6 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
       }
       return;
     }
-    const maximized = panel.hasAttribute("data-max"), inline = !maximized && !layout.spacious();
     if (!inline) { const selected = records.onBoard(); records.closeBoard(); if (selected) return; }
     const inPlace = inline && records.onBoard();
     if (inPlace && pane.parentElement !== thread.parentElement) thread.before(pane);
@@ -555,7 +592,8 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
     const result = presentBoard(board, view, say, host, opened, records.current(), focused, view.work.executor?.kind !== "plugin" && !view.work.archived ? hand : undefined, task => source(task)?.text);
     if (cache.body !== result.body) { cache.body = result.body; patchBoard(rows, result.body); }
     if (cache.retry !== result.retry) { cache.retry = result.retry; retryBox.innerHTML = result.retry; }
-    if (cache.ring !== result.ring) { cache.ring = result.ring; ring.innerHTML = result.ring; }
+    const standing = own ? `${result.ring}<strong>${escapeHtml(say("workbench.work-line.this-conversation", { now: result.own.now }))}</strong><small>${result.own.count}</small>` : result.ring;
+    if (cache.ring !== standing) { cache.ring = standing; ring.innerHTML = standing; }
     ring.hidden = false;
     ring.title = result.title; ring.setAttribute("aria-label", result.title); ring.setAttribute("aria-controls", pane.id);
     ring.dataset.state = result.mark === "waiting" ? "wait" : result.mark === "running" ? "run" : "idle";
@@ -593,7 +631,7 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
     }
   }
   document.addEventListener("visibilitychange", draw, { signal });
-  signal.addEventListener("abort", () => { clear(); ring.remove(); line?.removeAttribute("data-thread-scope"); }, { once: true });
+  signal.addEventListener("abort", () => { clear(); ring.remove(); if (own) { own.hidden = true; own.replaceChildren(); } line?.removeAttribute("data-thread-scope"); }, { once: true });
   /** A step a receipt names: its record where it has one, else its line on the board. */
   const openStep = (id: string) => {
     const task = taskOf(id);

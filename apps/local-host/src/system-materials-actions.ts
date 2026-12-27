@@ -3,10 +3,11 @@ import { pageCaller, pageCursor, fileEntriesPage, subjectContextPage } from "@mo
 import { randomBytes, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { ActionError, bindActionHandler, fileContentOf, retainActionAuthority, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration,
-  type FileEntry, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+  type ActionSubject, type FileEntry, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { isDirectHuman, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { PERSON_ONLY_ITEM, type ArtifactJsonValue, type ArtifactMetadata, type ArtifactReference, type ArtifactsApplicationApi, type FixedVersionRecord, type ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { ARTIFACT_SUBJECT_KIND, PERSON_ONLY_ITEM, type ArtifactJsonValue, type ArtifactMetadata, type ArtifactReference, type ArtifactsApplicationApi, type FixedVersionRecord, type ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { knowledgeErrors } from "@molis-ai/molis-work-service-knowledge";
 import { projectDirectoryActions, type ProjectDirectories, type ProjectDirectory } from "@molis-ai/molis-work-contracts/modules/projects";
 import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_SCHEMA_VERSION, FILE_TEXT_SELECTION_TYPE, FILES_COLLECTION_SCHEMA_VERSION, FILES_COLLECTION_TYPE,
   fileSnapshotFitsInline, parseFilePath, parseFileSnapshot, parseFileTextSelection, parseTextSelectionRange, resolveWorkspaceFileSubject, resolveWorkspaceId, workspaceFileSubjectId,
@@ -27,7 +28,7 @@ import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 /**
  * The platform's materials service (Files retirement, specs/batch-06-shared-tools §3, materials-ui-contract §1, §5): the reading, fixing and
  * reading-back the Files plugin used to do, as a system provider every plugin and page calls the same way. It is the one producer of the
- * process items it writes: every version carries `SYSTEM_MATERIALS_SOURCE`'s id and signature, stamped here and never taken from input,
+ * process items it writes: every version carries `SYSTEM_MATERIALS_SOURCE`'s id, stamped here and never taken from input,
  * and what a port hands on is committed with its version in one transaction (BSH-05). Project, person and calling plugin come from the call.
  */
 export interface SystemMaterialsPorts {
@@ -70,7 +71,7 @@ const POSITION_KEY = "reading-position";
 /** The folder ports last carried, project-wide: reading another folder withdraws what they hand on (as Files did). */
 const LAST_FOLDER_KEY = "last-workspace";
 const POSITION_MAX = 16_384;
-const producer = { plugin_id: MATERIALS_PROVIDER_ID, binding_signature: SYSTEM_MATERIALS_SOURCE.signature };
+const producer = { plugin_id: MATERIALS_PROVIDER_ID };
 const SNAPSHOT_TYPES = new Set([`${FILE_SNAPSHOT_TYPE}@${FILE_SNAPSHOT_SCHEMA_VERSION}`, `${FILE_TEXT_SELECTION_TYPE}@${FILE_TEXT_SELECTION_SCHEMA_VERSION}`]);
 
 const shown = (folder: ProjectDirectory): MaterialsWorkspace => ({ workspace_id: folder.workspace_id, name: folder.display_name, handle: folder.workspace_id });
@@ -144,7 +145,7 @@ function materialsCore(projectId: string, ports: SystemMaterialsPorts) {
     const artifact_id = `${MATERIALS_PROVIDER_ID}:${port}`;
     const previous = ports.processItems.query.latestArtifactVersion(projectId, artifact_id)?.version ?? 0;
     const saved = ports.processItems.commands.registerVersion({ project_id: projectId, actor_id: actorId, artifact_id, version: previous + 1, ...type,
-      content: { kind: "inline", payload }, ...(metadata ? { metadata } : {}), supersedes_version: previous === 0 ? null : previous, producer, scope: "personal" });
+      content: { kind: "inline", payload }, ...(metadata ? { metadata } : {}), supersedes_version: previous === 0 ? null : previous, producer });
     graph.publish({ plugin_id: MATERIALS_PROVIDER_ID, port, reference: { version_uuid: saved.artifact.version_uuid }, scope_key: projectId });
     return saved.artifact;
   }
@@ -207,7 +208,7 @@ function materialsCapture({ projectId, ports, cursors, folderOf, read, handOn, s
       if (!graph || !port) {
         const artifact_id = `${MATERIALS_PROVIDER_ID}:capture:${randomUUID()}`;
         return ports.processItems.commands.registerVersion({ project_id: projectId, actor_id: caller.actor_id, artifact_id, version: 1, ...type,
-          content: { kind: "inline", payload }, metadata, supersedes_version: null, producer, scope: "personal" }).artifact;
+          content: { kind: "inline", payload }, metadata, supersedes_version: null, producer }).artifact;
       }
       switchFolder(graph, folder.workspace_id, caller.locale);
       return handOn(graph, port, type, payload, caller.actor_id, metadata);
@@ -221,23 +222,35 @@ function materialsCapture({ projectId, ports, cursors, folderOf, read, handOn, s
 }
 
 /**
- * A pinned version read back exactly. A snapshot must be one this service wrote under its current signature; a fixed version is the
+ * A pinned version read back exactly. A snapshot must be one this service wrote; a fixed version is the
  * 成果库's, under its own rules. Either must be available, the caller's own, and name the same file as the reference. What a credential file
  * held is read back by the person acting directly and by no one else, as the file itself is (C-03, `workspacePathAuthorizer`).
  */
 export function pinnedFile(caller: Pick<ActionExecutionContext, "actor_id"> & PermissionCaller, record: FixedVersionRecord | null, subjectId: string | null, system: boolean) {
   if (!record || record.availability !== "available" || record.lifecycle_state !== "active") throw new ActionError("actions.subject_unavailable", "Snapshot missing or inactive", { text_key: "workbench.materials-stage.error.snapshot-missing" });
   const file = SNAPSHOT_TYPES.has(`${record.artifact_type_id}@${record.schema_version}`);
-  if (system && (record.producer_plugin_id !== MATERIALS_PROVIDER_ID || record.producer_binding_signature !== SYSTEM_MATERIALS_SOURCE.signature || !file)) {
+  if (system && (record.producer_plugin_id !== MATERIALS_PROVIDER_ID || !file)) {
     throw new ActionError("actions.subject_incompatible", "Not a platform material snapshot", { text_key: "common.error.invalid" });
   }
-  if (record.scope === "personal" && record.owner_actor_id !== caller.actor_id) throw new ActionError("actions.forbidden", "Cannot read another person's snapshot", { text_key: "workbench.materials-stage.error.private" });
+  if (record.owner_actor_id !== caller.actor_id) throw new ActionError("actions.forbidden", "Cannot read another person's snapshot", { text_key: "workbench.materials-stage.error.private" });
   if (!file) return { record, content: null, selection: undefined };
   const selection = record.artifact_type_id === FILE_TEXT_SELECTION_TYPE;
   const content = selection ? parseFileTextSelection(record.payload) : parseFileSnapshot(record.payload);
   if (subjectId !== null && workspaceFileSubjectId(content.workspace.workspace_id, content.path) !== subjectId) throw new ActionError("actions.subject_mismatch", "Snapshot does not match the referenced file", { text_key: "common.error.invalid" });
   if ((record.metadata[PERSON_ONLY_ITEM] === true || isCredentialPath(content.path.join("/"))) && !isDirectHuman(caller)) throw credentialPathForbidden();
   return { record, content, selection: selection ? { start: (content as FileTextSelection).start, end: (content as FileTextSelection).end } : undefined };
+}
+
+/** Direct AI-exclusion check on the referenced subject and pinned version; never cascades to origin documents (§2D #2). */
+function assertMaterialNotKeptFromAi(caller: Pick<ActionExecutionContext, "kept_from_ai">, ref: MaterialRef): void {
+  if (!caller.kept_from_ai) return;
+  const subjects: ActionSubject[] = [ref.subject];
+  if (ref.pin.mode === "fixed" || ref.pin.mode === "snapshot") {
+    subjects.push({ kind: ARTIFACT_SUBJECT_KIND, id: ref.pin.version.version_uuid });
+  }
+  if (caller.kept_from_ai(subjects).length > 0) {
+    throw knowledgeErrors.excluded("Knowledge source excluded from AI access", { key: "workbench.knowledge.error.excluded" });
+  }
 }
 
 /**
@@ -325,6 +338,9 @@ function materialsReader({ projectId, ports, cursors, folders, read }: Materials
         const { record, content } = pinnedFile(caller, ports.processItems.query.getArtifactVersion(projectId, version), null, true);
         if (!content) throw new ActionError("actions.subject_unavailable", "Snapshot missing or inactive", { text_key: "workbench.materials-stage.error.snapshot-missing" });
         const subject = { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(content.workspace.workspace_id, content.path) };
+        if (caller.kept_from_ai?.([subject, { kind: ARTIFACT_SUBJECT_KIND, id: version.version_uuid }]).length) {
+          throw knowledgeErrors.excluded("Knowledge source excluded from AI access", { key: "workbench.knowledge.error.excluded" });
+        }
         return { version, ref: { subject, pin: { mode: "snapshot" as const, version } }, title: content.path.at(-1) ?? readWorkbenchText("workbench.materials-stage.default-material-title", caller.locale), read_revision: record.content_digest };
       } catch (error) {
         if (!(error instanceof ActionError)) throw error;
@@ -453,9 +469,12 @@ export function systemMaterialsActionProvider(projectId: string, ports: SystemMa
       }),
       bindActionHandler(materialsActions.capture, (input, caller) => capture(nested(caller, materialsActions.capture), input)),
       bindActionHandler(materialsActions.pinned, (input, caller) => pinned(nested(caller, materialsActions.pinned), input.versions)),
-      bindActionHandler(materialsActions.read, (input, caller) => {
+      bindActionHandler(materialsActions.read, async (input, caller) => {
         assertMaterialRef(input.ref);
-        return readRef(nested(caller, materialsActions.read), input.ref, input.mode === "text", input.cursor);
+        assertMaterialNotKeptFromAi(caller, input.ref);
+        const result = await readRef(nested(caller, materialsActions.read), input.ref, input.mode === "text", input.cursor);
+        assertMaterialNotKeptFromAi(caller, input.ref);
+        return result;
       }),
       bindActionHandler(materialsActions.position, async (_input, caller) => {
         const position = parsePosition(values.get(positionKey(caller.actor_id)));

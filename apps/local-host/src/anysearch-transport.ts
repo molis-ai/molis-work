@@ -8,9 +8,8 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { WebSearchReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
 import { WEB_SEARCH_BUILTIN_SOURCE } from "@molis-ai/molis-work-contracts/services/web-search";
-import { resolveModelHostname } from "@molis-ai/molis-work-service-agent-host";
 import type { RegisteredWebSearch } from "@molis-ai/molis-work-service-connectors";
-import { holdProxyTunnel, pinnedHttpOptions } from "@molis-ai/molis-work-host-base/pinned-http";
+import { holdProxyTunnel, pinnedHttpOptions, resolveHostWithFakeIpFallback } from "@molis-ai/molis-work-host-base/pinned-http";
 
 /** The binding id the search runtime gives AnySearch's provider; the transport accepts only calls bound to it. */
 export const ANYSEARCH_TRANSPORT_PROFILE_ID = "anysearch-mcp-v1";
@@ -42,7 +41,7 @@ function saysQuotaExhausted(body: unknown): boolean {
 
 /**
  * The one way Molis Work reaches AnySearch (the built-in web search source of `connector-web-search.ts`, which a plugin's web query uses too): a public SEL Host
- * port restricted to one anonymous HTTPS endpoint. The host name is resolved by `resolveModelHostname`, so with a proxy variable set a
+ * port restricted to one anonymous HTTPS endpoint. The host name is resolved by `resolveHostWithFakeIpFallback`, so with a proxy variable set a
  * fake-IP answer (198.18.0.0/15) is replaced by the system DNS records where there are real ones. Every address is checked to be public;
  * that block stands for this one fixed name and counts, with or without the variable (user decision 2026-12-22). Direct TLS checks the
  * peer; a proxy tunnels to the pinned address.
@@ -74,7 +73,7 @@ async function execute(call: SearchHostTransportCall, signal: AbortSignal, socke
   const body = Buffer.from(JSON.stringify(call.request.body), "utf8");
   if (body.byteLength > MAX_REQUEST) throw tooLarge();
   // A name that cannot be resolved (offline, or no verifiable answer) is AnySearch not reached.
-  const addresses = await resolveModelHostname(HOST).catch(() => [] as string[]);
+  const addresses = await resolveHostWithFakeIpFallback(HOST).catch(() => [] as string[]);
   signal.throwIfAborted();
   if (!addresses.length) throw unavailable();
   for (const address of addresses) {

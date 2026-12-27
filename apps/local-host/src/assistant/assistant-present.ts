@@ -1,15 +1,15 @@
 import { personalInputText, type AgentQueuedInput } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import { tryUiText, format, textArgs, listArg, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { tryUiText, format, textArgs, listArg, say, t as uiText, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantTokenUsage } from "./assistant-usage-ledger.js";
 import { workPartition } from "./assistant-service-shared.js";
-import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { readWorkbenchRef, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { actionDotPathValue, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { directoryKey, roundMaterialId } from "./assistant-external-sessions.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { AGENT_TOOLS, ROUND_TEXT_READER, reviewText } from "@molis-ai/molis-work-service-agent-host";
 import { capabilityStepName, isAgentHostNotice, isAgentPeerNotice, type AgentActivityKind, type AgentRecoveryReport, type AgentRunView, type AgentStepOutcome, type AgentStopCategory, type AgentToolActivity, type AgentTurnView, readReviewWords, type AgentReviewRequest, type AgentReviewDecisions, type AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MODEL_FAILURE_TEXT_KEYS } from "@molis-ai/molis-work-contracts/services/models";
-import { PROJECT_FOLDER_QUESTION, assistantMaterialVersion, type AssistantActivity, type AssistantRecovery, type AssistantWorkState, type AssistantWorkObject, type AssistantRoundDiagnostics, type AssistantActivityFailure, type AssistantPendingReview } from "@molis-ai/molis-work-contracts/services/assistant";
+import { PROJECT_FOLDER_QUESTION, assistantMaterialVersion, type AssistantActivity, type AssistantRecovery, type AssistantWorkState, type AssistantWorkObject, type AssistantRoundDiagnostics, type AssistantActivityFailure, type AssistantPendingReview, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { drawReviewDocument } from "../ui-text-provider.js";
 import type { StoredRound, StoredWork } from "./assistant-store.js";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -35,12 +35,13 @@ export function stateOf(phase: AgentRunView["phase"] | null | undefined, recover
 
 /** The opening comes from the round's original, never the model task (which
  * can include attachments and private context). Only its place comes from the transcript. */
-export function spokenTurns(turns: readonly AgentTurnView[], round: Pick<StoredRound, "opening">, opening: string): AgentTurnView[] {
+export function spokenTurns(turns: readonly AgentTurnView[], opening: string): AgentTurnView[] {
   const first = turns.findIndex(turn => turn.kind === "user" && !turn.steer);
   return turns.flatMap((turn, index) => {
     if (index === first) return opening ? [{ ...turn, text: opening }] : [];
-    if (round.opening?.kind === "subtask-update" && turn.kind === "notice" && turn.self_update && !turn.text) return [];
-    // The platform's repeat and reminder notices (62-4B-1f) carry facts this page does not word yet: they are left out. Host notices are worded when drawn.
+    // The conversation's own mark that a part came back: the round that takes the result up says what it was.
+    if (turn.kind === "notice" && turn.self_update && !turn.text) return [];
+    // Host notices are worded when drawn; a note with nothing for people is left out.
     if (turn.notice !== undefined && !isAgentPeerNotice(turn.notice) && !isAgentHostNotice(turn.notice)) return [];
     if (turn.steer && (turn.kind === "user" || turn.kind === "notice")) {
       const text = personalInputText(turn.text, turn.steer);
@@ -99,7 +100,6 @@ export function roundDiagnostics(
     materials: round.materials.map(material => ({ kind: material.kind,
       title: round.opening?.kind === "reask" && material.draft ? tryUiText("common.question.reask-draft") ?? material.title : material.title, explicit: material.explicit, ...(material.draft ? { draft: true } : {}),
       ...(material.object ? { object: { ...material.object } } : {}),
-      ...(material.capability ? { capability: { capability_id: material.capability.capability_id, provider_id: material.capability.provider_id } } : {}),
       ...(material.method ? { method: { ...material.method } } : {}) })),
     usage: view?.usage ? assistantTokenUsage(view.usage) : null,
     failures: (view?.activity ?? []).filter(item => item.state === "failed" || item.state === "unknown")
@@ -161,14 +161,18 @@ const SIMPLE_STOP_KEYS = {
  * failed, the provider's reason, in the same words a single call gets. A limit is a boundary the round kept, not a crash: what it did
  * stays, and the person can let it go on. The run's `stop_reason` is for developers and is never read here.
  */
-export function stopInWords(stop: Pick<AgentRunView, "stop_category" | "model_failure">, maxTurns?: number): string {
-  const category = stop.stop_category;
+export function stopInWords(stop: Pick<AgentRunView, "stop_category" | "model_failure"> & Partial<Pick<AgentRunView, "phase">>, maxTurns?: number): string { return readWorkbenchRef(stopWords(stop, maxTurns)); }
+/** The same words as data, for a page that reads them in its own language. */
+export function stopWords(stop: Pick<AgentRunView, "stop_category" | "model_failure"> & Partial<Pick<AgentRunView, "phase">>, maxTurns?: number): Extract<OwnedTextRef, { readonly key: string }> {
+  const category = stop.stop_category, owner = WORKBENCH_TEXT_OWNER.owner;
+  // The runtime ends such a round only once nothing of it is unknown any more (`reconcile-required` until then).
+  if (category === "outcome-unknown" && stop.phase === "failed") return { owner, key: "workbench.assistant-stop.outcome-checked" };
   if (category === "turn-limit") {
-    if (maxTurns === undefined) return readWorkbenchText("workbench.assistant-stop.turn-budget");
-    return readWorkbenchText("workbench.assistant-stop.turn-limit", undefined, [{ name: "count", kind: "number", number: maxTurns, style: "decimal" }]);
+    if (maxTurns === undefined) return { owner, key: "workbench.assistant-stop.turn-budget" };
+    return { owner, key: "workbench.assistant-stop.turn-limit", args: [{ name: "count", kind: "number", number: maxTurns, style: "decimal" }] };
   }
-  if (category === "model-failed") return readWorkbenchText(stop.model_failure ? MODEL_FAILURE_TEXT_KEYS[stop.model_failure] : "workbench.assistant-stop.model-error");
-  return readWorkbenchText(category ? SIMPLE_STOP_KEYS[category] : "common.error.internal");
+  if (category === "model-failed") return { owner, key: stop.model_failure ? MODEL_FAILURE_TEXT_KEYS[stop.model_failure] : "workbench.assistant-stop.model-error" };
+  return { owner, key: category ? SIMPLE_STOP_KEYS[category] : "common.error.internal" };
 }
 
 /** A returned Memory tool can mean a pending candidate or no change; only its whole receipt says which, so a cut one is not read. */
@@ -271,17 +275,15 @@ export function presentActivity(activity: readonly AgentToolActivity[], ended = 
     if (item.name === "reasoning" || item.name === "context-remaining") return [];
     if (item.activity_kind && NOT_OWN_STEPS.has(item.activity_kind)) return [];
     const source = item.name === ROUND_TEXT_READER;
-    const verb = item.skill ? "skill" : source ? "read" : desktopVerb(item, ACTIVITY_VERBS[item.name] ?? item.name);
+    const verb = source ? "read" : desktopVerb(item, ACTIVITY_VERBS[item.name] ?? item.name);
     // A business capability read, changed or offered as a button: named by its provider and title, not by a tool.
-    const capabilityName = !source && !item.skill ? capabilityStepName(item) : undefined, isCapability = capabilityName !== undefined, provider = isCapability ? item.capability?.provider : undefined;
+    const capabilityName = !source ? capabilityStepName(item) : undefined, isCapability = capabilityName !== undefined, provider = isCapability ? item.capability?.provider : undefined;
     const compaction = compactionActivityWords(item);
-    const target = item.skill ? item.skill.name ?? "" : source ? readTarget(item.read_material_id, materials) : isCapability ? capabilityName : compaction ? compaction.target : item.target;
+    const target = source ? readTarget(item.read_material_id, materials) : isCapability ? capabilityName : compaction ? compaction.target : item.target;
     // Background child receipts arrive independently, joined by attempt in assistantChildActivity.
     const uncertain = doubtfulStep(item, ended), reason = item.state === "failed" && !uncertain ? (item.failure_reason ?? failureReason(item)) : undefined;
     const state = uncertain ? "unknown" as const : item.state;
-    // invoke-skill can return the inline method body even when the invocation
-    // itself failed. Only an actual tool error is a diagnostic in that case.
-    const { detail, failure } = item.skill && !item.error_code ? {} : compaction
+    const { detail, failure } = compaction
       ? { detail: item.state === "failed" ? compaction.output : "" }
       : failedStep(item);
     const capability = isCapability && item.target ? { capability_id: item.target, ...(item.subject ? { subject: { ...item.subject } } : {}) } : {};
@@ -293,9 +295,10 @@ export function presentActivity(activity: readonly AgentToolActivity[], ended = 
       ? item.answers?.map(({ values }) => values.length === 1 ? values[0] : format.list.text([...values])).filter(Boolean).join("\n")
       : undefined;
     const code = state === "failed" && item.error_code ? { error_code: item.error_code } : {};
+    const said = state === "unknown" && item.settled ? { settled: item.settled.outcome, said_at: item.settled.at } : {};
     return [{ call_id: item.call_id, verb, ...(item.child_run ? { child_run: item.child_run, target: "" } : { target }), state, ...capability, ...hint, ...(provider ? { provider: provider.title, title: item.capability!.title } : {}),
-      ...(item.skill ? { skill: item.skill } : {}), ...(item.read_material_id ? { read_material_id: item.read_material_id } : {}), ...(reason ? { reason } : {}), ...(detail ? { detail } : {}), ...(failure ? { failure } : {}), ...code, ...(answer ? { answer } : {}), ...(item.answered_by_parent ? { answered_by_parent: true as const } : {}),
-      ...memoryActivityResult(item),
+      ...(item.read_material_id ? { read_material_id: item.read_material_id } : {}), ...(reason ? { reason } : {}), ...(detail ? { detail } : {}), ...(failure ? { failure } : {}), ...code, ...(answer ? { answer } : {}), ...(item.answered_by_parent ? { answered_by_parent: true as const } : {}),
+      ...memoryActivityResult(item), ...said,
       ...(item.at ? { at: item.at } : {}), ...(item.sequence !== undefined ? { sequence: item.sequence } : {}) }];
   });
 }
@@ -453,16 +456,24 @@ export function settledWords(document: Document): AgentReviewWords {
   return document.kind === "command" && raw.fields[0]?.value ? [...summary, " ", raw.fields[0].value] : summary;
 }
 
-const displays = new WeakMap<AssistantPendingReview, AssistantReviewDisplay>();
+const displays = new WeakMap<object, AssistantReviewDisplay>();
 
-export const assistantReviewDisplay = (review: AssistantPendingReview) => displays.get(review);
+export const assistantReviewDisplay = (review: AssistantPendingReview | NonNullable<AssistantWorkView["unsettled_writes"]>[number]) => displays.get(review);
+
+/** A write nobody knows the outcome of, as its card had it (`AssistantWorkView.unsettled_writes`). */
+export function projectUnsettledWrite({ review_id, reference, run, document }: Parameters<typeof projectAssistantReview>[0]): NonNullable<AssistantWorkView["unsettled_writes"]>[number] {
+  const raw = describeReview(document), write = { review_id, version: reference.version, run_id: run?.run_id ?? null, ...raw };
+  displays.set(write, displayReview(document, raw, () => null));
+  return write;
+}
 
 /** Language changes use this view's trusted copy. The review record, its fields and the decision keep their established shapes. */
 export function projectAssistantReview(request: AgentReviewRequest, titleOf: (value: string) => string | null, decisions: AgentReviewDecisions): AssistantPendingReview {
   const { document } = request;
   const raw = describeReview(document), display = displayReview(document, raw, titleOf);
   const pending: AssistantPendingReview = { review_id: request.review_id, version: request.reference.version, reference: request.reference, decisions, kind: document.kind, run_id: request.run?.run_id ?? null, ...raw,
-    requested_at: request.requested_at, ...(document.kind === "tool-operation" && document.tool === "delegate-work" ? { hand_over: document.folders ? { folders: document.folders } : {} } : {}) };
+    requested_at: request.requested_at, ...(document.kind === "tool-operation" && document.tool === "delegate-work" ? { hand_over: document.folders ? { folders: document.folders } : {} } : {}),
+    ...(document.kind === "command" && document.same_files ? { same_files: document.same_files } : {}) };
   displays.set(pending, display);
   return pending;
 }

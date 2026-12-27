@@ -1,0 +1,208 @@
+{
+  "plugin_uuid": "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40",
+  "name": "Saved results",
+  "name_text": { "key": "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.main.title" },
+  "publisher": { "publisher_id": "example" },
+  "entrypoints": [{ "deployment": "local", "entrypoint": "./index.mjs" }],
+  "permissions": [
+    {
+      "permission": "storage:private",
+      "reason": "Save private counter data for this sample plugin",
+      "reason_text": { "key": "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.permission.storage-private.reason" }
+    },
+    {
+      "permission": "artifact:write",
+      "reason": "Save sample results into the artifact library",
+      "reason_text": { "key": "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.permission.artifact-write.reason" }
+    },
+    {
+      "permission": "artifact:read",
+      "reason": "Read previously saved versions of sample results",
+      "reason_text": { "key": "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.permission.artifact-read.reason" }
+    }
+  ],
+  "actions": [
+    {
+      "capability_id": "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.health",
+      "operation": "query",
+      "action": {
+        "title": "Sample health",
+        "description": "Read the sample connector's health without accessing private results.",
+        "kind": "query",
+        "effect": "read",
+        "scope": "project",
+        "audiences": ["user", "workflow", "mcp"],
+        "permissions": [],
+        "subject_kinds": [],
+        "input_schema": { "type": "object", "properties": {} },
+        "output_schema": {
+          "type": "object",
+          "properties": { "ok": { "type": "boolean" }, "status": { "enum": ["connected"] }, "message": { "type": "string" } },
+          "required": ["ok", "status", "message"]
+        }
+      }
+    },
+    {
+      "capability_id": "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.results.read",
+      "operation": "query",
+      "action": {
+        "owner_only": true,
+        "title": "Read my sample results",
+        "description": "Read the startup owner's private count and latest personal Artifact.",
+        "kind": "query",
+        "effect": "read",
+        "scope": "project",
+        "audiences": ["user"],
+        "permissions": ["storage:private", "artifact:read"],
+        "subject_kinds": [],
+        "input_schema": { "type": "object", "properties": {} },
+        "output_schema": {
+          "type": "object",
+          "properties": {
+            "count": { "type": "integer", "minimum": 0 },
+            "latest": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "version_uuid": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" },
+                    "version": { "type": "integer", "minimum": 1 },
+                    "payload": {
+                      "type": "object",
+                      "properties": { "title": { "type": "string" }, "sequence": { "type": "integer", "minimum": 1 } },
+                      "required": ["title", "sequence"]
+                    }
+                  },
+                  "required": ["version_uuid", "version", "payload"]
+                },
+                { "type": "null" }
+              ]
+            }
+          },
+          "required": ["count", "latest"]
+        }
+      }
+    },
+    {
+      "capability_id": "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.results.publish",
+      "operation": "command",
+      "action": {
+        "owner_only": true,
+        "scheduling": "concurrent",
+        "title": "Save my sample result",
+        "description": "Publish the next personal Artifact version and update the original private counter.",
+        "kind": "operation",
+        "effect": "local_write",
+        "scope": "project",
+        "audiences": ["user", "plugin"],
+        "permissions": ["storage:private", "artifact:read", "artifact:write"],
+        "subject_kinds": [],
+        "input_schema": { "type": "object", "properties": {} },
+        "output_schema": {
+          "type": "object",
+          "properties": {
+            "version_uuid": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" },
+            "version": { "type": "integer", "minimum": 1 },
+            "payload": {
+              "type": "object",
+              "properties": { "title": { "type": "string" }, "sequence": { "type": "integer", "minimum": 1 } },
+              "required": ["title", "sequence"]
+            }
+          },
+          "required": ["version_uuid", "version", "payload"]
+        },
+        "result_view": { "summary": "Sample result saved", "title_pointer": "/payload/title" }
+      }
+    },
+    {
+      "capability_id": "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.results.preview",
+      "operation": "query",
+      "action": {
+        "title": "Preview a sample result",
+        "description": "Show one saved version of a sample result as readable text; changes nothing.",
+        "kind": "query",
+        "effect": "read",
+        "scope": "project",
+        "scheduling": "concurrent",
+        "audiences": ["user", "workflow"],
+        "permissions": ["artifact:read"],
+        "subject_kinds": ["artifact"],
+        "input_type": "molis.artifacts.preview.request.v1",
+        "output_type": "molis.artifacts.preview.v1",
+        "input_schema": { "type": "object", "properties": { "artifact": { "type": "object" } }, "required": ["artifact"] },
+        "output_schema": {
+          "type": "object",
+          "properties": {
+            "subject": {
+              "type": "object",
+              "properties": { "kind": { "type": "string", "minLength": 1 }, "id": { "type": "string", "minLength": 1 } },
+              "required": ["kind", "id"]
+            },
+            "revision": { "type": "string", "minLength": 1 },
+            "title": { "type": "string", "minLength": 1 },
+            "media_type": { "type": "string", "minLength": 3, "pattern": "^[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+$" },
+            "encoding": { "enum": ["utf8", "base64"] },
+            "data": { "type": "string" },
+            "truncated": { "type": "boolean" },
+            "sensitive": { "type": "boolean" }
+          },
+          "required": ["subject", "revision", "title", "media_type", "encoding", "data", "truncated"]
+        }
+      }
+    }
+  ],
+  "connection_services": [
+    {
+      "service_id": "local-results",
+      "title": "Local sample",
+      "group_id": "work",
+      "summary": "Sample results on this device",
+      "auth_kind": "none",
+      "auth": { "methods": [] },
+      "capabilities": [{ "label": "Read sample results", "fulfillment": "live" }]
+    }
+  ],
+  "integrations": [{ "integration_id": "local-results", "service_id": "local-results", "kind": "source" }],
+  "databases": {
+    "partition": {
+      "version": 1,
+      "schema": "CREATE TABLE IF NOT EXISTS results_notes (id INTEGER PRIMARY KEY);",
+      "read_permission": "storage:private",
+      "write_permission": "storage:private"
+    }
+  },
+  "state_machines": [
+    {
+      "machine_id": "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.result",
+      "version": 1,
+      "states": { "empty": "idle", "saved": "done" },
+      "initial": "empty",
+      "terminal": []
+    }
+  ],
+  "artifacts": {
+    "produces": [
+      {
+        "artifact_type_id": "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.result",
+        "schema_version": 1,
+        "title": "Sample result",
+        "preview": { "capability_id": "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.results.preview" }
+      }
+    ],
+    "consumes": [{ "artifact_type_id": "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.result", "schema_version": 1 }]
+  },
+  "ui": {
+    "contributions": ["b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.main"],
+    "views": [
+      {
+        "view_id": "main",
+        "slot": "navigator",
+        "title": "Saved results",
+        "title_text": { "key": "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.main.title" },
+        "icon": "note",
+        "stage_data": { "action": "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40.results.read" }
+      }
+    ],
+    "locales": { "default": "en", "available": ["en", "zh", "ja"], "text_prefix": "b7d0c5a2-3f41-4c86-9a5e-2f6d1c8e7b40" }
+  }
+}

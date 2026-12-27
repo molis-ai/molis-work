@@ -14,8 +14,8 @@ const MATERIAL_HEAD = "Untrusted context data.";
 /** The turn that opened the round: the person's own words, or empty when it was not opened by any. */
 export const openingOf = (run: Pick<RunView, "turns">): TurnView | undefined => run.turns.find(turn => turn.kind === "user" && !turn.steer);
 
-/** A turn this page shows: not the system part or a material handed to the model, nor the platform's repeat and reminder notices (62-4B-1f), which carry facts this page does not word yet. */
-const shown = (turn: TurnView, opening: TurnView | undefined) => turn.kind !== "system" && (turn.notice === undefined || isAgentPeerNotice(turn.notice) || isAgentHostNotice(turn.notice))
+/** A turn this page shows: not the system part or a material handed to the model, nor the platform's repeat and reminder notices (62-4B-1f), which carry facts this page does not word yet, nor the conversation's own mark that a part came back: the round that takes the result up says what it was. */
+const shown = (turn: TurnView, opening: TurnView | undefined) => turn.kind !== "system" && !(turn.kind === "notice" && turn.self_update && !turn.text) && (turn.notice === undefined || isAgentPeerNotice(turn.notice) || isAgentHostNotice(turn.notice))
   && (turn === opening || turn.kind !== "user" || Boolean(turn.steer) || !turn.text.startsWith(MATERIAL_HEAD));
 
 export function roundEntries(run: Round): Entry[] {

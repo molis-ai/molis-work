@@ -2,6 +2,32 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { openBoardBrowser } from "./fixtures/board-browser.js";
 
+test("the role gallery shows the four source levels and the active choice at wide and narrow widths", { timeout: 60_000 }, async t => {
+  const b = await openBoardBrowser(t, "empty", undefined, null);
+  if (!b) return;
+  const { evaluate, navigate, command, sessionId, waitFor, origin } = b;
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=feedback&lang=zh#source-ladder` }, sessionId));
+  const root = "document.querySelector('#source-ladder')";
+  await waitFor(`${root}?.querySelector('[data-current-example] .mw-source-ladder')?.checkVisibility()`);
+  for (const width of [1440, 390]) {
+    await b.setViewport(width, 844);
+    const count = await evaluate<number>(`${root}.querySelector('select').options.length`);
+    assert.ok(count > 1);
+    for (let i = 0; i < count; i++) {
+      await evaluate(`(() => {const select = ${root}.querySelector('select'); select.selectedIndex = ${i}; select.dispatchEvent(new Event('change', { bubbles: true }));})()`);
+      const shown = await evaluate(`(() => {
+        const example = ${root}.querySelector('[data-current-example]');
+        const layers = [...example.querySelectorAll('.mw-source-ladder__layer')];
+        const legible = el => el.checkVisibility() && el.clientWidth > 0 && el.innerText.trim().length > 0 &&
+          el.getBoundingClientRect().left >= 0 && el.getBoundingClientRect().right <= innerWidth + 1;
+        return [example.dataset.example, layers.filter(layer => [...layer.children].every(legible)).length,
+          layers.filter(layer => layer.getAttribute('aria-current') === 'true').length];
+      })()`);
+      assert.deepEqual(shown, [String(i), 4, 1], `example ${i} at ${width}px`);
+    }
+  }
+});
+
 test("the selection bar follows the keyboard in the catalog and clearing returns to the selected row", { timeout: 60_000 }, async t => {
   const b = await openBoardBrowser(t, "empty", undefined, null);
   if (!b) return;
@@ -187,29 +213,26 @@ test("the work-line gallery keeps examples in place and exposes the full convers
   assert.ok(await evaluate(`${active}.clientWidth > 100`), "the line must leave space to type");
   await press('[aria-controls="wl-line-3"]');
   const page = get("#wl-line-3");
-  const aligned = `(() => {
+  // What the person sets for the next words stands in the line over the box, between who they go to and what is missing; on a phone what is missing takes its place.
+  const look = "[data-composer-control=look]", aligned = `(() => {
     const root = ${page}, rect = sel => root.querySelector(sel)?.getBoundingClientRect();
     const to = rect("[data-composer-receiver]"), hint = rect(".mw-composer-requirement"), box = rect(".mw-composer__box");
-    const mode = rect(".mw-select-picker__trigger"), clock = rect("[data-work-state]");
-    if (!to?.width || !hint?.width || !mode?.width || !clock?.width) return false;
+    const mode = rect(${JSON.stringify(look)}), clock = rect("[data-work-state]");
+    if (!to?.width || !hint?.width || !clock?.width) return false;
     const chip = root.querySelector("[data-composer-receiver]").parentElement.getBoundingClientRect();
     return Math.abs(chip.top - hint.top) < 1 && Math.abs(chip.bottom - hint.bottom) < 1
       && chip.right < hint.left && hint.bottom < box.top && Math.abs(chip.left - box.left) < 1 && Math.abs(hint.right - box.right) < 1
-      && Math.abs(mode.width - mode.height) < 1 && Math.abs(mode.height - clock.height) < 1
-      && Math.abs(mode.top - clock.top) < 1 && clock.right < mode.left;
+      && clock.top > box.top && clock.bottom < box.bottom
+      && (!mode.width || Math.abs(mode.top - chip.top) < 1 && chip.right < mode.left && mode.right < hint.left);
   })()`;
   await waitFor(aligned);
   const field = get("#wl-line-3 textarea");
   const described = `(${field}.getAttribute("aria-describedby") || "").split(" ").map(id => ${doc}.getElementById(id)?.textContent).join(" ")`;
-  assert.match(await evaluate<string>(described), /这一次不改文件/u);
-  assert.match(await evaluate<string>(described), /请先选择可用的模型/u);
-  assert.equal(await evaluate(`${get("#wl-line-3 .mw-composer__choice > svg use")}.getAttribute("href")`), "#icon-message");
-  await press("#wl-line-3 .mw-select-picker__trigger");
-  const change = ".mw-select-picker__menu:popover-open [data-value=change]";
-  await waitFor(visible(change));
-  await press(change);
-  await waitFor(`${get("#wl-line-3 .mw-composer__choice > svg use")}?.getAttribute("href") === "#icon-edit"`);
-  assert.doesNotMatch(await evaluate<string>(described), /这一次不改文件/u);
+  const pressed = `${get("#wl-line-3 " + look)}.getAttribute("aria-pressed")`;
+  assert.equal(await evaluate(visible("#wl-line-3 " + look)), true);
+  assert.equal(await evaluate(pressed), "true");
+  await press("#wl-line-3 " + look);
+  await waitFor(`${pressed} === "false"`);
   assert.match(await evaluate<string>(described), /请先选择可用的模型/u);
   await press('[data-wl-specimen=wl-dialog] [data-wl-choice="1"]');
   await waitFor(visible("#wl-dialog-1 [data-info-tab=done]"));

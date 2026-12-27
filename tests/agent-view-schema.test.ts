@@ -9,7 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionService, compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
-import { LocalProjectDatabase, MolisWorkLocalHost, composeAgentHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, composeAgentHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentHostCapabilities, type AgentRunView, type AgentSessionView, type AgentRuntimeAdapter, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { callerPlugin, startPlugin, withReaderRole } from "./fixtures/plugin-callers.js";
@@ -127,7 +128,7 @@ test("RAC-2922 real AgentHost registration accepts ordinary/fixed starts and ref
       view = run(); view.phase = "completed"; view.ended_at = view.started_at;
       view.frozen = { ...view.frozen, directory: request.directory, role_id: request.role_id, execution: request.role!.execution,
         host_tools: [...request.role!.host_tools],
-        text_materials: (request.text_materials ?? []).map(({ text: _text, ...metadata }) => metadata), ...(request.role!.reply_locale ? { reply_locale: request.role!.reply_locale } : {}), ...frozenCompactionOf(request.role) };
+        text_materials: (request.text_materials ?? []).map(({ text: _text, stands: _stands, ...metadata }) => metadata), ...(request.role!.reply_locale ? { reply_locale: request.role!.reply_locale } : {}), ...frozenCompactionOf(request.role) };
       whole.runs = [view.ref]; whole.latest_run = view;
       return { ref: view.ref, frozen: view.frozen };
     },
@@ -146,7 +147,7 @@ test("RAC-2922 real AgentHost registration accepts ordinary/fixed starts and ref
   assert.deepEqual([agent.startRun.capability_id, agent.readRun.capability_id, agent.readSession.capability_id, agent.waitRun.capability_id], ["agent.run.start", "agent.run.read", "agent.session.read", "agent.run.wait"]);
   for (const materials of [[plain], [fixed], [plain, fixed]]) {
     await actions.invoke(agent.startRun, [runtimeId, { ...input, text_materials: materials }]);
-    assert.deepEqual(starts.at(-1)!.text_materials, materials, "each legal shape actually reached adapter.start");
+    assert.deepEqual(starts.at(-1)!.text_materials, materials.map(item => ({ ...item, stands: true })), "each legal shape actually reached adapter.start, marked as given by whoever started it");
   }
   const entered = starts.length;
   const invalid: object[] = [

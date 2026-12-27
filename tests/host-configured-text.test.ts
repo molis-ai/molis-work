@@ -12,14 +12,14 @@ import { join } from "node:path";
 import { createFileSecretStore, LocalSqliteStorage, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { keepModelSetting } from "./fixtures/model-settings.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { DEMO_PROJECT_ID, MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { JUDGMENT_MODEL_SETTING, type JudgmentModelSetting } from "@molis-ai/molis-work-contracts/services/models";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, molisWorkHostProjectReference, seedDemoBoard, recordInstallConsent } from "@molis-ai/molis-work-app-local-host/testing";
+import { JUDGMENT_MODEL_SETTING, type ModelChoiceSetting } from "@molis-ai/molis-work-contracts/services/models";
 import { configuredRunModel, openConfiguredModels, selectConfiguredTextModel, resolvePrologueInference, type HostCompleteText, type HostTextReceipt, judgmentModelOptions, judgmentModelStatus } from "@molis-ai/molis-work-service-models";
 import { hostCompleteText } from "@molis-ai/molis-work-service-models/testing";
 import { withFunctionsServiceAsync } from "./fixtures/functions-service.js";
 import { UNMARKED_IMAGES, type PrologueTextInput, type PrologueTextResult } from "@molis-ai/molis-work-service-agent-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { recordInstallConsent } from "@molis-ai/molis-work-app-local-host";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
 import { lingguangActions, LINGGUANG_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-lingguang";
@@ -451,7 +451,7 @@ test("a saved model takes precedence over a MiniMax environment credential, incl
 }));
 
 const RULE = { instructions: "Choose", criteria: [{ key: "yes", description: "Yes" }, { key: "no", description: "No" }] };
-const pickJudge = (home: string, value: JudgmentModelSetting) => {
+const pickJudge = (home: string, value: ModelChoiceSetting) => {
   keepModelSetting(home, JUDGMENT_MODEL_SETTING, value);
 };
 

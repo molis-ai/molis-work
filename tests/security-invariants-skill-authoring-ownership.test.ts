@@ -7,7 +7,8 @@ import { contentPackageParts } from "./fixtures/content-package.js";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { actionReachesAudience, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillAuthoringActions, skillCatalogActions, skillWorkshopActions } from "@molis-ai/molis-work-contracts/services/skills";
-import { MolisWorkLocalHost, SkillAuthoringService, SkillImportService, molisWorkHostProjectReference, type SkillAuthoringPorts, type SkillImportPorts } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { SkillAuthoringService, SkillImportService, molisWorkHostProjectReference, type SkillAuthoringPorts, type SkillImportPorts } from "@molis-ai/molis-work-app-local-host/testing";
 
 // S-skill-authoring: saving and every other authoring and workshop action are the person's alone and are not MCP/Agent/plugin/workflow
 // tools; the Assistant has no write to Skills or known answers at all. Who may change an own Skill is the permission service's answer.

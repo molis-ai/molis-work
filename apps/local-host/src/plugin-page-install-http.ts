@@ -1,12 +1,13 @@
 import type { PluginMemoryPreview } from "./memory/memory-cards.js";
 import { randomUUID } from "node:crypto";
+import { spaceName } from "./personal-space.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { type ActionCallContext, ActionError, type BoundActionClient, defineErrorCodes, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, ActionError, type BoundActionClient, defineErrorCodes, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import type { ClosedPluginPermission, PluginArtifactReadView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import type { ClosedPluginPermission, PluginArtifactReadView, PluginInstallDetails } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { skillAuthoringActions, skillImportActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { dropHomeTable, dropHomeTablesWhere, existingHomeTable, homeSlot, homeTable, localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { onHeldHomeSqliteReleased } from "@molis-ai/molis-work-storage";
@@ -19,7 +20,8 @@ import { perPartitionPlugins } from "./partition-plugin-host.js";
 import { pageOwnerClient, trustedPluginPage } from "./plugin-connection-slots-http.js";
 import { directoryForHome } from "./plugin-directory-service.js";
 import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions, pluginInstallActions } from "./plugin-install-actions.js";
-import type { PluginInstallConfirmResult } from "./plugin-install-service.js";
+import type { SkillInstallPreview } from "@molis-ai/molis-work-contracts/services/skills";
+import type { PluginInstallConfirmResult, PluginRequirementPreview } from "./plugin-install-service.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
 import { homePluginPermissionSettingsDoor, pluginConsentSettingsDoor, pluginPermissionSettingsDoor } from "./board-permission.js";
@@ -82,7 +84,7 @@ export async function handleDirectoryGrantHttp(context: WebRequestContext, proje
  */
 async function listGrants(context: WebRequestContext, grants: Awaited<ReturnType<ReturnType<typeof directoryForHome>["list"]>>) {
   const names = grants.some(grant => grant.project_id) ? new Map(await context.composition.withCatalog({ homeDirectory: context.serverOptions.homeDirectory },
-    catalog => catalog.listPartitions().map(project => [project.project_id, project.display_name] as const))) : new Map<string, string>();
+    catalog => catalog.listPartitions().map(project => [project.project_id, spaceName(project)] as const))) : new Map<string, string>();
   const perPartition = perPartitionPlugins(context.serverOptions.homeDirectory!);
   return grants.map(({ actor_id: _actor, ...grant }) => ({ ...grant,
     project_name: grant.project_id ? names.get(grant.project_id) ?? grant.project_id : null, every_space: grant.project_id === null && perPartition.has(grant.plugin_id) }));
@@ -159,7 +161,8 @@ export interface PageInstallPermission {
 }
 
 /** What only the trusted shell reads (never the frame): the package as the Host verified it, and how it stands against what is installed. */
-export interface PageInstallView {
+export interface PageInstallView extends PluginInstallDetails {
+  project_id: string;
   preview_id: string;
   plugin_id: string;
   name: string;
@@ -185,6 +188,14 @@ export interface PageInstallView {
   predecessor?: { plugin_id: string; name: string | null; can_inherit_grants: boolean };
   /** What the person had turned off for this plugin: the sheet marks each, and agreeing turns it on again. */
   closed_permissions?: readonly ClosedPluginPermission[];
+  /** The Skills it brings, which AI may use by itself once installed; `runs_scripts` ones run code of the package. */
+  skills?: Pick<SkillInstallPreview, "skill_id" | "name" | "description" | "runs_scripts" | "change">[];
+  /** The capabilities it needs that this project does not offer now. */
+  requires?: Pick<PluginRequirementPreview, "capability_id" | "reason" | "provider">[];
+  /** The other plugins agreeing turns on in this project with it, by name. */
+  turns_on?: readonly string[];
+  /** Parallel plugin UUIDs for `turns_on`, so UI surfaces deduplicate companions by UUID rather than display name. */
+  turns_on_ids?: readonly string[];
   /** An integration package's services off the platform's request table, by name, with the exact addresses each reaches with the
    * person's connected account and in an upgrade the ones it adds (C7): the same the settings page's sheet lists. */
   origins?: Array<{ title: string; origins: string[]; added?: string[] }>;
@@ -234,6 +245,7 @@ export async function pagePackageInstall(
         row.plugin_id === shown.preview.plugin_id &&
         row.state !== "uninstalled",
     );
+    const missing = (shown.requires ?? []).filter(item => !item.satisfied);
     // The sheet that only adds what is installed elsewhere lists no permission, so it can turn none on again.
     const elsewhere = shown.already_installed && !installed, closed_permissions = elsewhere ? [] : shown.closed_permissions ?? [];
     const { sheets } = sheetsForContext(context, true);
@@ -246,8 +258,11 @@ export async function pagePackageInstall(
     });
     return {
       preview_id: shown.preview_id,
+      project_id: project.project_id,
       already_installed: shown.already_installed && Boolean(installed),
       plugin_id: shown.preview.plugin_id,
+      ...(shown.preview.dependencies ? { dependencies: shown.preview.dependencies } : {}),
+      ...(shown.preview.state_machines ? { state_machines: shown.preview.state_machines } : {}),
       name: shown.name,
       replacing: shown.replacing,
       ...(shown.replacing_author !== undefined ? { replacing_author: shown.replacing_author } : {}),
@@ -270,6 +285,9 @@ export async function pagePackageInstall(
       ...(shown.origins?.length ? { origins: shown.origins.map(({ title, origins, added }) => ({ title, origins, ...(added ? { added } : {}) })) } : {}),
       artifact_reads: shown.preview.artifact_reads,
       jobs: shown.preview.jobs.map((job) => ({ reason: job.reason })),
+      ...(shown.skills?.length ? { skills: shown.skills.map(({ skill_id, name, description, runs_scripts, change }) => ({ skill_id, name, description, runs_scripts, ...(change ? { change } : {}) })) } : {}),
+      ...(missing.length ? { requires: missing.map(({ capability_id, reason, provider }) => ({ capability_id, reason, ...(provider ? { provider } : {}) })) } : {}),
+      ...(shown.turns_on?.length ? { turns_on: shown.turns_on, ...(shown.turns_on_ids?.length ? { turns_on_ids: shown.turns_on_ids } : {}) } : {}),
       // What its Agent prompts tell the AI is on this sheet too, as on the settings page's (title and the opening of each body).
       ...(shown.agent_prompts?.length ? { agent_prompts: shown.agent_prompts.map(({ prompt_id, title, excerpt, body, change }) => ({ prompt_id, title, excerpt, body, ...(change ? { change } : {}) })) } : {}),
     };
@@ -285,6 +303,8 @@ export async function pagePackageInstall(
     // The preview is the one this page's sheet showed the person, in this project and Home; another Home's, another page's, or one that has lapsed, installs nothing.
     if (!sheet || sheet.page_id !== pageId || sheet.project_id !== project.project_id)
       throw pageInstallErrors.preview_unknown("Install preview expired or belongs to a different page or project", { key: "workbench.plugin-page.error.preview-expired" });
+    if (sheet.home && sheet.project_id !== PERSONAL_SPACE_PROJECT_ID)
+      throw new ActionError("actions.scope_mismatch", "Personal-space plugins must be installed from Settings", { text_key: "workbench.install-review.unavailable" });
     sheets!.delete(body.preview_id);
     dropIfEmpty();
     const preview_id = body.preview_id;

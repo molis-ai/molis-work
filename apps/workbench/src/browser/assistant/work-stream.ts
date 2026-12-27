@@ -6,7 +6,7 @@ import {
   conversationTaskLines, conversationTaskProgress, foldTaskLines, followConversationBoard, renderButton,
   renderBoardFoot, renderTaskBoard, renderTaskGlance, renderTaskMark, type BoardHand, type ConversationBoardState, type TaskLine, type TaskWorker,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readEventStream } from "../browser-utils.js";
+import { readEventStream, REST_AFTER_MS } from "../browser-utils.js";
 import { withoutCardRoom } from "./card-room.js";
 import type { Host, ReadText, Round, Session, StableReply, View } from "./types.js";
 
@@ -87,6 +87,9 @@ export function followPersonalWork(work: AssistantWork, reader: Reader) {
   let stable: StableReply;
   const current = () => !stopped && id === session.curId;
   let first: Promise<void>;
+  // A tab nobody has looked at for a while gives its connection back (the browser has six for all of them) and reads the conversation
+  // whole again when it is looked at.
+  let rest: ReturnType<typeof setTimeout> | undefined, resting = false, release: (() => void) | undefined;
   const cancelPaint = () => { cancelAnimationFrame(frame); frame = 0; textOnly = true; stable = undefined; };
   const paint = () => {
     frame = 0;
@@ -99,6 +102,7 @@ export function followPersonalWork(work: AssistantWork, reader: Reader) {
   // one transport and lifetime, including after the parent round has finished.
   const subscription = followConversationBoard({
     follow(_session, receive, unreadable, done) {
+      if (resting) { first = Promise.resolve(); return () => {}; }
       const controller = new AbortController(), { signal } = controller;
       let sequence = 0, ready = false;
       let received!: () => void;
@@ -176,12 +180,21 @@ export function followPersonalWork(work: AssistantWork, reader: Reader) {
         }
         disconnected();
       });
-      return () => { controller.abort(); cancelPaint(); received(); };
+      return release = () => { controller.abort(); cancelPaint(); received(); };
     },
   }, { session_id: conversation, runtime_id: "prologue" }, state => { if (current()) reader.board(state); });
+  const onVisibility = () => {
+    clearTimeout(rest);
+    if (document.hidden) rest = setTimeout(() => { resting = true; release?.(); }, REST_AFTER_MS);
+    else if (resting) { resting = false; subscription.readAgain(); }
+  };
+  document.addEventListener("visibilitychange", onVisibility);
+  onVisibility();
   function stop() {
     if (stopped) return;
     stopped = true;
+    clearTimeout(rest);
+    document.removeEventListener("visibilitychange", onVisibility);
     subscription.stop();
     reader.offline(false);
     reader.board();
@@ -213,13 +226,14 @@ export function represented({ board, view }: Session, ...child: Child) {
   return boardOf(board)?.tasks.some(task => JSON.stringify(childOf(task, view)) === key) ?? false;
 }
 
-export function childTitle([work, parent, id]: Child, view: View | null) {
-  if (id) {
-    const child = view?.work.work_id === work && view.sdk_subtasks?.children?.find(one => one.subagent_id === id && one.parent_run.run_id === parent);
-    return child && (child.role_name || child.role_id);
-  }
-  return view?.delegated?.find(child => child.work_id === work)?.title;
-}
+const sdkRole = ([work, parent, id]: Child, view: View | null) => {
+  const child = view?.work.work_id === work && view.sdk_subtasks?.children?.find(one => one.subagent_id === id && one.parent_run.run_id === parent);
+  return child ? child.role_name || child.role_id : undefined;
+};
+/** What its record is called: a part by the words it was handed out with. Never who does it (`childWho`). */
+export const childTitle = (child: Child, view: View | null) => child[2] ? sdkRole(child, view) : view?.delegated?.find(one => one.work_id === child[0])?.title;
+/** Who does it: the role, or the plugin it went to. None named: the Assistant itself. */
+export const childWho = (child: Child, view: View | null) => child[2] ? sdkRole(child, view) : view?.delegated?.find(one => one.work_id === child[0])?.by?.title;
 
 const worker = (holder: AgentBoardHolder): TaskWorker => {
   if (holder.kind === "person") return { icon: "user", tone: "blue" };
@@ -268,9 +282,9 @@ export function presentBoard(state: Exclude<ConversationBoardState, { kind: "loa
   const expansion = new Map(opened);
   for (const line of walk(raw)) {
     const task = models.get(line.id)!, who = task.holder, child = childOf(task, view);
-    const name = child && childTitle(child, view) || (who?.kind === "session" && (who.relation === "self"
-      ? view.work.character?.title || say("workbench.common.assistant") : who.relation === "subtask" ? who.title : who.plugin_id && host.pluginTitle?.(who.plugin_id)));
-    if (name && name !== line.name) line.attrs = { ...line.attrs, title: [say("workbench.assistant-board.owner", { task: line.name, who: name }), source?.(task)].filter(Boolean).join("\n") };
+    const name = child ? childWho(child, view) ?? say("workbench.common.assistant") : who?.kind === "session" && (who.relation === "self"
+      ? view.work.character?.title || say("workbench.common.assistant") : who.relation === "conversation" && who.plugin_id && host.pluginTitle?.(who.plugin_id));
+    if (name) line.attrs = { ...line.attrs, title: [say("workbench.assistant-board.owner", { task: line.name, who: name }), source?.(task)].filter(Boolean).join("\n") };
     if (line.children?.length && (line.phase || !line.opens)) {
       line.opens = true;
       line.attrs = { ...line.attrs, "data-board-group": "", "aria-expanded": "true" };
@@ -296,7 +310,10 @@ export function presentBoard(state: Exclude<ConversationBoardState, { kind: "loa
   });
   const body = renderTaskBoard({ label, lines, offline, notice, ...(offline || !hand ? {} : { foot: renderBoardFoot(hand, tasks) }) });
   const { counts, leaves } = conversationTaskProgress(tasks);
-  const primary = states.map(flag => leaves.find(row => row.state === flag)).find(Boolean);
+  // One left standing with all that it holds over is what there is to say, not what was done under it.
+  const standing = tasks.filter(task => task.state === "held" && !leaves.includes(task) && !tasks.some(one => one.parent === task.id && !["done", "failed", "skipped"].includes(one.state)));
+  counts.held += standing.length;
+  const primary = states.map(flag => [...leaves, ...standing].find(row => row.state === flag)).find(Boolean);
   const summary = globalThis.format.list.text(states.filter(flag => counts[flag]).map(flag => say("workbench.assistant-board.count", { state: words.states[flag], n: counts[flag] })));
   const mark = offline ? "checking" : primary?.state ?? "queued";
   const title = notice || summary || label;
@@ -306,6 +323,8 @@ export function presentBoard(state: Exclude<ConversationBoardState, { kind: "loa
     : counts.running > 1 ? say("workbench.assistant-board.more", { n: counts.running - 1 }) : undefined;
   return {
     body, retry, title, mark,
+    /** The conversation's own line in what the circle opens: the step it is at, and how many of its leaf steps are done. */
+    own: { now: primary?.title || label, count: `${counts.done} / ${leaves.length}` },
     ring: renderTaskMark({ state: mark, label: title, plain: true }),
     glance: renderTaskGlance({ name: notice || primary?.title || label, state: mark, stateLabel: words.states[mark],
       worker: primary?.holder ? worker(primary.holder) : undefined, more: offline ? undefined : more,

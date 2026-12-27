@@ -2,7 +2,7 @@ import { withKeptEdits } from "@molis-ai/molis-work-contracts/services/project-a
 import type { UiGrantCardTarget, UiSendCardOutcome, UiSendCardTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import { grantCardFoot, grantCardHtml, type GrantCardContent } from "../../grant-card.js";
 import { SEND_CARD_HEIGHTS, sendCardFoot, sendCardHtml, sendIsBlank, sendValue, withSendValue, type SendCardContent, type SendCardStage } from "../../send-card.js";
-import { childFramedAreaRequest, gateFramedAreaPress, type FramedArea, type PageFramedAreas } from "./framed-area.js";
+import { childFramedAreaRequest, gateFramedAreaPress, maybeDone, type FramedArea, type PageFramedAreas } from "./framed-area.js";
 import { isSafePositiveId } from "./port-rpc.js";
 import type { FrameBox, FrameScope, SendCardDown, SendCardUp, Translate } from "./types.js";
 
@@ -16,6 +16,7 @@ interface Entry {
   /** Leaving it is for good, and its button says so. */
   readonly drops?: true;
   readonly id: number; readonly target: Pick<UiSendCardTarget, "action" | "request_id">; readonly area: FramedArea; readonly heights: { narrow: number; wide: number };
+  sizes?: ResizeObserver;
   box: FrameBox | null; stage: SendCardStage; note: string; failure?: unknown; content?: Read; key?: string; arrives?: boolean;
 }
 
@@ -53,11 +54,21 @@ export function pageSendCard(port: MessagePort, scope: FrameScope, areas: PageFr
   const fit = (own: Entry) => {
     const { surface } = own.area, body = surface?.querySelector<HTMLElement>("[data-framed-scroll]");
     if (!surface || !body) return;
-    const rest = surface.offsetHeight - body.offsetHeight, last = body.lastElementChild, words = last ? last.getBoundingClientRect().bottom - body.getBoundingClientRect().top + body.scrollTop + 2 : 0;
+    const bounds = body.getBoundingClientRect(), rest = surface.getBoundingClientRect().height - bounds.height;
+    const last = body.lastElementChild, words = last ? last.getBoundingClientRect().bottom - bounds.top + body.scrollTop + 2 : 0;
     const height = Math.min(SEND_CARD_HEIGHTS.most, Math.max(SEND_CARD_HEIGHTS.least, Math.ceil(rest + words)));
     if (height === own.heights.wide) return;
     own.heights.narrow = own.heights.wide = height;
     own.area.layout(own.box);
+  };
+  // A change of pane width or a late font can wrap the words after the first fit. Watch the
+  // parts that set the height, not the scrolling viewport whose height we set ourselves.
+  const watchParts = (own: Entry) => {
+    const { surface } = own.area;
+    if (!surface) return;
+    const sizes = own.sizes ??= new ResizeObserver(() => fit(own));
+    sizes.disconnect();
+    for (const part of surface.querySelectorAll("[data-framed-area-head], [data-framed-scroll] > *, [data-send-foot]")) sizes.observe(part);
   };
   const foot = (own: Entry) => {
     const part = own.area.surface?.querySelector<HTMLElement>("[data-send-foot]");
@@ -70,7 +81,7 @@ export function pageSendCard(port: MessagePort, scope: FrameScope, areas: PageFr
   };
   const say = (own: Entry, stage: SendCardStage, note = "", failure?: unknown) => { Object.assign(own, { stage, note, failure }); if (entry === own) { foot(own); fit(own); } };
   const draw = (own: Entry) => {
-    own.area.redraw(htmlOf(own)); fill(own); foot(own); fit(own);
+    own.area.redraw(htmlOf(own)); fill(own); foot(own); watchParts(own); fit(own);
     // The fields take the height of their words once they are laid out; then the page brings the whole card into view, buttons included.
     requestAnimationFrame(() => {
       if (entry !== own) return;
@@ -125,9 +136,8 @@ export function pageSendCard(port: MessagePort, scope: FrameScope, areas: PageFr
     const what = own.grants ? { operation: "allow", shown: own.grant!.shown } : { operation: "send", sends: own.content!.sends, input: own.content!.input };
     try { await ask(own, { ...what, ...own.target, request_key: own.key }); settle(own, "decided"); }
     catch (error) {
-      const { code, status } = error as { code?: string; status?: number };
       // Only a refusal the Host itself worded says that nothing was decided. Anything else is the plugin's record to tell.
-      if (code === "actions.outcome_unknown" || !(typeof status === "number" && status >= 400)) { settle(own, "decided"); return; }
+      if (maybeDone(error)) { settle(own, "decided"); return; }
       own.key = undefined;
       if (entry === own) say(own, "failed", t(own.grants ? "workbench.grant-card.not-on" : "workbench.send-card.not-sent"), error);
     }
@@ -162,9 +172,8 @@ export function pageSendCard(port: MessagePort, scope: FrameScope, areas: PageFr
         fit(own);
       });
       surface.innerHTML = htmlOf(own);
-      fill(own); foot(own);
-      // It has no width yet, and its words no height to go by.
-      requestAnimationFrame(() => { if (entry === own) fit(own); });
+      fill(own); foot(own); watchParts(own);
+      return () => own.sizes?.disconnect();
     } });
     const change = (own: Entry, at: readonly (string | number)[], value: string) => {
       const blank = sendIsBlank(own.content!);

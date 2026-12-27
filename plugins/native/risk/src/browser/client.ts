@@ -1,6 +1,6 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiFailureSteps, UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
-import { codeOf, createFailureToast, createImeGuard, isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, codeOf, createFailureToast, createImeGuard, isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { DraftStore, formDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { escapeHtml as esc, mountPluginStage, renderEmpty } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { RISK_PAGE_SIZE, RISK_PLUGIN_ID } from "../model.js";
@@ -62,10 +62,19 @@ function riskPage(host: RiskHost, render: (page: RiskPage, refresh?: boolean) =>
   root.appendChild(style);
   scope.own(() => { style.remove(); });
   const failureToast = createFailureToast(root, scope);
+  // What waits for a press to end is drawn once, from the state as it is then.
+  const settled = afterPress(target => body.contains(target), scope.signal);
+  const due = { page: false, all: false };
+  const drawDue = () => {
+    const part = due.page ? render : updateReviewSection, refresh = !due.all;
+    due.page = due.all = false;
+    if (scope.alive) part(page, refresh);
+  };
+  const ask = (whole: boolean, refresh = false) => { due.page ||= whole; due.all ||= !refresh; settled(drawDue); };
   const page: RiskPage = {
-    host, scope, root, body, side, state: initialState(), drafts: new DraftStore(host.drafts), note: null,
+    host, scope, root, body, side, state: initialState(), drafts: new DraftStore(host.drafts), note: null, form: null, formKey: "", levels: new Map(),
     draft: blankDraft(), linkSlots: null, drawn: "", searchTimer: undefined, searchSeq: 0,
-    render: refresh => { if (scope.alive) render(page, refresh); },
+    settled, render: refresh => ask(true, refresh), renderReview: refresh => ask(false, refresh),
     async call<O>(capability: string, input: unknown): Promise<O> {
       if (!RISK_CAPABILITIES.has(capability)) throw new Error(`unknown action ${capability}`);
       try { return await host.invokeAction<O>({ capability_id: capability }, input); }
@@ -125,7 +134,7 @@ function showReadFailure(page: RiskPage): void {
     if (!alert.isConnected) return;
     if (part === "overview") await loadOverview(page);
     else if (part === "record") await openRecord(page, state.recordId);
-    else { state.reviewError = null; updateReviewSection(page); await loadReview(page); }
+    else { state.reviewError = null; page.renderReview(); await loadReview(page); }
   }) });
 }
 
@@ -225,6 +234,7 @@ async function loadOverview(page: RiskPage, more = false, refresh?: AbortSignal)
 
 async function openRecord(page: RiskPage, riskId: string, options: { quiet?: boolean; refresh?: AbortSignal } = {}): Promise<void> {
   const { state } = page;
+  leaveForm(page);
   state.overviewEpoch += 1;
   const epoch = ++state.recordEpoch;
   const current = () => !options.refresh?.aborted && page.scope.alive && state.recordEpoch === epoch && state.view === "record"
@@ -251,7 +261,8 @@ async function openRecord(page: RiskPage, riskId: string, options: { quiet?: boo
     return;
   }
   page.render(Boolean(options.refresh));
-  keepNote(page, riskId, current, Boolean(options.refresh));
+  // The draft goes into the form just drawn.
+  page.settled(() => { if (current()) keepNote(page, riskId, current, Boolean(options.refresh)); });
   await loadReview(page, "review", epoch, options.refresh);
 }
 
@@ -273,12 +284,12 @@ async function loadReview(page: RiskPage, region: "review" | "record" = "review"
   }
   if (!current()) return;
   if (region === "record") page.render();
-  else updateReviewSection(page, Boolean(signal));
+  else page.renderReview(Boolean(signal));
   const result = state.review?.state === "ok" ? state.review.review?.result : null;
-  if (before && result && result.at !== before.result?.at) {
+  if (before && result && result.at !== before.result?.at) page.settled(() => {
     const target = page.body.querySelector("[data-rk-section=review] [data-rk-result]");
     if (target) window.molisCraft?.land(target);
-  }
+  });
 }
 
 // --- Writes & drafts ----------------------------------------------------------------------------------------------------------
@@ -329,9 +340,11 @@ async function saveEdit(page: RiskPage, form: HTMLFormElement): Promise<void> {
   const record = page.state.record, draft = record ? checkedDraft(page, form) : null;
   if (!record || !draft) return;
   const changed = changes(record.risk, draft);
-  if (!Object.keys(changed).length) { page.state.editing = false; page.render(); return; }
+  if (!Object.keys(changed).length) { void forget(page); closeEdit(page); return; }
   // On this machine the last save wins (spec slimming §5.8): no revision is sent and nothing is compared.
   if (!await writeOnRecord<{ risk: RiskRecord }>(page, "risk.update", { risk_id: record.risk.risk_id, ...changed })) return;
+  void forget(page);
+  leaveForm(page);
   page.state.editing = false;
   await reread(page, globalThis.t.text("risk.record.saved"));
 }
@@ -343,6 +356,7 @@ async function create(page: RiskPage, form: HTMLFormElement): Promise<void> {
     likelihood: draft.likelihood, ...(draft.treatment.trim() ? { treatment: draft.treatment } : {}), ...(draft.owner_name.trim() ? { owner_name: draft.owner_name } : {}) });
   if (!page.scope.alive) return;
   if (!answer) { page.render(); return; }
+  void forget(page);
   page.draft = blankDraft();
   page.toast(globalThis.t.text("risk.form.recorded"));
   await openRecord(page, answer.risk.risk_id);
@@ -473,7 +487,47 @@ function keepNote(page: RiskPage, riskId: string, current: () => boolean, refres
   void note.restore().then(back => { if (back && current() && page.note === note) page.render(refresh); });
 }
 const leaveNote = (page: RiskPage) => { page.note?.stop(); page.note = null; };
-const leaveRecord = (page: RiskPage) => { page.state.recordEpoch += 1; page.state.noteDraft = ""; leaveNote(page); };
+const leaveRecord = (page: RiskPage) => { page.state.recordEpoch += 1; page.state.noteDraft = ""; leaveNote(page); leaveForm(page); };
+
+/**
+ * What is typed into the edit or the new-risk form stays until it is saved or cancelled: Esc, or going to another risk, only puts the form
+ * away, and opening it again gives the words back.
+ */
+function openForm(page: RiskPage, kind: "edit" | "new", key: string): void {
+  leaveForm(page);
+  // The two choices are pressed, not typed: the drafts keep words only.
+  page.draft = { ...page.draft, ...page.levels.get(key) };
+  page.formKey = key;
+  page.render();
+  const form = page.form = formDraft(page.drafts, key, page.body, { form: `form[data-rk-form="${kind}"]` });
+  page.body.querySelector<HTMLInputElement>('input[name="title"]')?.focus();
+  void form.restore().then(back => { if (back && page.scope.alive && page.form === form) page.render(); });
+}
+function leaveForm(page: RiskPage): void {
+  const { form, state } = page, risk = state.record?.risk;
+  // With nothing changed there is nothing to keep, and what the risk says next time is what the form starts from.
+  if (form && state.editing && risk && !Object.keys(changes(risk, page.draft)).length) void forget(page);
+  else if (form) {
+    const { impact, likelihood } = page.draft, from = state.editing ? risk : undefined;
+    page.levels.set(page.formKey, { ...(impact === from?.impact ? {} : { impact }), ...(likelihood === from?.likelihood ? {} : { likelihood }) });
+  }
+  form?.stop();
+  page.form = null;
+}
+/** Saved, or given up: nothing of the form is kept. */
+function forget(page: RiskPage): Promise<void> | undefined {
+  const { form } = page;
+  page.form = null;
+  page.levels.delete(page.formKey);
+  form?.stop();
+  return form?.clear();
+}
+/** Puts the edit form away; whether its words are kept was decided before. */
+function closeEdit(page: RiskPage): void {
+  leaveForm(page);
+  page.state.editing = false;
+  page.render();
+}
 
 // --- Actions & events ---------------------------------------------------------------------------------------------------------
 
@@ -485,9 +539,9 @@ async function onAct(page: RiskPage, action: string, value: string, element: HTM
       await loadOverview(page);
       return;
     case "new":
-      state.overviewEpoch += 1; leaveRecord(page); page.draft = blankDraft(); state.view = "new"; page.render();
-      page.body.querySelector<HTMLInputElement>('input[name="title"]')?.focus();
+      state.overviewEpoch += 1; leaveRecord(page); page.draft = blankDraft(); state.view = "new"; openForm(page, "new", "new");
       return;
+    case "cancel-new": await forget(page); await onAct(page, "back", "", element); return;
     case "more": await loadOverview(page, true); return;
     case "clear-filter": Object.assign(state.filter, { impact: "", owner_name: "", linked: "", linkedSubject: null, linkedLabel: "" }); await loadOverview(page); return;
     case "filter-status": state.filter.status = value as typeof state.filter.status; await loadOverview(page); return;
@@ -502,8 +556,8 @@ async function onAct(page: RiskPage, action: string, value: string, element: HTM
       page.render();
       return;
     }
-    case "edit": if (risk) { page.draft = draftOf(risk); state.editing = true; page.render(); page.body.querySelector<HTMLInputElement>('input[name="title"]')?.focus(); } return;
-    case "cancel-edit": state.editing = false; page.render(); return;
+    case "edit": if (risk) { page.draft = draftOf(risk); state.editing = true; openForm(page, "edit", `edit:${risk.risk_id}`); } return;
+    case "cancel-edit": void forget(page); closeEdit(page); return;
     case "pop":
       state.pop = state.pop === value ? "" : value as typeof state.pop;
       state.reviewPick = state.pop === "review" ? reviewPick(state.review?.state === "ok" ? state.review.review : null) : null;
@@ -641,7 +695,7 @@ function bindEvents(page: RiskPage): void {
       Object.assign(page.state, { pop: "", reviewPick: null });
       page.render();
       page.body.querySelector<HTMLElement>(was === "linked" ? "[data-rk-act=pick-linked]" : `[data-rk-act=pop][data-rk-value="${was}"]`)?.focus();
-    } else if (key.key === "Escape" && page.state.editing) { key.preventDefault(); page.state.editing = false; page.render(); }
+    } else if (key.key === "Escape" && page.state.editing) { key.preventDefault(); closeEdit(page); }
   });
   scope.listen(body, "change", event => {
     const select = (event.target as HTMLElement).closest<HTMLSelectElement>("select[data-rk-filter]");
@@ -689,6 +743,7 @@ export function mountRisk(host: RiskHost): void {
     page.linkSlots?.dispose();
     page.linkSlots = null;
     leaveNote(page);
+    leaveForm(page);
     clearTimeout(page.searchTimer);
     page.searchTimer = undefined;
   });

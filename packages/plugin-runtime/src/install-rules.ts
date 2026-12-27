@@ -3,7 +3,7 @@ import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, answersModel, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLATFORM_ID_PREFIX, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type {
   PluginDefinition,
@@ -523,4 +523,9 @@ export function enclosingPluginsOf(outer: Pick<ActionCallContext, "principal" | 
     ...(outer.principal?.kind === "plugin" ? [outer.principal.plugin_uuid] : [])];
   const unique = [...new Set(through)].filter(id => id !== self);
   return unique.length ? { enclosing_plugins: Object.freeze(unique) } : {};
+}
+
+/** What a call made inside another carries of whom it answers: inside one that answers a model it answers that model too, whoever it is made as. */
+export function forModelOf(outer: Pick<ActionCallContext, "audience" | "for_model"> | undefined): { readonly for_model?: true } {
+  return outer && answersModel(outer) ? { for_model: true } : {};
 }

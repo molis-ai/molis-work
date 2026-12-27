@@ -2,7 +2,7 @@ import { ActionError, bindActionHandler, defineWorkExecutorActions, requireSynch
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginActionClient, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { takenWorkKind } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { agentHostCapabilities as agent, planTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent, agentRunForOthers, planTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { platformClient, type PluginHostAnswers } from "@molis-ai/molis-work-plugin-runtime";
 import { roleWorksInFolder, withDefaults } from "@molis-ai/molis-work-service-agent-host";
 import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
@@ -88,7 +88,7 @@ export function pluginWorkAnswers({ homeDirectory, manifest, caller, actions, ag
       const names = new Map(homeAgentDefinitions(homeDirectory).roles().filter(role => role.owner_id === manifest.plugin_uuid).map(({ role_id, name }) => [role_id, name]));
       // With no folder to work in, only the roles that need none take work; when that is none of them, there is no folder is what is said.
       const able = folders.length ? roles : roles.filter(role => !roleWorksInFolder(role)), offered = able.length ? able : roles, places = offered.some(roleWorksInFolder);
-      return { modes: offered.map(({ role_id, name }) => ({ id: role_id, title: names.get(role_id) ?? name, role_id })), default_mode: (offered.includes(first) ? first : offered[0]!).role_id, images: false,
+      return { modes: offered.map(({ role_id, name }) => ({ id: role_id, title: names.get(role_id) ?? name, role_id })), default_mode: (offered.includes(first) ? first : offered[0]!).role_id,
         ...(places ? { workspace_id: folder?.workspace_id ?? null, workspaces: folders.map(({ workspace_id, display_name, canonical_path }) => ({ workspace_id, name: display_name || canonical_path, path: canonical_path })) } : {}) };
     })),
     bindActionHandler(six.open, (input, context) => taking(context, async ({ conversations, authority, folders, folder }) => {
@@ -104,7 +104,7 @@ export function pluginWorkAnswers({ homeDirectory, manifest, caller, actions, ag
       const of = await conversations.own(input.session_id), { state, role_id, directory, for_caller } = await conversations.standing(of);
       const at = session(of.id), view = await own().invoke(agent.readSession, [at]);
       const runs = await Promise.all(view.runs.slice(-(input.window ?? READ_WINDOW)).map(run => own().invoke(agent.readRun, [at, run])));
-      return { session_id: of.id, title: view.title, state, mode: role_id ?? null, runs, runtime_session_id: of.id, ...(view.queued_inputs ? { queued_inputs: view.queued_inputs } : {}),
+      return { session_id: of.id, title: view.title, state, mode: role_id ?? null, runs: runs.map(agentRunForOthers), runtime_session_id: of.id, ...(view.queued_inputs ? { queued_inputs: view.queued_inputs } : {}),
         recovery: view.recovery ? { message: view.recovery.reason } : null, for_caller, workspace_id: folders.find(one => one.canonical_path === directory)?.workspace_id ?? null };
     })),
     bindActionHandler(six.update, (input, context) => taking(context, async ({ conversations }) => {
@@ -116,7 +116,7 @@ export function pluginWorkAnswers({ homeDirectory, manifest, caller, actions, ag
       const { material, resume_answer, material_notice_offsets, skills } = input, { original_input } = authority;
       const { run_id } = await conversations.startOwn(await conversations.own(input.session_id), { task: input.task, ...(material_notice_offsets ? { material_notice_offsets } : {}), ...(skills?.length ? { skills } : {}),
         ...(original_input ? { original_input: { input_id: original_input.input_id, text: original_input.text, written_by: original_input.written_by, occurred_at: original_input.occurred_at } } : {}),
-        ...(material ? { text_materials: [planTextMaterial(material)] } : {}),
+        ...(material ? { text_materials: [planTextMaterial({ ...material, told_once: true })] } : {}),
         // Only that answer is taken up: what else waits there is the person's.
         ...(resume_answer ? { resume_answer, queued: [resume_answer.queued_input_id], ...(original_input ? {} : { continued_from: { session_id: input.session_id, run_id: resume_answer.run_id } }) } : {}) }, { ...authority, caller_tells: input.caller_tells ?? [] });
       return { run_id };

@@ -1,6 +1,7 @@
 /** Approved project/plugin chrome. Scoped to the workbench, so settings retain their own layout. */
 export const IMMERSIVE_NAVIGATION_STYLES = `
-.mw-dialog.account-dialog{width:min(420px,calc(100vw - 32px));padding:24px;max-height:calc(100dvh - 32px);overflow:auto}.account-dialog>button{position:absolute;right:16px;top:16px}.account-form,.account-form .mw-field{display:grid;gap:8px}.account-form{gap:16px;margin-top:20px}.account-form:has(>button[type=submit]){display:flex;flex-direction:column;min-height:244px}.account-form>button[type=submit]{margin-top:auto}.account-modes{display:flex;flex-wrap:wrap;gap:4px;margin-top:20px}.account-message{line-height:1.6;margin:12px 0}.account-message:empty{display:none}.account-dialog [hidden]{display:none!important}
+.mw-dialog.account-dialog{width:min(420px,calc(100vw - 32px));padding:24px;max-height:calc(100dvh - 32px);overflow:auto}.account-dialog>button{position:absolute;right:16px;top:16px}.account-form,.account-form .mw-field{display:grid;gap:8px}.account-form{gap:16px;margin-top:20px}.account-form:has(>button[type=submit]){display:flex;flex-direction:column;min-height:244px}.account-form>button[type=submit]{margin-top:auto}.account-modes{display:flex;flex-wrap:wrap;gap:4px;margin-top:20px}.account-message{line-height:1.6;margin:12px 0;overflow-wrap:anywhere}.account-message:empty{display:none}.account-dialog [hidden]{display:none!important}
+.account-dialog .account-label{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.account-dialog .account-input{position:relative}.account-dialog .account-input:has(>.account-reveal) .mw-input{padding-inline-end:46px}.account-dialog .account-input:has(>.account-prefix) .mw-input{padding-inline-start:50px}.account-dialog .account-prefix{position:absolute;inset-block:0;inset-inline-start:15px;display:flex;align-items:center;color:var(--muted);font-size:13px;pointer-events:none}.account-dialog .account-input>.account-reveal{position:absolute;inset-block:0;inset-inline-end:4px;margin-block:auto;width:36px;height:36px;max-height:calc(100% - 4px);min-height:0;padding:0;display:flex;align-items:center;justify-content:center;color:var(--muted);background:transparent;border-color:transparent;box-shadow:none}.account-dialog .account-input>.account-reveal:hover:not(:disabled){color:var(--ink);background:var(--surface-soft)}.account-dialog .account-message[data-error]{color:var(--red)}.account-dialog .account-message .account-icon{margin-inline-end:6px;vertical-align:-2px}@media (pointer:coarse){.account-dialog .account-input>.account-reveal{width:44px;height:44px;max-height:none;inset-inline-end:0}}
 /* Keep the primary action in place as the person moves between sign-in methods. */
 .mw-dialog.account-dialog .account-form[data-account-login-method] { min-block-size: 18rem; }
 .account-form > .mw-form__footer { flex-wrap: wrap; }
@@ -89,10 +90,6 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
     position: static; padding: 0; background: transparent; border: 0; display: flex; justify-content: flex-start; flex-wrap: wrap; min-height: 0;
   }
   body.immersive-workbench .tree-tools{ gap: 4px; padding: 0; margin: 0; border: 0; display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-start; width: 100%; min-width: 0; }
-  body.immersive-workbench .tree-create { flex: 1; min-width: 0; height: var(--control-h, 28px); min-height: var(--control-h, 28px); padding: 0 var(--control-pad-x, 12px); border: 1px solid var(--line); border-radius: var(--radius-control, 8px); background: var(--paper); color: var(--ink); display: inline-flex; align-items: center; justify-content: center; gap: 8px; font: inherit; font-size: 13px; font-weight: var(--weight-control, 500); cursor: pointer; }
-  body.immersive-workbench .tree-create span { display: inline; font: inherit; color: inherit; }
-  body.immersive-workbench .tree-create svg { width: 14px; height: 14px; flex: none; color: inherit; }
-  body.immersive-workbench .tree-create:hover { background: var(--nav-hover); color: var(--ink); }
   body.immersive-workbench [data-tree-filter-trigger] { width: var(--control-h, 28px); min-width: var(--control-h, 28px); height: var(--control-h, 28px); min-height: var(--control-h, 28px); padding: 0; display: inline-grid; place-items: center; flex: none; border: 1px solid var(--line); border-radius: var(--radius-control, 8px); background: var(--paper); color: var(--ink); cursor: pointer; }
   body.immersive-workbench [data-tree-filter-trigger] > span { display: none; }
   body.immersive-workbench [data-tree-filter-trigger] svg { width: 14px; height: 14px; color: inherit; }
@@ -173,10 +170,10 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
   body.immersive-workbench .plugin-market-installed { margin-top: 32px; }
   body.immersive-workbench .plugin-market-section-head { display: flex; align-items: baseline; justify-content: space-between; margin: 0 0 12px; }
   body.immersive-workbench .plugin-market-section-head h2 { margin: 0; font-size: 13px; font-weight: var(--weight-title, 600); }
-  body.immersive-workbench .plugin-market-installed-row { display: flex; flex-wrap: wrap; gap: 12px; }
-  body.immersive-workbench .plugin-market-installed-item { appearance: none; width: 44px; height: 44px; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--rail); color: var(--ink); display: grid; place-items: center; cursor: pointer; transition: background 130ms var(--ease-quint); }
+  body.immersive-workbench .plugin-market-installed-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  body.immersive-workbench .plugin-market-installed-item { appearance: none; display: inline-flex; align-items: center; gap: 8px; min-height: 36px; max-width: 100%; padding: 0 12px 0 8px; border: 1px solid var(--line); border-radius: var(--r-control, 8px); background: var(--paper); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; transition: background 130ms var(--ease-quint); }
   body.immersive-workbench .plugin-market-installed-item:hover { background: var(--nav-active); }
-  body.immersive-workbench .plugin-market-installed-item .plugin-market-icon { width: 100%; height: 100%; background: transparent; }
+  body.immersive-workbench .plugin-market-installed-item .plugin-market-icon { width: 20px; height: 20px; background: transparent; }
   body.immersive-workbench .plugin-market-body > .plugin-market-scope { width: fit-content; margin-top: 32px; margin-inline: max(0px, calc((100% - 960px) / 2)); }
   body.immersive-workbench .plugin-market-catalog { margin-top: 24px; }
   body.immersive-workbench .plugin-market-catalog:not([hidden]) { display: flex; flex-direction: column; gap: 32px; }

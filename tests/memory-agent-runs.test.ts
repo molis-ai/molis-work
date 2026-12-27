@@ -19,13 +19,15 @@ import { PrologueAgentAdapter, emptyCapabilityMatrix } from "@molis-ai/molis-wor
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_PERMISSIONS, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
-import { ensureSystemAgentService, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { memoryForAgentRun, memoryHostFor, recordMemoryUsage } from "../apps/local-host/dist/memory/memory-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { memoryUses } from "./fixtures/memory-uses.js";
+import { savePrefs } from "./fixtures/memory-prefs.js";
 
 const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...MEMORY_PERMISSIONS] };
 
@@ -180,7 +182,7 @@ test("SystemAgentService drains late SDK memory usage on its original ledger aft
   assert.equal(memory.policy.alive(), false);
   assert.throws(() => new MolisWorkLocalHost({ homeDirectory: home, completeText: null }), { code: "storage.owner.busy" });
   await assert.rejects(memory.service.write(caller, { text: "must not be written" }), { code: "memory.unavailable" });
-  assert.throws(() => memory.service.savePrefs(caller, "project", { enabled: false }), { code: "memory.unavailable" });
+  assert.throws(() => savePrefs(memory.service, caller, "project", { enabled: false }), { code: "memory.unavailable" });
   const closing = local.close(); assert.equal(local.close(), closing);
   assert.equal(memoryHostFor(local), memory, "retry drains the original owner and ledger");
   release(); await closing;
@@ -361,7 +363,7 @@ test("a real Memory ledger close refusal retains the same stopped Host and Home 
   t.after(async () => { armed = false; await local.close(); await rm(home, { recursive: true, force: true }); });
   await assert.rejects(local.close(), error => error === failure);
   assert.equal(attempts, 1); assert.equal(memoryHostFor(local), memory); assert.equal(memory.policy.alive(), false);
-  assert.throws(() => memory.service.savePrefs({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "ui", person: true }, "personal", { enabled: false }), { code: "memory.unavailable" });
+  assert.throws(() => savePrefs(memory.service, { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "ui", person: true }, "personal", { enabled: false }), { code: "memory.unavailable" });
   assert.throws(() => new MolisWorkLocalHost({ homeDirectory: home, completeText: null }), { code: "storage.owner.busy" });
   await local.close();
   assert.equal(attempts, 2); assert.equal(memoryHostFor(local), undefined);

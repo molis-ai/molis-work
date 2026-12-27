@@ -23,12 +23,12 @@ export { requireSynchronous, type ActionClient, type ActionClientControl, action
 export type { ActionDelegationTarget, ActionDelegationOperation, ActionDelegationDeclaration, ActionDelegationEffect, ActionDelegationExtraction } from "./action-types-meta.js";
 export { ACTION_ERROR_CODE, ACTION_ERROR_KIND_NAMES, ACTION_ERROR_KINDS, ACTION_RECOVERY_NAMES, ACTION_RECOVERY_SETTINGS, ActionError, type ActionErrorKind, type ActionErrorOptions, type ActionErrorText, type ActionRecovery, asActionError, defineErrorCodes, type ErrorCodeRaisers, isActionErrorKind, isActionRecovery, PLATFORM_REFUSAL_REF, platformErrorKind, platformErrorRecovery } from "./action-errors-and-client.js";
 export { delegationPersonEntry } from "./action-types-meta.js";
-export { BACKGROUND_TASK_COLLECTION_SCHEMA, BACKGROUND_TASK_DECISION_SCHEMA, BACKGROUND_TASK_DONE_STATES, BACKGROUND_TASK_SCHEMA, BACKGROUND_TASKS_INPUT_TYPE, BACKGROUND_TASKS_OUTPUT_TYPE, type BackgroundTask, type BackgroundTaskAnswer, type BackgroundTaskCollection, type BackgroundTaskCommand, type BackgroundTaskDecision, type BackgroundTaskExecutor, type BackgroundTaskPhrase, defineBackgroundTasksAction, defineTaskServesAction, TASK_SERVES_RELATION, type TaskServesBindInput, type TaskServesInput, type TaskServesResult, type TaskServesRole } from "./work-schedule-types.js";
+export { BACKGROUND_TASK_COLLECTION_SCHEMA, BACKGROUND_TASK_DECISION_SCHEMA, BACKGROUND_TASK_DONE_STATES, BACKGROUND_TASK_SCHEMA, BACKGROUND_TASKS_INPUT_TYPE, BACKGROUND_TASKS_OUTPUT_TYPE, type BackgroundTask, type BackgroundTaskAnswer, type BackgroundTaskCollection, type BackgroundTaskCommand, type BackgroundTaskDecision, type BackgroundTaskExecutor, type BackgroundTaskPhrase, defineBackgroundTasksAction, defineSelfRunningAction, defineTaskServesAction, SELF_RUNNING_COLLECTION_SCHEMA, SELF_RUNNING_INPUT_TYPE, SELF_RUNNING_OUTPUT_TYPE, SELF_RUNNING_SCHEMA, SELF_RUNNING_STATES, type SelfRunning, type SelfRunningCollection, TASK_SERVES_RELATION, type TaskServesBindInput, type TaskServesInput, type TaskServesResult, type TaskServesRole } from "./work-schedule-types.js";
 export { defineResumeSummaryAction, isResumeSummaryAction, RESUME_SUMMARY_INPUT_TYPE, RESUME_SUMMARY_OUTPUT_TYPE, RESUME_SUMMARY_SCHEMAS, type ResumeItem, type ResumeProgressItem, type ResumeSummary, type ResumeSummaryInput } from "./placement-review-types.js";
 export { assertWorkEventWindow, defineWorkEventsAction, OPEN_TARGET_SCHEMA, type OpenTarget, withinWorkEventWindow, WORK_EVENT_COLLECTION_SCHEMA, WORK_EVENT_SCHEMA, WORK_EVENT_SOURCE_SCHEMA, WORK_EVENT_WINDOW_SCHEMA, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, type WorkEvent, type WorkEventCollection, type WorkEventView, type WorkEventWindow } from "./work-schedule-types.js";
 export * from "./object-link.js";
 export { assertDueReminderWindow, defineDueRemindersAction, DUE_REMINDER_COLLECTION_SCHEMA, DUE_REMINDER_SCHEMA, DUE_REMINDER_WINDOW_SCHEMA, DUE_REMINDERS_INPUT_TYPE, DUE_REMINDERS_OUTPUT_TYPE, type DueReminder, type DueReminderCollection, type DueReminderWindow, withinDueReminderWindow } from "./work-schedule-types.js";
-export { assertRunsWindow, defineRunDecisionAction, defineRunsOverviewAction, MISSED_RUN_SCHEMA, type MissedRun, RUN_DECIDED_SCHEMA, RUN_DECISION_INPUT_TYPE, RUN_DECISION_OUTPUT_TYPE, RUN_DECISION_SCHEMA, RUN_MISSED_GRACE_MS, type RunDecided, type RunDecision, type RunDecisionChoice, runIsMissed, type RunNeed, RUNS_OVERVIEW_INPUT_TYPE, RUNS_OVERVIEW_OUTPUT_TYPE, RUNS_OVERVIEW_SCHEMA, RUNS_WINDOW_SCHEMA, type RunsOverview, type RunsOwnerScope, type RunsWindow, SCHEDULED_RUN_SCHEMA, type ScheduledRun, withinRunsWindow } from "./work-schedule-types.js";
+export { RUN_MISSED_GRACE_MS, runIsMissed } from "./work-schedule-types.js";
 export { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, defineSubjectOffersAction, SUBJECT_OFFER_SCHEMA, SUBJECT_OFFERS_INPUT_SCHEMA, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_SCHEMA, SUBJECT_OFFERS_OUTPUT_TYPE, type SubjectActionOffer, type SubjectOfferChoice, type SubjectOffersInput } from "./action-types-meta.js";
 export { ACTION_USAGE_SCHEMA, ACTION_USAGES_INPUT_SCHEMA, ACTION_USAGES_INPUT_TYPE, ACTION_USAGES_OUTPUT_SCHEMA, ACTION_USAGES_OUTPUT_TYPE, type ActionUsage, type ActionUsagesInput, defineActionUsagesAction, referencesAction } from "./action-types-meta.js";
 export { actionInputRevision, actionInputSubject, actionResultSubject, type ActionSubject, type ActionSubjectContext, type ActionSubjectCurrentState, type ActionSubjectState, defineSubjectContextAction, ENTITY_REF_SCHEMA, type EntityRef, findSubjectReader, findSubjectReaders, isSubjectReader, type RetainedSubjectState, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, SUBJECT_STATE_TYPE, subjectContext, type SubjectContextRequest, type SubjectReaderLookup, type SubjectReaderOwnerFilter, type SubjectStateCapture } from "./action-presentation.js";
@@ -95,8 +95,9 @@ export type ActionLocale = UiLanguageTag;
 
 /**
  * Which protected entry a person's operation came through, and where to find it: audit locators that grant nothing on their own (PG-029).
- * Only the entry gives it (a page route: `web`; a management command: `management`). A call made inside a running handler carries the one
- * that handler was given, or none: the dispatcher refuses a nested call that brings its own. Never copied from tool or business input.
+ * Only the entry gives it (a page route: `web`; a management command: `management`, which never records a person's decision). A call made
+ * inside a running handler carries the one that handler was given, or none: the dispatcher refuses a nested call that brings its own. Never
+ * copied from tool or business input.
  */
 export interface ActionUserAction {
   readonly source: string;
@@ -109,6 +110,25 @@ export interface ActionUserAction {
 
 /** A piece of a plugin's own work, by the plugin's name for it. `led`: not the work something is done for, but what set that work off. */
 export interface PieceOfWork { readonly plugin_uuid: string; readonly work: string; readonly led?: true }
+
+/**
+ * Each piece of work once, wherever lists of them come together: one that is worked for is that, also where the same piece set something off (`led`) in another
+ * list. It stands where it was first worked for, not where it had only set something off: the first of a plugin's that is worked for is whose change it is.
+ */
+export function piecesOnce(pieces: readonly PieceOfWork[]): readonly PieceOfWork[] {
+  const once = new Map<string, PieceOfWork>();
+  for (const piece of pieces) {
+    const name = JSON.stringify([piece.plugin_uuid, piece.work]), before = once.get(name);
+    if (before && (piece.led || !before.led)) continue;
+    once.delete(name); once.set(name, piece);
+  }
+  return [...once.values()];
+}
+
+/** Adds a plugin's current `work` to the causal chain `prior`: what else of that plugin's was worked for is kept as what set this off (`led`), and other plugins' pieces stay as they came. */
+export function withPluginWork(prior: readonly PieceOfWork[] | undefined, pluginUuid: string, work: string): readonly PieceOfWork[] {
+  return piecesOnce([...(prior ?? []).map(piece => piece.plugin_uuid === pluginUuid && !piece.led ? { ...piece, led: true as const } : piece), { plugin_uuid: pluginUuid, work }]);
+}
 
 /** Supplied by the authenticated host, never taken from model/tool arguments. */
 export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSource {
@@ -196,6 +216,11 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * person's approval of exactly that call. It means nothing on any other caller, and nothing the action goes on to call carries it.
    */
   readonly asks_person?: true;
+  /**
+   * Host only: what this call answers is put before a model, though it is made with the person's own access or by a plugin (the Host gathering
+   * a round's materials; whatever an Agent's or an MCP client's call goes on to read). See `answersModel`. It only narrows.
+   */
+  readonly for_model?: true;
   readonly project_id: string | null;
   readonly audience: ActionAudience;
   /**
@@ -240,7 +265,7 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
     readonly owner: { plugin_id: string; install_id: string; project_id: string | null };
     readonly refs: readonly import("./project-materials.js").MaterialRef[];
   };
-  readonly account_visible?: (id: string) => boolean;
+  readonly account_visible?: (id: string, action?: ActionReference) => boolean;
   /**
    * On work with nobody there, which sees only the actions of its grant. `own`, the provider whose work it is, goes by that. Any other action would
    * take the few for all there is: a listing it asks for is refused, and so is an action it asks for by name that is there and not given (never "not
@@ -321,6 +346,10 @@ export interface ServiceSelection {
 
 export interface ActionInputAuthority {
   assertCurrent(): void;
+  /** What the caller is given of the answer, asked once, right before it is handed over: the answer itself, or with things it may not see left out. */
+  deliver?(result: unknown): unknown;
+  /** Which of these the handler leaves out of what it reads by itself (`ActionExecutionContext.kept_from_ai`). */
+  kept?(subjects: readonly import("./action-presentation.js").ActionSubject[]): readonly import("./action-presentation.js").ActionSubject[];
   readonly selection?: ServiceSelection;
   open?(caller: ActionExecutionContext): ActionAccountClient;
   /** A sent operation can lose its reply at any point, including during the last authority check. */
@@ -337,6 +366,12 @@ export interface ActionAccountClient {
 
 export interface ActionExecutionContext extends ActionCallContext, ActionPersonEntry {
   readonly account?: ActionAccountClient;
+  /**
+   * There when what this handler answers goes to a model: asks which of these objects the person keeps from AI in this project, as of now.
+   * The platform takes them out of the answer; a handler that reads its store by itself and hands text on (to a model of its own, into a
+   * summary) asks right before it does, and leaves them out. Undefined for the person's own call, which reads everything.
+   */
+  readonly kept_from_ai?: (subjects: readonly import("./action-presentation.js").ActionSubject[]) => readonly import("./action-presentation.js").ActionSubject[];
   /** Cooperative work stops on caller cancellation, provider disposal or the declared timeout. Never a caller credential. */
   readonly execution_signal?: AbortSignal;
   /** Kernel-issued, once while this handler is active; only a synchronous owner reader. */
@@ -683,6 +718,8 @@ export interface ActionProvider {
    * its answers (a page, the Host, another plugin) binds their words to it without its Manifest (batch 113 W1-c2).
    */
   readonly text_prefix?: string;
+  /** The picture a plugin goes by in the shell (`PLUGIN_ICON_NAMES`), set only by the Plugin Runtime's registration from the Manifest; none where it ships its own drawing. */
+  readonly icon?: string;
   readonly kind: "system" | "plugin" | "mcp";
   /** A project activation cannot accidentally service another project's calls. */
   readonly project_id?: string;
@@ -736,6 +773,11 @@ export interface ActionView extends ActionReference {
 /** This concerns the result's wording only. Access still depends on the caller's permissions. */
 export function modelReadsAction(caller: Pick<ActionCallContext, "audience">): boolean {
   return caller.audience === "agent" || caller.audience === "mcp";
+}
+
+/** Whether what this call answers reaches a model, however many plugins it has passed through: what a person keeps from AI is kept from it. */
+export function answersModel(caller: Pick<ActionCallContext, "audience" | "for_model">): boolean {
+  return caller.for_model === true || modelReadsAction(caller);
 }
 
 /** Query results carrying an optional action's availability keep the same decision for both audiences. */

@@ -4,13 +4,14 @@ import test, { type TestContext } from "node:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Blueprint, BlueprintProposal, BlueprintSource } from "@molis-ai/molis-work-contracts/platform/blueprints";
-import { blueprintActions as a, type BlueprintAdoptionApplyResult, type BlueprintAdoptionPreviewResult } from "@molis-ai/molis-work-contracts/services/blueprints";
+import { blueprintActions as a, type BlueprintAdoptionApplyResult, type BlueprintAdoptionPreviewResult, type BlueprintLibraryPack } from "@molis-ai/molis-work-contracts/services/blueprints";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { blueprintProvider, type AdoptionAccess, type ContentOwner } from "@molis-ai/molis-work-service-blueprints";
@@ -186,4 +187,98 @@ test("118-4 an owner that fails or answers badly is named as missing, and the re
   const { blueprint, missed } = await handlers.find(handler => handler.capability_id === a.setupCapture.capability_id)!.handle(caller, {}) as { blueprint: Blueprint; missed: unknown[] };
   assert.deepEqual(blueprint.parts.map(({ proposal }) => proposal.kind === "content" && [proposal.type, proposal.name, proposal.kind_name, proposal.lines]), [["good.v1", { literal: "周会" }, { literal: "提纲" }, ["一"]]]);
   assert.deepEqual(missed, [{ kind: "role" }, ...["看板", "清单", "画板"].map(literal => ({ kind: "content", title: { literal } }))]);
+});
+
+// P2-14: onboarding/setups.ts tick() rolls back trim.left and re-renders when save() fails.
+test("P2-14: saved setup tick() rolls back trim.left and re-renders if save() fails", async () => {
+  const words = (literal: string) => ({ literal });
+  const baseBlueprint: Blueprint = {
+    title: words("Screening"),
+    steps: [],
+    parts: [
+      { part_id: "p0", required: false, layer: "project", proposal: { kind: "plugin", plugin_uuid: pages, name: words("Pages") } },
+      { part_id: "r1", required: false, layer: "project", proposal: { kind: "role", template: { title: words("Editor"), instructions: "Keep it short." } } },
+      { part_id: "c1", required: false, layer: "project", proposal: { kind: "content", type: "x.y.v1", body: {}, kind_name: words("Workflow"), name: words("Checklist"), lines: ["1. Check"] } },
+    ],
+  };
+  const kept = new Map<string, Blueprint>([["one", structuredClone(baseBlueprint)]]);
+  let failSave = false;
+  const renders: Array<{ left: string[]; error: string }> = [];
+  const page: { error: unknown; sorting: { at: string; trim: { id: string; whole: Blueprint; left: Set<string>; open: string; shown: boolean } | null } | null } = { error: "", sorting: null };
+  const { createSetups } = browserModule("onboarding/setups", {
+    URL,
+    encodeURIComponent,
+    window: { molisToast: () => {} },
+    document: { querySelector: () => null },
+    CSS: { escape: (value: string) => value },
+    t: { text: (key: string) => key },
+    molisWorkRequest: Object.assign(
+      async (path: string, { body }: { body?: { setup_id?: string; blueprint?: Blueprint } } = {}) => {
+        await new Promise<void>(resolve => setImmediate(resolve));
+        const id = body?.setup_id ?? new URL(path, "http://local").searchParams.get("id") ?? "one";
+        if (path.endsWith("/save")) {
+          if (failSave) throw new Error("disk full");
+          const before = kept.get(id);
+          kept.set(id, structuredClone(body!.blueprint!));
+          return { setup: { source: { kind: "saved", setup_id: id }, blueprint: structuredClone(body!.blueprint!), locale: "en" }, previous: before ? { source: { kind: "saved", setup_id: id }, blueprint: before, locale: "en" } : null };
+        }
+        return { source: { kind: "saved", setup_id: id }, blueprint: structuredClone(kept.get(id)!), locale: "en" };
+      },
+      { text: (error: unknown) => (error instanceof Error ? error.message : String(error)) },
+    ),
+  }) as {
+    createSetups(host: {
+      page: typeof page;
+      render(): void;
+      words(ref: { literal: string }): string;
+      readPacks(): Promise<void>;
+      packs(): readonly BlueprintLibraryPack[];
+    }): {
+      sort(): void;
+      trim(id: string): Promise<void>;
+      tick(parts: readonly string[], on: boolean): void;
+      kept(): Promise<void>;
+    };
+  };
+
+  const errorText = (err: unknown) => err && typeof err === "object" && "message" in err ? String((err as { message: unknown }).message) : String(err ?? "");
+  const setups = createSetups({
+    page,
+    render: () => {
+      renders.push({ left: [...(page.sorting?.trim?.left ?? [])].sort(), error: errorText(page.error) });
+    },
+    words: ref => ref.literal,
+    readPacks: async () => {},
+    packs: () => [...kept].map(([setup_id, { title }]) => ({ source: { kind: "saved", setup_id }, title, part_ids: [], plugins: [] }) as BlueprintLibraryPack),
+  });
+
+  setups.sort();
+  await setups.trim("one");
+  renders.length = 0;
+
+  // 1. Single tick failure rolls back trim.left to empty and re-renders with error.
+  failSave = true;
+  setups.tick(["r1"], true);
+  assert.deepEqual([...page.sorting!.trim!.left], ["r1"], "optimistic update applies immediately");
+  await setups.kept();
+  assert.deepEqual([...page.sorting!.trim!.left], [], "failed save rolls back trim.left");
+  assert.equal(errorText(page.error), "disk full");
+  assert.deepEqual(renders.at(-1), { left: [], error: "disk full" }, "re-renders after rolling back trim.left");
+
+  // 2. Tick 1 succeeds, Tick 2 fails: rolls back only to Tick 1's committed state.
+  failSave = false;
+  setups.tick(["r1"], true);
+  await setups.kept();
+  assert.deepEqual([...page.sorting!.trim!.left], ["r1"]);
+  failSave = true;
+  setups.tick(["c1"], true);
+  await setups.kept();
+  assert.deepEqual([...page.sorting!.trim!.left], ["r1"], "failed second tick restores last committed left set");
+  assert.equal(renders.at(-1)?.error, "disk full");
+
+  // 3. Two queued ticks that both fail roll back to the last committed set.
+  setups.tick(["c1"], true);
+  setups.tick(["r1"], false);
+  await setups.kept();
+  assert.deepEqual([...page.sorting!.trim!.left], ["r1"], "queued failures restore last committed left set");
 });

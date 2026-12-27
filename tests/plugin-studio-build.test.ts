@@ -15,7 +15,7 @@ import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { packageManifest } from "./fixtures/code-package.js";
-import { AGENT_STUDIO_STYLES, buildDraft, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type StudioBuildResult, type StudioDraft } from "@molis-ai/molis-work-plugin-studio";
+import { AGENT_STUDIO_STYLES, buildDraft, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type StudioBuildResult, type StudioDraft } from "@molis-ai/molis-work-plugin-studio";
 
 // The Host registers these at load (apps/local-host/src/home-stores.ts); this file opens bare Homes, so it registers them itself.
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
@@ -64,6 +64,8 @@ test("what cannot go into a package is said by the file it is, and nothing is le
   assert.deepEqual(await codes({}, root => { rmSync(join(root, "src/index.ts")); symlinkSync(join(root, "src/gone.ts"), join(root, "src/index.ts")); }), [["compile", "src/index.ts"]]);
   assert.deepEqual(await codes({ "src/index.ts": "const { escapeHtml } = require(\"@molis-ai/molis-work-plugin-sdk/ui\");\nexport default escapeHtml(\"a\");\n" }), []);
   assert.deepEqual(await codes({ "src/index.ts": "import held from \"./held.bin\";\nexport default held;\n", "src/held.bin": "x" }), [["compile", "src/index.ts"]]);
+  assert.deepEqual(await codes({ "src/client.ts": "import \"./theme.css\";\n", "src/theme.css": ".a { color: red; }\n" }), [["compile", "src/client.ts"]]);
+  assert.deepEqual(await codes({ "src/client.ts": "import styles from \"./theme.module.css\";\nconsole.log(styles);\n", "src/theme.module.css": ".a { color: red; }\n" }), [["compile", "src/client.ts"]]);
 });
 
 // Batch 113 X-3: a code package carries its Agent prompts as `prompts/<prompt_id>.md` (S-105), so the build copies them as written; a link is not.
@@ -97,7 +99,7 @@ test("SLIM-20 K1 the Studio build action returns localized warnings and persists
     writeFileSync(join(folders.draft, "src/client.ts"), "export function changed(host: { invalidate(): void }) { host.invalidate(); }");
     const service = new ActionService();
     service.registerProvider(pluginStudioActionProvider(home, partition));
-    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [], locale: "ja" };
+    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [...PLUGIN_STUDIO_PERMISSIONS], locale: "ja" };
     const result = await service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.build" }, { build_uuid }) as StudioBuildResult;
     assert.equal(result.ok, true);
     assert.deepEqual(result.errors, []);
@@ -125,7 +127,7 @@ test("3b one-click install: the latest build packages as a standard code package
     const drafts = new StudioDrafts(home, partition);
     const service = new ActionService();
     service.registerProvider(pluginStudioActionProvider(home, partition));
-    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [] };
+    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [...PLUGIN_STUDIO_PERMISSIONS] };
     const pack = (build_uuid: string) => service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.package" }, { build_uuid }) as
       Promise<{ bundle: PluginPackageBundle; build_ok: boolean }>;
     const draft = await drafts.create("Notes"), folders = drafts.folders(draft.build_uuid);
@@ -361,7 +363,7 @@ test("only the person deletes a draft today: an Agent, a workflow step and an ex
   try {
     const service = new ActionService();
     service.registerProvider(pluginStudioActionProvider(home, () => partition));
-    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [] };
+    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [...PLUGIN_STUDIO_PERMISSIONS] };
     const reference = (capability_id: string) => ({ provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id });
     const { draft: created } = await service.invoke(person, reference("plugin_builder.drafts.create"), { title: "Counter" }) as { draft: StudioDraft };
     const source = join(partition, "plugin-files", "plugin-studio", "drafts", created.build_uuid, "manifest.json");

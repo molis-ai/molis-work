@@ -138,9 +138,9 @@ test("it is told in the name of the plugin whose conversation handed it out and 
   tellPart(home, owner, of, { id: "another", title: "Layout" }, { what: "held", key: "held:1" }, old);
   assert.equal(open()!.filter(([kind]) => kind === "confirm").length, 1, "a question still open stays where it was told");
   tellPart(home, owner, { id: "nameless", title: "" }, { id: "unnamed", title: "Notes" }, asks);
-  const [unnamed] = withPersonNotices(home, false, notices => notices.all.current().filter(one => one.content.open?.id === undefined))!;
-  assert.deepEqual([unnamed!.content.open, "args" in unnamed!.content.text && unnamed!.content.text.args], [{ surface: TAKER, project_id: "board" }, textArgs({ title: "Notes" })],
-    "a conversation without a name or an id: the part says what it is about, and the plugin's page opens");
+  const [unnamed] = withPersonNotices(home, false, notices => notices.all.current().filter(one => one.content.open?.id === "nameless"))!;
+  assert.deepEqual([unnamed!.content.open, "args" in unnamed!.content.text && unnamed!.content.text.args], [{ surface: TAKER, project_id: "board", id: "nameless" }, textArgs({ title: "Notes" })],
+    "a conversation without a name, and with no other name on the plugin's page: the part says what it is about, and it opens by its id");
 });
 
 test("a conversation is told of by the name its latest round gave it, not the one it was made with", { timeout: 60_000 }, async t => {
@@ -149,6 +149,13 @@ test("a conversation is told of by the name its latest round gave it, not the on
   assert.equal(await named("WRITE_THE_REPORT"), "Report");
   w.asks({ session_title: "March figures" });
   assert.equal(await named("AND_THE_FIGURES"), "March figures");
+});
+
+test("a part broken off in the middle of something is told of here, whoever does it: nobody goes on before the person has looked at it", async () => {
+  const ref = { session_id: "below", run_id: "one" }, adapter = { readSession: async () => ({ latest_run: { ref, phase: "reconcile-required", awaiting_input: [] } }) };
+  for (const taken of [undefined, { plugin_id: TAKER, session_id: "made:below" }])
+    assert.deepEqual(await newsOfPart({ adapter, boards: { handouts: { session: () => ({ rounds: [{ run_id: "one", given: { person: false } }] }) } }, returns: {}, takers: { read: async () => ({}) } } as never,
+      { id: "below", session_id: "below", space: "board", title: "Figures", ...(taken ? { taken } : {}) } as never), { what: "unfinished", key: "look-first:one" });
 });
 
 test("a part that goes on from its wait while it is looked at has not ended", async () => {

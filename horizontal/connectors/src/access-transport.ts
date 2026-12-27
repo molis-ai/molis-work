@@ -361,7 +361,7 @@ export function reachable(service: ConnectorRequestService, url: URL, what: stri
 
 export function matchesDeliveryPath(template: string, url: URL): boolean {
   const segments = (path: string) => {
-    try { return decodeURIComponent(path).replace(/\/$/u, "").split("/"); }
+    try { return decodeURIComponent(path).replace(/\/+$/u, "").split("/"); }
     catch { throw new ActionError("plugin.connections_read_only", "Invalid request path", { text_key: "common.service.forbidden" }); }
   };
   const parts = segments(url.pathname);
@@ -380,28 +380,56 @@ function readerQuery(reader: AccountReader, dispatch: PluginConnectionDispatch) 
   return isGraphqlRead(query) && dispatch.body === JSON.stringify({ query });
 }
 
+const READ_POST_FORBIDDEN_FIELDS = new Set(["operationName", "extensions", "_method"]);
+
+function isGraphqlReadBody(body: Record<string, unknown>): boolean {
+  return typeof body.query === "string"
+    && isGraphqlRead(body.query)
+    && Object.keys(body).every(key => key === "query" || key === "variables");
+}
+
+function isGraphqlReadSchema(schema: SourceReadPost["body"]): boolean {
+  if (!("type" in schema) || schema.type !== "object") return false;
+  const query = schema.properties.query;
+  return Boolean(
+    query
+    && "type" in query
+    && query.type === "string"
+    && typeof query.const === "string"
+    && isGraphqlRead(query.const)
+    && Array.isArray(schema.required)
+    && schema.required.includes("query")
+    && Object.keys(schema.properties).every(key => key === "query" || key === "variables"),
+  );
+}
+
 /**
  * Whether a source's POST is one of the reads its Manifest declares: the exact address, and a body of the declared shape written the one way
  * JSON.stringify writes it, so no repeated key says something else to the service. An address the service's sends go to is a write whatever the
- * Manifest calls it, unless the body carries a GraphQL document that only reads.
+ * Manifest calls it, unless the body carries a closed GraphQL read envelope (`{ query, variables? }`) whose `query` is required in the schema.
  */
 function declaredRead(reader: AccountReader, dispatch: PluginConnectionDispatch, delivery: boolean) {
   if (dispatch.method !== "POST" || !dispatch.body) return false;
   let body: unknown;
   try { body = JSON.parse(dispatch.body); } catch { return false; }
   if (dispatch.body !== JSON.stringify(body)) return false;
-  const declared = reader.readPosts?.some(post => {
+  const bodyRecord = isRecord(body) ? body : null;
+  if (bodyRecord && Object.keys(bodyRecord).some(key => READ_POST_FORBIDDEN_FIELDS.has(key))) return false;
+  const hasStringQuery = bodyRecord !== null && typeof bodyRecord.query === "string";
+  if (hasStringQuery && !isGraphqlReadBody(bodyRecord)) return false;
+  if (delivery && !hasStringQuery) return false;
+  return reader.readPosts?.some(post => {
     if (post.url !== dispatch.url.href) return false;
+    if (hasStringQuery && !isGraphqlReadSchema(post.body)) return false;
     try { assertJsonMatches(post.body, body, () => { throw null; }); return true; } catch { return false; }
   }) === true;
-  const document = isRecord(body) && typeof body.query === "string" ? body.query : undefined;
-  return declared && (document === undefined ? !delivery : isGraphqlRead(document));
 }
 
 /** Slots cannot use an upgraded grant or a pasted token of unknown scope to write. */
 export function checkAccountRead(home: string, reader: AccountReader, connection: Pick<ConnectorConnectionRecord, "connection_id" | "auth_method">,
   dispatch: PluginConnectionDispatch) {
-  const service = connectorHost().integrations.of(home).connectionService(reader.service_id);
+  const integrations = connectorHost().integrations.of(home);
+  const service = integrations.connectionService(reader.service_id);
   if (!service) return;
   const write = dispatch.method !== "GET" && dispatch.method !== "HEAD";
   const additional = service.declaration.additional_scopes;
@@ -410,13 +438,23 @@ export function checkAccountRead(home: string, reader: AccountReader, connection
   if (write && reader.readPosts && declaredRead(reader, dispatch, isDelivery(dispatch.url))) return () => {
     throw new ActionError("plugin.connections_read_only", "A declared read is not redirected", { text_key: "common.service.forbidden" });
   };
-  const tokenWrite = write && !reader.readMethods && connection.auth_method === "token";
+  // Web search services (e.g. Tavily, DeepSeek Search) declare read_methods: ["POST"] without read_posts, sources, or write actions.
+  const webSearchPost = dispatch.method === "POST"
+    && reader.readMethods?.includes("POST") === true
+    && !reader.readPosts
+    && !additional?.length
+    && service.sendRequests.length === 0
+    && !integrations.listIntegrations("source").some(entry => entry.declaration.service_id === reader.service_id)
+    && integrations.listIntegrations("web_search").some(entry => entry.declaration.service_id === reader.service_id && entry.declaration.read_methods?.includes("POST"));
+  if (webSearchPost) return;
+  const tokenWrite = write && connection.auth_method === "token";
   if (!additional?.length && !write) return;
   const granted = withConnectorProtocols(home, store => store.get(connection.connection_id)?.grantedScopes, true);
   const restricted = granted === undefined ? tokenWrite : granted.some(scope => additional?.includes(scope));
   if (!restricted && (!write || readerQuery(reader, dispatch))) return;
+  const undeclaredSourceWrite = write && Boolean(reader.readMethods) && !readerQuery(reader, dispatch);
   const check = (url: URL) => {
-    if (restricted && write || isDelivery(url)) {
+    if ((restricted || undeclaredSourceWrite) && write || isDelivery(url)) {
       throw new ActionError("plugin.connections_read_only", "Use a confirmed action to write with this account", { text_key: "common.service.forbidden" });
     }
   };

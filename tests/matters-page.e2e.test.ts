@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { BACKGROUND_PLUGIN_ID, backgroundPlugin } from "./fixtures/home-background-plugin.js";
 import { seedBoard } from "./fixtures/goal-application.js";
@@ -45,7 +45,7 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
   const type = (selector: string, words: string) => evaluate(`{ const input = document.querySelector(${JSON.stringify(selector)}); input.value = ${JSON.stringify(words)}; input.dispatchEvent(new Event('input', { bubbles: true })); input.form.requestSubmit(); }`);
   const key = async (name: string) => { for (const step of ["rawKeyDown", "char", "keyUp"]) await command("Input.dispatchKeyEvent", { type: step, key: name, code: name, windowsVirtualKeyCode: 13, ...(step === "char" ? { text: "\r" } : {}) }, sessionId); };
   /** What has just come up takes no press for a moment, so a second Return never answers it; and nothing is still on its way. */
-  const atRest = async () => { await new Promise(resolve => setTimeout(resolve, 500)); await waitFor("!document.getAnimations().some(one => one.effect?.target?.closest?.('.mt-line'))"); };
+  const atRest = () => waitFor("!document.querySelector('[data-calm]') && !document.getAnimations().some(one => one.effect?.target?.closest?.('.mt-line'))");
   await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=en&next=${encodeURIComponent(`/projects/${projectId}/`)}` }, sessionId));
 
   await t.test("it opens from the project's menu, with the one that waited longest before the person", async () => {
@@ -91,7 +91,18 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await click(".mt-face [data-stop=now] .mt-acts [data-mt-go]");
     await browser.surfaceReady(builtinPluginUuid("todo"));
     await waitFor(`${rail("now")} === 'Finish the reminder' && !document.querySelector('[data-directory-list]').checkVisibility()`);
-    await new Promise(resolve => setTimeout(resolve, 900));
+    await waitFor("!!document.querySelector('[data-matters-rail] [data-stop=\"now\"] [data-mt-finish]')");
+    await atRest();
+    // Redrawing the rail while its title holds keyboard focus keeps focus on the title button (not dropped to body or a non-focusable data-mt-text).
+    await evaluate("document.querySelector('[data-matters-rail] .mt-title').focus()");
+    later.push(asks("rail-focus", "Focus check", "Keep rail focus?", "Editor", 2));
+    await evaluate("document.dispatchEvent(new CustomEvent('molis-work:attention-refresh'))");
+    await waitFor("[...document.querySelectorAll('[data-matters-rail] [data-stop=\"next\"] [data-mt-text]')].some(one => one.textContent === 'Keep rail focus?')");
+    assert.equal(await evaluate("document.activeElement?.matches('[data-matters-rail] .mt-title')"), true, "rail redraw preserves focus on its title button");
+    later.length = 0;
+    await evaluate("document.dispatchEvent(new CustomEvent('molis-work:attention-refresh'))");
+    await waitFor("!document.querySelector('[data-matters-rail] [data-stop=\"next\"]')");
+    await atRest();
     await shot("2-rail");
     const done = '[data-matters-rail] [data-stop="now"] [data-mt-finish]';
     assert.equal(await evaluate(`document.querySelectorAll('[data-matters-rail] [data-stop="now"] [data-mt-go]:not(.mt-title)').length`), 0, "its page is in front: nothing to go to");
@@ -246,14 +257,17 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
   await t.test("a message of the discussion goes into a matter, leads there, and is found again from it; taking it out leaves the message", async () => {
     await openSideTool(browser, "discussion");
     // Nobody spoke here yet, so it asks for a name once it has been read; before that the box is only drawn, and what is sent from it waits for the name.
-    await waitFor("document.querySelector('[data-discussion-dock-name-form]')?.checkVisibility()");
-    await evaluate("{ const form = document.querySelector('[data-discussion-dock-name-form]'), input = form.querySelector('input'); input.value = 'Ada'; input.dispatchEvent(new Event('input', { bubbles: true })); form.requestSubmit(); }");
-    await waitFor("document.querySelector('[data-discussion-dock-name-gate]').hidden && document.querySelector('[data-discussion-dock-input]')?.checkVisibility()");
-    await evaluate("{ const input = document.querySelector('[data-discussion-dock-input]'); input.focus(); input.value = 'The venue costs at most 3000.'; input.dispatchEvent(new Event('input', { bubbles: true })); }");
-    await click("[data-discussion-dock-send]");
-    const message = "[...document.querySelectorAll('[data-discussion-dock-messages] [data-message]')].find(one => one.textContent.includes('at most 3000'))";
+    await waitFor("document.querySelector('[data-discussion-name-form]')?.checkVisibility()");
+    await evaluate("{ const form = document.querySelector('[data-discussion-name-form]'), input = form.querySelector('input'); input.value = 'Ada'; input.dispatchEvent(new Event('input', { bubbles: true })); form.requestSubmit(); }");
+    await waitFor("document.querySelector('[data-discussion-name-gate]').hidden && document.querySelector('[data-discussion-input]')?.checkVisibility()");
+    await evaluate("{ const input = document.querySelector('[data-discussion-input]'); input.focus(); input.value = 'The venue costs at most 3000.'; input.dispatchEvent(new Event('input', { bubbles: true })); }");
+    await click("[data-discussion-send]");
+    const message = "[...document.querySelectorAll('[data-discussion-messages] [data-message]')].find(one => one.textContent.includes('at most 3000'))";
     await waitFor(`!!${message}`);
-    await evaluate(`${message}.querySelector('[data-discussion-act="matter"]').click()`);
+    await evaluate(`${message}.querySelector('[data-discussion-act="more"]').click()`);
+    const putIn = "[...document.querySelectorAll('[data-choice]')].find(one => one.textContent.startsWith(t.text('workbench.discussion.put-in-matter')))";
+    await waitFor(`!!${putIn}`);
+    await evaluate(`${putIn}.click()`);
     await waitFor("[...document.querySelectorAll('[data-choice]')].some(one => one.textContent.startsWith('Update the guide'))");
     await shot("8-choose");
     await evaluate("[...document.querySelectorAll('[data-choice]')].find(one => one.textContent.startsWith('Update the guide')).click()");

@@ -7,7 +7,7 @@ import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { CODING_OPEN, codingAdd } from "./fixtures/coding-composer.js";
+import { CODING_OPEN, codingControl } from "./fixtures/coding-composer.js";
 import { addProjectFolder, setProjectFolderAccess } from "./fixtures/project-directories-http.js";
 
 type Folders = { directories: Array<{ workspace_id: string; canonical_path: string; display_name: string; access: "read" | "read_write"; default: boolean }>; revision: string };
@@ -20,9 +20,11 @@ test("SYS-15-U9 S-47 Coding links a folder and makes a read-only one read-write 
   await mkdir(first); await mkdir(second);
   browser.observePageClient(builtinPluginUuid("coding"), "window.workspaceHost = host;");
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + prefix + `/?openPlugin=${builtinPluginUuid("coding")}` }, browser.sessionId));
-  await browser.surfaceReady(builtinPluginUuid("coding")); await child.click("[data-coding-new]");
-  // The session on show takes the workbench bar's one input and finishes its first read.
+  await browser.surfaceReady(builtinPluginUuid("coding"));
+  // The front page takes the workbench bar's one input for the conversation it begins.
   await browser.waitFor(CODING_OPEN, 20_000);
+  // The system's folder window, as the person would answer it: the folder they chose, or nothing.
+  await browser.evaluate("(()=>{window.chosen=null;window.windows=0;const inner=window.fetch;window.fetch=async(input,init)=>{if(!String(input?.url||input).endsWith('/api/workspaces/pick'))return inner(input,init);windows++;return Response.json(chosen?{path:chosen}:{cancelled:true});};})()");
   const state = () => browser.evaluate<Folders>(
     `fetch(${JSON.stringify(prefix + "/api/project-settings/directories")}).then(r=>r.json())`);
   const initial = await state();
@@ -32,19 +34,22 @@ test("SYS-15-U9 S-47 Coding links a folder and makes a read-only one read-write 
   const defaultFolder = initial.directories.find(item => item.default)!;
   assert.equal(await child.evaluate(`fetch(${JSON.stringify(prefix + "/api/host/plugin-page-workspaces")},{method:'POST',headers:{'x-molis-context-page':'invented'},body:JSON.stringify({operation:'set_read_write',value:${JSON.stringify(defaultFolder.workspace_id)}})}).then(r=>r.status)`), 403);
   const open = async () => {
-    if (await child.evaluate("document.querySelector('.coding-context').hidden")) {
-      await browser.evaluate(codingAdd("context"));
-    }
-    await child.click("[data-coding-workspace-open]");
+    await browser.click(codingControl("folder"));
     await child.waitFor("document.querySelector('[data-coding-workspace-dialog]').open");
   };
   const request = async (path: string) => {
-    await child.evaluate(`document.querySelector('[data-coding-workspace-path]').value=${JSON.stringify(path)};document.querySelector('[data-coding-workspace-confirm]').checked=true`);
-    await child.click("[data-coding-workspace-form] [type=submit]");
+    await browser.evaluate(`void(window.chosen=${JSON.stringify(path)})`);
+    await child.click("[data-coding-workspace-add]");
     await browser.waitFor(`document.querySelector('[data-page-dialog=confirm]')?.textContent.includes(${JSON.stringify(path)})`);
   };
-  await open(); await request(first);
-  assert.deepEqual(await state(), initial, "the child confirmation has not authorized a directory");
+  await open();
+  await child.click("[data-coding-workspace-add]");
+  await browser.waitFor("window.windows === 1");
+  await child.waitFor("!document.querySelector('[data-coding-workspace-add]').disabled");
+  assert.deepEqual([await state(), await browser.evaluate("!!document.querySelector('[data-page-dialog=confirm]')"), await child.evaluate("document.querySelector('[data-coding-workspace-error]').textContent")], [initial, false, ""],
+    "closing the folder window changes nothing and is no failure");
+  await request(first);
+  assert.deepEqual(await state(), initial, "choosing a folder has not authorized it");
   await browser.evaluate("document.querySelector('[data-page-dialog=confirm] [type=submit]').click();document.querySelector('[data-page-dialog=confirm] form').requestSubmit()");
   assert.deepEqual(await state(), initial, "scripted clicks and form submissions cannot confirm the Host dialog");
   await browser.click("[data-page-dialog=confirm] [type=submit]");
@@ -52,10 +57,10 @@ test("SYS-15-U9 S-47 Coding links a folder and makes a read-only one read-write 
   const linked = await state(), canonical = await realpath(first), workspace = linked.directories.find(item => item.canonical_path === canonical);
   assert.ok(workspace, JSON.stringify(linked));
   assert.deepEqual([workspace.access, workspace.default], ["read_write", false], "a folder a page adds is read-write, and not the default directory");
-  await child.waitFor("document.querySelector('[data-coding-workspace-label]').textContent.includes('first-workspace')");
+  await browser.waitFor(`document.querySelector(${JSON.stringify(codingControl("folder"))})?.textContent.includes('first-workspace')`);
   await open(); await request(second);
   await browser.click("[data-page-dialog=confirm] [type=button]");
-  await child.waitFor("!document.querySelector('[data-coding-workspace-form] [type=submit]').disabled");
+  await child.waitFor("!document.querySelector('[data-coding-workspace-add]').disabled");
   assert.deepEqual(await state(), linked, "cancelling adds no directory");
   await child.click("[data-coding-workspace-close]");
   // Making a folder read-write: one outside this project is refused before any dialog; one already read-write asks nothing; a read-only
@@ -118,7 +123,7 @@ test("BL-set-read-write-revision SYS-15-U9 a read-write switch confirmed in one 
   // Window A: Coding, whose page asks for a folder to be read-write.
   browser.observePageClient(builtinPluginUuid("coding"), "window.workspaceHost = host;");
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + prefix + `/?openPlugin=${builtinPluginUuid("coding")}` }, browser.sessionId));
-  await browser.surfaceReady(builtinPluginUuid("coding")); await child.click("[data-coding-new]");
+  await browser.surfaceReady(builtinPluginUuid("coding"));
   await browser.waitFor(CODING_OPEN, 20_000);
   const before = await state();
   const [askedPath, elsewherePath] = [await realpath(asked), await realpath(elsewhere)];

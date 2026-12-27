@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import test, { type TestContext } from "node:test";
-import { homePrompts, replyLanguage } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, replyLanguage } from "@molis-ai/molis-work-app-local-host/testing";
 import type { PagesGenerationRecord } from "@molis-ai/molis-work-plugin-pages/contract";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -233,6 +233,7 @@ test("Inbox restores an unedited preset in the current language and retries the 
   // Reopen the saved draft from the list. A preset button on the detail page would choose a mode again.
   await inbox.click("[data-inbox-collapse]");
   await inbox.waitFor("document.querySelector('[data-inbox-list]')?.checkVisibility()");
+  await inbox.click("#inbox-page-more-button");
   await inbox.click('[data-inbox-compose-open=""]');
   await checkEditor(en(verify), "verify-en");
   const original = await submitOriginal(en("pages.generate.empty-result"));

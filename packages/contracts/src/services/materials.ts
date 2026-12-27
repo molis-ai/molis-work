@@ -1,4 +1,4 @@
-import { defineErrorCodes, type ActionError } from "../platform/action-errors-and-client.js";
+import { defineErrorCodes, hasErrorCodePrefix, type ActionError } from "../platform/action-errors-and-client.js";
 import type { BlobSource } from "../platform/asset-ref.js";
 import type { PluginManifest } from "../platform/plugin-core-specs.js";
 import catalog from "./material-catalog.json" with { type: "json" };
@@ -79,14 +79,7 @@ export const materialSourceErrors = /* @__PURE__ */ defineErrorCodes("material.s
 });
 /** Whether a failure is one of the source reader's (read by its code, not its class). */
 export function isMaterialSourceFailure(error: unknown): error is ActionError {
-  const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
-  return typeof code === "string" && code.startsWith("material.source.");
-}
-
-/** A local proxy setting prevented dispatch. Readers can present the Host's remedy even across plugin boundaries. */
-export function isMaterialProxyConfigurationError(error: unknown): boolean {
-  const failure = error as { code?: unknown; details?: { reason?: unknown } } | null;
-  return failure?.code === "material.source.unavailable" && failure.details?.reason === "proxy_configuration";
+  return hasErrorCodePrefix(error, "material.source.");
 }
 
 /** Read an explicitly authorized HTTP(S) page; the Host owns bounded transport and HTML extraction. */

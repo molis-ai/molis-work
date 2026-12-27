@@ -314,7 +314,7 @@ export const SESSION_SOURCE_SECTION_STYLES = SESSION_SOURCE_STYLES
  * The component board's 一轮待批 section: the parts 105-1b scheme D added (docs/design/batch-review-105-1b/README.md 「组件板新增」):
  * the round's group with its head and fold, the one-question card, the summary that submits the round together, and the card a
  * submission handed back because its content changed. Drawn by the product's own `renderAgentReviewSurface`; the page script
- * (scripts/client/agent-review.ts) lays the person's choices on, so a state the script draws is set here the way it sets it.
+ * (browser/agent-review/) lays the person's choices on, so a state the script draws is set here the way it sets it.
  * The paths and commands are sample data; nothing is read from a Home and nothing is submitted.
  */
 
@@ -323,7 +323,7 @@ const later = (seconds: number) => new Date(Date.parse(AT) + seconds * 1000).toI
 
 function reviewRow(run: string, id: string, document: AgentReviewDocument, requested_at: string): AgentReviewRow {
   return {
-    decisions: { approve: { available: true }, reject: { available: true } },
+    decisions: { approve: { available: true }, reject: { available: true }, ...(document.kind === "command" && !document.grants ? { keep: ["permanent"] as const } : {}) },
     request: { review_id: `${run}:${id}`, reference: { owner: { kind: "agent-review", project_id: "board-sample", plugin_id: "board-plugin", install_id: "board-install" }, id: `${run}:${id}`, version: "sample-1" },
       run: { run_id: run, session_id: "board-session" }, project_id: "board-sample", plugin_id: "board-plugin", kind: document.kind, document, requested_at },
   } as AgentReviewRow;

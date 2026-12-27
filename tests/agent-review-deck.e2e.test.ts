@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { renderAgentReviewSurface, type AgentReviewRow } from "@molis-ai/molis-work-app-workbench";
-import { AGENT_REVIEW_CLIENT_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/agent-review.js";
+import { browserExport } from "./fixtures/workbench-browser-module.js";
 import { sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pageText } from "./fixtures/page-text.js";
 import { reviewPrimitives as p, row, receipt } from "./fixtures/agent-review-row.js";
@@ -18,6 +18,8 @@ function proposal(id: string, run: string, document: AgentReviewRow["request"]["
   item.request = { ...item.request, review_id: id, reference: { ...item.request.reference, id }, run: { run_id: run, session_id: "s-1" }, kind: document.kind, document, requested_at: at };
   return item;
 }
+/** As the queue answers for a command it may keep a yes to (tests/agent-review-standing.test.ts says for which). */
+const KEPT: Partial<AgentReviewRow> = { decisions: { approve: { available: true }, reject: { available: true }, keep: ["permanent"] } };
 const command = (extra: object = {}) => ({ kind: "command" as const, command: "pnpm", args: ["test"], cwd: ".", timeout_ms: 30000, escalate: false, ...extra });
 
 test("105-1b: a command can be remembered only within scope, and a deletion has no default", async t => {
@@ -30,7 +32,7 @@ test("105-1b: a command can be remembered only within scope, and a deletion has 
   const removal: AgentReviewRow["request"]["document"] = { kind: "file-changes", title_text: { literal: "清理旧缓存" }, action_text: { literal: "删除不再使用的缓存" },
     files: [{ path: "tmp/old.json", before_text: "{}", before_mode: "100644", after_text: null, after_mode: null }] };
   const html = htmlFor([
-    proposal("kept", "run-a", command(), "2026-12-15T01:00:00Z"),
+    proposal("kept", "run-a", command(), "2026-12-15T01:00:00Z", KEPT),
     proposal("network", "run-a", command({ grants: { paths: [{ path: "/tmp/cache", access: "write" }], network: true } }), "2026-12-15T01:00:01Z"),
     proposal("outside", "run-a", command({ escalate: true }), "2026-12-15T01:00:02Z"),
     proposal("removal", "run-a", removal, "2026-12-15T01:00:03Z"),
@@ -69,13 +71,13 @@ test("105-1b: a command can be remembered only within scope, and a deletion has 
   assert.equal(cards.removal.note, false);
 });
 
-for (const lookup of ["saved", "offline", "empty", "not-saved"]) test(`105-1b: preserve the typed objection and round focus, recover the original submission (first lookup ${lookup})`, async t => {
+/** A page with an origin like the workbench's, for sessionStorage and the request client's one-time keys. */
+async function openSite(t: test.TestContext) {
   const browser = await chrome.harness();
   assert.ok(browser);
   const context = await browser.context();
   t.after(() => context.close());
   const page = await context.page();
-  // Use a page origin like the workbench for sessionStorage and the request client's one-time keys.
   const site = createServer((_request, response) => response.end("<!doctype html><body></body>"));
   t.after(() => { site.closeAllConnections(); site.close(); });
   await new Promise<void>(resolve => site.listen(0, "127.0.0.1", resolve));
@@ -84,12 +86,17 @@ for (const lookup of ["saved", "offline", "empty", "not-saved"]) test(`105-1b: p
   await page.command("Page.enable");
   await page.command("Page.navigate",{url:`http://127.0.0.1:${address.port}/`});
   await page.wait("location.hostname === '127.0.0.1' && document.readyState === 'complete'");
+  return page;
+}
+
+for (const lookup of ["saved", "offline", "empty", "not-saved"]) test(`105-1b: preserve the typed objection and round focus, recover the original submission (first lookup ${lookup})`, async t => {
+  const page = await openSite(t);
   const rows = [
     proposal("install", "run-a", command({ grants: { paths: [], network: true } }), "2026-12-15T01:00:02Z"),
     proposal("answered", "run-a", row().request.document, "2026-12-15T00:59:00Z", { receipt: receipt({ review_id: "answered", status: "rejected" }) }),
     proposal("edit", "run-a", row().request.document, "2026-12-15T01:00:01Z"),
-    proposal("single", "run-b", command(), "2026-12-15T02:00:00Z"),
-    proposal("test", "run-a", command(), "2026-12-15T01:00:00Z"),
+    proposal("single", "run-b", command(), "2026-12-15T02:00:00Z", KEPT),
+    proposal("test", "run-a", command(), "2026-12-15T01:00:00Z", KEPT),
   ];
   const hostOperation = row();
   hostOperation.request = { ...hostOperation.request, run: null };
@@ -105,7 +112,7 @@ for (const lookup of ["saved", "offline", "empty", "not-saved"]) test(`105-1b: p
       if (options.body) {
         posts.push(options.body);
         submission = options.key; keys.push(submission);
-        throw Object.assign(new Error("Lost response"), {code:"ui_host.outcome_unknown"});
+        throw Object.assign(new Error("Lost response"), {code:"ui_host.outcome_unknown", recovery:"check_result"});
       }
       const query = new URL(path,"https://test.invalid").searchParams;
       if (query.has("submission_key")) {
@@ -117,11 +124,12 @@ for (const lookup of ["saved", "offline", "empty", "not-saved"]) test(`105-1b: p
       }
       return {html,reviews:[1,2,3,4,5,6]};
     };
+    molisWorkRequest.show = (node,error) => { node.textContent = error.message; };
     const lifetime = {alive:true,visible:true,listen:(node,name,fn)=>node.addEventListener(name,fn),own(){},assertCurrent(){},signal:new AbortController().signal};
-    const show = (${AGENT_REVIEW_CLIENT_FACTORY_SCRIPT})({mountPluginClient:()=>lifetime,route:p=>p,onDecision:({receipt,error})=>decisions.push(receipt?.review_id ?? error)});
+    const show = ${browserExport("agent-review/entry", "agentReviews")}({mountPluginClient:()=>lifetime,route:p=>p,headers:()=>({}),confirm:async()=>true,onDecision:({receipt,error})=>decisions.push(receipt?.review_id ?? error)});
     const root = document.createElement("div");
     document.body.appendChild(root);
-    const draw = async next => {html = next ?? html + " "; await show(root,[],"s-1",undefined,undefined,{lifetime});};
+    const draw = async next => {html = next ?? html + " "; await show(root,[],"s-1",null,{},{lifetime,signal:lifetime.signal});};
     await draw();
     const decks = () => [...root.querySelectorAll('[data-agent-review-deck]')];
     const deck = id => decks().find(item => item.dataset.agentReviewDeck === id);
@@ -203,4 +211,31 @@ for (const lookup of ["saved", "offline", "empty", "not-saved"]) test(`105-1b: p
   ]})));
   await page.evaluate(`(async()=>{deck('run-a').querySelector('[data-deck-fold]').focus(); await draw(${JSON.stringify(htmlFor([rows[3]!]))});})()`);
   assert.equal(await page.evaluate("focused() ?? null"),null);
+});
+
+test("a confirmed answer on a card of its own is sent though the list came to hold another run while the person was asked", async t => {
+  const page = await openSite(t), operation = row();
+  operation.request = { ...operation.request, run: null };
+  await page.evaluate(`(async () => {
+    const posts = [], asked = [], html = ${JSON.stringify(htmlFor([operation]))};
+    globalThis.t = {text:key => key};
+    globalThis.molisWorkRequest = async (path, options) => {
+      if (!options.body) return {html,reviews:[1]};
+      posts.push(options.body); return {receipt:{review_id:options.body.review_id,status:"approved"}};
+    };
+    const lifetime = {alive:true,visible:true,listen:(node,name,fn)=>node.addEventListener(name,fn),own(){},assertCurrent(){},signal:new AbortController().signal};
+    const show = ${browserExport("agent-review/entry", "agentReviews")}({mountPluginClient:()=>lifetime,route:p=>p,headers:()=>({}),confirm:()=>new Promise(resolve=>asked.push(resolve)),onDecision(){}});
+    const root = document.body.appendChild(document.createElement("div"));
+    const list = (...runs) => show(root,runs.map(run_id=>({run_id})),null,null,{},{lifetime,signal:lifetime.signal});
+    Object.assign(window,{posts,asked,list});
+    await list("run-a");
+  })()`);
+  await page.click("[data-agent-review-approve]");
+  await page.wait("asked.length === 1");
+  await page.evaluate("list('run-a', 'run-b')");
+  assert.equal(await page.evaluate("posts.length"), 0, "nothing goes out before the person confirms");
+  await page.evaluate("asked[0](true)");
+  await page.wait("posts.length === 1");
+  assert.deepEqual(await page.evaluate("posts.map(({review_id,version,decision}) => ({review_id,version,decision}))"),
+    [{ review_id: operation.request.review_id, version: operation.request.reference.version, decision: "approve" }]);
 });

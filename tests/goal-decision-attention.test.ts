@@ -4,7 +4,8 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import { LocalProjectDatabase, attentionReader, attentionSurfaceEntries, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
+import { attentionIn, LocalProjectDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host/testing";
+import { attentionReader, attentionSurfaceEntries } from "@molis-ai/molis-work-service-attention";
 import { partitionDatabasePath } from "@molis-ai/molis-work-module-projects";
 import { ATTENTION_TABLE_SQL } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
@@ -131,10 +132,10 @@ test("SCS-17 Attention projects an active Goal decision as the owner's Goal refe
     const proposal = propose(data.app, "child-a", "propose-a");
     // The merged reader reads Goals' entries from Goals' own partition library (`molis_attention_entries`, batch 113 item 20 / 113-4).
     const [entry] = ownedGoalDecisionEntries(data.app);
-    const surface = () => attentionSurfaceEntries(data.store.db, data.directory, BOARD);
+    const surface = () => attentionSurfaceEntries(attentionIn(data.store.db, data.directory, BOARD));
     assert.deepEqual(surface(), [{ owner_plugin_id: GOALS_PLUGIN_ID, subject: { kind: "goal", id: data.rootId },
       reason: "goal_decision", attention: "needs_decision", revision: entry!.revision, entered_at: entry!.created_at }]);
-    assert.deepEqual(attentionSurfaceEntries(data.store.db, data.directory, "other-project"), []);
+    assert.deepEqual(attentionSurfaceEntries(attentionIn(data.store.db, data.directory, "other-project")), []);
     decide(data.app, proposal.proposal_id, "decide-a");
     assert.deepEqual(surface(), []);
   } finally {
@@ -230,7 +231,7 @@ test("RAC-806 the Inbox lists the decision reminder Goals keeps under its own id
       }, goalsManifest.attention).create({ subject_type: "goal_decision", subject_id: "root", reason: "goal_decision" }).entry.entry_id;
     } finally { otherLib.close(); }
     // The Inbox is the merged reader (RAC-808): Goals is an installed owner that declares the kind, the other plugin is no owner at all.
-    const reader = attentionReader(data.store.db, data.directory, BOARD);
+    const reader = attentionReader(attentionIn(data.store.db, data.directory, BOARD));
     assert.deepEqual(reader.page(undefined, (entry, owner) => reader.waiting(entry, owner)).items.map(entry => entry.entry_id), [mine[0]!.entry_id]);
     assert.throws(() => reader.getWaiting({ owner_plugin_uuid: otherOwner, entry_id: otherEntryId }), { code: "attention.entry_not_found" });
     assert.equal(reader.getWaiting({ owner_plugin_uuid: GOALS_PLUGIN_ID, entry_id: mine[0]!.entry_id }).entry_id, mine[0]!.entry_id);

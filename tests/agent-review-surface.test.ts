@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { isReviewDocumentReadable } from "@molis-ai/molis-work-plugin-sdk";
 import { say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import nodeTest from "node:test";
-import { ensureSystemAgentService, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import type { BackgroundTaskCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -13,10 +14,10 @@ import { BACKGROUND_PLUGIN_ID, backgroundPlugin } from "./fixtures/home-backgrou
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { pageText } from "./fixtures/page-text.js";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { projectReviewForTask } from "../apps/local-host/dist/agent-review-http.js";
 import { assistantReviewDisplay, projectAssistantReview } from "../apps/local-host/dist/assistant/assistant-present.js";
 import { renderTaskDecision } from "../apps/workbench/dist/work-line-parts.js";
-import { agentReviewDeckDecisions, AGENT_REVIEW_CLIENT_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/agent-review.js";
 
 installHostUiText();
 const test = (name: string, run: () => void | Promise<void>) => nodeTest(name, () => runWithLocale("zh", run));
@@ -350,9 +351,9 @@ test('a plugin operation with an unknown result shows a separate recovery entry,
   assert.match(html, /data-agent-review-inspect/); assert.doesNotMatch(html, /data-agent-review-approve/);
   // S-review-decision-provenance: the card names the plugin it is from, by the name the platform recorded, escaped as data.
   assert.match(html, /data-agent-review-origin="[^"]*">[^<]*&lt;Git&gt;/); assert.doesNotMatch(html, /<Git>/);
-  const recovery = renderAgentReviewRecovery({ review_id: 'r1', receipt: item.receipt!, observation: { revision: 'v1', observed_at: 'now', matches_before: false, matches_after: true, fields: [{ label_text: { literal: 'Branch' }, value: '<main>' }] }, can_confirm_not_happened: false, can_acknowledge: true, message: '<img src=x>' }, p.escape);
-  assert.match(recovery, /data-review-acknowledge >/);
-  assert.match(recovery, /data-review-confirm-not disabled/); assert.doesNotMatch(recovery, /data-review-recovery-confirm/); assert.match(recovery, /&lt;img src=x&gt;/); assert.doesNotMatch(recovery, /<img src=x>/);
+  const recovery = renderAgentReviewRecovery({ review_id: 'r1', receipt: item.receipt!, observation: { revision: 'v1', observed_at: 'now', matches_before: false, matches_after: true, fields: [{ label_text: { literal: 'Branch' }, value: '<main>' }] }, can_confirm_happened: false, can_confirm_not_happened: false, can_acknowledge: true, message: '<img src=x>' }, p.escape);
+  assert.match(recovery, /<button(?![^>]* disabled)[^>]* data-review-acknowledge=/);
+  assert.match(recovery, /<button[^>]* disabled[^>]* data-review-confirm-not=/); assert.doesNotMatch(recovery, /data-review-recovery-confirm/); assert.match(recovery, /&lt;img src=x&gt;/); assert.doesNotMatch(recovery, /<img src=x>/);
   assert.doesNotMatch(recovery, /maxlength/i, "决定 91: the person's reason is never cut short by the field");
   assert.match(recovery, /<dt>Branch<\/dt><dd translate="no">&lt;main&gt;<\/dd>/, 'what the plugin read is data');
   item.receipt = receipt({ effect_uncertain: notice('回执不可读'), acknowledged: { actor_id: 'user', at: '2026-09-22T00:00:00Z' } });
@@ -414,8 +415,15 @@ test("a text edit reads as a unified diff with context and counts; a command rea
 test("only an in-boundary command offers 'allow for this session', and a rule's approval says so", () => {
   const inside = row();
   inside.request.kind = "command";
-  inside.request.document = { kind: "command", command: "npm", args: ["test"], cwd: ".", timeout_ms: 30000, escalate: false };
+  inside.request.document = { kind: "command", command: "npm", args: ["test"], cwd: ".", timeout_ms: 30000, escalate: false, same_files: { argument: 0, directory: "tests", suffix: ".ts" } };
+  assert.doesNotMatch(renderAgentReviewSurface({ rows: [inside], primitives: p }), /data-agent-review-remember/, "what the queue does not offer is not drawn");
+  inside.decisions = { ...inside.decisions, keep: ["permanent", "files"] };
   assert.match(renderAgentReviewSurface({ rows: [inside], primitives: p }), /data-agent-review-remember/);
+  // The same command handed on by the Assistant: its card gives the same choices, and says which files the second one covers.
+  const pending = projectAssistantReview(inside.request, () => null, inside.decisions), assistant = assistantReviewHtml(pending, pageText("zh"), assistantReviewDisplay(pending));
+  assert.deepEqual([...assistant.matchAll(/data-assistant-remember="([^"]+)"/gu)].map(([, how]) => how), ["permanent", "files"]);
+  assert.match(assistant, /以后同样的命令不再问/u);
+  assert.match(assistant, /只能换成 tests\/ 里（含子文件夹）的其他 \.ts 文件/u);
   const outside = row();
   outside.request.kind = "command";
   outside.request.document = { kind: "command", command: "npm", args: ["publish"], cwd: ".", timeout_ms: 30000, escalate: true };
@@ -508,30 +516,6 @@ test("A4-2: the file card's check line, the fix-first refusal and the text as wr
   assert.doesNotMatch(none, /data-agent-review-checks/, "a card the check did not see has no line");
 });
 
-test("105-1b: one submission sends only the answered cards, a lasting allow alone with remember, the person's note whole", () => {
-  const picks = [
-    { review_id: "a", version: "1", choice: "approve" }, { review_id: "b", version: "2", choice: "always" },
-    { review_id: "c", version: "1", choice: "skip" }, { review_id: "d", version: "1", choice: "note", note: "  先别装 zod，\n用项目里现成的校验  " },
-    { review_id: "e", version: "1", choice: "fix", note: "写入前的检查发现 1 个新错误" }, { review_id: "f", version: "1", choice: "later" },
-    { review_id: "g", version: "1", choice: null },
-  ] as const;
-  const together = agentReviewDeckDecisions(picks, true);
-  assert.deepEqual(together.items, [
-    { review_id: "a", version: "1", decision: "approve" },
-    { review_id: "b", version: "2", decision: "approve", remember: "permanent" },
-    { review_id: "c", version: "1", decision: "reject" },
-    { review_id: "d", version: "1", decision: "reject", note: "先别装 zod，\n用项目里现成的校验" },
-    { review_id: "e", version: "1", decision: "reject", note: "写入前的检查发现 1 个新错误" },
-  ], "one submission, the lasting allow included, saved together");
-  assert.deepEqual(together.singles, []);
-  const sent = [...together.items, ...together.singles].map(item => item.review_id);
-  assert.ok(!sent.includes("f") && !sent.includes("g"), "「稍后」 and an unanswered card stay pending");
-  const apart = agentReviewDeckDecisions(picks, false);
-  assert.deepEqual(apart.items, []);
-  assert.deepEqual(apart.singles.map(item => [item.review_id, item.decision]), [["a", "approve"], ["b", "approve"], ["c", "reject"], ["d", "reject"], ["e", "reject"]]);
-  assert.doesNotThrow(() => new Function(`return ${AGENT_REVIEW_CLIENT_FACTORY_SCRIPT}`), "the page program, planner included, parses");
-});
-
 test("a card whose heading is what the operation says does not say it again below, and one a plugin titled itself keeps both", () => {
   const review = row(), summary = [{ owner: "workbench", key: "workbench.assistant-review.hand-over", args: textArgs({ title: "按钮", plugin: "Coding" }) }];
   const deck = (more: object) => { review.request.document = { kind: "tool-operation", tool: "publish", summary_text: summary, fields: [], ...more } as never; return renderAgentReviewSurface({ rows: [review], primitives: p }); };
@@ -544,11 +528,10 @@ test("a card whose heading is what the operation says does not say it again belo
 
 test("a part that may go to another plugin is asked in the words for it on both cards: once, for good, or no, with the folder to pick where several could be meant", () => {
   const review = row(), words = (key: string, literal: string) => ({ key, label_text: [{ owner: "workbench", key: `workbench.assistant-review.field.${key}` }], value: literal });
-  review.request.remember_tool = true;
+  review.decisions = { ...review.decisions, keep: ["permanent"] };
   review.request.document = { kind: "tool-operation", tool: "delegate-work", summary_text: [{ owner: "workbench", key: "workbench.assistant-review.hand-over", args: textArgs({ title: "按钮", plugin: "Coding" }) }],
     fields: [words("hand-way", "执行"), words("hand-task", "把按钮改成蓝色"), words("hand-done", "按钮是蓝色的\n- 字号不变\n- 只改这一个"), { ...words("hand-material", "先看这句\n<b>再看这句</b>"), opens: "备注" }, { ...words("hand-material", "就一句"), opens: "补充" }], folders: { chosen: "main", items: [{ workspace_id: "main", name: "官网" }, { workspace_id: "docs", name: "<文档>" }] } } as never;
   const pending = projectAssistantReview(review.request, () => null, review.decisions);
-  pending.remember_tool = true;
   assert.equal(pending.fields.at(-1)!.value, "官网", "where nothing can be picked, the card says which folder a yes means");
   const deck = renderAgentReviewSurface({ rows: [review], primitives: p }), assistant = assistantReviewHtml(pending, pageText("zh"), assistantReviewDisplay(pending));
   for (const card of [deck, assistant]) {
@@ -562,15 +545,13 @@ test("a part that may go to another plugin is asked in the words for it on both 
     assert.match(card, />按钮是蓝色的\n- 字号不变\n- 只改这一个</u);
   }
   assert.doesNotMatch(deck, /data-deck-more-body/u, "what goes there stands on the card, not behind it");
-  assert.deepEqual(agentReviewDeckDecisions([{ review_id: "a", version: "1", choice: "always", folder: "docs" }, { review_id: "b", version: "1", choice: "skip", folder: "docs" }], true).items,
-    [{ review_id: "a", version: "1", decision: "approve", remember: "permanent", folder: "docs" }, { review_id: "b", version: "1", decision: "reject" }]);
   // A plugin's own call hands it over, outside a round: the same answers, on a card of its own, and no word of a round or its AI.
   const own = renderAgentReviewSurface({ rows: [{ ...review, request: { ...review.request, run: null, operation: { operation_id: "check", kind: "hand-work" } } } as never], primitives: p });
   const choices = (html: string) => [...html.matchAll(/data-deck-choice="([^"]+)"/gu)].map(([, choice]) => choice);
   assert.deepEqual(choices(own), ["approve", "always", "skip", "later"]);
   assert.match(own, /<select[^>]*data-deck-folder/u);
   assert.doesNotMatch(own, /这一轮|AI 会知道|接着改|只问在哪个/u);
-  delete (review.request as { remember_tool?: true }).remember_tool;
+  review.decisions = { approve: { available: true }, reject: { available: true } };
   assert.doesNotMatch(renderAgentReviewSurface({ rows: [review], primitives: p }), /以后都行/u, "it is let for good already: only the folder is asked");
 });
 
@@ -603,4 +584,255 @@ test("R-2B: step-continuation cards explain batch continuation in zh/en/ja in ev
       assert.ok(assistantStepHtml.includes(p.escape(continueHint)), `${locale}: assistant step-continuation card shows localized batch-continuation hint`);
     });
   }
+});
+
+// P1-6: embedded review slot recover() gates mutating recovery actions with host.confirm while keeping read-only inspect/recheck unprompted.
+nodeTest("P1-6: agentReviews recover() gates mutating recovery actions with host.confirm and leaves read-only inspect/recheck unprompted", async () => {
+  class MiniNode {
+    tagName: string;
+    className = "";
+    hidden = false;
+    disabled = false;
+    tabIndex = 0;
+    value = "";
+    textContent = "";
+    dataset: Record<string, string> = {};
+    attrs = new Map<string, string>();
+    children: MiniNode[] = [];
+    parentElement: MiniNode | null = null;
+    listeners = new Map<string, Array<(event: unknown) => void>>();
+    constructor(tag = "div") { this.tagName = tag.toUpperCase(); }
+    get isConnected() { return this.parentElement !== null || this.tagName === "ROOT"; }
+    get firstElementChild() { return this.children[0] ?? null; }
+    get lastElementChild(): MiniNode | null { return this.children.at(-1) ?? null; }
+    setAttribute(name: string, value: string) {
+      this.attrs.set(name, String(value));
+      if (name.startsWith("data-")) {
+        const key = name.slice(5).replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
+        this.dataset[key] = String(value);
+      }
+    }
+    getAttribute(name: string) {
+      if (name.startsWith("data-")) {
+        const key = name.slice(5).replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
+        if (key in this.dataset) return this.dataset[key]!;
+      }
+      return this.attrs.get(name) ?? null;
+    }
+    hasAttribute(name: string) { return this.getAttribute(name) !== null; }
+    removeAttribute(name: string) {
+      this.attrs.delete(name);
+      if (name.startsWith("data-")) {
+        const key = name.slice(5).replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
+        delete this.dataset[key];
+      }
+    }
+    append(...nodes: MiniNode[]) { for (const n of nodes) { n.parentElement = this; this.children.push(n); } }
+    prepend(...nodes: MiniNode[]) { for (const n of [...nodes].reverse()) { n.parentElement = this; this.children.unshift(n); } }
+    remove() {
+      if (!this.parentElement) return;
+      const idx = this.parentElement.children.indexOf(this);
+      if (idx >= 0) this.parentElement.children.splice(idx, 1);
+      this.parentElement = null;
+    }
+    replaceChildren(...nodes: MiniNode[]) {
+      for (const c of this.children) c.parentElement = null;
+      this.children = [];
+      this.append(...nodes);
+    }
+    contains(other: unknown): boolean {
+      for (let cur = other as MiniNode | null; cur; cur = cur.parentElement) if (cur === this) return true;
+      return false;
+    }
+    matches(selector: string): boolean {
+      return selector.split(",").some(raw => {
+        const part = raw.trim().replace(/^:scope\s*>\s*/, "");
+        if (part.startsWith("[") && part.endsWith("]")) {
+          const inner = part.slice(1, -1);
+          const eq = inner.indexOf("=");
+          if (eq < 0) return this.hasAttribute(inner);
+          return this.getAttribute(inner.slice(0, eq)) === inner.slice(eq + 1).replace(/^"|"$/g, "");
+        }
+        return this.tagName.toLowerCase() === part.toLowerCase();
+      });
+    }
+    closest(selector: string): MiniNode | null {
+      for (let cur: MiniNode | null = this; cur; cur = cur.parentElement) if (cur.matches(selector)) return cur;
+      return null;
+    }
+    querySelector(selector: string): MiniNode | null { return this.querySelectorAll(selector)[0] ?? null; }
+    querySelectorAll(selector: string): MiniNode[] {
+      const out: MiniNode[] = [];
+      const walk = (node: MiniNode) => {
+        for (const child of node.children) {
+          if (child.matches(selector)) out.push(child);
+          walk(child);
+        }
+      };
+      walk(this);
+      return out;
+    }
+    addEventListener(type: string, fn: (event: unknown) => void) {
+      const list = this.listeners.get(type) ?? [];
+      list.push(fn);
+      this.listeners.set(type, list);
+    }
+    dispatch(type: string, event: Record<string, unknown>) {
+      for (const fn of [...(this.listeners.get(type) ?? [])]) fn(event);
+    }
+    getClientRects() { return []; }
+    getBoundingClientRect() { return { top: 0, bottom: 0, left: 0, right: 0 }; }
+    focus() {}
+  }
+
+  const root = new MiniNode("root");
+  const rowEl = new MiniNode("article");
+  rowEl.setAttribute("data-agent-review-item", "rev-1");
+  rowEl.textContent = "Push main to origin";
+  const holder = new MiniNode("div");
+  holder.setAttribute("data-review-recovery", "");
+  const view = new MiniNode("div");
+  view.setAttribute("data-review-recovery-view", "");
+  view.setAttribute("data-review-revision", "v42");
+  holder.append(view);
+
+  const mkBtn = (attr: string, value: string, label: string) => {
+    const btn = new MiniNode("button");
+    btn.setAttribute(attr, value);
+    btn.textContent = label;
+    return btn;
+  };
+  const inspectBtn = mkBtn("data-agent-review-inspect", "rev-1", "Check");
+  const recheckBtn = mkBtn("data-review-recheck", "rev-1", "Refresh");
+  const saidHappenedBtn = mkBtn("data-review-said", "happened", "It happened");
+  const saidNotBtn = mkBtn("data-review-said", "not-happened", "Did not happen");
+  const confirmNotBtn = mkBtn("data-review-confirm-not", "rev-1", "Confirm not happened");
+  const acknowledgeBtn = mkBtn("data-review-acknowledge", "rev-1", "Continue anyway");
+  const undoNotBtn = mkBtn("data-review-undo-not", "rev-1", "Undo");
+  holder.append(recheckBtn, confirmNotBtn, acknowledgeBtn);
+  rowEl.append(inspectBtn, saidHappenedBtn, saidNotBtn, undoNotBtn, holder);
+
+  const requests: Array<{ path: string; body?: Record<string, unknown> }> = [];
+  const confirms: string[] = [];
+  const decisions: unknown[] = [];
+  let confirmResult = false;
+  let visible = true;
+  let confirmHook: (() => void) | undefined;
+
+  const doc = {
+    activeElement: null,
+    createElement: (tag: string) => new MiniNode(tag),
+  };
+  const molisWorkRequest = Object.assign(
+    async (path: string, init?: { body?: Record<string, unknown> }) => {
+      requests.push({ path, ...(init?.body ? { body: init.body } : {}) });
+      if (path.startsWith("/api/agent/reviews?")) {
+        return { reviews: [{}], html: "sentinel-html", omitted: 0 };
+      }
+      const action = init?.body?.action;
+      const settled = action === "happened" || action === "not-happened" || action === "acknowledge" || action === "undo";
+      return {
+        view: { receipt: { review_id: "rev-1", status: "approved", effect_uncertain: settled ? undefined : { code: "unknown" } } },
+        html: "<div>updated</div>",
+      };
+    },
+    { show: (node: MiniNode, error: Error) => { node.textContent = error.message; } },
+  );
+
+  const { agentReviews } = browserModule("agent-review/entry", {
+    document: doc,
+    t: { text: pageText("en") },
+    molisWorkRequest,
+    URLSearchParams,
+    encodeURIComponent,
+    CSS: { escape: (s: string) => s },
+    AbortController,
+    AbortSignal,
+    sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+  }) as {
+    agentReviews(host: Record<string, unknown>): (
+      root: unknown, refs: readonly { run_id: string }[], session: string | null, workspace: string | null,
+      query: Record<string, unknown>, control: { lifetime: unknown; signal: AbortSignal },
+    ) => Promise<void>;
+  };
+
+  const controller = new AbortController();
+  const lifetime = {
+    alive: true,
+    get visible() { return visible; },
+    signal: controller.signal,
+    listen: (node: MiniNode, type: string, fn: (event: unknown) => void) => node.addEventListener(type, fn),
+    own() {},
+    assertCurrent() { if (!visible) throw new Error("not visible"); },
+  };
+  // Pre-seed innerHTML sentinel so redrawList does not overwrite our test DOM tree.
+  root.dataset.reviewHtml = "sentinel-html";
+  root.append(rowEl);
+
+  const show = agentReviews({
+    mountPluginClient: () => lifetime,
+    route: (path: string) => path,
+    headers: () => ({}),
+    confirm: async (message: string) => {
+      confirms.push(message);
+      confirmHook?.();
+      return confirmResult;
+    },
+    onDecision: (result: unknown) => decisions.push(result),
+  });
+  await show(root, [{ run_id: "run-1" }], "s-1", null, {}, { lifetime, signal: controller.signal });
+  // Ensure our test DOM stayed mounted.
+  if (!root.contains(rowEl)) root.append(rowEl);
+  requests.length = 0;
+
+  const clickAndDrain = async (btn: MiniNode) => {
+    root.dispatch("click", { isTrusted: true, target: btn });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    await new Promise<void>(resolve => setImmediate(resolve));
+  };
+
+  // 1. Read-only inspect and recheck (refresh) must NOT prompt host.confirm.
+  await clickAndDrain(inspectBtn);
+  assert.equal(confirms.length, 0, "read-only inspect skips host.confirm");
+  assert.equal(requests.at(-1)?.path, "/api/agent/reviews/recovery?review_id=rev-1");
+  await clickAndDrain(recheckBtn);
+  assert.equal(confirms.length, 0, "read-only recheck/refresh skips host.confirm");
+  assert.deepEqual(structuredClone(requests.at(-1)), { path: "/api/agent/reviews/recovery", body: { review_id: "rev-1", action: "refresh", revision: "v42" } });
+
+  // 2. Every mutating recovery action MUST be blocked when host.confirm returns false (unsteady/hijacked click).
+  const mutatingCases: Array<[MiniNode, string]> = [
+    [saidHappenedBtn, "happened"],
+    [saidNotBtn, "not-happened"],
+    [confirmNotBtn, "not-happened"],
+    [acknowledgeBtn, "acknowledge"],
+    [undoNotBtn, "undo"],
+  ];
+  confirmResult = false;
+  for (const [btn] of mutatingCases) {
+    requests.length = 0;
+    confirms.length = 0;
+    await clickAndDrain(btn);
+    assert.deepEqual(confirms, [btn.textContent + "\n" + rowEl.textContent], `host.confirm called for ${btn.textContent}`);
+    assert.deepEqual(requests, [], `no recovery POST sent when host.confirm refuses ${btn.textContent}`);
+    assert.equal(btn.disabled, false, `button re-enabled after confirm refusal for ${btn.textContent}`);
+  }
+
+  // 3. When host.confirm resolves true (steady click via watched.take() or confirmed dialog), mutating recovery proceeds.
+  confirmResult = true;
+  for (const [btn, expectedAction] of mutatingCases) {
+    requests.length = 0;
+    confirms.length = 0;
+    decisions.length = 0;
+    await clickAndDrain(btn);
+    assert.equal(confirms.length, 1, `host.confirm called once for ${btn.textContent}`);
+    const post = requests.find(req => req.path === "/api/agent/reviews/recovery");
+    assert.equal(post?.body?.action, expectedAction, `recovery POST sent with action ${expectedAction}`);
+    assert.equal(decisions.length, 1, `onDecision called after ${btn.textContent}`);
+  }
+
+  // 4. If view becomes invisible while host.confirm is open, no recovery POST is sent even if confirm resolves true.
+  requests.length = 0;
+  confirmHook = () => { visible = false; };
+  await clickAndDrain(saidHappenedBtn);
+  assert.deepEqual(requests, [], "stale confirm after view hides sends no recovery POST");
 });

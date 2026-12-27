@@ -67,6 +67,17 @@ function cardPage(db: DatabaseSync, projectId: string, query: KnowledgeCardsRequ
   return { cards: rows.map(row => parseBody<KnowledgeCardRecord>(row)), total };
 }
 
+/** Minimal excluded-card identity read from `home.db` without opening `search.db` or waking dormant partitions. */
+export interface ExcludedKnowledgeCard { readonly kind: string; readonly id: string; readonly plugin_id: string }
+
+/** Reads all AI-excluded cards in `projectId` directly from `home.db` (`knowledge_cards` table owner API). */
+export function excludedKnowledgeCards(home: string, projectId: string): ExcludedKnowledgeCard[] {
+  return withHomeDatabase(home, KNOWLEDGE_HOME_TABLES, library =>
+    (library.reader.prepare("SELECT kind, object_id, json_extract(body, '$.plugin_id') AS plugin_id FROM knowledge_cards WHERE project_id = ? AND json_extract(body, '$.excluded') = 1")
+      .all(projectId) as Row[])
+      .map(row => ({ kind: String(row.kind), id: String(row.object_id), plugin_id: String(row.plugin_id ?? "") })));
+}
+
 /** The card store: its records through the Home's `home` block, its words in `search.db` on a connection of its own. */
 export function openKnowledgeCards(options: { homeDirectory: string }): KnowledgeCardStorePort {
   const home = options.homeDirectory;
@@ -89,6 +100,8 @@ export function openKnowledgeCards(options: { homeDirectory: string }): Knowledg
       const row = db.prepare("SELECT body FROM knowledge_cards WHERE project_id = ? AND kind = ? AND object_id = ?").get(projectId, subject.kind, subject.id) as Row | undefined;
       return row ? parseBody<KnowledgeCardRecord>(row) : null;
     }),
+    excluded: projectId => read(db => (db.prepare("SELECT kind, object_id FROM knowledge_cards WHERE project_id = ? AND json_extract(body, '$.excluded') = 1").all(projectId) as Row[])
+      .map(row => ({ kind: String(row.kind), id: String(row.object_id) }))),
     list: projectId => read(db => (db.prepare("SELECT body FROM knowledge_cards WHERE project_id = ? ORDER BY card_id").all(projectId) as Row[]).map(row => parseBody<KnowledgeCardRecord>(row))),
     put: record => {
       const body = JSON.stringify(record);

@@ -36,6 +36,10 @@ const SETTINGS_HELP = {
     title: "workbench.settings-help.memory.title", what: "workbench.settings-help.memory.what",
     how: "workbench.settings-help.memory.how", scope: "workbench.settings-help.memory.scope",
   },
+  subscription: {
+    title: "workbench.subscription.title", what: "workbench.subscription.what",
+    how: "workbench.subscription.how", scope: "workbench.subscription.scope",
+  },
   usage: {
     title: "workbench.settings-usage.title", what: "workbench.settings-usage.help-what",
     how: "workbench.settings-usage.help-how", scope: "workbench.settings-usage.help-scope",
@@ -111,6 +115,10 @@ const SETTINGS_HELP = {
   "judgment-rules": {
     title: "workbench.settings-help.judgment-rules.title", what: "workbench.settings-help.judgment-rules.what",
     how: "workbench.settings-help.judgment-rules.how", scope: "workbench.settings-help.judgment-rules.scope",
+  },
+  developer: {
+    title: "workbench.settings-help.developer.title", what: "workbench.settings-help.developer.what",
+    how: "workbench.settings-help.developer.how", scope: "workbench.settings-help.developer.scope",
   },
   "call-history": {
     title: "workbench.settings-help.call-history.title", what: "workbench.settings-help.call-history.what",

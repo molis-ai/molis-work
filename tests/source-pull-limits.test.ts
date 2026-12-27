@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { globalAgent } from "node:https";
+import dns from "node:dns/promises";
+import type { RequestListener } from "node:http";
+import { syncBuiltinESMExports } from "node:module";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SourcePullLimits } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { parsePluginManifest, type PluginLimitsDeclaration } from "@molis-ai/molis-work-plugin-sdk";
 import { codeBundle } from "./fixtures/code-package.js";
 import { serviceAction, servicesCode } from "./fixtures/code-package-services.js";
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
+import { computerProxy, trustedSite } from "./fixtures/proxied-site.js";
 import { caller, installedPackageHost, sandboxTimeout } from "./fixtures/installed-package-host.js";
 const FEED = "sources:pull_public_feed";
 const entry = listTestFeedSourceCatalog()[0]!;
@@ -48,23 +51,21 @@ test("an installed code package's pull uses its default, accepts a request overr
   const titles = ["First", "Second"];
   const items = titles.map(title => `<item><title>${title}</title><link>https://example.org/${title}</link><description>${title} article</description></item>`);
   const xml = `<rss version="2.0"><channel><title>News</title><link>https://example.org/</link>${items.join("")}</channel></rss>`;
-  const headers = { "content-type": "application/rss+xml" };
-  let response = () => new Response(xml, { headers });
-  const agent = globalAgent.options as { proxyEnv?: NodeJS.ProcessEnv };
-  const original = agent.proxyEnv;
-  agent.proxyEnv = { HTTPS_PROXY: "http://proxy.invalid" };
-  t.after(() => { agent.proxyEnv = original; });
-  t.mock.method(globalThis, "fetch", async (url: string | URL) => {
-    assert.equal(String(url), entry.feed_url);
-    return response();
-  });
+  const url = new URL(entry.feed_url), headers = { "content-type": "application/rss+xml" };
+  let answer: RequestListener = (_request, response) => { response.writeHead(200, headers).end(xml); };
+  const site = await trustedSite(url.hostname, (request, response) => { assert.equal(`https://${request.headers.host}${request.url}`, url.href); answer(request, response); });
+  t.after(() => site.close());
+  await computerProxy(t, site);
+  t.mock.method(dns, "lookup", async () => [{ address: "93.184.216.34", family: 4 }]);
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
   const limited = await read("installed-default");
   assert.ok(Array.isArray(limited) && limited.length === limits.source_pull.max_items && limited.every(title => titles.includes(title)));
   assert.deepEqual(new Set(await read("installed-override", { max_items: titles.length }) as string[]), new Set(titles));
 
-  const oversized = new Response(xml, { headers: { ...headers, "content-length": String(limits.source_pull.max_bytes) } });
-  const discarded = t.mock.method(oversized.body!, "cancel");
-  response = () => oversized;
+  const discarded = new Promise<void>(resolve => {
+    answer = (_request, response) => { response.once("close", resolve); response.writeHead(200, { ...headers, "content-length": String(limits.source_pull.max_bytes) }).flushHeaders(); };
+  });
   assert.deepEqual(await read("installed-oversize"), []);
-  assert.ok(discarded.mock.callCount() > 0, "the transport discarded the oversized response before reading it");
+  await discarded; // By what it says of itself, before any of it is read.
 });

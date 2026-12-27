@@ -24,7 +24,7 @@ import {
 import { FORM_ARTIFACT_TYPE_ID, FORM_ARTIFACT_SCHEMA_VERSION, FORM_PLUGIN_ID, formContent, type FormQuestionInput, type FormQuestionType, type FormRecord, type FormSubmissionRecord, type FormSubmissionSource } from "./contract.js";
 import { formMarkdown } from "./content-actions.js";
 import { formFillPageFilename, formFillPageHtml, formResultsCsv, formResultsCsvFilename, formResultsTable } from "./fillpage.js";
-import { createFormTables, type FormTable, type FormTableStatus } from "./tables.js";
+import { createFormTables, type FormTable, type FormTableNotices, type FormTableStatus } from "./tables.js";
 import { pageFields, pageResult, QUESTION_TYPES, SUBMISSION_SOURCES, usesOptions, type ResultAnalysis } from "./pagination.js";
 import { afterWrite, appendFormQuestion, formErrors, formTitle, indexedTopics, notify, notifyingWrite, readFixedForm, readSubmissionPage, refreshMetadata, type FormStores } from "./store.js";
 
@@ -236,7 +236,7 @@ const changed = object({ form: record });
 const read = ["form:read"], write = ["form:read", "form:write"];
 const tableFields = { provider_id: id, item_id: id, title: text };
 const tableStatus = object({ link: { anyOf: [{ type: "null" }, object({ ...tableFields, automatic: { type: "boolean" }, state: { enum: ["ready", "stopped", "missing"] } })] }, waiting: count,
-  tables: array(object({ ...tableFields, provider_title: text })), stations: array(object({ station: id, provider_id: id, title: text })) });
+  tables: array(object({ ...tableFields, provider_title: text })), stations: array(object({ provider_id: id, title: text })) });
 const formResult = { result_subject: { id: "form.id", revision: "form.version" } } as const;
 const recordChange = { invalidates: indexedTopics, ...formResult };
 const commandRefresh: Readonly<Record<string, Pick<ActionDefinition["action"], "invalidates" | "result_subject">>> = {
@@ -290,7 +290,7 @@ export const formActions = {
   table: define<FormTableStatus>()("table.get", "答卷进表情况", "Read which table this form’s responses go to, how many it still lacks, and the tables and plugins that can take them.", "query", object({ id }), tableStatus),
   linkTable: define<FormTableStatus>()("table.link", "选择存放答卷的表", "Choose the table this form’s responses go to by provider_id and item_id from form.table.get, or null for none. With automatic, new responses are added as they arrive. Existing responses are added by form.table.fill.", "local_write",
     object({ id, target: { anyOf: [{ type: "null" }, object({ provider_id: id, item_id: id })] }, automatic: { type: "boolean" } }, ["id", "target"]), tableStatus),
-  makeTable: define<{ table: FormTable; kind: string; added: number }>()("table.new", "答卷另存一张新表", "Make a new table of every response so far at the plugin named by provider_id from form.table.get. The first table made this way becomes the one new responses can go to. A table already chosen stays chosen.", "local_write",
+  makeTable: define<{ table: FormTable; kind: string; added: number }>()("table.new", "答卷另存一张新表", "Make a new table of every response so far at the plugin named by provider_id from form.table.get. Use it for future responses if no table is selected or the selected table was deleted. Keep any other selection.", "local_write",
     object({ id, provider_id: id, title: text, request_id: { ...id, maxLength: 160 } }, ["id", "provider_id", "title"]), object({ table: object(tableFields), kind: id, added: count })),
   fillTable: define<{ added: number }>()("table.fill", "补齐缺少的答卷", "Add the responses the chosen table still lacks. Each response is added once, however often this runs.", "local_write", object(identity, ["id"]), object({ added: count })),
   placementExport: defineObjectExportAction("form.placement.export", ["form"], "问卷", read),
@@ -307,6 +307,8 @@ export interface FormActionPorts extends FormStores {
   fixed?: Pick<PluginFixedVersionsClient, "fix" | "readJson" | "latest">;
   /** The other plugins in this space, asked as the caller; absent when this one may not. */
   directory?: PluginActionDirectory;
+  /** Tells the person that answers stopped going into the table by themselves; absent when this one may not. */
+  notices?: FormTableNotices;
 }
 /**
  * Where an answer came from is the call's, not the caller's word: the fill page and the trial fill are a person at the
@@ -342,7 +344,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
   const changedWrite = notifyingWrite(ports), answerWrite = notifyingWrite(ports, ["self"]);
   const publishable = () => fixed ? { available: true as const } : { available: false as const, code: "form.unavailable", kind: "conflict" as const,
     reason: "Cannot pin a form without the fixed version service", text_key: "form.error.fixed-unavailable" };
-  const tables = createFormTables(ports, ports.directory);
+  const tables = createFormTables(ports, ports.directory, ports.notices);
   const answering = new Set<string>();
   const drafting = ports.complete ? createFormDrafting(ports.complete) : null;
   return [
@@ -363,7 +365,11 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
     bindActionHandler(formActions.create, (input) => write(store => ({ form: store.create(input) }))),
     bindActionHandler(formActions.update, (input) => changedWrite(store => ({ form: store.update(input.id, input) }))),
     bindActionHandler(formActions.publish, (input) => changedWrite(store => ({ form: store.publish(input.id) }))),
-    bindActionHandler(formActions.delete, (input) => changedWrite(store => { store.delete(input.id); return { ok: true }; })),
+    bindActionHandler(formActions.delete, async (input) => {
+      const deleted = await changedWrite(store => { store.delete(input.id); return { ok: true as const }; });
+      await ports.notices?.over(input.id);
+      return deleted;
+    }),
     bindActionHandler(formActions.generate, (input) => write(store => ({ form: appendFormQuestion(store, input.id, input.prompt) }))),
     bindActionHandler(formActions.draft, async (input, caller) => {
       const current = read(store => store.get(input.id));
@@ -392,7 +398,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
     }),
     bindActionHandler(formActions.table, (input, caller) => tables.status(input.id, caller)),
     bindActionHandler(formActions.linkTable, async (input, caller) => { await tables.link(input.id, input.target, input.automatic ?? false, caller); return tables.status(input.id, caller); }),
-    bindActionHandler(formActions.makeTable, input => tables.make(input.id, input)),
+    bindActionHandler(formActions.makeTable, (input, caller) => tables.make(input.id, input, caller)),
     bindActionHandler(formActions.fillTable, input => tables.fill(input.id)),
     bindActionHandler(formActions.close, (input) => changedWrite(store => ({ form: store.closeCollection(input.id) }))),
     bindActionHandler(formActions.importAnswers, async (input, caller) => {

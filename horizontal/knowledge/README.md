@@ -12,6 +12,7 @@ The Agent looks step by step, the way it looks for things in a codebase (spec §
 | --- | --- |
 | [src/index.ts](src/index.ts) | `KnowledgeService`, workspace glob/read helpers, source-state reader helpers, and `knowledge.locate` (`locateSections`, `knowledgeLocateData`) |
 | [src/context.ts](src/context.ts) | Shared call access (`KnowledgeAccess`, `knowledgeReader`), project/abort/subject guards, `knowledgeErrors`, piece refs (`knowledgeRef`, `namedSubjects`), and `RoundBudget` |
+| [src/ai-reading.ts](src/ai-reading.ts) | `aiReadingAuthority`: what a call that answers a model may be given of the pieces the person keeps from AI, for any owner's action; the action gateway asks it |
 | [src/text.ts](src/text.ts) | Pure sectioning (Markdown headings; by paragraph when there are no headings), read ranges, line-by-line search, and loose reciprocal-rank recall (`relatedCards`, `relatedFirst`) |
 | [src/glob.ts](src/glob.ts) | Path-pattern matching for `knowledge.glob` and `knowledge.grep` (`pathPattern`, `nameMatches`) |
 | [src/organize.ts](src/organize.ts) | `KnowledgeOrganizer` (catalog reconciliation, draft generation, daily quota) and `KnowledgeCards` (person-facing card management) |

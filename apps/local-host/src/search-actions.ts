@@ -39,6 +39,8 @@ interface SearchHostPorts {
   knownProjects(): Promise<readonly string[] | null>;
   catalogProjects?(): Promise<readonly { project_id: string; title: string }[]>;
   openPersonalSpace?(): Promise<LocalHostProjectReference | undefined>;
+  /** Which pieces of an open project are the same content as this one; nothing is while it is closed. */
+  sameContent?: KnowledgeHostPorts["sameContent"];
   onError?(error: unknown, where: string): void;
 }
 
@@ -54,6 +56,8 @@ export interface SearchHost {
   knowledgeTally(projectId: string, views: readonly ActionView[]): { total: number; sources: Array<{ plugin_title: string; count: number }> };
   knowledgeCatalog(projectId: string, views: readonly ActionView[], words: string, access: KnowledgeAccess): ReturnType<KnowledgeHost["catalog"]>;
   knowledgeSettled(projectId: string): Promise<void>;
+  aiReading: KnowledgeHost["aiReading"];
+  keptFromAi: KnowledgeHost["keptFromAi"];
   close(): Promise<void>;
 }
 
@@ -108,7 +112,7 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
     backgroundReady: projectId => Boolean(backgroundProject(projectId)),
     sessionLifecycle: ports.sessionLifecycle,
     search: { query: (queryAccess, input) => service.query({ ...queryAccess, client: searchClient(queryAccess.client) }, input), indexedCatalog: queryAccess => service.indexedCatalog(queryAccess) },
-    ...(ports.onError ? { onError: ports.onError } : {}),
+    ...(ports.sameContent ? { sameContent: ports.sameContent } : {}), ...(ports.onError ? { onError: ports.onError } : {}),
   });
   const disposers = [{ provider: { provider_id: SEARCH_PROVIDER_ID, title: "搜索", title_text: { owner: "workbench", key: "workbench.provider.search" }, kind: "system" as const }, definitions: Object.values(searchActions), handlers },
     knowledge.registration].map(registration => ports.registry.registerProvider(registration));
@@ -139,6 +143,8 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
     knowledgeTally: (projectId, views) => knowledge.tally(projectId, views),
     knowledgeCatalog: (projectId, views, words, catalogAccess) => knowledge.catalog(projectId, views, words, catalogAccess),
     knowledgeSettled: projectId => knowledge.settled(projectId),
+    aiReading: (caller, definition, input) => knowledge.aiReading(caller, definition, input),
+    keptFromAi: (projectId, subject) => knowledge.keptFromAi(projectId, subject),
     close: async () => { closed = true; disposeProjectOwner(); stopRefresh(); for (const dispose of disposers) dispose(); await knowledge.close(); await service.close(); index.close(); },
   };
 }

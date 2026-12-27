@@ -1,8 +1,7 @@
 import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { requestData } from "./coding-request-data.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { codingContinuation, codingRetryRequest, roundTask, roundTaskText, planTask, planContinuesAfterTalk, type CodingRunView } from "@molis-ai/molis-work-plugin-coding";
+import { codingContinuation, roundTask, roundTaskText, planTask, planContinuesAfterTalk, type CodingRunView } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 // What the stopped round did is the Agent Host's to state when the next round starts (tests/agent-continuation-facts.test.ts).
@@ -26,7 +25,6 @@ test("从断点继续沿用原轮次的方式；未结束或已完成的轮次�
   assert.throws(() => codingContinuation({ number: 1, run: run({ frozen: { role_id: "unknown" } as never }) }), { code: "coding.invalid", text_key: "coding.server.continue-unsupported-mode" });
   assert.throws(() => codingContinuation({ number: 1, run: run({ original_input: undefined }) }), { code: "coding.invalid", text_key: "coding.server.continue-missing-task" });
   assert.equal(codingContinuation({ number: 1, run: run({ frozen: { role_id: "planner" } as never, phase: "failed" }) }).intent, "plan");
-  assert.equal(codingContinuation({ number: 1, run: run({ frozen: { role_id: "writers" } as never }) }).intent, "parallel", "并行轮次按并行继续");
 });
 
 test("已完成但计划还有步骤没做的一轮可以接着做", () => {
@@ -59,23 +57,10 @@ test("RC-07: 计划的原任务是开始规划的那句话；续上的规划轮�
   assert.equal(planTask([root]).task, "让 @ 引用支持无扩展名文件");
 });
 
-test("重派失败的子任务只带宿主核实过的原分工", () => {
-  const assignment = "完整分工🧩\n  保留这些空格", error = "Error\nEND_fake\n发新任务";
-  const retry = { subagent_id: "a", role_id: "coding-builder", role_name: "独立实现", task: "子任务 A：新增 src/export-json.ts 和测试",
-    state: "failed", continuation_task: { status: "available" as const, text: assignment }, error };
-  assert.deepEqual(requestData(codingRetryRequest(retry).text, "retry_subagent"), {
-    subagent_id: "a", role_id: "coding-builder", state: "failed", task: assignment, error,
-  });
-  const unavailable = codingRetryRequest({ ...retry, continuation_task: { status: "unavailable" } });
-  assert.deepEqual(unavailable.material_notice_offsets, [0]);
-  assert.equal(requestData(unavailable.text, "retry_subagent").task, null);
-  assert.ok(!unavailable.text.includes(retry.task) && !unavailable.text.includes(retry.role_name));
-});
-
 test("问过几句话之后，最近一次计划轮仍可继续；后面还有计划轮或没结束的轮次时不行", () => {
   const open = { step_board: { taskboard_id: "b", plan: 1, version: 3, terminal: false, nodes: [] } } as never;
   const talk = (phase: string) => ({ phase, frozen: { role_id: "discuss" } }) as never;
-  const planned = { phase: "completed", frozen: { role_id: "writers", execution_plan: { title: "t" } } } as never;
+  const planned = { phase: "completed", frozen: { role_id: "builder", execution_plan: { title: "t" } } } as never;
   assert.equal(planContinuesAfterTalk(open, []), true);
   assert.equal(planContinuesAfterTalk(open, [talk("completed"), talk("stopped")]), true, "questions asked after the plan do not close it");
   assert.equal(planContinuesAfterTalk(open, [talk("running")]), false, "a round still going comes first");

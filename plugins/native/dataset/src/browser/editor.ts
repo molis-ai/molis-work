@@ -121,7 +121,7 @@ function createSaver(page: DatasetPage) {
         const edited = editedIds(read, draft), cells = editedCells(read, draft);
         const touched = new Set([...edited, ...cells.map(cell => cell.row_id)]);
         const removed = [...s.removedRows], known = new Set(read.rows.map(row => row.id));
-        const { removal } = s, taking = removal !== null && !removal.kept && !draft.columns.some(column => column.id === removal.id) && !draft.rows.some(row => row.id === removal.id);
+        const { removal } = s, taking = removal !== null && removal.table === savingId && !removal.kept && !draft.columns.some(column => column.id === removal.id) && !draft.rows.some(row => row.id === removal.id);
         const payload = await page.request<{ dataset: DatasetTable; rows: readonly Row[]; removed?: DatasetTaken }>("POST", datasetUrl(page, savingId), {
           ...changed, read_version: read.version, edited, edited_cells: cells,
           columns: itemsForSave(read.columns, draft.columns, touched),
@@ -236,13 +236,13 @@ export function installEditor(page: DatasetPage): void {
   page.checkSave = async () => {
     const table = s.selected, epoch = s.editorSeq;
     if (!table || !s.read) return;
-    const draft = page.readDraft(), read = s.read, now = await page.readAgain();
+    const rev = s.editRev, draft = page.readDraft(), read = s.read, now = await page.readAgain();
     if (!scope.alive || epoch !== s.editorSeq || s.selected?.id !== table.id) return;
     // Everything typed is there already: it was stored, and only its answer was lost.
     // The page read again may go on past the rows on screen: those are no difference, a removed row still among them is.
     const same = now.title === draft.title.trim() && now.description === draft.description && !now.rows.some(row => s.removedRows.has(row.id))
       && drawn({ columns: now.columns, rows: now.rows.slice(0, draft.rows.length) }) === drawn(draft);
-    if (same && drawn(page.readDraft()) === drawn(draft)) {
+    if (same && s.editRev === rev && drawn(page.readDraft()) === drawn(draft)) {
       s.savedRev = s.editRev;
       s.saveError = null;
       s.unconfirmed = false;

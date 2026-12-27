@@ -12,10 +12,11 @@ import {
   type PluginDefinition, type PluginEventRecord, type PluginEventSubscribeDeclaration, type PluginManifest, type PluginPermissionDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import {
-  announceConnectionChanged, createPluginPlatform, DEMO_PROJECT_ID, ensureProjectPlugins, LocalProjectDatabase, MolisWorkLocalHost, openProjectVersionStores,
+  announceConnectionChanged, createPluginPlatform, DEMO_PROJECT_ID, ensureProjectPlugins, LocalProjectDatabase, openProjectVersionStores,
   releaseProjectPlugins, seedDemoBoard, servicePermission,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, connectorManagementActions, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -115,7 +116,7 @@ test("RAC-493a S-54 the type table fixes a connection change as a broadcast with
   const parse = (permissions: PluginPermissionDeclaration[]) => parsePluginManifest(manifestFor(S, [CHANGED], permissions));
   assert.doesNotThrow(() => parse([OBSERVE]));
   for (const permissions of [[], [{ ...OBSERVE, permission: "workspace:read" }]]) {
-    assert.throws(() => parse(permissions), declarationRefusal(/订阅宿主事件 host\.connection\.changed@1 要声明权限 connections:observe/));
+    assert.throws(() => parse(permissions), declarationRefusal(/Subscribing to host event host\.connection\.changed@1 requires declaring permission connections:observe/));
   }
   assert.notEqual(HOST_CONNECTION_CHANGED_EVENT, HOST_WORKSPACE_CHANGED_EVENT);
 });

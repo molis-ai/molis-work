@@ -1,17 +1,12 @@
-import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { UI_VIEW_HUES } from "@molis-ai/molis-work-contracts/platform/ui";
 import * as designSystem from "@molis-ai/molis-work-design-system";
-import {
-  HOST_FRAMED_SURFACES,
-  clientPluginDirectory,
-  hostSurfaceDirectory,
-  renderPluginDirectoryData,
-  sanitizePluginDirectory,
-} from "@molis-ai/molis-work-app-workbench";
+import { HOST_FRAMED_SURFACES, sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
+import { clientPluginDirectory, hostSurfaceDirectory, renderPluginDirectoryData } from "@molis-ai/molis-work-app-workbench/testing";
 import { renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 import {
   renderMolisWorkArrivalStylesheet, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchClientScript, renderMolisWorkWorkbenchStylesheet,

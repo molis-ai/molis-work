@@ -16,7 +16,7 @@ type Start = Parameters<DispatchTakers["start"]>[2];
 
 export function workTaker(at: () => { readonly host: AgentHost; readonly adapter: AgentRuntimeAdapter }, home: string, person: { readonly project_id: string; readonly actor_id: string }) {
   const owner = { ...person, plugin_id: TAKER, install_id: "taker" }, runtimeOf = (id: string) => ({ runtime_id: "prologue" as const, session_id: id.slice("made:".length) });
-  const taker = { on: true, /** The person lets it begin work: taken back, its other actions stay. */ begins: true, folders: [{ workspace_id: "main", name: "main" }], opened: [] as Array<{ place: Omit<DispatchPlace, "plugin_id" | "title">; given: { title: string; done_when?: string } }>, started: [] as string[], /** The round it says every start goes on from, in place of the words it was given. */ claims: undefined as string | undefined, /** What each round was asked to leave to whoever started it. */ tells: [] as string[][], /** How many times it is held up now. */ up: 0, /** Why none of its conversations goes on by itself, for good: the runtime holds it for the person. */ refuses: "",
+  const taker = { on: true, /** The person lets it begin work: taken back, its other actions stay. */ begins: true, folders: [{ workspace_id: "main", name: "main" }], opened: [] as Array<{ place: Omit<DispatchPlace, "plugin_id" | "title">; given: { title: string; done_when?: string } }>, started: [] as string[], /** The round it says every start goes on from, in place of the words it was given. */ claims: undefined as string | undefined, /** What each round was asked to leave to whoever started it. */ tells: [] as string[][], /** How many rounds hold each plugin up as the one that does them. */ kept: new Map<string, number>(), get up(): number { return this.kept.get(TAKER) ?? 0; }, /** Why none of its conversations goes on by itself, for good: the runtime holds it for the person. */ refuses: "",
     /** Told right before it opens or starts anything: a test changes the world there. */
     before: async (_what: "open" | "start"): Promise<void> => {} };
   const standing = () => { if (!taker.on) throw new ActionError("actions.unavailable", "It takes no work now", { text_key: "common.error.unavailable" }); };
@@ -78,7 +78,7 @@ export function workTaker(at: () => { readonly host: AgentHost; readonly adapter
     const check = () => { during?.assert_authority_current?.(); };
     check();
     switch (roleOfCapability(TAKER, capability_id)) {
-      case "state": return { modes: [{ id: "make", title: "Maker", role_id: "maker" }], default_mode: "make", images: false, workspace_id: "main", workspaces: taker.folders };
+      case "state": return { modes: [{ id: "make", title: "Maker", role_id: "maker" }], default_mode: "make", workspace_id: "main", workspaces: taker.folders };
       case "session.open": return open({ role_id: "maker", workspace_id: null }, { title: input.title, done_when: "" }, check);
       case "session.read": return read(input.session_id);
       case "run.start": return start(input.session_id, input as never, check);
@@ -89,7 +89,7 @@ export function workTaker(at: () => { readonly host: AgentHost; readonly adapter
   return { taker, takers, client, owner, authority, slots,
     /** What the Host needs up for a round there (`dispatch/kept.ts`): this one, unless it is off, and whoever handed the part out as `giver` has it. */
     parts: (failed: (error: unknown) => void, giver: () => Promise<{ release(): void } | null> = async () => ({ release() {} })): PartKeeper => ({ failed: (_session, error) => failed(error),
-      keepUp: async (_space, _plugin, as) => { if (as === "giver") return giver(); if (!taker.on) return null; let held = true; taker.up++; return { release() { if (held) { held = false; taker.up--; } } }; } }),
+      keepUp: async (_space, plugin, as) => { if (as === "giver") return giver(); if (plugin === TAKER && !taker.on) return null; let held = true; const count = (by: number) => { taker.kept.set(plugin, (taker.kept.get(plugin) ?? 0) + by); }; count(1); return { release() { if (held) { held = false; count(-1); } } }; } }),
     /** One of its conversations goes on by itself: the runtime asks, and it starts the round like the last. */
     goOn: async (request: Parameters<typeof goOn>[1]) => taker.refuses ? { refused: { code: taker.refuses } } : goOn(at().host, request, owner, { ...authority(), startedBy: "job" }) };
 }

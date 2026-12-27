@@ -8,7 +8,8 @@ import { symbolReplies, isProtectedWorkspacePath } from "@molis-ai/molis-work-se
 import { buildCodeIntelligenceHtml, missingLanguages } from "../plugins/native/coding/dist/page/code-intelligence-parts.js";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pagePack } from "./fixtures/page-text.js";
-import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
+import { HOST_SEARCH_PATH_ENV, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
+import { workspaceLanguageHandlers } from "../apps/local-host/dist/project-capabilities.js";
 
 /** How the Host finds a program (`agent-host-composition.ts`): absolute `PATH` entries only. */
 const findProgram = (name: string): string | null => resolveLocalExecutable(name, process.env.PATH ?? "");
@@ -87,6 +88,19 @@ test("CLS-03 A4: after a restart a complete tool in the Home's tools folder is u
   await writeFile(path.join(directory, "installed.json"), JSON.stringify({ ...install, registry: "https://registry.npmjs.org" }));
   assert.deepEqual((await codeIntelligenceReadiness({ findProgram, servers, rootPath: project, tools: { root: tools } })).languages,
     [{ language: "python", command: "molis-no-such-pyright", state: "ready", source: "tools" }]);
+});
+
+test("the Host looks for a language's program where it looks for every other (J-3)", async (t) => {
+  const home = await mkdtemp(path.join(tmpdir(), "molis-code-host-")), before = process.env[HOST_SEARCH_PATH_ENV];
+  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => { if (before === undefined) delete process.env[HOST_SEARCH_PATH_ENV]; else process.env[HOST_SEARCH_PATH_ENV] = before; });
+  const files = { read: async (_project: string, { path: folder }: { path: string[] }) => folder.length ? { outcome: "missing" } : { outcome: "directory", truncated: false, entries: [{ kind: "file", name: "tsconfig.json" }] } };
+  const readiness = workspaceLanguageHandlers(home, files as never)[0]!;
+  const state = async () => (await readiness.handle({ project_id: "p" } as never, { workspace_id: "w" } as never) as { languages: { language: string; state: string }[] }).languages.find(row => row.language === "typescript")?.state;
+  process.env[HOST_SEARCH_PATH_ENV] = home;
+  assert.equal(await state(), "missing", "a trial kept from this machine's tools does not meet one of them");
+  await program(home, "typescript-language-server");
+  assert.equal(await state(), "ready");
 });
 
 test("CLS-03 A4 scheme A: what each language uses is among what the round was prepared with, and one that is not ready says what is not checked", (t) => {

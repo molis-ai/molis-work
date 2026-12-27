@@ -115,11 +115,14 @@ test("cloud-im search reads page after page by cursor, the caller choosing the s
   assert.equal(fullLast.has_more, false);
   assert.equal(fullLast.next_before, null);
 
-  // Looks like a cursor but is not one: a cursor that is not a positive whole number is refused before the service is asked.
+  // Looks like a cursor or page size but is not valid: refused before the service is asked.
   const before = asked.length;
   for (const bad of ["0", "-3", "1.5", "abc"])
     assert.equal((await runtime.request(base + "/rooms/room/search?q=match&cursor=" + bad)).status, 400, bad);
+  for (const bad of ["0", "-1", "101", "99999"])
+    assert.equal((await runtime.request(base + "/rooms/room/search?q=match&page_size=" + bad)).status, 400, `page_size=${bad}`);
   assert.equal(asked.length, before);
+  assert.equal((await runtime.request(base + "/rooms/room/search?q=match&page_size=100")).status, 200);
 
   await t.test("T4 a search result that arrives after a retraction cannot restore old text", async () => {
     const arrived = deferred(), release = deferred();

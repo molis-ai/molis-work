@@ -1,6 +1,7 @@
-import { agentRoundMessages, isTerminalAgentPhase, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentSubagentCommand, type AgentSubagentControl, type AgentSubagentConversation, type AgentSubagentRequestResult, type AgentSubagentsCapability, type AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundMessages, agentRoundOver, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentSubagentCommand, type AgentSubagentControl, type AgentSubagentConversation, type AgentSubagentRequestResult, type AgentSubagentsCapability, type AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { refusalWords, savedRefusalWords } from "../adapters/prologue-refusals.js";
+import { theirOwn } from "./parts.js";
 import type { DispatchConversation } from "./port.js";
 import type { PluginDispatches } from "./plugin-scene.js";
 
@@ -16,7 +17,13 @@ type Shown = Pick<AgentSubagentsCapability, "list" | "conversation" | "subscribe
 export function withParts(native: AgentSubagentsCapability | undefined, adapter: AgentRuntimeAdapter, of: PluginDispatches): Shown {
   const handed = async (run: AgentRunRef) => (await of.parts(run.session_id)).filter(({ handout }) => handout.instruction_run === run.run_id);
   const one = async (run: AgentRunRef, id: string) => (await handed(run)).find(({ part }) => part.id === id);
-  const runs = async (part: DispatchConversation) => Promise.all((await adapter.readSession({ runtime_id: "prologue", session_id: part.id })).runs.map(run => adapter.read(run)));
+  const there = (part: DispatchConversation) => adapter.readSession({ runtime_id: "prologue", session_id: part.id });
+  /** The part's own rounds. In another plugin the person goes on in the same conversation for themselves, and whoever handed the part out is shown none of that (`theirOwn`). */
+  const runs = async (part: DispatchConversation) => {
+    const boards = adapter.collaboration?.boards;
+    await boards?.handouts.load(part.id);
+    return Promise.all((await there(part)).runs.filter(run => !boards || !theirOwn(boards, part.id, run.run_id)).map(run => adapter.read(run)));
+  };
 
   const view = (parent_run: AgentRunRef, { part, handout, state, title, works_in }: Awaited<ReturnType<typeof handed>>[number], rounds: readonly AgentRunView[]): AgentSubagentView => {
     const latest = rounds.at(-1), said = latest?.turns.filter(turn => turn.kind === "assistant" && turn.text.trim()).at(-1), task = rounds[0]?.original_input?.text ?? handout.pending?.brief ?? handout.title;
@@ -31,7 +38,7 @@ export function withParts(native: AgentSubagentsCapability | undefined, adapter:
   };
   const conversation = async (run: AgentRunRef, found: Awaited<ReturnType<typeof handed>>[number]): Promise<AgentSubagentConversation> => {
     const rounds = await runs(found.part), latest = rounds.at(-1);
-    return { child: view(run, found, rounds), messages: agentRoundMessages(rounds), phase: latest?.phase ?? "running", questions: latest && !isTerminalAgentPhase(latest.phase) ? [...latest.awaiting_input] : [], approvals: await of.approvals(latest?.ref) };
+    return { child: view(run, found, rounds), messages: agentRoundMessages(rounds), phase: latest?.phase ?? "running", questions: latest && !agentRoundOver(latest) ? [...latest.awaiting_input] : [], approvals: await of.approvals(latest?.ref) };
   };
   const result = async (run: AgentRunRef, id: string, request: string): Promise<AgentSubagentRequestResult | undefined> => {
     const found = await one(run, id), started = found && (await runs(found.part)).find(round => round.original_input?.ref.input_id === request);
@@ -42,7 +49,7 @@ export function withParts(native: AgentSubagentsCapability | undefined, adapter:
     const gone = (key: string): AgentSubagentRequestResult => ({ state: "not-applied", reason: refusalWords(key) });
     await control.execution.beforeStart?.();
     const effect = { beforeEffect: async () => { await control.execution.beforeStart?.(); }, assertCurrent: check };
-    if (input.kind === "stop") { await of.stop(part, effect); return { state: "applied", run: input.child_run }; }
+    if (input.kind === "stop") { await of.stop(part, effect, control.by_person === true); return { state: "applied", run: input.child_run }; }
     if (!latest || latest.ref.run_id !== input.child_run.run_id) return gone("workbench.prologue.error.subtask-changed");
     if (input.kind === "answer") {
       const { request_id: _request, child_run, ...answer } = input;
@@ -54,12 +61,13 @@ export function withParts(native: AgentSubagentsCapability | undefined, adapter:
       }
     }
     if (input.kind === "send") {
-      if (isTerminalAgentPhase(latest.phase) || !adapter.inputs) return gone("workbench.prologue.error.subtask-ended");
+      if (agentRoundOver(latest) || !adapter.inputs) return gone("workbench.prologue.error.subtask-ended");
       const receipt = await adapter.inputs.send(latest.ref, { text: input.text, key: input.request_id, require_running: true }, check);
       return { state: "applied", run: latest.ref, input_id: receipt.input_id };
     }
     if (input.kind !== "continue" && input.kind !== "retry") return gone("workbench.prologue.error.budget-unavailable");
-    if (!isTerminalAgentPhase(latest.phase)) return gone("workbench.prologue.error.subtask-busy");
+    const { latest_run } = await there(part);
+    if (latest_run && !agentRoundOver(latest_run)) return gone("workbench.prologue.error.subtask-busy");
     // The person goes on with it, in their own words or with what it was handed.
     return { state: "applied", run: await of.goOnFor(part, { request_id: input.request_id, ...(input.kind === "continue" ? { text: input.text } : {}) }, effect) };
   };

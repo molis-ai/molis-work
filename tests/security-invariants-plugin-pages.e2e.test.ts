@@ -6,7 +6,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { molisWorkHostProjectReference, openProjectVersionStores, PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, openProjectVersionStores, PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
 import test from "node:test";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
@@ -709,7 +709,7 @@ test("SEC: C-09 C-10 C-11 S-15 S-47 frameAssets.readBlock enforces artifacts:rea
     ...pinnedArtifact("Secret frame artifact", undefined, "1"),
     project_id: projectId, actor_id: "security-test", artifact_id: "sec-artifact", version: 1,
     artifact_type_id: "example.note", schema_version: 1,
-    producer: { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", binding_signature: "fixture" },
+    producer: { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f" },
     payload: { text: "Top secret artifact body" }, metadata: {},
   });
   const feed = createLocalFeedApplication(browser.store.db);

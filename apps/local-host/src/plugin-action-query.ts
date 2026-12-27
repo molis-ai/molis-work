@@ -5,7 +5,7 @@ import { callFieldsFor } from "@molis-ai/molis-work-contracts/platform/action-ca
 import type { PluginActionDirectory, PluginExecutionControl, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { activeLocale } from "@molis-ai/molis-work-host-base";
 import { assertActionInput, pluginPrincipalCall } from "@molis-ai/molis-work-kernel";
-import { assertCapturedPluginActionCurrent, currentPluginAction, currentPluginInvocation, enclosingPluginsOf, inPluginInstance, pluginHoldsNow, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
+import { assertCapturedPluginActionCurrent, currentPluginAction, currentPluginInvocation, enclosingPluginsOf, forModelOf, inPluginInstance, pluginHoldsNow, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
 import { assertPluginConsentActionEntry } from "./installed-plugin-consent-actions.js";
 import { type HostActionClient, resolveForCall } from "./local-host-project-line.js";
 import { artifactReadCallers, carriedPermissions, carries, routedPluginCaller } from "./plugin-callers.js";
@@ -117,7 +117,7 @@ export function pluginActionDependencies(context: PluginStartContext, manifest: 
       audience: "plugin", principal: { kind: "plugin", plugin_uuid: options.pluginCaller.plugin_id }, permissions: carriedPermissions(context.grants, permission => pluginHoldsNow(context, permission)), plugin_install_id: context.install_id, locale: activeLocale() ?? undefined,
       // The plugins the call it is made in passes through are asked too (C-11, 统筹 12-05 security review): a dependency does not lend this
       // plugin's holding, or what the person left on for it, to the plugin that called it.
-      ...enclosingPluginsOf(scope!.caller, options.pluginCaller.plugin_id), ...artifactReadCallers(scope!.caller, options.pluginCaller),
+      ...enclosingPluginsOf(scope!.caller, options.pluginCaller.plugin_id), ...forModelOf(scope!.caller), ...artifactReadCallers(scope!.caller, options.pluginCaller),
       host_plugin: routedPluginCaller(options.pluginCaller, scope!.caller.project_id), context_reader: scope!.caller.context_reader,
       signal: scope!.signal && control?.signal ? AbortSignal.any([scope!.signal, control.signal]) : control?.signal ?? scope!.signal,
       query_only: pluginInvocationReadOnly(scope) || control?.query_only,

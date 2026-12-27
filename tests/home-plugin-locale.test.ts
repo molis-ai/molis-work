@@ -5,7 +5,8 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { HOST_FRAMED_SURFACES, renderHomePluginPage } from "@molis-ai/molis-work-app-workbench";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
-import { htmlLang, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { htmlLang } from "@molis-ai/molis-work-app-local-host/testing";
 import { readText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { platformDocuments } from "./fixtures/frame-documents.js";
 

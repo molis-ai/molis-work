@@ -5,13 +5,13 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LocalHost } from "@molis-ai/molis-work-app-local-host";
-import { composeAgentHost } from "@molis-ai/molis-work-app-local-host";
-import { PluginHostExecutor, homelessInstallDatabase, hostDependencyCheck } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
+import { composeAgentHost } from "@molis-ai/molis-work-app-local-host/testing";
+import { PluginHostExecutor, homelessInstallDatabase, hostDependencyCheck } from "@molis-ai/molis-work-app-local-host/testing";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentHostCapabilities as agent, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -46,7 +46,7 @@ test("real Plugin executor binds unknown Agent declarations and rejects forged o
   const local = new LocalHost({ runtimeFactory: { open: () => ({ project_id: project.project_id, store, artifacts }), close: () => {} }, pluginPermits: permits.pluginPermits });
   let modelCalls = 0;
   const modelEndpoint = await loopbackModel(t, async () => { modelCalls++; return cogniaModelResponse("Original owner result"); });
-  const composition = composeAgentHost({ prompts: declaredPrompts, localHost: withTestPermissions({ registerAction: local.registerAction.bind(local), client: local.client.bind(local) }) as any,
+  const composition = composeAgentHost({ prompts: declaredPrompts, localHost: withTestPermissions({ registerAction: local.registerAction.bind(local), client: local.client.bind(local), inspectActions: local.inspectActions.bind(local), actionClient: local.actionClient.bind(local) }) as any,
     workspaceFor: () => ({ workspace_id: "workspace", canonical_path: home, realpath_verified: true, display_name: "workspace" }),
     prologue: { boardPermission: sameProjectBoards, storageRoot: join(home, "runtime"), modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" } });
   const contexts: PluginStartContext[] = [], definitions: PluginDefinition[] = [];

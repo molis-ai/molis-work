@@ -1,8 +1,7 @@
 import { PAGE_REQUEST_PROPERTIES, compareTupleKeys, finishMappedPage, pageOutputSchema, pageWindow } from "@molis-ai/molis-work-plugin-sdk";
-import { OVERVIEW_TABLE_SQL, type PartitionPluginDatabaseDeclaration, type PluginWriteOptions } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PartitionPluginDatabaseDeclaration, PluginWriteOptions } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
-import { WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
+import { workflowsErrors } from "./errors.js";
 import { countsAsDone, isSettled, mergedRun, newRun, nextUpdatedAt, OPEN_RUN_STATES, runOf, stoppedItem, stoppedRun, type RunItem, type RunState, type RunStep, type Workflow, type WorkflowRun } from "./run.js";
 import type { AutoRecord } from "./auto.js";
 import type { StartedBy, WorkflowStart } from "./shape.js";
@@ -66,7 +65,7 @@ CREATE TABLE IF NOT EXISTS workflow_known_ranges (
   range TEXT NOT NULL,
   PRIMARY KEY (workflow_id, step_id)
 );
-${OVERVIEW_TABLE_SQL}`;
+`;
 /**
  * Each partition (the personal space or a project) has its own copy of this library (`<partition>/libraries/<plugin_uuid>.db`), so no row
  * names its project; deleting a project takes its whole library with every run made there.
@@ -197,9 +196,9 @@ export class WorkflowsStore {
     return this.rows<{ run_id: string }>(`SELECT run_id FROM workflow_runs WHERE state IN (${OPEN_RUN_STATES.map(() => "?").join(", ")}) AND run_id NOT IN (SELECT run_id FROM workflow_imported_runs)${workflowId ? " AND workflow_id = ?" : ""} ORDER BY created_at`,
       [...OPEN_RUN_STATES, ...(workflowId ? [workflowId] : [])]).map(row => this.run(row.run_id));
   }
-  /** The run a given time started, when it did: the same time handed over twice starts one. */
-  startedAt(workflowId: string, at: string): WorkflowRun | undefined {
-    const row = this.db.get("SELECT run_id FROM workflow_runs WHERE workflow_id = ? AND by_json ->> 'at' = ? AND run_id NOT IN (SELECT run_id FROM workflow_imported_runs)", [workflowId, at]) as { run_id: string } | null | undefined;
+  /** The run that what the platform handed over started, when it did: the same time, or the same change, handed over twice starts one. */
+  startedFor(workflowId: string, { kind, at }: Pick<StartedBy, "kind" | "at">): WorkflowRun | undefined {
+    const row = this.db.get("SELECT run_id FROM workflow_runs WHERE workflow_id = ? AND by_json ->> 'kind' = ? AND by_json ->> 'at' = ? AND run_id NOT IN (SELECT run_id FROM workflow_imported_runs)", [workflowId, kind, at]) as { run_id: string } | null | undefined;
     return row ? this.run(row.run_id) : undefined;
   }
   /** When another computer last ran it by itself, as far as was synced here. */
@@ -235,13 +234,6 @@ export class WorkflowsStore {
     const stored = this.run(previous.run_id), merged = stored.updated_at === previous.updated_at ? next : mergedRun(previous, next, stored);
     if (!merged) throw workflowsErrors.conflict("Workflow run changed before save", { key: "workflows.error.run-changed" });
     return this.saveRun(stored, merged);
-  }
-
-  /** When a workflow starts by itself next, as the project's overview lists it; null takes it out. */
-  setUpcoming(workflowId: string, title: string, next: string | null): void {
-    const rows = overviewRows(this.db), row_id = `${workflowId}:time`;
-    if (next) rows.upsert("scheduled_run", { row_id, title, due_at: next, updated_at: new Date().toISOString(), open: { surface: WORKFLOWS_PLUGIN_ID, id: workflowId } });
-    else rows.remove("scheduled_run", row_id);
   }
 
   /** The person goes on with a run that had begun by itself. */

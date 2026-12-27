@@ -132,6 +132,12 @@ const onWords = (target: Element, { clientX: x, clientY: y }: MouseEvent) => !ta
   });
 const LIFT = 6;
 
+/**
+ * A drag of the words in hand begins. Its document says them once more first: they stay selected there while the person turns to another
+ * part of the workbench, which has let go of them by then.
+ */
+export const carriesWords = (step: CarryStep | CarryPut) => step.phase === "start" && !step.row && !step.link;
+
 /** M on the bar asks where what is in hand can go (DESIGN: every drag has a keyboard route): the bar it was pressed on. */
 export function barAsking(event: KeyboardEvent): HTMLElement | null {
   if (event.key.toLowerCase() !== "m" || event.metaKey || event.ctrlKey || event.altKey || event.repeat || event.isComposing) return null;
@@ -158,16 +164,30 @@ function selectedLink(): HTMLAnchorElement | null {
   return link && !another && String(selection).trim() === link.textContent!.trim() ? link : null;
 }
 
+// WebKit can extend the selection as the pointer moves. Leave an unchanged range alone:
+// replacing it would fire selectionchange while Chrome cannot read the highlighted text.
+function restoreRange(selection: Selection, range: Range) {
+  const current = selection.rangeCount ? selection.getRangeAt(0) : null;
+  if (current && current.startContainer === range.startContainer && current.startOffset === range.startOffset
+    && current.endContainer === range.endContainer && current.endOffset === range.endOffset) return;
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
 /** Where a pointer is and what it holds down, read as the browser says it: what reads them is taken before a plugin's scripts could put their own in its place. */
 export function pointerReader() {
-  const named = (name: "clientX" | "clientY" | "buttons") => {
-    const read = typeof MouseEvent === "undefined" ? undefined : Object.getOwnPropertyDescriptor(MouseEvent.prototype, name)?.get;
+  const named = (name: "clientX" | "clientY" | "buttons" | "which") => {
+    const read = typeof MouseEvent === "undefined" ? undefined :
+      (Object.getOwnPropertyDescriptor(MouseEvent.prototype, name) ?? Object.getOwnPropertyDescriptor(Object.getPrototypeOf(MouseEvent.prototype), name))?.get;
     if (!read) return (event: MouseEvent): number => event[name];
     // `call` is held on to as well: looked up at each step, it would be the page's.
     return Function.prototype.call.bind(read) as (event: MouseEvent) => number;
   };
-  const [x, y, buttons] = [named("clientX"), named("clientY"), named("buttons")];
-  return (event: MouseEvent) => ({ x: x(event), y: y(event), pressed: (buttons(event) & 1) === 1 });
+  const [x, y, buttons, which] = [named("clientX"), named("clientY"), named("buttons"), named("which")];
+  return (event: MouseEvent, mouse = false) => {
+    const held = buttons(event);
+    return { x: x(event), y: y(event), pressed: (held & 1) === 1 || (mouse && held === 0 && which(event) === 1) };
+  };
 }
 
 /**
@@ -182,17 +202,53 @@ export function reportCarry(say: (step: CarryStep | CarryPut, from?: Element) =>
   const always = { capture: true, signal };
   // A plugin's scripts share this document. Only the person's own pointer drags, and it is listened to by what was here before them.
   const listen = window.addEventListener.bind(window) as typeof window.addEventListener, where = pointerReader();
+  // WebKit can extend a selection on the first move, without ever firing dragstart.
+  // Only a press inside already highlighted, ordinary text can lift it this way.
+  let passage: { from: Element; range: Range } | null = null;
   listen("pointerdown", event => {
+    passage = null;
     pressed = event.isTrusted && event.isPrimary && event.button === 0 && event.pointerType !== "touch" ? event : null;
     moved = followed = false;
+    const from = pressed?.target;
+    if (!pressed || event.shiftKey || !(from instanceof Element) || from.closest(OWN_WORDS) || !from.closest("[data-assistant-context]")) return;
+    const selection = getSelection();
+    if (!selection || selection.isCollapsed || !selection.containsNode(from, true)) return;
+    const range = selection.getRangeAt(0), { x, y } = where(pressed);
+    if ([...range.getClientRects()].some(r => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom))
+      passage = { from, range: range.cloneRange() };
   }, always);
-  if (rowAt) listen("pointermove", event => {
-    if (moved || !event.isTrusted || !pressed || event.pointerId !== pressed.pointerId) return;
-    const now = where(event), then = where(pressed);
+  const released = (event: PointerEvent) => {
+    if (event.isTrusted && event.pointerId === pressed?.pointerId) {
+      pressed = null;
+      passage = null;
+    }
+  };
+  listen("pointerup", released, always);
+  listen("pointercancel", released, always);
+  function lift(event: MouseEvent, mouse = false) {
+    if (moved || !event.isTrusted || !pressed) return;
+    const now = where(event, mouse), then = where(pressed);
     if (!now.pressed || Math.hypot(now.x - then.x, now.y - then.y) < LIFT) return;
     moved = true;
+    if (passage) {
+      const { from, range } = passage, current = getSelection();
+      if (!current || !from.isConnected || range.collapsed || !range.intersectsNode(from)) return;
+      restoreRange(current, range);
+      const link = carriedLink(selectedLink(), origin);
+      follow(pressed.pointerId, pressed, from, undefined, link ? { link } : undefined, mouse);
+      return;
+    }
+    if (!rowAt) return;
     const target = pressed.target instanceof Element && !pressed.target.closest(OWN_DRAG) && !onWords(pressed.target, pressed) ? pressed.target : null, row = target && rowAt(target);
     if (row) follow(pressed.pointerId, pressed, row.element, undefined, { row: rowOf(row) });
+  }
+  listen("pointermove", event => {
+    if (pressed && event.pointerId === pressed.pointerId && (rowAt || passage)) lift(event);
+  }, always);
+  // WebKit can report buttons=0 throughout a mouse drag. Its matching mousemove
+  // still identifies the left button. Release and cancellation stay on the original pointer.
+  listen("mousemove", event => {
+    if (passage && pressed?.pointerType === "mouse") lift(event, true);
   }, always);
 
   /** Where a selection was lifted from: a page that says what it shows. */
@@ -214,7 +270,7 @@ export function reportCarry(say: (step: CarryStep | CarryPut, from?: Element) =>
     if (!at || from?.closest(OWN_WORDS)) return;
     event.preventDefault();
     // The row it is in was lifted already, with this same press.
-    if (!from && followed) return;
+    if (followed) return;
     follow(pressed!.pointerId, event, at, undefined, link ? { link: link.link } : undefined);
   }, always);
   // On the way back up: the editor has by then said what it drags.
@@ -238,7 +294,7 @@ export function reportCarry(say: (step: CarryStep | CarryPut, from?: Element) =>
   }, always);
 
   /** `named`: what is carried when it is not what the page has said is in hand. */
-  function follow(pointer: number, start: MouseEvent, from: Element, drag?: OwnDrag, named: Pick<CarryStep & { readonly phase: "start" }, "row" | "link"> = {}) {
+  function follow(pointer: number, start: MouseEvent, from: Element, drag?: OwnDrag, named: Pick<CarryStep & { readonly phase: "start" }, "row" | "link"> = {}, mouse = false) {
     const { row } = named;
     moved = followed = true;
     // One signal, which the outer one ends through `cancel`: WebKit leaves listeners of an `AbortSignal.any` in place, to take the next drag's keys.
@@ -267,7 +323,12 @@ export function reportCarry(say: (step: CarryStep | CarryPut, from?: Element) =>
       edge = null;
       style.setProperty("-webkit-user-select", was);
       const now = drag ? null : getSelection();
-      if (chosen?.startContainer.isConnected && now && String(now) !== String(chosen)) { now.removeAllRanges(); now.addRange(chosen); }
+      if (chosen?.startContainer.isConnected && now && (!chosen.collapsed || !now.isCollapsed)) {
+        restoreRange(now, chosen);
+        // Escape was already delivered. Once the button is up, the text can be read again
+        // even if the browser announced an empty selection while it was being carried.
+        if (let_go && told && !row && !named.link && !chosen.collapsed) document.dispatchEvent(new Event("selectionchange"));
+      }
       if (root.hasPointerCapture(pointer)) root.releasePointerCapture(pointer);
       // WebKit scrolls once more as the button comes up.
       if (!drag) { stay(); requestAnimationFrame(stay); }
@@ -276,22 +337,27 @@ export function reportCarry(say: (step: CarryStep | CarryPut, from?: Element) =>
       tell(step);
     };
     const cancel = () => finish({ phase: "cancel" });
+    const move = (event: MouseEvent) => {
+      if (!event.isTrusted) return;
+      const { x, y, pressed } = where(event, mouse);
+      if (!pressed) { cancel(); return; }
+      drag?.move(event);
+      tell({ phase: "move", x, y });
+    };
     if (row) edge = () => {
       const items = [{ id: row.id, title: row.title }, ...row.more ?? []];
       // A list draws its rows anew as things change: the one that was pressed may be gone from it, and the page hears nothing from there.
       if (!(from.isConnected ? from : rowNow?.(row.id) ?? from).dispatchEvent(new CustomEvent<SurfaceCarryOut>(SURFACE_CARRY_OUT_EVENT, { bubbles: true, cancelable: true, detail: { items } }))) cancel();
     };
     try { root.setPointerCapture(pointer); } catch { return; }
-    style.setProperty("-webkit-user-select", "none");
     const { x, y } = where(start);
     say({ phase: "start", x, y, ...named }, from);
+    // Only now: words that cannot be selected are read as none, and the start says them.
+    style.setProperty("-webkit-user-select", "none");
     listen("pointermove", event => {
-      if (!event.isTrusted || event.pointerId !== pointer) return;
-      const { x, y, pressed } = where(event);
-      if (!pressed) { cancel(); return; }
-      drag?.move(event);
-      tell({ phase: "move", x, y });
+      if (!mouse && event.pointerId === pointer) move(event);
     }, during);
+    if (mouse) listen("mousemove", move, during);
     listen("pointerup", event => {
       if (!event.isTrusted || event.pointerId !== pointer) return;
       // The release is the drop, not a click on what it happens to be over.

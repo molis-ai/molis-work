@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";

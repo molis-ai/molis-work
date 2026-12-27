@@ -41,11 +41,12 @@ function broughtChip(host: AskHost, source: Source): string {
 
 function sourceMenu({ selection, sources }: AskHost): string {
   const mail = selection.source("mail"), connected = sources.mailConnections(mail).length > 0;
-  const folders = native ? [
-    layerRow({ icon: "folder", label: say("workbench.arrange.source.folder"), note: say("workbench.arrange.source.folder-note"), attrs: { "data-bring": "custom" } }),
-  ] : [layerRow({ icon: "folder", label: say("workbench.arrange.source.folder"), note: say("workbench.arrange.source.folder-note"), attrs: { "data-choose": "directory" } })];
+  const folders = native ? directories.map(kind => layerRow({
+    label: kind === "custom" ? say("workbench.arrange.source.folder") : sourceName(kind),
+    note: selection.grants[kind]?.path ?? (kind === "custom" ? say("workbench.arrange.source.folder-note") : undefined),
+    checked: Boolean(selection.source(kind)?.selected), attrs: { "data-bring": kind },
+  })) : [layerRow({ icon: "folder", label: say("workbench.arrange.source.folder"), note: say("workbench.arrange.source.folder-note"), attrs: { "data-choose": "directory" } })];
   const more = [
-    ...(native ? directories.filter(kind => kind !== "custom").map(kind => layerRow({ icon: "folder", label: sourceName(kind), note: selection.grants[kind]?.path, attrs: { "data-bring": kind } })) : []),
     layerRow({ icon: "mail", label: say("workbench.arrange.source.mail"), note: connected || sources.mailConfigured(mail) ? say("workbench.arrange.source.mail-note") : say("workbench.arrange.source.mail-missing"),
       attrs: { "data-bring": "mail", disabled: !connected && !sources.mailConfigured(mail) } }),
     layerRow({ icon: "globe", label: say("workbench.arrange.source.page"), note: say("workbench.arrange.source.page-note"), attrs: { "data-bring": "browser" } }),

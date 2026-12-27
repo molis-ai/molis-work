@@ -74,10 +74,13 @@ export {
   type CodexThreadReadResponse,
   type ExternalSessionSourceAdapter,
   type SessionAttributionSuggester,
+  type SessionAsk,
+  type SessionAsksPort,
   type SessionBoardPort,
   type SessionCommandResult,
   type SessionControlEvent,
   type SessionControlPort,
+  type SessionFileChange,
   type SessionControlRun,
   type SessionDirectoryEntry,
   type SessionHandoffDraft,
@@ -282,7 +285,7 @@ export class SessionsService {
 
   /** Narrowing a scope or unlinking a folder withdraws no grant, so what it no longer covers is looked for here (C-09). */
   private async enforceScope(): Promise<void> {
-    if (this.control.anyLive || this.texts.any || this.handoffs.anyFile) {
+    if (this.control.running || this.texts.any || this.handoffs.anyFile) {
       const covers = await coveredSessions(this.store, this.ports);
       if (this.closed) return;
       this.control.endUncovered(covers);

@@ -9,7 +9,8 @@ import { FOLLOW_COOLDOWN_MS, FOLLOW_INPUT_WINDOW_MS, FOLLOW_NEAR_PX, followDista
  *
  * - Only the person changes it by scrolling: wheel or keys towards the start, a touch or scrollbar drag that leaves the
  *   end, or selecting text inside detach it; coming back to the end themselves follows again. A scroll the page made
- *   (a pin, a card re-rendering, content shrinking, the trip back to latest) is never read as theirs.
+ *   (a pin, a card re-rendering, content shrinking, the trip back to latest) is never read as theirs, also right after
+ *   their own: the wheel, a finger and the keys say which way they go, so only a scrollbar is judged by where it took the view.
  * - The page says so in words: `toLatest()` after "new messages" or an explicit send (the one smooth scroll), `resume()`
  *   when a fresh conversation opens (the next pin lands), `restore(top)` when it puts back a saved place (judged by where
  *   that is), `release()` before it scrolls to something to look at.
@@ -27,7 +28,7 @@ function molisFollow(scroller: HTMLElement, options: { onChange?: (state: State)
   const known = owners.get(scroller);
   if (known) return known;
   let state: State = followDistance(scroller) <= FOLLOW_NEAR_PX ? FOLLOWING : DETACHED;
-  let lastInput = -Infinity, frame = 0, cooldownTimer = 0, pinPending = false, before = followDistance(scroller), top = scroller.scrollTop;
+  let lastInput = -Infinity, lastBar = -Infinity, frame = 0, cooldownTimer = 0, pinPending = false, before = followDistance(scroller), top = scroller.scrollTop;
   let pressed: number | null = null, capturedOn: Element | null = null, holdingScrollbar = false;
   /** Where the last landing left the view. Anywhere else, the person or the focus they moved has gone on from there. */
   let landed = -1;
@@ -47,7 +48,7 @@ function molisFollow(scroller: HTMLElement, options: { onChange?: (state: State)
   const input = () => { lastInput = performance.now(); };
   const leave = () => {
     // Leaving the tail abandons the previous gesture and any smooth trip back.
-    lastInput = -Infinity;
+    lastInput = lastBar = -Infinity;
     if (state === FOLLOWING) scroller.scrollTo({ top: scroller.scrollTop, behavior: "instant" });
     set(DETACHED);
   };
@@ -71,13 +72,14 @@ function molisFollow(scroller: HTMLElement, options: { onChange?: (state: State)
   scroller.addEventListener("pointerdown", event => {
     if (event.button !== 0 || pressed !== null) return;
     pressed = event.pointerId; holdingScrollbar = event.target === scroller;
-    if (holdingScrollbar) input();
+    if (holdingScrollbar) { input(); lastBar = lastInput; }
     else if (event.target instanceof Element && typeof event.target.setPointerCapture === "function") {
       try { event.target.setPointerCapture(event.pointerId); capturedOn = event.target; } catch { capturedOn = null; }
     }
   }, { capture: true, signal });
   const releaseHold = () => {
     const id = pressed, target = capturedOn;
+    if (holdingScrollbar) lastBar = performance.now();
     pressed = null; capturedOn = null; holdingScrollbar = false;
     if (id !== null && target && typeof target.releasePointerCapture === "function") {
       try { if (target.hasPointerCapture?.(id)) target.releasePointerCapture(id); } catch { /* already released */ }
@@ -109,13 +111,14 @@ function molisFollow(scroller: HTMLElement, options: { onChange?: (state: State)
     const head = [...scroller.querySelectorAll("[data-follow-head]")].find(one => one.getClientRects().length > 0);
     return head ? Math.min(end, Math.floor(scroller.scrollTop + head.getBoundingClientRect().top - scroller.getBoundingClientRect().top)) : end;
   };
-  // Under the person's input, reaching the end follows and moving away from it (a touch or scrollbar drag upwards) detaches;
-  // moving towards the end, as on the way back to latest, changes nothing until it gets there. Away means upwards: content
-  // growing while the person scrolls down also leaves the end further away, and that is not them leaving.
+  // Under the person's input, reaching the end follows and dragging the scrollbar away from it detaches (the wheel, a finger and
+  // the keys have said so themselves, `leave`); moving towards the end, as on the way back to latest, changes nothing until it
+  // gets there. Away means upwards: content growing while the person scrolls down also leaves the end further away. Content that
+  // folds and grows again before this is told does both, and with a wheel turned down a moment ago that is not them leaving.
   scroller.addEventListener("scroll", () => {
-    const distance = followDistance(scroller), theirs = holdingScrollbar || performance.now() - lastInput <= FOLLOW_INPUT_WINDOW_MS;
+    const now = performance.now(), distance = followDistance(scroller), theirs = holdingScrollbar || now - lastInput <= FOLLOW_INPUT_WINDOW_MS;
     if (theirs && landing() - scroller.scrollTop <= FOLLOW_NEAR_PX) set(FOLLOWING);
-    else if (theirs && distance > before + 1 && scroller.scrollTop < top) set(DETACHED);
+    else if ((holdingScrollbar || now - lastBar <= FOLLOW_INPUT_WINDOW_MS) && distance > before + 1 && scroller.scrollTop < top) set(DETACHED);
     before = distance; top = scroller.scrollTop;
   }, passive);
 
@@ -181,9 +184,9 @@ function molisFollow(scroller: HTMLElement, options: { onChange?: (state: State)
       landed = landing();
       scroller.scrollTo({ top: landed, behavior: animate ? "smooth" : "instant" });
     },
-    resume() { lastInput = -Infinity; set(FOLLOWING); },
+    resume() { lastInput = lastBar = -Infinity; set(FOLLOWING); },
     restore(place) {
-      lastInput = -Infinity;
+      lastInput = lastBar = -Infinity;
       scroller.scrollTop = place;
       before = followDistance(scroller); top = scroller.scrollTop;
       set(before <= FOLLOW_NEAR_PX ? FOLLOWING : DETACHED);

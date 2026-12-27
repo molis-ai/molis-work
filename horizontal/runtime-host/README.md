@@ -14,7 +14,9 @@ The public entry is [src/index.ts](src/index.ts). Production callers use the pac
 
 | File | Purpose |
 | --- | --- |
-| [src/adapters/terminal-pty.ts](src/adapters/terminal-pty.ts) | PTY lifecycle, terminal environment, and login shell environment |
+| [src/adapters/terminal-pty.ts](src/adapters/terminal-pty.ts) | PTY lifecycle and terminal environment |
+| [src/login-environment.ts](src/login-environment.ts) | The login shell environment, read once |
+| [src/service-environment.ts](src/service-environment.ts) | What the local service takes of the person's own setup as it starts |
 | [src/local-executable.ts](src/local-executable.ts) | Local program lookup `resolveLocalExecutable()` and this machine's PATH separator `LOCAL_SEARCH_PATH_SYNTAX`. The C-06 environment variable list and the inheritable environment are in the contract `@molis-ai/molis-work-contracts/platform/local-process` (for how each launch site uses them, see the handbook's "Base environment") |
 
 To see how it is assembled, read the existing caller [apps/local-host/src/pty-socket.ts](../../apps/local-host/src/pty-socket.ts).
@@ -47,7 +49,7 @@ Read the inputs and assertions in the test to see how to attach, what results co
 - Owns: starting, attaching to, writing to, resizing, ending and limited replay of local terminal (PTY) processes; resolving a program name to the local file to run (terminals, plugin terminal recipes, external sessions and the Molis Work CLI share this one place).
 - Does not own: Goals, Sessions, working folders, conversation lineage, Artifacts.
 - Public entry: `@molis-ai/molis-work-service-runtime-host` (`src/index.ts`, exported through `dist`; do not import into `src/`); contract `@molis-ai/molis-work-contracts/services/runtime-host`.
-- Depends on: `@molis-ai/molis-work-contracts`; for third-party dependencies see `package.json`. Direction: it depends only on the contract and the adapter ports in the same directory, and decides no business state ([package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
+- Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-host-base` (the proxy choice, the Host log and ending a program with what it started); for third-party dependencies see `package.json`. Direction: it depends only on the contract, the Host base and the adapter ports in the same directory, and decides no business state ([package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
 - Invariants:
   - After a terminal process exits, its handles must be cleaned up; `killAll` ends every process; the replay buffer has an upper limit.
   - A panel recognizes only its current process. After an old process is stopped by `kill` or replaced by a restart, its later output does not enter replay, is not forwarded to the panel, and its exit is not reported.

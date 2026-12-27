@@ -1,15 +1,24 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginVcsClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
+import { createPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { visibleText } from "@molis-ai/molis-work-plugin-sdk/visible-text";
 import type { DirectoryListSection } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { pullId } from "./changes.js";
+import { GITHUB_SLOT, pullId } from "./changes.js";
 import { GIT_PLUGIN_ID } from "./manifest.js";
 import { gitErrors, gitRefusal } from "./errors.js";
-import { GITHUB_SLOT } from "./github-slot.js";
-import { handledComments } from "./pull-handled.js";
-import { noteOf } from "./pull-note-schemas.js";
+import { noteOf } from "./schemas.js";
 import type { PullCheck, PullDetail, PullFile, PullMessage, PullHere, PullsAnswer, PullStanding, PullSummary, PullTalk } from "./pull-schemas.js";
 import { currentBranch, folder, notRepository, optionalGit, remoteBranch, runGit, type GitPlatform } from "./vcs.js";
+
+/** The plain comments the person is done with. GitHub has no such state for them, so it is kept here and nobody else sees it. */
+function handledComments(platform: GitPlatform) {
+  const stores = () => createPartitionStores(platform.services.database!, (db: PluginDatabaseTransaction) => db, { label: "a handled comment" });
+  return {
+    of: (ids: readonly string[]): ReadonlySet<string> => stores().read(db => new Set(ids.filter(id => db.get("SELECT 1 FROM git_pull_handled WHERE comment_id = ?", [id])))),
+    mark: (id: string, handled: boolean): Promise<void> => stores().write(db => { db.run(handled ? "INSERT OR IGNORE INTO git_pull_handled (comment_id) VALUES (?)" : "DELETE FROM git_pull_handled WHERE comment_id = ?", [id]); }),
+  };
+}
 
 /** `alias`: the host is a name from the person's own SSH settings, which say where it leads and are not read here. */
 export type RemotePlace = { readonly kind: "github"; readonly owner: string; readonly name: string } | { readonly kind: "elsewhere"; readonly host: string; readonly alias: boolean } | { readonly kind: "local" };
@@ -59,7 +68,7 @@ const MEMBERS = new Set(["owner", "member", "collaborator"]);
 type FromGitHub<T> = Omit<T, "standing" | "here" | "can_merge" | "hidden" | "rules" | "read_at">;
 type SaidOnGitHub = Omit<PullMessage, "hidden" | "outside" | "note"> & { readonly association: string; /** Folded away on its page. */ readonly hidden: boolean; /** In a review its author has not sent yet; nobody else sees it. */ readonly draft: boolean };
 /** What the person is told is there and not shown. The odd invisible character that came with a paste is not worth telling. */
-const unseen = (body: string) => visibleText(body).hidden.filter(part => !part.stray);
+export const unseen = (body: string) => visibleText(body).hidden.filter(part => !part.stray);
 const rowOf = <T extends SaidOnGitHub>({ association, hidden: folded, draft, ...row }: T): Omit<T, "association" | "hidden" | "draft"> & Pick<PullMessage, "hidden" | "outside" | "note"> => {
   const hidden = unseen(row.body);
   return { ...row, hidden, outside: !row.mine && !row.bot && !MEMBERS.has(association), note: noteOf({ ...row, folded, draft, unseen: hidden.length > 0 }) };

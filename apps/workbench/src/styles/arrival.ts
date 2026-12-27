@@ -1,3 +1,4 @@
+import { FIELD_FOCUS } from "@molis-ai/molis-work-design-system";
 import { SETUP_PART_STYLES } from "./setup-parts.js";
 /** The parts of the onboarding round, for its page and the component board (`onboarding-parts.ts`). */
 export const ONBOARDING_PART_STYLES = String.raw`
@@ -240,14 +241,6 @@ export const ARRIVAL_STYLES = String.raw`
   .chooser > .ob-error { justify-content: center; padding-bottom: 12px; }
   /* What the person writes, and what the Assistant puts over the words, grow over the subtitle: it gives way. Once they are taller than its place, the names move up. */
   .arrival:has(.mw-capsule > .assistant-composer > .mw-composer:not([data-rest]), .mw-capsule > .assistant-composer > .mw-composer > .mw-composer__context, .mw-capsule > :is(.assistant-context-strip, .assistant-next-row):not([hidden])) .credits-line { opacity: 0; visibility: hidden; }
-  /* What was missed while Molis Work was not running (resident-runtime-design §4): above the names, each with 现在做 and 跳过. */
-  .chooser > .runtime-panel { flex: none; width: min(460px, 100%); max-height: 40%; overflow: auto; margin: 0 auto; }
-  .chooser > .runtime-panel[hidden] { display: none; }
-  .runtime-rows { display: grid; gap: 2px; margin-top: 8px; }
-  .runtime-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; padding-inline: 0; }
-  .runtime-row .mw-dir-row__copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .runtime-row__actions { display: flex; gap: 6px; }
-  .runtime-row .runtime-failed { grid-column: 1 / -1; color: var(--red); font-size: 11px; }
   .assistant-send-to__note { margin: 0; padding: 4px 12px 6px; }
   /* The search opens under its key at the top and grows down, so the field stays where the person is writing. */
   html body.immersive-workbench.arrival-page[data-arrival="chooser"] dialog.global-search-dialog[open] { position: fixed; inset: min(15dvh, 132px) 0 auto 0; margin: 0 auto; width: min(600px, calc(100vw - 32px)); max-height: min(70dvh, 560px); }
@@ -255,7 +248,7 @@ export const ARRIVAL_STYLES = String.raw`
   /* The opening waits for the page's program; if it never comes, the names come up on their own. */
   html[data-arriving] .chooser > :is(.credits, .credits-line) { opacity: 0; }
   @media (prefers-reduced-motion: no-preference) {
-    .chooser[data-leaving] :is(.credit:not([data-opening]), .credit[data-opening] > .credit-when, .credit[data-opening] .credit-tail), .chooser[data-leaving] > :is(.credits-line, .runtime-panel) { opacity: 0; transition: opacity var(--dur-move) var(--ease-quint); }
+    .chooser[data-leaving] :is(.credit:not([data-opening]), .credit[data-opening] > .credit-when, .credit[data-opening] .credit-tail), .chooser[data-leaving] > .credits-line { opacity: 0; transition: opacity var(--dur-move) var(--ease-quint); }
   }
   /* The bar, as the workbench has it: the circle at the input's left, the tools at the window's right, all level with the input's foot. */
   html body.immersive-workbench.arrival-page .arrival-bar[data-bar="chooser"] {
@@ -518,16 +511,6 @@ export const LOGIN_ENTRY_STYLES = `
 .login-sheet .account-form:has(> button[type=submit]) { min-height: 0; }
 .login-sheet .mw-field > span { color: var(--ink-soft); font-size: 13px; }
 .login-sheet .mw-field .mw-input { height: 44px; width: 100%; font-size: 14px; padding-inline: 14px; }
-.login-sheet .account-label { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.login-sheet .account-input { position: relative; }
-.login-sheet .account-input:has(> .account-reveal) .mw-input { padding-inline-end: 46px; }
-.login-sheet .account-input:has(> .account-prefix) .mw-input { padding-inline-start: 50px; }
-.login-sheet .account-prefix { position: absolute; inset-block: 0; inset-inline-start: 15px; display: flex; align-items: center; color: var(--muted); font-size: 14px; pointer-events: none; }
-.login-sheet .account-reveal {
-  position: absolute; inset-block: 0; inset-inline-end: 4px; margin-block: auto; width: 36px; height: 36px; min-height: 0; padding: 0;
-  display: flex; align-items: center; justify-content: center; color: var(--muted); background: transparent; border-color: transparent; box-shadow: none;
-}
-.login-sheet .account-reveal:hover:not(:disabled) { color: var(--ink); background: var(--surface-soft); }
 .login-sheet .account-form > button[type=submit] {
   min-height: 44px; margin-top: 6px; gap: 8px; border-radius: 9px;
   font-size: 14px; font-weight: var(--weight-control); background: var(--action); color: var(--action-ink);
@@ -545,7 +528,7 @@ export const LOGIN_ENTRY_STYLES = `
 .login-sheet .mw-input-group {
   padding: 0; min-height: 0; background: transparent; border-color: var(--control-border); border-radius: 9px; box-shadow: none;
 }
-.login-sheet .mw-input-group:focus-within { border-color: var(--accent); box-shadow: none; outline: var(--focus-stroke); }
+.login-sheet .mw-input-group:focus-within { ${FIELD_FOCUS}; }
 .login-sheet .login-field > span {
   position: absolute; left: 15px; color: var(--muted); font-size: 14px; font-weight: inherit;
   line-height: 18px; transform-origin: left center; transform: var(--login-label-transform, none); pointer-events: none;
@@ -558,17 +541,13 @@ export const LOGIN_ENTRY_STYLES = `
 .login-sheet .login-password { padding-right: 14px; }
 .login-password .account-back { flex: none; }
 .login-methods { margin-top: 30px; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 14px 18px; }
-.login-methods:not(:has(> :not([hidden]) button:not([hidden], [aria-pressed="true"]))),
-.login-methods .account-modes:not(:has(button:not([hidden], [aria-pressed="true"]))) { display: none; }
+.login-methods:not(:has(> :not([hidden]) button:not([hidden], [aria-pressed="true"]))) { display: none; }
 .login-methods[data-social-only="true"] > span { display: none; }
-.login-methods .account-modes:has(button:not([hidden], [aria-pressed="true"])), .login-methods .account-social:not([hidden]) {
-  display: flex; flex: 1 0 100%; flex-wrap: wrap; justify-content: center; gap: 12px 18px;
-  margin: 0; padding: 0; border: 0; background: none; box-shadow: none;
-}
+.login-methods .account-modes:not([hidden]), .login-methods .account-social:not([hidden]) { display: contents; }
 .login-methods .account-modes [aria-pressed="true"], .login-methods .account-separator { display: none; }
 .login-methods > span { display: flex; flex: 1 0 100%; margin-bottom: 4px; gap: 14px; align-items: center; color: var(--muted); font-size: 12px; }
 .login-methods > span::before, .login-methods > span::after { content: ""; height: 1px; background: var(--control-border); opacity: .8; flex: 1; }
-.login-methods .mw-btn { display: flex; }
+.login-methods .mw-btn:not([hidden], [aria-pressed="true"]) { display: flex; }
 .login-methods .mw-btn, .login-methods .mw-btn--secondary:hover:not(:disabled) {
   align-items: center; justify-content: center; width: 46px; height: 46px; min-width: 0; padding: 0; gap: 0;
   font-size: 0; line-height: 0; color: var(--ink); border-radius: 50%; background: transparent; border: 1px solid var(--control-border); box-shadow: none;
@@ -579,8 +558,6 @@ export const LOGIN_ENTRY_STYLES = `
 .login-sheet > .mw-disclosure { margin-top: 18px; }
 .login-sheet .account-message { margin: 8px 0 0; line-height: 20px; overflow-wrap: anywhere; color: var(--ink-soft); }
 .login-sheet .account-form:empty + .account-message { text-align: center; }
-.login-sheet .account-message[data-error] { color: var(--red); }
-.login-sheet .account-message .account-icon { margin-inline-end: 6px; vertical-align: -2px; }
 .login-sheet .account-form p { overflow-wrap: anywhere; }
 .login-sheet .account-form input[name="code"] { font-variant-numeric: tabular-nums; letter-spacing: .34em; }
 .login-sheet .account-form input[type="checkbox"] { accent-color: var(--action); margin: 0 8px 0 0; vertical-align: middle; }
@@ -599,8 +576,6 @@ export const LOGIN_ENTRY_STYLES = `
 }
 @media (pointer: coarse) {
   .login-sheet .account-back, .login-layout .opening-caption .mw-caption { min-height: 44px; }
-  .login-sheet .account-reveal { width: 44px; height: 44px; inset-inline-end: 0; }
-  .login-sheet .login-methods .mw-btn { width: calc(50% - 9px); min-height: 44px; height: auto; display: flex; gap: 8px; font-size: 13px; line-height: 1.3; border-radius: 9px; white-space: normal; }
 }
 @media (max-height: 610px) {
   .login-sheet > h2 { font-size: 22px; margin-bottom: 16px; }

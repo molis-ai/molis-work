@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { ensureSystemAgentService, molisWorkHostProjectReference, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { openKnowledgeCards } from "@molis-ai/molis-work-service-knowledge";
@@ -16,13 +17,11 @@ import { isKnowledgeOrganize, organizedCardFor } from "./fixtures/knowledge-orga
 import { titleReply } from "./fixtures/background-calls.js";
 import { isWorkTitle } from "./fixtures/work-title.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
+import { asked, changeMemoryPrefsByPage } from "./fixtures/memory-prefs.js";
 
 // These checks count every non-organizer request. Background memory learning uses the same provider.
 async function setLearningFromWork(f: Awaited<ReturnType<typeof codingProductHost>>, enabled: boolean) {
-  for (const scope of ["project", "personal"]) {
-    const saved = await f.call(f.project.project_id, "/api/memory/prefs", { scope, prefs: { learn_from_work: enabled } });
-    assert.equal(saved.status, 200);
-  }
+  for (const scope of ["project", "personal"] as const) await changeMemoryPrefsByPage(asked(f, f.project.project_id), scope, { learn_from_work: enabled });
 }
 
 // Original red evidence is retained in the frozen handoff. This exercises the same real dispatch boundary.
@@ -425,6 +424,8 @@ test("A4-K an existing observation invalidated inside the next retained authorit
     assert.equal(acquired, 1, "this failed dispatch never acquires a replacement observation"); assert.equal(live, 0); assert.equal(released, acquired);
     // The final normal Run must release its own sources even with background learning enabled.
     await setLearningFromWork(f, true);
+    // Put away and back, it is read into the library again in the background: a call before that rightly goes without it.
+    await untilSetup(async () => JSON.stringify(await client.invoke(await f.host.localPersonContext(reference), knowledgeActions.list, {})).includes(title) || undefined, "the restored source is in the library again", 20_000);
     const positiveAt = f.requests.length, acquiredBeforeRestoreRun = acquired;
     const positive = await f.web.post<AssistantSendResult>(prefix + "/api/assistant/send", { text: "已明确恢复后的新调用", request_id: crypto.randomUUID() });
     await untilSetup(async () => { const value = await f.web.get<AssistantWorkView>(`${prefix}/api/assistant/works/${positive.work.work_id}`); return value.work.state === "completed" ? true : undefined; }, "a new call after explicit restore succeeds", 20_000);

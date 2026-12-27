@@ -10,12 +10,8 @@ import { importedDocumentFile } from "@molis-ai/molis-work-contracts/modules/art
 import { ActionError, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { contextFileSkip } from "@molis-ai/molis-work-contracts/services/materials";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import {
-  MolisWorkLocalHost,
-  molisWorkHostProjectReference,
-  startContextJourney,
-  waitContextJourney,
-} from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, startContextJourney, waitContextJourney } from "@molis-ai/molis-work-app-local-host/testing";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { SECRET_TOKEN_SAMPLES } from "./fixtures/secret-token-samples.js";

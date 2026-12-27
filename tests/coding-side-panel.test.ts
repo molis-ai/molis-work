@@ -5,8 +5,9 @@ import test, { type TestContext } from "node:test";
 import { AGENT_SIDE_PANEL_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentReviewRequest, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { HostSurfaceAction, HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { registerBrowserSurfaces } from "../apps/local-host/dist/browser/browser-http.js";
+import { finishSteps } from "./fixtures/board-report.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -41,7 +42,7 @@ async function codingWithPanel(t: TestContext, surface: HostSurfaceDriver | null
   let respond: Respond = () => undefined, turn = 0;
   const f = await codingProductHost(t, async request => cogniaScriptedResponse(request.tools?.length ? await respond(request, turn++) : undefined, request.tools?.length ? "好的。" : "{}"), { memoryExtractAside: true });
   // Our page in place of a real Chrome; the person's own switch over the browser is tested below with the product's own wiring.
-  if (surface) t.after(registerBrowserSurfaces(f.host, { driverFor: async () => surface, siteDecisions: () => [] }));
+  if (surface) t.after(registerBrowserSurfaces(f.host, { driverFor: async () => surface }));
   const projectId = f.project.project_id;
   const open = async () => `${base}/sessions/${(await f.call<{ session: { session_id: string } }>(projectId, base + "/sessions", {})).body.session.session_id}`;
   const start = async (url: string, given: Respond, intent: string) => {
@@ -109,13 +110,14 @@ test("S-surface-round the person takes the side panel back from Coding while its
 test("S-surface-round a sub-task of a Coding round is never offered the side panel", { timeout: 240_000 }, async t => {
   const h = await codingWithPanel(t);
   const child: CodingProviderRequest[] = [];
-  const out = ["reviewer", "helper"];
+  const out = ["step", "one", "other"];
   const { requests } = await h.run(request => {
     if (!request.tools!.some(tool => tool.name === "delegate-work")) { child.push(request); return undefined; }
     const to = out.shift();
-    if (!to) return undefined;
-    const character = to === "helper" ? undefined : /molis-child-[0-9a-f-]{36}/u.exec(JSON.stringify(request.system))?.[0];
-    return { name: "delegate-work", input: { subagent: { instruction: "Say what the page shows", tools: ["read", ...SURFACE], ...(character ? { character } : {}), background: true, idempotencyKey: to } } };
+    if (!to) return finishSteps(request.messages) as { name: string; input: Record<string, unknown> } | undefined;
+    // What waits for them is the step they are sent from.
+    if (to === "step") return { name: "board-open", input: { id: "page", title: "Say what the page shows", onFailure: "block-for-human" } };
+    return { name: "delegate-work", input: { subagent: { instruction: "Say what the page shows", tools: ["read", ...SURFACE], background: true, idempotencyKey: to } } };
   });
   assert.deepEqual(panelTools(requests()[0]!), SURFACE, "the round that hands work out has it");
   await untilPasses(() => assert.ok(child.length >= 2, "both sub-tasks ran"), { timeout: 20_000 });

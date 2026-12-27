@@ -1,4 +1,4 @@
-import { execFile, spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
@@ -14,12 +14,11 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/runtime-host";
 
 import { isExecutableFile, LOCAL_SEARCH_PATH_SYNTAX, resolveLocalExecutable } from "../local-executable.js";
+import { loginEnvironmentNow, readLoginEnvironment, resolveLoginShell, UNIX_PATH } from "../login-environment.js";
 
 export type { PtyHostHandlers, PtySpawnRequest, PtySpawnResult } from "@molis-ai/molis-work-contracts/services/runtime-host";
 
 // ---- terminal & login shell environment -------------------------------------------------------------------------------------------
-
-const UNIX_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 
 /**
  * A terminal's clean table, which is not C-06's list: it keeps what the Host application itself was started from out of terminals, and a
@@ -48,75 +47,6 @@ function isTerminalExcludedKey(key: string): boolean {
 function isPersonsDevelopmentKey(key: string): boolean {
   const upper = key.toUpperCase();
   return PERSONS_DEVELOPMENT_NAMES.has(upper) || PERSONS_DEVELOPMENT_PREFIXES.some((prefix) => upper.startsWith(prefix));
-}
-
-let cachedLoginEnv: Record<string, string> | null = null;
-let pendingLoginEnv: Promise<Record<string, string> | null> | null = null;
-
-function parseNulEnv(raw: string): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const chunk of raw.split("\0")) {
-    if (!chunk) continue;
-    const separator = chunk.indexOf("=");
-    if (separator <= 0) continue;
-    env[chunk.slice(0, separator)] = chunk.slice(separator + 1);
-  }
-  return env;
-}
-
-const FALLBACK_LOGIN_SHELLS = ["/bin/zsh", "/bin/bash", "/bin/sh"] as const;
-
-/** Resolves an absolute, executable login shell (`SHELL` first, then standard Unix shells) so Linux hosts without `/bin/zsh` work cleanly. */
-export function resolveLoginShell(configured: string | undefined = process.env.SHELL, exists: (candidate: string) => boolean = isExecutableFile): string {
-  const trimmed = configured?.trim();
-  for (const candidate of [trimmed, ...FALLBACK_LOGIN_SHELLS]) {
-    if (candidate && path.isAbsolute(candidate) && exists(candidate)) return candidate;
-  }
-  return "/bin/sh";
-}
-
-function loginProbeEnvironment(shell: string): NodeJS.ProcessEnv {
-  const username = os.userInfo().username;
-  return {
-    HOME: os.homedir(),
-    USER: username,
-    LOGNAME: username,
-    SHELL: shell,
-    TERM: "dumb",
-    PATH: UNIX_PATH,
-    LANG: process.env.LANG?.trim() || "C.UTF-8",
-  };
-}
-
-/**
- * Reads the person's login shell environment once, off the Host's thread: a success is kept for the process, a failure (no shell, a slow
- * profile, a non-zero exit) is not, so the next terminal tries again instead of living with an empty environment until restart.
- */
-function loadLoginShellEnvironment(): Promise<Record<string, string> | null> {
-  if (cachedLoginEnv) return Promise.resolve(cachedLoginEnv);
-  pendingLoginEnv ??= new Promise<Record<string, string> | null>((resolve) => {
-    const chunks: Buffer[] = [];
-    let size = 0;
-    const shell = resolveLoginShell();
-    const child = spawn(shell, ["-l", "-c", "env -0"], { env: loginProbeEnvironment(shell), stdio: ["ignore", "pipe", "ignore"], timeout: 8000 });
-    child.stdout.on("data", (chunk: Buffer) => {
-      size += chunk.length;
-      if (size > 1024 * 1024) child.kill();
-      else chunks.push(chunk);
-    });
-    child.on("error", () => resolve(null));
-    child.on("close", (code) => resolve(code === 0 && size > 0 && size <= 1024 * 1024 ? parseNulEnv(Buffer.concat(chunks).toString("utf8")) : null));
-  }).then((env) => {
-    pendingLoginEnv = null;
-    if (env) cachedLoginEnv = env;
-    return env;
-  });
-  return pendingLoginEnv;
-}
-
-function loginShellEnvironment(): Record<string, string> {
-  if (!cachedLoginEnv) void loadLoginShellEnvironment();
-  return cachedLoginEnv ?? {};
 }
 
 function isInsideDirectory(root: string, target: string): boolean {
@@ -268,7 +198,7 @@ function mergePath(delimiter: string, caseInsensitive: boolean, ...parts: Array<
  * lookup reads again. What the person types in a terminal is not looked up here: the terminal's own `PATH` is theirs, as they set it.
  */
 export async function localSearchPath(): Promise<string> {
-  await loadLoginShellEnvironment();
+  await readLoginEnvironment();
   return absoluteSearchPath(buildPtyEnvironment().PATH ?? "", LOCAL_SEARCH_PATH_SYNTAX);
 }
 
@@ -285,7 +215,7 @@ export const HOST_SEARCH_PATH_ENV = "MOLIS_WORK_LOCAL_TOOLS_PATH";
  * It waits for the login environment's read, as {@link localSearchPath} does.
  */
 export async function hostSearchPath(hostPath: string = process.env.PATH ?? ""): Promise<string> {
-  if (process.env[HOST_SEARCH_PATH_ENV] === undefined) await loadLoginShellEnvironment();
+  if (process.env[HOST_SEARCH_PATH_ENV] === undefined) await readLoginEnvironment();
   return hostSearchPathNow(hostPath);
 }
 
@@ -305,7 +235,7 @@ export function hostSearchPathNow(hostPath: string = process.env.PATH ?? ""): st
  */
 export function buildPtyEnvironment(
   overlay: Record<string, string> = {},
-  login: Record<string, string> = loginShellEnvironment(),
+  login: Record<string, string> = loginEnvironmentNow(),
   options?: { readonly platform?: NodeJS.Platform },
 ): Record<string, string> {
   const platform = options?.platform ?? process.platform;
@@ -470,7 +400,7 @@ export class MolisWorkPtyHost {
 
   /** The Host starts its terminals here, so the login shell environment is read now, in the background, before the first one opens. */
   constructor(private readonly handlers: PtyHostHandlers) {
-    void loadLoginShellEnvironment();
+    void readLoginEnvironment();
   }
 
   alive(panelId: string): boolean {

@@ -10,6 +10,8 @@ import { ActionService, callerSees, inDirectoryPass, refuseCall, providerReplace
 import { ActionError, bindActionHandler, requireSynchronous, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, type SyncActionClient, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionReference,
   type ActionProviderRegistration, type ActionView, type ExactActionReference, type JudgmentUse } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostBoundSession } from "@molis-ai/molis-work-plugin-sdk";
+import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
+import { commandFromPluginPage } from "./plugin-actions-client.js";
 import { dependencyCaller, verifiedCaller } from "./plugin-callers.js";
 import { HostAvailability } from "./local-host-availability.js";
 import { LocalHostRuntimeBase, normalizeReference, runsBesideLine, type HostActionClient, type HostCapabilityHandler, type LocalHostOptions, type ProjectLine } from "./local-host-project-line.js";
@@ -102,6 +104,7 @@ export class LocalHost<Runtime> extends LocalHostRuntimeBase<Runtime> {
         if (!scope?.active || scope.entry.reference.project_id !== caller.project_id) throw new ActionError("actions.host_context_missing", "Missing project host context", { text_key: "common.error.unavailable" });
         return handler(scope.runtime, input, {
           ...(caller.signal ? { signal: caller.signal } : {}), ...(caller.host_plugin ? { plugin: caller.host_plugin, consumer: "plugin" as const } : {}),
+          ...(caller.host_plugin && [caller, currentPluginInvocation()?.caller].some(asked => asked && commandFromPluginPage(asked, caller.host_plugin!.plugin_id)) ? { from_page: true as const } : {}),
           ...(hostBoundSession(caller) ? { runtime_session_id: hostBoundSession(caller) } : {}), call_id: caller.call_id, beforeEffect: caller.beforeEffect,
           assertAuthorityCurrent: () => { requireSynchronous(caller.assert_authority_current?.(), "Final authority check must be synchronous"); },
         });

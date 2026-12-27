@@ -5,6 +5,7 @@ import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -16,12 +17,15 @@ import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { projectInstallation, sandboxTimeout } from "./fixtures/installed-package-host.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { writeSavedResultsPlugin } from "./fixtures/saved-results.js";
 import { createPackageProject, openTestHome, testProjectReference } from "./fixtures/test-home.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
 import { cardStands } from "./fixtures/review-card.js";
+import { finishSteps } from "./fixtures/board-report.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
-import { ensureSystemAgentService, PluginHostExecutor, standalonePartitionPluginScope, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, PluginHostExecutor, standalonePartitionPluginScope } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale, runWithPluginText } from "@molis-ai/molis-work-host-base";
 import { registerPluginText } from "@molis-ai/molis-work-ui-host";
 import { createTextReader, escapeHtml, formatMessage, installTextForTest, listArg, pluginTextOwner, t as hostT, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -34,8 +38,9 @@ import { pluginHomeFor } from "../apps/local-host/dist/home-side.js";
 import { createActionMcpPorts, handleMcpMessage, actionMcpToolName } from "@molis-ai/molis-work-app-mcp";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
-import { LocalProjectDatabase, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host/testing";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 
 function sampleWords(directory: string, locale: string) {
   const pack = JSON.parse(readFileSync(join(directory, "locales", locale + ".json"), "utf8"));
@@ -302,13 +307,128 @@ test("115-2A the packed sample's page has its helper work, answers what it asks 
   } finally { await browser.close(); }
 });
 
-test("129-2 FSS-60 the generated package renders private results in its own browser frame in every declared language", sandboxTimeout, async t => {
+test("115-2A on the packed sample's page a part that a role of its does asks the person in the conversation they know, and they type into one of their own", sandboxTimeout, async t => {
+  const h = await openTestHome(t, { host: { completeText: undefined } });
+  const bundle = await packPluginProject(fileURLToPath(new URL("../examples/plugin-sample/", import.meta.url)), join(h.home, "sample.bundle.json")), plugin_id = bundle.payload.manifest.plugin_uuid;
+  await recordingTextModel(t, h.home, body => {
+    if (!(body.tools as unknown[] | undefined)?.length) return "Title";
+    const said = JSON.stringify(body.messages), did = (name: string) => said.includes(`"name":"${name}","type":"tool_use"`);
+    if (said.includes("How do I hand it in?")) return cogniaModelResponse("By mail.");
+    // The part, by what it was given to do, and the helper that hands it out.
+    if (said.includes("Find out which form it is.") && !said.includes("Note the right form.")) return did("ask-user") ? cogniaModelResponse(said.includes("The tax form.") ? "The form is noted." : "No answer came.") : cogniaScriptedResponse({ name: "ask-user", input: { purpose: "person", why: "Which form is it?" } });
+    if (!said.includes("Note what is due.") && !said.includes("Note the right form.")) return did("change-capability") ? cogniaModelResponse("The form is noted.") : cogniaScriptedResponse({ name: "change-capability", input: { capability_id: "com.example.notes.notes.write", provider_id: plugin_id, input: { title: "The form is due on Friday" } } });
+    if (!did("board-open")) return cogniaScriptedResponse({ name: "board-open", input: { id: "form", title: "Find out about the form", onFailure: "block-for-human" } });
+    if (!did("delegate-work")) return cogniaScriptedResponse({ name: "delegate-work", input: { title: "The form", brief: said.includes("Note the right form.") ? "Find out which form it is." : "Note when the form is due.", acceptance: "One note says it.", role: `plugin:${plugin_id}/helper` } });
+    const step = said.includes("The form is noted.") ? finishSteps(body.messages as never) : undefined;
+    return step ? cogniaScriptedResponse(step) : cogniaModelResponse(said.includes("The form is noted.") ? "All noted." : "Handed over.");
+  }, h.withCatalog);
+  await ensureSystemAgentService(h.host, h.home).ready;
+  const project = await createPackageProject(h, "A part of it");
+  await project.install(bundle);
+  const browser = await ChromeHarness.start(h.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page(), url = h.origin + "/projects/" + project.project_id + "/";
+    await page.viewport(1440, 900);
+    const driver = { sessionId: page.sessionId, command: browser.command.bind(browser), on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
+    await page.command("Page.navigate", { url: url + "?openPlugin=" + plugin_id });
+    const stage = await pluginFrameBrowser(t, driver, plugin_id), open = "[data-conversation]:not([hidden])", ring = (state: string) => `document.querySelector('${open} .mw-subtask__state [data-mw-state="${state}"]')`, approve = "[data-host-review-slot] [data-agent-review-approve]";
+    await stage.waitFor("document.querySelector('[data-said]')?.textContent.trim()");
+    await stage.evaluate("document.querySelector('[data-ask] input').value = 'Note what is due.'");
+    await stage.click("[data-ask] button");
+    // The conversation is open as the part begins to wait: the page is told, and has a place for the card.
+    await page.wait(`document.querySelector('${approve}')?.checkVisibility({ visibilityProperty: true }) && !document.querySelector('${approve}').disabled`);
+    await stage.waitFor(ring("approval"));
+    // Come back to from elsewhere, by what the person was told.
+    await page.command("Page.navigate", { url });
+    await page.wait("document.querySelector('[data-bar-notices-count]')?.textContent === '1'");
+    await page.click("[data-bar-you]"); await page.click("[data-bar-notices]");
+    await page.wait("document.querySelector('[data-notifications] [data-notice-open]')?.checkVisibility()");
+    await page.click("[data-notifications] [data-notice-open]");
+    await stage.waitFor(`document.querySelector('${open} [data-subtask-detail=approvals]')`);
+    await stage.evaluate("document.querySelector('[data-subtask-detail=approvals]').scrollIntoView({ block: 'center' })");
+    await page.wait(`document.querySelector('${approve}')?.checkVisibility({ visibilityProperty: true }) && !document.querySelector('${approve}').disabled`);
+    await stage.evaluate("document.querySelector('[data-subtask-detail=approvals]').scrollIntoView({ block: 'center' })");
+    await cardStands(page, approve);
+    await page.click(approve);
+    // It goes on by itself, before the person's eyes.
+    await stage.waitFor(`document.querySelector('${open}')?.textContent.includes('All noted.')`);
+    await stage.waitFor(`!document.querySelector('${open} [data-subtask-detail=approvals]')`);
+    // What a part asks is asked and answered in the same conversation.
+    await stage.evaluate("document.querySelector('[data-ask] input').value = 'Note the right form.'");
+    await stage.click("[data-ask] button");
+    const entry = `document.querySelector('${open} [data-subtask-detail] [data-ix-value]')`;
+    await stage.waitFor(`${entry} && ${ring("answer")}`);
+    assert.ok(await stage.evaluate(`${entry}.closest('[data-subtask-detail]').textContent.includes('Which form is it?')`));
+    await stage.evaluate(`${entry}.scrollIntoView({ block: 'center' }); ${entry}.focus()`);
+    await page.command("Input.insertText", { text: "The tax form." });
+    await stage.click(`${open} [data-subtask-detail] [data-ix-action=answer]`);
+    await stage.waitFor(`document.querySelector('${open}')?.textContent.includes('All noted.') && !document.querySelector('${open} [data-ix-value]')`);
+    // A conversation of the person's own, in their words.
+    await stage.click("[data-talk]");
+    await stage.waitFor(`document.querySelector('${open} [data-subtask-composer] textarea') && ${ring("idle")}`);
+    await stage.evaluate(`document.querySelector('${open} [data-subtask-composer] textarea').focus()`);
+    await page.command("Input.insertText", { text: "How do I hand it in?" });
+    for (const type of ["keyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) });
+    await stage.waitFor(`document.querySelector('${open}')?.textContent.includes('By mail.')`);
+    assert.equal(await stage.evaluate(`document.querySelector('${open} [data-role=user] .mw-subtask__words').textContent.trim()`), "How do I hand it in?", "said by the person, and not a notice");
+  } finally { await browser.close(); }
+});
+
+/** The page `plugin create` writes: what a person sees and does there, in each language, with a write that is refused and one that cannot be made. */
+test("R-58 the generated plugin shows an empty list, adds a note, says why one was refused and keeps what was written, in every declared language", sandboxTimeout, async t => {
   const home = await openTestHome(t);
-  const project = await createPackageProject(home, "Generated page");
-  const directory = join(home.home, "sample");
+  const directory = join(home.home, "notes");
   const cli = fileURLToPath(new URL("../tooling/plugin-cli/bin/molis-work-plugin.mjs", import.meta.url));
   execFileSync(process.execPath, [cli, "create", directory]);
   const bundle = await packPluginProject(directory, join(home.home, "generated.bundle.json"));
+  const { plugin_uuid: id, ui } = bundle.payload.manifest, prefix = ui.locales!.text_prefix;
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page();
+    await page.viewport(1280, 800);
+    const frame = await pluginFrameBrowser(t, { sessionId: page.sessionId, command: browser.command.bind(browser),
+      on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) }, id);
+    const notes = "[...document.querySelectorAll('[data-list] li')].map(item => item.textContent)";
+    const failure = "document.querySelector('[role=alert]').textContent", field = "document.querySelector('[name=text]')";
+    for (const locale of ["en", "zh", "ja"]) {
+      // A project for each language, so each begins with an empty list.
+      const project = await createPackageProject(home, "Notes " + locale);
+      await project.install(bundle);
+      const reference = await testProjectReference(home.host, home.home)(project.project_id);
+      const words = sampleWords(directory, locale);
+      await page.command("Page.navigate", { url: home.origin + "/locale?lang=" + locale + "&next=" + encodeURIComponent("/projects/" + project.project_id + "/?openPlugin=" + id) });
+      await frame.waitFor(`document.querySelector("h1")?.textContent === ${JSON.stringify(words(prefix + ".name"))}`);
+      assert.equal(await frame.evaluate("document.querySelector('[data-list] h2').textContent"), words(prefix + ".page.empty"));
+      assert.equal(await frame.evaluate("document.querySelector('form button').textContent"), words(prefix + ".page.add"));
+      assert.equal(await frame.evaluate(`${field}.getAttribute('aria-label')`), words(prefix + ".page.new"));
+
+      await frame.click("form button");
+      await frame.waitFor(`${failure}.includes(${JSON.stringify(words(prefix + ".error.blank"))})`);
+
+      const written = `<b>${locale}</b>  "two  spaces" & 你好`;
+      await frame.evaluate(`(() => { const field = ${field}; field.value = ${JSON.stringify(written)}; field.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+      await frame.click("form button");
+      await frame.waitFor(`${notes}.length === 1`);
+      assert.deepEqual(await frame.evaluate(notes), [written], "a note is shown as it was written, never read as markup");
+      assert.equal(await frame.evaluate(`${field}.value`), "", "an added note leaves the field");
+      assert.equal(await frame.evaluate(failure), "", "and the last refusal goes with it");
+
+      // Added outside this page: it reads the list again by itself, the newest first.
+      await home.host.actionClient(reference).invoke(await home.host.localPersonContext(reference), { capability_id: prefix + ".add" }, { text: "from elsewhere" });
+      await frame.waitFor(`${notes}[0] === "from elsewhere"`);
+      assert.deepEqual(await frame.evaluate(notes), ["from elsewhere", written]);
+    }
+  } finally { await browser.close(); }
+});
+
+test("129-2 FSS-60 an installed package renders private results in its own browser frame in every declared language", sandboxTimeout, async t => {
+  const home = await openTestHome(t);
+  const project = await createPackageProject(home, "Results page");
+  const directory = join(home.home, "sample");
+  writeSavedResultsPlugin(directory);
+  const bundle = await packPluginProject(directory, join(home.home, "results.bundle.json"));
   await project.install(bundle);
   const { plugin_uuid: id, ui } = bundle.payload.manifest;
   const reference = await testProjectReference(home.host, home.home)(project.project_id);
@@ -341,10 +461,12 @@ test("129-2 FSS-60 the generated package renders private results in its own brow
   } finally { await browser.close(); }
 });
 
-test("clean developer project uses packed public SDK from CLI scaffold through installation and a real private Artifact/UI result", async () => {
+test("clean developer projects use the packed public SDK from the CLI scaffold through installation and a real private Artifact/UI result", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-plugin-sample-"));
   const root = dirname(dirname(fileURLToPath(import.meta.url)));
-  const project = join(directory, "sample");
+  // `project` is what `create` writes. `results` is an author's own plugin with a source, saved versions and actions for others, which the
+  // scaffold leaves out.
+  const project = join(directory, "sample"), results = join(directory, "results");
   const cli = join(root, "tooling/plugin-cli/bin/molis-work-plugin.mjs");
   let store: LocalProjectDatabase | undefined;
   let privateDb: SqliteDatabase | undefined;
@@ -354,24 +476,28 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const invalid = spawnSync(process.execPath, [cli, "create", project, "--plugin-id", "x"], { encoding: "utf8" });
     assert.equal(invalid.status, 2);
     assert.equal(existsSync(project), false);
-    const created = JSON.parse(execFileSync(process.execPath, [cli, "create", project, "--source", "local-results"], { encoding: "utf8" })) as { created: boolean; plugin_id: string };
-    const pluginId = created.plugin_id;
-    assert.match(pluginId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    const created = JSON.parse(execFileSync(process.execPath, [cli, "create", project], { encoding: "utf8" })) as { created: boolean; plugin_id: string };
+    const generatedId = created.plugin_id;
+    assert.match(generatedId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     const original = readFileSync(join(project, "index.mjs"), "utf8");
-    const repeat = spawnSync(process.execPath, [cli, "create", project, "--source", "local-results"], { encoding: "utf8" });
+    const repeat = spawnSync(process.execPath, [cli, "create", project], { encoding: "utf8" });
     assert.equal(repeat.status, 1);
     assert.equal(readFileSync(join(project, "index.mjs"), "utf8"), original);
     // BLIND-13: `pack` is the check (there is no separate `validate`): it reports the identity and the declared state machines.
-    const validated = JSON.parse(execFileSync(process.execPath, [cli, "pack", project, join(directory, "checked.json")], { encoding: "utf8" }));
+    const pack = (source: string, file: string) => JSON.parse(execFileSync(process.execPath, [cli, "pack", source, join(directory, file)], { encoding: "utf8" }));
+    const generated = pack(project, "generated.json");
+    assert.deepEqual([generated.packed, generated.plugin_id, generated.locale_notes, generated.advisories], [true, generatedId, undefined, undefined],
+      "the generated project packs as it is, with nothing to note");
+    const pluginId = writeSavedResultsPlugin(results, randomUUID());
+    const validated = pack(results, "checked.json");
     assert.equal(validated.packed, true);
     assert.equal(validated.plugin_id, pluginId);
-    const createdManifest = JSON.parse(readFileSync(join(project, "manifest.json"), "utf8")) as { ui: { locales: { text_prefix: string; available: string[] } }; permissions: Array<{ reason_text?: { key?: string } }>; artifacts: { produces: { artifact_type_id: string }[] } };
+    const createdManifest = JSON.parse(readFileSync(join(project, "manifest.json"), "utf8")) as { ui: { locales: { text_prefix: string; available: string[] } }; permissions: Array<{ reason_text?: { key?: string } }> };
     const prefix = createdManifest.ui.locales.text_prefix;
     assert.equal(createdManifest.permissions.every(permission => permission.reason_text?.key?.startsWith(`${prefix}.permission.`)), true,
       "CLI scaffold generates localized permissions[].reason_text keys");
-    // SMP-04: the CLI generates and validates the same declaration the isolated sample uses.
+    // SMP-04: the CLI validates the same declaration the isolated sample uses.
     const sampleManifest = JSON.parse(readFileSync(join(root, "examples/plugin-sample/manifest.json"), "utf8"));
-    assert.deepEqual(createdManifest.artifacts.produces.map(type => type.artifact_type_id), [`${pluginId}.result`]);
     assert.equal(sampleManifest.artifacts.produces[0].artifact_type_id, "com.example.note");
     assert.deepEqual(
       validated.state_machines,
@@ -379,14 +505,14 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     );
     assert.equal(validated.state_machines[0].machine_id, `${pluginId}.result`);
     // FSS-62: the language files are checked too; a placeholder broken in one language fails the check, and fixing it passes again.
-    const zhPath = join(project, "locales/zh.json"), zhSource = readFileSync(zhPath, "utf8");
-    writeFileSync(zhPath, zhSource.replace("{count}", "{count"));
+    const countedPath = join(results, "locales/zh.json"), countedSource = readFileSync(countedPath, "utf8");
+    writeFileSync(countedPath, countedSource.replace("{count}", "{count"));
     const brokenOutput = join(directory, "broken-placeholder.json");
-    const brokenPlaceholder = spawnSync(process.execPath, [cli, "pack", project, brokenOutput], { encoding: "utf8" });
+    const brokenPlaceholder = spawnSync(process.execPath, [cli, "pack", results, brokenOutput], { encoding: "utf8" });
     assert.equal(brokenPlaceholder.status, 1, brokenPlaceholder.stdout);
     assert.equal(JSON.parse(brokenPlaceholder.stderr).packed, false);
     assert.equal(existsSync(brokenOutput), false, "a failed check writes no package");
-    writeFileSync(zhPath, zhSource);
+    writeFileSync(countedPath, countedSource);
     // FSS-62: business code has no branch on a language or a skin: the scaffold's and the repository sample's source alike.
     for (const source of [original, readFileSync(join(root, "examples/plugin-sample/index.mjs"), "utf8")]) {
       for (const word of ["currentLocale", "navigator.language", "data-resolved-theme", "data-skin"]) assert.equal(source.includes(word), false, word);
@@ -401,9 +527,10 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       for (const lang of ["zh", "en", "ja"]) assert.ok(files.includes("package/locales/" + lang + ".json"), files.join(", "));
       assert.ok(files.includes("package/client.mjs"));
     }
-    execFileSync("npm", ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", join(directory, "npm-cache"),
-      join(directory, "molis-ai-molis-work-contracts-0.0.0.tgz"), join(directory, "molis-ai-molis-work-plugin-sdk-0.0.0.tgz")],
-    { cwd: project, encoding: "utf8" });
+    const installPublicPackages = (author: string) => execFileSync("npm", ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", join(directory, "npm-cache"),
+      join(directory, "molis-ai-molis-work-contracts-0.0.0.tgz"), join(directory, "molis-ai-molis-work-plugin-sdk-0.0.0.tgz")], { cwd: author, encoding: "utf8" });
+    installPublicPackages(project);
+    installPublicPackages(results);
     // SDK-1: the author has installed only contracts + SDK, and the SDK reads the project's own Manifest as the Host does. A code package
     // runs in the partition it is installed in and writes no `runtime` (batch 109-3).
     const author = spawnSync(process.execPath, ["--input-type=module", "-e", `
@@ -413,7 +540,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       console.log(JSON.stringify({plugin:manifest.plugin_uuid,runtime:"runtime" in manifest}));
     `], { cwd: project, encoding: "utf8" });
     assert.equal(author.status, 0, author.stderr);
-    assert.deepEqual(JSON.parse(author.stdout), { plugin: pluginId, runtime: false });
+    assert.deepEqual(JSON.parse(author.stdout), { plugin: generatedId, runtime: false });
     // B27SRC-03: /highlight and /rich-text load from the same offline install (a CR ends a line comment).
     const subpaths = spawnSync(process.execPath, ["--input-type=module", "-e", `
       import { codeTokens } from "@molis-ai/molis-work-plugin-sdk/highlight";
@@ -436,6 +563,9 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const childSource = spawnSync(process.execPath, ["--input-type=module", "-e", `
       import assert from "node:assert/strict";
       import { createAgentSubtaskSource } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
+      import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+      // How it stands is the platform's own word, which a page has from the Host.
+      installTextForTest({ locale: "en", packs: [{ format_version: 1, owner: "workbench", locale: "en", messages: { "common.run-state.ended": "Ended" } }] });
       const storage=new Map(), signal=new AbortController().signal;
       const original={session_id:"child-session",run_id:"child-run"};
       let sent=0, accepted=false, last;
@@ -478,7 +608,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const typedAuthor = spawnSync(process.execPath, [fileURLToPath(import.meta.resolve("typescript/lib/tsc.js")), "--noEmit", "--strict", "--skipLibCheck", "--module", "NodeNext", "--target", "ES2022", authorTypes], { cwd: project, encoding: "utf8" });
     assert.equal(typedAuthor.status, 0, typedAuthor.stdout + typedAuthor.stderr);
     rmSync(authorTypes);
-    const definition = await loadDevelopmentPlugin(project);
+    const definition = await loadDevelopmentPlugin(results);
     assert.equal(definition.manifest.plugin_uuid, validated.plugin_id);
     const action = (suffix: string) => definition.manifest.actions!.find(value => value.capability_id === definition.manifest.plugin_uuid + "." + suffix)!;
     const publicHealth = action("health"), readResult = action("results.read"), publishResult = action("results.publish");
@@ -569,8 +699,13 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     assert.equal(broken.stdout, "");
     assert.equal(refusal(broken).code, "plugin.manifest_invalid", broken.stderr);
     assert.deepEqual(readdirSync(brokenState), [], "a Manifest refusal comes before the state directory is written");
+    const generatedRun = dev(join(directory, "generated-state"));
+    assert.equal(generatedRun.status, 0, generatedRun.stderr);
+    const generatedResult = JSON.parse(generatedRun.stdout);
+    assert.deepEqual([generatedResult.installation.state, generatedResult.health.ok, generatedResult.poll.ok, generatedResult.artifacts, generatedResult.locale, generatedResult.locale_notes, generatedResult.advisories],
+      ["uninstalled", true, true, [], "en", undefined, undefined]);
     for (const sequence of [1, 2]) {
-      const execution = dev(state);
+      const execution = dev(state, results);
       assert.equal(execution.status, 0, execution.stderr);
       const result = JSON.parse(execution.stdout);
       assert.equal(result.installation.state, "uninstalled");
@@ -595,7 +730,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       assert.equal(result.status, 0, result.stderr);
       const checked = JSON.parse(result.stdout);
       assert.equal(checked.locale, locale);
-      assert.deepEqual(checked.pages, [{ contribution_id: pluginId + ".main", surface: "workbench" }]);
+      assert.deepEqual(checked.pages, [{ contribution_id: generatedId + ".main", surface: "workbench" }]);
     }
     const undeclared = devIn("fr", "state-fr");
     assert.equal(undeclared.status, 1, undeclared.stderr);
@@ -607,17 +742,18 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     // BL-plugin-dev-state-dir-before-locale-check: the language is checked before the state directory is made, so a refusal leaves none behind.
     assert.equal(existsSync(join(directory, "state-fr")), false, "a refused --locale makes no state directory");
     // The CLI checks each declared language, even when drawing in a different language.
-    writeFileSync(zhPath, zhSource.replace("{names}", "{who}"));
+    const zhPath = join(project, "locales/zh.json"), zhSource = readFileSync(zhPath, "utf8");
+    writeFileSync(zhPath, zhSource.replace("还没有笔记", "还没有笔记 {who}"));
     const differingArgs = devIn("zh", "state-zh-args");
     assert.equal(differingArgs.status, 1, differingArgs.stderr);
     const mismatch = JSON.parse(differingArgs.stderr);
     assert.equal(mismatch.code, "plugin.package_invalid");
     assert.equal(mismatch.text_key, "workbench.plugin-cli.error.translations");
     assert.ok(mismatch.details.locale_problems.some((issue: { code: string; file: string; key: string; reason: string }) =>
-      issue.code === "ui.locale_args" && issue.file === "locales/zh.json" && issue.key === `${prefix}.main.source` && issue.reason.includes("locales/en.json")), differingArgs.stderr);
+      issue.code === "ui.locale_args" && issue.file === "locales/zh.json" && issue.key === `${prefix}.page.empty` && issue.reason.includes("locales/en.json")), differingArgs.stderr);
     assert.equal(existsSync(join(directory, "state-zh-args")), false, "a broken language file makes no state directory");
     const zhWithoutTitle = JSON.parse(zhSource) as { messages: Record<string, unknown> };
-    delete zhWithoutTitle.messages[`${prefix}.main.title`];
+    delete zhWithoutTitle.messages[`${prefix}.name`];
     writeFileSync(zhPath, JSON.stringify(zhWithoutTitle, null, 2) + "\n");
     const shortOfOne = devIn("en", "state-zh-short");
     assert.equal(shortOfOne.status, 1, shortOfOne.stdout);
@@ -640,6 +776,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     delete unlocalized.name_text;
     delete unlocalized.summary_text;
     for (const permission of unlocalized.permissions ?? []) delete permission.reason_text;
+    for (const { action } of unlocalized.actions) { delete action.title_text; delete action.description_text; }
     writeFileSync(manifestPath, JSON.stringify(unlocalized));
     // Keep this case free of SDK word calls so the Host gets to validate the requested language.
     writeFileSync(join(project, "index.mjs"), "export default {};\n");
@@ -662,9 +799,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       mkdirSync(dirname(join(repositorySample, file)), { recursive: true });
       writeFileSync(join(repositorySample, file), readFileSync(join(root, "examples/plugin-sample", file)));
     }
-    execFileSync("npm", ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", join(directory, "npm-cache"),
-      join(directory, "molis-ai-molis-work-contracts-0.0.0.tgz"), join(directory, "molis-ai-molis-work-plugin-sdk-0.0.0.tgz")],
-    { cwd: repositorySample, encoding: "utf8" });
+    installPublicPackages(repositorySample);
     // RAC-553 (PG-055): an author who installed only the contracts and the SDK draws with the SDK's public UI parts.
     const drawing = spawnSync(process.execPath, ["--input-type=module", "-e", `
       import { icon, renderButton, mountPluginStage } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -735,14 +870,16 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       contribution_id: sampleManifest.ui.contributions[0], surface,
     })));
 
-    // QRF-08: two independent authors keep both generated plugins installed in the same runtime.
-    const secondProject = join(directory, "drafts");
-    const secondPluginId = (JSON.parse(execFileSync(process.execPath, [appCli, "plugin", "create", secondProject, "--name", "Drafts"], { encoding: "utf8" })) as { plugin_id: string }).plugin_id;
-    assert.notEqual(secondPluginId, pluginId);
-    execFileSync("npm", ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", join(directory, "npm-cache"),
-      join(directory, "molis-ai-molis-work-contracts-0.0.0.tgz"), join(directory, "molis-ai-molis-work-plugin-sdk-0.0.0.tgz")],
-    { cwd: secondProject });
+    // QRF-08: independent authors keep their plugins installed side by side: two made by `create`, here through the app's own command, and two
+    // with the same source under UUIDs of their own.
+    const draftsProject = join(directory, "drafts"), secondProject = join(directory, "second-results");
+    const draftsId = (JSON.parse(execFileSync(process.execPath, [appCli, "plugin", "create", draftsProject, "--name", "Drafts"], { encoding: "utf8" })) as { plugin_id: string }).plugin_id;
+    assert.notEqual(draftsId, generatedId);
+    const secondPluginId = writeSavedResultsPlugin(secondProject, randomUUID());
+    installPublicPackages(draftsProject);
+    installPublicPackages(secondProject);
     const secondDefinition = await loadDevelopmentPlugin(secondProject);
+    const projects = new Map([[generatedId, project], [draftsId, draftsProject], [pluginId, results], [secondPluginId, secondProject]]);
     // The plugins keep their results themselves (`services.fixedVersions`) in the Home the board is in, as a Home-less library's development run
     // does (its directory); a Host on that Home answers the reads of those bodies (C-11). It makes the Home before the board goes in.
     const resultHome = join(directory, "results-home");
@@ -768,7 +905,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       home: pluginHomeFor(resultHome), record: installId => repository.get(installId), partitionScope: standalonePartitionPluginScope(resultHome, DEMO_PROJECT_ID, id, id),
       artifacts, processItems, ui, privateStorageFor: (context, manifest) => privateOwner.forPlugin(context, manifest),
       localePacks: given => {
-        const ownerRoot = given.manifest.plugin_uuid === secondDefinition.manifest.plugin_uuid ? secondProject : project;
+        const ownerRoot = projects.get(given.manifest.plugin_uuid)!;
         return pluginLocaleReader(given.manifest, path => existsSync(join(ownerRoot, path)) ? readFileSync(join(ownerRoot, path), "utf8") : null);
       } }), { owners: ISOLATED_OWNERS, actions }); };
     const runtime = runtimeFor(pluginId);
@@ -832,6 +969,19 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     assert.equal(secondPreview.data, "# Local sample result\n\nResult 1\n");
     await assert.rejects(actions.client.invoke(caller, previewResult, { artifact: secondArtifact }), { code: "actions.input_invalid" });
     await secondRuntime.uninstall(secondId);
+    // The two generated ones: each keeps its own notes, and refuses an empty one in words of its own.
+    const notesOf: Record<string, (action: "list" | "add", input: object) => Promise<{ notes: { text: string }[] }>> = {};
+    for (const [id, source] of [[generatedId, project], [draftsId, draftsProject]] as const) {
+      const made = await loadDevelopmentPlugin(source), madeRuntime = runtimeFor(id);
+      await madeRuntime.start(madeRuntime.install({ definition: made, deployment: "local" }).install.install_id);
+      const prefix = made.manifest.ui.locales!.text_prefix;
+      notesOf[id] = (action, input) => actions.client.invoke(caller, { capability_id: `${prefix}.${action}` }, input) as Promise<{ notes: { text: string }[] }>;
+      await assert.rejects(notesOf[id]("add", { text: "  " }), { code: "notes.note_blank", text_key: `${prefix}.error.blank` });
+    }
+    await notesOf[generatedId]!("add", { text: "first" });
+    assert.deepEqual((await notesOf[generatedId]!("add", { text: " second  one " })).notes.map(note => note.text), ["second  one", "first"]);
+    assert.deepEqual((await notesOf[draftsId]!("list", {})).notes, []);
+    assert.deepEqual((await notesOf[generatedId]!("list", {})).notes.map(note => note.text), ["second  one", "first"]);
     const savedCount = async () => (await actions.client.invoke(caller, readResult, {}) as { count: number }).count;
     assert.equal(await savedCount(), 1);
     assert.equal(registeredPublications, 1, "the real connector poll invoked the registered publishing action");

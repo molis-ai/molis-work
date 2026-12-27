@@ -8,7 +8,7 @@ import { grantGoalsMcp } from "./fixtures/goals-mcp-grants.js";
 import type { MolisWorkRuntimeContextHost } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
 
 test("Runtime public JSON-RPC binds, records current events, and replays the same keys after restart", async () => {

@@ -6,18 +6,19 @@ import { ActionError, actionInputSubject, exactBoundActionView, requireSynchrono
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { AgentActionClient, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { EffectOrigin } from "@prologue/sdk";
-import { GATEWAY_TOOLS } from "../gateway-prompts.js";
+import { GATEWAY_TOOLS, MEMORY_TOOLS } from "../gateway-prompts.js";
 import { childAnswerTool, gatewayProblem, isGatewayChange, prologueActionGateway, refusalOf, refusedFields } from "./prologue-action-gateway.js";
 import { accountPostQuery, offeredKey } from "./prologue-action-invocation.js";
 import { noteRefusalCode } from "./internal-ids.js";
 import { actionReaches } from "./prologue-network.js";
 import { PrologueActionReviews } from "./prologue-action-reviews.js";
+import type { RoundOpenings } from "./prologue-openings.js";
 import { agentActionToolName, pinnedMaterialRevisions, prologueActionTools, SUGGEST_HOST_TOOL } from "./prologue-action-tools.js";
 import { actionRefOf } from "./prologue-common.js";
 import { prepareRoundExtensions, type PreparedRoundExtension, type RoundExtension, type RoundExtensionPrepareContext } from "./prologue-round-extension.js";
 import type { RunDeps } from "./prologue-node-port.js";
 import type { RoundMcp } from "./prologue-mcp-dispatch.js";
-import { actionWorkVerdict, workToolVerdict, type PrologueWorkDelegation } from "./prologue-delegations.js";
+import { actionWorkVerdict, callIsHeld, handedTo, workToolVerdict, type PrologueWorkDelegation } from "./prologue-delegations.js";
 import type { PrologueStartInput } from "./prologue.js";
 
 /**
@@ -26,8 +27,8 @@ import type { PrologueStartInput } from "./prologue.js";
  * Scenario-specific per-round tools and hooks plug in through `extensions` with uniform lifecycle cleanup.
  */
 export function roundGateway(
-  deps: Pick<RunDeps, "state" | "runtime" | "options" | "index" | "network">,
-  input: RoundExtensionPrepareContext["input"] & Pick<PrologueStartInput, "assertBeforeDispatch" | "beforeDispatch" | "text_materials" | "informChild"> & Partial<Pick<PrologueStartInput, "provenance">>,
+  deps: Pick<RunDeps, "state" | "runtime" | "options" | "index" | "network" | "heldByGroup">,
+  input: RoundExtensionPrepareContext["input"] & Pick<PrologueStartInput, "assertBeforeDispatch" | "beforeDispatch" | "text_materials" | "informChild" | "childSlot" | "subagents"> & Partial<Pick<PrologueStartInput, "provenance">>,
   bare: boolean,
   stopping: () => boolean,
   work: PrologueWorkDelegation | undefined,
@@ -35,6 +36,8 @@ export function roundGateway(
   extensions: readonly RoundExtension[] = [],
   /** For a subtask's own gateway: the round that started it, which its calls are recorded under. */
   parentRun?: string,
+  /** What the round's conversation was told, for an answer that repeats a source of it. */
+  told?: RoundOpenings,
 ) {
   const { state, runtime } = deps;
   const feedback = feedbackFor(input.selectPrompt);
@@ -115,7 +118,7 @@ export function roundGateway(
   const client = input.action_gateway && networked(input.action_gateway.client);
   const actions = input.actions && { ...input.actions, client: networked(input.actions.client) };
   const suggests = input.character.tools.includes(SUGGEST_HOST_TOOL);
-  const gatewayForRun = input.action_gateway && client ? { ...input.action_gateway, feedback, suggests, note,
+  const gatewayForRun = input.action_gateway && client ? { ...input.action_gateway, feedback, suggests, note, helpers: Boolean(input.childSlot && input.subagents?.length),
     client: work && work.permission.mode !== "original" ? { ...client, direct: undefined } : client } : input.action_gateway;
   const pinnedRevisions = bare ? undefined : pinnedMaterialRevisions(input.text_materials);
   const results = roundReadResults(actionController.signal, deps.options.budgets?.observationBytes, async (id, page, check) => {
@@ -132,7 +135,7 @@ export function roundGateway(
       if (!attempt) throw new Error("Missing catalog read attempt.");
       (attempt.skill_read_pages ??= {})[id] = page;
     });
-  }, feedback, input);
+  }, feedback, input, told);
   const gatewayTools = bare || !gatewayForRun ? undefined : prologueActionGateway(gatewayForRun, runtime.tools.limits.maxTimeoutMs, actionController.signal, reviews, pinnedRevisions, refusedInTool, results);
   const extensionContext = { runtime, state, signal: actionController.signal, options: deps.options, input, bare, networkOpen: () => deps.network.open(input.session_id) };
   const hasExtensionTools = !bare && extensions.some(extension => extension.contributesTools(extensionContext));
@@ -164,7 +167,7 @@ export function roundGateway(
   let hookId: string | undefined;
   let preparedExtensions: PreparedRoundExtension | undefined;
   try {
-    if (input.action_gateway || input.actions || work || mcp) {
+    if (!bare) {
       const sessionId = input.session_id;
       hookId = `molis-action-gateway-${sessionId}`;
       if (state.gatewayHooks.has(sessionId)) runtime.hooks.unregister(hookId);
@@ -187,9 +190,18 @@ export function roundGateway(
             await recordRefusal(context.origin, { reason: "not-authorized", code: "actions.forbidden" });
             return { kind: "deny" as const, why: feedback("networkOff") };
           }
-          const trustedRead = await mcp?.prepare(context.origin, context.toolName, context.input);
-          const verdict = actionTools && "writes" in actionTools && actionTools.writes?.has(context.toolName)
-            ? actionWorkVerdict(work, feedback) : workToolVerdict(work, context, feedback, trustedRead);
+          const trustedRead = await mcp?.prepare(context.origin, context.toolName, context.input), changes = !!actionTools && "writes" in actionTools && !!actionTools.writes?.has(context.toolName);
+          // Refused before anybody is asked about it. What was asked about already is stopped as it is sent (`holdDispatches`). The runtime takes a step on a board and a letter for no write.
+          const handed = handedTo(context);
+          if ((handed || changes || callIsHeld(context, trustedRead === true)) && await deps.heldByGroup(sessionId, runId, handed)) {
+            await recordRefusal(context.origin, { reason: "unavailable", code: "EFFECT_PAUSED_FOR_RECONCILE" });
+            return { kind: "deny" as const, why: feedback("heldByGroup") };
+          }
+          if (context.toolName === MEMORY_TOOLS.erase && client?.memory?.erase_unasked) {
+            await recordRefusal(context.origin, { reason: "not-authorized", code: "actions.forbidden" });
+            return { kind: "deny" as const, why: feedback("memoryEraseUnasked") };
+          }
+          const verdict = changes ? actionWorkVerdict(work, feedback) : workToolVerdict(work, context, feedback, trustedRead);
           if (verdict?.kind === "deny") return verdict;
           let reason: AgentToolActivity["failure_reason"] | null = null;
           const directory = gateway ?? (context.toolName === GATEWAY_TOOLS.change ? queryGateway : undefined);

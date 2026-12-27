@@ -33,16 +33,17 @@ function questionUnavailable(pending: { state: string }, live: boolean) {
     : !live ? "offline" : undefined;
 }
 
-/** A malformed question or confirmation may be corrected once. Stop at the second consecutive invalid receipt,
- * before the next model call; a prompt alone cannot enforce this limit. The stop's category says which of the two was refused twice;
+/** A malformed question or confirmation may be corrected once. Stop at the second invalid receipt with no other tool done between them (work
+ * that goes on well is not ended for a card), before the next model call; a prompt alone cannot enforce this limit. The stop's category says which of the two was refused twice;
  * the page says it in the person's words, without the refusal's internal text. */
 export function withInteractionRepairLimit(stop: (category: "question-unreadable" | "suggestion-unreadable", reason: string) => void,
   listener: (event: ModelEvent) => void) {
   const invalidCalls = new Map<string, Set<string>>();
   return (event: ModelEvent) => {
     listener(event);
-    if (event.type !== "tool-result" || !["ask-user", "suggest-action"].includes(event.name)) return;
-    if (event.outcome === "returned" && !event.errorCode) invalidCalls.delete(event.name);
+    if (event.type !== "tool-result") return;
+    if (event.outcome === "returned" && !event.errorCode) invalidCalls.clear();
+    if (!["ask-user", "suggest-action"].includes(event.name)) return;
     if (event.errorCode !== "TOOL_ARGUMENTS_INVALID") return;
     const calls = invalidCalls.get(event.name) ?? new Set<string>();
     calls.add(event.callId); invalidCalls.set(event.name, calls);
@@ -106,14 +107,15 @@ async function ownedReferences(read: ReferenceReader | undefined, owner: { proje
 
 /**
  * A prompt that hands a round the answer to a question whose own round had ended (`answer.<question>` is its key and its id, which no supplement's
- * are): what the person answered, null where they did not. Undefined for any other prompt. The runtime words it as a heading over one line of data.
+ * are): what the person answered, null where they did not. Undefined for any other prompt. The runtime words it as a heading over one line of data. A
+ * question they left out has no line, and an answer of nothing but blanks is none.
  */
-export function takenUpAnswer({ key, steerId, text }: { readonly key?: string; readonly steerId?: string; readonly text: string }): string | null | undefined {
+export function takenUpAnswer({ key, steerId, text }: { readonly key?: string | undefined; readonly steerId?: string | undefined; readonly text: string }): string | null | undefined {
   if (key === undefined || key !== steerId || !key.startsWith("answer.")) return undefined;
   let answer: unknown;
   try { ({ answer } = JSON.parse(text.slice(text.lastIndexOf("\n") + 1)) as { answer?: unknown }); } catch { return null; }
-  const words = answeredWords(JSON.stringify(answer));
-  return words && !words.answered_by_parent ? words.answers.map(({ values }) => values.join("\n")).join("\n") : null;
+  const words = answeredWords(JSON.stringify(answer)), said = words?.answered_by_parent ? undefined : words?.answers.flatMap(({ values }) => values).join("\n");
+  return said?.trim() ? said : null;
 }
 
 /** Keep only the person's words and chosen labels from the SDK receipt. The diagnostic excerpt may end mid-JSON. */

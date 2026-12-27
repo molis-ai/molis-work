@@ -36,6 +36,8 @@ export interface OfferedRoleView {
   role_id: string;
   name: string;
   purpose: string;
+  /** The tools it declares; absent where it says nothing of them. */
+  host_tools?: string[];
   /** False for the remembered declaration of an installation that does not run now (`offeredRoles` with `stopped`). */
   offered: boolean;
 }
@@ -48,6 +50,8 @@ export interface RoleMaterial {
   effective: "default" | "user";
   user_revision: number | null;
   body: string;
+  /** What it declares beside its words (`AgentRoleRegistration.brings`). */
+  brings: NonNullable<AgentRoleRegistration["brings"]>;
   /** The selected edition, to attribute only when its body is actually dispatched. */
   use: PromptUse;
 }
@@ -55,11 +59,14 @@ export interface RoleMaterial {
 const keyOf = (ownerId: string, id: string) => `${ownerId}/${id}`;
 
 /**
- * The prompt a role's material is: the first of its prompts that no later role of the same owner also composes. A role whose prompts all
- * belong to later roles has none and is not offered.
+ * The prompt a role's material is: the first that it alone composes, so what every role opens with is no role's own. Where each is shared,
+ * the first that no later role of the same owner also composes; a role whose prompts all belong to later roles has none and is not offered.
  */
-const ownPrompt = (owner: AgentDefinitionRegistration, role: AgentRoleRegistration): PromptDefinition | undefined =>
-  owner.prompts.find(prompt => role.prompt_ids.includes(prompt.prompt_id) && [...owner.roles].reverse().find(item => item.prompt_ids.includes(prompt.prompt_id)) === role);
+const ownPrompt = (owner: AgentDefinitionRegistration, role: AgentRoleRegistration): PromptDefinition | undefined => {
+  const composing = (prompt: PromptDefinition) => owner.roles.filter(item => item.prompt_ids.includes(prompt.prompt_id));
+  const last = owner.prompts.filter(prompt => composing(prompt).at(-1) === role);
+  return last.find(prompt => composing(prompt).length === 1) ?? last[0];
+};
 
 /**
  * The Host's register of Agent definitions: the roles and methods the system and each Plugin ship, held in memory and renewed every time
@@ -168,7 +175,7 @@ export class AgentDefinitions {
         const prompt = ownPrompt(owner, role);
         const words = display?.[role.role_id] ?? role;
         return prompt ? [{ install_id, owner_id: owner.owner_id, source: structuredClone(owner.source), role_id: role.role_id,
-          name: words.name, purpose: words.purpose, offered: offering(owner) }] : [];
+          name: words.name, purpose: words.purpose, ...(role.brings?.host_tools ? { host_tools: [...role.brings.host_tools] } : {}), offered: offering(owner) }] : [];
       });
     });
   }
@@ -182,12 +189,12 @@ export class AgentDefinitions {
     const owner = this.scopes.get(pluginId)?.get(installId);
     const role = owner && (asleep || offering(owner)) && owner.source.kind === "plugin" ? owner.roles.find(item => item.role_id === roleId) : undefined;
     const prompt = role && ownPrompt(owner!, role);
-    if (!prompt) throw agentDefinitionsErrors.not_found("Role prompt no longer available", { key: "common.error.character-removed" });
+    if (!role || !prompt) throw agentDefinitionsErrors.not_found("Role prompt no longer available", { key: "common.error.character-removed" });
     const current = this.prompts.inForce(pluginId, prompt.prompt_id, prompt);
     const { body, use } = edition === "package"
       ? { body: prompt.body, use: { ...current.use, user_revision: null } } : current;
     const { user_revision } = use;
-    return { plugin_id: pluginId, role_id: roleId, prompt_id: prompt.prompt_id, effective: user_revision === null ? "default" : "user", user_revision, body, use };
+    return { plugin_id: pluginId, role_id: roleId, prompt_id: prompt.prompt_id, effective: user_revision === null ? "default" : "user", user_revision, body, brings: structuredClone(role.brings ?? {}), use };
   }
 
   roles(): AgentRoleView[] {
@@ -260,7 +267,8 @@ export function agentRegistration(ownerId: string, source: AgentDefinitionSource
   const roles: AgentRoleRegistration[] = manifest.roles.map(role => {
     const prompt_ids = role.prompts ?? composable.map(prompt => prompt.prompt_id);
     const execution = role.execution ?? "read-only";
-    return { role_id: role.role_id, name: role.name, purpose: readWorkbenchText(EXECUTION_LABELS[execution], "en"), execution, prompt_ids };
+    return { role_id: role.role_id, name: role.name, purpose: readWorkbenchText(EXECUTION_LABELS[execution], "en"), execution, prompt_ids,
+      brings: { ...(role.execution ? { execution: role.execution } : {}), ...(role.host_tools ? { host_tools: role.host_tools } : {}), ...(role.skills ? { skills: role.skills } : {}) } };
   });
   for (const child of manifest.subagents?.roles ?? []) {
     const execution = child.execution ?? "read-only";
@@ -341,7 +349,7 @@ export function withPlatformPrompts(registrations: readonly AgentDefinitionRegis
 }
 
 /**
- * An instruction's `role_id` must be a role the same owner declares (specs/capability-pack/contract-design.md §4.2): otherwise the owner's
+ * An instruction's `role_id` must be a role the same owner declares (specs/archive/capability-pack/contract-design.md §4.2): otherwise the owner's
  * whole registration is refused, wherever it registers — a plugin's (`pluginAgentRegistration`) or the Host's own (`builtinRegistrations`).
  */
 export function assertInstructionRoles(registration: AgentDefinitionRegistration): void {

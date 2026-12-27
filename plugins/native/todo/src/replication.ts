@@ -2,7 +2,7 @@ import type { PlacementRecord } from "@molis-ai/molis-work-contracts/platform/ac
 import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSyncBusinessDatabase, PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
-import { assertJsonMatches, definePluginSyncErrors, isIsoTimestamp, isRecord, mergeOwnFields, mergeRowExtras, setOwnProperty, splitFields, recurrenceProblem, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
+import { assertJsonMatches, definePluginSyncErrors, isIsoTimestamp, isRecord, mergeOwnFields, mergeRowExtras, setOwnProperty, splitRequiredFields, recurrenceProblem, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import { storedTextRefOf } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isTodoDate, isTodoInstant, isTodoTime, linkKind, outcome, relation, repeat as repeatSchema, todoErrors, waiting as waitingSchema } from "./action-schema.js";
 import { TODO_PLUGIN_ID, TODO_STATUSES, TODO_SUBJECT_KIND, type TodoChange, type TodoItem, type TodoRepeat, type TodoWaiting } from "./contract.js";
@@ -238,9 +238,7 @@ function withExtras(value: SyncWireValue, extras: TodoExtras | undefined) {
   });
 }
 function requiredSplit<F extends string>(value: unknown, columns: readonly F[]): { fields: Record<F, unknown>; rest: Record<string, unknown> } {
-  const split = splitFields(value, columns, () => invalid());
-  for (const column of columns) if (!Object.hasOwn(split.fields, column)) invalid();
-  return split as { fields: Record<F, unknown>; rest: Record<string, unknown> };
+  return splitRequiredFields(value, columns, () => invalid());
 }
 function validate(value: unknown, id: string, spaceId: string) {
   const wireSplit = requiredSplit(value, ["format", "spaceId", "item", "changes", "requests"]);

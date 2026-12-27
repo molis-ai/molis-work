@@ -5,7 +5,7 @@ import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LocalProjectDatabase, openProjectVersionStores, releaseProjectPlugins } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, openProjectVersionStores, releaseProjectPlugins } from "@molis-ai/molis-work-app-local-host/testing";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { installProducers } from "./fixtures/installed-producers.js";
@@ -30,7 +30,7 @@ test("RAC-776 the 成果库 shows a type's name in its owner's English and its o
   let artifact: ReturnType<typeof app.artifacts.commands.registerVersion>["artifact"];
   try {
     artifact = (await keepLibraryVersion(home, app.artifacts, { ...pinnedArtifact("销售表"), project_id: project.project_id, actor_id: "web-user", ...line,
-      artifact_type_id: "io.molis.work.dataset.table", schema_version: 1, producer: { plugin_id: "2c190cf4-acdf-4090-b805-ddfbc6327da3", binding_signature: "2c190cf4-acdf-4090-b805-ddfbc6327da3" },
+      artifact_type_id: "io.molis.work.dataset.table", schema_version: 1, producer: { plugin_id: "2c190cf4-acdf-4090-b805-ddfbc6327da3" },
       payload: { title: "销售表" } })).artifact;
   } finally { releaseDataset(); }
   const detail = async (locale: "en" | "zh") => (await fetch(origin + prefix + `/artifacts/versions/${artifact.version_uuid}`,

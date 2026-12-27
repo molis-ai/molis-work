@@ -1,4 +1,5 @@
-import { installHostUiText, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
@@ -8,7 +9,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { pluginMarketCards } from "@molis-ai/molis-work-app-workbench";
+import { pluginMarketCards } from "@molis-ai/molis-work-app-workbench/testing";
 import { pluginPackageProblems } from "../scripts/gates/home-runtime-entries.mjs";
 import { WORKSPACE_PACKAGES } from "../scripts/workspace-packages.mjs";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";

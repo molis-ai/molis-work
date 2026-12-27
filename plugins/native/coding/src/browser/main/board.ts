@@ -1,6 +1,6 @@
-import { isTerminalOrReconcilingAgentPhase, type AgentBoardChange, type AgentBoardChangeResult, type AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, type AgentBoardChange, type AgentBoardChangeResult, type AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { UI_ITEM_TITLE_LIMIT, type UiPageMessage, type UiSideContext } from "@molis-ai/molis-work-contracts/platform/ui";
-import { followConversationBoard, t as uiText, type BoardHand, type ConversationBoardState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { boardGoesOn, followConversationBoard, t as uiText, type BoardHand, type BoardNow, type ConversationBoardState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { BoardAnswer, BoardAsk } from "../workbench.js";
 import { subtaskDescription } from "../subagents.js";
 import { sessionTitle } from "../dom.js";
@@ -45,11 +45,23 @@ function openSource(page: Page, id: string) {
   if (task) sourceOf(page, task)?.open();
 }
 
-/** Answers what the column waits for once it is news: whose board, whose record is open, and whether a round runs. */
+/** The presses that let the AI go on outside the board: under the conversation's last round, and at a change made on a plan's own card. */
+const WAY_ON = "[data-coding-continue],[data-coding-recover-continue],[data-coding-answered-go-on],[data-coding-plan-progress] [data-board-go-on]";
+/** How the conversation stands, for its board: what is in its place, the conversation or a record, may have a press of its own in view. */
+function boardNow(page: Page): BoardNow {
+  const { root, s } = page, { lastRun } = s;
+  if (roundActive(page)) return { round: lastRun!.ref.run_id };
+  if ([...root.querySelectorAll(WAY_ON)].some(press => press.checkVisibility())) return { goesOn: "there" };
+  return lastRun && isTerminalAgentPhase(lastRun.phase) && !s.recovery && !s.checkpointBusy && !s.unsettledWrite ? { goesOn: "here" } : {};
+}
+/** The same for a plan's own card, a record in the conversation's place: it has a press of its own once the person changed a step on it. */
+export const planNow = (page: Page): BoardNow => roundActive(page) ? { round: page.s.lastRun!.ref.run_id } : {};
+
+/** Answers what the column waits for once it is news: whose board, whose record is open, and how the conversation stands. */
 export function tellColumn(page: Page) {
   const { host, s } = page, asked = s.boardAsk;
   if (!asked) return;
-  const answer: BoardAnswer = { session: s.board?.session ?? null, current: s.records.find(tab => tab.key === s.record)?.task ?? null, running: roundActive(page),
+  const answer: BoardAnswer = { session: s.board?.session ?? null, current: s.records.find(tab => tab.key === s.record)?.task ?? null, now: boardNow(page),
     sources: Object.fromEntries(tasksOf(page).flatMap(task => { const from = sourceOf(page, task); return from ? [[task.id, from.text]] : []; })) };
   if (JSON.stringify(answer) === asked.known) return;
   s.boardAsk = null;
@@ -82,7 +94,7 @@ function drawBoard(page: Page) {
 /** The board where the conversation has no room beside it: in a tab of its own. */
 export function drawBoardTab(page: Page) {
   const { board } = page.s, place = page.q("[data-coding-record-tasks]");
-  if (board) drawTasks(place, board.state, board.opened, board.hand, roundActive(page), undefined, task => sourceOf(page, task)?.text);
+  if (board) drawTasks(place, board.state, board.opened, board.hand, boardNow(page), undefined, task => sourceOf(page, task)?.text);
 }
 
 export function stopBoard(page: Page) {
@@ -256,6 +268,8 @@ export function goOnBoard(page: Page) {
   const run = [...page.turns.querySelectorAll<HTMLElement>("[data-coding-continue]")].at(-1)?.dataset.codingContinue;
   return run ? continueRound(page, run) : continueRound(page, null, { board_go_on: true });
 }
+/** The same press once the person has said what became of a write of an earlier round, also where the board has nothing for the AI. */
+export const goOnAnswered = (page: Page) => boardGoesOn(tasksOf(page)) ? goOnBoard(page) : continueRound(page, null, { board_go_on: "answered" });
 
 /** What the column asks, the line at the conversation's end, and the board in its tab. */
 export function mountBoard(page: Page) {

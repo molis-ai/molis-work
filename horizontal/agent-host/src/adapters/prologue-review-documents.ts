@@ -1,6 +1,7 @@
 import { REJECTED_EDIT, hostNote } from "../run-prompts.js";
 import { DEFAULT_MODULE_CONFIG, WORKSPACE_COMMAND_KIND, isAfterWriteCheckOperationKey, type ExactRef, type Runtime } from "@prologue/sdk";
-import { GATEWAY_TOOLS } from "../gateway-prompts.js";
+import { DELEGATION_TOOLS, DELIVERY_TOOLS, GATEWAY_TOOLS, MEMORY_TOOLS } from "../gateway-prompts.js";
+import { ROUND_REPORT_TOOL } from "./prologue-action-invocation.js";
 import { actionToolReview, gatewayReview } from "./prologue-gateway-review.js";
 import { isGatewayChange } from "./prologue-action-gateway.js";
 import { ACTION_TOOL_PREFIX, actionToolRefs } from "./prologue-action-tools.js";
@@ -16,6 +17,7 @@ import { readResource, type NodeHost, type PrologueNodeAdapterOptions, type Roun
 import type { SessionIndexStore } from "./prologue-session-index.js";
 import { prologueReviewReference } from "./prologue-review-decisions.js";
 import { inspectReviewEffect } from "./prologue-checkpoints.js";
+import { bindUnknownWrite, headOf, isUnknownWrite, settleSaid } from "./prologue-unknown-writes.js";
 import { writeCheckKey } from "./prologue-write-checks.js";
 import type { ReviewDecisionStore } from "../review-decisions.js";
 import { agentErrors } from "../errors.js";
@@ -23,7 +25,7 @@ import { reviewNotice } from "../review-helpers.js";
 import { commandFile } from "../command-rules.js";
 import { matchExactPermission, reusableInput, type ExactPermission } from "./prologue-refusals.js";
 import { commandPermission, mcpToolPermission, folderWritePermission, surfacePermission, type ReviewPermission } from "../review-decisions.js";
-import { reversibleAppAction } from "./prologue-surfaces.js";
+import { reversibleAppAction, standingPlaces } from "./prologue-surfaces.js";
 
 /**
  * What the person reviews before a held operation goes through (W4-06 split this out of the Node composition): the
@@ -109,6 +111,31 @@ const instructionFile = (filePath: string) => {
   return INSTRUCTION_NAMES_LOWER.some(name => normalized === name || normalized.endsWith(`/${name}`));
 };
 
+/** What the platform itself records for a round, by the name the person knows it by. */
+const OWN_RECORDS: Readonly<Record<string, string>> = {
+  [MEMORY_TOOLS.remember]: "workbench.kit.tool-title.remember",
+  [MEMORY_TOOLS.propose]: "workbench.kit.tool-title.suggest-memory",
+  [MEMORY_TOOLS.forget]: "workbench.kit.tool-title.forget-memory",
+  [MEMORY_TOOLS.erase]: "workbench.kit.tool-title.erase-from-memory",
+  [GATEWAY_TOOLS.suggest]: "workbench.kit.tool-title.suggest-action",
+  [DELIVERY_TOOLS.report]: "workbench.kit.tool-title.report-delivery",
+  [ROUND_REPORT_TOOL]: "workbench.kit.tool-title.submit-result",
+  [DELEGATION_TOOLS.start]: "workbench.kit.tool-title.delegate-work",
+  [DELEGATION_TOOLS.follow]: "workbench.kit.tool-title.follow-up-delegated-work",
+  [DELEGATION_TOOLS.stop]: "workbench.kit.tool-title.stop-delegated-work",
+};
+
+/** A write nobody was asked about, in the words an approval of it would have had: the file or command it was, or what the platform was to record. */
+async function unaskedCard(deps: ReviewDeps, { proposal: { origin, subject, summary, kind, reviewRef } }: Effect): Promise<AgentReviewDocument> {
+  const card = reviewRef && await workspaceCard(deps, { origin } as Pending, reviewRef).catch(() => undefined);
+  if (card) return card;
+  if (subject.what !== "tool" || typeof subject.input !== "string") return { kind: "tool-operation", tool: kind, summary_text: [summary], fields: [] };
+  const key = OWN_RECORDS[subject.name];
+  if (!key) return { kind: "tool-operation", tool: subject.name, summary_text: [summary], fields: [reviewField("exact-arguments", { value: subject.input, format: "exact" })] };
+  const { title, text, passage, summary: told } = jsonObject(subject.input, "Invalid arguments"), said = [title, text, passage, told].filter(one => typeof one === "string" && one.trim()).join("\n");
+  return { kind: "tool-operation", tool: subject.name, summary_text: [{ owner: "workbench", key }], action_text: [{ owner: "workbench", key }], fields: said ? [reviewField("content", { value: said })] : [] };
+}
+
 /** A command or a file change in the round's own workspace: read from the exact review resource the runtime published. */
 async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"resource">, hold?: (scope: ExactPermission) => void,
   permit?: (permission: ReviewPermission) => void): Promise<Card> {
@@ -179,7 +206,7 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
         ? "workbench.assistant-review.overlap-running" : "workbench.assistant-review.overlap-waiting", { title: conversation.title })]);
     } catch { /* the card still shows the change itself */ }
   }
-  // A write into the round's own folder, or a sub-task's into the workspace it was given (user 2026-12-21), carries that folder as its
+  // A write into the round's own folder, or a sub-task's into it (user 2026-12-21), carries that folder as its
   // permission: a folder that was read-write when the round started answers the write while it stays so (spec §5.9 item 38).
   const run = pending.origin?.run ? deps.state.activeRuns.get(pending.origin.run) : undefined, directories = attempt?.frozen.directories;
   if (permit && index && directories) {
@@ -245,11 +272,18 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       const mcp = nativeMcp && effect && typeof subject.input === "string"
         ? run.mcp?.approval(effect.ref, effect.proposal.origin, subject.name, jsonObject(subject.input, "Original MCP arguments unavailable")) : undefined;
       if (nativeMcp && !mcp) throw agentErrors.mcp_refused("Original MCP call or tool binding unavailable", { key: "workbench.prologue.error.tool-changed" });
-      const selected = subject?.what === "surface" ? surfaceReview!.control : action?.control ?? mcp;
+      const places = effect && subject?.what === "surface" && pending.origin?.session && pending.origin.run ? standingPlaces(subject, effect.proposal.kind, runtime.surfaces.reviewTarget(effect.ref)?.expected.scope, Boolean(run.workSelection)) : [];
+      const app = places.length ? await attemptOf(deps, pending).then(async ({ index }) => {
+        const matched = await Promise.all(places.map(place => index && options.reviewQueue?.matchSurface(index.owner.project_id, index.owner.plugin_id, place)));
+        // Where the step ends is what answers it; the page it leaves for another site has to be let as well.
+        return matched[0] && matched.every(one => one !== undefined) ? { source: matched[0].source, assertCurrent: () => { for (const one of matched) one!.assertCurrent(); } } : undefined;
+      }) : undefined;
+      // A page changes by itself. On a site the person lets AI act on, one that changed is refused by the runtime as the step is done, and the model looks
+      // again. Held for a card that reads the page as it was, it would leave them one they can only refuse. Should the allow not answer it after all, it is
+      // the person's, with everything a card of theirs is checked by.
+      let byPage = app !== undefined && subject?.what === "surface" && subject.surface === "browser";
+      const selected = subject?.what === "surface" ? surfaceReview!.control : action?.control ?? mcp, checked = () => byPage ? undefined : selected;
       if (changesAction && !selected) throw agentErrors.review_unreadable("Cannot read original action review authority", { key: "workbench.agent-review.unreadable" });
-      const app = effect && subject?.what === "surface" && subject.surface === "desktop" && !["app", "upload", "download"].includes(subject.action) && !run.workSelection
-        && effect.proposal.kind === "external_send" && pending.origin?.session && pending.origin.run
-        ? await attemptOf(deps, pending).then(({ index }) => index && options.reviewQueue?.matchDesktopApp(index.owner.project_id, index.owner.plugin_id, subject.scope)) : undefined;
       const exact = exactPermissions.get(pending);
       const rulesAllowed = Boolean(run.stop && run.usePolicy && !run.workSelection);
       const facts = mcp?.facts ?? action?.mcp_tool;
@@ -260,13 +294,13 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       // Host reports a working system sandbox (`runtime.capabilities`), which bounds what the command can write and reach. A write into the
       // round's own folder is answered by that folder's 「可读写」 switch (spec §5.9 item 38).
       const rule = permission?.lasting || permission?.download || permission?.byFolder || permission?.mcp?.trust && run.stop && run.usePolicy ? await options.reviewQueue?.matchRule(permission, runtime.capabilities.sandbox === "present") : undefined;
-      const automatic = !facts && action && run.policy && action.automatic(run.policy) || app && { ...app, activate: app.assertCurrent }
+      const automatic = !facts && action && run.policy && action.automatic(run.policy) || app && { ...app, activate: app.assertCurrent, toPerson: () => { byPage = false; } }
         || rule && { ...rule, activate: rule.assertCurrent }
         // Never an exact command without a working sandbox, even one kept for this Work before the sandbox went (D-28).
         || exact && run.useExact && (exact.scope.kind !== "command-exact" || runtime.capabilities.sandbox === "present")
           && matchExactPermission(exact, control => run.useExact!(pending.ref.id, control));
       const assertCurrent = () => {
-        if (!run.live()) throw agentErrors.pending_not_open("Original run has ended", { key: "workbench.prologue.error.round-ended" }); run.assertAuthority(); selected?.assertCurrent();
+        if (!run.live()) throw agentErrors.pending_not_open("Original run has ended", { key: "workbench.prologue.error.round-ended" }); run.assertAuthority(); checked()?.assertCurrent();
         if (facts && !mcp?.trusted_read && run.work?.permission.mode === "read-only") throw agentErrors.review_not_permitted("Work is read-only", { key: "workbench.agent-host.error.work-read-only" });
         if (rule && action?.mcp_tool?.confirmationRequired()) throw agentErrors.review_not_permitted("Tool requires confirmation on every call", { key: "workbench.agent-review.error.remember-tool" });
       };
@@ -279,8 +313,8 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
           action.assertChoiceCurrent();
           return action.choice;
         } } : {}),
-        ...(surfaceReview?.control.beforeAnswer ? { beforeAnswer: surfaceReview.control.beforeAnswer } : {}), beforeEffect: async () => {
-        assertCurrent(); await selected?.beforeEffect();
+        ...(surfaceReview?.control.beforeAnswer ? { beforeAnswer: () => { if (!byPage || surfaceReview.reviewable()) surfaceReview.control.beforeAnswer!(); } } : {}), beforeEffect: async () => {
+        assertCurrent(); await checked()?.beforeEffect();
         assertCurrent();
       } };
     },
@@ -335,7 +369,7 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort)
     },
     useRule(request, source, permission) {
       const run = request.run && deps.state.activeRuns.get(request.run.run_id);
-      if (!run?.live() || !run.stop || !run.usePolicy || run.workSelection && !permission?.mcp?.trust) throw agentErrors.review_not_permitted("Run cannot reuse this grant", { key: "workbench.agent-review.authority-ended" });
+      if (!run?.live() || !run.stop || !run.usePolicy || run.workSelection && !permission?.mcp?.trust && permission?.subject.kind !== "browser") throw agentErrors.review_not_permitted("Run cannot reuse this grant", { key: "workbench.agent-review.authority-ended" });
       run.assertAuthority();
       const held = queue.holdForRun(source, request, permission, run.stop);
       return { assertCurrent: () => { run.assertAuthority(); held.assertCurrent(); },
@@ -428,8 +462,33 @@ export function restoreReviewHistory(deps: ReviewDeps, pendings: ProloguePending
     }
     restoredBoards.add(projectId);
   };
+  /** After a restart: one the person had settled by saying what became of it says so again, with who said it. */
+  const settledBySaying = async (effect: Effect, review_id: string): Promise<boolean> => {
+    const session = effect.proposal.origin?.session;
+    if (!session || effect.state !== "completed" && effect.state !== "failed") return false;
+    const said = (await deps.index.read(await headOf(deps.index, session)))?.settled_writes?.[effect.ref.id];
+    if (!said || said.happened !== (effect.state === "completed")) return false;
+    settleSaid(queue, review_id, effect, said);
+    return true;
+  };
+  /** A write nobody was asked about beforehand (a lasting permission, the folder's own switch) gets its card now: only the person can say what became of it. */
+  const admitUnasked = async (projectId: string) => {
+    const shown = new Set([...deps.state.reviewEffects.values()].map(ref => ref.id));
+    for (const effect of deps.runtime.effects.openEffects()) {
+      const { session, run } = effect.proposal.origin ?? {};
+      if (!session || !run || !isUnknownWrite(effect) || shown.has(effect.ref.id)) continue;
+      const index = await deps.index.read(session);
+      if (index?.owner.project_id !== projectId) continue;
+      const review_id = `prologue-write:${effect.ref.id}`, document = await unaskedCard(deps, effect);
+      queue.restoreDecision({ review_id, reference: prologueReviewReference(index.owner, review_id, effect, { run: { session_id: session, run_id: run } }, review_id),
+        run: { session_id: session, run_id: run }, project_id: projectId, plugin_id: index.owner.plugin_id, kind: document.kind, document,
+        requested_at: new Date(effect.preparedAtMs).toISOString() }, { status: "approved", decided_by: null, decided_at: null, note: null });
+      deps.state.reviewEffects.set(review_id, effect.ref);
+    }
+  };
   const refresh = async (projectId: string) => {
     if (!restoredBoards.has(projectId)) await restore(projectId);
+    await admitUnasked(projectId);
     for (const request of queue.list(projectId)) {
       const ref = deps.state.reviewEffects.get(request.review_id);
       if (!ref) continue;
@@ -445,10 +504,17 @@ export function restoreReviewHistory(deps: ReviewDeps, pendings: ProloguePending
       if (receipt?.status === "pending" && ["cancelled", "denied"].includes(effect.state)) {
         queue.cancel(request.review_id, EXECUTOR_ENDED);
       } else if (receipt?.status === "approved") {
-        if (effect.state === "reconcile-required" || dispatched.state === "unknown") {
-          if (["reconcile-required", "completed", "failed"].includes(effect.state)) queue.confirmDecisionClosed(request.review_id);
-          queue.uncertain(request.review_id, { code: "actions.outcome_unknown", text_key: "workbench.assistant-card-view.status-unknown" });
-        } else if (effect.state === "completed" && dispatched.state === "dispatched" && dispatched.ok === true) {
+        // The execution record alone says what is unknown, and holds the conversation by that same word. What is still out has an answer to come:
+        // it is not unknown, however long it takes, and whoever cuts it off leaves it unknown there.
+        if (effect.state === "reconcile-required") {
+          if (!receipt.effect_uncertain) queue.confirmDecisionClosed(request.review_id);
+          const asked = isUnknownWrite(effect) && effect.proposal.origin?.session;
+          if (asked && !receipt.holds_session) bindUnknownWrite(deps, queue, request.review_id, ref, () => closed);
+          queue.uncertain(request.review_id, { code: "actions.outcome_unknown", text_key: asked ? "workbench.agent-review.unknown-write" : "workbench.assistant-card-view.status-unknown" },
+            asked ? { holds: await headOf(deps.index, asked) } : {});
+        } else if (await settledBySaying(effect, request.review_id)) {
+          continue;
+        } else if (effect.state === "completed") {
           queue.settle(request.review_id, { ok: true });
         } else if (["failed", "denied", "cancelled"].includes(effect.state)) {
           if (dispatched.state === "not-dispatched") queue.settleNotDispatched(request.review_id, { code: "actions.execution_failed", text_key: "workbench.prologue.error.not-run" });

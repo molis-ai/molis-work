@@ -215,7 +215,10 @@ const fileSizeRefused = () => materialErrors.invalid_data("Empty file or extract
  */
 async function* boundedParts(blob: BlobSource, maxBytes: number, signal?: AbortSignal): AsyncGenerator<Uint8Array, void> {
   const within = <Answer>(answer: Promise<Answer>) => signal ? untilAborted(answer, signal) : answer;
-  const parts = blob.stream()[Symbol.asyncIterator]();
+  const iterable = blob.stream();
+  if (!iterable || typeof iterable[Symbol.asyncIterator] !== "function") throw materialErrors.invalid_data("Material handle did not answer a stream", { key: "common.error.invalid" });
+  const parts = iterable[Symbol.asyncIterator]();
+  if (typeof parts?.next !== "function") throw materialErrors.invalid_data("Material stream has no iterator", { key: "common.error.invalid" });
   let total = 0, ended = false;
   try {
     for (;;) {
@@ -351,8 +354,9 @@ function extractPdf(source: MaterialBytes, options: MaterialExtractionOptions, l
   return runPdfWorker(new Uint8Array(source.bytes), limits, startPage, options, activeLocale() ?? undefined);
 }
 
-async function extractOffice(source: MaterialBytes | { path: string }, type: string, options: MaterialExtractionOptions, limits: MaterialLimits): Promise<MaterialExtraction> {
-  const read = await runMaterialWorker<{ text: string }>("material-office-worker.js", { ...("path" in source ? { path: source.path } : { bytes: new Uint8Array(source.bytes) }), type }, options, "Document");
+/** `plain`: the words alone, for a conversation to read (`material-office-worker.ts`); a page shows the Markdown. */
+async function extractOffice(source: MaterialBytes | { path: string }, type: string, options: MaterialExtractionOptions, limits: MaterialLimits, plain = options.textFormat === "text"): Promise<MaterialExtraction> {
+  const read = await runMaterialWorker<{ text: string }>("material-office-worker.js", { ...("path" in source ? { path: source.path } : { bytes: new Uint8Array(source.bytes) }), type, plain }, options, "Document");
   const text = boundedMaterialText(read.text, limits), truncated = text !== read.text;
   return {
     text, extractor: "office-markdown", pages: [{ number: 1, text, method: "office-markdown", confidence: null }],
@@ -374,7 +378,7 @@ export function createMaterialExtractor(native: NativeMaterialOptions = {}): Mat
     options.signal?.throwIfAborted();
     const limits = checkedLimits(options), startPage = checkedStartPage(options), format = materialFormatOf(source.file_name), type = format?.extractor;
     if (typeof source.blob?.stream !== "function" || typeof source.blob.info?.size !== "number") throw materialErrors.invalid_data("Material source has no blob handle", { key: "common.error.invalid" });
-    if (!source.blob.info.size || source.blob.info.size > limits.maxBytes) throw fileSizeRefused();
+    if (!Number.isSafeInteger(source.blob.info.size) || source.blob.info.size <= 0 || source.blob.info.size > limits.maxBytes) throw fileSizeRefused();
     if (!type && !format?.office) throw materialErrors.unsupported("Unsupported material format", { key: "workbench.material.error.format" });
     let normalizedOptions = options;
     if (options.ocrLanguages !== undefined) {
@@ -439,7 +443,7 @@ export async function readWholeMaterial(source: MaterialBytes, signal?: AbortSig
   if (!source.bytes.length) throw materialErrors.invalid_data("Empty file", { key: "common.error.empty-upload-data" });
   if (type === "html") return runHtmlWorker(new Uint8Array(source.bytes), format?.document, true, WHOLE, options);
   if (type === "pdf") return runPdfWorker(new Uint8Array(source.bytes), WHOLE, undefined, options);
-  if (format?.office) return extractOffice(source, format.office, options, WHOLE);
+  if (format?.office) return extractOffice(source, format.office, options, WHOLE, true);
   return extractMaterialText(source.bytes, format?.document, true, WHOLE);
 }
 
@@ -453,7 +457,7 @@ export async function readMaterialBytes(source: MaterialBytes, textBytes: number
   const limits: MaterialLimits = { ...WHOLE, maxCharacters: textBytes, maxTextBytes: textBytes };
   if (type === "html") return runHtmlWorker(new Uint8Array(source.bytes), format?.document, true, limits, options);
   if (type === "pdf") return runPdfWorker(new Uint8Array(source.bytes), limits, undefined, options, activeLocale() ?? undefined, false);
-  if (format?.office) return extractOffice(source, format.office, options, limits);
+  if (format?.office) return extractOffice(source, format.office, options, limits, true);
   return extractMaterialText(source.bytes, format?.document, true, limits);
 }
 
@@ -464,7 +468,7 @@ export async function readMaterialBytes(source: MaterialBytes, textBytes: number
 export async function readMaterialFile(source: { file_name: string; path: string; size: number }, textBytes: number, options: { signal?: AbortSignal } = {}): Promise<MaterialExtraction> {
   const format = materialFormatOf(source.file_name), type = format?.extractor;
   const limits: MaterialLimits = { ...WHOLE, maxCharacters: textBytes, maxTextBytes: textBytes };
-  if (format?.office) return extractOffice({ path: source.path }, format.office, options, limits);
+  if (format?.office) return extractOffice({ path: source.path }, format.office, options, limits, true);
   if (type === "pdf") return runPdfWorker({ path: source.path, size: source.size }, limits, undefined, options, activeLocale() ?? undefined, false);
   if (type === "image") {
     if (source.size > MATERIAL_FILE_MAX_BYTES) throw fileSizeRefused();

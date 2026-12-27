@@ -102,9 +102,12 @@ export interface MemoryScopeCommandsApi {
   importPackage(caller: MemoryCaller, spaces: MemorySpaces, pack: unknown): Promise<{ written: number; skipped: number; refused: number }>;
 }
 
-/** What a page of one project shows when it asks for nothing narrower: that project's, and the person's own. Elsewhere, all. */
-export const viewedSpaces = (caller: MemoryCaller, asked: MemorySpaces | undefined): MemorySpaces | undefined =>
-  asked ?? (caller.project_id === null ? undefined : [spaceOf(caller), MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID]);
+/** What a page of one project shows: that project's and the person's own, never another project's. Elsewhere, all. */
+export const viewedSpaces = (caller: MemoryCaller, asked: MemorySpaces | undefined): MemorySpaces | undefined => {
+  if (caller.project_id === null) return asked;
+  const allowed = [...new Set([spaceOf(caller), MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID])];
+  return asked ? asked.filter(space => allowed.includes(space)) : allowed;
+};
 
 /** Whether a page may carry on with a memory that is gone from the store, by where the log last knew it. One the log never knew is the request's own. */
 export const reachedFrom = (caller: MemoryCaller, last: readonly string[] | undefined): boolean =>
@@ -178,7 +181,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
     shown,
 
     list: async (caller, request = {}) => {
-      const wanted = request.spaces ?? (caller.person ? viewedSpaces(caller, undefined) : undefined);
+      const wanted = caller.person ? viewedSpaces(caller, request.spaces) : request.spaces;
       // Asked what is remembered here, or to change it, an AI finds it limited to other work or switched off as it may be. A round is handed
       // only what applies to it.
       const reading = located(caller, { deciding: caller.purpose !== "task" });
@@ -252,7 +255,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
       // What the person set not to come up by itself stays bound, so the AI can still open it when they name it; the opening recall leaves it out.
       const automatic = !options.skip && bindableSpaces(caller, rule, true).length > 0;
       const facts = situationFacts(caller, request.situation);
-      return { spaces, ...(caller.character ? { character_id: caller.character.id } : {}), pinned: [], consumer: caller.consumer,
+      return { spaces, ...(caller.character ? { character_id: caller.character.id } : {}), pinned: [], consumer: caller.consumer, ...(caller.for_plugin ? { for_plugin: caller.for_plugin } : {}),
         usage: { title: useTitle(caller, request.used_for), ...(caller.work ? { work_id: caller.work.work_id } : {}) },
         current_scene, scopes: [memoryStorePlace(caller.actor_id)],
         task: automatic, skip: !automatic, ...(options.budgetTokens === undefined ? {} : { budget_tokens: options.budgetTokens }),
@@ -309,15 +312,16 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
       catch { throw memoryErrors.invalid("Memory page size must be a positive integer", { key: "common.error.invalid" }); }
       if (request.query !== undefined && typeof request.query !== "string") throw memoryErrors.invalid("Memory search query must be a string", { key: "common.error.invalid" });
       const query = request.query?.trim().toLowerCase() ?? "", { unclassified, ...sdkFilter } = pageFilter(request.filter);
+      const effectiveSpaces = viewedSpaces(caller, spaces);
       const view = JSON.stringify({ project: caller.project_id, session: caller.session_id ?? null, memory_session: caller.memory_session ?? null,
-        spaces: spaces ? [...spaces].sort() : null, character_id: character_id ?? null, filter: { ...sdkFilter, unclassified }, query });
+        spaces: effectiveSpaces ? [...effectiveSpaces].sort() : null, character_id: character_id ?? null, filter: { ...sdkFilter, unclassified }, query });
       const continuation = pageCursor(["text", "text"], caller.actor_id, ["memory.management"]);
       let position: ReturnType<typeof continuation.decode>;
       try { position = continuation.decode(supplied); }
       catch { throw memoryErrors.invalid("Invalid memory page cursor", { key: "common.error.invalid" }); }
       if (position && position[0] !== view) throw memoryErrors.conflict("Memory page scope or filters changed", { key: "workbench.memory.error.page-changed" });
       const backend = ports.backend.withCaller(caller), items: MemoryManagementItem[] = [], now = ports.now();
-      const narrowed = !!query || unclassified !== undefined || spaces !== undefined || character_id !== undefined;
+      const narrowed = !!query || unclassified !== undefined || effectiveSpaces !== undefined || character_id !== undefined;
       let token = position?.[1], omitted = false, merged = 0, scanned = 0;
       // What the store cannot filter by is left out here, so a sparse stretch is read on instead of answered with an all but empty page.
       for (;;) {
@@ -330,7 +334,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
           if (ports.forgetting.hidden("memory", entry.memory_id)) { omitted = true; continue; }
           const meta = fromEntryMeta(entry), kind = entry.meta.kind;
           if (!meta || !kind || ![...MEMORY_KINDS, "habit", "project-decision"].includes(kind) || !MEMORY_SOURCES.includes(meta.source)) { omitted = true; continue; }
-          if (!usedIn(meta.spaces, spaces) || character_id !== undefined && meta.character_id !== character_id) continue;
+          if (!usedIn(meta.spaces, effectiveSpaces) || character_id !== undefined && meta.character_id !== character_id) continue;
           if (unclassified !== undefined && unclassified !== (entry.meta.classification === undefined)) continue;
           if (query && !entry.text.toLowerCase().includes(query)) continue;
           items.push({ ...item(caller, { entry, meta }), kind: kind as MemoryManagementKind, state: meta.state, state_reason: meta.state_reason,
@@ -350,6 +354,9 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
       caller = ports.operations.caller(caller);
       personOnly(caller, "Only the person can clear memories");
       if (!Array.isArray(spaces) || !spaces.length || spaces.some(space => typeof space !== "string" || !space)) throw memoryErrors.invalid("Clearing memories needs its spaces", { key: "workbench.memory.error.scope-invalid" });
+      const allowed = viewedSpaces(caller, undefined);
+      if (allowed && spaces.some(space => !allowed.includes(space)))
+        throw memoryErrors.scope("Requested memory space is outside the current project", { key: "workbench.memory.error.operation-scope" });
       const { forgotten } = await ports.clear(caller, "scope-clear", spaces);
       // The person never saw the merged duplicates, so the count they read leaves them out.
       const twins = mergedInto(ports.ledger, caller.actor_id, forgotten), removed = forgotten.filter(id => !twins.has(id));
@@ -370,7 +377,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
         }
         return redacted;
       };
-      const entries: MemoryExportPackage["entries"] = [], selected = (await located(caller)).filter(one => usedIn(one.meta.spaces, spaces)), filed = ports.cards.of(caller);
+      const entries: MemoryExportPackage["entries"] = [], selected = (await located(caller)).filter(one => usedIn(one.meta.spaces, viewedSpaces(caller, spaces))), filed = ports.cards.of(caller);
       for (const one of selected) {
         const { applies: when, character_id: character } = one.meta, task = when.task === undefined ? {} : { task: await clean(when.task) };
         const constraints = {
@@ -397,6 +404,9 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
       caller = freezeCaller(ports.operations.caller(caller));
       personOnly(caller, "Only the person can import memories");
       if (!isMemorySpaces(spaces)) throw memoryErrors.invalid("Importing memories needs its spaces", { key: "workbench.memory.error.scope-invalid" });
+      const allowed = viewedSpaces(caller, undefined);
+      if (allowed && spaces.some(space => !allowed.includes(space)))
+        throw memoryErrors.scope("Requested memory space is outside the current project", { key: "workbench.memory.error.operation-scope" });
       // Every entry goes where the first did, whatever the caller does with its list meanwhile.
       spaces = [...spaces];
       ports.preferences.assertEnabled(caller.actor_id, spaces);
@@ -407,7 +417,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
         const [earlier, at] = change.kind === "imported" ? change.operation_id?.split(":import:") ?? [] : [];
         return earlier !== undefined && earlier !== caller.operation_id && at === String(index) && ports.operations.find({ ...caller, operation_id: earlier }, "import-package")?.input_digest === digest;
       });
-      const written: string[] = [], cards = ports.cards.unpack(caller, readPackageCategories(pack));
+      const written: string[] = [], cards = await ports.cards.unpack(caller, readPackageCategories(pack));
       let skipped = 0, refused = 0;
       for (const [index, entry] of entries.entries()) {
         const child = { ...caller, operation_id: `${caller.operation_id}:import:${index}` };

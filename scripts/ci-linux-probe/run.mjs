@@ -16,8 +16,8 @@ const COUNTERS = ["tests", "pass", "fail", "cancelled", "skipped", "todo"];
 
 /**
  * Prepares an isolated per-file test environment: a real-path temporary MOLIS_WORK_HOME, the file secret store (never touching
- * Keychain), a free loopback MOLIS_WORK_WEB_URL (never reaching a real Home service on 4173/4207), and no inherited
- * NODE_TEST_CONTEXT. Call `cleanup()` after the child process exits.
+ * Keychain), a free loopback MOLIS_WORK_WEB_URL (never reaching a real Home service on 4173/4207), no proxy of this machine (the
+ * services a test stands in for are on loopback), and no inherited NODE_TEST_CONTEXT. Call `cleanup()` after the child process exits.
  */
 export async function prepareIsolatedTestEnv(baseEnvironment = process.env) {
   const temporary = await realpath(tmpdir());
@@ -32,6 +32,7 @@ export async function prepareIsolatedTestEnv(baseEnvironment = process.env) {
   const environment = { ...baseEnvironment };
   // This is a new test coordinator, including when a test verifies the runner.
   delete environment.NODE_TEST_CONTEXT;
+  for (const name of Object.keys(environment)) if (/^(?:https?|all|no)_proxy$/iu.test(name)) delete environment[name];
   return {
     home,
     env: {

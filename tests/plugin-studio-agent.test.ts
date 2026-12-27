@@ -1,8 +1,9 @@
 import { declarationsOf } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineGoalCheckAction, defineRoundMaterialsAction } from "@molis-ai/molis-work-contracts/services/agent-conversations";
@@ -10,9 +11,9 @@ import { SKILLS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/skil
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
-import { homePrompts } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts } from "@molis-ai/molis-work-app-local-host/testing";
 import {
-  PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROMPTS, PLUGIN_STUDIO_PROVIDER_ID, PLUGIN_STUDIO_ROLE_ID, PLUGIN_STUDIO_STANDARDS_PROMPT_ID,
+  PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROMPTS, PLUGIN_STUDIO_PROVIDER_ID, PLUGIN_STUDIO_ROLE_ID, PLUGIN_STUDIO_STANDARDS_PROMPT_ID,
   pluginStudioActionProvider, STUDIO_LEAD, STUDIO_MEMBERS, StudioDrafts, type StudioSettingsView,
 } from "@molis-ai/molis-work-plugin-studio";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
@@ -48,15 +49,34 @@ function studio(home: string) {
   const rounds = studioProbeRounds(home, runtime.host, () => service);
   service.registerProvider(pluginStudioActionProvider(home, partition, { agent: () => rounds }));
   registerEmptySkillCatalog(service);
-  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [], locale: "en" };
+  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [...PLUGIN_STUDIO_PERMISSIONS], locale: "en" };
   const call = (capability: string, input: Record<string, unknown>, caller: ActionCallContext = person) =>
     service.invoke(caller, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: capability }, input);
   return { ...runtime, partition, service, person, call, drafts: new StudioDrafts(home, partition) };
 }
 
-test("114-1 every chapter a member works by is a Skill the platform ships", () => {
+test("114-1 every chapter a member works by is a Skill the platform ships, and no packaged plugin-development Skill is left unbound or carries dead relative links", () => {
   const shipped = new Set(systemSkillPacks().flatMap(({ manifest }) => (manifest.methods ?? []).map(method => method.skill_id)));
   for (const { skills } of [STUDIO_LEAD, ...STUDIO_MEMBERS]) assert.ok(skills.length && skills.every(name => shipped.has(name)), skills.join());
+
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  const declared: Array<{ name: string; source: string }> = JSON.parse(readFileSync(join(root, "plugins/content/plugin-development/skill-sources.json"), "utf8"));
+  const bound = new Set([STUDIO_LEAD, ...STUDIO_MEMBERS].flatMap(member => member.skills));
+  const unbound = declared.map(entry => entry.name).filter(name => !bound.has(name));
+  assert.deepEqual(unbound, [], `packaged plugin-development skills left unbound: ${unbound.join(", ")}`);
+  const designer = STUDIO_MEMBERS.find(member => member.role_id === "designer")!;
+  const frontend = STUDIO_MEMBERS.find(member => member.role_id === "frontend")!;
+  const backend = STUDIO_MEMBERS.find(member => member.role_id === "backend")!;
+  assert.ok(designer.skills.includes("interface-design") && designer.skills.includes("design-system"));
+  assert.ok(frontend.skills.includes("interface-design") && frontend.skills.includes("design-system") && frontend.skills.includes("plugin-examples"));
+  assert.ok(backend.skills.includes("plugin-examples") && STUDIO_LEAD.skills.includes("plugin-examples"));
+
+  const skillDir = join(root, "skills/molis-plugin-dev");
+  for (const file of readdirSync(skillDir).filter(name => name.endsWith(".md"))) {
+    const body = readFileSync(join(skillDir, file), "utf8");
+    const deadLinks = [...body.matchAll(/\]\((\.\.\/[^)]*)\)/g)].map(match => match[1]);
+    assert.deepEqual(deadLinks, [], `${file} must not contain dead parent-relative links`);
+  }
 });
 
 test("SLIM-17 a Studio round starts on the Agent Host in the draft's folder, with the person's standards and the Studio's own actions", async () => {
@@ -121,6 +141,7 @@ test("Advanced Settings are a round snapshot of a registered internal base, neve
     const reset = await send("en");
     assert.equal(reset.body, shipped.body);
     assert.equal(reset.hash, shipped.use.hash);
+    assert.equal(starts.at(-1)!.budget, undefined, "as many turns as the work takes");
     assert.notEqual(reset.hash, first.hash);
     assert.equal(first.body, preview.prompt, "reset did not rewrite an earlier round");
 
@@ -190,11 +211,104 @@ test("SLIM-17 without the Home's Agent service the Studio says so instead of fai
   try {
     const service = new ActionService();
     service.registerProvider(pluginStudioActionProvider(home, () => join(realpathSync(home), "projects", "personal")));
-    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [] };
+    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [...PLUGIN_STUDIO_PERMISSIONS] };
     const { draft } = await service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.drafts.create" }, { title: "x" }) as { draft: { build_uuid: string } };
     await assert.rejects(service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.session.send" },
       { build_uuid: draft.build_uuid, text: "hi" }), (error: { code?: string }) => error.code === "plugin_builder.agent_unavailable");
     const read = await service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.session.get" }, { build_uuid: draft.build_uuid });
     assert.deepEqual(read, { session: null });
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("114-1 session.continue closes cleanly interrupted runs via adapter.recovery without auto-closing unknown outcomes or parked questions; session.control stop/cancel closes safe interrupted runs", async () => {
+  const home = mkdtempSync(join(tmpdir(), "molis-work-studio-recovery-"));
+  try {
+    const { host, call, starts } = studio(home);
+    const { draft } = await call("plugin_builder.drafts.create", { title: "Recoverable" }) as { draft: { build_uuid: string } };
+    const { session_id, run_id } = await call("plugin_builder.session.send", { build_uuid: draft.build_uuid, text: "Start work" }) as { session_id: string; run_id: string };
+    const adapter = host.adapter("prologue") as unknown as {
+      readSession: (s: { runtime_id: string; session_id: string }) => Promise<Record<string, unknown>>;
+      read?: (run: { session_id: string; run_id: string }) => Promise<Record<string, unknown>>;
+      control: (run: { session_id: string; run_id: string }, control: unknown) => Promise<void>;
+      recovery?: {
+        inspect: (s: { runtime_id: string; session_id: string }) => Promise<{ session_id: string; blockers: string[]; runs: Array<Record<string, unknown>> }>;
+        checkSteps: () => Promise<unknown[]>;
+        close: (s: { runtime_id: string; session_id: string }, id: string, version: number) => Promise<{ session_id: string; blockers: string[]; runs: Array<Record<string, unknown>> }>;
+      };
+    };
+    const origReadSession = adapter.readSession.bind(adapter);
+    const origControl = adapter.control.bind(adapter);
+    let mode: "clean" | "unknown" | "parked" = "unknown";
+    let closedRuns: Array<{ id: string; version: number }> = [];
+    let isRecovered = false;
+    const latestRun = () => ({
+      ref: { session_id, run_id },
+      phase: isRecovered ? "failed" : "reconcile-required",
+      frozen: {},
+      activity: [],
+      turns: [],
+      awaiting_input: [],
+      original_input: { input_id: "i1", text: "Start work", written_by: "person", occurred_at: new Date().toISOString() },
+    });
+
+    adapter.read = async () => latestRun();
+    adapter.readSession = async s => {
+      const base = await origReadSession(s);
+      return {
+        ...base,
+        runs: [{ session_id, run_id }],
+        ...(isRecovered ? {} : { recovery: { required: true, reason: "interrupted" } }),
+        latest_run: latestRun(),
+      };
+    };
+    adapter.control = async (run, control) => {
+      if (!isRecovered) throw new Error("not live");
+      return origControl(run, control);
+    };
+    adapter.recovery = {
+      checkSteps: async () => [],
+      inspect: async () => ({
+        session_id,
+        blockers: [],
+        runs: isRecovered ? [] : [{
+          run_id,
+          version: 3,
+          live: false,
+          waiting: mode === "parked" ? 1 : 0,
+          can_close: mode !== "unknown",
+          ...(mode === "parked" ? { can_answer: true } : {}),
+          blockers: [],
+          operations: mode === "unknown" ? [{ effect_id: "e1", kind: "write", summary: "op", outcome: "unknown" }] : [],
+        }],
+      }),
+      close: async (_s, id, version) => {
+        closedRuns.push({ id, version });
+        isRecovered = true;
+        return { session_id, blockers: [], runs: [] };
+      },
+    };
+
+    // 1. Unknown operation outcome: neither session.continue nor session.control may auto-close.
+    assert.deepEqual(await call("plugin_builder.session.continue", { build_uuid: draft.build_uuid }), { session_id, run_id: null });
+    assert.deepEqual(closedRuns, []);
+    await assert.rejects(call("plugin_builder.session.control", { build_uuid: draft.build_uuid, run_id, control: { kind: "cancel" } }), /not live/);
+    assert.deepEqual(closedRuns, []);
+
+    // 2. Parked question: session.continue leaves it for the person; explicit control cancel closes it.
+    mode = "parked";
+    assert.deepEqual(await call("plugin_builder.session.continue", { build_uuid: draft.build_uuid }), { session_id, run_id: null });
+    assert.deepEqual(closedRuns, []);
+    await call("plugin_builder.session.control", { build_uuid: draft.build_uuid, run_id, control: { kind: "cancel" } });
+    assert.deepEqual(closedRuns, [{ id: run_id, version: 3 }]);
+
+    // 3. Cleanly interrupted sandbox run: session.continue closes it and starts a resumed run.
+    mode = "clean";
+    isRecovered = false;
+    closedRuns = [];
+    const beforeStarts = starts.length;
+    const resumed = await call("plugin_builder.session.continue", { build_uuid: draft.build_uuid }) as { session_id: string; run_id: string | null };
+    assert.deepEqual(closedRuns, [{ id: run_id, version: 3 }]);
+    assert.ok(resumed.run_id);
+    assert.equal(starts.length, beforeStarts + 1);
   } finally { rmSync(home, { recursive: true, force: true }); }
 });

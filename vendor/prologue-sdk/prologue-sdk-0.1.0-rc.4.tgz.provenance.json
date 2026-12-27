@@ -9,17 +9,17 @@
   "source": {
     "repository": "git+https://github.com/molis-ai/molis-prologue.git",
     "path": "packages/sdk",
-    "commit": "b727b752fa628d3eee1298ac755526014ddd6883",
+    "commit": "a89454233c371a1b5cb8aa7a1e83cabc883c6cdc",
     "dirty": false,
     "dirtyPaths": [],
     "patches": [],
-    "note": "Official main commit b727b752fa (Prologue PRs #279 and #280, tree 5513f4550ebda33049ab4ceebbac0cddd5569f95), after #278. A run that ends to wait, or for want of progress, first answers what the person said during its last reply and marks what was read, once. A file or command receipt a run records on its own step no longer makes its next report conflict. What the runtime tells the model itself stays where it was said until a compaction passes it. A later run sends the earlier run's steps, letters and wait results in the same place and the same words, the model's own reasoning with them: in memory only, and dropped once anything shown is withdrawn or the front of the conversation changed. An opening text or a recalled memory may stay in the conversation by name, by reference in the ledger; revoking it takes it out, and what the current run mounts is never compacted while it runs. A compaction records exactly which row it reached, so the next run brings back neither what was taken nor less than what was left. A letter that does not fit an opening is recorded as not read, and the next run reads it once. Kept reasoning is found by run and call, and goes only with a reply of the same words. No local SDK patches."
+    "note": "Official main commit a89454233c (Prologue PRs #288 to #294, tree aed9f693eeb3965c6c376618cb45ceb036516cf2), after #287. An App may name read-only paths and have what one reply did checked together. A summary is never stored as a tool call, a word said as a run takes in the last one no longer ends it, and a write nobody can vouch for no longer keeps its run from ending. What a conversation was told stays where it was told: failed and background commands, words read off an interface, long results past their retention or a restart, and the report of a helper that was waited for, which is told once. Who may be given a stored result is kept with it, and taking one back is done once it is stored. An App's hook speaks before the runtime checks the name of a role. A driver may say that the model that looks can read pictures, and it is then given the screenshot. A text given to a run by name can be taken back while it runs: the run goes on and the next request is without it, and so is what a tool said it read from it. A native App gets a Host for models only. No local SDK patches."
   },
   "artifact": {
     "file": "prologue-sdk-0.1.0-rc.4.tgz",
-    "bytes": 2076889,
-    "sha256": "2446a8d55a08ffd67cf1fcfe863e24ba27ae0c4416aee16bc9145d3583e7994e",
-    "integrity": "sha512-IMRW7B7yeDM0NfERUubSx09QSdpGwGH3fTMQpT5YdMSBmdnKxw0DHwYkbUQCIv1L1/jbUxRsAiaSkSO0OfyChg=="
+    "bytes": 2100908,
+    "sha256": "07787d0230716933149b73ffadc8a59266735acb98ea86530296dfe7dbc47b7a",
+    "integrity": "sha512-Me1ChZ3tywd7HhxdKJZAPNPrCFldvz6m+90d4C9vLn9Z1xQUQRcKHYCzXU681z4NsIXQcxovT/7B4cFk+ZudxA=="
   },
   "build": {
     "node": "24.15.0",
@@ -27,11 +27,11 @@
     "platform": "darwin",
     "architecture": "arm64",
     "steps": [
-      "Extract git archive b727b752fa628d3eee1298ac755526014ddd6883 into two clean source directories (scratch pack/a and pack/b).",
+      "Extract git archive a89454233c371a1b5cb8aa7a1e83cabc883c6cdc into two clean source directories (scratch pack/a and pack/b).",
       "In each, run pnpm install --frozen-lockfile --offline, pnpm --filter @prologue/sdk build, and pnpm pack in packages/sdk with Node 24.15.0 and pnpm 11.9.0.",
       "Compare the tarballs byte for byte and compute the size, SHA-256 and SHA-512 integrity of the matching archive."
     ],
-    "packedOn": "2026-12-24",
-    "note": "Both clean archives built with Node 24.15.0 and pnpm 11.9.0 matched byte for byte (2076889 bytes)."
+    "packedOn": "2026-12-26",
+    "note": "Both clean archives built with Node 24.15.0 and pnpm 11.9.0 matched byte for byte (2100908 bytes)."
   }
 }

@@ -1,27 +1,30 @@
 import { actionRefOf } from "./prologue-common.js";
 import { type ActionView, type ExactActionReference, ACTION_ERROR_TEXT_KEYS, ActionError, actionErrorFromAvailability, platformErrorKind, exactBoundActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { KNOWLEDGE_PROVIDER_ID, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeRefFromDigestHex, knowledgeSubjectHashInput } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { WEB_SEARCH_QUOTA_EXHAUSTED } from "@molis-ai/molis-work-contracts/services/web-search";
 import { skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { agentErrors } from "../errors.js";
+import { within } from "../within.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { ACTION_EFFECTS, CAPABILITY_FIELDS, SUGGEST_FIELDS, feedbackFor, GATEWAY_FEEDBACK, type GatewayFeedback } from "../gateway-prompts.js";
 import type { RoundParameterBranches, SkillReadPages } from "./prologue-action-tools.js";
 import { actionSchemaForModel, isIrreversible } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentFrozenRole, AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionClient, AgentActionReviewControl, AgentFrozenRole } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { promptReadDelivery } from "../material-instructions.js";
 import type { MaterialDispatch, SelectPrompt } from "../model-dispatch.js";
 import { SKILLS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/skills";
 import { skillReadFacts } from "../start-materials.js";
 import { isDeepStrictEqual } from "node:util";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ReadFrom, RoundOpenings } from "./prologue-openings.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { ROUND_TEXT_READER, readTextRange, type TextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/execution";
-import { createPrologueError, isPrologueError, type ToolRunner } from "@prologue/sdk";
+import { createPrologueError, isPrologueError, type LateOutcome, type ToolRunner } from "@prologue/sdk";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 
 type Gateway = NonNullable<AgentFrozenRole["action_gateway"]> & {
@@ -92,6 +95,9 @@ export const CAPABILITY_PARAMETERS = { type: "object", properties: {
   provider_id: { type: "string", description: CAPABILITY_FIELDS.provider.body },
   input: capabilityInputSchema(CAPABILITY_FIELDS.input.body),
 }, required: ["capability_id", "provider_id"], additionalProperties: true };
+
+/** An action's own input as a tool's parameters, open for the same reason: a field the action does not take reaches the Host, which says so. */
+export const openParameters = (schema: ActionView["action"]["input_schema"]) => schema.type !== "object" ? { type: "object", properties: { input: schema }, required: ["input"] } : { ...schema, additionalProperties: true };
 
 /** What suggest-action takes: the button's words beside the same identity and input. */
 export const SUGGEST_PARAMETERS = { type: "object", properties: {
@@ -221,7 +227,8 @@ type HeldReview = ReturnType<PrologueActionReviews["forCall"]>;
 export interface ActionToolExecution {
   callId?: string;
   signal: AbortSignal;
-  dispatchWrite<T>(name: string, send: () => Promise<T>, review?: HeldReview): Promise<T>;
+  /** Something the platform records itself for this round: it goes nowhere else. */
+  dispatchWrite<T>(name: string, send: () => Promise<T>): Promise<T>;
   invoke(client: AgentActionClient, view: ActionView, input: unknown, review?: HeldReview): Promise<{ value: unknown; assertReadCurrent?: () => void }>;
 }
 
@@ -297,6 +304,24 @@ export function rethrowFixedFailure(error: unknown): never {
   throw error;
 }
 
+const mayHaveHappened = (error: unknown): boolean => error instanceof ActionError && error.recovery === "check_result";
+
+const unsentActions = new WeakMap<ActionError, AgentActionReviewControl>();
+
+/** The original Host client can prove that it never called the ActionService. */
+export function actionCancelledBeforeDispatch(_message: string, review?: AgentActionReviewControl): ActionError {
+  const error = new ActionError("actions.cancelled", "Action cancelled before dispatch", { text_key: "common.error.cancelled" });
+  if (review) unsentActions.set(error, review);
+  return error;
+}
+
+/** How a change a round stopped waiting for ended: done, or never sent, by the word of the very client that was to send it. Anything else is for the person to check. */
+const lateOutcome = (result: Promise<unknown>, review: AgentActionReviewControl): Promise<LateOutcome> => result.then(() => "happened",
+  error => error instanceof ActionError && unsentActions.get(error) === review ? "not-happened" : "unknown");
+
+/** How long a round that was stopped waits for what the platform itself was recording for it. */
+const OWN_ANSWER_MS = 3_000;
+
 /** Stop waiting even during discovery or a provider that ignores abort. Only a dispatched write needs its original receipt. */
 export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: AbortSignal | undefined,
   run: (execution: ActionToolExecution) => Promise<string>, feedback: GatewayFeedback, reviews?: PrologueActionReviews): Promise<string> {
@@ -306,14 +331,15 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
   if (call.abort?.requested()) stop();
   const signal = AbortSignal.any([controller.signal, ...call.signal ? [call.signal] : [], ...runSignal ? [runSignal] : []]);
   const lifetime = createExecutionLifetime({ signal });
-  let write: { name: string; result?: Promise<unknown>; review?: HeldReview } | undefined;
-  const dispatchWrite: ActionToolExecution["dispatchWrite"] = <T>(name: string, send: () => Promise<T>, review?: HeldReview) => {
+  let write: { name: string; result?: Promise<unknown>; review?: HeldReview; own?: true } | undefined, running: Promise<string> | undefined;
+  const dispatch = <T>(name: string, send: () => Promise<T>, kind: Pick<NonNullable<typeof write>, "review" | "own">) => {
     signal.throwIfAborted();
-    write = { name, review };
+    write = { name, ...kind };
     const result = send();
     write.result = result;
     return result;
   };
+  const dispatchWrite: ActionToolExecution["dispatchWrite"] = (name, send) => dispatch(name, send, { own: true });
   const invoke: ActionToolExecution["invoke"] = async (client, view, input, review) => {
     signal.throwIfAborted();
     const reference = actionRefOf(view);
@@ -330,7 +356,7 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
       let assertReadCurrent = actionReads(view) ? review?.control.assertCurrent : undefined;
       const holdRead = reference.provider_id === SKILLS_PROVIDER_ID ? (check: () => void) => { assertReadCurrent = check; } : undefined;
       const send = () => client.invoke(reference, input, signal, undefined, review?.control, holdRead, call.callId ? { call_id: call.callId } : undefined);
-      const result = actionReads(view) ? send() : dispatchWrite(`${view.provider.provider_id} / ${view.capability_id}`, send, review);
+      const result = actionReads(view) ? send() : dispatch(`${view.provider.provider_id} / ${view.capability_id}`, send, { review });
       // Both continuations stay attached to the original call, including when it aborts synchronously inside invoke.
       const value = await lifetime.wait(result);
       return { value, assertReadCurrent };
@@ -351,7 +377,7 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
     signal.throwIfAborted();
     const admission = reviews?.beforeExecution(call.callId);
     if (admission) { await lifetime.wait(admission); signal.throwIfAborted(); }
-    const value = await lifetime.wait(run({ signal, dispatchWrite, invoke, callId: call.callId }));
+    const value = await lifetime.wait(running = run({ signal, dispatchWrite, invoke, callId: call.callId }));
     signal.throwIfAborted();
     return value;
   } catch (error) {
@@ -359,8 +385,16 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
     if (error instanceof ActionError && code === "actions.outcome_unknown") {
       throw createPrologueError("EFFECT_RECONCILE_REQUIRED", `${error.code}: ${feedback("unknown")}`);
     }
-    if (write && (signal.aborted || code === "actions.timeout")) {
-      if (write.result) write.review?.keepLateResult?.(write.result);
+    // The platform's own records answer for themselves: what a round was stopped in the middle of is waited for, so it is known whether it was done.
+    if (write?.own && signal.aborted) {
+      const answer = await within(OWN_ANSWER_MS, () => running!.then(value => ({ value }), (refused: unknown) => ({ known: !mayHaveHappened(refused) }))).catch(() => ({ known: false }));
+      if ("value" in answer) return answer.value;
+      if (answer.known) throw createPrologueError("CANCELLED", feedback("cancelled"));
+    }
+    // Nobody knows whether it was done, whoever says so: the round stops for it to be looked at, and does not do it again.
+    const cut = signal.aborted || code === "actions.timeout";
+    if (write && (cut || mayHaveHappened(error))) {
+      if (cut && write.result && write.review) call.lateOutcome?.(lateOutcome(write.result, write.review.control));
       throw createPrologueError("EFFECT_RECONCILE_REQUIRED", `actions.outcome_unknown: ${write.name}. ${feedback("unknown")}`);
     }
     if (error instanceof ActionError && code === "actions.timeout") throw createPrologueError("TOOL_TIMEOUT", error.text_key ? error.code : feedback("timeout"));
@@ -382,13 +416,31 @@ export async function currentAction(client: AgentActionClient, view: ActionView,
   return current;
 }
 
+export function knowledgeSubjectHashRef(subject: ActionSubject): string {
+  return knowledgeRefFromDigestHex(createHash("sha256").update(knowledgeSubjectHashInput(subject)).digest("hex"));
+}
+
+/** Whether a call named a source or its answer holds it: by its own id, wherever that stands, or as the knowledge names it. */
+function namesSource(input: unknown, value: unknown): (subject: ActionSubject) => boolean {
+  let said: Set<string> | undefined;
+  const collect = (one: unknown): void => {
+    if (typeof one === "string") said!.add(one.trim());
+    else if (one && typeof one === "object") for (const part of Object.values(one)) collect(part);
+  };
+  return subject => {
+    if (!said) { said = new Set(); collect(input); collect(value); }
+    return said.has(subject.id) || said.has(knowledgeSubjectHashRef(subject));
+  };
+}
+
 /** The SDK clips oversized observations to their head and tail. Keep the entire read result in this
  * round only, without rerunning a read, repeating usage charges or persisting the source in telemetry. */
 export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTANT_BUDGETS.observationBytes,
   savePage?: (id: string, page: SkillReadPages[string], check: () => void) => Promise<void>, feedback: GatewayFeedback = feedbackFor(),
-  delivery?: { selectPrompt?: SelectPrompt; materialDispatch?: MaterialDispatch }) {
+  delivery?: { selectPrompt?: SelectPrompt; materialDispatch?: MaterialDispatch }, told?: Pick<RoundOpenings, "of" | "stand">) {
   const skill_read_pages: SkillReadPages = Object.create(null);
-  const entries = new Map<string, { text: string; check(): Promise<void>; assertReadCurrent?: () => void; prompt?: ReturnType<typeof promptReadDelivery> }>();
+  const answers = new Map<string, ReadFrom>();
+  const entries = new Map<string, { text: string; from?: ReadFrom; check(): Promise<void>; assertReadCurrent?: () => void; prompt?: ReturnType<typeof promptReadDelivery> }>();
   const checkPrompt = (prompt: ReturnType<typeof promptReadDelivery>) => {
     try { prompt?.assertCurrent(); }
     catch { throw toolFeedback(new ActionError("actions.forbidden", feedback("roleUnavailable"), { text_key: "common.error.forbidden" })); }
@@ -403,6 +455,9 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
   return {
     skill_read_pages,
     maxBytes,
+    /** What the round was told of the source that call read, or whose answer the text with this id is. */
+    answerFrom: (callId: string): ReadFrom => answers.get(callId) ?? [],
+    from: (id: string): ReadFrom => entries.get(id)?.from ?? [],
     holdDirectoryEntry(text: string, check: () => Promise<void>) {
       signal.throwIfAborted();
       const { id, pointer } = address(text);
@@ -420,7 +475,8 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
       current();
       const prompt = promptReadDelivery(value, delivery?.selectPrompt, delivery?.materialDispatch);
       checkPrompt(prompt);
-      const text = JSON.stringify(value) ?? "null";
+      const text = JSON.stringify(value) ?? "null", from = told?.of(namesSource(input, value)) ?? [];
+      if (from.length && tool?.callId) answers.set(tool.callId, from);
       if (Buffer.byteLength(text) <= maxBytes) {
         prompt?.include(0, text.length);
         return text;
@@ -436,7 +492,7 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
         skill_read_pages[id] = page;
       }
       // The original tool's signal ends with that tool. Later pages have their own signal and must retain the source check.
-      entries.set(id, { text, prompt, assertReadCurrent, async check() {
+      entries.set(id, { text, from, prompt, assertReadCurrent, async check() {
         await currentAction(client, view, feedback);
         try { await client.check?.(reference, input); }
         catch (error) { throw actionClientFailure(view, error); }
@@ -446,7 +502,7 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
     async read(id: string, offset: number, length?: number) {
       signal.throwIfAborted();
       const item = entries.get(id);
-      if (!item) return;
+      if (!item || item.from && told && !told.stand(item.from)) return;
       await item.check();
       signal.throwIfAborted();
       item.assertReadCurrent?.();

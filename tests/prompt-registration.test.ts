@@ -14,7 +14,7 @@ import type { PromptDefinition } from "@molis-ai/molis-work-contracts/platform/m
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import { AgentDefinitions } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
 import { projectRuntimeDeclarations } from "../apps/local-host/dist/plugin-registry.js";
-import { HOST_METHOD_OWNERS, homeAgentDefinitions, pluginAgentRegistration } from "@molis-ai/molis-work-app-local-host";
+import { HOST_METHOD_OWNERS, homeAgentDefinitions, pluginAgentRegistration } from "@molis-ai/molis-work-app-local-host/testing";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestHome, createPackageProject } from "./fixtures/test-home.js";
 import { packageAuthor } from "./fixtures/code-package.js";
@@ -87,7 +87,7 @@ const LOW_LEVEL_MODEL_CALL_ALLOWLIST: Readonly<Record<string, { sites: readonly 
     reason: "判断的统一入口，送给文字模型或 TypeSafe，调用方题面由 JUDGMENT_CALLERS 单独审计",
   },
   "apps/local-host/src/web-model-settings.ts": {
-    sites: ["handleModelSettingsHttp -> testConfiguredModel"],
+    sites: ["executeModelProviderTest -> testConfiguredModel"],
     reason: "模型设置页连通性检测入口，仅调用 testConfiguredModel 验证配置",
   },
   "horizontal/agent-host/src/adapters/prologue-inference.ts": {

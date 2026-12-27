@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after, type TestContext } from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MEMORY_PERMISSIONS, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_PERMISSIONS, memoryActions, type MemoryBoard } from "@molis-ai/molis-work-contracts/services/memory";
 import { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
@@ -12,6 +12,8 @@ import { openCharacters } from "./fixtures/characters-store.js";
 import { person } from "./fixtures/home-runtime.js";
 import { pageText } from "./fixtures/page-text.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { readMemoryPrefs } from "./fixtures/memory-prefs.js";
+import { openGlobalSearch } from "./fixtures/workbench-bar.js";
 
 // The 「记忆」 page, the block beside it and 「设置 › 记忆」 as a person uses them (116-3): real page, real Home, no model.
 const zh = pageText("zh"), say = (key: string, args?: Record<string, string>) => zh(`workbench.memory-page.${key}`, args as never);
@@ -35,7 +37,7 @@ async function opened(t: TestContext) {
     for (const type of ["keyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode, ...(text && type === "keyDown" ? { text } : {}) });
   };
   const until = (expression: string) => page.wait(expression, { timeoutMs: 20_000 });
-  const open = async () => { await page.viewport(1440, 1000); await page.command("Page.navigate", { url: `${env.origin}/projects/${project.project_id}/?openPlugin=memory` }); await until(`${at("[data-memory-page] h1")}?.textContent === "会话"`); };
+  const open = async () => { await page.viewport(1440, 1000); await page.command("Page.navigate", { url: `${env.origin}/projects/${project.project_id}/?openPlugin=memory` }); await until(`${at("[data-memory-page] h1")}?.textContent === "对话"`); };
   const row = (id: string) => `[data-memory-page] [data-memory-row="${id}"]`, beside = (act: string, arg?: string) => `[data-side-memory] [data-memory-act="${act}"]${arg === undefined ? "" : `[data-memory-arg="${arg}"]`}`;
   const show = async (id: string) => { await page.click(row(id) + " .memory-row__open"); await until(`${at('[data-side-memory] [data-memory-edit="text"]')} && ${at(beside("forget", id))}`); };
   return { env, page, project, other, own, write, stored, at, press, until, open, row, beside, show };
@@ -89,6 +91,98 @@ test("one memory is changed beside the page: its words where they stand, where i
   await f.until(`document.readyState === "complete" && ${f.at(field)}?.textContent === "通知先写时间和 <入口>"`);
 });
 
+test("the search finds a memory by its words and opens it beside whatever is in front; once forgotten it is not found", { timeout: 120_000 }, async t => {
+  const f = await opened(t), kept = await f.write("河岸通知先写入口再写时间"), hits = '[data-global-search-kind="memory"]';
+  await f.page.viewport(1440, 1000); await f.page.command("Page.navigate", { url: `${f.env.origin}/projects/${f.project.project_id}/` }); await f.until("document.querySelector('.mw-bar-circles')");
+  const look = async () => {
+    // The keys are pressed until the shell has its program: on a slow computer the bar is drawn before that.
+    await f.until(`(() => { const dialog = document.querySelector('[data-global-search-dialog]'); if (!dialog.open) ${openGlobalSearch}; return dialog.open; })()`);
+    await f.page.evaluate("(() => { const input = document.querySelector('[data-global-search]'); input.value = '先写入口'; input.dispatchEvent(new Event('input', { bubbles: true })); })()");
+  };
+  await look(); await f.until(`document.querySelectorAll('${hits}').length === 1`);
+  assert.match(await f.page.evaluate<string>(`${f.at(hits)}.textContent`), /河岸通知先写入口再写时间/);
+  await f.page.click(hits);
+  await f.until(`!document.querySelector('[data-global-search-dialog]').open && ${f.at(f.beside("forget", kept.memory_id))}?.checkVisibility()`);
+  assert.equal(await f.page.evaluate(`${f.at('[data-side-memory] [data-memory-edit="text"]')}.textContent`), "河岸通知先写入口再写时间");
+  await f.own.invoke(memoryActions.forget, { memory_ids: [kept.memory_id] });
+  await look(); await f.until("document.querySelector('[data-global-search-ask]')");
+  assert.equal(await f.page.evaluate(`document.querySelectorAll('${hits}').length`), 0);
+});
+
+test("a long paste is saved whole, including what is added while the new card is being saved", { timeout: 120_000 }, async t => {
+  const f = await opened(t), form = "[data-memory-add]", submit = form + ' [type="submit"]';
+  const name = "月".repeat(80) + "🌕", keeps = "灯".repeat(200) + "✨", more = "，还有雨天安排";
+  await f.open();
+  await f.page.command("Page.bringToFront");
+  // Use Chrome's editing commands in the isolated test browser. A script setting .value would bypass maxlength.
+  const paste = async (field: string, text: string) => {
+    await f.page.evaluate(`(() => {
+      const source = document.createElement("textarea");
+      source.value = ${JSON.stringify(text)};
+      source.id = "copy-card-words";
+      document.body.append(source);
+      source.focus(); source.select();
+    })()`);
+    const key = async (letter: string, command: string) => {
+      for (const type of ["rawKeyDown", "keyUp"]) await f.page.command("Input.dispatchKeyEvent", {
+        type, key: letter, code: "Key" + letter.toUpperCase(), windowsVirtualKeyCode: letter.toUpperCase().charCodeAt(0),
+        modifiers: 2, ...(type === "rawKeyDown" ? { commands: [command] } : {}),
+      });
+    };
+    await key("c", "Copy");
+    await f.page.evaluate(`(() => {
+      document.getElementById("copy-card-words").remove();
+      const field = ${f.at(field)};
+      field.focus();
+      if (field.isContentEditable) getSelection().selectAllChildren(field); else field.select();
+      window.pasted = false;
+      field.addEventListener("input", event => { window.pasted = event.isTrusted && event.inputType === "insertFromPaste"; }, { once: true });
+    })()`);
+    await key("v", "Paste");
+    assert.deepEqual(await f.page.evaluate(`[window.pasted, ${f.at(field)}.value ?? ${f.at(field)}.textContent]`), [true, text]);
+  };
+  const cards = async () => (await f.env.web.get<MemoryBoard>("/api/memory/board")).categories.flatMap(group => group.cards);
+  await f.page.click('[data-memory-page] [data-memory-act="add-card"]');
+  const title = form + ' [name="name"]', guide = form + ' [name="keeps"]';
+  await paste(title, name);
+  await paste(guide, keeps);
+  await f.page.evaluate(`(() => {
+    const send = window.fetch;
+    window.sentCards = [];
+    window.fetch = async (input, init) => {
+      if (!String(input?.url ?? input).endsWith("/api/memory/cards")) return send(input, init);
+      const body = JSON.parse(init.body);
+      window.sentCards.push([body.action, body.name, body.keeps]);
+      const response = await send(input, init);
+      if (body.action === "add-card") await new Promise(done => { window.finishCard = done; });
+      return response;
+    };
+  })()`);
+  await f.page.click(submit);
+  await f.until("!!window.finishCard");
+  await f.page.evaluate(`const titleField = ${f.at(title)}; titleField.focus(); titleField.setSelectionRange(titleField.value.length, titleField.value.length)`);
+  await f.page.command("Input.insertText", { text: more });
+  await f.page.evaluate("window.finishCard()");
+  await f.until(`${f.at(submit)}?.textContent === ${JSON.stringify(zh("common.control.save"))}`);
+  assert.deepEqual(await f.page.evaluate("[document.activeElement === titleField, titleField.value, titleField.selectionStart]"), [true, name + more, (name + more).length]);
+  await f.page.click(submit);
+  await f.until(`!${f.at(form)}`);
+  assert.deepEqual(await f.page.evaluate("window.sentCards"), [["add-card", name, keeps], ["edit", name + more, keeps]]);
+  const created = (await cards()).filter(card => card.name.startsWith(name));
+  assert.deepEqual(created.map(card => [card.name, card.keeps]), [[name + more, keeps]]);
+  const id = created[0]!.card_id, settings = `[data-memory-card="${id}"] [data-memory-act="card-settings"]`;
+  const edit = '[data-side-memory] [data-memory-edit="keeps"]';
+  await f.page.click(settings);
+  await f.until(`${f.at(edit)}?.textContent === ${JSON.stringify(keeps)}`);
+  await paste(edit, keeps + more);
+  await f.press("Enter");
+  await f.until(`${f.at(edit)}?.dataset.was === ${JSON.stringify(keeps + more)}`);
+  await f.open();
+  await f.page.click(settings);
+  await f.until(`${f.at(edit)}?.textContent === ${JSON.stringify(keeps + more)}`);
+  assert.equal((await cards()).find(card => card.card_id === id)?.keeps, keeps + more);
+});
+
 test("forgotten from the list it stays in place with a minute to take it back; the keyboard walks, marks and forgets", { timeout: 120_000 }, async t => {
   const f = await opened(t), first = await f.write("第一条"), second = await f.write("第二条"), third = await f.write("第三条");
   await f.open();
@@ -114,7 +208,7 @@ test("forgotten from the list it stays in place with a minute to take it back; t
   await f.page.evaluate(`${f.at(f.row(order[0]!) + " .memory-row__open")}.focus()`); await f.press("/", "Slash");
   await f.until(`document.activeElement?.matches("[data-memory-find]")`); await f.page.command("Input.insertText", { text: "第三" });
   await f.until("document.querySelectorAll('[data-memory-found] [data-memory-row]').length === 1"); await f.press("Escape");
-  await f.until(`!${f.at("[data-memory-find]")} && ${f.at("[data-memory-page] h1")}.textContent === "会话"`);
+  await f.until(`!${f.at("[data-memory-find]")} && ${f.at("[data-memory-page] h1")}.textContent === "对话"`);
 });
 
 test("what changes elsewhere is on the page; nothing the person wrote or can take back is lost when an answer fails or they move on", { timeout: 120_000 }, async t => {
@@ -196,7 +290,7 @@ test("the block opened before the page is the same reading: what one changes the
   await f.until(`document.readyState === "complete" && ${f.at("[data-side-memory]")} && globalThis.molisWorkRequest`);
   const beside = (id: string) => f.page.evaluate(`document.dispatchEvent(new CustomEvent("molis:side-open", { cancelable: true, detail: { tab: "memory", target: { view: "one", id: ${JSON.stringify(id)} } } }))`);
   for (const end = Date.now() + 20_000; Date.now() < end && !await f.page.evaluate(`!!${f.at(f.beside("forget", kept.memory_id))}`);) { await beside(kept.memory_id); await new Promise(resolve => setTimeout(resolve, 200)); }
-  await f.page.click(f.beside("all")); await f.until(`${f.at(f.row(kept.memory_id))} && ${f.at("[data-memory-page] h1")}?.textContent === "会话"`);
+  await f.page.click(f.beside("all")); await f.until(`${f.at(f.row(kept.memory_id))} && ${f.at("[data-memory-page] h1")}?.textContent === "对话"`);
   // Narrowed on the page, the block shows it.
   await f.page.click(f.row(kept.memory_id) + " .memory-row__check"); await f.until(f.at('[data-memory-page] [data-memory-act="choose"][data-memory-arg="places"]')!);
   await f.page.click('[data-memory-page] [data-memory-act="choose"][data-memory-arg="places"]'); await f.page.click('[data-memory-places] [data-memory-arg="personal"], .memory-places [data-memory-arg="personal"]');
@@ -237,8 +331,9 @@ test("several at once: what needs no change is no error, each forgotten row brin
 });
 
 test("past its day a memory is offered nothing but another day", { timeout: 120_000 }, async t => {
-  const f = await opened(t), over = await f.write("这周先用旧模板", { expires_at: new Date(Date.now() + 3000).toISOString() });
-  await new Promise(resolve => setTimeout(resolve, 3200));
+  const f = await opened(t), at = Date.now();
+  t.mock.timers.enable({ apis: ["Date"], now: at - 5_000 });
+  const over = await f.write("这周先用旧模板", { expires_at: new Date(at - 1_000).toISOString() }).finally(() => t.mock.timers.reset());
   await f.open(); await f.page.click('[data-memory-page] [data-memory-act="open-away"]');
   assert.equal(await f.page.evaluate(`!!${f.at('[data-memory-page] [data-memory-act="put-back"]')}`), false);
   await f.page.click(f.row(over.memory_id) + " .memory-row__open"); await f.until(f.at(f.beside("forget", over.memory_id))!);
@@ -264,8 +359,9 @@ test("what waits is asked one at a time, on a new card when none fits; what was 
   await f.page.click(f.beside("keep")); await f.until(`[...document.querySelectorAll('[data-memory-page] .memory-card h2')].some(node => node.textContent === "排班")`);
   assert.deepEqual((await f.stored()).map(one => one.text).sort(), ["通知用短句，活动名写全称", "志愿者先排入口"].sort());
   // Put away by upkeep, one past its day is opened rather than reversed.
-  const over = await f.write("沿河步道封闭", { expires_at: new Date(Date.now() + 400).toISOString() });
-  await new Promise(resolve => setTimeout(resolve, 500));
+  const at = Date.now();
+  t.mock.timers.enable({ apis: ["Date"], now: at - 5_000 });
+  const over = await f.write("沿河步道封闭", { expires_at: new Date(at - 1_000).toISOString() }).finally(() => t.mock.timers.reset());
   await f.page.click(f.beside("tidy")); await f.until(`${f.at(f.beside("open", over.memory_id))}`);
   await f.page.click(f.beside("open", over.memory_id)); await f.until(`${f.at("[data-side-memory]")}.textContent.includes(${JSON.stringify(say("away-expired"))})`);
   await f.page.click(f.beside("keep-for", "always"));
@@ -279,7 +375,7 @@ test("the settings hold the switches, who may use them, and taking them out or f
   t.after(() => rm(downloads, { recursive: true, force: true }));
   await f.write("只在河岸"); await f.write("到处都用", { spaces: ["*"] }); await f.write("个人的", { spaces: [PERSONAL_SPACE_PROJECT_ID] });
   await f.page.viewport(1440, 1000); await f.page.command("Page.navigate", { url: `${f.env.origin}/settings/memory` });
-  const pref = (key: string) => `[data-memory-pref="${key}"]`, prefs = async () => (await f.own.invoke(memoryActions.prefs, { scope: "personal" })).prefs;
+  const pref = (key: string) => `[data-memory-pref="${key}"]`, prefs = async () => (await readMemoryPrefs(f.own, { scope: "personal" })).prefs;
   await f.until(`${f.at(pref("auto"))}?.disabled === false && ${f.at('[data-memory-reader="assistant"]')}`);
   const before = await f.page.evaluate<boolean>(`${f.at(pref("auto"))}.checked`);
   await f.page.evaluate(`${f.at(pref("auto"))}.click()`);

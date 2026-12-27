@@ -1,5 +1,5 @@
 import type { GatewayFeedback } from "../gateway-prompts.js";
-import type { HookContext, HookVerdict, Run } from "@prologue/sdk";
+import { isTerminalEventType, type HookContext, type HookVerdict, type Run } from "@prologue/sdk";
 import { LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { permissionScopeKey, subjectKeyOf, type PermissionGrantRecord, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { WorkDelegationPermission } from "../delegations.js";
@@ -9,6 +9,7 @@ import {
 } from "../delegations.js";
 import { currentDelegation, readDelegationState, type StoredDelegationState } from "../delegations.js";
 import { agentErrors } from "../errors.js";
+import { CONVERSATION_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { AGENT_TOOLS } from "../tool-catalog.js";
 import { GATEWAY_TOOLS, MEMORY_TOOLS, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
 import type { PrologueStartInput } from "./prologue-node-kit.js";
@@ -136,8 +137,61 @@ function createWorkDelegation(store: WorkDelegationStore, permission: WorkDelega
     project_id: permission.subject.project_id, executor: permission.subject.executor });
   // `ended`: the person ended the work (its stop); `withdrawn`: its permission changed or was revoked. Only the first lets a
   // stopped round still record its step's end (S-subtask-stop-record).
-  let active: Run | undefined, invalidated = false, ended = false, withdrawn = false;
+  const active = new Set<Run>();
+  const tracked = new WeakSet<Run>();
+  let invalidated = false, ended = false, withdrawn = false;
   const done = new AbortController();
+  const track = (run: Run, suspendOnInput: boolean) => {
+    if (done.signal.aborted || tracked.has(run)) return;
+    tracked.add(run);
+    active.add(run);
+    const openInputs = new Set<string>();
+    const openApprovals = new Set<string>();
+    let settled = false, unsub: (() => void) | undefined;
+    const drop = () => {
+      if (settled) return;
+      settled = true;
+      openInputs.clear();
+      openApprovals.clear();
+      active.delete(run);
+      done.signal.removeEventListener("abort", drop);
+      if (unsub) {
+        const off = unsub;
+        unsub = undefined;
+        queueMicrotask(off);
+      }
+    };
+    done.signal.addEventListener("abort", drop, { once: true });
+    unsub = run.subscribe(event => {
+      if (settled) return;
+      if (suspendOnInput) {
+        if (event.type === "awaiting-approval") {
+          openApprovals.add(event.pendingRef.id);
+          active.add(run);
+        } else if (event.type === "awaiting-input" && event.kind !== "effect-approval") {
+          openInputs.add(event.pendingRef.id);
+          if (openApprovals.size === 0) active.delete(run);
+        } else if (event.type === "pending-settled" || event.type === "pending-expired" || event.type === "pending-cancelled") {
+          const hadInput = openInputs.delete(event.pendingRef.id);
+          const hadApproval = openApprovals.delete(event.pendingRef.id);
+          if (hadInput || hadApproval) {
+            if (openInputs.size === 0 || openApprovals.size > 0) {
+              if (invalidated) void stopSdkRun(run).catch(() => undefined);
+              else active.add(run);
+            } else {
+              active.delete(run);
+            }
+          }
+        }
+      }
+      if (isTerminalEventType(event.type)) drop();
+    });
+    if (settled && unsub) {
+      const off = unsub;
+      unsub = undefined;
+      off();
+    }
+  };
   const assertCurrent = () => {
     if (invalidated) throw agentErrors.delegation_changed("Work permissions changed after delegation", { key: "workbench.agent-host.error.restart-permission-changed" });
     permission.assertCurrent();
@@ -147,16 +201,15 @@ function createWorkDelegation(store: WorkDelegationStore, permission: WorkDelega
     if (key !== workKey && key !== ongoingKey) return;
     invalidated = true;
     if (change.reason === "ending") ended = true; else withdrawn = true;
-    const original = active;
-    return original && change.reason === "selection" ? { settle: () => stopSdkRun(original) } : undefined;
+    const targets = [...active];
+    return targets.length && change.reason === "selection" ? { settle: async () => { await Promise.all(targets.map(run => stopSdkRun(run))); } } : undefined;
   });
   if (store.permissions) {
     const scopeKey = permissionScopeKey(delegationScopeOf(permission.subject));
     const subjectKey = subjectKeyOf(delegationPermissionSubject(permission.subject));
     const onAbort = () => {
       invalidated = true; withdrawn = true;
-      const original = active;
-      if (original) void stopSdkRun(original).catch(() => undefined);
+      for (const run of [...active]) void stopSdkRun(run).catch(() => undefined);
     };
     for (const key of [workKey, ongoingKey]) {
       const signal = store.permissions.revocationSignal({ scopeKey, subjectKey, capability: delegationCapability(key) }, done.signal);
@@ -166,8 +219,13 @@ function createWorkDelegation(store: WorkDelegationStore, permission: WorkDelega
   return { store, permission, assertCurrent,
     /** The person ended this work, and nothing withdrew or changed its permission (S-subtask-stop-record). */
     endedByPerson: () => ended && !withdrawn,
-    accept(run: Run) { assertCurrent(); active = run; },
-    release() { active = undefined; done.abort(); release(); },
+    accept(run: Run) { assertCurrent(); track(run, false); },
+    /**
+     * Track an admitted helper run sharing this work's delegation so revoking or narrowing stops actively running
+     * (and approval-waiting) helpers immediately while keeping open `ask-user` questions intact until settled.
+     */
+    follow(run: Run) { if (invalidated) { void stopSdkRun(run).catch(() => undefined); return; } track(run, true); },
+    release() { active.clear(); done.abort(); release(); },
   };
 }
 
@@ -180,6 +238,26 @@ export function actionWorkVerdict(work: PrologueWorkDelegation | undefined, feed
   return work.permission.mode === "read-only" ? { kind: "deny", why: feedback("workReadOnly") } : { kind: "ask" };
 }
 
+/** Whether a call writes something, by its name and what it is given. An action's own tool is known by its action, not here. */
+function callWrites({ toolName, input }: Pick<HookContext, "toolName" | "input">, trustedMcpRead: boolean): boolean {
+  if (!toolName || toolName === "surface-act" && typeof input === "object" && input !== null && "do" in input && input.do === "wait") return false;
+  return toolName === "surface-act" || toolName.startsWith("mcp:") && !trustedMcpRead || WRITING_TOOLS.has(toolName);
+}
+
+/** Whether the runtime would hold this call back in a conversation whose write is unknown: every write and hand-out but what is kept on the task board or said to another conversation. */
+export const callIsHeld = (call: Pick<HookContext, "toolName" | "input">, trustedMcpRead: boolean): boolean =>
+  callWrites(call, trustedMcpRead) && !(CONVERSATION_HOST_TOOLS as readonly string[]).includes(call.toolName!) && call.toolName !== "session-send";
+
+/** The conversations a step put on a task board goes to, by the board and the sessions it names, or those a letter is for. */
+export interface HandedTo { readonly board?: string; readonly sessions: readonly string[] }
+export function handedTo({ toolName, input }: Pick<HookContext, "toolName" | "input">): HandedTo | undefined {
+  if (toolName !== "session-send" && toolName !== "board-plan" && toolName !== "board-revise") return undefined;
+  const { board, nodes, to, recipients } = (typeof input === "string" ? JSON.parse(input) : input ?? {}) as { board?: unknown; nodes?: unknown; to?: unknown; recipients?: unknown };
+  if (toolName === "session-send") return { sessions: Array.isArray(recipients) ? recipients.map(String) : [String(to)] };
+  const sessions = Array.isArray(nodes) ? nodes.flatMap((node: { session?: unknown } | null) => typeof node?.session === "string" ? [node.session] : []) : [];
+  return typeof board === "string" || sessions.length ? { ...(typeof board === "string" ? { board } : {}), sessions } : undefined;
+}
+
 export function workToolVerdict(work: PrologueWorkDelegation | undefined, { toolName, input }: HookContext, feedback: GatewayFeedback, trustedMcpRead = false): HookVerdict | undefined {
   if (!work || work.permission.mode === "original" || !toolName) return;
   work.assertCurrent();
@@ -190,8 +268,6 @@ export function workToolVerdict(work: PrologueWorkDelegation | undefined, { tool
   if (toolName === "command-input" || toolName === "start-command" && typeof input === "object" && input !== null && "interactive" in input && input.interactive === true) {
     return { kind: "deny", why: feedback("nonInteractive") };
   }
-  if (toolName === "surface-act" && typeof input === "object" && input !== null && "do" in input && input.do === "wait") return;
-  const writes = toolName === "surface-act" || toolName.startsWith("mcp:") && !trustedMcpRead || WRITING_TOOLS.has(toolName);
-  if (!writes || toolName === MEMORY_TOOLS.remember && work.permission.mode !== "read-only") return;
+  if (!callWrites({ toolName, input }, trustedMcpRead) || toolName === MEMORY_TOOLS.remember && work.permission.mode !== "read-only") return;
   return actionWorkVerdict(work, feedback);
 }

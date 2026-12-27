@@ -705,14 +705,11 @@ export function openHomeDestination(
   home = true,
 ) {
   const result = reply as HomeDestination;
-  if (
-    !result ||
-    !pane ||
-    workspace.state.exclusive ||
-    pane !== workspace.ops.focused(workspace.state) ||
-    (home && workspace.ops.shownPlugin(pane) !== "home")
-  )
-    return false;
+  const atOrigin = () =>
+    !workspace.state.exclusive &&
+    pane === workspace.ops.focused(workspace.state) &&
+    (!home || workspace.ops.shownPlugin(pane) === "home");
+  if (!result || !pane || !atOrigin()) return false;
   if (home && result.kind === "settings" && result.section === "plugins") {
     actions.openSettingsPageEvent(result.section);
     return true;
@@ -722,7 +719,10 @@ export function openHomeDestination(
     if (!target || typeof target.id !== "string") return false;
     if (target.surface === "settings") return actions.openSettingsPageEvent(target.id), true;
     if (target.surface === "project-settings") return actions.openSettingsPageEvent(target.id, "project"), true;
-    if (target.surface === "assistant") return actions.openItem(target.surface, target.id, target.title), true;
+    if (target.surface === "assistant" && target.id) {
+      document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id: target.id, atOrigin } }));
+      return true;
+    }
     return false;
   }
   if (

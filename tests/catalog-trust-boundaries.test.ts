@@ -8,7 +8,7 @@ import test from "node:test";
 import { checkCandidateKey, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { connectionTenantOrigin, sourceAccountClientFor } from "@molis-ai/molis-work-service-connectors/testing";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
-import { DEMO_PROJECT_ID, homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import { accountSourceRecord } from "./fixtures/feed-account-source.js";
 import { bindLocalFeedSourceAccount } from "./fixtures/feed-library.js";
 import { withIntegrationHome } from "./fixtures/integration-home.js";

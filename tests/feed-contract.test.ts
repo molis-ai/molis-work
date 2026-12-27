@@ -9,9 +9,9 @@ import { toFeedPublicError } from "@molis-ai/molis-work-plugin-feed";
 import { PROVIDER_CONTRACT_FIXTURES } from "./fixtures/provider-contract.js";
 
 import type { FeedSourceRecord } from "@molis-ai/molis-work-plugin-feed";
-import { DEMO_PROJECT_ID} from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID} from "@molis-ai/molis-work-app-local-host/testing";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 
 test("GitHub, Gmail and RSS fixtures all write FeedItem first and attention separately", async () => {

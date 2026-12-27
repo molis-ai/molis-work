@@ -10,7 +10,6 @@ import type {
   ProjectSelection,
   RemoveProjectPluginInput,
   SetPartitionPluginsInput,
-  SetProjectPluginInput,
   VersionedPartitionPluginMembership,
   VersionedProjectPluginMembership,
 } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -62,8 +61,6 @@ function mapProject(row: Row, projectsDirectory: string, spaceId?: string): Proj
     ...(spaceId ? { spaceId } : {}),
     display_name: text(row.display_name),
     database_path: projectDatabasePath(projectsDirectory, projectId),
-    source: "created",
-    data_class: "user",
     created_at: text(row.created_at),
     updated_at: text(row.updated_at),
   };
@@ -100,8 +97,8 @@ export function createProjectRecordsStore(
       if (record.spaceId && record.spaceId !== spaceId) {
         throw new ActionError("projects.space_ownership_mismatch", "SPACE_OWNERSHIP_MISMATCH", { kind: "forbidden", text_key: "common.error.forbidden" });
       }
-      db.prepare("INSERT INTO projects (project_id, display_name, source, data_class, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
-        .run(record.project_id, record.display_name, "created", record.data_class, record.created_at, record.updated_at);
+      db.prepare("INSERT INTO projects (project_id, display_name, created_at, updated_at) VALUES (?, ?, ?, ?)")
+        .run(record.project_id, record.display_name, record.created_at, record.updated_at);
     },
     removeProject: (projectId: string) => Number(db.prepare("DELETE FROM projects WHERE project_id = ?").run(projectId).changes),
     listProjectPlugins: (projectId: string): ProjectPluginId[] =>
@@ -131,7 +128,7 @@ export function createProjectRecordsStore(
       if (activeChanged) recordPartitionEnablement(db, projectId, pluginId, false, at);
       return activeChanged;
     },
-    pluginMembershipFacts(projectId: string): { plugins: ProjectPluginId[]; latest_event_id: string | null } | null {
+    pluginMembershipFacts(projectId: string): { plugins: ProjectPluginId[]; switched_off: ProjectPluginId[]; latest_event_id: string | null } | null {
       const rows = db.prepare(`
         SELECT 'project' AS kind, (
           SELECT event_id FROM project_events
@@ -140,12 +137,14 @@ export function createProjectRecordsStore(
         ) AS value
         FROM projects WHERE project_id = ?1 AND project_id NOT IN (SELECT project_id FROM project_recycle WHERE recycled=1)
         UNION ALL SELECT 'plugin', plugin_id FROM partition_plugins WHERE partition_id = ?1
+        UNION ALL SELECT 'off', plugin_id FROM partition_plugins WHERE partition_id = ?1 AND disabled_at IS NOT NULL
         ORDER BY kind, value
-      `).all(projectId) as { kind: "project" | "plugin"; value: string | null }[];
+      `).all(projectId) as { kind: "project" | "plugin" | "off"; value: string | null }[];
       const project = rows.find(row => row.kind === "project");
       if (!project) return null;
       return {
         plugins: rows.filter(row => row.kind === "plugin").map(row => text(row.value)),
+        switched_off: rows.filter(row => row.kind === "off").map(row => text(row.value)),
         latest_event_id: project.value == null ? null : text(project.value),
       };
     },
@@ -160,7 +159,6 @@ export function createProjectRecordsStore(
 export interface ProjectRecordDraftInput {
   project_id?: string;
   display_name: string;
-  data_class: ProjectRecord["data_class"];
   /** Only Home initialization's provisioning of the personal space sets this; every other record refuses the reserved id. */
   reserved_partition?: true;
 }
@@ -169,8 +167,8 @@ function assertRegisteredPlugin(plugins: ProjectPluginRegistry, pluginId: string
   if (!isPluginUuid(pluginId) || !plugins.has(pluginId)) throw errors.plugin_not_found(message, { key });
 }
 
-function isRecoverableTitle(trackTeamDrafts: boolean, record: ProjectRecord, actor: string, author: PermissionCaller): boolean {
-  return trackTeamDrafts && actor === LOCAL_PERSON_ACTOR_ID && isDirectHuman(author) && record.data_class === "user";
+function isRecoverableTitle(trackTeamDrafts: boolean, actor: string, author: PermissionCaller): boolean {
+  return trackTeamDrafts && actor === LOCAL_PERSON_ACTOR_ID && isDirectHuman(author);
 }
 
 function collectPluginRemovals(plugins: ProjectPluginRegistry, stored: readonly ProjectPluginId[], rootId: ProjectPluginId): Set<ProjectPluginId> {
@@ -235,8 +233,6 @@ export class ProjectService {
       ...(this.repository.projects.spaceId ? { spaceId: this.repository.projects.spaceId } : {}),
       display_name: displayName,
       database_path: projectDatabasePath(this.projectsDirectory, projectId),
-      source: "created",
-      data_class: input.data_class,
       created_at: at,
       updated_at: at,
     };
@@ -245,7 +241,7 @@ export class ProjectService {
   register(record: ProjectRecord, eventType: string, actorId: string, author?: PermissionCaller): void {
     this.repository.transaction(() => {
       const recoverTitle = eventType === "project.created" && author?.project_id === null
-        && isRecoverableTitle(this.trackTeamDrafts, record, actorId, author);
+        && isRecoverableTitle(this.trackTeamDrafts, actorId, author);
       this.repository.projects.insertProject(record);
       for (const pluginId of new Set(this.plugins.initial?.(record.project_id) ?? [])) {
         assertRegisteredPlugin(this.plugins, pluginId, "Default project plugin is not registered", "common.error.invalid");
@@ -276,6 +272,11 @@ export class ProjectService {
     return this.repository.projects.listDisabledPartitionPlugins(this.get(partitionId).project_id);
   }
 
+  enabledPlugins(partitionId: string): ProjectPluginId[] {
+    const off = new Set(this.disabledPlugins(partitionId));
+    return this.listPlugins(partitionId).filter(id => !off.has(id));
+  }
+
   setPluginDisabled(partitionId: string, pluginId: ProjectPluginId, actorId: string, disabled: boolean): boolean {
     const partition = this.get(partitionId), actor = requiredActorId(actorId);
     if (!isPluginUuid(pluginId)) throw errors.plugin_not_found("Invalid project plugin UUID", { key: "common.error.invalid" });
@@ -286,11 +287,11 @@ export class ProjectService {
     return { plugins: this.listPlugins(projectId) };
   }
 
-  pluginMembershipWithLatestEvent(projectId: string): { membership: ProjectPluginMembership; latest_event_id: string | null } {
+  pluginMembershipWithLatestEvent(projectId: string): { membership: ProjectPluginMembership; switched_off: ProjectPluginId[]; latest_event_id: string | null } {
     const normalized = requiredProjectId(projectId);
     const facts = this.repository.projects.pluginMembershipFacts(normalized);
     if (!facts) throw errors.project_not_found(`Project not found: ${normalized}`, { key: "workbench.index.project-not-found" });
-    return { membership: { plugins: facts.plugins }, latest_event_id: facts.latest_event_id };
+    return { membership: { plugins: facts.plugins }, switched_off: facts.switched_off, latest_event_id: facts.latest_event_id };
   }
 
   addPlugin(input: AddProjectPluginInput): ProjectPluginId[] {
@@ -336,7 +337,7 @@ export class ProjectService {
         previous_display_name: existing.display_name,
         display_name: nextName,
       });
-      if (author?.project_id === existing.project_id && isRecoverableTitle(this.trackTeamDrafts, existing, actor, author)) {
+      if (author?.project_id === existing.project_id && isRecoverableTitle(this.trackTeamDrafts, actor, author)) {
         markTeamProjectTitleDraft(this.repository.db, existing.project_id, eventId);
       }
       return this.get(existing.project_id);
@@ -428,9 +429,9 @@ export class ProjectService {
 /** Versioned plugin membership reads and writes, separate from the authorization path's membership projection. */
 export function createPluginMembershipService(db: ProjectsSqliteDatabase, records: ProjectService) {
   const readSnapshot = (projectId: string): VersionedProjectPluginMembership => {
-    const { membership, latest_event_id: lastEvent } = records.pluginMembershipWithLatestEvent(projectId);
+    const { membership, switched_off, latest_event_id: lastEvent } = records.pluginMembershipWithLatestEvent(projectId);
     const revision = sha256Json([projectId, [...membership.plugins].sort(), lastEvent]);
-    return { ...membership, revision };
+    return { ...membership, ...(switched_off.length ? { switched_off } : {}), revision };
   };
 
   const applyChanges = (id: string, actorId: string, changes: readonly { plugin_id: string; enabled: boolean }[]) => {
@@ -450,9 +451,6 @@ export function createPluginMembershipService(db: ProjectsSqliteDatabase, record
     getPartition(partitionId: string): VersionedPartitionPluginMembership {
       const id = partitionId.trim();
       return { partition_id: id, ...get(id) };
-    },
-    set(projectId: string, actorId: string, input: SetProjectPluginInput): VersionedProjectPluginMembership {
-      return withTransaction(db, () => applyChanges(projectId.trim(), actorId, [input]));
     },
     setMany(partitionId: string, actorId: string, input: SetPartitionPluginsInput): VersionedPartitionPluginMembership {
       const changes = Array.isArray(input?.changes) ? input.changes : [];

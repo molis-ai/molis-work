@@ -1,9 +1,16 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { controlTokenMatches } from "./control-token.js";
+
+/** Whether `actual` is the Home's control token, compared in constant time. */
+export function controlTokenMatches(expected: string, actual: unknown): boolean {
+  if (typeof actual !== "string" || !actual) return false;
+  const expectedBytes = Buffer.from(expected);
+  const actualBytes = Buffer.from(actual);
+  return expectedBytes.length === actualBytes.length && timingSafeEqual(expectedBytes, actualBytes);
+}
 
 export const WEB_PAGE_SESSION_HEADER = "x-molis-work-page-session";
 export const UI_LANGUAGE_PREVIEW_HEADER = "x-molis-work-ui-locale";

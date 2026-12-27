@@ -1,5 +1,5 @@
 import type { AgentBoardHolder, AgentBoardTask, AgentConversationBoardView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { boardHand, carryFit, keepHand, conversationTaskLines, foldTaskLines, format, renderBoardFoot, renderButton, renderTaskBoard, renderTaskGlance, t, taskIsLive, type BoardHand, type ConversationBoardState, type TaskLine, type TaskWorker } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { boardHand, carryFit, keepHand, conversationTaskLines, foldTaskLines, format, renderBoardFoot, renderButton, renderTaskBoard, renderTaskGlance, t, taskIsLive, type BoardHand, type BoardNow, type ConversationBoardState, type TaskLine, type TaskWorker } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * The conversation's task board in Coding's words: the one the workbench's right column shows (side-board.ts) and the one a conversation
@@ -63,9 +63,9 @@ export const childIdOf = (task: AgentBoardTask): string | undefined =>
   task.holder?.kind === "session" && task.holder.relation === "subtask" ? task.holder.subagent_id : task.returned_by?.subagent_id;
 
 const LIVE = new Set<AgentBoardTask["state"]>(["running", "waiting", "failed", "held", "checking", "unknown"]);
-/** The tasks under way that hold no other: what is really being done now, the one that needs the person first. */
+/** The tasks under way that hold no other still open: what is really being done now, the one that needs the person first. */
 export function liveTasks(view: AgentConversationBoardView): AgentBoardTask[] {
-  const parents = new Set(view.tasks.map(task => task.parent)), rank = (task: AgentBoardTask) => task.state === "waiting" ? 0 : task.state === "failed" ? 1 : 2;
+  const parents = new Set(view.tasks.flatMap(task => LIVE.has(task.state) || task.state === "queued" ? [task.parent] : [])), rank = (task: AgentBoardTask) => task.state === "waiting" ? 0 : task.state === "failed" ? 1 : 2;
   // A planned step is also labelled queued. Only an actual subtask counts as work in progress here.
   return view.tasks.filter(task => (LIVE.has(task.state) || task.state === "queued" && childIdOf(task)) && !parents.has(task.id))
     .sort((a, b) => rank(a) - rank(b));
@@ -79,7 +79,8 @@ export function glanceHtml(state: Exclude<ConversationBoardState, { kind: "loadi
   if (state.kind === "unreadable") return renderTaskGlance({ name: t.text("coding.tasks.unreadable"), state: "held", stateLabel: t.text("coding.tasks.unreadable"), attrs: { "data-tasks-glance": "" } });
   const { view } = state, stale = state.offline ? [t.text("coding.tasks.offline", { time: format.date(new Date(state.at).toISOString(), "time") })] : [];
   if (!view.tasks.length) return "";
-  const live = liveTasks(view), first = live[0], attrs = { "data-tasks-glance": "" }, parents = new Set(view.tasks.map(task => task.parent));
+  // Nothing taken up yet, and steps still to come: the next one stands there. That none is done says nothing.
+  const live = liveTasks(view), first = live[0] ?? view.tasks.find(task => task.state === "queued" && !view.tasks.some(one => one.parent === task.id)), attrs = { "data-tasks-glance": "" }, parents = new Set(view.tasks.map(task => task.parent));
   if (!first) return renderTaskGlance({ name: t.text("coding.tasks.finished", { count: view.tasks.filter(task => task.state === "done" && !parents.has(task.id)).length }), state: "done", stateLabel: states().done, ...(stale.length ? { more: stale[0]! } : {}), attrs });
   const said = first.state === "running" ? [] : [states()[first.state]], more = live.length > 1 ? [t.text("coding.tasks.more", { count: live.length - 1 })] : [];
   return renderTaskGlance({ name: first.title, state: first.state, stateLabel: states()[first.state], ...(first.holder ? { worker: worker(first.holder) } : {}),
@@ -148,9 +149,9 @@ export function paintBoard(place: HTMLElement, html: string): void {
   if (focused && place.ownerDocument.activeElement === place.ownerDocument.body) drawn.querySelector<HTMLElement>(`[data-task="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
 }
 
-/** Draws the board where the person changes it: what they are writing is seen to first (`keepHand`). `running`: whether a round runs in its conversation. */
-export function drawTasks(place: HTMLElement, state: ConversationBoardState, opened: OpenedStages, hand: BoardHand, running: boolean, current?: string, source?: TaskSource): void {
-  keepHand(place, hand, state.kind === "board" && !state.offline ? state.view.tasks : undefined, running);
+/** Draws the board where the person changes it: what they are writing is seen to first (`keepHand`). `now`: how its conversation stands. */
+export function drawTasks(place: HTMLElement, state: ConversationBoardState, opened: OpenedStages, hand: BoardHand, now: BoardNow, current?: string, source?: TaskSource): void {
+  keepHand(place, hand, state.kind === "board" && !state.offline ? state.view.tasks : undefined, now);
   paintBoard(place, boardHtml(state, opened, current, hand, source));
 }
 

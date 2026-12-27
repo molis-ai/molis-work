@@ -18,7 +18,7 @@ import {
 import { rankTextCandidates } from "@molis-ai/molis-work-storage";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { MEMORY_EXTRACT, MEMORY_RECALL, MEMORY_TIDY } from "../agent-definitions/system-prompts.js";
-import { hostTextGeneration, hostTextOrigin, mergeHostTextReceipts, observeHostTextUsage, type HostTextGeneration } from "@molis-ai/molis-work-service-models";
+import { hostTextGeneration, hostTextOrigin, type HostTextGeneration } from "@molis-ai/molis-work-service-models";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "../local-web-actions.js";
 import { createHostObservation } from "../observation-host.js";
 import { liveObservation } from "../observation-live.js";
@@ -87,11 +87,10 @@ export function memoryExtractor(homeDirectory: string, generation: () => HostTex
     // the person made meanwhile marks the suggestions for review instead of refusing an answer already paid for (decision 70).
     let arrived = false;
     const prompt = materialPrompt(homeDirectory, MEMORY_EXTRACT, data);
-    const observe = observeHostTextUsage(homeDirectory, hostTextOrigin({ actor_id: caller.actor_id, project_id: caller.project_id }), MEMORY_EXTRACT.prompt_id);
     const result = await generate(prompt.user, promptRequest(prompt, {
       structured: { name: "memory_formation", schema: FORMATION_SCHEMA }, signal: input.signal,
       timeoutMs: "until-cancelled", maxOutputTokens: "model-window", beforeDispatch: () => input.before_dispatch(arrived),
-      onReceipt: mergeHostTextReceipts(() => { arrived = true; }, observe),
+      onReceipt: () => { arrived = true; }, origin: hostTextOrigin({ actor_id: caller.actor_id, project_id: caller.project_id }),
     }));
     result.validateResult(); input.signal.throwIfAborted();
     if (result.structured === undefined) recordKeptMemoryReply(homeDirectory, caller, MEMORY_EXTRACT.prompt_id, result);
@@ -128,9 +127,8 @@ export function modelMemorySelection(home: string, generation = hostTextGenerati
     const candidates = input.candidates.slice(0, MODEL_CANDIDATES);
     const data = fencedMaterials({ task: input.query, candidates }, randomUUID());
     const prompt = materialPrompt(home, MEMORY_RECALL, data);
-    const onReceipt = observeHostTextUsage(home, hostTextOrigin({ actor_id: input.caller.actor_id, project_id: input.caller.project_id }), MEMORY_RECALL.prompt_id);
     const result = await generate(prompt.user, promptRequest(prompt, { signal: input.signal, beforeDispatch: input.beforeDispatch, assertDispatchCurrent: input.assertCurrent,
-      maxOutputTokens: "model-window", keepPartialOnCancel: true, ...(onReceipt ? { onReceipt } : {}), structured: { name: "memory_selection", schema: {
+      maxOutputTokens: "model-window", keepPartialOnCancel: true, origin: hostTextOrigin({ actor_id: input.caller.actor_id, project_id: input.caller.project_id }), structured: { name: "memory_selection", schema: {
         type: "object", additionalProperties: false, properties: { positions: { type: "array", items: { type: "integer" } } }, required: ["positions"],
       } } }));
     result.validateResult();
@@ -180,12 +178,11 @@ export async function runUpkeep(service: MemoryService, input: { homeDirectory: 
       await input.beforeDispatch?.();
       signal?.throwIfAborted();
       const prompt = materialPrompt(input.homeDirectory, MEMORY_TIDY, fencedMaterials({ memories: entries }, randomBytes(8).toString("hex")));
-      const onReceipt = observeHostTextUsage(input.homeDirectory, hostTextOrigin({ actor_id: caller.actor_id, project_id }), MEMORY_TIDY.prompt_id);
       const result = await generate(prompt.user, promptRequest(prompt, {
         structured: { name: "memory_pairs", schema: PAIRS_SCHEMA }, maxOutputTokens: "model-window",
         ...(signal ? { signal } : {}),
         ...(input.beforeDispatch ? { beforeDispatch: input.beforeDispatch } : {}),
-        ...(onReceipt ? { onReceipt } : {}),
+        origin: hostTextOrigin({ actor_id: caller.actor_id, project_id }),
       }));
       signal?.throwIfAborted();
       await input.beforeDispatch?.();

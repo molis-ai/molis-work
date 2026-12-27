@@ -7,6 +7,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/mcp-client";
 import { type ExactRef, isPrologueError, type McpHttpPort, openMcpHttp, openMcpStdio } from "@prologue/sdk";
 import { createNodeHost } from "@prologue/sdk/node";
+import { inheritedNetworkNames } from "@molis-ai/molis-work-host-base/pinned-http";
 import { commandCaches } from "./prologue-write-checks.js";
 
 type LiveSession = Awaited<ReturnType<typeof openMcpStdio>> | Awaited<ReturnType<typeof openMcpHttp>>;
@@ -14,7 +15,11 @@ type NodeHost = ReturnType<typeof createNodeHost>;
 
 const CLIENT_NAME = "molis-work";
 /** The machine's plain basics a program inherits. Everything else of the Host's own environment stays with it. */
-const INHERITED = ["HOME", "LANG", "LOGNAME", "PATH", "SHELL", "TERM", "USER"];
+const INHERITED = ["HOME", "LANG", "LOGNAME", "PATH", "SHELL", "TERM", "TMPDIR", "TZ", "USER"];
+/** Where the person keeps their settings, unless the program has a home of its own. */
+const SETTINGS_FOLDERS = ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR"];
+/** What a local program inherits of this computer, whether the person or a project added it: the basics and its way to the network. */
+export const inheritedByPrograms = (ownHome = false): string[] => [...INHERITED, ...(ownHome ? [] : SETTINGS_FOLDERS), ...inheritedNetworkNames()];
 /** A server that no longer answers does not hold up what the caller has already given up. */
 const PARTING_MS = 5_000;
 
@@ -174,7 +179,7 @@ async function openProgram(programs: ReturnType<typeof programsOf>, program: Mcp
     program.signal?.throwIfAborted();
     live = await openMcpStdio({ port: host, clientName: CLIENT_NAME, now: async () => performance.now(),
       ...(program.signal ? { signal: program.signal } : {}), onClosed: () => { if (ended) return; ended = true; program.onEnded?.(); },
-      spec: { ...specOf(program), ...(root ? { rootRef: root } : {}), executable: program.executable, argv: program.args, envAllowlist: INHERITED,
+      spec: { ...specOf(program), ...(root ? { rootRef: root } : {}), executable: program.executable, argv: program.args, envAllowlist: inheritedByPrograms(program.own_home),
         program: { env, network: "open", ...(folder ? { directory: folder } : {}), ...(off ? { isolation: "off" as const } : {}) },
         guard: { async authorizeRequest({ method }) {
           try {

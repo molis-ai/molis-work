@@ -3,8 +3,6 @@ export const SHELF_STYLES = `
   [data-shelf-material-dialog] { width: min(720px, calc(100vw - 32px)); }
   .shelf-material-body { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 45vh; overflow: auto; color: var(--ink); }
   [data-shelf-material-status] { white-space: pre-wrap; overflow-wrap: anywhere; }
-  [data-shelf-chrome] { flex-wrap: wrap; }
-
   [data-shelf] {
     --da-side: var(--content-side);
     --da-panel: var(--content-paper);
@@ -270,7 +268,9 @@ export const SHELF_STYLES = `
     flex: none; height: 42px; display: none; align-items: center; gap: 8px;
     padding: 0 12px; border-bottom: 1px solid var(--da-line);
   }
-  [data-shelf] .shelf-stage.is-result .shelf-tools { display: flex; }
+  [data-shelf] .shelf-stage.is-result .shelf-tools,
+  [data-shelf] .shelf-tools:has([data-shelf-open-file]:not([hidden])) { display: flex; }
+  [data-shelf] .shelf-stage:not(.is-result) [data-shelf-compare] { display: none; }
   [data-shelf] .plugin-stage-workspace > .shelf-chrome {
     display: flex; flex: none; align-items: center; gap: 8px;
     min-height: 32px; padding: 0 12px 0 8px;
@@ -279,8 +279,11 @@ export const SHELF_STYLES = `
   }
   [data-shelf] .plugin-stage-workspace > .shelf-chrome[hidden] { display: none; }
   [data-shelf] .shelf-chrome-title {
-    min-width: 72px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
+  /* One line at every width: in the side panel what kind of thing it is gives way, the name is cut, and the buttons stay. */
+  [data-shelf] .shelf-chrome .mw-btn { flex: none; }
+  @container shelf (max-width: 440px) { [data-shelf] .shelf-chrome > [data-shelf-chrome-tag] { display: none; } }
   [data-shelf] .shelf-chrome-tag {
     margin-left: auto; flex: none; font-size: 11px; color: var(--da-muted);
   }
@@ -600,6 +603,7 @@ export const SHELF_STYLES = `
   }
 
   @container shelf (max-width: 440px) {
+    [data-shelf] .shelf-preview-inner { padding: 12px 16px 20px; }
     [data-shelf] .shelf-facts { grid-template-columns: minmax(0,1fr); overflow-wrap: anywhere; }
   }
   @media (pointer: coarse) {

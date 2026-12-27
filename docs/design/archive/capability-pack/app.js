@@ -1,4 +1,4 @@
-// Batch-09 prototype (piece 9-11): AI kits ("能力包", code `kit`) on the settings page. Spec: specs/capability-pack/spec.md.
+// Batch-09 prototype (piece 9-11): AI kits ("能力包", code `kit`) on the settings page. Spec: specs/archive/capability-pack/spec.md.
 // Decided by the user on 2026-11-09: scheme A, the pack list beside one pack's detail. A capability pack holds its skills, MCP
 // servers and tools, and the roles that go with it; each role carries its own prompts, and prompts with no role of their own sit
 // under the personal assistant. An item opens in place, under a way back to its pack. Packs have no switch of their own; only

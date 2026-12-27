@@ -5,7 +5,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, assistantServiceFor, closeAssistantService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { assistantServiceFor, closeAssistantService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
@@ -52,7 +53,7 @@ function executorPlugin() {
   const handle = async (name: string, context: ActionExecutionContext, input: Record<string, unknown>): Promise<unknown> => {
     handled.push(name);
     if (name !== "state" && name !== "session.read") await context.beforeEffect();
-    if (name === "state") return { modes: EXECUTOR_MODES, default_mode: "execute", images: false };
+    if (name === "state") return { modes: EXECUTOR_MODES, default_mode: "execute" };
     if (name === "session.open") { const id = `session-${sessions.size + 1}`; sessions.add(id); return { session_id: id, runtime_session_id: id }; }
     if (name === "session.read") return { session_id: String(input.session_id), title: "会话", state: "idle", mode: null, runs: [], runtime_session_id: null, recovery: null, for_caller: null };
     if (name === "session.update") return { session_id: String(input.session_id), mode: String(input.mode) };

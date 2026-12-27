@@ -6,9 +6,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { bindActionClient, PERSONAL_SPACE_PROJECT_ID, defineJudgmentSlotActions, bindActionHandler, type ActionCallContext, type JudgmentSlot, type JudgmentUse } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
-import {
-  actionPermission, createHostPermissions, hostEnabledPlugins, hostJudgmentRuleEditPermission, LocalMcpServer, MolisWorkLocalHost,
-} from "@molis-ai/molis-work-app-local-host";
+import { LocalMcpServer, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { actionPermission, createHostPermissions, hostEnabledPlugins, hostJudgmentRuleEditPermission } from "@molis-ai/molis-work-app-local-host/testing";
 import { capability, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { functionAuthoringActions as authoring, functionContextActions, functionsActions, ruleFunctionAction, createFunctionsService } from "@molis-ai/molis-work-module-judgment-rules";

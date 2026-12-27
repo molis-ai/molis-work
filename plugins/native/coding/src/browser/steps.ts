@@ -1,5 +1,5 @@
 import { isAbort, readStoredText, stepOf, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { stepActorText } from "./dom.js";
 import { el, showFailure } from "./dom.js";
@@ -32,7 +32,7 @@ export function stepReports(ports: StepPorts): StepReports {
   const key = () => "molis-coding-step-notes:" + location.pathname + ":" + owner + ":" + runId + ":" + stepId;
   const remember = () => { writeStoredText(key(), notes.value, "session"); };
   const update = () => {
-    const run = data?.runs.find(item => item.ref.run_id === runId), ended = run && isTerminalAgentPhase(run.phase);
+    const run = data?.runs.find(item => item.ref.run_id === runId), ended = run && isTerminalOrReconcilingAgentPhase(run.phase);
     const available = Boolean(ended && node?.reports.length && !entry?.board_error && !data?.recovery_required && !data?.checkpoint_busy);
     accept.disabled = busy || !available || node?.state !== "succeeded";
     reject.disabled = busy || !available;
@@ -75,7 +75,7 @@ export function stepReports(ports: StepPorts): StepReports {
       if (!node || !entry) throw new Error(uiText.text("coding.step.unreadable"));
       describe(entry, node);
       const run = value.runs.find(item => item.ref.run_id === runId);
-      message.textContent = run && isTerminalAgentPhase(run.phase) ? uiText.text("coding.step.run-ended") : uiText.text("coding.step.run-running");
+      message.textContent = run && isTerminalOrReconcilingAgentPhase(run.phase) ? uiText.text("coding.step.run-ended") : uiText.text("coding.step.run-running");
     } catch (error) {
       if (!lifetime.alive) return;
       if (at === ticket && !isAbort(error)) {
@@ -96,7 +96,7 @@ export function stepReports(ports: StepPorts): StepReports {
     message.textContent = uiText.text("coding.step.saving");
     try {
       await api("/sessions/" + encodeURIComponent(id) + "/runs/" + encodeURIComponent(runId) + "/steps/" + encodeURIComponent(stepId), "POST", {
-        action, notes: notes.value, expected_revision: verdict?.revision || 0, taskboard_id: board.taskboard_id, board_version: board.version,
+        action, notes: notes.value, taskboard_id: board.taskboard_id, board_version: board.version,
       });
       if (at !== ticket) return;
       writeStoredText(key(), null, "session");

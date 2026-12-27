@@ -1,7 +1,7 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { PLATFORM_SETTINGS_REGISTRY } from "@molis-ai/molis-work-app-workbench";
+import { PLATFORM_SETTINGS_REGISTRY } from "@molis-ai/molis-work-app-workbench/testing";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { layoutFindings } from "./fixtures/layout-audit.js";
 import { TEXT_WRAP_AUDIT, type TextWrapIssue } from "./fixtures/text-wrap-audit.js";

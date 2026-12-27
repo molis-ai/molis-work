@@ -34,12 +34,12 @@ const PROGRAMS: ReadonlyArray<readonly [string, string]> = [
   ["project-settings entry", "browser/settings/project/entry.ts"],
   ["project-settings identity", "browser/settings/project/entry.ts"],
   ["project-settings delete", "browser/settings/project/entry.ts"],
-  ["discussion-unified", "browser/side-tools/discussion/room.ts"],
+  ["discussion", "browser/side-tools/discussion/room.ts"],
   ["discussion connection", "browser/side-tools/discussion/room.ts"],
   // The programs the budget needed moved too (the helper is bytes in the same file): the panel's browser and files, the settings directory, and
   // the two that poll in the background.
   ["side-panel-browser", "browser/side-tools/browser/entry.ts"],
-  ["browser approvals", "browser/side-tools/browser/chrome.ts"],
+  ["side tool approvals", "browser/side-tools/review-card.ts"],
   ["browser sites", "browser/side-tools/browser/chrome.ts"],
   ["side-panel-files", "browser/side-tools/files/entry.ts"],
   ["knowledge card", "browser/side-tools/files/card.ts"],

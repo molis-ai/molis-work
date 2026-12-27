@@ -3,7 +3,6 @@ import type { TokenCount as PrologueTokenCount } from "@prologue/sdk";
 import type { AgentUsageCoverage, AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PrologueUsageReceipt } from "../inference.js";
 import { closeInputs } from "./prologue-inputs.js";
-import type { ModelEvent } from "@prologue/sdk";
 import type { PrologueApprovalWaiting, PrologueEvent, PrologueStreamState } from "./prologue-stream.js";
 import { isDeepStrictEqual } from "node:util";
 import { materialsActions, MATERIALS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/project-materials";
@@ -12,6 +11,7 @@ import { actionToolRefs } from "./prologue-action-tools.js";
 import { identityKey } from "./prologue-action-invocation.js";
 import { GATEWAY_TOOLS } from "../gateway-prompts.js";
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
+import { onlyReads } from "../tool-catalog.js";
 
 /**
  * The Run's usage as its receipts say it: a number the provider never reported is never presented as one it did, and a
@@ -339,10 +339,11 @@ export function applyToolFailures(activity: AgentToolActivity[], records: ToolFa
     if (index === null) continue;
     const { failure_reason, ...rest } = activity[index]!;
     const { reason = failure_reason, code, kind, fields } = records[id]!;
-    // A browser or desktop action the person declined comes back as an ordinary result ("0 actions performed"): it did not happen.
-    const declined = rest.state === "completed" && rest.activity_kind === "surface" && reason === "declined";
+    // The person said no, and the Host has it on record: it did not happen, and nothing went wrong. A browser or desktop action they
+    // declined comes back as an ordinary result ("0 actions performed").
+    const declined = reason === "declined" && (rest.state === "failed" || rest.state === "completed" && rest.activity_kind === "surface");
     if (rest.state !== "failed" && !declined) continue;
-    activity[index] = { ...rest, ...(declined && { state: "failed", ended_by: "person-declined", output: "", output_truncated: false }), ...(code && { error_code: code }), ...(kind && { error_kind: kind }), ...(fields?.length && { error_fields: fields }),
+    activity[index] = { ...rest, ...(declined && { state: "failed", ended_by: rest.ended_by ?? "person-declined", output: "", output_truncated: false }), ...(code && { error_code: code }), ...(kind && { error_kind: kind }), ...(fields?.length && { error_fields: fields }),
       ...(reason && { failure_reason: reason }) };
   }
 }
@@ -353,6 +354,12 @@ export function applyToolFailures(activity: AgentToolActivity[], records: ToolFa
  */
 export function replaceActivity(activity: AgentToolActivity[], item: AgentToolActivity, change: Partial<AgentToolActivity>): void {
   activity[activity.indexOf(item)] = { ...item, ...change };
+}
+
+/** What is known since of a step that ended with nobody knowing: the person said it, or the board. An id the round used for two calls names neither of them. */
+export function settleActivity(state: Pick<PrologueStreamState, "activity">, { call_id, settled }: import("./prologue-node-kit.js").SettledStep): void {
+  const [item, twice] = state.activity.filter(one => one.call_id === call_id);
+  if (item?.state === "unknown" && !twice) state.activity = state.activity.map(one => one === item ? { ...one, settled } : one);
 }
 
 /** A suggestion the round's own suggest tool recorded: its result carries the offer exactly as checked, once per id. */
@@ -423,6 +430,15 @@ export function closeAwaitingApproval(state: PrologueStreamState, readCall?: App
   }
 }
 
+/**
+ * A call the round ended on before its answer came. One that only reads did nothing; of any other nobody knows here whether it did, and the execution record says so
+ * once it is settled (`settleActivity`). A child goes on by itself and has its own end.
+ */
+export function closeOpenCalls(state: PrologueStreamState): void {
+  for (const activity of state.activity) if (activity.state === "started" && activity.name !== "subagent" && !activity.compaction)
+    replaceActivity(state.activity, activity, onlyReads(activity.name) ? { state: "failed", ended_by: "round-ended" } : { state: "unknown" });
+}
+
 /** A restored prefix is readable history, not a live stream or a tool receipt. */
 export function closeInterruptedPrologueStream(state: PrologueStreamState, readCall?: ApprovalCallReader): void {
   delete state.tool_previews;
@@ -444,24 +460,6 @@ export function closeSleep(state: PrologueStreamState): void {
   delete state.sleeping_until;
   const asleep = state.activity.find(item => item.name === "sleep-wait" && item.state === "started");
   if (asleep) replaceActivity(state.activity, asleep, { state: "completed", summary: "sleep-wait · run-ended" });
-}
-
-/** The SDK emits this once an invocation returns. It can precede or follow the
- * tool result. Never infer an invocation, its identity or its status from text. */
-export function noteSkill(state: PrologueStreamState, event: Extract<ModelEvent, { type: "skill-invoked" }>, at: string | null): boolean {
-  const { skillRef: { id, revision }, mode, source, status, callId } = event;
-  let prior: AgentToolActivity | undefined;
-  for (let i = state.activity.length - 1; i >= 0; i--) {
-    const step = state.activity[i]!;
-    if (step.call_id === callId && (step.name === "invoke-skill" || step.skill)) { prior = step; break; }
-  }
-  if (prior?.skill) return false;
-  const method = state.methods?.find(item => item.runtime_ref?.id === id && item.runtime_ref.revision === revision);
-  const skill = { id, revision, mode, source, status, ...(method ? { name: method.name } : {}) };
-  const result = status === "failed" ? "failed" as const : "completed" as const;
-  if (prior) replaceActivity(state.activity, prior, { skill, ...(prior.state === "started" || prior.state === "completed" ? { state: result } : {}) });
-  else state.activity.push({ call_id: callId, name: "skill", target: "", state: result, summary: "", at, sequence: state.next_sequence++, skill });
-  return true;
 }
 
 /** The round stands still until the person decides. */

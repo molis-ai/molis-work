@@ -8,7 +8,7 @@ import { ASSUMED_MODEL_WINDOW_TOKENS } from "@molis-ai/molis-work-contracts/serv
 import { isValidStoryPoints, type AgentBoardChange, type AgentRunRef, type AgentRunView, type AgentStepBoard, type AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { ModelProviderStore } from "@molis-ai/molis-work-service-models";
-import { ensureSystemAgentService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { createFileSecretStore, LocalSqliteStorage, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import {
@@ -286,11 +286,11 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
       terminal: false,
       nodes,
     },
-    frozen: { role_id: "writer", execution: "operate", model_id: "m", prompts: [], skills: [], mcp_tools: [], mcp_sources: [], host_tools: [], text_materials: [], budget: null },
+    frozen: { role_id: "builder", execution: "operate", model_id: "m", prompts: [], skills: [], mcp_tools: [], mcp_sources: [], host_tools: [], text_materials: [], budget: null },
   };
   // The steps a stopped round left are the Host's record of it now (tests/agent-continuation-facts.test.ts); Coding offers to go on the same way.
   const cont = codingContinuation({ number: 1, run: sampleRun });
-  assert.equal(cont.intent, "edit", "stopped run produces continuation");
+  assert.equal(cont.intent, "execute", "stopped run produces continuation");
   assert.deepEqual(Object.keys(cont).sort(), ["intent", "line"]);
 
   // CodingRecordedMaterial (material_id = kind:id@rev, material_ref = undefined) pins both inline and overflow subjects.
@@ -415,7 +415,7 @@ test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, 
     blockers: [],
     change_reason: "",
   });
-  const { host, home, project, workspaceId, call, ended } = await codingProductHost(t, () =>
+  const { host, home, project, workspaceId, call, onPage, ended } = await codingProductHost(t, () =>
     mode === "plan" ? submitPlan() : cogniaModelResponse("已准备就绪，等待下一步确认。", 12));
 
   const created = await call<{ session: { session_id: string } }>(project.project_id, `${CODING_PREFIX}/sessions`, {});
@@ -449,7 +449,7 @@ test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, 
 
   // The person changes a step of the conversation; what the plan says then is read back from its round.
   const change = async (change: AgentBoardChange) => {
-    const answer = await call<object>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/steps`, { change });
+    const answer = await onPage<object>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/steps`, { change });
     return { status: answer.status, body: { ...answer.body, board: (await ensureSystemAgentService(host, home).agentHost.adapter("prologue").read(execEnded.ref)).step_board! } };
   };
   const badEst = await change({ kind: "estimate", node: "plan-1.step-3", story_points: 4, reason: "非法非斐波那契数" });
@@ -598,15 +598,11 @@ test("BL-051, BL-182: subagent attempt budget tracking, exhaustion guard, +3 bud
     const isChild = text.includes("CHILD_CHECK");
     if (!isChild && !parentDispatched) {
       parentDispatched = true;
-      const sysText = JSON.stringify((req as { system?: unknown }).system ?? "");
-      const character = sysText.match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)?.[0];
-      assert.ok(character, `missing child character in the system prompt: ${sysText.slice(0, 300)}`);
       return cogniaScriptedResponse({
         name: "delegate-work",
         input: { subagent: {
           instruction: "CHILD_CHECK 检查导出模块边界并汇报",
           tools: ["read", "search", "context-remaining"],
-          character,
           idempotencyKey: "check-export",
         } },
       });

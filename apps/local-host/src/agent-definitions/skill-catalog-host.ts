@@ -44,7 +44,6 @@ import { withObservationSource, withToolAttempt } from "@molis-ai/molis-work-ser
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import {
   hostTextForCommit, textModelAvailability, textModelRequired, type HostCompleteText, type HostTextCommitResult, type HostTextRequestOptions,
-  observeHostTextUsage,
 } from "@molis-ai/molis-work-service-models";
 import { hostLog, activeLocale } from "@molis-ai/molis-work-host-base";
 import { exportablePackage, hasPackage } from "../installed-release.js";
@@ -194,7 +193,7 @@ const TRIAL_JUDGEMENT_SCHEMA = { type: "object", properties: { results: { type: 
 } } }, required: ["results"] } as const;
 
 export class SkillWorkshop {
-  constructor(private readonly ports: SkillWorkshopPorts, private readonly home: string) {}
+  constructor(private readonly ports: SkillWorkshopPorts) {}
 
   private get store() { return this.ports.cases; }
 
@@ -261,7 +260,7 @@ export class SkillWorkshop {
     const fields = workshopFields(input.fields, saved);
     const complete = this.model(), authority = { signal: caller.signal,
       beforeDispatch: async () => { await caller.beforeEffect(); saved?.assertCurrent(); },
-      onReceipt: observeHostTextUsage(this.home, caller, SKILL_REVISE.prompt_id) };
+      origin: caller };
     await authority.beforeDispatch();
     const answer = await complete(SKILL_REVISE, { skill: fields, instruction: asked }, { ...authority, structured: SKILL_REVISE_OUTPUT });
     await caller.beforeEffect();
@@ -285,7 +284,7 @@ export class SkillWorkshop {
     const sides: Array<{ side: SkillTrialCell["side"]; fields: SkillAuthoredFields }> = [...live ? [{ side: "live" as const, fields: { ...skillFields(live), name: live.declaration.name } }] : [], { side: "editing", fields }];
     const runs = consumersOf(fields.applies_to, scopeScenes).flatMap(consumer => sides.map(side => ({ consumer, ...side })));
     const tryOne = (prompt: OwnedPrompt, data: Readonly<Record<string, unknown>>, options?: Pick<HostTextRequestOptions, "structured" | "beforeDispatch">, duty?: OwnedPrompt) =>
-      withObservationSource("trial", () => complete(prompt, data, { ...authority, ...options, onReceipt: observeHostTextUsage(this.home, caller, prompt.prompt_id) }, duty));
+      withObservationSource("trial", () => complete(prompt, data, { ...authority, ...options, origin: caller }, duty));
     await authority.beforeDispatch();
     const settled = await Promise.allSettled(runs.map(run => {
       const duty = run.consumer === "assistant" ? TRIAL_ASSISTANT : undefined;
@@ -378,7 +377,7 @@ function revisedFields(fields: SkillFieldReply, before: SkillAuthoredFields, aud
 
 // ── Skill Catalog provider & host wiring ─────────────────────────────────────
 
-/** The catalog's Skills as AI kit entries (specs/capability-pack/contract-design.md §4.8): only this provider reports Skills. */
+/** The catalog's Skills as AI kit entries (specs/archive/capability-pack/contract-design.md §4.8): only this provider reports Skills. */
 const skillsKitReport = defineKitReportAction("skills.kit.report", "技能的能力包条目", [SKILLS_READ_PERMISSION], { title_text: { key: "workbench.kit-report.skills.title" } });
 
 export function skillCatalogProvider(ports: SkillCatalogPorts, workshop?: SkillWorkshop): ActionProviderRegistration {
@@ -421,7 +420,7 @@ export function systemSkillPackWords(pack: SystemSkillPack, callerLocale?: strin
 export function skillCatalogProviderFor(home: string, source: ProjectPluginHost, systemSkillsDirectory?: string, completion?: HostCompleteText | null) {
   const definitions = homeAgentDefinitions(home);
   const ports = skillCatalogPorts(home, source, definitions, scopeInstallations, true, systemSkillsDirectory);
-  const workshop = new SkillWorkshop({ cases: definitions.skillCases, withSkills: ports.withSkills, model: () => skillModel(home, completion) }, home);
+  const workshop = new SkillWorkshop({ cases: definitions.skillCases, withSkills: ports.withSkills, model: () => skillModel(home, completion) });
   return skillCatalogProvider(ports, workshop);
 }
 

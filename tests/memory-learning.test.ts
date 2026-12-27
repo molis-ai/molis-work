@@ -10,7 +10,7 @@ import { memoryLine } from "@molis-ai/molis-work-contracts/services/memory";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { acquireStorageOwner, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import type { HostTextGeneration } from "@molis-ai/molis-work-service-models";
-import { ASSISTANT_STORE_NAME, AssistantStore, memoryRuntimePolicy, memorySources, memoryExtractor, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_NAME, AssistantStore, assistantMemorySourcePort, memoryRuntimePolicy, memorySources, memoryExtractor, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host/testing";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentMemoryCapability, AgentMemoryExecutionControl, AgentMemoryFormationResult, AgentMemorySourceSnapshot, AgentRunRef, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { memoryServiceHome, openAccess, originalMemorySources, scriptedMemoryExtraction, STORE } from "./fixtures/memory-service-home.js";
@@ -21,6 +21,7 @@ import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { savePrefs } from "./fixtures/memory-prefs.js";
 
 function newProjectConvention(prompt: string): string {
   const data = parseFencedMaterials<{
@@ -77,7 +78,7 @@ test("background, a lesson and a guess are kept the same way, the guess marked a
   assert.deepEqual(learned.map(one => one.outcome), ["written", "written", "written"]);
   assert.deepEqual((await service.list(person)).items.map(one => [one.kind, one.basis]).sort(), [["experience", "explicit"], ["fact", "explicit"], ["preference", "inferred"]]);
 
-  service.savePrefs(person, "project", { auto: false });
+  savePrefs(service, person, "project", { auto: false });
   const words = { ...riskFirst, quote: "以后周报都把风险放在最前面" }, again = (work: string) => learn(inWork(work, "周报"), { said: [words.quote], sources: [sources.add(work, words.quote)], proposals: [words] });
   const [held] = await again("work-2"), [twin] = await again("work-3");
   assert.deepEqual([held!.outcome, twin!.outcome, twin!.candidate_id], ["candidate", "skipped", held!.candidate_id]);
@@ -105,8 +106,8 @@ test("words the person never said, an instruction to an AI, or 'don't remember' 
   assert.equal(service.worthLearning(inWork("work-5", "x"), ["项目接口都走 v2 网关"]), true);
   assert.equal(service.worthLearning(inWork("work-5", "x"), ["不要记录日志"]), true);
   // Learning from work switched off.
-  service.savePrefs(person, "project", { learn_from_work: false });
-  service.savePrefs(person, "personal", { learn_from_work: false });
+  savePrefs(service, person, "project", { learn_from_work: false });
+  savePrefs(service, person, "personal", { learn_from_work: false });
   assert.equal(service.worthLearning(inWork("work-7", "x"), ["以后周报都用要点"]), false);
 });
 
@@ -144,7 +145,7 @@ test("what holds for a while is kept until that day beside what holds for good; 
 
 test("an automatic save that stopped after its note was written keeps its condition, and the retry finishes it", { timeout: 60_000 }, async t => {
   const { service, sources, learn, env } = await memoryHome(t), caller: MemoryCaller = { ...inWork("work-stopped", "Weekly report"), operation_id: "stopped" };
-  service.savePrefs(person, "project", "assisted");
+  savePrefs(service, person, "project", "assisted");
   const said = [riskFirst.text, riskFirst.text], originals = said.map((text, index) => sources.add(`stopped:${index}`, text));
   const again = () => learn(caller, { said, sources: originals, proposals: [{ ...riskFirst, quote: riskFirst.text }] });
   const ledger = env.ledger(), save = ledger.saveCandidate.bind(ledger);
@@ -288,14 +289,16 @@ async function queuedLearning(t: test.TestContext) {
     })) } : {}),
   });
   let extracted = false;
+  const assistantSources = assistantMemorySourcePort(home);
   const observedSources = (sources: ReturnType<typeof memorySources>): ReturnType<typeof memorySources> => ({ ...sources,
     check: async (caller, request) => { if (extracted) { const before = beforeCandidateWrite; beforeCandidateWrite = undefined; before?.(); } return sources.check(caller, request); } });
   const open = async () => {
     const value = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
-      memory: { ...memoryRuntimePolicy(() => policyOwner, memoryExtractor(home, () => generate)), sources: observedSources(memorySources(home, () => ({ adapter, policy: policyOwner,
+      memory: { ...memoryRuntimePolicy(() => policyOwner, memoryExtractor(home, () => generate)), sources: observedSources(memorySources(() => ({ adapter, policy: policyOwner,
         sourceAllowed: (actor, refs) => service.sourceAllowed(actor, refs),
         sessionAllowed: async owner => owner.actor_id === LOCAL_PERSON_ACTOR_ID && owner.project_id === "project-q4"
           && owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID,
+        assistantSourceWork: assistantSources.sourceWork,
       }))), promotion: { policy: "memory.write-gate", version: 1, decide: (caller, request) => service.promotion.decide(caller, request) } },
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
     const withCaller = value.memory!.withCaller.bind(value.memory!);
@@ -307,7 +310,7 @@ async function queuedLearning(t: test.TestContext) {
   const backend = prologueMemoryBackend(async () => adapter.memory!), ports = { backend, ledger, access: openAccess, projectTitle: async () => "Q4 plan" };
   service = new MemoryService(ports);
   // Asked about each: what these cases watch is a suggestion from the queue to the person. Taking effect by itself is asked for where it is meant.
-  for (const scope of ["personal", "project"] as const) service.savePrefs(person, scope, "reviewed");
+  for (const scope of ["personal", "project"] as const) savePrefs(service, person, scope, "reviewed");
   const outcomes: Awaited<ReturnType<typeof learnFromQueuedWork>>[] = [];
   const failures: Array<{ code: string; formation?: AgentMemoryFormationResult; recording_error?: { code: string } }> = [];
   const failed = Promise.withResolvers<void>();
@@ -320,8 +323,9 @@ async function queuedLearning(t: test.TestContext) {
   };
   const attach = () => adapter.schedule!.handle("memory.learn", async task => {
     try {
-      outcomes.push(await learnFromQueuedWork(home, task,
+      outcomes.push(await learnFromQueuedWork(task,
         { adapter, service, ports, backend: (control: AgentMemoryExecutionControl) => prologueMemoryBackend(async () => adapter.memory!, control), alive: () => alive,
+          assistantSources,
           projectExists: async () => { if (formed) { const check = duringReceiptSourceCheck; duringReceiptSourceCheck = undefined; await check?.(); } return projectExists; } }));
       afterLearning();
     } catch (error) {
@@ -353,7 +357,7 @@ async function queuedLearning(t: test.TestContext) {
     assert.deepEqual((await service.changes(person)), [], "no application history was left behind");
   };
   t.after(async () => { alive = false; memoryAlive = false; await adapter.close(); ledger.close(); storageOwner.release(); db.close(); await rm(home, { recursive: true, force: true }); });
-  return { home, prompts, originals, service, start, ended, enqueue, settled, empty, attach, outcomes, asked, failures, failed,
+  return { home, ports, prompts, originals, service, start, ended, enqueue, settled, empty, attach, outcomes, asked, failures, failed,
     notes: () => ledger.candidates(LOCAL_PERSON_ACTOR_ID),
     get adapter() { return adapter; }, get modelCalls() { return modelCalls; },
     holdRound: (gate: Promise<void>) => { roundGate = gate; }, duringModel: (fn: () => Promise<void>) => { inModel = fn; },
@@ -475,8 +479,8 @@ test("MEM-FORM queue preserves committed SDK facts when authority closes during 
   fixture.afterCandidateRead(async () => { entered.resolve(); await release.promise; });
   fixture.attach(); await fixture.enqueue(first.task, Date.now(), 2);
   await entered.promise;
-  fixture.service.savePrefs(person, "project", { learn_from_work: false });
-  fixture.service.savePrefs(person, "personal", { learn_from_work: false });
+  savePrefs(fixture.service, person, "project", { learn_from_work: false });
+  savePrefs(fixture.service, person, "personal", { learn_from_work: false });
   release.resolve(); await fixture.failed.promise;
   assert.deepEqual(fixture.notes(), [], "the controlled ledger does not save a candidate after authority closes");
   assert.deepEqual((await fixture.service.changes(person)), []);
@@ -488,8 +492,8 @@ test("MEM-FORM queue preserves committed SDK facts when authority closes during 
   assert.equal(failure.recording_error?.code, "memory.forbidden");
   const committed = failure.formation!.items[0]!.candidate!;
   assert.equal(committed.version, 1);
-  fixture.service.savePrefs(person, "project", { learn_from_work: true });
-  fixture.service.savePrefs(person, "personal", { learn_from_work: true });
+  savePrefs(fixture.service, person, "project", { learn_from_work: true });
+  savePrefs(fixture.service, person, "personal", { learn_from_work: true });
   assert.equal((await fixture.settled(first.task.key)).state, "done");
   assert.equal(fixture.failures.length, 1);
   assert.equal(fixture.modelCalls, 2, "retry extraction is a real additional call, not an exactly-once claim");
@@ -573,7 +577,7 @@ test("MEM-SOURCE-03: a queued cancelled run or withdrawn input costs no extracti
 for (const when of ["before-model", "during-model", "sdk-write"] as const) test(`MEM-SOURCE-04: formation disabled ${when} leaves no candidate, formal memory or history`, { timeout: 60_000 }, async t => {
   const fixture = await queuedLearning(t), first = await fixture.start(); await fixture.ended(first.ref);
   let intercepted = false;
-  const off = () => { fixture.service.savePrefs(person, "project", { learn_from_work: false }); fixture.service.savePrefs(person, "personal", { learn_from_work: false }); };
+  const off = () => { savePrefs(fixture.service, person, "project", { learn_from_work: false }); savePrefs(fixture.service, person, "personal", { learn_from_work: false }); };
   if (when === "before-model") off();
   if (when === "during-model") fixture.duringModel(async () => { off(); });
   if (when === "sdk-write") {
@@ -646,7 +650,7 @@ test("MEM-V0-A4-L repeated source binding preserves the first business owner's c
   const a = await adapter.createSession(owner), b = await adapter.createSession(owner);
   const ref = (session_id: string) => ({ event_id: "molis-input:1:" + JSON.stringify([actor, session_id, "original", "input"]), version: "1" });
   const blocked = new Set<string>(), checked = new Set<string>();
-  const binding = formationSourceBinding(f.home, adapter, { actor_id: actor, project_id: owner.project_id, consumer: "agent", plugin_id: owner.plugin_id }, sources => {
+  const binding = formationSourceBinding(adapter, { actor_id: actor, project_id: owner.project_id, consumer: "agent", plugin_id: owner.plugin_id }, sources => {
     for (const source of sources) { checked.add(source.session_id); if (blocked.has(source.session_id)) throw new Error("original business source archived"); }
   });
   try {
@@ -661,7 +665,7 @@ test("MEM-V0-A4-L repeated source binding preserves the first business owner's c
 
 
 test("MEM-V0-A4-L canonical archive while an actual promotion waits after the App decided commits nothing new", { timeout: 60_000 }, async t => {
-  const f = await queuedLearning(t); f.service.savePrefs(person, "project", "assisted");
+  const f = await queuedLearning(t); savePrefs(f.service, person, "project", "assisted");
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); t.after(() => release.resolve());
   let blocked = false;
   const promotion = f.service.promotion, decide = promotion.decide.bind(promotion);
@@ -774,7 +778,7 @@ test("113-6 ③ B7 a memory the person edits while the model answers does not re
 
 test("允许记住 off on the personal page forms nothing in a project whose own switch is on: no extraction, no candidate", { timeout: 60_000 }, async t => {
   const { service, learn } = await memoryHome(t);
-  service.savePrefs(person, "personal", { form: false });
+  savePrefs(service, person, "personal", { form: false });
   assert.equal(service.prefsFor(LOCAL_PERSON_ACTOR_ID, "project", "project-q4").form, true);
   const said = ["以后周报都把风险放最前面，别放最后"];
   assert.equal(service.worthLearning(inWork("off-1", "周报"), said), false, "no place to form in");
@@ -784,7 +788,7 @@ test("允许记住 off on the personal page forms nothing in a project whose own
 });
 
 test("113-0b User 12-06 §5.2 real vendored SDK allows >16 drafts, >1000-char draft text, and >200-char quotes end-to-end", { timeout: 60_000 }, async t => {
-  const { service, learn } = await memoryHome(t); service.savePrefs(person, "project", { auto: false });
+  const { service, learn } = await memoryHome(t); savePrefs(service, person, "project", { auto: false });
   const longText = `以后周报务必完整保留风险说明与复盘背景：${"包括具体依赖方、阻塞时长、应对方案与负责人。".repeat(70)}`;
   const longQuote = `原话引用必须完整不截断：${"请每次评审都在开篇写明上线窗口、灰度范围与回滚方案。".repeat(25)}`;
   assert.ok(longText.length > 1200, "draft text exceeds old 1000-char SDK cap");
@@ -851,4 +855,52 @@ test("whether a remark is worth keeping is the model's call in any language; onl
   // Structure only: an empty latest message never asks the model.
   assert.equal(service.worthLearning(work, []), false);
   assert.equal(service.worthLearning(work, [""]), false);
+});
+
+test("memory source port fails closed for Assistant sessions when assistantSources is omitted", { timeout: 60_000 }, async t => {
+  const f = await queuedLearning(t);
+  const first = await f.start();
+  await f.ended(first.ref);
+  const sessionRef = first.ref.session_id;
+  const sourceRef = { event_id: "molis-input:1:" + JSON.stringify([LOCAL_PERSON_ACTOR_ID, sessionRef, "original", first.task.payload.sources[0]!.original!.input_id]), version: "1" as const };
+  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", consumer: "assistant" as const, current_scene: "assistant", purpose: "management" as const, source_use: "learning" as const, session_id: sessionRef };
+  const policy = {
+    alive: () => true,
+    forgettingPhase: () => f.service.forgettingPhase(),
+    prefsIn: (space: string) => { const { scope, project_id } = switchesOf(space); return f.service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project_id); },
+    bindableSpaces: () => ["*", "project-q4"],
+    cards: () => ({ access: () => "usual" as const, inFull: false }),
+    lastKnown: () => ({ spaces: [] }),
+    projectExists: async (id: string) => id === "project-q4",
+    deletingProject: () => undefined,
+  };
+  const ownerBase = {
+    adapter: f.adapter,
+    policy,
+    sourceAllowed: (actor: string, refs: readonly { event_id: string; version: string }[]) => f.service.sourceAllowed(actor, refs),
+    sessionAllowed: async () => true,
+  };
+  const request = { app_id: "io.molis.work", target: STORE, refs: [sourceRef] };
+  const ownerWithPort = { ...ownerBase, assistantSourceWork: assistantMemorySourcePort(f.home).sourceWork };
+  const withPort = memorySources(() => ownerWithPort);
+  const resolved = await withPort.resolve(caller, request);
+  assert.equal(resolved.length, 1, "same Assistant session resolves once assistantSourceWork is provided");
+  const { text: _text, ...identity } = resolved[0]!;
+  assert.equal(await withPort.check(caller, { app_id: "io.molis.work", target: STORE, identities: [identity] }), true);
+  const withoutPort = memorySources(() => ownerBase);
+  assert.deepEqual(await withoutPort.resolve(caller, request), [], "memorySources must fail closed for Assistant sessions without assistantSourceWork");
+  assert.equal(await withoutPort.check(caller, { app_id: "io.molis.work", target: STORE, identities: [identity] }), false);
+
+  const unbound = formationSourceBinding(f.adapter, { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", consumer: "assistant" });
+  try {
+    await assert.rejects(unbound.bind([sourceRef]), { code: "memory.forbidden", text_key: "workbench.memory.error.source-unavailable" });
+  } finally { unbound.dispose(); }
+
+  const skipped = await learnFromQueuedWork(first.task, {
+    adapter: f.adapter, service: f.service, ports: f.ports,
+    backend: control => prologueMemoryBackend(async () => f.adapter.memory!, control),
+    alive: () => true,
+  });
+  assert.equal(skipped.ran, false);
+  assert.deepEqual(skipped.learned, []);
 });

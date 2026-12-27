@@ -151,7 +151,7 @@ function fallbackRow(item: SurfaceItem, { entry, proof }: NonNullable<ReturnType
   };
 }
 
-async function displayRows(sample: HomeReadSample, items: readonly SurfaceItem[], signal: AbortSignal, invoke: ReadValues, peek = false) {
+async function displayRows(sample: HomeReadSample, items: readonly SurfaceItem[], signal: AbortSignal, invoke: ReadValues, peek = false, late?: Set<string>) {
   const routes = items.flatMap(item => {
     const route = !displayedFallback(sample, item) && displayedRoute(sample, item);
     const form = route && presentationFormFields(route.object, peek ? "peek" : item.form);
@@ -162,7 +162,7 @@ async function displayRows(sample: HomeReadSample, items: readonly SurfaceItem[]
   if (routes.length) {
     if (!deadline) throw homeChanged();
     const current = () => { signal.throwIfAborted(); sample.assertCurrent(); };
-    const answers = await readSurfaceValues(routes, { values: invoke }, deadline, current);
+    const answers = await readSurfaceValues(routes, { values: invoke }, deadline, current, late);
     for (const route of routes) {
       const id = key(route.subject), result = answers.get(id);
       if (result?.denied || result?.item?.state === "forbidden" || result?.item?.state === "deleted") throw homeChanged();
@@ -196,7 +196,12 @@ export async function projectHomeDisplay(sample: HomeReadSample, signal: AbortSi
     ...group.items.map(item => item.owner_plugin_id)]));
   const owners = Object.fromEntries(catalog.entries.filter(entry => ids.has(entry.plugin.plugin_id)).map(entry => [entry.plugin.plugin_id, entry.display]));
   const shell_keys = Object.fromEntries(catalog.entries.filter(entry => ids.has(entry.plugin.plugin_id) && entry.route).map(entry => [entry.plugin.plugin_id, entry.route!.shell]));
-  const rows = await displayRows(sample, [...new Map(description.groups.flatMap(group => group.items).map(item => [key(item.subject), item])).values()], signal, invoke);
+  const reading = new Set<string>();
+  const rows = (await displayRows(sample, [...new Map(description.groups.flatMap(group => group.items).map(item => [key(item.subject), item])).values()], signal, invoke, false, reading))
+    .filter(row => !reading.has(key(row.subject)));
+  // What a row says is still on its way: its group says so, and the page takes the rows when they come.
+  const groups = surfaceActionGroups(sample, description.groups).map(group => group.state === "ok" && group.items.some(item => reading.has(key(item.subject)))
+    ? { ...group, state: "reading" as const } : group);
   const slice_partitions: Record<string, (string | null)[]> = {};
   for (const { plugin } of catalog.entries) if (ids.has(plugin.plugin_id)) {
     (slice_partitions[plugin.plugin_id] ??= []).push(plugin.scope === "home" ? null : catalog.partition);
@@ -206,7 +211,7 @@ export async function projectHomeDisplay(sample: HomeReadSample, signal: AbortSi
     const source = homeCardSource(sample, id);
     if (source) overview_partitions[id] = source.scope === "home" ? null : catalog.partition;
   }
-  return { ...description, slice_partitions, overview_partitions, groups: [...surfaceActionGroups(sample, description.groups)], ...(sample.position ? { position: sample.position } : {}), display: { owners, shell_keys, rows } };
+  return { ...description, slice_partitions, overview_partitions, groups, ...(sample.position ? { position: sample.position } : {}), display: { owners, shell_keys, rows } };
 }
 
 /** Keep private unreadable subjects out of the response, including disabled counts and stale handles. */

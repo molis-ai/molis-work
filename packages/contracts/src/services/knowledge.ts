@@ -221,6 +221,7 @@ export type KnowledgeCardState = keyof typeof STATE_VOCABULARIES.knowledgeCard.s
 export const KNOWLEDGE_CARD_STATES = ["pending", "ready", "listed", "failed", "over_quota", "missing"] as const satisfies readonly KnowledgeCardState[];
 export type KnowledgeEditableField = "title" | "brief" | "keywords";
 export interface KnowledgeCardFields { title: string; brief: string; keywords: string[] }
+/** `summary` is empty for a section of a long piece that was not summarized. */
 export interface KnowledgeSectionNote { anchor: string; title: string; summary: string }
 /**
  * One piece's card. It is a pointer for finding the piece, never its content. Fields a person edited (`edited`) are the
@@ -256,8 +257,8 @@ export interface KnowledgeUsage { day: string; pieces: number; chars: number; ex
 export interface KnowledgeQuota { day: string; used_pieces: number; used_chars: number; limit_pieces: number | null; limit_chars: number | null; reached: boolean }
 export interface KnowledgeCardMatch { subject: ActionSubject; field: "title" | "card" }
 /**
- * One time original text of a piece reached a caller (`knowledge.read`, or lines found by `knowledge.grep`): who, in which round,
- * which revision, how much. Written only after the call is still current right before it (a cancelled or revoked call leaves none).
+ * One time original text of a piece reached a caller (`knowledge.read`, lines found by `knowledge.grep`, or its owner's own reading action
+ * answering a model): who, in which round, which revision, how much (`chars` 0: the whole piece in its owner's own form, whose length says nothing of the text). Written only after the call is still current right before it (a cancelled or revoked call leaves none).
  */
 export interface KnowledgeReadReceipt {
   project_id: string;
@@ -279,6 +280,8 @@ export interface KnowledgeCardStorePort {
   get(projectId: string, subject: ActionSubject): KnowledgeCardRecord | null;
   list(projectId: string): KnowledgeCardRecord[];
   page(projectId: string, query: KnowledgeCardsRequest): { cards: KnowledgeCardRecord[]; total: number };
+  /** The pieces the person keeps from AI. */
+  excluded(projectId: string): ActionSubject[];
   put(record: KnowledgeCardRecord): void;
   remove(projectId: string, subject: ActionSubject): void;
   removeProject(projectId: string): number;

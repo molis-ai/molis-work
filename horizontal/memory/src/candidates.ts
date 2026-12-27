@@ -17,7 +17,7 @@ import type { MemoryCardsApi } from "./cards.js";
 import { viewedSpaces, type Located, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { learnedInSession } from "./forgetting.js";
 import { readableBy, sameSpaces, spaceOf, usedIn } from "./spaces.js";
-import { isErrorCode, memoryErrors, optSignal, personOnly, refusedAsNothing, vendorKeyRefused, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemorySourceSession } from "./support.js";
+import { carriesVendorKey, isErrorCode, memoryErrors, optSignal, personOnly, refusedAsNothing, vendorKeyRefused, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemorySourceSession } from "./support.js";
 import { suggestionFingerprint } from "./storage/memory-ledger.js";
 import { looksLikeInstruction, sameText, sameWords } from "./text.js";
 
@@ -63,7 +63,7 @@ export function createMemoryCandidates(ports: {
   isForgotten(kind: "memory" | "memory-candidate", id: string): boolean;
   recordChange(caller: MemoryCaller, input: { kind: MemoryChangeKind; spaces: MemorySpaces; memory_id: string | null; text: string;
     by: "person"; rule: string | null; policy?: undefined; trigger_evidence?: MemoryEvidence[]; reason: string | null; undo: null; applied_version?: number;
-    content?: MemoryChangeRecord["content"]; memory_kind: MemoryChangeRecord["memory_kind"] }): MemoryChangeRecord;
+    content?: MemoryChangeRecord["content"]; memory_kind: MemoryChangeRecord["memory_kind"]; character_id?: string | null }): MemoryChangeRecord;
 }): MemoryCandidatesApi {
   const records = async (caller: MemoryCaller, canonical?: Map<string, MemoryBackendCandidate>,
     listed?: readonly MemoryBackendCandidate[]): Promise<MemoryCandidateRecord[]> => {
@@ -146,6 +146,8 @@ export function createMemoryCandidates(ports: {
     ports.preferences.assertFormation(caller.actor_id, here, input.from, options.gate === true);
     const text = input.text.trim(), new_card = input.new_card ? ports.cards.proposed(caller, input.new_card) : null;
     if (!text) throw memoryErrors.invalid("Memory text is empty", { key: "workbench.memory.error.text-required" });
+    if (new_card && await carriesVendorKey(ports.backend, caller, [new_card.name, new_card.keeps, new_card.open_when]))
+      throw vendorKeyRefused("Proposed card carries a provider key");
     const candidateCaller: MemoryCaller = { ...caller, purpose: "management", source_use: caller.source_use ?? "explicit",
       candidate_access: { purpose: "proposal-check", operation_id: caller.operation_id! } };
     const canonical = new Map<string, MemoryBackendCandidate>();
@@ -328,7 +330,7 @@ export function createMemoryCandidates(ports: {
         ports.ledger.addRevision(located.entry.memory_id, revision);
         if (change === "replaced") disableEarlierContentUndo(ports.ledger, located.entry.memory_id, located.entry.version);
         for (const twin of duplicates) ports.operations.candidate(holder, twin, "discarded");
-        ports.recordChange(holder, { kind: change, spaces: located.meta.spaces, memory_kind: located.meta.kind, memory_id: located.entry.memory_id, text: located.entry.text,
+        ports.recordChange(holder, { kind: change, spaces: located.meta.spaces, character_id: located.meta.character_id, memory_kind: located.meta.kind, memory_id: located.entry.memory_id, text: located.entry.text,
           applied_version: located.entry.version, by: "person", rule: null,
           reason: basisReason(record.why), content: { reason: "basis" }, undo: null });
         ports.ledger.saveCandidate(kept);

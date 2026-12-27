@@ -14,7 +14,7 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
 const owner = { project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "owner" };
 const input = { runtime_id: "fixture", session_id: "own-session", change: { kind: "remove", node: "plan-1.step-2", reason: "这次不做📝".repeat(100) + "\n原因的结尾" } };
 
-function registered() {
+function registered(startedBy?: "person" | "job") {
   const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }), handlers = new Map<string, Function>();
   const revised: Array<{ session: string; change: AgentBoardChange; actor: string }> = [];
   const adapter = { descriptor: { runtime_id: "fixture", display_name: "Fixture", provider_version: "1", capabilities: emptyCapabilityMatrix() },
@@ -30,12 +30,13 @@ function registered() {
   } as unknown as AgentRuntimeAdapter;
   host.register(adapter);
   registerAgentHostCapabilities({ register(definition, handler) { handlers.set(definition.capability_id, handler); return () => {}; } },
-    { agentHost: () => host, projectId: () => owner.project_id, authority: () => ({ manifest: { roles: [], prompts: [] }, authorizedDirectories: [] }) });
+    { agentHost: () => host, projectId: () => owner.project_id, authority: () => ({ manifest: { roles: [], prompts: [] }, authorizedDirectories: [], ...(startedBy ? { startedBy } : {}) }) });
   const call = (value: Record<string, unknown>, invocation: Record<string, unknown>) => handlers.get(agentCollaborationActions.revise.capability_id)!({}, value, invocation);
   return { call, revised, handlers };
 }
+/** As the calling plugin's open page asks for it. */
 const live = (assertAuthorityCurrent: () => void = () => {}, beforeEffect: () => Promise<void> = async () => {}) =>
-  ({ consumer: "plugin" as const, plugin: { ...owner, assertActive() {}, declaration: { manifest: {} as never } }, assertAuthorityCurrent, beforeEffect });
+  ({ consumer: "plugin" as const, from_page: true as const, plugin: { ...owner, assertActive() {}, declaration: { manifest: {} as never } }, assertAuthorityCurrent, beforeEffect });
 
 test("revise is a plugin's action, and its schema refuses a change of the wrong shape before any handler runs", () => {
   const { action } = agentCollaborationActions.revise;
@@ -85,4 +86,16 @@ test("a cancelled or revoked revise changes nothing, and another's conversation 
   await assert.rejects(step({}, { runtime_id: "fixture", session_id: "foreign-session", node: "a" }, live()), (error: unknown) => (error as { code?: string }).code === "agent.session_unknown");
   assert.deepEqual(foreign.revised, []);
   assert.deepEqual(await step({}, { runtime_id: "fixture", session_id: "own-session", node: "a" }, live()), { files: [{ path: "a", added_lines: 1, removed_lines: 0 }], commands: [] });
+});
+
+test("only the person revises: by their own action or the plugin's open page, never the plugin's code, its job or its AI alone", async () => {
+  const { from_page: _page, ...alone } = live();
+  for (const by of [undefined, "job"] as const) {
+    const { call, revised } = registered(by);
+    await assert.rejects(call(input, alone), (error: unknown) => (error as { code?: string }).code === "agent.capability_unavailable");
+    assert.deepEqual(revised, []);
+  }
+  const { call, revised } = registered("person");
+  await call(input, alone);
+  assert.equal(revised.length, 1);
 });

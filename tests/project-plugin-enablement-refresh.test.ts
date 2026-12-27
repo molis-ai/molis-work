@@ -10,10 +10,10 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { memorySceneTaxonomy, onPluginChanged, watchPluginManifests, PREINSTALLED_LIST, PluginHostExecutor, pluginInstallRecords, projectPluginPlatform, recordProjectEnabledConsentAtHome, runningPluginPlatform, runningProjectPluginState } from "@molis-ai/molis-work-app-local-host";
+import { memorySceneTaxonomy, onPluginChanged, watchPluginManifests, PREINSTALLED_LIST, PluginHostExecutor, pluginInstallRecords, projectPluginPlatform, recordProjectEnabledConsentAtHome, runningPluginPlatform, runningProjectPluginState } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import type { PluginDefinition, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { ProjectRuntimeDeclaration } from "@molis-ai/molis-work-app-local-host";
+import type { ProjectRuntimeDeclaration } from "@molis-ai/molis-work-app-local-host/testing";
 import { GIT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-git";
 import { registration as feed } from "@molis-ai/molis-work-plugin-feed/registration";
 import { createSchedulePlugin, SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
@@ -188,7 +188,8 @@ test("a partition announces one change after its starts, with declarations reada
   assert.deepEqual(await f.refresh(), []);
   for (const id of ids) await f.setMember(id, true);
 
-  const scene = { ...feed.manifest, plugin_uuid: testPluginUuid("round"), memory_scene: "round-notes" };
+  // Not Feed's rules too: a rule has one owner, and Feed is starting with its own.
+  const scene = { ...feed.manifest, plugin_uuid: testPluginUuid("round"), memory_scene: "round-notes", judgment_uses: [] };
   const visible = () => memorySceneTaxonomy(f.home).includes(scene.memory_scene);
   assert.equal(visible(), false);
   let changes = 0;

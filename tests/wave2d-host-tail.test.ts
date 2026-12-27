@@ -13,11 +13,12 @@ import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { resolveLoginShell } from "@molis-ai/molis-work-service-runtime-host";
 import { homeSqlitePath, pluginLibraryFile, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import {
-  createLocalOnboardingHttp, createMolisWorkLocalHost, DEMO_PROJECT_ID, installHostUiText, LocalProjectDatabase, molisWorkOnboardingStatus,
-  openHomePluginStore, openProjectVersionStores, pluginInstallRecords, PluginPackageStore, projectDeletedHooksFor, readCodePackage, seedDemoBoard,
-  sendUnhandledWebError, withContextJourneys,
-} from "@molis-ai/molis-work-app-local-host";
+  createLocalOnboardingHttp, createMolisWorkLocalHost, DEMO_PROJECT_ID, LocalProjectDatabase, molisWorkOnboardingStatus,
+  openHomePluginStore, openProjectVersionStores, pluginInstallRecords, PluginPackageStore, projectDeletedHooksFor, readCodePackage,
+  seedDemoBoard, sendUnhandledWebError, withContextJourneys,
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { connectorProtocolSecrets, sourceAccountRequests } from "@molis-ai/molis-work-service-connectors/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
@@ -471,7 +472,7 @@ test("P2 declared-types refuses unsupervised writes for built-in plugins identic
     await rm(dir, { recursive: true, force: true });
   });
   const versions = openProjectVersionStores(store);
-  const coding = { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", plugin_version: "1.20.0", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
+  const coding = { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", plugin_version: "1.20.0" };
   assert.throws(
     () => versions.processItems.commands.registerVersion({
       project_id: DEMO_PROJECT_ID,

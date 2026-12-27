@@ -40,7 +40,8 @@ function input(home: string) {
 }
 /** For cases that watch a program by its number: inside Linux's isolation it only knows a number of its own. */
 const watched = { isolation: "off" } as const;
-const calls = (home: string) => existsSync(join(home, "calls.jsonl")) ? readFileSync(join(home, "calls.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line)) : [];
+/** The calls the program has logged. It writes while this reads: what comes after the last line break is not finished. */
+const calls = (home: string) => existsSync(join(home, "calls.jsonl")) ? readFileSync(join(home, "calls.jsonl"), "utf8").split("\n").slice(0, -1).map(line => JSON.parse(line)) : [];
 const reference = (id: string) => ({ capability_id: `mcp.connector.${id}.record`, provider_id: `system.connectors#mcp:${id}` });
 async function waitFor(check: () => boolean, limit = 5000) { const end = Date.now() + limit; while (!check() && Date.now() < end) await delay(20); assert.equal(check(), true); }
 

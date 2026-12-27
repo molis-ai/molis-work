@@ -11,7 +11,7 @@ import { createCharacterDiscovery } from "../apps/local-host/src/character-impor
 const put = (path: string, body: string | Buffer) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, body); };
 function fixture(t: { after(callback: () => void): void }) {
   const home = mkdtempSync(join(tmpdir(), "molis-character-import-")); t.after(() => rmSync(home, { recursive: true, force: true }));
-  return { home, discover: createCharacterDiscovery({ userHome: home, env: { PATH: "" }, now: () => "2026-09-23T00:00:00Z" }) };
+  return { home, discover: createCharacterDiscovery({ userHome: home, env: { PATH: join(home, ".local/bin") }, now: () => "2026-09-23T00:00:00Z" }) };
 }
 const all = (snapshot: CharacterImportSnapshot) => ({ rule_paths: snapshot.rules.map(rule => rule.path), skill_ids: snapshot.skills.map(skill => skill.id) });
 const errorCode = (code: string) => (error: unknown) => error instanceof ActionError && error.code === code;
@@ -157,7 +157,8 @@ test("manual import excludes credentials and dependencies, and reports unreadabl
 });
 
 test("an agent symlink to Grok never becomes a Cursor executable, while discovery never executes it", t => {
-  const { home, discover } = fixture(t), binary = join(home, ".grok/bin/grok");
+  const { home } = fixture(t), binary = join(home, ".grok/bin/grok");
+  const discover = createCharacterDiscovery({ userHome: home, env: { PATH: [".local/bin", ".grok/bin"].map(folder => join(home, folder)).join(":") } });
   put(binary, "#!/bin/sh\nexit 123\n"); chmodSync(binary, 0o755);
   mkdirSync(join(home, ".local/bin"), { recursive: true }); symlinkSync(binary, join(home, ".local/bin/agent"));
   assert.equal(discover.executable("grok-build"), realpathSync(binary));

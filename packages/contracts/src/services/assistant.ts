@@ -9,7 +9,7 @@ import type { SkillRef, SkillSelection } from "./agent-definitions.js";
 import type { SkillCatalogEntry, SkillPick } from "./skills.js";
 import type { DirectoryReadOrigin } from "../platform/plugin-directory.js";
 import type { OwnedTextRef } from "../platform/ui-surface-types.js";
-import type { AgentMaterialUse, AgentRetryWait, AgentRunPhase, AgentRunUsage, AgentUsageCoverage, AgentRuntimeDiagnostics, AgentTurnView } from "./agent-host.js";
+import type { AgentMaterialUse, AgentRetryWait, AgentRunPhase, AgentRunPicture, AgentRunUsage, AgentUsageCoverage, AgentRuntimeDiagnostics, AgentTurnView } from "./agent-host.js";
 import type { AgentPendingQuestion, AgentQuestionReask } from "./agent-interaction.js";
 import type { AgentInputSend, AgentQueuedInput, AgentSteerMode } from "./agent-inputs.js";
 import type { PartitionId } from "../platform/partition-scope.js";
@@ -246,10 +246,8 @@ export interface AssistantMaterial {
    * addresses a 1-based line in that edition. Neither field confers read access. */
   citation?: { anchor: string; lines: number };
   material_id: string;
-  kind: "selection" | "object" | "text" | "file" | "image" | "capability" | "method";
+  kind: "selection" | "object" | "text" | "file" | "image" | "method";
   title: string;
-  /** For `capability`: the one the person picked with “/” to be used this round (its exact identity). */
-  capability?: { capability_id: string; provider_id: string; title: string };
   /**
    * For an object the person picked: with “@” from the system search, the hit it came from; from the project knowledge
    * picker (specs/project-knowledge PMAT-17), the piece itself. Either is only a pointer: the Host checks it again with its
@@ -380,7 +378,7 @@ export interface AssistantRound {
   character?: AssistantCharacter;
   /** What the person sent this round. */
   text: string;
-  /** Set when the Host wrote `text`, not the person: a timed round, or the round a work goes on in when its sub-tasks came back. */
+  /** Set when `text` is not the person's: a timed round, the round a work goes on in when its sub-tasks came back, or the brief of a part another AI handed over. */
   written_by?: "host";
   /** A background child woke this same conversation. The Host opening is context for that update, not another request. */
   trigger?: "subtask-update";
@@ -390,6 +388,8 @@ export interface AssistantRound {
   phase: AgentRunPhase | "unknown";
   turns: AgentTurnView[];
   activity: AssistantActivity[];
+  /** The pictures the round took of a page for the person, oldest first; each is read at `GET /api/assistant/works/:work_id/rounds/:run_id/pictures/:picture_id`. */
+  pictures?: readonly AgentRunPicture[];
   /** What this round created or changed. A result of the work that no round names has no known round: it is shown as the work's, never put under a round by its time, title or place. */
   made?: AssistantRoundResult[];
   awaiting_input: readonly (AgentPendingQuestion & { delegated_from?: { work_id: string; run_id: string } })[];
@@ -403,6 +403,8 @@ export interface AssistantRound {
   stop_reason?: string;
   /** Why it stopped without reading the person's language: "person" for the person's own stop, "host" for a Host/runtime stop. */
   stop_reason_code?: "person" | "host";
+  /** It was stopped because reply after reply moved nothing forward: the same words again would only bring the same. */
+  stuck?: true;
   /** While a model call of this round waits to try again: when and why, as the runtime said (the page counts down to it). */
   retry_wait?: AgentRetryWait;
   ended_at: string | null;
@@ -526,6 +528,8 @@ export interface AssistantWorkView {
   /** Read-only link to the source of withdrawn approvals, never supplied to the model. */
   handoff_source?: string;
   withdrawn_reviews?: Pick<AssistantPendingReview, "review_id" | "version" | "run_id" | "summary">[];
+  /** Writes of this conversation and its sub-tasks nobody knows the outcome of: nothing else is written until the person says of each whether it happened. */
+  unsettled_writes?: Pick<AssistantPendingReview, "review_id" | "version" | "run_id" | "summary" | "fields">[];
   /** Original SDK dispatches, separate from delegated Works; read failure is never an empty child list. */
   sdk_subtasks?: { children: import("./agent-host.js").AgentSubagentView[] } | { error: string };
   work: AssistantWork;
@@ -543,7 +547,7 @@ export interface AssistantWorkView {
   /** Continue reading the work’s related objects from their owners. */
   objects_next_cursor?: string;
   /** Only steps observed on this parent's board and still held by the delegated session. */
-  delegated?: Array<{ work_id: string; steps?: readonly { task_id: string; session_id: string }[]; title: string; state: AssistantWorkState; follow_ups: number; taken_back?: boolean; created_at: string; serves?: Array<{ kind: string; id: string }>; line_event?: true }>; // Sub-tasks this work handed to works of their own (its task board): each one's state and follow-ups, when it was handed out, and where it stands on the work line (as on the work itself).
+  delegated?: Array<{ work_id: string; steps?: readonly { task_id: string; session_id: string }[]; title: string; /** Who does it, where that is not the Assistant itself: the plugin it went to, or the role it was given to. */ by?: { readonly title: string; readonly plugin?: true }; state: AssistantWorkState; follow_ups: number; taken_back?: boolean; created_at: string; serves?: Array<{ kind: string; id: string }>; line_event?: true }>; // Sub-tasks this work handed to works of their own (its task board): each one's state and follow-ups, when it was handed out, and where it stands on the work line (as on the work itself).
   /** Timed rounds the person asked this work to run. */
   scheduled?: AssistantFollowUp[];
   /** Changes still running at their owner when a round stopped or ran out of time, and what the owner finally did. */
@@ -641,6 +645,8 @@ export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
    * chose for that round, until they have spoken again.
    */
   goes_on_run?: string;
+  /** With `written_by: "page"`: the person pressed 「接着做」 on the work's board. Their own act, though the words are the page's: it goes on with a work they stopped. */
+  board_go_on?: true;
   /** The running or queued turn the user addressed. Never retarget an in-flight input at a different turn. */
   steer_run_id?: string;
   /**
@@ -668,6 +674,8 @@ export interface AssistantSendResult {
   question_request?: { operation: "answer" | "resume-answer"; binding: AssistantSubtaskBinding; pending_id: string; fingerprint: string };
   /** The content attempt that won request_id, when the caller supplied one; replays and read-only checks preserve it. */
   submission_id?: string;
+  /** Revision produced by this Send's own clear. The returned work may already reflect another edit. */
+  cleared_draft_revision?: number;
   work: AssistantWork;
   outcome: "started" | "steered" | "queued" | "answered" | "repeated";
   run_id?: string;
@@ -753,7 +761,7 @@ export interface AssistantUsage {
 }
 
 /**
- * What the person chose with “/” for one round (specs/capability-pack/contract-design.md §2.2): a Skill of the shared catalog by its exact
+ * What the person chose with “/” for one round (specs/archive/capability-pack/contract-design.md §2.2): a Skill of the shared catalog by its exact
  * reference, or a running Plugin's role material by the Plugin's id (its `plugin_uuid`) and the role's id. Nothing else names a method.
  */
 export type AssistantMethodSelection =
@@ -884,7 +892,7 @@ export interface AssistantRoundDiagnostics {
   } | null;
   /** What the round was given, and whether the person added it or it came from the page. */
   materials: Array<{ kind: AssistantMaterial["kind"]; title: string; explicit: boolean; draft?: boolean; object?: AssistantObjectRef;
-    capability?: { capability_id: string; provider_id: string }; method?: AssistantMaterial["method"] }>;
+    method?: AssistantMaterial["method"] }>;
   usage: AssistantTokenUsage | null;
   /** Calls that failed or whose outcome is not known, with the tool's own name and summary. */
   failures: Array<{ tool: string; target: string; state: "failed" | "unknown"; summary: string;

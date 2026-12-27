@@ -8,7 +8,8 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { composeAgentHost, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { composeAgentHost } from "@molis-ai/molis-work-app-local-host/testing";
 import { connectorSetupAction, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { connectorSetupExecuteAction } from "@molis-ai/molis-work-service-connectors/testing";
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -107,7 +108,7 @@ async function world(t: TestContext) {
       if (!round) throw new Error("Not used by this fixture");
       return { ref: round.ref, frozen: round.frozen, offers: round.offers } as unknown as AgentRunView;
     },
-    observe() { throw new Error("Not used by this fixture"); },
+    observe: () => () => {},
     async control() { throw new Error("Not used by this fixture"); },
     async readCommandOutput() { throw new Error("Not used by this fixture"); },
     async readSession(session) { return answer.read(session); },

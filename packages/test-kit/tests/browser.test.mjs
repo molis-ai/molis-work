@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { Session } from "node:inspector/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import test from "node:test";
 import vm from "node:vm";
 
@@ -362,6 +362,19 @@ test("T405-FULL-11 a borrowed connection closes only itself and leaves the brows
       finally { await next.close(); }
       assert.deepEqual(devtools.received.map(item => item.method), ["StillAvailable"]);
     } finally { await chrome.close(); }
+  }, devtools.url);
+});
+
+test("a harness keeps Chrome's profile out of the directory under test, and removes it once Chrome is closed", { timeout: 10_000 }, async t => {
+  const devtools = await fakeDevTools((_message, reply) => reply({ result: {} }));
+  t.after(() => devtools.close());
+  await withFakeChrome("ready", async ({ directory, executable }) => {
+    const profiles = async () => (await readdir(tmpdir())).filter(name => name.startsWith(basename(directory) + "-chrome-"));
+    const harness = await ChromeHarness.start(directory, { executable });
+    try {
+      assert.deepEqual([(await profiles()).length, (await readdir(directory)).filter(name => name.includes("chrome-profile"))], [1, []]);
+    } finally { await harness.close(); }
+    assert.deepEqual(await profiles(), []);
   }, devtools.url);
 });
 

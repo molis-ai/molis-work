@@ -1,4 +1,7 @@
+import { buildSync } from "esbuild";
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { createContext, runInContext } from "node:vm";
 import { withPageText } from "./fixtures/page-text.js";
 import test from "node:test";
 import { renderComposer, type MwComposerAiLabels } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -141,4 +144,51 @@ test("UIC-13: the board's #composer specimens are renderComposer's structure, pl
     assert.deepEqual(skeleton(specimen), skeleton(expected), `specimen ${state ?? "(ordinary)"}`);
   }
   assert.deepEqual([...states].sort(), ["", "disabled", "failed", "running", "sending", "unknown"]);
+});
+
+test("startAgain closes an open mention-only menu when the composer becomes disabled, busy, or held", () => {
+  const code = buildSync({
+    entryPoints: [fileURLToPath(new URL("../packages/design-system/src/browser/composer-view.ts", import.meta.url))],
+    bundle: true, platform: "browser", format: "iife", globalName: "composerViewExports", write: false,
+  }).outputFiles[0]!.text;
+  const ctx = createContext({ navigator: { platform: "MacIntel" } });
+  runInContext(code, ctx);
+  const { startAgain } = ctx.composerViewExports as { startAgain(c: unknown, next: unknown): void };
+  const makePart = (hasMenu: boolean, disabledAdd = false) => {
+    const children: unknown[] = [];
+    return {
+      children,
+      contains: (node: unknown) => children.includes(node),
+      querySelector: (selector: string) => selector === "[data-compose-menu]" ? (hasMenu ? {} : null)
+        : selector === "[data-composer-add]:disabled" ? (disabledAdd ? {} : null) : null,
+      remove() {},
+      before() {},
+      after() {},
+    };
+  };
+  for (const [label, overrides, expectClosed] of [
+    ["idle mention-only keeps menu open", { disabled: false, phase: "", held: "" }, false],
+    ["field.disabled closes mention-only menu", { disabled: true, phase: "", held: "" }, true],
+    ["busy sending closes mention-only menu", { disabled: false, phase: "sending", held: "" }, true],
+    ["busy unknown closes mention-only menu", { disabled: false, phase: "unknown", held: "" }, true],
+    ["held closes mention-only menu", { disabled: false, phase: "", held: "会话已结束" }, true],
+  ] as const) {
+    const openMenu = {};
+    const anchor = makePart(true);
+    anchor.children.push(openMenu);
+    let replaced = false, closed = false, redrawn = false;
+    const start = { children: [anchor], replaceWith: () => { replaced = true; } };
+    const next = { children: [makePart(true, false)] };
+    const composer = {
+      shell: { querySelector: () => start },
+      open: openMenu,
+      field: { disabled: overrides.disabled },
+      phase: overrides.phase,
+      held: overrides.held,
+      close: () => { closed = true; },
+      redrawAdd: () => { redrawn = true; },
+    };
+    startAgain(composer, next);
+    assert.deepEqual([closed, replaced, redrawn], [expectClosed, expectClosed, !expectClosed], label);
+  }
 });

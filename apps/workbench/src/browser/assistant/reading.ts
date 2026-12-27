@@ -47,6 +47,11 @@ function outcomeOf(item: AssistantActivity, waiting: boolean): ReadingOutcome {
   return item.error_code === "CANCELLED" ? "stopped" : "failed";
 }
 
+/** What became of a step, in words. */
+export const settledWords = (outcome: keyof typeof SETTLED, what: string): string => say(SETTLED[outcome], { what });
+/** The same press as 「接着做」 on the board. */
+export const goOnAction = () => ({ label: globalThis.t.text("common.board.go-on"), icon: "play" as const, attrs: { "data-word-go-on": "" } });
+
 export type StepAnswer = "checking" | "no-word" | keyof typeof SETTLED;
 export interface ReadingContext {
   readonly objects: readonly AssistantWorkObject[];
@@ -61,6 +66,10 @@ export interface ReadingContext {
   readonly reports: ReadonlyMap<string, readonly string[]>;
   /** The project's AI reading was refused and the person chose to go on without it. */
   readonly dismissedAiRead: ReadonlySet<string>;
+  /** How many of a round's writes a card at the end of the conversation asks about: the round does not ask of them as well. */
+  readonly askedByCard?: (run_id: string) => number;
+  /** What became of a write of this round was said just now, and the AI goes on only by the person's press: it stands with the sentence that says so. */
+  readonly goesOn?: (run_id: string) => boolean;
 }
 
 /** The object a step was about, by name: what it made or changed, or what it was asked to act on. */
@@ -146,7 +155,8 @@ function madeRow(round: Round, made: AssistantRoundResult, own: ReadonlySet<stri
   // Without a word for how the round came to it, a step of this round says what became of one that is gone. A sub-task's step cannot: it is not here.
   if (gone && !made.change && made.call_ids.every(call => own.has(call))) return undefined;
   const title = object?.title && object.title !== made.subject.id ? object.title : made.title ?? say("workbench.assistant-side-kit.item");
-  const later = object?.state === "changed" && made.revision !== null && made.revision === object.recorded_revision;
+  // The work records its last edit. An earlier answer can point to an older version even when the work is current.
+  const later = made.revision !== null && object?.current_revision != null && made.revision !== object.current_revision;
   const state = all ? say("workbench.assistant-island.undone") : gone ? say("workbench.assistant-side-kit.no-longer-exists") : object?.state === "moved" ? object.moved_to ? say("workbench.assistant-side-kit.moved-named", { title: object.moved_to.title }) : say("workbench.assistant-side-kit.another-project")
     : object?.state === "unavailable" ? say("workbench.assistant-side-kit.cannot-be-read-now") : taken ? say("workbench.assistant-reading.some-undone", { n: taken }) : later ? say("workbench.assistant-side-kit.changed-since") : "";
   const places = taken ? undefined : made.changed?.places, open = object?.open, at = { "data-made-kind": made.subject.kind, "data-made-id": made.subject.id };
@@ -177,5 +187,7 @@ export function drawRound(round: Round, activity: readonly AssistantActivity[], 
   const turn = assistantTurn(round, activity, context), parts = readTurn(turn);
   // The round's own line says that it failed and why; with no step to tell of, saying it broke off as well is the same thing twice.
   const said = !turn.steps.length && (round.phase === "failed" || round.phase === "unknown");
-  return { ...renderTurn(said ? { ...parts, process: null } : parts), unsettled: parts.unsettled.length > 0 };
+  const open = parts.unsettled.filter(one => one.state === "open"), carded = open.length > 0 && open.length <= (context.askedByCard?.(round.run_id) ?? 0);
+  const shown = carded ? parts.unsettled.filter(one => one.state !== "open") : parts.unsettled, told = context.goesOn?.(round.run_id) ? shown.filter(one => one.state === "settled").at(-1) : undefined;
+  return { ...renderTurn({ ...parts, ...(said ? { process: null } : {}), unsettled: shown.map(one => one === told ? { ...one, action: goOnAction() } : one) }), unsettled: parts.unsettled.length > 0 };
 }

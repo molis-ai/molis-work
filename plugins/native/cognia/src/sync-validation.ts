@@ -1,7 +1,7 @@
 import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSyncBusinessDatabase, PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import type { SyncBlobReference } from "@molis-ai/molis-work-contracts/platform/sync-transport";
-import { isIsoTimestamp, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { hasErrorCodePrefix, isIsoTimestamp, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { contentHash, decodeFile, safeRelativePath } from "./content.js";
 import type { StoredDraft } from "./store.js";
 import { COGNIA_PLUGIN_ID, cogniaErrors, requireCognia, type Domain, type Material, type Source } from "./types.js";
@@ -36,7 +36,7 @@ function validateMaterial(value: unknown): Material {
 export function validateKnowledgeGraph(value: unknown): KnowledgeGraph {
   try { return validatedGraph(value); }
   catch (error) {
-    if (error && typeof error === "object" && "code" in error && typeof error.code === "string" && error.code.startsWith("cognia.")) throw error;
+    if (hasErrorCodePrefix(error, "cognia.")) throw error;
     throw cogniaErrors.invalid("Malformed knowledge sync record", { key: "common.error.invalid" });
   }
 }

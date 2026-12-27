@@ -6,7 +6,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createPluginBackgroundClient, runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorFromResponse, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
-import { LocalHost, createHostPermissions, hostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost, createHostPermissions, hostEnabledPlugins } from "@molis-ai/molis-work-app-local-host/testing";
 import { resolveMcpActionContext, assertMcpActionAuthority, openByDefault, clientSubjectKey, settingsPerson } from "../apps/local-host/dist/mcp-action-client.js";
 import { mcpBackgroundAuthority } from "../apps/local-host/dist/mcp-action-client.js";
 import { mcpSessionsRevokedBy } from "@molis-ai/molis-work-service-connectors/testing";
@@ -179,6 +179,9 @@ test("permission-free reversible system actions stay open to every client of the
     assert.equal(resolveMcpActionContext(context, [action], service).allowed_actions?.length, 1, `${context.actor_id} in ${context.project_id}`);
   }
   assert.equal(openByDefault({ ...action, action: { ...action.action, permissions: ["unknown:write"] } }), false, "a permission makes it no default");
+  assert.equal(openByDefault({ ...action, action: { ...action.action, execution: { cost: "metered" } } }), false, "a metered action is never open by default");
+  assert.deepEqual(resolveMcpActionContext(caller, [{ ...action, action: { ...action.action, execution: { cost: "metered" } } }], service).allowed_actions, [],
+    "a metered permission-free system action is blocked when the switch is off");
   assert.equal(openByDefault({ ...action, provider: base.provider }), false, "a plugin's action is no default");
   assert.deepEqual(resolveMcpActionContext(caller, [{ ...action, action: { ...action.action, audiences: ["user"] } }], service).allowed_actions, [],
     "an action of another audience is not open");

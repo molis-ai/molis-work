@@ -2,6 +2,7 @@ import type { UiPageReviewQuery, UiProjectReviewPort, UiProjectReviewResponse } 
 import type { AgentDelegationMode, AgentExactDelegationScope } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { INTERACTION_CREDENTIAL_TTL_MS } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { agentReviews, type ShowReviews } from "../agent-review/entry.js";
 import { exactParameterView } from "../settings/exact-parameters.js";
 import { pageDialogs } from "./dialogs.js";
 import { fallbackGestureCheck, type FrameGestureCheck, type TakeInteractionCredential } from "./interaction-credential.js";
@@ -123,15 +124,23 @@ function validReviewQuery(query: UiPageReviewQuery): boolean {
     && (query.handing === undefined || query.handing === true) && (query.limit === undefined || Number.isSafeInteger(query.limit) && query.limit >= 0 && query.limit <= 1000));
 }
 
+/** The place the shell keeps itself, beside those the page keeps, which it numbers from 1. */
+const HEAD = 0;
+/** Less of the page than this under the head shows nothing of it. */
+const PAGE_LEAST = 120;
+
+/** `own`: the plugin's own page, where the person is brought to answer for it. */
 export function pageReviews(port: MessagePort, scope: FrameScope, root: HTMLElement, frame: HTMLIFrameElement,
-  pageId: string, route: (path: string) => string, host: FrameHost, visible: () => boolean) {
+  pageId: string, route: (path: string) => string, host: FrameHost, visible: () => boolean, own: boolean) {
   type Slot = { holder: HTMLDivElement; content: HTMLDivElement; lifetime: FrameScope; signal: AbortSignal;
-    show: ReturnType<typeof molisFrameReviews>; reportSize(): void; watch: ReturnType<ReturnType<typeof watchDecisions>> };
+    show: ShowReviews; reportSize(): void; watch: ReturnType<ReturnType<typeof watchDecisions>> };
   const slots = new Map<number, Slot>(), boxes = new Map<number, FrameBox | null>();
   const queries = new Map<number, { query: UiPageReviewQuery; nonce: number }>();
   const waiting = new Map<number, (shown: boolean) => void>();
   const dialogs = pageDialogs(scope, uiText.text, true), watch = watchDecisions(scope, root, frame, visible);
-  let wasShown = visible();
+  /** To the page, which knows of its own places alone. */
+  const tell = (id: number, message: FrameDown) => { if (id !== HEAD && scope.alive) port.postMessage(message); };
+  let wasShown = visible(), ready = false;
   const wait = (id: number) => new Promise<boolean>(resolve => { waiting.set(id, shown => { waiting.delete(id); resolve(shown); }); });
   const layout = frameLayout(scope, slots, {
     anchors: () => [frame],
@@ -139,6 +148,8 @@ export function pageReviews(port: MessagePort, scope: FrameScope, root: HTMLElem
       const owner = frame.getBoundingClientRect();
       for (const [id, entry] of slots) {
         const box = boxes.get(id);
+        // It stands in the shell's own page, above the plugin's.
+        if (id === HEAD && visible()) { entry.holder.style.removeProperty("visibility"); entry.watch.moved(moving); continue; }
         if (!visible() || !validBox(box)) { entry.holder.style.visibility = "hidden"; entry.watch.moved(moving); continue; }
         entry.holder.style.removeProperty("visibility");
         overFrame(root, owner, entry.holder, entry.content, box, false);
@@ -155,6 +166,7 @@ export function pageReviews(port: MessagePort, scope: FrameScope, root: HTMLElem
   const close = (id: number) => {
     waiting.get(id)?.(false); queries.delete(id); boxes.delete(id);
     const entry = slots.get(id); entry?.lifetime.dispose(); entry?.holder.remove(); slots.delete(id);
+    if (id === HEAD) { root.style.removeProperty("--mw-review-head"); frame.inert = false; }
     layout();
   };
   scope.own(() => { for (const id of new Set([...slots.keys(), ...queries.keys(), ...waiting.keys()])) close(id); });
@@ -166,73 +178,114 @@ export function pageReviews(port: MessagePort, scope: FrameScope, root: HTMLElem
     layout();
     for (const [id, entry] of slots) {
       const latest = queries.get(id);
-      if (latest) void showEntry(id, entry, latest).then(() => {
-        if (scope.alive && queries.has(id)) port.postMessage({ type: "review-shown", id, nonce: latest.nonce } satisfies FrameDown);
-      }, () => {});
+      if (latest) void showEntry(id, entry, latest).then(() => { if (queries.has(id)) tell(id, { type: "review-shown", id, nonce: latest.nonce }); }, () => {});
     }
+    void head();
   };
+  const readAgain = (id: number) => { const entry = slots.get(id), latest = queries.get(id); if (entry && latest) void showEntry(id, entry, latest).catch(() => {}); };
   // What the plugin asks outside a round comes and goes without the page knowing of it.
   scope.listen(document, "molis-work:attention", () => {
-    if (visible()) for (const [id, entry] of slots) { const latest = queries.get(id); if (latest?.query.handing) void showEntry(id, entry, latest).catch(() => {}); }
+    if (visible()) for (const id of slots.keys()) if (queries.get(id)?.query.handing) readAgain(id);
+    void head();
   });
+  const mountSlot = (id: number): Slot => {
+    const holder = document.createElement("div"), content = document.createElement("div"), atHead = id === HEAD;
+    holder.dataset.hostReviewSlot = String(id);
+    if (atHead) { holder.dataset.hostReviewHead = ""; content.hidden = true; }
+    else {
+      holder.style.cssText = "position:absolute;overflow:hidden;visibility:hidden;z-index:1;width:0;height:0";
+      content.style.cssText = "position:absolute;background:var(--surface);width:320px";
+    }
+    holder.append(content);
+    // What waits for the person is read, and reached by the keyboard, before the page under it.
+    if (atHead) root.prepend(holder); else root.append(holder);
+    const lifetime = host.mountPluginClient(holder); if (!lifetime) { holder.remove(); throw new Error("Review view unavailable"); }
+    const watched = (atHead ? watchDecisions(scope, root, holder, visible) : watch)(holder, content, lifetime.signal);
+    const show = agentReviews({ mountPluginClient: host.mountPluginClient, route,
+      headers: () => ({ "x-molis-context-page": pageId }),
+      // A press on a card the person had whole before them is the decision. Any other is asked about in the Host's own box.
+      confirm: async text => watched.take() || await dialogs.confirm(text),
+      permission: (trigger, reviewId, version) => openReviewPermission(trigger, reviewId, version, lifetime, route, () => ({ "x-molis-context-page": pageId })),
+      onDecision: ({ receipt, error }) => {
+        const outcome = error ? "unavailable" : receipt?.effect_uncertain ? "uncertain" : receipt?.status === "rejected" ? "rejected"
+          : receipt?.reconciliation ? "reconciled" : receipt?.effect_error ? "failed" : receipt?.effect_settled ? "settled" : "pending";
+        tell(id, { type: "review-decided", id, outcome });
+      } });
+    let reportedHeight: number | undefined;
+    const reportSize = () => {
+      if (!scope.alive || (!content.hidden && (!visible() || !content.hasChildNodes()))) return;
+      let height = content.hidden ? 0 : Math.ceil(content.getBoundingClientRect().height);
+      if (atHead) {
+        const { paddingTop, paddingBottom } = getComputedStyle(holder);
+        if (height) height += Math.ceil(parseFloat(paddingTop) + parseFloat(paddingBottom));
+        // It stands over the page then, which is as it was once this is answered or folded.
+        const whole = height > 0 && height > root.clientHeight - holder.offsetTop - PAGE_LEAST;
+        frame.inert = holder.toggleAttribute("data-whole", whole);
+        if (whole) height = 0;
+      }
+      if (height === reportedHeight) return;
+      reportedHeight = height;
+      if (atHead) root.style.setProperty("--mw-review-head", height + "px"); else tell(id, { type: "review-size", id, height });
+    };
+    const observer = new ResizeObserver(reportSize);
+    observer.observe(content); if (atHead) observer.observe(root);
+    lifetime.own(() => observer.disconnect());
+    const entry: Slot = { holder, content, lifetime, show, signal: lifetime.signal, reportSize, watch: watched };
+    slots.set(id, entry);
+    lifetime.whenVisible(signal => { entry.signal = signal; });
+    return entry;
+  };
+  /**
+   * Work the plugin hands to another one waits for the person's yes while its call stands still. A page keeps a place for that card (`handing`); at the
+   * head of one that keeps none the shell does, from the first such card on, so that what a notice brings the person to is there to be answered.
+   */
+  const keeps = () => [...queries].some(([id, { query }]) => id !== HEAD && query.handing);
+  let looking = false, again = false;
+  const head = async (): Promise<void> => {
+    if (!own || !ready) return;
+    if (keeps()) { if (queries.has(HEAD)) close(HEAD); return; }
+    if (looking) { again = true; return; }
+    if (queries.has(HEAD) || !visible()) return;
+    looking = true;
+    let waits = false;
+    // What could not be read is said nowhere here: the notice that something waits stands, and the next change of what waits is looked at again.
+    try { waits = (await molisWorkRequest<{ reviews: readonly unknown[] }>(route("/api/agent/reviews?handing=1&limit=0"), { scope, headers: { "x-molis-context-page": pageId } })).reviews.length > 0; } catch { /* The same. */ }
+    looking = false;
+    if (!scope.alive) return;
+    if (waits && !keeps() && !queries.has(HEAD)) {
+      queries.set(HEAD, { query: { runIds: [], handing: true, limit: 0 }, nonce: 1 });
+      try { mountSlot(HEAD); readAgain(HEAD); } catch { close(HEAD); }
+    } else if (again) { again = false; return head(); }
+    again = false;
+  };
+  const kept = (held: { readonly size: number; has(id: number): boolean }) => held.size - Number(held.has(HEAD));
   const receive = async (message: ReviewMessage) => {
     if (!isSafePositiveId(message.id) || (message.type === "review-show" && !isSafePositiveId(message.nonce))) return;
     const id = message.id;
-    if (message.type === "review-close") { close(id); return; }
+    if (message.type === "review-close") { close(id); void head(); return; }
     if (message.type === "review-layout") { boxes.set(id, message.box); layout(); return; }
     try {
       scope.assertCurrent();
-      if (!validReviewQuery(message.query) || (!queries.has(id) && queries.size >= 8)) throw new Error("Review view unavailable");
+      if (!validReviewQuery(message.query) || (!queries.has(id) && kept(queries) >= 8)) throw new Error("Review view unavailable");
       queries.set(id, { query: message.query, nonce: message.nonce });
+      if (message.query.handing) void head();
       if (waiting.has(id)) return;
       if (!visible() && (!(await wait(id)) || !queries.has(id))) return;
       await checkPageGrant(route, pageId, scope);
       scope.assertCurrent();
       if (!queries.has(id)) return;
       if (!visible() && (!(await wait(id)) || !queries.has(id))) return;
-      let entry = slots.get(id);
-      if (!entry) {
-        if (slots.size >= 8) throw new Error("Review view unavailable");
-        const holder = document.createElement("div"), content = document.createElement("div");
-        holder.dataset.hostReviewSlot = String(id);
-        holder.style.cssText = "position:absolute;overflow:hidden;visibility:hidden;z-index:1;width:0;height:0";
-        content.style.cssText = "position:absolute;background:var(--surface);width:320px";
-        holder.append(content); root.append(holder);
-        const lifetime = host.mountPluginClient(holder); if (!lifetime) throw new Error("Review view unavailable");
-        const watched = watch(holder, content, lifetime.signal);
-        const show = molisFrameReviews({ mountPluginClient: host.mountPluginClient, route,
-          headers: () => ({ "x-molis-context-page": pageId }),
-          // A press on a card the person had whole before them is the decision. Any other is asked about in the Host's own box.
-          confirm: async text => watched.take() || await dialogs.confirm(text),
-          permission: (trigger, reviewId, version) => openReviewPermission(trigger, reviewId, version, lifetime, route, () => ({ "x-molis-context-page": pageId })),
-          onDecision: ({ receipt, error }) => {
-            const outcome = error ? "unavailable" : receipt?.effect_uncertain ? "uncertain" : receipt?.status === "rejected" ? "rejected"
-              : receipt?.reconciliation ? "reconciled" : receipt?.effect_error ? "failed" : receipt?.effect_settled ? "settled" : "pending";
-            if (scope.alive) port.postMessage({ type: "review-decided", id, outcome } satisfies FrameDown);
-          } });
-        let reportedHeight: number | undefined;
-        const reportSize = () => {
-          if (!scope.alive || (!content.hidden && (!visible() || !content.hasChildNodes()))) return;
-          const height = content.hidden ? 0 : Math.ceil(content.getBoundingClientRect().height);
-          if (height === reportedHeight) return;
-          reportedHeight = height;
-          port.postMessage({ type: "review-size", id, height } satisfies FrameDown);
-        };
-        const observer = new ResizeObserver(reportSize);
-        observer.observe(content); lifetime.own(() => observer.disconnect());
-        entry = { holder, content, lifetime, show, signal: lifetime.signal, reportSize, watch: watched };
-        slots.set(id, entry);
-        const active = entry; lifetime.whenVisible(signal => { active.signal = signal; });
-      }
+      if (!slots.has(id) && kept(slots) >= 8) throw new Error("Review view unavailable");
+      const entry = slots.get(id) ?? mountSlot(id);
       const latest = queries.get(id);
       if (!latest) return;
       await showEntry(id, entry, latest);
-      if (scope.alive) port.postMessage({ type: "review-shown", id, nonce: latest.nonce } satisfies FrameDown);
+      tell(id, { type: "review-shown", id, nonce: latest.nonce });
     } catch (error) {
-      if (scope.alive) port.postMessage({ type: "review-shown", id, nonce: message.nonce, error: error instanceof Error ? error.message : "Review view unavailable" } satisfies FrameDown);
+      tell(id, { type: "review-shown", id, nonce: message.nonce, error: error instanceof Error ? error.message : "Review view unavailable" });
     }
   };
-  return Object.assign(receive, { sync });
+  return Object.assign(receive, { sync, /** The page is up, with the places it keeps from the start. */ ready() { ready = true; void head(); } });
 }
 
 /* ─── Plugin project-approval mediation (C-08) ─── */

@@ -277,7 +277,7 @@ export function createBoardChanges(deps: {
     }
     // The person's own words go as they typed them; what a step is and where it stands now is the board's.
     const concerned = [...new Set([node, ...(target ? [target.id] : []), ...(change.kind === "order" && change.after ? [change.after] : [])])].flatMap(id => cell(id) ?? []);
-    const told = await deps.tell(session, hostNote(BOARD_CHANGED, { source: "person", board: ref.id, version: board().version, change,
+    const told = await deps.tell(session, hostNote(BOARD_CHANGED, { source: "conversation-board", board: ref.id, version: board().version, change,
       steps: concerned.map(one => ({ id: one.id, title: one.title, state: one.state, holder: !one.assignee ? "nobody" : one.assignee.kind === "human" ? "person" : one.assignee.kind === "session" && mine.has(one.assignee.id) ? "you" : "another", after: one.dependsOn })) })).catch(() => false);
     return { node, told };
 

@@ -2,7 +2,7 @@ import { ActionError, bindActionHandler, requireSynchronous, type ActionAvailabi
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { fencedMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { AGENT_ROUNDS_ALONE, queuedByPerson, type AgentContinuationStartAnswer, type AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { isTerminalAgentPhase, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentTurnChanges } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundOver, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentTurnChanges } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { executorHandedActions, type ExecutorHandedRunInput, type ExecutorHandedWork, type ExecutorTaker } from "@molis-ai/molis-work-contracts/services/executor-handed";
 import { homeBinding, hostLog } from "@molis-ai/molis-work-host-base";
 import { takenFor } from "@molis-ai/molis-work-service-agent-host";
@@ -15,24 +15,18 @@ import type { HandedConversation } from "./handed-conversation.js";
 
 /**
  * What each plugin handed over and where it went: only that plugin may ask how it goes. Of what was begun with nobody there, by which work: that ends with
- * its permission. And what was stopped before it had come to its end, which nothing goes on with by itself.
+ * its permission. And what was stopped before it had come to its end, which nothing goes on with by itself: that can be said before it is known where it went.
  */
 export const EXECUTOR_HANDED_HOME_TABLES: HomeTables = {
   block: "home",
   owner: "apps/local-host",
   schema: `CREATE TABLE IF NOT EXISTS executor_handed (
-    handed_by TEXT NOT NULL, project_id TEXT NOT NULL, request_id TEXT NOT NULL, executor TEXT NOT NULL, session_id TEXT NOT NULL, run_id TEXT, handed_at TEXT NOT NULL,
-    PRIMARY KEY (handed_by, project_id, request_id)
-  );
-  CREATE TABLE IF NOT EXISTS executor_handed_alone (
-    handed_by TEXT NOT NULL, project_id TEXT NOT NULL, request_id TEXT NOT NULL, work TEXT NOT NULL,
-    PRIMARY KEY (handed_by, project_id, request_id)
-  );
-  CREATE TABLE IF NOT EXISTS executor_handed_stopped (
-    handed_by TEXT NOT NULL, project_id TEXT NOT NULL, request_id TEXT NOT NULL,
-    PRIMARY KEY (handed_by, project_id, request_id)
+    handed_by TEXT NOT NULL, project_id TEXT NOT NULL, request_id TEXT NOT NULL, executor TEXT, session_id TEXT, run_id TEXT, handed_at TEXT,
+    work TEXT, stopped_at TEXT,
+    PRIMARY KEY (handed_by, project_id, request_id),
+    CHECK (executor IS NOT NULL AND session_id IS NOT NULL AND handed_at IS NOT NULL OR stopped_at IS NOT NULL)
   );`,
-  forgetProject: { id: "executor-handed", label: null, forget: (db, projectId) => { for (const table of ["executor_handed", "executor_handed_alone", "executor_handed_stopped"]) db.prepare(`DELETE FROM ${table} WHERE project_id = ?`).run(projectId); } },
+  forgetProject: { id: "executor-handed", label: null, forget: (db, projectId) => { db.prepare("DELETE FROM executor_handed WHERE project_id = ?").run(projectId); } },
 };
 
 interface Handed { readonly executor: string; readonly session_id: string; readonly run_id: string | null }
@@ -170,18 +164,18 @@ export class ExecutorHandedWorks {
   }
   /** It was stopped before it had come to its end: whatever comes of the rest, it goes on by itself no more. */
   #stopped({ by, project_id, request_id }: Request): void {
-    withHomeDatabase<void>(this.ports.homeDirectory, EXECUTOR_HANDED_HOME_TABLES, ({ writer }) => { writer.prepare("INSERT OR IGNORE INTO executor_handed_stopped (handed_by, project_id, request_id) VALUES (?, ?, ?)").run(by, project_id, request_id); });
+    withHomeDatabase<void>(this.ports.homeDirectory, EXECUTOR_HANDED_HOME_TABLES, ({ writer }) => { writer.prepare("INSERT INTO executor_handed (handed_by, project_id, request_id, stopped_at) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET stopped_at = COALESCE(stopped_at, excluded.stopped_at)").run(by, project_id, request_id, new Date().toISOString()); });
   }
   async #end(request: Request, { session_id }: Handed, { executor, conversation }: Found, rounds: readonly AgentRunView[]): Promise<void> {
     this.#stopped(request);
     if (conversation) return conversation.end(rounds.map(round => round.ref));
-    for (const round of rounds) if (!isTerminalAgentPhase(round.phase)) await executor.control(session_id, round.ref.run_id, { kind: "stop" });
+    for (const round of rounds) if (!agentRoundOver(round)) await executor.control(session_id, round.ref.run_id, { kind: "stop" });
   }
 
   async read(requestId: string, project: LocalHostProjectReference, caller: ActionExecutionContext): Promise<ExecutorHandedWork> {
     const { handed, found } = await this.#asked(requestId, project, caller), latest = found?.rounds.at(-1);
     if (!found || !latest) return NOTHING;
-    const { executor, rounds, own, next, conversation } = found, over = isTerminalAgentPhase(latest.phase), stopped = own && handed!.stopped !== null;
+    const { executor, rounds, own, next, conversation } = found, over = agentRoundOver(latest), stopped = own && handed!.stopped !== null;
     // A round that stopped on a question outlives a restart: it takes its answer still, though nothing else is begun there before that. All else in a conversation to be checked is not done.
     const recovery = found.recovery !== null && latest.phase !== "awaiting-input";
     return { state: stopped && (over || found.recovery) ? "failed" : recovery || !over ? HOSTED_STATE[stateOf(latest.phase, recovery)] : next ?? HOSTED_STATE[stateOf(latest.phase, false)],
@@ -239,7 +233,7 @@ export class ExecutorHandedWorks {
     const { runs, recovery } = await executor.read(handed.session_id, READ_ROUNDS).catch(deleted), from = runs.findIndex(run => run.ref.run_id === handed.run_id), last = runs.at(-1);
     const conversation = last && await this.ports.conversation(project, handed.executor, last.ref.session_id, handed.run_id!), own = conversation ? conversation.started === handed.run_id : from === runs.length - 1;
     // It can be further back than is read, with nothing but what came of it since.
-    const rounds = from >= 0 ? runs.slice(from) : own ? runs : [], latest = rounds.at(-1), over = !latest || isTerminalAgentPhase(latest.phase);
+    const rounds = from >= 0 ? runs.slice(from) : own ? runs : [], latest = rounds.at(-1), over = !latest || agentRoundOver(latest);
     // Another than was read is the latest now: it began since.
     const next = !latest || !over || own && handed.stopped ? null : own && conversation && conversation.latest !== latest.ref.run_id ? "running" : conversation?.next ?? null;
     return { executor, rounds, recovery, conversation, own, next, going: !over || next !== null };
@@ -247,20 +241,19 @@ export class ExecutorHandedWorks {
 
   #find({ by, project_id, request_id }: Request): Kept | undefined {
     return withHomeDatabase<Kept | undefined>(this.ports.homeDirectory, EXECUTOR_HANDED_HOME_TABLES, ({ writer }) =>
-      writer.prepare(`SELECT executor, session_id, run_id, handed_at, work, ended.request_id AS stopped FROM executor_handed LEFT JOIN executor_handed_alone USING (handed_by, project_id, request_id)
-        LEFT JOIN executor_handed_stopped AS ended USING (handed_by, project_id, request_id) WHERE handed_by = ? AND project_id = ? AND request_id = ?`).get(by, project_id, request_id) as unknown as Kept | undefined);
+      writer.prepare("SELECT executor, session_id, run_id, handed_at, work, stopped_at AS stopped FROM executor_handed WHERE handed_by = ? AND project_id = ? AND request_id = ? AND executor IS NOT NULL").get(by, project_id, request_id) as unknown as Kept | undefined);
   }
   #keep({ by, project_id, request_id }: Request, { executor, session_id, run_id }: Handed, work?: string): void {
     withHomeDatabase<void>(this.ports.homeDirectory, EXECUTOR_HANDED_HOME_TABLES, ({ writer }) => {
-      writer.prepare("INSERT OR REPLACE INTO executor_handed (handed_by, project_id, request_id, executor, session_id, run_id, handed_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-        .run(by, project_id, request_id, executor, session_id, run_id, new Date().toISOString());
-      if (work !== undefined) writer.prepare("INSERT OR REPLACE INTO executor_handed_alone (handed_by, project_id, request_id, work) VALUES (?, ?, ?, ?)").run(by, project_id, request_id, work);
+      writer.prepare(`INSERT INTO executor_handed (handed_by, project_id, request_id, executor, session_id, run_id, handed_at, work) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET
+        executor = excluded.executor, session_id = excluded.session_id, run_id = excluded.run_id, handed_at = excluded.handed_at, work = COALESCE(excluded.work, work)`)
+        .run(by, project_id, request_id, executor, session_id, run_id, new Date().toISOString(), work ?? null);
     });
   }
 }
 
 /** Nothing that came of it is going any more: what the person went on with in that conversation is theirs. */
-const settled = ({ own, going, rounds, conversation }: Found): boolean => own ? !going : (!rounds[0] || isTerminalAgentPhase(rounds[0].phase)) && !conversation?.busy;
+const settled = ({ own, going, rounds, conversation }: Found): boolean => own ? !going : (!rounds[0] || agentRoundOver(rounds[0])) && !conversation?.busy;
 /** The rounds that came of it, without those of the person's after them. */
 async function itsRounds({ own, rounds, conversation }: Found): Promise<readonly AgentRunView[]> {
   if (own) return rounds;
@@ -317,13 +310,14 @@ async function handedIn(home: string, runtime: Pick<AgentRuntimeAdapter, "collab
   return { works, project: await works.ports.project(project_id), request: { ...request } };
 }
 
-/** Has a plugin's conversation go on by itself, as far as what was handed over there may still go on. A round the person queued there is theirs. */
+/** Has a plugin's conversation go on by itself, as far as what the round that waited was for may still go on, whatever was said there since. A round the person queued there is theirs. */
 export async function goOnHanded(home: string, runtime: Pick<AgentRuntimeAdapter, "collaboration">, { project_id, owner, session_id, wait_id }: AgentContinuationStartRequest,
   start: () => Promise<AgentContinuationStartAnswer>): Promise<AgentContinuationStartAnswer> {
   let going: Going | undefined;
   try {
     const [view] = await runtime.collaboration?.read(project_id, session_id, wait_id) ?? [];
-    going = view?.wait && queuedByPerson(view.wait) ? undefined : await handedIn(home, runtime, project_id, owner.plugin_id, { session_id });
+    // By the round that waited, not by the last one there: the person may have something of their own going on beside it.
+    going = view?.wait && queuedByPerson(view.wait) ? undefined : await handedIn(home, runtime, project_id, owner.plugin_id, { session_id, ...(view?.wait?.run_id ? { run_id: view.wait.run_id } : {}) });
   } catch { return { later: { code: "agent.continuation_no_starter", again: true } }; }
   return going ? await going.works.goOn(going.project, going.request, start) ?? { refused: { code: "agent.continuation_stopped" } } : start();
 }

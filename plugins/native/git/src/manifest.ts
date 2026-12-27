@@ -1,19 +1,48 @@
 import { GIT_ACTIONS, gitActions } from "./action-definitions.js";
 import { definePrimaryPageContribution } from "@molis-ai/molis-work-plugin-sdk";
 import { CHUNKED_JSON_POST_BYTES } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
-import { HOST_REVIEW_SETTLED_EVENT, HOST_WORKSPACE_CHANGED_EVENT, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { HOST_REVIEW_SETTLED_EVENT, HOST_WORKSPACE_CHANGED_EVENT, type PartitionPluginDatabaseDeclaration, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiContributionDeclaration, UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { CODING_CHANGESET_TYPE, DIFF_CHANGESET_SCHEMA_VERSION, DIFF_CHANGESET_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { GIT_DATABASE } from "./database.js";
-import { GITHUB_SLOT } from "./github-slot.js";
+import { GITHUB_SLOT } from "./changes.js";
 import { GIT_FILE_CHANGED_EVENT, GIT_OPERATION_UPDATED_EVENT, GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE } from "./events.js";
+
+/**
+ * What the person is sending to GitHub from here, one row for each place it goes (a thread, a line, a review, the merge). A row says what the
+ * page asked for (`asked`), what goes out with the person's own changes to it (`input`), and what is known of it; GitHub's own record is read
+ * from GitHub. The plain comments the person is done with. And what they had another plugin fix, one row for each check, thread or comment: the request it
+ * was handed over by, and the files that held changes before it began (`before`); how it goes is read from the one who does it. Whether the person's own
+ * notes on GitHub are gone by without a press here (`git_note_watch`), and each one that was, so that none is gone by twice.
+ */
+const GIT_DATABASE_SCHEMA = `
+  CREATE TABLE git_pull_sends (
+    send_id TEXT PRIMARY KEY, version INTEGER NOT NULL, repository TEXT NOT NULL, number INTEGER, kind TEXT NOT NULL, target TEXT NOT NULL,
+    action TEXT NOT NULL, asked TEXT NOT NULL, input TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('waiting', 'sending', 'unknown', 'sent')),
+    problem TEXT, result TEXT, attempted_at TEXT, lost_at TEXT, moved_at TEXT NOT NULL
+  );
+  CREATE INDEX git_pull_sends_pull ON git_pull_sends (repository, number);
+  CREATE TABLE git_pull_handled (comment_id TEXT PRIMARY KEY);
+  CREATE TABLE git_pull_fixes (
+    fix_id TEXT PRIMARY KEY, request_id TEXT NOT NULL, repository TEXT NOT NULL, number INTEGER NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('check', 'thread', 'comment', 'note')), target TEXT NOT NULL,
+    head_sha TEXT NOT NULL, executor TEXT NOT NULL, began TEXT NOT NULL, earlier TEXT NOT NULL, started_at TEXT NOT NULL
+  );
+  CREATE INDEX git_pull_fixes_pull ON git_pull_fixes (repository, number);
+  CREATE TABLE git_note_watch (one INTEGER PRIMARY KEY CHECK (one = 1), watch TEXT NOT NULL);
+  CREATE TABLE git_pull_notes (comment_id TEXT PRIMARY KEY, repository TEXT NOT NULL, number INTEGER NOT NULL, refused TEXT, told INTEGER NOT NULL CHECK (told IN (0, 1)), taken_at TEXT NOT NULL);
+`;
+
+export const GIT_DATABASE: PartitionPluginDatabaseDeclaration = {
+  version: 1,
+  schema: GIT_DATABASE_SCHEMA,
+  read_permission: "storage:private",
+  write_permission: "storage:private",
+  deletion: { label: { key: "git.project-deletion.data" }, order: 66 },
+};
 
 export const GIT_PLUGIN_ID = "920e5488-c8d1-41dc-a336-5bcfd3581a69";
 /** Named, not imported: subscribing to a Plugin is not depending on its code. */
 const CODING_PLUGIN_ID = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const CODING_RUN_UPDATED_EVENT = "4195638c-0ef3-4d89-9f95-e97baad5e8c8.run-updated";
-const CODING_FILE_CHANGED_EVENT = "4195638c-0ef3-4d89-9f95-e97baad5e8c8.file-changed";
-const CODING_WORKSPACE_INVALIDATED_EVENT = "4195638c-0ef3-4d89-9f95-e97baad5e8c8.workspace-invalidated";
 
 /** The one thing Git tells the person by itself; what waits for their approval is told by the platform. */
 export const PUSH_FAILED_CHANNEL = "push-failed";
@@ -61,13 +90,13 @@ export const gitManifest: PluginManifest = {
     { permission: "storage:private", reason: "在本地保存你选中的固定差异、提交说明和冲突解决草稿", reason_text: { key: "git.permission.storage-private.reason" } },
     { permission: "workspace:read", reason: "只读查看项目关联目录的 Git 状态、分支摘要、差异和冲突文件", reason_text: { key: "git.permission.workspace-read.reason" } },
     // Starting a review only: whether the stage or the Git operation happens is a person's to approve, every time (PG-009).
-    { permission: "review:git-index", reason: "发起暂存或取消暂存的操作审阅，经你明确批准后才修改暂存区", reason_text: { key: "git.permission.review-git-index.reason" } },
-    { permission: "review:git-operation", reason: "发起提交、分支、推送、合并、拉取与解决冲突的操作审阅，经你明确批准后才执行", reason_text: { key: "git.permission.review-git-operation.reason" } },
+    { permission: "review:git-index", reason: "暂存和取消暂存：你在 Git 页点了就做；AI 或别的插件要做，先给你批准", reason_text: { key: "git.permission.review-git-index.reason" } },
+    { permission: "review:git-operation", reason: "提交到本机：你在 Git 页点了就做，也能撤回；分支、推送、合并、拉取、解决冲突，还有 AI 要做的，都先给你批准", reason_text: { key: "git.permission.review-git-operation.reason" } },
     // A writer's worktree and bringing a child's result back, for a plugin that runs rounds (Coding), moved here with the Host's service (109-2).
     { permission: "review:git-commit-push", reason: "发起只提交指定文件并推送的审查，逐个文件给你看过、经你批准后才执行", reason_text: { key: "git.permission.review-git-commit-push.reason" } },
     { permission: "review:git-worktree-remove", reason: "发起移除独立工作树审查，经你批准后才删除目录", reason_text: { key: "git.permission.review-git-worktree-remove.reason" } },
     { permission: "review:git-worktree", reason: "发起创建独立工作树的审查，经你批准后才创建目录", reason_text: { key: "git.permission.review-git-worktree.reason" } },
-    { permission: "review:git-integration", reason: "发起把子任务或在独立工作树里运行的会话的文件改动应用回主工作区的审查，经你批准后才写入", reason_text: { key: "git.permission.review-git-integration.reason" } },
+    { permission: "review:git-integration", reason: "发起把在独立工作树里运行的对话的文件改动应用回主工作区的审查，经你批准后才写入", reason_text: { key: "git.permission.review-git-integration.reason" } },
     // The platform's restricted executor: Git runs git only through it, never a process of its own (S-git-plugin-command-scope).
     // Pull requests: Git asks the GitHub plugin, as itself, with the account the person chose below. The credential never reaches Git.
     { permission: "connections:use", reason: "用你选的 GitHub 账号读取这个仓库的 PR", reason_text: { key: "git.permission.connections-use.reason" } },
@@ -137,16 +166,6 @@ export const gitManifest: PluginManifest = {
     publishes: [{ event_type_id: GIT_FILE_CHANGED_EVENT, type_version: 1 }, { event_type_id: GIT_OPERATION_UPDATED_EVENT, type_version: 1 }],
     subscribes: [
       { event_type_id: CODING_RUN_UPDATED_EVENT, type_version: 1, from_plugin_ids: [CODING_PLUGIN_ID] },
-      {
-        event_type_id: CODING_FILE_CHANGED_EVENT,
-        type_version: 1,
-        from_plugin_ids: [CODING_PLUGIN_ID],
-      },
-      {
-        event_type_id: CODING_WORKSPACE_INVALIDATED_EVENT,
-        type_version: 1,
-        from_plugin_ids: [CODING_PLUGIN_ID],
-      },
       // Operations Git asked for, once a person approved and the Host ran them. Only the Host sends it, so no source is named.
       { event_type_id: HOST_REVIEW_SETTLED_EVENT, type_version: 1 },
       // Every person-approved workspace operation of this project, whoever asked: a Coding worktree or integration too (BL-379).
@@ -161,6 +180,7 @@ export const gitManifest: PluginManifest = {
     { route_id: "git.select-diff", method: "POST", path: "/diff" },
     { route_id: "git.prepare-index", method: "POST", path: "/prepare-index" },
     { route_id: "git.summary", method: "GET", path: "/summary" },
+    { route_id: "git.commits.take", method: "POST", path: "/commits/taken" },
     { route_id: "git.signing.read", method: "GET", path: "/signing" },
     { route_id: "git.signing.set", method: "POST", path: "/signing" },
     { route_id: "git.signing.known", method: "GET", path: "/signing/known" },

@@ -1,8 +1,14 @@
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AccountView, AuditEvent, Invitation, LoginMethodsView, Membership, OwnershipTransfer, PlatformTenantView, TenantCreationPolicyView, TenantView, UserView } from "@molis-ai/molis-work-contracts/services/account";
+import { mark } from "./account-login-view.js";
 import { pageConfirm } from "./page-dialog.js";
 
 const uiText = globalThis.t;
+function setMessage(message: HTMLElement, text = "", error = false) {
+  message.textContent = text;
+  message.toggleAttribute("data-error", error);
+  if (error && text) message.prepend(mark("circle-alert"));
+}
 export interface AccountReply { handle: string; nextStep: string; challengeHandle: string; retryAfterSeconds: number; status?: string; browserStartUrl?: string; operationReady?: boolean }
 export type AccountUi = readonly [
   HTMLFormElement,
@@ -52,7 +58,7 @@ function verifyAccountMethod(ui: AccountUi, transaction: AccountReply, method: s
       accountActions(ui, "workbench.account.open-authorization", onCancel, false, async () => {
         const external = (globalThis as typeof globalThis & { molisWorkOpenExternalUrl?: (url: string) => Promise<void> }).molisWorkOpenExternalUrl;
         popup = external ? null : window.open("about:blank", "_blank"); if (popup) popup.opener = null;
-        if (!external && !popup) { message.textContent = uiText.text("workbench.account-verification.allow-sign-window-open-try-again"); return; }
+        if (!external && !popup) { setMessage(message, uiText.text("workbench.account-verification.allow-sign-window-open-try-again"), true); return; }
         await perform(async () => {
           const result = await step({ step: "START_PROVIDER" }); if (!current()) return;
           if (!result.browserStartUrl) throw Object.assign(new Error("Provider missing"), { text_key: "workbench.account.error.provider-url-missing" });
@@ -61,9 +67,9 @@ function verifyAccountMethod(ui: AccountUi, transaction: AccountReply, method: s
           const poll = async () => { if (!current()) return; try {
             const status = await request("/auth/transactions/" + transaction.handle); if (!current()) return;
             if (status.status === "CONSUMED") { popup?.close(); done(); return; }
-            if (["CANCELLED", "EXPIRED"].includes(status.status || "") || popup?.closed) { message.textContent = uiText.text("workbench.account-verification.verification-incomplete-cancel-start-again"); return; }
+            if (["CANCELLED", "EXPIRED"].includes(status.status || "") || popup?.closed) { setMessage(message, uiText.text("workbench.account-verification.verification-incomplete-cancel-start-again"), true); return; }
             pollTimer = setTimeout(() => void poll(), 1000);
-          } catch { if (current()) message.textContent = uiText.text("workbench.account-verification.verification-incomplete-cancel-start-again"); } };
+          } catch { if (current()) setMessage(message, uiText.text("workbench.account-verification.verification-incomplete-cancel-start-again"), true); } };
           pollTimer = setTimeout(() => void poll(), 750);
         });
       }); return;
@@ -100,7 +106,7 @@ export function openAccountManagement(ui: AccountUi, user: UserView, back: () =>
   const discard = () => { disposeVerification?.(); disposeVerification = undefined; for (const h of handles) void request("/auth/transactions/" + h + "/cancel", {}).catch(() => { /* Expiry also revokes abandoned proofs. */ }); handles.clear(); };
   const dispose = () => { active = false; discard(); form.onsubmit = null; dialog.removeEventListener("close", dispose); };
   dialog.addEventListener("close", dispose);
-  const reset = (title: string) => { form.onsubmit = e => e.preventDefault(); form.replaceChildren(node("h3", uiText.text(title))); message.textContent = ""; };
+  const reset = (title: string) => { form.onsubmit = e => e.preventDefault(); form.replaceChildren(node("h3", uiText.text(title))); setMessage(message); };
   const returnToAccount = async () => { dispose(); await back(); };
   async function keep(tx: AccountReply) { if (!current()) { await request("/auth/transactions/" + tx.handle + "/cancel", {}); return false; } handles.add(tx.handle); return true; }
   async function refresh() { const view = await request<AccountView>("/session"); if (view.state !== "AUTHENTICATED") throw new Error(uiText.text("workbench.account.session-expired-please-sign-again")); user = view.user; }
@@ -109,18 +115,18 @@ export function openAccountManagement(ui: AccountUi, user: UserView, back: () =>
     if (user.avatarUrl) { const image = node("img"); image.src = user.avatarUrl; image.width = 72; image.height = 72; image.alt = uiText.text("workbench.account-management.current-avatar"); image.referrerPolicy = "no-referrer"; form.append(image); }
     const name = field("workbench.account.display-name", "name", "text", "name"); name.value = user.displayName;
     const avatar = field("workbench.account.avatar", "avatar", "file", "off"); avatar.accept = "image/png"; avatar.required = false;
-    if (user.avatarUrl) button("workbench.account.remove-avatar", () => perform(async () => { await request("/profile", { avatarDataUrl: null, expectedVersion: user.version }, { "Idempotency-Key": crypto.randomUUID() }, "PATCH"); await refresh(); if (current()) { profile(); message.textContent = uiText.text("workbench.account-management.profile-saved"); } }));
+    if (user.avatarUrl) button("workbench.account.remove-avatar", () => perform(async () => { await request("/profile", { avatarDataUrl: null, expectedVersion: user.version }, { "Idempotency-Key": crypto.randomUUID() }, "PATCH"); await refresh(); if (current()) { profile(); setMessage(message, uiText.text("workbench.account-management.profile-saved")); } }));
     button("workbench.account.login-security", () => perform(methods));
     accountActions(ui, "workbench.account.save-profile", returnToAccount);
     form.onsubmit = e => { e.preventDefault(); void perform(async () => {
       let data: string | null | undefined; const file = avatar.files?.[0];
       if (file) {
-        if (file.type !== "image/png" || file.size > 135 * 1024) { message.textContent = uiText.text("workbench.account-management.choose-png-image-no-larger-than-135-kb"); return; }
+        if (file.type !== "image/png" || file.size > 135 * 1024) { setMessage(message, uiText.text("workbench.account-management.choose-png-image-no-larger-than-135-kb"), true); return; }
         data = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(Object.assign(new Error("Image"), { text_key: "workbench.account-management.choose-png-image-no-larger-than-135-kb" })); reader.onerror = () => reject(Object.assign(new Error("Image"), { text_key: "workbench.account-management.choose-png-image-no-larger-than-135-kb" })); reader.readAsDataURL(file); });
       }
       if (!current()) return;
       await request("/profile", { displayName: name.value.trim(), expectedVersion: user.version, ...(data !== undefined ? { avatarDataUrl: data } : {}) }, { "Idempotency-Key": crypto.randomUUID() }, "PATCH");
-      await refresh(); if (current()) { profile(); message.textContent = uiText.text("workbench.account-management.profile-saved"); }
+      await refresh(); if (current()) { profile(); setMessage(message, uiText.text("workbench.account-management.profile-saved")); }
     }); };
   }
   async function methods() {
@@ -164,10 +170,10 @@ export function openAccountManagement(ui: AccountUi, user: UserView, back: () =>
     else form.append(node("p", action.kind === "unlink" ? uiText.text("workbench.account-management.confirm-unbind-named", { name: action.label ?? "" }) : uiText.text("workbench.account-management.verification-complete-confirm-sign-method-update")));
     accountActions(ui, action.kind === "unlink" ? "workbench.account.remove-method" : "workbench.account.confirm-save", () => perform(methods), action.kind === "unlink");
     form.onsubmit = e => { e.preventDefault(); const values = new FormData(form); void perform(async () => {
-      if (action.kind === "password" && values.get("password") !== values.get("confirm")) { message.textContent = uiText.text("workbench.account-management.passwords-do-not-match"); return; }
+      if (action.kind === "password" && values.get("password") !== values.get("confirm")) { setMessage(message, uiText.text("workbench.account-management.passwords-do-not-match"), true); return; }
       const path = action.kind === "password" ? "/password/change" : action.kind === "bind" ? "/login-methods/bind" : "/login-methods/" + encodeURIComponent(action.bindingId!) + "/" + action.kind;
       await request(path, { reauthHandle, expectedVersion: listed.version, ...(identityHandle ? { identityHandle } : {}), ...(action.kind === "password" ? { newPassword: String(values.get("password")) } : {}) }, { "Idempotency-Key": key });
-      if (current()) { form.reset(); await methods(); message.textContent = uiText.text("workbench.account-management.account-settings-saved"); }
+      if (current()) { form.reset(); await methods(); setMessage(message, uiText.text("workbench.account-management.account-settings-saved")); }
     }); };
   }
   profile(); return dispose;
@@ -180,7 +186,7 @@ const tenantPath = (id: string) => "/tenants/" + encodeURIComponent(id);
 function createTenantPanel(ui: AccountUi, load: () => Promise<void>) {
   const [form, dialog, message, node, , , request, perform] = ui;
   let generation = 0, active = true;
-  const begin = (title: string) => { const own = ++generation; form.onsubmit = e => e.preventDefault(); form.replaceChildren(node("h3", uiText.text(title))); message.textContent = ""; return () => active && own === generation && dialog.open; };
+  const begin = (title: string) => { const own = ++generation; form.onsubmit = e => e.preventDefault(); form.replaceChildren(node("h3", uiText.text(title))); setMessage(message); return () => active && own === generation && dialog.open; };
   async function list<T>(path: string) {
     const values: T[] = [], seen = new Set<string>(); let cursor: string | null = null;
     do {
@@ -201,7 +207,7 @@ function createTenantPanel(ui: AccountUi, load: () => Promise<void>) {
   async function change(path: string, body: unknown, text: string, patch?: boolean, reload = load) {
     try { await request(path, body, { "Idempotency-Key": crypto.randomUUID() }, patch ? "PATCH" : undefined); }
     catch (error) { if (active && dialog.open) await reload(); throw error; }
-    if (active && dialog.open) { await reload(); message.textContent = uiText.text(text); }
+    if (active && dialog.open) { await reload(); setMessage(message, uiText.text(text)); }
   }
   const panel = [ui, begin, list, select, submit, change, load] as const;
   return [panel, () => { active = false; generation++; form.onsubmit = null; }] as const;

@@ -1,6 +1,7 @@
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { roundReadResults } from "../horizontal/agent-host/dist/adapters/prologue-action-invocation.js";
+import { newsHere } from "../horizontal/agent-host/dist/dispatch/news.js";
 import { declaredPrompts, agentPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -8,9 +9,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, savedAgentHistoryView, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentFrozenCharacter } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { LocalHost, homePrompts, createHostPermissions, hostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost, homePrompts, createHostPermissions, hostEnabledPlugins } from "@molis-ai/molis-work-app-local-host/testing";
 import { authorizeMcpActions, prepareMcpActionReview } from "../apps/local-host/dist/mcp-action-client.js";
 import { allowClientActions } from "./fixtures/mcp-client-grants.js";
 import { ActionError, type ActionDefinition, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -44,18 +45,20 @@ test("APR-08: fixed SDK action reviews follow the action's current allow and ign
   const db = new DatabaseSync(join(home, "notes.sqlite")); db.exec("CREATE TABLE notes (body TEXT NOT NULL)");
   const definition: ActionDefinition = { capability_id: "fixture.notes.write", operation: "command", action: {
     title: "Save note", description: "Write a reviewed note", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: ["notes:write"], subject_kinds: [],
-    input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } } };
+    input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false } } };
   local.actionRegistry(project).registerProvider({ provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, definitions: [definition],
     handlers: [{ ...definition, handle: (_context, input) => { db.prepare("INSERT INTO notes VALUES (?)").run((input as { text: string }).text); return { saved: true }; } }] });
   const caller = { actor_id: "agent:prologue", audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: project.project_id, permissions: [] };
   const view = (await local.inspectActions(caller, project))[0]!;
   const selected = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
-  let callNext = false;
+  let callNext = false, misspelt = false;
+  const asked: object[] = [];
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as { tools: Array<{ name: string; description: string }> };
-    if (!callNext) return response(); callNext = false;
+    if (!callNext) { asked.push(body); return response(); } callNext = false;
     const tool = body.tools.find(tool => tool.description.includes("Write a reviewed note")); assert.ok(tool);
-    return response(tool.name, { text: "fixed proposal" });
+    asked.push(body);
+    return response(tool.name, misspelt ? { txt: "fixed proposal", text: "x" } : { text: "fixed proposal" });
   });
   const prompts = homePrompts(home);
   const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["board", "p", "project"] }) }), host = new AgentHost({ prompts, reviews: queue });
@@ -101,6 +104,12 @@ test("APR-08: fixed SDK action reviews follow the action's current allow and ign
     await until(async () => { const current = await adapter.read(run.ref); return ["completed", "failed", "cancelled"].includes(current.phase) ? current : undefined; });
     assert.equal(db.prepare("SELECT COUNT(*) n FROM notes").get()!.n, writes);
   }
+  // A field it does not take is refused before anybody is asked, and the model is told what the action takes.
+  await allowClientActions(mcpHost, caller.actor_id, project.project_id, [view]); callNext = misspelt = true; asked.length = 0;
+  const wrong = await host.start("prologue", { ...owner, session, directory, task: "Save a note", role_id: "writer", action_tools: [selected] }, authority);
+  await until(async () => (await adapter.read(wrong.ref)).phase === "completed");
+  assert.deepEqual([queue.list("project", "pending"), db.prepare("SELECT COUNT(*) n FROM notes").get()!.n], [[], writes]);
+  assert.match(JSON.stringify(asked.at(-1)), /actions\.input_invalid: [^\n]*text/u);
   assert.deepEqual(prompts.uses("system:agent-host/review.revise").map(use => use.caller), [`agent:${owner.plugin_id}`]);
 });
 
@@ -293,6 +302,41 @@ test("C-09 real SDK keeps callers separate and stops a read round while its orig
   } finally { firstRelease.resolve(); cancelRelease.resolve(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
 
+test("C-08 real SDK: a field an action does not take is refused with what it takes, on a tool of its own as through the gateway, and nothing runs on what is left", { timeout: 40_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-agent-action-closed-"));
+  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }), mcpHost = withPermissions(t, local), project = { project_id: "p", storage_key: "memory:p" };
+  const definition: ActionDefinition = { capability_id: "closed.notes.read", operation: "query", action: {
+    title: "Read notes", description: "Read the notes of one section", kind: "query", effect: "read", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [],
+    input_schema: { type: "object", properties: { key: { type: "string" }, section: { type: "string" } }, required: ["key"], additionalProperties: false }, output_schema: { type: "object" } } };
+  const ran: unknown[] = [], requests: any[] = [], calls: object[] = [{ key: "A", secton: "2" }, { key: "A", section: "2" }];
+  local.actionRegistry(project).registerProvider({ provider: { provider_id: "notes", kind: "plugin", title: "Notes" }, definitions: [definition],
+    handlers: [{ ...definition, handle: (_context, input) => { ran.push(input); return { text: "section two" }; } }] });
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
+    const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)); requests.push(body);
+    const next = calls.shift();
+    return next ? response(body.tools.find((tool: any) => tool.description.includes("Read the notes of one section")).name, next) : response();
+  });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "50355048-2099-4074-ae27-5a8f3c6d539c", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
+  const owner = { project_id: "p", plugin_id: "caller", install_id: "i", actor_id: "user" };
+  const caller = { actor_id: "agent:closed", audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: "p", permissions: [] };
+  await allowClientActions(mcpHost, caller.actor_id, "p", [(await local.inspectActions(caller, project))[0]!]);
+  try {
+    const { ref } = await host.start("prologue", { ...owner, session: await adapter.createSession({ ...owner, title: "Closed" }), directory: { canonical_path: home, realpath_verified: true }, task: "Read section 2", role_id: "reader",
+      action_tools: [{ capability_id: definition.capability_id, provider_id: "notes" }] }, {
+      authorizedDirectories: [home], manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: [], host_tools: ["read-file"] }] },
+      actions: async (_runtime, { validate } = {}) => {
+        const current = (signal?: AbortSignal) => authorizeMcpActions(mcpHost, { ...caller, signal }, project, validate);
+        return { discover: async () => { const auth = await current(); return auth.service.discover(auth.context); },
+          invoke: async (reference, input, signal) => { const auth = await current(signal); return auth.service.invoke(auth.context, reference, input); } };
+      } });
+    await until(async () => (await adapter.read(ref)).phase === "completed");
+    assert.deepEqual(ran, [{ key: "A", section: "2" }], "the misspelt one never ran without its section");
+    assert.match(JSON.stringify(requests[1].messages.at(-1)), /TOOL_ARGUMENTS_INVALID.*section/, "the model is told what the action takes");
+  } finally { await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
+});
+
 test("APR-08/C-08 a stopped fixed write keeps its original SDK receipt unknown after an unverified late failure", async t => {
   const root = await mkdtemp(join(tmpdir(), "fixed-action-receipt-")), queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["board", "p", "project"] }) });
   const view: ActionView = { capability_id: "notes.save", operation: "command",
@@ -333,6 +377,55 @@ test("APR-08/C-08 a stopped fixed write keeps its original SDK receipt unknown a
   await queue.refresh("board");
   assert.deepEqual(queue.receipt(review.review_id), unknown);
   assert.equal(writes, 1);
+});
+
+for (const how of ["is out when the round is stopped", "runs out of its time", "is out when its round's time is up", "says itself that nobody knows"] as const) test(`APR-08/C-08 a sent action that ${how} holds the conversation by the same word as its card and its step, until the person says, and is told once`, { timeout: 30_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "fixed-action-unknown-")), queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["board"] }) });
+  const view: ActionView = { capability_id: "notes.save", operation: "command", provider: { kind: "plugin", provider_id: "notes", title: "Notes" }, availability: { available: true },
+    action: { kind: "operation", title: "Write one note", description: "Write one reviewed note", effect: "external_send", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" },
+      ...(how === "runs out of its time" ? { execution: { timeout_ms: 300 } } : {}) } };
+  let ask = false, writes = 0;
+  const endpoint = await loopbackModel(t, async (_url, init) => {
+    const tool = (JSON.parse(String(init.body)) as { tools: Array<{ name: string; description: string }> }).tools.find(item => item.description.includes(view.action.description));
+    return ask ? (ask = false, response(tool!.name, {})) : response();
+  });
+  const open = () => createPrologueNodeAdapter({ permissions: queue.permissions, app: { appId: "molis.test.fixed-unknown", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), boardPermission: sameProjectBoards, reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
+  let adapter = await open();
+  const entered = Promise.withResolvers<void>();
+  t.after(async () => { try { await adapter.close(); } finally { queue.close(); await rm(root, { recursive: true, force: true }); } });
+  const owner = { project_id: "board", plugin_id: "writer", install_id: "original", actor_id: "person" }, session = await adapter.createSession({ ...owner, title: "Receipt" });
+  const invoke = async () => { writes++; entered.resolve(); if (how === "says itself that nobody knows") throw new ActionError("actions.outcome_unknown", "The line went dead", { text_key: "common.error.unavailable" }); return new Promise(() => {}); };
+  const tries = async () => { ask = true; return (await adapter.start({ ...owner, session, directory: { canonical_path: root, realpath_verified: true }, task: "Write one note", role_id: "writer", ...(how === "is out when its round's time is up" && !writes ? { budget: { max_duration_ms: 1500 } } : {}), action_tools: [{ capability_id: view.capability_id, provider_id: view.provider.provider_id }],
+    role: { role_id: "writer", execution: "operate", host_tools: ["read-file"], prompts: [], actions: { tools: [view], client: { discover: async () => [view], invoke } } } })).ref; };
+  const asked = (run_id: string) => queue.list("board", "pending").find(row => row.run?.run_id === run_id);
+  const over = (ref: Awaited<ReturnType<typeof tries>>) => until(async () => { const read = await adapter.read(ref); return read.ended_at && !adapter.sessionTransitionPending(session) ? read : undefined; });
+  const same = async () => { await queue.refresh("board"); return [queue.receipt(review.review_id)!.effect_uncertain !== undefined, (await adapter.readSession(session)).unsettled_write === true]; };
+  const step = async () => (await adapter.read(first)).activity.map(({ state, settled }) => [state, settled?.outcome]);
+  const first = await tries(), review = await until(() => asked(first.run_id));
+  await queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "person" });
+  await entered.promise;
+  if (how === "is out when the round is stopped") { assert.deepEqual(await same(), [false, false], "still out"); await adapter.control(first, { kind: "stop" }); }
+  await over(first);
+  assert.deepEqual([await same(), await step()], [[true, true], [["unknown", undefined]]]);
+  // What there is to tell of that round, were it the latest one.
+  const news = async () => (await newsHere({ readSession: async () => ({ latest_run: await adapter.read(first) }) as never, collaboration: adapter.collaboration }, "board", session.session_id))?.news.key;
+  assert.equal(await news(), `look-first:${first.run_id}`);
+  const next = await tries(), { activity } = await over(next);
+  assert.deepEqual([activity.map(({ error_code }) => error_code), asked(next.run_id), writes], [["EFFECT_PAUSED_FOR_RECONCILE"], undefined, 1]);
+  await queue.recover({ review_id: review.review_id, action: "not-happened", actor_id: "person" }, async () => { throw new Error("nothing to observe"); }, { beforeEffect() {}, assertCurrent() {} });
+  assert.deepEqual([await same(), await step(), await news()], [[false, false], [["unknown", "failed"]], undefined], "their own word is no news to them");
+  const free = await tries(), again = await until(() => asked(free.run_id));
+  await queue.respond({ review_id: again.review_id, version: again.reference.version, decision: "reject", actor_id: "person" });
+  await over(free);
+  await adapter.close();
+  adapter = await open();
+  assert.deepEqual([await step(), await news()], [[["unknown", "failed"]], undefined], "as after a restart");
+  const saved = savedAgentHistoryView(await adapter.savedHistory.read(session.session_id, owner, () => {}));
+  assert.deepEqual(saved.runs.find(run => run.ref.run_id === first.run_id)?.activity.map(a => [a.state, a.settled?.outcome]),
+    [["unknown", "failed"]], "a saved copy keeps the person's answer on that step");
+  assert.equal(saved.runs.filter(run => run.ref.run_id !== first.run_id).some(run => run.activity.some(a => a.settled)), false);
+  assert.equal(writes, 1, "reading the saved copy never runs the write again");
 });
 
 test("Agent tool declarations preserve each provider's own deadline and leave undeclared actions unlimited", async () => {
@@ -484,7 +577,7 @@ test("the SDK gets stable provider ids, English effects and the original schema 
       const tool = base.tools.find(item => item.registration.description?.includes(`[${provider} / note.act${index}]`))!.registration;
       assert.ok(tool.description.startsWith(meaning));
       assert.equal(tool.effectKind, effect === "read" ? "read" : "external_send");
-      assert.deepEqual(tool.parameters, { type: "object", required: ["title"], properties: { title: {
+      assert.deepEqual(tool.parameters, { type: "object", additionalProperties: true, required: ["title"], properties: { title: {
         type: "string", description: "Exact title", minLength: 1, examples: ["Meeting notes"] } } });
       assert.ok(!used.has(tool.name));
       used.add(tool.name);

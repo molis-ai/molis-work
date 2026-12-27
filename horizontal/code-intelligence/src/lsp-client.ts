@@ -7,10 +7,10 @@
  * deadline rejects the request in flight and is marked dead; a later call starts a fresh one.
  */
 
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import path from "node:path";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
-import { OWN_PROCESS_GROUP, signalProgram } from "@molis-ai/molis-work-host-base";
+import { signalProgram, startProgram } from "@molis-ai/molis-work-host-base";
 import type { WorkspaceDocumentSymbol } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { AgentWriteCheckCause, AgentWriteChecks, AgentWriteCheckError } from "@molis-ai/molis-work-contracts/services/agent-host";
 
@@ -88,7 +88,7 @@ export function startLanguageServer(spec: LanguageServerSpec, options: { readonl
    * programs see it.
    */
   const env = hostChildEnvironment(process.env);
-  const child = spawn(spec.command, [...(spec.args ?? [])], { ...OWN_PROCESS_GROUP, cwd: options.cwd, stdio: ["pipe", "pipe", "pipe"], env });
+  const child = startProgram(spec.command, spec.args ?? [], { cwd: options.cwd, stdio: ["pipe", "pipe", "pipe"], env });
   return connectLanguageServer(child, options.timeoutMs);
 }
 
@@ -161,7 +161,8 @@ export function connectLanguageServer(child: ChildProcess, timeoutMs?: number): 
   });
   child.stderr?.resume();
   child.stdin!.on("error", () => poison("the language server closed its input"));
-  child.on("exit", () => { alive = false; failAll(new Error("The language server exited")); });
+  // What the server started (a TypeScript service's `tsserver`) goes with it, however it ended.
+  child.on("exit", () => { alive = false; signalProgram(child, "SIGKILL"); failAll(new Error("The language server exited")); });
   child.on("error", (error) => { alive = false; failAll(new Error("Language server could not start", { cause: error })); });
   const request = <T>(method: string, params: unknown, options?: number | LspRequestOptions): Promise<T> => new Promise<T>((resolve, reject) => {
     const resolved = typeof options === "number" ? { timeoutMs: options } : options;

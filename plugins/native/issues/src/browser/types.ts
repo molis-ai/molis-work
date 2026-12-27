@@ -17,7 +17,7 @@ export interface PageReport { readonly url: string | null; readonly title: strin
 
 /** What the workbench hands the Issue page's client. */
 export type IssuesHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "root" | "route" | "pluginRoute" | "pluginId" | "drafts" | "confirmBox" | "readRefusal" | "onRefresh" | "showToast" | "returns"> & {
+  "root" | "side" | "route" | "pluginRoute" | "pluginId" | "drafts" | "confirmBox" | "readRefusal" | "onRefresh" | "showToast" | "returns"> & {
   mountPluginClient(root: HTMLElement): Scope | null;
   status?(state: string): void;
   page?(): unknown;
@@ -142,6 +142,8 @@ export interface IssuesPage {
   open(id: string): Promise<void>;
   back(signal?: AbortSignal): Promise<void>;
   render(): void;
+  /** Runs what draws the list, or needs what was just drawn in it, once no press is on it: a row drawn again under a press takes the click with it. */
+  listSettled(draw: () => void): void;
   loadMore(): Promise<void>;
   refreshList(signal: AbortSignal, ids?: ReadonlySet<string>): Promise<void>;
   refreshDetail(signal: AbortSignal): Promise<void>;

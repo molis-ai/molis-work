@@ -88,7 +88,7 @@ export interface StudioStandardChoice {
   readonly text?: string;
 }
 
-/** The Agent's preferences (⑤): absent fields inherit the workbench's model and effort, and 40 turns. */
+/** The Agent's preferences (⑤): absent fields inherit the workbench's model and effort, and as many turns as the work takes. */
 export interface StudioAgentPreferences {
   readonly model?: { readonly provider_id: string; readonly model_id: string } | null;
   readonly reasoning_effort?: AgentReasoningEffort | null;
@@ -111,8 +111,6 @@ export interface PluginStudioAdvancedSettings extends StudioSettingsLayer {
   readonly roles?: Readonly<Record<string, StudioSettingsLayer>>;
 }
 
-export const DEFAULT_STUDIO_MAX_TURNS = 40;
-
 /** One standard as it applies to a round. */
 export interface EffectiveStudioStandard {
   readonly id: string;
@@ -127,7 +125,7 @@ export interface EffectiveStudioStandard {
 export interface EffectiveStudioSettings {
   readonly standards: readonly EffectiveStudioStandard[];
   readonly custom_instructions: readonly string[];
-  readonly agent: { readonly model: { provider_id: string; model_id: string } | null; readonly reasoning_effort: AgentReasoningEffort | null; readonly max_turns: number };
+  readonly agent: { readonly model: { provider_id: string; model_id: string } | null; readonly reasoning_effort: AgentReasoningEffort | null; readonly max_turns: number | null };
 }
 
 const nonEmpty = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
@@ -159,7 +157,7 @@ export function effectiveStudioSettings(settings: PluginStudioAdvancedSettings =
     agent: {
       model: model && nonEmpty(model.provider_id) && nonEmpty(model.model_id) ? { provider_id: model.provider_id, model_id: model.model_id } : null,
       reasoning_effort: effort === "low" || effort === "medium" || effort === "high" ? effort : null,
-      max_turns: typeof turns === "number" && Number.isSafeInteger(turns) && turns > 0 ? turns : DEFAULT_STUDIO_MAX_TURNS,
+      max_turns: typeof turns === "number" && Number.isSafeInteger(turns) && turns > 0 ? turns : null,
     },
   };
 }

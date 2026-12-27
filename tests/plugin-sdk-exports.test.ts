@@ -42,6 +42,7 @@ const sdk = await import(pathToFileURL(join(sdkDirectory, sdkEntry)).href) as Sd
 const NOT_FOR_PLUGINS: Readonly<Record<string, string>> = {
   definePlatformPrompt: "Host side: a platform module's own prompt; a plugin declares its prompts in its Manifest",
   bindActionClient: "Host and test side: binds a client to a call context; a running plugin uses `context.services.actions`",
+  withPluginWork: "Host side: records which piece of a plugin's work a call is part of, under the plugin the Host knows; a plugin names its work in its control",
   withControlChecks: "Host side: joins a control into the checks of a client that forwards it; a plugin's control reaches them through `context.services.actions`",
 };
 
@@ -307,8 +308,8 @@ test("an author's published kind compares kept content and only continues from t
       return true;
     },
   );
-  assert.equal(publishedCopyId("p1", uuid, "copy"), publishedCopyId("p1", uuid2, "copy"));
-  assert.notEqual(publishedCopyId("p1", uuid, "copy"), publishedCopyId("p1", uuid, "other"));
+  assert.equal(publishedCopyId("p1", "copy"), publishedCopyId("p1", "copy"));
+  assert.notEqual(publishedCopyId("p1", "copy"), publishedCopyId("p1", "other"));
   // A failed first save releases the claim so a subsequent call with another version_uuid succeeds.
   failSave = true;
   await assert.rejects(save("retry-after-fail", artifact), { message: "save failed" });
@@ -342,4 +343,20 @@ test("a plugin reads its turn and the person's page through the SDK, also when t
     allowed_actions: [{ capability_id: probe.capability_id, provider_id: pluginId }] }, probe, {});
   assert.deepEqual(await read({ turn, selection }), [turn, selection]);
   assert.deepEqual(await read({}), [null, null], "outside a turn there is nothing to read");
+});
+
+test("checking composition without a key event preserves the IME tail for Enter", async t => {
+  t.mock.method(performance, "now", () => 1_000);
+  const { createImeGuard } = await import("@molis-ai/molis-work-plugin-sdk/browser");
+  const ime = createImeGuard(500);
+  assert.equal(ime.isActive(), false);
+  ime.start();
+  assert.equal(ime.isActive(), true);
+  const t0 = performance.now();
+  ime.ended(t0);
+  // Zero-arg calls within tailMs must compare against performance.now() (same monotonic clock) and not wipe endedAt.
+  assert.equal(ime.isActive(), true);
+  assert.equal(ime.isActive(), true);
+  assert.equal(ime.isActive({ key: "Enter", timeStamp: t0 + 250 }), true);
+  assert.equal(ime.isActive({ key: "Enter", timeStamp: t0 + 600 }), false);
 });

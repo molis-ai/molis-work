@@ -1,4 +1,4 @@
-import { roleRows, taskRoles } from "../characters/common.js";
+import { missingTools, roleRows, taskRoles } from "../characters/common.js";
 import { characterRefKey } from "@molis-ai/molis-work-contracts/modules/character-refs";
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
@@ -160,7 +160,7 @@ export function createChoosers({
     if (!catalog) return [];
     const rows = roleRows(catalog, catalog.in_project ? "project" : "personal");
     const using = roleKey(chosenCharacter()?.ref);
-    return rows.filter(one => (one.ref.kind !== "plugin" || roleKey(one.ref) === using) && one.availability.available && (one.host_tools === null || one.host_tools.every(tool => role_tools.includes(tool))))
+    return rows.filter(one => (one.ref.kind !== "plugin" || roleKey(one.ref) === using) && one.availability.available && !missingTools(one, role_tools).length)
       .map(({ ref, title, character_id }): AssistantCharacter => ({ ref, title, character_id }));
   };
   const projectExecutors = () => executorsReady && executorsFor && session.project && executorsFor === session.project.id ? executors : null;

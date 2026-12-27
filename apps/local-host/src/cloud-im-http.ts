@@ -54,12 +54,13 @@ function text(v: unknown) {
   if (typeof v !== "string" || !v.trim()) throw cloudImFailure(400);
   return v;
 }
-/** Search page size when the caller names none, as on a room on this machine; any caller may ask for another. */
+/** Search page size when the caller names none, as on a room on this machine; capped at `SEARCH_PAGE_MAX` (L5). */
 const SEARCH_PAGE_SIZE = 50;
-function positive(raw: string | null, fallback: number | null): number | null {
+const SEARCH_PAGE_MAX = 100;
+function positive(raw: string | null, fallback: number | null, max = Number.MAX_SAFE_INTEGER): number | null {
   if (raw === null) return fallback;
   const n = Number(raw);
-  if (!/^[1-9]\d*$/u.test(raw) || !Number.isSafeInteger(n)) throw cloudImFailure(400);
+  if (!/^[1-9]\d*$/u.test(raw) || !Number.isSafeInteger(n) || n > max) throw cloudImFailure(400);
   return n;
 }
 /** What its author sees of a message that did not reach the others; `refused` says why it never will. */
@@ -123,10 +124,10 @@ async function roomAction(
     }
     return { positions: client.cache((c) => c.positions(link.room)), unread: {} };
   }
-  // The same page as a room on this machine answers (`ImSearchPage`): the caller picks page_size, next_cursor reads on.
+  // The same page as a room on this machine answers (`ImSearchPage`): the caller picks page_size (capped at SEARCH_PAGE_MAX), next_cursor reads on.
   if (!body && sub === "/search") {
     const found = await client.search(link, url.searchParams.get("q") ?? "", {
-      before: positive(url.searchParams.get("cursor"), null), size: positive(url.searchParams.get("page_size"), SEARCH_PAGE_SIZE)!,
+      before: positive(url.searchParams.get("cursor"), null), size: positive(url.searchParams.get("page_size"), SEARCH_PAGE_SIZE, SEARCH_PAGE_MAX)!,
     });
     return {
       items: client.cache((c) => found.messages.flatMap((row) => {

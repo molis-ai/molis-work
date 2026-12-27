@@ -1,6 +1,6 @@
 import { toldNow } from "./fixtures/told-now.js";
 import { runBackgroundWork, runWithLocale } from "@molis-ai/molis-work-host-base";
-import { attentionChanged, onAttentionChangeOf } from "../apps/local-host/dist/attention-reader.js";
+import { attentionChanged, onAttentionChangeOf } from "@molis-ai/molis-work-service-attention";
 import { currentPluginTextCall, runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineBackgroundTasksAction } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -20,7 +20,8 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStart
 import { backgroundTaskRow } from "@molis-ai/molis-work-service-mainline";
 import { reply } from "./fixtures/fixture-replies.js";
 import { answeringTitles } from "./fixtures/background-calls.js";
-import { homePrompts, ASSISTANT_AGENT, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME, AssistantReportRounds, AssistantService, AssistantStore, AssistantTaskReports, LocalHost, REPORT_SURFACE, assistantRoundActions, installHostUiText, reportOnlyAuthority, reportTurn, roundGetsSidePanel, type TaskReport } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, ASSISTANT_AGENT, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME, AssistantReportRounds, AssistantService, AssistantStore, AssistantTaskReports, LocalHost, REPORT_SURFACE, assistantRoundActions, reportOnlyAuthority, reportTurn, roundGetsSidePanel, type TaskReport } from "@molis-ai/molis-work-app-local-host/testing";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
@@ -384,6 +385,7 @@ for (const [race, name] of [
     let view = await service.read(work.work_id);
     for (let i = 0; i < 300 && view.work.state !== "completed"; i++) { await new Promise(resolve => setTimeout(resolve, 20)); view = await service.read(work.work_id); }
     assert.deepEqual(store.rounds(work.work_id).map(round => [round.written_by, round.report_only]), [["host", true]], "the one round is the Host's and stored as a report");
+    assert.equal(await adapter.collaboration!.lastStarted(store.get("user", work.work_id).session_id!), undefined, "RRC-01 the runtime keeps it as one nobody started, so it neither counts as going on by itself nor begins that count again");
     assert.equal(work.origin?.surface, REPORT_SURFACE);
     assert.deepEqual(systems.map(system => system.split(instruction).length - 1), [1]);
     assert.ok(systems.every(system => !system.includes("整理周报")));
@@ -406,47 +408,29 @@ for (const [race, name] of [
   } finally { releaseModel.resolve(); service.continuations.close(); db.close(); await adapter.close(); await local.close(); releaseHeldHomeSqlite(home); await rm(home, { recursive: true, force: true }); }
 });
 
-test("RRC-01 RRC-02 rounds that only report neither use up nor start again what a work may do on its own, across a restart: it still stops at the cap", async () => {
-  const home = await mkdtemp(join(tmpdir(), "molis-report-rounds-"));
-  const open = () => openBaselineHomeSqlite(home, ASSISTANT_STORE_NAME, ASSISTANT_STORE_BASELINE);
-  let db = open(), store = new AssistantStore(db);
-  const work = projectWork(store);
-  store.addRound(work.work_id, roundOf("person"));
-  const autoRounds = 4;
+test("a work goes on by itself as often as the person allows: what counts is what the runtime counted, not every round the Host wrote, and the person is told once it stops", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-report-rounds-")), db = openBaselineHomeSqlite(home, ASSISTANT_STORE_NAME, ASSISTANT_STORE_BASELINE), store = new AssistantStore(db);
+  t.after(async () => { db.close(); await rm(home, { recursive: true, force: true }); });
+  const work = projectWork(store), autoRounds = 4;
   store.preferences.set("user", "budgets", JSON.stringify({ ...store.preferences.budgets("user"), autoRounds }));
-  for (let i = 1; i < autoRounds; i++) store.addRound(work.work_id, roundOf(`went-on-${i}`, { written_by: "host" }));
-  for (let i = 1; i <= 3; i++) store.addRound(work.work_id, roundOf(`report-${i}`, { written_by: "host", report_only: true }));
-  db.close();
-  // Restarted: the stored mark, not anything this process remembered, tells a report from a round the work went on in.
-  db = open(); store = new AssistantStore(db);
-  const stored = (runId: string) => store.rounds(work.work_id).find(round => round.run_id === runId);
-  assert.equal(stored("report-2")?.report_only, true);
-  let view: unknown;
-  const host = { adapter: () => ({ readSession: async () => ({ latest_run: null }), collaboration: { read: async () => [view] } }) };
+  store.addRound(work.work_id, roundOf("person"));
+  // Each began at a time the person had set for this conversation: the Host wrote them, and none went on by itself.
+  for (let i = 1; i <= autoRounds * 2; i++) store.addRound(work.work_id, roundOf(`at-its-time-${i}`, { written_by: "host" }));
+  const wait = { wait: { wait_id: "w", state: "satisfied", by: "agent", reason: "条件已满足" }, continuation: { state: "eligible", auto: true, request_key: "k", taskboard_id: "g", node_id: "n" } };
+  const host = { adapter: () => ({ readSession: async () => ({ latest_run: null }), collaboration: { read: async () => [wait] } }) };
   const service = new AssistantService(store, { personalSpace, host: async () => host as never, authority: async () => { throw new Error("not reached"); } }, "user");
+  t.after(() => service.continuations.close());
   let runs = 0;
-  service.dispatcher.dispatch = async (...args: Parameters<typeof service.dispatcher.dispatch>) => {
-    const [on, text, , , , writtenBy] = args, runId = `run-${++runs}`;
-    store.addRound(on.work_id, roundOf(runId, { text, written_by: writtenBy }));
-    return { run_id: runId } as never;
+  service.dispatcher.dispatch = async (...[on, text, , , , written_by]: Parameters<typeof service.dispatcher.dispatch>) => {
+    const run_id = `run-${++runs}`;
+    store.addRound(on.work_id, roundOf(run_id, { text, written_by }));
+    return { run_id } as never;
   };
-  const eligible = (key: string) => { view = { wait: { wait_id: `w-${key}`, state: "satisfied", by: "model", reason: "条件已满足" }, continuation: { state: "eligible", auto: true, request_key: key, taskboard_id: "g", node_id: "n" } }; };
-  /** The runtime asks for the wait that is over. */
-  const goOn = (key: string) => { eligible(key); return service.continuations.startFor({ runtime_id: "prologue", project_id: work.scope.project_id, session_id: "s-main",
-    owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID }, request_key: key, wait_id: `w-${key}`, taskboard_id: "g", node_id: "n", rounds_alone: 0 }); };
-  try {
-    assert.deepEqual(await goOn("k8"), { run: { run_id: "run-1", session_id: "s-main" } },
-      "reports leave the last budgeted automatic round available");
-    store.addRound(work.work_id, roundOf("report-4", { written_by: "host", report_only: true }));
-    const refused = await goOn("k9");
-    assert.equal((refused as { refused?: { code: string } }).refused?.code, "assistant.auto_round_cap", "the next automatic round stops at the personal limit");
-    assert.equal(runs, 1, "nothing started for it");
-    assert.ok(toldNow(store.notices).some(notice => notice.work_id === work.work_id && "key" in notice.text && notice.text.key === "workbench.assistant-notice.handoff-blocked"), "the person is told why it stopped");
-    store.addRound(work.work_id, roundOf("person-again"));
-    store.addRound(work.work_id, roundOf("report-after", { written_by: "host", report_only: true }));
-    assert.deepEqual(await goOn("k10"), { run: { run_id: "run-2", session_id: "s-main" } },
-      "the person's word starts the count again; a report after it does not stand in for it");
-  } finally { service.continuations.close(); db.close(); await rm(home, { recursive: true, force: true }); }
+  const goOn = (rounds_alone: number) => service.continuations.startFor({ runtime_id: "prologue", project_id: work.scope.project_id, session_id: "s-main",
+    owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID }, request_key: "k", wait_id: "w", taskboard_id: "g", node_id: "n", rounds_alone });
+  assert.deepEqual(await goOn(autoRounds - 1), { run: { run_id: "run-1", session_id: "s-main" } });
+  assert.deepEqual([await goOn(autoRounds), runs], [{ refused: { code: "assistant.auto_round_cap" } }, 1]);
+  assert.ok(toldNow(store.notices).some(({ work_id, text }) => work_id === work.work_id && "key" in text && text.key === "workbench.assistant-notice.handoff-blocked"));
 });
 
 test("RRC-03 a store written before opens as it is, at the same version: rounds with no mark keep their meaning, nothing is guessed from words", async () => {

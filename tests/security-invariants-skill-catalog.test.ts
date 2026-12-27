@@ -3,7 +3,7 @@ import { mkdtemp, rm, readFile, writeFile, readdir, chmod } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { SkillCatalog, homeAgentDefinitions, type CatalogSkill } from "@molis-ai/molis-work-app-local-host";
+import { SkillCatalog, homeAgentDefinitions, type CatalogSkill } from "@molis-ai/molis-work-app-local-host/testing";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry, type SkillBodyReadResult } from "@molis-ai/molis-work-contracts/services/skills";
 import { type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { installedPackageHost } from "./fixtures/installed-package-host.js";
@@ -54,7 +54,7 @@ test("SKC-12: rejected, cancelled and stale acceptance receipts record no uses; 
     definitions.skills.set("project-a", "install", "coding-review", "manual", "person");
     const caller: ActionExecutionContext = { actor_id: "person", project_id: "project-a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SKILLS_PERMISSIONS,
       signal: controller.signal, beforeEffect: async () => { controller.signal.throwIfAborted(); } };
-    // The round's owner records uses on the Host's own call, which carries the round (`skill_round`, specs/capability-pack §2.3).
+    // The round's owner records uses on the Host's own call, which carries the round (`skill_round`, specs/archive/capability-pack §2.3).
     const round: ActionExecutionContext = { ...caller, skill_round: { consumer: "assistant", named: [skill.ref] } };
     const accept = (accepted = true) => catalog.recordAcceptedUses(round, { accepted, refs: [skill.ref, skill.ref], run_ref: "run-1" });
     await accept(false); assert.deepEqual(definitions.skills.uses("install", "review"), []);

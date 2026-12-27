@@ -10,12 +10,12 @@ import type { PluginSyncBinding, PluginSyncBusinessDatabase, PluginSyncCollectio
 import type { ProjectReplicaDefinition, ProjectReplicaRows, SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { CONTEXT_LEDGER_SCHEMA, relationEdgesReplicationDefinition, relationEdgesTriggerCondition } from "@molis-ai/molis-work-module-context-ledger";
 import { partitionDatabasePath, partitionRoot } from "@molis-ai/molis-work-module-projects";
-import { assertPluginSyncDeclarations, collectionJournalSchemaSql, compileAggregateTrackingSql, compileSyncTrackingSql, createAggregateCopy, createAggregateReplica, createCollectionCopy, createPluginSyncService, createProjectReplicaJournal, createProjectReplicaSection, emptyProjectReplicaRows, firstColumn, mapReplicaSequences, PROJECT_SECTIONS_INLINE_ENCODING, type ProjectSectionsExtras, receiveProjectSections, withProjectSectionsExtras } from "@molis-ai/molis-work-module-sync-replication";
+import { assertPluginSyncDeclarations, bindSyncCollectionProject, collectionContextProjectSql, collectionJournalSchemaSql, compileAggregateTrackingSql, compileSyncTrackingSql, createAggregateCopy, createAggregateReplica, createCollectionCopy, createPluginSyncService, createProjectReplicaJournal, createProjectReplicaSection, emptyProjectReplicaRows, firstColumn, mapReplicaSequences, PROJECT_SECTIONS_INLINE_ENCODING, type ProjectSectionsExtras, receiveProjectSections, withProjectSectionsExtras } from "@molis-ai/molis-work-module-sync-replication";
 import type { PluginProjectDatabaseRecord } from "@molis-ai/molis-work-plugin-runtime";
 import { createSyncConflictIndex, syncSectionsTracking } from "@molis-ai/molis-work-plugin-sdk";
-import { assertSqliteBaselineTriggers, describeSqliteBaseline, FIXED_VERSIONS_SCHEMA_SQL, FIXED_VERSIONS_TABLE, LOCAL_JOURNAL_SCHEMA_SQL, openHomeSqliteFile, PLUGIN_JOURNAL_SCHEMA_SQL, readDatabaseSpace, readStorageSpace, rollbackPreservingError, sqliteBaselineTriggers } from "@molis-ai/molis-work-storage";
+import { assertSqliteBaselineTriggers, describeSqliteBaseline, FIXED_VERSIONS_SCHEMA_SQL, FIXED_VERSIONS_TABLE, LOCAL_JOURNAL_SCHEMA_SQL, openHomeSqliteFile, PLUGIN_JOURNAL_SCHEMA_SQL, readDatabaseSpace, readStorageSpace, runImmediateTransaction, sqliteBaselineTriggers } from "@molis-ai/molis-work-storage";
 import { clearSupersededMarks, createSqliteReplica, crowdedChangeJournals, dueLocalDeletions, hasUnsentReplicaChange, readReplicaExtras, type ReplicaDatabase, replicaMarkSql, sweepLocalDeletions, syncError, writeReplicaExtras } from "@molis-ai/molis-work-sync-journal";
-import { withAttentionExtras } from "./attention-reader.js";
+import { withAttentionExtras } from "@molis-ai/molis-work-service-attention";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { outlivesCall } from "./extension-host/marshal.js";
 import { assertOwnPartitionFile, partitionPluginScope } from "./partition-plugin-scope.js";
@@ -25,7 +25,7 @@ import { hasApprovalOutcomes, verifyPluginApprovalLinks } from "./project-replic
 import { createProjectChunkedContent } from "./project-replication-content.js";
 import { createProjectEvidenceContent } from "./project-replication-content.js";
 import { replicaError } from "./project-replication-content.js";
-import { PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL } from "./project-review-commands.js";
+import { PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL } from "@molis-ai/molis-work-service-permissions";
 import { databaseStamp, passiveSyncRevisions } from "./sync-owner-connections.js";
 
 export interface PluginSyncCollectionIdentity extends PluginSyncIdentity { readonly collection_id: string }
@@ -95,7 +95,7 @@ export function pluginSyncAuthority(home: string, identity: PluginSyncCollection
 }
 
 /** The project the open library is bound to (`bindPluginSyncProject`); the namespaced database names its own `sync_context`. */
-const LIBRARY_PROJECT_SQL='(SELECT project_id FROM sync_context WHERE id=1)';
+const LIBRARY_PROJECT_SQL = collectionContextProjectSql();
 type Context = ReturnType<typeof pluginSyncAuthority>;
 interface Port { readonly home: string; readonly manifest: PluginManifest; readonly approvalDb?: ReplicaDatabase; projectId(): string; assertActive(): void; authorize(permission: string): void }
 type Adapter = (id: string, create: (db: ReplicaDatabase, context: Context) => SyncReplicaAdapter) => SyncReplicaAdapter;
@@ -412,13 +412,11 @@ function sweepLibrary(home: string, partitionId: string, pluginId: string, space
   if (!due.length && !crowded.length) return;
   const db = openHomeSqliteFile(file, { waitForLock: true });
   try {
-    db.exec("BEGIN IMMEDIATE");
-    try {
+    runImmediateTransaction(db, () => {
       for (const namespace of due) sweepLocalDeletions(db as unknown as ReplicaDatabase, namespace, now);
       for (const namespace of crowded) clearSupersededMarks(db as unknown as ReplicaDatabase, namespace);
       check();
-      db.exec("COMMIT");
-    } catch (error) { rollbackPreservingError(error, () => db.exec("ROLLBACK")); throw error; }
+    });
   } finally { db.close(); }
 }
 
@@ -434,13 +432,7 @@ export function pluginSyncTriggers(db: ReplicaDatabase, declaration: PluginDatab
 export function bindPluginSyncProject(db: ReplicaDatabase, manifest: PluginManifest, projectId?: string): void {
   const namespaces = (manifest.sync?.collections ?? []).map(collection => pluginSyncNamespace(manifest, collection.id));
   if (keepsFixedVersions(manifest)) namespaces.push(fixedVersionsNamespace(manifest));
-  for (const namespace of namespaces) {
-    const row = db.prepare(`SELECT project_id FROM ${namespace}_context WHERE id=1`).get();
-    if (!row) throw new Error('SYNC_LIBRARY_CONTEXT_MISSING');
-    if (row.project_id !== null && row.project_id !== (projectId ?? null)) throw new Error('SYNC_LIBRARY_PROJECT_MISMATCH');
-    if (projectId && row.project_id === null) db.prepare(`UPDATE ${namespace}_context SET project_id=? WHERE id=1 AND project_id IS NULL`).run(projectId);
-    if (!db.prepare(`SELECT device FROM ${namespace}_replica_state WHERE id=1`).get()) throw new Error('SYNC_LIBRARY_STATE_MISSING');
-  }
+  for (const namespace of namespaces) bindSyncCollectionProject(db, namespace, projectId);
 }
 
 /** Trusted verified-library owner. Its database accessor includes the collection's platform journal namespace. */

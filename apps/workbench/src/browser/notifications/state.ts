@@ -1,21 +1,19 @@
+import { UNLISTED_SETTINGS_ROWS } from "../../platform-settings-registry.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { BackgroundTaskRow } from "@molis-ai/molis-work-contracts/services/mainline";
 import { objectLink } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { countsOnBadge, type PersonNotification, type PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import type { AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { Display, Host, Session } from "../assistant/types.js";
-import { attentionStore } from "../attention-store.js";
+import type { Host, Session } from "../assistant/types.js";
 import { loadNotifications } from "./loader.js";
 import { systemDelivery } from "./system.js";
 
 type Notice = PersonNotification;
 type Open = NonNullable<Notice["open"]>;
-type Task = BackgroundTaskRow & { readonly project_id?: string };
-interface AttentionDetail { readonly started?: number; readonly notifications?: PersonNotifications | null; readonly tasks?: { readonly tasks: readonly Task[] } | null; readonly background_tasks?: { readonly tasks: readonly Task[] } | null }
+interface AttentionDetail { readonly started?: number; readonly notifications?: PersonNotifications | null }
 
 export interface NotificationsOptions {
-  readonly host: Host; readonly session: Session; readonly display: Display; readonly panel: HTMLElement | null;
-  readonly openWork: (work: string) => void; readonly openDiscussion: (thread: string) => void;
+  readonly host: Host; readonly session: Session; readonly panel: HTMLElement | null;
+  readonly openWork: (work: string) => void; readonly openDiscussion: (place: string) => void;
   /** Whether the page in front has this open, by the id it is opened with. */
   readonly standsOpen: (id: string) => boolean;
   readonly openOnItsPage: (open: NonNullable<AssistantWorkObject["open"]>, title: string, project: string) => void;
@@ -60,7 +58,7 @@ export function settingsPathOf(path: string | undefined, projectId: string | und
  * The page's one hold on the person's notifications: the number, the dots, the marks of the conversations, what counts as seen where it
  * happened, and where each one goes. The list and the banner are their own program, fetched when they are first needed.
  */
-export function createNotifications({ host, session, display, panel, openWork, openDiscussion, standsOpen, openOnItsPage, changed, putAway }: NotificationsOptions) {
+export function createNotifications({ host, session, panel, openWork, openDiscussion, standsOpen, openOnItsPage, changed, putAway }: NotificationsOptions) {
   const { signal } = session, system = globalThis.molisWorkSystemNotices, you = document.querySelector<HTMLElement>("[data-bar-you]");
   let read: PersonNotifications = { items: [], put_off: [] }, taken: unknown, lost = false, changedAt = -1;
   let seeing = false, tried = "", failures = 0, retryAt = 0;
@@ -71,19 +69,23 @@ export function createNotifications({ host, session, display, panel, openWork, o
   const refresh = () => document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
   const view = async () => ui ??= (await loadNotifications()).createNotificationsView(page);
 
-  const discussionShown = () => [...document.querySelectorAll<HTMLElement>("[data-discussion-messages], [data-discussion-dock-messages]")].some(node => node.checkVisibility());
   /** The approval's own card is on the page: a task's, a plugin's or the side browser's. */
   const cardShown = (asks: readonly string[]) => [...document.querySelectorAll<HTMLElement>("[data-agent-review-item], [data-task-decision]")]
     .some(card => asks.includes(card.dataset.agentReviewItem ?? card.dataset.taskDecision!) && card.checkVisibility());
   /** The desktop's window may stand open behind another app: nothing in it is before the person then, and the system tells them. */
   const behind = () => system !== undefined && document.documentElement.dataset.windowActive === "false";
+  /** A page without a row of its own is up in its row's panel. */
+  const settingsShown = (path: string) => {
+    const section = path.match(/\/settings\/([a-z-]+)/)?.[1] ?? "";
+    return document.querySelector<HTMLElement>(`[data-settings-panel="${UNLISTED_SETTINGS_ROWS[section] ?? section}"]`)?.checkVisibility() === true;
+  };
   const inFront = ({ work_id, open: at, settings_path, asks, level }: Notice): boolean => {
     if (behind()) return false;
     if (asks && cardShown(asks)) return true;
-    if (settings_path) return document.querySelector<HTMLElement>(`[data-settings-panel="${settings_path.match(/\/settings\/([a-z-]+)/)?.[1] ?? ""}"]`)?.checkVisibility() === true;
-    if (work_id) return Boolean(panel && !panel.hidden && !display.discussionMode && session.curId === work_id);
+    if (settings_path) return settingsShown(settings_path);
+    if (work_id) return Boolean(panel && !panel.hidden && session.curId === work_id);
     if (!at || (at.project_id ?? PERSONAL_SPACE_PROJECT_ID) !== here()) return false;
-    if (at.surface === "discussion") return discussionShown() && globalThis.molisWorkDiscussion?.target().threadId === (at.id ?? "");
+    if (at.surface === "discussion") return globalThis.molisWorkDiscussion?.showingPlace(at.id ?? "") === true;
     // One about an object is before the person while they have that object open. A list it stands in says nothing of its time having come.
     if (at.id !== undefined && level !== "silent" && !standsOpen(at.id)) return false;
     const front = document.querySelector<HTMLElement>(".plugin-rail-items [aria-current][data-plugin-id]")?.dataset;
@@ -118,12 +120,6 @@ export function createNotifications({ host, session, display, panel, openWork, o
     void seen(notice).then(() => { failures = 0; }, () => { retryAt = Date.now() + Math.min(30_000, 1000 * 2 ** Math.min(failures++, 5)); }).finally(() => { seeing = false; });
   };
 
-  /** Where an approval waits: the task that asks for it. Without one the plugin's page is opened. */
-  const waitingAt = ({ asks, open: at }: Notice): Open | undefined => {
-    const { tasks, background_tasks } = attentionStore().read();
-    const to = [...tasks?.tasks ?? [], ...background_tasks?.tasks ?? []].find(one => one.open?.id && one.decisions.some(decision => asks?.includes(decision.id)))?.open;
-    return at && to?.id ? { surface: to.surface, id: to.id, title: to.title, project_id: at.project_id } : undefined;
-  };
   /** On a page of that project's workbench it opens in place; from anywhere else that page is gone to. */
   const isHere = ({ project_id }: Open) => host.openItem !== undefined && (project_id ?? PERSONAL_SPACE_PROJECT_ID) === here();
   const openPlace = (to: Open) => {
@@ -144,7 +140,7 @@ export function createNotifications({ host, session, display, panel, openWork, o
     if (settings) document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { detail: { href: new URL(settings, location.origin).href } }));
     else if (notice.work_id) openWork(notice.work_id);
     else if (notice.open) {
-      const to = notice.open.id === undefined ? waitingAt(notice) ?? notice.open : notice.open;
+      const to = notice.open;
       // Leaving this page ends its requests: what was seen is kept first.
       if (isHere(to)) openPlace(to); else void kept.then(() => openPlace(to));
     }
@@ -172,8 +168,8 @@ export function createNotifications({ host, session, display, panel, openWork, o
       dot(tool, lit); tucked ||= lit && !tool.checkVisibility();
     }
     dot(document.querySelector("[data-side-more]"), tucked);
-    // A conversation is behind the key that opens it, unless that opens the discussion; what is louder is told by 你 already.
-    dot(document.querySelector("[data-work-keys] [data-dialog-open]"), !display.discussionMode && local.some(one => one.level === "silent" && one.work_id !== undefined));
+    // A conversation is behind the key that opens it; what is louder is told by 你 already.
+    dot(document.querySelector("[data-work-keys] [data-dialog-open]"), local.some(one => one.level === "silent" && one.work_id !== undefined));
     dot(document.querySelector(".mw-menu__item[data-plugin-id=settings]"), settings);
     dot(you, settings || news.some(one => one.level !== "silent" && !listed.has(arrival(one))));
     const waits = (one: Notice) => one.waits === true || one.level === "strong" && one.unseen, of = (which: readonly Notice[]) => new Set(which.flatMap(one => one.work_id ? [one.work_id] : []));

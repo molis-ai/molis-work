@@ -1,26 +1,30 @@
 import { CODING_PLUGIN_ID } from "../../contract.js";
+import { waitsForCommit } from "../../round-checks.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitle, el, planKey } from "../dom.js";
-import { renderArtifacts, renderGoalFace } from "./goals.js";
-import { noteCreatedSession, refreshState, drawEnvironmentReadiness } from "./configuration.js";
-import { controls, followMemory, resetWindow, showReviews, api, sessionPath, status, following, holdPlace } from "./helpers.js";
-import { renderDirectory, renderChanged, readChangeTally } from "./workspace.js";
+import { drawEnvironmentReadiness } from "./configuration.js";
+import { drawWelcome, renderHome, showTalk } from "./home.js";
+import { controls, followMemory, resetWindow, showReviews, api, status, following, holdPlace } from "./helpers.js";
+import { renderChanged, readChangeTally } from "./workspace.js";
 import { stopLive, readCurrent } from "./read.js";
 import { stopBoard } from "./board.js";
 import { talkPlace, forgetRecords } from "./records.js";
 import type { Page } from "./page.js";
-import { closeReport, showReport, renderCommandRows, renderNextSteps, renderOutcomes, renderPill, offerApproval } from "./report.js";
-import type { ArtifactRow, SessionData, SessionRecord, RunView } from "./shapes.js";
+import { closeReport, showReport, renderCommandRows, renderNextSteps, renderOutcomes, offerApproval } from "./report.js";
+import type { ArtifactRow, RunView } from "./shapes.js";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { renderFacts } from "./run-facts.js";
 import { runPrep } from "./prep-fold.js";
 import { openingOf, replyInHand, roundEntries } from "./run-entries.js";
 import { roundGiven, turnNode } from "./run-turn.js";
+import { roundPictures } from "./run-pictures.js";
 import { planProposalCard } from "../plans.js";
 
 /** Forgets what the last session on show was holding, so the next one is read from nothing. */
 export function leaveSession(page: Page, flush = true) {
-  const { q, s, turns } = page, { cooperationUi, draft } = page.refs;
+  const { q, s, turns } = page, { draft, mail } = page.refs;
+  // A name being written is kept for the conversation it was written on.
+  q("[data-coding-title-place]").querySelector<HTMLInputElement>("input")?.blur();
   // A choice open in a dialog belongs to the session it was opened on: switching closes it unsaved.
   s.materialTicket++;
   s.goalTicket++;
@@ -41,6 +45,8 @@ export function leaveSession(page: Page, flush = true) {
   }
   if (s.current && flush) void draft.flush().catch(error => status(page, { error }));
   s.drawn = "";
+  s.removeTurnIndex?.();
+  delete s.removeTurnIndex;
   void showReviews(page, q("[data-coding-host-reviews]"), []);
   s.recoveryLoading = false;
   s.recoveryBusy = false;
@@ -57,21 +63,21 @@ export function leaveSession(page: Page, flush = true) {
   stopBoard(page);
   forgetRecords(page);
   resetWindow(page);
-  cooperationUi.reset();
+  mail.reset();
 }
 
-/** Puts the page on a session: everything shown belongs to the one before until the first read of this one draws. */
+/** Opens a conversation. */
 export async function select(page: Page, id: string) {
-  const { host, q, root, s } = page, { changeReview, draft } = page.refs;
-  host.revealTask?.();
-  root.dataset.codingResults = "false";
-  root.dataset.codingDetail = "true";
-  s.sessionOnShow = true;
-  // The same session back on show (its tab reopened): the directory's faces read from what is already held.
-  if (id === s.current) {
-    renderGoalFace(page);
-    return s.selectionTask;
-  }
+  page.host.revealTask?.();
+  page.root.dataset.codingResults = "false";
+  showTalk(page, true);
+  await load(page, id);
+}
+
+/** Puts the page on a session, on show or behind the front page: everything shown belongs to the one before until the first read of this one draws. */
+export async function load(page: Page, id: string) {
+  const { q, s } = page, { changeReview, draft } = page.refs;
+  if (id === s.current) return s.selectionTask;
   if (changeReview.active()) changeReview.close();
   q("[data-coding-outcome-list]").replaceChildren();
   q("[data-coding-outcomes]").hidden = true;
@@ -83,6 +89,8 @@ export async function select(page: Page, id: string) {
   s.lastRun = null;
   s.recovery = false;
   s.checkpointBusy = false;
+  s.unsettledWrite = false;
+  s.answeredAfter = "";
   s.checkpointLoading = false;
   s.checkpointKey = "";
   s.statusKey = "";
@@ -91,10 +99,16 @@ export async function select(page: Page, id: string) {
   q("[data-coding-checkpoints-status]").textContent = uiText.text("coding.checkpoints.loading");
   q("[data-coding-commands]").querySelectorAll(":scope > .coding-command").forEach(node => node.remove());
   q("[data-coding-commands]").hidden = true;
-  renderDirectory(page);
+  renderHome(page);
   controls(page);
   s.selectionTask = readCurrent(page, true);
   await s.selectionTask;
+}
+
+/** Whoever opened this tab may have known the conversation by an older name. The list has the newest one: both reads write it there. */
+export function sayName({ s, host }: Page, id: string): void {
+  const listed = s.state.sessions.find(item => item.session_id === id), title = listed ? sessionTitle(listed) : s.read?.id === id ? s.read.title : "";
+  if (title) host.recordSelected?.(id, title);
 }
 
 /** Opens an item of this plugin: a session, or a fixed report or change review of one of its rounds. */
@@ -108,15 +122,12 @@ export async function openCodingItem(page: Page, itemId: string) {
     if (ticket === s.itemTicket) {
       closeReport(page);
       changeReview.close();
-      renderArtifacts(page);
-      // Whoever opened this tab may have known the session by an older name. The list has the newest one: both reads write it there.
-      const listed = s.state.sessions.find(item => item.session_id === itemId), title = listed ? sessionTitle(listed) : s.read?.id === itemId ? s.read.title : "";
-      if (title) page.host.recordSelected?.(itemId, title);
+      sayName(page, itemId);
     }
     return;
   }
   const uuid = itemId.slice(prefix.length);
-  const item = s.artifactRows.find(row => row.reference.version_uuid === uuid)
+  const item = s.artifactRows?.find(row => row.reference.version_uuid === uuid)
     ?? (await api<{ artifacts: ArtifactRow[] }>(page, "/artifacts?version_uuid=" + encodeURIComponent(uuid))).artifacts.find(row => row.reference.version_uuid === uuid);
   if (ticket !== s.itemTicket) return;
   if (!item) throw new Error(uiText.text("coding.error.artifact-reference"));
@@ -130,41 +141,6 @@ export async function openCodingItem(page: Page, itemId: string) {
     s.reportItem = uuid;
     await showReport(page, runId);
   }
-  if (ticket === s.itemTicket) renderArtifacts(page);
-}
-
-/**
- * A new session is only worth keeping once something is written in it: an untouched empty one is reused instead of piling up.
- * Anything with a draft, a Goal or a past run is left alone.
- */
-async function untouched(page: Page): Promise<SessionRecord | null> {
-  const { s } = page, { draft } = page.refs;
-  for (const session of s.state.sessions.filter(item => item.state === "idle" && item.untitled && !item.goal_id)) {
-    if (draft.local(session.session_id)) continue;
-    try {
-      const data = await api<SessionData>(page, sessionPath(session.session_id) + "?window=1");
-      if (data.session.untitled && !data.saved_history?.total && !data.runs.length && !(String(data.draft || "")).trim() && !data.character && !(data.materials || []).length) return session;
-    } catch {
-      // A session that cannot be read is not reused; the next one is looked at.
-    }
-  }
-  return null;
-}
-
-/** Starts a session, or reuses an untouched one, and puts the page on it. */
-export async function create(page: Page) {
-  const { host, s } = page, reuse = await untouched(page);
-  // No title: the session stores `untitled: true` with an empty title (the first round replaces it),
-  // so nothing localized is ever stored and the title renders in whichever language is active.
-  const session = reuse || (await api<{ session: SessionRecord }>(page, "/sessions", "POST")).session;
-  if (!reuse) {
-    noteCreatedSession(page, session);
-    if (s.stateLoaded && !s.state.sessions.some(item => item.session_id === session.session_id)) {
-      s.state = { ...s.state, sessions: [session, ...s.state.sessions] };
-    }
-  }
-  host.openItem(CODING_PLUGIN_ID, session.session_id, sessionTitle(session));
-  await Promise.all([reuse ? Promise.resolve() : refreshState(page), select(page, session.session_id)]);
 }
 
 /** Tells the bottom Assistant this session changed here (its mode, a new round), so a work it shows reads it again. */
@@ -184,9 +160,9 @@ function placeOpening(page: Page, all: readonly RunView[]): boolean {
   return true;
 }
 
-/** An empty session shows the welcome with its suggestions and current workspace readiness; the first words sent take it away. */
+/** A conversation with no round yet, opened in a tab of its own, says where it would work and offers a few ways in; the first words sent take that away. */
 function welcome(page: Page, all: readonly RunView[], opening: boolean) {
-  const { input, q, root, s, turns } = page;
+  const { root, s, turns } = page;
   // One whose rounds could not be read is not an empty one.
   const showWelcome = !all.length && !opening && !s.lastData?.unreadable && !turns.querySelector("[data-coding-saved-history]");
   // Start at the welcome heading even when the input grows. Follow the tail once the first round arrives.
@@ -196,16 +172,11 @@ function welcome(page: Page, all: readonly RunView[], opening: boolean) {
   } else if (!showWelcome && turns.hasAttribute("data-coding-welcoming") && (opening || all.length)) s.follow.resume();
   turns.toggleAttribute("data-coding-welcoming", showWelcome);
   if (!showWelcome) {
-    root.querySelector("[data-coding-welcome]")?.remove();
+    root.querySelector("[data-coding-turns] > [data-coding-welcome]")?.remove();
     turns.querySelector(":scope > [data-coding-prep]")?.remove();
   } else {
-    if (!root.querySelector("[data-coding-welcome]")) {
-      turns.append(q<HTMLTemplateElement>("[data-coding-welcome-template]").content.cloneNode(true));
-      const name = root.dataset.codingWorkspaceName;
-      if (name) turns.querySelectorAll("[data-coding-welcome-workspace]").forEach(node => { node.textContent = name; });
-    }
+    drawWelcome(page);
   }
-  turns.querySelectorAll<HTMLButtonElement>("[data-coding-prompt]").forEach(button => { button.disabled = Boolean(input.value.trim()); });
 }
 
 /** The block of a round in the conversation, made at its place when it is new. */
@@ -238,7 +209,6 @@ export function renderRuns(page: Page, runs: readonly RunView[], all: readonly R
     renderChanged(page);
     drawEnvironmentReadiness(page, s.state.environment_readiness, new Set(runs.map(run => run.ref.run_id)));
     renderFacts(page, all);
-    renderPill(page);
     if (s.records.length) page.refs.hooks.drawRecords(page);
   });
   q("[data-coding-latest]").hidden = Boolean(s.reportRun) || following(page);
@@ -306,7 +276,7 @@ function placeOpeningLines(page: Page, block: HTMLElement, run: RunView, all: re
   const title = entry?.plan?.content.title ?? "", problem = entry?.error || entry?.board_error || "";
   ordered.splice(under, 0, ...[roundGiven(page, block, run), runPrep(page, block, run, run === all.at(-1))].filter(node => node !== null), process);
   placeLine(block, ordered, "data-coding-round-plan", ordered.indexOf(process), !entry ? [] : problem ? [problem] : [uiText.text("coding.records.plan"), lineLink(title, { codingPlanRecord: run.ref.run_id, title })], problem || title);
-  const goal = run.round?.goal_changed ? uiText.text("coding.turn.goal-changed") : "";
+  const goal = run.round?.goal_changed ? uiText.text("coding.turn.goal-changed") : run.round?.goal_passed_over ? uiText.text("coding.turn.goal-passed-over") : "";
   placeLine(block, ordered, "data-coding-goal-changed", ordered.indexOf(process), goal ? [goal] : [], goal);
 }
 
@@ -328,16 +298,20 @@ function settle(block: HTMLElement, ordered: readonly HTMLElement[]) {
   }
 }
 
-/** The pending decision sits where the work stopped; the Host renders it and owns the decision. */
+/**
+ * The pending decision sits where the work stopped; the Host renders it and owns the decision. So does what only the person can say of a
+ * write nobody knows the outcome of, a sub-task's included: it waits at the end of the conversation while no round runs.
+ */
 function placeReview(page: Page, block: HTMLElement, run: RunView, all: readonly RunView[], end: HTMLElement) {
   const { s } = page;
   let inline = block.querySelector<HTMLElement>(":scope > [data-coding-inline-review]");
-  if (run !== all.at(-1) || run.phase !== "awaiting-review") {
+  const asksWord = s.unsettledWrite && isTerminalOrReconcilingAgentPhase(run.phase);
+  if (run !== all.at(-1) || run.phase !== "awaiting-review" && !asksWord) {
     inline?.remove();
     return;
   }
   // Asked again when the round waits on something else, or the session was read again; not for every redraw of the round.
-  const asked = JSON.stringify([run.ref.run_id, run.activity.filter(item => item.state === "started").map(item => item.call_id)]);
+  const asked = JSON.stringify([run.ref.run_id, asksWord, run.activity.filter(item => item.state === "started").map(item => item.call_id)]);
   const known = Boolean(inline) && s.reviewsOf === asked;
   s.reviewsOf = asked;
   if (!inline) {
@@ -348,8 +322,8 @@ function placeReview(page: Page, block: HTMLElement, run: RunView, all: readonly
   if (known) return;
   const signal = s.viewSignal, target = inline;
   // What the round has settled is told by its steps. Under the card it would be the conversation's end, and push the card's head out of view.
-  void Promise.resolve(showReviews(page, target, [run.ref], s.runtimeSessionId, undefined, { limit: 0 })).then(() => {
-    if (!signal?.aborted) offerApproval(page, target);
+  void Promise.resolve(showReviews(page, target, [run.ref], s.runtimeSessionId, undefined, { limit: 0, ...(asksWord && s.runtimeSessionId ? { runSession: s.runtimeSessionId } : {}) })).then(() => {
+    if (!signal?.aborted && !asksWord) offerApproval(page, target);
   });
 }
 
@@ -367,16 +341,26 @@ function placeSources(page: Page, block: HTMLElement, run: RunView, ordered: HTM
   if (list) ordered.splice(ordered.indexOf(answers.at(-1)!) + 1, 0, list);
 }
 
+/** The pictures it took hang after a finished round's last words and their sources; while it goes on, after all it has said and done so far. */
+function placePictures(page: Page, block: HTMLElement, run: RunView, ordered: HTMLElement[]) {
+  const row = roundPictures(page, block, run);
+  if (!row) return;
+  const said = isTerminalOrReconcilingAgentPhase(run.phase) ? ordered.filter(node => node.dataset.kind === "assistant" || node.classList.contains("coding-sources")).at(-1) : undefined;
+  ordered.splice(said ? ordered.indexOf(said) + 1 : ordered.length, 0, row);
+}
+
 /** Draws one round in its block: the entries in their order, what the round did in one line before the answer, and under it what it came to. */
 export function drawRun(page: Page, block: HTMLElement, run: RunView, all: readonly RunView[]) {
   const { s } = page, { renderCards, roundView } = page.refs, last = run === all.at(-1), over = isTerminalOrReconcilingAgentPhase(run.phase);
   block.toggleAttribute("data-live", !over);
   page.refs.hooks.renderQuestions(page, block, run);
-  const ordered = entryNodes(page, block, run, all), stand = graphStand(page, run, all), settled = !s.recovery && !s.checkpointBusy;
-  const { process, after, now } = roundView.draw(block, run, { last, goesOn: last && (run.phase === "reconcile-required" || settled), planOpen: !last && stand.latest && settled });
+  const ordered = entryNodes(page, block, run, all), stand = graphStand(page, run, all), settled = !s.recovery && !s.checkpointBusy && !s.unsettledWrite;
+  const { process, after, now } = roundView.draw(block, run, ordered, { last, goesOn: last && (run.phase === "reconcile-required" && !s.unsettledWrite || settled), planOpen: !last && stand.latest && settled, commits: settled && waitsForCommit(run, all),
+    asked: s.unsettledWrite && run.stop_category === "outcome-unknown", answered: s.answeredAfter === run.ref.run_id && !run.awaiting_input?.length });
   placeOpeningLines(page, block, run, all, ordered, stand, process);
   markWriting(run, all, ordered);
   placeSources(page, block, run, ordered);
+  placePictures(page, block, run, ordered);
   const cards = renderCards(block, run), proposal = planProposalCard(run, block.querySelector(":scope > .coding-plan-proposal"));
   ordered.push(...[cards, proposal].filter(node => node instanceof HTMLElement), after);
   const unread = s.subagentGroups.find(found => found.run_id === run.ref.run_id)?.error || "";

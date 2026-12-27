@@ -2,6 +2,7 @@ import type { GoalListItem, GoalNavigation, GoalCollection, GoalsPageData, Route
 import type { InvalidateTopic, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiClientScope } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ReadGoalView } from "./dom.js";
+import { keepUnsent } from "./dom.js";
 import { pressOver, writeStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { safeJsonScriptLiteral } from "@molis-ai/molis-work-plugin-sdk/ui";
 
@@ -66,18 +67,8 @@ export function refreshClient(host: RefreshHost) {
     // Called only after the page rechecks selection and interaction guards.
     const apply = () => {
       const createDraft = dialog?.open ? readCreateDraft() : null;
-      // Keep only handwritten reasons for proposals still present, separately in the list and Goal detail.
-      // Server checks, item ids and button states always come from the new projection.
-      const pairs: Array<[Element | null, Element | null]> = collectionOnly ? [[treeScroll, nextTree]] : [[treeScroll, nextTree], [documentPane, nextDocument]];
-      for (const [current, next] of pairs) {
-        for (const form of current?.querySelectorAll<HTMLFormElement>("[data-goal-tree-decision-form][data-live-dirty=true]") || []) {
-          const fresh = next?.querySelector<HTMLFormElement>('[data-live-form="' + form.dataset.liveForm + '"]');
-          const reason = form.elements.namedItem("reason"), freshReason = fresh?.elements.namedItem("reason");
-          if (!fresh) continue;
-          if (freshReason instanceof Element && (reason instanceof HTMLTextAreaElement || reason instanceof HTMLInputElement)) freshReason.textContent = reason.value;
-          fresh.dataset.liveDirty = "true";
-        }
-      }
+      // The list and the Goal on show each hold their own forms.
+      const putBack = [keepUnsent(treeScroll), ...(collectionOnly ? [] : [keepUnsent(documentPane)])];
       if (treeScroll) (treeScroll.querySelector("[data-goal-list-view]") ?? treeScroll).innerHTML = (nextTree.querySelector("[data-goal-list-view]") ?? nextTree).innerHTML;
       if (!collectionOnly && nextDocument) {
         documentPane.classList.add("is-syncing");
@@ -86,6 +77,7 @@ export function refreshClient(host: RefreshHost) {
         if (currentSurface && nextSurface) currentSurface.replaceChildren(...nextSurface.childNodes);
         else documentPane.replaceChildren(...nextDocument.childNodes);
       }
+      for (const put of putBack) put();
       if (nextFilter && treeFilter) treeFilter.innerHTML = nextFilter.innerHTML;
       const footer = document.querySelector("[data-tree-footer]");
       if (footer && nextFooter) footer.innerHTML = nextFooter.innerHTML;
@@ -105,8 +97,8 @@ export interface PageState {
   state: GoalsPageData;
   selected: string;
   documentReplaceGeneration: number;
-  /** What the document on show was drawn from, when it was read by itself; undefined when it came with the page. */
-  drawn?: { readonly id: string; readonly html: unknown; readonly generation: number } | undefined;
+  /** The markup the document on show was drawn from, before the page touched it; undefined when none is open or it has changed in place since. */
+  drawn?: { readonly id: string; readonly html: string; readonly generation: number } | undefined;
 }
 
 /** The narrow host ports the Goals refresh controller needs. */
@@ -210,6 +202,9 @@ export function pageRefresh(context: RefreshContext) {
       .some((form) => form.getClientRects().length > 0 || form.closest<HTMLElement>("[data-goal-node-workspace]")?.hidden);
   };
   const shownGoalId = () => documentPane.querySelector<HTMLElement>("[data-goal-view]")?.dataset.goalView || "";
+  /** Whether the document on show already says this. Drawn again it would only take away what the person is pressing, has selected or opened. */
+  const alreadyDrawn = (id: string, html: string) => page.drawn?.id === id && page.drawn.html === html
+    && page.drawn.generation === page.documentReplaceGeneration && shownGoalId() === id;
   // The open reader scrolls on its own; drawn again, it stays where the person was reading.
   const readerPlace = () => {
     const top = documentPane.querySelector("[data-reader-content]")?.scrollTop;
@@ -224,20 +219,20 @@ export function pageRefresh(context: RefreshContext) {
     if (!force && paneInteractionActive()) { missed.documents = true; parts().readConversations(); return; }
     const html = await readGoalView({ route_kind: "document", view: documentCollection, goal_id: id }, signal);
     await unpressed();
-    const { drawn } = page;
     scope.assertCurrent(signal);
-    // Nothing of the Goal is new, as when only a conversation about it moved on: what the person selected or opened in it stays.
-    if (drawn?.id === id && drawn.html === html && drawn.generation === page.documentReplaceGeneration && shownGoalId() === id) { parts().readConversations(); return; }
     const next = new DOMParser().parseFromString(html, "text/html").querySelector("[data-goal-view]") ?? undefined;
     if (!next || next.getAttribute("data-goal-view") !== id) return;
+    // Nothing of the Goal is new, as when only a conversation about it moved on.
+    if (alreadyDrawn(id, next.outerHTML)) { parts().readConversations(); return; }
     const surface = goalSurface();
     if (!surface || generation !== page.documentReplaceGeneration || !primaryDocumentVisible() || shownGoalId() !== id || (!force && paneInteractionActive())) {
       missed.documents = true;
       return;
     }
-    const keepPlace = readerPlace();
+    const keepPlace = readerPlace(), putBack = keepUnsent(surface);
     surface.replaceChildren(next.cloneNode(true));
-    page.drawn = { id, html, generation };
+    putBack();
+    page.drawn = { id, html: next.outerHTML, generation };
     parts().bindGoalEventDocument();
     keepPlace();
   };
@@ -253,7 +248,7 @@ export function pageRefresh(context: RefreshContext) {
   };
 
   /** Puts a refreshed page in place: the Goals lists always, the open Goal's document unless only the lists were read. */
-  const applyRefresh = (goalRefresh: GoalRefresh, nextState: GoalsPageData, applyCollectionOnly: boolean, stage: boolean, signal?: AbortSignal) => {
+  const applyRefresh = (goalRefresh: GoalRefresh, nextState: GoalsPageData, applyCollectionOnly: boolean, stage: boolean, signal?: AbortSignal, drawn?: { readonly id: string; readonly html: string }) => {
     const p = parts();
     const ui = readUiState();
     const treePosition = treeScroll?.scrollTop ?? 0, keepPlace = readerPlace(), selected = page.selected;
@@ -291,7 +286,7 @@ export function pageRefresh(context: RefreshContext) {
     } else {
       applyUiState(ui);
       p.updateAllRelationFormPreviews();
-      page.drawn = undefined;
+      page.drawn = drawn && { ...drawn, generation: page.documentReplaceGeneration };
       p.bindGoalEventDocument();
       if (page.selected === selected) keepPlace();
       requestAnimationFrame(() => { if (!signal?.aborted) documentPane.classList.remove("is-syncing"); });
@@ -327,7 +322,9 @@ export function pageRefresh(context: RefreshContext) {
         const fresh = parsed.querySelector("[data-tree-scroll]");
         if (!fresh) throw new Error(globalThis.t.text("goals.page-refresh.state-incomplete"));
         if (!liveUiInteractionActive() && goalRegionVisible([list])) {
+          const putBack = keepUnsent(list);
           (list.querySelector("[data-goal-list-view]") ?? list).innerHTML = (fresh.querySelector("[data-goal-list-view]") ?? fresh).innerHTML;
+          putBack();
         }
       }
       const graph = parts().graphElement();
@@ -341,7 +338,12 @@ export function pageRefresh(context: RefreshContext) {
     const { parsed, collectionPath } = await readPage(selected, collectionOnly, signal);
     scope.assertCurrent(signal);
     const selectedStillCurrent = selected === page.selected && generation === page.documentReplaceGeneration;
-    const onlyCollection = collectionOnly || !selectedStillCurrent || (!force && !primaryDocumentVisible());
+    const nextView = parsed.querySelector<HTMLElement>("[data-document-pane] [data-goal-view]");
+    const next = nextView ? { id: nextView.dataset.goalView || "", html: nextView.outerHTML } : undefined;
+    const listsOnly = collectionOnly || !selectedStillCurrent || (!force && !primaryDocumentVisible());
+    // The person's own write (`force`) always draws: the form it was sent from is still busy and has to go.
+    const sameDocument = !listsOnly && !force && next?.id === selected && alreadyDrawn(selected, next.html);
+    const onlyCollection = listsOnly || sameDocument;
     if (!force && liveUiInteractionActive(onlyCollection)) { missed.all = true; return; }
     const data = parsed.querySelector("#molis-work-data");
     if (!data) throw new Error(globalThis.t.text("goals.page-refresh.state-incomplete"));
@@ -368,7 +370,12 @@ export function pageRefresh(context: RefreshContext) {
       const collection = parts().prepareGoalRefresh(list, state, parts().visibleGoals(state), page.selected, collectionPath, true, false);
       applyRefresh(collection, state, true, stage, signal);
     } else {
-      applyRefresh(projection, nextState, onlyCollection, stage, signal);
+      applyRefresh(projection, nextState, onlyCollection, stage, signal, next);
+      if (sameDocument) {
+        // The document stays, but its tab still takes the Goal's name from here: it may show another one.
+        parts().applySelection(selected, false);
+        parts().readConversations();
+      }
     }
   };
 

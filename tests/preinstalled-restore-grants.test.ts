@@ -5,7 +5,7 @@ import { capability, permissionScopeKey } from "@molis-ai/molis-work-contracts/p
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { ProjectPluginInstalledView, RestorablePlugin } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { githubIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
-import { PluginPackageStore, openHomePluginStore } from "@molis-ai/molis-work-app-local-host";
+import { PluginPackageStore, openHomePluginStore } from "@molis-ai/molis-work-app-local-host/testing";
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { runningInstalledPlugins } from "../apps/local-host/dist/installed-plugin-host.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";

@@ -7,7 +7,8 @@ import type { openGoalBrowser } from "./goal-browser.js";
 import type { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { operate, operationsOf, person } from "./home-sandbox.js";
-import { readPartitionPrivateValues, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host/testing";
 import { packageAuthor, codeBundle } from "./code-package.js";
 
 // What the two halves of S-package-install-sheet share (tests/security-invariants-package-install-sheet.test.ts for the Host's route,

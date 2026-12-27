@@ -58,26 +58,19 @@ for (const scenario of scenarios) for (const persistence of ["delayed", "failed"
     assert.ok(ended.ended_at);
     if (phase === "stopped") { assert.equal(ended.stop_reason_code, "host"); assert.match(ended.stop_reason!, persistence === "delayed" ? /保护内容/ : /输入不能处理/); }
     assert.doesNotMatch(ended.stop_reason ?? "", /正在保存显示时间/);
-    if (reconcile) {
-      await assert.rejects(adapter.start({ ...request, task: "Wait for original effect" }), { code: "agent.session_busy" });
-      assert.equal(rounds.length, 1, "no new runtime round while the original effect is unknown");
-    } else {
-      const second = await adapter.start({ ...request, task: "Second request" });
-      rounds[1]!.emit({ type: "text-delta", text: "Second result in progress." });
-      assert.equal((await adapter.readSession(session)).latest_run!.ref.run_id, second.ref.run_id);
-    }
+    // 115-LT-03a: an unknown effect holds back writing in the runtime, not the person's next words.
+    const second = await adapter.start({ ...request, task: "Second request" });
+    rounds[1]!.emit({ type: "text-delta", text: "Second result in progress." });
+    assert.equal((await adapter.readSession(session)).latest_run!.ref.run_id, second.ref.run_id);
     const before = (await adapter.readSession(session)).latest_run!;
-    assert.equal(before.phase, reconcile ? "reconcile-required" : "running");
+    assert.equal(before.phase, "running");
     let released = false;
     const published = Promise.withResolvers<void>();
     const off = adapter.observe(first.ref, () => { if (released) published.resolve(); });
     released = true;
     if (persistence === "failed") commit.reject(new Error("private timing storage details")); else commit.resolve();
     await published.promise; off();
-    if (reconcile) {
-      await assert.rejects(adapter.start({ ...request, task: "Timing saved but effect still unknown" }), { code: "agent.session_busy" });
-      assert.equal(rounds.length, 1);
-    } else assert.deepEqual((await adapter.readSession(session)).latest_run, before, "the old timing receipt cannot change the new run");
+    assert.deepEqual((await adapter.readSession(session)).latest_run, before, "the old timing receipt cannot change the new run");
     const final = await adapter.read(first.ref);
     assert.equal(final.phase, scenario); assert.equal(final.ended_at, ended.ended_at);
     assert.deepEqual(final.turns, ended.turns);

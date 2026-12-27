@@ -424,6 +424,11 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
     return [...this.running.values()].map(entry => ({ plugin_id: entry.scope.plugin_id, partition_id: entry.scope.partition_id }));
   }
 
+  /** Each plugin of this partition that is held up now, by how many. */
+  held(partitionId: string): readonly { readonly plugin_id: string; readonly leases: number }[] {
+    return [...this.running.values()].flatMap(({ scope, leases, pending }) => scope.partition_id === partitionId && leases + pending ? [{ plugin_id: scope.plugin_id, leases: leases + pending }] : []);
+  }
+
   /** Stops every instance with no lease or pending waiter whose last use is older than the idle time; returns how many stopped. */
   async sweep(): Promise<number> {
     const due = [...this.running.values()].filter(entry => entry.leases === 0 && entry.pending === 0 && this.now() - entry.lastUsed >= this.idleMs);

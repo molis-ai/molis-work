@@ -95,6 +95,13 @@ async function readFileOrNull(read: Awaited<ReturnType<typeof packageFileReader>
   }
 }
 
+/** A file the package cannot do without: the Manifest declares it, or every plugin has it. */
+async function readDeclared(read: Awaited<ReturnType<typeof packageFileReader>>, name: string): Promise<Buffer> {
+  const bytes = await readFileOrNull(read, name);
+  if (!bytes) throw pluginErrors.package_invalid(`The plugin project has no ${name}`, { key: "workbench.plugin-cli.error.file-missing", args: { file: name } });
+  return bytes;
+}
+
 // ── Plugin entry bundling ─────────────────────────────────────────────────────────────────────────
 
 /** What an author reads when an entry cannot be bundled (`bundle.ts` says why); what the compiler said, line by line, goes along. */
@@ -223,7 +230,7 @@ export async function bundlePluginProject(directory: string, report?: (notes: re
 
 export async function preparePluginProject(directory: string, mode: "pack" | "install", report?: (notes: readonly ManifestAdvisory[]) => void) {
   const read = await packageFileReader(directory);
-  const file = async (path: string) => ({ path, content_base64: (await read(path)).toString("base64") });
+  const file = async (path: string) => ({ path, content_base64: (await readDeclared(read, path)).toString("base64") });
   const manifestFile = await file(PLUGIN_PACKAGE_FILES.manifest);
   const manifest = parsePluginPackageManifest(JSON.parse(Buffer.from(manifestFile.content_base64, "base64").toString("utf8")) as unknown);
   const authoredSources = new Map<string, string>();
@@ -237,7 +244,7 @@ export async function preparePluginProject(directory: string, mode: "pack" | "in
       }
       if (source === undefined) {
         // Asked for by its own name, so that the refusal says which file is missing. Only the page's entry may be left out.
-        if (output === PLUGIN_PACKAGE_FILES.entry) await read(output);
+        if (output === PLUGIN_PACKAGE_FILES.entry) await readDeclared(read, output);
         continue;
       }
       const { code, problems } = await bundlePluginEntry(directory, source, target);
@@ -259,7 +266,7 @@ export async function preparePluginProject(directory: string, mode: "pack" | "in
   const { prompts, methods, icons } = codePackageFiles(manifest);
   const addTextFile = async (path: string): Promise<void> => {
     if (packedPaths.has(path)) return;
-    const bytes = await read(path);
+    const bytes = await readDeclared(read, path);
     decodeUtf8(bytes, path, "Plugin text file is not UTF-8");
     packedPaths.add(path);
     files.push({ path, content_base64: bytes.toString("base64") });

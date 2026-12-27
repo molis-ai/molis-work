@@ -79,7 +79,7 @@ export const ASSISTANT_AGENT: AgentManifest = {
     prompts: ["assistant-base", "assistant-round"], host_tools: ["read-file", "list", "search"], skills: [assistantMethod("project-materials")],
   }, {
     // Delegating one level deep, and keeping or forgetting on the person's words, are the Host's checks on the work itself
-    // (`assistant-delegation.ts`, `assistant-memory-tools.ts`); this role carries only what being delegated means for the reply.
+    // (`assistant-delegation.ts`, `assistant-memory-bridge.ts`); this role carries only what being delegated means for the reply.
     role_id: ASSISTANT_DELEGATED_ROLE_ID, name: "委派的子任务", execution: "operate",
     prompts: ["assistant-base", "assistant-round", "assistant-delegated"], host_tools: [...CONVERSATION_CHILD_HOST_TOOLS],
     skills: [assistantMethod("project-materials"), assistantMethod("connecting-services")],

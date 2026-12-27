@@ -39,23 +39,22 @@ function consumptionIssue(
   value: ProcessItemRecord,
   kind: PluginConsumableVersion["kind"],
 ) {
-  // Personal 成果 belongs to the Home's person; personal process items still belong to the recording actor.
-  if (kind === "process_item" && value.scope === "personal" && value.owner_actor_id !== input.actor_id) return "denied";
+  // A 成果 belongs to the Home's person; a process item still belongs to the recording actor.
+  if (kind === "process_item" && value.owner_actor_id !== input.actor_id) return "denied";
   const compatibility = versionConsumptionCompatibility(value, kind === "artifact" ? manifest.artifacts.consumes : manifest.process_items?.consumes ?? []);
   return compatibility.reason === "compatible_consumer" ? null : compatibility.reason;
 }
 
 /**
- * Whether a stored version is the caller's own: plugin ID and producer binding both match (PG-107).
- * Pass `null` for `actor` on the 成果库, whose personal versions belong to the Home's person.
+ * Whether a stored version is the caller's own: the producer the Host stamped on it is this plugin (PG-107).
+ * Pass `null` for `actor` on the 成果库, whose versions belong to the Home's person.
  */
 function ownsRecord(
-  value: Pick<ProcessItemRecord, "producer_plugin_id" | "producer_binding_signature" | "scope" | "owner_actor_id">,
+  value: Pick<ProcessItemRecord, "producer_plugin_id" | "owner_actor_id">,
   manifest: Pick<PluginManifest, "plugin_uuid">,
   actor: string | null,
 ): boolean {
-  return value.producer_plugin_id === manifest.plugin_uuid && value.producer_binding_signature === manifest.plugin_uuid
-    && (actor === null || value.scope !== "personal" || value.owner_actor_id === actor);
+  return value.producer_plugin_id === manifest.plugin_uuid && (actor === null || value.owner_actor_id === actor);
 }
 
 function summary(value: ProcessItemRecord | ArtifactVersionRecord, kind: PluginConsumableVersion["kind"], title: unknown): PluginConsumableVersion {
@@ -146,11 +145,11 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
       const normalized = normalizeConsumableFilter(value);
       checkInput("list", normalized);
       const filter = filterInput(normalized), listed: PluginConsumableVersion[] = [];
-      const walk = (query: ArtifactsApplicationApi["query"] | ProcessItemsApplicationApi["query"], types: PluginManifest["artifacts"]["consumes"], consume: (page: Array<ArtifactVersionRecord | ProcessItemRecord>) => void, personalOwner?: string) => {
+      const walk = (query: ArtifactsApplicationApi["query"] | ProcessItemsApplicationApi["query"], types: PluginManifest["artifacts"]["consumes"], consume: (page: Array<ArtifactVersionRecord | ProcessItemRecord>) => void, owner?: string) => {
         if (!types.length) return;
         for (let offset = 0;; offset += 200) {
           requirePermission("artifact:read");
-          const page = query.listArtifacts(project_id, { ...filter, supported_types: types, personal_owner_actor_id: personalOwner, lifecycle_state: "active", availability: "available", limit: 200, offset });
+          const page = query.listArtifacts(project_id, { ...filter, supported_types: types, owner_actor_id: owner, lifecycle_state: "active", availability: "available", limit: 200, offset });
           consume(page);
           if (page.length < 200) return;
         }
@@ -159,7 +158,7 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
         listed.push(...page.filter(value => !consumptionIssue(boundActor, manifest, value, "artifact")).map(value => summary(value, "artifact", "title" in value ? value.title : null)));
       });
       walk(process.query, manifest.process_items?.consumes ?? [], page => {
-        listed.push(...page.filter(value => !consumptionIssue(boundActor, manifest, value, "process_item")).map(value => summary(value, "process_item", value.metadata.title)));
+        listed.push(...page.filter(value => !consumptionIssue(boundActor, manifest, value, "process_item") && !(value.metadata[PERSON_ONLY_ITEM] === true && !personActs?.())).map(value => summary(value, "process_item", value.metadata.title)));
       }, actor_id);
       requirePermission("artifact:read");
       return listed;
@@ -178,7 +177,7 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
       ) => ReturnType<typeof process.commands.registerVersion>;
       return register.call(process.commands, {
         ...projected, project_id, actor_id: author?.() ?? actor_id,
-        producer: { plugin_id: manifest.plugin_uuid, binding_signature: manifest.plugin_uuid }, scope: "personal" as const,
+        producer: { plugin_id: manifest.plugin_uuid },
       }, { beforeCommit: assertCallerCurrent });
     },
     head(artifactId) {
@@ -204,6 +203,8 @@ export function createPluginArtifactClient(input: Omit<PluginArtifactOperationsI
   actions: { registry: ActionRegistryPort; client: SyncActionClient; project_id: string };
   context: PluginStartContext;
   plugin_caller: HostPluginCaller;
+  /** Whether what is read now answers a model, by the call the plugin's code runs in (`answersModel`). */
+  forModel?(): Pick<ActionCallContext, "for_model">;
 }): { client: PluginArtifactClient; process: PluginProcessItemClient; dispose(): void } {
   const { context, actor_id, manifest } = input;
   if (manifest.plugin_uuid !== context.plugin_id) {
@@ -263,7 +264,7 @@ export function createPluginArtifactClient(input: Omit<PluginArtifactOperationsI
   const invoke = (definition: ActionDefinition | undefined, value: unknown) => {
     if (!definition) throw pluginArtifactErrors.plugin_denied("Undeclared artifact permission", { key: "common.error.forbidden" });
     context.requireGrant(definition.action.permissions[0]!);
-    return input.actions.client.invokeSync(caller, definition, value);
+    return input.actions.client.invokeSync({ ...caller, ...input.forModel?.() }, definition, value);
   };
   return { dispose, client: {
     read: value => invoke(read, referenceInput(value)) as ReturnType<PluginArtifactClient["read"]>,
@@ -297,7 +298,7 @@ function action<Operation extends keyof typeof pluginArtifactContracts>(operatio
   return createActionDefinition<InferActionInput<typeof pluginArtifactContracts[Operation]["input"]>>(operation, read ? "query" : "local_write", {
     title, title_text, description: "使用当前安装实例的类型合同和生产者身份访问成果",
     audiences: ["plugin"], permissions: [read ? "artifact:read" : "artifact:write"], subject_kinds: ["artifact"],
-    input_schema: contract.input, output_schema: contract.output,
+    input_schema: contract.input, output_schema: contract.output, ...(operation === "read" || operation === "own" ? { input_subject: { id: "version_uuid" } } : {}),
   });
 }
 

@@ -3,6 +3,7 @@
   "owner": "1057ecf4-58a6-4c70-9d49-8f55c16483f6",
   "locale": "ja",
   "messages": {
+    "cognia.reading.outline": "資料の目次",
     "cognia.source.artifact": "情報源",
     "cognia.source.artifact.pin.title": "情報源の現在の版を固定",
     "cognia.source.artifact.pin.description": "元の内容を編集できる状態で、今の版を保存します。",
@@ -89,6 +90,7 @@
     "cognia.error.source-folder-mismatch": "選択した取り込み元とフォルダが一致しません。元のフォルダを選ぶか、取り込み元を新しく作成してください。",
     "cognia.error.source-name-required": "取り込み元の名前を入力してください。",
     "cognia.error.source-unavailable": "この取り込み元はすでに削除されたか、最初から用意されているものです。別の取り込み元を選んでください。",
+    "cognia.error.source-kept-from-ai": "引用元の資料の一つは AI に読ませない設定です。読めるようにしてから、この結論を書き直してください。",
     "cognia.error.text-materials-required": "添付ファイルから文字を読み取れません。Markdown またはテキスト形式の資料を選んでください。",
     "cognia.error.title-required": "資料のタイトルを入力してください。",
     "cognia.field.body": "本文",

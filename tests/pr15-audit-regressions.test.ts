@@ -180,6 +180,9 @@ test("P1-15 S2C-09: parked pure Q&A stays awaiting-input while uncertain writes 
   assert.equal(restorePrologueRun({ ...base, parked: true }).phase, "awaiting-input");
   assert.equal(restorePrologueRun({ ...base, parked: true, uncertain_effect: true }).phase, "reconcile-required");
   assert.equal(restorePrologueRun(base).phase, "reconcile-required");
+  // Ended for the runtime, its times not saved any more as the app closed: it is over all the same, and only what became of its write is open.
+  const { phase, endedAt } = restorePrologueRun({ ...base, terminal: true, uncertain_effect: true });
+  assert.deepEqual([phase, endedAt], ["reconcile-required", base.started_at]);
 });
 
 test("P1-15 HS-P1-02: pre-send SSRF refusal on MCP POST keeps dispatch unmarked and avoids actions.outcome_unknown", async () => {
@@ -277,7 +280,7 @@ test("P2-10 & G-06: conversation continue forwards acknowledgeUnknown, modelRece
   // 2. modelReceipts removes pending listener when cleanupSignal aborts
   const modelRequests: Parameters<typeof modelReceipts>[0]["modelRequests"] = new Set();
   const cleanup = new AbortController();
-  modelReceipts({ modelRequests }, "s-1", () => {}, undefined, undefined, undefined, cleanup.signal)("call-never-observed", () => false);
+  modelReceipts({ modelRequests }, "s-1", () => {}, undefined, undefined, cleanup.signal)("call-never-observed");
   assert.equal(modelRequests.size, 1);
   cleanup.abort();
   assert.equal(modelRequests.size, 0);

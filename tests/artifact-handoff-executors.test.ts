@@ -19,7 +19,8 @@ import type { AssistantExecutorOffer } from "@molis-ai/molis-work-contracts/serv
 import type { ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { artifactsActions, libraryBodyUuid } from "@molis-ai/molis-work-module-artifacts";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { createLocalArtifactHttp, installHostUiText, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { createLocalArtifactHttp, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host/testing";
 import { artifactHandoffExecutors, invalidateExecutorOffers, knownExecutors, offerExecutors } from "../apps/local-host/dist/work-executor.js";
 import { consentsChanged } from "../apps/local-host/dist/entry-user-action.js";
 import { homePermissionServiceFor } from "../apps/local-host/dist/permission-host.js";
@@ -71,7 +72,6 @@ function sampleVersion(): ArtifactVersionRecord {
     },
     metadata: { source: "file" },
     trace: [],
-    producer_binding_signature: "artifacts",
     owner_actor_id: "local-person",
     created_by: "local-person",
     created_at: "2026-12-14T00:00:00.000Z",
@@ -112,7 +112,7 @@ async function artifactDetailEdge(
       const role = roleOfCapability(providerId, definition.capability_id);
       if (role === "state") {
         if (options.onStateCall) return (await options.onStateCall(providerId)) as Output;
-        return { modes: EXECUTOR_MODES, default_mode: "execute", images: false } as Output;
+        return { modes: EXECUTOR_MODES, default_mode: "execute" } as Output;
       }
       throw new ActionError("actions.missing", `Unexpected action ${definition.capability_id}`, { text_key: "" });
     },
@@ -181,7 +181,7 @@ export default {
           capability_id: ${JSON.stringify(`${pluginId}.state`)},
           version: 1,
           handle() {
-            ${options.failState ? `throw new Error(${JSON.stringify(options.stateError ?? "executor status unavailable")});` : `return { modes: [{ id: "plan", title: "Plan", role_id: "planner" }, { id: "run", title: "Run", role_id: "builder" }], default_mode: "run", images: false };`}
+            ${options.failState ? `throw new Error(${JSON.stringify(options.stateError ?? "executor status unavailable")});` : `return { modes: [{ id: "plan", title: "Plan", role_id: "planner" }, { id: "run", title: "Run", role_id: "builder" }], default_mode: "run" };`}
           },
         },
         {
@@ -235,7 +235,7 @@ test("BL-1034 server handoff alignment handles zero, single external, unavailabl
       if (pluginId === BROKEN_EXECUTOR_ID && failBrokenState) {
         throw new Error("executor mode catalog failed to load");
       }
-      return { modes: EXECUTOR_MODES, default_mode: "execute", images: false };
+      return { modes: EXECUTOR_MODES, default_mode: "execute" };
     },
   });
 
@@ -664,7 +664,7 @@ test("BL-1034 client handoff and assistant delegation align on status failures a
       startNew: async () => { session.curId = null; startNewCalls++; existingWork = null; },
     },
     setPanel: (open: boolean) => { panelOpened = open; }, input: { focus: noop }, threadReply: { tidyThread: () => null },
-    materials: { paintMats: noop }, composer: { toAssistant: noop, say: async () => {} },
+    materials: { paintMats: noop }, composer: { say: async () => {} },
   });
   const showHandoff = new Function("document", "window", "globalThis", "crypto", "CustomEvent", "detail", "host",
     `return ${ARTIFACT_HANDOFF_CLIENT_SCRIPT}(detail, host);`)(documentMock, windowMock, globals, globals.crypto, CustomEvent, fakeDetail, host);
@@ -787,7 +787,7 @@ test("BL-1034 client handoff and assistant delegation align on status failures a
 test("one look that fails does not take a plugin off the list of who takes work: it is asked again the next time, and what it then says is kept", async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-known-executors-"));
   t.after(() => rm(home, { recursive: true, force: true }));
-  const id = "c2b0f5d8-1a57-4c39-9a41-6f5f0e9b7d10", state = { modes: [{ id: "make", title: "Maker", role_id: "maker" }], default_mode: "make", images: false };
+  const id = "c2b0f5d8-1a57-4c39-9a41-6f5f0e9b7d10", state = { modes: [{ id: "make", title: "Maker", role_id: "maker" }], default_mode: "make" };
   let asked = 0;
   const client = { discover: async () => roleViews(id, "Workshop", "made_thing"), invoke: async () => { if (++asked === 1) throw new Error("timed out once"); return state; } };
   const seen: unknown[] = [];

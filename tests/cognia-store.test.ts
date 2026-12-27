@@ -11,7 +11,7 @@ import { cogniaActions, linksFor, scanCogniaDirectory, type CogniaStore, type Im
 import { excerptOf } from "../plugins/native/cognia/dist/content.js";
 import { validateKnowledgeGraph } from "../plugins/native/cognia/dist/sync-validation.js";
 import { openCogniaStore, partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
-import { directoryForHome } from "@molis-ai/molis-work-app-local-host";
+import { directoryForHome } from "@molis-ai/molis-work-app-local-host/testing";
 import { serveHomeRuntime, person } from "./fixtures/home-runtime.js";
 import { pageText } from "./fixtures/page-text.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";

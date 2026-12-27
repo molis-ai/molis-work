@@ -17,10 +17,12 @@ import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionDefini
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { EXTERNAL_SESSION_LIST_MAX, SESSIONS_HISTORY_PERMISSION, SESSIONS_READ_PERMISSION, sessionsActions, sessionsErrors,
   type ExternalSessionEntry, type ExternalSessionHistoryAuthorizeInput, type ExternalSessionRow, type ExternalSessionScopeView } from "@molis-ai/molis-work-contracts/services/sessions";
+import { installHostUiText, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import {
-  adoptContextJourney, bindLocalWebActions, bindLocalWebProjectAiActions, installHostUiText, MolisWorkLocalHost, molisWorkHostProjectReference, onboardingTakers, readContextJourney, readOnboardingSessions,
-  selectContextSources, sessionKeyOf, startContextJourney, updateContextDraft, waitContextJourney, withContextJourneys,
-} from "@molis-ai/molis-work-app-local-host";
+  adoptContextJourney, bindLocalWebActions, bindLocalWebProjectAiActions, molisWorkHostProjectReference, onboardingTakers,
+  readContextJourney, readOnboardingSessions, selectContextSources, sessionKeyOf, startContextJourney, updateContextDraft,
+  waitContextJourney, withContextJourneys,
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { decideContextSecret, reopenContextJourney, selectAuthorizedContextSources, stageContextFile } from "../apps/local-host/dist/context-onboarding-service.js";

@@ -1,5 +1,5 @@
 import "./fixtures/own-home.js";
-import { CONTEXT_ONBOARDING_CLIENT } from "../apps/workbench/dist/scripts/context-onboarding.js";
+import { CONTEXT_ONBOARDING_CLIENT } from "@molis-ai/molis-work-app-workbench/testing";
 import { writeWebTestInstallation } from "./fixtures/web-test-installation.js";
 import { buildMolisWorkWebView, cachedMolisWorkWebView } from "./fixtures/web-view.js";
 
@@ -13,9 +13,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { Script } from "node:vm";
-import { DEMO_PROJECT_ID, MolisWorkLocalHost} from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host/testing";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { displayedPassedCriterionIds, goalTreeReferenceLabel, goalTreeReferenceLabels, renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture.js";
 import { createSingleHomeTestWebServer as createBaseMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { GoalProjectApplication, boardSnapshot as snapshotOfStore } from "./fixtures/goal-application.js";
@@ -256,7 +257,7 @@ test("Web first-run onboarding can be skipped without creating a project or Runt
     assert.match(card, /data-first-run-later/);
     // A round left part-way is what the card takes up.
     const journey = withContextJourneys(homeDirectory, store => store.save({ ...store.create(randomUUID()), phase: "review", summary: { title: "周六的放映会", body: "", truncated: false, references: [] } }));
-    assert.match(await personalPage(), new RegExp(`接着上次：周六的放映会[\\s\\S]*href="/onboarding\\?journey=${journey.id}"`, "u"));
+    assert.match(await personalPage(), new RegExp(`「周六的放映会」的设置尚未完成[\\s\\S]*href="/onboarding\\?journey=${journey.id}"`, "u"));
     // Back from connecting an account it is still the first run.
     assert.match(await (await webFetch(`${origin}/onboarding?journey=${journey.id}&oauth=connected`)).text(), /data-onboarding-mode="first_run"/);
     // 「所有项目」 would only lead back here: it waits for the card to be put away.

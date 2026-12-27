@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { enablePersonalPlugin, openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
@@ -161,12 +162,38 @@ test("Pages touch targets include version actions, save retry and list controls 
   await page.waitFor("document.querySelector('[data-pages-editor-status]')?.dataset.mwState === 'saved'");
   assert.ok((await web.get<{ document: { title: string } }>(endpoint)).document.title.includes("改訂"));
   await page.click("[data-pages-back]");
-  await page.waitFor("document.querySelector('.pages-stage-chrome [data-mw-help-auto]')?.checkVisibility()");
-  const controls = ["[data-pages-new]", "[data-pages-create-more]", "[data-pages-import]", ".pages-stage-chrome [data-mw-help-auto]"];
+  await page.waitFor("document.querySelector('#pages-page-more-button')?.checkVisibility()");
+  const controls = ["[data-pages-new]", "[data-pages-create-more]", "#pages-page-more-button"];
   await checkTargets(controls);
   await browser.setViewport(340, 820);
   await page.waitFor("innerWidth <= 340 && matchMedia('(pointer: coarse)').matches");
   await checkTargets(controls);
+});
+
+test("an enabled project link has no denial hint and offers the other project while keeping its source", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["pages"] });
+  if (!browser) return;
+  const { command, sessionId, origin, projectId, web } = browser;
+  const target = await createProject(web, "Exhibition");
+  const page = await pluginFrameBrowser(t, browser, id);
+  const { document: doc } = await web.post<{ document: { id: string } }>(`/projects/${projectId}/api/plugins/${id}/pages`, { title: "Panels", markdown: "38 panels" });
+  await browser.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${id}&openItem=${doc.id}` }, sessionId));
+  await page.waitFor(located);
+  await page.click(".placement-bar");
+  const link = '[data-placement-action="use-in-project"]';
+  await browser.waitFor(`document.querySelector('${link}:enabled')?.checkVisibility()`);
+  assert.deepEqual(await browser.evaluate(`[...document.querySelectorAll('.placement-panel-actions button:enabled[title]')].map(b => b.title)`), []);
+  const source = await browser.evaluate<string>("document.querySelector('.placement-panel dd').textContent");
+  assert.ok(source);
+  await browser.click(link);
+  await browser.waitFor("document.querySelector('dialog.placement-dialog[open]')?.checkVisibility()");
+  assert.equal(await browser.evaluate("document.querySelector('dialog.placement-dialog input[name=project]:checked').value"), target.project_id);
+  assert.ok((await browser.evaluate<string>("document.querySelector('dialog.placement-dialog').innerText")).includes(source));
+  await browser.click("[data-placement-confirm]");
+  await browser.waitFor("!document.querySelector('dialog.placement-dialog[open]')");
+  await page.click(".placement-bar");
+  await browser.waitFor("document.querySelector('.placement-panel')?.innerText.includes('Exhibition')");
+  assert.equal(await browser.evaluate("document.querySelector('.placement-panel dd').textContent"), source);
 });
 
 test("a rejected Pages location can be retried under the same grant, and a late rejection cannot replace a newer result", { timeout: 90_000 }, async t => {

@@ -3,13 +3,15 @@ import assert from "node:assert/strict";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
-import { MolisWorkLocalHost, assistantServiceFor, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { assistantServiceFor, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { testProjectReference, openTestHome } from "./fixtures/test-home.js";
 import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { STORE } from "./fixtures/memory-service-home.js";
+import { changeMemoryPrefsByPage } from "./fixtures/memory-prefs.js";
 
 // Real protected HTTP -> Assistant remember -> Node SDK/SQLite. Hooks only hold
 // existing calls and then delegate: no memory result, permission or receipt is fabricated.
@@ -104,6 +106,7 @@ for (const { boundary, action } of scenarios) {
     if (action === "stop" || action === "pause") {
       const workDelegation = async () => (await system.agentHost.workDelegations?.("prologue")?.list())?.find(entry =>
         entry.subject.kind === "work" && entry.subject.work.id === sent.work.work_id);
+      const listed = async () => { const work = (await current.service.list()).find(({ work_id }) => work_id === sent.work.work_id); return [work?.state, work?.pending_control]; };
       let lifecycleAtStop: string | undefined;
       if (action === "stop") {
         const control = adapter.control.bind(adapter);
@@ -112,24 +115,26 @@ for (const { boundary, action } of scenarios) {
           return control(...args);
         });
       }
-      const controlled = await home.web.post<AssistantWorkView>(`/api/assistant/works/${sent.work.work_id}/control`, { kind: action });
+      const pressed = Date.now(), controlled = await home.web.post<AssistantWorkView>(`/api/assistant/works/${sent.work.work_id}/control`, { kind: action });
       if (action === "pause") {
         assert.equal(controlled.rounds.find(row => row.run_id === sent.run_id)?.phase, "running");
         assert.equal(controlled.work.state, "running", "the memory tool has not returned yet");
         assert.equal(controlled.work.pending_control, "pausing");
       } else {
-        assert.equal(controlled.work.state, "stopped");
-        assert.equal(controlled.work.pending_control, undefined);
+        // What this Host itself records is waited for, three seconds at most. The person reads that it is stopping meanwhile, here and in the list.
+        assert.deepEqual([controlled.work.state, controlled.work.pending_control], ["running", "stopping"], "the memory tool has not returned yet");
+        assert.deepEqual(await listed(), ["running", "stopping"]);
       }
       assert.equal(current.store.get(LOCAL_PERSON_ACTOR_ID, sent.work.work_id).continuation_hold, action === "stop" ? "stopped" : "paused");
       if (action === "stop") {
-        assert.equal((await current.service.list()).find(work => work.work_id === sent.work.work_id)?.state, "stopped",
-          "a stopped conversation also stays stopped in the list while the memory owner checks the write");
         assert.equal(lifecycleAtStop, "ending", "the delegation is ending before the original Run processes Stop");
         await untilSetup(async () => (await workDelegation())?.lifecycle === "ended" || undefined, "the delegation ends on the Run receipt while the memory owner is still held");
         const receipt = await adapter.read({ session_id: sent.work.session_id!, run_id: sent.run_id! });
         assert.equal(receipt.phase, "reconcile-required", "the dispatched write has no owner result at Stop");
         assert.ok(receipt.ended_at, "the original Run has ended");
+        assert.ok(Date.parse(receipt.ended_at) - pressed < 10_000, "the held tool keeps nobody waiting for it");
+        assert.deepEqual(await listed(), ["stopped", undefined],
+          "a stopped conversation also stays stopped in the list while the memory owner checks the write");
         assert.equal(captured?.[0].signal?.aborted, true, "the held owner can no longer commit");
         const owner = system.agentHost.workDelegations("prologue")!;
         const unavailable = t.mock.method(owner, "read", async () => { throw new Error("Stop receipt unavailable"); });
@@ -155,7 +160,7 @@ for (const { boundary, action } of scenarios) {
       // 谁能用: the Assistant may no longer use the person's own memories.
       await home.web.post("/api/memory/readers", { scope: "personal", reader: "assistant", allowed: false });
     } else if (action === "form-off") {
-      await home.web.post("/api/memory/prefs", { scope: "personal", prefs: { form: false } });
+      await changeMemoryPrefsByPage((path, body) => body ? home.web.post(path, body) : home.web.get(path), "personal", { form: false });
     } else if (action === "latest-input") {
       // Keep the actual newer Send preparation open while the old real tool returns from its held boundary.
       const latest = current.service.continuations.begin(current.store.get(LOCAL_PERSON_ACTOR_ID, sent.work.work_id), "先不要记住，等我补充");

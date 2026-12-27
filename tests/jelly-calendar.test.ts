@@ -138,7 +138,8 @@ test("a repeating entry's reminder stands for two days after its date, not once 
   const db = new DatabaseSync(":memory:");
   db.exec(JELLY_DATABASE.schema);
   const rows = { get: (sql: string, values: never[] = []) => db.prepare(sql).get(...values), all: (sql: string, values: never[] = []) => db.prepare(sql).all(...values), run: (sql: string, values: never[] = []) => db.prepare(sql).run(...values) } as never;
-  const pills = series({ title: "吃药", rule: { unit: "day", every: 1 }, start_date: "2026-12-01", end_date: "2026-12-01", start_time: 1260, end_time: null, time_zone: "UTC", reminder_minutes: 0 }), columns = jellyRowColumns("series");
+  const pills = series({ title: "吃药", rule: { unit: "day", every: 1 }, start_date: "2026-12-01", end_date: "2026-12-01", start_time: 1260, end_time: 1275, time_zone: "UTC", reminder_minutes: 0 }), columns = jellyRowColumns("series");
+  validateJellySeries(pills, categories);
   const save = (row: JellySeries) => { db.prepare(`INSERT OR REPLACE INTO jelly_series (${columns.join(",")}) VALUES (${columns.map(() => "?").join(",")})`).run(...encodeJellyRow("series", row)); };
   const roll = (day: string) => { rollJellySeriesOverview(rows, Date.parse(`${day}T00:00:10Z`)); return db.prepare("SELECT remind_at FROM molis_overview_rows WHERE remind_at < ? ORDER BY remind_at").all(`${day}T00:00:00`).map(row => String(row.remind_at).slice(0, 10)); };
   save(pills);

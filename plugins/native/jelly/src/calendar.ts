@@ -120,9 +120,10 @@ export function compareOccurrenceOrder(a: OccurrenceOrder, b: OccurrenceOrder): 
 export function compareJellyOccurrences(a: JellyOccurrence, b: JellyOccurrence): number {
   return compareOccurrenceOrder(occurrenceOrder(a), occurrenceOrder(b));
 }
+export const JELLY_MAX_RANGE_DAYS = 400;
 export function assertJellyDateRange(start: string, end: string): void {
   const span = jellyDaysBetween(start, end);
-  jellyAssert(span >= 0 && span <= 400, "jelly.error.calendar-range");
+  jellyAssert(span >= 0 && span <= JELLY_MAX_RANGE_DAYS, "jelly.error.calendar-range");
 }
 
 /** Every entry and occurrence that touches `start`..`end` (both included). */

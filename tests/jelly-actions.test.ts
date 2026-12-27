@@ -163,6 +163,16 @@ test("C-08 jelly.item.discard refuses non-creators, cross-item tokens, and repla
   assert.deepEqual(await f.bound.invoke(a.discardItem, { id: victim.item.id, creation_token: victim.creation_token }), { ok: true });
   assert.equal(f.events().some(row => row.row_id === victim.item.id), false, "overview row removed alongside discarded entry");
   await assert.rejects(f.bound.invoke(a.discardItem, { id: victim.item.id, creation_token: victim.creation_token }), { code: "jelly.not_found" });
+
+  // Notes and calendar entries have separate identities even when their stored IDs coincide.
+  const { note, creation_token } = await f.bound.invoke(a.createNote, { body: "出发前核对车次", day: "2026-09-16" });
+  const appointment = await f.bound.invoke(a.createItem, { item: { id: note.id, title: "出发", start_date: note.day! } });
+  await assert.rejects(f.bound.invoke(a.discardItem, { id: note.id, creation_token }), { code: "jelly.not_found" });
+  await assert.rejects(f.bound.invoke(a.discardNote, { id: note.id, creation_token: appointment.creation_token }), { code: "jelly.not_found" });
+  assert.deepEqual((await f.bound.invoke(a.item, { id: note.id })).item, appointment.item);
+  assert.deepEqual((await f.bound.invoke(a.note, { id: note.id })).note, note);
+  await f.bound.invoke(a.discardNote, { id: note.id, creation_token });
+  assert.deepEqual(await f.bound.invoke(a.discardItem, { id: note.id, creation_token: appointment.creation_token }), { ok: true });
 });
 
 test("a weekly series answers each scope at one occurrence, and its occurrences come back with the series id", async t => {
@@ -373,6 +383,13 @@ test("deleting a category moves its entries, including a single date's change, t
   const { restore: home } = await f.bound.invoke(a.deleteCategory, { id: again.id });
   await f.bound.invoke(a.saveCategory, { name: "家里" });
   assert.deepEqual((await f.bound.invoke(a.restore, { rows: home })).skipped, [again.id]);
+  // Reusing the category's ID must not attach the old appointments to an unrelated category.
+  const old = (await f.bound.invoke(a.saveCategory, { name: "项目 A" })).category;
+  const meeting = (await f.bound.invoke(a.createItem, { item: { title: "项目 A 评审", category_id: old.id, start_date: "2026-09-05" } })).item;
+  const removed = await f.bound.invoke(a.deleteCategory, { id: old.id });
+  await f.bound.invoke(a.saveCategory, { id: old.id, name: "项目 B" });
+  assert.deepEqual((await f.bound.invoke(a.restore, { rows: removed.restore })).skipped.sort(), [old.id, meeting.id].sort());
+  assert.equal((await f.bound.invoke(a.item, { id: meeting.id })).item?.category_id, "uncategorized");
   // 「未分类」 is never put back through restore, so it cannot be renamed that way.
   const renamed = await f.bound.invoke(a.restore, { rows: { categories: [{ ...recolored, name: "别的", revision: recolored.revision - 1 }] } });
   assert.deepEqual(renamed.skipped, ["uncategorized"]);
@@ -1567,6 +1584,17 @@ test("P2-10 Jelly concurrent toggleDone guards per-entry inFlight and defers ref
   assert.deepEqual(currentDay(), { t1: true, t2: false });
 });
 
+test("Jelly accepts the full occurrence id of a series with the longest allowed id", async t => {
+  const f = fixture(t), start = "2026-09-14";
+  const input = { title: "例会", start_date: start, rule: { unit: "week" as const, every: 1, weekdays: [1] } };
+  const { series } = await f.bound.invoke(a.createSeries, { series: { ...input, id: "会".repeat(200) } });
+  const occurrence = `${series.id}@${start}`;
+  assert.ok((await f.bound.invoke(a.calendar, { start, end: start })).items.some(item => item.id === occurrence));
+  assert.equal((await f.bound.invoke(a.item, { id: occurrence })).series?.id, series.id);
+  assert.equal((await f.bound.invoke(a.changeEntries, { entries: [occurrence], change: "complete" })).changed, 1);
+  await assert.rejects(f.bound.invoke(a.createSeries, { series: { ...input, id: series.id + "会" } }), { code: "actions.input_invalid" });
+});
+
 test("125-4 several entries are changed together or not at all, a repeating one by its date, and undone together", async t => {
   const f = fixture(t), day = (n: number) => `2026-09-${String(n).padStart(2, "0")}`;
   const add = async (title: string, date: string) => (await f.bound.invoke(a.createItem, { item: { title, start_date: date, start_time: 600, end_time: 660 } })).item;
@@ -1578,6 +1606,17 @@ test("125-4 several entries are changed together or not at all, a repeating one 
   // An entry that is no longer there stops the whole change.
   await assert.rejects(f.bound.invoke(a.changeEntries, { entries: [one.id, "gone"], change: "delete" }), { code: "jelly.not_found" });
   assert.deepEqual(await listed(), before);
+  const monday = `${series.id}@${day(14)}`, tuesday = `${series.id}@${day(15)}`;
+  await assert.rejects(f.bound.invoke(a.changeEntries, { change: "delete", entries: [one.id, monday + "@extra"] }), { code: "actions.input_invalid" });
+  await assert.rejects(f.bound.invoke(a.item, { id: `${one.id}@${day(8)}` }), { code: "jelly.not_found" });
+  assert.deepEqual(await listed(), before);
+  for (const input of [
+    { change: "delete", entries: [one.id, monday, tuesday], scope: "thisAndFuture" },
+    { change: "reopen", entries: [one.id, tuesday] },
+  ] as const) {
+    await assert.rejects(f.bound.invoke(a.changeEntries, { ...input, entries: [...input.entries] }), { code: "jelly.invalid" });
+    assert.deepEqual(await listed(), before, "every selected date must exist, even a later one or a change that would be a no-op");
+  }
   const done = await f.bound.invoke(a.changeEntries, { entries: [one.id, `${series!.id}@${day(14)}`], change: "complete" });
   assert.equal(done.changed, 2);
   assert.deepEqual((await listed()).filter(row => row[2]).map(row => row.slice(0, 2)), [["One", day(8)], ["Weekly", day(14)]]);
@@ -1609,4 +1648,15 @@ test("122-2 the calendar tells the line what is not over yet and starts inside t
   await make({ name: "太远了", request_id: "r-4", date: "2026-11-01" });
   const { events } = await f.bound.invoke(action("jelly.events"), { from: "2026-09-15T00:00:00.000Z", to: "2026-09-29T00:00:00.000Z", now: "2026-09-15T04:00:00.000Z" } as never) as { events: Array<{ title: string; scheduled_at?: string; needs_attention: boolean; subject: unknown }> };
   assert.deepEqual(events.map(event => [event.title, event.needs_attention, event.subject]), [["开放日", false, made.subject]]);
+  const other = await make({ name: "另一个工作项", request_id: "r@1", date: "2026-09-20" });
+  assert.notEqual(other.subject.id, made.subject.id);
+  assert.equal((await f.bound.invoke(a.item, { id: other.subject.id })).item?.title, "另一个工作项");
+  const long = await make({ name: "长编号", request_id: "r".repeat(210), date: "2026-09-21" });
+  assert.equal((await f.bound.invoke(a.item, { id: long.subject.id })).item?.title, "长编号");
+  const meeting = { title: "明天的会议", start_date: "2026-09-16", start_time: 30, end_time: 45, time_zone: "Pacific/Kiritimati" };
+  await f.bound.invoke(a.createItem, { item: meeting });
+  await f.bound.invoke(a.createItem, { item: { ...meeting, title: "窗口之外", start_time: 120, end_time: 135 } });
+  await f.bound.invoke(a.createSeries, { series: { title: "夜班", start_date: "2026-09-14", start_time: 1410, end_time: 1425, time_zone: "Etc/GMT+12", rule: { unit: "day", every: 1 } } });
+  const across = await f.bound.invoke(action("jelly.events"), { from: "2026-09-15T00:00:00.000Z", to: "2026-09-15T12:00:00.000Z", now: "2026-09-15T10:00:00.000Z" } as never) as { events: Array<{ title: string; scheduled_at: string }> };
+  assert.deepEqual(across.events.map(event => [event.title, event.scheduled_at]), [["明天的会议", "2026-09-15T10:30:00.000Z"], ["夜班", "2026-09-15T11:30:00.000Z"]]);
 });

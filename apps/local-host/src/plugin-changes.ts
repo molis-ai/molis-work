@@ -7,7 +7,7 @@ import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { titleIn } from "./assistant/assistant-present.js";
 import {
-  actionKey, type ChangeUndo, CHANGE_UNDOS_HOME_TABLES, directEligible, readUndos, spentUndos, TakingBack, UNDONE_TITLE, undoneSince, undoneText, undoOf, undosTold, undoView, writeUndo,
+  actionKey, type ChangeUndo, CHANGE_UNDOS_HOME_TABLES, directEligible, readUndos, spentUndos, TakingBack, UNDONE_TITLE, undoneSince, undoneText, undoOf, undosTold, undosToTell, undoView, writeUndo,
 } from "./change-undos.js";
 
 /**
@@ -17,6 +17,9 @@ import {
 /** One line of a row, whatever the thing is called. */
 const TITLE_CHARS = 200;
 const inUndos = <T>(home: string, work: Parameters<typeof withHomeDatabase<T>>[2]): T => withHomeDatabase<T>(home, CHANGE_UNDOS_HOME_TABLES, work);
+/** Counts what was written, so that whoever follows a round reads the records again only then: a round is drawn many times a second. */
+let written = 0;
+const writeUndos = (home: string, work: Parameters<typeof withHomeDatabase<void>>[2]): void => { try { inUndos<void>(home, work); } finally { written++; } };
 const conversation = (conversation_id: string) => ({ actor_id: LOCAL_PERSON_ACTOR_ID, conversation_id });
 const refOf = (view: ActionView): ExactActionReference => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
@@ -52,7 +55,7 @@ export class RoundChanges {
     try {
       const now = new Date(), at = { ...conversation(this.session_id), project_id: this.project_id }, of = actionResultSubject(view.action, input, output)?.subject.id, title = of === undefined ? null : titleIn(output, of, view.action.result_subject ? view.action.result_subject.id : undefined);
       const undo = undoOf(view, output, now, { ...(step ? { step } : {}), ...(title ? { what: cutHead(title, TITLE_CHARS) } : {}) });
-      inUndos<void>(this.home, ({ writer }) => {
+      writeUndos(this.home, ({ writer }) => {
         for (const spent of spentUndos(readUndos(writer, at), view, input, now)) writeUndo(writer, at, spent);
         // Without a step there is no place to offer it at.
         if (undo && step) writeUndo(writer, at, undo);
@@ -62,40 +65,59 @@ export class RoundChanges {
 }
 
 /** The conversations whose changes a round shows: its own, and those of the sub-tasks its steps started. */
-const shownIn = (run: AgentRunView): Map<string, ChangeUndo[]> => new Map([run.ref.session_id, ...run.activity.flatMap(step => step.child_run?.session_id ?? [])].map(id => [id, []]));
+const shownIn = (run: AgentRunView): string[] => [...new Set([run.ref.session_id, ...run.activity.flatMap(step => step.child_run?.session_id ?? [])])];
 const mayHold = (run: AgentRunView) => run.activity.some(step => step.child_run || step.name === GATEWAY_TOOLS.direct || step.name === GATEWAY_TOOLS.change);
+const undosIn = (home: string, conversations: readonly string[]) => inUndos<Map<string, ChangeUndo[]>>(home, ({ writer }) => new Map(conversations.map(id => [id, readUndos(writer, conversation(id))])));
 
-function undosOf(home: string, run: AgentRunView): Map<string, ChangeUndo[]> {
-  const shown = shownIn(run);
-  inUndos<void>(home, ({ writer }) => { for (const id of shown.keys()) shown.set(id, readUndos(writer, conversation(id))); });
-  return shown;
-}
 const stepUndo = (undo: ChangeUndo): AgentStepUndo => {
   const { undo_id, title, state, detail } = undoView(undo, readWorkbenchRef);
   return { undo_id, title, ...(undo.what ? { what: undo.what } : {}), state, ...(detail ? { detail } : {}) };
 };
+/** What each step of the round changed, in the order of its steps. One sub-task goes on through several of them: what it changed is said at the first. */
+function byStep({ ref, activity }: AgentRunView, kept: ReadonlyMap<string, readonly ChangeUndo[]>): ChangeUndo[][] {
+  const own = kept.get(ref.session_id) ?? [], said = new Set([ref.session_id]);
+  return activity.map(step => {
+    const child = step.child_run && !said.has(step.child_run.session_id) ? step.child_run.session_id : undefined;
+    if (child) said.add(child);
+    return [...own.filter(({ step: at }) => at?.run_id === ref.run_id && at.call_id === step.call_id), ...child ? kept.get(child) ?? [] : []];
+  });
+}
 
-/** A round as it is read: each step with what it changed that can be taken back (`AgentToolActivity.undos`). */
-export function withUndos(home: string, run: AgentRunView): AgentRunView {
-  if (!mayHold(run)) return run;
-  const kept = undosOf(home, run), own = kept.get(run.ref.session_id)!, told = new Set<string>();
-  if (![...kept.values()].some(undos => undos.length)) return run;
-  return { ...run, activity: run.activity.map(step => {
-    // One sub-task goes on through several steps: what it changed is said at the first.
-    const child = step.child_run && step.child_run.session_id !== run.ref.session_id && !told.has(step.child_run.session_id) ? step.child_run.session_id : undefined;
-    if (child) told.add(child);
-    const undos = [...own.filter(({ step: at }) => at?.run_id === run.ref.run_id && at.call_id === step.call_id), ...child ? kept.get(child)! : []];
-    return undos.length ? { ...step, undos: undos.map(stepUndo) } : step;
-  }) };
+/**
+ * Reads rounds with what the person can take back at each step (`AgentToolActivity.undos`). A step whose records are as they were is the same object as before:
+ * a followed round sends only the steps that changed.
+ */
+export function undoReader(home: string): (run: AgentRunView) => AgentRunView {
+  type Step = AgentRunView["activity"][number];
+  const drawn = new WeakMap<Step, { readonly key: string; readonly step: Step }>();
+  let last: { readonly at: number; readonly of: string; readonly kept: Map<string, ChangeUndo[]> } | undefined;
+  return run => {
+    if (!mayHold(run)) return run;
+    const conversations = shownIn(run), of = conversations.join(" ");
+    if (last?.at !== written || last.of !== of) last = { at: written, of, kept: undosIn(home, conversations) };
+    if (![...last.kept.values()].some(undos => undos.length)) return run;
+    const changes = byStep(run, last.kept);
+    return { ...run, activity: run.activity.map((step, at) => {
+      if (!changes[at]!.length) return step;
+      const undos = changes[at]!.map(stepUndo), key = JSON.stringify(undos), known = drawn.get(step);
+      if (known?.key === key) return known.step;
+      const shown = { ...step, undos };
+      drawn.set(step, { key, step: shown });
+      return shown;
+    }) };
+  };
 }
 
 const taking = new TakingBack(() => new Date());
 
-/** The person takes one back that this round shows. `person`: that one action, as they call it themself. */
+/** The person takes one back that this round shows, and no other. `person`: that one action, as they call it themself. */
 export async function takeBack(home: string, project_id: string, run: AgentRunView, undoId: string, person: (action: ExactActionReference) => Promise<(input: unknown) => Promise<unknown>>, assertCurrent: () => void): Promise<AgentStepUndo> {
-  const holder = [...undosOf(home, run)].find(([, undos]) => undos.some(undo => undo.undo_id === undoId))?.[0] ?? run.ref.session_id;
-  const at = { ...conversation(holder), project_id }, read = () => inUndos<ChangeUndo | undefined>(home, ({ writer }) => readUndos(writer, at).find(undo => undo.undo_id === undoId));
-  await taking.take(undoId, { read, save: undo => { inUndos<void>(home, ({ writer }) => { writeUndo(writer, at, undo); }); } }, async () => {
+  const kept = undosIn(home, shownIn(run)), shown = byStep(run, kept).flat().some(undo => undo.undo_id === undoId);
+  const holder = [...kept].find(([, undos]) => shown && undos.some(undo => undo.undo_id === undoId))?.[0], at = holder === undefined ? undefined : { ...conversation(holder), project_id };
+  const read = () => at && inUndos<ChangeUndo | undefined>(home, ({ writer }) => readUndos(writer, at).find(undo => undo.undo_id === undoId));
+  // What a sub-task changed is taken back in the conversation above it, whose next round has to know.
+  const save = (undo: ChangeUndo) => writeUndos(home, ({ writer }) => { writeUndo(writer, at!, holder === run.ref.session_id ? undo : { ...undo, shown_in: run.ref.session_id }); });
+  await taking.take(undoId, { read, save }, async () => {
     const invoke = await person(read()!.reference);
     assertCurrent();
     return async ({ input }) => { await invoke(input); return undefined; };
@@ -104,7 +126,8 @@ export async function takeBack(home: string, project_id: string, run: AgentRunVi
 }
 
 /** What the person took back since the conversation's last round, for the next one to be told of once. */
-export function undoneFor(home: string, session_id: string): { title: string; text: string; told(): void } | undefined {
-  const undone = inUndos<ChangeUndo[]>(home, ({ writer }) => undoneSince(readUndos(writer, conversation(session_id))));
-  return undone.length ? { title: UNDONE_TITLE, text: undoneText(undone), told: () => { inUndos<void>(home, ({ writer }) => { undosTold(writer, LOCAL_PERSON_ACTOR_ID, undone.map(({ undo_id }) => undo_id)); }); } } : undefined;
+export function undoneFor(home: string, session_ids: readonly string[]): { title: string; text: string; told(): void } | undefined {
+  const undone = inUndos<Array<{ id: string; undos: ChangeUndo[] }>>(home, ({ writer }) => session_ids.map(id => ({ id, undos: undoneSince(undosToTell(writer, conversation(id)), id) }))).filter(({ undos }) => undos.length);
+  return undone.length ? { title: UNDONE_TITLE, text: undoneText(undone.flatMap(({ undos }) => undos)),
+    told: () => { writeUndos(home, ({ writer }) => { for (const { id, undos } of undone) undosTold(writer, conversation(id), undos.map(({ undo_id }) => undo_id)); }); } } : undefined;
 }

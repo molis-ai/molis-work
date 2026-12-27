@@ -683,7 +683,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
   }
   await deps.accepted();
   const persisted = stripExternalSessionPersistence(materials, context);
-  store.markTold(actorId, prepared.told);
+  store.markTold(actorId, work.work_id, prepared.told);
   store.addRound(work.work_id, { ...(intent?.submission_id ? { submission_id: intent.submission_id } : {}), run_id: handle.ref.run_id, ...(intent?.folder ? { folder: intent.folder.folder } : intent?.no_folder ? { no_folder: intent.no_folder } : {}), ...(prepared.deliveredJobs?.length ? { delivered_jobs: prepared.deliveredJobs } : {}),
     text, materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title), ...(intent?.report_only ? { report_only: true as const } : {}), ...(waiting.length ? { goes_on_from: { rounds: waiting, ...(intent?.byHost ? {} : { said: true as const }) } } : {}), ...(work.character ? { character: { ...work.character } } : {}) });
   // Told only once the round is the work's: until then what came back is still to be handed over.

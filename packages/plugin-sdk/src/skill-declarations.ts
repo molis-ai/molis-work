@@ -314,9 +314,15 @@ function frontmatterLines(block: string): { fields: FrontmatterField[]; stray?: 
       if (read.left) stray ??= start + 3 + under.length - read.left;
       continue;
     }
-    const more = under.filter(next => !next.trimStart().startsWith("#")).map(next => next.trim());
+    const quote = raw.startsWith("\"") || raw.startsWith("'") ? raw[0] : undefined;
+    // Outside quotes a line of its own can be a comment, and one that reads as a key of its own says the value was not meant to go on: it is nested, or meant for the margin.
+    const nested = quote ? -1 : under.findIndex(next => !next.trimStart().startsWith("#") && /:(?:\s|$)/u.test(next));
+    if (nested >= 0) stray ??= start + 3 + nested;
+    const more = under.filter((next, index) => quote !== undefined || !next.trimStart().startsWith("#") && (nested < 0 || index < nested)).map(next => next.trim());
     while (more.at(-1) === "") more.pop();
-    const whole = more.reduce((text, next, index) => next === "" ? `${text}\n` : text + (more[index - 1] === "" ? "" : " ") + next, raw);
+    // Between double quotes a line break is written as one, for the value to be read whole.
+    const fold = quote === "\"" ? "\\n" : "\n";
+    const whole = more.reduce((text, next, index) => next === "" ? text + fold : text + (more[index - 1] === "" ? "" : " ") + next, raw);
     fields.push({ line: start + 2, key, raw: whole, value: valueOf(whole, WORDS.has(key)) });
   }
   return { fields, ...(stray === undefined ? {} : { stray }) };

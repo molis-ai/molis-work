@@ -533,7 +533,7 @@ export const GATEWAY_FEEDBACK = {
   offered: internalPrompt("system:agent-host", "tool.feedback.offered",
     "The button is ready and nothing has run. Do not run the same action unless they ask you to."),
   undo: internalPrompt("system:agent-host", "tool.feedback.undo",
-    "It can be undone. Tell the person what changed and that they can undo it from this work's panel."),
+    "It can be undone. Tell the person what changed and that they can undo it in this conversation."),
   offerLength: internalPrompt("system:agent-host", "tool.feedback.offer-length",
     "\"{{field}}\" must be 1–{{max}} characters."),
   text: internalPrompt("system:agent-host", "tool.feedback.text",

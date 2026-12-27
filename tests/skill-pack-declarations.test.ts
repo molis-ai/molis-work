@@ -386,6 +386,8 @@ test("skillDeclarationFromFrontmatter refuses what the Manifest check refuses, a
   assert.deepEqual(reasons(refused(() => skillDeclarationFromFrontmatter(head(["name: nested", "tools:", "  - ask-user"])))), nesting(3));
   assert.deepEqual(reasons(refused(() => skillDeclarationFromFrontmatter(head(["name: loose", "description: |", "  one", "two", "applies_to: both"])))), nesting(5), "a line at the margin belongs to no value");
   assert.deepEqual(reasons(refused(() => skillDeclarationFromFrontmatter(head(["name: loose", "description: |", "    one", "  two", "applies_to: both"])))), nesting(5), "nor does one indented less than the value");
+  assert.deepEqual(reasons(refused(() => skillDeclarationFromFrontmatter(head(["name: slipped", "description: Use it weekly", "  applies_to: assistant"])))), nesting(4), "a key that slipped to the right is not taken for words of the line above");
+  assert.deepEqual(reasons(refused(() => skillDeclarationFromFrontmatter(head(["name: other", "description: d", "applies_to: both", "metadata: x", "  author: y"])))), nesting(6));
   assert.deepEqual(reasons(refused(() => skillDeclarationFromFrontmatter("# 没有 frontmatter"))), ["SKILL.md must start with frontmatter enclosed in ---"]);
 });
 
@@ -395,7 +397,8 @@ test("a value written over several lines is read as YAML reads it, the same by i
     ["folded, last break dropped", [">- # how it wraps", "  one", "  two", "", "  next"], "one two\nnext"],
     ["kept", ["|", "  one", "    two", "  # three"], "one\n  two\n# three\n"],
     ["plain", ["Use it when the week ends,", "  see #12,", "", "  or when asked."], "Use it when the week ends, see #12,\nor when asked."],
-    ["quoted", ["\"says: one", "  and two\" # a comment"], "says: one and two"],
+    ["quoted", ["\"says: one", "  # two is not a comment here", "", "  and three\" # a comment"], "says: one # two is not a comment here\nand three"],
+    ["quoted once", ["'it''s one", "  and two'"], "it's one and two"],
   ] as const) {
     const markdown = ["---", "name: weekly", `description: ${lines[0]}`, ...lines.slice(1), "applies_to: both", "---", "正文"].join("\n");
     const read = skillDeclarationFromFrontmatter(markdown);

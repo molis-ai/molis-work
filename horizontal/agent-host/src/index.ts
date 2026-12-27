@@ -189,8 +189,8 @@ export interface AgentStartAuthority {
   conversationOpened?(sessionId: string): void;
   /** Throws once the person took one of these memories back from this round, which looked them up (`roundLookups`). */
   assertMemories?(round: { session_id: string; spaces: readonly string[]; for_plugin?: string; character?: { id: string; title: string } }, memoryIds: readonly string[]): void;
-  /** What the person took back since the conversation's last round (`AgentToolActivity.undos`). `told`: the round that hears of it has started. */
-  undone?(session_id: string): { readonly title: string; readonly text: string; told(): void } | undefined;
+  /** What the person took back since the conversation's last round (`AgentToolActivity.undos`), with the session it goes on from. `told`: the round that hears of it has started. */
+  undone?(session_ids: readonly string[]): { readonly title: string; readonly text: string; told(): void } | undefined;
   /** Original text from the protected Host entry/current Action, never a plugin's start DTO. */
   original_input?: Omit<import("@molis-ai/molis-work-contracts/platform/actions").HostOfferedOriginalInput, "action">;
   /** Starter-supplied page, selection, open object, or work subject for non-Assistant rounds (`turnContext`). */
@@ -659,7 +659,7 @@ export class AgentHost implements AgentHostApi {
     if (part && !lead && request.original_input?.written_by === "host") leadWith(ASSIGNMENT);
     const handing = request.action_gateway ? await this.dispatches(session.owner)?.round(session.session, part, characterTools.some(handsOut) && !authority.one_call, () => questions) : undefined;
     if (handing) resolvedTextMaterials.push(...handing.materials);
-    const undone = authority.undone?.(session_id);
+    const undone = authority.undone?.([session_id, ...session.continues ? [session.continues.session_id] : []]);
     if (undone) resolvedTextMaterials.push(planTextMaterial({ told_once: true, material_id: HOST_MATERIALS.undone, title: undone.title, text: undone.text }));
     const done_when = handouts?.session(session_id)?.done_when;
     if (done_when !== undefined && !byPerson(handouts!, session_id, opens)) resolvedTextMaterials.push(planTextMaterial({ material_id: "done-when", title: "What counts as done", text: done_when }));

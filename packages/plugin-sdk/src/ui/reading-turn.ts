@@ -158,8 +158,10 @@ function refusal(steps: readonly ReadingStep[], good: ReadonlySet<ReadingStep>):
   return declined.length === 1 ? t.text("common.reading.declined", { what: declined[0]!.words.short ?? declined[0]!.words.name }) : t.text("common.reading.declined-many", { n: declined.length });
 }
 
+/** What was changed, as a row or a line names it. */
+export const changeName = ({ title, what }: Pick<AgentStepUndo, "title" | "what">): string => what ? t.text("common.reading.change-of", { action: title, what }) : title;
 /** One change that the person can take back, or has: said where it was made, with the one press that undoes it (`bindTakeBack`). */
-const undoRow = (run: string, { undo_id, title, what, state, detail }: AgentStepUndo): MwMadeRow => ({ name: what ? t.text("common.reading.change-of", { action: title, what }) : title, attrs: { "data-reading-key": `undo:${undo_id}` },
+const undoRow = (run: string, { undo_id, title, what, state, detail }: AgentStepUndo): MwMadeRow => ({ name: changeName({ title, ...(what ? { what } : {}) }), attrs: { "data-reading-key": `undo:${undo_id}` },
   verb: t.text(state === "undone" ? "common.reading.undone" : "common.reading.changed"),
   ...(state === "failed" ? { meta: detail || t.text("common.reading.undo-failed"), attention: true } : {}),
   ...(state === "undone" ? {} : { actions: [{ variant: "ghost" as const, label: t.text("common.reading.undo"), attrs: { "data-agent-undo": undo_id, "data-agent-undo-run": run } }] }) });
@@ -167,7 +169,9 @@ const undoRow = (run: string, { undo_id, title, what, state, detail }: AgentStep
 /** The parts of one turn, from what is on record. Every step is judged on its own: the last one's success never covers an earlier one. */
 export function readTurn(given: ReadingTurn): ReadingParts {
   const over = given.phase === "ended" || given.phase === "stopped" || given.phase === "broken";
-  const undos = given.phase === "live" ? [] : given.steps.flatMap(step => (step.undos ?? []).map(undo => undoRow(given.id, undo))), steps = undos.length ? given.steps.map(step => step.undos?.length ? { ...step, shown: true } : step) : given.steps;
+  const undos = given.phase === "live" ? [] : given.steps.flatMap(step => (step.undos ?? []).map(undo => undoRow(given.id, undo))), 
+    // Its row says what it did. How a step went that did not come to its end, or a sub-task, is still said of itself.
+    steps = undos.length ? given.steps.map(step => step.undos?.length && step.outcome === "done" && !step.outlives ? { ...step, shown: true } : step) : given.steps;
   const turn = over ? { ...given, steps: steps.map(step => step.outlives ? step : step.outcome === "running" ? { ...step, outcome: "unknown" as const } : step.outcome === "waiting" ? { ...step, outcome: "not-run" as const } : step) } : given;
   const good = new Set(turn.steps.filter(madeGood));
   const running = turn.phase === "live" ? turn.steps.filter(step => step.outcome === "running").at(-1) : undefined;

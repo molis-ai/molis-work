@@ -3,7 +3,7 @@ import { type SavedFailure, assistantErrors } from "./assistant-errors.js";
 import { finishCursorPage, pageSize, type PageRequest, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { workPartition, workReference } from "./assistant-service-shared.js";
-import { type ChangeUndo, dropUndo, readUndos, undosTold, writeUndo } from "../change-undos.js";
+import { type ChangeUndo, dropUndo, dropUndos, readUndos, undosTold, writeUndo } from "../change-undos.js";
 import path from "node:path";
 import { createPermissionService, memoryPermissionDatabase, type LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { activePermissionService, homePermissionServiceFor } from "../permission-host.js";
@@ -318,8 +318,8 @@ class AssistantStoreEntries {
   }
 
   /** What a round that has started was told: those undone changes and settled changes are not told again. */
-  markTold(actorId: string, told: { undos?: readonly string[]; unsettled?: readonly string[] }): void {
-    undosTold(this.db, actorId, told.undos ?? []);
+  markTold(actorId: string, workId: string, told: { undos?: readonly string[]; unsettled?: readonly string[] }): void {
+    undosTold(this.db, { actor_id: actorId, conversation_id: workId }, told.undos ?? []);
     for (const id of told.unsettled ?? []) this.db.prepare("UPDATE assistant_unsettled SET told=1 WHERE actor_id=? AND change_id=?").run(actorId, id);
   }
 
@@ -588,7 +588,8 @@ export class AssistantStore extends AssistantStoreEntries {
   discard(actorId: string, workId: string): void {
     if (this.rounds(workId).length) return;
     let gone = 0;
-    for (const table of ["works", "observed", "followups", "undos", "unsettled"]) {
+    dropUndos(this.db, workId);
+    for (const table of ["works", "observed", "followups", "unsettled"]) {
       const { changes } = this.db.prepare(`DELETE FROM assistant_${table} WHERE actor_id=? AND work_id=?`).run(actorId, workId);
       if (table === "works") gone = Number(changes);
     }

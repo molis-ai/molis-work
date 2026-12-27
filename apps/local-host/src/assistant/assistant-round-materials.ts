@@ -218,7 +218,7 @@ export class AssistantRoundMaterials {
     if (handled.length) dynamic.push(...chunked({ title: "Suggestion outcomes", told_once: true }, "cards",
       JSON.stringify(handled.map(({ title, status, outcome, updated_at }) => ({ title, status, outcome, at: updated_at })))));
     // Changes the person took back since (the base says what follows from that).
-    const undone = undoneSince(this.store.undos(this.actorId, work.work_id));
+    const undone = undoneSince(this.store.undos(this.actorId, work.work_id), work.work_id);
     if (undone.length) {
       dynamic.push(...chunked({ title: UNDONE_TITLE, told_once: true }, "undone", undoneText(undone)));
       told.undos = undone.map(item => item.undo_id);

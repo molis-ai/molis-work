@@ -36,7 +36,7 @@ export function projectDeletionLabels(home: string, projectId?: string) {
   const declarationOf = keptPluginDeclarations(home);
   for (const id of others.sort()) {
     const kept = declarationOf(id);
-    const label = kept ? namedProjectDataLabel("workbench.project-deletion.partition", kept.manifest, kept.text).readLabel()
+    const label = kept ? namedProjectDataLabel(kept.manifest, kept.text).readLabel()
       : uiText.text("workbench.project-deletion.retained-plugin", { id });
     labels.push({ owner_id: id, label });
   }

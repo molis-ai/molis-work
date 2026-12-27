@@ -11,6 +11,7 @@ import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { pluginManifestDigest, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 const catalog = PREINSTALLED_LIST;
@@ -79,13 +80,26 @@ test("RAC-563 a plugin's project data is what it declares, and the confirmation 
         "cognia", "issues", "jelly"].map(builtinPluginUuid), "assistant", "mainline", "context-onboarding", "knowledge", "asset-blobs", "agent-works", "change-undos", "page-letters", "team-page-drafts", "outbound-mcp", "plugin-originals", "conversation-attachments",
       "functions", "notifications", "characters", "blueprints", "external-sessions", "discussion", "plugin-connections", "automation-recommendations", "partition-platform", "memory", "agent-sessions", "search", "observation-holds", "observation", "evaluation",
     ]);
-    assert.deepEqual(runWithLocale("zh", () => owners.flatMap(owner => owner.label ? [ownerLabel(owner)] : [])), [
-      "项目中的目标、关系、进展及提案、审批等记录", "文档与文件夹", "问卷及收到的全部回答", "数据表及历史版本", "演示稿", "简报、历史版本与编辑记录", "订阅来源、消息与捕捉规则", "工作流与运行记录", "收件箱的下一步规则设置与处理记录", "本空间的待办事项与修改记录", "定时任务及执行记录", "本地 PR 发送记录、待发送内容、修复记录和 PR 评论处理记录", "当前空间的风险、关联内容与变更记录",
-      "Coding 对话、计划草稿与已保存历史", "灵光中的想法与对话", "图片生成记录与已生成的图片",
-      "Cognia 在这个项目里的数据", "问题记录 在这个项目里的数据", "Jelly 在这个项目里的数据", "助理在这个项目里的工作", "这个项目主线上的事项与排列", "项目资料的卡片与整理记录",
-      "这个项目用哪些判断规则，以及判断记录", "此项目的角色、默认角色与角色执行记录", "本项目允许 AI 读取外部会话的授权和会话归属建议", "这个项目讨论里的消息、话题和结论",
-      "此项目及其角色的记忆", "这个项目里和 AI 的对话、它们的子任务与存下的输出", "这个项目的工作记录与核验备份",
-    ]);
+    // Keep the receipt order independent from the translations. The first group names its data, the next three only their plugin.
+    for (const locale of ["zh", "en", "ja"] as const) {
+      const words = pageText(locale, "goals", "pages", "form", "dataset", "ppt", "work-brief", "feed", "workflows", "inbox",
+        "todo", "schedule", "git", "risk", "coding", "lingguang", "images", "cognia", "issues", "jelly");
+      assert.deepEqual(runWithLocale(locale, () => owners.flatMap(owner => owner.label ? [ownerLabel(owner)] : [])), [
+        words("goals.project-deletion.data"), words("pages.project-deletion.data"), words("form.project-deletion.data"),
+        words("dataset.project-deletion.data"), words("ppt.project-deletion.data"), words("work-brief.project-deletion.data"),
+        words("feed.project-deletion.data"), words("workflows.project-deletion.data"), words("inbox.project-deletion.data"),
+        words("todo.project-deletion.data"), words("schedule.project-deletion.data"), words("git.project-deletion.data"),
+        words("risk.project-deletion.data"), words("coding.project-deletion.data"), words("lingguang.project-deletion.data"),
+        words("images.project-deletion.data"),
+        words("workbench.project-deletion.partition", { plugin: words("cognia.directory.name") }),
+        words("workbench.project-deletion.partition", { plugin: words("issues.directory.name") }),
+        words("workbench.project-deletion.partition", { plugin: words("jelly.directory.name") }),
+        words("workbench.project-deletion.assistant"), words("workbench.project-deletion.mainline"), words("workbench.project-deletion.knowledge"),
+        words("workbench.project-deletion.judgment-rules"), words("workbench.project-deletion.character-runs"),
+        words("workbench.project-deletion.external-sessions"), words("workbench.project-deletion.discussion"),
+        words("workbench.project-deletion.memory"), words("workbench.project-deletion.conversations"), words("workbench.project-deletion.observation"),
+      ], locale);
+    }
     // No catalog entry carries code that clears a project's data.
     // A library in each partition says what goes with it (`deletion`); the platform removes its whole file.
     const declared = catalog.flatMap(entry => {

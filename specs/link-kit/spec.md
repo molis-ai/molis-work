@@ -48,11 +48,12 @@ Work 已完成接入，前一开发候选通过定向验证。真机与本人验
 
 ### 自动化测试
 
-通过 `node scripts/run-tests.mjs` 分批运行下列文件，合计 106/106 项通过。
+此前候选通过 `node scripts/run-tests.mjs` 分批运行，合计 106/106 项通过。当时 `tests/link-kit.test.ts` 包含 7 项。为避免同一进程同时加载工作台源码与构建产物，后续将 LKT-09 原样移入独立测试。下表按当前文件路径列出当时通过的用例。
 
 | 测试文件 | 通过 | 本次重点 |
 | --- | ---: | --- |
-| [tests/link-kit.test.ts](../../tests/link-kit.test.ts) | 7 | 发行物校验、白板沙箱、多空间入口、模拟信令、未配置服务和副本过滤 |
+| [tests/link-kit.test.ts](../../tests/link-kit.test.ts) | 6 | 发行物校验、白板沙箱、多空间入口、模拟信令和未配置服务 |
+| [tests/link-board-copy.test.ts](../../tests/link-board-copy.test.ts) | 1 | LKT-09 项目副本过滤、私稿保留与重试结果一致 |
 | [tests/local-account-space.test.ts](../../tests/local-account-space.test.ts) | 8 | 同一临时 Home 用模拟账号 A、B、A 依次登录，私稿分区随账号恢复，旧页面失效 |
 | [tests/account-cache-storage.test.ts](../../tests/account-cache-storage.test.ts) | 8 | 主动保存稿与未提交草稿分别处理，撤销后拒绝迟到写入 |
 | [tests/assistant-island-script.test.ts](../../tests/assistant-island-script.test.ts) | 79 | 个人助理接收选区，已有工作、插件、未完成发送和已附项目对象时拒绝改投 |

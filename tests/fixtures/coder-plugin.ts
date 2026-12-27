@@ -4,7 +4,7 @@ import { mock } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities, isTerminalAgentPhase, type AgentStartInput } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { AgentWorks, type AgentWorkAsked } from "../../apps/local-host/dist/agent-works.js";
 import { agentWorkRows } from "../../apps/local-host/dist/agent-works-store.js";
 import { agentPrompt, bodiesOf, declarationsOf } from "./agent-prompts.js";

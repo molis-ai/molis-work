@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { openPartitionPluginDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
+import { openPartitionPluginDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host/testing";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openDatasetStore, openFormStore, openPartitionLibraryDatabase, openPptStore } from "./fixtures/plugin-home-stores.js";
 import { createFormOnce } from "../plugins/native/form/dist/store.js";

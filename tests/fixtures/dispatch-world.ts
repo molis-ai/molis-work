@@ -49,7 +49,7 @@ export async function world(t: TestContext, script: { parent: Array<(body: Body)
   const failures: unknown[] = [], answers: AgentContinuationStartAnswer[] = [];
   let queue = new AgentReviewQueue({ permissions: testPermissionService() });
   // The process's own: gone with it, places in line included.
-  const placesOf = () => new DispatchSlots({ apart: run => run(), limit: () => limit, onLimit: changed => { limitChanged = changed; return () => {}; }, changed: () => {}, passed: () => {}, failures: { failed: (_key, error) => failures.push(error), worked: () => {} } });
+  const placesOf = () => new DispatchSlots({ apart: run => run(), limit: () => limit, onLimit: changed => { limitChanged = changed; return () => {}; }, changed: () => {}, failures: { failed: (_key, error) => failures.push(error), worked: () => {} } });
   let slots = placesOf();
   const catalog = (): CharacterRoleCatalog => ({ in_project: false, members: [], defaults: { personal: null, project: null }, effective: { kind: "assistant" } as never,
     originals: [{ ...EDITOR, availability: chosen ? { available: true } : { available: false, reason: "disabled" } }, { ...AWAY, availability: { available: false, reason: "disabled" } }] as never,

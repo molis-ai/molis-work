@@ -8,6 +8,7 @@ import { scheduleActions, type ScheduleItem } from "@molis-ai/molis-work-plugin-
 import { automaticActions } from "@molis-ai/molis-work-contracts/services/mainline";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { pageText } from "./fixtures/page-text.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { fireScheduleDue } from "./fixtures/schedule-runtime.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
@@ -36,8 +37,9 @@ async function schedulePage(t: TestContext, model: Parameters<typeof openGoalBro
   return { browser, child, projectId, client, caller, list,
     create: async (title: string, input: object) => (await client.invoke(caller, scheduleActions.create, { title, instructions: "Read the project", ...input }) as { item: ScheduleItem }).item,
     text: (selector: string) => child.evaluate<string>(`document.querySelector(${JSON.stringify(selector)})?.textContent.replace(/\\s+/gu, " ").trim() ?? ""`),
-    async open() {
-      await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${SCHEDULE}` }, browser.sessionId));
+    async open(lang = "zh") {
+      const next = `/projects/${projectId}/?openPlugin=${SCHEDULE}`;
+      await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/locale?lang=${lang}&next=${encodeURIComponent(next)}` }, browser.sessionId));
       await browser.surfaceReady(SCHEDULE);
       await child.waitFor(`document.querySelector('${act("new")}')?.getClientRects().length > 0`, 20_000);
     },
@@ -78,6 +80,16 @@ test("125-4b the page sets a repeating time, changes it, turns it off and on, an
   assert.equal(await child.evaluate("document.querySelector('[data-schedule-form]').elements.title.value"), "月报");
   await child.click('[data-schedule-mode="once"]');
   await child.waitFor("document.querySelector('[data-schedule-form]').elements.date");
+  for (const name of ["date", "time"]) {
+    const field = `document.querySelector('[data-schedule-form]').elements.${name}`;
+    const original = await child.evaluate<string>(`${field}.value`);
+    await child.evaluate(`${field}.value = ''`);
+    await child.click(act("save"));
+    await child.waitFor(`${field}.hasAttribute('aria-invalid')`);
+    assert.equal(await child.evaluate(`${field}.value`), "");
+    assert.ok((await page.list())[0]!.repeat, "clearing the field cannot submit an old one-time date");
+    await child.evaluate(`${field}.value = ${JSON.stringify(original)}`);
+  }
   await child.click(act("save"));
   await child.waitFor("!document.querySelector('[data-schedule-form]') && document.querySelector('.sch-title')?.textContent === '月报'");
   const [changed] = await page.list();
@@ -114,8 +126,9 @@ test("125-4b with no model the page says what cannot run and where to go on, in 
   await child.waitFor("document.querySelector('.sch-open .sch-runs')");
   await fireScheduleDue(browser.homeDirectory, page.projectId, new Date(Date.parse(first.next_at!) + 1000));
   // The run is listed while it is still under way (「正在运行」); what is asked is how it ended.
-  await child.waitFor("document.querySelector('.sch-runs li')?.textContent.includes('执行失败')", 20_000);
-  assert.match(await page.text(".sch-runs"), /执行失败.*模型/u, "the row that was open says it failed, and why");
+  const words = pageText("zh", "schedule");
+  await child.waitFor(`document.querySelector('.sch-runs li')?.textContent.includes(${JSON.stringify(words("schedule.run.failed"))})`, 20_000);
+  assert.ok((await page.text(".sch-runs")).includes(words("common.error.model-required")), "the open row explains the failure");
   assert.equal(await child.evaluate("window.__stayed"), true, "the page was not loaded again");
   assert.doesNotMatch(await page.text("[data-schedule-page]"), /capability|object_ref|schedule\.|[0-9a-f]{8}-[0-9a-f]{4}/u);
   // A change made elsewhere shows without taking away what is open.
@@ -130,6 +143,49 @@ test("125-4b with no model the page says what cannot run and where to go on, in 
   await child.evaluate(`document.querySelector('${row(first.id)}').focus()`);
   await child.evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))");
   await child.waitFor(`!document.querySelector('.sch-panel') && document.activeElement?.dataset.scheduleRow === '${first.id}'`);
+});
+
+test("Schedule explains restarting an inactive task and does not report a failed manual run as started", { timeout: 120_000 }, async t => {
+  const page = await schedulePage(t, async () => "OK"); if (!page) return;
+  const { child, browser } = page;
+  const item = await page.create("Review", { at: new Date(Date.now() + 3_600_000).toISOString() });
+  await page.client.invoke(page.caller, scheduleActions.setEnabled, { id: item.id, enabled: false });
+  // A run can fail to open a conversation even though the action returns a task and HTTP succeeds.
+  browser.observePageClient(SCHEDULE, `const { invokeAction, showToast } = host;
+    host.showToast = (...args) => { window.notice = args[0]; return showToast(...args); };
+    host.invokeAction = async (action, input) => {
+      if (action.capability_id !== "schedule.tasks.run") return invokeAction(action, input);
+      const { item } = await invokeAction({ capability_id: "schedule.tasks.get" }, input);
+      const failed = { due_at: new Date().toISOString(), work_id: null, state: "failed", problem: null, reply: null };
+      return { item: { ...item, runs: [failed] } };
+    };`);
+  for (const lang of ["en", "ja"] as const) {
+    const words = pageText(lang, "schedule");
+    await browser.setViewport(lang === "en" ? 1024 : 390, 900);
+    await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" },
+      { name: "prefers-color-scheme", value: lang === "en" ? "light" : "dark" }] }, browser.sessionId);
+    await page.open(lang);
+    await child.click(row(item.id));
+    await child.waitFor(`document.querySelector('${act("run")}')`);
+    await child.click(act("run"));
+    await child.waitFor("window.notice !== undefined");
+    assert.equal(await child.evaluate("window.notice"), words("schedule.run.failed"));
+    await child.click(act("edit"));
+    await child.waitFor("document.querySelector('[data-schedule-form]')");
+    assert.ok((await page.text("[data-schedule-form]")).includes(words("schedule.form.restart")));
+    assert.ok(await child.evaluate("document.documentElement.scrollWidth <= innerWidth"));
+    const title = `Review ${lang}`;
+    await child.evaluate(`(() => {
+      document.querySelector('[data-schedule-form]').elements.title.value = ${JSON.stringify(title)};
+      window.originalNow = Date.now;
+      Date.now = () => ${Date.parse(item.run_at!) + 60_000};
+    })()`);
+    await child.click(act("save"));
+    await child.waitFor("!document.querySelector('[data-schedule-form]')");
+    await child.evaluate("Date.now = window.originalNow");
+    const [updated] = await page.list();
+    assert.deepEqual([updated!.state, updated!.title, updated!.run_at], ["paused", title, item.run_at]);
+  }
 });
 
 test("129-2 the page follows the list's cursor, keeps what it shows on a change, and opens a row beyond it", { timeout: 120_000 }, async t => {
@@ -165,7 +221,8 @@ test("R-46 the page lists what others in the project run by themselves, stops on
   await page.open();
   await child.waitFor("document.querySelectorAll('[data-schedule-row]').length === 2");
   const groups = () => child.evaluate<string[][]>("[...document.querySelectorAll('.sch-group')].map(group => [group.querySelector('h2').textContent, ...[...group.querySelectorAll('.sch-title')].map(title => title.textContent)])");
-  assert.deepEqual((await groups()).at(-1), ["持续运行", "行业动态"], "what watches all the time stands apart from what has a time");
+  const words = pageText("zh", "schedule");
+  assert.deepEqual((await groups()).at(-1), [words("schedule.group.always"), "行业动态"], "what watches all the time stands apart from what has a time");
   await shot(page.browser, "list");
   const feedRow = `[data-schedule-row$=":${source.source_id}"]`;
   assert.match(await page.text(feedRow), /每 30 分钟.*行业动态.*订阅/u);
@@ -184,7 +241,7 @@ test("R-46 the page lists what others in the project run by themselves, stops on
   await shot(page.browser, "other");
   assert.equal(await child.evaluate(`document.querySelectorAll('.sch-open ${act("delete")}, .sch-open ${act("edit")}').length`), 0);
   await child.click(`.sch-open ${act("stop-other")}`);
-  await child.waitFor(`document.querySelector('${feedRow}')?.closest('.sch-group').querySelector('h2').textContent === '已停用' && !document.querySelector('.sch-open ${act("stop-other")}')`, 20_000);
+  await child.waitFor(`document.querySelector('${feedRow}')?.closest('.sch-group').querySelector('h2').textContent === ${JSON.stringify(words("schedule.group.off"))} && !document.querySelector('.sch-open ${act("stop-other")}')`, 20_000);
   assert.deepEqual((await client.invoke(caller, automaticActions.read, {}) as { items: { id: string; state: string }[] }).items.map(item => [item.id, item.state]), [[own.id, "on"], [source.source_id, "off"]]);
 });
 

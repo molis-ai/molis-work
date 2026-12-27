@@ -63,7 +63,11 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
   return [
     bind(scheduleActions.list, async (input: ScheduleListRequest, caller) => {
       const model_ready = services.modelReady();
-      if (input.subject) return { items: (await views(listTasks(runtime.db, input.subject), caller, { runs: RECENT, reply: true })).sort(order), next_cursor: null, model_ready };
+      if (input.subject) {
+        const items = (await views(listTasks(runtime.db, input.subject), caller, { runs: RECENT, reply: true })).sort(order);
+        // Review owners need every task for an object unless they explicitly request pages.
+        return { ...pageInOrder(items, input, Math.max(1, items.length), pageCaller(caller), ["schedule.list", input.subject.kind, input.subject.id]), model_ready };
+      }
       return { ...pageInOrder((await views(listTasks(runtime.db), caller, { runs: 1 })).sort(order), input, 100, pageCaller(caller), ["schedule.list"]), model_ready };
     }),
     bind(scheduleActions.others, async () => {

@@ -24,7 +24,7 @@ const isoWeekday = (day: string): number => new Date(`${day}T12:00:00`).getDay()
 function draftOf(item: ScheduleItem | null): Draft {
   const tomorrow = addLocalDays(localDate(), 1), at = item?.run_at ? new Date(item.run_at) : null;
   const draft: Draft = {
-    id: item?.id ?? null, title: item?.title ?? "", instructions: item?.instructions ?? "", mode: at ? "once" : "repeat",
+    id: item?.id ?? null, inactive: !!item && item.state !== "on", title: item?.title ?? "", instructions: item?.instructions ?? "", mode: at ? "once" : "repeat",
     date: at ? localDate(at) : tomorrow, time: at ? `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}` : "09:00",
     repeat: item?.repeat ?? { rule: { unit: "week", every: 1, weekdays: [isoWeekday(tomorrow)] }, start: localDate(), time: "09:00", time_zone: null },
     busy: false, error: null, opened: "",
@@ -43,12 +43,19 @@ function draftFrom(text: string, read: ScheduleSentence | null): Draft {
 function validateAndBuildSaveInput(draft: Draft): { readonly ok: true; readonly input: Record<string, unknown> } | { readonly ok: false; readonly field?: string; readonly message?: string } {
   if (!draft.instructions.trim()) return { ok: false, field: "instructions", message: uiText.text("schedule.error.instructions-missing") };
   if (!draft.title.trim()) return { ok: false, field: "title", message: uiText.text("schedule.error.title-missing") };
-  const at = new Date(`${draft.date}T${draft.time}`), { time } = draft.repeat;
-  if (draft.mode === "once" && !(at.getTime() > Date.now())) return { ok: false, field: "date", message: uiText.text("schedule.error.time-past") };
-  if (draft.mode === "repeat" && time === null) return { ok: false };
+  const { time } = draft.repeat;
   const before = draft.id ? JSON.parse(draft.opened) as unknown[] : null, now = JSON.parse(written(draft)) as unknown[];
   // An unchanged time is left out: sending it again would also turn a paused one on.
   const timed = !before || JSON.stringify(before.slice(2)) !== JSON.stringify(now.slice(2));
+  const at = new Date(`${draft.date}T${draft.time}`);
+  if (timed && draft.mode === "once") {
+    if (!draft.date) return { ok: false, field: "date", message: uiText.text("schedule.error.date-invalid") };
+    if (!draft.time || !Number.isFinite(at.getTime()) || localDate(at) !== draft.date
+        || at.getHours() !== Number(draft.time.slice(0, 2)) || at.getMinutes() !== Number(draft.time.slice(3, 5)))
+      return { ok: false, field: "time", message: uiText.text("schedule.error.time-invalid") };
+    if (at.getTime() <= Date.now()) return { ok: false, field: "date", message: uiText.text("schedule.error.time-past") };
+  }
+  if (timed && draft.mode === "repeat" && time === null) return { ok: false };
   const input = {
     title: draft.title,
     instructions: draft.instructions,
@@ -91,8 +98,8 @@ function syncFormToState(
   if (!draft) return;
   draft.title = value("title") ?? draft.title;
   draft.instructions = value("instructions") ?? draft.instructions;
-  draft.date = value("date") || draft.date;
-  draft.time = value("time") || draft.time;
+  draft.date = value("date") ?? draft.date;
+  draft.time = value("time") ?? draft.time;
   const repeat = editor?.value();
   if (repeat) draft.repeat = repeat;
 }
@@ -168,7 +175,7 @@ export function createScheduleEditor(
   const readForm = () => syncFormToState(panel, state, editor, text => { unfinished = text; });
   /** True when nothing written would be lost, or the person says it may be. A sentence is kept for the next time the line is opened. */
   async function leaveForm(): Promise<boolean> {
-    if (state.draft?.busy) return false;
+    if (state.draft?.busy || state.sentence?.busy && state.sentence.read) return false;
     readForm();
     if (!state.draft || written(state.draft) === state.draft.opened) return true;
     return host.confirm({
@@ -179,7 +186,10 @@ export function createScheduleEditor(
   async function write(item: ScheduleItem | null, draft = draftOf(item)): Promise<void> {
     if (item && !await leaveForm()) return;
     // Whether a sentence can be read decides if its line is drawn, so it is known before the form opens.
-    readable = await host.actionAvailability({ capability_id: recurrenceReadAction.capability_id }).then(answer => answer.available, () => false);
+    const { sentence, draft: prior, open } = state;
+    const available = await host.actionAvailability({ capability_id: recurrenceReadAction.capability_id }).then(answer => answer.available, () => false);
+    if (sentence !== state.sentence || prior !== state.draft || open !== state.open || host.scope.signal.aborted) return;
+    readable = available;
     Object.assign(state, { draft, sentence: null }, item ? {} : { open: null, detail: null });
     paint();
     panel.querySelector<HTMLElement>("[name=instructions]")?.focus();
@@ -234,11 +244,12 @@ export function createScheduleEditor(
   }
   async function agree(): Promise<void> {
     const { sentence } = state, answer = sentence?.read;
-    if (!sentence || !answer) return;
+    if (!sentence || sentence.busy || !answer) return;
     // Changed since it was read: what is said yes to is read first.
     const { text } = sentence;
     readForm();
     if (sentence.text !== text) return readSentence();
+    panel.inert = sentence.busy = true;
     try {
       await added(await create({
         title: answer.title, instructions: answer.instructions,
@@ -248,6 +259,8 @@ export function createScheduleEditor(
       if (isAbort(error)) return;
       sentence.error = error;
       if (state.sentence === sentence) showError(panel.querySelector("[data-schedule-error]"), error, uiText.text("schedule.error.save"), () => run(agree));
+    } finally {
+      if (state.sentence === sentence) panel.inert = sentence.busy = false;
     }
   }
   const save = () => saveScheduleDraft(panel, state, call, paintPanel, load, recordLatest, readForm, create, added);

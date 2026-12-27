@@ -49,6 +49,20 @@ test("a day is worked out when it is read, not when it was kept", () => {
   assert.match(drawn({ line: line({ read_at: hours(24 * 9), rows: [row(tomorrow)] }) }), /<small>明天<\/small>/);
 });
 
+test("what was due the day it was kept is overdue the day after, without the project being opened", () => {
+  const due = (at: string) => drawn({ line: line({ now: { title: "交表", reason: { code: "due", at }, open: null } }) });
+  assert.match(due(new Date().toISOString()), /今天截止。/);
+  assert.match(due(hours(30)), /已逾期/);
+  assert.doesNotMatch(due(hours(30)), /今天截止/);
+});
+
+test("a line read in part says so, and nothing read is not nothing there", () => {
+  const some = drawn({ line: line({ partial: true, past: { title: "付清尾款", at: hours(30) } }) });
+  assert.match(some, /部分内容未能读取/);
+  assert.doesNotMatch(some, /都办完了/);
+  assert.match(drawn({ line: line({ partial: true }) }), /未能读取项目近况[\s\S]*data-act="retry-line"/);
+});
+
 test("nothing to show is said in one line, and never as nothing left when something is", () => {
   assert.match(drawn({ line: line({ past: { title: "付清尾款", at: hours(30) } }) }), /都办完了/);
   const resting = drawn({ line: line({ rows: [{ title: "还没开始的一件", way: { code: "resting" }, open: null }] }) });
@@ -101,7 +115,7 @@ test("the list shows what was kept while a project was open, and neither reading
   assert.ok(!open().includes(used.project_id), "and the project sleeps on");
 });
 
-test("a source that does not answer does not make the kept line look emptier than it is", { timeout: 60_000 }, async t => {
+test("a source that stops answering is told of, and does not hold the line where it was", { timeout: 60_000 }, async t => {
   const home = await serveHomeRuntime(t), project = await home.project("读不全的项目", [builtinPluginUuid("todo")]);
   await addProjectPlugin(home.web, project.project_id, builtinPluginUuid("schedule"));
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["todo:read", "todo:write"] };
@@ -112,13 +126,19 @@ test("a source that does not answer does not make the kept line look emptier tha
   assert.equal(kept.now?.title, "该交的表");
   const directory = await home.host.inspectActions(caller, project.reference), source = directory.find(row => row.capability_id.startsWith("todo.") && row.action.output_type?.includes("work-event"));
   assert.ok(source, "Todo tells its events");
+  // What was approved in a conversation on the way carries the words that were approved.
+  const settled = { id: "note", event_id: "note", subject: { kind: "assistant_work", id: "w" }, title: "已批准：运行命令 deploy --token SECRET", summary: "", content: "", facts: [], category: "personal", placement: "occurred", occurred_at: new Date().toISOString(),
+    needs_attention: false, open: null, along_the_way: true, wing: "done", rank: 0, waiting: false, tasks: { running: 0, waiting: 0, refs: [] }, origin: { surface: "assistant", title: "助理", icon: "chat" }, source };
   const invoke = home.host.actionClient.bind(home.host);
   t.mock.method(home.host, "actionClient", (reference: Parameters<typeof invoke>[0], step?: boolean) => {
     const client = invoke(reference, step);
     return { ...client, invoke: ((who: never, action: { capability_id: string }, input: never, ...rest: never[]) =>
-      action.capability_id === "mainline.line.read" ? (client.invoke as (...all: unknown[]) => Promise<object>)(who, action, input, ...rest).then(line => ({ ...line, events: [], issues: [{ source, title: "Todo", code: "actions.execution_failed" }] }))
+      action.capability_id === "mainline.line.read" ? (client.invoke as (...all: unknown[]) => Promise<object>)(who, action, input, ...rest).then(line => ({ ...line, events: [settled], issues: [{ source, title: "Todo", code: "actions.execution_failed" }] }))
         : (client.invoke as (...all: unknown[]) => Promise<unknown>)(who, action, input, ...rest)) as typeof client.invoke };
   });
   await lines.readOpen();
-  assert.deepEqual(readProjectArrival(home.home).projects[project.project_id]!.line!.now, kept.now);
+  const after = readProjectArrival(home.home).projects[project.project_id]!.line!;
+  assert.deepEqual([after.partial, after.now, kept.partial], [true, null, undefined], "what was finished meanwhile is not shown as waiting for ever");
+  assert.equal(after.past, null);
+  assert.doesNotMatch(readFileSync(join(home.home, PROJECT_ARRIVAL_RELATIVE_PATH), "utf8"), /SECRET/, "a command that was approved is told in its conversation, not kept here");
 });

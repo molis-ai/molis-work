@@ -112,7 +112,8 @@ function createCredits({ line, arrival, rows, rowOf, shown }: CreditsHost) {
   /** Set letter by letter, a name is read out as the words it is. */
   const speak = (row: HTMLElement) => {
     const name = row.dataset.name!, when = $(".credit-when", row).textContent!, n = Number($("[data-waiting]", row).textContent);
-    row.setAttribute("aria-label", n ? globalThis.t.text("workbench.chooser-client.name-when-waiting", { name, when, n }) : globalThis.t.text("workbench.chooser-client.name-when", { name, when }));
+    row.setAttribute("aria-label", n ? globalThis.t.text("workbench.chooser-client.name-when-waiting", { name, when, n })
+      : !$("[data-running]", row).hidden ? globalThis.t.text("workbench.chooser-client.name-when-running", { name, when }) : globalThis.t.text("workbench.chooser-client.name-when", { name, when }));
   };
   const refreshTimes = () => rows().forEach((row) => {
     if (row.dataset.openedAt) $(".credit-when", row).textContent = formatAgo(row.dataset.openedAt);

@@ -31,7 +31,7 @@ const KEEP_EVERY_MS = 60_000;
  * The line in a few facts: what the person's own page would show first, by the same order. A thing goes by its own name here, never by what it
  * asks: a proposal's words are for the page the person answers it on, and this is kept.
  */
-async function readLine(host: HostPersonEntry, home: string, project: LocalHostProjectReference, signal: AbortSignal): Promise<{ line: ProjectLine; whole: boolean }> {
+async function readLine(host: HostPersonEntry, home: string, project: LocalHostProjectReference, signal: AbortSignal): Promise<ProjectLine> {
   const client = bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS, { signal }), now = new Date();
   const putOffs = withPersonNotices(home, false, ({ all }) => all.putOffs().filter(one => one.partition_id === project.project_id)) || [];
   const { path, mainline, issues } = await readPersonPath({ invoke: (action, input) => client.invoke(action as ActionDefinition, input) }, putOffs, now);
@@ -45,15 +45,16 @@ async function readLine(host: HostPersonEntry, home: string, project: LocalHostP
     const title = await nameOf(id);
     if (title) rows.push({ title, way: { code: "resting" }, open: null });
   }
-  const done = path.done[0], matter = first && await nameOf(first.item_id), source = first && (first.asks[0]?.origin ?? first.event?.origin);
-  const nothing = !first && !rows.length && !done;
-  return { whole: !issues.length, line: {
+  // What was settled in a conversation on the way is told there: it carries the words that were approved, a whole command among them.
+  const done = path.done.find(event => !event.along_the_way), matter = first && await nameOf(first.item_id), source = first && (first.asks[0]?.origin ?? first.event?.origin);
+  const nothing = !first && !rows.length && !done && !issues.length;
+  return {
     // Counted as the head of the line counts: what stopped for them. A day that went by is shown, and is no one waiting.
     read_at: now.toISOString(), waiting: path.now.filter(step => step.asks.length || step.event?.waiting).length, past: done ? { title: done.title, at: done.occurred_at } : null, rows,
-    now: first ? { title: first.title, reason: first.reason, open: openOf(placeOf(first)), ...(first.event?.summary ? { said: first.event.summary } : {}),
+    now: first ? { title: first.title, reason: first.reason, open: openOf(placeOf(first)), ...(first.reason.code === "arrived" && first.event?.summary ? { said: first.event.summary } : {}),
       ...(matter && matter !== first.title ? { matter } : {}), ...(source ? { source: { icon: source.icon, title: source.title } } : {}) } : null,
-    ...(nothing ? await aboutOf(client) : {}),
-  } };
+    ...(issues.length ? { partial: true as const } : {}), ...(nothing ? await aboutOf(client) : {}),
+  };
 }
 
 const openOf = (open: ReturnType<typeof placeOf>) => open && { surface: open.surface, id: open.kind === "surface" ? null : open.id, title: open.title };
@@ -99,9 +100,8 @@ export function createProjectLines(host: HostPersonEntry, home: string) {
       const open = host.observeProjectActivity(project, hold.signal);
       // Noted as it begins: one that cannot be read is tried again once it is used again, not every minute.
       readAt.set(project.project_id, Date.now());
-      const { line, whole } = await readLine(host, home, project, AbortSignal.any([open, AbortSignal.timeout(READ_TIMEOUT_MS)]));
-      // Where a source did not answer, fewer things seem to wait than do: that does not take the place of a whole reading.
-      if (whole || !readProjectArrival(home).projects[project.project_id]?.line) keepProjectLine(home, project.project_id, line);
+      const line = await readLine(host, home, project, AbortSignal.any([open, AbortSignal.timeout(READ_TIMEOUT_MS)]));
+      keepProjectLine(home, project.project_id, line);
       return true;
     } catch (error) {
       if (host.lifecycle() === "running" && openProjects().some(one => one.project_id === project.project_id)) hostLog.warn("home", "project_line_not_read", error, { project_id: project.project_id });

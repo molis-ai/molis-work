@@ -84,7 +84,6 @@ async function openChooser(t: TestContext) {
         const url = String(input?.url ?? input);
         if (!url.endsWith('/api/projects/lines') || window.__briefMode === 'pass') return real(input, init);
         if (window.__briefMode === 'fail') return Promise.resolve(Response.json({ error: ${JSON.stringify(lineFailure)}, code: 'actions.service_unavailable', text_key: 'workbench.project-arrival-http.can-t-read-project-summary-right-now', call_id: '00000000-0000-4000-8000-0000000000ff' }, { status: 503 }));
-        if (window.__briefMode === 'partial') return real(input, init).then(async answer => { const brief = await answer.json(); return Response.json({ html: '<p class="credits-say"><span>只读到一部分</span></p>', summary: { ...brief.summary, partial: true, waiting: 0 } }); });
         return new Promise(() => {});
       };
     })()` }, sessionId)).identifier;

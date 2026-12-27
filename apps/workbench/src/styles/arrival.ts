@@ -235,6 +235,7 @@ export const ARRIVAL_STYLES = String.raw`
   .credits-line:has(> .credits-say) { height: auto; }
   @media not (forced-colors: active) { .credits-line { scrollbar-width: none; } }
   .chooser .credits-say { max-width: 24em; margin: 0; font-size: 15px; line-height: 1.7; color: var(--ink-soft); overflow-wrap: anywhere; text-wrap: pretty; .mw-btn { margin-left: 6px; vertical-align: baseline; } }
+  .credits-aside { margin: 8px 0 0 26px; font-size: 12px; line-height: 1.6; color: var(--muted); }
   .credits-reading .mw-skeleton { display: block; width: 190px; height: 10px; }
   ${MATTERS_STOP_STYLES}
   .credits-line .mt-stop { grid-template-columns: 26px minmax(0, 1fr);

@@ -21,6 +21,8 @@ export interface ProjectLine {
   past: { title: string; at: string } | null;
   now: { title: string; reason: WorkPathReason; said?: string; matter?: string; open: LineOpen; source?: { icon: string; title: string } } | null;
   rows: ProjectLineRow[];
+  /** A source did not answer, so there may be more than this. Kept all the same: one that never answers must not hold the line where it was. */
+  partial?: true;
   /** With nothing on the line: what its long-term notes say it is. */
   about?: string;
 }
@@ -57,6 +59,11 @@ export function agoWords(iso: string, now = new Date()): string {
   return minutes < 60 * 24 * 7 ? t.text("workbench.chooser-client.n-n-ago", { n: Math.round(minutes / (60 * 24)) }) : format.date(iso, "date");
 }
 
+/** What was due the day it was kept is overdue once that day has gone by, whether or not the project was opened since. */
+function reasonNow(reason: WorkPathReason): WorkPathReason {
+  return reason.code === "due" && localDate(new Date(reason.at)) < localDate(new Date()) ? { ...reason, code: "overdue" } : reason;
+}
+
 const say = (words: string, more = "") => `<p class="credits-say"><span>${escapeHtml(words)}</span>${more}</p>`;
 
 /** When one that follows stands: the day it has, or since when it waits. One under way, or that nobody is on, has none. */
@@ -71,16 +78,16 @@ export const projectLineRunning = ({ line, live }: Pick<ProjectLineView, "line" 
 export function renderProjectLine({ project_id, personal, line, live, description }: ProjectLineView, read = false): string {
   if (!line) return live ? read ? renderProjectLineFailed() : renderReading() : say(t.text(personal ? "workbench.project-line.begin-personal" : "workbench.project-line.not-kept"));
   const { past, now, rows } = line, href = (open: LineOpen) => `href="${escapeHtml(hrefFor(project_id, open))}" data-act="enter-item"`;
-  if (!past && !now && !rows.length) return say(description ?? line.about ?? t.text(personal ? "workbench.project-line.begin-personal" : "workbench.project-line.begin"));
+  if (!past && !now && !rows.length) return line.partial ? renderProjectLineFailed() : say(description ?? line.about ?? t.text(personal ? "workbench.project-line.begin-personal" : "workbench.project-line.begin"));
   const before = past ? stop("done", "past", icon("check"), `<time>${escapeHtml(dayWords(past.at))}</time><span>${escapeHtml(past.title)}</span>`) : `<div class="mt-stop" data-stop="none" aria-hidden="true"></div>`;
-  const front = now ? stop("now", "now", "", `<a class="credits-now" ${href(now.open)}><span class="mt-lead"><b>${escapeHtml(leadOf(now.reason))}</b></span><strong class="mt-title">${escapeHtml(now.title)}</strong>`
-      + `<span class="credits-why">${escapeHtml(whyWords(now.reason, now.said, now.matter))}</span>${now.source ? `<span class="mt-source">${icon(now.source.icon as PluginIconName)}<b>${escapeHtml(now.source.title)}</b>${icon("chevron-right")}</span>` : ""}</a>`)
-    : stop("clear", "clear", icon("check"), `<strong class="mt-title">${escapeHtml(t.text(rows.length ? "workbench.matters.clear" : "workbench.project-line.all-done"))}</strong>`);
+  const front = now ? stop("now", "now", "", `<a class="credits-now" ${href(now.open)}><span class="mt-lead"><b>${escapeHtml(leadOf(reasonNow(now.reason)))}</b></span><strong class="mt-title">${escapeHtml(now.title)}</strong>`
+      + `<span class="credits-why">${escapeHtml(whyWords(reasonNow(now.reason), now.said, now.matter))}</span>${now.source ? `<span class="mt-source">${icon(now.source.icon as PluginIconName)}<b>${escapeHtml(now.source.title)}</b>${icon("chevron-right")}</span>` : ""}</a>`)
+    : stop("clear", "clear", icon("check"), `<strong class="mt-title">${escapeHtml(t.text(rows.length || line.partial ? "workbench.matters.clear" : "workbench.project-line.all-done"))}</strong>`);
   const after = rows.map((row, at) => {
     const when = whenOf(row), kind = row.way.code === "waiting" ? "next" : row.way.code === "running" && live ? "running" : "ahead";
     return stop(kind, String(at), "", `<a class="mt-row" ${href(row.open)}><span>${escapeHtml(row.title)}</span>${when ? `<small>${escapeHtml(when)}</small>` : ""}</a>`);
   }).join("");
-  return `<div class="mt-line">${before}${front}${after}</div>`;
+  return `<div class="mt-line">${before}${front}${after}</div>${line.partial ? `<p class="credits-aside">${escapeHtml(t.text("workbench.project-line.part-not-read"))}</p>` : ""}`;
 }
 
 /** A project that is open and was never read here: the line is on its way. Not read out; the line is there to be looked at once it comes. */

@@ -602,6 +602,37 @@ for (const [how, code] of [["the plugin is turned off", ["actions.missing", "act
   assert.deepEqual([(await w.session(session_id)).runs.length, w.seen.shop.length], [0, 0], "no round and no model asked");
 });
 
+test("S-62 S-agent-handout a person can settle a letter before its result arrives even if the executor has gone away", { timeout: 120_000 }, async t => {
+  const mail = mailDesk(), hold = Promise.withResolvers<void>();
+  t.after(() => hold.resolve());
+  const w = await world(t, {
+    desk: [() => step, () => hand(), () => mail.call("desk.log", {}), async () => { await hold.promise; return "Handed over."; }],
+    shop: [() => mail.call("desk.send", { text: "The hall opens at nine." })],
+  }, undefined, [mail.definition]);
+  const { ref } = await w.talk("Finish the report."), id = ref.session_id;
+  try {
+    await until("the letter to leave", async () => { if (w.reviews.list(w.project.project_id, "pending").length) await w.decide("approve"); return mail.sent.length; });
+    const [part] = await w.parts(id);
+    await until("the unknown outcome", async () => (await w.session(part!.part_id)).unsettled_write);
+    assert.equal((await w.session(id)).latest_run?.phase, "running");
+    const { reviews } = await w.web.get<{ reviews: { request: { review_id: string }; receipt: { effect_uncertain?: boolean } }[] }>(
+      `/projects/${w.project.project_id}/api/agent/reviews?run_session_id=${part!.part_id}`);
+    const card = reviews.find(row => row.receipt.effect_uncertain)!.request;
+    await w.turn(false);
+    await w.web.post(`/projects/${w.project.project_id}/api/agent/reviews/recovery`, { review_id: card.review_id, action: "not-happened" });
+  } finally { hold.resolve(); }
+  await until("the first round to end", async () => (await w.adapter.read(ref)).ended_at);
+  for (const text of ["Where is my letter?", "Check once more"]) {
+    const from = w.seen.desk.length;
+    const next = await w.talk(text, id);
+    await until("an answer", async () => (await w.adapter.read(next.ref)).ended_at);
+    const given = w.seen.desk.slice(from)[0]!.replaceAll("\\", "").split(text).at(-1)!;
+    assert.equal(given.includes('"outcome":"not-happened"'), text === "Where is my letter?");
+  }
+  assert.equal(mail.sent.length, 1);
+  assert.ok(w.seen.desk.every(one => !one.includes("The hall opens at nine.")));
+});
+
 // 115-LT-03a, of a part: what is left of it is one word of the person's, which can take days, so nothing else is kept for it meanwhile.
 for (const [who, role] of [["a role of its own", `plugin:${DESK}/editor`], ["another plugin", MAKER]] as const) test(`S-62 S-agent-handout S-agent-handover a part done by ${who} that ends on a letter nobody knows was sent is over: whoever gave it goes on, both plugins may sleep, and the person is told once and answers where they are told`, { timeout: 180_000 }, async t => {
   const mail = mailDesk(), part: Reply[] = [() => mail.call("desk.send", { text: "The hall opens at nine." })], giver: Reply[] = [() => step, () => hand(role), () => "Handed over."];

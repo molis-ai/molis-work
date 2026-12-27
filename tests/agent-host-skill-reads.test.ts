@@ -235,6 +235,35 @@ test("a source its owner says changed while it was read is asked for again, and 
   }
 });
 
+test("before a request of a round, nothing is sent until each owner has said: a refusal takes its source at once, and one that never says goes too", async () => {
+  const page = { subject: { kind: "page", id: "1" }, pin: { mode: "current" as const, read_revision: "1" } };
+  const refused = (code: string, kind: "conflict" | "forbidden" | "not_found" | "unavailable" | "upstream" | "cancelled", details?: object) => new ActionError(code, "No", { kind, details: { ...details }, text_key: "common.error.unavailable" });
+  const silent = [refused("page.changed", "conflict"), refused("page.failed", "upstream"), refused("actions.service_unavailable", "unavailable"), refused("knowledge.unreadable", "unavailable", { state: "unknown" }), refused("actions.cancelled", "cancelled"),
+    new ActionError("actions.provider_changed", "No", { text_key: "common.error.unavailable" }), new Error("Broken")];
+  const archived = refused("knowledge.unreadable", "unavailable", { state: "archived" });
+  const settled = [refused("knowledge.excluded", "forbidden"), refused("page.missing", "not_found"), refused("knowledge.unreadable", "unavailable", { state: "deleted" })];
+  /** Whether the source goes, and how often it was asked for, when its owner says these one after another and then that it stands. */
+  const ask = async (during: "any" | "archived", answers: readonly unknown[], ms = 1_000, revocationSignal?: AbortSignal) => {
+    let look = 0;
+    const gone = await goneSources({ manifest, sourceStands: async () => { const said = answers[look++]; if (said) throw said; }, revocationSignal } as never, [page], ms, "prologue", during);
+    return [gone.length === 1, look];
+  };
+  for (const during of ["any", "archived"] as const) {
+    for (const error of silent) assert.deepEqual(await ask(during, [error]), [false, 2], String(error));
+    for (const error of settled) assert.deepEqual(await ask(during, [error]), [true, 1], error.code);
+    assert.deepEqual(await ask(during, [archived]), [during === "any", 1]);
+    assert.equal((await goneSources({ manifest, sourceStands: () => new Promise(() => {}) } as never, [page], 50, "prologue", during)).length, 1);
+  }
+  for (const during of ["any", undefined] as const) await assert.rejects(goneSources({ manifest, sourceStands: async () => { throw refused("actions.host_closed", "unavailable"); } } as never, [page], 1_000, "prologue", during), { code: "actions.host_closed" }, "the platform closing is no answer: nothing goes for it");
+  let looks = 0;
+  const never = { manifest, sourceStands: async () => { looks++; throw silent[3]; } };
+  assert.equal((await goneSources(never as never, [page], 300, "prologue", "any")).length, 1, "it says nothing for as long as a request waits");
+  const then = looks;
+  await new Promise(later => setTimeout(later, 500));
+  assert.ok(looks <= then + 1, "nobody asks on");
+  await assert.rejects(ask("any", Array(100).fill(silent[3]), 5_000, AbortSignal.timeout(100)), { name: "TimeoutError" }, "a round revoked meanwhile waits no longer");
+});
+
 test("the Skills chosen for a round are told in full while they fit their share of its window, and else read by range", () => {
   const skills = [1, 2, 3].map(n => ({ ref: ref(n), name: `Skill ${n}`, tools: [], named: false, body: `${n}`.repeat(3_000) }));
   const ways = (room: number, each?: number) => skillMaterials(skills, room, each).map(one => one.read_by_range ?? false);

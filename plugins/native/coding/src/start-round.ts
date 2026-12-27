@@ -497,7 +497,7 @@ export async function knowledgeCatalogMaterial(actions: Pick<PluginActionClient,
     const pieces = whole ? first.pieces : first.pieces.slice(0, KNOWLEDGE_CATALOG_RELATED);
     if (!pieces.length) return null;
     return planTextMaterial({ material_id: knowledgeCatalogId, title: english.messages["coding.material.knowledge-catalog"],
-      ...codingData("knowledge_catalog", knowledgeCatalogText({ total: first.total, whole, pieces })), quotes: [actionSource({ ...list, provider_id: KNOWLEDGE_PROVIDER_ID }), ...pieces.map(({ subject, revision }) => ({ subject, pin: { mode: "current" as const, read_revision: revision } }))] });
+      ...codingData("knowledge_catalog", knowledgeCatalogText({ total: first.total, whole, pieces })), during_round: "never", quotes: [actionSource({ ...list, provider_id: KNOWLEDGE_PROVIDER_ID }), ...pieces.map(({ subject, revision }) => ({ subject, pin: { mode: "current" as const, read_revision: revision } }))] });
   } catch (error) {
     if (control?.signal?.aborted) throw error;
     return unreadCatalog();

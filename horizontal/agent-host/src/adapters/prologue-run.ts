@@ -1,3 +1,4 @@
+import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { AgentRoundOrigin } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { prepareToolClauses, type ActionLabels } from "./prologue-round-setup.js";
@@ -374,7 +375,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     // The Skills the round picks for itself get a share of this model's window as their text budget (D-15), not a fixed count.
     const windowTokens = input.provenance.frozen.model_context?.window_tokens;
     if (windowTokens) for (const client of new Set([input.action_gateway?.client, input.actions?.client])) client?.budgetSkills?.(skillAutoChars(windowTokens));
-    const gateway = roundGateway(deps, input, reach.bare, () => stopping.current !== undefined || aborted, work, mcp, DEFAULT_ROUND_EXTENSIONS);
+    const gateway = roundGateway(deps, input, reach.bare, () => stopping.current !== undefined || aborted, work, mcp, DEFAULT_ROUND_EXTENSIONS, undefined, openings);
     actionController = gateway.actionController;
     actionReviews = gateway.reviews;
     gatewayHookId = gateway.hookId;
@@ -407,6 +408,10 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const dispatchGuard = { assertCurrent: assertDispatchCurrent, mcp: mcp?.dispatch, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), prepareDispatch,
       bindModelDispatch: modelReceipts(state, input.session_id, input.onModelDispatch, childDispatches.runs, labels, runDone.signal),
       beforeEffect: async () => { const fence = await prepareDispatch(); fence(); } };
+    const { goneSources, keptFromAi = () => false } = input, stopped = () => runDone.signal.aborted || stopping.current !== undefined || aborted;
+    const recheckTold = goneSources && (async () => { for (const { whole } of await openings.recheck({ goneSources, keptFromAi, stopped, assertCurrent: assertDispatchCurrent })) if (whole) originals.delete(whole.id); });
+    /** What the caller said its held texts repeat, by the id each is read by. */
+    const heldQuotes = new Map<string, readonly MaterialRef[]>();
     const originals = new Map((input.text_materials ?? []).filter(item => item.read_by_range).map(item => [item.material_id, wholeOf(item)]));
     const submitResult = input.character.result_schema
       ? resultSubmissionTool(input.character.result_schema, input.session_id, dispatchGuard.beforeEffect, input.selectPrompt) : undefined;
@@ -417,7 +422,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const resolveCheck = await roundChecks(deps, input, index);
     const bindActions = !reach.bare && (!!input.actions || !!input.action_gateway || state.actionToolSessions.has(input.session_id) || hasExtensionTools);
     // The gateway also declares, on its capability tools, the capabilities this round called with an input of the wrong shape (`declaredCapabilities`).
-    const dynamicTools = bindActions ? bindRoundTools(actionTools!.tools, actionTools!.executors, parameterBranches, deps.network.attempt) : undefined;
+    const dynamicTools = bindActions ? bindRoundTools(actionTools!.tools, actionTools!.executors, parameterBranches, deps.network.attempt, gateway.results.answerFrom) : undefined;
     // A pure inference round in a session an earlier round gave actions clears the session's tools: it is given none.
     const clearTools = reach.bare && state.actionToolSessions.has(input.session_id);
     const session = ref === undefined ? undefined : await runtime.sessions.open(ref, dynamicTools ? { tools: dynamicTools } : clearTools ? { tools: [] } : undefined);
@@ -461,8 +466,9 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       const fence = await prepareDispatch();
       runDone.signal.throwIfAborted();
       fence();
-      const original = originals.get(id), past = pastTasks.get(id);
-      const text = original?.text ?? past?.text ?? await input.readHeldText?.(id, runDone.signal);
+      const original = originals.get(id), past = pastTasks.get(id), kept = original || past ? undefined : await input.readHeldText?.(id, runDone.signal);
+      if (kept?.quotes) heldQuotes.set(id, kept.quotes);
+      const text = original?.text ?? past?.text ?? kept?.text;
       runDone.signal.throwIfAborted();
       fence();
       if (text !== undefined) {
@@ -482,7 +488,10 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       runDone.signal.throwIfAborted();
       fence();
       return earlier && gateway.results.page(earlier.text, offset, length, earlier.kind === "step" ? { source: "untrusted-earlier-result" } : {});
-    }, index.ref.id, input.selectPrompt) : undefined;
+    }, index.ref.id, input.selectPrompt, id => {
+      const quotes = heldQuotes.get(id);
+      return originals.has(id) ? openings.whole(id) : quotes ? openings.of(subject => quotes.some(quote => quote.subject.kind === subject.kind && quote.subject.id === subject.id)) : gateway.results.from(id);
+    }) : undefined;
     // A round the person queued, started because its wait is over or because they start it now anyway: it is taken out of the queue
     // here, before the round's intent is recorded and long before a tool can run, so nothing starts it a second time and the cell does
     // not keep the conversation waiting on them. One no longer there was given up meanwhile: this start is refused (C-09). A start
@@ -559,7 +568,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       ...(input.delivered_questions?.length ? { delivered_questions: [...input.delivered_questions] } : {}),
       ...(surface.desktop_target ? { desktop_target: surface.desktop_target } : {}) }, openings);
     const dispatchCompaction = <T>(send: () => Promise<T>) =>
-      deps.dispatchGuards.run({ ...dispatchGuard, bindModelDispatch: () => () => input.onModelDispatch?.(input.provenance.frozen.compaction!.prompt_id) }, send);
+      deps.dispatchGuards.run({ ...dispatchGuard, recheckTold, bindModelDispatch: () => () => input.onModelDispatch?.(input.provenance.frozen.compaction!.prompt_id) }, send);
     state.replyScopes.set(input.session_id, { actions: reach.actions, reader: input.action_gateway?.client.reader ?? "person", task: input.task });
     const compactionConnection: CompactionConnection = { current: {
       protocol: input.model.protocol, endpoint: input.model.endpoint, model: input.model.model, credentialRef } };
@@ -579,7 +588,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       return runtime.startAgentRun(compact ? { ...config, compactor: request => dispatchCompaction(() => compact(request)) } : config);
     };
     const started = await deps.memoryAuthority.forAttempt(input.session_id, attemptIndex, () =>
-      deps.dispatchGuards.run(dispatchGuard, async () => {
+      deps.dispatchGuards.run({ ...dispatchGuard, recheckTold }, async () => {
         try { return await start(); }
         catch (error) {
           // The SDK packs the actual history before accepting a run. Only this pre-dispatch refusal may retry.

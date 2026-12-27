@@ -1,7 +1,8 @@
-import { localManagedSettingsView, managedPreferences, managedSettingsView, withModelChecks, modelTemplatePageData, modelAddressFromTemplate, modelKeyHint, modelTemplateIdForAddress, typeSafeSetup, judgmentModelOptions, judgmentModelStatus, imageModelStatus, savedDefaultModel, selectConfiguredTextModel } from "@molis-ai/molis-work-service-models";
+import { modelSettingActions, modelSettingOwner, localManagedSettingsView, managedPreferences, managedSettingsView, withModelChecks, modelTemplatePageData, modelAddressFromTemplate, modelKeyHint, modelTemplateIdForAddress, typeSafeSetup, judgmentModelOptions, judgmentModelStatus, imageModelStatus, savedDefaultModel, selectConfiguredTextModel } from "@molis-ai/molis-work-service-models";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { manifestSettingsViews, platformSettingsAt, type CapabilitySection, type DynamicPluginSettingsNavItem, type MolisWorkSettingsView, type PlatformSettingsPage, type WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
-import { TEXT_MODEL_API_FORMATS } from "@molis-ai/molis-work-contracts/services/models";
+import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
+import { DEFAULT_MODEL_SETTING, IMAGE_MODEL_SETTING, TEXT_MODEL_API_FORMATS } from "@molis-ai/molis-work-contracts/services/models";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { WebSearchSettingsView } from "@molis-ai/molis-work-contracts/services/web-search";
@@ -144,7 +145,7 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
     periodic_tasks: composition.periodicTasks.list(),
     web_service: await webService.detect(),
   }),
-  models: async ({ ctx: { serverOptions: { homeDirectory }, url, composition } }) => {
+  models: async ({ ctx: { serverOptions: { homeDirectory }, localHost, url, composition } }) => {
     const read = await composition.withCatalog({ homeDirectory }, catalog => {
       const connections = homeDirectory ? listConnectorConnectionViews(homeDirectory, "model-api") : [];
       const providers = catalog.models.list(), templates = modelTemplatePageData(url.searchParams);
@@ -172,7 +173,17 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
     const managed = !homeDirectory ? undefined : read.showingProvider
       ? localManagedSettingsView(homeDirectory, { preferences: read.preferences })
       : await managedSettingsView(homeDirectory, { preferences: read.preferences, mode: "nonblocking" });
+    // Capture the lower bound before reading the two effective models. A
+    // receipt older than the list must never replace it, even for equal labels.
+    const revisions = homeDirectory && !read.showingProvider
+      ? (await bindLocalWebActions(localHost, undefined, []).invoke<unknown, SettingsValues>(
+          { ...modelSettingActions.read, provider_id: modelSettingOwner.provider_id }, { keys: [DEFAULT_MODEL_SETTING, IMAGE_MODEL_SETTING] },
+        )).values : [];
     return { model_settings: { ...read.model_settings, ...(managed ? { managed } : {}), ...(homeDirectory ? {
+      choice_revisions: {
+        default: revisions.find(row => row.key === DEFAULT_MODEL_SETTING)?.revision,
+        image: revisions.find(row => row.key === IMAGE_MODEL_SETTING)?.revision,
+      },
       default_model: savedDefaultModel(homeDirectory),
       image_model: imageModelStatus(homeDirectory),
       judgment: { status: judgmentModelStatus(homeDirectory), options: judgmentModelOptions(homeDirectory), typesafe: typeSafeSetup(homeDirectory),

@@ -1,6 +1,6 @@
 {
-  "revision": "e1fd7b975dd36ac4db94cae414d0c65929ed8efa",
-  "generatedAt": "2026-12-27T21:31:20Z",
+  "revision": "b657b0998159a101716de1942f4fbee6dc5e257a",
+  "generatedAt": "2026-12-27T21:49:41Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -8969,7 +8969,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/e1fd7b975dd36ac4db94cae414d0c65929ed8efa/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/b657b0998159a101716de1942f4fbee6dc5e257a/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10299,10 +10299,6 @@
       "title": "fix(storage): 文件移出可读项目后停止传输，保留写入时的归属和检查"
     },
     {
-      "number": 4299,
-      "title": "122-3：官方插件每个会改东西的动作都写明动的是哪样东西"
-    },
-    {
       "number": 4301,
       "title": "复验 55 项，修复项目首页、资料更新、讨论和技能操作中的问题"
     },
@@ -10397,6 +10393,18 @@
     {
       "number": 4328,
       "title": "个人空间确认卡只处理对应申请，说明授权范围和重新申请方式"
+    },
+    {
+      "number": 4329,
+      "title": "fix(git): 核实目标提交和请求来源，说明审批范围与未确认的结果"
+    },
+    {
+      "number": 4330,
+      "title": "跨空间权限仅批量选择当前搜索结果，保存结果不明时重新核对"
+    },
+    {
+      "number": 4331,
+      "title": "跨空间移动先核对写入和删除回执，避免恢复时丢失原件或最后一份副本"
     }
   ]
 }

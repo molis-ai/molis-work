@@ -1,11 +1,11 @@
 {
-  "revision": "b657b0998159a101716de1942f4fbee6dc5e257a",
-  "generatedAt": "2026-12-27T21:49:41Z",
+  "revision": "6786084c24af11117392560f71eb78cd9d7e2173",
+  "generatedAt": "2026-12-27T21:59:52Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 4,
-    "next": 3,
-    "ready": 4,
+    "active": 3,
+    "next": 2,
+    "ready": 5,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -14,17 +14,16 @@
     "active": [
       "114-2",
       "115-3",
-      "117-2",
       "121-3"
     ],
     "next": [
       "114-4",
-      "115-4",
-      "117-4"
+      "115-4"
     ],
     "ready": [
       "114-3",
       "116-4",
+      "117-2",
       "122-3",
       "124-7"
     ],
@@ -6819,19 +6818,17 @@
       "batch": "117",
       "title": "助理团按任务分工、交付与返工",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "待评审",
-      "condition": "",
-      "group": "active",
+      "status": "部分合入",
+      "progressText": "部分合入",
+      "condition": "可继续",
+      "group": "ready",
       "prs": [
         "4296"
       ],
-      "openPrs": [
-        "4296"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#4296 lane/117-2-waiting-cards",
+      "who": "",
+      "note": "第 1 片：别的插件要本人批准或回答的事直接出现在主对话里并在这里答。剩余：@ 与转交、纠正与追加、删旧路、完成条件与「后面不用问了」、公用归位、宿主能力传入、建包、收尾。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8543,7 +8540,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 117-2",
-      "group": "next",
+      "group": "personal",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -8969,7 +8966,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/b657b0998159a101716de1942f4fbee6dc5e257a/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/6786084c24af11117392560f71eb78cd9d7e2173/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10405,6 +10402,14 @@
     {
       "number": 4331,
       "title": "跨空间移动先核对写入和删除回执，避免恢复时丢失原件或最后一份副本"
+    },
+    {
+      "number": 4332,
+      "title": "fix(catalog): 核对 Notion 页面编号，区分文档导入失败原因"
+    },
+    {
+      "number": 4333,
+      "title": "test(skills): 按 Methods 表头和本轮句柄核对 SKL-17 技能读取"
     }
   ]
 }

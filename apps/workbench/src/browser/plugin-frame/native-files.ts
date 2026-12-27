@@ -177,10 +177,8 @@ export function pageFilePicker(port: MessagePort, scope: FrameScope, frame: HTML
       popup.setAttribute("aria-label", uiText.text("common.file-picker.add-file"));
       // The picker and a card can be open together. Closing one must leave room for the other.
       const side = sideHostFrame(frame);
-      if (side) {
-        side.setAttribute("data-needs-picker", "");
-        lifetime.signal.addEventListener("abort", () => side.removeAttribute("data-needs-picker"), { once: true });
-      }
+      side.setAttribute("data-needs-picker", "");
+      lifetime.signal.addEventListener("abort", () => side.removeAttribute("data-needs-picker"), { once: true });
       const box = frame.getBoundingClientRect();
       popup.style.cssText = `position:fixed;z-index:10000;left:${Math.max(8, Math.min(box.left + 12, innerWidth - 336))}px;top:${Math.max(8, box.top + 44)}px;max-width:calc(100vw - 32px);width:320px;max-height:${Math.min(280, Math.max(120, box.height - 80))}px;overflow:auto;padding:8px;background:var(--popover,var(--paper));color:var(--ink);border:0;border-radius:var(--r-card,12px);box-shadow:var(--lift-3),inset 0 1px 0 var(--edge-highlight,transparent)`;
       const head = document.createElement("div");

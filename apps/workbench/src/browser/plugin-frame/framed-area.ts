@@ -326,7 +326,7 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
   // A narrow side view needs room before the first area can mount. Only the trusted host marks its own frame.
   const side = sideHostFrame(frame);
   const schedule = () => {
-    side?.toggleAttribute("data-needs-area", areas.size > 0);
+    side.toggleAttribute("data-needs-area", areas.size > 0);
     scheduleLayout();
   };
   scope.whenVisible(() => () => { for (const entry of areas) unmount(entry); areas.clear(); schedule(); view.clearTimeout(wake); });

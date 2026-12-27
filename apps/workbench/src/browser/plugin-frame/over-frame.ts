@@ -8,10 +8,10 @@ import type { FrameBox, FrameDown, FrameHost, FrameScope, FrameUp } from "./type
 
 /* ─── Geometry, layout scheduler & child slot tracker ─── */
 
-/** The trusted host can place a plugin directly in the column or inside a side view of its own. */
+/** The column observes its descendants. Mark the movable page itself even when it starts in a main tab. */
 export function sideHostFrame(frame: HTMLIFrameElement) {
   const outer = frame.ownerDocument.defaultView?.frameElement;
-  return outer?.matches("iframe[data-side-frame]") ? outer : frame.closest("[data-side-panel]") ? frame : null;
+  return outer?.matches("iframe[data-side-frame]") ? outer : frame;
 }
 
 export function overFrame(root: HTMLElement, owner: DOMRectReadOnly, holder: HTMLElement, inner: HTMLElement, box: FrameBox, sized = true, clip?: Rect): boolean {

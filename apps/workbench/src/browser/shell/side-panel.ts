@@ -413,6 +413,14 @@ function sideChord(c: SideCtx, keys: string) {
 
 function bindSideDivider(c: SideCtx) {
   const { div, panel, host, save } = c;
+  const resize = (requested: number) => {
+    const width = sideWidth(innerWidth, requested, c.toolWidth, c.needsArea);
+    // A blocked attempt to shrink a card must not turn its temporary minimum into a preference.
+    if (width === sideWidth(innerWidth, sideState(c).width, c.toolWidth, c.needsArea)) return false;
+    host.ops.setSideWidth(host.getState(), width);
+    paintSideWidth(c);
+    return true;
+  };
   let drag: { id: number; from: number; width: number | null; on: boolean } | null = null;
   const endDrag = (keep: boolean) => {
     if (!drag) return;
@@ -421,7 +429,7 @@ function bindSideDivider(c: SideCtx) {
     document.body.classList.remove("is-side-resizing");
     if (!keep) host.ops.setSideWidth(host.getState(), width);
     paintSideWidth(c);
-    if (on && keep) save();
+    if (on && keep && sideState(c).width !== width) save();
   };
   div.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
@@ -434,11 +442,7 @@ function bindSideDivider(c: SideCtx) {
     if (!drag || (!drag.on && Math.abs(event.clientX - drag.from) < 4)) return;
     drag.on = true;
     document.body.classList.add("is-side-resizing");
-    host.ops.setSideWidth(
-      host.getState(),
-      sideWidth(innerWidth, panel.getBoundingClientRect().right - event.clientX - SIDE_GAP / 2, c.toolWidth, c.needsArea),
-    );
-    paintSideWidth(c);
+    resize(panel.getBoundingClientRect().right - event.clientX - SIDE_GAP / 2);
   });
   div.addEventListener("pointerup", () => endDrag(true));
   div.addEventListener("pointercancel", () => endDrag(false));
@@ -458,9 +462,7 @@ function bindSideDivider(c: SideCtx) {
     )[event.key];
     if (next === undefined) return;
     event.preventDefault();
-    host.ops.setSideWidth(host.getState(), sideWidth(innerWidth, next, c.toolWidth, c.needsArea));
-    paintSideWidth(c);
-    save();
+    if (resize(next)) save();
   });
   div.addEventListener("dblclick", () => {
     host.ops.setSideWidth(host.getState(), null);

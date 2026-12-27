@@ -183,6 +183,12 @@ export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser-approval,.side-browser-sites{display:grid;gap:8px;flex:none;padding:12px;border-bottom:1px solid var(--line);font-size:13px;line-height:1.6}
 .side-browser-approval{grid-template-columns:minmax(0,1fr);background:var(--amber-soft);max-height:100%;overflow:auto;overflow-wrap:anywhere}
 .side-browser :is(.side-browser-approval,.side-browser-control,.side-browser-strip) .mw-btn{max-width:100%;white-space:normal;height:auto}
+@container side-panel (width < 280px){
+  .side-browser-bar{flex-wrap:wrap;padding-inline:4px}
+  .side-browser-address{order:-1;flex-basis:100%;margin:0}
+  .side-browser-tool{flex:1 1 24px;max-width:30px;padding-inline:0}
+  .side-browser-tool[data-browser-action=sites]{margin-inline-start:auto}
+}
 @media(pointer:coarse){
   .side-browser :is(.mw-btn,.side-browser-tool,.side-browser-address,.side-browser-address input){min-width:44px;min-height:44px}
   .side-browser-address{margin:0;padding-inline:6px}

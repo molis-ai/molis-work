@@ -635,6 +635,13 @@ export const SHELF_STYLES = `
     [data-shelf] .mw-collection-fold .shelf-row:not(.is-child) { padding-left: 6px; }
     [data-shelf] .shelf-side-foot { padding: 4px 2px 0; gap: 2px; }
   }
+  @media (pointer: coarse) {
+    @container shelf (width < 158px) {
+      [data-shelf-stage-shell] > [data-shelf="directory"] { padding-inline: 0; }
+      [data-shelf] .shelf-stage-chrome { gap: 1px; }
+      [data-shelf] .shelf-stage-chrome .shelf-search { padding-inline: 0; }
+    }
+  }
   [data-shelf] .shelf-drop-line {
     display: flex; align-items: center; gap: 8px; margin: 4px 8px 8px 24px; padding: 14px 12px; border: 1px dashed var(--line-strong); border-radius: 8px;
     font-size: 12px; color: var(--muted); cursor: pointer;

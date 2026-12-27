@@ -5,6 +5,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { sandboxTimeout } from "./fixtures/home-sandbox.js";
+import { moveTabToSide, openSideTool } from "./fixtures/workbench-bar.js";
 
 /** The workbench's frame as a person uses it (decisions 101 and 104; docs/design/whole-product): what opens, what gives way, what stays. */
 const chrome = sharedGoalChrome();
@@ -383,6 +384,67 @@ test("the side column follows the visible tools until resized and resumes on dou
   assert.equal((await aligned()).column.width, wide.column.width);
   await b.setViewport(800, 900);
   assert.equal((await aligned()).column.width, narrow.column.width);
+});
+
+test("narrow tools leave the browser address and discussion controls reachable", sandboxTimeout, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
+  if (!b) return;
+  await b.setViewport(1180, 900);
+  const url = b.origin + "/locale?lang=ja&next=" + encodeURIComponent(`/projects/${b.projectId}/`);
+  await b.navigate(() => b.command("Page.navigate", { url }, b.sessionId));
+  await b.waitFor("document.querySelector('.side-tools-menu')");
+  await openSideTool(b, "browser");
+  await openSideTool(b, "discussion");
+  const controls = ["[data-browser-address]", "[data-browser-action=sites]", "[data-browser-action=give]",
+    "[data-discussion-topics-toggle]", "[data-discussion-find]", "[data-side-block=discussion] [data-side-close]"];
+  for (const width of [1180, 800]) {
+    await b.setViewport(width, 900);
+    await b.evaluate(settled);
+    const clipped = await b.evaluate<string[]>(`${JSON.stringify(controls)}.filter(selector => {
+      const node = document.querySelector(selector), r = node.getBoundingClientRect();
+      return r.width < (node.matches("input") ? 44 : 24) || !node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    })`);
+    assert.deepEqual(clipped, [], "controls within the column at " + width);
+    await b.click("[data-browser-address]");
+    assert.equal(await b.evaluate("document.activeElement.matches('[data-browser-address]')"), true);
+  }
+});
+
+test("a tab moved to the side has room for both an existing card and a new one", sandboxTimeout, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["todo"] });
+  if (!b) return;
+  await b.setViewport(1440, 900);
+  b.observePageClient(TODO, "window.uiForTest = host;");
+  const child = await pluginFrameBrowser(t, b, TODO);
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${TODO}` }, b.sessionId));
+  await child.waitFor("window.uiForTest && uiForTest.scope.visible");
+  // A missing request shows a real card with a retry button. No sending provider is needed.
+  const ask = () => child.evaluate(`void (() => {
+    const place = document.body.appendChild(document.createElement('div'));
+    place.id = 'request'; place.style.cssText = 'position:fixed;left:6px;bottom:6px;width:calc(100vw - 12px)';
+    uiForTest.sendCard(place, { action: 'letters.send', request_id: 'missing' }).catch(() => {});
+  })()`);
+  const retry = `document.querySelector('[data-send-area] [data-framed-control="again"]')?.checkVisibility()`;
+  await ask();
+  await b.waitFor(retry);
+  await moveTabToSide(b);
+  await b.waitFor("document.querySelector('[data-side-pane-tab] iframe[data-plugin-frame]')?.checkVisibility()");
+  const width = "document.querySelector('[data-side-panel]').getBoundingClientRect().width";
+  const auto = await b.evaluate<number>(`(() => {
+    const tools = [...document.querySelectorAll('[data-side-tools] > button')].filter(button => button.getClientRects().length);
+    return tools.at(-1).getBoundingClientRect().right - tools[0].getBoundingClientRect().left;
+  })()`);
+  assert.ok(auto < 280);
+  for (const existing of [true, false]) {
+    if (!existing) await ask();
+    await b.waitFor(width + " === 320 && " + retry);
+    const handle = ".side-panel-divider";
+    await b.click(handle);
+    await b.command("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 }, b.sessionId);
+    await b.command("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 }, b.sessionId);
+    await child.evaluate("document.getElementById('request').remove()");
+    await b.waitFor(width + " === " + auto + " && !document.querySelector('[data-send-area]')");
+  }
 });
 
 test("several blocks stand beside the work, the oldest folds for room, and the page they stand beside is not loaded again", sandboxTimeout, async t => {

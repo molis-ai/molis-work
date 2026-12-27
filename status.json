@@ -1,6 +1,6 @@
 {
-  "revision": "945122ca731284716d358acb94be82ad347170e3",
-  "generatedAt": "2026-12-27T08:02:15Z",
+  "revision": "99f15d19430db32efb8327b232082bee9143fbb6",
+  "generatedAt": "2026-12-27T08:03:56Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8959,7 +8959,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/945122ca731284716d358acb94be82ad347170e3/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/99f15d19430db32efb8327b232082bee9143fbb6/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10135,10 +10135,6 @@
     {
       "number": 4195,
       "title": "refactor(models,local-host,memory): eliminate C3-2 double open/read and split giant modules"
-    },
-    {
-      "number": 4197,
-      "title": "refactor(workbench): split 5 P2 giant units in settings and shell"
     },
     {
       "number": 4198,

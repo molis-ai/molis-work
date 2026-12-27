@@ -159,96 +159,131 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
   const { root } = view;
   const path = "/api/settings/model-preferences";
   type Choice = { key: string; revision: string; value: ModelChoiceSetting };
-  type Choices = { values: Choice[] };
+  type Choices = { values: Choice[]; previous?: { set?: ModelChoiceSetting; inherit?: true } };
   const read = async () => {
     const response = await molisWorkRequest<Choices>(path, { method: "GET" });
     return response.values.find(row => row.key === setting)!;
   };
   const field = () => root.querySelector<HTMLSelectElement>(`[data-model-${use}-choice]`);
-  const line = () => root.querySelector<HTMLElement>(`[data-model-${use}-error]`);
   const live = () => view.session !== null && view.session === molisWorkRequest.token();
+  const rollback = () => [...field()?.options ?? []].find(option => option.defaultSelected)?.value;
+  const optionId = (value: ModelChoiceSetting) => value.provider_id && JSON.stringify([value.provider_id, value.model_id]);
+  let implicit: string | undefined;
+  let latest: Choice | undefined;
+  let failure: unknown;
+  let issued = 0;
+  let pending: Promise<void> | undefined;
+  // Model preferences increment a per-key integer in the write transaction.
+  // Use it for the stored baseline. Intent order only controls focus and notices.
+  const observe = (choice: Choice) => {
+    if (!latest || Number(choice.revision) >= Number(latest.revision)) latest = choice;
+  };
+  const matches = (choice: Choice) => latest?.revision === choice.revision && optionId(latest.value) === optionId(choice.value);
   const paint = (id?: string) => {
     const target = field();
-    if (!target || !id) return;
-    for (const option of target.options) option.defaultSelected = option.value === id;
-    target.value = id;
+    if (!target) return;
+    const options = [...target.options];
+    const available = (v?: string) => options.some(option => option.value === v);
+    const selected = available(id) ? id : !id && available(implicit) ? implicit : rollback() ?? options[0]?.value;
+    if (!selected) return;
+    for (const option of options) option.defaultSelected = option.value === selected;
+    target.value = selected;
     target.dispatchEvent(new Event("input", { bubbles: true }));
   };
-  const rollback = () => [...field()?.options ?? []].find(option => option.defaultSelected)?.value;
   const showError = () => {
-    const error = line();
+    const error = root.querySelector<HTMLElement>(`[data-model-${use}-error]`);
     if (error) {
       error.hidden = !failure;
       if (failure) molisWorkRequest.show(error, failure);
     }
   };
-  let issued = 0, settled = 0, committed = 0;
-  let failure: unknown;
-  let implicit: string | undefined;
-  // Ordering of POST calls, durable writes and responses can all differ. Re-read
-  // the preference independently of page HTML whenever a receipt is ambiguous.
-  const recover = async (written = false, receipt?: Choice) => {
-    const start = issued, epoch = ++settled;
-    let stored: Choice | undefined;
-    try { stored = await read(); } catch { /* Keep the last known baseline if both reads fail. */ }
-    if (!live() || start !== issued || epoch !== settled) return;
-    const value = (stored ?? receipt)?.value;
-    if (value) paint(value.provider_id ? JSON.stringify([value.provider_id, value.model_id]) : implicit ?? rollback());
-    if (written) await reconcileList(view, true);
-    if (live() && start === issued && epoch === settled) showError();
+  const sync = async (receipt?: Choice, baseline?: Choice) => {
+    if (receipt) observe(receipt);
+    // A different POST may already have landed even if its reply is held.
+    try {
+      const stored = await read();
+      if (live() && stored?.value) observe(stored);
+    } catch {
+      // With no observation from this operation the current rendered default
+      // can be fresher than the last receipt, e.g. after a manual refresh.
+      if (!receipt && !baseline) {
+        if (live()) showError();
+        return;
+      }
+    }
+    if (!live()) return;
+    if (latest) paint(optionId(latest.value));
+    if (receipt) {
+      await reconcileList(view, true);
+      if (!root.isConnected) {
+        const panel = document.querySelector<HTMLElement>("[data-model-settings]");
+        const active = panel && bound.get(panel);
+        if (active && active.session === view.session) await reconcileList(active, true);
+      }
+    }
+    if (live()) showError();
+  };
+  const put = async (value: ModelChoiceSetting, model: string, undo?: Choice) => {
+    const control = field();
+    if (!control || !current(view)) return;
+    const serial = ++issued;
+    let saved: Choice | undefined;
+    control.disabled = true;
+    if (!undo) {
+      failure = undefined;
+      showError();
+    }
+    try {
+      saved = await read();
+      if (!current(view) || serial !== issued || !field()) return;
+      if (saved.value) observe(saved);
+      if (undo && (!matches(undo) || saved.revision !== undo.revision)) {
+        if (latest) paint(optionId(latest.value));
+        return;
+      }
+      const previous = rollback();
+      if (!saved.value?.provider_id) implicit = previous;
+      const result = await molisWorkRequest<Choices>(path, {
+        body: { key: setting, layer: "personal", expected_revision: saved.revision,
+          change: { set: value }, request_id: crypto.randomUUID(),
+          // The owner checks this layer inside its transaction, closing the
+          // interval between undo validation and the actual write.
+          ...(undo ? { recovery: { previous: { set: undo.value } } } : {}) },
+      });
+      if (!live()) return;
+      const receipt = result.values.find(row => row.key === setting)!;
+      if (serial === issued) failure = undefined;
+      await sync(receipt);
+      if (serial !== issued || !current(view) || !field() || !matches(receipt)) return;
+      if (!judgmentKey(root) && document.activeElement === document.body) field()?.focus({ preventScroll: true });
+      if (undo) return;
+      const prior = result.previous?.inherit ? {} : result.previous?.set ?? saved.value ?? {};
+      window.molisToast?.(said(model), { undo: async () => {
+        // A refused follow-up can still be restoring its control. Wait for
+        // that attempt without cancelling any concurrent reconciliation.
+        const last = pending;
+        await last;
+        if (last !== pending || !current(view) || !matches(receipt)) return;
+        pending = put(prior, model, receipt);
+        await pending;
+      } });
+    } catch (error) {
+      if (serial !== issued || !live()) return;
+      failure = error;
+      paint(rollback());
+      await sync(undefined, saved);
+    } finally {
+      if (serial === issued && root.contains(control)) {
+        if (!view.busy) control.disabled = false;
+        else if (!view.locked.includes(control)) view.locked.push(control);
+      }
+    }
   };
   root.addEventListener("change", (event) => {
     const pick = (event.target as Element).closest<HTMLSelectElement>(`[data-model-${use}-choice]`);
     if (!pick || pick.disabled || !current(view)) return;
-    const [provider_id, model_id] = JSON.parse(pick.value) as [string, string], model = pick.selectedOptions[0]!.text;
-    const previous = rollback() ?? pick.options[0]?.value;
-    const put = async (value: ModelChoiceSetting, undo?: Choice) => {
-      if (!current(view) || (undo && field()?.disabled)) return;
-      const serial = ++issued;
-      const control = field();
-      if (control) control.disabled = true;
-      failure = undefined;
-      showError();
-      try {
-        const saved = await read();
-        if (serial !== issued || !live()) return;
-        // A toast belongs to the precise committed revision, not the latest attempt.
-        // Reject stale toasts even if the user navigated to a new controller.
-        if (undo && (!current(view) || saved.revision !== undo.revision ||
-          saved.value.provider_id !== undo.value.provider_id || saved.value.model_id !== undo.value.model_id)) return;
-        if (!saved.value?.provider_id) implicit = previous;
-        const result = await molisWorkRequest<Choices>(path, {
-          body: { key: setting, layer: "personal", expected_revision: saved.revision,
-            change: { set: value }, request_id: crypto.randomUUID() },
-        });
-        if (!live()) return;
-        const receipt = result.values.find(row => row.key === setting)!;
-        if (serial !== issued) {
-          await recover(true, serial > committed ? receipt : undefined);
-          return;
-        }
-        ++settled;
-        committed = serial;
-        paint(value.provider_id ? JSON.stringify([value.provider_id, value.model_id]) : previous);
-        await reconcileList(view, true);
-        if (serial !== issued || !current(view)) return;
-        if (!judgmentKey(root) && document.activeElement === document.body) field()?.focus({ preventScroll: true });
-        if (!undo) window.molisToast?.(said(model), { undo: () => {
-          if (committed === serial) void put(saved.value ?? {}, receipt);
-        } });
-      } catch (error) {
-        if (serial !== issued || !live()) return;
-        failure = error;
-        paint(rollback());
-        await recover();
-      } finally {
-        if (serial === issued && control && root.contains(control)) {
-          if (!view.busy) control.disabled = false;
-          else if (!view.locked.includes(control)) view.locked.push(control);
-        }
-      }
-    };
-    void put({ provider_id, model_id });
+    const [provider_id, model_id] = JSON.parse(pick.value) as [string, string];
+    pending = put({ provider_id, model_id }, pick.selectedOptions[0]!.text);
   });
 }
 

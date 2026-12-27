@@ -15,7 +15,8 @@ import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/cha
 import { capability, unattendedWorkId } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { AGENT_WORK_KIND, type PluginAgentRole, type PluginAgentStartInput, type PluginAgentWork, type PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { CONVERSATION_HOST_TOOLS, SUBAGENT_HOST_TOOLS, type AgentConversationDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { agentHostCapabilities, isTerminalAgentPhase, type AgentReviewRequest, type AgentRunRef, type AgentStartInput } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentConversationActions } from "@molis-ai/molis-work-contracts/services/agent-conversations";
+import { agentHostCapabilities, isTerminalAgentPhase, type AgentReviewRequest, type AgentRunRef, type AgentRunView, type AgentStartInput } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
 import { cameOf } from "@molis-ai/molis-work-service-agent-host";
 import { agentPrompt, bodiesOf, declarationsOf } from "./fixtures/agent-prompts.js";
@@ -23,6 +24,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { finishSteps } from "./fixtures/board-report.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
+import { openActionPage } from "./fixtures/page-actions.js";
 import { addProjectFolder, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { systemTextOf } from "./fixtures/prompt-body.js";
 import { recordingTextModel, type ModelWire } from "./fixtures/recording-text-model.js";
@@ -979,6 +981,22 @@ test("S-agent-works S-surface-round work a plugin sends into another one has no 
   await w.client.invoke({ ...w.by, original_input: { ...original_input, install_id: provider.plugin_install_id!, action: { capability_id: talk.capability_id, provider_id: SHOP } } }, { ...talk, provider_id: SHOP },
     { session: { runtime_id: "prologue", session_id: open!.id }, role_id: "maker", task: original_input.text, original_input, directory: { canonical_path: w.place.canonical_path, realpath_verified: true }, action_gateway: true });
   assert.deepEqual(starts.mock.calls.map(({ arguments: [{ role }] }) => "side_panel" in role!), [false, true]);
+});
+
+test("S-agent-undo a plugin that only declares its AI has it change without asking what the person can take back, shows that at the step, and the person takes it back from its page", { timeout: 180_000 }, async t => {
+  const TODO = builtinPluginUuid("todo"), create = { capability_id: "todo.items.create", provider_id: TODO }, call = (name: string, input: object) => () => ({ name, input });
+  const w = await world(t, { shop: [() => "Made.", call("find-capabilities", { provider_id: TODO }), call("change-reversible", { ...create, input: { title: "Order more paper" } }), () => "Noted."] }, undefined, [TODO]);
+  const { open } = await w.over(await w.start("shop")), session = { runtime_id: "prologue", session_id: open!.id };
+  await w.client.invoke(w.by, { ...talk, provider_id: SHOP }, { session, role_id: "maker", task: "Remember the paper.", directory: { canonical_path: w.place.canonical_path, realpath_verified: true }, action_gateway: true });
+  const run = await until("the round to be over", async () => { const last = (await w.rounds(open!.id)).at(-1)!; return last.ended_at ? last : undefined; });
+  const titles = async () => (await w.client.invoke({ ...w.by, permissions: ["todo:read"] }, { capability_id: "todo.items.list" }, { view: "all" }) as { items: Array<{ title: string }> }).items.map(({ title }) => title);
+  assert.deepEqual([run.activity.map(({ name, state }) => [name, state]), await titles(), w.reviews.list(w.project.project_id, "pending").length], [[["find-capabilities", "completed"], ["change-reversible", "completed"]], ["Order more paper"], 0]);
+  const page = await openActionPage(w, w.project, SHOP), read = async () => (await page(agentHostCapabilities.readRun, [session, run.ref])).body as unknown as AgentRunView;
+  const undos = async () => (await read()).activity.flatMap(step => step.undos ?? []), [undo] = await undos();
+  assert.equal(undo?.state, "available");
+  const taken = await page(agentConversationActions.undo, { session, run: run.ref, undo_id: undo!.undo_id });
+  assert.equal(taken.status, 200, JSON.stringify(taken.body));
+  assert.deepEqual([await titles(), (await undos()).map(({ state }) => state)], [[], ["undone"]]);
 });
 
 for (const lets of ["before", "on the card"] as const) for (const at of ["opened", "started"] as const) test(`S-agent-works S-agent-handover C-09 "always" given ${lets} and taken back right before the work is ${at} there: nothing more goes there`, { timeout: 120_000 }, async t => {

@@ -29,7 +29,7 @@ import { hostLog } from "@molis-ai/molis-work-host-base";
 import { webLanguage, type WebLocale } from "../web-locale.js";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeCatalogText } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { directEligible } from "./assistant-round-actions.js";
+import { directEligible, UNDONE_TITLE, undoneSince, undoneText } from "../change-undos.js";
 import { AGENT_QUESTION_UNAVAILABLE_KEYS, type AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import {
   connectorAuthorizationInitiator, connectorAuthorizationStatus, connectorManagementActions, pendingConnectorAuthorizationsForSession,
@@ -218,10 +218,9 @@ export class AssistantRoundMaterials {
     if (handled.length) dynamic.push(...chunked({ title: "Suggestion outcomes", told_once: true }, "cards",
       JSON.stringify(handled.map(({ title, status, outcome, updated_at }) => ({ title, status, outcome, at: updated_at })))));
     // Changes the person took back since (the base says what follows from that).
-    const undone = this.store.undos(this.actorId, work.work_id).filter(item => item.state === "undone" && !item.told);
+    const undone = undoneSince(this.store.undos(this.actorId, work.work_id));
     if (undone.length) {
-      dynamic.push(...chunked({ title: "Changes undone by the person", told_once: true }, "undone",
-        JSON.stringify(undone.map(({ action, undone_at }) => ({ action, undone_at })))));
+      dynamic.push(...chunked({ title: UNDONE_TITLE, told_once: true }, "undone", undoneText(undone)));
       told.undos = undone.map(item => item.undo_id);
     }
     // Sub-tasks the person took back since the last round (the work layer says this work finishes those parts itself).

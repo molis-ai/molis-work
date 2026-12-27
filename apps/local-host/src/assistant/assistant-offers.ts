@@ -264,7 +264,7 @@ export class AssistantOffers {
           },
           receipt: {
             record: id => { if (checked) this.ports.personUndo?.(work, checked, { adoption_id: id }); },
-            clear: id => this.ports.store.saveUndo(this.ports.actorId, { undo_id: id, work_id: workId, remove: true }),
+            clear: id => this.ports.store.dropUndo(work, id),
           },
         };
       }

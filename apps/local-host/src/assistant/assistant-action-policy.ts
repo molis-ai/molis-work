@@ -5,7 +5,8 @@ import { projectActionLocaleReaders } from "../web-mcp-action-settings.js";
 import { resolveActionLibraryWords } from "../action-words.js";
 import { type WorkExecutorTelling, type ActionCallContext, type ActionView, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, ActionError, exactBoundActionView, bindActionClient, exactActionView, workExecutorRoleOf, type ActionDefinition, type ActionNamedSkills, type BoundActionClient, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference, HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { actionKey, assistantRoundActions } from "./assistant-round-actions.js";
+import { assistantRoundActions } from "./assistant-round-actions.js";
+import { actionKey } from "../change-undos.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { AssistantStore, ASSISTANT_STORE_NAME, type StoredWork, ASSISTANT_HOME_TABLES, readStoredWork } from "./assistant-store.js";
 import { openHomeSqliteDatabase, SQLITE_BUSY_TIMEOUT_MS, homeSqlitePath, openHomeBlockDatabase, registerHomeTables, homeTransaction } from "@molis-ai/molis-work-storage";
@@ -143,8 +144,7 @@ interface AssistantProjectLive {
 }
 
 /** Everything a work keeps under its id, the work last. Reported usage stays in the person's daily statistics. */
-const WORK_TABLES = ["assistant_rounds", "assistant_cards", "assistant_followups", "assistant_undos",
-  "assistant_unsettled", "assistant_observed", "assistant_requests", "assistant_works"] as const;
+const WORK_TABLES = ["assistant_rounds", "assistant_cards", "assistant_followups", "assistant_unsettled", "assistant_observed", "assistant_requests", "assistant_works"] as const;
 
 /** The conversation attachments a stored work or round names (uploaded files and pictures), by digest. */
 function namedAttachments(bodies: Iterable<string>, into = new Map<string, MaterialRef>()): Map<string, MaterialRef> {
@@ -187,6 +187,7 @@ export async function purgeAssistantProject(home: string, projectId: string, liv
         const id = identity(work);
         for (const related of relations.forWork(id)) relations.unlink(id, related.relation, related.object, "项目已删除");
         db.prepare("DELETE FROM assistant_settings WHERE actor_id=? AND key=?").run(work.actor_id, workConnectionsKey(work.work_id));
+        db.prepare("DELETE FROM change_undos WHERE conversation_id = ?").run(work.work_id);
         for (const table of WORK_TABLES) db.prepare(`DELETE FROM ${table} WHERE work_id = ?`).run(work.work_id);
       }
     }, "Assistant works");

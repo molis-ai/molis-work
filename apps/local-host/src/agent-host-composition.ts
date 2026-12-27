@@ -86,6 +86,8 @@ import { actionPermission, servicePermission } from "./permission-host.js";
 import { ACTIONS_DELEGATE_PERMISSION, carriedPermissions, hostServiceEffect } from "./plugin-callers.js";
 import { skillConsumerOf } from "./memory/memory-plugin-scene.js";
 import type { PluginReviewsHostPorts } from "./plugin-reviews-service.js";
+import { RoundChanges, takeBack, undoneFor } from "./plugin-changes.js";
+import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
 import { runReader } from "./web-mcp-action-settings.js";
 import { hostSearchPathNow, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 
@@ -426,8 +428,18 @@ function registerAgentCompositionActions(
       relayedInput: (_runtime, caller) => suppliedWords(caller).relayed,
       authority: async (runtime, pluginId, caller) => ({ ...await startAuthority(runtime, pluginId, options, caller, { conversation: true }), ...(caller ? { assertMayStart: () => assertMayStart(caller) } : {}) }),
       projectId: runtime => runtime.project_id,
-      readableRun: async (runtime, run) => run.activity.some(step => step.capability)
-        ? (await runReader(options.localHost, { project_id: runtime.project_id, storage_key: runtime.store.path }))(run) : run,
+      readableRun: async (runtime, run) => run.activity.some(step => step.capability || step.child_run)
+        ? (await runReader(options.localHost, options.homeDirectory ?? resolveConfiguredHome(), { project_id: runtime.project_id, storage_key: runtime.store.path }))(run) : run,
+      takeBack: (runtime, run, undoId, invocation) => {
+        const reference = { project_id: runtime.project_id, storage_key: runtime.store.path };
+        return takeBack(options.homeDirectory ?? resolveConfiguredHome(), runtime.project_id, run, undoId, async action => {
+          const person = await localWebActionContext(options.localHost, reference, LOCAL_OWNER_PERMISSIONS, invocation.signal);
+          const caller: ActionCallContext = { ...person, allowed_actions: [action],
+            validate_authority: async (...ref) => { await person.validate_authority?.(...ref); await invocation.beforeEffect(); },
+            assert_authority_current: (...ref) => { person.assert_authority_current?.(...ref); invocation.assertAuthorityCurrent(); } };
+          return input => options.localHost.actionClient(reference).invoke(caller, action, input);
+        }, () => { invocation.assertAuthorityCurrent(); });
+      },
       mcpChanged: (runtime, runtimeId, library, owner, check) => externalMcp.sync(runtime, runtimeId, library, owner, check),
       answerAside: (runtime, aside, invocation) => answerAside({ homeDirectory: options.homeDirectory ?? resolveConfiguredHome(), resolveInference: ownInference }, aside,
         {
@@ -728,6 +740,7 @@ async function startAuthority(
     ...(handed?.task ? { executor_task: handed.task } : {}),
     ...(handed?.opened ? { conversationOpened: handed.opened } : {}),
     ...(handed?.tells ? { caller_tells: handed.tells } : {}),
+    undone: session_id => undoneFor(homeDirectory ?? resolveConfiguredHome(), session_id),
     assertMemories: (round, ids) => assertMemories(localHost, { project_id: runtime.project_id, consumer: "agent", plugin_id: pluginId, ...round }, ids),
     reply_language: replyLanguage(locale),
     assertBeforeDispatch: () => {
@@ -809,6 +822,9 @@ async function startAuthority(
         ...(session ? { runtime_session_id: session.session_id, audit_actor_id: `agent:${runtimeId}:${session.session_id}` } : {}), ...(signal ? { signal } : {}),
         ...(context ? { context_reader: context } : {}),
       });
+      // What the person can take back runs without asking them, as with the Assistant; a round held to less than that makes no such change.
+      const store = localHost.assistantStore, changes = session && store && !narrowed
+        ? new RoundChanges(homeDirectory ?? resolveConfiguredHome(), runtime.project_id, session.session_id, () => store().confirmAlways(LOCAL_PERSON_ACTOR_ID)) : undefined;
       const checkBefore = async () => { caller?.assertActive(); await validate?.(); caller?.assertActive(); };
       const checkSync = (signal?: AbortSignal, memorySelection?: { assert_current(): void }) => () => {
         caller?.assertActive(); signal?.throwIfAborted(); memorySelection?.assert_current();
@@ -822,27 +838,44 @@ async function startAuthority(
         const authorized = await authorizeMcpAction(source, { ...baseCaller(signal, memorySelection), ...asks }, action, reference, checkBefore, checkSync(signal, memorySelection));
         return { ...authorized, context: action.provider_id === SKILLS_PROVIDER_ID ? authorized.context : withoutSkillRound(authorized.context) };
       };
+      const lookUp = async (action: ActionReference) => { const authorized = await currentOne(action); return authorized.service.discoverOne(authorized.context, action); };
+      /** A change runs without asking only while its undo is offered as well: that is looked up with it. */
+      const withUndo = async (view: ActionView | undefined) => {
+        if (!changes || !view) return view;
+        const { capability_id, provider: { provider_id } } = view, undo = RoundChanges.undoOf(view);
+        changes.one({ capability_id, provider_id }, view);
+        if (undo) changes.one(undo, await lookUp(undo).catch(() => undefined));
+        return view;
+      };
       return {
         ...(report && caller && session ? { bindRoundReport: () => bindRoundReport(localHost, caller, reference,
           { ...withoutSkillRound(baseCaller()), assert_authority_current: checkSync() },
           { ...report, beforeEffect: async () => { await checkBefore(); await report.beforeEffect(); } }) } : {}),
         budgetSkills: chars => { autoChars = chars; },
-        discover: async () => { const authorized = await current(); return authorized.service.discover(authorized.context); },
-        discoverOne: async action => { const authorized = await currentOne(action); return authorized.service.discoverOne(authorized.context, action); },
-        prepareReview: (view, input) => prepareMcpActionReview(localHost, { actor_id: `agent:${runtimeId}`, call_id: callId,
+        discover: async () => { const authorized = await current(), views = await authorized.service.discover(authorized.context); return changes?.all(views) ?? views; },
+        discoverOne: async action => withUndo(await lookUp(action)),
+        ...(changes ? { direct: (view: ActionView) => changes.direct(view) } : {}),
+        prepareReview: async (view, input, automaticPolicy) => {
+          const held = await prepareMcpActionReview(localHost, { actor_id: `agent:${runtimeId}`, call_id: callId,
           project_id: runtime.project_id, audience: "agent", principal: roundPrincipal, permissions: [], locale, ...forWork, ...asks, ...(session ? { runtime_session_id: session.session_id, audit_actor_id: `agent:${runtimeId}:${session.session_id}` } : {}) }, view, input, reference,
           checkBefore, () => {
             caller?.assertActive(); if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Action runtime has closed", { text_key: "common.error.unavailable" });
-          }),
-        invoke: async (action, input, signal, memorySelection, review, holdRead) => {
+          });
+          if (automaticPolicy !== "reversible") return held;
+          await withUndo(view);
+          return { ...held, beforeEffect: async () => { await held.beforeEffect(); await withUndo(view); } };
+        },
+        invoke: async (action, input, signal, memorySelection, review, holdRead, step) => {
           memorySelection?.assert_current();
           const authorized = await current(signal, action, memorySelection, review !== undefined);
-          const { context } = authorized;
-          return authorized.service.invoke({ ...context, reviewed_account: review?.reviewedAccount,
+          const { context } = authorized, view = changes?.known(action);
+          const output = await authorized.service.invoke({ ...context, reviewed_account: review?.reviewedAccount,
             ...(holdRead && context.skill_round ? { skill_round: { ...context.skill_round, hold_read: holdRead } } : {}),
             assert_authority_current: (ref, required) => {
               review?.assertCurrent(); context.assert_authority_current?.(ref, required);
             } }, action, input);
+          if (view) changes!.made(view, input, output, step);
+          return output;
         },
         check: async (action, input) => checkActionInput(await currentOne(action), action, input),
       };

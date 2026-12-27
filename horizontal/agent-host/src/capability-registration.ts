@@ -2,7 +2,7 @@ import { requireSynchronous, type ActionDefinition, ActionError } from "@molis-a
 import type { HostCapabilityInvocation, HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AgentHost, AgentStartAuthority } from "./index.js";
 import { type AgentConversationAskResult, agentConversationActions as actions } from "@molis-ai/molis-work-contracts/services/agent-conversations";
-import { type AgentMcpLibrary, type AgentRunRef, type AgentRunView, type AgentSessionListed, type AgentSessionRef, type AgentSessionView, type AgentSkillOwner, agentHostCapabilities, type AgentProjectConversation, type AgentRuntimeAdapter, isTerminalAgentPhase, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentMcpLibrary, type AgentRunRef, type AgentRunView, type AgentSessionListed, type AgentSessionRef, type AgentSessionView, type AgentStepUndo, type AgentSkillOwner, agentHostCapabilities, type AgentProjectConversation, type AgentRuntimeAdapter, isTerminalAgentPhase, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { conversationText, typedFor } from "./material-instructions.js";
 import { heldForPerson, openWaits, queuedByPerson } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { standing } from "./dispatch/hand-over.js";
@@ -66,6 +66,7 @@ export interface AgentCallPorts<C extends Call> {
   requireRun(call: C, session: AgentSessionRef, run: AgentRunRef): Promise<AgentSessionView>;
   /** The run with its capability steps' titles in the reader's language. */
   readableRun(call: C, run: AgentRunView): Promise<AgentRunView>;
+  takeBack(call: C, run: AgentRunView, undoId: string): Promise<AgentStepUndo>;
 }
 
 /** A conversation's goal, step pause and sessions, for the plugin that owns it (agent-conversations). */
@@ -101,6 +102,11 @@ function registerConversationActions<C extends Call>(register: Register<C>, port
       await call.invocation.beforeEffect(); call.invocation.assertAuthorityCurrent();
       await ports.agentHost(call).adapter(session.runtime_id).collaboration!.boards!.handouts.pick(session.session_id, picked);
       return conversation.read(session);
+    }),
+    register(actions.undo, async (call, { session, run, undo_id }) => {
+      await ports.requireRun(call, session, run);
+      if (!personAsks(call, await ports.authority(call))) throw notThePerson("Only the person may take a change back");
+      return { undo: await ports.takeBack(call, await ports.agentHost(call).adapter(session.runtime_id).read(run), undo_id) };
     }),
     register(actions.continue, async (call, { session }) => (await own(call, session)).continue(session)),
     register(actions.fork, async (call, { session, run_id }) => (await own(call, session)).fork(session, run_id)),
@@ -381,6 +387,8 @@ interface AgentCapabilityPorts<Context> {
   mcpChanged?(context: Context, runtimeId: string, library: AgentMcpLibrary, owner: AgentSkillOwner, check: () => void): void | Promise<void>;
   /** A run as a page hands it to its reader: its capability steps with their titles in the reader's language. */
   readableRun?(context: Context, run: AgentRunView): Promise<AgentRunView>;
+  /** Takes back what a step of that round changed without asking (`AgentToolActivity.undos`), as the person, who asked for it: the owner's own undo, once. */
+  takeBack?(context: Context, run: AgentRunView, undoId: string, invocation: HostCapabilityInvocation): Promise<AgentStepUndo>;
   /** Answers a question beside a conversation with one call of the configured model; the call's own checks run before it is sent. */
   answerAside?(context: Context, aside: AsideMaterial, invocation: HostCapabilityInvocation): Promise<AgentConversationAskResult>;
   /** The project's workspaces as the catalog reads them now, and where the runtime keeps their after-write checkers. */
@@ -406,6 +414,11 @@ export function registerAgentHostCapabilities<Context>(
   const ports = {
     agentHost: (call: Call) => owners.agentHost(call.source),
     readableRun: async (call: Call, run: AgentRunView) => await owners.readableRun?.(call.source, run) ?? run,
+    takeBack: async (call: Call, run: AgentRunView, undoId: string) => {
+      if (!owners.takeBack) throw agentErrors.capability_unavailable("This Host keeps no undo", { key: "common.error.invalid" });
+      await call.invocation.beforeEffect(); call.invocation.assertAuthorityCurrent();
+      return owners.takeBack(call.source, run, undoId, call.invocation);
+    },
     projectId: (call: Call) => owners.projectId(call.source),
     // After the call's last check, and checked again before anything is written: a cancelled, revoked or stopped call republishes nothing.
     mcpChanged: async (call: Call, runtimeId: string, library: AgentMcpLibrary, owner: AgentSkillOwner) => {
@@ -505,8 +518,10 @@ export function registerAgentHostCapabilities<Context>(
       }
       return rows;
     }),
-    register(agentHostCapabilities.readSession, async (context, [session]) =>
-      await readScopedSession(context, session)),
+    register(agentHostCapabilities.readSession, async (context, [session]) => {
+      const view = await readScopedSession(context, session);
+      return view.latest_run ? { ...view, latest_run: await ports.readableRun(context, view.latest_run) } : view;
+    }),
 
     register(agentHostCapabilities.listPendingReviewIds, (context, [sessions]) => {
       const { owner } = ownerOf(context);

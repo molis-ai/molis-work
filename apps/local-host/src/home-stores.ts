@@ -32,6 +32,7 @@ import {
 import { AGENT_DECLARATIONS_HOME_TABLES } from "./agent-definitions/skill-settings.js";
 import { AGENT_WORKS_HOME_TABLES } from "./agent-works-store.js";
 import { PAGE_LETTERS_HOME_TABLES } from "./page-letters-tables.js";
+import { CHANGE_UNDOS_HOME_TABLES } from "./change-undos.js";
 import { AUTOMATION_OFFERS_PATH, AUTOMATION_PREFERENCES_PATH } from "./automation-recommender/index.js";
 import { charactersOwner } from "./character-runs.js";
 import { CLOUD_IM_TABLES } from "./cloud-im-client.js";
@@ -71,6 +72,7 @@ export const HOME_DATABASE_TABLES: readonly HomeTables[] = [
   HOME_PLUGIN_RUNTIME_HOME_TABLES,
   ASSISTANT_HOME_TABLES,
   AGENT_WORKS_HOME_TABLES,
+  CHANGE_UNDOS_HOME_TABLES,
   PAGE_LETTERS_HOME_TABLES,
   TEAM_PAGE_DRAFT_TABLES,
   TEAM_PUBLICATION_TABLES,

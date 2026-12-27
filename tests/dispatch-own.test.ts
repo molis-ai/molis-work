@@ -511,6 +511,8 @@ test("what has the plugin's AI work is asked for where it starts, whoever asks, 
   const byItself = await page(w, undefined, { startedBy: "job" }), of = (session_id: string) => ({ session: { ...session, session_id }, character: null });
   await assert.rejects(byItself(agentConversationActions.setCharacter, of(session.session_id)), { kind: "forbidden" });
   await ask(agentConversationActions.setCharacter, of(session.session_id));
+  // Nor does a plugin take back by itself what its AI changed (S-agent-undo).
+  await assert.rejects(byItself(agentConversationActions.undo, { session, run, undo_id: "u1" }), { kind: "forbidden" });
   await assert.rejects(ask(agentConversationActions.setCharacter, of(part.part_id)), { kind: "forbidden" });
   assert.deepEqual(await ask(agentHostCapabilities.commandSubagent, [session, run, part.part_id, { kind: "stop", request_id: "s1", child_run: child!.child_run }]), { state: "applied", run: child!.child_run });
   await until(async () => (await w.rounds(part.part_id)).at(-1)!.ended_at);

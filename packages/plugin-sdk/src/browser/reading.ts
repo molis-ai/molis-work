@@ -23,6 +23,32 @@ export function setOriginalReply(reply: HTMLElement, label?: string): void {
   reply.append(details);
 }
 
+export interface TakingBack {
+  /** The page's own client, as its host gives it. */
+  readonly host: Pick<import("@molis-ai/molis-work-contracts/platform/ui").UiPluginClientHost, "invokeAction">;
+  /** The runtime session of the conversation on show; null while there is none. */
+  session(): { readonly runtime_id: string; readonly session_id: string } | null;
+  /** It was taken back, or was not and says so at its row now: the conversation is read again. */
+  settled(): void;
+  /** What the person is told of one that could not be asked. */
+  failed(error: unknown): void;
+}
+
+/** 「撤销」 under an answer (`ReadingStep.undos`): the platform undoes that one change as the person's own act. The page keeps nothing of it. */
+export function bindTakeBack(root: HTMLElement, { host, session, settled, failed }: TakingBack): { dispose(): void } {
+  const lifetime = new AbortController();
+  root.addEventListener("click", event => {
+    const button = (event.target as Element).closest<HTMLButtonElement>("[data-agent-undo]"), at = session();
+    if (!button || !at || !root.contains(button) || button.getAttribute("aria-busy") === "true") return;
+    button.setAttribute("aria-busy", "true");
+    const { agentUndo: undo_id, agentUndoRun: run_id } = button.dataset;
+    void host.invokeAction({ capability_id: "agent.conversation.undo" }, { session: at, run: { session_id: at.session_id, run_id }, undo_id })
+      .catch((error: unknown) => { if (!lifetime.signal.aborted) failed(error); })
+      .finally(() => { button.removeAttribute("aria-busy"); if (!lifetime.signal.aborted) settled(); });
+  }, { signal: lifetime.signal });
+  return { dispose() { lifetime.abort(); } };
+}
+
 /** What each target was last drawn from, and the first node that stood there then. A repaint applies the difference between two drawings, never the drawing itself. */
 const drawnFrom = new WeakMap<Element, { readonly drawing: Element; readonly first: Node | null }>();
 

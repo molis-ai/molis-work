@@ -573,9 +573,10 @@ async function sourceArticle(b: Browser, name: string, title = name) {
   return { name, source: source.source_id, item: item.item_id, record: source };
 }
 
+// DGT-02
 test("Directory tools search and filter Feed without a second list beside the reader", { timeout: 90_000 }, async t => {
   const b = await browser(t), plugin = builtinPluginUuid("feed");
-  const first = await sourceArticle(b, "North", "晨报"), other = await sourceArticle(b, "South", "晚报");
+  const first = await sourceArticle(b, 'North & "West"', "晨报"), other = await sourceArticle(b, "South", "晚报");
   await page(b, t, 1440, 900);
   const view = child(b);
   const group = `[data-dir-owner="${plugin}"]`;
@@ -584,6 +585,16 @@ test("Directory tools search and filter Feed without a second list beside the re
   await b.waitFor(`document.querySelector('${row(first.item)}')?.checkVisibility()`);
   await b.click(group + " [data-dir-search]");
   await b.waitFor(`document.activeElement.matches('${group} [data-dir-query]')`);
+  // The response redraws the input while the person has selected a query to replace it.
+  await b.evaluate(`(() => {
+    const field = document.activeElement;
+    field.value = '晨报';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    field.setSelectionRange(0, 2, 'backward');
+  })()`);
+  await b.waitFor(`document.querySelector('${row(first.item)} mark')?.textContent === '晨报' && !document.querySelector('${row(other.item)}')`);
+  assert.deepEqual(await b.evaluate("[document.activeElement.selectionStart, document.activeElement.selectionEnd, document.activeElement.selectionDirection]"),
+    [0, 2, "backward"]);
   await b.command("Input.insertText", { text: "晚报" }, b.sessionId);
   await b.waitFor(`!document.querySelector('${row(first.item)}') && document.querySelector('${row(other.item)}')?.checkVisibility()`);
   assert.equal(await b.evaluate("document.activeElement.value"), "晚报");
@@ -600,6 +611,11 @@ test("Directory tools search and filter Feed without a second list beside the re
   await b.click(group + ' [data-dir-field="source"]');
   await b.click(group + ` [data-dir-value="${first.source}"]`);
   await b.waitFor(`document.querySelector('${row(first.item)}') && !document.querySelector('${row(other.item)}')`);
+  await b.click(group + " [data-dir-menu]");
+  await b.click(group + ' [data-dir-value="saved"]');
+  const summary = new Intl.ListFormat("zh", { style: "narrow", type: "conjunction" }).format(["已保存", first.name]);
+  await b.waitFor(`document.querySelector('${group} [data-dir-edit]')?.title === ${JSON.stringify(summary)}`);
+  assert.equal(await b.evaluate(`document.querySelector('${group} [data-dir-edit]').textContent`), summary);
   await b.click(group + ".mw-text-dir__summary [data-dir-clear]");
   await b.waitFor(`document.querySelector('${row(other.item)}')?.checkVisibility()`);
   await b.click(group + " [data-dir-menu]");
@@ -631,6 +647,9 @@ test("Opening an unread result preserves the reading position and updates the co
   await child(b).waitFor(`document.querySelector('[data-feed-detail="${article.item}"]')?.checkVisibility()`);
   await b.waitFor(`${count} === "0 条" && document.querySelector('${row}')?.getAttribute('aria-current') === 'page'`);
   await shot(b, "unread");
+  await b.click(group + " [data-dir-menu]");
+  await b.click(group + ' [data-dir-value="unread"]');
+  assert.equal(await b.evaluate(`document.querySelector('${row}')?.getAttribute("aria-current")`), "page");
   await b.click(group + " [data-dir-search]");
   await b.command("Input.insertText", { text: "报价" }, b.sessionId);
   await b.waitFor(`!document.querySelector('${row}')`);

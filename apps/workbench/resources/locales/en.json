@@ -13708,6 +13708,7 @@
     "workbench.directory.name": "Directory",
     "workbench.directory.under-way": "In progress",
     "workbench.directory.unreadable": "Couldn’t load. Click to retry",
+    "workbench.directory.partial": "Some items couldn’t load. Retry",
     "workbench.directory.more-n": "{n} more",
     "workbench.directory.empty": "Nothing here yet",
     "workbench.directory.filter": "Filter and sort",

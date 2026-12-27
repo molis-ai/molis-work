@@ -14,7 +14,7 @@ import { AssistantActionPolicies, AssistantPermissionTransitions, AssistantReque
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionResultPresentation, type DeclaredChangeView, type EffectClass, type ExactActionReference, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantThreadRound } from "./assistant-threads.js";
 import { randomUUID } from "node:crypto";
-import { AssistantFollowUpRecords } from "./assistant-followups.js";
+import { createFollowUpRecords, type FollowUpRecords } from "./assistant-followups.js";
 import { applySqliteBaseline, openHomeBlockDatabase, registerHomeTables, type PartitionLibrary } from "@molis-ai/molis-work-storage";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-ledger";
@@ -399,7 +399,7 @@ export class AssistantStore extends AssistantStoreEntries {
   /** Each finished round's reported usage. */
   readonly usage: AssistantUsageLedger;
   /** The person's timed rounds on their works (the follow-ups collaborator's table). */
-  readonly followUps: AssistantFollowUpRecords;
+  readonly followUps: FollowUpRecords;
   /** The person's conversations as the system search lists them. */
   readonly searched: AssistantSearchIndex;
   /** The state the Host last saw each work in. */
@@ -413,7 +413,7 @@ export class AssistantStore extends AssistantStoreEntries {
     this.relations = new AssistantRelations(db, now, workId => this.emitChange(workId, "objects"));
     this.requests = new AssistantRequests(db, now);
     this.usage = new AssistantUsageLedger(db);
-    this.followUps = new AssistantFollowUpRecords(db, workId => this.emitChange(workId));
+    this.followUps = createFollowUpRecords(db, workId => this.emitChange(workId));
     this.searched = createAssistantSearch(db);
     this.observed = createObservedWorkStates(db, now);
     this.notices = new PersonNotices(db, now);

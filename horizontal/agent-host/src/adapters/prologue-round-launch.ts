@@ -10,7 +10,7 @@ import { agentErrors } from "../errors.js";
 import { feedbackFor } from "../gateway-prompts.js";
 import { markDispatchRefusal } from "../inference.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
-import { OPENING, materialOpening } from "../rounds/openings.js";
+import { OPENING, materialOpening } from "../rounds/going-on.js";
 import { OPENING_NONE, ROLE_POINTER } from "../run-prompts.js";
 import { isSkillSource } from "../start-materials.js";
 import { worksOnBoard } from "../tool-catalog.js";

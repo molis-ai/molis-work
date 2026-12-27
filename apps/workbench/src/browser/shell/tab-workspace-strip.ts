@@ -206,8 +206,33 @@ function scrollTabIntoStripView(tab: HTMLElement) {
   }
 }
 
+type NamedTab = Pick<Tab, "title"> & { kind?: string; plugin?: string };
+const titleOf = (workspace: StripWorkspace, tab: NamedTab) =>
+  tab.kind === "plugin" ? workspace.ops.pluginTitle(tab.plugin!) : tab.title;
+
+function labelTab(
+  button: HTMLElement,
+  label: string,
+  trigger = button.querySelector<HTMLElement>(".tab-item-trigger")!,
+  name = button.querySelector<HTMLElement>(".tab-item-name")!,
+  close = button.querySelector<HTMLElement>("[data-tab-close]"),
+) {
+  const mark = button.dataset.tabRemoved ? "removed" : button.dataset.tabState;
+  name.textContent = label;
+  button.title = trigger.ariaLabel = label;
+  if (mark)
+    button.title = trigger.ariaLabel =
+      label +
+      " · " +
+      (mark === "removed"
+        ? globalThis.t.text("workbench.tab-workspace-strip.removed")
+        : mark === "gone"
+          ? globalThis.t.text("workbench.tab-workspace-strip.one-no-longer-here")
+          : globalThis.t.text("workbench.tab-workspace-strip.didn-t-start"));
+  if (close) close.title = close.ariaLabel + "·" + label;
+}
+
 function appendStripTab(workspace: StripWorkspace, parent: HTMLElement, pane: Pane, tab: Tab) {
-  const label = tab.kind === "plugin" ? workspace.ops.pluginTitle(tab.plugin) : tab.title;
   const selected = tab.id === pane.activeTabId || workspace.pluginGroups.shows(pane, tab);
   const button = document.createElement("div");
   button.className = "tab-item" + (selected ? " is-active" : "");
@@ -220,14 +245,12 @@ function appendStripTab(workspace: StripWorkspace, parent: HTMLElement, pane: Pa
   if (tab.pinned) button.dataset.pinned = "true";
   button.style.setProperty("--plugin-color", "var(--ink-soft)");
   button.dataset.tauriDragRegion = "false";
-  button.title = label;
   if (selected) button.setAttribute("aria-current", "page");
   const trigger = document.createElement("button");
   trigger.type = "button";
   trigger.role = "tab";
   trigger.className = "tab-item-trigger";
   trigger.tabIndex = selected ? 0 : -1;
-  trigger.ariaLabel = label;
   trigger.setAttribute("aria-selected", String(selected));
   const mark =
     tab.kind === "system"
@@ -241,26 +264,15 @@ function appendStripTab(workspace: StripWorkspace, parent: HTMLElement, pane: Pa
             : "";
   if (mark === "removed") button.dataset.tabRemoved = "true";
   else if (mark) button.dataset.tabState = mark;
-  if (mark)
-    button.title = trigger.ariaLabel =
-      label +
-      " · " +
-      (mark === "removed"
-        ? globalThis.t.text("workbench.tab-workspace-strip.removed")
-        : mark === "gone"
-          ? globalThis.t.text("workbench.tab-workspace-strip.one-no-longer-here")
-          : globalThis.t.text("workbench.tab-workspace-strip.didn-t-start"));
   const name = document.createElement("span");
-  name.textContent = label;
   const close = document.createElement("button");
   close.type = "button";
   close.className = "tab-item-close";
   close.dataset.tabClose = tab.id;
-  const closeWords = globalThis.t.text(
+  close.ariaLabel = globalThis.t.text(
     tab.kind === "plugin" ? "workbench.tab-workspace-strip.close-tab-group" : "workbench.tab-workspace-strip.close-tab",
   );
-  close.ariaLabel = closeWords;
-  close.title = closeWords + "·" + label;
+  labelTab(button, titleOf(workspace, tab), trigger, name, close);
   close.tabIndex = selected ? 0 : -1;
   close.innerHTML = '<svg aria-hidden="true"><use href="#icon-x"></use></svg>';
   const systemIcon =
@@ -682,13 +694,26 @@ export function createStrip(workspace: StripWorkspace) {
     workspace.host.openEntry?.("home");
   };
   const actions = { activate, focusActiveTab, openHome };
+  const setWindowTitle = (tab: Tab) => {
+    document.title = titleOf(workspace, tab) + " · Molis Work";
+  };
   return {
     renderStrip: (pane: Pane, strip: HTMLElement) => renderPaneStrip(workspace, pane, strip),
     paneMarkup: () =>
       '<nav class="tab-strip" data-tab-strip></nav><div class="tab-pane-body" data-tab-pane-body></div>',
     stripButton: makeStripButton,
-    tabLabel: (tab: Pick<Tab, "title"> & { kind?: string; plugin?: string }) =>
-      tab.kind === "plugin" ? workspace.ops.pluginTitle(tab.plugin!) : tab.title,
+    tabLabel: (tab: NamedTab) => titleOf(workspace, tab),
+    setWindowTitle,
+    updateTitle(tab: Tab) {
+      if (!workspace.state.exclusive && workspace.ops.activeTab(workspace.state) === tab) setWindowTitle(tab);
+      const selector = '[data-tab-id="' + CSS.escape(tab.id) + '"]';
+      const node =
+        workspace.titlebarStrip?.querySelector<HTMLElement>(selector) ||
+        workspace.panesEl.querySelector<HTMLElement>("[data-tab-strip] " + selector);
+      if (!node) return;
+      labelTab(node, titleOf(workspace, tab));
+      shareTabStripLayout(node.closest<HTMLElement>("[data-tab-scroll]")!);
+    },
     focusActiveTab,
     markFocus() {
       const strips = [

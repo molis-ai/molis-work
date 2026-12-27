@@ -715,10 +715,11 @@ async function answerQuestion(entry: AssistantPageEntry, workId: string, body: R
     // A questionnaire answer the Runtime refused: each question's reason goes beside its own field.
     if (error?.code !== "agent.answer_invalid") throw error;
     // Read back with the questions it answered, so each line can name the limit it crossed.
-    const asked = (await service.read(workId).catch(error => {
+    const now = await service.read(workId).catch(error => {
       if (!(error instanceof ActionError && error.code === "assistant.not_found")) hostLog.warn("assistant", "answer_context_read_failed", error);
       return undefined;
-    }))?.rounds.flatMap(round => round.awaiting_input).find(item => item.pending_id === body.pending_id)?.questions;
+    });
+    const asked = [...now?.rounds.flatMap(round => round.awaiting_input) ?? [], ...now?.delegated_questions ?? []].find(item => item.pending_id === body.pending_id)?.questions;
     throw assistantErrors.invalid("Questionnaire answers failed validation", { key: "workbench.assistant.error.answer-invalid" }, Array.isArray(error.problems) ? { errors: questionErrors(error.problems, readText, asked) } : undefined);
   });
   await control.beforeEffect(); control.assertCurrent();

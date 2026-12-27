@@ -172,7 +172,7 @@ export function createStrip({
     const last = rounds[rounds.length - 1];
     const reviews = [...view?.reviews ?? [], ...view?.delegated_reviews ?? []];
     if (reviews.length) return reviews[0].summary + (reviews.length > 1 ? " · +" + (reviews.length - 1) : "");
-    const question = last?.awaiting_input.find(item => item.answerable !== false);
+    const question = [...last?.awaiting_input ?? [], ...view?.delegated_questions ?? []].find(item => item.answerable !== false);
     if (question) return clip(question.prompt, 80);
     if (work.state === "running") { const live = last && [...last.activity].reverse().find((item) => item.state === "started"); return live ? kit.activityLine(live) : readText("workbench.assistant-strip.working"); }
     const ready = (view?.cards ?? []).filter((card) => card.status === "ready" || card.status === "needs-input").length;

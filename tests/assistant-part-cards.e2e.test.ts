@@ -16,7 +16,7 @@ test("Coding's approval and its question stand in the Assistant's conversation, 
   const names = (request: { tools?: { name: string }[] }) => request.tools?.map(tool => tool.name) ?? [];
   const paint = { name: "run-command", input: { executable: "node", argv: ["-e", 'require("node:fs").writeFileSync("button.css", "blue")'] } };
   const steps = {
-    assistant: [{ name: "delegate-work", input: { title: "登录页按钮", brief: "把登录页按钮改成蓝色", acceptance: "按钮是蓝色的", role: `plugin:${CODING_PLUGIN_ID}/builder` } }, "交给 Coding 了。", "按钮改好了，我核对过。"],
+    assistant: [{ name: "delegate-work", input: { title: "登录页按钮", brief: "把登录页按钮改成蓝色", acceptance: "按钮是蓝色的", role: `plugin:${CODING_PLUGIN_ID}/builder` } }, "交给 Coding 了。", "它在等你回答颜色。", "按钮改好了，我核对过。"],
     coding: [paint, { name: "ask-user", input: { purpose: "person", why: "悬停时要不要深一点？" } }, "按钮改成蓝色了。"],
   };
   const home = await codingProductHost(t, request => {
@@ -65,6 +65,12 @@ test("Coding's approval and its question stand in the Assistant's conversation, 
     await page.wait(`globalThis.__told?.some(one => one.work_id === ${JSON.stringify(part)} && one.waits && !one.unseen)`, { timeoutMs: 30_000 });
     assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.notice-banner')].map(one => one.textContent).filter(text => text.includes('登录页按钮'))"), []);
     await shot("question-wide");
+    // The person is half way through the answer as the conversation goes on with something else: the card and what they typed stay as they are.
+    await page.fill(`${ask} textarea`, "深");
+    await page.evaluate(`(() => { globalThis.__typing = document.querySelector("${ask} textarea"); __typing.focus(); })()`);
+    await home.web.post(`/projects/${project}/api/assistant/send`, { work_id, text: "现在到哪了？", request_id: randomUUID() });
+    await page.wait(`document.querySelector("[data-assistant-thread]").innerText.includes("它在等你回答颜色。")`, { timeoutMs: 60_000 });
+    assert.deepEqual(await page.evaluate(`[__typing.isConnected, __typing.value, document.activeElement === __typing, document.querySelectorAll("${ask}").length]`), [true, "深", true, 1]);
     await page.fill(`${ask} textarea`, "深一点");
     await page.click(`${ask} [data-ix-action=answer]`);
     await page.wait(`document.querySelector("[data-assistant-thread]").innerText.includes("按钮改好了，我核对过。") && !document.querySelector("${ask} textarea")`, { timeoutMs: 60_000 });

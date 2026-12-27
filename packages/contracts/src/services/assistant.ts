@@ -392,7 +392,7 @@ export interface AssistantRound {
   pictures?: readonly AgentRunPicture[];
   /** What this round created or changed. A result of the work that no round names has no known round: it is shown as the work's, never put under a round by its time, title or place. */
   made?: AssistantRoundResult[];
-  awaiting_input: readonly (AgentPendingQuestion & { delegated_from?: { work_id: string; run_id: string } })[];
+  awaiting_input: readonly AgentPendingQuestion[];
   usage?: AgentRunUsage;
   /**
    * The model this round really ran on, as the runtime froze it at its start (`model_id`), the one its calls went to after
@@ -514,6 +514,9 @@ export type AssistantMemoryChange = MemoryChange & { now?: MemorySpaces | null }
 /** The person's terminal in a conversation while it runs: the panel a page attaches to. */
 export interface AssistantTerminal { panel_id: string }
 
+/** A question asked below a work, in the round that asked it. */
+export type AssistantDelegatedQuestion = AgentPendingQuestion & { delegated_from: { work_id: string; run_id: string } };
+
 export interface AssistantWorkView {
   terminal?: AssistantTerminal;
   /** 「每步先问我」 (PWA-156): once a step is finished, the work asks the person before it starts the next. Absent: this work has no such switch, or it cannot be read now. */
@@ -543,6 +546,8 @@ export interface AssistantWorkView {
   reviews: AssistantPendingReview[];
   /** What its sub-tasks wait for the person's yes on. Each is decided in the sub-task that asks (`delegated_from`), never as this work's own. */
   delegated_reviews?: AssistantPendingReview[];
+  /** What its sub-tasks, and the helpers of its own rounds, ask that is the person's to answer. No round of this work waits for it: each is answered where it was asked (`delegated_from`). */
+  delegated_questions?: AssistantDelegatedQuestion[];
   cards: AssistantCard[];
   /** The objects this work started from, used, produced and handed to, as their owners have them now: a page of them, then any other that a round shown here made or was given. */
   objects: AssistantWorkObject[];

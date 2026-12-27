@@ -1,4 +1,3 @@
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { createImeGuard, stepOf, type ImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -235,22 +234,6 @@ export function createComposer(options: Options) {
     return input.value || kept;
   };
   const hasMaterials = () => Boolean(composer?.files().length || composer?.materials().length || materials.includedSelection() || materials.sendMaterials().length);
-  /** A caller explicitly asked to add material to a personal draft. Never retarget work, a role, or existing project materials. */
-  const usePersonalDraft = () => {
-    if (session.signal.aborted || session.curId || session.curEvent || session.currentWorkItem || getWork() ||
-        targeting.nextExec !== "assistant" || targeting.nextChar || targeting.talkDraft ||
-        !composer || editorState.boundPage || editorState.sending || sender.hasPriorSend() ||
-        !draftHere || draftHere.reading || draftHere.sending || mountedFor !== composerKey() || folders.current()) return false;
-    if (targeting.nextScope !== "personal") {
-      // The current page object travels in the send context. Other picked objects may be out of view.
-      if (hasMaterials() || materials.hasPicks(draftHere) || materials.pageObject()?.included) return false;
-      targeting.nextScope = "personal";
-      void choices.ensureExecutors();
-      paintAim();
-      options.info.paintSum();
-    }
-    return choices.selectedPartition() === PERSONAL_SPACE_PROJECT_ID;
-  };
   const say = (text: string, extra: Extra) => {
     let mount = editorState.mountedEditor;
     const here = () => !session.signal.aborted && mount === editorState.mountedEditor;
@@ -270,7 +253,7 @@ export function createComposer(options: Options) {
   // The tag that names the space comes with the first words, and goes with the last.
   if (host.spaces) input.addEventListener("input", () => syncComposer(), { signal: session.signal });
   bindComposerEvents(options, createImeGuard(), openConversation);
-  return { syncComposer, askAssistant, usePersonalDraft, stripPending: () => (composer && !editorState.boundPage ? composer.materials() : []).map((one) => ({ kind: one.kind === "attachment" ? attachments.get(draftHere!)?.material(one.ref)?.kind || "file" : "object", title: one.title })),
+  return { syncComposer, askAssistant, stripPending: () => (composer && !editorState.boundPage ? composer.materials() : []).map((one) => ({ kind: one.kind === "attachment" ? attachments.get(draftHere!)?.material(one.ref)?.kind || "file" : "object", title: one.title })),
     hasPending: (id: string) => { const draft = drafts.draftAdapters.get(id); return !!draft && (materials.hasPicks(draft) || (draft === draftHere ? Boolean(composer?.files().length || composer?.materials().length) : withFiles.has(draft))); },
     hasMaterials, externalMentions: () => (composer && !editorState.boundPage ? composer.materials() : []).flatMap(one => one.kind === "material" && one.ref?.subject?.kind === "external_session" ? [{ id: one.ref.subject.id, title: one.title }] : []),
     addFiles,

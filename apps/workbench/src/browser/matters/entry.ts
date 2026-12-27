@@ -533,7 +533,8 @@ export function createMatters(host: MattersHost) {
           // While a year is typed the field already gives whole dates, of the year 2, then 20.
           if ("mtDayOther" in input.dataset && Number(input.value.slice(0, 4)) >= 1000) void chooseDay(input, input.value); });
       }
-      void host.view.refresh(); state.stood = path().now[0]; draw(); syncCalm(); park();
+      if (host.view.state() !== "loading") void host.view.refresh();
+      state.stood = path().now[0]; draw(); syncCalm(); park();
       if (document.activeElement === document.body) root.querySelector<HTMLElement>('[data-stop="now"] .mw-btn--primary')?.focus({ preventScroll: true });
     },
     /** The page came to the front: the line beside another page is over. */

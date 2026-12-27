@@ -103,8 +103,11 @@ function unstartedPluginRecord(manifest: PluginManifest): PluginInstanceRecord {
     last_error_code: null, installed_at: "", updated_at: "", uninstalled_at: null, retain_private_data: true };
 }
 
+/** What an installed Manifest says of itself in the reader's language, by its digest: a release does not change its words. */
+type WordedManifests = Map<string, PluginDirectoryEntry>;
+
 /** One synchronous sample of the existing Catalog, both installation owners and the workbench's own stage choice. */
-function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
+function sample(ports: DirectoryPorts, worded: WordedManifests): HomeDirectoryEntry[] {
   const { store, reference: { project_id } } = ports;
   const catalogPlugins = installedProjectPlugins(ports.homeDirectory);
   const membership = homeMembership(ports);
@@ -146,9 +149,11 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
     const installation = installedStageIdentity(scope, record);
     const contribution = active ? platform?.supervisor.contribution(id) : undefined;
     const slots = contribution?.views?.flatMap(view => view.descriptor.slots) ?? [];
-    const directory: PluginDirectoryEntry = exact
+    const known = exact && worded.get(record.manifest_digest);
+    const directory: PluginDirectoryEntry = known ?? (exact
       ? { plugin_id: id, ...projectDirectoryWords(exact, manifestWordResolver(pluginPackageText(exact, ports.homeDirectory))) }
-      : { plugin_id: id, name: stage ? pluginDisplayName(stage.manifest, null) : t.text("workbench.immersive-shell.plugin"), ui: { views: [] } };
+      : { plugin_id: id, name: stage ? pluginDisplayName(stage.manifest, null) : t.text("workbench.immersive-shell.plugin"), ui: { views: [] } });
+    if (exact) worded.set(record.manifest_digest, directory);
     const words = pluginTextOwner(exact ?? stage?.manifest ?? { plugin_uuid: id });
     return [{ record: removed ? { ...record, state: "disabled" as const } : record, installation, route, directory, presentation: exact?.presentation, slots, words, forms, enable, unavailable }];
   });
@@ -175,7 +180,8 @@ const facts = (entries: readonly HomeDirectoryEntry[]) => JSON.stringify(entries
   [plugin.plugin_id, plugin.scope, plugin.install_id, plugin.revision, plugin.state, plugin.home, route?.shell, route?.surface, route?.owner.producer]));
 
 export function surfaceHomeDirectory(ports: DirectoryPorts) {
-  const entries = sample(ports), original = facts(entries);
+  // Each check while the page is read samples everything that may have changed, and words are none of it.
+  const worded: WordedManifests = new Map(), entries = sample(ports, worded), original = facts(entries);
   let sampledIn: object | undefined, sampledGeneration = -1;
   return {
     partition: ports.reference.project_id, entries, plugins: entries.map(entry => entry.plugin),
@@ -183,7 +189,7 @@ export function surfaceHomeDirectory(ports: DirectoryPorts) {
     isShownMember(member: string) { return homeMembership(ports).shown.has(member); },
     assertCurrent() {
       const turn = currentTurn(), generation = currentReadCheckGeneration();
-      if (!ports.store.db.open || (sampledIn !== turn || sampledGeneration !== generation) && facts(sample(ports)) !== original)
+      if (!ports.store.db.open || (sampledIn !== turn || sampledGeneration !== generation) && facts(sample(ports, worded)) !== original)
         throw new ActionError("actions.provider_changed", "Home plugin directory changed", { text_key: "workbench.surfaces.error.home-changed" });
       sampledIn = turn;
       sampledGeneration = generation;

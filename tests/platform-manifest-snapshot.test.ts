@@ -191,10 +191,15 @@ test("BRC-06 · a Manifest decoded from plugin_runtime_installs is checked again
   assert.equal(hashes - beforeReads, 1, "first decode from SQLite verifies SHA-256 once");
   assert.equal(readInstalledManifest(db, record), decoded, "unchanged SQLite row reuses decoded manifest without re-hashing");
   assert.equal(hashes - beforeReads, 1, "unchanged SQLite manifest_json skips repeated SHA-256");
+  const another = { prepare: (sql: string) => db.prepare(sql) };
+  assert.equal(readInstalledManifest(another, record), decoded, "the same text through another connection is the Manifest already verified");
+  assert.equal(readInstalledManifest(another, { ...record, plugin_id: "another-plugin" }), null, "and it stands for no other plugin");
+  assert.equal(hashes - beforeReads, 1);
   assert.equal(pluginManifestDigest(decoded), record.manifest_digest);
   const tampered = { ...manifest, name: "Tampered release" };
   db.prepare("UPDATE plugin_runtime_installs SET manifest_json = ? WHERE install_id = ?").run(JSON.stringify(tampered), record.install_id);
   assert.equal(readInstalledManifest(db, record), null, "a tampered manifest whose digest no longer matches the install row is refused");
+  assert.equal(readInstalledManifest(another, record), null, "through any connection");
 });
 
 test("D0151 supervisor single and directory views expose starting while activation is pending", async () => {

@@ -4,7 +4,7 @@
 
 ## 隔离版实测
 
-使用 macOS 桌面版、独立 Home 和本机测试账号。项目、报价和消息均为示例，没有访问日常 Home、系统剪贴板或真实服务账号。首轮定向回归基于 `ef5a46632d`。修复后的客户端、宿主与桌面资源基于 `85df903a41`，用独立工作树构建和本地签名。
+使用 macOS 桌面版、独立 Home 和本机测试账号。项目、报价和消息均为示例，没有访问日常 Home、系统剪贴板或真实服务账号。首轮定向回归基于 `ef5a46632d`。修复后的客户端、宿主与桌面资源基于 `85df903a41`，用独立工作树构建和本地签名。后续仅补充编译前直接读取 SDK 源码的解析路径和验收记录。
 
 - **个人空间**。曾在首次设置选择「写代码」后关窗。原来重启后点继续会[回到语言页](qa5-resume-old.png)。现在从[个人空间](qa5-resume-card.png)点「继续设置」，[直接恢复到确认页](qa5-resume-fixed.png)，保留项目名、默认文件夹和首条消息。未提交模型请求。
 - **跨插件操作**。从[冬季采购首页](qa5-project-home.png)打开[订阅原文](qa5-feed.png)，核对「已加入收件箱」。回首页打开[同一条收件记录](qa5-inbox.png)，点击「转为待办」后从回执打开[待办详情](qa5-todo.png)。标题与消息一致，只有一条来源。点来源回到原收件箱标签。打开 Coding，确认未选模型时能看见提示和输入区。
@@ -16,6 +16,8 @@
 插件浏览器包从 4,080,952 降至 3,924,647 字节，原上限 3,950,000 字节。107 个资源的六项检查均通过。20 个内置客户端可在未挂载页面时加载。目标页在中、英、日三种语言下分别检查 1440、1024、390 像素的操作文字、纯文本、转义和列表。
 
 定向测试按每个文件最后一轮汇总。67 个文件中 66 个通过。`remaining-forms-viewport.e2e` 在 390 像素通过，1024 像素两次超过 60 秒。分步跟踪已走完关系创建、失败恢复、取消与停用，超时发生在最后一次刷新期间。保留原时限和断言。构建、资源、健康、包边界、lint、敏感信息、需求引用及四组测试类型检查均通过。
+
+另以工作视图链接直达关系编辑器，390 与 1024 像素的两次独立补测也超过 60 秒，未计入原文件的统计。未确认超时原因。首次远端检查发现翻译检查需要在编译前加载 SDK。在没有 dist 的目录复现 11 处私有导入无法解析。修复后用同一份源码重新加载通过，并核对编译后独立 SDK、内置页面各自的语言工具。
 
 本机 `pnpm t1` 完成构建后，受影响的 571 个测试文件按两路并行预估 98 分钟，超过 30 分钟运行限制。未绕过限制，未在本机跑 T2。下表引用的文件只为列明的局部行为提供证据。首次设置及 Web 用例仅选跑相关场景。
 
@@ -60,7 +62,7 @@
 | [BL-surface-home-acceptance](../../../specs/backlog/BL-surface-home-acceptance.md) · 四个插件的首页卡片 | 在有实际测试数据的普通项目中核对收件箱卡片、来源和打开入口。另测插件首页的行数与展开状态。 | Goals 与 Coding 有内容的四卡同屏、跨入口显示和完整故障重试矩阵。 | [home-plugin-rows.e2e](../../../tests/home-plugin-rows.e2e.test.ts) |
 | [BL-unified-input-acceptance](../../../specs/backlog/BL-unified-input-acceptance.md) · 统一输入、语音与权限 | 在测试环境下检查首次语音说明、录音状态和交给输入框的内容。 | 需要真实录音、麦克风拒绝、中文输入法组词与软键盘。 | [voice-composer.e2e](../../../tests/voice-composer.e2e.test.ts) |
 | [BL-unified-input-coding-acceptance](../../../specs/backlog/BL-unified-input-coding-acceptance.md) · Coding 输入框与模型切换 | 验证运行信息的读取失败及恢复。仍缺真实编程时的切换体验。 | 运行中换模型与思考力度、中断再续做的真实输入。 | [coding-runtime-regressions](../../../tests/coding-runtime-regressions.test.ts) |
-| [BL-webkit-390px-spotchecks](../../../specs/backlog/BL-webkit-390px-spotchecks.md) · WebKit 窄窗与辅助功能 | 独立测试浏览器里，关系表单在 390 像素通过，1024 像素两次超过 60 秒。该用例未覆盖旧版 WebKit 或 VoiceOver。 | 还需旧版 macOS、真实 VoiceOver、长对话和软键盘。 | [remaining-forms-viewport.e2e](../../../tests/remaining-forms-viewport.e2e.test.ts) |
+| [BL-webkit-390px-spotchecks](../../../specs/backlog/BL-webkit-390px-spotchecks.md) · WebKit 窄窗与辅助功能 | 原测试在 390 像素通过，1024 像素两次超过 60 秒。分步跟踪已到刷新。另从工作视图直接打开时两个宽度均超时，未确认原因。 | 还需旧版 macOS、真实 VoiceOver、长对话和软键盘。 | [remaining-forms-viewport.e2e](../../../tests/remaining-forms-viewport.e2e.test.ts) |
 | [BL-work-records-acceptance](../../../specs/backlog/BL-work-records-acceptance.md) · 工作记录、预览和清理 | 检查不同记录类型的标识与展示。本轮未清除日常记录。 | 在真实多日工作记录中核对每类对象、暂停及恢复，未清除个人记录。 | [work-records-board](../../../tests/work-records-board.test.ts) |
 | [BL-workbench-navigation-acceptance](../../../specs/backlog/BL-workbench-navigation-acceptance.md) · 导航、标签与分屏 | 从项目主页依次打开订阅、收件箱、待办与 Coding。点击待办来源会选回已打开的收件箱标签。另测拖动最后一个标签与分屏。 | 触屏和多种真机窗口尺寸下的完整回焦路径。 | [tab-split-drop.e2e](../../../tests/tab-split-drop.e2e.test.ts) |
 | [BL-005](../../../specs/backlog/BL-005.md) · 记忆的生效、纠错与遗忘 | 用隔离数据复测记忆保留时间和删除申请的管理状态。 | 真实多轮纠错、停用、重启再问。 | [memory-retention-roundtrip](../../../tests/memory-retention-roundtrip.test.ts)、[memory-management-forgetting](../../../tests/memory-management-forgetting.test.ts) |
@@ -74,7 +76,7 @@
 | [BL-b44c-acceptance](../../../specs/backlog/BL-b44c-acceptance.md) · 桌面热键、剪贴板和拖入 | 验证工作卡进入置物架后仍保有原内容，未触发用户系统快捷键。 | 全局热键、系统权限变化、其他应用剪贴板与跨窗拖入整条路径。 | [shelf-actions](../../../tests/shelf-actions.test.ts) |
 | [BL-016](../../../specs/backlog/BL-016.md) · 中文输入法与 VoiceOver | 核对往输入框放入内容及撤销。仍缺输入法候选栏和读屏实测。 | 未验证真实中文输入法候选窗口、软键盘、VoiceOver。 | [composer-put](../../../tests/composer-put.test.ts) |
 | [BL-929](../../../specs/backlog/BL-929.md) · 真实 Home 体验 | 独立账户测试确认登录页按服务端返回的方式展示。正式环境此前返回 403 POLICY_MISMATCH。本轮仅离线测试检查和补登记脚本，未登录或改动正式环境。 | 真实账号 OAuth、日常 Home 与原检查单中要求的本人使用。 | [account-entry.e2e](../../../tests/account-entry.e2e.test.ts) |
-| [BL-999](../../../specs/backlog/BL-999.md) · 评论与大纲中的中文输入 | 窄窗关系编辑器仅能补充表单证据。390 像素通过，1024 像素两次超时。未覆盖实际中文输入法。 | 各字数上限附近实际用输入法跨过边界并提交，逐项核对评论、大纲、项目名和目标标题。 | [remaining-forms-viewport.e2e](../../../tests/remaining-forms-viewport.e2e.test.ts) |
+| [BL-999](../../../specs/backlog/BL-999.md) · 评论与大纲中的中文输入 | 关系编辑器只能补充表单证据。原测试在 390 像素通过，1024 像素超时。工作视图直达补测两种宽度均超时。未覆盖真实输入法。 | 各字数上限附近实际用输入法跨过边界并提交，逐项核对评论、大纲、项目名和目标标题。 | [remaining-forms-viewport.e2e](../../../tests/remaining-forms-viewport.e2e.test.ts) |
 | [BL-b124-2-acceptance](../../../specs/backlog/BL-b124-2-acceptance.md) · 真实服务账号连接与撤权 | 在隔离测试中验证拒绝、超时和授权结果的恢复。 | 需在获准的外部账号上做首次连接、撤权、重连和新邮件附件读取。 | [connector-authorization-recovery](../../../tests/connector-authorization-recovery.test.ts) |
 | [BL-b37-generated-home-mainline-acceptance](../../../specs/backlog/BL-b37-generated-home-mainline-acceptance.md) · 生成首页与事项工作台 | 核对运行记录的发布者与内置入口归属，没有判定生成首页已经实际可用。 | 尚未逐项覆盖采用后的生成首页、横向对照、回退及应用实际窗口的 12 组外观。 | [home-runtime-trust-records](../../../tests/home-runtime-trust-records.test.ts) |
 | [BL-memory-own-app-walkthrough](../../../specs/backlog/BL-memory-own-app-walkthrough.md) · 本人在日常应用中的体验 | 测试删除申请后的记忆管理页面。本人日常使用仍单独验收。 | 保留本人第 1 至 12 项的实测和判断，特别是第 9、10 项和第 12 项的第二个项目。 | [memory-management-forgetting](../../../tests/memory-management-forgetting.test.ts) |

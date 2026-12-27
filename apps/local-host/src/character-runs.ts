@@ -1,5 +1,5 @@
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { characterErrors, type CharacterContent, type CharacterImportRuntimeId } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -84,8 +84,11 @@ export function characterRuns(options: { home: string; actorId: string; projectI
     const handle = charactersOwner.openRuns(options.home, options.actorId, options.projectId);
     try { return action(handle.runs); } finally { handle.close(); }
   };
-  const present = (run: CharacterRunRecord["run"]) => run.status === "failed"
-    ? { ...run, status_message: resolveActionErrorText(JSON.parse(run.status_message!)) ?? readWorkbenchText("common.error.internal") } : run;
+  const present = (run: CharacterRunRecord["run"]) => {
+    if (run.status === "dispatched") return { ...run, status_message: readWorkbenchText("workbench.characters.native-dispatched") };
+    if (run.status === "failed") return { ...run, status_message: resolveActionErrorText(JSON.parse(run.status_message!)) ?? readWorkbenchText("common.error.internal") };
+    return run;
+  };
   return {
     execution: async content => ({ executable: content.import_snapshot ? options.executable(content.import_snapshot.runtime_id) : null,
       workspaces: (await options.workspaces()).map(({ workspace_id, canonical_path }) => ({ workspace_id, canonical_path })), notice: readWorkbenchText("workbench.characters.native-notice") }),
@@ -108,7 +111,7 @@ export function characterRuns(options: { home: string; actorId: string; projectI
       const source = snapshot.project_root;
       if (source) {
         const path = relative(realpathSync(source), cwd);
-        if (path === ".." || path.startsWith("../") || isAbsolute(path)) throw characterErrors.invalid("Project-specific character outside its source project", { key: "workbench.characters.error.wrong-project" });
+        if (path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path)) throw characterErrors.invalid("Project-specific character outside its source project", { key: "workbench.characters.error.wrong-project" });
       }
       control?.assert_current();
       const panelId = options.terminal.panelId(input.request_id), spawn = { panelId, attachOnly: true } as const;
@@ -135,7 +138,7 @@ export function characterRuns(options: { home: string; actorId: string; projectI
         throw failure;
       }
       const busy = folderBusyNotice(options.home, cwd);
-      return { run: runs(store => store.settle(run, "dispatched", readWorkbenchText("workbench.characters.native-dispatched"))), spawn, ...(busy ? { folder_busy: busy } : {}) };
+      return { run: present(runs(store => store.settle(run, "dispatched", null))), spawn, ...(busy ? { folder_busy: busy } : {}) };
     },
   };
 }

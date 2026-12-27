@@ -25,6 +25,34 @@ function fixture(t: { after(callback: () => void): void }) {
   return { handlersFor };
 }
 
+test("reading a public role checks visibility and instructions on the same plugin response", t => {
+  const directory = mkdtempSync(join(tmpdir(), "molis-role-response-"));
+  let reads = 0;
+  const handle = openCharacters(directory, OWNER, { project_id: PROJECT, list: () => [],
+    read: () => ++reads === 1
+      ? { title: "Reviewer", instructions: "Public edition", internal: false }
+      : { title: "Reviewer", instructions: "Private edition", internal: true } });
+  t.after(() => { handle.close(); rmSync(directory, { recursive: true, force: true }); });
+  const ref = { kind: "plugin", plugin_id: "review", role_id: "editor" } as const;
+  assert.equal(handle.service.roles.readablePluginContent(PROJECT, ref).instructions, "Public edition");
+  assert.throws(() => handle.service.roles.readablePluginContent(PROJECT, ref), code("characters.invalid"));
+});
+
+test("a plugin role changed during authorization is not copied from the earlier read", async t => {
+  const directory = mkdtempSync(join(tmpdir(), "molis-role-recheck-"));
+  let instructions = "First draft";
+  const handle = openCharacters(directory, OWNER, { project_id: PROJECT, list: () => [],
+    read: () => ({ title: "Reviewer", instructions, internal: false }) });
+  const handlers = createCharactersActionHandlers({ actorId: OWNER, open: () => handle, mayEdit: () => true },
+    { projectId: PROJECT }, async () => { instructions = "Changed"; });
+  t.after(() => { handlers.dispose(); rmSync(directory, { recursive: true, force: true }); });
+  const input = { plugin_id: "ee5e4d8b-2074-4fe2-93e3-287d9beb944a", role_id: "editor", request_id: "copy" };
+  await assert.rejects(handlers.adoptPluginTemplate(input), code("characters.conflict"));
+  assert.deepEqual(handle.service.list(), []);
+  const made = await handlers.adoptPluginTemplate(input);
+  assert.equal(handle.service.roles.snapshot(PROJECT, made.role.current).instructions, instructions);
+});
+
 test("RAC-63 every Characters action has exactly one handler in the Module, and the Module binds each one once for the Host's provider", t => {
   const person = fixture(t).handlersFor("actor-a");
   // `dispose` closes the store the handlers opened for one call; it is the binding's lifecycle, not an action.

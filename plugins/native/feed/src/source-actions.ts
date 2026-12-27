@@ -27,7 +27,9 @@ const LOCAL: readonly ActionAudience[] = ["user"];
 const define = <O>() => <const S extends ActionSchema>(suffix: string, title: string, description: string, effect: EffectClass, input: S, output: ActionSchema,
   audiences: readonly ActionAudience[] = SHARED, permissions: readonly string[] = ["feed:read", "feed:write"], scheduling?: "concurrent", execution?: ActionDefinition["action"]["execution"]) => {
   return createActionDefinition<InferActionInput<S>, O>(`feed.sources.${suffix}`, effect, { title, description, ...(execution ? { execution } : {}),
-    audiences, permissions, subject_kinds: ["source"], input_schema: input, output_schema: output, ...((scheduling ?? (suffix === "sync" ? "concurrent" : undefined)) ? { scheduling: scheduling ?? "concurrent" } : {}) });
+    audiences, permissions, subject_kinds: ["source"], input_schema: input, output_schema: output,
+    // Adding one answers with the source; every other names it. No version is told: a source goes on by its own pulls.
+    ...(suffix === "register" || suffix === "add_account" ? { result_subject: { id: "source.source_id" } } : { input_subject: { id: "source_id" } }), ...((scheduling ?? (suffix === "sync" ? "concurrent" : undefined)) ? { scheduling: scheduling ?? "concurrent" } : {}) });
 };
 
 export interface FeedSourceRegistered { source: FeedSourceRecord; registered: boolean }

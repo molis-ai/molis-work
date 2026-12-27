@@ -28,7 +28,8 @@ const define = <O>() => <const S extends ActionSchema>(suffix: string, title: st
   ({ ...createActionDefinition<InferActionInput<S>, O>(`pages.comments.${suffix}`, write ? "local_write" : "query", { title, description: title, kind: write ? "operation" : "query", scope: "project", audiences: ["user"],
     permissions: write ? ["pages:read", "pages:write"] : ["pages:read"], subject_kinds: ["pages_document"],
     input_schema: input, output_schema: output, ...(write ? { invalidates: [] } : {}),
-    ...(role === "context" ? { input_subject: { id: "subject_id" } } : {}),
+    // A comment is of the document it stands on.
+    ...(role ? { input_subject: { id: "subject_id" } } : write ? { input_subject: { id: "page_id" } } : {}),
     ...(role ? { thread_source: { role, subject_kind: "pages_document" } } : {}) }), provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" });
 const target = { subject_id: commentId, thread_id: commentId } as const;
 export const pagesCommentActions = {

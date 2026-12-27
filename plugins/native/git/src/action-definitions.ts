@@ -379,6 +379,8 @@ const define = <O>() => <const S extends ActionSchema>(
       audiences,
       permissions,
       subject_kinds: ["workspace", "git"],
+      // What a command answers with is a review, a send, a fix or a setting: records of Git's own that nothing opens as an object.
+      ...(kind === "query" ? {} : { result_subject: false as const }),
       input_schema,
       output_schema,
     },
@@ -434,12 +436,17 @@ const forPerson = <Input, Output>(definition: ActionDefinition<Input, Output>): 
 
 const concurrent = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> => ({ ...definition, action: { ...definition.action, scheduling: "concurrent" } });
 const external = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> => ({ ...definition, action: { ...definition.action, external: true } });
+/** It is about an object of its own, which its answer or its input names by `id`. */
+const ofKind = <Input, Output>(definition: ActionDefinition<Input, Output>, kind: string, more: Partial<ActionDefinition["action"]>): ActionDefinition<Input, Output> => {
+  const { result_subject: _none, ...action } = definition.action;
+  return { ...definition, action: { ...action, subject_kinds: [kind], ...more } };
+};
 /** One send to GitHub is an object of its own: the decision about it is held to that one and its version. */
-const aboutSend = <Input, Output>(definition: ActionDefinition<Input, Output>, more: Partial<ActionDefinition["action"]> = {}): ActionDefinition<Input, Output> => ({ ...definition, action: { ...definition.action, subject_kinds: ["git_send"], ...more } });
+const aboutSend = <Input, Output>(definition: ActionDefinition<Input, Output>, more: Partial<ActionDefinition["action"]> = {}): ActionDefinition<Input, Output> => ofKind(definition, "git_send", more);
 const pullsSendOffer = aboutSend(forPerson(define<TrustedReviewOffer>()("git.pulls.send-offer", "发送前预览", "Show exactly what would be sent, for the person to review and edit before sending.", "query", ["storage:private"], TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, { type: "object" })));
 
 /** What the person writes on their own pull requests for Molis to do (S-git-pull-notes): one piece of work, turned on from the platform's card and by nothing else. */
-const aboutNotes = <Input, Output>(definition: ActionDefinition<Input, Output>, more: Partial<ActionDefinition["action"]> = {}): ActionDefinition<Input, Output> => ({ ...definition, action: { ...definition.action, subject_kinds: ["git_notes"], ...more } });
+const aboutNotes = <Input, Output>(definition: ActionDefinition<Input, Output>, more: Partial<ActionDefinition["action"]> = {}): ActionDefinition<Input, Output> => ofKind(definition, "git_notes", more);
 /** Not the person's own call: the platform's, at its time, and the work itself, which holds no more than the card said. */
 const byItself = <Input, Output>({ action: { owner_only: _owner, ...action }, ...definition }: ActionDefinition<Input, Output>, audience: "plugin" | "workflow"): ActionDefinition<Input, Output> => ({ ...definition, action: { ...action,
   audiences: [audience], subject_kinds: [], scheduling: "concurrent", ...(definition.operation === "query" ? {} : { permissions: [...new Set([...action.permissions, "notifications:write"])], execution: { cost: "metered" as const } }) } });

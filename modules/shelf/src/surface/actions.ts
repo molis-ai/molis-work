@@ -16,7 +16,7 @@ import { assertSensitiveReadable, createShelfSearchHandlers, isDirectShelfHuman,
 const text = { type: "string" } as const;
 // Records are owned by the Shelf store; the contract names what callers rely on without freezing every display field.
 const record = (required: readonly string[]) => ({ type: "object", required });
-const item = record(["item_id", "group", "kind", "name", "mime", "size_bytes", "hidden", "status", "created_at"]);
+const item = { ...record(["item_id", "group", "kind", "name", "mime", "size_bytes", "hidden", "status", "created_at"]), properties: { item_id: id } };
 const job = record(["job_id", "recipe", "status", "item_ids", "created_at"]);
 const listed = { ...item, properties: { item_id: id, name: text } };
 const itemId = object({ item_id: id });
@@ -52,13 +52,26 @@ const ACTION_TEXT = {
   "material.save": ["shelf.action.material-save.title", "shelf.action.material-save.description"],
 } as const;
 
+/** What a command makes is a new item; one made out of another also names that one, which stays as it is. */
+const MAKES = { result_subject: { id: "item.item_id" } } as const, OF_ONE = { input_subject: { id: "item_id" } } as const;
+/** Clipboard entries and jobs are no items. */
+const NO_ITEM = { result_subject: false } as const;
+type ShelfNamed = Pick<ActionDefinition["action"], "input_subject" | "result_subject">;
+/** Which item each command makes or acts on. No version is told, so an item's own edits are not taken for somebody else's. */
+const NAMED: Partial<Record<keyof typeof ACTION_TEXT, ShelfNamed>> = {
+  "items.admit-folder": MAKES, "items.capture": MAKES, "sample.seed": MAKES, "clipboard.material": MAKES, "items.use-material": { ...MAKES, ...OF_ONE },
+  "items.original": OF_ONE, "items.hide": OF_ONE, "items.delete": OF_ONE, "items.edit": OF_ONE,
+  "jobs.generate": { ...OF_ONE, result_subject: { id: "result.item_id" } }, "jobs.extract": { ...OF_ONE, result_subject: { id: "result.item_id" } },
+  "jobs.cancel": NO_ITEM, "clipboard.add": NO_ITEM, "clipboard.delete": NO_ITEM, "material.save": { ...OF_ONE, ...NO_ITEM },
+};
+
 const define = <O>() => <const S extends ActionSchema>(name: keyof typeof ACTION_TEXT, title: string, description: string, operation: ActionShape, input: S,
   output: ActionSchema, permissions: readonly string[], audiences: readonly ActionAudience[], resultView?: ActionResultView) => {
   const [titleKey, descriptionKey] = ACTION_TEXT[name];
   // The existing HTTP surface never serialized Shelf: recipes run for minutes while the panel keeps reading and cancelling.
   return createActionDefinition<InferActionInput<S>, O>(`shelf.${name}`, operation, { title, description,
     title_text: { key: titleKey }, description_text: { key: descriptionKey },
-    scope: "home", scheduling: "concurrent", audiences, permissions, subject_kinds: ["shelf_item"], input_schema: input, output_schema: output, ...(resultView ? { result_view: resultView } : {}),
+    scope: "home", scheduling: "concurrent", audiences, permissions, subject_kinds: ["shelf_item"], ...NAMED[name], input_schema: input, output_schema: output, ...(resultView ? { result_view: resultView } : {}),
     // The shelf is the person's one Home-wide store, not a space's: a plugin working in a space never reads or changes it (batch 113 P3).
     space: "home" });
 };
@@ -314,7 +327,7 @@ const defineProject = <O>() => <const S extends ActionSchema>(name: keyof typeof
   const [titleKey, descriptionKey] = ACTION_TEXT[name];
   return createActionDefinition<InferActionInput<S>, O>(`shelf.${name}`, operation, { title, description,
     title_text: { key: titleKey }, description_text: { key: descriptionKey },
-    scheduling: "concurrent", audiences: LOCAL, permissions, subject_kinds: ["shelf_item"], input_schema: input, output_schema: output });
+    scheduling: "concurrent", audiences: LOCAL, permissions, subject_kinds: ["shelf_item"], ...NAMED[name], input_schema: input, output_schema: output });
 };
 const material = object({ title: text, text, content_hash: text, source: { type: "object", required: ["item_id"] } });
 export const shelfProjectActions = {

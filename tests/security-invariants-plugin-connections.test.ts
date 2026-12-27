@@ -1,3 +1,4 @@
+import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { declarationIssues } from "./fixtures/declaration-manifest.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
@@ -208,6 +209,11 @@ test("S-57 RAC-653 the connections page lists a plugin's installation slot and t
   assert.equal(listed.includes(BEARER_VALUE), false);
   const save = (body: Record<string, unknown>, path = `/api/settings/connectors/plugin-slots?project=${space.project_id}`) => request(path, { method: "POST", body });
   const slot = { install_id: install.install_id, plugin_id: probe.id, slot_id: "github", service_id: "github" };
+  const initial = { ...slot, connection_id: connection.connection_id };
+  const path = "/api/settings/connectors/plugin-slots?project=" + space.project_id;
+  assert.equal((await save({ ...initial, record_key: "source-one" })).status, 400);
+  assert.equal((await save(initial, path + "&project=" + space.project_id)).status, 400);
+  assert.equal((await save(initial, path + "&record_key=source-one")).status, 400);
   const refused = await save({ ...slot, slot_id: "gitlab", connection_id: connection.connection_id });
   assert.deepEqual([refused.status, (await refused.json() as { code: string }).code], [400, "connector.plugin_slots.slot_undeclared"]);
   assert.equal((await save({ ...slot, connection_id: connection.connection_id }, "/api/settings/connectors/plugin-slots?project=no-such-project")).status, 404);
@@ -219,6 +225,32 @@ test("S-57 RAC-653 the connections page lists a plugin's installation slot and t
   assert.ok((await page()).includes(`<option value="${connection.connection_id}" selected>`), "the page shows the account it uses");
   assert.equal((await save({ ...slot, connection_id: null })).status, 200);
   assert.equal(withConnectorConnections(home, store => store.binding(pluginSlotScope(install.install_id), probe.id, "github")), null);
+});
+
+test("a plugin account that was turned off or disconnected shows its status and the way to manage it", async t => {
+  const probe = connectionsProbe("connectionsoff");
+  const { host, home, request, space } = await serve(t, [probe.definition]);
+  const { install } = await grantConnections(host, space, probe);
+  const id = withConnectorConnections(home, store => {
+    const { connection_id } = store.createToken({ serviceId: "github", displayName: "Primary", token: BEARER_VALUE });
+    store.bind({ scopeId: pluginSlotScope(install.install_id), pluginId: probe.id, slotId: "github", serviceId: "github", connectionId: connection_id });
+    store.setEnabled(connection_id, false);
+    return connection_id;
+  });
+  const say = pageTextForPacks("zh", [shippedPagePack("workbench", "zh")]);
+  const current = async () => {
+    const response = await request(`/settings/connectors?project=${space.project_id}`);
+    assert.equal(response.status, 200);
+    const row = (await response.text()).split('data-plugin-slot="').find(piece => piece.slice(0, piece.indexOf('"')).includes(probe.id))!;
+    return row.split("data-plugin-slot-result")[0]!;
+  };
+  const off = await current();
+  assert.ok(off.includes(say("workbench.settings-connector-account.switched-off")));
+  assert.ok(off.includes('data-connector-open="github"'));
+  withConnectorConnections(home, store => { store.setEnabled(id, true); store.disconnect(id); });
+  const disconnected = await current();
+  assert.ok(disconnected.includes(say("workbench.settings-plugin-slots.disconnected")));
+  assert.ok(disconnected.includes('data-connector-open="github"'));
 });
 
 // BL-595 (RAC-657): for a service on each tenant's own site, the page says what is true: with no account the plugin sends nothing, and an
@@ -234,14 +266,15 @@ test("S-57 RAC-657 the connections page tells the truth about a tenant's service
   const listed = await page();
   // This plugin's own row: Git lists its place for a GitHub account on the same page.
   const own = listed.split('data-plugin-slot="').find(row => row.startsWith("{") && row.slice(0, row.indexOf('"')).includes(probe.id)) ?? "";
-  assert.ok(own.includes("不用账号（插件不能请求这个服务）") && !own.includes("不用账号（请求不带凭据）"), "no account means no request, and the page says so");
+  const say = pageTextForPacks("zh", [shippedPagePack("workbench", "zh")]);
+  assert.ok(own.includes(say("workbench.settings-plugin-slots.no-account-plugin-cannot-send-requests-service")) && !own.includes(say("workbench.settings-plugin-slots.no-account-requests-carry-no-credentials")), "no account means no request, and the page says so");
   assert.ok(listed.includes(`<option value="${pinned.connection_id}">Acme Jira</option>`), "an account with its site pinned is offered as it is");
-  assert.ok(listed.includes(`<option value="${old.connection_id}" disabled data-needs-reconnect>Old Jira · 需要重新连接</option>`), "an unpinned account says it needs reconnecting and cannot be chosen");
+  assert.ok(listed.includes(`<option value="${old.connection_id}" disabled data-needs-reconnect>Old Jira · ${say("workbench.settings-plugin-slots.needs-reconnecting")}</option>`), "an unpinned account says it needs reconnecting and cannot be chosen");
   // One bound before BL-595 stays shown as chosen, says it needs reconnecting, and the page offers to reconnect it.
   withConnectorConnections(home, store => store.bind({ scopeId: pluginSlotScope(install.install_id), pluginId: probe.id, slotId: "github", serviceId: "jira", connectionId: old.connection_id }));
   const bound = await page();
-  assert.ok(bound.includes(`<option value="${old.connection_id}" selected data-needs-reconnect>Old Jira · 需要重新连接</option>`));
-  assert.ok(bound.includes('data-connector-open="jira">重新连接 Jira</button>'), "the page offers to connect the account again");
+  assert.ok(bound.includes(`<option value="${old.connection_id}" selected data-needs-reconnect>Old Jira · ${say("workbench.settings-plugin-slots.needs-reconnecting")}</option>`));
+  assert.ok(bound.includes(`data-connector-open="jira">${say("workbench.settings-plugin-slots.reconnect-service", { service: "Jira" })}</button>`), "the page offers to connect the account again");
   // The plugin's request says the same: connect the account again, not choose another or unbind.
   await assert.rejects(createPluginConnectionsPort(home).request({ plugin_id: probe.id, install_id: install.install_id, slot_id: "github", service_id: "jira" },
     { ...connectorControl(), url: new URL("https://acme.atlassian.net/rest/api/3/myself"), method: "GET", headers: {}, signal: new AbortController().signal, beforeEffect: async () => {} }),

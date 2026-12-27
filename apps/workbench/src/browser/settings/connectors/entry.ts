@@ -292,6 +292,8 @@ export function mount(box: HTMLElement, page: SettingsPage) {
           select.dataset.saved = select.value;
           const reconnect = select.selectedOptions[0]?.hasAttribute("data-needs-reconnect");
           select.querySelectorAll<HTMLOptionElement>("[data-needs-reconnect]").forEach((option) => { option.disabled = option.value !== select.value; });
+          const repair = row.querySelector<HTMLButtonElement>("[data-current-slot-repair]");
+          if (repair) repair.hidden = !reconnect;
           output(
             result,
             globalThis.t.text(

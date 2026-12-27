@@ -1,3 +1,5 @@
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { judgmentAvailable } from "@molis-ai/molis-work-service-models";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
@@ -124,20 +126,24 @@ test("RAC-2669 ASC-10 ASC-13 BL-920: the plugin slots bound to a connection are 
     bind(pluginBindingScope({ install_id: feedInstalls.get(project.project_id)!, project_id: project.project_id, record_key: record }), FEED_PLUGIN_ID, "github");
   }
   const platform = (result: { usages: Usage[] }) => result.usages.filter(usage => usage.source.capability_id === connectorPluginSlotUsages.capability_id);
-  const atHome = await read(home.host.homeActionClient(), account.connection_id);
   const rows = (usages: Usage[]) => usages.map(usage => JSON.stringify([usage.title, usage.detail, usage.enabled])).sort();
-  assert.deepEqual(rows(platform(atHome)), rows([
-    // An installation this Home no longer has keeps its ids: there is no Manifest left to name it by.
-    { title: "dec7366b-5606-4651-95c9-9dedbbc10990 · account", detail: "这份插件安装中，所有此类请求都使用该账号。", enabled: true },
-    { title: "Feed · 读取为此来源选择的账号连接", detail: "项目「A」中有 2 条记录使用此账号。", enabled: true },
-    { title: "Feed · 读取为此来源选择的账号连接", detail: "项目「B」中有 1 条记录使用此账号。", enabled: true },
-  ] as Usage[]));
-  assert.equal(atHome.usages.some(usage => usage.source.capability_id.startsWith("feed.")), false, "Feed reports nothing of its own");
-  assert.doesNotMatch(JSON.stringify(atHome), /source-[123]|fixture-feed-usage-key|credential_ref/);
-  // In a project, only that project's records are counted; the installation slot is every project's.
-  const inA = await read(home.host.actionClient(a.reference), account.connection_id, { ...caller, project_id: a.project_id });
-  assert.deepEqual(platform(inA).map(usage => usage.detail).sort(), ["这份插件安装中，所有此类请求都使用该账号。", "项目「A」中有 2 条记录使用此账号。"].sort());
-  assert.doesNotMatch(JSON.stringify(platform(atHome).map(usage => [usage.title, usage.detail])), new RegExp(`${a.project_id}|${b.project_id}|${[...feedInstalls.values()].join("|")}`), "no raw project or installation id where a name is known");
+  for (const locale of ["zh", "en", "ja"] as const) await runWithLocale(locale, async () => {
+    const say = pageTextForPacks(locale, [shippedPagePack("workbench", locale), shippedPagePack("feed", locale)]);
+    const atHome = await read(home.host.homeActionClient(), account.connection_id);
+    const title = say("feed.directory.name") + " · " + say("feed.connection.slot-reason");
+    const installation = say("workbench.connectors.usage.installation");
+    const records = (project: string, count: number) => say("workbench.connectors.usage.records", { project, count });
+    assert.deepEqual(rows(platform(atHome)), rows([
+      // Only an installation with no Manifest left to name it keeps its ids.
+      { title: "dec7366b-5606-4651-95c9-9dedbbc10990 · account", detail: installation, enabled: true },
+      { title, detail: records("A", 2), enabled: true }, { title, detail: records("B", 1), enabled: true },
+    ] as Usage[]), locale);
+    assert.equal(atHome.usages.some(usage => usage.source.capability_id.startsWith("feed.")), false, "Feed reports nothing of its own");
+    assert.doesNotMatch(JSON.stringify(atHome), /source-[123]|fixture-feed-usage-key|credential_ref/);
+    const inA = await read(home.host.actionClient(a.reference), account.connection_id, { ...caller, project_id: a.project_id });
+    assert.deepEqual(platform(inA).map(usage => usage.detail).sort(), [installation, records("A", 2)].sort());
+    assert.doesNotMatch(JSON.stringify(platform(atHome).map(usage => [usage.title, usage.detail])), new RegExp(`${a.project_id}|${b.project_id}|${[...feedInstalls.values()].join("|")}`), "no raw project or installation id where a name is known");
+  });
   withConnectorConnections(home.home, store => store.disconnect(account.connection_id));
   assert.deepEqual(platform(await read(home.host.homeActionClient(), account.connection_id)).map(usage => usage.enabled), [false, false, false]);
 });

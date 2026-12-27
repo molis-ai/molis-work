@@ -423,7 +423,7 @@
     "feed.permission.functions-manage.reason": "可选：新建、修改和测试判断规则（包括在其他位置创建的规则）。修改保存后立即生效；如需阻止 Feed 修改规则，可停用 Feed。",
     "feed.permission.functions-invoke.reason": "按你的权限，为新进入收件箱的 订阅消息运行下一步判断规则",
     "feed.permission.actions-delegate.reason": "按你的权限请收件箱和首页判断下一步，并读取判断规则",
-    "feed.connection.slot-reason": "读取为此来源选择的账号连接",
+    "feed.connection.slot-reason": "使用所选账号读取此来源的消息",
     "feed.permission.connections-use.reason": "检查你为账号来源选好的账号当前是否可用",
     "feed.permission.sources-pull-connector.reason": "使用各来源选定的账号拉取新消息",
     "feed.permission.connections-observe.reason": "在账号连接状态变化时及时同步账号来源状态",

@@ -417,7 +417,7 @@ function bindConnectionSlot(
   store: ConnectorConnectionStore,
   db: ConnectorsDatabase,
   nowFn: () => Date,
-  input: { scopeId: string; pluginId: string; slotId: string; serviceId: string; connectionId: string; expectedConnectionId?: string },
+  input: { scopeId: string; pluginId: string; slotId: string; serviceId: string; connectionId: string; expectedConnectionId?: string; onlyIfUnbound?: boolean },
   onBindingChange?: (binding: ConnectorBindingKey) => void,
 ): void {
   const connection = store.require(input.connectionId, input.serviceId);
@@ -436,12 +436,14 @@ function bindConnectionSlot(
     const updated = db.prepare(`UPDATE connector_bindings SET connection_id=?, updated_at=?
       WHERE scope_id=? AND plugin_id=? AND slot_id=? AND connection_id=?`).run(connection.connection_id, now, scope, plugin, slot, input.expectedConnectionId);
     if (!updated.changes) throw pluginBindingErrors.account_bound("Bound account changed before the switch", { key: "workbench.connectors.error.binding-changed" });
-  } else if (target?.record_key !== undefined) {
+  } else if (target?.record_key !== undefined || input.onlyIfUnbound) {
+    // Two cards may have read the same empty slot. Only the original choice can be repeated.
     const inserted = inConnectorTransaction(db, () => {
       const result = db.prepare(`INSERT INTO connector_bindings (scope_id,plugin_id,slot_id,connection_id,updated_at)
         VALUES (?,?,?,?,?) ON CONFLICT(scope_id,plugin_id,slot_id) DO NOTHING`).run(scope, plugin, slot, connection.connection_id, now);
       if (!result.changes && store.binding(scope, plugin, slot)?.connection_id !== connection.connection_id)
-        throw pluginBindingErrors.account_bound("A record already has an account", { key: "workbench.connectors.error.already-bound" });
+        throw pluginBindingErrors.account_bound("A slot already has an account", { key: target?.record_key !== undefined
+          ? "workbench.connectors.error.already-bound" : "workbench.connectors.error.binding-changed" });
       return result.changes;
     });
     if (!inserted) return;
@@ -622,7 +624,7 @@ export class ConnectorConnectionStore extends ConnectorConnectionReadStore {
     return token;
   }
 
-  bind(input: { scopeId: string; pluginId: string; slotId: string; serviceId: string; connectionId: string; expectedConnectionId?: string }): void {
+  bind(input: { scopeId: string; pluginId: string; slotId: string; serviceId: string; connectionId: string; expectedConnectionId?: string; onlyIfUnbound?: boolean }): void {
     bindConnectionSlot(this, this.db, this.now, input, this.onBindingChange);
   }
 

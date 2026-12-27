@@ -172,7 +172,7 @@ const pluginSlotActionMetadata = { scope: "home", audiences: ["user"], subject_k
 const record = { ...slot, record_key: { type: "string", minLength: 1, maxLength: PLUGIN_CONNECTION_RECORD_KEY_MAX, pattern: "^[^/:\\u0000-\\u001f\\u007f]+$" } } as const;
 const binding = { service_id: { type: "string", pattern: "^[a-z0-9-]{1,100}$" }, connection_id: { anyOf: [{ type: "string", pattern: "^[a-z0-9-]{1,100}$" }, { type: "null" }] } } as const;
 const slotInput = { type: "object", properties: slot, required: ["install_id", "plugin_id", "slot_id"] } as const;
-const slotBindInput = { type: "object", properties: { ...slot, ...binding }, required: ["install_id", "plugin_id", "slot_id", "service_id", "connection_id"] } as const;
+const slotBindInput = { type: "object", properties: { ...slot, ...binding, only_if_unbound: { type: "boolean" } }, required: ["install_id", "plugin_id", "slot_id", "service_id", "connection_id"] } as const;
 const recordInput = { type: "object", properties: record, required: ["install_id", "plugin_id", "slot_id", "record_key"] } as const;
 const recordBindInput = { type: "object", properties: { ...record, ...binding, expected_connection_id: { type: "string", pattern: "^[a-z0-9-]{1,100}$" } }, required: ["install_id", "plugin_id", "slot_id", "record_key", "service_id", "connection_id"] } as const;
 const result = { type: "object", properties: { connection: { type: ["object", "null"] } }, required: ["connection"] };
@@ -196,17 +196,17 @@ export const connectorPluginSlotActions: {
   bindRecord: ActionDefinition<InferActionInput<typeof recordBindInput>, { connection: ConnectorConnectionView | null }>;
 } = {
   read: { capability_id: "connectors.plugin_slot.read", operation: "query", action: { ...pluginSlotActionMetadata,
-    title: "Read plugin connection slot account", description: "Read the account currently bound to a plugin installation's connection slot; unbound slots send requests without credentials. Never returns credentials.",
+    title: "Read plugin connection slot account", description: "Read the account currently bound to a plugin installation's connection slot. An unbound slot can send only unauthenticated requests, and cannot contact a tenant site. Never returns credentials.",
     kind: "query", effect: "read", permissions: [CONNECTOR_MANAGEMENT_READ],
     input_schema: slotInput,
     output_schema: { type: "object", properties: { connection: { type: ["object", "null"] } }, required: ["connection"] } } },
   bind: { capability_id: "connectors.plugin_slot.bind", operation: "command", action: { ...pluginSlotActionMetadata,
-    title: "Select account for plugin connection slot", description: "Bind a connected service account to a plugin installation's connection slot, or pass connection_id: null to unbind. Plugins send requests through the platform to fixed origins and never see credentials.",
+    title: "Select account for plugin connection slot", description: "Bind a connected service account to a plugin installation's connection slot, or pass connection_id: null to unbind. Set only_if_unbound to true for an initial choice that must not replace a different account. Plugins send requests through the platform to fixed origins and never see credentials.",
     kind: "operation", effect: "local_write", permissions: [CONNECTOR_MANAGEMENT_WRITE],
     input_schema: slotBindInput,
     output_schema: { type: "object", properties: { connection: { type: ["object", "null"] } }, required: ["connection"] } } },
   readRecord: { capability_id: "connectors.plugin_slot.record.read", operation: "query", action: { ...pluginSlotActionMetadata, scope: "project",
-    title: "Read plugin record account", description: "Read the account bound to a record in a per_record connection slot in this project; unbound records send requests without credentials. Never returns credentials.",
+    title: "Read plugin record account", description: "Read the account bound to a record in a per_record connection slot in this project. An unbound record may only use services that allow requests without credentials. Never returns credentials.",
     kind: "query", effect: "read", permissions: [CONNECTOR_MANAGEMENT_READ],
     input_schema: recordInput,
     output_schema: result } },
@@ -262,11 +262,17 @@ export function connectorPluginSlotHandlers(home: string, directory: PluginSlotD
   return [
     bindActionHandler(connectorPluginSlotActions.read, input => ({ connection: bound(home, input) })),
     bindActionHandler(connectorPluginSlotActions.bind, async (input, caller) => {
-      if (input.connection_id !== null) await assertDeclared(home, directory, caller, input, "installation");
+      if (input.only_if_unbound && input.connection_id === null) throw new ActionError("actions.input_invalid", "An initial choice needs an account", { text_key: "workbench.plugin-slots.error.choose-account" });
+      const checkSource = input.connection_id !== null ? await assertDeclared(home, directory, caller, input, "installation") : undefined;
       await caller.beforeEffect();
-      withConnectorConnections(home, store => input.connection_id === null
-        ? store.unbind(pluginSlotScope(input.install_id), input.plugin_id, input.slot_id)
-        : store.bind({ scopeId: pluginSlotScope(input.install_id), pluginId: input.plugin_id, slotId: input.slot_id, serviceId: input.service_id, connectionId: input.connection_id }));
+      withConnectorConnections(home, store => {
+        const scopeId = pluginSlotScope(input.install_id);
+        if (input.connection_id === null) return store.unbind(scopeId, input.plugin_id, input.slot_id);
+        checkSource?.();
+        if (input.only_if_unbound) assertSlotSwitchTarget(home, store, input.connection_id);
+        store.bind({ scopeId, pluginId: input.plugin_id, slotId: input.slot_id, serviceId: input.service_id, connectionId: input.connection_id,
+          onlyIfUnbound: input.only_if_unbound });
+      });
       return { connection: bound(home, input) };
     }),
     bindActionHandler(connectorPluginSlotActions.readRecord, (input, caller) => ({ connection: bound(home, input, recordScope(caller, input)) })),
@@ -332,7 +338,13 @@ export function connectorPluginSlotUsagesHandler(home: string, directory: Plugin
       const manifest = await manifestOf(use);
       const declared = matchPluginConnectionSlot(manifest?.connections, use.slot_id);
       const project = use.project_id === undefined ? undefined : (await names).get(use.project_id) ?? use.project_id;
-      return { usage_id: use.usage_id, title: `${manifest?.name ?? use.plugin_id} · ${manifest && declared ? connectorHost().text.plugin(manifest, resolve => resolveManifestText(pluginTextOwner(manifest), declared.reason, declared.reason_text, resolve)) : use.slot_id}`, enabled: found.connected, actions: [],
+      const title = manifest ? connectorHost().text.plugin(manifest, resolve => {
+        const owner = pluginTextOwner(manifest);
+        const name = resolveManifestText(owner, manifest.name, manifest.name_text, resolve);
+        const reason = declared ? resolveManifestText(owner, declared.reason, declared.reason_text, resolve) : use.slot_id;
+        return `${name} · ${reason}`;
+      }) : `${use.plugin_id} · ${use.slot_id}`;
+      return { usage_id: use.usage_id, title, enabled: found.connected, actions: [],
         detail: project === undefined
           ? readWorkbenchText("workbench.connectors.usage.installation")
           : readWorkbenchText("workbench.connectors.usage.records", undefined, textArgs({ project, count: use.scopes.length })) };

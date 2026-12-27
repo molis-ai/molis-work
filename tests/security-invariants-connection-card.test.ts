@@ -135,13 +135,33 @@ test("S-plugin-connection-card ASC-68 C3-3 only the outer document's page header
     await refusedWith(await c.card(page, { ...bind, ...extra }), 400, "actions.input_invalid");
     await refusedWith(await c.card(page, { ...bind, target: { ...target, ...extra } }), 400, "actions.input_invalid");
   }
-  for (const body of [null, [], "bind", { ...bind, operation: "unbind" }, { operation: "bind", target }, { operation: "read", target, connection_id: account.connection_id },
+  for (const body of [null, [], "bind", { ...bind, operation: "unbind" }, { operation: "constructor", target }, { operation: "bind", target }, { operation: "read", target, connection_id: account.connection_id },
     // A target is a declared slot: none names an address, and no key is typed into this route.
     { ...bind, connection_id: "Not An Id" }, { operation: "save_key", target, api_key: BEARER_VALUE }, { ...bind, target: { kind: "account", slot_id: "github" } },
     { ...bind, target: { kind: "image", slot_id: "github", base_url: "https://images.example.test/v1" } }]) {
     await refusedWith(await c.card(page, body), 400, "actions.input_invalid");
   }
   assert.equal(records(c.f.home), before, "nothing was written by any refused request");
+});
+
+test("S-plugin-connection-card an initial account choice cannot overwrite another binding made before the write", async t => {
+  const c = await cardHome(t), chosen = c.token("Chosen"), other = c.token("Other");
+  const plugin = c.probes.whole.id, page = await c.open(plugin), scope = pluginSlotScope(c.installs.whole.install_id);
+  const host = c.f.host, original = host.actionClient.bind(host);
+  // Another page finishes its choice between the card's initial read and the bind action.
+  t.mock.method(host, "actionClient", (...args: Parameters<typeof original>) => {
+    const client = original(...args);
+    const invoke = client.invoke.bind(client);
+    return { ...client, invoke: (...call: Parameters<typeof invoke>) => {
+      if (call[1].capability_id === "connectors.plugin_slot.bind") {
+        withConnectorConnections(c.f.home, store => store.bind({ scopeId: scope, pluginId: plugin, slotId: "github", serviceId: "github", connectionId: other.connection_id }));
+      }
+      return invoke(...call);
+    } };
+  });
+  const response = await c.card(page, { operation: "bind", target: { kind: "slot", slot_id: "github" }, connection_id: chosen.connection_id });
+  await refusedWith(response, 409, "host.connection_need.account_bound");
+  assert.equal(c.bound(scope, plugin), other.connection_id);
 });
 
 test("S-plugin-connection-card ASC-68 C3-7 S-108 switching moves only this place to the other account; the page cannot ask for it", { timeout: 120_000 }, async t => {

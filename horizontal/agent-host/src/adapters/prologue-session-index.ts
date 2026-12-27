@@ -8,7 +8,7 @@ import type { PrologueModelConfiguration, PrologueRestoredSession, PrologueRunTi
 import type { PrologueRewindIntent } from "./prologue-checkpoints.js";
 import type { NodeHost } from "./prologue-node-kit.js";
 import { agentErrors } from "../errors.js";
-import type { ToldOpening } from "../rounds/openings.js";
+import type { ToldOpening } from "../rounds/going-on.js";
 import type { PrologueEvent } from "./prologue-stream.js";
 
 /** The one number the index is written and read at: every writer takes it from here. */

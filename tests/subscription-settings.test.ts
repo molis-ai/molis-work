@@ -5,6 +5,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { getEventListeners } from "node:events";
+import { type IncomingMessage, ServerResponse } from "node:http";
+import { Readable } from "node:stream";
+import { releaseHomeTables } from "@molis-ai/molis-work-host-base";
+import { ensureStorageSpace, personalStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { subscriptionSettings } from "../apps/local-host/dist/web-subscription.js";
 import { bindManagedAccount } from "@molis-ai/molis-work-service-models";
 import { renderPagination } from "@molis-ai/molis-work-design-system/navigation";
 import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
@@ -50,7 +57,9 @@ test("Work subscription shares the account lease and forwards only allowlisted B
     if (calls.length === 1) return new Response("",{ status:401 });
     return Response.json({ data:{ product:"WORK",ownerId,ownerKind:"USER", status:"PENDING_PAYMENT" } });
   };
-  const result = await (await native(endpoint+"subscriptions?ownerId=bob")).json();
+  const response = await native(endpoint+"subscriptions?ownerId=bob");
+  assert.equal(response.headers.get("cache-control"), "private, no-store");
+  const result = await response.json();
   assert.equal(result.data.ownerId,"alice");
   assert.equal(calls.length,2);
   assert.equal(calls[1]?.headers.get("authorization"),"Bearer refreshed");
@@ -73,6 +82,380 @@ test("Work subscription shares the account lease and forwards only allowlisted B
   assert.equal(JSON.parse(calls[3]!.body).amountMinor,undefined);
   await native(endpoint+"admin");
   assert.equal(calls.length,4);
+});
+
+const mutable = ["subscriptions", "credits/balance", "orders", "credits/ledger"];
+const plans = "catalog/plans";
+const paths = [...mutable, plans];
+const alice = { product: "WORK", ownerKind: "USER", ownerId: "alice" };
+const order = () => ({ ownerId: "alice", planId: "basic", interval: "MONTH", key: randomUUID() });
+
+function accepted(path: string, version: number) {
+  const data = path === "subscriptions" || path === "credits/balance"
+    ? { ...alice, version, currentPeriod: null, available: "0" }
+    : { items: [], version };
+  return Response.json({ data });
+}
+
+interface RequestOptions {
+  home?: string;
+  assertCurrent?: () => void;
+  headers?: Record<string, string>;
+  body?: Record<string, unknown>;
+  method?: string;
+}
+
+// Exercise the real handler with independent request controls and a controllable Billing peer.
+async function billingFixture(t: test.TestContext) {
+  const home = await mkdtemp(join(tmpdir(), "work-billing-"));
+  const keys = ["MOLIS_WORK_SYNC_ORIGIN", "MOLIS_WORK_SYNC_LOCAL", "MOLIS_WORK_ACCOUNT_CONFIG"];
+  const saved = keys.map(key => process.env[key]);
+  delete process.env.MOLIS_WORK_ACCOUNT_CONFIG;
+  delete process.env.MOLIS_WORK_SYNC_LOCAL;
+  process.env.MOLIS_WORK_SYNC_ORIGIN = "https://sync.example.test";
+  const calls: { url: URL; method: string; authorization: string | null }[] = [];
+  const queue: (() => Response | Promise<Response>)[] = [];
+  t.mock.method(globalThis, "fetch", async (input: URL, init: RequestInit) => {
+    const url = new URL(input);
+    calls.push({ url, method: init.method!, authorization: new Headers(init.headers).get("authorization") });
+    const next = queue.shift();
+    return next ? next() : accepted(url.pathname.slice("/v1/billing/".length), calls.length);
+  });
+  const hold = () => {
+    const started = Promise.withResolvers<void>();
+    const response = Promise.withResolvers<Response>();
+    queue.push(() => { started.resolve(); return response.promise; });
+    return { started: started.promise, finish: response.resolve };
+  };
+  const releases: (() => void)[] = [];
+  const bind = (directory = home, controller = new AbortController()) => {
+    const lease = { userId: "alice", applicationId: "work", authOrigin: "https://auth.test",
+      signal: controller.signal, assertCurrent() { controller.signal.throwIfAborted(); },
+      async accessToken(old?: string) { return old ? "updated" : "initial"; } };
+    const release = bindManagedAccount(directory, { lease, assertCurrent: lease.assertCurrent });
+    releases.push(release, () => { controller.abort(); releaseHomeTables(directory); });
+    return { lease, controller, release };
+  };
+  t.after(async () => {
+    for (const release of releases) release();
+    keys.forEach((key, i) => { if (saved[i] === undefined) delete process.env[key]; else process.env[key] = saved[i]; });
+    await rm(home, { recursive: true, force: true });
+  });
+
+  async function request(path: string, options: RequestOptions = {}) {
+    const { body, headers = {}, method = body ? "POST" : "GET", assertCurrent = () => {} } = options;
+    const req = Object.assign(Readable.from(body ? [JSON.stringify(body)] : []), { method, headers }) as IncomingMessage;
+    const response = new ServerResponse(req);
+    response.setHeader("x-content-type-options", "nosniff");
+    let json = "";
+    t.mock.method(response, "end", (chunk: string) => { json = chunk; });
+    await subscriptionSettings(req, response, new URL("http://localhost/api/settings/subscription/" + path), options.home ?? home,
+      { assertCurrent, beforeEffect: assertCurrent, signal: new AbortController().signal, dispose() {} });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.getHeader("cache-control"), "private, no-store");
+    return JSON.parse(json);
+  }
+  return { request, home, calls, queue, bind, hold, ...bind() };
+}
+
+for (const path of paths) test(`Billing ${path} shares cold and forced reads, accepts empty values and expires at its exact TTL`, async t => {
+  const { request, calls, hold } = await billingFixture(t);
+  let now = 1_000;
+  t.mock.method(Date, "now", () => now);
+  const ttl = path === plans ? 300_000 : 15_000;
+  const delayed = hold();
+  const first = request(path);
+  const peer = request(path);
+  await delayed.started;
+  now += 200;
+  delayed.finish(accepted(path, 1));
+  const result = await first;
+  assert.equal(result.data.version, 1);
+  assert.deepEqual(await peer, result);
+  now += ttl - 1;
+  assert.deepEqual(await request(path), result);
+  assert.equal(calls.length, 1);
+  now++;
+  assert.equal((await request(path)).data.version, 2);
+  const forced = path + "?fresh=1&ownerId=bob&teamId=forged";
+  const next = await Promise.all([request(forced), request(forced), request(path)]);
+  assert.deepEqual(next.map(value => value.data.version), [3, 3, 3]);
+  assert.deepEqual(await request(path), next[0]);
+  assert.deepEqual(calls.map(call => call.url.search), ["", "", ""]);
+});
+
+test("Billing cursor pages share only identical active reads and never replace the first page", async t => {
+  const { request, calls } = await billingFixture(t);
+  for (const path of ["orders", "credits/ledger"]) {
+    const first = await request(path);
+    const before = calls.length;
+    const page = path + "?cursor=" + encodeURIComponent("a:+&=");
+    const [a, b, c] = await Promise.all([request(page), request(page), request(path + "?cursor=b")]);
+    assert.deepEqual(a, b);
+    assert.notDeepEqual(a, c);
+    assert.notDeepEqual(await request(page), a);
+    assert.deepEqual(await request(path), first);
+    assert.deepEqual(calls.slice(before).map(call => call.url.searchParams.get("cursor")), ["a:+&=", "b", "a:+&="]);
+  }
+});
+
+test("Billing forced generations survive older completions both before and after the new response", async t => {
+  const { request, calls, hold } = await billingFixture(t);
+  for (const oldFirst of [true, false]) {
+    const path = oldFirst ? "subscriptions" : "credits/balance";
+    const old = hold(), fresh = hold();
+    const previous = request(path);
+    await old.started;
+    const current = request(path + "?fresh=1");
+    await fresh.started;
+    if (oldFirst) {
+      old.finish(accepted(path, 1));
+      await previous;
+    }
+    const peer = request(path);
+    fresh.finish(accepted(path, 2));
+    assert.equal((await current).data.version, 2);
+    assert.deepEqual(await peer, await current);
+    if (!oldFirst) {
+      old.finish(accepted(path, 1));
+      await previous;
+    }
+    assert.deepEqual(await request(path), await current);
+  }
+  assert.equal(calls.length, 4);
+});
+
+test("Billing rechecks each caller on hits and completion without lending the first caller's control", async t => {
+  const { request, calls, hold } = await billingFixture(t);
+  const path = "subscriptions";
+  const denied = new Error("caller revoked");
+  let valid = true;
+  const assertCurrent = () => { if (!valid) throw denied; };
+  const gate = hold();
+  const leader = request(path, { assertCurrent });
+  const peer = request(path);
+  await gate.started;
+  valid = false;
+  gate.finish(accepted(path, 1));
+  await assert.rejects(leader, denied);
+  assert.equal((await peer).data.version, 1);
+  await assert.rejects(request(path, { assertCurrent }), denied);
+  let checks = 0;
+  await assert.rejects(request(path, { assertCurrent() { if (++checks > 1) throw denied; } }), denied);
+  assert.deepEqual(await request(path), await peer);
+  assert.equal(calls.length, 1);
+
+  valid = true;
+  const only = hold();
+  const revoked = request(path + "?fresh=1", { assertCurrent });
+  await only.started;
+  valid = false;
+  only.finish(accepted(path, 2));
+  await assert.rejects(revoked, denied);
+  assert.equal((await request(path)).data.version, 3);
+});
+
+test("Billing refuses plugin and context pages, invalid methods and invalid personal orders even on a warm Home", async t => {
+  const { request, calls } = await billingFixture(t);
+  const { mountedPluginIds } = createIsolatedPluginHarness({
+    plugins: [{ id: randomUUID(), actions: [], invoke: () => assert.fail("No plugin action should run") }],
+  });
+  await request("orders");
+  for (const header of ["x-molis-plugin-page", "x-molis-context-page"]) {
+    const headers = { [header]: mountedPluginIds[0]! };
+    assert.deepEqual(await request("orders", { headers }), { error: "forbidden" });
+    assert.deepEqual(await request("orders", { headers, body: order() }), { error: "forbidden" });
+  }
+  assert.deepEqual(await request("orders", { method: "DELETE" }), { error: "forbidden" });
+  assert.deepEqual(await request("subscriptions", { body: order() }), { error: "forbidden" });
+  for (const patch of [{ key: "invalid" }, { ownerId: "bob" }, { interval: "DAY" }, { planId: 1 }]) {
+    assert.deepEqual(await request("orders", { body: { ...order(), ...patch } }), { error: "forbidden" });
+  }
+  assert.equal(calls.length, 1);
+  assert.equal((await request("orders")).data.version, 2);
+});
+
+test("Billing caches only accepted payloads and retries a shared GET 401 at most once", async t => {
+  const { request, calls, queue } = await billingFixture(t);
+  const path = "subscriptions";
+  const wrong = { ...alice, ownerId: "bob" };
+  const failures: [string, () => Response, string][] = [
+    [path, () => Response.json({ data: wrong }), "forbidden"],
+    [path, () => Response.json({ data: { ...alice, product: "OTHER" } }), "forbidden"],
+    ["credits/balance", () => Response.json({ data: { ...alice, ownerKind: "TENANT" } }), "forbidden"],
+    ["orders", () => Response.json({ data: { items: [alice, wrong] } }), "offline"],
+    ["orders", () => Response.json({ data: {} }), "offline"],
+    [plans, () => Response.json({ data: { items: {} } }), "offline"],
+    ["credits/ledger", () => Response.json({ data: { items: null } }), "offline"],
+    [path, () => Response.json({ error: "denied", data: alice }), "offline"],
+    [path, () => Response.json({}), "offline"],
+    [path, () => new Response("malformed"), "offline"],
+    [path, () => new Response(null, { status: 403 }), "forbidden"],
+    [path, () => new Response(null, { status: 503 }), "offline"],
+    [path, () => { throw new DOMException("expired", "TimeoutError"); }, "offline"],
+    [path, () => { throw new TypeError("network"); }, "offline"],
+  ];
+  for (const [route, respond, error] of failures) {
+    queue.push(respond);
+    const before = calls.length;
+    assert.deepEqual(await request(route + "?fresh=1"), { error });
+    assert.equal((await request(route)).data.version, before + 2);
+  }
+  const unauthorized = () => new Response(null, { status: 401 });
+  queue.push(unauthorized, unauthorized);
+  const before = calls.length;
+  const get = () => request(path + "?fresh=1");
+  assert.deepEqual(await Promise.all([get(), get()]), [{ error: "login" }, { error: "login" }]);
+  assert.deepEqual(calls.slice(before).map(c => c.authorization), ["Bearer initial", "Bearer updated"]);
+  assert.equal((await request(path)).data.version, before + 3);
+  queue.push(() => Response.json({ data: { items: [alice] } }));
+  assert.deepEqual((await request("orders?fresh=1")).data.items, [alice]);
+  assert.deepEqual((await request("orders")).data.items, [alice]);
+});
+
+test("Billing separates Homes, account fields, spaces, team owners and trusted endpoints", async t => {
+  const { home, lease, bind, request, calls, queue } = await billingFixture(t);
+  const other = join(home, "other");
+  ensureStorageSpace(other);
+  bind(other);
+  const first = await request(plans);
+  assert.equal((await request(plans, { home: other })).data.version, 2);
+  assert.deepEqual(await request(plans), first);
+  for (const change of [{ applicationId: "desktop" }, { authOrigin: "https://next.test" }, { userId: "bob" }]) {
+    const before = calls.length;
+    Object.assign(lease, change);
+    const current = await request(plans);
+    assert.equal(current.data.version, before + 1);
+    assert.equal(current.ownerId, lease.userId);
+    assert.deepEqual(await request(plans), current);
+  }
+  process.env.MOLIS_WORK_SYNC_ORIGIN = "https://new.example.test";
+  assert.equal((await request(plans)).data.version, 6);
+  assert.equal(calls.at(-1)?.url.origin, process.env.MOLIS_WORK_SYNC_ORIGIN);
+  delete process.env.MOLIS_WORK_SYNC_ORIGIN;
+  assert.deepEqual(await request(plans), { error: "offline" });
+  process.env.MOLIS_WORK_SYNC_ORIGIN = "https://sync.example.test";
+  const personal = personalStorageSpace(lease.authOrigin, lease.applicationId, lease.userId);
+  ensureStorageSpace(home, personal);
+  assert.equal((await request(plans)).spaceId, personal.spaceId);
+  await rm(join(home, "storage-space.json"));
+  ensureStorageSpace(home, { ...personal, spaceId: "space_second" });
+  assert.equal((await request(plans)).spaceId, "space_second");
+  await rm(join(home, "storage-space.json"));
+  ensureStorageSpace(home, teamStorageSpace(lease.authOrigin, lease.applicationId, "team-1"));
+  const catalog = await request(plans + "?teamId=other");
+  assert.equal(catalog.ownerKind, "TENANT");
+  assert.equal(catalog.ownerId, "team-1");
+  assert.equal(calls.at(-1)?.url.search, "?teamId=team-1");
+  queue.push(() => Response.json({ data: { ...alice, ownerKind: "TENANT", ownerId: "team-1" } }));
+  assert.equal((await request("subscriptions")).ownerId, "team-1");
+  assert.deepEqual(await request("orders", { body: { ...order(), ownerId: lease.userId } }), { error: "forbidden" });
+  assert.ok(calls.every(call => call.method === "GET"));
+});
+
+test("Billing retires a lease's listener and in-flight reads across rebind, logout, abort and Home release", async t => {
+  const { request, bind, controller, home, hold, calls } = await billingFixture(t);
+  const listenerCount = () => getEventListeners(controller.signal, "abort").length;
+  const baseline = listenerCount();
+  await Promise.all(paths.map(path => request(path)));
+  assert.equal(listenerCount(), baseline + 1);
+  const rebound = bind(home, controller);
+  assert.equal((await request(plans)).data.version, 6);
+  assert.equal(listenerCount(), baseline + 1);
+  rebound.release();
+  assert.deepEqual(await request(plans), { error: "login" });
+  assert.equal(listenerCount(), 0);
+  const account = bind();
+  const gate = hold();
+  const stale = request(plans);
+  await gate.started;
+  account.controller.abort();
+  assert.equal(getEventListeners(account.controller.signal, "abort").length, 0);
+  bind();
+  const next = await request(plans);
+  gate.finish(accepted(plans, 7));
+  await assert.rejects(stale);
+  assert.deepEqual(await request(plans), next);
+  assert.equal(calls.length, 8);
+  releaseHomeTables(home);
+  assert.equal((await request(plans)).data.version, 9);
+});
+
+test("Billing refuses a late same-owner result after a space change, including a return to the original space", async t => {
+  const { request, home, hold, calls } = await billingFixture(t);
+  const gate = hold();
+  const old = request(plans);
+  await gate.started;
+  ensureStorageSpace(home, personalStorageSpace("https://auth.test", "work", "alice"));
+  assert.ok((await request(plans)).spaceId);
+  await rm(join(home, "storage-space.json"));
+  const current = await request(plans);
+  gate.finish(accepted(plans, 1));
+  await assert.rejects(old, /Subscription subject changed/u);
+  assert.equal(current.data.version, 3);
+  assert.deepEqual(await request(plans), current);
+  assert.equal(calls.length, 3);
+});
+
+test("Every order outcome invalidates all mutable reads on entry and exit, retaining the plan directory", async t => {
+  const { request, hold, calls } = await billingFixture(t);
+  const outcomes: [() => Response, string | undefined][] = [
+    [() => Response.json({ data: alice }), undefined],
+    [() => Response.json({ data: { ...alice, product: "OTHER" } }), "forbidden"],
+    [() => new Response(null, { status: 401 }), "login"],
+    [() => new Response(null, { status: 403 }), "forbidden"],
+    [() => new Response(null, { status: 409 }), "rejected"],
+    [() => new Response(null, { status: 500 }), "offline"],
+    [() => new Response("lost receipt"), "offline"],
+  ];
+  const readAll = () => Promise.all(paths.map(path => request(path)));
+  let before = await readAll();
+  for (const [respond, error] of outcomes) {
+    const gate = hold();
+    const post = request("orders", { body: order() });
+    await gate.started;
+    const during = await readAll();
+    gate.finish(respond());
+    const receipt = await post;
+    if (error) assert.deepEqual(receipt, { error });
+    else assert.deepEqual(receipt.data, alice);
+    const after = await readAll();
+    for (const index of mutable.keys()) {
+      assert.notDeepEqual(during[index], before[index], paths[index]);
+      assert.notDeepEqual(after[index], during[index], paths[index]);
+    }
+    assert.deepEqual(during.at(-1), before.at(-1));
+    assert.deepEqual(after.at(-1), before.at(-1));
+    before = after;
+  }
+  assert.equal(calls.filter(call => call.method === "POST").length, outcomes.length);
+  assert.equal(calls.length, paths.length + outcomes.length * (1 + 2 * mutable.length));
+});
+
+test("Late reads from before and during an uncertain order cannot replace or detach post-order reads", async t => {
+  const { request, hold, calls } = await billingFixture(t);
+  const path = "credits/ledger";
+  const old = hold(), write = hold(), during = hold(), latest = hold();
+  const before = request(path);
+  await old.started;
+  const post = request("orders", { body: order() });
+  await write.started;
+  const concurrent = request(path);
+  await during.started;
+  write.finish(new Response(null, { status: 504 }));
+  assert.deepEqual(await post, { error: "offline" });
+  const next = request(path);
+  await latest.started;
+  old.finish(accepted(path, 1));
+  await before;
+  const peer = request(path);
+  latest.finish(accepted(path, 4));
+  assert.equal((await next).data.version, 4);
+  assert.deepEqual(await peer, await next);
+  during.finish(accepted(path, 3));
+  await concurrent;
+  assert.deepEqual(await request(path), await next);
+  assert.equal(calls.length, 4);
 });
 
 test("Subscription view formats credits cleanly without dropping tiny nonzero amounts or exact tooltips", () => {

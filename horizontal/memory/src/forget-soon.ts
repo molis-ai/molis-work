@@ -29,8 +29,12 @@ export function createMemoryForgetSoon(ports: {
       caller = ports.operations.caller(caller);
       personOnly(caller, "Only the person can forget memories");
       const ids = [...new Set(memoryIds)], forget_id = caller.operation_id!, earlier = readTask(ports.ledger, "forget-soon", caller.actor_id, forget_id);
-      // Sent again, it answers what it was answered.
-      if (earlier) return { forget_id, memory_ids: earlier.memory_ids, until: earlier.until };
+      // Sent again, it answers what it was answered, only within the caller's scope.
+      if (earlier) {
+        if (earlier.memory_ids.some(id => !reachedFrom(caller, ports.lastKnown(id).spaces)))
+          throw memoryErrors.not_found("Memory not found in the current scope", { key: "workbench.memory.error.not-found" });
+        return { forget_id, memory_ids: earlier.memory_ids, until: earlier.until };
+      }
       if (!ids.length) throw memoryErrors.invalid("Forgetting names its memories", { key: "common.error.invalid" });
       ports.bindEditTargets?.(ids);
       for (const id of ids) await ports.scopes.find(caller, id);

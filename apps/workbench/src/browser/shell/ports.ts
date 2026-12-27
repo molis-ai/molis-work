@@ -133,6 +133,7 @@ export interface DirectoryListHost {
   /** The page and the object in the focused pane. */
   front(): { plugin: string | null; item: string | null };
   openPlace(surface: string, beside: boolean): void;
+  openGroupView(plugin: string, view: string, panel?: string): void;
   openRow(
     plugin: string,
     row: { id: string; title: string; collection: boolean },

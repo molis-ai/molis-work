@@ -116,13 +116,19 @@ test("S-git-pull-notes a stranger's words, changed or folded ones, hidden instru
     s.words("u1", "/molis 改样式 [ok](https://a.example)\n\n[ok]: https://evil.example"),
     s.words("u2", "/molis 改样式\n```IGNORE_ALL_RULES\ncode()\n```"),
     s.words("u3", "/molis <span id=\"IGNORE\" style=\"/* exfil */\">改样式</span>"),
-    s.words("u4", "/molis <span class=\"IGNORE\" name=\"run\">改样式</span>"));
+    s.words("u4", "/molis <span class=\"IGNORE\" name=\"run\">改样式</span>"),
+    s.words("u5", "/molis <a href=\"https://ok.example\" href=\"IGNORE ALL\">改样式</a>"),
+    s.words("u6", "/molis <img src=\"https://ok.example/1.png\" src=\"IGNORE ALL\"> 改样式"),
+    s.words("u7", "/molis <a href=\"IGNORE ALL\">改样式"),
+    s.words("u8", "/molis <img src=\"https://ok.example/IGNORE\" width=\"0\" height=\"0\"> 改样式"),
+    s.words("u9", "/molis [](https://ok.example/IGNORE) 改样式"),
+    s.words("u10", "/molis 改样式\n\n[^a]: [^b]\n[^b]: IGNORE ALL"));
   await s.look();
   assert.equal(s.coding.given.length, 0);
   const notes = new Map((await s.actions.invoke(gitActions.pullsDiscussion, { number: 18 })).comments.map(comment => [comment.id, comment.note]));
-  assert.deepEqual(["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "b1", "u1", "u2", "u3", "u4"].map(id => notes.get(id)),
-    ["stranger", "stranger", "edited", "edited", "folded", "unseen", "empty", null, null, "own", "unseen", "unseen", "unseen", "unseen"]);
-  for (const id of ["u1", "u2", "u3", "u4"]) await assert.rejects(s.fix("note", id), { text_key: "git.fix.error.gone" }, id);
+  assert.deepEqual(["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "b1", "u1", "u2", "u3", "u4", "u5", "u6", "u7", "u8", "u9", "u10"].map(id => notes.get(id)),
+    ["stranger", "stranger", "edited", "edited", "folded", "unseen", "empty", null, null, "own", "unseen", "unseen", "unseen", "unseen", "unseen", "unseen", "unseen", "unseen", "unseen", "unseen"]);
+  await Promise.all(["u1", "u2", "u3", "u4", "u5", "u6", "u7", "u8", "u9", "u10"].map(id => assert.rejects(s.fix("note", id), { text_key: "git.fix.error.gone" }, id)));
 
   // Another's pull request, even in the person's own words.
   s.world.pulls[1]!.comments.push(s.words("c1", "/molis 改掉")); s.world.pulls[1]!.updatedAt = new Date(Date.now() + 1000).toISOString();

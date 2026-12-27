@@ -25,6 +25,9 @@ export function frameEnvironment(port: MessagePort, scope: FrameScope, root: HTM
 
   // A list can share the input's column without being its receiver. Send horizontal
   // margins only. The draft, its height and the active destination stay private.
+  const directory = document.querySelector<HTMLElement>("[data-directory-pane]");
+  const workspace = directory?.closest<HTMLElement>("[data-workspace]");
+  const list = directory?.querySelector<HTMLElement>("[data-directory-list]");
   const input = document.querySelector<HTMLElement>("[data-work-line-slot] .work-line-input");
   let sentInsets: string | undefined;
   const align = () => {
@@ -56,7 +59,10 @@ export function frameEnvironment(port: MessagePort, scope: FrameScope, root: HTM
     publishState(shown: boolean) {
       const theme = Object.fromEntries(["theme", "resolvedTheme", "density", "terminalTheme", "resolvedTerminalTheme", "windowActive"]
         .map(key => [key, document.documentElement.dataset[key] ?? ""]));
-      port.postMessage({ type: "state", visible: shown, theme });
+      // Tell pages only whether the shared directory occupies a column. Each page still chooses its own layout.
+      const directoryBeside = workspace?.dataset.directory === "open" && directory?.dataset.desktopDirectory === "root"
+        && !workspace.dataset.assistantDirectory && list?.hidden === false;
+      port.postMessage({ type: "state", visible: shown, theme, directoryBeside });
       if (shown) align();
       publish(shown);
     },
@@ -65,8 +71,11 @@ export function frameEnvironment(port: MessagePort, scope: FrameScope, root: HTM
       changes.observe(root, { attributes: true, attributeFilter: ["hidden"] });
       changes.observe(document.documentElement, { attributes: true,
         attributeFilter: ["data-theme", "data-resolved-theme", "data-density", "data-terminal-theme", "data-resolved-terminal-theme", "data-window-active"] });
-      const workspace = document.querySelector("[data-tab-workspace]");
-      if (workspace) changes.observe(workspace, { attributes: true, attributeFilter: ["data-exclusive", "data-solo", "data-split-narrow"] });
+      if (directory) changes.observe(directory, { attributes: true, attributeFilter: ["data-desktop-directory"] });
+      if (list) changes.observe(list, { attributes: true, attributeFilter: ["hidden"] });
+      if (workspace) changes.observe(workspace, { attributes: true, attributeFilter: ["data-directory", "data-assistant-directory"] });
+      const tabs = document.querySelector("[data-tab-workspace]");
+      if (tabs) changes.observe(tabs, { attributes: true, attributeFilter: ["data-exclusive", "data-solo", "data-split-narrow"] });
       return changes;
     },
   };

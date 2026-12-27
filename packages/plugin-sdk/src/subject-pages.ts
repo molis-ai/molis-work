@@ -1,5 +1,5 @@
 import { bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, ActionError, searchRevisionOf, type FileEntriesInput, type FileEntriesPage, type FileEntry, type SearchEntriesInput, type SearchEntriesPage, type SearchEntry, actionErrorFromAvailability, findSubjectReader, subjectContext, type ActionClient, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView, type SubjectReaderOwnerFilter } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { DirectoryList, DirectoryListInput, DirectoryListSection } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
+import type { DirectoryList, DirectoryListInput, DirectoryTools, DirectoryListSection } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { pageSize, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageCaller, pageCursor } from "./pagination.js";
 import { compareCodeUnits, isRecord } from "./json-value.js";
@@ -18,10 +18,20 @@ export function directoryList(sections: readonly DirectoryListSection[], limit: 
   return { sections: shown, more };
 }
 
-/** The plugin's directory: it says the sections in its own order and this keeps to the room the directory has. */
+/** Return sections alone or opt into group tools. Count any rows omitted by a bounded store query separately. */
+export type DirectoryContents = readonly DirectoryListSection[] | {
+  sections: readonly DirectoryListSection[];
+  tools: DirectoryTools;
+  more?: number;
+};
 export function bindDirectoryListHandler(definition: ActionDefinition<DirectoryListInput, DirectoryList>,
-  list: (caller: ActionCallContext) => readonly DirectoryListSection[] | Promise<readonly DirectoryListSection[]>): ActionHandlerBinding {
-  return bindActionHandler(definition, async (input, caller) => directoryList(await list(caller), input.limit));
+  list: (caller: ActionCallContext, input: DirectoryListInput) => DirectoryContents | Promise<DirectoryContents>): ActionHandlerBinding {
+  return bindActionHandler(definition, async (input, caller) => {
+    const result = await list(caller, input);
+    if (!("sections" in result)) return directoryList(result, input.limit);
+    const shown = directoryList(result.sections, input.limit);
+    return { sections: shown.sections, tools: result.tools, more: shown.more + (result.more ?? 0) };
+  });
 }
 
 function sourcePage<T extends SearchEntry | FileEntry>(entries: readonly T[], input: SearchEntriesInput, reader: string, source: "search" | "files") {

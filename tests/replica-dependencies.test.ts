@@ -304,3 +304,53 @@ test('P2-13 resolving a vanished conflict is a conflict and an unknown choice is
  assert.throws(()=>replica.resolve('doc','neither' as 'local'),{code:'sync.conflict_choice_invalid',kind:'invalid',text_key:'workbench.sync-error.conflict-choice-invalid'});
  assert.equal(replica.conflicts().length,1,'a refused resolution keeps the conflict');
 });
+
+test('P2-7 retryWaiting honors owner.mergesConcurrent with frozen outbox, clearing outbox only when sub-tx commits', t => {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  db.exec(replicaSchemaSql());
+  initializeReplica(db);
+  db.exec('CREATE TABLE items(key TEXT PRIMARY KEY, values_json TEXT NOT NULL); CREATE TRIGGER items_change AFTER INSERT ON items BEGIN ' + replicaMarkSql('NEW.key') + ' END; CREATE TRIGGER items_update AFTER UPDATE ON items BEGIN ' + replicaMarkSql('NEW.key') + ' END;');
+  let dependencyReady = false;
+  const readList = (key: string): string[] | null => {
+    const row = db.prepare('SELECT values_json FROM items WHERE key=?').get(key) as { values_json: string } | undefined;
+    return row ? JSON.parse(row.values_json) as string[] : null;
+  };
+  const replica = createSqliteReplica(db, {
+    mergesConcurrent: true,
+    authorize() {},
+    read: key => readList(key),
+    apply(key, value) {
+      if (!dependencyReady) throw Object.assign(new Error('dependency pending'), { code: 'example.dep', details: { sync_waiting: true } });
+      const merged = [...new Set([...(readList(key) ?? []), ...(Array.isArray(value) ? value as string[] : [])])].sort();
+      db.prepare('INSERT INTO items(key,values_json) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET values_json=excluded.values_json').run(key, JSON.stringify(merged));
+    },
+  });
+
+  // Remote edit arrives before its dependency and waits.
+  replica.receive({ key: 'set', operationId: 'remote:1', base: 0, revision: 5, value: ['remote-a'] });
+  assert.deepEqual(replica.conflicts(), [{ key: 'set', reason: 'example.dep', waiting: true }]);
+  // Local device writes and freezes an upload in replica_outbox while the remote event is still waiting.
+  db.prepare('INSERT INTO items(key,values_json) VALUES (?,?)').run('set', JSON.stringify(['local-b']));
+  const frozen = replica.nextConflictedUpload!([])!;
+  assert.equal(frozen.key, 'set');
+  assert.deepEqual(frozen.value, ['local-b']);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM replica_outbox WHERE key=?').get('set')!.n, 1);
+
+  // Dependency still missing: retryWaiting rolls back its sub-tx and keeps replica_outbox intact.
+  replica.retryWaiting!();
+  assert.deepEqual(replica.conflicts(), [{ key: 'set', reason: 'example.dep', waiting: true }]);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM replica_outbox WHERE key=?').get('set')!.n, 1, 'outbox stays intact on failed retryWaiting');
+
+  // Dependency arrives: retryWaiting merges instead of converting into sync.concurrent_edits, clears stale outbox, advances head, and emits merged upload on new base.
+  dependencyReady = true;
+  replica.retryWaiting!();
+  assert.deepEqual(replica.conflicts(), [], 'mergesConcurrent clears the waiting conflict instead of degrading to manual conflict');
+  assert.deepEqual(readList('set'), ['local-b', 'remote-a']);
+  assert.equal(replica.head('set'), 5);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM replica_outbox WHERE key=?').get('set')!.n, 0, 'stale frozen outbox cleared in sub-tx');
+  const next = replica.next()!;
+  assert.notEqual(next.operationId, frozen.operationId);
+  assert.equal(next.base, 5);
+  assert.deepEqual(next.value, ['local-b', 'remote-a']);
+});

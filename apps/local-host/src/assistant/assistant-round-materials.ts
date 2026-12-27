@@ -396,10 +396,25 @@ export class AssistantRoundMaterials {
       if (!material.reference || !material.object || "material" in material.reference || "subject" in material.reference) { out.push(material.reference && "subject" in material.reference ? await readPickedPiece(actions, views, { ...material, reference: material.reference }) : material); continue; }
       const title = material.title;
       if (!opener) throw assistantErrors.unsupported("Cannot verify reference", { key: "workbench.assistant-reference.cannot-check", args: { title } });
-      const opened = await actions.invoke({ capability_id: opener.capability_id, provider_id: opener.provider.provider_id }, { hit_id: material.reference.hit_id })
-        .catch(() => ({ state: "unavailable" as const })) as
+      const as = { for_model: true as const, audit_actor_id: `assistant:${work.work_id}` };
+      const opened = await actions.invoke({ capability_id: opener.capability_id, provider_id: opener.provider.provider_id }, { hit_id: material.reference.hit_id }, as)
+        .catch((error: unknown) => {
+          if (keptFromAi(error)) throw unreadPick(title, error);
+          return { state: "unavailable" as const };
+        }) as
         { state: "ok"; subject: { kind: string; id: string }; title: string; revision: string } | { state: "missing" | "unavailable" };
       if (opened.state !== "ok") {
+        // When `search.open` refuses under `for_model`, check whether the subject itself is kept from AI so the person gets the clear refusal.
+        const owner = material.source?.plugin_id ? { plugin_id: material.source.plugin_id } : undefined;
+        await readWorkSubject(workPartition(work), actions, views, material.object.kind, material.object.id, { work_id: work.work_id }, owner)
+          .catch((error: unknown) => { if (keptFromAi(error)) throw unreadPick(title, error); });
+        if (!findSubjectReaders(views, material.object.kind, owner).length) {
+          const outline = views.find(view => view.capability_id === knowledgeActions.outline.capability_id && view.provider.provider_id === KNOWLEDGE_PROVIDER_ID && view.availability.available);
+          if (outline) {
+            await actions.invoke({ capability_id: outline.capability_id, provider_id: KNOWLEDGE_PROVIDER_ID }, { subject: { kind: material.object.kind, id: material.object.id } }, as)
+              .catch((error: unknown) => { if (keptFromAi(error)) throw unreadPick(title, error); });
+          }
+        }
         const moved = opened.state === "missing" ? await whereNow(work, actions, material.object) : null;
         if (moved) {
           throw assistantErrors.invalid("Referenced object moved", moved.to.kind === "personal" ? { key: "workbench.assistant-reference.moved-personal", args: { title } }

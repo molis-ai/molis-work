@@ -969,8 +969,10 @@ for (const taken of ["service:agent:run", capability.action(agentHostCapabilitie
     await takenBack(w, taken);
     await until("the part to end", async () => (await stepsOf(w, session)).includes("cancelled by the person"), () => stepsOf(w, session));
     await until("its round to be over", async () => isTerminalAgentPhase((await w.rounds(part)).at(-1)!.phase));
+    await until("no active wait left on part", async () => (await w.adapter.collaboration!.read(w.project.project_id, part))
+      .every(one => one.wait?.state !== "waiting" && one.continuation?.state !== "armed" && one.continuation?.state !== "claimed"));
     wait.release(); await writeFile(join(w.folder, "gate"), "");
-    await new Promise(resolve => setTimeout(resolve, 600));
+    await new Promise(resolve => setTimeout(resolve, 250));
     assert.deepEqual([(await w.rounds(part)).length, (await w.rounds(session)).length, existsSync(join(w.folder, "late.txt"))], [1, before, false]);
   });
 

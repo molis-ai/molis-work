@@ -348,6 +348,8 @@ export interface AgentToolActivity {
   subject?: { readonly kind: string; readonly id: string };
   /** Safe target summary (path, command, query). Never raw credentials. */
   target: string;
+  /** Run-local file identity for `file-change` steps, matching `turn_changes[].files[].file_number` without exposing unredacted paths. */
+  file_number?: number;
   /** The round used its desktop surface for this activity. */
   surface?: "desktop";
   state: AgentToolActivityState;

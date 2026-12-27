@@ -528,11 +528,11 @@ export const assistantPanelActions = {
     }),
   draft: panel("works.draft", "local_write", "保存输入草稿", ofWork,
     (entry, input) => {
-      const { draft, expected_draft_revision, held } = pageBody<{ draft: string; expected_draft_revision?: number; held?: Parameters<AssistantService["changeHeldDrafts"]>[1] }>(input.body);
+      const { draft, expected_draft_revision, base, held } = pageBody<{ draft: string; expected_draft_revision?: number; base?: string; held?: Parameters<AssistantService["changeHeldDrafts"]>[1] }>(input.body);
       const { service } = of(entry);
       if (held) return { work: service.changeHeldDrafts(input.work_id, held) };
       let saved = false;
-      const work = service.saveDraft(input.work_id, draft, expected_draft_revision, () => { saved = true; });
+      const work = service.saveDraft(input.work_id, draft, expected_draft_revision, base, () => { saved = true; });
       return { work, saved };
     }, false, true),
   rename: panel("works.rename", "local_write", "改工作名", ofWork,

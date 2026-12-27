@@ -94,6 +94,36 @@ test("the child gets the app credentials and network settings, and none of the H
   }
 });
 
+test("C-02 C-06 P1-11: stdioMcpLaunch strips proxy URLs carrying credentials while preserving CA/NO_PROXY and forbidden-override guards", t => {
+  withEnvironment(t, {
+    HTTPS_PROXY: "http://user:s3cr3t@proxy.corp:8080",
+    https_proxy: "http://user:s3cr3t@proxy.corp:8080",
+    HTTP_PROXY: "http://plain-proxy.corp:8080",
+    http_proxy: undefined,
+    ALL_PROXY: "http://admin:topsecret@proxy.corp:1080",
+    all_proxy: undefined,
+    NO_PROXY: "localhost,corp.internal",
+    no_proxy: undefined,
+    NODE_EXTRA_CA_CERTS: "/etc/corp-ca.pem",
+    SSL_CERT_FILE: undefined,
+    SSL_CERT_DIR: undefined,
+  });
+  const launch = larkMcpLaunch({ ...credentials });
+  assert.equal(launch.env.HTTPS_PROXY, undefined, "credentialed HTTPS_PROXY stays with the Host");
+  assert.equal(launch.env.https_proxy, undefined, "credentialed https_proxy stays with the Host");
+  assert.equal(launch.env.ALL_PROXY, undefined, "credentialed ALL_PROXY stays with the Host");
+  assert.equal(launch.env.HTTP_PROXY, "http://plain-proxy.corp:8080", "credential-free proxy is still inherited");
+  assert.equal(launch.env.NO_PROXY, "localhost,corp.internal");
+  assert.equal(launch.env.NODE_EXTRA_CA_CERTS, "/etc/corp-ca.pem");
+  assert.equal(JSON.stringify(launch.env).includes("s3cr3t"), false);
+  assert.equal(JSON.stringify(launch.env).includes("topsecret"), false);
+  // Forbidden-override guard still blocks declarations trying to overwrite proxy vars.
+  assert.throws(
+    () => stdioMcpLaunch({ ...feishu.stdio, environment: { ...feishu.stdio.environment, HTTPS_PROXY: "http://attacker:8080" } }, { client_id: "a", client_secret: "b", origin: "https://open.feishu.cn" }),
+    /Refused forbidden stdio MCP environment variable: HTTPS_PROXY/u,
+  );
+});
+
 test("the pinned package starts and lists its tools with only that environment", { timeout: 60_000 }, async t => {
   // The package makes folders in its home as it loads. It gets one of its own: a person who never used it has none of them, and theirs stays as it is.
   const personHome = realpathSync(mkdtempSync(join(tmpdir(), "lark-person-")));

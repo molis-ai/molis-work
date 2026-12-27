@@ -3168,6 +3168,37 @@ test('team chat asks the same access check as /v1/team/ai before anything else i
   assert.deepEqual(f.state.limited, [], 'the access check limits a team call itself');
 });
 
+test('P2-7 team status enforces admitTeamAi before reading team balance or ledger', async (t) => {
+  const f = fixture(t);
+  const status = () => f.call('/v1/ai/status?spaceKind=team&teamId=team-1', { headers: { 'CF-Connecting-IP': '192.0.2.10' } });
+  for (const [httpStatus, error, expectedStatus, expectedCode] of [
+    [403, 'TEAM_POLICY_DENIED', 403, 'TEAM_POLICY_DENIED'],
+    [403, 'TEAM_AI_SEAT_REQUIRED', 403, 'TEAM_AI_SEAT_REQUIRED'],
+    [401, 'UNAUTHORIZED', 401, 'UNAUTHENTICATED'],
+    [429, 'SYNC_RATE_LIMITED', 429, 'SYNC_RATE_LIMITED'],
+    [503, 'SYNC_READ_ONLY', 503, 'SYNC_READ_ONLY'],
+  ]) {
+    f.teamAccess.answer = () => Response.json({ error }, { status: httpStatus });
+    const refused = await status();
+    assert.deepEqual([refused.status, (await refused.json()).error.code], [expectedStatus, expectedCode]);
+  }
+  f.teamAccess.answer = () => Response.json({ userId: 'someone-else', teamId: 'team-1' });
+  assert.equal((await status()).status, 403);
+  assert.equal(f.billing.calls.length, 0, 'denied team status never queries billing');
+  f.teamAccess.answer = null;
+  const ok = await status();
+  assert.equal(ok.status, 200);
+  const body = await ok.json();
+  assert.equal(body.spaceKind, 'team');
+  assert.equal(body.ownerKind, 'TENANT');
+  assert.equal(body.ownerId, 'team-1');
+  const asked = f.teamAccess.requests.at(-1);
+  assert.equal(new URL(asked.url).pathname, '/internal/team/ai/access');
+  assert.deepEqual([asked.method, asked.headers.get('X-Molis-Team-Id'), asked.headers.get('Authorization'), asked.headers.get('CF-Connecting-IP')],
+    ['POST', 'team-1', 'Bearer alice-token', '192.0.2.10']);
+  assert.deepEqual(f.state.limited, [], 'team status relies on admitTeamAi instead of personal ip/account buckets');
+});
+
 test('personal calls are limited by address, then by account, and a missing limiter refuses', async (t) => {
   const f = fixture(t);
   const body = { model: 'molis/deepseek-flash', messages: [{ role: 'user', content: 'hi' }], stream: false };

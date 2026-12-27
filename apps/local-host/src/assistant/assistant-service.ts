@@ -237,23 +237,36 @@ export class AssistantService {
       (member, host, control) => this.followUps.stopForArchive(member.work_id, { adapter: host.adapter(RUNTIME), control }));
   }
 
-  saveDraft(workId: string, draft: string, expectedDraftRevision?: number, onSaved?: () => void): AssistantWork {
-    if (typeof draft !== "string") throw assistantErrors.invalid("Draft must be text", { key: "common.error.invalid" });
+  saveDraft(workId: string, draft: string, expectedDraftRevision?: number, base?: string, onSaved?: () => void): AssistantWork {
+    if (typeof draft !== "string" || base !== undefined && typeof base !== "string") throw assistantErrors.invalid("Draft must be text", { key: "common.error.invalid" });
     const current = this.store.get(this.actorId, workId);
     if (expectedDraftRevision !== undefined && current.draft_revision !== expectedDraftRevision) {
       return this.reads.publicWork(current, "idle");
     }
-    const work = this.store.update(this.actorId, workId, current.revision, { draft }, false);
+    // A remounted team composer starts with the saved draft and keeps its original shared baseline.
+    const viewBase = !draft ? undefined : base !== undefined ? base : current.draft === draft ? current.draft_view_base : undefined;
+    const draft_base = !draft ? undefined
+      : typeof current.draft_base === "string" && (current.draft === draft || viewBase !== undefined && (current.draft === viewBase || current.draft_view_base === viewBase))
+        ? current.draft_base : viewBase;
+    const work = this.store.update(this.actorId, workId, current.revision, { draft, draft_base, draft_view_base: viewBase }, false);
     onSaved?.();
     return this.reads.publicWork(work, "idle");
   }
 
   /** Keeps one displaced message beside the draft, or takes one out. */
-  changeHeldDrafts(workId: string, change: { keep?: Partial<AssistantHeldDraft>; drop?: string }): AssistantWork {
+  changeHeldDrafts(workId: string, change: { keep?: Partial<AssistantHeldDraft> & { base?: string }; drop?: string }): AssistantWork {
     const { keep, drop } = change, id = keep ? keep.id : drop;
-    if (typeof id !== "string" || !id || keep && typeof keep.text !== "string") throw assistantErrors.invalid("Invalid held draft", { key: "common.error.invalid" });
-    const held = (this.store.get(this.actorId, workId).held_drafts ?? []).filter(one => one.id !== id);
-    if (keep) held.push({ id, text: keep.text! });
+    if (typeof id !== "string" || !id || keep && (typeof keep.text !== "string" || keep.base !== undefined && typeof keep.base !== "string"))
+      throw assistantErrors.invalid("Invalid held draft", { key: "common.error.invalid" });
+    const current = this.store.get(this.actorId, workId);
+    const held = (current.held_drafts ?? []).filter(one => one.id !== id);
+    if (keep) {
+      const base = typeof current.draft_base === "string"
+        && (current.draft === keep.text && (keep.base === undefined || keep.base === current.draft_view_base || keep.base === current.draft_base)
+          || keep.base !== undefined && (current.draft === keep.base || current.draft_view_base === keep.base))
+        ? current.draft_base : keep.base;
+      held.push({ id, text: keep.text!, ...(base !== undefined ? { base } : {}) });
+    }
     return this.reads.publicWork(this.store.update(this.actorId, workId, null, { held_drafts: held.length ? held : undefined }, false), "idle");
   }
 

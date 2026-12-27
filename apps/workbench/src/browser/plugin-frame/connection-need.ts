@@ -60,7 +60,7 @@ function loginSteps(c: Card) {
       try { state = await settings("authorizations/" + encodeURIComponent(auth.id)); }
       catch (error) { state = { status: (error as { status?: number }).status === 404 ? "expired" : "pending" }; }
       if (!live(entry) || entry.auth !== auth) return;
-      if (["cancelled", "failed", "expired"].includes(state.status)) { stopAuth(entry); c.fail(entry); c.draw(entry); return; }
+      if (["cancelled", "failed", "expired"].includes(state.status)) { stopAuth(entry); c.fail(entry); c.draw(entry); entry.area.unread(); return; }
       if (state.status !== "connected") return;
       stopAuth(entry);
       await c.act(entry, async () => {
@@ -173,7 +173,7 @@ function createConnectionCard(
         if (failure.code === "connector.setup.unsupported") { entry.stage = "unsupported"; return; }
         entry.failure = error;
         c.fail(entry, failure.code === "connector.check.rate_limited" ? t("common.connection-need.name-limiting-requests-right-now-so-key-wasn", { name: entry.read!.service_title }) : undefined);
-      } finally { if (live(entry) && entry.busy) { entry.busy = false; if (entry.stage !== "line") draw(entry); } }
+      } finally { if (live(entry) && entry.busy) { entry.busy = false; if (entry.stage !== "line") { draw(entry); entry.area.unread(); } } }
     },
   };
   const { connect, save } = loginSteps(c);

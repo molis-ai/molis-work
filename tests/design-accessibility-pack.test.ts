@@ -83,6 +83,8 @@ test("08-10 BL-165 the signed pack carries only its own matching Chinese, Englis
     const { bundle } = await packBundledContent(PACK, out);
     const { manifest, locale_files: files } = parseContentPackage(bundle.payload);
     assert.deepEqual(Object.keys(files ?? {}).sort(), ["locales/en.json", "locales/ja.json", "locales/zh.json"]);
+    assert.equal(manifest.ui.locales?.default, "zh");
+    assert.deepEqual(manifest.summary_text, { key: "design-accessibility.directory.summary" });
     const expected = new Map([["design-accessibility.directory.name", manifest.name], ["design-accessibility.directory.summary", manifest.summary]]);
     const names = new Map<string, string>();
     for (const method of manifest.methods ?? []) {

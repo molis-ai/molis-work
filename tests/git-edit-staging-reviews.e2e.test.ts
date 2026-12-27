@@ -239,7 +239,7 @@ test(`QEA-78 git finds what became of a lost staging response, or retries it as 
     const retried = new Promise(resolve => { release = resolve; });
     window.molisWorkRequest = Object.assign(async (url, options) => {
       const preparing = String(url).endsWith('/prepare-index') || options?.body?.reference?.capability_id === 'git.prepare-index';
-      const route = new URL(url, location.href);
+      const route = new URL(url, 'http://plugin.invalid');
       if (route.pathname.endsWith('/state') && preparedOperations.length === 1) await retried;
       if (route.searchParams.has('operation_id') && preparedOperations.length === 1) {
         unreadableRecords.push(route.searchParams.get('operation_id'));
@@ -257,7 +257,9 @@ test(`QEA-78 git finds what became of a lost staging response, or retries it as 
   await frame.click("[data-git-index-action]");
   await frame.waitFor("document.querySelector('[data-git-notice]').textContent.includes('qea-staging-reply-lost') && !document.querySelector('[data-git-index-action]').disabled");
   await frame.click("[data-git-index-action]");
-  await frame.waitFor("document.querySelector('[data-git-group=staged]')?.textContent.includes('one.txt')", 30_000);
+  const heard = (key: "git.op.stage-file" | "git.op.unstage-file") => `document.querySelector('[data-git-heard]').textContent ===
+    globalThis.t.text("git.op.done", { op: globalThis.t.text("${key}", { path: "one.txt" }) })`;
+  await frame.waitFor(`document.querySelector('[data-git-group=staged]')?.textContent.includes('one.txt') && ${heard("git.op.stage-file")}`, 30_000);
   const ids = await frame.evaluate<string[]>("preparedOperations");
   assert.ok(ids[0]);
   assert.deepEqual(await frame.evaluate("unreadableRecords"), [ids[0]], "the first operation could not be checked");
@@ -273,8 +275,8 @@ test(`QEA-78 git finds what became of a lost staging response, or retries it as 
     window.molisWorkRequest = Object.assign(async (url, options) => {
       const value = await request(url, options);
       if (String(url).endsWith('/prepare-index') || options?.body?.reference?.capability_id === 'git.prepare-index') throw new Error('qea-staging-reply-lost');
-      const id = new URL(url, location.href).searchParams.get('operation_id');
-      if (id) recoveredRecords.push(id);
+      const id = new URL(url, 'http://plugin.invalid').searchParams.get('operation_id');
+      if (id) recoveredRecords.push([id, value.items.map(item => [item.operation_id, item.tool, item.outcome])]);
       return value;
     }, request);
   }`);
@@ -282,11 +284,13 @@ test(`QEA-78 git finds what became of a lost staging response, or retries it as 
   await frame.click("[data-git-group=staged] [data-git-path]");
   await frame.waitFor(readable("one.txt"), 30_000);
   await frame.click("[data-git-index-action]");
-  await frame.waitFor("document.querySelector('[data-git-group=staged]').hidden", 30_000);
+  await frame.waitFor(`document.querySelector('[data-git-group=staged]').hidden && ${heard("git.op.unstage-file")}`, 30_000);
   const all = await frame.evaluate<string[]>("preparedOperations");
   assert.equal(all.length, 3);
   assert.ok(all[2] && all[2] !== all[0]);
-  assert.deepEqual(await frame.evaluate("recoveredRecords"), [all[2]], "the lost unstage reply was recovered without another press");
+  assert.deepEqual(await frame.evaluate("recoveredRecords"), [[all[2], [[all[2], "git-unstage", "succeeded"]]]],
+    "the lost unstage reply was recovered without another press");
+  assert.equal(await frame.evaluate("document.querySelector('[data-git-failed]').hidden"), true);
   assert.equal(git("diff", "--cached", "--name-only"), "");
 });
 

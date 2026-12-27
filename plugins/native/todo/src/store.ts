@@ -549,7 +549,8 @@ export class TodoStore extends TodoStoreBase {
     return this.atomically(() => {
       const here = this.find(targetId);
       if (here) {
-        if (sameCarriedRecord(this.exportRecord(targetId).record, todoRecord(carried.item, carried.changes))) return here;
+        if (sameCarriedRecord(this.exportRecord(targetId).record, todoRecord(carried.item, carried.changes),
+          { json: ["waiting_json", "repeat_json", "sources_json", "links_json", "edited_fields_json", "notes_marks_json", "changes_json"] })) return here;
         throw todoErrors.conflict("Destination has a different version of the to-do", { key: "todo.error.destination-conflict" });
       }
       this.insert(carried.item);

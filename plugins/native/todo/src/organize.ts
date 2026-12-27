@@ -243,7 +243,8 @@ export class TodoOrganizer {
     }
     const here = this.db.get("SELECT * FROM todo_batches WHERE batch_id = ?", [id]) as BatchRow | undefined;
     if (here) {
-      if (sameCarriedRecord(batchRecord(here), batchRecord({ ...row, batch_id: id }))) return this.get(id, { actor: "other", actorId: "" });
+      if (sameCarriedRecord(batchRecord(here), batchRecord({ ...row, batch_id: id }),
+        { json: ["body_json"] })) return this.get(id, { actor: "other", actorId: "" });
       throw todoErrors.conflict("Destination has a different version of the batch", { key: "todo.error.batch-destination-conflict" });
     }
     this.db.run(`INSERT INTO todo_batches (batch_id, origin, method, title, body_json, status, created_at, updated_at, revision, request_id)

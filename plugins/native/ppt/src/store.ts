@@ -369,7 +369,8 @@ export class PptStore {
         // Compared with what this put would write (its own normalizing included), so a retry of the same move is found the same.
         const written = { ...record, title: carried.title, description: carried.description, color_primary: carried.color_primary,
           color_background: carried.color_background, color_text: carried.color_text, slides_json: JSON.stringify(carried.slides) };
-        if (sameCarriedRecord(this.exportRecord(targetId).record, written)) return this.get(targetId);
+        if (sameCarriedRecord(this.exportRecord(targetId).record, written,
+          { json: ["slides_json", "pictures_json"] })) return this.get(targetId);
         throw pptErrors.conflict("Destination presentation has different content", { key: "ppt.error.destination-conflict" });
       }
       this.write({ ...carried, id: targetId, project_id: this.partition }, true);

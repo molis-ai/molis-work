@@ -63,7 +63,7 @@ const LOW_LEVEL_MODEL_CALL_ALLOWLIST: Readonly<Record<string, { sites: readonly 
     reason: "Prologue 运行时与推理的宿主装配层，转发已由 AgentHost 或调用方解析的提示词",
   },
   "horizontal/models/src/host-complete-text.ts": {
-    sites: ["hostCompleteText -> send", "hostCompleteText -> hostTextGeneration", "hostTextForCommit -> hostTextGeneration", "hostHasTextModel -> hostTextGeneration", "completeTextRequest -> .completeTextResult"],
+    sites: ["hostCompleteText -> send", "hostCompleteText -> hostTextGeneration", "hostTextForCommit -> hostTextGeneration", "completeTextRequest -> .completeTextResult"],
     reason: "Host 文字模型的传输层，发送调用方已解析好的文字",
   },
   "horizontal/models/src/model-provider-setup.ts": {

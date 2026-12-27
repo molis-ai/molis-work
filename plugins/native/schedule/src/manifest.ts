@@ -199,7 +199,7 @@ export const scheduleManifest: PluginManifest = {
   actions: localizeManifestActions([...SCHEDULE_ACTIONS, scheduleSentenceAction, scheduleDirectoryAction], ACTION_TEXT),
   // What another plugin's background task may be let read, one switch per group (specs/proactive-assistant/schedule-task-reads.md §3.2).
   read_groups: [
-    { group_id: "tasks", title: "定时任务", title_text: { key: "schedule.read-group.tasks.title" },
+    { group_id: "tasks", title: "定时", title_text: { key: "schedule.read-group.tasks.title" },
       description: "当前空间的定时任务、给助理的指令原文，以及最近的执行结果", description_text: { key: "schedule.read-group.tasks.description" },
       actions: [scheduleActions.list.capability_id, scheduleActions.get.capability_id, scheduleActions.entries.capability_id, scheduleActions.subject.capability_id] },
   ],

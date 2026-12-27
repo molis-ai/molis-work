@@ -336,7 +336,7 @@ test("the pointer brings a name into focus by stopping on it, not by passing ove
 test("going down the names asks the Host for nothing: each brings its line with it, at once", { timeout: 90_000 }, async t => {
   const chooser = await openChooser(t);
   if (!chooser) return;
-  const { evaluate, waitFor, view, open, settled, others } = chooser;
+  const { evaluate, view, open, settled, others } = chooser;
   await view(1440);
   await open("/");
   await settled();

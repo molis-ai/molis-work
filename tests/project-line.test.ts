@@ -115,6 +115,25 @@ test("the list shows what was kept while a project was open, and neither reading
   assert.ok(!open().includes(used.project_id), "and the project sleeps on");
 });
 
+test("however often the list asks, projects are read one at a time and once each", { timeout: 60_000 }, async t => {
+  const home = await serveHomeRuntime(t);
+  for (const name of ["甲", "乙", "丙"]) await home.host.withProject((await home.project(name)).reference, () => undefined);
+  const invoke = home.host.actionClient.bind(home.host), read: string[] = [];
+  let running = 0, peak = 0;
+  t.mock.method(home.host, "actionClient", (reference: Parameters<typeof invoke>[0], step?: boolean) => {
+    const client = invoke(reference, step), call = client.invoke as (...all: unknown[]) => Promise<unknown>;
+    return { ...client, invoke: (async (who: never, action: { capability_id: string }, ...rest: never[]) => {
+      if (action.capability_id !== "mainline.line.read") return call(who, action, ...rest);
+      read.push(reference.project_id); peak = Math.max(peak, ++running);
+      try { return await call(who, action, ...rest); } finally { running--; }
+    }) as typeof client.invoke };
+  });
+  const lines = createProjectLines(home.host, home.home), open = [...lines.live()];
+  await Promise.all([lines.readOpen(), lines.readOpen()]);
+  assert.ok(open.length >= 3);
+  assert.deepEqual([peak, [...read].sort()], [1, open.sort()]);
+});
+
 test("a source that stops answering is told of, and does not hold the line where it was", { timeout: 60_000 }, async t => {
   const home = await serveHomeRuntime(t), project = await home.project("读不全的项目", [builtinPluginUuid("todo")]);
   await addProjectPlugin(home.web, project.project_id, builtinPluginUuid("schedule"));
